@@ -12,6 +12,7 @@
 #include "rigExecMath/conditionalTableKernel.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/mlpKernel.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecSchema/schemaNames.h"
 
@@ -703,7 +704,7 @@ private:
                 return _Bad("op_graph.host_outputs: an entry is missing");
             const bool commit = output->target >= 17 && output->target <= 21;
             const bool constraint = _ConstraintTarget(output->target);
-            if (output->target > 47)
+            if (output->target > 47 || output->target == 46)
                 return _Bad("op_graph.host_outputs: unknown target " +
                             _N(output->target));
             if (output->node >= _f.opGraph->nodes.size())
@@ -721,7 +722,7 @@ private:
                      !_ConstraintAt(int64_t(output->object)).ikFkMatch) ||
                     (output->target == 43 &&
                      !_ConstraintAt(int64_t(output->object)).singleChainIk) ||
-                    (output->target >= 44 && output->target <= 46 &&
+                    (output->target >= 44 && output->target <= 45 &&
                      !_ConstraintAt(int64_t(output->object)).ikFkMatch))
                     return _Bad("op_graph.host_outputs: node " + _N(node) +
                                 " stores into constraint " +
@@ -1148,7 +1149,9 @@ private:
                 const bool matrix = written->kind == 3 || written->read;
                 const char *name = !matrix              ? "PointFrame"
                                    : written->kind == 1 ? "Bool"
-                                                        : "Mat4d";
+                                   : std::is_same_v<RigExecReal, float>
+                                       ? "Mat4f"
+                                       : "Mat4d";
                 const char *space = matrix ? "std" : "rig";
                 if (written->type >= types.size() || !types[written->type] ||
                     types[written->type]->name != name ||
@@ -1560,6 +1563,24 @@ private:
         const size_t nodes = graph->nodes.size();
         if (!nodes)
             return _Bad("op_graph holds no nodes");
+        std::vector<uint8_t> presented(_slots, 0);
+        for (size_t i = 0; i < graph->controlFrames.size(); ++i) {
+            const std::string row = "op_graph.control_frames[" + _N(i) + "]";
+            const auto &frames = graph->controlFrames[i];
+            if (!frames)
+                return _Bad(row + " is missing");
+            if (frames->node >= nodes)
+                return _Bad(row + ": no node " + _N(frames->node));
+            for (const int32_t slot : frames->slots) {
+                if (slot < 0 || size_t(slot) >= _slots)
+                    return _Bad(row + ": slot " + _N(slot) + " out of range");
+                if (presented[size_t(slot)]++)
+                    return _Bad(row + ": slot " + _N(slot) +
+                                " is published twice");
+                if (size_t(slot) < _bodyFinLast.size())
+                    _presentedFin.insert(_bodyFinLast[size_t(slot)]);
+            }
+        }
         std::vector<std::vector<uint32_t>> after(nodes);
         for (size_t n = 0; n < nodes; ++n) {
             const std::string row = "op_graph.nodes[" + _N(n) + "]";
@@ -1879,6 +1900,9 @@ private:
                     if (lookup.object >= (lookup.part ? _basePool : _finPool))
                         return bad(" reads no pose frame of the program");
                     if (_placementSlot[n] >= 0)
+                        continue;
+                    if (lookup.part == 0 &&
+                        _presentedFin.count(lookup.object) != 0)
                         continue;
                     const int64_t w = _packetObject[n];
                     const int32_t slot =
@@ -7021,9 +7045,9 @@ private:
             !c.sources.empty())
             return _Bad(row + ": harmonics field counts");
         RigExecHarmonicsSettings settings;
-        settings.waves = c.harmonicsConstants[0];
-        settings.waveLength = c.harmonicsConstants[1];
-        settings.frequency = c.harmonicsConstants[2];
+        settings.waves = RigExecToReal(c.harmonicsConstants[0]);
+        settings.waveLength = RigExecToReal(c.harmonicsConstants[1]);
+        settings.frequency = RigExecToReal(c.harmonicsConstants[2]);
         settings.ignoreFirstFrame = c.harmonicsIgnoreFirstFrame;
         if (!RigExecHarmonicsSettingsValid(settings))
             return _Bad(row + ": harmonics window is invalid");
@@ -9301,6 +9325,7 @@ private:
     bool _sourceBackedIndexed = false;
     std::unordered_set<const RigExecWireInput *> _sourceBackedOwners;
     std::vector<uint32_t> _bodyFinLast, _bodyBaseLast;
+    std::set<uint32_t> _presentedFin;
     std::map<size_t, std::set<std::pair<fb::SlotDomain, uint32_t>>> _bodyReads;
     /// Per chain, RigExecFormatGroupWriters' tables (empty without groups).
     std::vector<std::vector<std::vector<char>>> _groupWritten;
@@ -9344,7 +9369,7 @@ private:
     /// result.
     static bool _ConstraintTarget(uint8_t target)
     {
-        return (target >= 22 && target <= 24) || (target >= 42 && target <= 46);
+        return (target >= 22 && target <= 24) || (target >= 42 && target <= 45);
     }
 
     /// Whether lookup source \p source reads a constraint commit's inputs.

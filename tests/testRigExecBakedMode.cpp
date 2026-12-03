@@ -3,6 +3,7 @@
 #include "rigExecFrameRecordCheck.h"
 #include "rigExecPoseCompare.h"
 #include "rigExecFrameRead.h"
+#include "rigExecTestTol.h"
 
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
@@ -981,12 +982,38 @@ MovedFrame(double dy)
     return frame;
 }
 
+struct HandPose : RigExecFrameDomains {
+    std::vector<std::string> diagnostics;
+};
+
+static std::shared_ptr<const RigExecFrameReader>
+HandReader(const HandPose &hand)
+{
+    RigExecRigPose pose;
+    static_cast<RigExecPoseTables &>(pose) = hand;
+    pose.diagnostics = hand.diagnostics;
+    return std::make_shared<RigExecPoseFrameReader>(
+        std::make_shared<const RigExecRigPose>(std::move(pose)),
+        std::make_shared<const RigExecFrameDomains>(hand));
+}
+
 static void
-CheckOneMismatch(const char *what, const RigExecRigPose &reference,
-                 const RigExecRigPose &baked, const char *expectedSubstring)
+ComparePoses(const HandPose &reference, const HandPose &other,
+             RigExecRigPose *out)
+{
+    std::vector<std::string> lines;
+    out->comparisonMismatches += RigExecCompareFrames(
+        *HandReader(reference), *HandReader(other), &lines);
+    for (std::string &line : lines)
+        out->diagnostics.push_back(std::move(line));
+}
+
+static void
+CheckOneMismatch(const char *what, const HandPose &reference,
+                 const HandPose &baked, const char *expectedSubstring)
 {
     RigExecRigPose out;
-    RigExecComparePoses(reference, baked, &out);
+    ComparePoses(reference, baked, &out);
     if (out.comparisonMismatches != 1) {
         ++failures;
         std::printf("FAIL exact comparator: %s produced %zu mismatch(es), "
@@ -1023,7 +1050,7 @@ TestPoseComparatorFindsWhatIsThere()
 
     // A pose the two paths agree on, so every case below differs in one
     // domain and one domain only.
-    RigExecRigPose agreed;
+    HandPose agreed;
     agreed.jointFramesBase[a] = RigExecPointFrame();
     agreed.jointFramesFinal[a] = RigExecPointFrame();
     agreed.jointMatricesFinal[a] = GfMatrix4d(1.0);
@@ -1042,7 +1069,7 @@ TestPoseComparatorFindsWhatIsThere()
     agreed.weightFrames[volume] = GfMatrix4d(1.0);
     {
         RigExecRigPose out;
-        RigExecComparePoses(agreed, agreed, &out);
+        ComparePoses(agreed, agreed, &out);
         CHECK(out.comparisonMismatches == 0);
         CHECK(out.diagnostics.empty());
     }
@@ -1051,43 +1078,43 @@ TestPoseComparatorFindsWhatIsThere()
     // point is that every domain is named, and a loop over a list would be
     // the same omission the comparison could make.
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointFramesBase[a] = MovedFrame(1.0);
         CheckOneMismatch("base joint frame", agreed, d, "base joint frame");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointFramesFinal[a] = MovedFrame(1.0);
         CheckOneMismatch("final joint frame", agreed, d, "final joint frame");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointMatricesFinal[a][3][1] = 1.0;
         CheckOneMismatch("joint matrix", agreed, d, "joint matrix");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.controlFrames[a] = MovedFrame(1.0);
         CheckOneMismatch("control frame", agreed, d, "control frame");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.providerXforms[a][3][1] = 1.0;
         CheckOneMismatch("provider transform", agreed, d, "provider transform");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.providerBaseXforms[a][3][1] = 1.0;
         CheckOneMismatch("provider base transform", agreed, d,
                          "provider base transform");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.movedProperties[a.AppendProperty(TfToken("points"))] = VtValue(2.0f);
         CheckOneMismatch("moved property", agreed, d, "moved property");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.solverFrames[solver].push_back(RigExecPointFrame());
         CheckOneMismatch("solver frames", agreed, d, "solver frames");
     }
@@ -1096,12 +1123,12 @@ TestPoseComparatorFindsWhatIsThere()
     // that weights the wrong property with the right numbers are each a
     // different influence, and both have to be one mismatch.
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.weightFields[weight].weights[1] = 0.25f;
         CheckOneMismatch("weight field values", agreed, d, "weight field");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.weightFields[weight].target = b.AppendProperty(TfToken("points"));
         CheckOneMismatch("weight field target", agreed, d, "weight field");
     }
@@ -1109,13 +1136,13 @@ TestPoseComparatorFindsWhatIsThere()
     // the weight object names as its target, so a truncated field is a real
     // shape of disagreement rather than a hypothetical one.
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         auto &weights = d.weightFields[weight].weights;
         weights.resize(weights.size() - 1);
         CheckOneMismatch("a short weight field", agreed, d, "weight field");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.weightFrames[volume][3][1] = 1.0;
         CheckOneMismatch("weight frame", agreed, d, "weight frame");
     }
@@ -1123,15 +1150,15 @@ TestPoseComparatorFindsWhatIsThere()
     // Order-sensitive: the diagnostics are a sequence, and the same lines in
     // a different order describe a different walk.
     {
-        RigExecRigPose reference = agreed;
+        HandPose reference = agreed;
         reference.diagnostics = {"MoverFailed A", "constraint B"};
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.diagnostics = {"constraint B", "MoverFailed A"};
         CheckOneMismatch("reordered diagnostics", reference, d,
                          "diagnostics differ");
     }
     {
-        RigExecRigPose reference = agreed;
+        HandPose reference = agreed;
         reference.diagnostics = {"MoverFailed A"};
         CheckOneMismatch("a diagnostic only the reference has", reference,
                          agreed, "diagnostics differ");
@@ -1141,13 +1168,13 @@ TestPoseComparatorFindsWhatIsThere()
     // comparison would miss: a key only the reference has, and a key only
     // the baked pose has.
     {
-        RigExecRigPose reference = agreed;
+        HandPose reference = agreed;
         reference.jointFramesFinal[b] = RigExecPointFrame();
         CheckOneMismatch("a joint the program never published", reference,
                          agreed, "no final joint frame");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointFramesFinal[b] = RigExecPointFrame();
         CheckOneMismatch("a joint only the program published", agreed, d,
                          "unexpected final joint frame");
@@ -1156,7 +1183,7 @@ TestPoseComparatorFindsWhatIsThere()
     // counterpart yet: a program that publishes NO weight field for a mover
     // that consumed one is the exact shape this work has to catch.
     {
-        RigExecRigPose reference = agreed;
+        HandPose reference = agreed;
         reference.weightFields[SdfPath("/Rig/Weights/x")] =
             RigExecResolvedWeightField{a.AppendProperty(TfToken("points")),
                                        {1.0f}};
@@ -1164,7 +1191,7 @@ TestPoseComparatorFindsWhatIsThere()
                          reference, agreed, "no weight field");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.weightFrames[SdfPath("/Rig/Weights/y")] = GfMatrix4d(1.0);
         CheckOneMismatch("a weight frame only the program published", agreed, d,
                          "unexpected weight frame");
@@ -1172,7 +1199,7 @@ TestPoseComparatorFindsWhatIsThere()
 
     // Every domain at once, so the count is a count and not a flag.
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointFramesBase[a] = MovedFrame(1.0);
         d.jointFramesFinal[a] = MovedFrame(1.0);
         d.jointMatricesFinal[a][3][1] = 1.0;
@@ -1185,7 +1212,7 @@ TestPoseComparatorFindsWhatIsThere()
         d.weightFrames[volume][3][1] = 1.0;
         d.diagnostics = {"MoverFailed A"};
         RigExecRigPose out;
-        RigExecComparePoses(agreed, d, &out);
+        ComparePoses(agreed, d, &out);
         CHECK(out.comparisonMismatches == 11);
         CHECK(out.diagnostics.size() == 11);
     }
@@ -1722,7 +1749,7 @@ TestRotationSignNegatesTheAvar()
         RotationSignTip(MakeARotationSignRig(mirrored, pose));
     const GfVec3d byHand =
         RotationSignTip(MakeARotationSignRig(plain, negated));
-    CHECK((signedTip - byHand).GetLength() < 1e-12);
+    CHECK((signedTip - byHand).GetLength() < RigExecTestTol::Reconstruct);
     // And it is a real difference, not two ways of writing the same pose.
     const GfVec3d unsignedTip =
         RotationSignTip(MakeARotationSignRig(plain, pose));
@@ -1734,14 +1761,14 @@ TestRotationSignNegatesTheAvar()
     const GfVec3d rest(0, 0, 0);
     CHECK((RotationSignTip(MakeARotationSignRig(mirrored, rest)) -
            RotationSignTip(MakeARotationSignRig(plain, rest)))
-              .GetLength() < 1e-12);
+              .GetLength() < RigExecTestTol::Reconstruct);
 
     // A malformed value is the unmirrored axis rather than a collapsed one:
     // the channel carries a sign, so the magnitude is discarded and zero
     // selects +1 (RigExecNormalizeRotationSign).
     CHECK((RotationSignTip(MakeARotationSignRig(GfVec3d(0, 7, -0.25), pose)) -
            RotationSignTip(MakeARotationSignRig(GfVec3d(1, 1, -1), pose)))
-              .GetLength() < 1e-12);
+              .GetLength() < RigExecTestTol::Reconstruct);
 }
 
 // Rotation-sign edits and animated inputs are read in the current generation.
@@ -1767,7 +1794,8 @@ TestRotationSignEditsAndAnimation()
         ReadFrame(changed).jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
     CHECK(tip != ReadFrame(changed).jointFramesFinal.end());
     if (tip != ReadFrame(changed).jointFramesFinal.end())
-        CHECK((tip->second.points[0] - expected).GetLength() < 1e-12);
+        CHECK((tip->second.points[0] - expected).GetLength() <
+              RigExecTestTol::Reconstruct);
     // An unavailable direct static sign selects the original caller fallback,
     // never the previously sampled mirrored value.
     const auto unsignedExpected =
@@ -1780,7 +1808,7 @@ TestRotationSignEditsAndAnimation()
     CHECK(clearedTip != ReadFrame(cleared).jointFramesFinal.end());
     if (clearedTip != ReadFrame(cleared).jointFramesFinal.end())
         CHECK((clearedTip->second.points[0] - unsignedExpected).GetLength() <
-              1e-12);
+              RigExecTestTol::Reconstruct);
     CHECK(rig.GetBakedProgramBuildCount() == builds);
     sign.Block();
     const auto blocked = rig.Evaluate(UsdTimeCode(1));
@@ -1790,7 +1818,7 @@ TestRotationSignEditsAndAnimation()
     CHECK(blockedTip != ReadFrame(blocked).jointFramesFinal.end());
     if (blockedTip != ReadFrame(blocked).jointFramesFinal.end())
         CHECK((blockedTip->second.points[0] - unsignedExpected).GetLength() <
-              1e-12);
+              RigExecTestTol::Reconstruct);
     CHECK(rig.GetBakedProgramBuildCount() == builds);
     CHECK(sign.Set(mirrored));
     const auto restored = rig.Evaluate(UsdTimeCode(1));
@@ -1799,7 +1827,8 @@ TestRotationSignEditsAndAnimation()
         SdfPath("/Asset/Rig/Arm/Tip"));
     CHECK(restoredTip != ReadFrame(restored).jointFramesFinal.end());
     if (restoredTip != ReadFrame(restored).jointFramesFinal.end())
-        CHECK((restoredTip->second.points[0] - expected).GetLength() < 1e-12);
+        CHECK((restoredTip->second.points[0] - expected).GetLength() <
+              RigExecTestTol::Reconstruct);
     CHECK(rig.GetBakedProgramBuildCount() == builds);
     CHECK(sign.Clear());
     CHECK(sign.Set(plain, UsdTimeCode(1)));
@@ -1813,7 +1842,8 @@ TestRotationSignEditsAndAnimation()
             SdfPath("/Asset/Rig/Arm/Tip"));
         CHECK(found != ReadFrame(pose).jointFramesFinal.end());
         if (found != ReadFrame(pose).jointFramesFinal.end())
-            CHECK((found->second.points[0] - wanted).GetLength() < 1e-12);
+            CHECK((found->second.points[0] - wanted).GetLength() <
+                  RigExecTestTol::Reconstruct);
     }
 }
 
@@ -1832,7 +1862,8 @@ TestAnInterveningXformAboveAProvider()
         SdfPath("/Asset/Rig/Group/Arm/Tip"));
     CHECK(found != ReadFrame(pose).jointFramesFinal.end());
     if (found != ReadFrame(pose).jointFramesFinal.end())
-        CHECK(GfIsClose(found->second.points[0], GfVec3d(2, 3, 1), 1e-9));
+        CHECK(GfIsClose(found->second.points[0], GfVec3d(2, 3, 1),
+                        RigExecTestTol::Solve));
 }
 
 static void
@@ -1851,8 +1882,8 @@ TestAnAnimatedXformAboveAProvider()
             CHECK(found != ReadFrame(pose).jointFramesFinal.end());
             const double y = identity ? 0 : 3 + 1.5 * (frame - 1);
             if (found != ReadFrame(pose).jointFramesFinal.end())
-                CHECK(
-                    GfIsClose(found->second.points[0], GfVec3d(2, y, 1), 1e-9));
+                CHECK(GfIsClose(found->second.points[0], GfVec3d(2, y, 1),
+                                RigExecTestTol::Solve));
         }
     }
 }
@@ -1897,7 +1928,7 @@ TestInterveningXformUsesOneRest()
         return;
     }
     CHECK(std::abs((tipA->second.points[0][1] - tipB->second.points[0][1]) -
-                   3.0) < 1e-9);
+                   3.0) < RigExecTestTol::Solve);
 
     const auto matrixA = ReadFrame(a).jointMatricesFinal.find(tipPath);
     const auto matrixB = ReadFrame(b).jointMatricesFinal.find(tipPath);
@@ -1907,7 +1938,7 @@ TestInterveningXformUsesOneRest()
         matrixB != ReadFrame(b).jointMatricesFinal.end()) {
         CHECK(matrixA->second == matrixB->second);
         CHECK(GfIsClose(matrixA->second.ExtractTranslation(), GfVec3d(2, 0, 1),
-                        1e-9));
+                        RigExecTestTol::Solve));
     }
 
     const SdfPath target("/Asset/Geom/M.points");
@@ -1959,7 +1990,8 @@ TestConnectedSpaceReadsTheRawAttribute()
         ReadFrame(pose).jointFramesFinal.find(SdfPath("/Asset/Rig/Bone"));
     CHECK(bone != ReadFrame(pose).jointFramesFinal.end());
     if (bone != ReadFrame(pose).jointFramesFinal.end())
-        CHECK(GfIsClose(bone->second.points[0], GfVec3d(5, 0, 0), 1e-12));
+        CHECK(GfIsClose(bone->second.points[0], GfVec3d(5, 0, 0),
+                        RigExecTestTol::Reconstruct));
     const auto found = ReadFrame(pose).movedProperties.find(
         SdfPath("/Asset/Geom/Slab.points"));
     CHECK(found != ReadFrame(pose).movedProperties.end());

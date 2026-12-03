@@ -1,3 +1,4 @@
+#include "rigExecMath/real.h"
 #include "rigExecOps/constraint/harmonicsOps.h"
 
 #include "rigExecGraph/windowHistory.h"
@@ -6,6 +7,7 @@
 #include "rigExecOps/authoring.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecRigTypes/rigTypes.h"
+#include "rigExecMath/realConvert.h"
 
 #include <cmath>
 #include <cstring>
@@ -37,8 +39,8 @@ using rigExec::RigExecWindowPacket;
 using rigExec::RigExecWindowPacketPtr;
 using rigExec::RigExecWindowRing;
 using rigExecRig::PointFrame;
-using rigExecStd::Mat4d;
-using rigExecStd::Vec3d;
+using rigExecStd::Mat4r;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -59,7 +61,7 @@ Usable(const PointFrame &frame)
     if (!(frame.flags & rigExecRig::kPointFrameValid) ||
         (frame.flags & rigExecRig::kPointFrameDegenerate))
         return false;
-    for (const Vec3d &point : frame.points)
+    for (const Vec3r &point : frame.points)
         for (size_t i = 0; i < 3; ++i)
             if (!std::isfinite(point[i]))
                 return false;
@@ -68,13 +70,13 @@ Usable(const PointFrame &frame)
 
 /// The solve's positions, kept so a steady frame allocates none.
 struct HarmonicsState {
-    std::vector<double> positions;
+    std::vector<rigExec::RigExecReal> positions;
 };
 
 bool
 Finite(const PointFrame &frame)
 {
-    for (const Vec3d &point : frame.points)
+    for (const Vec3r &point : frame.points)
         for (size_t i = 0; i < 3; ++i)
             if (!std::isfinite(point[i]))
                 return false;
@@ -96,9 +98,10 @@ HarmonicsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
 {
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     HarmonicsPayload p;
-    p.settings.waves = ValueAt<double>(batch, kWaves, k);
-    p.settings.waveLength = ValueAt<double>(batch, kWaveLength, k);
-    p.settings.frequency = ValueAt<double>(batch, kFrequency, k);
+    p.settings.waves = ValueAt<rigExec::RigExecReal>(batch, kWaves, k);
+    p.settings.waveLength =
+        ValueAt<rigExec::RigExecReal>(batch, kWaveLength, k);
+    p.settings.frequency = ValueAt<rigExec::RigExecReal>(batch, kFrequency, k);
     p.settings.ignoreFirstFrame = FlagAt(batch, kIgnoreFirstFrame, k);
     p.matchVelocity = FlagAt(batch, kMatchVelocity, k);
     p.hasSpace = FlagAt(batch, kHasSpace, k);
@@ -116,18 +119,19 @@ HarmonicsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const bool usable = Usable(in);
 
     // The capture is the incoming origin in the space, taken before any gate.
-    Mat4d space(1.0), toSpace(1.0);
+    Mat4r space(1.0), toSpace(1.0);
     bool spaceUsable = true;
     if (p.hasSpace) {
-        space = *In<Mat4d>(io, HarmonicsSpace());
-        const double det = space.GetDeterminant();
+        space = *In<Mat4r>(io, HarmonicsSpace());
+        const rigExec::RigExecReal det =
+            rigExec::RigExecToReal(space.GetDeterminant());
         spaceUsable = std::isfinite(det) && det != 0.0;
         if (spaceUsable)
             toSpace = space.GetInverse();
     }
     // A capture equal to the one held is kept, so a steady frame allocates
     // none; the ring may share it.
-    Vec3d origin(0.0, 0.0, 0.0);
+    Vec3r origin(0.0, 0.0, 0.0);
     if (usable && spaceUsable)
         origin = p.hasSpace ? toSpace.Transform(in.points[0]) : in.points[0];
     if (usable && spaceUsable && std::isfinite(origin[0]) &&
@@ -147,7 +151,8 @@ HarmonicsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         return passThrough();
     if (!*In<uint8_t>(io, HarmonicsEnabled()))
         return passThrough();
-    const double weight = *In<double>(io, HarmonicsWeight());
+    const rigExec::RigExecReal weight =
+        *In<rigExec::RigExecReal>(io, HarmonicsWeight());
     if (weight <= 0.0)
         return passThrough();
     if ((in.flags & rigExecRig::kPointFrameValid) && !Finite(in))
@@ -164,7 +169,7 @@ HarmonicsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     size_t begin = ring.size();
     while (begin > 0 && ring[begin - 1] && ring[begin - 1]->scalars.size() == 3)
         --begin;
-    std::vector<double> &positions =
+    std::vector<rigExec::RigExecReal> &positions =
         static_cast<HarmonicsState *>(rigExec::RigExecBatchState(batch, k))
             ->positions;
     positions.clear();
@@ -175,10 +180,10 @@ HarmonicsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
                      capture->scalars.end());
 
     rigExec::RigExecHarmonicsParameters params;
-    params.amplitude = *In<double>(io, HarmonicsAmplitude());
-    params.decay = *In<double>(io, HarmonicsDecay());
-    params.termination = *In<double>(io, HarmonicsTermination());
-    const Vec3d &axis = *In<Vec3d>(io, HarmonicsAxisAmplitude());
+    params.amplitude = *In<rigExec::RigExecReal>(io, HarmonicsAmplitude());
+    params.decay = *In<rigExec::RigExecReal>(io, HarmonicsDecay());
+    params.termination = *In<rigExec::RigExecReal>(io, HarmonicsTermination());
+    const Vec3r &axis = *In<Vec3r>(io, HarmonicsAxisAmplitude());
     for (size_t a = 0; a < 3; ++a)
         params.axisAmplitude[a] = axis[a];
     params.matchVelocity = p.matchVelocity;
@@ -186,22 +191,22 @@ HarmonicsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         !std::isfinite(params.termination) || !std::isfinite(axis[0]) ||
         !std::isfinite(axis[1]) || !std::isfinite(axis[2]))
         return Fail(error, "Harmonics", "a parameter is not finite");
-    double ring3[3];
+    rigExec::RigExecReal ring3[3];
     // Fewer than two samples: no history yet, nothing rings.
     if (!rigExec::RigExecHarmonicsOffset(
             p.settings, params,
-            reinterpret_cast<const double(*)[3]>(positions.data()),
+            reinterpret_cast<const rigExec::RigExecReal(*)[3]>(
+                positions.data()),
             positions.size() / 3, ring3))
         return passThrough();
-    Vec3d offset(ring3[0], ring3[1], ring3[2]);
+    Vec3r offset(ring3[0], ring3[1], ring3[2]);
     if (p.hasSpace)
         offset = space.TransformDir(offset);
     for (size_t a = 0; a < 3; ++a)
         offset[a] *= weight;
     PointFrame candidate = in;
-    for (Vec3d &q : candidate.points)
-        for (size_t a = 0; a < 3; ++a)
-            q[a] += offset[a];
+    for (size_t a = 0; a < 3; ++a)
+        candidate.points[0][a] += offset[a];
     if (!Usable(candidate))
         return Fail(error, "Harmonics", "its result is not a usable frame");
     out = candidate;
@@ -243,19 +248,18 @@ const rigExec::RigExecPropertyInfo kSpace =
 
 const rigExec::RigExecPortDesc kPorts[] = {
     {&HarmonicsIn(), &rigExecRig::PointFrameType(), kRigExecPortInput, "in"},
-    authoring::Authored({&HarmonicsSpace(), &rigExecStd::Mat4dType(),
+    authoring::Authored({&HarmonicsSpace(), &rigExecStd::Mat4rType(),
                          kRigExecPortInput | kRigExecPortOptional, "space"},
                         kSpace),
     {&HarmonicsEnabled(), &rigExecStd::BoolType(), kRigExecPortInput,
      "enabled"},
-    {&HarmonicsWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
-     "weight"},
-    {&HarmonicsAmplitude(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&HarmonicsWeight(), &rigExecStd::RealType(), kRigExecPortInput, "weight"},
+    {&HarmonicsAmplitude(), &rigExecStd::RealType(), kRigExecPortInput,
      "amplitude"},
-    {&HarmonicsDecay(), &rigExecStd::DoubleType(), kRigExecPortInput, "decay"},
-    {&HarmonicsTermination(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&HarmonicsDecay(), &rigExecStd::RealType(), kRigExecPortInput, "decay"},
+    {&HarmonicsTermination(), &rigExecStd::RealType(), kRigExecPortInput,
      "termination"},
-    {&HarmonicsAxisAmplitude(), &rigExecStd::Vec3dType(), kRigExecPortInput,
+    {&HarmonicsAxisAmplitude(), &rigExecStd::Vec3rType(), kRigExecPortInput,
      "axisAmplitude"},
     {&HarmonicsOut(), &rigExecRig::PointFrameType(), kRigExecPortOutput, "out"},
     {&HarmonicsStatus(), &rigExecStd::UIntType(), kRigExecPortOutput, "status"},
@@ -275,9 +279,9 @@ HarmonicsValues(const void *payload, RigExecFieldValues &out)
 }
 
 const rigExec::RigExecFieldDesc kFields[] = {
-    Value("waves", rigExecStd::DoubleType()),
-    Value("waveLength", rigExecStd::DoubleType()),
-    Value("frequency", rigExecStd::DoubleType()),
+    Value("waves", rigExecStd::RealType()),
+    Value("waveLength", rigExecStd::RealType()),
+    Value("frequency", rigExecStd::RealType()),
     Flag("ignoreFirstFrame"),
     Flag("matchVelocity"),
     Flag("hasSpace"),

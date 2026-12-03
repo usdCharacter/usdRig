@@ -24,6 +24,7 @@ import sys
 # DLL directories) is shared with the main binding test.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_rigexec_python import _setup_environment  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 
 def _translate(x, y, z):
@@ -39,6 +40,14 @@ def _close_vec(a, b, eps=1e-9):
     return len(a) == len(b) and all(_close(p, q, eps) for p, q in zip(a, b))
 
 
+def _same_point(a, b):
+    return rigexec_test_tol.ClosePoint(a, b, EXTENT, 1e-9)
+
+
+def _same_matrix(a, b):
+    return rigexec_test_tol.CloseMatrix(a, b, EXTENT, 1e-9)
+
+
 def _origin(m):
     return tuple(m[12:15])
 
@@ -46,6 +55,7 @@ def _origin(m):
 # Joints at (0,0,0), (10,0,0), (20,0,0), (25,2,1) with one control per joint.
 JOINT_LOCALS = [(0, 0, 0), (10, 0, 0), (10, 0, 0), (5, 2, 1)]
 CONTROL_WORLDS = [(0, 0, 0), (10, 0, 0), (20, 0, 0), (25, 2, 1)]
+EXTENT = 25.0
 
 # Avar sets: control index -> {avar: value}.
 SCENARIOS = {
@@ -148,7 +158,7 @@ def main():
         "/Rig/Controls/C0/C1/C2/C3"], nested["control_paths"]
     # The nested controls' composed rests are the same asset-space frames.
     for i, m in enumerate(nested["controls"]):
-        assert _close_vec(_origin(m), CONTROL_WORLDS[i]), (i, _origin(m))
+        assert _same_point(_origin(m), CONTROL_WORLDS[i]), (i, _origin(m))
 
     # Only the two documented tokens are accepted.
     try:
@@ -172,9 +182,9 @@ def main():
         # 2. Same deformation in both spaces, every joint and solver
         # element, all sixteen entries.
         for i, (a, b) in enumerate(zip(w["joints"], p["joints"])):
-            assert _close_vec(a, b), (name, i, a, b)
+            assert _same_matrix(a, b), (name, i, a, b)
         for i, (a, b) in enumerate(zip(w["solver"], p["solver"])):
-            assert _close_vec(a, b), (name, i, a, b)
+            assert _same_matrix(a, b), (name, i, a, b)
         print("  %-10s joints %s" % (
             name, [tuple(round(v, 3) for v in _origin(m))
                    for m in p["joints"]]))
@@ -183,20 +193,20 @@ def main():
     w = _build(None, SCENARIOS["root_rz90"])
     expect = [(0, 0, 0), (0, 10, 0), (0, 20, 0), (-2, 25, 1)]
     for m, e in zip(w["joints"], expect):
-        assert _close_vec(_origin(m), e), (_origin(m), e)
+        assert _same_point(_origin(m), e), (_origin(m), e)
     # ...and the flat controls stay at rest: the gizmos get left behind.
     for m, e in zip(w["controls"], CONTROL_WORLDS):
-        assert _close_vec(_origin(m), e), (_origin(m), e)
+        assert _same_point(_origin(m), e), (_origin(m), e)
 
     # -- 2. parentRelative: the root's 90 about Z carries the child controls
     p = _build("parentRelative", SCENARIOS["root_rz90"])
     for i, (m, e) in enumerate(zip(p["controls"], expect)):
-        assert _close_vec(_origin(m), e), (i, _origin(m), e)
+        assert _same_point(_origin(m), e), (i, _origin(m), e)
         if i > 0:
             assert not _close_vec(_origin(m), CONTROL_WORLDS[i], 1e-3), \
                 "child control %d did not move" % i
     for m, e in zip(p["joints"], expect):
-        assert _close_vec(_origin(m), e), (_origin(m), e)
+        assert _same_point(_origin(m), e), (_origin(m), e)
 
     # -- 3. A child's own avar applies once: rz 90 on C1 (at (10,0,0))
     # swings J2 to (10,10,0) and J3 to (8,15,1), and C2/C3 travel with C1.
@@ -204,12 +214,12 @@ def main():
     expect = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (8, 15, 1)]
     p = _build("parentRelative", SCENARIOS["child_rz90"])
     for m, e in zip(p["joints"], expect):
-        assert _close_vec(_origin(m), e), (_origin(m), e)
+        assert _same_point(_origin(m), e), (_origin(m), e)
     for m, e in zip(p["controls"], expect):
-        assert _close_vec(_origin(m), e), (_origin(m), e)
+        assert _same_point(_origin(m), e), (_origin(m), e)
     w = _build("world", SCENARIOS["child_rz90"])
     for m, e in zip(w["joints"], expect):
-        assert _close_vec(_origin(m), e), (_origin(m), e)
+        assert _same_point(_origin(m), e), (_origin(m), e)
 
     print("OK: FK chain controlSpace end to end from Python")
 

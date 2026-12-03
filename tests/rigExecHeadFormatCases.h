@@ -142,10 +142,12 @@ _HeadComposeFile()
     meta.needFinal = {0, 1};
     meta.needBase = {0, 0};
     auto &constants = *f.constants;
-    const auto matrix = *f.values[1].matrix;
+    RigExecWireAffine34f identity{};
+    for (size_t i = 0; i < 3; ++i)
+        identity[i * 3 + i] = 1;
     constants.restM = constants.selfD = constants.parentDinv =
         constants.restRoundTrip = constants.defaultRoundTrip =
-            constants.posedAuthoredM = {matrix, matrix};
+            constants.posedAuthoredM = {identity, identity};
     constants.restPts.resize(2);
     constants.restFrames.resize(2);
     constants.rotOrder = {4, 4};

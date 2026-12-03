@@ -46,6 +46,17 @@ struct RigExecPointFrameArray {
     }
 };
 
+inline RigExecPointFrameArray
+RigExecToGf(const RrPointFrameArray &array)
+{
+    RigExecPointFrameArray out;
+    out.frames = RigExecToGf(array.frames);
+    out.rests.reserve(array.rests.size());
+    for (const std::array<RrVec3r, 4> &rest : array.rests)
+        out.rests.push_back(RigExecLandmarksToGf(rest));
+    return out;
+}
+
 struct RigExecWeightPacket {
     TfToken representation;     ///< constant, dense, or sparse
     TfToken rangePolicy;        ///< strict or clamp

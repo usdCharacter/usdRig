@@ -398,7 +398,7 @@ RigExecBakedBuildWeightFields(const RigExecRigEvaluator &evaluator,
     B.headOverrides.resize(B.headOverrideSlots.size());
     B.lastHeadOverrides.resize(B.headOverrideSlots.size());
     B.headOverrideMoved.resize(B.headOverrideSlots.size(), 0);
-    B.volumePlacementBase.assign(B.paths.size(), GfMatrix4d(1.0));
+    B.volumePlacementBase.assign(B.paths.size(), RrMat4r(1));
     for (size_t f = 0; f < B.weightFields.size(); ++f)
         if (B.weightFields[f].form != Field::Form::Revision)
             RigExecBakedAddWeightFieldSteps(&B, int(f), true);
@@ -820,9 +820,9 @@ RigExecBakedLookUpWeightField(const Baked &B, const eval::OpLookup &lookup,
             return FieldFail(error, record.name +
                                         ": no resolved placement for this "
                                         "volume weight");
-        ok = type.size == sizeof(GfMatrix4d) && type.triviallyCopyable;
+        ok = type.size == sizeof(RrMat4r) && type.triviallyCopyable;
         if (ok)
-            std::memcpy(out, placements[slot].data(), sizeof(GfMatrix4d));
+            std::memcpy(out, &placements[slot][0][0], sizeof(RrMat4r));
     } else if (lookup.read == uint8_t(R::TargetCount)) {
         size_t count = 0;
         if (!FieldCount(B, field, &count, error))

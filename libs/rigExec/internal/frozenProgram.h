@@ -27,7 +27,7 @@ struct RigExecFrozenAvarPatch {
         bool varying;
     };
     std::vector<Avar> avars;
-    std::vector<double> constants;
+    std::vector<RigExecReal> constants;
     std::vector<size_t> promoted;
     std::vector<uint64_t> editSerial;
     size_t varyingInputs = 0;

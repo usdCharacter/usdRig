@@ -18,6 +18,7 @@
 #include "rigExecOps/weight/weightOps.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/affineFrameKernel.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/tf/token.h"
@@ -1101,7 +1102,7 @@ RigExecBakedLookUpPoseVersion(const RigExecBakedProgramImpl &B,
                               const RigExecTypeDesc &type, void *out,
                               std::string *error)
 {
-    const std::vector<RigExecPointFrame> &frames = lookup.part ? B.base : B.fin;
+    const std::vector<RrPointFrame> &frames = lookup.part ? B.base : B.fin;
     if (type.size != sizeof(rigExecRig::PointFrame) ||
         lookup.object >= frames.size()) {
         if (error)
@@ -1109,11 +1110,11 @@ RigExecBakedLookUpPoseVersion(const RigExecBakedProgramImpl &B,
                      " is no pose frame of the program";
         return false;
     }
-    const RigExecPointFrame &frame = frames[lookup.object];
+    const RrPointFrame &frame = frames[lookup.object];
     auto &value = *static_cast<rigExecRig::PointFrame *>(out);
     for (size_t i = 0; i < 4; ++i)
-        value.points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        value.points[i] =
+            RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     value.flags = frame.flags;
     return true;
 }
@@ -1125,7 +1126,7 @@ RigExecBakedStoreVolumePlacement(RigExecBakedProgramImpl &B,
 {
     const bool base =
         output.target == uint8_t(eval::OpOutputTarget::VolumePlacementBase);
-    std::vector<GfMatrix4d> &placements =
+    std::vector<RrMat4r> &placements =
         base ? B.volumePlacementBase : B.volumePlacement;
     if (output.object >= placements.size()) {
         if (error)
@@ -1133,7 +1134,7 @@ RigExecBakedStoreVolumePlacement(RigExecBakedProgramImpl &B,
                 "slot " + std::to_string(output.object) + " places no volume";
         return false;
     }
-    std::memcpy(placements[output.object].data(), value, sizeof(GfMatrix4d));
+    std::memcpy(placements[output.object].data(), value, sizeof(RrMat4r));
     return true;
 }
 

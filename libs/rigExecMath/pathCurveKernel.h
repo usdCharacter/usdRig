@@ -26,6 +26,9 @@
 #ifndef RIGEXEC_MATH_PATH_CURVE_KERNEL_H
 #define RIGEXEC_MATH_PATH_CURVE_KERNEL_H
 
+#include "rigExecMath/epsilons.h"
+#include "rigExecMath/real.h"
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -79,12 +82,14 @@ struct RigExecPathSettings {
 
 namespace pathKernelDetail {
 
-constexpr double kGaussNodes[4] = {0.1834346424956498, 0.5255324099163290,
-                                   0.7966664774136267, 0.9602898564975363};
-constexpr double kGaussWeights[4] = {0.3626837833783620, 0.3137066458778873,
-                                     0.2223810344533745, 0.1012285362903763};
+constexpr RigExecReal kGaussNodes[4] = {
+    RigExecReal(0.1834346424956498), RigExecReal(0.5255324099163290),
+    RigExecReal(0.7966664774136267), RigExecReal(0.9602898564975363)};
+constexpr RigExecReal kGaussWeights[4] = {
+    RigExecReal(0.3626837833783620), RigExecReal(0.3137066458778873),
+    RigExecReal(0.2223810344533745), RigExecReal(0.1012285362903763)};
 constexpr int kSubIntervals = 4;
-constexpr double kPi = 3.14159265358979323846;
+constexpr RigExecReal kPi = RigExecReal(3.14159265358979323846);
 
 inline bool
 UsesPhantoms(const RigExecPathCurve &c)
@@ -95,21 +100,21 @@ UsesPhantoms(const RigExecPathCurve &c)
 
 // Control point i of the (phantom-extended) control list.
 inline void
-Control(const RigExecPathCurve &c, long i, double out[3])
+Control(const RigExecPathCurve &c, long i, RigExecReal out[3])
 {
     const long n = long(c.pointCount);
     if (UsesPhantoms(c)) {
         // Extended list: [2P0-P1, P0 .. Pn-1, 2Pn-1-Pn-2].
         if (i == 0) {
             for (int k = 0; k < 3; ++k) {
-                out[k] = 2.0 * c.points[k] - c.points[3 + k];
+                out[k] = RigExecReal(2.0) * c.points[k] - c.points[3 + k];
             }
             return;
         }
         if (i == n + 1) {
             for (int k = 0; k < 3; ++k) {
-                out[k] =
-                    2.0 * c.points[3 * (n - 1) + k] - c.points[3 * (n - 2) + k];
+                out[k] = RigExecReal(2.0) * c.points[3 * (n - 1) + k] -
+                         c.points[3 * (n - 2) + k];
             }
             return;
         }
@@ -141,10 +146,11 @@ SegmentCount(const RigExecPathCurve &c)
 
 // Position (and derivative in t) of segment s at t in [0, 1].
 inline void
-Evaluate(const RigExecPathCurve &c, long s, double t, double p[3], double d[3])
+Evaluate(const RigExecPathCurve &c, long s, RigExecReal t, RigExecReal p[3],
+         RigExecReal d[3])
 {
     if (c.basis == RigExecPathBasis::Linear) {
-        double a[3], b[3];
+        RigExecReal a[3], b[3];
         Control(c, s, a);
         Control(c, s + 1, b);
         for (int k = 0; k < 3; ++k) {
@@ -154,42 +160,55 @@ Evaluate(const RigExecPathCurve &c, long s, double t, double p[3], double d[3])
         return;
     }
     const long first = c.basis == RigExecPathBasis::Bezier ? 3 * s : s;
-    double q[4][3];
+    RigExecReal q[4][3];
     for (int j = 0; j < 4; ++j) {
         Control(c, first + j, q[j]);
     }
-    const double t2 = t * t, t3 = t2 * t, u = 1.0 - t;
-    double w[4], dw[4];
+    const RigExecReal t2 = t * t, t3 = t2 * t, u = RigExecReal(1.0) - t;
+    RigExecReal w[4], dw[4];
     switch (c.basis) {
     case RigExecPathBasis::Bezier:
         w[0] = u * u * u;
-        w[1] = 3.0 * u * u * t;
-        w[2] = 3.0 * u * t2;
+        w[1] = RigExecReal(3.0) * u * u * t;
+        w[2] = RigExecReal(3.0) * u * t2;
         w[3] = t3;
-        dw[0] = -3.0 * u * u;
-        dw[1] = 3.0 * u * u - 6.0 * u * t;
-        dw[2] = 6.0 * u * t - 3.0 * t2;
-        dw[3] = 3.0 * t2;
+        dw[0] = -RigExecReal(3.0) * u * u;
+        dw[1] = RigExecReal(3.0) * u * u - RigExecReal(6.0) * u * t;
+        dw[2] = RigExecReal(6.0) * u * t - RigExecReal(3.0) * t2;
+        dw[3] = RigExecReal(3.0) * t2;
         break;
     case RigExecPathBasis::Bspline:
-        w[0] = u * u * u / 6.0;
-        w[1] = (3.0 * t3 - 6.0 * t2 + 4.0) / 6.0;
-        w[2] = (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) / 6.0;
-        w[3] = t3 / 6.0;
-        dw[0] = -u * u / 2.0;
-        dw[1] = (9.0 * t2 - 12.0 * t) / 6.0;
-        dw[2] = (-9.0 * t2 + 6.0 * t + 3.0) / 6.0;
-        dw[3] = t2 / 2.0;
+        w[0] = u * u * u / RigExecReal(6.0);
+        w[1] =
+            (RigExecReal(3.0) * t3 - RigExecReal(6.0) * t2 + RigExecReal(4.0)) /
+            RigExecReal(6.0);
+        w[2] = (-RigExecReal(3.0) * t3 + RigExecReal(3.0) * t2 +
+                RigExecReal(3.0) * t + RigExecReal(1.0)) /
+               RigExecReal(6.0);
+        w[3] = t3 / RigExecReal(6.0);
+        dw[0] = -u * u / RigExecReal(2.0);
+        dw[1] =
+            (RigExecReal(9.0) * t2 - RigExecReal(12.0) * t) / RigExecReal(6.0);
+        dw[2] =
+            (-RigExecReal(9.0) * t2 + RigExecReal(6.0) * t + RigExecReal(3.0)) /
+            RigExecReal(6.0);
+        dw[3] = t2 / RigExecReal(2.0);
         break;
     default: // CatmullRom
-        w[0] = 0.5 * (-t3 + 2.0 * t2 - t);
-        w[1] = 0.5 * (3.0 * t3 - 5.0 * t2 + 2.0);
-        w[2] = 0.5 * (-3.0 * t3 + 4.0 * t2 + t);
-        w[3] = 0.5 * (t3 - t2);
-        dw[0] = 0.5 * (-3.0 * t2 + 4.0 * t - 1.0);
-        dw[1] = 0.5 * (9.0 * t2 - 10.0 * t);
-        dw[2] = 0.5 * (-9.0 * t2 + 8.0 * t + 1.0);
-        dw[3] = 0.5 * (3.0 * t2 - 2.0 * t);
+        w[0] = RigExecReal(0.5) * (-t3 + RigExecReal(2.0) * t2 - t);
+        w[1] = RigExecReal(0.5) * (RigExecReal(3.0) * t3 -
+                                   RigExecReal(5.0) * t2 + RigExecReal(2.0));
+        w[2] = RigExecReal(0.5) *
+               (-RigExecReal(3.0) * t3 + RigExecReal(4.0) * t2 + t);
+        w[3] = RigExecReal(0.5) * (t3 - t2);
+        dw[0] = RigExecReal(0.5) * (-RigExecReal(3.0) * t2 +
+                                    RigExecReal(4.0) * t - RigExecReal(1.0));
+        dw[1] =
+            RigExecReal(0.5) * (RigExecReal(9.0) * t2 - RigExecReal(10.0) * t);
+        dw[2] = RigExecReal(0.5) * (-RigExecReal(9.0) * t2 +
+                                    RigExecReal(8.0) * t + RigExecReal(1.0));
+        dw[3] =
+            RigExecReal(0.5) * (RigExecReal(3.0) * t2 - RigExecReal(2.0) * t);
         break;
     }
     for (int k = 0; k < 3; ++k) {
@@ -200,36 +219,37 @@ Evaluate(const RigExecPathCurve &c, long s, double t, double p[3], double d[3])
     }
 }
 
-inline double
-Speed(const RigExecPathCurve &c, long s, double t)
+inline RigExecReal
+Speed(const RigExecPathCurve &c, long s, RigExecReal t)
 {
-    double p[3], d[3];
+    RigExecReal p[3], d[3];
     Evaluate(c, s, t, p, d);
-    return std::sqrt(d[0] * d[0] + (c.planar ? 0.0 : d[1] * d[1]) +
+    return std::sqrt(d[0] * d[0] + (c.planar ? RigExecReal(0.0) : d[1] * d[1]) +
                      d[2] * d[2]);
 }
 
 // Arc length of segment s over [a, b], one Gauss-Legendre panel.
-inline double
-Panel(const RigExecPathCurve &c, long s, double a, double b)
+inline RigExecScratch
+Panel(const RigExecPathCurve &c, long s, RigExecScratch a, RigExecScratch b)
 {
-    const double half = 0.5 * (b - a), mid = 0.5 * (a + b);
-    double sum = 0.0;
+    const RigExecScratch half = 0.5 * (b - a), mid = 0.5 * (a + b);
+    RigExecScratch sum = 0.0;
     for (int i = 0; i < 4; ++i) {
-        sum += kGaussWeights[i] * (Speed(c, s, mid - half * kGaussNodes[i]) +
-                                   Speed(c, s, mid + half * kGaussNodes[i]));
+        sum += kGaussWeights[i] *
+               (Speed(c, s, RigExecReal(mid - half * kGaussNodes[i])) +
+                Speed(c, s, RigExecReal(mid + half * kGaussNodes[i])));
     }
     return sum * half;
 }
 
 // Arc length of segment s over [0, t].
-inline double
-PartialLength(const RigExecPathCurve &c, long s, double t)
+inline RigExecScratch
+PartialLength(const RigExecPathCurve &c, long s, RigExecScratch t)
 {
-    double sum = 0.0;
+    RigExecScratch sum = 0.0;
     for (int i = 0; i < kSubIntervals; ++i) {
-        const double a = double(i) / kSubIntervals;
-        const double b = double(i + 1) / kSubIntervals;
+        const RigExecScratch a = RigExecScratch(i) / kSubIntervals;
+        const RigExecScratch b = RigExecScratch(i + 1) / kSubIntervals;
         if (t <= a) {
             break;
         }
@@ -240,8 +260,9 @@ PartialLength(const RigExecPathCurve &c, long s, double t)
 
 // The parameter of segment s at arc length `target` along it, given its
 // whole length.
-inline double
-ParameterAt(const RigExecPathCurve &c, long s, double target, double length)
+inline RigExecScratch
+ParameterAt(const RigExecPathCurve &c, long s, RigExecScratch target,
+            RigExecScratch length)
 {
     if (target <= 0.0 || length <= 0.0) {
         return 0.0;
@@ -249,10 +270,11 @@ ParameterAt(const RigExecPathCurve &c, long s, double target, double length)
     if (target >= length) {
         return 1.0;
     }
-    double lo = 0.0, hi = 1.0, t = target / length;
-    const double tolerance = 1e-12 * (length > 1.0 ? length : 1.0);
+    RigExecScratch lo = 0.0, hi = 1.0, t = target / length;
+    const RigExecScratch tolerance =
+        kRigExecRelativeLengthTolerance * (length > 1.0 ? length : 1.0);
     for (int i = 0; i < 32; ++i) {
-        const double f = PartialLength(c, s, t) - target;
+        const RigExecScratch f = PartialLength(c, s, t) - target;
         if (std::fabs(f) <= tolerance) {
             break;
         }
@@ -261,8 +283,8 @@ ParameterAt(const RigExecPathCurve &c, long s, double target, double length)
         } else {
             lo = t;
         }
-        const double speed = Speed(c, s, t);
-        double next = speed > 0.0 ? t - f / speed : 0.5 * (lo + hi);
+        const RigExecScratch speed = Speed(c, s, RigExecReal(t));
+        RigExecScratch next = speed > 0.0 ? t - f / speed : 0.5 * (lo + hi);
         if (!(next > lo && next < hi)) {
             next = 0.5 * (lo + hi);
         }
@@ -271,10 +293,10 @@ ParameterAt(const RigExecPathCurve &c, long s, double target, double length)
     return t;
 }
 
-inline double
-WrapDegrees(double h)
+inline RigExecReal
+WrapDegrees(RigExecReal h)
 {
-    h = std::fmod(h, 360.0);
+    h = std::fmod(h, RigExecReal(360.0));
     if (h <= -180.0) {
         h += 360.0;
     } else if (h > 180.0) {
@@ -302,14 +324,14 @@ RigExecPathCurveValid(const RigExecPathCurve &curve)
 }
 
 /// Total arc length of \p curve; 0 for an invalid curve.
-inline double
+inline RigExecScratch
 RigExecPathLength(const RigExecPathCurve &curve)
 {
     using namespace pathKernelDetail;
     if (!RigExecPathCurveValid(curve)) {
         return 0.0;
     }
-    double total = 0.0;
+    RigExecScratch total = 0.0;
     const long segments = SegmentCount(curve);
     for (long s = 0; s < segments; ++s) {
         total += PartialLength(curve, s, 1.0);
@@ -323,8 +345,8 @@ RigExecPathLength(const RigExecPathCurve &curve)
 /// along its segment's chord, then along earlier segments; a curve with
 /// none at all has heading 0. False for an invalid curve.
 inline bool
-RigExecSamplePath(const RigExecPathCurve &curve, double distance,
-                  double point[3], double *heading)
+RigExecSamplePath(const RigExecPathCurve &curve, RigExecReal distance,
+                  RigExecReal point[3], RigExecReal *heading)
 {
     using namespace pathKernelDetail;
     if (!RigExecPathCurveValid(curve)) {
@@ -332,32 +354,34 @@ RigExecSamplePath(const RigExecPathCurve &curve, double distance,
     }
     const long segments = SegmentCount(curve);
     long segment = segments - 1;
-    double t = 1.0;
-    double before = 0.0;
+    RigExecReal t = 1.0;
+    RigExecReal before = 0.0;
     if (!(distance > 0.0)) {
         segment = 0;
         t = 0.0;
     } else {
         for (long s = 0; s < segments; ++s) {
-            const double length = PartialLength(curve, s, 1.0);
+            const RigExecReal length =
+                RigExecReal(PartialLength(curve, s, RigExecReal(1.0)));
             if (distance <= before + length) {
                 segment = s;
-                t = ParameterAt(curve, s, distance - before, length);
+                t = RigExecReal(
+                    ParameterAt(curve, s, distance - before, length));
                 break;
             }
             before += length;
         }
     }
-    double d[3];
+    RigExecReal d[3];
     Evaluate(curve, segment, t, point, d);
-    const auto planar = [](const double v[3]) {
-        return v[0] * v[0] + v[2] * v[2] > 1e-24;
+    const auto planar = [](const RigExecReal v[3]) {
+        return v[0] * v[0] + v[2] * v[2] > kRigExecPlanarLengthSqEpsilon;
     };
     if (!planar(d)) {
         // The chord of this segment, then of each earlier one.
         bool found = false;
         for (long s = segment; s >= 0 && !found; --s) {
-            double a[3], b[3], unused[3];
+            RigExecReal a[3], b[3], unused[3];
             Evaluate(curve, s, 0.0, a, unused);
             Evaluate(curve, s, 1.0, b, unused);
             for (int k = 0; k < 3; ++k) {
@@ -370,7 +394,7 @@ RigExecSamplePath(const RigExecPathCurve &curve, double distance,
             d[2] = 1.0;
         }
     }
-    *heading = std::atan2(d[0], d[2]) * (180.0 / kPi);
+    *heading = RigExecScratchAtan2(d[0], d[2]) * (RigExecReal(180.0) / kPi);
     return true;
 }
 
@@ -393,23 +417,24 @@ RigExecEvaluatePathComponent(const RigExecPathCurve &curve,
         return false;
     }
     if (settings.component == RigExecPathComponent::End) {
-        *result = float(double(start) + RigExecPathLength(curve));
+        *result = float(RigExecReal(start) + RigExecPathLength(curve));
         return true;
     }
-    double point[3], tangentHeading = 0.0;
-    if (!RigExecSamplePath(curve, double(base) - double(start), point,
+    RigExecReal point[3], tangentHeading = 0.0;
+    if (!RigExecSamplePath(curve, RigExecReal(base) - RigExecReal(start), point,
                            &tangentHeading)) {
         return false;
     }
-    const double heading =
-        WrapDegrees(tangentHeading + double(settings.headingOffset));
+    const RigExecReal heading =
+        WrapDegrees(tangentHeading + RigExecReal(settings.headingOffset));
     if (settings.component == RigExecPathComponent::Heading) {
         *result = float(heading);
         return true;
     }
-    const double radians = heading * (kPi / 180.0);
-    const double c = std::cos(radians), s = std::sin(radians);
-    const double ox = settings.offsetX, oz = settings.offsetZ;
+    const RigExecReal radians = heading * (kPi / RigExecReal(180.0));
+    const RigExecReal c = RigExecScratchCos(radians),
+                      s = RigExecScratchSin(radians);
+    const RigExecReal ox = settings.offsetX, oz = settings.offsetZ;
     switch (settings.component) {
     case RigExecPathComponent::X:
         *result = float(point[0] + c * ox + s * oz);
@@ -434,10 +459,12 @@ RigExecQuantizeDown(float base, float start, float step)
         !std::isfinite(base)) {
         return base;
     }
-    const double b = base, s = start, h = step;
-    double k = std::floor((b - s) / h);
-    const auto boundary = [&](double i) { return double(float(s + i * h)); };
-    if (boundary(k + 1.0) <= b) {
+    const RigExecReal b = base, s = start, h = step;
+    RigExecReal k = std::floor((b - s) / h);
+    const auto boundary = [&](RigExecReal i) {
+        return RigExecReal(float(s + i * h));
+    };
+    if (boundary(k + RigExecReal(1.0)) <= b) {
         k += 1.0;
     } else if (boundary(k) > b) {
         k -= 1.0;

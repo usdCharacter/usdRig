@@ -266,8 +266,10 @@ ComposeInputs(const B &b, int slot)
     }
     // These are the effective bound inputs of the point-frame computation.
     // None is the point-frame output being checked.
-    Attr(in, path, SchemaAttrText::posedSpace, VtValue(b.posedAuthoredM[s]));
-    Attr(in, path, SchemaAttrText::posedDefaultSpace, VtValue(b.posedD[s]));
+    Attr(in, path, SchemaAttrText::posedSpace,
+         VtValue(RigExecToGf(b.posedAuthoredM[s])));
+    Attr(in, path, SchemaAttrText::posedDefaultSpace,
+         VtValue(RigExecToGf(b.posedD[s])));
     const int parent = b.parent[s];
     const auto &l = b.ladders[s];
     const auto rawParentDefault = RigExecBakedLeafRead(b, l.parentDefaultSpace);
@@ -275,14 +277,14 @@ ComposeInputs(const B &b, int slot)
         Authoritative(b, l.parentDefaultSpace, l.parentDefaultSpaceConnected) ||
                 rawParentDefault != GfMatrix4d(1.0)
             ? rawParentDefault
-        : parent >= 0 ? b.defaultRoundTrip[size_t(parent)]
+        : parent >= 0 ? RigExecToGf(b.defaultRoundTrip[size_t(parent)])
                       : GfMatrix4d(1.0);
     Attr(in, path, SchemaAttrText::parentDefaultSpace, VtValue(parentDefault));
     Attr(in, path, SchemaAttrText::parentSpace,
-         VtValue(b.parentSpaceAuthored[s] ? b.parentSpaceM[s]
-                 : parent >= 0            ? b.posedM[size_t(parent)]
-                                          : GfMatrix4d(1.0)));
-    const double *a = &b.avars[s * 11];
+         VtValue(RigExecToGf(b.parentSpaceAuthored[s] ? b.parentSpaceM[s]
+                             : parent >= 0            ? b.posedM[size_t(parent)]
+                                                      : RrMat4r(1))));
+    const RigExecReal *a = &b.avars[s * 11];
     const char *names[] = {SchemaAttrText::avarsTx,
                            SchemaAttrText::avarsTy,
                            SchemaAttrText::avarsTz,
@@ -319,7 +321,7 @@ ComposeInputs(const B &b, int slot)
                     bindings.end())
                 continue;
             Attr(in, property.GetPrimPath(), property.GetNameToken(),
-                 VtValue(b.posedAuthoredM[s]));
+                 VtValue(RigExecToGf(b.posedAuthoredM[s])));
             source = true;
         }
         if (!source)
@@ -344,7 +346,7 @@ RestInputs(const B &b, int slot)
     if (parent >= 0)
         Put(in, b.paths[size_t(parent)],
             SchemaComputationText::computeRestFrame,
-            VtValue(b.restFrames[size_t(parent)]));
+            VtValue(RigExecToGf(b.restFrames[size_t(parent)])));
     return in;
 }
 Input
@@ -360,25 +362,25 @@ LadderInputs(const B &b, int slot)
         RigExecBakedLeafRead(b, l.defaultSpace) != GfMatrix4d(1.0))
         RigExecExecCheckSetSkip(in, RigExecExecCheckSkip::NoEquivalent);
     Put(in, path, SchemaComputationText::computeRestFrame,
-        VtValue(b.restFrames[s]));
+        VtValue(RigExecToGf(b.restFrames[s])));
     const int parent = b.parent[s];
     if (parent >= 0)
         Put(in, b.paths[size_t(parent)],
             SchemaComputationText::computeRestFrame,
-            VtValue(b.restFrames[size_t(parent)]));
+            VtValue(RigExecToGf(b.restFrames[size_t(parent)])));
     const auto raw = RigExecBakedLeafRead(b, l.parentDefaultSpace);
     const auto *expression = l.spaceValues[4] >= 0
                                  ? b.providerValues.Read<GfMatrix4d>(
                                        RigExecValueId(l.spaceValues[4]))
                                  : nullptr;
-    const auto parentDefault = expression ? *expression
-                               : Authoritative(b, l.parentDefaultSpace,
-                                               l.parentDefaultSpaceConnected) ||
-                                       raw != GfMatrix4d(1.0)
-                                   ? raw
-                               : parent >= 0
-                                   ? b.defaultRoundTrip[size_t(parent)]
-                                   : GfMatrix4d(1.0);
+    const auto parentDefault =
+        expression ? *expression
+        : Authoritative(b, l.parentDefaultSpace,
+                        l.parentDefaultSpaceConnected) ||
+                raw != GfMatrix4d(1.0)
+            ? raw
+        : parent >= 0 ? RigExecToGf(b.defaultRoundTrip[size_t(parent)])
+                      : GfMatrix4d(1.0);
     Attr(in, path, SchemaAttrText::parentDefaultSpace, VtValue(parentDefault));
     const char *names[] = {
         SchemaAttrText::defaultTx, SchemaAttrText::defaultTy,
@@ -399,9 +401,9 @@ MatrixInputs(const B &b, int slot, uint32_t version, bool base)
     else if (!RigExecBakedUsable(frame) || !RigExecBakedUsable(b.restFrames[s]))
         RigExecExecCheckSetSkip(in, RigExecExecCheckSkip::Unusable);
     Put(in, b.paths[s], SchemaComputationText::computePointFrame,
-        VtValue(frame));
+        VtValue(RigExecToGf(frame)));
     Put(in, b.paths[s], SchemaComputationText::computeRestFrame,
-        VtValue(b.restFrames[s]));
+        VtValue(RigExecToGf(b.restFrames[s])));
     return in;
 }
 void
@@ -409,9 +411,9 @@ SolverFrame(Input &in, const B &b, int slot, uint32_t version)
 {
     if (slot >= 0) {
         Put(in, b.paths[size_t(slot)], SchemaComputationText::computePointFrame,
-            VtValue(b.fin[version]));
+            VtValue(RigExecToGf(b.fin[version])));
         Put(in, b.paths[size_t(slot)], SchemaComputationText::computeRestFrame,
-            VtValue(b.restFrames[size_t(slot)]));
+            VtValue(RigExecToGf(b.restFrames[size_t(slot)])));
     }
 }
 Input
@@ -428,7 +430,7 @@ SolveInputs(const B &b, int index)
             rest.flags |= RigExecPointFrameLiveRest;
         }
         Put(in, b.paths[slot], SchemaComputationText::computeRestFrame,
-            VtValue(rest));
+            VtValue(RigExecToGf(rest)));
     }
     if (s.type == SchemaTypeName::RigExecFkChain) {
         for (size_t i = 0; i < s.controls.size(); ++i)
@@ -475,11 +477,11 @@ SolveInputs(const B &b, int index)
         if (s.inA >= 0)
             Put(in, b.solvers[size_t(s.inA)].path,
                 SchemaComputationText::computePointFrameArray,
-                VtValue(b.aggregates[size_t(s.inA)]));
+                VtValue(RigExecToGf(b.aggregates[size_t(s.inA)])));
         if (s.inB >= 0)
             Put(in, b.solvers[size_t(s.inB)].path,
                 SchemaComputationText::computePointFrameArray,
-                VtValue(b.aggregates[size_t(s.inB)]));
+                VtValue(RigExecToGf(b.aggregates[size_t(s.inB)])));
         Leaf(in, b, path, SchemaAttrText::inputsWeight, s.blendWeight);
         TokenAttr(in, path, SchemaAttrText::rigExecScaleBlend,
                   s.scaleMode == RigExecScaleBlend::Log
@@ -597,22 +599,22 @@ ConstraintInputs(const B &b, int walk,
     const auto &commit = b.commits[size_t(walk)];
     Input in;
     Put(in, binding.target, SchemaComputationText::computePointFrame,
-        VtValue(b.fin[size_t(commit.targetRead)]));
+        VtValue(RigExecToGf(b.fin[size_t(commit.targetRead)])));
     const auto source =
         [&](const independentConstraintCheck::Source &input, int slot,
             uint32_t version,
             const std::vector<RigExecBakedCommit::AncestorRead> &ancestors) {
             if (slot >= 0)
                 Put(in, input.path, SchemaComputationText::computePointFrame,
-                    VtValue(b.fin[size_t(version)]));
+                    VtValue(RigExecToGf(b.fin[size_t(version)])));
             else
                 for (const auto &a : ancestors) {
                     Put(in, b.paths[size_t(a.slot)],
                         SchemaComputationText::computeBasePointFrame,
-                        VtValue(b.base[size_t(a.base)]));
+                        VtValue(RigExecToGf(b.base[size_t(a.base)])));
                     Put(in, b.paths[size_t(a.slot)],
                         SchemaComputationText::computePointFrame,
-                        VtValue(b.fin[size_t(a.fin)]));
+                        VtValue(RigExecToGf(b.fin[size_t(a.fin)])));
                 }
         };
     for (size_t k = 0; k < c.sources.size(); ++k)
@@ -623,9 +625,9 @@ ConstraintInputs(const B &b, int walk,
                commit.worldUpAncestors);
     if (c.spaceSlot >= 0) {
         Attr(in, binding.carry, SchemaAttrText::posedSpace,
-             VtValue(b.posedM[size_t(c.spaceSlot)]));
+             VtValue(RigExecToGf(b.posedM[size_t(c.spaceSlot)])));
         Attr(in, binding.carry, SchemaAttrText::posedDefaultSpace,
-             VtValue(b.defaultRoundTrip[size_t(c.spaceSlot)]));
+             VtValue(RigExecToGf(b.defaultRoundTrip[size_t(c.spaceSlot)])));
     }
     Leaf(in, b, c.path, SchemaAttrText::inputsEnabled, c.enabled);
     Leaf(in, b, c.path, SchemaAttrText::inputsDefaultWeight, c.defaultWeight);
@@ -665,10 +667,16 @@ ConstraintResult(const B &b, int walk, const RigExecPointFrame *candidate)
     const bool present = !commit.present.empty() && commit.present[0];
     const bool deltaPresent = geometry && b.deltaPresent[size_t(c.deltaBase)];
     VtValue result;
+    const RigExecPointFrame written =
+        geometry ? RigExecPointFrame()
+                 : RigExecToGf(b.fin[size_t(commit.slotWrites[0])]);
+    const GfMatrix4d delta =
+        deltaPresent ? RigExecToGf(b.deltaValues[size_t(c.deltaBase)])
+                     : GfMatrix4d(1.0);
     independentConstraintCheck::Encode(
         present, commit.abandoned, geometry, deltaPresent, candidate,
-        geometry ? nullptr : &b.fin[size_t(commit.slotWrites[0])],
-        deltaPresent ? &b.deltaValues[size_t(c.deltaBase)] : nullptr, &result);
+        geometry ? nullptr : &written, deltaPresent ? &delta : nullptr,
+        &result);
     return result;
 }
 
@@ -706,7 +714,8 @@ WeightInputs(const B &b, int index)
                w.type == SchemaTypeName::RigExecCurveWeight) {
         if (w.providerSlot >= 0)
             Put(in, path, SchemaComputationText::computePointFrame,
-                VtValue(b.base[b.baseLast[size_t(w.providerSlot)]]));
+                VtValue(
+                    RigExecToGf(b.base[b.baseLast[size_t(w.providerSlot)]])));
         RigExecFalloffLut lut;
         lut.samples = w.falloffCurve;
         if (w.falloffSamplesLeaf >= 0) {
@@ -938,7 +947,7 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                             SchemaComputationText::computePointFrame, s, false,
                             [s](const B &p) { return ComposeInputs(p, s); },
                             [s](const B &p) {
-                                return VtValue(p.base[size_t(s)]);
+                                return VtValue(RigExecToGf(p.base[size_t(s)]));
                             }))
                         return {};
                 } else if (step.kind == Kind::RestCompose) {
@@ -948,7 +957,8 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                             bakedStep.kind != RigExecBakedStepKind::OpNode,
                             [s](const B &p) { return RestInputs(p, s); },
                             [s](const B &p) {
-                                return VtValue(p.restFrames[size_t(s)]);
+                                return VtValue(
+                                    RigExecToGf(p.restFrames[size_t(s)]));
                             }))
                         return {};
                 } else {
@@ -958,7 +968,7 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                             bakedStep.kind != RigExecBakedStepKind::OpNode,
                             [s](const B &p) { return LadderInputs(p, s); },
                             [s](const B &p) {
-                                return VtValue(p.selfD[size_t(s)]);
+                                return VtValue(RigExecToGf(p.selfD[size_t(s)]));
                             }))
                         return {};
                 }
@@ -976,8 +986,9 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                                             !final);
                     },
                     [s, final](const B &p) {
-                        return VtValue(final ? p.finalMatrix[size_t(s)]
-                                             : p.baseMatrix[size_t(s)]);
+                        return VtValue(
+                            RigExecToGf(final ? p.finalMatrix[size_t(s)]
+                                              : p.baseMatrix[size_t(s)]));
                     }))
                 return {};
         } else if (step.kind == Kind::FrameMatrix) {
@@ -991,7 +1002,7 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                                             false);
                     },
                     [r](const B &p) {
-                        return VtValue(p.frameMatrix[size_t(r)]);
+                        return VtValue(RigExecToGf(p.frameMatrix[size_t(r)]));
                     }))
                 return {};
         } else if (step.kind == Kind::Solve) {
@@ -1032,7 +1043,7 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                         return in;
                     },
                     [s](const B &p) {
-                        return VtValue(p.aggregates[size_t(s)]);
+                        return VtValue(RigExecToGf(p.aggregates[size_t(s)]));
                     },
                     {},
                     [s, elementsPath, weightsPath,
@@ -1164,8 +1175,9 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                         return input;
                     },
                     [s, base](const B &p) {
-                        return VtValue(base ? p.volumePlacementBase[size_t(s)]
-                                            : p.volumePlacement[size_t(s)]);
+                        return VtValue(
+                            RigExecToGf(base ? p.volumePlacementBase[size_t(s)]
+                                             : p.volumePlacement[size_t(s)]));
                     },
                     [](const VtValue &value, VtValue *out) {
                         if (!value.IsHolding<RigExecPointFrame>())
@@ -1355,11 +1367,11 @@ RigExecBakedExecCheckRows::Judged(UsdTimeCode time) const
 }
 
 std::string
-RigExecBakedExecCheckRows::GoldenVisit(size_t ordinal, UsdTimeCode time,
+RigExecBakedExecCheckRows::GoldenVisit(size_t ordinal, RigExecTicks time,
                                        const std::vector<char> &judged) const
 {
-    std::string text = "visit \"frame\" " + std::to_string(ordinal) +
-                       " time=" + RigExecGoldenDouble(time.GetValue()) + "\n";
+    std::string text = "visit \"frame\" " + std::to_string(ordinal) + " time=" +
+                       RigExecGoldenDouble(RigExecTicksToTimeCode(time)) + "\n";
     for (size_t row = 0; row < _inputs.size() && row < judged.size(); ++row) {
         if (!judged[row])
             continue;

@@ -261,7 +261,7 @@ RigExecImagingBridge::AppendAuthoredGuides(UsdTimeCode time,
                                 _evaluator->GetCompiledRigSignature(),
                                 _evaluator->GetMoverOrder(),
                                 _interactiveOverrides, _weightOverlay);
-    const RigExecPoseFrameReader reader(authored, time);
+    const RigExecPoseFrameReader reader(authored, RigExecTicksOf(time));
     _guides->_FillGuides(call, reader, snapshot);
     _guides->_FillControlGuides(call, reader, snapshot);
     _guides->_FillVolumeGuides(call, reader, snapshot);

@@ -1,3 +1,4 @@
+#include "rigExecMath/realMath.h"
 #include "runtimePoseProjection.h"
 #include "rigExec/api/poseFrameReader.h"
 #include "rigExecSchema/schemaNames.h"
@@ -8,8 +9,9 @@
 
 namespace rigExec {
 namespace {
+template <class S>
 GfMatrix4d
-Matrix(const RrMat4d &source)
+Matrix(const RrMat4T<S> &source)
 {
     GfMatrix4d result(0.0);
     for (int row = 0; row < 4; ++row)
@@ -20,12 +22,7 @@ Matrix(const RrMat4d &source)
 RigExecPointFrame
 Frame(const RrPointFrame &source)
 {
-    RigExecPointFrame result;
-    result.flags = source.flags;
-    for (size_t point = 0; point < 4; ++point)
-        for (size_t axis = 0; axis < 3; ++axis)
-            result.points[point][axis] = source.points[point][axis];
-    return result;
+    return RigExecToGf(source);
 }
 template <class Map, class Value>
 bool
@@ -45,28 +42,29 @@ RigExecProjectRuntimeFrame(const RigExecRuntimeReader &reader, UsdTimeCode time,
                            bool valid, std::string *error)
 {
     RigExecRigPose result;
-    result.time = time;
+    RigExecFrameDomains domains;
+    result.ticks = RigExecTicksOf(time);
     result.valid = valid;
     for (const auto &provider : reader.GetProviderFramePublications()) {
         if (provider.publicationRole & 1) {
-            if (!Add(&result.jointFramesBase, provider.path,
+            if (!Add(&domains.jointFramesBase, provider.path,
                      Frame(provider.base), error) ||
-                !Add(&result.jointFramesFinal, provider.path,
+                !Add(&domains.jointFramesFinal, provider.path,
                      Frame(provider.final), error))
                 return nullptr;
         }
         if (provider.publicationRole & 2)
-            if (!Add(&result.controlFrames, provider.path,
+            if (!Add(&domains.controlFrames, provider.path,
                      Frame(provider.final), error))
                 return nullptr;
     }
     for (const auto &joint : reader.GetJointMatrices())
-        if (!Add(&result.jointMatricesFinal, joint.path, Matrix(joint.matrix),
+        if (!Add(&domains.jointMatricesFinal, joint.path, Matrix(joint.matrix),
                  error))
             return nullptr;
     for (const auto &provider : reader.GetProviderXforms()) {
-        if (!Add(&result.providerXforms, provider.path, Matrix(provider.matrix),
-                 error) ||
+        if (!Add(&domains.providerXforms, provider.path,
+                 Matrix(provider.matrix), error) ||
             !Add(&result.providerBaseXforms, provider.path,
                  Matrix(provider.base), error))
             return nullptr;
@@ -76,7 +74,7 @@ RigExecProjectRuntimeFrame(const RigExecRuntimeReader &reader, UsdTimeCode time,
         frames.reserve(solver.frames.size());
         for (const auto &frame : solver.frames)
             frames.push_back(Frame(frame));
-        if (!Add(&result.solverFrames, solver.path, std::move(frames), error))
+        if (!Add(&domains.solverFrames, solver.path, std::move(frames), error))
             return nullptr;
     }
     for (const auto &property : reader.GetPropertyValues()) {
@@ -149,10 +147,13 @@ RigExecProjectRuntimeFrame(const RigExecRuntimeReader &reader, UsdTimeCode time,
             return nullptr;
     }
     for (const auto &field : reader.GetWeightFrames())
-        if (!Add(&result.weightFrames, field.path, Matrix(field.matrix), error))
+        if (!Add(&domains.weightFrames, field.path, Matrix(field.matrix),
+                 error))
             return nullptr;
     result.diagnostics = reader.GetDiagnostics();
     result.executedOpCount = size_t(reader.GetCounters().executedOpCount);
-    return RigExecShareFrame(std::move(result));
+    return std::make_shared<RigExecPoseFrameReader>(
+        std::make_shared<const RigExecRigPose>(std::move(result)),
+        std::make_shared<const RigExecFrameDomains>(std::move(domains)));
 }
 } // namespace rigExec

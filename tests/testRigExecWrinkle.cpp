@@ -190,7 +190,7 @@ CheckBinaryParity(RigExecRigEvaluator &evaluator, const UsdStageRefPtr &stage,
     RigExecTestPlayer player;
     if (!player.Open(result.bytes, stage, &error))
         throw std::runtime_error(error);
-    CHECK(player->GetBakeTime() == frames.front());
+    CHECK(RigExecTicksToTimeCode(player->GetBakeTime()) == frames.front());
     for (size_t index : PlaybackOrder(frames.size())) {
         CHECK(
             SameBits(Published(evaluator.Evaluate(UsdTimeCode(frames[index]))),

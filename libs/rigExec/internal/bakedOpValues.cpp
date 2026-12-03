@@ -69,7 +69,13 @@ constexpr bool kBitwiseElement =
     std::is_same_v<T, double> || std::is_same_v<T, float> ||
     std::is_same_v<T, int> || std::is_same_v<T, GfVec2f> ||
     std::is_same_v<T, GfVec3f> || std::is_same_v<T, GfVec3d> ||
-    std::is_same_v<T, GfVec3i> || std::is_same_v<T, GfMatrix4d>;
+    std::is_same_v<T, GfVec3i> || std::is_same_v<T, GfMatrix4d> ||
+    std::is_same_v<T, RrVec3r> || std::is_same_v<T, RrMat4r>;
+static_assert(sizeof(RrVec3r) == 3 * sizeof(RigExecReal) &&
+                  sizeof(RrMat4r) == 16 * sizeof(RigExecReal) &&
+                  std::is_trivially_copyable_v<RrVec3r> &&
+                  std::is_trivially_copyable_v<RrMat4r>,
+              "Real key elements are padding-free");
 static_assert(sizeof(GfVec2f) == 2 * sizeof(float) &&
                   sizeof(GfVec3f) == 3 * sizeof(float) &&
                   sizeof(GfVec3d) == 3 * sizeof(double) &&
@@ -176,6 +182,18 @@ void
 Put(std::string *out, const GfMatrix4d &v)
 {
     out->append(reinterpret_cast<const char *>(v.data()), sizeof(double) * 16);
+}
+void
+Put(std::string *out, const RrVec3r &v)
+{
+    out->append(reinterpret_cast<const char *>(v.data()),
+                sizeof(RigExecReal) * 3);
+}
+template <class S>
+void
+Put(std::string *out, const RrMat4T<S> &v)
+{
+    out->append(reinterpret_cast<const char *>(&v[0][0]), sizeof(S) * 16);
 }
 static_assert(sizeof(GfVec2f) == sizeof(float) * 2 &&
                   sizeof(GfVec3f) == sizeof(float) * 3 &&
@@ -383,6 +401,13 @@ Put(std::string *out, const RigExecPointFrame &v)
     for (const auto &point : v.points)
         Put(out, point);
 }
+void
+Put(std::string *out, const RrPointFrame &v)
+{
+    Put(out, v.flags);
+    for (const auto &point : v.points)
+        Put(out, point);
+}
 template <class ArrayT>
 void
 Array(std::string *out, const ArrayT &values)
@@ -397,6 +422,15 @@ Array(std::string *out, const ArrayT &values)
 }
 void
 Put(std::string *out, const RigExecPointFrameArray &v)
+{
+    Array(out, v.frames);
+    Put(out, uint64_t(v.rests.size()));
+    for (const auto &rest : v.rests)
+        for (const auto &point : rest)
+            Put(out, point);
+}
+void
+Put(std::string *out, const RrPointFrameArray &v)
 {
     Array(out, v.frames);
     Put(out, uint64_t(v.rests.size()));
@@ -1144,6 +1178,13 @@ namespace {
 using SmallKey = RigExecOpSmallKey<192>;
 // Put's bytes for a frame: its flags, then each point's three doubles.
 void
+PutSmall(SmallKey *out, const RrPointFrame &v)
+{
+    out->Append(v.flags);
+    for (const auto &point : v.points)
+        out->Append(point);
+}
+void
 PutSmall(SmallKey *out, const RigExecPointFrame &v)
 {
     out->Append(v.flags);
@@ -1164,7 +1205,7 @@ RigExecBakedPublishSmallValue(const RigExecBakedProgramImpl &B,
     SmallKey key;
     key.Append(uint8_t(1));
     key.Append(domain);
-    const auto matrix = [&](const std::vector<GfMatrix4d> &values) {
+    const auto matrix = [&](const std::vector<RrMat4r> &values) {
         if (slot >= values.size())
             return false;
         key.Append(values[slot]);
@@ -1246,7 +1287,7 @@ RigExecBakedPublishSmallValue(const RigExecBakedProgramImpl &B,
         keyed = std::visit(
             [&](const auto &x) {
                 using T = std::decay_t<decltype(x)>;
-                if constexpr (std::is_same_v<T, RigExecPointFrame>) {
+                if constexpr (std::is_same_v<T, RrPointFrame>) {
                     PutSmall(&key, x);
                     return true;
                 } else if constexpr (std::is_same_v<T, double> ||
@@ -1768,8 +1809,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                     for (size_t i = first; i < first + frames; ++i) {
                         state(input(i));
                         if (input(i) != RigExecNoProviderValue &&
-                            !B.providerValues.Read<RigExecPointFrame>(
-                                input(i))) {
+                            !B.providerValues.Read<RrPointFrame>(input(i))) {
                             unavailable = true;
                             break;
                         }
@@ -1976,7 +2016,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                 Put(out, id);
                 if (id < 0)
                     return;
-                RigExecPointFrame frame;
+                RrPointFrame frame;
                 bool ok = false;
                 if (!RigExecBakedNativeFrame(B, size_t(id), &frame, &ok)) {
                     invalid();
@@ -1995,7 +2035,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                 native(id);
             Put(out, constraint.deltaBase);
             if (constraint.deltaBase >= 0) {
-                GfMatrix4d matrix;
+                RrMat4r matrix;
                 bool ok = false;
                 if (!RigExecBakedDeltaBase(B, size_t(constraint.deltaBase),
                                            &matrix, &ok))

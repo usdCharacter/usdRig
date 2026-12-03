@@ -80,17 +80,4 @@ RigExecRunProperty(const RigExecVec3PropertyRecord &record, const GfVec3f &base,
     *result = RigExecApplyVec3fMath(base, params);
     return true;
 }
-bool
-RigExecRunProperty(const RigExecMatrixPropertyRecord &record,
-                   const GfMatrix4d &base, float envelope, GfMatrix4d *result)
-{
-    if (!result || !record.opValid)
-        return false;
-    for (size_t r = 0; r < 4; ++r)
-        for (size_t c = 0; c < 4; ++c)
-            if (!std::isfinite(record.value[r][c]))
-                return false;
-    return RigExecApplyMatrixMath(base, record.op, record.value, envelope,
-                                  result);
-}
 } // namespace rigExec

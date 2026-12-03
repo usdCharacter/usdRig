@@ -6,6 +6,7 @@
 /// rigExecMath/ikFkMatchKernel.h and spaceMatchKernel.h, and the space switch
 /// rigExecMath/poseArithmeticKernel.h.
 
+#include "rigExecMath/real.h"
 #include "rigExecOps/library.h"
 #include "rigExecStdTypes/stdTypes.h"
 
@@ -25,7 +26,7 @@ inline constexpr size_t kMatchChannelStride = 18;
 struct SpaceSwitchSetup {
     /// Per source: 0 all, 1 twist, 2 swing, 3 orient; empty for all.
     std::vector<int> filters;
-    rigExecStd::Vec3d twistAxis{1.0, 0.0, 0.0};
+    rigExecStd::Vec3r twistAxis{1.0, 0.0, 0.0};
     std::array<bool, 3> affectTranslation{{true, true, true}};
     std::array<bool, 3> affectRotation{{true, true, true}};
     std::array<bool, 3> affectScale{{true, true, true}};
@@ -48,10 +49,10 @@ struct IkFkMatchPayload {
     SpaceSwitchSetup poleSwitch;
     /// Per pole switch source: it rides the IK control.
     std::vector<uint8_t> poleSourceRides;
-    double ikValue = 1.0;
-    double scaleCalibration = 0.0;
-    double upperLengthOffset = 0.0;
-    double lowerLengthOffset = 0.0;
+    rigExec::RigExecReal ikValue = 1.0;
+    rigExec::RigExecReal scaleCalibration = 0.0;
+    rigExec::RigExecReal upperLengthOffset = 0.0;
+    rigExec::RigExecReal lowerLengthOffset = 0.0;
     bool stretchLimb = true;
 
     bool operator==(const IkFkMatchPayload &o) const
@@ -146,6 +147,23 @@ const rigExec::RigExecPortHandle &SpaceMatchSourceDefaults();
 const rigExec::RigExecPortHandle &SpaceMatchSourcePosed();
 const rigExec::RigExecPortHandle &SpaceMatchValues();
 const rigExec::RigExecPortHandle &SpaceMatchStatus();
+
+struct IkFkMatchPresentPayload {
+    std::vector<int32_t> controls;
+    std::vector<int32_t> riders;
+
+    bool operator==(const IkFkMatchPresentPayload &o) const
+    {
+        return controls == o.controls && riders == o.riders;
+    }
+};
+
+const rigExec::RigExecOpHandle &IkFkMatchPresent();
+
+const rigExec::RigExecPortHandle &IkFkMatchPresentEntering();
+const rigExec::RigExecPortHandle &IkFkMatchPresentShown();
+const rigExec::RigExecPortHandle &IkFkMatchPresentShownMask();
+const rigExec::RigExecPortHandle &IkFkMatchPresentPresented();
 
 } // namespace rigExecOps
 

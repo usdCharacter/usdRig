@@ -28,31 +28,56 @@ namespace {
 using D = RigExecFrameDomain;
 using T = eval::OpOutputTarget;
 
-struct Producer {
-    uint32_t output = kRigExecInvalidIndex;
-    uint32_t element = kRigExecInvalidIndex;
-    bool host = false;
+using Producers = std::vector<eval::OpFrameProducer>;
+
+struct BakedWrites {
+    const RigExecBakedProgramImpl &B;
+
+    const std::vector<uint32_t> *CommitWrites(uint32_t commit, uint8_t target,
+                                              bool *base) const
+    {
+        return commit < B.commits.size()
+                   ? RigExecBakedCommitWrites(B.commits[commit], target, base)
+                   : nullptr;
+    }
+    bool RefreshWrite(uint32_t refresh, bool base, uint32_t *version) const
+    {
+        if (refresh >= B.providerRefreshes.size())
+            return false;
+        const auto &r = B.providerRefreshes[refresh];
+        *version = base ? r.baseWrite : r.finWrite;
+        return true;
+    }
+    size_t RefreshCarryCount(uint32_t refresh) const
+    {
+        return refresh < B.providerRefreshes.size()
+                   ? B.providerRefreshes[refresh].carries.size()
+                   : 0;
+    }
+    bool RefreshCarryWrite(uint32_t refresh, uint32_t k, bool base,
+                           uint32_t *version) const
+    {
+        const auto &carry = B.providerRefreshes[refresh].carries[k];
+        *version = base ? carry.baseWrite : carry.finWrite;
+        return true;
+    }
 };
 
-void
-Claim(std::vector<Producer> *producers, size_t version, uint32_t output,
-      uint32_t element)
-{
-    if (version >= producers->size())
-        return;
-    Producer &p = (*producers)[version];
-    if (p.output != kRigExecInvalidIndex)
-        p.host = true;
-    p.output = output;
-    p.element = element;
-}
+struct OutputIndex {
+    std::vector<uint32_t> outputOf;
+    const RigExecProgram *program = nullptr;
 
-void
-Hold(std::vector<Producer> *producers, size_t version)
-{
-    if (version < producers->size())
-        (*producers)[version].host = true;
-}
+    uint32_t Of(const eval::OpFrameProducer &p) const
+    {
+        if (!program || !p.FromOp() || p.node >= program->nodes.size())
+            return kRigExecInvalidIndex;
+        const RigExecProgramNode &node = program->nodes[p.node];
+        if (p.port >= node.portCount)
+            return kRigExecInvalidIndex;
+        const uint32_t slot = program->portSlots[node.firstPort + p.port];
+        return slot < outputOf.size() ? outputOf[slot] : kRigExecInvalidIndex;
+    }
+};
 
 RigExecBakedPublishedKey
 HostKey(const SdfPath &path)
@@ -63,13 +88,16 @@ HostKey(const SdfPath &path)
 }
 
 RigExecBakedPublishedKey
-VersionKey(const SdfPath &path, const std::vector<Producer> &producers,
-           size_t version)
+VersionKey(const SdfPath &path, const OutputIndex &outputs,
+           const Producers &producers, size_t version)
 {
     RigExecBakedPublishedKey key = HostKey(path);
-    if (version < producers.size() && !producers[version].host) {
-        key.output = producers[version].output;
-        key.element = producers[version].element;
+    if (version < producers.size()) {
+        const uint32_t output = outputs.Of(producers[version]);
+        if (output != kRigExecInvalidIndex) {
+            key.output = output;
+            key.element = producers[version].element;
+        }
     }
     return key;
 }
@@ -95,89 +123,6 @@ Settle(std::vector<RigExecBakedPublishedKey> *keys)
         ++kept;
     }
     keys->resize(kept);
-}
-
-void
-ClaimOutputs(const RigExecBakedProgramImpl &B, std::vector<Producer> *fin,
-             std::vector<Producer> *base, std::vector<Producer> *solvers,
-             std::vector<Producer> *placements,
-             std::vector<Producer> *finalMatrices)
-{
-    if (!B.opProgram || !B.opProgram->layout.program)
-        return;
-    const eval::OpStepLayout &layout = B.opProgram->layout;
-    const RigExecProgram &program = *layout.program;
-    std::vector<uint32_t> outputOf(program.slots.size(), kRigExecInvalidIndex);
-    for (uint32_t i = 0; i < program.outputSlots.size(); ++i)
-        if (program.outputSlots[i] < outputOf.size())
-            outputOf[program.outputSlots[i]] = i;
-    for (const eval::OpHostOutput &h : layout.hostOutputs) {
-        if (h.node >= program.nodes.size())
-            continue;
-        const RigExecProgramNode &node = program.nodes[h.node];
-        if (h.port >= node.portCount)
-            continue;
-        const uint32_t slot = program.portSlots[node.firstPort + h.port];
-        if (slot >= outputOf.size() || outputOf[slot] == kRigExecInvalidIndex)
-            continue;
-        const uint32_t output = outputOf[slot];
-        switch (T(h.target)) {
-        case T::ComposeBase:
-            Claim(fin, h.object, output, kRigExecInvalidIndex);
-            Claim(base, h.object, output, kRigExecInvalidIndex);
-            break;
-        case T::CommitSlots:
-        case T::CommitDescendants:
-        case T::CommitBaseSlots:
-        case T::CommitBaseDescendants: {
-            if (h.object >= B.commits.size())
-                break;
-            bool isBase = false;
-            const std::vector<uint32_t> *versions = RigExecBakedCommitWrites(
-                B.commits[h.object], h.target, &isBase);
-            if (!versions)
-                break;
-            for (uint32_t i = 0; i < versions->size(); ++i)
-                Claim(isBase ? base : fin, (*versions)[i], output, i);
-            break;
-        }
-        case T::RefreshBase:
-        case T::RefreshFinal: {
-            if (h.object >= B.providerRefreshes.size())
-                break;
-            const auto &refresh = B.providerRefreshes[h.object];
-            if (T(h.target) == T::RefreshBase)
-                Claim(base, refresh.baseWrite, output, kRigExecInvalidIndex);
-            else
-                Claim(fin, refresh.finWrite, output, kRigExecInvalidIndex);
-            break;
-        }
-        case T::SolverFrames:
-            Claim(solvers, h.object, output, kRigExecInvalidIndex);
-            break;
-        case T::VolumePlacement:
-            Claim(placements, h.object, output, kRigExecInvalidIndex);
-            break;
-        case T::ProviderFinalMatrix:
-            Claim(finalMatrices, h.object, output, kRigExecInvalidIndex);
-            break;
-        case T::RefreshCarryBase:
-        case T::RefreshCarryFinal: {
-            if (h.object >= B.providerRefreshes.size())
-                break;
-            const auto &carries = B.providerRefreshes[h.object].carries;
-            for (uint32_t k = 0; k < carries.size(); ++k) {
-                if (T(h.target) == T::RefreshCarryBase)
-                    Claim(base, carries[k].baseWrite, output, k);
-                else
-                    Claim(fin, carries[k].finWrite, output, k);
-            }
-            break;
-        }
-        default:
-            break;
-        }
-    }
 }
 
 void
@@ -314,42 +259,55 @@ std::shared_ptr<const RigExecBakedKeyTable>
 RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
 {
     auto table = std::make_shared<RigExecBakedKeyTable>();
-    std::vector<Producer> fin(B.fin.size()), base(B.base.size()),
-        solverProducers(B.solvers.size()), placements(B.paths.size()),
-        finalMatrices(B.finalMatrix.size());
-    ClaimOutputs(B, &fin, &base, &solverProducers, &placements, &finalMatrices);
+    OutputIndex outputs;
+    eval::OpFrameProducers producers;
+    if (B.opProgram && B.opProgram->layout.program) {
+        const eval::OpStepLayout &layout = B.opProgram->layout;
+        outputs.program = layout.program.get();
+        outputs.outputOf.assign(outputs.program->slots.size(),
+                                kRigExecInvalidIndex);
+        for (uint32_t i = 0; i < outputs.program->outputSlots.size(); ++i)
+            if (outputs.program->outputSlots[i] < outputs.outputOf.size())
+                outputs.outputOf[outputs.program->outputSlots[i]] = i;
+        producers = eval::ClaimFrameProducers(layout, B.fin.size(),
+                                              B.base.size(), B.solvers.size(),
+                                              B.paths.size(), BakedWrites{B});
+    } else {
+        producers.fin.resize(B.fin.size());
+        producers.base.resize(B.base.size());
+        producers.solvers.resize(B.solvers.size());
+        producers.placements.resize(B.paths.size());
+        producers.finalMatrices.resize(B.paths.size());
+        producers.presented.resize(B.paths.size());
+    }
+    Producers &fin = producers.fin, &base = producers.base,
+              &solverProducers = producers.solvers,
+              &placements = producers.placements,
+              &finalMatrices = producers.finalMatrices;
+    const Producers &presented = producers.presented;
     for (const int slot : B.xformSlots) {
-        Hold(&fin, size_t(slot));
-        Hold(&base, size_t(slot));
+        eval::HoldFrame(&fin, size_t(slot));
+        eval::HoldFrame(&base, size_t(slot));
     }
     for (const RigExecValueId id : B.opAdapter.excludedValues) {
         if (size_t(id) >= B.opAdapter.values.size())
             continue;
         const auto &value = B.opAdapter.values[size_t(id)];
         if (value.domain == uint32_t(RigExecBakedSlotDomain::PoseFin))
-            Hold(&fin, value.slot);
+            eval::HoldFrame(&fin, value.slot);
         else if (value.domain == uint32_t(RigExecBakedSlotDomain::PoseBase))
-            Hold(&base, value.slot);
+            eval::HoldFrame(&base, value.slot);
         else if (value.domain == uint32_t(RigExecBakedSlotDomain::Aggregate))
-            Hold(&solverProducers, value.slot);
+            eval::HoldFrame(&solverProducers, value.slot);
         else if (value.domain == uint32_t(RigExecBakedSlotDomain::WeightFrames))
-            Hold(&placements, value.slot);
+            eval::HoldFrame(&placements, value.slot);
         else if (value.domain == uint32_t(RigExecBakedSlotDomain::FinalMatrix))
-            Hold(&finalMatrices, value.slot);
+            eval::HoldFrame(&finalMatrices, value.slot);
     }
-    std::vector<char> presented(B.paths.size(), 0);
-    const auto present = [&](int slot) {
-        if (slot >= 0 && size_t(slot) < presented.size())
-            presented[size_t(slot)] = 1;
-    };
     auto &moved = table->domains[size_t(D::MovedProperty)];
     for (const auto &c : B.constraints) {
         if (!c.ikFkMatch || c.sources.size() != 10)
             continue;
-        for (size_t k = 5; k < 10; ++k)
-            present(c.sources[k]);
-        for (const auto &[slot, rides] : c.matchRiders)
-            present(slot);
         moved.push_back(
             HostKey(c.path.AppendProperty(_tokens->outputsIkValues)));
         moved.push_back(
@@ -384,7 +342,7 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
                        i < B.volumePlacement.size();
          ++i)
         if (B.placedVolumes[i]) {
-            placed.push_back(VersionKey(B.paths[i], placements, i));
+            placed.push_back(VersionKey(B.paths[i], outputs, placements, i));
             placedSlots.emplace_back(B.paths[i], uint32_t(i));
         }
 
@@ -398,9 +356,11 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         if (slot >= B.baseLast.size() || slot >= B.finLast.size())
             continue;
         jointBase.push_back(
-            VersionKey(B.jointPaths[k], base, B.baseLast[slot]));
-        jointFinal.push_back(VersionKey(B.jointPaths[k], fin, B.finLast[slot]));
-        jointMatrix.push_back(VersionKey(B.jointPaths[k], finalMatrices, slot));
+            VersionKey(B.jointPaths[k], outputs, base, B.baseLast[slot]));
+        jointFinal.push_back(
+            VersionKey(B.jointPaths[k], outputs, fin, B.finLast[slot]));
+        jointMatrix.push_back(
+            VersionKey(B.jointPaths[k], outputs, finalMatrices, slot));
         jointMatrixSlots.emplace_back(B.jointPaths[k], uint32_t(slot));
     }
     auto &controls = table->domains[size_t(D::ControlFrame)];
@@ -410,9 +370,10 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         if (slot >= B.finLast.size())
             continue;
         controls.push_back(
-            slot < presented.size() && presented[slot]
-                ? HostKey(B.controlPaths[k])
-                : VersionKey(B.controlPaths[k], fin, B.finLast[slot]));
+            slot < presented.size() &&
+                    outputs.Of(presented[slot]) != kRigExecInvalidIndex
+                ? VersionKey(B.controlPaths[k], outputs, presented, slot)
+                : VersionKey(B.controlPaths[k], outputs, fin, B.finLast[slot]));
     }
     auto &xforms = table->domains[size_t(D::ProviderTransform)];
     auto &xformBases = table->domains[size_t(D::ProviderBaseTransform)];
@@ -421,8 +382,8 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         const int slot = B.xformSlots[k];
         if (slot < 0 || size_t(slot) >= B.paths.size())
             continue;
-        xforms.push_back(
-            VersionKey(B.paths[size_t(slot)], finalMatrices, size_t(slot)));
+        xforms.push_back(VersionKey(B.paths[size_t(slot)], outputs,
+                                    finalMatrices, size_t(slot)));
         RigExecBakedPublishedKey seed = HostKey(B.paths[size_t(slot)]);
         if (B.opProgram && 2 * k + 1 < B.opProgram->xformInputs.size())
             seed.input = B.opProgram->xformInputs[2 * k + 1];
@@ -442,7 +403,7 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
             !alive[size_t(solver)])
             continue;
         RigExecBakedPublishedKey key =
-            VersionKey(path, solverProducers, size_t(solver));
+            VersionKey(path, outputs, solverProducers, size_t(solver));
         if (!key.HostValue())
             key.element = uint32_t(
                 RigExecBakedSolverLeadingFrames(B.solvers[size_t(solver)]));
@@ -532,6 +493,12 @@ RigExecServedFrames::Find(RigExecFrameDomain domain, const SdfPath &path,
 RigExecPointFrame
 RigExecServedFrames::PointFrame(RigExecFrameDomain domain, size_t index) const
 {
+    return RigExecToGf(_FrameAt(domain, index));
+}
+
+RrPointFrame
+RigExecServedFrames::_FrameAt(RigExecFrameDomain domain, size_t index) const
+{
     if (_detached)
         return _held[_table->heldStart[size_t(domain)] + index];
     const RigExecBakedPublishedKey &key = _table->Keys(domain)[index];
@@ -545,11 +512,10 @@ RigExecServedFrames::PointFrame(RigExecFrameDomain domain, size_t index) const
             : (*static_cast<
                   const rigExecStd::RigExecArray<rigExecRig::PointFrame> *>(
                   value))[key.element];
-    std::array<GfVec3d, 4> points;
-    for (size_t i = 0; i < 4; ++i)
-        points[i] =
-            GfVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
-    return BakedPoseMath::MakeFrame(points, frame.flags);
+    RrPointFrame out;
+    out.points = frame.points;
+    out.flags = frame.flags;
+    return out;
 }
 
 size_t
@@ -570,6 +536,12 @@ RigExecServedFrames::SolverFrameCount(size_t index) const
 RigExecPointFrame
 RigExecServedFrames::SolverFrame(size_t index, size_t frame) const
 {
+    return RigExecToGf(_SolverFrameAt(index, frame));
+}
+
+RrPointFrame
+RigExecServedFrames::_SolverFrameAt(size_t index, size_t frame) const
+{
     if (_detached)
         return _heldSolverFrames[_heldSolverStart[index] + frame];
     const RigExecBakedPublishedKey &key = _table->Keys(D::SolverFrames)[index];
@@ -579,10 +551,8 @@ RigExecServedFrames::SolverFrame(size_t index, size_t frame) const
     const auto &value =
         *static_cast<const rigExecRig::PointFrameArray *>(_view.DataAt(at));
     const rigExecRig::PointFrame &op = value.frames[key.element + frame];
-    RigExecPointFrame out;
-    for (size_t i = 0; i < 4; ++i)
-        out.points[i] =
-            GfVec3d(op.points[i][0], op.points[i][1], op.points[i][2]);
+    RrPointFrame out;
+    out.points = op.points;
     out.flags = op.flags;
     return out;
 }
@@ -590,10 +560,10 @@ RigExecServedFrames::SolverFrame(size_t index, size_t frame) const
 GfMatrix4d
 RigExecServedFrames::Matrix(RigExecFrameDomain domain, size_t index) const
 {
-    return _MatrixAt(domain, _KeyIndex(domain, index));
+    return RigExecToGf(_MatrixAt(domain, _KeyIndex(domain, index)));
 }
 
-GfMatrix4d
+RrMat4r
 RigExecServedFrames::_MatrixAt(RigExecFrameDomain domain, size_t index) const
 {
     if (_detached)
@@ -602,8 +572,8 @@ RigExecServedFrames::_MatrixAt(RigExecFrameDomain domain, size_t index) const
     const uint32_t at = _table->at[size_t(domain)][index];
     if (key.HostValue())
         return _hostMatrices[at];
-    GfMatrix4d matrix;
-    std::memcpy(matrix.data(), _view.DataAt(at), sizeof(GfMatrix4d));
+    RrMat4r matrix;
+    std::memcpy(matrix.data(), _view.DataAt(at), sizeof(RrMat4r));
     return matrix;
 }
 
@@ -631,7 +601,7 @@ RigExecServedFrames::Held() const
             if (MatrixDomain(domain))
                 held._heldMatrices.push_back(_MatrixAt(domain, i));
             else
-                held._held.push_back(PointFrame(domain, i));
+                held._held.push_back(_FrameAt(domain, i));
         }
     }
     held._solversOff = _solversOff;
@@ -644,7 +614,7 @@ RigExecServedFrames::Held() const
         held._heldSolverStart.push_back(0);
         for (size_t i = 0; i < solvers; ++i) {
             for (size_t k = 0, n = SolverFrameCount(i); k < n; ++k)
-                held._heldSolverFrames.push_back(SolverFrame(i, k));
+                held._heldSolverFrames.push_back(_SolverFrameAt(i, k));
             held._heldSolverStart.push_back(
                 uint32_t(held._heldSolverFrames.size()));
         }
@@ -685,8 +655,8 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
                                                 : B.finalMatrix[host.slot]);
             continue;
         }
-        RigExecPointFrame seed;
-        GfMatrix4d matrix;
+        RrPointFrame seed;
+        RrMat4r matrix;
         if (!RigExecBakedXformSeed(B, host.slot, &seed, &matrix)) {
             if (error)
                 *error = "xform slot " + std::to_string(host.slot) +
@@ -732,19 +702,6 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     served->_view = B.opState->run->ViewOutputs(
         table.servedOutputs.data(), table.servedOutputs.size(), error);
     return bool(served->_view);
-}
-
-RigExecPointFrame *
-RigExecServedAccess::Host(RigExecServedFrames &served,
-                          RigExecFrameDomain domain, const SdfPath &path)
-{
-    if (!served.Serves(domain))
-        return nullptr;
-    size_t index = 0;
-    if (!served.Find(domain, path, &index) ||
-        !served._table->Keys(domain)[index].HostValue())
-        return nullptr;
-    return &served._host[served._table->at[size_t(domain)][index]];
 }
 
 } // namespace rigExec

@@ -1,4 +1,5 @@
 #include "rigExecMath/propertyMath.h"
+#include "rigExecMath/realMath.h"
 
 namespace rigExec {
 

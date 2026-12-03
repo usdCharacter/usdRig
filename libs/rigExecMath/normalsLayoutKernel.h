@@ -3,6 +3,7 @@
 #define RIGEXEC_MATH_NORMALS_LAYOUT_KERNEL_H
 
 #include "rangeRunner.h"
+#include "rigExecMath/epsilons.h"
 
 #include <cmath>
 #include <cstddef>
@@ -151,7 +152,7 @@ ComputeVertexNormals(const Point *points, size_t pointsSize,
                                     (p[0] - q[0]) * (p[1] + q[1]));
             }
             const float faceLength = faceNormal.GetLength();
-            if (faceLength < 1e-20f) {
+            if (faceLength < kRigExecFloatNormalLengthEpsilon) {
                 continue;
             }
             faceNormal /= faceLength;
@@ -166,7 +167,8 @@ ComputeVertexNormals(const Point *points, size_t pointsSize,
                 const Point b = points[ring[(k + n - 1) % n]] - p;
                 const float la = a.GetLength(), lb = b.GetLength();
                 float weight = 1.0f;
-                if (la > 1e-20f && lb > 1e-20f) {
+                if (la > kRigExecFloatNormalLengthEpsilon &&
+                    lb > kRigExecFloatNormalLengthEpsilon) {
                     const Point ua = a / la, ub = b / lb;
                     weight = std::atan2((ua ^ ub).GetLength(), ua * ub);
                 }
@@ -193,7 +195,7 @@ ComputeVertexNormals(const Point *points, size_t pointsSize,
             }
             if (normalize) {
                 const float len = sum.GetLength();
-                if (len > 1e-12f) {
+                if (len > kRigExecFloatLengthEpsilon) {
                     sum /= len;
                 }
             }

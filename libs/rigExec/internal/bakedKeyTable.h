@@ -70,9 +70,6 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &program);
 struct RigExecServedAccess {
     static bool Serve(const RigExecBakedProgramImpl &program,
                       RigExecServedFrames *served, std::string *error);
-    static RigExecPointFrame *Host(RigExecServedFrames &served,
-                                   RigExecFrameDomain domain,
-                                   const SdfPath &path);
 };
 
 } // namespace rigExec

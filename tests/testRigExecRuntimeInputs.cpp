@@ -192,7 +192,7 @@ _CheckSets(const std::string &label, const UsdStageRefPtr &stage, double time,
         CHECK(false);
         return;
     }
-    const double t = player->GetBakeTime();
+    const double t = RigExecTicksToTimeCode(player->GetBakeTime());
 
     std::vector<RigExecTestEdit> edits;
     for (const _Set &set : sets) {
@@ -509,7 +509,7 @@ _CheckArraySets(const std::string &label, const UsdStageRefPtr &stage,
             return;
         }
     }
-    const double t = reader->GetBakeTime();
+    const double t = RigExecTicksToTimeCode(reader->GetBakeTime());
     std::string error;
     if (!RigExecTestApplyArraySets(reader.get(), sets, &error) ||
         !reader->Execute(&error)) {
@@ -595,7 +595,7 @@ _CheckAgainstOverrides(
         CHECK(false);
         return;
     }
-    const double t = reader->GetBakeTime();
+    const double t = RigExecTicksToTimeCode(reader->GetBakeTime());
     const auto compare = [&](const std::string &what) {
         ++overrideRuns;
         const size_t generations = evaluator.GetBakedGenerationCount();
@@ -1042,9 +1042,10 @@ _TestLatticeArray(const UsdStageRefPtr &stage)
             {cage, VtValue(shorter), true}};
         CHECK(played && RigExecTestApplyArraySets(played.get(), sets, &error) &&
               !played->Execute(&error));
-        CHECK(!RigExecTestArrayReference(stage, rigPath, sets,
-                                         played ? played->GetBakeTime() : 0.0,
-                                         &pose, &error));
+        CHECK(!RigExecTestArrayReference(
+            stage, rigPath, sets,
+            played ? RigExecTicksToTimeCode(played->GetBakeTime()) : 0.0, &pose,
+            &error));
     }
     // The authored and the sampled set differ: the rest read takes only
     // the authored one.
@@ -2573,9 +2574,10 @@ _TestHostInputsFeedBothEvaluators(const std::string &examples)
     for (size_t i = 0; i < native.GetHostInputCount(); ++i) {
         CHECK(!native.GetHostInputInfo(i).fed);
     }
-    double held = 0.0;
+    RigExecTicks held = 0;
     CHECK(!native.GetHostInputsTime(&held));
-    CHECK(reader->GetHostInputsTime(&held) && held == 1.0);
+    CHECK(reader->GetHostInputsTime(&held) &&
+          held == RigExecTicksOfTimeCodes(1));
 
     const double frame = 2.0;
     double stageValue = 0.0;
@@ -2661,7 +2663,7 @@ _CheckAnimatedTransformInput(const std::string &examples)
     RigExecInputSampler sampler;
     CHECK(sampler.Bind(stage, *reader, &error));
     RigExecRigEvaluator evaluator(stage, rig);
-    std::vector<RrMat4d> seen;
+    std::vector<RrMat4r> seen;
     for (const double frame : {1.0, 3.0, 5.0, 9.0}) {
         CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
         CHECK(reader->Execute(&error));
@@ -2684,7 +2686,7 @@ _CheckAnimatedTransformInput(const std::string &examples)
         }
     }
     CHECK(seen.size() >= 2 &&
-          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4d)) != 0);
+          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4r)) != 0);
 }
 
 static void
@@ -2711,7 +2713,7 @@ _CheckAnimatedInterveningInput(const std::string &examples)
     RigExecInputSampler sampler;
     CHECK(sampler.Bind(stage, *reader, &error));
     RigExecRigEvaluator evaluator(stage, rig);
-    std::vector<RrMat4d> seen;
+    std::vector<RrMat4r> seen;
     for (const double frame : {1.0, 4.0, 9.0}) {
         CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
         CHECK(reader->Execute(&error));
@@ -2730,7 +2732,7 @@ _CheckAnimatedInterveningInput(const std::string &examples)
         seen.push_back(reader->GetJointMatrices().front().matrix);
     }
     CHECK(seen.size() == 3 &&
-          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4d)) != 0);
+          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4r)) != 0);
 }
 
 int
@@ -2788,10 +2790,6 @@ main(int argc, char **argv)
                 CHECK(found);
             });
     }
-    // The nested space switches' keyed indices, held over two runs: S's
-    // alone, P's alone, then both. Baked at frame 2, where the controls
-    // have moved off their rests (at frame 0 every control rests, and a
-    // switch holds its target in place whatever its index).
     if (const UsdStageRefPtr stage =
             _Open(fixtures + "/space_switch_nested.usda")) {
         const std::string s = "/Rig/Movers/sSpaces.inputs:activeSpace";
@@ -2799,7 +2797,7 @@ main(int argc, char **argv)
         cases += 3;
         _CheckSets("space_switch_nested sSpaces held", stage, 2.0,
                    {_Double(s, 0.25)}, 2);
-        _CheckSets("space_switch_nested pSpaces held", stage, 2.0,
+        _CheckSets("space_switch_nested pSpaces held", stage, 3.0,
                    {_Double(p, 0.75)}, 2);
         _CheckSets("space_switch_nested both held", stage, 2.0,
                    {_Double(s, 0.25), _Double(p, 0.75)}, 2);

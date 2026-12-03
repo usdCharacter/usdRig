@@ -14,6 +14,7 @@
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/profiler.h"
+#include "rigExec/api/usdTicks.h"
 
 #include "pxr/usd/usd/timeCode.h"
 
@@ -552,8 +553,8 @@ RigExecImagingRegistry::BuildWarmWork(const SdfPath &rig, UsdTimeCode time,
     auto retained =
         std::make_shared<RigExecRetainedFrameState>(std::move(retainedState));
     const size_t retainedBytes = retained->RetainedBytes();
-    RigExecEntryProvenance provenance =
-        RigExecFullEvalProvenance(RigExecProgramView(program), time);
+    RigExecEntryProvenance provenance = RigExecFullEvalProvenance(
+        RigExecProgramView(program), RigExecTicksOf(time));
     provenance.unfoldedControlDigest = unfoldedDigest;
     warmPhase("Warm.Provenance");
     // The retained state holds its own copy, so the job takes the sampled

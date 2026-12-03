@@ -16,6 +16,7 @@
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/gf/rotation.h"
 #include "pxr/usd/sdf/layer.h"
+#include "rigExecTestTol.h"
 
 #include <cmath>
 #include <cstdio>
@@ -484,16 +485,18 @@ IndependentAngle()
     for (int frame = 1; frame <= 4; ++frame) {
         const RigExecRigPose pose = At(rig, frame);
         const Frame2 q = FrameOf(pose, "Q"), f = FrameOf(pose, "F");
-        Near(Wrap(f.Angle()), expected[frame - 1], 1e-9,
+        Near(Wrap(f.Angle()), expected[frame - 1], RigExecTestTol::Solve,
              "independent angle F world angle " + std::to_string(frame));
         // F's base on Q's tip throughout.
-        Near(f.x, q.x + 0.3 * q.xAxisX, 1e-12, "independent angle F base x");
-        Near(f.y, q.y + 0.3 * q.xAxisY, 1e-12, "independent angle F base y");
+        Near(f.x, q.x + 0.3 * q.xAxisX, RigExecTestTol::Reconstruct,
+             "independent angle F base x");
+        Near(f.y, q.y + 0.3 * q.xAxisY, RigExecTestTol::Reconstruct,
+             "independent angle F base y");
         // A joint's rest->pose map is the identity at the setup frame.
         if (frame == 1) {
             const GfVec3d p = Mapped(pose, "F", 0.1, 0.7);
-            Near(p[0], 0.1, 1e-12, "setup identity x");
-            Near(p[1], 0.7, 1e-12, "setup identity y");
+            Near(p[0], 0.1, RigExecTestTol::Reconstruct, "setup identity x");
+            Near(p[1], 0.7, RigExecTestTol::Reconstruct, "setup identity y");
         }
     }
     stage->GetRootLayer()->ExportToString(&after);
@@ -505,7 +508,7 @@ IndependentAngle()
         Stage(Usda(IndependentRig(false, kIndependentQ, kIndependentF)));
     RigExecRigEvaluator plain(reference, kRig);
     CHECK(Compiles(plain));
-    Near(Wrap(FrameOf(At(plain, 2), "F").Angle()), 90, 1e-9,
+    Near(Wrap(FrameOf(At(plain, 2), "F").Angle()), 90, RigExecTestTol::Solve,
          "independent angle reference");
     Parity(stage, "independent angle", {1, 2, 3, 4},
            Bone("Q").AppendProperty(TfToken("avars:rz")), 25);
@@ -560,8 +563,8 @@ Lock()
     RigExecRigEvaluator rig(stage, kRig);
     CHECK(Compiles(rig));
     const Frame2 at5 = FrameOf(At(rig, 5), "F");
-    Near(at5.x, lockX, 1e-12, "lock frame 5 base x");
-    Near(at5.y, lockY, 1e-12, "lock frame 5 base y");
+    Near(at5.x, lockX, RigExecTestTol::Reconstruct, "lock frame 5 base x");
+    Near(at5.y, lockY, RigExecTestTol::Reconstruct, "lock frame 5 base y");
     for (int frame = 6; frame <= 9; ++frame) {
         const RigExecRigPose pose = At(rig, frame);
         const Frame2 f = FrameOf(pose, "F");
@@ -570,7 +573,8 @@ Lock()
         Near(Wrap(f.Angle()), 0, 1e-3, "lock F angle " + std::to_string(frame));
         const double local =
             Wrap(FrameOf(pose, "S").Angle() - FrameOf(pose, "T").Angle());
-        CHECK(local >= -150 - 1e-9 && local <= 1e-9);
+        CHECK(local >= -150 - RigExecTestTol::Solve &&
+              local <= RigExecTestTol::Solve);
     }
     const RigExecRigPose lifted = At(rig, 10);
     const Frame2 f = FrameOf(lifted, "F"), t = FrameOf(lifted, "T");
@@ -661,12 +665,13 @@ LockWithinLimits()
         const RigExecRigPose pose = At(rig, frame);
         const std::string at = std::to_string(frame);
         const double k = knee(pose);
-        if (!(k >= -150 - 1e-9 && k <= 1e-9)) {
+        if (!(k >= -150 - RigExecTestTol::Solve &&
+              k <= RigExecTestTol::Solve)) {
             std::printf("FAIL limits limited knee %s: %.9f outside [-150, 0]\n",
                         at.c_str(), k);
             ++failures;
         }
-        Near(Wrap(FrameOf(pose, "F").Angle()), 0, 1e-9,
+        Near(Wrap(FrameOf(pose, "F").Angle()), 0, RigExecTestTol::Solve,
              "limits limited foot angle " + at);
     }
     Parity(stage, "limits limited", {0, 1, 2});
@@ -721,16 +726,17 @@ CrossScale()
         for (const Mode &m : modes) {
             const double across = frame == 1 ? m.at2 : m.atHalf;
             const Frame2 f = FrameOf(pose, m.name);
-            Near(f.AlongScale(), s, 1e-12,
+            Near(f.AlongScale(), s, RigExecTestTol::Reconstruct,
                  std::string("cross scale along ") + m.name);
-            Near(f.CrossScale(), across, 1e-12,
+            Near(f.CrossScale(), across, RigExecTestTol::Reconstruct,
                  std::string("cross scale across ") + m.name);
             for (const double x : {-0.2, 0.0, 0.2}) {
                 for (const double y : {-0.7, -0.6, -0.5}) {
                     const GfVec3d p = Mapped(pose, m.name, x, y);
-                    Near(p[0] + 0.2, s * (x + 0.2), 1e-12,
+                    Near(p[0] + 0.2, s * (x + 0.2), RigExecTestTol::Reconstruct,
                          std::string("cross scale x ") + m.name);
-                    Near(p[1] + 0.6, across * (y + 0.6), 1e-12,
+                    Near(p[1] + 0.6, across * (y + 0.6),
+                         RigExecTestTol::Reconstruct,
                          std::string("cross scale y ") + m.name);
                 }
             }
@@ -762,19 +768,21 @@ Flips()
     CHECK(Compiles(rig));
     // Frame 2: side flip on FC puts the column above its tip below it.
     GfVec3d p = Mapped(At(rig, 2), "FC", 1.0, -0.1);
-    Near(p[0], 1.0, 1e-12, "flips side flip x");
-    Near(p[1], -0.3, 1e-12, "flips side flip y");
+    Near(p[0], 1.0, RigExecTestTol::Reconstruct, "flips side flip x");
+    Near(p[1], -0.3, RigExecTestTol::Reconstruct, "flips side flip y");
     // Frame 3: end flip extends the row backward from FC's base.
     p = Mapped(At(rig, 3), "FC", 0.8, -0.2);
-    Near(p[0], 0.6, 1e-12, "flips end flip x");
-    Near(p[1], -0.2, 1e-12, "flips end flip y");
+    Near(p[0], 0.6, RigExecTestTol::Reconstruct, "flips end flip x");
+    Near(p[1], -0.2, RigExecTestTol::Reconstruct, "flips end flip y");
     // Frame 4: FC's own side flip, +30 still turns counter-clockwise.
-    Near(Wrap(FrameOf(At(rig, 4), "FC").Angle()), 30, 1e-9,
+    Near(Wrap(FrameOf(At(rig, 4), "FC").Angle()), 30, RigExecTestTol::Solve,
          "flips own flip turn");
     // Frame 5: under a side-flipped parent (odd parity) +30 turns clockwise.
     const RigExecRigPose five = At(rig, 5);
-    Near(Wrap(FrameOf(five, "FC").Angle()), -30, 1e-9, "flips parity turn");
-    Near(FrameOf(five, "FC").x, 0.7, 1e-12, "flips FC base stays on FP's tip");
+    Near(Wrap(FrameOf(five, "FC").Angle()), -30, RigExecTestTol::Solve,
+         "flips parity turn");
+    Near(FrameOf(five, "FC").x, 0.7, RigExecTestTol::Reconstruct,
+         "flips FC base stays on FP's tip");
     Parity(stage, "flips", {0, 2, 3, 4, 5});
 }
 
@@ -795,9 +803,12 @@ ParentScale()
     CHECK(Compiles(rig));
     const RigExecRigPose pose = At(rig, 1);
     const Frame2 fr = FrameOf(pose, "R"), fh = FrameOf(pose, "H");
-    Near(fh.x - fr.x, 0.6, 1e-12, "parent scale child base");
-    Near(fh.y - fr.y, 0, 1e-12, "parent scale child base y");
-    Near(fh.AlongScale(), 1, 1e-15, "parent scale child unscaled");
+    Near(fh.x - fr.x, 0.6, RigExecTestTol::Reconstruct,
+         "parent scale child base");
+    Near(fh.y - fr.y, 0, RigExecTestTol::Reconstruct,
+         "parent scale child base y");
+    Near(fh.AlongScale(), 1, RigExecTestTol::Roundoff,
+         "parent scale child unscaled");
     Parity(stage, "parent scale", {0, 1});
 }
 
@@ -821,8 +832,10 @@ ActionOffset()
     CHECK(Compiles(rig));
     // Frame 2: Q keyed 60, +30 from the mover; F follows at 30 local.
     const RigExecRigPose pose = At(rig, 2);
-    Near(Wrap(FrameOf(pose, "Q").Angle()), 90, 1e-5, "action offset Q");
-    Near(Wrap(FrameOf(pose, "F").Angle()), 120, 1e-5, "action offset F");
+    Near(Wrap(FrameOf(pose, "Q").Angle()), 90, RigExecTestTol::DegreesLoose(90),
+         "action offset Q");
+    Near(Wrap(FrameOf(pose, "F").Angle()), 120,
+         RigExecTestTol::DegreesLoose(120), "action offset F");
     Parity(stage, "action offset", {1, 2});
 }
 
@@ -848,7 +861,7 @@ Edits()
     // Keyed angle unclamped: a keyed 90 (local) is not clamped by evaluation.
     RigExecRigPose pose = At(rig, 1);
     Near(Wrap(FrameOf(pose, "C").Angle() - FrameOf(pose, "P").Angle()), 90,
-         1e-9, "keyed angle unclamped");
+         RigExecTestTol::Solve, "keyed angle unclamped");
     const size_t signature = rig.GetCompiledRigSignature();
     const UsdPrim bp = stage->GetPrimAtPath(Bone("P")),
                   bc = stage->GetPrimAtPath(Bone("C"));
@@ -856,8 +869,10 @@ Edits()
     CHECK(bp.GetAttribute(TfToken("avars:rz")).Set(40.0));
     pose = At(rig, 1);
     CHECK(rig.GetCompiledRigSignature() == signature);
-    Near(Wrap(FrameOf(pose, "P").Angle()), 60, 1e-9, "avar edit P");
-    Near(Wrap(FrameOf(pose, "C").Angle()), 150, 1e-9, "avar edit C");
+    Near(Wrap(FrameOf(pose, "P").Angle()), 60, RigExecTestTol::Solve,
+         "avar edit P");
+    Near(Wrap(FrameOf(pose, "C").Angle()), 150, RigExecTestTol::Solve,
+         "avar edit C");
     Frozen(rig, 1, "avar edit");
     // A rest edit: P's setup base moves, the pose follows, no recompile.
     CHECK(bp.GetAttribute(TfToken("rest:space"))
@@ -865,8 +880,10 @@ Edits()
                    GfMatrix4d(1).SetTranslate(GfVec3d(-0.7, 0.5, 0))));
     pose = At(rig, 1);
     CHECK(rig.GetCompiledRigSignature() == signature);
-    Near(FrameOf(pose, "P").x, -0.7, 1e-12, "rest edit base x");
-    Near(FrameOf(pose, "P").y, 0.5, 1e-12, "rest edit base y");
+    Near(FrameOf(pose, "P").x, -0.7, RigExecTestTol::Reconstruct,
+         "rest edit base x");
+    Near(FrameOf(pose, "P").y, 0.5, RigExecTestTol::Reconstruct,
+         "rest edit base y");
     Frozen(rig, 1, "rest edit");
     // Lock channels are values too.
     CHECK(bc.CreateAttribute(TfToken("bone2d:lock"), SdfValueTypeNames->Bool)
@@ -900,8 +917,10 @@ Edits()
               .SetTargets({Bone("P"), moved}));
     pose = At(rig, 1);
     CHECK(rig.GetCompiledRigSignature() != limited);
-    Near(Wrap(FrameOf(pose, "C").Angle()), 50 + 60, 1e-9, "reparented C");
-    Near(FrameOf(pose, "C").x, c.x, 1e-12, "reparented C keeps its base");
+    Near(Wrap(FrameOf(pose, "C").Angle()), 50 + 60, RigExecTestTol::Solve,
+         "reparented C");
+    Near(FrameOf(pose, "C").x, c.x, RigExecTestTol::Reconstruct,
+         "reparented C keeps its base");
     Frozen(rig, 1, "reparent");
     Runtime(stage, "edited", {1}, Bone("C").AppendProperty(TfToken("avars:rz")),
             10);
@@ -921,7 +940,8 @@ CustomProviderInputs()
     const size_t signature = rig.GetCompiledRigSignature();
     const size_t builds = rig.GetBakedProgramBuildCount();
     const auto unchanged = [&]() {
-        Near(FrameOf(At(rig, 1), "B").Angle(), 0, 1e-9, "unused custom key");
+        Near(FrameOf(At(rig, 1), "B").Angle(), 0, RigExecTestTol::Solve,
+             "unused custom key");
         CHECK(rig.GetCompiledRigSignature() == signature);
         CHECK(rig.GetBakedProgramBuildCount() == builds);
     };
@@ -946,10 +966,12 @@ CustomProviderInputs()
     const UsdAttribute angle = bone.GetAttribute(TfToken("avars:rz"));
     const auto compare = [&](double expected, const char *label,
                              bool freeze = true) {
-        Near(FrameOf(At(rig, 1), "B").Angle(), expected, 1e-9, label);
+        Near(FrameOf(At(rig, 1), "B").Angle(), expected, RigExecTestTol::Solve,
+             label);
         RigExecRigEvaluator fresh(stage, kRig);
         CHECK(Compiles(fresh));
-        Near(FrameOf(At(fresh, 1), "B").Angle(), expected, 1e-9, label);
+        Near(FrameOf(At(fresh, 1), "B").Angle(), expected,
+             RigExecTestTol::Solve, label);
         if (freeze)
             Frozen(rig, 1, label);
     };
@@ -1048,8 +1070,8 @@ LiveRest()
         auto stage = Stage(Usda({a, b}, control, aim));
         RigExecRigEvaluator rig(stage, kRig);
         CHECK(Compiles(rig));
-        Near(Wrap(FrameOf(At(rig, 1), "B").Angle() - aimed), 0, 1e-6,
-             "live rest at zero channels");
+        Near(Wrap(FrameOf(At(rig, 1), "B").Angle() - aimed), 0,
+             RigExecTestTol::Degrees(aimed), "live rest at zero channels");
         Parity(stage, "live rest zero", {1});
     }
     {
@@ -1058,15 +1080,15 @@ LiveRest()
         auto stage = Stage(Usda({a, turned}, control, aim));
         RigExecRigEvaluator rig(stage, kRig);
         CHECK(Compiles(rig));
-        Near(Wrap(FrameOf(At(rig, 1), "B").Angle() - (aimed + 10)), 0, 1e-6,
-             "live rest with avar");
+        Near(Wrap(FrameOf(At(rig, 1), "B").Angle() - (aimed + 10)), 0,
+             RigExecTestTol::Degrees(aimed + 10), "live rest with avar");
         // Above the skeleton the aim revises the solved frame instead.
         auto above = Stage(Usda({a, turned}, control + aim));
         RigExecRigEvaluator aboveRig(above, kRig);
         CHECK(Compiles(aboveRig));
         const Frame2 fb = FrameOf(At(aboveRig, 1), "B");
-        Near(fb.Angle(), std::atan2(1 - fb.y, 1 - fb.x) / kDeg, 1e-6,
-             "aim above, avar present");
+        Near(fb.Angle(), std::atan2(1 - fb.y, 1 - fb.x) / kDeg,
+             RigExecTestTol::Degrees(fb.Angle()), "aim above, avar present");
     }
     {
         // The step below reads B where the namespace composes it, A's
@@ -1082,11 +1104,12 @@ LiveRest()
         const double restX = 0.5 * std::cos(20 * kDeg),
                      restY = 0.5 * std::sin(20 * kDeg);
         const double aimedTurned = std::atan2(1.0 - restY, 1.0 - restX) / kDeg;
-        Near(fb.x, 0.5 * std::cos(40 * kDeg), 1e-9,
+        Near(fb.x, 0.5 * std::cos(40 * kDeg), RigExecTestTol::Solve,
              "live rest base x about parent");
-        Near(fb.y, 0.5 * std::sin(40 * kDeg), 1e-9,
+        Near(fb.y, 0.5 * std::sin(40 * kDeg), RigExecTestTol::Solve,
              "live rest base y about parent");
-        Near(Wrap(fb.Angle() - (aimedTurned + 30)), 0, 1e-6, "live rest angle");
+        Near(Wrap(fb.Angle() - (aimedTurned + 30)), 0,
+             RigExecTestTol::Degrees(aimedTurned + 30), "live rest angle");
         Parity(stage, "live rest", {1},
                Bone("B").AppendProperty(TfToken("avars:rz")), 10);
     }
@@ -1108,7 +1131,7 @@ LiveRest()
             const Frame2 f = FrameOf(pose, name);
             CHECK(std::isfinite(f.x) && std::isfinite(f.y));
         }
-        Near(FrameOf(pose, "A").Angle(), 0, 1e-9,
+        Near(FrameOf(pose, "A").Angle(), 0, RigExecTestTol::Solve,
              "non-planar: A keeps its rest");
         bool said = false;
         for (const auto &line : pose.diagnostics)
@@ -1179,11 +1202,11 @@ TipIsSetup()
         const Frame2 t = FrameOf(pose, "T"), sh = FrameOf(pose, "S");
         return std::hypot(sh.x - t.x, sh.y - t.y);
     };
-    Near(thighReach(), 1.0, 1e-9, "tip bone before");
+    Near(thighReach(), 1.0, RigExecTestTol::Solve, "tip bone before");
     CHECK(stage->GetPrimAtPath(Bone("S"))
               .GetAttribute(TfToken("rest:space"))
               .Set(GfMatrix4d(1).SetTranslate(GfVec3d(0.7, 0, 0))));
-    Near(thighReach(), 0.7, 1e-9, "tip bone after");
+    Near(thighReach(), 0.7, RigExecTestTol::Solve, "tip bone after");
     CHECK(rig.GetCompiledRigSignature() == signature);
     Frozen(rig, 1, "tip bone rest edit");
     Runtime(stage, "tip bone rest edit", {1});
@@ -1241,8 +1264,8 @@ Refusals()
         const RigExecRigPose pose = At(rig, 1);
         // Aimed at (1, 1) from B's base.
         const Frame2 fb = FrameOf(pose, "B");
-        Near(fb.Angle(), std::atan2(1 - fb.y, 1 - fb.x) / kDeg, 1e-6,
-             "aim above the skeleton");
+        Near(fb.Angle(), std::atan2(1 - fb.y, 1 - fb.x) / kDeg,
+             RigExecTestTol::Degrees(fb.Angle()), "aim above the skeleton");
     }
     {
         // A rest tilted about X: replace A's authored rest:space.
@@ -1405,10 +1428,13 @@ Nesting()
     RigExecRigEvaluator rig(stage, kRig);
     CHECK(Compiles(rig));
     const RigExecRigPose pose = At(rig, 1);
-    Near(Wrap(FrameOf(pose, "A").Angle()), 90, 1e-9, "nesting A turns");
+    Near(Wrap(FrameOf(pose, "A").Angle()), 90, RigExecTestTol::Solve,
+         "nesting A turns");
     // B's composed rest is (1, 0) (Mid adds nothing); as a root it stays.
-    Near(FrameOf(pose, "B").x, 1.0, 1e-12, "nesting under a plain joint x");
-    Near(FrameOf(pose, "B").y, 0.0, 1e-12, "nesting under a plain joint y");
+    Near(FrameOf(pose, "B").x, 1.0, RigExecTestTol::Reconstruct,
+         "nesting under a plain joint x");
+    Near(FrameOf(pose, "B").y, 0.0, RigExecTestTol::Reconstruct,
+         "nesting under a plain joint y");
     Parity(stage, "nesting", {1});
 }
 
@@ -1435,18 +1461,18 @@ Offset()
     // The setup frame shows the bone without the offset: identity map.
     const RigExecRigPose setup = At(rig, 0);
     const Frame2 c0 = FrameOf(setup, "C");
-    Near(c0.x, 1.0, 1e-12, "offset setup x");
-    Near(c0.y, 0.0, 1e-12, "offset setup y");
+    Near(c0.x, 1.0, RigExecTestTol::Reconstruct, "offset setup x");
+    Near(c0.y, 0.0, RigExecTestTol::Reconstruct, "offset setup y");
     const GfVec3d p0 = Mapped(setup, "C", 1.0, 0.0);
-    Near(p0[0], 1.0, 1e-12, "offset setup map x");
-    Near(p0[1], 0.0, 1e-12, "offset setup map y");
+    Near(p0[0], 1.0, RigExecTestTol::Reconstruct, "offset setup map x");
+    Near(p0[1], 0.0, RigExecTestTol::Reconstruct, "offset setup map y");
     for (const double time : {1.0, 2.0, 7.5}) {
         const Frame2 posed = FrameOf(At(rig, time), "C");
-        Near(posed.x, 1.5, 1e-12, "offset x");
-        Near(posed.y, 0.25, 1e-12, "offset y");
+        Near(posed.x, 1.5, RigExecTestTol::Reconstruct, "offset x");
+        Near(posed.y, 0.25, RigExecTestTol::Reconstruct, "offset y");
         const GfVec3d p = Mapped(At(rig, time), "C", 1.0, 0.0);
-        Near(p[0], 1.5, 1e-12, "offset map x");
-        Near(p[1], 0.25, 1e-12, "offset map y");
+        Near(p[0], 1.5, RigExecTestTol::Reconstruct, "offset map x");
+        Near(p[1], 0.25, RigExecTestTol::Reconstruct, "offset map y");
     }
     stage->GetRootLayer()->ExportToString(&after);
     CHECK(before == after); // evaluation authors nothing
@@ -1461,7 +1487,8 @@ Offset()
     CHECK(edited->GetPrimAtPath(Bone("D"))
               .GetAttribute(TfToken("bone2d:offsetX"))
               .Set(1.0));
-    Near(FrameOf(At(rig2, 1), "D").x, 2.0, 1e-12, "offset edit");
+    Near(FrameOf(At(rig2, 1), "D").x, 2.0, RigExecTestTol::Reconstruct,
+         "offset edit");
     CHECK(rig2.GetCompiledRigSignature() == signature);
     Frozen(rig2, 1, "offset edit");
     Parity(stage, "offset", {0, 1, 2});
@@ -1584,16 +1611,16 @@ ControlBones()
     RigExecRigEvaluator rig(stage, kRig);
     CHECK(Compiles(rig));
     const Frame2 f = FrameOf(At(rig, 1), "M");
-    Near(Wrap(f.Angle()), 10 + 20, 1e-9, "control angle");
-    Near(f.x, 2.0 + 1.0 + 2.0 * 3.0, 1e-9, "control x");
-    Near(f.y, 0.0 + (-1.0) * 4.0, 1e-9, "control y");
-    Near(f.AlongScale(), 3.0 * 2.0, 1e-9, "control scale");
+    Near(Wrap(f.Angle()), 10 + 20, RigExecTestTol::Solve, "control angle");
+    Near(f.x, 2.0 + 1.0 + 2.0 * 3.0, RigExecTestTol::Solve, "control x");
+    Near(f.y, 0.0 + (-1.0) * 4.0, RigExecTestTol::Solve, "control y");
+    Near(f.AlongScale(), 3.0 * 2.0, RigExecTestTol::Solve, "control scale");
     // A factor edit recompiles; the counter-moving pair answers.
     const size_t signature = rig.GetCompiledRigSignature();
     CHECK(stage->GetPrimAtPath(Bone("M"))
               .GetAttribute(TfToken("bone2d:angleControlFactor"))
               .Set(-0.5));
-    Near(Wrap(FrameOf(At(rig, 1), "M").Angle()), 10 - 20, 1e-9,
+    Near(Wrap(FrameOf(At(rig, 1), "M").Angle()), 10 - 20, RigExecTestTol::Solve,
          "control counter");
     CHECK(rig.GetCompiledRigSignature() != signature);
     Parity(stage, "control", {1});
@@ -1638,20 +1665,28 @@ JointGroups()
     RigExecRigEvaluator rig(stage, kRig);
     CHECK(Compiles(rig));
     const RigExecRigPose first = At(rig, 1);
-    Near(Wrap(FrameOf(first, "HA").Angle()), 30, 1e-9, "group A active");
-    Near(Wrap(FrameOf(first, "JA").Angle()), 30, 1e-9, "group A carries jaw");
-    Near(Wrap(FrameOf(first, "HB").Angle()), 0, 1e-9, "group B rests");
-    Near(FrameOf(first, "HB").x, 0, 1e-12, "group B base x");
-    Near(FrameOf(first, "HB").y, 1, 1e-12, "group B base y");
+    Near(Wrap(FrameOf(first, "HA").Angle()), 30, RigExecTestTol::Solve,
+         "group A active");
+    Near(Wrap(FrameOf(first, "JA").Angle()), 30, RigExecTestTol::Solve,
+         "group A carries jaw");
+    Near(Wrap(FrameOf(first, "HB").Angle()), 0, RigExecTestTol::Solve,
+         "group B rests");
+    Near(FrameOf(first, "HB").x, 0, RigExecTestTol::Reconstruct,
+         "group B base x");
+    Near(FrameOf(first, "HB").y, 1, RigExecTestTol::Reconstruct,
+         "group B base y");
     const RigExecRigPose second = At(rig, 2);
-    Near(Wrap(FrameOf(second, "HA").Angle()), 0, 1e-9, "group A rests");
-    Near(Wrap(FrameOf(second, "HB").Angle()), 30, 1e-9, "group B active");
+    Near(Wrap(FrameOf(second, "HA").Angle()), 0, RigExecTestTol::Solve,
+         "group A rests");
+    Near(Wrap(FrameOf(second, "HB").Angle()), 30, RigExecTestTol::Solve,
+         "group B active");
     // Disabling the group is structural: every member wakes.
     const size_t signature = rig.GetCompiledRigSignature();
     CHECK(stage->GetPrimAtPath(SdfPath("/Char/Rig/Skeleton/G"))
               .GetAttribute(TfToken("rigExec:enabled"))
               .Set(false));
-    Near(Wrap(FrameOf(At(rig, 1), "HB").Angle()), 30, 1e-9, "group disabled");
+    Near(Wrap(FrameOf(At(rig, 1), "HB").Angle()), 30, RigExecTestTol::Solve,
+         "group disabled");
     CHECK(rig.GetCompiledRigSignature() != signature);
     Parity(stage, "groups", {1, 2});
     // Membership is the members collection: excluding a member drops it
@@ -1659,14 +1694,15 @@ JointGroups()
     CHECK(stage->GetPrimAtPath(SdfPath("/Char/Rig/Skeleton/G"))
               .GetAttribute(TfToken("rigExec:enabled"))
               .Set(true));
-    Near(Wrap(FrameOf(At(rig, 1), "HB").Angle()), 0, 1e-9, "group re-enabled");
+    Near(Wrap(FrameOf(At(rig, 1), "HB").Angle()), 0, RigExecTestTol::Solve,
+         "group re-enabled");
     const size_t enabledSignature = rig.GetCompiledRigSignature();
     CHECK(stage->GetPrimAtPath(SdfPath("/Char/Rig/Skeleton/G"))
               .CreateRelationship(TfToken("collection:members:excludes"))
               .SetTargets({Bone("HA")}));
-    Near(Wrap(FrameOf(At(rig, 1), "HB").Angle()), 30, 1e-9,
+    Near(Wrap(FrameOf(At(rig, 1), "HB").Angle()), 30, RigExecTestTol::Solve,
          "excluded member leaves");
-    Near(Wrap(FrameOf(At(rig, 1), "HA").Angle()), 30, 1e-9,
+    Near(Wrap(FrameOf(At(rig, 1), "HA").Angle()), 30, RigExecTestTol::Solve,
          "excluded bone is ungrouped");
     CHECK(rig.GetCompiledRigSignature() != enabledSignature);
 }
@@ -1719,34 +1755,34 @@ SpaceSwitch()
     CHECK(Compiles(rig));
     // 1: under the arm (turned 90: the tip is up).
     const Frame2 under1 = FrameOf(At(rig, 1), "H");
-    Near(under1.x, 0.0, 1e-12, "switch arm x");
-    Near(under1.y, 1.0, 1e-12, "switch arm y");
-    Near(Wrap(under1.Angle()), 90, 1e-9, "switch arm angle");
+    Near(under1.x, 0.0, RigExecTestTol::Reconstruct, "switch arm x");
+    Near(under1.y, 1.0, RigExecTestTol::Reconstruct, "switch arm y");
+    Near(Wrap(under1.Angle()), 90, RigExecTestTol::Solve, "switch arm angle");
     // 2: under the table at rest channels: the setup placement.
     const Frame2 under2 = FrameOf(At(rig, 2), "H");
-    Near(under2.x, 1.0, 1e-12, "switch table x");
-    Near(under2.y, 0.0, 1e-12, "switch table y");
+    Near(under2.x, 1.0, RigExecTestTol::Reconstruct, "switch table x");
+    Near(under2.y, 0.0, RigExecTestTol::Reconstruct, "switch table y");
     // 3: half way: the origin lerps, the angle takes the shortest arc.
     const Frame2 half = FrameOf(At(rig, 3), "H");
-    Near(half.x, 0.5, 1e-12, "switch half x");
-    Near(half.y, 0.5, 1e-12, "switch half y");
-    Near(Wrap(half.Angle()), 45, 1e-9, "switch half angle");
+    Near(half.x, 0.5, RigExecTestTol::Reconstruct, "switch half x");
+    Near(half.y, 0.5, RigExecTestTol::Reconstruct, "switch half y");
+    Near(Wrap(half.Angle()), 45, RigExecTestTol::Solve, "switch half angle");
     // 4: the outside control, turned 90 about (2, 0).
     const Frame2 hooked = FrameOf(At(rig, 4), "H");
-    Near(hooked.x, 2.0, 1e-12, "switch hook x");
-    Near(hooked.y, -1.0, 1e-12, "switch hook y");
-    Near(Wrap(hooked.Angle()), 90, 1e-9, "switch hook angle");
+    Near(hooked.x, 2.0, RigExecTestTol::Reconstruct, "switch hook x");
+    Near(hooked.y, -1.0, RigExecTestTol::Reconstruct, "switch hook y");
+    Near(Wrap(hooked.Angle()), 90, RigExecTestTol::Solve, "switch hook angle");
     // 5: the rig root: the base, the setup placement whatever moves.
     const Frame2 based = FrameOf(At(rig, 5), "H");
-    Near(based.x, 1.0, 1e-12, "switch base x");
-    Near(based.y, 0.0, 1e-12, "switch base y");
+    Near(based.x, 1.0, RigExecTestTol::Reconstruct, "switch base x");
+    Near(based.y, 0.0, RigExecTestTol::Reconstruct, "switch base y");
     // From then on the hand follows the table, not the arm.
     CHECK(stage->GetPrimAtPath(Bone("T"))
               .GetAttribute(TfToken("avars:tx"))
               .Set(2.0));
     const Frame2 follows = FrameOf(At(rig, 2), "H");
-    Near(follows.x, 3.0, 1e-12, "switch follows x");
-    Near(follows.y, 0.0, 1e-12, "switch follows y");
+    Near(follows.x, 3.0, RigExecTestTol::Reconstruct, "switch follows x");
+    Near(follows.y, 0.0, RigExecTestTol::Reconstruct, "switch follows y");
     // The switch is read by the skeleton, never run as its own step: the
     // index is a channel, its sources are structure.
     const size_t signature = rig.GetCompiledRigSignature();
@@ -1865,27 +1901,27 @@ StartFrame()
         return ReadFrame(pose).jointFramesFinal.at(Bone(bone)).points[0];
     };
     const GfVec3d b1 = origin(one, "B");
-    Near(b1[0], 1, 1e-12, "start frame B x");
-    Near(b1[1], 2, 1e-12, "start frame B y");
-    Near(b1[2], 4, 1e-12, "start frame B z");
+    Near(b1[0], 1, RigExecTestTol::Reconstruct, "start frame B x");
+    Near(b1[1], 2, RigExecTestTol::Reconstruct, "start frame B y");
+    Near(b1[2], 4, RigExecTestTol::Reconstruct, "start frame B z");
     const auto a1 = ReadFrame(one).jointFramesFinal.at(Bone("A")).points;
-    Near(a1[1][2] - a1[0][2], 1, 1e-12,
+    Near(a1[1][2] - a1[0][2], 1, RigExecTestTol::Reconstruct,
          "start frame A turns about the plane's Z");
     // 2: the head follows the driver 10 along X; the bones follow it.
     const GfVec3d b2 = origin(At(rig, 2), "B");
-    Near(b2[0], 11, 1e-9, "start frame follows x");
-    Near(b2[1], 2, 1e-9, "start frame follows y");
-    Near(b2[2], 4, 1e-9, "start frame follows z");
+    Near(b2[0], 11, RigExecTestTol::Solve, "start frame follows x");
+    Near(b2[1], 2, RigExecTestTol::Solve, "start frame follows y");
+    Near(b2[2], 4, RigExecTestTol::Solve, "start frame follows z");
     const RigExecRigPose three = At(rig, 3);
     const auto head3 =
         ReadFrame(three).jointFramesFinal.at(SdfPath("/Char/Rig/Head")).points;
     const auto b3 = ReadFrame(three).jointFramesFinal.at(Bone("B")).points;
     const GfVec3d planeZ = head3[3] - head3[0];
-    Near(GfDot(b3[0] - head3[0], planeZ), 0, 1e-9,
+    Near(GfDot(b3[0] - head3[0], planeZ), 0, RigExecTestTol::Solve,
          "start frame keeps B in the plane");
-    Near(GfDot(b3[1] - b3[0], planeZ), 0, 1e-9,
+    Near(GfDot(b3[1] - b3[0], planeZ), 0, RigExecTestTol::Solve,
          "start frame keeps B's X in the plane");
-    Near((b3[0] - head3[0]).GetLength(), 1, 1e-9,
+    Near((b3[0] - head3[0]).GetLength(), 1, RigExecTestTol::Solve,
          "start frame B one from the head");
     Parity(stage, "start frame", {0, 1, 2, 3},
            Bone("A").AppendProperty(TfToken("avars:rz")), 45);
@@ -1933,8 +1969,8 @@ StartFrame()
     const GfVec3d d2 = ReadFrame(derivedRig.Evaluate(UsdTimeCode(2)))
                            .jointFramesFinal.at(Bone("B"))
                            .points[0];
-    Near(d2[0], 11, 1e-9, "derived start frame x");
-    Near(d2[2], 4, 1e-9, "derived start frame z");
+    Near(d2[0], 11, RigExecTestTol::Solve, "derived start frame x");
+    Near(d2[2], 4, RigExecTestTol::Solve, "derived start frame z");
     Parity(derived, "derived start frame", {1, 2, 3});
 }
 

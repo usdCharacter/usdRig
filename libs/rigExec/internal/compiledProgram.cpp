@@ -352,7 +352,7 @@ RigExecCompiledProgram::GetProgramDigest(
            (uint64_t(_compiled->varyingInputs) * 16777619ull);
 }
 
-const std::vector<double> &
+const std::vector<RigExecReal> &
 RigExecCompiledProgram::GetAvarConstants() const noexcept
 {
     return _compiled->avarConstants;

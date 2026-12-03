@@ -1570,7 +1570,7 @@ RigExecInputReplayHeldProgram::Run(UsdTimeCode time, RigExecRigPose *pose,
         throw std::runtime_error("null held-program output/program");
     *pose = RigExecRigPose();
     if (requestedTimeSeed)
-        pose->time = time;
+        pose->ticks = RigExecTicksOf(time);
     if (_recording) {
         Writer payload;
         payload.U32(_id);
@@ -2453,7 +2453,7 @@ struct Session {
             atDefault ? UsdTimeCode::Default() : UsdTimeCode(numericTime);
         RigExecRigPose pose;
         if (seed)
-            pose.time = time;
+            pose.ticks = RigExecTicksOf(time);
         bool returned;
         {
             NumericalReplayScope scope(audit);

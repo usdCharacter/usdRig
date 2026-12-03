@@ -5,6 +5,8 @@
 #include "rigExecOps/internalOps.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecMath/normalsLayoutKernel.h"
+#include "rigExecMath/realConvert.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
 #include "rigExecSchema/schemaNames.h"
 
@@ -43,15 +45,16 @@ namespace {
 
 using rigExec::RigExecOpIo;
 using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
 // Both of a pair, or neither.
 bool
-Pair(const Mat4d *a, const Mat4d *b, Mat4d *first, Mat4d *second)
+Pair(const Mat4r *a, const Mat4r *b, Mat4r *first, Mat4r *second)
 {
     if (!a || !b)
         return false;
@@ -75,9 +78,9 @@ SurfaceProjectorPayload
 PayloadAt(const rigExec::RigExecOpBatch &batch, size_t k)
 {
     SurfaceProjectorPayload p;
-    p.rayOrigin = ValueAt<Vec3d>(batch, kRayOrigin, k);
-    p.rayDirection = ValueAt<Vec3d>(batch, kRayDirection, k);
-    p.rayUp = ValueAt<Vec3d>(batch, kRayUp, k);
+    p.rayOrigin = ValueAt<Vec3r>(batch, kRayOrigin, k);
+    p.rayDirection = ValueAt<Vec3r>(batch, kRayDirection, k);
+    p.rayUp = ValueAt<Vec3r>(batch, kRayUp, k);
     p.shaderOffset = ValueAt<Mat4d>(batch, kShaderOffset, k);
     p.reproject = FlagAt(batch, kReproject, k);
     p.sourceSpaceNamed = FlagAt(batch, kSourceSpaceNamed, k);
@@ -91,7 +94,7 @@ struct ProjectorState {
     std::vector<Vec3f> basePoints, points;
     std::vector<int> counts, indices;
     std::vector<rigExec::RigExecSurfaceProjectorNote> notes;
-    rigExec::RigExecSurfaceKernelCache<Vec3f, Vec3d> cache;
+    rigExec::RigExecSurfaceKernelCache<Vec3f, Vec3r> cache;
 };
 
 template <class T>
@@ -106,15 +109,17 @@ bool
 ProjectorOne(const RigExecOpIo &io, const SurfaceProjectorPayload &p,
              ProjectorState &s, std::string *error)
 {
-    const Mat4d *sourceBase = In<Mat4d>(io, SurfaceProjectorSourceBase());
-    const Mat4d *sourceFinal = In<Mat4d>(io, SurfaceProjectorSourceFinal());
-    const Mat4d *spaceBase = In<Mat4d>(io, SurfaceProjectorSourceSpaceBase());
-    const Mat4d *spaceFinal = In<Mat4d>(io, SurfaceProjectorSourceSpaceFinal());
-    rigExec::RigExecSurfaceProjectorInputs<Mat4d, Vec3d> in;
+    const Mat4r *sourceBase = In<Mat4r>(io, SurfaceProjectorSourceBase());
+    const Mat4r *sourceFinal = In<Mat4r>(io, SurfaceProjectorSourceFinal());
+    const Mat4r *spaceBase = In<Mat4r>(io, SurfaceProjectorSourceSpaceBase());
+    const Mat4r *spaceFinal = In<Mat4r>(io, SurfaceProjectorSourceSpaceFinal());
+    rigExec::RigExecSurfaceProjectorInputs<Mat4r, Vec3r> in;
     in.rayOrigin = InOr(io, SurfaceProjectorRayOrigin(), p.rayOrigin);
     in.rayDirection = InOr(io, SurfaceProjectorRayDirection(), p.rayDirection);
     in.rayUp = InOr(io, SurfaceProjectorRayUp(), p.rayUp);
-    in.shaderOffset = InOr(io, SurfaceProjectorShaderOffset(), p.shaderOffset);
+    const Mat4d offset =
+        InOr(io, SurfaceProjectorShaderOffset(), p.shaderOffset);
+    in.shaderOffset = rigExec::RigExecConvertMat4<Mat4r>(offset);
     const uint8_t *reproject = In<uint8_t>(io, SurfaceProjectorReproject());
     in.reproject = reproject ? *reproject != 0 : p.reproject;
     const uint32_t resolved = InOr(io, SurfaceProjectorResolved(), uint32_t(7));
@@ -129,10 +134,10 @@ ProjectorOne(const RigExecOpIo &io, const SurfaceProjectorPayload &p,
         p.sourceSpaceNamed && (resolved & 2) != 0 &&
         Pair(spaceBase, spaceFinal, &in.sourceSpaceBase, &in.sourceSpaceFinal);
     in.spaceNamed = p.spaceNamed;
-    const Mat4d *space = In<Mat4d>(io, SurfaceProjectorSpaceFinal());
+    const Mat4r *space = In<Mat4r>(io, SurfaceProjectorSpaceFinal());
     in.hasSpace = p.spaceNamed && (resolved & 4) != 0 && space;
-    in.spaceFinal = space ? *space : Mat4d(1.0);
-    in.worldToMesh = InOr(io, SurfaceProjectorWorldToMesh(), Mat4d(1.0));
+    in.spaceFinal = space ? *space : Mat4r(1.0);
+    in.worldToMesh = InOr(io, SurfaceProjectorWorldToMesh(), Mat4r(1.0));
 
     const auto normals = [](const std::vector<Vec3f> &points,
                             const std::vector<int> &counts,
@@ -142,6 +147,7 @@ ProjectorOne(const RigExecOpIo &io, const SurfaceProjectorPayload &p,
     };
     std::vector<rigExec::RigExecSurfaceProjectorNote> &notes = s.notes;
     notes.clear();
+    Mat4r solved(1.0);
     Mat4d &out = Out<Mat4d>(io, SurfaceProjectorOut());
     if (rigExec::RigExecSolveSurfaceProjectorNotesT(
             in,
@@ -151,9 +157,14 @@ ProjectorOne(const RigExecOpIo &io, const SurfaceProjectorPayload &p,
                  &s.counts),
             Hold(*In<RigExecArray<int>>(io, SurfaceProjectorIndices()),
                  &s.indices),
-            normals, &out, &notes, &s.cache) ||
-        rigExec::RigExecSurfaceProjectorMissed(notes))
+            normals, &solved, &notes, &s.cache)) {
+        out = rigExec::RigExecConvertMat4<Mat4d>(solved);
         return true;
+    }
+    if (rigExec::RigExecSurfaceProjectorMissed(notes)) {
+        out = offset;
+        return true;
+    }
     std::string why;
     for (const rigExec::RigExecSurfaceProjectorNote &note : notes) {
         const std::string text =
@@ -219,9 +230,9 @@ ProjectorValues(const void *payload, rigExec::RigExecFieldValues &out)
 }
 
 const rigExec::RigExecFieldDesc kProjectorFields[] = {
-    Value("rayOrigin", rigExecStd::Vec3dType()),
-    Value("rayDirection", rigExecStd::Vec3dType()),
-    Value("rayUp", rigExecStd::Vec3dType()),
+    Value("rayOrigin", rigExecStd::Vec3rType()),
+    Value("rayDirection", rigExecStd::Vec3rType()),
+    Value("rayUp", rigExecStd::Vec3rType()),
     Value("shaderOffset", rigExecStd::Mat4dType()),
     Flag("reproject"),
     Flag("sourceSpaceNamed"),
@@ -260,25 +271,25 @@ const rigExec::RigExecPortDesc kProjectorPorts[] = {
      "faceVertexCounts"},
     {&SurfaceProjectorIndices(), &rigExecStd::IntArray(), kRigExecPortInput,
      "faceVertexIndices"},
-    {&SurfaceProjectorSourceBase(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectorSourceBase(), &rigExecStd::Mat4rType(), kOptional,
      "sourceBase"},
-    {&SurfaceProjectorSourceFinal(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectorSourceFinal(), &rigExecStd::Mat4rType(), kOptional,
      "sourceFinal"},
-    {&SurfaceProjectorSourceSpaceBase(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectorSourceSpaceBase(), &rigExecStd::Mat4rType(), kOptional,
      "sourceSpaceBase"},
-    {&SurfaceProjectorSourceSpaceFinal(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectorSourceSpaceFinal(), &rigExecStd::Mat4rType(), kOptional,
      "sourceSpaceFinal"},
-    {&SurfaceProjectorSpaceFinal(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectorSpaceFinal(), &rigExecStd::Mat4rType(), kOptional,
      "spaceFinal"},
-    {&SurfaceProjectorWorldToMesh(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectorWorldToMesh(), &rigExecStd::Mat4rType(), kOptional,
      "worldToMesh"},
     {&SurfaceProjectorOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
      "out"},
-    {&SurfaceProjectorRayOrigin(), &rigExecStd::Vec3dType(), kOptional,
+    {&SurfaceProjectorRayOrigin(), &rigExecStd::Vec3rType(), kOptional,
      "rayOrigin"},
-    {&SurfaceProjectorRayDirection(), &rigExecStd::Vec3dType(), kOptional,
+    {&SurfaceProjectorRayDirection(), &rigExecStd::Vec3rType(), kOptional,
      "rayDirection"},
-    {&SurfaceProjectorRayUp(), &rigExecStd::Vec3dType(), kOptional, "rayUp"},
+    {&SurfaceProjectorRayUp(), &rigExecStd::Vec3rType(), kOptional, "rayUp"},
     {&SurfaceProjectorShaderOffset(), &rigExecStd::Mat4dType(), kOptional,
      "shaderOffset"},
     {&SurfaceProjectorReproject(), &rigExecStd::BoolType(), kOptional,

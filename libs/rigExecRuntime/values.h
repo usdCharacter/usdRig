@@ -8,9 +8,11 @@
 
 #include "rigExecBinary/wireTypes.h"
 #include "rigExecMath/pointFrame.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/solverTypes.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecMath/runtimeMath.h"
+#include "rigExecMath/realConvert.h"
 
 #include <array>
 #include <cstddef>
@@ -25,11 +27,11 @@ namespace rigExec {
 // The four identity landmarks a frame is measured against. Initialised at
 // load rather than as a function-local static, whose first-use guard every
 // call would test.
-inline const std::array<RrVec3d, 4> kRrIdentityLandmarks = {
-    RrVec3d(0.0), RrVec3d(1.0, 0.0, 0.0), RrVec3d(0.0, 1.0, 0.0),
-    RrVec3d(0.0, 0.0, 1.0)};
+inline const std::array<RrVec3r, 4> kRrIdentityLandmarks = {
+    RrVec3r(0.0), RrVec3r(1.0, 0.0, 0.0), RrVec3r(0.0, 1.0, 0.0),
+    RrVec3r(0.0, 0.0, 1.0)};
 
-inline const std::array<RrVec3d, 4> &
+inline const std::array<RrVec3r, 4> &
 RrIdentityLandmarks()
 {
     return kRrIdentityLandmarks;
@@ -50,9 +52,32 @@ RrWireToFrame(const RigExecWireFrame &frame)
     RrPointFrame out;
     for (size_t i = 0; i < 4; ++i) {
         out.points[i] =
-            RrVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+            RrVec3r(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
     }
     out.flags = frame.flags;
+    return out;
+}
+
+inline RrMat4r
+RrWireAffineToMat4(const RigExecWireAffine34f &wire)
+{
+    RrMat4r m;
+    for (size_t r = 0; r < 4; ++r) {
+        for (size_t c = 0; c < 3; ++c) {
+            m[r][c] = wire[r * 3 + c];
+        }
+        m[r][3] = r == 3 ? RigExecReal(1) : RigExecReal(0);
+    }
+    return m;
+}
+
+inline std::array<RrVec3r, 4>
+RrWireToLandmarks(const RigExecWireLandmarks &wire)
+{
+    std::array<RrVec3r, 4> out;
+    for (size_t i = 0; i < 4; ++i) {
+        out[i] = RrVec3r(wire[i][0], wire[i][1], wire[i][2]);
+    }
     return out;
 }
 
@@ -63,21 +88,6 @@ RrFrameUsable(const RrPointFrame &frame)
     return RigExecFrameUsableT(frame.points, frame.IsValid(),
                                frame.IsDegenerate());
 }
-
-// Mirrors RigExecPointFrameArray: one solver's aggregate boundary.
-struct RrPointFrameArray {
-    std::vector<RrPointFrame> frames;
-    std::vector<std::array<RrVec3d, 4>> rests;
-
-    bool operator==(const RrPointFrameArray &o) const
-    {
-        return frames == o.frames && rests == o.rests;
-    }
-    bool operator!=(const RrPointFrameArray &o) const
-    {
-        return !(*this == o);
-    }
-};
 
 // The value type of an input, a read or a constant, numbered as the
 // file's InputTag. The array tags hold int32_t, float, double, float[2]
@@ -151,8 +161,8 @@ struct RrInputValue {
 // outputs:ikValues and outputs:fkValues), by the constraint's prim path.
 struct RigExecRuntimeIkFkMatch {
     std::string path;
-    std::vector<double> ikValues;
-    std::vector<double> fkValues;
+    std::vector<RigExecReal> ikValues;
+    std::vector<RigExecReal> fkValues;
 };
 
 // One space switch's space match (`<control>.spaces:matchValues`): six
@@ -160,7 +170,7 @@ struct RigExecRuntimeIkFkMatch {
 // prim path.
 struct RigExecRuntimeSpaceMatch {
     std::string path;
-    std::vector<double> values;
+    std::vector<RigExecReal> values;
 };
 
 // One input of a .rigexec: an attribute whose authored value the rig reads.
@@ -261,12 +271,12 @@ struct RrStepOutput {
 
 // A constraint's authored arrays, as the bake read them.
 struct RrConstraintArraysLive {
-    std::vector<double> weights;
-    std::vector<RrVec3d> translationOffsets, rotationOffsets;
+    std::vector<RigExecReal> weights;
+    std::vector<RrVec3r> translationOffsets, rotationOffsets;
     std::vector<std::string> diagnostics;
     bool ok = true;
     bool readPole = false;
-    std::vector<double> poleWeights;
+    std::vector<RigExecReal> poleWeights;
     std::vector<std::string> poleDiagnostics;
     bool poleOk = true;
 };
@@ -275,7 +285,7 @@ struct RrConstraintArraysLive {
 struct RrCommitScratch {
     std::vector<char> present;
     std::vector<RrPointFrame> frames;
-    std::vector<RrMat4d> deltas;
+    std::vector<RrMat4r> deltas;
     std::vector<char> deltaOk;
     std::vector<RrPointFrame> staged;
     std::vector<uint8_t> outcome;

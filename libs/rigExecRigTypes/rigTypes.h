@@ -6,6 +6,7 @@
 /// wrinkle meshes, skin and blend layouts) are op state, not types here.
 
 #include "rigExec/api/registry.h"
+#include "rigExecMath/real.h"
 #include "rigExecStdTypes/stdTypes.h"
 
 #include <array>
@@ -25,13 +26,13 @@ enum PointFrameFlags : uint32_t {
 };
 
 /// Origin and the X, Y and Z landmarks of a frame.
-using PointLandmarks = std::array<rigExecStd::Vec3d, 4>;
+using PointLandmarks = std::array<rigExecStd::Vec3r, 4>;
 
 /// A transform carried as four points: origin, X, Y, Z.
 struct PointFrame {
     PointLandmarks points{
-        rigExecStd::Vec3d(0.0, 0.0, 0.0), rigExecStd::Vec3d(1.0, 0.0, 0.0),
-        rigExecStd::Vec3d(0.0, 1.0, 0.0), rigExecStd::Vec3d(0.0, 0.0, 1.0)};
+        rigExecStd::Vec3r(0.0, 0.0, 0.0), rigExecStd::Vec3r(1.0, 0.0, 0.0),
+        rigExecStd::Vec3r(0.0, 1.0, 0.0), rigExecStd::Vec3r(0.0, 0.0, 1.0)};
     uint32_t flags = kPointFrameValid;
 
     static constexpr auto Members()
@@ -149,9 +150,9 @@ struct CollisionShapes {
 
 /// A NURBS curve. Empty weights means non-rational.
 struct NurbsCurve {
-    RigExecArray<double> knots;
-    RigExecArray<rigExecStd::Vec3d> points;
-    RigExecArray<double> weights;
+    RigExecArray<rigExec::RigExecReal> knots;
+    RigExecArray<rigExecStd::Vec3r> points;
+    RigExecArray<rigExec::RigExecReal> weights;
     uint32_t order = 4;
 
     static constexpr auto Members()
@@ -183,7 +184,7 @@ Points3fType()
 inline const rigExec::RigExecTypeHandle &
 Points3dType()
 {
-    return rigExecStd::Vec3dArray();
+    return rigExecStd::Vec3rArray();
 }
 
 } // namespace rigExecRig

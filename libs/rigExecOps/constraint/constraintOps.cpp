@@ -8,6 +8,7 @@
 #include "rigExecMath/constraintKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
+#include "rigExecMath/real.h"
 
 #include <cmath>
 #include <iterator>
@@ -79,10 +80,10 @@ using rigExec::RigExecOpIo;
 using rigExec::RigExecPortHandle;
 using rigExecRig::PointFrame;
 using rigExecRig::PointFrameArray;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -111,7 +112,7 @@ SettingsAt(const RigExecOpBatch &batch, size_t k)
 }
 
 using Flags = RigExecArray<uint8_t>;
-using Vectors = RigExecArray<Vec3d>;
+using Vectors = RigExecArray<Vec3r>;
 
 /// The axis mask fed to \p port, or \p fallback unfed; false when the fed
 /// mask is not three flags.
@@ -131,7 +132,7 @@ AxesOf(const RigExecOpIo &io, const RigExecPortHandle &port,
 }
 
 bool
-Finite(const Vec3d &v)
+Finite(const Vec3r &v)
 {
     return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
 }
@@ -139,14 +140,14 @@ Finite(const Vec3d &v)
 bool
 Finite(const PointFrame &frame)
 {
-    for (const Vec3d &point : frame.points)
+    for (const Vec3r &point : frame.points)
         if (!Finite(point))
             return false;
     return true;
 }
 
 bool
-Finite(const Mat4d &m)
+Finite(const Mat4r &m)
 {
     for (size_t r = 0; r < 4; ++r)
         for (size_t c = 0; c < 4; ++c)
@@ -159,8 +160,8 @@ Finite(const Mat4d &m)
 /// Past this and the sources, a frame the kernel cannot solve is a
 /// geometric degeneracy, not bad input.
 bool
-CheckInputs(const char *op, const PointFrame &in, double weight,
-            const Mat4d *space, std::string *error)
+CheckInputs(const char *op, const PointFrame &in, rigExec::RigExecReal weight,
+            const Mat4r *space, std::string *error)
 {
     if (!Finite(in) || !std::isfinite(weight) || (space && !Finite(*space)))
         return Fail(error, op, "has a non-finite input");
@@ -172,11 +173,11 @@ bool
 MaskAndOffset(const char *op, const RigExecOpIo &io,
               const RigExecPortHandle &affectPort,
               const RigExecPortHandle &offsetPort, ConstraintAxes *affect,
-              Vec3d *offset, std::string *error)
+              Vec3r *offset, std::string *error)
 {
     if (!AxesOf(io, affectPort, ConstraintAxes(), affect))
         return Fail(error, op, "needs three affect flags");
-    *offset = InOr(io, offsetPort, Vec3d(0.0, 0.0, 0.0));
+    *offset = InOr(io, offsetPort, Vec3r(0.0, 0.0, 0.0));
     if (!Finite(*offset))
         return Fail(error, op, "has a non-finite offset");
     return true;
@@ -184,9 +185,9 @@ MaskAndOffset(const char *op, const RigExecOpIo &io,
 
 struct Source {
     PointFrame frame;
-    double normalizedWeight = 1.0;
-    Vec3d translationOffset{0.0, 0.0, 0.0};
-    Vec3d rotationOffsetDegrees{0.0, 0.0, 0.0};
+    rigExec::RigExecReal normalizedWeight = 1.0;
+    Vec3r translationOffset{0.0, 0.0, 0.0};
+    Vec3r rotationOffsetDegrees{0.0, 0.0, 0.0};
 };
 
 /// A node's gathered sources, kept so a steady frame allocates nothing.
@@ -202,23 +203,23 @@ SourcesOf(const RigExecOpBatch &batch, size_t k)
 }
 
 struct PositionParams {
-    Vec3d offset;
+    Vec3r offset;
     ConstraintAxes affect;
-    double weight;
+    rigExec::RigExecReal weight;
 };
 
 struct RotationParams {
-    Vec3d offsetDegrees;
+    Vec3r offsetDegrees;
     ConstraintAxes affect;
     ConstraintEulerOrder rotationOrder;
-    double weight;
-    const Mat4d *carry;
+    rigExec::RigExecReal weight;
+    const Mat4r *carry;
 };
 
 struct ScaleParams {
-    Vec3d offset;
+    Vec3r offset;
     ConstraintAxes affect;
-    double weight;
+    rigExec::RigExecReal weight;
     bool blendShear;
 };
 
@@ -227,20 +228,20 @@ struct ParentParams {
     ConstraintAxes rotationAxes;
     ConstraintAxes scaleAxes;
     ConstraintEulerOrder rotationOrder;
-    double weight;
+    rigExec::RigExecReal weight;
     bool blendShear;
-    const Mat4d *carry;
+    const Mat4r *carry;
 };
 
 struct AimParams {
-    Vec3d localAimVector;
-    Vec3d localUpVector;
-    const Vec3d *worldUpDirection;
+    Vec3r localAimVector;
+    Vec3r localUpVector;
+    const Vec3r *worldUpDirection;
     bool preserveInputUp;
-    Vec3d rotationOffsetDegrees;
+    Vec3r rotationOffsetDegrees;
     ConstraintAxes affectRotation;
     ConstraintEulerOrder rotationOrder;
-    double weight;
+    rigExec::RigExecReal weight;
 };
 
 /// Parent's per-source offset ports; null for the other kinds.
@@ -259,7 +260,8 @@ GatherSources(const char *op, const RigExecOpIo &io,
               std::vector<Source> *sources, std::string *error)
 {
     const auto &frames = In<PointFrameArray>(io, sourcesPort)->frames;
-    const auto *weights = In<RigExecArray<double>>(io, weightsPort);
+    const auto *weights =
+        In<RigExecArray<rigExec::RigExecReal>>(io, weightsPort);
     const Vectors *translations =
         offsets.translations ? In<Vectors>(io, *offsets.translations) : nullptr;
     const Vectors *rotations =
@@ -274,11 +276,12 @@ GatherSources(const char *op, const RigExecOpIo &io,
     for (size_t i = 0; i < n; ++i) {
         Source &s = (*sources)[i];
         s.frame = frames[i];
-        s.normalizedWeight = weights ? (*weights)[i] : 1.0;
+        s.normalizedWeight =
+            weights ? (*weights)[i] : rigExec::RigExecReal(1.0);
         s.translationOffset =
-            translations ? (*translations)[i] : Vec3d(0.0, 0.0, 0.0);
+            translations ? (*translations)[i] : Vec3r(0.0, 0.0, 0.0);
         s.rotationOffsetDegrees =
-            rotations ? (*rotations)[i] : Vec3d(0.0, 0.0, 0.0);
+            rotations ? (*rotations)[i] : Vec3r(0.0, 0.0, 0.0);
         if (!std::isfinite(s.normalizedWeight) || s.normalizedWeight < 0.0)
             return Fail(error, op, "has an invalid source weight");
         if ((s.normalizedWeight != 0.0 && !Finite(s.frame)) ||
@@ -392,7 +395,8 @@ PositionOne(const RigExecOpBatch &batch, size_t k, std::string *error)
 {
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     std::vector<Source> &sources = SourcesOf(batch, k);
-    PositionParams params{{}, {}, *In<double>(io, PositionConstraintWeight())};
+    PositionParams params{
+        {}, {}, *In<rigExec::RigExecReal>(io, PositionConstraintWeight())};
     if (!MaskAndOffset("PositionConstraint", io, PositionConstraintAffect(),
                        PositionConstraintOffset(), &params.affect,
                        &params.offset, error) ||
@@ -403,7 +407,7 @@ PositionOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     if (!CheckInputs("PositionConstraint", in, params.weight, nullptr, error))
         return false;
     Commit(in,
-           rigExec::RigExecApplyPositionConstraintKernel<Vec3f, Vec3d>(
+           rigExec::RigExecApplyPositionConstraintKernel<Vec3f, Vec3r>(
                in, sources, params),
            &Out<PointFrame>(io, PositionConstraintOut()));
     return true;
@@ -422,11 +426,12 @@ RotationOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     const ConstraintSettings p = SettingsAt(batch, k);
     std::vector<Source> &sources = SourcesOf(batch, k);
-    RotationParams params{{},
-                          {},
-                          p.rotationOrder,
-                          *In<double>(io, RotationConstraintWeight()),
-                          In<Mat4d>(io, RotationConstraintSpace())};
+    RotationParams params{
+        {},
+        {},
+        p.rotationOrder,
+        *In<rigExec::RigExecReal>(io, RotationConstraintWeight()),
+        In<Mat4r>(io, RotationConstraintSpace())};
     if (!MaskAndOffset("RotationConstraint", io, RotationConstraintAffect(),
                        RotationConstraintOffset(), &params.affect,
                        &params.offsetDegrees, error) ||
@@ -438,7 +443,7 @@ RotationOne(const RigExecOpBatch &batch, size_t k, std::string *error)
                      error))
         return false;
     Commit(in,
-           rigExec::RigExecApplyRotationConstraintKernel<Vec3f, Vec3d>(
+           rigExec::RigExecApplyRotationConstraintKernel<Vec3f, Vec3r>(
                in, sources, params),
            &Out<PointFrame>(io, RotationConstraintOut()));
     return true;
@@ -457,8 +462,10 @@ ScaleOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     const ConstraintSettings p = SettingsAt(batch, k);
     std::vector<Source> &sources = SourcesOf(batch, k);
-    ScaleParams params{
-        {}, {}, *In<double>(io, ScaleConstraintWeight()), p.blendShear};
+    ScaleParams params{{},
+                       {},
+                       *In<rigExec::RigExecReal>(io, ScaleConstraintWeight()),
+                       p.blendShear};
     if (!MaskAndOffset("ScaleConstraint", io, ScaleConstraintAffect(),
                        ScaleConstraintOffset(), &params.affect, &params.offset,
                        error) ||
@@ -469,7 +476,7 @@ ScaleOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     if (!CheckInputs("ScaleConstraint", in, params.weight, nullptr, error))
         return false;
     Commit(in,
-           rigExec::RigExecApplyScaleConstraintKernel<Vec3f, Vec3d>(in, sources,
+           rigExec::RigExecApplyScaleConstraintKernel<Vec3f, Vec3r>(in, sources,
                                                                     params),
            &Out<PointFrame>(io, ScaleConstraintOut()));
     return true;
@@ -492,9 +499,9 @@ ParentOne(const RigExecOpBatch &batch, size_t k, std::string *error)
                         {},
                         {false, false, false},
                         p.rotationOrder,
-                        *In<double>(io, ParentConstraintWeight()),
+                        *In<rigExec::RigExecReal>(io, ParentConstraintWeight()),
                         p.blendShear,
-                        In<Mat4d>(io, ParentConstraintSpace())};
+                        In<Mat4r>(io, ParentConstraintSpace())};
     if (!AxesOf(io, ParentConstraintTranslationAxes(), ConstraintAxes(),
                 &params.translationAxes) ||
         !AxesOf(io, ParentConstraintRotationAxes(), ConstraintAxes(),
@@ -511,7 +518,7 @@ ParentOne(const RigExecOpBatch &batch, size_t k, std::string *error)
                      error))
         return false;
     Commit(in,
-           rigExec::RigExecApplyParentConstraintKernel<Vec3f, Vec3d>(
+           rigExec::RigExecApplyParentConstraintKernel<Vec3f, Vec3r>(
                in, sources, params),
            &Out<PointFrame>(io, ParentConstraintOut()));
     return true;
@@ -530,14 +537,14 @@ AimOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     const ConstraintSettings p = SettingsAt(batch, k);
     const PointFrame &in = *In<PointFrame>(io, AimConstraintIn());
-    AimParams params{InOr(io, AimConstraintAimVector(), Vec3d(1.0, 0.0, 0.0)),
-                     InOr(io, AimConstraintUpVector(), Vec3d(0.0, 1.0, 0.0)),
-                     In<Vec3d>(io, AimConstraintWorldUp()),
+    AimParams params{InOr(io, AimConstraintAimVector(), Vec3r(1.0, 0.0, 0.0)),
+                     InOr(io, AimConstraintUpVector(), Vec3r(0.0, 1.0, 0.0)),
+                     In<Vec3r>(io, AimConstraintWorldUp()),
                      p.preserveInputUp,
                      {},
                      {},
                      p.rotationOrder,
-                     *In<double>(io, AimConstraintWeight())};
+                     *In<rigExec::RigExecReal>(io, AimConstraintWeight())};
     if (!MaskAndOffset("AimConstraint", io, AimConstraintAffect(),
                        AimConstraintOffset(), &params.affectRotation,
                        &params.rotationOffsetDegrees, error) ||
@@ -546,8 +553,8 @@ AimOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     if (!Finite(params.localAimVector) || !Finite(params.localUpVector) ||
         (params.worldUpDirection && !Finite(*params.worldUpDirection)))
         return Fail(error, "AimConstraint", "has a non-finite input");
-    const Vec3d *fed = In<Vec3d>(io, AimConstraintTarget());
-    Vec3d target = fed ? *fed : Vec3d(0.0, 0.0, 0.0);
+    const Vec3r *fed = In<Vec3r>(io, AimConstraintTarget());
+    Vec3r target = fed ? *fed : Vec3r(0.0, 0.0, 0.0);
     if (fed && !Finite(target))
         return Fail(error, "AimConstraint", "has a non-finite target");
     if (!fed) {
@@ -555,10 +562,10 @@ AimOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         if (!GatherSources("AimConstraint", io, AimConstraintSources(),
                            AimConstraintSourceWeights(), {}, &sources, error))
             return false;
-        double total = 0.0;
+        rigExec::RigExecReal total = 0.0;
         bool usable = true;
         for (const Source &source : sources) {
-            const double w = source.normalizedWeight;
+            const rigExec::RigExecReal w = source.normalizedWeight;
             if (w == 0.0)
                 continue;
             usable = usable && (source.frame.flags &
@@ -577,12 +584,12 @@ AimOne(const RigExecOpBatch &batch, size_t k, std::string *error)
             out.flags |= rigExec::constraintDetail::kFrameDegenerate;
             return true;
         }
-        const double scale = 1.0 / total;
+        const rigExec::RigExecReal scale = rigExec::RigExecReal(1.0) / total;
         for (size_t a = 0; a < 3; ++a)
             target[a] = target[a] * scale;
     }
     Commit(in,
-           rigExec::RigExecApplyAimConstraintKernel<Vec3f, Vec3d>(in, target,
+           rigExec::RigExecApplyAimConstraintKernel<Vec3f, Vec3r>(in, target,
                                                                   params),
            &Out<PointFrame>(io, AimConstraintOut()));
     return true;
@@ -650,7 +657,7 @@ constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
 namespace types = rigExec::SchemaTypeName;
 
-const RigExecArray<double> kNoSourceWeights;
+const RigExecArray<rigExec::RigExecReal> kNoSourceWeights;
 const rigExec::RigExecPropertyInfo kSourceWeights = authoring::WithType(
     authoring::Property(rigExec::SchemaAttrText::inputsSourceWeights,
                         &kNoSourceWeights),
@@ -672,12 +679,11 @@ const rigExec::RigExecPortDesc kPositionPorts[] = {
     {&PositionConstraintSources(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortInput, "sources"},
     authoring::Authored({&PositionConstraintSourceWeights(),
-                         &rigExecStd::DoubleArray(), kOptional,
-                         "sourceWeights"},
+                         &rigExecStd::RealArray(), kOptional, "sourceWeights"},
                         kSourceWeights),
-    {&PositionConstraintWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&PositionConstraintWeight(), &rigExecStd::RealType(), kRigExecPortInput,
      "weight"},
-    {&PositionConstraintOffset(), &rigExecStd::Vec3dType(), kOptional,
+    {&PositionConstraintOffset(), &rigExecStd::Vec3rType(), kOptional,
      "offset"},
     {&PositionConstraintAffect(), &rigExecStd::BoolArray(), kOptional,
      "affect"},
@@ -691,13 +697,12 @@ const rigExec::RigExecPortDesc kRotationPorts[] = {
     {&RotationConstraintSources(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortInput, "sources"},
     authoring::Authored({&RotationConstraintSourceWeights(),
-                         &rigExecStd::DoubleArray(), kOptional,
-                         "sourceWeights"},
+                         &rigExecStd::RealArray(), kOptional, "sourceWeights"},
                         kSourceWeights),
-    {&RotationConstraintWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&RotationConstraintWeight(), &rigExecStd::RealType(), kRigExecPortInput,
      "weight"},
-    {&RotationConstraintSpace(), &rigExecStd::Mat4dType(), kOptional, "space"},
-    {&RotationConstraintOffset(), &rigExecStd::Vec3dType(), kOptional,
+    {&RotationConstraintSpace(), &rigExecStd::Mat4rType(), kOptional, "space"},
+    {&RotationConstraintOffset(), &rigExecStd::Vec3rType(), kOptional,
      "offset"},
     {&RotationConstraintAffect(), &rigExecStd::BoolArray(), kOptional,
      "affect"},
@@ -711,12 +716,11 @@ const rigExec::RigExecPortDesc kScalePorts[] = {
     {&ScaleConstraintSources(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortInput, "sources"},
     authoring::Authored({&ScaleConstraintSourceWeights(),
-                         &rigExecStd::DoubleArray(), kOptional,
-                         "sourceWeights"},
+                         &rigExecStd::RealArray(), kOptional, "sourceWeights"},
                         kSourceWeights),
-    {&ScaleConstraintWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&ScaleConstraintWeight(), &rigExecStd::RealType(), kRigExecPortInput,
      "weight"},
-    {&ScaleConstraintOffset(), &rigExecStd::Vec3dType(), kOptional, "offset"},
+    {&ScaleConstraintOffset(), &rigExecStd::Vec3rType(), kOptional, "offset"},
     {&ScaleConstraintAffect(), &rigExecStd::BoolArray(), kOptional, "affect"},
     {&ScaleConstraintOut(), &rigExecRig::PointFrameType(), kRigExecPortOutput,
      "out"},
@@ -728,21 +732,20 @@ const rigExec::RigExecPortDesc kParentPorts[] = {
     {&ParentConstraintSources(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortInput, "sources"},
     authoring::Authored({&ParentConstraintSourceWeights(),
-                         &rigExecStd::DoubleArray(), kOptional,
-                         "sourceWeights"},
+                         &rigExecStd::RealArray(), kOptional, "sourceWeights"},
                         kSourceWeights),
-    {&ParentConstraintWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&ParentConstraintWeight(), &rigExecStd::RealType(), kRigExecPortInput,
      "weight"},
-    {&ParentConstraintSpace(), &rigExecStd::Mat4dType(), kOptional, "space"},
+    {&ParentConstraintSpace(), &rigExecStd::Mat4rType(), kOptional, "space"},
     {&ParentConstraintTranslationAxes(), &rigExecStd::BoolArray(), kOptional,
      "translationAxes"},
     {&ParentConstraintRotationAxes(), &rigExecStd::BoolArray(), kOptional,
      "rotationAxes"},
     {&ParentConstraintScaleAxes(), &rigExecStd::BoolArray(), kOptional,
      "scaleAxes"},
-    {&ParentConstraintTranslationOffsets(), &rigExecStd::Vec3dArray(),
+    {&ParentConstraintTranslationOffsets(), &rigExecStd::Vec3rArray(),
      kOptional, "translationOffsets"},
-    {&ParentConstraintRotationOffsets(), &rigExecStd::Vec3dArray(), kOptional,
+    {&ParentConstraintRotationOffsets(), &rigExecStd::Vec3rArray(), kOptional,
      "rotationOffsets"},
     {&ParentConstraintOut(), &rigExecRig::PointFrameType(), kRigExecPortOutput,
      "out"},
@@ -751,22 +754,21 @@ const rigExec::RigExecPortDesc kParentPorts[] = {
 const rigExec::RigExecPortDesc kAimPorts[] = {
     {&AimConstraintIn(), &rigExecRig::PointFrameType(), kRigExecPortInput,
      "in"},
-    {&AimConstraintTarget(), &rigExecStd::Vec3dType(), kOptional, "target"},
-    {&AimConstraintWorldUp(), &rigExecStd::Vec3dType(), kOptional, "worldUp"},
-    {&AimConstraintWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&AimConstraintTarget(), &rigExecStd::Vec3rType(), kOptional, "target"},
+    {&AimConstraintWorldUp(), &rigExecStd::Vec3rType(), kOptional, "worldUp"},
+    {&AimConstraintWeight(), &rigExecStd::RealType(), kRigExecPortInput,
      "weight"},
-    {&AimConstraintOffset(), &rigExecStd::Vec3dType(), kOptional, "offset"},
+    {&AimConstraintOffset(), &rigExecStd::Vec3rType(), kOptional, "offset"},
     {&AimConstraintAffect(), &rigExecStd::BoolArray(), kOptional, "affect"},
-    {&AimConstraintAimVector(), &rigExecStd::Vec3dType(), kOptional,
+    {&AimConstraintAimVector(), &rigExecStd::Vec3rType(), kOptional,
      "aimVector"},
-    {&AimConstraintUpVector(), &rigExecStd::Vec3dType(), kOptional, "upVector"},
+    {&AimConstraintUpVector(), &rigExecStd::Vec3rType(), kOptional, "upVector"},
     {&AimConstraintOut(), &rigExecRig::PointFrameType(), kRigExecPortOutput,
      "out"},
     {&AimConstraintSources(), &rigExecRig::PointFrameArrayType(), kOptional,
      "sources"},
     authoring::Authored({&AimConstraintSourceWeights(),
-                         &rigExecStd::DoubleArray(), kOptional,
-                         "sourceWeights"},
+                         &rigExecStd::RealArray(), kOptional, "sourceWeights"},
                         kSourceWeights),
 };
 

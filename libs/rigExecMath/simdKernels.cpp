@@ -1,3 +1,4 @@
+#include "rigExecMath/realMath.h"
 #include "simdKernels.h"
 
 #include "matrixKernel.h"
@@ -7,7 +8,7 @@
 namespace rigExec {
 
 void
-RigExecNarrowSkinRows(const RrMat4d &transform, float *rows)
+RigExecNarrowSkinRows(const RrMat4r &transform, float *rows)
 {
     RigExecNarrowSkinRowsKernel(transform, rows);
 }
@@ -15,17 +16,17 @@ RigExecNarrowSkinRows(const RrMat4d &transform, float *rows)
 void
 RigExecApplyWeightedMatrixSimd(const RrVec3f *in, RrVec3f *out,
                                const float *weights, size_t count,
-                               const RrMat4d &transform)
+                               const RrMat4r &transform)
 {
-    RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3d>(in, out, weights,
+    RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3r>(in, out, weights,
                                                            count, transform);
 }
 
 void
 RigExecApplyWeightedMatrixSimd(const RrVec3f *in, RrVec3f *out, float weight,
-                               size_t count, const RrMat4d &transform)
+                               size_t count, const RrMat4r &transform)
 {
-    RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3d>(in, out, weight,
+    RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3r>(in, out, weight,
                                                            count, transform);
 }
 
@@ -33,7 +34,7 @@ void
 RigExecApplyLinearBlendSkinSimd(const RrVec3f *in, RrVec3f *out,
                                 const RrSkinLayout &layout, const float *rows)
 {
-    RigExecApplyLinearBlendSkinSimdKernel<RrVec3f, RrVec3d>(in, out, layout,
+    RigExecApplyLinearBlendSkinSimdKernel<RrVec3f, RrVec3r>(in, out, layout,
                                                             rows);
 }
 

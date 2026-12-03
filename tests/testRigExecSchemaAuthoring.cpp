@@ -19,7 +19,7 @@
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
-using rigExec::RigExecAvarScaleFloor;
+constexpr double kAuthoredScaleFloor = rigExec::RigExecAvarScaleFloorT<double>;
 using rigExec::RigExecSchemaPrim;
 
 static int failures = 0;
@@ -272,14 +272,14 @@ TestAvarScaleSchemaContract(const UsdStageRefPtr &stage)
         authored.SetAttribute(TfToken("avars:sx"), VtValue(0.0));
         authored.SetAttribute(TfToken("avars:sy"), VtValue(-0.0));
         authored.SetAttribute(TfToken("avars:sz"),
-                              VtValue(-0.5 * RigExecAvarScaleFloor));
+                              VtValue(-0.5 * kAuthoredScaleFloor));
         double sx = 0.0, sz = 0.0;
         CHECK(prim.GetAttribute(TfToken("avars:sx")).Get(&sx));
         CHECK(prim.GetAttribute(TfToken("avars:sy")).Get(&sy));
         CHECK(prim.GetAttribute(TfToken("avars:sz")).Get(&sz));
-        CHECK(sx == RigExecAvarScaleFloor);
-        CHECK(sy == -RigExecAvarScaleFloor);
-        CHECK(sz == -RigExecAvarScaleFloor);
+        CHECK(sx == kAuthoredScaleFloor);
+        CHECK(sy == -kAuthoredScaleFloor);
+        CHECK(sz == -kAuthoredScaleFloor);
 
         // Exact schema typing fails before mutation; a rejected float payload
         // must preserve the previously authored double value.
@@ -287,7 +287,7 @@ TestAvarScaleSchemaContract(const UsdStageRefPtr &stage)
             authored.SetAttribute(TfToken("avars:sy"), VtValue(9.0f));
         }));
         CHECK(prim.GetAttribute(TfToken("avars:sy")).Get(&sy));
-        CHECK(sy == -RigExecAvarScaleFloor);
+        CHECK(sy == -kAuthoredScaleFloor);
 
         // Non-finite scale is not a stage value in the strict contract. Each
         // rejection happens before mutation and preserves the signed floor.
@@ -299,7 +299,7 @@ TestAvarScaleSchemaContract(const UsdStageRefPtr &stage)
                 authored.SetAttribute(TfToken("avars:sy"), VtValue(nonFinite));
             }));
             CHECK(prim.GetAttribute(TfToken("avars:sy")).Get(&sy));
-            CHECK(sy == -RigExecAvarScaleFloor);
+            CHECK(sy == -kAuthoredScaleFloor);
         }
     }
 }

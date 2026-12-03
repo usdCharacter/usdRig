@@ -7,6 +7,7 @@
 #include "pxr/base/plug/registry.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usdGeom/xformable.h"
+#include "rigExecTestTol.h"
 
 #include <cmath>
 #include <cstdio>
@@ -169,14 +170,16 @@ LayerBind()
             bone == ReadFrame(pose).jointMatricesFinal.end())
             continue;
         const GfVec3d world = revised->second.Transform(marker);
-        Near(world[0], expected[t][0], 1e-9, "layer bind x", t);
-        Near(world[1], expected[t][1], 1e-9, "layer bind y", t);
+        Near(world[0], expected[t][0], RigExecTestTol::Solve, "layer bind x",
+             t);
+        Near(world[1], expected[t][1], RigExecTestTol::Solve, "layer bind y",
+             t);
         // "A transform lands where a point lands": revised = base * D_k.
         const GfMatrix4d carried = base->second * bone->second;
         for (int r = 0; r < 4; ++r)
             for (int c = 0; c < 4; ++c)
-                Near(revised->second[r][c], carried[r][c], 1e-12,
-                     "revised = base * D", t);
+                Near(revised->second[r][c], carried[r][c],
+                     RigExecTestTol::Reconstruct, "revised = base * D", t);
         if (t == 3)
             CHECK(revised->second.GetDeterminant() > 0);
         if (t == 1 || t == 2)

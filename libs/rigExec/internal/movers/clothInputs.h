@@ -11,6 +11,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/moverRegistry.h"
 #include "rigExec/internal/moverGraph.h"
+#include "rigExecMath/epsilons.h"
 
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/vt/array.h"
@@ -487,7 +488,7 @@ Samples(const std::vector<VtValue> &in, const Dictionary &layout,
             const float x1 = v[2] - v[0], y1 = v[3] - v[1];
             const float x2 = v[4] - v[0], y2 = v[5] - v[1];
             const float det = x1 * y2 - y1 * x2;
-            if (std::abs(det) <= 1e-12f)
+            if (std::abs(det) <= kRigExecFloatDeterminantEpsilon)
                 continue;
             const float x = p[0] - v[0], y = p[1] - v[1];
             float b = (x * y2 - y * x2) / det, c = (x1 * y - y1 * x) / det;

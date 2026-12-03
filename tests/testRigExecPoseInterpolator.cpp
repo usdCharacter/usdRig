@@ -38,6 +38,7 @@
 //     rotation it is supposed to.
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecMath/rbf.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/gf/quatf.h"
 #include "pxr/base/gf/rotation.h"
@@ -219,13 +220,11 @@ ReferenceSolver()
     RigExecRbfSolverDesc desc;
     desc.kernel = RigExecRbfKernel::Gaussian;
     desc.twistAxis = RrVec3d(0.0, 0.0, 1.0);
-    // Spelled the way the evaluator spells it: the authored quatf, widened,
-    // and through RigExecRbfEulerFromQuaternion. Not "the same rotation" --
-    // the same floating-point value, which is what a 1e-6 parity needs.
     for (double degrees : {0.0, 45.0, -45.0}) {
         const GfQuatf q = AboutZ(degrees);
-        desc.poses.push_back(RigExecRbfEulerFromQuaternion(
-            RigExecToRr(GfQuatd(q.GetReal(), GfVec3d(q.GetImaginary())))));
+        const GfVec3d imaginary(q.GetImaginary());
+        desc.poses.push_back(rbfScratch::ToEuler(rbfScratch::MakeQuat(
+            q.GetReal(), imaginary[0], imaginary[1], imaginary[2])));
     }
     desc.poseTypes.assign(3, RigExecRbfPoseType::Whole);
     RigExecRbfSolver solver(desc);
@@ -448,7 +447,7 @@ TestADisabledPoseLeavesTheSolve()
     SetRotation(stage, kDriver, 22.5);
     const RigExecRigPose twoBetween =
         evaluator.Evaluate(UsdTimeCode::Default());
-    CHECK(std::abs(Weight(twoBetween, "Back")) < 1e-9);
+    CHECK(std::abs(Weight(twoBetween, "Back")) < RigExecTestTol::Solve);
     CHECK(std::abs(Weight(twoBetween, "neutral") +
                    Weight(twoBetween, "Forward") - 1.0) < 1e-5);
 }
@@ -469,7 +468,7 @@ TestParityWithTheSolverDrivenDirectly()
         SetRotation(stage, kDriver, degrees);
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         const GfQuatf q = AboutZ(degrees);
-        std::vector<double> expected;
+        std::vector<RigExecReal> expected;
         reference.Evaluate(RigExecRbfEulerFromQuaternion(RigExecToRr(GfQuatd(
                                q.GetReal(), GfVec3d(q.GetImaginary())))),
                            nullptr, &expected, true);
@@ -522,7 +521,7 @@ TestInterpolatorVersionDependencies()
         CHECK(evaluator.GetBakedProgram() != nullptr);
 
         const GfQuatf q = AboutZ(degrees);
-        std::vector<double> expected;
+        std::vector<RigExecReal> expected;
         reference.Evaluate(RigExecRbfEulerFromQuaternion(RigExecToRr(GfQuatd(
                                q.GetReal(), GfVec3d(q.GetImaginary())))),
                            nullptr, &expected, true);

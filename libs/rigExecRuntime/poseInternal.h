@@ -8,6 +8,7 @@
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/ikFkMatchKernel.h"
 #include "rigExecMath/jointGroupKernel.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecMath/poseArithmeticKernel.h"
@@ -30,14 +31,14 @@ const std::vector<RrPointFrame> &RrPoseRestFrames(const RrProgram *program);
 
 namespace runtimePoseDetail {
 
-RrMat4d _RrIdentity();
+RrMat4r _RrIdentity();
 
-// std::acos(-1) rather than M_PI, as the kernels do.
-inline const double _RrPi = std::acos(-1);
+inline const RigExecReal _RrPi = RigExecScratchAcos(-RigExecReal(1));
 
-RrMat4d _RrComposeAvars(double tx, double ty, double tz, double sx, double sy,
-                        double sz, double rx, double ry, double rz,
-                        double rspin, const std::string &order);
+RrMat4r _RrComposeAvars(RigExecReal tx, RigExecReal ty, RigExecReal tz,
+                        RigExecReal sx, RigExecReal sy, RigExecReal sz,
+                        RigExecReal rx, RigExecReal ry, RigExecReal rz,
+                        RigExecReal rspin, const std::string &order);
 
 bool _RrLive(const RrProgram *program, const RigExecWireInput &read);
 
@@ -46,12 +47,12 @@ bool _RrLiveSolver(const RrProgram *program, size_t solver, int field);
 RrPoseScratch *_RrScratch(RrProgram *program);
 
 RrPointFrame _RrBlendFrames(const RrPointFrame &a, const RrPointFrame &b,
-                            const std::array<RrVec3d, 4> &restPoints,
-                            double weight, bool logScale,
-                            const std::array<RrVec3d, 4> *outRestPoints);
+                            const std::array<RrVec3r, 4> &restPoints,
+                            RigExecReal weight, bool logScale,
+                            const std::array<RrVec3r, 4> *outRestPoints);
 
 // RigExecTransformFrame: every landmark carried by \p space, nothing else.
-RrPointFrame _RrTransformFrame(const RrPointFrame &frame, const RrMat4d &space);
+RrPointFrame _RrTransformFrame(const RrPointFrame &frame, const RrMat4r &space);
 
 // A control's channels as the compose reads them, for the match kernels.
 RigExecIkFkMatchChannels _RrMatchChannelsOf(const RrProgram &program,
@@ -63,29 +64,29 @@ RigExecIkFkMatchChannels _RrMatchChannelsOf(const RrProgram &program,
 // One solver's rest copies the op hosts fall back on where no rest slot or
 // live rest stands: the wire solver is the compiled rig half.
 struct RrPoseSolverState {
-    std::vector<std::array<RrVec3d, 4>> jointRests;
-    std::array<std::array<RrVec3d, 4>, 3> ikRests;
-    std::vector<std::array<RrVec3d, 4>> splineJointRests;
+    std::vector<std::array<RrVec3r, 4>> jointRests;
+    std::array<std::array<RrVec3r, 4>, 3> ikRests;
+    std::vector<std::array<RrVec3r, 4>> splineJointRests;
 };
 
 struct RrPoseScratch {
     // The composed ladder and its move-comparison lasts, mirroring the
     // baked program's restM/restPts/restFrames/selfD/parentDinv/rotOrder/
     // posedAuthored(M)/restRoundTrip/defaultRoundTrip tables.
-    std::vector<RrMat4d> restM, selfD, parentDinv, posedAuthoredM;
-    std::vector<RrMat4d> posedD, parentSpaceM;
+    std::vector<RrMat4r> restM, selfD, parentDinv, posedAuthoredM;
+    std::vector<RrMat4r> posedD, parentSpaceM;
     std::vector<char> parentSpaceAuthored;
-    std::vector<RrMat4d> restRoundTrip, defaultRoundTrip;
-    std::vector<std::array<RrVec3d, 4>> restPts;
+    std::vector<RrMat4r> restRoundTrip, defaultRoundTrip;
+    std::vector<std::array<RrVec3r, 4>> restPts;
     std::vector<RrPointFrame> restFrames;
     std::vector<uint32_t> rotOrder;
     std::vector<char> posedAuthored;
     std::vector<char> noScaleAvars;
     /// avars:rotationSign per slot, packed as RigExecRotationSignMask does.
     std::vector<unsigned char> rotationSign;
-    std::vector<RrMat4d> lastRestM, lastSelfD, lastParentDinv;
-    std::vector<RrMat4d> lastPosedAuthoredM;
-    std::vector<RrMat4d> lastPosedD, lastParentSpaceM;
+    std::vector<RrMat4r> lastRestM, lastSelfD, lastParentDinv;
+    std::vector<RrMat4r> lastPosedAuthoredM;
+    std::vector<RrMat4r> lastPosedD, lastParentSpaceM;
     std::vector<char> lastParentSpaceAuthored;
     std::vector<unsigned char> lastRotationSign;
     std::vector<char> lastPosedAuthored;
@@ -102,7 +103,7 @@ struct RrPoseScratch {
     std::vector<std::vector<float>> weightScratch;
     std::vector<std::string> weightError;
     // Geometry-domain constraint deltas (the Matrix revision reads them).
-    std::vector<RrMat4d> deltaValues;
+    std::vector<RrMat4r> deltaValues;
     std::vector<char> deltaPresent;
 };
 

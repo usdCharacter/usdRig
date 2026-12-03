@@ -26,6 +26,7 @@
 
 #include "rigExec/api/gfMath.h"
 #include "rigExecSchema/schemaTokens.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/math.h"
 #include "pxr/base/tf/getenv.h"
@@ -764,7 +765,7 @@ RigExecProgramAvarPatch(RigExecBakedProgramImpl *B, size_t bindingIndex,
         --B->varyingInputs;
     }
     binding.input.constant = value;
-    B->avarConstants[binding.slot] = value;
+    B->avarConstants[binding.slot] = RigExecToReal(value);
     const int overrideIndex = binding.input.overrideIndex;
     // A drag or an upstream value standing on the avar keeps its slot: the
     // patched constant is the authored value beneath it.
@@ -774,7 +775,7 @@ RigExecProgramAvarPatch(RigExecBakedProgramImpl *B, size_t bindingIndex,
     };
     const bool dragged = flagged(B->overridden) || flagged(B->upstreamOn);
     if (!dragged) {
-        B->avars[binding.slot] = value;
+        B->avars[binding.slot] = RigExecToReal(value);
     }
 }
 

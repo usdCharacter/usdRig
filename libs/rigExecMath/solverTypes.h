@@ -3,6 +3,7 @@
 
 #include "rigExecMath/limbStretchKernel.h"
 #include "rigExecMath/pointFrame.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecMath/skinKernel.h"
 
@@ -22,14 +23,14 @@ template <class Vec3> struct RigExecFkChainElementT {
 };
 
 template <class Mat4> struct RigExecTwoBoneIkParamsT {
-    double upperLength = 1.0;
-    double lowerLength = 1.0;
-    double stretch = 1.0;
-    double softness = 0.0;
-    double preferredBendRadians = 0.0;
+    RigExecReal upperLength = 1.0;
+    RigExecReal lowerLength = 1.0;
+    RigExecReal stretch = 1.0;
+    RigExecReal softness = 0.0;
+    RigExecReal preferredBendRadians = 0.0;
     bool softDistancePolicy = false;
     RigExecLimbStretch limb;
-    double twistRadians = 0.0;
+    RigExecReal twistRadians = 0.0;
     bool scaleSegments = false;
     Mat4 space = Mat4(1.0);
 };
@@ -68,7 +69,7 @@ struct RigExecConstraintAxisMask {
 
 template <class Frame, class Vec3> struct RigExecConstraintSourceT {
     Frame frame;
-    double normalizedWeight = 1.0;
+    RigExecReal normalizedWeight = 1.0;
     Vec3 translationOffset{0.0, 0.0, 0.0};
     Vec3 rotationOffsetDegrees{0.0, 0.0, 0.0};
 };
@@ -76,21 +77,21 @@ template <class Frame, class Vec3> struct RigExecConstraintSourceT {
 template <class Vec3> struct RigExecPositionConstraintParamsT {
     Vec3 offset{0.0, 0.0, 0.0};
     RigExecConstraintAxisMask affect;
-    double weight = 1.0;
+    RigExecReal weight = 1.0;
 };
 
 template <class Vec3, class Mat4> struct RigExecRotationConstraintParamsT {
     Vec3 offsetDegrees{0.0, 0.0, 0.0};
     RigExecConstraintAxisMask affect;
     RigExecEulerOrder rotationOrder = RigExecEulerOrder::XYZ;
-    double weight = 1.0;
+    RigExecReal weight = 1.0;
     const Mat4 *carry = nullptr;
 };
 
 template <class Vec3> struct RigExecScaleConstraintParamsT {
     Vec3 offset{0.0, 0.0, 0.0};
     RigExecConstraintAxisMask affect;
-    double weight = 1.0;
+    RigExecReal weight = 1.0;
     bool blendShear = false;
 };
 
@@ -99,7 +100,7 @@ template <class Mat4> struct RigExecParentConstraintParamsT {
     RigExecConstraintAxisMask rotationAxes;
     RigExecConstraintAxisMask scaleAxes{false, false, false};
     RigExecEulerOrder rotationOrder = RigExecEulerOrder::XYZ;
-    double weight = 1.0;
+    RigExecReal weight = 1.0;
     bool blendShear = false;
     const Mat4 *carry = nullptr;
 };
@@ -112,19 +113,19 @@ template <class Vec3> struct RigExecAimConstraintParamsT {
     Vec3 rotationOffsetDegrees{0.0, 0.0, 0.0};
     RigExecConstraintAxisMask affectRotation;
     RigExecEulerOrder rotationOrder = RigExecEulerOrder::XYZ;
-    double weight = 1.0;
+    RigExecReal weight = 1.0;
 };
 
-using RrFkChainElement = RigExecFkChainElementT<RrVec3d>;
-using RrTwoBoneIkParams = RigExecTwoBoneIkParamsT<RrMat4d>;
-using RrSkinLayout = RigExecSkinLayoutT<RrMat4d>;
-using RrConstraintSource = RigExecConstraintSourceT<RrPointFrame, RrVec3d>;
-using RrPositionConstraintParams = RigExecPositionConstraintParamsT<RrVec3d>;
+using RrFkChainElement = RigExecFkChainElementT<RrVec3r>;
+using RrTwoBoneIkParams = RigExecTwoBoneIkParamsT<RrMat4r>;
+using RrSkinLayout = RigExecSkinLayoutT<RrMat4r>;
+using RrConstraintSource = RigExecConstraintSourceT<RrPointFrame, RrVec3r>;
+using RrPositionConstraintParams = RigExecPositionConstraintParamsT<RrVec3r>;
 using RrRotationConstraintParams =
-    RigExecRotationConstraintParamsT<RrVec3d, RrMat4d>;
-using RrScaleConstraintParams = RigExecScaleConstraintParamsT<RrVec3d>;
-using RrParentConstraintParams = RigExecParentConstraintParamsT<RrMat4d>;
-using RrAimConstraintParams = RigExecAimConstraintParamsT<RrVec3d>;
+    RigExecRotationConstraintParamsT<RrVec3r, RrMat4r>;
+using RrScaleConstraintParams = RigExecScaleConstraintParamsT<RrVec3r>;
+using RrParentConstraintParams = RigExecParentConstraintParamsT<RrMat4r>;
+using RrAimConstraintParams = RigExecAimConstraintParamsT<RrVec3r>;
 
 } // namespace rigExec
 

@@ -27,6 +27,7 @@
 
 #include "rigExec/api/gfMath.h"
 #include "rigExecSchema/schemaTokens.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/math.h"
 #include "pxr/base/tf/getenv.h"
@@ -804,22 +805,22 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     // drift.
     B.xyzToken = _tokens->xyz;
     B.posedAuthored.assign(size_t(N), 0);
-    B.posedAuthoredM.assign(size_t(N), GfMatrix4d(1.0));
-    B.restM.assign(N, GfMatrix4d(1.0));
+    B.posedAuthoredM.assign(size_t(N), RrMat4r(1));
+    B.restM.assign(N, RrMat4r(1));
     B.restPts.resize(N);
     B.restFrames.resize(N);
-    B.selfD.assign(N, GfMatrix4d(1.0));
-    B.posedD.assign(N, GfMatrix4d(1.0));
-    B.parentSpaceM.assign(N, GfMatrix4d(1.0));
+    B.selfD.assign(N, RrMat4r(1));
+    B.posedD.assign(N, RrMat4r(1));
+    B.parentSpaceM.assign(N, RrMat4r(1));
     B.parentSpaceAuthored.assign(N, 0);
     B.lastPosedD = B.posedD;
     B.lastParentSpaceM = B.parentSpaceM;
     B.lastParentSpaceAuthored = B.parentSpaceAuthored;
     B.lastRotationSign = B.rotationSign;
-    B.parentDinv.assign(N, GfMatrix4d(1.0));
+    B.parentDinv.assign(N, RrMat4r(1));
     B.rotOrder.assign(N, B.xyzToken);
-    B.restRoundTrip.assign(N, GfMatrix4d(1.0));
-    B.defaultRoundTrip.assign(N, GfMatrix4d(1.0));
+    B.restRoundTrip.assign(N, RrMat4r(1));
+    B.defaultRoundTrip.assign(N, RrMat4r(1));
     B.ladders.resize(size_t(N));
     // Bindings resolved in parallel (stage read-only); ResolveBind results stay
     // typed. Each chunk records into its own shard (RigExecBakedRecordBind) in
@@ -987,7 +988,8 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
             // so a RESYNC that retypes or reparents one rebuilds the program.
             // Only in B.prims: value notices must not rebuild (the prologue
             // re-reads the ladder every frame).
-            B.restFrames[i] = RigExecFrameFromMatrix(GfMatrix4d(1.0));
+            B.restFrames[i] =
+                RigExecToRr(RigExecFrameFromMatrix(GfMatrix4d(1.0)));
             B.restPts[i] = B.restFrames[i].points;
             B.xformSlots.push_back(i);
             B.xformPrimsBySlot.push_back(B.stage->GetPrimAtPath(B.paths[i]));
@@ -1236,7 +1238,7 @@ RigExecBakedProgram::_BuildInputTable(_BuildAttempt &build)
             const size_t slot = size_t(i) * 11 + size_t(c);
             _AvarResolution &out = resolved[slot];
             _RenumberOverride(&out.input, first);
-            B.avarConstants[slot] = out.input.constant;
+            B.avarConstants[slot] = RigExecToReal(out.input.constant);
             if (out.input.varying) {
                 B.avarBindings.push_back({slot, std::move(out.input)});
             } else if (out.input.overrideIndex >= 0) {

@@ -22,6 +22,7 @@
 // bound to them, and the chain base, layout, painted and oracle slots)
 // round-trip bit for bit, and each rule of theirs refuses its violation with
 // its exact message.
+#include "rigExec/api/ticks.h"
 #include "rigExecBinary/format.h"
 #include "rigExecBinary/manifest.h"
 #include "rigExecBinary/stepGraph.h"
@@ -150,10 +151,20 @@ _M(size_t k)
     return m;
 }
 
+RigExecWireAffine34f
+_A(size_t k)
+{
+    RigExecWireAffine34f m;
+    for (size_t i = 0; i < 12; ++i) {
+        m[i] = _SF(k + i);
+    }
+    return m;
+}
+
 RigExecWireLandmarks
 _L(size_t k)
 {
-    return {{_V3d(k), _V3d(k + 1), _V3d(k + 2), _V3d(k + 3)}};
+    return {{_V3f(k), _V3f(k + 1), _V3f(k + 2), _V3f(k + 3)}};
 }
 
 RigExecWireFrame
@@ -785,7 +796,7 @@ RigExecWireFile
 _RichFileBody()
 {
     RigExecWireFile f = _MinimalFile();
-    f.bakeTime = _SD(0);
+    f.bakeTime = kRigExecDefaultTicks;
     f.names = {"",       "Rig", "Ctl",   "tx", "XYZ",          "W",     "Mesh",
                "points", "w",   "Mover", "dw", "StaticWeight", "Plugin"};
     f.paths = {fb::PathNode(0, 0, PathKind::None),
@@ -859,18 +870,18 @@ _RichFileBody()
     meta.needBase = {0};
 
     fb::RigExecWireConstants &c = *f.constants;
-    c.restM = {_M(0)};
+    c.restM = {_A(0)};
     c.restPts = {_L(1)};
     c.restFrames = {_Frame(2)};
-    c.selfD = {_M(3)};
-    c.parentDinv = {_M(4)};
+    c.selfD = {_A(3)};
+    c.parentDinv = {_A(4)};
     c.rotOrder = {_pTokenXyz};
-    c.restRoundTrip = {_M(5)};
-    c.defaultRoundTrip = {_M(0)};
+    c.restRoundTrip = {_A(5)};
+    c.defaultRoundTrip = {_A(0)};
     c.posedAuthored = {1};
-    c.posedAuthoredM = {_M(1)};
+    c.posedAuthoredM = {_A(1)};
     c.noScaleAvars = {0};
-    c.avarConstants = _Ds(11);
+    c.avarConstants = _Fs(11);
     c.rotationSign = {5};
 
     // One step in one cluster.
@@ -951,11 +962,11 @@ _RichFileBody()
     solver.ikSpace = _In(InputTag::Matrix4d);
     solver.spaceSlot = 0;
     solver.blendWeight = _In(InputTag::Float);
-    solver.splineParams.preserveVolume = _SD(0);
-    solver.splineParams.midFollowWeight = _SD(1);
-    solver.splineParams.roll = _SD(2);
-    solver.splineParams.twist = _SD(3);
-    solver.splineParams.minLengthRatio = _SD(4);
+    solver.splineParams.preserveVolume = _SF(0);
+    solver.splineParams.midFollowWeight = _SF(1);
+    solver.splineParams.roll = _SF(2);
+    solver.splineParams.twist = _SF(3);
+    solver.splineParams.minLengthRatio = _SF(4);
     solver.splineParams.aimRootTangent = true;
     solver.splineJointRests = {_L(2)};
     solver.preserveVolume = _In(InputTag::Double);
@@ -987,7 +998,7 @@ _RichFileBody()
     constraint.upVector = _In(InputTag::Vec3d);
     constraint.rotationOffset = _In(InputTag::Vec3d);
     constraint.worldUpVector = _In(InputTag::Vec3d);
-    constraint.sceneUp = _V3d(4);
+    constraint.sceneUp = _V3f(4);
     // A single-chain IK with no target, with every flag but preserve joint
     // orientation.
     constraint.singleChainIk = true;
@@ -1007,10 +1018,10 @@ _RichFileBody()
     arrays.parentOffsets = true;
     arrays.readPole = true;
     arrays.poleCount = 1;
-    arrays.weights = _Ds(2);
-    arrays.translationOffsets = {_V3d(0), _V3d(1)};
-    arrays.rotationOffsets = {_V3d(2), _V3d(3)};
-    arrays.poleWeights = _Ds(1, 5);
+    arrays.weights = _Fs(2);
+    arrays.translationOffsets = {_V3f(0), _V3f(1)};
+    arrays.rotationOffsets = {_V3f(2), _V3f(3)};
+    arrays.poleWeights = _Fs(1, 5);
     arrays.diagnostics = {"array note"};
     arrays.poleDiagnostics = {"pole note"};
     pose.constraintArrays.push_back(std::move(arrays));
@@ -1026,9 +1037,9 @@ _RichFileBody()
     commit.slotWrites = {1};
     RigExecWireConstraintSource source;
     source.frame = _Frame(5);
-    source.normalizedWeight = _SD(1);
-    source.translationOffset = _V3d(2);
-    source.rotationOffsetDegrees = _V3d(3);
+    source.normalizedWeight = _SF(1);
+    source.translationOffset = _V3f(2);
+    source.rotationOffsetDegrees = _V3f(3);
     commit.sources = {source};
     pose.commits.push_back(std::move(commit));
 
@@ -1036,7 +1047,7 @@ _RichFileBody()
     sw.slot = 0;
     sw.sourceSlots = {-1};
     sw.filters = {2};
-    sw.twistAxis = _V3d(5);
+    sw.twistAxis = _V3f(5);
     // Identity parent/carry versions and a world source; actual recomposition
     // is covered by the declared checkpoint fixture.
     sw.spaceSlot = 0;
@@ -1075,7 +1086,7 @@ _RichFileBody()
     sample.activationRead = _In(InputTag::Float, ReadMode::Resolved, {1});
     channel.samples.push_back(std::move(sample));
     revision.blendChannels.push_back(std::move(channel));
-    revision.meshWorldInverse = _M(3);
+    revision.meshWorldInverse = _A(3);
     revision.weightObject = 0;
     revision.defaultWeight = _In(InputTag::Float, ReadMode::Resolved, {2});
     fb::RigExecWireChain chain;
@@ -1086,7 +1097,7 @@ _RichFileBody()
     derived.revision = std::make_unique<fb::RigExecWireRevision>();
     derived.revision->op = uint8_t(fb::RevisionOp::RecomputeNormals);
     derived.revision->binding = _Binding();
-    derived.revision->meshWorldInverse = _M(4);
+    derived.revision->meshWorldInverse = _A(4);
     chain.derived.push_back(std::move(derived));
     chain.haveBase = true;
     chain.base = 1;
@@ -1532,7 +1543,7 @@ TestBitExactness()
     CHECK(again == bytes);
 
     // F64 and F32 table fields.
-    CHECK(_Same(o->bakeTime, file.bakeTime));
+    CHECK(o->bakeTime == file.bakeTime);
     CHECK(_Same(_RegionStep(*o, 0).sizeUnits, _RegionStep(file, 0).sizeUnits));
     CHECK(_Same(_RegionStep(*o, 0).cost, _RegionStep(file, 0).cost));
     CHECK(_Same(o->clustering->clusters[0].cost,
@@ -1671,7 +1682,7 @@ TestBitExactness()
 
     // The specials really are what the test means.
     CHECK(std::signbit(_SD(0)) && _SD(0) == 0.0);
-    CHECK(_Bits(o->bakeTime) == 0x8000000000000000ull);
+    CHECK(o->bakeTime == kRigExecDefaultTicks);
     CHECK(_Bits(o->clustering->grainUs) == _specialD[4]);
     CHECK(_Bits(bs.offsets[0][0]) == _specialF[1]);
     std::printf("rich file: %zu bytes, bit-exact through Write -> Open -> "
@@ -2427,18 +2438,18 @@ _AddSlots(RigExecWireFile &f, size_t count)
         meta.needFinal.push_back(1);
         meta.needBase.push_back(0);
         fb::RigExecWireConstants &c = *f.constants;
-        c.restM.push_back(_M(k));
+        c.restM.push_back(_A(k));
         c.restPts.push_back(_L(k));
         c.restFrames.push_back(_Frame(k));
-        c.selfD.push_back(_M(k + 1));
-        c.parentDinv.push_back(_M(k + 2));
+        c.selfD.push_back(_A(k + 1));
+        c.parentDinv.push_back(_A(k + 2));
         c.rotOrder.push_back(_pTokenXyz);
-        c.restRoundTrip.push_back(_M(k + 3));
-        c.defaultRoundTrip.push_back(_M(k + 4));
+        c.restRoundTrip.push_back(_A(k + 3));
+        c.defaultRoundTrip.push_back(_A(k + 4));
         c.posedAuthored.push_back(0);
-        c.posedAuthoredM.push_back(_M(k + 5));
+        c.posedAuthoredM.push_back(_A(k + 5));
         c.noScaleAvars.push_back(0);
-        const std::vector<double> avars = _Ds(11, k);
+        const std::vector<float> avars = _Fs(11, k);
         c.avarConstants.insert(c.avarConstants.end(), avars.begin(),
                                avars.end());
         c.rotationSign.push_back(0);

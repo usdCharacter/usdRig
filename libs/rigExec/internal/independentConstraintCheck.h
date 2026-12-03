@@ -8,6 +8,7 @@
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecMath/realConvert.h"
 #include "pxr/usd/usdGeom/xformCache.h"
 #include "pxr/usd/usdGeom/xformable.h"
 #include "pxr/usd/usdGeom/metrics.h"
@@ -333,7 +334,8 @@ Prepare(const Binding &binding, const UsdStageRefPtr &stage, UsdTimeCode time,
         if (!ResolveSource(binding, binding.sources[i], stage, &cache, inputs,
                            &source.frame))
             return finish();
-        source.normalizedWeight = weights.empty() ? 1.0 : weights[i];
+        source.normalizedWeight =
+            rigExec::RigExecToReal(weights.empty() ? 1.0 : weights[i]);
         source.translationOffset =
             translations.empty() ? GfVec3d(0) : translations[i];
         source.rotationOffsetDegrees =
@@ -380,7 +382,7 @@ Prepare(const Binding &binding, const UsdStageRefPtr &stage, UsdTimeCode time,
                  GfVec3d(0), time);
         packet.rotation.affect = affect;
         packet.rotation.rotationOrder = order;
-        packet.rotation.weight = solveWeight;
+        packet.rotation.weight = rigExec::RigExecToReal(solveWeight);
         packet.rotation.carry = nullptr;
     } else if (binding.type == SchemaTypeName::RigExecParentConstraint) {
         packet.kind = RigExecIndependentConstraintInputs::Kind::Parent;
@@ -394,7 +396,7 @@ Prepare(const Binding &binding, const UsdStageRefPtr &stage, UsdTimeCode time,
                  _constraintCheckTokens->inputsAffectScaleY,
                  _constraintCheckTokens->inputsAffectScaleZ, false, time);
         packet.parent.rotationOrder = order;
-        packet.parent.weight = solveWeight;
+        packet.parent.weight = rigExec::RigExecToReal(solveWeight);
         packet.parent.carry = nullptr;
         packet.parent.blendShear =
             Raw(prim, _constraintCheckTokens->rigExecBlendShear, false);
@@ -422,7 +424,7 @@ Prepare(const Binding &binding, const UsdStageRefPtr &stage, UsdTimeCode time,
                  GfVec3d(0), time);
         aim.affectRotation = affect;
         aim.rotationOrder = order;
-        aim.weight = solveWeight;
+        aim.weight = rigExec::RigExecToReal(solveWeight);
         SdfPathVector authoredSources;
         if (const auto rel =
                 prim.GetRelationship(_constraintCheckTokens->rigExecSources))

@@ -6,6 +6,7 @@
 #include "bridgeGuideGeometry.h"
 
 #include "rigExec/api/frameReader.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/api/rigEvaluator.h"
 
 #include "pxr/base/gf/vec3f.h"
@@ -428,7 +429,7 @@ _ReadConnectedValue(const UsdAttribute &attr, const RigExecFrameReader &frame,
         *held = std::move(moved);
         return true;
     }
-    return source.Get(held, frame.GetTime());
+    return source.Get(held, RigExecTimeCodeOf(frame.GetTicks()));
 }
 
 // The scalar a float OR double VtValue holds -- avars are double, the
@@ -454,7 +455,7 @@ _ReadGuideStyle(const UsdPrim &prim, const RigExecFrameReader &frame,
     if (!prim) {
         return;
     }
-    const UsdTimeCode time = frame.GetTime();
+    const UsdTimeCode time = RigExecTimeCodeOf(frame.GetTicks());
     published->guidePurpose = _ReadGuidePurpose(prim);
     if (UsdAttribute a = prim.GetAttribute(_tGuideDisplayColor)) {
         VtValue held;

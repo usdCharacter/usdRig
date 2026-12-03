@@ -6,6 +6,7 @@
 
 #include "rigExecOps/library.h"
 #include "rigExecMath/jointGroupKernel.h"
+#include "rigExecMath/real.h"
 
 #include <cstdint>
 #include <vector>
@@ -32,7 +33,7 @@ struct TwoBoneIkPayload {
     /// segmentScale "toChild".
     bool scaleSegments = false;
     /// Subtracted from both scales inside the soft stretch.
-    double scaleCalibration = 0.0;
+    rigExec::RigExecReal scaleCalibration = 0.0;
 
     bool operator==(const TwoBoneIkPayload &o) const
     {

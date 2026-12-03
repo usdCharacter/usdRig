@@ -15,6 +15,8 @@
 #ifndef RIGEXEC_IMAGING_FRAME_TABLE_H
 #define RIGEXEC_IMAGING_FRAME_TABLE_H
 
+#include "rigExec/api/ticks.h"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -44,7 +46,10 @@ public:
     void Demand(double time);
 
     /// True while demand waits for the owner. Any thread (one atomic load).
-    bool HasDemand() const { return _demandCount.load() != 0; }
+    bool HasDemand() const
+    {
+        return _demandCount.load() != 0;
+    }
 
     /// The demanded times, oldest first, and clears them. Owner thread.
     std::vector<double> TakeDemand();
@@ -55,7 +60,10 @@ public:
                 double playhead);
 
     /// True when \p time has an entry. Owner thread (or any thread).
-    bool Contains(double time) const { return bool(Find(time)); }
+    bool Contains(double time) const
+    {
+        return bool(Find(time));
+    }
 
     /// Drops every entry when \p stamp differs from the current one (the
     /// rig, its inputs or the stage changed). Returns true when it did.
@@ -66,15 +74,17 @@ public:
     void Clear();
 
     size_t EntryCountForTesting() const;
-    uint64_t Stamp() const { return _stamp; }
+    uint64_t Stamp() const
+    {
+        return _stamp;
+    }
 
-    /// The table key of \p time: exact to 1e-6 frames, so a reader's
-    /// base time plus a float offset finds the owner's entry.
-    static int64_t Key(double time);
+    static RigExecTicks Key(double time);
 
 private:
     mutable std::shared_mutex _entriesMutex;
-    std::map<int64_t, std::shared_ptr<const RigExecImagingSnapshot>> _entries;
+    std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
+        _entries;
 
     std::mutex _demandMutex;
     std::vector<double> _demand;
@@ -86,6 +96,6 @@ private:
 
 using RigExecFrameTablePtr = std::shared_ptr<RigExecFrameTable>;
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_IMAGING_FRAME_TABLE_H
+#endif // RIGEXEC_IMAGING_FRAME_TABLE_H

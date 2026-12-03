@@ -3,6 +3,7 @@
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/authoring.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/splineIkKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
@@ -41,8 +42,8 @@ using rigExecRig::PointFrame;
 using rigExecRig::PointFrameArray;
 using rigExecRig::PointLandmarks;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -50,12 +51,12 @@ using namespace fieldIo;
 enum SplineField : uint32_t { kRestLengthChain, kAimRootTangent };
 
 struct Rest {
-    std::array<Vec3d, 4> cvs{};
+    std::array<Vec3r, 4> cvs{};
     PointFrame rootControl, midControl, endControl;
     std::vector<PointFrame> joints;
-    std::vector<double> segmentLengths;
-    double restArcLength = 0.0;
-    std::vector<double> volumeWeights;
+    std::vector<rigExec::RigExecReal> segmentLengths;
+    rigExec::RigExecReal restArcLength = 0.0;
+    std::vector<rigExec::RigExecReal> volumeWeights;
 };
 
 struct Controls {
@@ -63,38 +64,38 @@ struct Controls {
 };
 
 struct Params {
-    double preserveVolume = 1.0;
-    double midFollowWeight = 0.5;
-    double roll = 0.0;
-    double twist = 0.0;
-    double minLengthRatio = 0.0;
+    rigExec::RigExecReal preserveVolume = 1.0;
+    rigExec::RigExecReal midFollowWeight = 0.5;
+    rigExec::RigExecReal roll = 0.0;
+    rigExec::RigExecReal twist = 0.0;
+    rigExec::RigExecReal minLengthRatio = 0.0;
     bool aimRootTangent = false;
 };
 
 struct Joint {
     PointFrame frame;
-    Vec3d scale{1.0, 1.0, 1.0};
-    double arcDistance = 0.0;
-    double arcParam = 0.0;
-    double twist = 0.0;
+    Vec3r scale{1.0, 1.0, 1.0};
+    rigExec::RigExecReal arcDistance = 0.0;
+    rigExec::RigExecReal arcParam = 0.0;
+    rigExec::RigExecReal twist = 0.0;
 };
 
 struct Result {
-    std::array<Vec3d, 4> cvs{};
-    double arcLength = 0.0;
-    double ratio = 1.0;
-    double roll = 0.0;
-    double twist = 0.0;
+    std::array<Vec3r, 4> cvs{};
+    rigExec::RigExecReal arcLength = 0.0;
+    rigExec::RigExecReal ratio = 1.0;
+    rigExec::RigExecReal roll = 0.0;
+    rigExec::RigExecReal twist = 0.0;
     std::vector<Joint> joints;
 };
 
 /// SplineIk's op state: the rest description, the solve and their inputs.
 struct SplineScratch {
     std::vector<PointFrame> joints;
-    std::vector<double> volume;
+    std::vector<rigExec::RigExecReal> volume;
     Rest rest;
     Result result;
-    std::vector<Vec3d> positions, tangents;
+    std::vector<rigExec::RigExecSplineIkScratchVec> positions, tangents;
 };
 
 bool
@@ -107,7 +108,7 @@ SplineIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const auto *restJoints =
         In<RigExecArray<PointFrame>>(io, SplineIkRestJoints());
     const auto *volumeIn =
-        In<RigExecArray<double>>(io, SplineIkVolumeWeights());
+        In<RigExecArray<rigExec::RigExecReal>>(io, SplineIkVolumeWeights());
     const auto *outRests =
         In<RigExecArray<PointLandmarks>>(io, SplineIkOutRests());
     auto &scratch =
@@ -117,7 +118,7 @@ SplineIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         scratch.volume.assign(volumeIn->begin(), volumeIn->end());
     else
         scratch.volume.clear();
-    const std::vector<double> &volume = scratch.volume;
+    const std::vector<rigExec::RigExecReal> &volume = scratch.volume;
     const size_t n = restJoints->Size();
     if (n == 0)
         return Fail(error, "SplineIk", "needs at least one joint");
@@ -126,7 +127,7 @@ SplineIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     if (outRests && outRests->Size() != n)
         return Fail(error, "SplineIk", "needs one output rest per joint");
     Rest &rest = scratch.rest;
-    rigExec::RigExecSplineIkMakeRestKernel<Vec3d>(
+    rigExec::RigExecSplineIkMakeRestKernel<Vec3r>(
         scratch.joints, *In<PointFrame>(io, SplineIkRestRoot()),
         *In<PointFrame>(io, SplineIkRestMid()),
         *In<PointFrame>(io, SplineIkRestEnd()), volume, p.restLengthChain,
@@ -135,15 +136,18 @@ SplineIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
                                *In<PointFrame>(io, SplineIkMid()),
                                *In<PointFrame>(io, SplineIkEnd())};
     Params params;
-    params.preserveVolume = InOr(io, SplineIkPreserveVolume(), 1.0);
-    params.midFollowWeight = InOr(io, SplineIkMidFollow(), 0.5);
-    params.roll = InOr(io, SplineIkRoll(), 0.0);
-    params.twist = InOr(io, SplineIkTwist(), 0.0);
-    params.minLengthRatio = InOr(io, SplineIkMinLengthRatio(), 0.0);
+    params.preserveVolume =
+        InOr(io, SplineIkPreserveVolume(), rigExec::RigExecReal(1.0));
+    params.midFollowWeight =
+        InOr(io, SplineIkMidFollow(), rigExec::RigExecReal(0.5));
+    params.roll = InOr(io, SplineIkRoll(), rigExec::RigExecReal(0.0));
+    params.twist = InOr(io, SplineIkTwist(), rigExec::RigExecReal(0.0));
+    params.minLengthRatio =
+        InOr(io, SplineIkMinLengthRatio(), rigExec::RigExecReal(0.0));
     params.aimRootTangent = p.aimRootTangent;
     Result &result = scratch.result;
     // A false solve still lays out every joint, flagged degenerate.
-    rigExec::RigExecSolveSplineIkKernel<Vec3f, Vec3d, PointFrame>(
+    rigExec::RigExecSolveSplineIkKernel<Vec3f, Vec3r, PointFrame>(
         rest, controls, params, &result, &scratch.positions, &scratch.tangents);
     PointFrameArray &out = Out<PointFrameArray>(io, SplineIkOut());
     out.frames.Resize(n);
@@ -193,22 +197,25 @@ using authoring::Authored;
 constexpr rigExec::RigExecSchemaInfo kSchema =
     authoring::HandAuthored(rigExec::SchemaTypeName::RigExecSplineIk);
 
-const double kZero = 0.0;
-const double kHalf = 0.5;
-const double kOne = 1.0;
-const RigExecArray<double> kNoWeights;
+const rigExec::RigExecReal kZero = 0.0;
+const rigExec::RigExecReal kHalf = 0.5;
+const rigExec::RigExecReal kOne = 1.0;
+const RigExecArray<rigExec::RigExecReal> kNoWeights;
 const rigExec::RigExecPropertyInfo kVolumeWeights = authoring::WithType(
     authoring::Uniform(names::rigExecVolumeWeights, &kNoWeights), "float[]");
 const rigExec::RigExecPropertyInfo kPreserveVolume =
-    authoring::Property(names::inputsPreserveVolume, &kOne);
-const rigExec::RigExecPropertyInfo kMidFollow =
-    authoring::Property(names::inputsMidFollowWeight, &kHalf);
-const rigExec::RigExecPropertyInfo kRoll =
-    authoring::Property(names::inputsRoll, &kZero);
-const rigExec::RigExecPropertyInfo kTwist =
-    authoring::Property(names::inputsTwist, &kZero);
-const rigExec::RigExecPropertyInfo kMinLengthRatio =
-    authoring::Property(names::inputsMinLengthRatio, &kZero);
+    authoring::WithType(authoring::Property(names::inputsPreserveVolume, &kOne),
+                        authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kMidFollow = authoring::WithType(
+    authoring::Property(names::inputsMidFollowWeight, &kHalf),
+    authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kRoll = authoring::WithType(
+    authoring::Property(names::inputsRoll, &kZero), authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kTwist = authoring::WithType(
+    authoring::Property(names::inputsTwist, &kZero), authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kMinLengthRatio = authoring::WithType(
+    authoring::Property(names::inputsMinLengthRatio, &kZero),
+    authoring::kRealAuthored);
 
 const rigExec::RigExecPortDesc kPorts[] = {
     {&SplineIkRestJoints(), &rigExecRig::PointFrameList(), kRigExecPortInput,
@@ -222,20 +229,20 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&SplineIkRoot(), &rigExecRig::PointFrameType(), kRigExecPortInput, "root"},
     {&SplineIkMid(), &rigExecRig::PointFrameType(), kRigExecPortInput, "mid"},
     {&SplineIkEnd(), &rigExecRig::PointFrameType(), kRigExecPortInput, "end"},
-    Authored({&SplineIkVolumeWeights(), &rigExecStd::DoubleArray(), kOptional,
+    Authored({&SplineIkVolumeWeights(), &rigExecStd::RealArray(), kOptional,
               "volumeWeights"},
              kVolumeWeights),
-    Authored({&SplineIkPreserveVolume(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&SplineIkPreserveVolume(), &rigExecStd::RealType(), kOptional,
               "preserveVolume"},
              kPreserveVolume),
-    Authored({&SplineIkMidFollow(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&SplineIkMidFollow(), &rigExecStd::RealType(), kOptional,
               "midFollowWeight"},
              kMidFollow),
-    Authored({&SplineIkRoll(), &rigExecStd::DoubleType(), kOptional, "roll"},
+    Authored({&SplineIkRoll(), &rigExecStd::RealType(), kOptional, "roll"},
              kRoll),
-    Authored({&SplineIkTwist(), &rigExecStd::DoubleType(), kOptional, "twist"},
+    Authored({&SplineIkTwist(), &rigExecStd::RealType(), kOptional, "twist"},
              kTwist),
-    Authored({&SplineIkMinLengthRatio(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&SplineIkMinLengthRatio(), &rigExecStd::RealType(), kOptional,
               "minLengthRatio"},
              kMinLengthRatio),
     {&SplineIkOut(), &rigExecRig::PointFrameArrayType(), kRigExecPortOutput,

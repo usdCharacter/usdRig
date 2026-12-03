@@ -7,6 +7,7 @@
 #include "bridgeGuideGeometry.h"
 
 #include "rigExec/api/frameReader.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecBinary/clothPlayback.h"
 #include "rigExec/internal/movers/clothInputs.h"
@@ -202,7 +203,8 @@ RigExecBridgeGuides::_HeldOpacity(const _GuideInputs &inputs,
             !held.IsEmpty()) {
             read = true;
         } else {
-            read = inputs.opacitySource.Get(&held, reader.GetTime());
+            read = inputs.opacitySource.Get(
+                &held, RigExecTimeCodeOf(reader.GetTicks()));
         }
     }
     double driven = 0.0;
@@ -212,7 +214,7 @@ RigExecBridgeGuides::_HeldOpacity(const _GuideInputs &inputs,
             std::min(1.0, std::max(inputs.opacityFloor, opacity)));
     }
     float opacity = fallback;
-    inputs.opacityAttr.Get(&opacity, reader.GetTime());
+    inputs.opacityAttr.Get(&opacity, RigExecTimeCodeOf(reader.GetTicks()));
     return opacity;
 }
 
@@ -225,7 +227,7 @@ RigExecBridgeGuides::_ReadGuideStyleCached(_GuideInputs &inputs,
     if (!prim) {
         return;
     }
-    const UsdTimeCode time = reader.GetTime();
+    const UsdTimeCode time = RigExecTimeCodeOf(reader.GetTicks());
     if (!inputs.styleReady) {
         inputs.styleReady = true;
         inputs.purpose = _ReadGuidePurpose(prim);
@@ -378,7 +380,7 @@ RigExecBridgeGuides::_FillClothConstraintGuides(
     if (_clothGuideBindings.empty())
         return;
 
-    UsdGeomXformCache xforms(reader.GetTime());
+    UsdGeomXformCache xforms(RigExecTimeCodeOf(reader.GetTicks()));
     const SdfPath asset = _rigPath.GetParentPath();
     const GfMatrix4d worldToAsset =
         xforms.GetLocalToWorldTransform(call.stage->GetPrimAtPath(asset))
@@ -395,7 +397,7 @@ RigExecBridgeGuides::_FillClothConstraintGuides(
         if (reader.FindIndex(RigExecFrameDomain::MovedProperty, path, &moved))
             return reader.GetMovedValue(moved, result);
         const auto attr = call.stage->GetAttributeAtPath(path);
-        return attr && attr.Get(result, reader.GetTime());
+        return attr && attr.Get(result, RigExecTimeCodeOf(reader.GetTicks()));
     };
     const auto placement = [&](const SdfPath &mesh) {
         const GfMatrix4d base =
@@ -456,7 +458,8 @@ RigExecBridgeGuides::_FillClothConstraintGuides(
         const auto width = call.stage->GetPrimAtPath(guide.constraint)
                                .GetAttribute(_tGuideWireWidth);
         if (width)
-            width.Get(&published.controlGuideWireWidth, reader.GetTime());
+            width.Get(&published.controlGuideWireWidth,
+                      RigExecTimeCodeOf(reader.GetTicks()));
         for (size_t i = 0; i < guide.source.size(); ++i) {
             GfVec3f a, b;
             if (!sample(guide.source[i], source, sourceFrame, &a) ||
@@ -495,7 +498,8 @@ RigExecBridgeGuides::_FillGuides(const RigExecGuideCall &call,
         const RigExecPointFrame frame =
             reader.GetPointFrame(RigExecFrameDomain::JointFrameFinal, joint);
         _GuideInputs &inputs = _GuideInputsFor(call, jointPath);
-        const double authoredRadius = _GuideRadius(inputs, reader.GetTime());
+        const double authoredRadius =
+            _GuideRadius(inputs, RigExecTimeCodeOf(reader.GetTicks()));
         RigExecPublishedPrim &published = snapshot->prims[jointPath];
         bool any = false;
         const auto children = jointChildren.find(jointPath);
@@ -546,7 +550,7 @@ RigExecBridgeGuides::_FillGuides(const RigExecGuideCall &call,
         RigExecPublishedPrim &published = snapshot->prims[solverPath];
         _GuideInputs &solverInputs = _GuideInputsFor(call, solverPath);
         const double authoredRadius =
-            _GuideRadius(solverInputs, reader.GetTime());
+            _GuideRadius(solverInputs, RigExecTimeCodeOf(reader.GetTicks()));
         bool any = false;
         for (size_t k = 0; k < frames; ++k) {
             any = _AppendGuideFrame(reader.GetSolverFrame(solver, k), 0.0,
@@ -624,47 +628,53 @@ RigExecBridgeGuides::_FillControlGuides(const RigExecGuideCall &call,
             bool live = false;
             if (prim) {
                 if (UsdAttribute a = prim.GetAttribute(_tGuideShape)) {
-                    a.Get(&inputs.shape, reader.GetTime());
+                    a.Get(&inputs.shape, RigExecTimeCodeOf(reader.GetTicks()));
                     live = live || _GuideAttrIsLive(a);
                 }
                 if (UsdAttribute a = prim.GetAttribute(_tGuideDrawMode)) {
-                    a.Get(&inputs.drawMode, reader.GetTime());
+                    a.Get(&inputs.drawMode,
+                          RigExecTimeCodeOf(reader.GetTicks()));
                     live = live || _GuideAttrIsLive(a);
                 }
                 if (UsdAttribute a = prim.GetAttribute(_tGuidePlaneNormal)) {
-                    a.Get(&inputs.planeNormal, reader.GetTime());
+                    a.Get(&inputs.planeNormal,
+                          RigExecTimeCodeOf(reader.GetTicks()));
                     live = live || _GuideAttrIsLive(a);
                 }
                 const TfToken scaleAttrs[3] = {_tGuideScaleX, _tGuideScaleY,
                                                _tGuideScaleZ};
                 for (int axis = 0; axis < 3; ++axis) {
                     if (UsdAttribute a = prim.GetAttribute(scaleAttrs[axis])) {
-                        a.Get(&inputs.scale[axis], reader.GetTime());
+                        a.Get(&inputs.scale[axis],
+                              RigExecTimeCodeOf(reader.GetTicks()));
                         live = live || _GuideAttrIsLive(a);
                     }
                 }
                 if (UsdAttribute a = prim.GetAttribute(_tGuideWireWidth)) {
-                    a.Get(&inputs.wireWidth, reader.GetTime());
+                    a.Get(&inputs.wireWidth,
+                          RigExecTimeCodeOf(reader.GetTicks()));
                     live = live || _GuideAttrIsLive(a);
                 }
                 if (UsdAttribute a = prim.GetAttribute(_tGuideOffset)) {
-                    a.Get(&inputs.offset, reader.GetTime());
+                    a.Get(&inputs.offset, RigExecTimeCodeOf(reader.GetTicks()));
                     live = live || _GuideAttrIsLive(a);
                 }
                 if (UsdAttribute a = prim.GetAttribute(
                         TfToken(SchemaAttrText::guideOrient))) {
-                    a.Get(&inputs.orient, reader.GetTime());
+                    a.Get(&inputs.orient, RigExecTimeCodeOf(reader.GetTicks()));
                     live = live || _GuideAttrIsLive(a);
                 }
                 if (inputs.shape == TfToken(SchemaValueText::custom)) {
                     if (UsdAttribute a = prim.GetAttribute(
                             TfToken(SchemaAttrText::guidePoints))) {
-                        a.Get(&inputs.customPoints, reader.GetTime());
+                        a.Get(&inputs.customPoints,
+                              RigExecTimeCodeOf(reader.GetTicks()));
                         live = live || _GuideAttrIsLive(a);
                     }
                     if (UsdAttribute a = prim.GetAttribute(
                             TfToken(SchemaAttrText::guideCurveVertexCounts))) {
-                        a.Get(&inputs.customCounts, reader.GetTime());
+                        a.Get(&inputs.customCounts,
+                              RigExecTimeCodeOf(reader.GetTicks()));
                         live = live || _GuideAttrIsLive(a);
                     }
                 }

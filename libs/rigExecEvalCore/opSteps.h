@@ -10,6 +10,7 @@
 #include "rigExec/api/registry.h"
 #include "rigExec/api/runState.h"
 #include "rigExec/api/view.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -858,12 +859,8 @@ enum class OpOutputTarget : uint8_t {
     /// PointFrameArray: the chain single-chain IK constraint commit
     /// `object`'s node solved, stored after its status.
     SingleChainIkFrames = 43,
-    /// DoubleArray: the values IK/FK match constraint commit `object`'s node
-    /// matched, IK then FK; Mat4dArray: the controls it presents. Each is
-    /// stored after its status.
     IkFkMatchIkValues = 44,
     IkFkMatchFkValues = 45,
-    IkFkMatchShown = 46,
     /// DoubleArray: an AvarInputs node's values into provider slot
     /// `object`'s bound avars, in ascending channel order.
     Avars = 25,
@@ -924,7 +921,7 @@ OpConstraintOutputTarget(uint8_t target)
             target <= uint8_t(OpOutputTarget::ConstraintDeltaMeasured)) ||
            target == uint8_t(OpOutputTarget::ConstraintStatus) ||
            (target >= uint8_t(OpOutputTarget::SingleChainIkFrames) &&
-            target <= uint8_t(OpOutputTarget::IkFkMatchShown));
+            target <= uint8_t(OpOutputTarget::IkFkMatchFkValues));
 }
 
 /// Whether an output of \p target is one the host stores through
@@ -1028,6 +1025,24 @@ struct OpHostOutput {
     uint32_t port = 0;
     uint8_t target = 0;
     uint32_t object = 0;
+};
+
+struct OpControlFrames {
+    uint32_t node = 0;
+    uint32_t port = 0;
+    std::vector<int32_t> slots;
+};
+
+inline constexpr uint32_t kOpIkFkMatchMatched = 1u << 5;
+
+struct OpMatchOutput {
+    uint32_t object = 0;
+    uint32_t values[2] = {kRigExecInvalidIndex, kRigExecInvalidIndex};
+    uint32_t status = kRigExecInvalidIndex;
+};
+
+struct OpMatchOutputs {
+    std::vector<OpMatchOutput> ikFk, space;
 };
 
 /// One value of a port's type, constructed and destroyed with it.
@@ -1216,6 +1231,7 @@ struct OpStepLayout {
     std::vector<OpHostOutput> hostOutputs;
     std::vector<OpConstant> constants;
     std::vector<OpChainLayout> chains;
+    std::vector<OpControlFrames> controlFrames;
     /// Filled by LayOutOpSteps.
     std::vector<std::shared_ptr<const OpConstantValue>> constantValues;
     std::vector<uint32_t> constantIds;
@@ -1932,7 +1948,7 @@ OpLookupAddress(const Host &host, const OpLookup &lookup,
     if (!type.triviallyCopyable)
         return nullptr;
     if (lookup.source == uint8_t(OpLookupSource::Matrix))
-        return type.size == 16 * sizeof(double)
+        return type.size == 16 * sizeof(RigExecReal)
                    ? host.Matrix(lookup.part ? OpHostSource::BaseMatrix
                                              : OpHostSource::FinalMatrix,
                                  lookup.object)
@@ -2004,7 +2020,15 @@ BindOpStepState(const OpStepLayout &layout, Host &host, OpStepState *state,
             continue;
         }
         if (!layout.grouped[i]) {
-            const void *value = host.Matrix(input.source, input.object);
+            const RigExecTypeDesc &type =
+                *RigExecRegistry::Get()
+                     .TypeAt(layout.nodes[input.node]
+                                 .op->ports[input.port]
+                                 .type->Index())
+                     .desc;
+            const void *value = type.size == 16 * sizeof(RigExecReal)
+                                    ? host.Matrix(input.source, input.object)
+                                    : nullptr;
             if (!value || !state->run->PointInput(id, value))
                 return OpLayoutFail(error, "slot " +
                                                std::to_string(input.object) +
@@ -2020,6 +2044,27 @@ BindOpStepState(const OpStepLayout &layout, Host &host, OpStepState *state,
         if (!state->run->PointInputGroups(id, &state->groups[i], error))
             return false;
     }
+    return true;
+}
+
+inline constexpr RigExecReal kOpIdentityMatrix[16] = {1, 0, 0, 0, 0, 1, 0, 0,
+                                                      0, 0, 1, 0, 0, 0, 0, 1};
+
+inline bool
+OpPutMatrix(const void *matrix, const RigExecTypeDesc &type, void *value)
+{
+    if (!matrix || !type.triviallyCopyable)
+        return false;
+    if (type.size == 16 * sizeof(RigExecReal)) {
+        std::memcpy(value, matrix, type.size);
+        return true;
+    }
+    if (type.size != 16 * sizeof(double))
+        return false;
+    const auto *from = static_cast<const RigExecReal *>(matrix);
+    auto *to = static_cast<double *>(value);
+    for (int k = 0; k < 16; ++k)
+        to[k] = double(from[k]);
     return true;
 }
 
@@ -2094,40 +2139,29 @@ OpLookUp(Host &host, uint32_t index, const OpLookup &lookup,
         return host.LookUpSolver(index, lookup, type, value, error);
     case OpLookupSource::DerivedInput:
         return host.LookUpDerived(index, lookup, type, value, error);
-    case OpLookupSource::Matrix: {
-        const void *matrix = host.Matrix(
-            lookup.part ? OpHostSource::BaseMatrix : OpHostSource::FinalMatrix,
-            lookup.object);
-        if (!matrix || !type.triviallyCopyable ||
-            type.size != 16 * sizeof(double))
-            return OpLayoutFail(error, "slot " + std::to_string(lookup.object) +
-                                           " has no such matrix");
-        std::memcpy(value, matrix, type.size);
-        return true;
-    }
+    case OpLookupSource::Matrix:
+        if (OpPutMatrix(host.Matrix(lookup.part ? OpHostSource::BaseMatrix
+                                                : OpHostSource::FinalMatrix,
+                                    lookup.object),
+                        type, value))
+            return true;
+        return OpLayoutFail(error, "slot " + std::to_string(lookup.object) +
+                                       " has no such matrix");
     case OpLookupSource::Identity: {
-        if (!type.triviallyCopyable || type.size != 16 * sizeof(double))
-            return OpLayoutFail(error, "the identity is a matrix");
-        double *m = static_cast<double *>(value);
-        for (int k = 0; k < 16; ++k)
-            m[k] = k % 5 == 0 ? 1.0 : 0.0;
-        return true;
+        if (OpPutMatrix(kOpIdentityMatrix, type, value))
+            return true;
+        return OpLayoutFail(error, "the identity is a matrix");
     }
     case OpLookupSource::FrameRecord:
-    case OpLookupSource::ConstraintDelta: {
-        const void *matrix = host.PresentMatrix(lookup);
-        if (!matrix || !type.triviallyCopyable ||
-            type.size != 16 * sizeof(double))
-            return OpLayoutFail(
-                error, std::string(lookup.source ==
-                                           uint8_t(OpLookupSource::FrameRecord)
-                                       ? "frame record "
-                                       : "constraint delta ") +
-                           std::to_string(lookup.object) +
-                           " holds no matrix this frame");
-        std::memcpy(value, matrix, type.size);
-        return true;
-    }
+    case OpLookupSource::ConstraintDelta:
+        if (OpPutMatrix(host.PresentMatrix(lookup), type, value))
+            return true;
+        return OpLayoutFail(
+            error,
+            std::string(lookup.source == uint8_t(OpLookupSource::FrameRecord)
+                            ? "frame record "
+                            : "constraint delta ") +
+                std::to_string(lookup.object) + " holds no matrix this frame");
     case OpLookupSource::List:
     case OpLookupSource::Joined:
     case OpLookupSource::Selected:
@@ -2190,10 +2224,11 @@ OpStoreOutput(Host &host, const OpHostOutput &output, const void *value,
     case OpOutputTarget::ConstraintDeltaMeasured:
     case OpOutputTarget::ConstraintStatus:
     case OpOutputTarget::SingleChainIkFrames:
+        return host.StoreConstraint(output, value, error);
     case OpOutputTarget::IkFkMatchIkValues:
     case OpOutputTarget::IkFkMatchFkValues:
-    case OpOutputTarget::IkFkMatchShown:
-        return host.StoreConstraint(output, value, error);
+    case OpOutputTarget::SpaceMatchValues:
+        return true;
     case OpOutputTarget::ChainGroup:
         break;
     case OpOutputTarget::ProviderFinalMatrix:
@@ -2220,7 +2255,6 @@ OpStoreOutput(Host &host, const OpHostOutput &output, const void *value,
     case OpOutputTarget::InterpolatorStatus:
     case OpOutputTarget::ComposeBase:
     case OpOutputTarget::ComposePosed:
-    case OpOutputTarget::SpaceMatchValues:
     case OpOutputTarget::SpaceMatchStatus:
         return host.StoreCompose(output, value, error);
     }
@@ -2599,6 +2633,171 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
         }
     }
     return true;
+}
+
+inline OpMatchOutputs
+IndexMatchOutputs(const OpStepLayout &layout)
+{
+    OpMatchOutputs out;
+    const auto valueOf = [&](const OpHostOutput &o) {
+        return o.node < layout.nodes.size() &&
+                       o.port < layout.nodes[o.node].values.size()
+                   ? layout.nodes[o.node].values[o.port]
+                   : kRigExecInvalidIndex;
+    };
+    const auto entry = [](std::vector<OpMatchOutput> *list,
+                          uint32_t object) -> OpMatchOutput & {
+        for (OpMatchOutput &e : *list)
+            if (e.object == object)
+                return e;
+        list->emplace_back();
+        list->back().object = object;
+        return list->back();
+    };
+    for (const OpHostOutput &o : layout.hostOutputs) {
+        if (o.target == uint8_t(OpOutputTarget::IkFkMatchIkValues))
+            entry(&out.ikFk, o.object).values[0] = valueOf(o);
+        else if (o.target == uint8_t(OpOutputTarget::IkFkMatchFkValues))
+            entry(&out.ikFk, o.object).values[1] = valueOf(o);
+        else if (o.target == uint8_t(OpOutputTarget::SpaceMatchValues))
+            entry(&out.space, o.object).values[0] = valueOf(o);
+        else if (o.target == uint8_t(OpOutputTarget::SpaceMatchStatus))
+            entry(&out.space, o.object).status = valueOf(o);
+    }
+    for (const OpHostOutput &o : layout.hostOutputs)
+        if (o.target == uint8_t(OpOutputTarget::ConstraintStatus))
+            for (OpMatchOutput &e : out.ikFk)
+                if (e.object == o.object)
+                    e.status = valueOf(o);
+    return out;
+}
+
+template <class T>
+const T *
+MatchOutputValue(const RigExecRunState &run, uint32_t value)
+{
+    if (value == kRigExecInvalidIndex)
+        return nullptr;
+    RigExecValueRef ref;
+    ref.value = value;
+    return static_cast<const T *>(run.GetValue(ref));
+}
+
+struct OpFrameProducer {
+    uint32_t node = kRigExecInvalidIndex;
+    uint32_t port = 0;
+    uint32_t element = kRigExecInvalidIndex;
+    bool host = false;
+
+    bool FromOp() const
+    {
+        return node != kRigExecInvalidIndex && !host;
+    }
+};
+
+struct OpFrameProducers {
+    std::vector<OpFrameProducer> fin, base, solvers, placements, finalMatrices,
+        presented;
+};
+
+inline void
+ClaimFrame(std::vector<OpFrameProducer> *producers, size_t at, uint32_t node,
+           uint32_t port, uint32_t element)
+{
+    if (at >= producers->size())
+        return;
+    OpFrameProducer &p = (*producers)[at];
+    if (p.node != kRigExecInvalidIndex)
+        p.host = true;
+    p.node = node;
+    p.port = port;
+    p.element = element;
+}
+
+inline void
+HoldFrame(std::vector<OpFrameProducer> *producers, size_t at)
+{
+    if (at < producers->size())
+        (*producers)[at].host = true;
+}
+
+template <class Writes>
+OpFrameProducers
+ClaimFrameProducers(const OpStepLayout &layout, size_t finCount,
+                    size_t baseCount, size_t solverCount, size_t slotCount,
+                    const Writes &writes)
+{
+    using T = OpOutputTarget;
+    OpFrameProducers out;
+    out.fin.resize(finCount);
+    out.base.resize(baseCount);
+    out.solvers.resize(solverCount);
+    out.placements.resize(slotCount);
+    out.finalMatrices.resize(slotCount);
+    out.presented.resize(slotCount);
+    constexpr uint32_t none = kRigExecInvalidIndex;
+    for (const OpHostOutput &h : layout.hostOutputs) {
+        if (h.node >= layout.nodes.size())
+            continue;
+        const auto claim = [&](std::vector<OpFrameProducer> *to, size_t at,
+                               uint32_t element) {
+            ClaimFrame(to, at, h.node, h.port, element);
+        };
+        switch (T(h.target)) {
+        case T::ComposeBase:
+            claim(&out.fin, h.object, none);
+            claim(&out.base, h.object, none);
+            break;
+        case T::CommitSlots:
+        case T::CommitDescendants:
+        case T::CommitBaseSlots:
+        case T::CommitBaseDescendants: {
+            bool isBase = false;
+            const std::vector<uint32_t> *versions =
+                writes.CommitWrites(h.object, h.target, &isBase);
+            if (!versions)
+                break;
+            for (uint32_t i = 0; i < versions->size(); ++i)
+                claim(isBase ? &out.base : &out.fin, (*versions)[i], i);
+            break;
+        }
+        case T::RefreshBase:
+        case T::RefreshFinal: {
+            const bool isBase = T(h.target) == T::RefreshBase;
+            uint32_t version = 0;
+            if (writes.RefreshWrite(h.object, isBase, &version))
+                claim(isBase ? &out.base : &out.fin, version, none);
+            break;
+        }
+        case T::RefreshCarryBase:
+        case T::RefreshCarryFinal: {
+            const bool isBase = T(h.target) == T::RefreshCarryBase;
+            const size_t carries = writes.RefreshCarryCount(h.object);
+            for (uint32_t k = 0; k < carries; ++k) {
+                uint32_t version = 0;
+                if (writes.RefreshCarryWrite(h.object, k, isBase, &version))
+                    claim(isBase ? &out.base : &out.fin, version, k);
+            }
+            break;
+        }
+        case T::SolverFrames:
+            claim(&out.solvers, h.object, none);
+            break;
+        case T::VolumePlacement:
+            claim(&out.placements, h.object, none);
+            break;
+        case T::ProviderFinalMatrix:
+            claim(&out.finalMatrices, h.object, none);
+            break;
+        default:
+            break;
+        }
+    }
+    for (const OpControlFrames &frames : layout.controlFrames)
+        for (uint32_t i = 0; i < frames.slots.size(); ++i)
+            ClaimFrame(&out.presented, size_t(frames.slots[i]), frames.node,
+                       frames.port, i);
+    return out;
 }
 
 } // namespace eval

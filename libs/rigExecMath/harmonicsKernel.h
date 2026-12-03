@@ -26,6 +26,8 @@
 #ifndef RIGEXEC_MATH_HARMONICS_KERNEL_H
 #define RIGEXEC_MATH_HARMONICS_KERNEL_H
 
+#include "rigExecMath/real.h"
+
 #include <cmath>
 #include <cstddef>
 
@@ -37,12 +39,12 @@ constexpr size_t RigExecHarmonicsMaxWindowFrames = 4096;
 /// Compiled rig settings: they fix the window, so an edit recompiles.
 struct RigExecHarmonicsSettings {
     /// How many oscillations one impulse rings for.
-    double waves = 5.0;
+    RigExecReal waves = 5.0;
     /// Frames per oscillation.
-    double waveLength = 5.0;
+    RigExecReal waveLength = 5.0;
     /// Phase frames one evaluated frame advances; above 1 rings faster and
     /// shortens the window.
-    double frequency = 1.0;
+    RigExecReal frequency = 1.0;
     /// Drop the oldest acceleration of a history that starts from rest.
     bool ignoreFirstFrame = true;
 
@@ -60,13 +62,13 @@ struct RigExecHarmonicsSettings {
 
 /// Per-frame values, read at the current frame only.
 struct RigExecHarmonicsParameters {
-    double amplitude = 1.0;
+    RigExecReal amplitude = 1.0;
     /// Per-axis multipliers in the measuring space.
-    double axisAmplitude[3] = {1.0, 1.0, 1.0};
+    RigExecReal axisAmplitude[3] = {1.0, 1.0, 1.0};
     /// How fast the ring dies; 0 holds the full amplitude until it ends.
-    double decay = 3.0;
+    RigExecReal decay = 3.0;
     /// The fraction of the amplitude left when the ring ends.
-    double termination = 0.0;
+    RigExecReal termination = 0.0;
     /// Scales the amplitude by waveLength / (2 pi), so an impulse leaves
     /// with the velocity change it arrived with.
     bool matchVelocity = true;
@@ -85,7 +87,7 @@ RigExecHarmonicsSettingsValid(const RigExecHarmonicsSettings &s)
         return false;
     }
     return s.waves * s.waveLength / s.frequency <=
-           double(RigExecHarmonicsMaxWindowFrames - 2);
+           RigExecReal(RigExecHarmonicsMaxWindowFrames - 2);
 }
 
 /// How many accelerations ring at the current frame: the largest k with
@@ -93,10 +95,12 @@ RigExecHarmonicsSettingsValid(const RigExecHarmonicsSettings &s)
 inline size_t
 RigExecHarmonicsRingingCount(const RigExecHarmonicsSettings &s)
 {
-    if (!RigExecHarmonicsSettingsValid(s)) return 0;
-    const double length = s.waves * s.waveLength;
-    double k = std::floor(length / s.frequency);
-    while (k > 0.0 && k * s.frequency >= length) k -= 1.0;
+    if (!RigExecHarmonicsSettingsValid(s))
+        return 0;
+    const RigExecReal length = s.waves * s.waveLength;
+    RigExecReal k = std::floor(length / s.frequency);
+    while (k > 0.0 && k * s.frequency >= length)
+        k -= 1.0;
     return size_t(k);
 }
 
@@ -112,13 +116,13 @@ RigExecHarmonicsWindowFrames(const RigExecHarmonicsSettings &s)
 
 /// The ring's envelope at \p phase of a ring \p length phase frames long:
 /// 1 at the impulse, falling to \p termination at the end.
-inline double
-RigExecHarmonicsEnvelope(double phase, double length, double decay,
-                         double termination)
+inline RigExecReal
+RigExecHarmonicsEnvelope(RigExecReal phase, RigExecReal length,
+                         RigExecReal decay, RigExecReal termination)
 {
-    const double fall =
-        std::exp(-decay * phase / length) - phase * std::exp(-decay) / length;
-    return (1.0 - termination) * fall + termination;
+    const RigExecReal fall = RigExecScratchExp(-decay * phase / length) -
+                             phase * RigExecScratchExp(-decay) / length;
+    return (RigExecReal(1.0) - termination) * fall + termination;
 }
 
 /// The offset at the current frame, in the space the positions are in.
@@ -129,36 +133,40 @@ RigExecHarmonicsEnvelope(double phase, double length, double decay,
 inline bool
 RigExecHarmonicsOffset(const RigExecHarmonicsSettings &settings,
                        const RigExecHarmonicsParameters &parameters,
-                       const double (*positions)[3], size_t count,
-                       double out[3])
+                       const RigExecReal (*positions)[3], size_t count,
+                       RigExecReal out[3])
 {
     out[0] = out[1] = out[2] = 0.0;
     const size_t ringing = RigExecHarmonicsRingingCount(settings);
-    if (!ringing || !positions || count < 2) return false;
-    const double length = settings.waves * settings.waveLength;
-    const double twoPi = 6.283185307179586476925286766559;
-    const double toRadians = twoPi / settings.waveLength;
-    const double scale = parameters.matchVelocity
-                             ? parameters.amplitude * settings.waveLength / twoPi
-                             : parameters.amplitude;
+    if (!ringing || !positions || count < 2)
+        return false;
+    const RigExecReal length = settings.waves * settings.waveLength;
+    const RigExecReal twoPi = RigExecReal(6.283185307179586476925286766559);
+    const RigExecReal toRadians = twoPi / settings.waveLength;
+    const RigExecReal scale =
+        parameters.matchVelocity
+            ? parameters.amplitude * settings.waveLength / twoPi
+            : parameters.amplitude;
     const size_t current = count - 1;
-    double sum[3] = {0.0, 0.0, 0.0};
+    RigExecReal sum[3] = {0.0, 0.0, 0.0};
     for (size_t k = 1; k <= ringing && k <= current; ++k) {
         const size_t i = current - k;
         // The oldest sample of a short history has no predecessor: it
         // starts from rest.
         const bool fromRest = i == 0;
-        if (fromRest && settings.ignoreFirstFrame) break;
-        const double *prev = positions[fromRest ? i : i - 1];
-        const double *here = positions[i];
-        const double *next = positions[i + 1];
-        const double phase = double(k) * settings.frequency;
-        const double ring =
-            std::sin(phase * toRadians) *
+        if (fromRest && settings.ignoreFirstFrame)
+            break;
+        const RigExecReal *prev = positions[fromRest ? i : i - 1];
+        const RigExecReal *here = positions[i];
+        const RigExecReal *next = positions[i + 1];
+        const RigExecReal phase = RigExecReal(k) * settings.frequency;
+        const RigExecReal ring =
+            RigExecScratchSin(phase * toRadians) *
             RigExecHarmonicsEnvelope(phase, length, parameters.decay,
                                      parameters.termination);
         for (int a = 0; a < 3; ++a) {
-            const double accel = prev[a] - 2.0 * here[a] + next[a];
+            const RigExecReal accel =
+                prev[a] - RigExecReal(2.0) * here[a] + next[a];
             sum[a] -= accel * ring;
         }
     }
@@ -168,6 +176,6 @@ RigExecHarmonicsOffset(const RigExecHarmonicsSettings &settings,
     return true;
 }
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_MATH_HARMONICS_KERNEL_H
+#endif // RIGEXEC_MATH_HARMONICS_KERNEL_H

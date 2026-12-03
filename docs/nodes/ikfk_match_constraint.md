@@ -94,9 +94,10 @@ the solve pins), the stretch scales by Newton's method on the limb lengths, and
 the FK controls from their joints with each parent carried by the control above
 it. The pole's parent after the switch is its own space switch re-run with the
 IK control moved. The revision of the inactive controls is presentation only:
-it is applied where control frames are published, after the walk, and every
-control under a presented one rides with it. No solver, constraint or mover
-reads it, so the rig evaluates exactly as it would without the constraint.
+an IkFkMatchPresent op node reads the controls' final frames and writes the
+frames published for them, and every control under a presented one rides with
+it. No solver, constraint or mover reads it, so the rig evaluates exactly as it
+would without the constraint.
 Between the two switch values neither half is presented. Native, frozen and
 binary playback run the same kernel.
 

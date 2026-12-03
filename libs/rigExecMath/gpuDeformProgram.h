@@ -14,6 +14,8 @@
 #ifndef RIGEXEC_MATH_GPU_DEFORM_PROGRAM_H
 #define RIGEXEC_MATH_GPU_DEFORM_PROGRAM_H
 
+#include "rigExecMath/epsilons.h"
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -98,7 +100,10 @@ struct RigExecGpuDeformLayout {
     /// Distinct per built layout, so an executor keys its uploads by it.
     uint64_t serial = 0;
 
-    size_t OpCount() const { return ops.size() / RigExecGpuOpStride; }
+    size_t OpCount() const
+    {
+        return ops.size() / RigExecGpuOpStride;
+    }
 };
 
 /// What moves per frame. `layout` is shared and immutable.
@@ -128,17 +133,31 @@ struct Vec3 {
     float x, y, z;
 };
 
-inline Vec3 Add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-inline Vec3 Sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-inline Vec3 Mul(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
-inline Vec3 Cross(Vec3 a, Vec3 b)
+inline Vec3
+Add(Vec3 a, Vec3 b)
+{
+    return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+inline Vec3
+Sub(Vec3 a, Vec3 b)
+{
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+inline Vec3
+Mul(Vec3 a, float s)
+{
+    return {a.x * s, a.y * s, a.z * s};
+}
+inline Vec3
+Cross(Vec3 a, Vec3 b)
 {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z,
             a.x * b.y - a.y * b.x};
 }
 
 /// p M for a row-vector affine stored as 12 floats (rows 0..3, cols 0..2).
-inline Vec3 Affine(const float *m, Vec3 p)
+inline Vec3
+Affine(const float *m, Vec3 p)
 {
     return {p.x * m[0] + p.y * m[3] + p.z * m[6] + m[9],
             p.x * m[1] + p.y * m[4] + p.z * m[7] + m[10],
@@ -146,16 +165,20 @@ inline Vec3 Affine(const float *m, Vec3 p)
 }
 
 /// RigExecBlendEnvelope: the endpoints exactly, no arithmetic at them.
-inline Vec3 Envelope(Vec3 preceding, Vec3 full, float w)
+inline Vec3
+Envelope(Vec3 preceding, Vec3 full, float w)
 {
-    if (w <= 0.0f) return preceding;
-    if (w >= 1.0f) return full;
+    if (w <= 0.0f)
+        return preceding;
+    if (w >= 1.0f)
+        return full;
     return Add(preceding, Mul(Sub(full, preceding), w));
 }
 
 /// The fractional matrix RigExecApplyPartialDecomposition builds, applied
 /// to \p p, for a clamped w in (0, 1).
-inline Vec3 Radial(const float *r, float w, Vec3 p)
+inline Vec3
+Radial(const float *r, float w, Vec3 p)
 {
     const float *scale = r + 12;
     const Vec3 axis{r[15], r[16], r[17]};
@@ -168,10 +191,11 @@ inline Vec3 Radial(const float *r, float w, Vec3 p)
     const float h = 0.5f * angle;
     const float qw = std::cos(h), s = std::sin(h);
     const float qx = axis.x * s, qy = axis.y * s, qz = axis.z * s;
-    float m[9] = {
-        1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy + qw * qz), 2 * (qx * qz - qw * qy),
-        2 * (qx * qy - qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz + qw * qx),
-        2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx * qx + qy * qy)};
+    float m[9] = {1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy + qw * qz),
+                  2 * (qx * qz - qw * qy),     2 * (qx * qy - qw * qz),
+                  1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz + qw * qx),
+                  2 * (qx * qz + qw * qy),     2 * (qy * qz - qw * qx),
+                  1 - 2 * (qx * qx + qy * qy)};
     // scale * rotate, row-vector: row r scales by 1 + (s_r - 1) w.
     for (int row = 0; row < 3; ++row) {
         const float k = 1.0f + (scale[row] - 1.0f) * w;
@@ -195,12 +219,13 @@ struct Quat {
     float w, x, y, z;
 };
 
-inline float Dot(Quat a, Quat b)
+inline float
+Dot(Quat a, Quat b)
 {
     return a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-}  // namespace gpuDeformDetail
+} // namespace gpuDeformDetail
 
 /// A program's tables by pointer, wherever they are held: a layout and
 /// frame, or a renderer's copies of the same arrays.
@@ -229,8 +254,7 @@ RigExecGpuDeformViewOf(const RigExecGpuDeformFrame &frame)
 /// kernel fails the whole op then, which a per-point pass cannot do, so the
 /// caller treats the frame as failed.
 inline bool
-RigExecRunGpuDeformPoint(const RigExecGpuDeformView &view, size_t i,
-                         float *xyz)
+RigExecRunGpuDeformPoint(const RigExecGpuDeformView &view, size_t i, float *xyz)
 {
     using namespace gpuDeformDetail;
     const float *F = view.frame;
@@ -242,7 +266,8 @@ RigExecRunGpuDeformPoint(const RigExecGpuDeformView &view, size_t i,
         for (size_t o = 0; o < view.opCount; ++o) {
             const int32_t *op = view.ops + o * RigExecGpuOpStride;
             const float *block = F + op[RigExecGpuOpFrameField];
-            if (block[0] == 0.0f) continue;
+            if (block[0] == 0.0f)
+                continue;
             const int32_t env = op[RigExecGpuOpEnvelopeField];
             const float w = env < 0 ? 1.0f : SF[env + i];
             const int32_t a = op[RigExecGpuOpAField];
@@ -251,21 +276,26 @@ RigExecRunGpuDeformPoint(const RigExecGpuDeformView &view, size_t i,
             const int32_t d = op[RigExecGpuOpDField];
             switch (RigExecGpuOpKind(op[RigExecGpuOpKindField])) {
             case RigExecGpuOpKind::Matrix:
-                if (w > 0.0f) p = Envelope(p, Affine(block + 1, p), w);
+                if (w > 0.0f)
+                    p = Envelope(p, Affine(block + 1, p), w);
                 break;
             case RigExecGpuOpKind::MatrixRadial:
-                if (w >= 1.0f) p = Affine(block + 1, p);
-                else if (w > 0.0f) p = Radial(block + 1, w, p);
+                if (w >= 1.0f)
+                    p = Affine(block + 1, p);
+                else if (w > 0.0f)
+                    p = Radial(block + 1, w, p);
                 break;
             case RigExecGpuOpKind::SkinLinear: {
-                if (w <= 0.0f) break;
+                if (w <= 0.0f)
+                    break;
                 Vec3 sum{0, 0, 0};
                 float total = 0.0f;
                 for (int32_t k = 0; k < c; ++k) {
                     const float jw = SF[b + i * c + k];
-                    if (jw == 0.0f) continue;
-                    const float *m = block + 1 +
-                        SI[a + i * c + k] * RigExecGpuAffineFloats;
+                    if (jw == 0.0f)
+                        continue;
+                    const float *m =
+                        block + 1 + SI[a + i * c + k] * RigExecGpuAffineFloats;
                     sum = Add(sum, Mul(Affine(m, p), jw));
                     total += jw;
                 }
@@ -273,7 +303,8 @@ RigExecRunGpuDeformPoint(const RigExecGpuDeformView &view, size_t i,
                 break;
             }
             case RigExecGpuOpKind::SkinDualQuat: {
-                if (w <= 0.0f) break;
+                if (w <= 0.0f)
+                    break;
                 // The gather of RigExecApplyDualQuatSkin: the largest slot
                 // first (the sign reference), the others in order, the
                 // complement last against the identity entry.
@@ -281,7 +312,10 @@ RigExecRunGpuDeformPoint(const RigExecGpuDeformView &view, size_t i,
                 float pivotWeight = -1.0f, total = 0.0f;
                 for (int32_t k = 0; k < c; ++k) {
                     const float jw = SF[b + i * c + k];
-                    if (pivotWeight < jw) { pivotWeight = jw; pivot = k; }
+                    if (pivotWeight < jw) {
+                        pivotWeight = jw;
+                        pivot = k;
+                    }
                     total += jw;
                 }
                 Quat real{0, 0, 0, 0}, dual{0, 0, 0, 0}, ref{0, 0, 0, 0};
@@ -289,12 +323,17 @@ RigExecRunGpuDeformPoint(const RigExecGpuDeformView &view, size_t i,
                 float absSum = 0.0f, wSum = 0.0f;
                 float stretch[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
                 const auto take = [&](int32_t index, float jw) {
-                    if (jw == 0.0f) return;
-                    const float *q = block + 1 + index * RigExecGpuDualQuatFloats;
+                    if (jw == 0.0f)
+                        return;
+                    const float *q =
+                        block + 1 + index * RigExecGpuDualQuatFloats;
                     const Quat r{q[0], q[1], q[2], q[3]};
                     float sign = 1.0f;
-                    if (!haveRef) { ref = r; haveRef = true; }
-                    else if (Dot(r, ref) < 0.0f) sign = -1.0f;
+                    if (!haveRef) {
+                        ref = r;
+                        haveRef = true;
+                    } else if (Dot(r, ref) < 0.0f)
+                        sign = -1.0f;
                     const float sw = sign * jw;
                     real = {real.w + r.w * sw, real.x + r.x * sw,
                             real.y + r.y * sw, real.z + r.z * sw};
@@ -302,17 +341,25 @@ RigExecRunGpuDeformPoint(const RigExecGpuDeformView &view, size_t i,
                             dual.y + q[6] * sw, dual.z + q[7] * sw};
                     absSum += std::fabs(jw);
                     wSum += jw;
-                    if (q[17] == 0.0f) allRigid = false;
-                    for (int e = 0; e < 9; ++e) stretch[e] += q[8 + e] * jw;
+                    if (q[17] == 0.0f)
+                        allRigid = false;
+                    for (int e = 0; e < 9; ++e)
+                        stretch[e] += q[8 + e] * jw;
                 };
                 take(SI[a + i * c + pivot], SF[b + i * c + pivot]);
                 for (int32_t k = 0; k < c; ++k)
-                    if (k != pivot) take(SI[a + i * c + k], SF[b + i * c + k]);
+                    if (k != pivot)
+                        take(SI[a + i * c + k], SF[b + i * c + k]);
                 const float complement = 1.0f - total;
-                if (complement != 0.0f) take(d, complement);
+                if (complement != 0.0f)
+                    take(d, complement);
                 const float norm = std::sqrt(Dot(real, real));
-                const float eps = 1e-9f * (absSum > 1.0f ? absSum : 1.0f);
-                if (!haveRef || !(norm > eps)) { ok = false; break; }
+                const float eps = kRigExecFloatWeightSumEpsilon *
+                                  (absSum > 1.0f ? absSum : 1.0f);
+                if (!haveRef || !(norm > eps)) {
+                    ok = false;
+                    break;
+                }
                 const float inv = 1.0f / norm;
                 real = {real.w * inv, real.x * inv, real.y * inv, real.z * inv};
                 dual = {dual.w * inv, dual.x * inv, dual.y * inv, dual.z * inv};
@@ -321,41 +368,54 @@ RigExecRunGpuDeformPoint(const RigExecGpuDeformView &view, size_t i,
                         dual.y - real.y * rd, dual.z - real.z * rd};
                 Vec3 q = p;
                 if (!allRigid) {
-                    if (!(std::fabs(wSum) > 1e-9f * (absSum > 1.0f ? absSum : 1.0f))) {
+                    if (!(std::fabs(wSum) >
+                          kRigExecFloatWeightSumEpsilon *
+                              (absSum > 1.0f ? absSum : 1.0f))) {
                         ok = false;
                         break;
                     }
                     const float k = 1.0f / wSum;
-                    q = {p.x * stretch[0] * k + p.y * stretch[3] * k + p.z * stretch[6] * k,
-                         p.x * stretch[1] * k + p.y * stretch[4] * k + p.z * stretch[7] * k,
-                         p.x * stretch[2] * k + p.y * stretch[5] * k + p.z * stretch[8] * k};
+                    q = {p.x * stretch[0] * k + p.y * stretch[3] * k +
+                             p.z * stretch[6] * k,
+                         p.x * stretch[1] * k + p.y * stretch[4] * k +
+                             p.z * stretch[7] * k,
+                         p.x * stretch[2] * k + p.y * stretch[5] * k +
+                             p.z * stretch[8] * k};
                 }
                 // Rotate (Rodrigues) and translate t = 2 (w dv - dw v + v x dv).
                 const Vec3 u{real.x, real.y, real.z};
                 const Vec3 cu = Cross(u, q);
-                const Vec3 rotated = Add(q, Mul(Add(Mul(cu, real.w), Cross(u, cu)), 2.0f));
+                const Vec3 rotated =
+                    Add(q, Mul(Add(Mul(cu, real.w), Cross(u, cu)), 2.0f));
                 const Vec3 dv{dual.x, dual.y, dual.z};
-                const Vec3 t = Mul(Add(Sub(Mul(dv, real.w), Mul(u, dual.w)), Cross(u, dv)), 2.0f);
+                const Vec3 t =
+                    Mul(Add(Sub(Mul(dv, real.w), Mul(u, dual.w)), Cross(u, dv)),
+                        2.0f);
                 p = Envelope(p, Add(rotated, t), w);
                 break;
             }
             case RigExecGpuOpKind::Blend: {
-                if (w <= 0.0f) break;
+                if (w <= 0.0f)
+                    break;
                 Vec3 delta{0, 0, 0};
                 for (int32_t e = SI[a + i]; e < SI[a + i + 1]; ++e) {
                     const float s = block[1 + SI[b + e]];
-                    delta = Add(delta, Mul(Vec3{SF[c + 3 * e], SF[c + 3 * e + 1],
-                                                SF[c + 3 * e + 2]}, s));
+                    delta =
+                        Add(delta, Mul(Vec3{SF[c + 3 * e], SF[c + 3 * e + 1],
+                                            SF[c + 3 * e + 2]},
+                                       s));
                 }
                 p = Envelope(p, Add(p, delta), w);
                 break;
             }
             case RigExecGpuOpKind::Wire: {
-                if (w <= 0.0f) break;
+                if (w <= 0.0f)
+                    break;
                 Vec3 delta{0, 0, 0};
                 for (int32_t e = SI[a + i]; e < SI[a + i + 1]; ++e) {
                     const float *dc = block + 1 + 3 * SI[b + e];
-                    delta = Add(delta, Mul(Vec3{dc[0], dc[1], dc[2]}, SF[c + e]));
+                    delta =
+                        Add(delta, Mul(Vec3{dc[0], dc[1], dc[2]}, SF[c + e]));
                 }
                 p = Envelope(p, Add(p, delta), w);
                 break;
@@ -389,6 +449,6 @@ RigExecRunGpuDeformProgram(const RigExecGpuDeformFrame &frame, float *points,
     return ok;
 }
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_MATH_GPU_DEFORM_PROGRAM_H
+#endif // RIGEXEC_MATH_GPU_DEFORM_PROGRAM_H

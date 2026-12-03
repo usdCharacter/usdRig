@@ -55,6 +55,7 @@ import sys
 # DLL directories) is shared with the main binding test.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_rigexec_python import _setup_environment  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 
 def _translate(x, y, z):
@@ -62,12 +63,12 @@ def _translate(x, y, z):
     return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]
 
 
-def _close(a, b, eps=1e-9):
-    return abs(a - b) < eps
+def _same_point(a, b):
+    return rigexec_test_tol.ClosePoint(a, b, EXTENT, 1e-9)
 
 
-def _close_vec(a, b, eps=1e-9):
-    return len(a) == len(b) and all(_close(p, q, eps) for p, q in zip(a, b))
+def _same_matrix(a, b):
+    return rigexec_test_tol.CloseMatrix(a, b, EXTENT, 1e-9)
 
 
 def _origin(m):
@@ -93,6 +94,7 @@ def _rz(deg):
 # A is only ever the start frame.
 JOINT_LOCALS = [(0, 0, 0), (10, 0, 0), (10, 0, 0), (5, 2, 1)]
 JOINT_WORLDS = [(0, 0, 0), (10, 0, 0), (20, 0, 0), (25, 2, 1)]
+EXTENT = 25.0
 CHAIN = (1, 2, 3)  # indices of B, C, D
 
 # Avar sets for the chain's own controls: control index (within the chain)
@@ -318,12 +320,12 @@ def main():
     # -- 1. THE BUG, unauthored: posing the start joint moves nothing ------
     stuck = _build(None, {}, START_POSES["start_rz90"], False)
     for m, e in zip(stuck["joints"], [JOINT_WORLDS[j] for j in CHAIN]):
-        assert _close_vec(_origin(m), e), (_origin(m), e)
+        assert _same_point(_origin(m), e), (_origin(m), e)
     # The start joint itself really did turn -- it is the CHAIN that
     # ignored it. J0 sits at the origin, so read the rotation, not the
     # origin: its +X row should now point along +Y.
-    assert _close_vec(stuck["start"][0:3], (0, 1, 0), 1e-9), \
-        stuck["start"][0:3]
+    assert rigexec_test_tol.CloseUnit(
+        stuck["start"][0:3], (0, 1, 0), 1e-9), stuck["start"][0:3]
     print("  unauthored, start joint rz=90: chain stays at %s  (the bug)"
           % [tuple(round(v, 3) for v in _origin(m))
              for m in stuck["joints"]])
@@ -341,7 +343,7 @@ def main():
     ride = _build(None, {}, START_POSES["start_rz90"], True)
     expect = [(0, 10, 0), (0, 20, 0), (-2, 25, 1)]
     for m, e in zip(ride["joints"], expect):
-        assert _close_vec(_origin(m), e), (_origin(m), e)
+        assert _same_point(_origin(m), e), (_origin(m), e)
     print("  authored,   start joint rz=90: chain rides to %s"
           % [tuple(round(v, 3) for v in _origin(m)) for m in ride["joints"]])
 
@@ -357,7 +359,7 @@ def main():
                 s = moved["start"]
                 for i, (b, m) in enumerate(zip(base["joints"],
                                                moved["joints"])):
-                    assert _close_vec(_mul(b, s), m, 1e-9), \
+                    assert _same_matrix(_mul(b, s), m), \
                         (mode, cname, sname, i, _mul(b, s), m)
 
     # A concrete number for the one that matters most: the chain's own
@@ -368,7 +370,7 @@ def main():
                   START_POSES["start_rz90"], True)
     expect = [(0, 10, 0), (-10, 10, 0), (-15, 8, 1)]
     for m, e in zip(both["joints"], expect):
-        assert _close_vec(_origin(m), e, 1e-9), (_origin(m), e)
+        assert _same_point(_origin(m), e), (_origin(m), e)
 
     # -- 5. Both control spaces agree, with a start frame as without ------
     for cname, avars in SCENARIOS.items():
@@ -376,9 +378,9 @@ def main():
             w = _build("world", avars, start, True)
             p = _build("parentRelative", avars, start, True)
             for i, (a, b) in enumerate(zip(w["joints"], p["joints"])):
-                assert _close_vec(a, b, 1e-9), (cname, sname, i, a, b)
+                assert _same_matrix(a, b), (cname, sname, i, a, b)
             for i, (a, b) in enumerate(zip(w["solver"], p["solver"])):
-                assert _close_vec(a, b, 1e-9), (cname, sname, i, a, b)
+                assert _same_matrix(a, b), (cname, sname, i, a, b)
 
     # -- 6. Derived is authored, bit for bit -------------------------------
     for mode in (None, "world", "parentRelative"):
@@ -409,9 +411,9 @@ def main():
         want = _build("parentRelative", SCENARIOS["stacked"],
                       START_POSES["start_general"], True)
         for i, (a, b) in enumerate(zip(want["joints"], got["joints"])):
-            assert _close_vec(a, b, 1e-9), (mode, i, a, b)
+            assert _same_matrix(a, b), (mode, i, a, b)
         for i, (a, b) in enumerate(zip(want["solver"], got["solver"])):
-            assert _close_vec(a, b, 1e-9), (mode, i, a, b)
+            assert _same_matrix(a, b), (mode, i, a, b)
 
     # -- 7. Authored wins: policy plus the relationship is the
     # relationship alone. Ran twice it would square the start map; ran
@@ -430,8 +432,8 @@ def main():
     # Joints spanning two roots: absolute solve plus a warning, and no
     # derived target left on the relationship.
     fork = _build_fork()
-    assert _close_vec(_origin(fork["a1"]), (10, 0, 0)), _origin(fork["a1"])
-    assert _close_vec(_origin(fork["b1"]), (0, 20, 0)), _origin(fork["b1"])
+    assert _same_point(_origin(fork["a1"]), (10, 0, 0)), _origin(fork["a1"])
+    assert _same_point(_origin(fork["b1"]), (0, 20, 0)), _origin(fork["b1"])
     assert any("span providers" in d for d in fork["diagnostics"]), \
         fork["diagnostics"]
     rel = fork["stage"].GetPrimAtPath(
@@ -451,8 +453,8 @@ def main():
     # the provider (without authoring it), but the chain reads the
     # pre-write frame and the compile warns naming the reorder.
     stale = _build_stacked(False, 90.0)
-    assert _close_vec(_origin(stale["b"]), (10, 0, 0)), _origin(stale["b"])
-    assert _close_vec(_origin(stale["c"]), (20, 0, 0)), _origin(stale["c"])
+    assert _same_point(_origin(stale["b"]), (10, 0, 0)), _origin(stale["b"])
+    assert _same_point(_origin(stale["c"]), (20, 0, 0)), _origin(stale["c"])
     assert any("pre-write frame" in d for d in stale["diagnostics"]), \
         stale["diagnostics"]
     rel = stale["stage"].GetPrimAtPath(
@@ -463,8 +465,8 @@ def main():
     # Same rig, hanging chain first in the file (executes after the
     # writer): follows, with no warning.
     fresh = _build_stacked(True, 90.0)
-    assert _close_vec(_origin(fresh["b"]), (0, 10, 0)), _origin(fresh["b"])
-    assert _close_vec(_origin(fresh["c"]), (0, 20, 0)), _origin(fresh["c"])
+    assert _same_point(_origin(fresh["b"]), (0, 10, 0)), _origin(fresh["b"])
+    assert _same_point(_origin(fresh["c"]), (0, 20, 0)), _origin(fresh["c"])
     assert not any("pre-write frame" in d
                    for d in fresh["diagnostics"]), fresh["diagnostics"]
     print("  reordered chain:  rides to (0,10,0) / (0,20,0), silent")

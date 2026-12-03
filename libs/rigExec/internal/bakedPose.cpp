@@ -31,6 +31,8 @@
 #include "rigExec/api/types.h"
 
 #include "rigExecMath/geometryKernels.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/gfSplineIk.h"
@@ -259,7 +261,8 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
     std::map<SdfPath, RigExecPointFrame> providerRests;
     for (size_t slot = 0; slot < B.paths.size(); ++slot)
         if (B.slotKind[slot] == RigExecBakedSlotKind::FirstFramePose)
-            providerRests.emplace(B.paths[slot], B.restFrames[slot]);
+            providerRests.emplace(B.paths[slot],
+                                  RigExecToGf(B.restFrames[slot]));
 
     auto bakeSolver = [&](const SdfPath &solverPath,
                           const std::vector<std::pair<SdfPath, int>>
@@ -486,10 +489,14 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                 readToken(prim, _tokens->rigExecSegmentScale, TfToken()) ==
                 SchemaValueText::toChild;
             fold(prim, _tokens->rigExecScaleCalibration);
+            double scaleCalibration = s.ikParams.limb.scaleCalibration;
             readFact(
                 solverPath.AppendProperty(_tokens->rigExecScaleCalibration),
-                UsdTimeCode::Default(), &s.ikParams.limb.scaleCalibration);
-            s.ikParams.preferredBendRadians = s.bend.constant;
+                UsdTimeCode::Default(), &scaleCalibration);
+            s.ikParams.limb.scaleCalibration =
+                rigExec::RigExecToReal(scaleCalibration);
+            s.ikParams.preferredBendRadians =
+                rigExec::RigExecToReal(s.bend.constant);
             s.ikParams.stretch = s.stretch.constant;
             s.ikParams.softness = s.softness.constant;
             RigExecTwoBoneIkLengths(
@@ -552,7 +559,8 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                     continue;
                 }
                 filled[size_t(element)] = true;
-                restJoints[size_t(element)] = B.restFrames[foldRest(slot)];
+                restJoints[size_t(element)] =
+                    RigExecToGf(B.restFrames[foldRest(slot)]);
                 s.splineJointRests[size_t(element)] = B.restPts[slot];
             }
             std::vector<double> weights;
@@ -588,19 +596,22 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                 s.spaceRest = B.restPts[foldRest(s.spaceSlot)];
             }
             s.splineRestFrames = restJoints;
-            s.splineRootRest = s.root >= 0 ? B.restFrames[foldRest(s.root)]
-                                           : RigExecPointFrame();
-            s.splineMidRest = s.mid >= 0 ? B.restFrames[foldRest(s.mid)]
-                                         : RigExecPointFrame();
-            s.splineEndRest = s.end >= 0 ? B.restFrames[foldRest(s.end)]
-                                         : RigExecPointFrame();
+            s.splineRootRest = s.root >= 0
+                                   ? RigExecToGf(B.restFrames[foldRest(s.root)])
+                                   : RigExecPointFrame();
+            s.splineMidRest = s.mid >= 0
+                                  ? RigExecToGf(B.restFrames[foldRest(s.mid)])
+                                  : RigExecPointFrame();
+            s.splineEndRest = s.end >= 0
+                                  ? RigExecToGf(B.restFrames[foldRest(s.end)])
+                                  : RigExecPointFrame();
             s.splineRest = RigExecSplineIkMakeRest(
                 restJoints,
-                s.root >= 0 ? B.restFrames[foldRest(s.root)]
+                s.root >= 0 ? RigExecToGf(B.restFrames[foldRest(s.root)])
                             : RigExecPointFrame(),
-                s.mid >= 0 ? B.restFrames[foldRest(s.mid)]
+                s.mid >= 0 ? RigExecToGf(B.restFrames[foldRest(s.mid)])
                            : RigExecPointFrame(),
-                s.end >= 0 ? B.restFrames[foldRest(s.end)]
+                s.end >= 0 ? RigExecToGf(B.restFrames[foldRest(s.end)])
                            : RigExecPointFrame(),
                 weights,
                 restTok == SchemaValueText::chain
@@ -614,11 +625,16 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
             s.splineParamsVary = s.preserveVolume.varying ||
                                  s.midFollowWeight.varying || s.roll.varying ||
                                  s.twist.varying || s.minLengthRatio.varying;
-            s.splineParams.preserveVolume = s.preserveVolume.constant;
-            s.splineParams.midFollowWeight = s.midFollowWeight.constant;
-            s.splineParams.roll = GfDegreesToRadians(s.roll.constant);
-            s.splineParams.twist = GfDegreesToRadians(s.twist.constant);
-            s.splineParams.minLengthRatio = s.minLengthRatio.constant;
+            s.splineParams.preserveVolume =
+                rigExec::RigExecToReal(s.preserveVolume.constant);
+            s.splineParams.midFollowWeight =
+                rigExec::RigExecToReal(s.midFollowWeight.constant);
+            s.splineParams.roll =
+                rigExec::RigExecToReal(GfDegreesToRadians(s.roll.constant));
+            s.splineParams.twist =
+                rigExec::RigExecToReal(GfDegreesToRadians(s.twist.constant));
+            s.splineParams.minLengthRatio =
+                rigExec::RigExecToReal(s.minLengthRatio.constant);
             const TfToken tangent =
                 readToken(prim, _tokens->rigExecRootTangent, TfToken());
             if (tangent == SchemaValueText::aim) {
@@ -1007,8 +1023,8 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
             // authored array. Admitted bodies still validate and replace it
             // from the current raw samples before using any entry.
             arrays.weights.assign(arrays.sourceCount, 1.0);
-            arrays.translationOffsets.assign(arrays.sourceCount, GfVec3d(0));
-            arrays.rotationOffsets.assign(arrays.sourceCount, GfVec3d(0));
+            arrays.translationOffsets.assign(arrays.sourceCount, RrVec3r(0));
+            arrays.rotationOffsets.assign(arrays.sourceCount, RrVec3r(0));
             arrays.parentOffsets =
                 fc.schemaType == SchemaTypeName::RigExecParentConstraint;
             foldShape(prim, _tokens->inputsSourceWeights);
@@ -1219,8 +1235,10 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                   std::make_pair(_tokens->rigExecFrequency,
                                  &c.harmonicsSettings.frequency)}) {
                 fold(prim, name);
+                double stored = *value;
                 readFact(prim.GetPath().AppendProperty(name),
-                         UsdTimeCode::Default(), value);
+                         UsdTimeCode::Default(), &stored);
+                *value = rigExec::RigExecToReal(stored);
             }
             for (const auto &[name, value] :
                  {std::make_pair(_tokens->rigExecIgnoreFirstFrame,
@@ -2143,7 +2161,7 @@ EnumerateFrameRecords(RigExecBakedProgramImpl *program)
             }
         }
     }
-    B.frameMatrix.assign(B.frameRecords.size(), GfMatrix4d(1.0));
+    B.frameMatrix.assign(B.frameRecords.size(), RrMat4r(1));
     B.frameMatrixValid.assign(B.frameRecords.size(), 0);
 }
 
@@ -2284,7 +2302,7 @@ RigExecBakedBindSpaceSwitchVersions(RigExecBakedProgramImpl *program,
         for (size_t k = 0; k < sw.sourceSlots.size(); ++k)
             sw.sourceReads[k].anchor = sw.sourceSlots[k];
     }
-    B.switchFrames.assign(B.switchFrameContexts.size(), GfMatrix4d(1.0));
+    B.switchFrames.assign(B.switchFrameContexts.size(), RrMat4r(1));
     return true;
 }
 
@@ -2503,7 +2521,7 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
         };
         commit.present.assign(commit.slots.size(), 0);
         commit.frames.resize(commit.slots.size());
-        commit.deltas.assign(commit.slots.size(), GfMatrix4d(1.0));
+        commit.deltas.assign(commit.slots.size(), RrMat4r(1));
         commit.deltaOk.assign(commit.slots.size(), 0);
         commit.staged.resize(commit.propagate.size());
         commit.outcome.assign(commit.propagate.size(), 0);
@@ -2884,10 +2902,27 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
         }
     }
 
+    RigExecBakedPlanIkFkMatchPresentations(&B);
+    for (size_t p = 0; p < B.presentations.size(); ++p) {
+        auto &presentation = B.presentations[p];
+        presentation.nodes.clear();
+        for (size_t m = 0; m < presentation.walks.size(); ++m) {
+            RigExecBakedStep &step =
+                AddOriginStep(&B, RigExecBakedOpFamily::IkFkMatchPresent,
+                              RigExecBakedOpOriginKind::OpNode, int(p), int(m));
+            presentation.nodes.push_back(step.object);
+            if (m != 0)
+                continue;
+            for (const int slot : presentation.slots)
+                step.reads.push_back(
+                    RigExecBakedOne(RigExecBakedSlotDomain::PoseFin, slot));
+        }
+    }
+
     B.needFinal.assign(size_t(N), 0);
     B.needBase.assign(size_t(N), 0);
-    B.finalMatrix.assign(size_t(N), GfMatrix4d(1.0));
-    B.baseMatrix.assign(size_t(N), GfMatrix4d(1.0));
+    B.finalMatrix.assign(size_t(N), RrMat4r(1));
+    B.baseMatrix.assign(size_t(N), RrMat4r(1));
     for (const std::vector<int> *published : {&B.jointSlots, &B.xformSlots})
         for (const int slot : *published)
             if (slot >= 0 && slot < N)
@@ -4102,13 +4137,12 @@ RigExecBakedComposeRests(RigExecBakedProgramImpl *program)
 {
     RigExecBakedProgramImpl &B = *program;
     const BakedPoseInputs inputs(program);
-    const GfMatrix4d identity(1.0);
+    const RrMat4r identity(1);
     for (size_t slot = 0; slot < B.paths.size(); ++slot) {
         if (!inputs.isPoseSlot(slot))
             continue;
         if (!inputs.providerActive(slot)) {
-            const GfMatrix4d unavailable =
-                eval::UnavailableSpace<BakedPoseMath>();
+            const RrMat4r unavailable = eval::UnavailableSpace<BakedPoseMath>();
             B.restM[slot] = unavailable;
             B.restPts[slot] =
                 eval::pose_ops::IdentityLandmarks<BakedPoseMath>();
@@ -4116,11 +4150,11 @@ RigExecBakedComposeRests(RigExecBakedProgramImpl *program)
             B.restRoundTrip[slot] = unavailable;
             continue;
         }
-        double restAvars[6];
+        RigExecReal restAvars[6];
         for (size_t k = 0; k < 6; ++k)
-            restAvars[k] = inputs.restAvar(slot, k);
+            restAvars[k] = RigExecToReal(inputs.restAvar(slot, k));
         const int parent = inputs.parent(slot);
-        GfMatrix4d parentRest = identity;
+        RrMat4r parentRest = identity;
         if (parent >= 0)
             inputs.restRoundTrip(size_t(parent), &parentRest);
         const auto composed = eval::RestComposeSlot<BakedPoseMath>(
@@ -4139,13 +4173,12 @@ RigExecBakedComposeLadders(RigExecBakedProgramImpl *program)
 {
     RigExecBakedProgramImpl &B = *program;
     const BakedPoseInputs inputs(program);
-    const GfMatrix4d identity(1.0);
+    const RrMat4r identity(1);
     for (size_t slot = 0; slot < B.paths.size(); ++slot) {
         if (!inputs.isPoseSlot(slot))
             continue;
         if (!inputs.providerActive(slot)) {
-            const GfMatrix4d unavailable =
-                eval::UnavailableSpace<BakedPoseMath>();
+            const RrMat4r unavailable = eval::UnavailableSpace<BakedPoseMath>();
             B.selfD[slot] = B.parentDinv[slot] = B.restRoundTrip[slot] =
                 B.defaultRoundTrip[slot] = B.posedAuthoredM[slot] =
                     B.posedD[slot] = B.parentSpaceM[slot] = unavailable;
@@ -4165,7 +4198,8 @@ RigExecBakedComposeLadders(RigExecBakedProgramImpl *program)
         in.parentSpaceLeaf = inputs.ladderParentSpaceLeaf(slot);
         in.rotationSign = inputs.ladderRotationSign(slot);
         for (size_t k = 0; k < 6; ++k)
-            in.defaultAvars[k] = inputs.defaultAvar(slot, k);
+            in.defaultAvars[k] =
+                rigExec::RigExecToReal(inputs.defaultAvar(slot, k));
         in.ownRest = B.restRoundTrip[slot];
         const int parent = inputs.parent(slot);
         if (parent >= 0) {
@@ -4667,9 +4701,9 @@ RigExecBakedRunSolverSources(RigExecBakedProgramImpl *program, UsdTimeCode time)
 bool
 RigExecBakedEvalFrameRecord(const RigExecBakedProgramImpl &B,
                             const RigExecBakedFrameRecord &record,
-                            GfMatrix4d *matrix)
+                            RrMat4r *matrix)
 {
-    *matrix = GfMatrix4d(1.0);
+    *matrix = RrMat4r(1);
     const RigExecBakedCommit &commit = B.commits[size_t(record.commit)];
     if (!eval::FrameRecordRecorded(commit.solverOutput, record.position,
                                    record.target, commit.present.data(),
@@ -4677,8 +4711,8 @@ RigExecBakedEvalFrameRecord(const RigExecBakedProgramImpl &B,
                                    commit.recordEveryTarget)) {
         return false;
     }
-    const RigExecPointFrame &frame = B.fin[size_t(record.version)];
-    const RigExecPointFrame &rest = B.restFrames[size_t(record.slot)];
+    const RrPointFrame &frame = B.fin[size_t(record.version)];
+    const RrPointFrame &rest = B.restFrames[size_t(record.slot)];
     return eval::FrameRecordMatrix<BakedPoseMath>(
         rest.points, rest.flags, frame.points, frame.flags, matrix);
 }
@@ -4743,7 +4777,6 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
         }
     }
 
-    pose->providerBaseXforms.reserve(B.xformSlots.size());
     for (size_t k = 0; k < B.xformSlots.size(); ++k) {
         const size_t slot = size_t(B.xformSlots[k]);
         B.xformMatrixPublished[k] =
@@ -4754,24 +4787,21 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
                 " has an invalid final frame; transform omitted");
             continue;
         }
-        RigExecPointFrame seed;
-        GfMatrix4d matrix(1.0);
+        RrPointFrame seed;
+        RrMat4r matrix(1);
         if (!RigExecBakedXformSeed(B, k, &seed, &matrix)) {
             pose->diagnostics.push_back("constraint target " +
                                         (*B.pathTexts)[slot] +
                                         " has no stage frame input; transform "
                                         "omitted");
-            continue;
         }
-        RigExecBakedEmplace(&pose->providerBaseXforms, true, B.paths[slot],
-                            matrix);
     }
 
     {
         RIGEXEC_PROFILE_SCOPE_CAT(*B.profiler, "BakedPublish", "baked");
         for (size_t k = 0; k < B.jointPaths.size(); ++k) {
             const int slot = B.jointSlots[k];
-            const RigExecPointFrame &finalFrame =
+            const RrPointFrame &finalFrame =
                 B.fin[size_t(B.finLast[size_t(slot)])];
             if (finalFrame.IsValid() && !finalFrame.IsDegenerate()) {
                 B.jointMatrixPublished[k] = 1;
@@ -4787,7 +4817,7 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
             pose->diagnostics.push_back("published frames: " + why);
             return false;
         }
-        RigExecBakedPresentIkFkMatches(B, pose);
+        RigExecBakedPublishIkFkMatchValues(B, pose);
         RigExecBakedPresentSpaceMatches(B, pose);
     }
 
@@ -4884,7 +4914,7 @@ void
 RigExecBakedResetConstraintDelta(RigExecBakedProgramImpl &B, uint32_t slot)
 {
     B.deltaPresent[slot] = 0;
-    B.deltaValues[slot] = GfMatrix4d(1);
+    B.deltaValues[slot] = RrMat4r(1);
 }
 
 void
@@ -4897,14 +4927,14 @@ void
 RigExecBakedResetFrameMatrix(RigExecBakedProgramImpl &B, uint32_t slot)
 {
     B.frameMatrixValid[slot] = 0;
-    B.frameMatrix[slot] = GfMatrix4d(1);
+    B.frameMatrix[slot] = RrMat4r(1);
 }
 
 void
 RigExecBakedResetRest(RigExecBakedProgramImpl &B, uint32_t slot)
 {
     B.restFrames[slot] = RigExecBakedSetAsideFrame();
-    B.restM[slot] = GfMatrix4d(1);
+    B.restM[slot] = RrMat4r(1);
     B.restPts[slot] = {};
 }
 
@@ -4912,10 +4942,9 @@ void
 RigExecBakedResetLadder(RigExecBakedProgramImpl &B, uint32_t slot)
 {
     B.selfD[slot] = B.parentDinv[slot] = B.restRoundTrip[slot] =
-        B.defaultRoundTrip[slot] = GfMatrix4d(1);
+        B.defaultRoundTrip[slot] = RrMat4r(1);
     B.posedAuthored[slot] = B.parentSpaceAuthored[slot] = 0;
-    B.posedAuthoredM[slot] = B.posedD[slot] = B.parentSpaceM[slot] =
-        GfMatrix4d(1);
+    B.posedAuthoredM[slot] = B.posedD[slot] = B.parentSpaceM[slot] = RrMat4r(1);
     B.rotOrder[slot] = TfToken();
     B.rotationSign[slot] = 0;
 }

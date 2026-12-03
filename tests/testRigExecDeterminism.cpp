@@ -8,6 +8,7 @@
 #include "pxr/base/gf/vec3d.h"
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/base/tf/setenv.h"
 #include "pxr/base/work/dispatcher.h"
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -129,20 +131,61 @@ SetBatchSize(unsigned size)
         TfUnsetenv("RIGEXEC_BAKED_BATCH_NODES");
 }
 
+std::string
+GetEnv(const char *name)
+{
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+    const char *value = std::getenv(name);
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    return value ? value : "";
+}
+
+void
+SetEnv(const char *name, const std::string &value)
+{
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    if (value.empty()) {
+        unsetenv(name);
+    } else {
+        setenv(name, value.c_str(), 1);
+    }
+#endif
+}
+
 bool
 Play(const UsdStageRefPtr &stage, const SdfPath &rig,
      const std::vector<double> &times,
      const std::vector<RigExecRigPose> &reference, bool parallel,
-     const std::string &what)
+     const std::string &what, const char *simd = nullptr)
 {
     RigExecRigEvaluator bakeEvaluator(stage, rig);
     std::vector<std::string> errors;
     std::vector<uint8_t> bytes;
     std::string error;
     RigExecTestPlayer player;
-    if (!bakeEvaluator.Compile(&errors) ||
-        !RigExecTestBakeAt(bakeEvaluator, times.front(), &bytes, &error) ||
-        !player.Open(bytes, stage, &error)) {
+    const std::string setting = GetEnv("RIGEXEC_ENABLE_SIMD");
+    const bool baked =
+        bakeEvaluator.Compile(&errors) &&
+        RigExecTestBakeAt(bakeEvaluator, times.front(), &bytes, &error);
+    if (simd)
+        SetEnv("RIGEXEC_ENABLE_SIMD", simd);
+    const bool opened = baked && player.Open(bytes, stage, &error);
+    if (simd)
+        SetEnv("RIGEXEC_ENABLE_SIMD", setting);
+    if (opened && simd &&
+        player->GetSimdEnabledForTesting() != (simd[0] == '1')) {
+        std::fprintf(stderr, "FAIL %s: the reader did not take SIMD %s\n",
+                     what.c_str(), simd);
+        return false;
+    }
+    if (!opened) {
         std::fprintf(stderr, "FAIL %s: no runtime: %s\n", what.c_str(),
                      error.empty() && !errors.empty() ? errors.front().c_str()
                                                       : error.c_str());
@@ -249,6 +292,15 @@ Check(const std::string &stagePath)
         }
     }
     SetBatchSize(0);
+    const bool nativeSimd = TfGetenvBool("RIGEXEC_ENABLE_SIMD", true);
+    for (const bool parallel : {false, true}) {
+        const std::string what =
+            TfGetBaseName(stagePath) + " runtime with SIMD " +
+            (nativeSimd ? "off" : "on") + (parallel ? " on a pool" : "");
+        if (!Play(stage, rig, times, poses, parallel, what,
+                  nativeSimd ? "0" : "1"))
+            ++gFailures;
+    }
     WorkSetConcurrencyLimit(restore);
     std::printf("checked %s (%zu frames)\n", TfGetBaseName(stagePath).c_str(),
                 times.size());

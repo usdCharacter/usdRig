@@ -190,12 +190,13 @@ Fixture(const std::string &kind)
         }
         RigExecRigPose before, held, requested;
         if (!program->Run(UsdTimeCode(1), &before, false) || !before.valid ||
-            !before.time.IsDefault())
+            !RigExecTicksIsDefault(before.ticks))
             return 1;
         if (!program->Run(UsdTimeCode(1), &held, false) || !held.valid)
             return 1;
         if (!program->Run(UsdTimeCode(2), &requested, true) ||
-            !requested.valid || requested.time != UsdTimeCode(2))
+            !requested.valid ||
+            requested.ticks != RigExecTicksOf(UsdTimeCode(2)))
             return 1;
         return 0;
     }

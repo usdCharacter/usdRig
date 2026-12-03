@@ -3,6 +3,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/gfSplineIk.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/jointGroupKernel.h"
 #include "rigExec/api/gfMath.h"
@@ -55,7 +56,7 @@ RigExecSolverRelationshipPorts(RigExecSolverKind kind)
     }
     return {};
 }
-using RigExecSolverRest = std::array<GfVec3d, 4>;
+using RigExecSolverRest = std::array<RrVec3r, 4>;
 /// Detached structural/refresh data. Source bindings belong to the compiler,
 /// never this record. All rest data is in rig-common row-vector space.
 struct RigExecSolverRecord {
@@ -161,11 +162,13 @@ RigExecSolverSplineParams(const RigExecSolverRecord &s,
 {
     RigExecSplineIkParams params = s.splineParams;
     if (input.refreshSplineParams) {
-        params.preserveVolume = input.preserveVolume;
-        params.midFollowWeight = input.midFollowWeight;
-        params.roll = GfDegreesToRadians(input.rollDegrees);
-        params.twist = GfDegreesToRadians(input.twistDegrees);
-        params.minLengthRatio = input.minLengthRatio;
+        params.preserveVolume = rigExec::RigExecToReal(input.preserveVolume);
+        params.midFollowWeight = rigExec::RigExecToReal(input.midFollowWeight);
+        params.roll =
+            rigExec::RigExecToReal(GfDegreesToRadians(input.rollDegrees));
+        params.twist =
+            rigExec::RigExecToReal(GfDegreesToRadians(input.twistDegrees));
+        params.minLengthRatio = rigExec::RigExecToReal(input.minLengthRatio);
     }
     return params;
 }

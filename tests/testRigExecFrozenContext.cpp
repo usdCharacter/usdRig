@@ -93,7 +93,7 @@ void
 TestValuesAreFoundByPath()
 {
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(4.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(4.0));
     inputs.Add(SdfPath("/Rig/Ctl.avars:tx"), VtValue(1.5));
     inputs.Add(SdfPath("/Rig/Ctl.avars:ty"), VtValue(2.5));
 
@@ -139,19 +139,18 @@ void
 TestClearEmptiesTheVectorAndResetsTime()
 {
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(6.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(6.0));
     inputs.Add(SdfPath("/Rig/Ctl.avars:tx"), VtValue(1.0));
     inputs.stageSeeds.xformBase.push_back(GfMatrix4d(1.0));
     inputs.stageSeeds.nativeOk.push_back(1);
     inputs.stageSeeds.deltaBase.push_back(GfMatrix4d(1.0));
     inputs.Clear();
-    CHECK(inputs.time == UsdTimeCode::Default());
+    CHECK(inputs.ticks == RigExecTicksOf(UsdTimeCode::Default()));
     CHECK(inputs.values.empty());
     CHECK(inputs.Find(SdfPath("/Rig/Ctl.avars:tx")) == nullptr);
     CHECK(inputs.stageSeeds.xformBase.empty());
-    CHECK(inputs.stageSeeds.xformFrames.empty());
     CHECK(inputs.stageSeeds.nativeOk.empty());
-    CHECK(inputs.stageSeeds.nativeFrames.empty());
+    CHECK(inputs.stageSeeds.nativeBase.empty());
     CHECK(inputs.stageSeeds.deltaOk.empty());
     CHECK(inputs.stageSeeds.deltaBase.empty());
 }
@@ -195,11 +194,11 @@ TestTheStubEvaluatorAnswersInvalidAtTheRequestedTime()
     RigExecFrozenEvalContext context;
     context.compiledRigSignature = 42;
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(9.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(9.0));
     inputs.Add(SdfPath("/Rig/Ctl.avars:tx"), VtValue(1.0));
     const RigExecRigPose pose = RigExecEvaluateFrozen(context, inputs);
     CHECK(!pose.valid);
-    CHECK(pose.time == UsdTimeCode(9.0));
+    CHECK(pose.ticks == RigExecTicksOf(UsdTimeCode(9.0)));
 }
 
 // Stream B: the sampler and its oracles.
@@ -319,7 +318,7 @@ TestSamplerMatchesLiveReads()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(1.0), noOverrides,
                                    &inputs, &error));
     CHECK(error.empty());
-    CHECK(inputs.time == UsdTimeCode(1.0));
+    CHECK(inputs.ticks == RigExecTicksOf(UsdTimeCode(1.0)));
     const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
         *evaluator.GetBakedProgram());
     std::set<SdfPath> expectedKeys{
@@ -368,10 +367,12 @@ TestSamplerMatchesLiveReads()
             if (sample == inputs.values.end())
                 continue;
             VtValue raw;
-            const bool present = attribute.Get(&raw, inputs.time);
+            const bool present =
+                attribute.Get(&raw, RigExecTimeCodeOf(inputs.ticks));
             CHECK(sample->hasValue == present);
             CHECK(sample->valueBlocked ==
-                  attribute.GetResolveInfo(inputs.time).ValueIsBlocked());
+                  attribute.GetResolveInfo(RigExecTimeCodeOf(inputs.ticks))
+                      .ValueIsBlocked());
             CHECK(!sample->viaChain);
             CHECK(raw.IsHolding<double>() && sample->value.IsHolding<double>());
             CHECK(RigExecBakedHeadValueSame(sample->value, raw));
@@ -407,10 +408,12 @@ TestSamplerMatchesLiveReads()
         if (sample == inputs.values.end())
             continue;
         VtValue raw;
-        const bool present = attribute.Get(&raw, inputs.time);
+        const bool present =
+            attribute.Get(&raw, RigExecTimeCodeOf(inputs.ticks));
         CHECK(sample->hasValue == present);
         CHECK(sample->valueBlocked ==
-              attribute.GetResolveInfo(inputs.time).ValueIsBlocked());
+              attribute.GetResolveInfo(RigExecTimeCodeOf(inputs.ticks))
+                  .ValueIsBlocked());
         CHECK(!sample->viaChain);
         CHECK(raw.IsHolding<GfVec3d>() && sample->value.IsHolding<GfVec3d>());
         CHECK(RigExecBakedHeadValueSame(sample->value, raw));
@@ -438,10 +441,12 @@ TestSamplerMatchesLiveReads()
         if (sample == inputs.values.end())
             continue;
         VtValue raw;
-        const bool hasValue = attribute.Get(&raw, inputs.time);
+        const bool hasValue =
+            attribute.Get(&raw, RigExecTimeCodeOf(inputs.ticks));
         CHECK(sample->hasValue == hasValue);
         CHECK(sample->valueBlocked ==
-              attribute.GetResolveInfo(inputs.time).ValueIsBlocked());
+              attribute.GetResolveInfo(RigExecTimeCodeOf(inputs.ticks))
+                  .ValueIsBlocked());
         CHECK(!sample->viaChain);
         CHECK(RigExecBakedHeadValueSame(sample->value, raw));
     }
@@ -633,7 +638,7 @@ CheckPosesBitIdentical(const char *what, const RigExecRigPose &live,
                        const RigExecRigPose &warmed)
 {
     CHECK(warmed.valid);
-    CHECK(warmed.time == live.time);
+    CHECK(warmed.ticks == live.ticks);
     RigExecRigPose diff;
     RigExecComparePoses(live, warmed, &diff);
     if (diff.comparisonMismatches != 0) {
@@ -3304,7 +3309,8 @@ def Xform "Asset"
     poison.SetTranslate(GfVec3d(0, 100, 0));
     auto corruptProgram = std::make_shared<RigExecBakedProgramImpl>();
     frozenDetail::_CloneImpl(*poisoned->program, corruptProgram.get());
-    corruptProgram->volumePlacement[size_t(guideSlot->second)] = poison;
+    corruptProgram->volumePlacement[size_t(guideSlot->second)] =
+        RigExecToRr(poison);
     frozenDetail::_SettleCloneVerdict(corruptProgram.get());
     auto corruptSnapshot = std::make_shared<RigExecFrozenProgram>(*poisoned);
     corruptSnapshot->program = std::move(corruptProgram);
@@ -3625,26 +3631,28 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     // Refusal retains these buffers, not the independently sampled time-25 pose.
     RigExecStageFrameSeeds retained;
     for (size_t k = 0; k < B.xformSlots.size(); ++k) {
-        RigExecPointFrame seed;
-        GfMatrix4d matrix;
+        RrPointFrame seed;
+        RrMat4r matrix;
         CHECK(RigExecBakedXformSeed(B, k, &seed, &matrix));
-        retained.xformBase.push_back(matrix);
+        retained.xformBase.push_back(RigExecToGf(matrix));
     }
-    for (const int slot : B.xformSlots)
-        retained.xformFrames.push_back(B.base[size_t(slot)]);
     for (size_t k = 0; k < B.deltaBasePaths.size(); ++k) {
-        GfMatrix4d matrix;
+        RrMat4r matrix;
         bool ok = false;
         CHECK(RigExecBakedDeltaBase(B, k, &matrix, &ok));
         retained.deltaOk.push_back(ok);
-        retained.deltaBase.push_back(matrix);
+        retained.deltaBase.push_back(RigExecToGf(matrix));
     }
     for (size_t k = 0; k < B.nativeSources.size(); ++k) {
-        RigExecPointFrame frame;
+        RrPointFrame frame;
         bool ok = false;
         CHECK(RigExecBakedNativeFrame(B, k, &frame, &ok));
+        RrMat4r matrix(1);
+        RigExecPointsToMatrix(RigExecIdentityLandmarksT<RrVec3r>(),
+                              frame.points, &matrix);
         retained.nativeOk.push_back(ok);
-        retained.nativeFrames.push_back(frame);
+        retained.nativeBase.push_back(ok ? RigExecToGf(matrix)
+                                         : GfMatrix4d(1.0));
     }
     const SdfPath target("/World/Geom/Sphere");
     const SdfPath mover("/World/RigRoot/Movers/RigExecAimConstraint1");
@@ -3676,7 +3684,7 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     const size_t d = size_t(delta - B.deltaBasePaths.begin());
     CHECK(constraint->target == slot->second);
     CHECK(constraint->deltaBase == int(d));
-    CHECK(before.stageSeeds.xformFrames[x].IsValid());
+    CHECK(before.stageSeeds.xformBase.size() > x);
     CHECK(before.stageSeeds.deltaOk[d]);
     std::shared_ptr<const RigExecFrozenProgram> frozen;
     CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
@@ -3707,14 +3715,12 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     CHECK(evaluator.GetBakedProgram()->SampleStageFrameSeeds(UsdTimeCode(25.0),
                                                              &seeds, &error));
     CHECK(error.empty());
-    CHECK(seeds.xformFrames.size() == before.stageSeeds.xformFrames.size());
     CHECK(seeds.xformBase.size() == before.stageSeeds.xformBase.size());
     CHECK(seeds.deltaOk.size() == before.stageSeeds.deltaOk.size());
-    CHECK(seeds.nativeFrames.size() == before.stageSeeds.nativeFrames.size());
+    CHECK(seeds.nativeBase.size() == before.stageSeeds.nativeBase.size());
     CHECK(seeds.nativeOk.size() == before.stageSeeds.nativeOk.size());
     CHECK(!seeds.requiredStageFramesAdmission.admitted);
     CHECK(seeds.requiredStageFramesAdmission.firstBadTarget == int32_t(x));
-    CHECK(seeds.xformFrames[x].flags == retained.xformFrames[x].flags);
     CHECK(RigExecBakedHeadValueSame(VtValue(seeds.xformBase[x]),
                                     VtValue(retained.xformBase[x])));
     CHECK(seeds.deltaOk == retained.deltaOk);
@@ -3723,33 +3729,21 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
          k < seeds.deltaBase.size() && k < retained.deltaBase.size(); ++k)
         CHECK(RigExecBakedHeadValueSame(VtValue(seeds.deltaBase[k]),
                                         VtValue(retained.deltaBase[k])));
-    for (size_t k = 0; k < seeds.xformFrames.size(); ++k) {
+    for (size_t k = 0; k < seeds.xformBase.size(); ++k) {
         const auto &expected = k < x ? before.stageSeeds : retained;
-        CHECK(seeds.xformFrames[k].flags == expected.xformFrames[k].flags);
-        CHECK(seeds.xformFrames[k].points.size() ==
-              expected.xformFrames[k].points.size());
         CHECK(RigExecBakedHeadValueSame(VtValue(seeds.xformBase[k]),
                                         VtValue(expected.xformBase[k])));
-        for (size_t p = 0; p < seeds.xformFrames[k].points.size(); ++p)
-            CHECK(RigExecBakedHeadValueSame(
-                VtValue(seeds.xformFrames[k].points[p]),
-                VtValue(expected.xformFrames[k].points[p])));
     }
-    for (size_t k = 0; k < seeds.nativeFrames.size(); ++k) {
+    for (size_t k = 0; k < seeds.nativeBase.size(); ++k) {
         CHECK(seeds.nativeOk[k] == retained.nativeOk[k]);
-        CHECK(seeds.nativeFrames[k].flags == retained.nativeFrames[k].flags);
-        CHECK(seeds.nativeFrames[k].points.size() ==
-              retained.nativeFrames[k].points.size());
-        for (size_t p = 0; p < seeds.nativeFrames[k].points.size(); ++p)
-            CHECK(RigExecBakedHeadValueSame(
-                VtValue(seeds.nativeFrames[k].points[p]),
-                VtValue(retained.nativeFrames[k].points[p])));
+        CHECK(RigExecBakedHeadValueSame(VtValue(seeds.nativeBase[k]),
+                                        VtValue(retained.nativeBase[k])));
     }
     RigExecFrameInputs after;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(25.0), noOverrides,
                                    &after, &error));
     CHECK(error.empty());
-    CHECK(after.stageSeeds.xformFrames.size() == seeds.xformFrames.size());
+    CHECK(after.stageSeeds.xformBase.size() == seeds.xformBase.size());
     CHECK(after.stageSeeds == seeds);
     CHECK(!after.stageSeeds.requiredStageFramesAdmission.admitted);
     CHECK(after.stageSeeds.requiredStageFramesAdmission.firstBadTarget ==
@@ -4164,10 +4158,12 @@ TestStaticLeavesFollowEdits()
                 continue;
             }
             VtValue raw;
-            const bool hasValue = attribute.Get(&raw, inputs.time);
+            const bool hasValue =
+                attribute.Get(&raw, RigExecTimeCodeOf(inputs.ticks));
             CHECK(found->hasValue == hasValue);
             CHECK(found->valueBlocked ==
-                  attribute.GetResolveInfo(inputs.time).ValueIsBlocked());
+                  attribute.GetResolveInfo(RigExecTimeCodeOf(inputs.ticks))
+                      .ValueIsBlocked());
             CHECK(RigExecBakedHeadValueSame(found->value, raw));
         }
     };
@@ -5029,7 +5025,7 @@ RigExecFrameInputs
 TestInputs()
 {
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     inputs.Add(SdfPath("/Rig/A.avars:tx"), VtValue(1.5));
     inputs.Add(SdfPath("/Rig/A.avars:ty"), VtValue(-2.25));
     inputs.Add(SdfPath("/Rig/B.avars:tx"), VtValue(), /*hasValue=*/false);
@@ -5075,7 +5071,7 @@ TestFrozenRunIsBitIdentical()
         RigExecEvaluateFrozen(context, inputs, TestKernel);
     CHECK(first.valid);
     CHECK(second.valid);
-    CHECK(first.time == UsdTimeCode(3.0));
+    CHECK(first.ticks == RigExecTicksOf(UsdTimeCode(3.0)));
     CHECK(first.executedOpCount == 1);
     const VtDoubleArray *a = TestOutput(first);
     const VtDoubleArray *b = TestOutput(second);
@@ -5088,7 +5084,7 @@ TestFrozenRunIsBitIdentical()
     // the machinery (arena, serial scope, checks) preserves bit-identity.
     RigExecFrozenArena directArena(context.slotCount);
     RigExecRigPose direct;
-    direct.time = inputs.time;
+    direct.ticks = inputs.ticks;
     CHECK(TestKernel(context, inputs, directArena, &direct));
     const VtDoubleArray *c = TestOutput(direct);
     CHECK(c != nullptr);
@@ -5148,7 +5144,7 @@ TestInconsistentRequestsDecline()
     const RigExecRigPose short_ =
         RigExecEvaluateFrozen(truncated, inputs, TestKernel);
     CHECK(!short_.valid);
-    CHECK(short_.time == UsdTimeCode(3.0));
+    CHECK(short_.ticks == RigExecTicksOf(UsdTimeCode(3.0)));
 
     RigExecFrozenEvalContext context = TestContext(inputs);
     CHECK(!RigExecEvaluateFrozen(context, inputs, RigExecFrozenStepRunner())
@@ -5221,7 +5217,7 @@ TestAdmittedRigSamplesItsInputs()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(1.0), noOverrides,
                                    &inputs, &error));
     CHECK(error.empty());
-    CHECK(inputs.time == UsdTimeCode(1.0));
+    CHECK(inputs.ticks == RigExecTicksOf(UsdTimeCode(1.0)));
     CHECK(inputs.Find(SdfPath("/Asset/Rig/AlongX.avars:tx")) != nullptr);
 }
 
@@ -9667,7 +9663,7 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
             continue;
         }
         const GfMatrix4d basePlacement = RigExecVolumePlacement(
-            B.base[size_t(B.baseLast[size_t(slot->second)])]);
+            RigExecToGf(B.base[size_t(B.baseLast[size_t(slot->second)])]));
         CHECK(published->second != basePlacement);
     }
 }
@@ -9780,7 +9776,7 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
             stepIndex >= worker->B.steps.size()) {
             return;
         }
-        RigExecPointFrame poisoned = worker->B.fin[finIndex];
+        RrPointFrame poisoned = worker->B.fin[finIndex];
         poisoned.points[1][0] = poison.value;
         // The flags pass a validity-only gate, which would place at a
         // non-finite matrix.
@@ -9793,7 +9789,7 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
             std::string why;
             CHECK(RigExecBakedCloneOpState(source, &copy, &why));
             copy.fin[finIndex] = poisoned;
-            const GfMatrix4d before = copy.volumePlacement[slot];
+            const RrMat4r before = copy.volumePlacement[slot];
             RigExecBakedStep &step = copy.steps[stepIndex];
             RigExecBakedRunOpStep(&copy, &step);
             const bool failed =

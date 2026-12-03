@@ -317,12 +317,12 @@ RigExecSchemaPrim::SetAttribute(const TfToken &name, const VtValue &value,
     VtValue authoredValue = value;
     if (_IsControlOrJointAvarScale(prim, name)) {
         const double scale = value.UncheckedGet<double>();
-        if (!RigExecIsFiniteAvarScale(scale)) {
+        if (!RigExecIsFiniteAvarScale<double>(scale)) {
             throw std::invalid_argument(
                 "attribute " + _Quoted(name) + _At(_path) +
                 " requires a finite control/joint avar scale");
         }
-        authoredValue = VtValue(RigExecNormalizeAvarScale(scale));
+        authoredValue = VtValue(RigExecNormalizeAvarScale<double>(scale));
     }
 
     // GetAttribute returns a schema-backed property proxy for a declared

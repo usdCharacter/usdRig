@@ -1,49 +1,50 @@
 #include "rigExecMath/dualQuat.h"
+#include "rigExecMath/realMath.h"
 
 #include <cstddef>
 
 namespace rigExec {
 
 RrDualQuat
-RigExecDualQuatFromRotationTranslation(const RrQuatd &rotation,
-                                       const RrVec3d &translation)
+RigExecDualQuatFromRotationTranslation(const RrQuatr &rotation,
+                                       const RrVec3r &translation)
 {
-    return RigExecDualQuatFromRotationTranslationKernel<RrVec3f, RrVec3d>(
+    return RigExecDualQuatFromRotationTranslationKernel<RrVec3f, RrVec3r>(
         rotation, translation);
 }
 
 RrDualQuat
-RigExecDualQuatFromMatrix(const RrMat4d &matrix, bool *isRigid)
+RigExecDualQuatFromMatrix(const RrMat4r &matrix, bool *isRigid)
 {
-    return RigExecDualQuatFromMatrixKernel<RrVec3f, RrVec3d>(matrix, isRigid);
+    return RigExecDualQuatFromMatrixKernel<RrVec3f, RrVec3r>(matrix, isRigid);
 }
 
 RrScaledDualQuat
-RigExecScaledDualQuatFromMatrix(const RrMat4d &matrix)
+RigExecScaledDualQuatFromMatrix(const RrMat4r &matrix)
 {
-    return RigExecScaledDualQuatFromMatrixKernel<RrVec3f, RrVec3d>(matrix);
+    return RigExecScaledDualQuatFromMatrixKernel<RrVec3f, RrVec3r>(matrix);
 }
 
-RrMat4d
+RrMat4r
 RigExecDualQuatToMatrix(const RrDualQuat &dq)
 {
     return RigExecDualQuatToMatrixKernel(dq);
 }
 
-RrMat4d
+RrMat4r
 RigExecScaledDualQuatToMatrix(const RrScaledDualQuat &sdq)
 {
     return RigExecScaledDualQuatToMatrixKernel(sdq);
 }
 
-RrVec3d
+RrVec3r
 RigExecDualQuatTranslation(const RrDualQuat &dq)
 {
     return RigExecDualQuatTranslationKernel(dq);
 }
 
 bool
-RigExecDualQuatIsUnit(const RrDualQuat &dq, double tolerance)
+RigExecDualQuatIsUnit(const RrDualQuat &dq, RigExecReal tolerance)
 {
     return RigExecDualQuatIsUnitKernel(dq, tolerance);
 }
@@ -55,7 +56,7 @@ RigExecDualQuatNormalize(RrDualQuat *dq)
 }
 
 bool
-RigExecBlendDualQuats(const RrDualQuat *dqs, const double *weights,
+RigExecBlendDualQuats(const RrDualQuat *dqs, const RigExecReal *weights,
                       size_t count, RrDualQuat *result)
 {
     if (count > 0 && (!dqs || !weights)) {
@@ -77,8 +78,9 @@ RigExecBlendDualQuats(const RrDualQuat *palette, size_t paletteSize,
 }
 
 bool
-RigExecBlendScaledDualQuats(const RrScaledDualQuat *sdqs, const double *weights,
-                            size_t count, RrScaledDualQuat *result)
+RigExecBlendScaledDualQuats(const RrScaledDualQuat *sdqs,
+                            const RigExecReal *weights, size_t count,
+                            RrScaledDualQuat *result)
 {
     if (count > 0 && (!sdqs || !weights)) {
         *result = RrScaledDualQuat();
@@ -91,28 +93,28 @@ RigExecBlendScaledDualQuats(const RrScaledDualQuat *sdqs, const double *weights,
 
 bool
 RigExecBlendScaledDualQuats(const RrScaledDualQuat *palette, size_t paletteSize,
-                            const int *indices, const double *weights,
+                            const int *indices, const RigExecReal *weights,
                             size_t count, RrScaledDualQuat *result)
 {
     return RigExecBlendScaledDualQuatsKernel(palette, paletteSize, indices,
                                              weights, count, result);
 }
 
-RrVec3d
-RigExecDualQuatRotateVector(const RrDualQuat &dq, const RrVec3d &vector)
+RrVec3r
+RigExecDualQuatRotateVector(const RrDualQuat &dq, const RrVec3r &vector)
 {
     return RigExecDualQuatRotateVectorKernel(dq, vector);
 }
 
-RrVec3d
-RigExecDualQuatTransformPoint(const RrDualQuat &dq, const RrVec3d &point)
+RrVec3r
+RigExecDualQuatTransformPoint(const RrDualQuat &dq, const RrVec3r &point)
 {
     return RigExecDualQuatTransformPointKernel(dq, point);
 }
 
-RrVec3d
+RrVec3r
 RigExecScaledDualQuatTransformPoint(const RrScaledDualQuat &sdq,
-                                    const RrVec3d &point)
+                                    const RrVec3r &point)
 {
     return RigExecScaledDualQuatTransformPointKernel(sdq, point);
 }

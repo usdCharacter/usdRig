@@ -15,13 +15,14 @@ using namespace rigExec;
 namespace {
 // The lattice as it read before binds were retained: every factor recomputed
 // for every term and every term visited. An independent judge, never a path.
-double
-RefBernstein(int degree, int index, double t)
+RigExecReal
+RefBernstein(int degree, int index, RigExecReal t)
 {
-    double coefficient = 1.0;
+    RigExecReal coefficient = 1.0;
     for (int k = 0; k < index; ++k)
-        coefficient *= double(degree - k) / double(index - k);
-    return coefficient * std::pow(t, index) * std::pow(1.0 - t, degree - index);
+        coefficient *= RigExecReal(degree - k) / RigExecReal(index - k);
+    return coefficient * std::pow(t, RigExecReal(index)) *
+           std::pow(RigExecReal(1.0) - t, RigExecReal(degree - index));
 }
 void
 RefLattice(std::vector<RrVec3f> *points, const std::vector<RrVec3f> &rest,
@@ -108,7 +109,7 @@ main()
     } while (0)
     std::vector<RrVec3f> points = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
     std::vector<int> counts = {3}, indices = {0, 1, 2};
-    RigExecSurfaceKernelCache<RrVec3f, RrVec3d> cache;
+    RigExecSurfaceKernelCache<RrVec3f, RrVec3r> cache;
     const auto *samples =
         &cache.PointSamples(false, points.data(), points.size());
     CHECK(&cache.PointSamples(false, points.data(), points.size()) == samples);
@@ -125,7 +126,7 @@ main()
     CHECK(adj);
     CHECK(cache.MeshAdjacency(points.size(), counts, indices) == adj);
     {
-        RigExecSurfaceKernelCache<RrVec3f, RrVec3d> compiled;
+        RigExecSurfaceKernelCache<RrVec3f, RrVec3r> compiled;
         compiled.PinTopology(true);
         const auto *topology =
             compiled.MeshAdjacency(points.size(), counts, indices);
@@ -152,7 +153,7 @@ main()
               rest);
         CHECK(held.get() == rest);
         // Unpinned, the same point count with moved indices rebuilds.
-        RigExecSurfaceKernelCache<RrVec3f, RrVec3d> live;
+        RigExecSurfaceKernelCache<RrVec3f, RrVec3r> live;
         const std::vector<int> flipped = {0, 2, 1};
         CHECK(live.SnapTriangles(points.size(), counts, indices, {}) &&
               *live.SnapTriangles(points.size(), counts, flipped, {}) ==
@@ -193,7 +194,7 @@ main()
           &cache.FanTriangles(points.size(), counts, indices) == fan);
     RigExecWireRestCache<RrVec3f, RrVec2f> wire;
     std::vector<RrVec3f> controls = {{0, 0, 0}, {1, 0, 0}};
-    std::vector<double> knots = {0, 0, 1, 1};
+    std::vector<RigExecReal> knots = {0, 0, 1, 1};
     RigExecNurbsCurve curve{&controls, 2, &knots};
     std::vector<RrVec2f> binds = {{0.25f, 0}, {0.75f, 0}};
     const auto *evals = wire.Get(curve, binds.data(), binds.size());
@@ -234,7 +235,7 @@ main()
         std::vector<RrVec3f> start = rest;
         start[1] = RrVec3f(-0.0f, -0.0f, -0.0f);
         start[7] = RrVec3f(0.5f, 0.5f, 0.5f);
-        RigExecSurfaceKernelCache<RrVec3f, RrVec3d> lattice;
+        RigExecSurfaceKernelCache<RrVec3f, RrVec3r> lattice;
         const auto same =
             [&](const std::vector<RrVec3f> &r, const std::vector<RrVec3f> &rc,
                 const std::vector<RrVec3f> &pc, const RrVec3i &dv) {
@@ -320,7 +321,7 @@ main()
             {0.5f, 0.5f, 0.5f}, {0, 0, 0}, {1.2f, 0.3f, 0.7f}};
         std::vector<RrVec3f> wideExpected = wideRest, wideOut = wideRest;
         RefLattice(&wideExpected, wideRest, wideCage, widePosed, wide);
-        RigExecSurfaceKernelCache<RrVec3f, RrVec3d> wideCache;
+        RigExecSurfaceKernelCache<RrVec3f, RrVec3r> wideCache;
         RigExecApplyLattice(&wideOut, wideRest, wideCage, widePosed, wide,
                             &wideCache);
         CHECK(SameBits(wideExpected, wideOut));
@@ -343,7 +344,7 @@ main()
         const double bytes = RigExecLatticeBind<RrVec3f>::Bytes(
             rest.size(), divs[0], divs[1], divs[2]);
         CHECK(bytes > 0 && bytes < double(RigExecLatticeBindBudgetBytes));
-        RigExecSurfaceKernelCache<RrVec3f, RrVec3d> tight, roomy;
+        RigExecSurfaceKernelCache<RrVec3f, RrVec3r> tight, roomy;
         tight.SetLatticeBudget(size_t(bytes) - 1);
         roomy.SetLatticeBudget(size_t(bytes));
         CHECK(tight.LatticeBasis(rest.data(), rest.size(), lo, size, divs[0],
@@ -377,7 +378,7 @@ main()
 
         // Caches that built equal binds apart are handed one instance, and
         // answer the bits they did with their own; another bind keeps its own.
-        RigExecSurfaceKernelCache<RrVec3f, RrVec3d> first, second, other;
+        RigExecSurfaceKernelCache<RrVec3f, RrVec3r> first, second, other;
         std::vector<RrVec3f> a = start, b = start, c = start;
         RigExecApplyLattice(&a, rest, restCage, posedAt(1.0f), divs, &first);
         RigExecApplyLattice(&b, rest, restCage, posedAt(1.0f), divs, &second);
@@ -520,7 +521,7 @@ main()
                 const std::vector<RrVec3f> &pc, const RrVec3i &dv,
                 const std::vector<RrVec3f> &enter,
                 const std::vector<std::vector<size_t>> &cuts) {
-                RigExecSurfaceKernelCache<RrVec3f, RrVec3d> cache;
+                RigExecSurfaceKernelCache<RrVec3f, RrVec3r> cache;
                 std::vector<RrVec3f> streamed = enter, retained = enter;
                 RigExecApplyLattice(&streamed, r, rc, pc, dv, nullptr);
                 RigExecApplyLattice(&retained, r, rc, pc, dv, &cache);
@@ -578,7 +579,7 @@ main()
             wideStart[i] = RrVec3f(float(i), -float(i), 0.25f);
         }
         {
-            RigExecSurfaceKernelCache<RrVec3f, RrVec3d> probe;
+            RigExecSurfaceKernelCache<RrVec3f, RrVec3r> probe;
             RrVec3f lo, size;
             CHECK(RigExecLatticeBindBox(wideCage.data(), wideCage.size(), &lo,
                                         &size));
@@ -612,7 +613,7 @@ main()
                                       {2, -0.25f, 0.3f},
                                       {3, 0.75f, -0.1f},
                                       {4, 0, 0.4f}};
-        const std::vector<double> knots = {0, 0, 0, 1, 2, 3, 3, 3};
+        const std::vector<RigExecReal> knots = {0, 0, 0, 1, 2, 3, 3, 3};
         const size_t count = 1001;
         std::vector<int> indices{0};
         for (int i = 3; i < 333; i += 7)
@@ -734,7 +735,7 @@ main()
                 const std::vector<RrVec3f> &pc, const RrVec3i &dv,
                 const std::vector<RrVec3f> &enter,
                 const std::vector<std::vector<size_t>> &cuts) {
-                RigExecSurfaceKernelCache<RrVec3f, RrVec3d> cache;
+                RigExecSurfaceKernelCache<RrVec3f, RrVec3r> cache;
                 std::vector<RrVec3f> streamed = enter, retained = enter;
                 RigExecApplyLattice(&streamed, r, rc, pc, dv, nullptr);
                 RigExecApplyLattice(&retained, r, rc, pc, dv, &cache);
@@ -809,7 +810,7 @@ main()
                                       {2, -0.25f, 0.3f},
                                       {3, 0.75f, -0.1f},
                                       {4, 0, 0.4f}};
-        const std::vector<double> knots = {0, 0, 0, 1, 2, 3, 3, 3};
+        const std::vector<RigExecReal> knots = {0, 0, 0, 1, 2, 3, 3, 3};
         const size_t count = 1001;
         std::vector<int> indices{0};
         for (int i = 3; i < 333; i += 7)
@@ -1167,7 +1168,7 @@ main()
                                     &size));
         CHECK(RigExecLatticeBindBox(grown.data(), grown.size(), &grownLo,
                                     &grownSize));
-        RigExecSurfaceKernelCache<RrVec3f, RrVec3d> cache;
+        RigExecSurfaceKernelCache<RrVec3f, RrVec3r> cache;
         const RigExecLatticeBasis *basis =
             cache.LatticeBasis(rest.data(), rest.size(), lo, size, 3, 4, 2, 7);
         CHECK(basis && cache.LatticeBuilds() == 1 &&
@@ -1187,7 +1188,7 @@ main()
         CHECK(cache.LatticeBasis(mutated.data(), mutated.size(), grownLo,
                                  grownSize, 3, 4, 2, 0));
         CHECK(cache.LatticeBuilds() == 4 && cache.LatticeRestVersion() == 0);
-        RigExecSurfaceKernelCache<RrVec3f, RrVec3d> first, second;
+        RigExecSurfaceKernelCache<RrVec3f, RrVec3r> first, second;
         CHECK(
             first.LatticeBasis(rest.data(), rest.size(), lo, size, 3, 4, 2, 3));
         CHECK(second.LatticeBasis(rest.data(), rest.size(), lo, size, 3, 4, 2,

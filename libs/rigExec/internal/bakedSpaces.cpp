@@ -13,6 +13,7 @@
 #include "rigExecScene/poseProgram.h"
 #include "rigExecScene/providerProgram.h"
 #include "rigExecMath/affineFrameKernel.h"
+#include "rigExecStdTypes/stdTypes.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/staticTokens.h"
@@ -1488,13 +1489,26 @@ void
 RigExecBakedPresentSpaceMatches(const RigExecBakedProgramImpl &B,
                                 RigExecRigPose *pose)
 {
+    if (!B.opProgram || !B.opState || !B.opState->run)
+        return;
     const TfToken &kMatchValues = _tokens->spacesMatchValues;
-    for (const auto &sw : B.spaceSwitches) {
-        if (!sw.matchValid || sw.slot < 0)
+    const RigExecRunState &run = *B.opState->run;
+    for (const eval::OpMatchOutput &match : B.opProgram->matchOutputs.space) {
+        if (match.object >= B.spaceSwitches.size())
             continue;
-        pose->movedProperties[B.paths[size_t(sw.slot)].AppendProperty(
-            kMatchValues)] = VtValue(VtDoubleArray(sw.matchValues.begin(),
-                                                   sw.matchValues.end()));
+        const int slot = B.spaceSwitches[match.object].slot;
+        const auto *status =
+            eval::MatchOutputValue<uint32_t>(run, match.status);
+        const auto *values =
+            eval::MatchOutputValue<rigExecStd::RigExecArray<RigExecReal>>(
+                run, match.values[0]);
+        if (slot < 0 || !status || !values ||
+            *status != uint32_t(RigExecSpaceMatchStatus::Matched) ||
+            B.posedAuthored[size_t(slot)])
+            continue;
+        pose->movedProperties[B.paths[size_t(slot)].AppendProperty(
+            kMatchValues)] =
+            VtValue(VtDoubleArray(values->begin(), values->end()));
     }
 }
 

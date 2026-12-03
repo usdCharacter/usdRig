@@ -13,6 +13,7 @@
 #include "rangeRunner.h"
 #include "weightFieldKernel.h"
 
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include <cstddef>
@@ -72,38 +73,38 @@ float RigExecSegmentDistance(const RrVec3f &p, const RrVec3f &a,
                              const RrVec3f &b);
 
 void RigExecSphereWeightField(const std::vector<RrVec3f> &points,
-                              const RrMat4d &worldToLocal,
+                              const RrMat4r &worldToLocal,
                               const RigExecFalloffParams &params,
                               std::vector<float> *weights,
                               const RrVec3f &positiveScales = RrVec3f(1.0f),
                               const RrVec3f &negativeScales = RrVec3f(1.0f));
 
 void RigExecPlaneWeightField(const std::vector<RrVec3f> &points,
-                             const RrMat4d &worldToLocal, int axis,
+                             const RrMat4r &worldToLocal, int axis,
                              const RigExecFalloffParams &params,
                              std::vector<float> *weights,
                              const RigExecPlaneBounds *bounds = nullptr);
 
 void RigExecCurveWeightField(const std::vector<RrVec3f> &points,
                              const std::vector<RrVec3f> &curvePoints,
-                             const RrMat4d &worldToLocal,
+                             const RrMat4r &worldToLocal,
                              const RigExecFalloffParams &params,
                              std::vector<float> *weights);
 
-void RigExecSphereWeightField(RigExecWeightPointView points, const RrMat4d &,
+void RigExecSphereWeightField(RigExecWeightPointView points, const RrMat4r &,
                               const RigExecFalloffParams &,
                               std::vector<float> *,
                               const RrVec3f &positiveScales = RrVec3f(1.0f),
                               const RrVec3f &negativeScales = RrVec3f(1.0f),
                               const RigExecRangeRunner *ranges = nullptr);
-void RigExecPlaneWeightField(RigExecWeightPointView points, const RrMat4d &,
+void RigExecPlaneWeightField(RigExecWeightPointView points, const RrMat4r &,
                              int axis, const RigExecFalloffParams &,
                              std::vector<float> *,
                              const RigExecPlaneBounds *bounds = nullptr,
                              const RigExecRangeRunner *ranges = nullptr);
 void RigExecCurveWeightField(RigExecWeightPointView points,
                              RigExecWeightPointView curvePoints,
-                             const RrMat4d &, const RigExecFalloffParams &,
+                             const RrMat4r &, const RigExecFalloffParams &,
                              std::vector<float> *,
                              std::vector<RrVec3f> *localCurve,
                              const RigExecRangeRunner *ranges = nullptr);

@@ -3,6 +3,7 @@
 #include "rigExecGpuDevice/vulkanDevice.h"
 #include "rigExecMath/clothKernel.h"
 #include "rigExecMath/gpuDeformProgram.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecOps/deform/matrixDeformDevice.h"
 
@@ -451,7 +452,7 @@ void
 MatrixOnDevice(RigExecGpuDevice &device, RigExecGpuKernel kernel,
                const std::vector<float> &points,
                const std::vector<float> &weights, float weight, bool weighted,
-               const RrMat4d &transform, std::vector<float> *out)
+               const RrMat4r &transform, std::vector<float> *out)
 {
     const uint32_t n = uint32_t(points.size() / 3);
     const uint64_t bytes = uint64_t(n) * sizeof(float);
@@ -532,9 +533,10 @@ TestMatrixKernel(RigExecGpuDevice &vulkan)
     }
     float m[12];
     RandomAffine(m, true);
-    const RrMat4d transform(m[0], m[1], m[2], 0.0, m[3], m[4], m[5], 0.0, m[6],
-                            m[7], m[8], 0.0, double(m[9]) + 0.1, m[10], m[11],
-                            1.0);
+    const RrMat4r transform(
+        m[0], m[1], m[2], RigExecReal(0.0), m[3], m[4], m[5], RigExecReal(0.0),
+        m[6], m[7], m[8], RigExecReal(0.0),
+        RigExecReal(m[9]) + RigExecReal(0.1), m[10], m[11], RigExecReal(1.0));
     struct Case {
         const char *name;
         float weight;
@@ -604,7 +606,7 @@ TestContract(RigExecGpuDevice &device)
                           [](float v) { return v == 0.0f; }));
     }
     const rigExecOps::MatrixDeformDeviceUniforms u =
-        rigExecOps::MatrixDeformDeviceUniformsOf(RrMat4d(1.0), 1.0f, false);
+        rigExecOps::MatrixDeformDeviceUniformsOf(RrMat4r(1.0), 1.0f, false);
     const auto refused = [&](const RigExecGpuBinding *bindings,
                              uint32_t count) {
         RigExecGpuCommandList list;
@@ -832,7 +834,7 @@ SolveSweep(RigExecGpuDeviceRunner &runner, int n, float radius, int rings)
     CHECK(runner.RunSolve(&jobs));
     CHECK(job.ok);
     float worst = 0.0f, inside = 0.0f;
-    double mean = 0.0;
+    RigExecReal mean = 0.0;
     const float cz = -30.0f + 45.0f;
     for (size_t i = 0; i < mesh.pointCount; ++i) {
         float d2 = 0.0f;
@@ -841,7 +843,7 @@ SolveSweep(RigExecGpuDeviceRunner &runner, int n, float radius, int rings)
             d2 += d * d;
         }
         worst = std::max(worst, std::sqrt(d2));
-        mean += std::sqrt(double(d2)) / double(mesh.pointCount);
+        mean += std::sqrt(RigExecReal(d2)) / RigExecReal(mesh.pointCount);
         const float dx = gpu[3 * i], dy = gpu[3 * i + 1] - centerY,
                     dz = gpu[3 * i + 2] - cz;
         inside =

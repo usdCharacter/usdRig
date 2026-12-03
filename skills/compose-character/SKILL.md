@@ -1,6 +1,6 @@
 ---
 name: compose-character
-description: Compose, fit, or rebuild a USD character rig using usdRig's reusable leg, spine, torso, arm, head, eye, and mouth components. Use for assembling a new character or adapting an existing rig to asset_lib/components, including fit layers, component bindings, deformation attachments, validation, and handoffs of controls, poses, and checkout-relative rebuild recipes.
+description: Compose, fit, or rebuild a USD character rig using usdRig's reusable leg, spine, torso, arm, head, eye, and mouth components. Use for assembling a new character or adapting an existing rig to asset_lib/components, including fit layers, component bindings, deformation attachments, validation, reference-driven gait and deformation review, and handoffs of controls, poses, and checkout-relative rebuild recipes.
 ---
 
 # Compose a character with usdRig
@@ -196,6 +196,161 @@ refitting to another character needs different geometric expectations.
 Open the final entry asset as well as the model to catch broken references or
 namespace remapping. Review representative viewport poses when available, and
 report separately if only numerical/composition checks were performed.
+
+### Tell a rig delivery from a guidance request
+
+Read the request before building anything. Treat
+a GitHub request to deliver a rig, one that names a character and asks for
+its rig, as a delivery: it ends in the entry, fit, bindings, composition
+and animation artifacts the request promised, proven through the package
+gate, and it is judged on those artifacts. Treat
+a request to improve reusable guidance as a guidance change: it changes
+the guidance text and is judged by replaying the cited intake against
+retained evidence. It does not build a character, does not change a shared
+component, and is not scored by a fresh delivery. Clarify an ambiguous or
+mixed request before anything is published.
+
+### Pair clean headless renders with labeled solved chains
+
+For a reference-driven gait request, record the references first: cite the
+anatomy, walking and running sources separately, state the view and time
+range each one supports, and note how the specimen's pose and proportions
+differ from this mesh. Record the mesh's declared axes, handedness, up axis
+and linear units — `UsdGeom.GetStageMetersPerUnit(stage)` and
+`UsdGeom.GetStageUpAxis(stage)` read from the composed stage — alongside
+them, and state every length below in those units. A band or displacement
+without units is not a measurement: the same figure read as centimeters or
+meters selects a different set of contact frames.
+
+Then, for both sides, pair clean headless renders with
+labeled solved chains at rest, stance, lift and swing: each pair holds one
+clean uncropped render of the unannotated silhouette plus its labeled
+solved chain drawn over the identical camera, frame and evaluated mesh.
+Read each chain from the evaluated pose, never from authored curves:
+`rigexec.Rig.compile()` then `evaluate(frame)`, and on the pose
+`joint_paths()`, `joint_matrix()`, `control_paths()`, `control_frame()`
+and `moved_property("<mesh>.points")` (the bound methods in
+`python/_rigexec.cpp`). Follow the in-repo precedents: offscreen Storm
+rendering with guides over the evaluated rig in
+[render_media.py](../../docs/render_media.py) and
+[render_preview.py](../../examples/2d/rubberhose/render_preview.py) (its
+`--guides` pass draws the joint/control pass over the unlit mesh), and the
+signed-bend-side fold/inversion read in
+[check_limbs.py](../../examples/2d/rubberhose/check_limbs.py). A rest-stage
+render, a screenshot of authored keys, or a viewport look that never ran
+is not evidence of deformation. Keep shoulder/elbow/carpus and
+hip/stifle/hock as distinct landmarks rather than one chain.
+
+### Record release and landing for each paw
+
+For a gait delivery, keep one row per paw and gait covering release and
+landing for each paw: `gait, side/paw, clip kind, support interval, release
+frame, landing frame, planted drift, reference phase, discrepancy`, where
+the support interval is the frames over which that paw bears weight. State
+the time base — frame rate, first frame, and where the loop boundary falls —
+in the record itself, and label every number by kind: the support interval
+and the release and landing entries are frames or time; the ground-plane
+height, the bearing band's threshold and the drift are lengths in the
+recorded linear units; a drift rate is a length per frame.
+
+Measure a row from consecutive evaluations of the rig: `rigexec.Rig.compile()`
+then `evaluate(frame)` on every frame of the gait cycle, and the height above
+the recorded ground plane of the paw patch — the documented weighted indices
+for that paw — of `pose.moved_property("<mesh>.points")`. Record that
+plane's height and the band's threshold in the recorded linear units.
+Release is the last frame the patch is still inside the bearing band,
+landing the first frame it is inside it again.
+
+Drift is the paw patch's displacement relative to the support surface: the
+patch's displacement in one stated space minus the displacement, in that
+same space, of the point of the surface under it, over the frames the patch
+is inside the band. Read the patch in the same space as the recorded ground
+plane, and carry the clip's travel on exactly one side of that subtraction:
+where the ground is fixed in that space the surface term is zero and the
+travel belongs to the patch term. A stance paw whose position in that space
+barely changes is planted; a paw carried along by the body is sliding.
+Report sliding when the drift magnitude passes a stated tolerance in the
+recorded linear units, or divide the drift by the elapsed frames and compare
+that rate against a stated tolerance in the recorded units per frame — never
+compare a displacement against a rate.
+
+Fill the clip kind column from the animation and name which term carries the
+travel. A traveling clip advances the root across ground fixed in that
+space, so the surface term is zero and the authored root motion belongs to
+the patch term. Over one frame of +2 cm root travel, a stance paw moving
+-2 cm relative to the root is at 0 cm on that ground and is planted, while a
+paw frozen relative to the root is at +2 cm and is sliding. An in-place clip
+holds the root and still carries an implied travel: a fixed root does not
+imply a stationary stance paw. Where that travel is known — from the cited
+reference's stride or the delivery's own — carry it on the surface side
+instead, the ground moving past the clip by that distance in the opposite
+direction, and record its value and source in the row. Stripping the root
+from that traveling cycle and restoring the same travel on the surface side
+must give identical rows: the planted paw still reads 0 cm and the frozen
+paw +2 cm. Where the travel is not known, report support-relative drift as
+unverified and keep the phase comparison against the reference on its own;
+do not read a stationary clip-space paw as planted.
+
+Compare each row against the phases of the cited reference, never against the
+sequence the animation generator assumed and never against an invented
+canonical walk. A checker asserting the pairing its own generator authored
+proves nothing. Re-inspect explicitly the frames a reviewer names, on both
+sides, for drift against the support surface and for folding or inversion.
+The record and its renders ship inside the delivered archive; prove them
+through the member-listing rule under
+`Package the delivery as one archive` below.
+
+### Separate landmark fit, parenting, pole direction and reach from animation timing
+
+Work through landmark fit, parenting, pole direction and reach, then
+animation timing, in that order, holding the fit fixed before examining the
+next cause. Report each limb on its own line together with the alternatives
+the evidence does not yet rule out: a landmark at a joint the mesh does not
+bend, a parent that carries motion the child should not, a pole direction on
+the wrong side of the joint, a reach too short for the stride, or timing that
+lands the paw outside the reference phase. Name each as a candidate:
+these are possible causes, not findings. Four disputed limbs, a solver
+reserve, or a soft clamp is not by itself evidence of a shared-chain defect.
+Keep the repair in the layer that owns it: fit values and weights in the
+character's fit layer, wiring in the bindings plus the documented rebuild.
+
+### Reproduce a component defect without the character
+
+Before changing a shared component, build a character-independent reproducer:
+reproduce the disputed behavior with the component alone in a fresh namespace
+at two sizes. That is the shape
+[test_components.py](../../asset_lib/components/test_components.py) already
+uses — one `leg` fitted at 0.5 and 2.0 with a `UsdGeom.Points` stand-in,
+compiled, checked against the CPU reference, checked for confined motion, and
+checked to refuse a missing fit opinion. When it does not reproduce the
+behavior, that is all the probe establishes: the component stays untouched
+and the diagnosis continues on that character, with landmark fit, parenting,
+pole direction, reach and animation timing all still open. When a component
+change is warranted it ships as its own change with the focused component
+checks, keeps the manifest ports and the fit/composition separation, and
+never names a mover in runtime dispatch or a registry lookup.
+
+### Keep the verdicts apart
+
+Report three tracks that never collapse into one "passed" line. Arithmetic
+and composition validity: compile, valid and finite poses, CPU-reference
+parity, `validate_component`, the package gate. The physical result: landmark
+placement, adjacency and surface continuity, aperture, contact, sliding and
+inversion measurements. An independent visual judgment of the rig, recorded
+with the reviewer who gave it, the exact revision inspected (its commit id,
+and the archive digest when one was built), and the verdict itself. A
+judgment with no named reviewer or no revision identified is not a result on
+this track.
+
+CPU-reference parity certifies evaluator agreement, not plausible motion, and
+a checker whose own assertions passed does not overrule an observed silhouette
+defect. For `not run` handling, and for keeping the package record separate
+from the independent quality verdict of the rig (for example an advisory
+model's medium verdict), follow `Report the package gate` below.
+
+A request with no gait requirement is one of the non-gait requests: it keeps
+the ordinary representative-pose checks above (face, gaze, blink and limb
+limits where those exist) and is not asked for gait evidence.
 
 ### Package the delivery as one archive
 
@@ -643,7 +798,8 @@ in the archive. Report the head id, archive digest, environment, the barrier
 that proved isolation (`moved` or `masked`), the runtime modules the run named,
 and the foreign-file list even when it is empty, and keep the package-gate
 record separate from the independent quality verdict of the rig (for example an
-advisory model's medium verdict). An authoring-tree run is not package evidence.
+advisory model's medium verdict, which names that model and the head it
+judged). An authoring-tree run is not package evidence.
 
 Deliver links to the final entry point, fit, bindings, and composition, plus the
 rebuild command and checks actually run. Keep the component library reusable;

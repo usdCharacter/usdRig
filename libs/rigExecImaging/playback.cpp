@@ -7,6 +7,7 @@
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/internal/parallel.h"
 
 #include "pxr/base/tf/getenv.h"
@@ -240,7 +241,7 @@ RigExecBakedPlayback::Open(const std::string &resolvedPath, std::string *error)
         }
     }
     _upstreamApplied.clear();
-    _AdmitUpstream(UsdTimeCode(_reader->GetBakeTime()));
+    _AdmitUpstream(RigExecTimeCodeOf(_reader->GetBakeTime()));
     return true;
 }
 
@@ -536,12 +537,9 @@ RigExecBakedPlayback::EvaluateAndPublishResult(UsdTimeCode time)
         if (!_reader->GetProviderFinalFrame(provider.slot, &role, &final) ||
             !final.IsValid() || final.IsDegenerate())
             continue;
-        std::array<GfVec3d, 4> points;
-        for (size_t i = 0; i < points.size(); ++i)
-            points[i] = GfVec3d(final.points[i][0], final.points[i][1],
-                                final.points[i][2]);
         GfMatrix4d matrix(1.0);
-        if (!RigExecPointsToMatrix(identityFrame.points, points, &matrix))
+        if (!RigExecPointsToMatrix(identityFrame.points,
+                                   RigExecLandmarksToGf(final.points), &matrix))
             continue;
         auto &published = snapshot->prims[provider.path];
         published.assetRoot = _assetRoot;
