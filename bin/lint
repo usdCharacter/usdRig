@@ -1,0 +1,67 @@
+#!/bin/bash
+# Run every textual check CI runs, in about ten seconds, with no build tree.
+#
+# These checks enforce the mechanical rules of AGENTS.md, so run this before
+# testing and before committing instead of rereading the rules. The format
+# check needs clang-format 18.1.8 (see AGENTS.md) and is skipped without it.
+#
+# Usage:
+#   bin/lint                 # every check; format check against origin/main
+#   bin/lint --base REV      # format check against REV instead
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+BASE="origin/main"
+if [ "${1:-}" = "--base" ] && [ -n "${2:-}" ]; then
+    BASE="$2"
+fi
+PY="${PYTHON:-python3}"
+
+failed=()
+run() {
+    local name="$1"
+    shift
+    local start end out status
+    start=$(date +%s%N)
+    out="$("$@" 2>&1)"
+    status=$?
+    end=$(date +%s%N)
+    printf '%-22s %s %5d ms\n' "$name" "$([ $status -eq 0 ] && echo ok || echo FAIL)" \
+        $(( (end - start) / 1000000 ))
+    if [ $status -ne 0 ]; then
+        printf '%s\n' "$out" | sed 's/^/    /'
+        failed+=("$name")
+    fi
+}
+
+run agent-rules      "$PY" tools/check_agent_rules.py
+run agent-rules-self "$PY" tools/check_agent_rules.py --self-test
+run hidden-locks     "$PY" tools/check_hidden_locks.py
+run internal-includes "$PY" tools/check_internal_includes.py
+run test-links-self  "$PY" tools/check_test_links.py --self-test
+run test-links       "$PY" tools/check_test_links.py
+run allocations      "$PY" tools/check_allocations.py
+run pxr-libs-self    "$PY" tools/check_pxr_libraries.py --self-test
+run pxr-libraries    "$PY" tools/check_pxr_libraries.py
+run graphview-self   "$PY" tools/check_graphview_layers.py --self-test
+run graphview-layers "$PY" tools/check_graphview_layers.py
+run licenses         "$PY" tools/check_licenses.py
+run coverage-self    "$PY" tools/coverage_tests.py --self-test
+run generated-docs   "$PY" -W ignore docs/build_pages.py --check
+
+if "${CLANG_FORMAT:-clang-format}" --version 2>/dev/null | grep -q 'version 18\.1\.8\b'; then
+    if git rev-parse --verify --quiet "$BASE" >/dev/null; then
+        run clang-format "$PY" bin/format_cpp.py --base "$BASE"
+    else
+        echo "clang-format           skip  ($BASE not found; pass --base REV)"
+    fi
+else
+    echo "clang-format           skip  (needs clang-format 18.1.8)"
+fi
+
+if [ "${#failed[@]}" -ne 0 ]; then
+    echo
+    echo "failed: ${failed[*]}"
+    exit 1
+fi
