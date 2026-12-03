@@ -9,6 +9,10 @@
 #include "rigExecOps/constraint/spaceSwitchFields.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecOps/authoring.h"
+#include "rigExecOps/internalOps.h"
+#include "rigExecEvalCore/pose.h"
+#include "rigExecRigTypes/rigTypes.h"
+#include "rigExecRuntime/poseMath.h"
 #include "rigExecSchema/schemaNames.h"
 
 #include <array>
@@ -64,6 +68,13 @@ RIGEXEC_DEFINE_PORT_HANDLE(SpaceMatchSourceDefaults)
 RIGEXEC_DEFINE_PORT_HANDLE(SpaceMatchSourcePosed)
 RIGEXEC_DEFINE_PORT_HANDLE(SpaceMatchValues)
 RIGEXEC_DEFINE_PORT_HANDLE(SpaceMatchStatus)
+
+RIGEXEC_DEFINE_OP_HANDLE(IkFkMatchPresent)
+
+RIGEXEC_DEFINE_PORT_HANDLE(IkFkMatchPresentEntering)
+RIGEXEC_DEFINE_PORT_HANDLE(IkFkMatchPresentShown)
+RIGEXEC_DEFINE_PORT_HANDLE(IkFkMatchPresentShownMask)
+RIGEXEC_DEFINE_PORT_HANDLE(IkFkMatchPresentPresented)
 
 namespace {
 
@@ -458,6 +469,99 @@ RunSpaceMatch(const RigExecOpBatch &batch, size_t *failed, std::string *error)
     });
 }
 
+enum PresentField : uint32_t {
+    kControlCount,
+    kControls,
+    kRiderCount,
+    kRiders,
+};
+
+using rigExecRig::PointFrame;
+using PresentMath = rigExec::RrPoseMathT<PointFrame>;
+
+bool
+CheckIkFkMatchPresent(const rigExec::RigExecOpCheck &check, std::string *error)
+{
+    if (ListAt<int32_t>(check.batch, kControls, check.k).Size() != 5 ||
+        ListAt<int32_t>(check.batch, kRiders, check.k).Size() % 2 != 0)
+        return Fail(error, "IkFkMatchPresent",
+                    "needs five controls and whole rider pairs");
+    return true;
+}
+
+bool
+IkFkMatchPresentOne(const RigExecOpBatch &batch, size_t k, std::string *error)
+{
+    const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
+    const auto controls = ListAt<int32_t>(batch, kControls, k);
+    const auto riders = ListAt<int32_t>(batch, kRiders, k);
+    const auto &entering =
+        *In<RigExecArray<PointFrame>>(io, IkFkMatchPresentEntering());
+    const auto &shown = *In<RigExecArray<Mat4r>>(io, IkFkMatchPresentShown());
+    const uint32_t mask = *In<uint32_t>(io, IkFkMatchPresentShownMask()) & 31u;
+    auto &presented =
+        Out<RigExecArray<PointFrame>>(io, IkFkMatchPresentPresented());
+    const size_t count = entering.Size();
+    presented.Resize(count);
+    for (size_t i = 0; i < count; ++i)
+        presented[i] = entering[i];
+    if (!mask)
+        return true;
+    if (shown.Size() != 5 || controls.Size() != 5)
+        return Fail(error, "IkFkMatchPresent",
+                    "needs five shown frames and five controls");
+    const auto at = [&](int32_t index) -> PointFrame * {
+        return index >= 0 && size_t(index) < count ? &presented[size_t(index)]
+                                                   : nullptr;
+    };
+    const std::array<Vec3r, 4> identity =
+        rigExec::RigExecIdentityLandmarksT<Vec3r>();
+    Mat4r delta[5];
+    bool deltaOk[5] = {false, false, false, false, false};
+    for (size_t c = 0; c < 5; ++c) {
+        PointFrame *frame = at(controls[c]);
+        if (!(mask & (1u << c)) || !frame)
+            continue;
+        PointFrame after;
+        unsigned flags = 0;
+        rigExec::eval::pose_ops::FrameFromMatrix<PresentMath>(
+            shown[c], &after.points, &flags);
+        after.flags = flags;
+        Mat4r before(1.0), afterMatrix(1.0);
+        deltaOk[c] = rigExec::RigExecPointsToMatrixT<rigExecStd::Mat3r>(
+                         identity, frame->points, &before) &&
+                     rigExec::RigExecPointsToMatrixT<rigExecStd::Mat3r>(
+                         identity, after.points, &afterMatrix);
+        if (deltaOk[c])
+            delta[c] = before.GetInverse() * afterMatrix;
+        *frame = after;
+    }
+    for (size_t r = 0; r + 1 < riders.Size(); r += 2) {
+        const int32_t rides = riders[r + 1];
+        PointFrame *frame = at(riders[r]);
+        if (!frame || rides < 0 || rides >= 5 || !deltaOk[rides])
+            continue;
+        Mat4r matrix(1.0);
+        if (!rigExec::RigExecPointsToMatrixT<rigExecStd::Mat3r>(
+                identity, frame->points, &matrix))
+            continue;
+        frame->flags = rigExec::RigExecMatrixLandmarksT(
+                           Mat4r(matrix * delta[rides]), &frame->points)
+                           ? rigExecRig::kPointFrameValid
+                           : rigExecRig::kPointFrameDegenerate;
+    }
+    return true;
+}
+
+bool
+RunIkFkMatchPresent(const RigExecOpBatch &batch, size_t *failed,
+                    std::string *error)
+{
+    return EachInstance(batch, failed, [&](size_t k) {
+        return IkFkMatchPresentOne(batch, k, error);
+    });
+}
+
 } // namespace
 
 namespace {
@@ -621,6 +725,48 @@ const rigExec::RigExecOpDesc kSpace = [] {
     return op;
 }();
 
+const rigExec::RigExecPortDesc kPresentPorts[] = {
+    {&IkFkMatchPresentEntering(), &rigExecRig::PointFrameList(), kIn,
+     "entering"},
+    {&IkFkMatchPresentShown(), &rigExecStd::Mat4rArray(), kIn, "shown"},
+    {&IkFkMatchPresentShownMask(), &rigExecStd::UIntType(), kIn, "shownMask"},
+    {&IkFkMatchPresentPresented(), &rigExecRig::PointFrameList(), kOut,
+     "presented", rigExec::RigExecOutputBound::Input,
+     &IkFkMatchPresentEntering()},
+};
+
+void
+PresentValues(const void *payload, RigExecFieldValues &out)
+{
+    const auto &p = *static_cast<const IkFkMatchPresentPayload *>(payload);
+    SetList(out, kControlCount, p.controls);
+    SetList(out, kRiderCount, p.riders);
+}
+
+const rigExec::RigExecFieldDesc kPresentFields[] = {
+    Count("controlCount"),
+    Items("controls", rigExecStd::IntType(), kControlCount),
+    Count("riderCount"),
+    Items("riders", rigExecStd::IntType(), kRiderCount),
+};
+
+const rigExec::RigExecOpDesc kPresent = [] {
+    rigExec::RigExecOpDesc op;
+    op.nameSpace = "rig";
+    op.name = "IkFkMatchPresent";
+    op.schema = &internalOps::kIkFkMatchPresent;
+    op.ports = kPresentPorts;
+    op.portCount = std::size(kPresentPorts);
+    op.runBatch = &RunIkFkMatchPresent;
+    op.validate = &CheckIkFkMatchPresent;
+    op.capabilities = rigExec::kRigExecOpBakeable;
+    op.payloadFields = kPresentFields;
+    op.payloadFieldCount = std::size(kPresentFields);
+    op.payloadVersion = 1;
+    op.payloadValues = &PresentValues;
+    return op;
+}();
+
 } // namespace
 
 void
@@ -628,6 +774,7 @@ RegisterMatchOps(rigExec::RigExecOpRegistrar &registrar)
 {
     registrar.Add(IkFkMatch(), kIkFk);
     registrar.Add(SpaceMatch(), kSpace);
+    registrar.Add(IkFkMatchPresent(), kPresent);
 }
 
 } // namespace rigExecOps

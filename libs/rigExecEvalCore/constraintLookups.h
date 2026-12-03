@@ -64,7 +64,6 @@ struct ConstraintStepCache {
     rigExecStd::Mat4r spaceRest;
     rigExecStd::Mat4r spacePosed;
     bool matched = false;
-    uint32_t shownMask = 0;
 };
 
 namespace constraint_lookups {
@@ -1080,12 +1079,7 @@ StoreStatus(Host &host, ConstraintStepCache &cache, size_t w, uint32_t status,
         return true;
     };
     if (facts.ikFkMatch) {
-        // rigExecOps::IkFkMatch's ShownMask: bit 5 matched, bits 0-4 the
-        // controls it presents, stored next.
-        cache.matched = (status & (1u << 5)) != 0;
-        cache.shownMask = status & 31u;
-        host.state().setMatchValuesValid(w, false);
-        host.state().setMatchShownMask(w, 0);
+        cache.matched = (status & kOpIkFkMatchMatched) != 0;
         if (cache.matched)
             return true;
         return cache.limbReadable
@@ -1161,55 +1155,6 @@ StoreChain(Host &host, size_t w, const rigExecRig::PointFrameArray &solved,
     return true;
 }
 
-/// The values IK/FK match commit \p w's node matched, written where it
-/// publishes them once its status said both halves matched.
-template <class Host>
-bool
-StoreMatchValues(Host &host, const ConstraintStepCache &cache, size_t w,
-                 uint8_t target,
-                 const rigExecStd::RigExecArray<RigExecReal> &values,
-                 std::string *error)
-{
-    if (!cache.matched)
-        return true;
-    RigExecReal *ik = nullptr;
-    RigExecReal *fk = nullptr;
-    const bool isIk = target == uint8_t(OpOutputTarget::IkFkMatchIkValues);
-    const size_t count = isIk ? 11 : 20;
-    if (!host.state().matchValueOut(w, &ik, &fk))
-        return Fail(error, "names an incomplete IK/FK match");
-    if (values.Size() != count)
-        return Fail(error, "matched " + std::to_string(values.Size()) +
-                               " values of " + std::to_string(count));
-    std::copy(values.Data(), values.Data() + count, isIk ? ik : fk);
-    host.state().setMatchValuesValid(w, true);
-    return true;
-}
-
-/// The controls IK/FK match commit \p w's node presents, as its status
-/// named them.
-template <class Host>
-bool
-StoreMatchShown(Host &host, const ConstraintStepCache &cache, size_t w,
-                const rigExecStd::RigExecArray<rigExecStd::Mat4r> &shown,
-                std::string *error)
-{
-    using Math = typename Host::Math;
-    if (shown.Size() != 5)
-        return Fail(error, "presents " + std::to_string(shown.Size()) +
-                               " controls of 5");
-    for (size_t k = 0; k < 5; ++k) {
-        if (!(cache.shownMask & (1u << k)))
-            continue;
-        std::array<typename Math::Vec3, 4> points;
-        unsigned flags = 0;
-        pose_ops::FrameFromMatrix<Math>(FromStd<Math>(shown[k]), &points,
-                                        &flags);
-        host.state().writeMatchShown(w, k, points, flags);
-    }
-    return true;
-}
-
 } // namespace constraint_lookups
 
 /// Stores a constraint node's output \p value: the frame its mover solved
@@ -1258,18 +1203,6 @@ StoreConstraint(Host &host, ConstraintStepCache &cache,
     if (output.target == uint8_t(OpOutputTarget::ConstraintStatus))
         return StoreStatus(host, cache, w,
                            *static_cast<const uint32_t *>(value), error);
-    if (output.target == uint8_t(OpOutputTarget::IkFkMatchIkValues) ||
-        output.target == uint8_t(OpOutputTarget::IkFkMatchFkValues))
-        return StoreMatchValues(
-            host, cache, w, output.target,
-            *static_cast<const rigExecStd::RigExecArray<RigExecReal> *>(value),
-            error);
-    if (output.target == uint8_t(OpOutputTarget::IkFkMatchShown))
-        return StoreMatchShown(
-            host, cache, w,
-            *static_cast<const rigExecStd::RigExecArray<rigExecStd::Mat4r> *>(
-                value),
-            error);
     if (output.target == uint8_t(OpOutputTarget::SingleChainIkFrames))
         return StoreChain(
             host, w, *static_cast<const rigExecRig::PointFrameArray *>(value),

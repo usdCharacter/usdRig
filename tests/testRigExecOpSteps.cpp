@@ -2345,8 +2345,7 @@ TestKeyTable(const std::string &root)
                                 file, t, B.controlPaths[k].GetText());
                 CHECK(same);
             }
-            CHECK(pose.controlFrames.empty() &&
-                  frame.GetCount(D::ControlFrame) == B.controlPaths.size());
+            CHECK(frame.GetCount(D::ControlFrame) == B.controlPaths.size());
             for (size_t k = 0; k < B.jointPaths.size(); ++k) {
                 const size_t slot = size_t(B.jointSlots[k]);
                 for (const bool base : {true, false}) {
@@ -2368,8 +2367,6 @@ TestKeyTable(const std::string &root)
                     CHECK(same);
                 }
             }
-            CHECK(pose.jointFramesBase.empty() &&
-                  pose.jointFramesFinal.empty() && pose.solverFrames.empty());
             for (size_t i = 0; i < frame.GetCount(D::SolverFrames); ++i) {
                 const SdfPath &path = frame.GetPath(D::SolverFrames, i);
                 int si = -1;
@@ -2424,7 +2421,6 @@ TestKeyTable(const std::string &root)
                     ++matricesServed;
             }
             CHECK(frame.GetCount(D::JointMatrix) == matricesPublished);
-            CHECK(pose.jointMatricesFinal.empty());
             size_t xformsPublished = 0;
             for (size_t k = 0; k < B.xformSlots.size(); ++k) {
                 const size_t slot = size_t(B.xformSlots[k]);
@@ -2452,7 +2448,6 @@ TestKeyTable(const std::string &root)
                     ++xformsServed;
             }
             CHECK(frame.GetCount(D::ProviderTransform) == xformsPublished);
-            CHECK(pose.providerXforms.empty());
             for (size_t i = 0; i < frame.GetCount(D::WeightFrame); ++i) {
                 const SdfPath &path = frame.GetPath(D::WeightFrame, i);
                 size_t slot = B.paths.size();
@@ -2477,7 +2472,6 @@ TestKeyTable(const std::string &root)
                 if (placedKey && !placedKey->HostValue())
                     ++placementsServed;
             }
-            CHECK(pose.weightFrames.empty());
             RigExecFrameCacheKey cacheKey;
             cacheKey.compiledRigSignature = 1;
             cacheKey.controlDigest = uint64_t(t);

@@ -982,12 +982,38 @@ MovedFrame(double dy)
     return frame;
 }
 
+struct HandPose : RigExecFrameDomains {
+    std::vector<std::string> diagnostics;
+};
+
+static std::shared_ptr<const RigExecFrameReader>
+HandReader(const HandPose &hand)
+{
+    RigExecRigPose pose;
+    static_cast<RigExecPoseTables &>(pose) = hand;
+    pose.diagnostics = hand.diagnostics;
+    return std::make_shared<RigExecPoseFrameReader>(
+        std::make_shared<const RigExecRigPose>(std::move(pose)),
+        std::make_shared<const RigExecFrameDomains>(hand));
+}
+
 static void
-CheckOneMismatch(const char *what, const RigExecRigPose &reference,
-                 const RigExecRigPose &baked, const char *expectedSubstring)
+ComparePoses(const HandPose &reference, const HandPose &other,
+             RigExecRigPose *out)
+{
+    std::vector<std::string> lines;
+    out->comparisonMismatches += RigExecCompareFrames(
+        *HandReader(reference), *HandReader(other), &lines);
+    for (std::string &line : lines)
+        out->diagnostics.push_back(std::move(line));
+}
+
+static void
+CheckOneMismatch(const char *what, const HandPose &reference,
+                 const HandPose &baked, const char *expectedSubstring)
 {
     RigExecRigPose out;
-    RigExecComparePoses(reference, baked, &out);
+    ComparePoses(reference, baked, &out);
     if (out.comparisonMismatches != 1) {
         ++failures;
         std::printf("FAIL exact comparator: %s produced %zu mismatch(es), "
@@ -1024,7 +1050,7 @@ TestPoseComparatorFindsWhatIsThere()
 
     // A pose the two paths agree on, so every case below differs in one
     // domain and one domain only.
-    RigExecRigPose agreed;
+    HandPose agreed;
     agreed.jointFramesBase[a] = RigExecPointFrame();
     agreed.jointFramesFinal[a] = RigExecPointFrame();
     agreed.jointMatricesFinal[a] = GfMatrix4d(1.0);
@@ -1043,7 +1069,7 @@ TestPoseComparatorFindsWhatIsThere()
     agreed.weightFrames[volume] = GfMatrix4d(1.0);
     {
         RigExecRigPose out;
-        RigExecComparePoses(agreed, agreed, &out);
+        ComparePoses(agreed, agreed, &out);
         CHECK(out.comparisonMismatches == 0);
         CHECK(out.diagnostics.empty());
     }
@@ -1052,43 +1078,43 @@ TestPoseComparatorFindsWhatIsThere()
     // point is that every domain is named, and a loop over a list would be
     // the same omission the comparison could make.
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointFramesBase[a] = MovedFrame(1.0);
         CheckOneMismatch("base joint frame", agreed, d, "base joint frame");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointFramesFinal[a] = MovedFrame(1.0);
         CheckOneMismatch("final joint frame", agreed, d, "final joint frame");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointMatricesFinal[a][3][1] = 1.0;
         CheckOneMismatch("joint matrix", agreed, d, "joint matrix");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.controlFrames[a] = MovedFrame(1.0);
         CheckOneMismatch("control frame", agreed, d, "control frame");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.providerXforms[a][3][1] = 1.0;
         CheckOneMismatch("provider transform", agreed, d, "provider transform");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.providerBaseXforms[a][3][1] = 1.0;
         CheckOneMismatch("provider base transform", agreed, d,
                          "provider base transform");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.movedProperties[a.AppendProperty(TfToken("points"))] = VtValue(2.0f);
         CheckOneMismatch("moved property", agreed, d, "moved property");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.solverFrames[solver].push_back(RigExecPointFrame());
         CheckOneMismatch("solver frames", agreed, d, "solver frames");
     }
@@ -1097,12 +1123,12 @@ TestPoseComparatorFindsWhatIsThere()
     // that weights the wrong property with the right numbers are each a
     // different influence, and both have to be one mismatch.
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.weightFields[weight].weights[1] = 0.25f;
         CheckOneMismatch("weight field values", agreed, d, "weight field");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.weightFields[weight].target = b.AppendProperty(TfToken("points"));
         CheckOneMismatch("weight field target", agreed, d, "weight field");
     }
@@ -1110,13 +1136,13 @@ TestPoseComparatorFindsWhatIsThere()
     // the weight object names as its target, so a truncated field is a real
     // shape of disagreement rather than a hypothetical one.
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         auto &weights = d.weightFields[weight].weights;
         weights.resize(weights.size() - 1);
         CheckOneMismatch("a short weight field", agreed, d, "weight field");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.weightFrames[volume][3][1] = 1.0;
         CheckOneMismatch("weight frame", agreed, d, "weight frame");
     }
@@ -1124,15 +1150,15 @@ TestPoseComparatorFindsWhatIsThere()
     // Order-sensitive: the diagnostics are a sequence, and the same lines in
     // a different order describe a different walk.
     {
-        RigExecRigPose reference = agreed;
+        HandPose reference = agreed;
         reference.diagnostics = {"MoverFailed A", "constraint B"};
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.diagnostics = {"constraint B", "MoverFailed A"};
         CheckOneMismatch("reordered diagnostics", reference, d,
                          "diagnostics differ");
     }
     {
-        RigExecRigPose reference = agreed;
+        HandPose reference = agreed;
         reference.diagnostics = {"MoverFailed A"};
         CheckOneMismatch("a diagnostic only the reference has", reference,
                          agreed, "diagnostics differ");
@@ -1142,13 +1168,13 @@ TestPoseComparatorFindsWhatIsThere()
     // comparison would miss: a key only the reference has, and a key only
     // the baked pose has.
     {
-        RigExecRigPose reference = agreed;
+        HandPose reference = agreed;
         reference.jointFramesFinal[b] = RigExecPointFrame();
         CheckOneMismatch("a joint the program never published", reference,
                          agreed, "no final joint frame");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointFramesFinal[b] = RigExecPointFrame();
         CheckOneMismatch("a joint only the program published", agreed, d,
                          "unexpected final joint frame");
@@ -1157,7 +1183,7 @@ TestPoseComparatorFindsWhatIsThere()
     // counterpart yet: a program that publishes NO weight field for a mover
     // that consumed one is the exact shape this work has to catch.
     {
-        RigExecRigPose reference = agreed;
+        HandPose reference = agreed;
         reference.weightFields[SdfPath("/Rig/Weights/x")] =
             RigExecResolvedWeightField{a.AppendProperty(TfToken("points")),
                                        {1.0f}};
@@ -1165,7 +1191,7 @@ TestPoseComparatorFindsWhatIsThere()
                          reference, agreed, "no weight field");
     }
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.weightFrames[SdfPath("/Rig/Weights/y")] = GfMatrix4d(1.0);
         CheckOneMismatch("a weight frame only the program published", agreed, d,
                          "unexpected weight frame");
@@ -1173,7 +1199,7 @@ TestPoseComparatorFindsWhatIsThere()
 
     // Every domain at once, so the count is a count and not a flag.
     {
-        RigExecRigPose d = agreed;
+        HandPose d = agreed;
         d.jointFramesBase[a] = MovedFrame(1.0);
         d.jointFramesFinal[a] = MovedFrame(1.0);
         d.jointMatricesFinal[a][3][1] = 1.0;
@@ -1186,7 +1212,7 @@ TestPoseComparatorFindsWhatIsThere()
         d.weightFrames[volume][3][1] = 1.0;
         d.diagnostics = {"MoverFailed A"};
         RigExecRigPose out;
-        RigExecComparePoses(agreed, d, &out);
+        ComparePoses(agreed, d, &out);
         CHECK(out.comparisonMismatches == 11);
         CHECK(out.diagnostics.size() == 11);
     }

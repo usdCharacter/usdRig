@@ -5,6 +5,7 @@
 
 #include "rigExecRuntime/labels.h"
 #include "poseInternal.h"
+#include "rigExecStdTypes/stdTypes.h"
 
 #include <algorithm>
 #include <set>
@@ -884,24 +885,12 @@ RigExecRuntimeReader::_Reach(size_t index,
             // A derived mesh publishes points or a matrix by what it ran.
             points.insert(target);
             matrices.insert(target);
-        } else if (step.kind == RigExecWireStepKind::OpNode && p.opNodes &&
-                   p.poses && object < p.opNodes->constraint.size() &&
-                   p.opNodes->constraint[object] < p.poses->walkSteps.size()) {
-            // An IK/FK match presents its five controls, and every control
-            // riding them, elsewhere than their final frames.
-            const int walk =
-                p.poses->walkSteps[p.opNodes->constraint[object]].index;
-            if (walk < 0 || size_t(walk) >= p.poses->constraints.size())
-                continue;
-            const RigExecWireConstraint &c = p.poses->constraints[size_t(walk)];
-            if (!c.ikFkMatch || c.sources.size() != 10)
-                continue;
-            for (size_t k = 5; k < 10; ++k)
-                if (c.sources[k] >= 0)
-                    frames.insert(uint32_t(c.sources[k]));
-            if (size_t(walk) < p.store.matchRiders.size())
-                for (const auto &rider : p.store.matchRiders[size_t(walk)])
-                    frames.insert(uint32_t(rider.first));
+        } else if (step.kind == RigExecWireStepKind::OpNode && p.opNodes) {
+            for (const eval::OpControlFrames &presented :
+                 p.opNodes->layout.controlFrames)
+                if (presented.node == object)
+                    for (const int32_t slot : presented.slots)
+                        frames.insert(uint32_t(slot));
         }
     }
     if (p.slotMeta)
@@ -1038,18 +1027,28 @@ std::vector<RigExecRuntimeIkFkMatch>
 RigExecRuntimeReader::GetIkFkMatches() const
 {
     std::vector<RigExecRuntimeIkFkMatch> out;
+    const RrOpNodes *nodes = _program->opNodes.get();
+    if (_failed || !nodes || !nodes->state || !nodes->state->run)
+        return out;
     const auto &constraints = _program->poses->constraints;
-    const RrStore &store = _program->store;
-    for (size_t i = 0;
-         !_failed && i < constraints.size() && i < store.matchValid.size();
-         ++i) {
-        if (!constraints[i].ikFkMatch || !store.matchValid[i])
+    const auto &walkSteps = _program->poses->walkSteps;
+    const RigExecRunState &run = *nodes->state->run;
+    using Reals = rigExecStd::RigExecArray<RigExecReal>;
+    for (const eval::OpMatchOutput &match : nodes->matchOutputs.ikFk) {
+        if (match.object >= walkSteps.size())
             continue;
-        const auto &values = store.matchValues[i];
-        out.push_back(
-            {_program->TextOrEmpty(constraints[i].path),
-             std::vector<RigExecReal>(values.begin(), values.begin() + 11),
-             std::vector<RigExecReal>(values.begin() + 11, values.end())});
+        const int ci = walkSteps[match.object].index;
+        const auto *status =
+            eval::MatchOutputValue<uint32_t>(run, match.status);
+        const auto *ik = eval::MatchOutputValue<Reals>(run, match.values[0]);
+        const auto *fk = eval::MatchOutputValue<Reals>(run, match.values[1]);
+        if (ci < 0 || size_t(ci) >= constraints.size() ||
+            !constraints[size_t(ci)].ikFkMatch || !status || !ik || !fk ||
+            !(*status & eval::kOpIkFkMatchMatched))
+            continue;
+        out.push_back({_program->TextOrEmpty(constraints[size_t(ci)].path),
+                       std::vector<RigExecReal>(ik->begin(), ik->end()),
+                       std::vector<RigExecReal>(fk->begin(), fk->end())});
     }
     _SortByPath(&out);
     return out;
@@ -1059,19 +1058,31 @@ std::vector<RigExecRuntimeSpaceMatch>
 RigExecRuntimeReader::GetSpaceMatches() const
 {
     std::vector<RigExecRuntimeSpaceMatch> out;
+    const RrOpNodes *nodes = _program->opNodes.get();
+    if (_failed || !nodes || !nodes->state || !nodes->state->run)
+        return out;
     const auto &switches = _program->poses->spaceSwitches;
-    const RrStore &store = _program->store;
     const RigExecWireSlotMeta &meta = *_program->slotMeta;
-    for (size_t i = 0;
-         !_failed && i < switches.size() && i < store.spaceMatchValid.size();
-         ++i) {
-        const int slot = switches[i].slot;
-        if (!store.spaceMatchValid[i] || slot < 0 ||
-            size_t(slot) >= meta.paths.size()) {
+    const RrPoseScratch &scratch =
+        *runtimePoseDetail::_RrScratch(_program.get());
+    const RigExecRunState &run = *nodes->state->run;
+    for (const eval::OpMatchOutput &match : nodes->matchOutputs.space) {
+        if (match.object >= switches.size())
             continue;
-        }
-        out.push_back({_program->TextOrEmpty(meta.paths[size_t(slot)]),
-                       store.spaceMatchValues[i]});
+        const int slot = switches[match.object].slot;
+        const auto *status =
+            eval::MatchOutputValue<uint32_t>(run, match.status);
+        const auto *values =
+            eval::MatchOutputValue<rigExecStd::RigExecArray<RigExecReal>>(
+                run, match.values[0]);
+        if (slot < 0 || size_t(slot) >= meta.paths.size() || !status ||
+            !values || *status != uint32_t(RigExecSpaceMatchStatus::Matched) ||
+            (size_t(slot) < scratch.posedAuthored.size() &&
+             scratch.posedAuthored[size_t(slot)]))
+            continue;
+        out.push_back(
+            {_program->TextOrEmpty(meta.paths[size_t(slot)]),
+             std::vector<RigExecReal>(values->begin(), values->end())});
     }
     _SortByPath(&out);
     return out;
@@ -1366,25 +1377,56 @@ RigExecRuntimeReader::_Execute(std::string *error)
                 visit(entry.first, entry.second);
         };
     };
-    const auto joints = entries(store.jointMatricesFinal);
+    const RrOpNodes *nodes = program.opNodes.get();
+    const RigExecWireSlotMeta *meta = program.slotMeta;
+    const auto finalMatrix = [&](size_t slot) {
+        RrMat4r matrix;
+        if (!nodes || !RrServedMatrix(program, nodes->producers.finalMatrices,
+                                      slot, &matrix))
+            matrix = store.finalMatrix[slot];
+        return matrix;
+    };
+    const auto joints = [&](auto visit) {
+        if (!meta)
+            return;
+        for (size_t k = 0; k < meta->jointSlots.size() &&
+                           k < store.jointMatrixPublished.size();
+             ++k)
+            if (store.jointMatrixPublished[k])
+                visit(meta->jointPaths[k],
+                      finalMatrix(size_t(meta->jointSlots[k])));
+    };
     const auto moved = entries(store.movedProperties);
     const auto matrices = entries(store.movedMatrices);
     const auto frames = [&](auto visit) {
         const size_t count = std::min(
             {program.slotMeta ? program.slotMeta->paths.size() : size_t(0),
              store.volumePlaced.size(), store.volumePlacement.size()});
-        for (size_t slot = 0; slot < count; ++slot)
-            if (store.volumePlaced[slot])
-                visit(program.slotMeta->paths[slot],
-                      store.volumePlacement[slot]);
+        for (size_t slot = 0; slot < count; ++slot) {
+            if (!store.volumePlaced[slot])
+                continue;
+            RrMat4r placement;
+            if (!nodes || !RrServedMatrix(program, nodes->producers.placements,
+                                          slot, &placement))
+                placement = store.volumePlacement[slot];
+            visit(program.slotMeta->paths[slot], placement);
+        }
     };
     const auto fields = entries(store.weightFields);
     const auto providers = [&](auto visit) {
-        for (const auto &entry : store.providerXforms) {
-            const auto base = store.providerBaseXforms.find(entry.first);
-            if (base != store.providerBaseXforms.end())
-                visit(entry.first, std::make_pair(entry.second, base->second));
-        }
+        if (!meta)
+            return;
+        for (size_t k = 0; k < meta->xformSlots.size() &&
+                           k < store.xformMatrixPublished.size();
+             ++k)
+            if (store.xformMatrixPublished[k]) {
+                RrPointFrame seed;
+                RrMat4r base;
+                if (RrXformSeed(program, k, &seed, &base))
+                    visit(meta->paths[size_t(meta->xformSlots[k])],
+                          std::make_pair(
+                              finalMatrix(size_t(meta->xformSlots[k])), base));
+            }
     };
     _StagedRows<RigExecRuntimeJointMatrix> jointRows;
     _StagedRows<RigExecRuntimePoints> pointRows;

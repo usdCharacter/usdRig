@@ -412,6 +412,10 @@ struct OpHostOutput;
 struct OpHostOutputBuilder;
 struct RigExecWireOpHostOutput;
 
+struct OpControlFrames;
+struct OpControlFramesBuilder;
+struct RigExecWireOpControlFrames;
+
 struct OpWrittenInput;
 struct OpWrittenInputBuilder;
 struct RigExecWireOpWrittenInput;
@@ -647,6 +651,8 @@ inline const ::flatbuffers::TypeTable *OpChainTypeTable();
 inline const ::flatbuffers::TypeTable *OpLookupTypeTable();
 
 inline const ::flatbuffers::TypeTable *OpHostOutputTypeTable();
+
+inline const ::flatbuffers::TypeTable *OpControlFramesTypeTable();
 
 inline const ::flatbuffers::TypeTable *OpWrittenInputTypeTable();
 
@@ -19948,8 +19954,6 @@ struct OpHostOutput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// whether it measured one; ConstraintStatus: what constraint commit
   /// `object`'s Harmonics, SingleChainIk or IkFkMatch node made of its
   /// frames; SingleChainIkFrames: the chain its single-chain IK solved;
-  /// IkFkMatchIkValues, IkFkMatchFkValues and IkFkMatchShown: the IK and
-  /// FK values its IK/FK match matched and the controls it presents.
   /// Avars: an AvarInputs node's values into provider slot `object`'s
   /// bound avars, in ascending channel order; SwitchFrame: space
   /// checkpoint `object`'s switch frame; PoseWeights: pose interpolator
@@ -20036,6 +20040,104 @@ struct OpHostOutput::Traits {
 };
 
 ::flatbuffers::Offset<OpHostOutput> CreateOpHostOutput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpHostOutput *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct RigExecWireOpControlFrames : public ::flatbuffers::NativeTable {
+  typedef OpControlFrames TableType;
+  uint32_t node = 0;
+  uint32_t port = 0;
+  std::vector<int32_t> slots{};
+};
+
+struct OpControlFrames FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireOpControlFrames NativeTableType;
+  typedef OpControlFramesBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return OpControlFramesTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NODE = 4,
+    VT_PORT = 6,
+    VT_SLOTS = 8
+  };
+  uint32_t node() const {
+    return GetField<uint32_t>(VT_NODE, 0);
+  }
+  uint32_t port() const {
+    return GetField<uint32_t>(VT_PORT, 0);
+  }
+  const ::flatbuffers::Vector<int32_t> *slots() const {
+    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_SLOTS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_NODE, 4) &&
+           VerifyField<uint32_t>(verifier, VT_PORT, 4) &&
+           VerifyOffset(verifier, VT_SLOTS) &&
+           verifier.VerifyVector(slots()) &&
+           verifier.EndTable();
+  }
+  RigExecWireOpControlFrames *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireOpControlFrames *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<OpControlFrames> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpControlFrames* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct OpControlFramesBuilder {
+  typedef OpControlFrames Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_node(uint32_t node) {
+    fbb_.AddElement<uint32_t>(OpControlFrames::VT_NODE, node, 0);
+  }
+  void add_port(uint32_t port) {
+    fbb_.AddElement<uint32_t>(OpControlFrames::VT_PORT, port, 0);
+  }
+  void add_slots(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> slots) {
+    fbb_.AddOffset(OpControlFrames::VT_SLOTS, slots);
+  }
+  explicit OpControlFramesBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<OpControlFrames> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<OpControlFrames>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<OpControlFrames> CreateOpControlFrames(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t node = 0,
+    uint32_t port = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> slots = 0) {
+  OpControlFramesBuilder builder_(_fbb);
+  builder_.add_slots(slots);
+  builder_.add_port(port);
+  builder_.add_node(node);
+  return builder_.Finish();
+}
+
+struct OpControlFrames::Traits {
+  using type = OpControlFrames;
+  static auto constexpr Create = CreateOpControlFrames;
+};
+
+inline ::flatbuffers::Offset<OpControlFrames> CreateOpControlFramesDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t node = 0,
+    uint32_t port = 0,
+    const std::vector<int32_t> *slots = nullptr) {
+  auto slots__ = slots ? _fbb.CreateVector<int32_t>(*slots) : 0;
+  return rigExec::fb::CreateOpControlFrames(
+      _fbb,
+      node,
+      port,
+      slots__);
+}
+
+::flatbuffers::Offset<OpControlFrames> CreateOpControlFrames(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpControlFrames *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct RigExecWireOpWrittenInput : public ::flatbuffers::NativeTable {
   typedef OpWrittenInput TableType;
@@ -20253,6 +20355,7 @@ struct RigExecWireOpGraph : public ::flatbuffers::NativeTable {
   std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpLookup>> lookups{};
   std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpHostOutput>> hostOutputs{};
   std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpWrittenInput>> writtenInputs{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpControlFrames>> controlFrames{};
   RigExecWireOpGraph() = default;
   RigExecWireOpGraph(const RigExecWireOpGraph &o);
   RigExecWireOpGraph(RigExecWireOpGraph&&) FLATBUFFERS_NOEXCEPT = default;
@@ -20273,7 +20376,8 @@ struct OpGraph FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_CHAINS = 10,
     VT_LOOKUPS = 12,
     VT_HOSTOUTPUTS = 14,
-    VT_WRITTENINPUTS = 16
+    VT_WRITTENINPUTS = 16,
+    VT_CONTROLFRAMES = 18
   };
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNode>> *nodes() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNode>> *>(VT_NODES);
@@ -20298,6 +20402,9 @@ struct OpGraph FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpWrittenInput>> *writtenInputs() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpWrittenInput>> *>(VT_WRITTENINPUTS);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpControlFrames>> *controlFrames() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpControlFrames>> *>(VT_CONTROLFRAMES);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -20321,6 +20428,9 @@ struct OpGraph FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_WRITTENINPUTS) &&
            verifier.VerifyVector(writtenInputs()) &&
            verifier.VerifyVectorOfTables(writtenInputs()) &&
+           VerifyOffset(verifier, VT_CONTROLFRAMES) &&
+           verifier.VerifyVector(controlFrames()) &&
+           verifier.VerifyVectorOfTables(controlFrames()) &&
            verifier.EndTable();
   }
   RigExecWireOpGraph *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -20353,6 +20463,9 @@ struct OpGraphBuilder {
   void add_writtenInputs(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpWrittenInput>>> writtenInputs) {
     fbb_.AddOffset(OpGraph::VT_WRITTENINPUTS, writtenInputs);
   }
+  void add_controlFrames(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpControlFrames>>> controlFrames) {
+    fbb_.AddOffset(OpGraph::VT_CONTROLFRAMES, controlFrames);
+  }
   explicit OpGraphBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -20372,8 +20485,10 @@ inline ::flatbuffers::Offset<OpGraph> CreateOpGraph(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpChain>>> chains = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpLookup>>> lookups = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>>> hostOutputs = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpWrittenInput>>> writtenInputs = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpWrittenInput>>> writtenInputs = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpControlFrames>>> controlFrames = 0) {
   OpGraphBuilder builder_(_fbb);
+  builder_.add_controlFrames(controlFrames);
   builder_.add_writtenInputs(writtenInputs);
   builder_.add_hostOutputs(hostOutputs);
   builder_.add_lookups(lookups);
@@ -20397,7 +20512,8 @@ inline ::flatbuffers::Offset<OpGraph> CreateOpGraphDirect(
     const std::vector<::flatbuffers::Offset<rigExec::fb::OpChain>> *chains = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::OpLookup>> *lookups = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>> *hostOutputs = nullptr,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::OpWrittenInput>> *writtenInputs = nullptr) {
+    const std::vector<::flatbuffers::Offset<rigExec::fb::OpWrittenInput>> *writtenInputs = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::OpControlFrames>> *controlFrames = nullptr) {
   auto nodes__ = nodes ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpNode>>(*nodes) : 0;
   auto order__ = order ? _fbb.CreateVectorOfStructs<rigExec::fb::IntPair>(*order) : 0;
   auto outputs__ = outputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpGraphOutput>>(*outputs) : 0;
@@ -20405,6 +20521,7 @@ inline ::flatbuffers::Offset<OpGraph> CreateOpGraphDirect(
   auto lookups__ = lookups ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpLookup>>(*lookups) : 0;
   auto hostOutputs__ = hostOutputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>>(*hostOutputs) : 0;
   auto writtenInputs__ = writtenInputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpWrittenInput>>(*writtenInputs) : 0;
+  auto controlFrames__ = controlFrames ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpControlFrames>>(*controlFrames) : 0;
   return rigExec::fb::CreateOpGraph(
       _fbb,
       nodes__,
@@ -20413,7 +20530,8 @@ inline ::flatbuffers::Offset<OpGraph> CreateOpGraphDirect(
       chains__,
       lookups__,
       hostOutputs__,
-      writtenInputs__);
+      writtenInputs__,
+      controlFrames__);
 }
 
 ::flatbuffers::Offset<OpGraph> CreateOpGraph(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraph *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -26539,6 +26657,38 @@ inline ::flatbuffers::Offset<OpHostOutput> OpHostOutput::Pack(::flatbuffers::Fla
       _object);
 }
 
+inline RigExecWireOpControlFrames *OpControlFrames::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireOpControlFrames>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void OpControlFrames::UnPackTo(RigExecWireOpControlFrames *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = node(); _o->node = _e; }
+  { auto _e = port(); _o->port = _e; }
+  { auto _e = slots(); if (_e) { _o->slots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->slots[_i] = _e->Get(_i); } } else { _o->slots.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<OpControlFrames> CreateOpControlFrames(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpControlFrames *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return OpControlFrames::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<OpControlFrames> OpControlFrames::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpControlFrames* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireOpControlFrames* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _node = _o->node;
+  auto _port = _o->port;
+  auto _slots = _o->slots.size() ? _fbb.CreateVector(_o->slots) : 0;
+  return rigExec::fb::CreateOpControlFrames(
+      _fbb,
+      _node,
+      _port,
+      _slots);
+}
+
 inline RigExecWireOpWrittenInput *OpWrittenInput::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::make_unique<RigExecWireOpWrittenInput>();
   UnPackTo(_o.get(), _resolver);
@@ -26641,6 +26791,8 @@ inline RigExecWireOpGraph::RigExecWireOpGraph(const RigExecWireOpGraph &o)
   for (const auto &hostOutputs_ : o.hostOutputs) { hostOutputs.emplace_back((hostOutputs_) ? new rigExec::fb::RigExecWireOpHostOutput(*hostOutputs_) : nullptr); }
   writtenInputs.reserve(o.writtenInputs.size());
   for (const auto &writtenInputs_ : o.writtenInputs) { writtenInputs.emplace_back((writtenInputs_) ? new rigExec::fb::RigExecWireOpWrittenInput(*writtenInputs_) : nullptr); }
+  controlFrames.reserve(o.controlFrames.size());
+  for (const auto &controlFrames_ : o.controlFrames) { controlFrames.emplace_back((controlFrames_) ? new rigExec::fb::RigExecWireOpControlFrames(*controlFrames_) : nullptr); }
 }
 
 inline RigExecWireOpGraph &RigExecWireOpGraph::operator=(RigExecWireOpGraph o) FLATBUFFERS_NOEXCEPT {
@@ -26651,6 +26803,7 @@ inline RigExecWireOpGraph &RigExecWireOpGraph::operator=(RigExecWireOpGraph o) F
   std::swap(lookups, o.lookups);
   std::swap(hostOutputs, o.hostOutputs);
   std::swap(writtenInputs, o.writtenInputs);
+  std::swap(controlFrames, o.controlFrames);
   return *this;
 }
 
@@ -26670,6 +26823,7 @@ inline void OpGraph::UnPackTo(RigExecWireOpGraph *_o, const ::flatbuffers::resol
   { auto _e = lookups(); if (_e) { _o->lookups.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->lookups[_i]) { _e->Get(_i)->UnPackTo(_o->lookups[_i].get(), _resolver); } else { _o->lookups[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpLookup>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->lookups.resize(0); } }
   { auto _e = hostOutputs(); if (_e) { _o->hostOutputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->hostOutputs[_i]) { _e->Get(_i)->UnPackTo(_o->hostOutputs[_i].get(), _resolver); } else { _o->hostOutputs[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpHostOutput>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->hostOutputs.resize(0); } }
   { auto _e = writtenInputs(); if (_e) { _o->writtenInputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->writtenInputs[_i]) { _e->Get(_i)->UnPackTo(_o->writtenInputs[_i].get(), _resolver); } else { _o->writtenInputs[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpWrittenInput>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->writtenInputs.resize(0); } }
+  { auto _e = controlFrames(); if (_e) { _o->controlFrames.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->controlFrames[_i]) { _e->Get(_i)->UnPackTo(_o->controlFrames[_i].get(), _resolver); } else { _o->controlFrames[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpControlFrames>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->controlFrames.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<OpGraph> CreateOpGraph(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraph *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -26687,6 +26841,7 @@ inline ::flatbuffers::Offset<OpGraph> OpGraph::Pack(::flatbuffers::FlatBufferBui
   auto _lookups = _o->lookups.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpLookup>> (_o->lookups.size(), [](size_t i, _VectorArgs *__va) { return CreateOpLookup(*__va->__fbb, __va->__o->lookups[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _hostOutputs = _o->hostOutputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>> (_o->hostOutputs.size(), [](size_t i, _VectorArgs *__va) { return CreateOpHostOutput(*__va->__fbb, __va->__o->hostOutputs[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _writtenInputs = _o->writtenInputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpWrittenInput>> (_o->writtenInputs.size(), [](size_t i, _VectorArgs *__va) { return CreateOpWrittenInput(*__va->__fbb, __va->__o->writtenInputs[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _controlFrames = _o->controlFrames.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpControlFrames>> (_o->controlFrames.size(), [](size_t i, _VectorArgs *__va) { return CreateOpControlFrames(*__va->__fbb, __va->__o->controlFrames[i].get(), __va->__rehasher); }, &_va ) : 0;
   return rigExec::fb::CreateOpGraph(
       _fbb,
       _nodes,
@@ -26695,7 +26850,8 @@ inline ::flatbuffers::Offset<OpGraph> OpGraph::Pack(::flatbuffers::FlatBufferBui
       _chains,
       _lookups,
       _hostOutputs,
-      _writtenInputs);
+      _writtenInputs,
+      _controlFrames);
 }
 
 inline RigExecWireFile::RigExecWireFile(const RigExecWireFile &o)
@@ -29661,6 +29817,18 @@ inline const ::flatbuffers::TypeTable *OpHostOutputTypeTable() {
   return &tt;
 }
 
+inline const ::flatbuffers::TypeTable *OpControlFramesTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_INT, 1, -1 }
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 3, type_codes, nullptr, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
 inline const ::flatbuffers::TypeTable *OpWrittenInputTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UCHAR, 0, -1 },
@@ -29699,7 +29867,8 @@ inline const ::flatbuffers::TypeTable *OpGraphTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 1, 3 },
     { ::flatbuffers::ET_SEQUENCE, 1, 4 },
     { ::flatbuffers::ET_SEQUENCE, 1, 5 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 6 }
+    { ::flatbuffers::ET_SEQUENCE, 1, 6 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 7 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::OpNodeTypeTable,
@@ -29708,10 +29877,11 @@ inline const ::flatbuffers::TypeTable *OpGraphTypeTable() {
     rigExec::fb::OpChainTypeTable,
     rigExec::fb::OpLookupTypeTable,
     rigExec::fb::OpHostOutputTypeTable,
-    rigExec::fb::OpWrittenInputTypeTable
+    rigExec::fb::OpWrittenInputTypeTable,
+    rigExec::fb::OpControlFramesTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 7, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 8, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

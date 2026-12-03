@@ -619,6 +619,8 @@ private:
     bool _RunHistoryTick(std::string *error);
     bool _Execute(std::string *error);
     void _Invalidate(const std::string &error);
+    void _ServedProviderFrames(size_t slot, uint8_t role, RrPointFrame *base,
+                               RrPointFrame *final) const;
 
     // What the input getters answer past the count: a Double +0.0, every
     // other member zero.

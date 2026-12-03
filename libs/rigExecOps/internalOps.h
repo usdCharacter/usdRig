@@ -37,6 +37,9 @@ inline constexpr rigExec::RigExecSchemaInfo kProviderMatrix =
     Internal("A provider's rest-to-final or rest-to-base matrix.");
 inline constexpr rigExec::RigExecSchemaInfo kConstraintDelta =
     Internal("How far a constraint moved its joint, as a matrix.");
+inline constexpr rigExec::RigExecSchemaInfo kIkFkMatchPresent =
+    Internal("An IK/FK match's controls as presented, and the controls "
+             "riding them.");
 inline constexpr rigExec::RigExecSchemaInfo kFrameMatrix =
     Internal("The matrix a commit's frame record holds.");
 inline constexpr rigExec::RigExecSchemaInfo kProviderArithmetic =

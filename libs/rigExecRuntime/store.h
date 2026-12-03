@@ -466,27 +466,7 @@ struct RrStore {
     // from it, and clears it.
     std::vector<char> changedSinceRun;
     bool anyChangedSinceRun = false;
-    std::map<uint32_t, RrMat4r> providerXforms, providerBaseXforms;
-    std::map<uint32_t, RrMat4r> jointMatricesFinal;
-    std::map<uint32_t, RrPointFrame> jointFramesBase, jointFramesFinal;
-    std::map<uint32_t, RrPointFrame> controlFrames;
-    /// Per constraint: an IK/FK match's outputs:ikValues (11) then
-    /// outputs:fkValues (20) this run, and whether they were computed.
-    /// Written only by that constraint's step.
-    std::vector<std::array<RigExecReal, 31>> matchValues;
-    std::vector<char> matchValid;
-    /// Per space switch: its space match this run (spaceMatchKernel.h), six
-    /// channels per source index, and whether it was computed. Written only
-    /// by that switch's compose.
-    std::vector<std::vector<RigExecReal>> spaceMatchValues;
-    std::vector<char> spaceMatchValid;
-    /// Per constraint: an IK/FK match's presented frames of its five
-    /// controls this run and which are shown, applied to controlFrames at
-    /// publication; and, settled at Open, every other control under one of
-    /// them with the one it rides.
-    std::vector<std::array<RrPointFrame, 5>> matchShown;
-    std::vector<uint8_t> matchShownMask;
-    std::vector<std::vector<std::pair<int32_t, int32_t>>> matchRiders;
+    std::vector<char> xformMatrixPublished;
     /// The epilogue's shares of the chains' and derived targets' results,
     /// released once the reader API has copied them.
     std::map<uint32_t, RrRetainedArray<RrVec3f>> movedProperties;

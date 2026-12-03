@@ -899,6 +899,59 @@ TestIkFkMatch()
               &error) == 0);
 }
 
+rigExecRig::PointFrame
+FrameAt(RigExecReal x, RigExecReal y, RigExecReal z)
+{
+    rigExecRig::PointFrame frame;
+    frame.points[0] += rigExecStd::Vec3r(x, y, z);
+    return frame;
+}
+
+void
+TestIkFkMatchPresent()
+{
+    using rigExecRig::PointFrame;
+    IkFkMatchPresentPayload p;
+    p.controls = {0, -1, 2, -1, -1};
+    p.riders = {1, 0};
+    RigExecArray<PointFrame> entering(4);
+    entering[0] = FrameAt(0, 0, 0);
+    entering[1] = FrameAt(0, 1, 0);
+    entering[2] = FrameAt(5, 0, 0);
+    entering[3] = FrameAt(7, 0, 0);
+    RigExecArray<Mat4r> shown(5);
+    for (size_t k = 0; k < 5; ++k)
+        shown[k] = Translate(1, 2, 3);
+    Harness h(IkFkMatchPresent(), &p,
+              {&IkFkMatchPresentEntering(), &IkFkMatchPresentShown(),
+               &IkFkMatchPresentShownMask()},
+              {&IkFkMatchPresentPresented()});
+    const uint32_t first = 1u | kIkFkMatchMatched;
+    CHECK(h.Run({&entering, &shown, &first}));
+    auto out = h.Out<RigExecArray<PointFrame>>(0);
+    CHECK(out.Size() == 4);
+    if (out.Size() == 4) {
+        CHECK(SameBits(out[0].points, FrameAt(1, 2, 3).points));
+        CHECK(SameBits(out[1].points, FrameAt(1, 3, 3).points));
+        CHECK(SameBits(out[2].points, entering[2].points));
+        CHECK(SameBits(out[3].points, entering[3].points));
+        CHECK(out[1].flags == rigExecRig::kPointFrameValid);
+    }
+    const uint32_t none = kIkFkMatchMatched;
+    CHECK(h.Run({&entering, &shown, &none}));
+    out = h.Out<RigExecArray<PointFrame>>(0);
+    for (size_t i = 0; i < out.Size() && i < 4; ++i)
+        CHECK(SameBits(out[i].points, entering[i].points));
+    const uint32_t third = 4u;
+    CHECK(h.Run({&entering, &shown, &third}));
+    out = h.Out<RigExecArray<PointFrame>>(0);
+    if (out.Size() == 4) {
+        CHECK(SameBits(out[0].points, entering[0].points));
+        CHECK(SameBits(out[1].points, entering[1].points));
+        CHECK(SameBits(out[2].points, FrameAt(1, 2, 3).points));
+    }
+}
+
 } // namespace
 
 int
@@ -921,6 +974,7 @@ main()
     TestHarmonicsSteady();
     TestSingleChainIk();
     TestIkFkMatch();
+    TestIkFkMatchPresent();
     if (failures) {
         std::printf("%d failures\n", failures);
         return 1;

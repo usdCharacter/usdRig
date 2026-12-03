@@ -92,81 +92,20 @@ struct RigExecResolvedWeightField {
     VtFloatArray weights; ///< one per logical element
 };
 
-/// The keyed result domains of one evaluated generation.
-struct RigExecFrameDomains {
-    /// Joint path -> frame straight from the exec solver network (base,
-    /// before pose-domain movers).
-    RigExecFrameEntries<RigExecPointFrame> jointFramesBase;
-    /// Joint path -> frame after hierarchy-ordered pose movers (final).
-    RigExecFrameEntries<RigExecPointFrame> jointFramesFinal;
-    /// Joint path -> final rest->pose affine map (target-local).
-    RigExecFrameEntries<GfMatrix4d> jointMatricesFinal;
-
-    /// Control path -> posed frame, ASSET-space like the joint frames.
-    ///
-    /// Normally this is the BASE phase because controls are animator inputs.
-    /// If a pose constraint explicitly names a control in rigExec:moves, the
-    /// revised frame is published instead, matching FBX's ability to
-    /// constrain any transform object. Consumed by the imaging bridge to
-    /// place synthesized control guides.
-    RigExecFrameEntries<RigExecPointFrame> controlFrames;
-
-    /// Transform provider -> revised ASSET-SPACE matrix for the prim.
-    ///
-    /// For a provider that is a plain UsdGeomXformable (not a Joint or
-    /// Control), a constraint revises its transform and geometry parented
-    /// underneath rides along. That is the correct model for rigid objects:
-    /// one matrix instead of point-deforming N vertices at constant weight 1.
-    ///
-    /// Relative to the ASSET ROOT (the rig prim's parent) -- neither
-    /// local-to-parent nor local-to-world. Joint and control frames are
-    /// authored rest:space plus avars and carry no stage placement, so this
-    /// is the space they all share; solving against a target in any other
-    /// space subtracts mismatched origins.
-    RigExecFrameEntries<GfMatrix4d> providerXforms;
-
-    /// Transform provider -> the ASSET-SPACE matrix the revision was
-    /// computed from.
-    ///
-    /// Paired one-to-one with providerXforms. Consumers need both: the
-    /// change is only usable as a delta, because the imaging chain's own
-    /// notion of a prim's world transform need not equal the stage's (a
-    /// native-instancing prototype resolves to prototype-common space).
-    /// Keyed identically, so a lookup that finds one finds the other.
+struct RigExecPoseTables {
     RigExecFrameEntries<GfMatrix4d> providerBaseXforms;
-
-    /// Aggregate solver path -> posed frame elements straight from the
-    /// solver's computePointFrameArray (guide drawing and inspection).
-    RigExecFrameEntries<std::vector<RigExecPointFrame>> solverFrames;
-
     RigExecFrameEntries<VtValue> movedProperties;
-
-    /// CPU reference-kernel results for the same chains, filled only when
-    /// RigExecRigEvaluator::cpuReference is set (scalar-reference
-    /// parity).
     RigExecFrameEntries<VtValue> movedPropertiesCpu;
-
-    /// Resolved weight field of every weight object a mover consumed this
-    /// generation, keyed by the weight object's prim path.
-    ///
-    /// This is what an authoring tool paints as an influence overlay: a
-    /// weight object is otherwise invisible, and a rigger placing a
-    /// volume needs to see the region it actually grabs rather than
-    /// infer it from where the geometry ends up. Filled from the packets
-    /// the movers already resolved, so it costs a copy and no extra
-    /// evaluation.
     RigExecFrameEntries<RigExecResolvedWeightField> weightFields;
+};
 
-    /// Volumetric weight object path -> the ASSET-SPACE placement matrix
-    /// this generation resolved for it, for every volume reachable in
-    /// the current compiled rig.
-    ///
-    /// The companion to weightFields, and published for the same consumer: an
-    /// authoring tool that paints the influence overlay also has to DRAW the
-    /// volume, and a falloff iso-surface can only be drawn in the space the
-    /// field was measured in. It is the volume's own computeMatrix result;
-    /// draw with it rather than composing posed:space, rest offsets, avars and
-    /// rotation order again.
+struct RigExecFrameDomains : RigExecPoseTables {
+    RigExecFrameEntries<RigExecPointFrame> jointFramesBase;
+    RigExecFrameEntries<RigExecPointFrame> jointFramesFinal;
+    RigExecFrameEntries<GfMatrix4d> jointMatricesFinal;
+    RigExecFrameEntries<RigExecPointFrame> controlFrames;
+    RigExecFrameEntries<GfMatrix4d> providerXforms;
+    RigExecFrameEntries<std::vector<RigExecPointFrame>> solverFrames;
     RigExecFrameEntries<GfMatrix4d> weightFrames;
 };
 
@@ -213,7 +152,7 @@ private:
 };
 
 /// One evaluated generation of a rig.
-struct RigExecRigPose : RigExecFrameDomains {
+struct RigExecRigPose : RigExecPoseTables {
     RigExecTicks ticks = kRigExecDefaultTicks;
     bool valid = false;
 

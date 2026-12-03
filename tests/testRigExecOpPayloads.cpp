@@ -315,6 +315,10 @@ TestFilledPayloads()
         SpaceMatchPayload s;
         s.space = p.poleSwitch;
         CheckRoundTrip(Op(SpaceMatch()), &s);
+        IkFkMatchPresentPayload present;
+        present.controls = {0, -1, 2, 3, -1};
+        present.riders = {4, 0, 5, 2};
+        CheckRoundTrip(Op(IkFkMatchPresent()), &present);
     }
     {
         BlendShapePayload p;

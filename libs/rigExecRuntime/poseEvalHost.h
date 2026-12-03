@@ -1110,40 +1110,6 @@ public:
         return true;
     }
 
-    void setMatchValuesValid(size_t object, bool value)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        _program->store.matchValid[ci] = value ? 1 : 0;
-    }
-
-    void setMatchShownMask(size_t object, unsigned mask)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        _program->store.matchShownMask[ci] = uint8_t(mask);
-    }
-
-    void writeMatchShown(size_t object, size_t k,
-                         const std::array<RrVec3r, 4> &points, unsigned flags)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        _program->store.matchShown[ci][k] =
-            RrPoseMath::MakeFrame(points, flags);
-        _program->store.matchShownMask[ci] |= uint8_t(1u << k);
-    }
-
-    bool matchValueOut(size_t object, RigExecReal **ik, RigExecReal **fk)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        if (ci >= _program->store.matchValues.size() ||
-            _program->store.matchValues[ci].size() < 31 ||
-            ci >= _program->store.matchShown.size()) {
-            return false;
-        }
-        *ik = _program->store.matchValues[ci].data();
-        *fk = _program->store.matchValues[ci].data() + 11;
-        return true;
-    }
-
     bool writeBaseVersion(uint32_t version,
                           const std::array<RrVec3r, 4> &points, unsigned flags)
     {

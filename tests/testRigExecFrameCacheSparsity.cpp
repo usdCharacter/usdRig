@@ -22,6 +22,7 @@
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/notice.h"
 #include "pxr/usd/usd/relationship.h"
+#include "rigExecFrameRead.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,10 +49,10 @@ static int failures = 0;
 namespace {
 
 // A pose whose bytes do not move with the tag, as in testRigExecFrameCache.
-RigExecRigPose
+rigExecTest::HandPose
 MakePose(double tag, size_t joints)
 {
-    RigExecRigPose pose;
+    rigExecTest::HandPose pose;
     pose.valid = true;
     for (size_t i = 0; i < joints; ++i) {
         RigExecPointFrame frame;
@@ -812,7 +813,8 @@ void
 TestRetainedPublishAndCompiledRigEviction()
 {
     RigExecFrameCache cache;
-    const RigExecSharedFrame pose = RigExecShareFrame(MakePose(1.0, 4));
+    const RigExecSharedFrame pose =
+        rigExecTest::ShareHandPose(MakePose(1.0, 4));
     const size_t poseBytes = RigExecFrameBytes(*pose);
     CHECK(poseBytes > 0);
 
@@ -1067,7 +1069,8 @@ TestCaptureIndexCompiledRigInvalidation()
 
     RigExecFrameCache cache;
     RigExecTaskListCache memo;
-    const RigExecSharedFrame pose = RigExecShareFrame(MakePose(3.0, 2));
+    const RigExecSharedFrame pose =
+        rigExecTest::ShareHandPose(MakePose(3.0, 2));
     CHECK(cache.Publish({compiledRig, 1}, RigExecTicksOfTimeCodes(1), pose));
     CHECK(cache.Publish({compiledRig, 2}, RigExecTicksOfTimeCodes(2), pose));
     CHECK(

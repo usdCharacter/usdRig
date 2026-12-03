@@ -2901,6 +2901,23 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
         }
     }
 
+    RigExecBakedPlanIkFkMatchPresentations(&B);
+    for (size_t p = 0; p < B.presentations.size(); ++p) {
+        auto &presentation = B.presentations[p];
+        presentation.nodes.clear();
+        for (size_t m = 0; m < presentation.walks.size(); ++m) {
+            RigExecBakedStep &step =
+                AddOriginStep(&B, RigExecBakedOpFamily::IkFkMatchPresent,
+                              RigExecBakedOpOriginKind::OpNode, int(p), int(m));
+            presentation.nodes.push_back(step.object);
+            if (m != 0)
+                continue;
+            for (const int slot : presentation.slots)
+                step.reads.push_back(
+                    RigExecBakedOne(RigExecBakedSlotDomain::PoseFin, slot));
+        }
+    }
+
     B.needFinal.assign(size_t(N), 0);
     B.needBase.assign(size_t(N), 0);
     B.finalMatrix.assign(size_t(N), RrMat4r(1));
@@ -4799,7 +4816,7 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
             pose->diagnostics.push_back("published frames: " + why);
             return false;
         }
-        RigExecBakedPresentIkFkMatches(B, pose);
+        RigExecBakedPublishIkFkMatchValues(B, pose);
         RigExecBakedPresentSpaceMatches(B, pose);
     }
 

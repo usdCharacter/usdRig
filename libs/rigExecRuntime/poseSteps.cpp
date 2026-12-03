@@ -397,30 +397,12 @@ _RrStoreComposeGroup(RrProgram *program, size_t step,
             *error = "op nodes: " + why;
         return false;
     };
-    if (target == T::SpaceMatchValues || target == T::SpaceMatchStatus) {
+    if (target == T::SpaceMatchStatus) {
         const size_t sw = output.object;
-        if (sw >= store.spaceMatchValid.size() ||
-            sw >= store.spaceMatchValues.size() ||
-            sw >= program->poses->spaceSwitches.size())
+        if (sw >= program->poses->spaceSwitches.size())
             return fail("no space switch " + std::to_string(sw));
-        if (target == T::SpaceMatchValues) {
-            const auto &values =
-                *static_cast<const rigExecStd::RigExecArray<RigExecReal> *>(
-                    value);
-            store.spaceMatchValues[sw].assign(values.Data(),
-                                              values.Data() + values.Size());
-            return true;
-        }
         const int slot = program->poses->spaceSwitches[sw].slot;
-        const RrPoseScratch &scratch = *_RrScratch(program);
-        const bool authored = slot >= 0 &&
-                              size_t(slot) < scratch.posedAuthored.size() &&
-                              scratch.posedAuthored[size_t(slot)];
         const uint32_t status = *static_cast<const uint32_t *>(value);
-        store.spaceMatchValid[sw] =
-            status == uint32_t(RigExecSpaceMatchStatus::Matched) && !authored
-                ? 1
-                : 0;
         if (status == uint32_t(RigExecSpaceMatchStatus::NotFinite)) {
             if (step >= store.stepOutputs.size() || slot < 0 ||
                 size_t(slot) >= program->slotMeta->paths.size())

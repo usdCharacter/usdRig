@@ -37,6 +37,7 @@
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/vt/types.h"
+#include "rigExecFrameRead.h"
 
 #include <atomic>
 #include <cstdio>
@@ -65,14 +66,14 @@ namespace {
 RigExecSharedFrame
 MakePose(double tag, size_t joints)
 {
-    RigExecRigPose pose;
+    rigExecTest::HandPose pose;
     pose.valid = true;
     for (size_t i = 0; i < joints; ++i) {
         RigExecPointFrame frame;
         frame.points[0] = GfVec3d(tag, double(i), 0.0);
         pose.jointFramesFinal[SdfPath("/Joint" + std::to_string(i))] = frame;
     }
-    return RigExecShareFrame(std::move(pose));
+    return rigExecTest::ShareHandPose(pose);
 }
 
 bool

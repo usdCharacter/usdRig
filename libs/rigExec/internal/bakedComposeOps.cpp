@@ -1102,8 +1102,6 @@ AddComposeGroupOp(const RigExecBakedProgramImpl &B,
     return true;
 }
 
-/// Stores output \p output of a compose group's node: the slot's first
-/// pose and posed matrix, or its switch's match values and status.
 bool
 StoreComposeGroup(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
                   const eval::OpHostOutput &output, const void *value,
@@ -1111,19 +1109,12 @@ StoreComposeGroup(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
 {
     using T = eval::OpOutputTarget;
     const T target = T(output.target);
-    if (target == T::SpaceMatchValues || target == T::SpaceMatchStatus) {
+    if (target == T::SpaceMatchStatus) {
         if (output.object >= B.spaceSwitches.size())
             return Fail(error,
                         "no space switch " + std::to_string(output.object));
-        auto &sw = B.spaceSwitches[output.object];
-        if (target == T::SpaceMatchValues) {
-            const auto &values = *static_cast<const Reals *>(value);
-            sw.matchValues.assign(values.Data(), values.Data() + values.Size());
-            return true;
-        }
+        const auto &sw = B.spaceSwitches[output.object];
         const uint32_t status = *static_cast<const uint32_t *>(value);
-        sw.matchValid = status == uint32_t(RigExecSpaceMatchStatus::Matched) &&
-                        !B.posedAuthored[size_t(sw.slot)];
         if (status == uint32_t(RigExecSpaceMatchStatus::NotFinite)) {
             if (!step)
                 return Fail(error, "stores a space match status outside a "

@@ -14,6 +14,8 @@
 
 namespace rigExec {
 
+inline const RigExecFrameDomains kRigExecNoFrameDomains{};
+
 class RigExecPoseFrameReader final : public RigExecFrameReader {
 private:
     // Helper templates are defined before their uses: gcc and clang need it.
@@ -22,29 +24,29 @@ private:
     {
         switch (domain) {
         case RigExecFrameDomain::JointFrameBase:
-            return visit(_domains.jointFramesBase);
+            return visit(_domains->jointFramesBase);
         case RigExecFrameDomain::JointFrameFinal:
-            return visit(_domains.jointFramesFinal);
+            return visit(_domains->jointFramesFinal);
         case RigExecFrameDomain::JointMatrix:
-            return visit(_domains.jointMatricesFinal);
+            return visit(_domains->jointMatricesFinal);
         case RigExecFrameDomain::ControlFrame:
-            return visit(_domains.controlFrames);
+            return visit(_domains->controlFrames);
         case RigExecFrameDomain::ProviderTransform:
-            return visit(_domains.providerXforms);
+            return visit(_domains->providerXforms);
         case RigExecFrameDomain::ProviderBaseTransform:
-            return visit(_domains.providerBaseXforms);
+            return visit(_tables.providerBaseXforms);
         case RigExecFrameDomain::SolverFrames:
-            return visit(_domains.solverFrames);
+            return visit(_domains->solverFrames);
         case RigExecFrameDomain::MovedProperty:
-            return visit(_domains.movedProperties);
+            return visit(_tables.movedProperties);
         case RigExecFrameDomain::WeightField:
-            return visit(_domains.weightFields);
+            return visit(_tables.weightFields);
         case RigExecFrameDomain::WeightFrame:
-            return visit(_domains.weightFrames);
+            return visit(_domains->weightFrames);
         case RigExecFrameDomain::ReferenceProperty:
             break;
         }
-        return visit(_domains.movedPropertiesCpu);
+        return visit(_tables.movedPropertiesCpu);
     }
 
     template <class Entries>
@@ -61,7 +63,7 @@ private:
 
     const VtValue &_Moved(size_t index) const
     {
-        return _Entry(_domains.movedProperties,
+        return _Entry(_tables.movedProperties,
                       RigExecFrameDomain::MovedProperty, index)
             .second;
     }
@@ -77,27 +79,35 @@ private:
 
 public:
     explicit RigExecPoseFrameReader(const RigExecRigPose &pose)
-        : _domains(pose), _pose(&pose), _served(&pose.served), _time(pose.ticks)
+        : _tables(pose), _pose(&pose), _served(&pose.served), _time(pose.ticks)
     {
     }
 
     explicit RigExecPoseFrameReader(std::shared_ptr<const RigExecRigPose> pose)
-        : _owned(std::move(pose)), _domains(*_owned), _pose(_owned.get()),
+        : _owned(std::move(pose)), _tables(*_owned), _pose(_owned.get()),
           _served(&_owned->served), _time(_owned->ticks)
     {
     }
 
     RigExecPoseFrameReader(std::shared_ptr<const RigExecRigPose> pose,
                            RigExecServedFrames served)
-        : _owned(std::move(pose)), _domains(*_owned), _pose(_owned.get()),
+        : _owned(std::move(pose)), _tables(*_owned), _pose(_owned.get()),
           _ownServed(std::move(served)), _served(&_ownServed),
+          _time(_owned->ticks)
+    {
+    }
+
+    RigExecPoseFrameReader(std::shared_ptr<const RigExecRigPose> pose,
+                           std::shared_ptr<const RigExecFrameDomains> frames)
+        : _owned(std::move(pose)), _ownedFrames(std::move(frames)),
+          _tables(*_owned), _domains(_ownedFrames.get()), _pose(_owned.get()),
           _time(_owned->ticks)
     {
     }
 
     RigExecPoseFrameReader(const RigExecFrameDomains &domains,
                            RigExecTicks ticks)
-        : _domains(domains), _time(ticks)
+        : _tables(domains), _domains(&domains), _time(ticks)
     {
     }
 
@@ -185,11 +195,11 @@ public:
             return _served->PointFrame(domain, index);
         switch (domain) {
         case RigExecFrameDomain::JointFrameBase:
-            return _Entry(_domains.jointFramesBase, domain, index).second;
+            return _Entry(_domains->jointFramesBase, domain, index).second;
         case RigExecFrameDomain::JointFrameFinal:
-            return _Entry(_domains.jointFramesFinal, domain, index).second;
+            return _Entry(_domains->jointFramesFinal, domain, index).second;
         case RigExecFrameDomain::ControlFrame:
-            return _Entry(_domains.controlFrames, domain, index).second;
+            return _Entry(_domains->controlFrames, domain, index).second;
         default:
             return RigExecPointFrame();
         }
@@ -201,13 +211,13 @@ public:
             return _served->Matrix(domain, index);
         switch (domain) {
         case RigExecFrameDomain::JointMatrix:
-            return _Entry(_domains.jointMatricesFinal, domain, index).second;
+            return _Entry(_domains->jointMatricesFinal, domain, index).second;
         case RigExecFrameDomain::ProviderTransform:
-            return _Entry(_domains.providerXforms, domain, index).second;
+            return _Entry(_domains->providerXforms, domain, index).second;
         case RigExecFrameDomain::ProviderBaseTransform:
-            return _Entry(_domains.providerBaseXforms, domain, index).second;
+            return _Entry(_tables.providerBaseXforms, domain, index).second;
         case RigExecFrameDomain::WeightFrame:
-            return _Entry(_domains.weightFrames, domain, index).second;
+            return _Entry(_domains->weightFrames, domain, index).second;
         default:
             return GfMatrix4d(1.0);
         }
@@ -217,7 +227,7 @@ public:
     {
         if (_Served(RigExecFrameDomain::SolverFrames))
             return _served->SolverFrameCount(index);
-        return _Entry(_domains.solverFrames, RigExecFrameDomain::SolverFrames,
+        return _Entry(_domains->solverFrames, RigExecFrameDomain::SolverFrames,
                       index)
             .second.size();
     }
@@ -226,21 +236,21 @@ public:
     {
         if (_Served(RigExecFrameDomain::SolverFrames))
             return _served->SolverFrame(index, frame);
-        return _Entry(_domains.solverFrames, RigExecFrameDomain::SolverFrames,
+        return _Entry(_domains->solverFrames, RigExecFrameDomain::SolverFrames,
                       index)
             .second[frame];
     }
 
     const SdfPath &GetWeightFieldTarget(size_t index) const override
     {
-        return _Entry(_domains.weightFields, RigExecFrameDomain::WeightField,
+        return _Entry(_tables.weightFields, RigExecFrameDomain::WeightField,
                       index)
             .second.target;
     }
 
     VtFloatArray GetWeightFieldWeights(size_t index) const override
     {
-        return _Entry(_domains.weightFields, RigExecFrameDomain::WeightField,
+        return _Entry(_tables.weightFields, RigExecFrameDomain::WeightField,
                       index)
             .second.weights;
     }
@@ -290,14 +300,16 @@ public:
 
     VtValue GetReferenceValue(size_t index) const override
     {
-        return _Entry(_domains.movedPropertiesCpu,
+        return _Entry(_tables.movedPropertiesCpu,
                       RigExecFrameDomain::ReferenceProperty, index)
             .second;
     }
 
 private:
     std::shared_ptr<const RigExecRigPose> _owned;
-    const RigExecFrameDomains &_domains;
+    std::shared_ptr<const RigExecFrameDomains> _ownedFrames;
+    const RigExecPoseTables &_tables;
+    const RigExecFrameDomains *_domains = &kRigExecNoFrameDomains;
     const RigExecRigPose *_pose = nullptr;
     RigExecServedFrames _ownServed;
     const RigExecServedFrames *_served = nullptr;

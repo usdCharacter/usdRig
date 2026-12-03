@@ -148,6 +148,23 @@ const rigExec::RigExecPortHandle &SpaceMatchSourcePosed();
 const rigExec::RigExecPortHandle &SpaceMatchValues();
 const rigExec::RigExecPortHandle &SpaceMatchStatus();
 
+struct IkFkMatchPresentPayload {
+    std::vector<int32_t> controls;
+    std::vector<int32_t> riders;
+
+    bool operator==(const IkFkMatchPresentPayload &o) const
+    {
+        return controls == o.controls && riders == o.riders;
+    }
+};
+
+const rigExec::RigExecOpHandle &IkFkMatchPresent();
+
+const rigExec::RigExecPortHandle &IkFkMatchPresentEntering();
+const rigExec::RigExecPortHandle &IkFkMatchPresentShown();
+const rigExec::RigExecPortHandle &IkFkMatchPresentShownMask();
+const rigExec::RigExecPortHandle &IkFkMatchPresentPresented();
+
 } // namespace rigExecOps
 
 #endif
