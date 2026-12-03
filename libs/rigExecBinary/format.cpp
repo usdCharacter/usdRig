@@ -24,9 +24,11 @@
 #include <set>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <unordered_set>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace rigExec {
 namespace {
@@ -4800,40 +4802,43 @@ private:
                 return _BodyRead(i, domain, slot);
             };
             uint64_t output = UINT64_MAX;
-            const std::string who = _StepName(i);
+            // Named only on a refusal: building the label scans the file.
+            const auto who = [&] { return _StepName(i); };
             if (!producers.Of(uint64_t(answer), &producer, &row))
-                return _Bad(who + ": answers no provider value producer");
+                return _Bad(who() + ": answers no provider value producer");
             const size_t object = row;
             const int part = int(producer);
             if (part == 0) {
                 if (object >= p.ops.size() || bodyOps[object]++)
-                    return _Bad(who +
+                    return _Bad(who() +
                                 ": missing or duplicate provider op body");
                 const auto &op = p.ops[object];
                 if (op.kind != uint32_t(RigExecProviderOpKind::Attribute))
-                    return _Bad(who + ": provider operation " + _N(object) +
+                    return _Bad(who() + ": provider operation " + _N(object) +
                                 " runs as an op node");
                 output = op.output;
                 for (uint64_t input : op.inputs)
                     if (input != UINT64_MAX &&
                         !contains(step.reads, fb::SlotDomain::SpaceValue,
                                   input))
-                        return _Bad(who + ": missing SpaceValue operand read");
+                        return _Bad(who() +
+                                    ": missing SpaceValue operand read");
             } else if (part == 2) {
                 if (object >= p.sampled.size() || bodySampled[object]++)
-                    return _Bad(who +
+                    return _Bad(who() +
                                 ": missing or duplicate provider sampled body");
                 const auto &leaf = p.sampled[object];
                 output = leaf.value;
                 if (!contains(step.reads, fb::SlotDomain::SpaceLeaf, object))
-                    return _Bad(who + ": missing SpaceLeaf read");
+                    return _Bad(who() + ": missing SpaceLeaf read");
                 if (leaf.propertyVersion != -1)
-                    return _Bad(who + ": raw provider source cannot select a "
-                                      "property version");
+                    return _Bad(who() + ": raw provider source cannot select a "
+                                        "property version");
             } else if (part == 1) {
                 if (object >= p.externalInputs.size() || bodyExternal[object]++)
                     return _Bad(
-                        who + ": missing or duplicate provider external body");
+                        who() +
+                        ": missing or duplicate provider external body");
                 const auto &leaf = p.externalInputs[object];
                 output = leaf.value;
                 if (leaf.computation ==
@@ -4841,15 +4846,16 @@ private:
                     if (leaf.providerSlot >= 0 &&
                         !contains(step.reads, fb::SlotDomain::Rest,
                                   uint32_t(leaf.providerSlot)))
-                        return _Bad(who + ": missing provider Rest read");
+                        return _Bad(who() + ": missing provider Rest read");
                 } else if (leaf.computation ==
                                SchemaComputationText::computePointFrame ||
                            leaf.computation ==
                                SchemaComputationText::computeBasePointFrame) {
                     uint32_t expected = uint32_t(leaf.providerSlot);
                     if (leaf.frameVersion != int32_t(expected))
-                        return _Bad(who + ": provider frame version belongs to "
-                                          "another phase or owner");
+                        return _Bad(who() +
+                                    ": provider frame version belongs to "
+                                    "another phase or owner");
                     if (leaf.providerSlot >= 0 &&
                         (leaf.frameVersion < 0 ||
                          !_GraphValueSlot(uint32_t(fb::SlotDomain::PoseBase),
@@ -4857,16 +4863,16 @@ private:
                          !contains(step.reads, fb::SlotDomain::PoseBase,
                                    uint32_t(leaf.frameVersion))))
                         return _Bad(
-                            who +
+                            who() +
                             ": missing or invalid provider PoseBase read");
                 } else if (leaf.computation !=
                            SchemaComputationText::interveningSpace) {
-                    return _Bad(who +
+                    return _Bad(who() +
                                 ": unsupported provider external computation");
                 }
             } else if (part == 3) {
                 if (object >= p.routedInputs.size() || bodyRouted[object]++)
-                    return _Bad(who +
+                    return _Bad(who() +
                                 ": missing or duplicate provider routed body");
                 const auto &route = p.routedInputs[object];
                 output = route.value;
@@ -4874,18 +4880,18 @@ private:
                 if (read.kind == fb::CrossDomainReadKind::PropertyResult &&
                     !contains(step.reads, fb::SlotDomain::PropertyResult,
                               read.propertyVersion))
-                    return _Bad(who + ": missing routed PropertyResult read");
+                    return _Bad(who() + ": missing routed PropertyResult read");
                 if (read.kind == fb::CrossDomainReadKind::SpaceValue &&
                     !contains(step.reads, fb::SlotDomain::SpaceValue,
                               uint32_t(read.spaceValue)))
-                    return _Bad(who + ": missing routed SpaceValue read");
+                    return _Bad(who() + ": missing routed SpaceValue read");
                 if (read.kind == fb::CrossDomainReadKind::PoseFrame)
                     for (uint32_t frame : read.frames)
                         if (!contains(step.reads,
                                       read.baseFrame ? fb::SlotDomain::PoseBase
                                                      : fb::SlotDomain::PoseFin,
                                       frame))
-                            return _Bad(who +
+                            return _Bad(who() +
                                         ": missing routed pose frame read");
                 if (read.kind == fb::CrossDomainReadKind::Points ||
                     read.kind == fb::CrossDomainReadKind::PointElement)
@@ -4894,12 +4900,12 @@ private:
                         if (read.finalPoints &&
                             !contains(step.reads, fb::SlotDomain::ChainPoints,
                                       chain))
-                            return _Bad(who +
+                            return _Bad(who() +
                                         ": missing routed ChainPoints read");
                         if (!read.finalPoints && point.second == 0 &&
                             !contains(step.reads, fb::SlotDomain::ChainBase,
                                       chain))
-                            return _Bad(who +
+                            return _Bad(who() +
                                         ": missing routed ChainBase read");
                         if (!read.finalPoints && point.second > 0) {
                             const uint32_t revision =
@@ -4925,20 +4931,20 @@ private:
                                            fb::SlotDomain::ChainDirty,
                                            revision)))
                                 return _Bad(
-                                    who +
+                                    who() +
                                     ": missing routed point-version read");
                         }
                     }
             } else if (part == 4) {
                 if (object >= _f.pose->providerFrameInputs.size() ||
                     bodyFrames[object]++)
-                    return _Bad(who +
+                    return _Bad(who() +
                                 ": missing or duplicate provider frame body");
                 const auto &frame = _f.pose->providerFrameInputs[object];
                 output = frame.value;
                 if (frame.slot < 0 || size_t(frame.slot) >= _slots ||
                     output >= n ||
-                    !_PathId(frame.reader, _Prim, who, "reader") ||
+                    !_PathId(frame.reader, _Prim, who(), "reader") ||
                     (p.defaults[size_t(output)].kind !=
                          fb::ProviderValueKind::Frame &&
                      p.defaults[size_t(output)].kind !=
@@ -4952,7 +4958,7 @@ private:
                                          : fb::SlotDomain::PoseFin,
                               frame.version))
                     return _Bad(
-                        who +
+                        who() +
                         ": invalid or undeclared contextual provider frame");
                 std::set<uint32_t> owned{uint32_t(frame.slot)};
                 for (const auto &commit : _f.pose->commits) {
@@ -4993,21 +4999,21 @@ private:
                 }
                 if (!owned.count(frame.version))
                     return _Bad(
-                        who +
+                        who() +
                         ": provider frame version belongs to another owner");
                 if (writers[size_t(output)] >= 0)
-                    return _Bad(who +
+                    return _Bad(who() +
                                 ": provider frame output has another producer");
                 writers[size_t(output)] = int(p.ops.size() + p.sampled.size() +
                                               p.externalInputs.size() +
                                               p.routedInputs.size() + object);
             } else
-                return _Bad(who + ": unsupported provider body part");
+                return _Bad(who() + ": unsupported provider body part");
             if (step.writes.size() != 1 ||
                 step.writes[0].domain() != fb::SlotDomain::SpaceValue ||
                 step.writes[0].begin() != output ||
                 step.writes[0].end() != output + 1)
-                return _Bad(who + ": provider output ownership differs");
+                return _Bad(who() + ": provider output ownership differs");
         }
         const auto complete = [&](const auto &rows, const auto &seen) {
             for (size_t i = 0; i < rows.size(); ++i)
@@ -9843,7 +9849,15 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
     case fb::StepKind::OpNode: {
         if (!file.opGraph || !_Has(file.opGraph->nodes, object))
             return false;
-        for (const auto &output : file.opGraph->hostOutputs) {
+        // This node's host outputs, in table order: each rule below scans
+        // them once, instead of the whole table.
+        std::vector<const std::remove_reference_t<
+            decltype(*file.opGraph->hostOutputs.front())> *>
+            nodeOutputs;
+        for (const auto &output : file.opGraph->hostOutputs)
+            if (output && output->node == uint64_t(object))
+                nodeOutputs.push_back(output.get());
+        for (const auto *output : nodeOutputs) {
             if (!output || output->node != uint64_t(object))
                 continue;
             if ((output->target == 7 || output->target == 8) && meta &&
@@ -9903,13 +9917,13 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                 return true;
             }
         }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) && meta &&
                 output->target == 31 && _Has(meta->paths, output->object)) {
                 *out = text(meta->paths[output->object]);
                 return true;
             }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) &&
                 output->target == 29 && pose && meta &&
                 _Has(pose->composeGroups, output->object) &&
@@ -9921,7 +9935,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                     " ladder";
                 return true;
             }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) &&
                 output->target == 28 && pose && meta &&
                 _Has(pose->composeGroups, output->object) &&
@@ -9933,7 +9947,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                     " rest";
                 return true;
             }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) &&
                 output->target == 27 && pose &&
                 _Has(pose->poseInterpolators, output->object)) {
@@ -9941,21 +9955,21 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                     text(pose->poseInterpolators[size_t(output->object)].path);
                 return true;
             }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) &&
                 output->target == 26 && pose &&
                 _Has(pose->spaceCheckpoints, output->object)) {
                 *out = pose->spaceCheckpoints[size_t(output->object)].key;
                 return true;
             }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) &&
                 output->target == 25 && meta &&
                 _Has(meta->paths, output->object)) {
                 *out = text(meta->paths[output->object]) + " avars";
                 return true;
             }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) &&
                 (output->target == 1 || output->target == 2) && meta &&
                 _Has(meta->paths, output->object)) {
@@ -9963,7 +9977,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                        (output->target == 2 ? " base" : "");
                 return true;
             }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) &&
                 output->target == 17 && pose &&
                 _Has(pose->commits, output->object)) {
@@ -9973,7 +9987,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                                      : mover;
                 return true;
             }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) &&
                 output->target == 40 && pose &&
                 _Has(pose->solvers, output->object)) {
@@ -9995,7 +10009,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                             .path);
                     return true;
                 }
-        for (const auto &output : file.opGraph->hostOutputs)
+        for (const auto *output : nodeOutputs)
             if (output && output->node == uint64_t(object) &&
                 output->target == 3 && geometry &&
                 _Has(geometry->weightObjects, output->object)) {
