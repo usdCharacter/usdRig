@@ -1,8 +1,7 @@
 """Touch sets -> typed `RigExecTouchRegions` layers. `pxr` only: no Qt.
 
 A touch region is a named set of faces on a mesh bound to one control.
-Regions are written as typed prims only; the region colour, highlight
-index and state colours have no typed property yet and stay custom:
+Regions are written as typed prims and typed properties only:
 
     over "Biped" { over "Geom" { over "body_geo" { } }
                    over "Rig" {
@@ -12,8 +11,8 @@ index and state colours have no typed property yet and stay custom:
             def RigExecTouchRegion "thumb_003_r_touch" {
                 uniform int[] rigExec:touch:faces = [21416, ...]
                 rel rigExec:touch:control = </Biped/Rig/.../thumb_003_r_def>
-                custom int touchpose:hilight = 0
-                custom color3f touchpose:color = (0.038, 0.449, 0.508)
+                uniform int rigExec:touch:hilight = 0
+                uniform color3f rigExec:touch:color = (0.038, 0.449, 0.508)
             }
         }
     }}
@@ -50,15 +49,15 @@ from pxr import Gf, Sdf, Usd, UsdGeom, Vt
 FAMILY = "touchpose:L0"
 # Read only, from GeomSubset layers written before the typed schema.
 LEGACY_CONTROL_REL = "touchpose:control"
-HILIGHT_ATTR = "touchpose:hilight"
-COLOR_ATTR = "touchpose:color"
+HILIGHT_ATTR = "rigExec:touch:hilight"
+COLOR_ATTR = "rigExec:touch:color"
 # The authored STATE colours, carried in the same group record as the
 # palette (`leadColor`, `selectedColor`). Written out because the pick
 # loop needs a lead colour and a selected colour and the file already
 # says what they are -- inventing two would mean the port and the file
 # disagreed about what "selected" looks like.
-LEAD_COLOR_ATTR = "touchpose:leadColor"
-SELECTED_COLOR_ATTR = "touchpose:selectedColor"
+LEAD_COLOR_ATTR = "rigExec:touch:leadColor"
+SELECTED_COLOR_ATTR = "rigExec:touch:selectedColor"
 REGION_TYPE = "RigExecTouchRegion"
 FACES_ATTR = "rigExec:touch:faces"
 CONTROL_REL = "rigExec:touch:control"
@@ -213,10 +212,8 @@ def _write_region(out_stage, scope, name, control, color, hilight, faces):
     prim.GetAttribute("rigExec:touch:elementType").Set(UsdGeom.Tokens.face)
     if control:
         prim.GetRelationship(CONTROL_REL).SetTargets([Sdf.Path(control)])
-    prim.CreateAttribute(HILIGHT_ATTR, Sdf.ValueTypeNames.Int,
-                         custom=True).Set(int(hilight))
-    prim.CreateAttribute(COLOR_ATTR, Sdf.ValueTypeNames.Color3f,
-                         custom=True).Set(Gf.Vec3f(*color))
+    prim.GetAttribute(HILIGHT_ATTR).Set(int(hilight))
+    prim.GetAttribute(COLOR_ATTR).Set(Gf.Vec3f(*color))
     return prim
 
 
@@ -244,10 +241,8 @@ def _write_palette(scope, palette, alpha, lead, selected):
     scope.GetAttribute("rigExec:touch:palette").Set(
         [Gf.Vec3f(*c) for c in (palette or [])])
     scope.GetAttribute("rigExec:touch:alpha").Set(float(alpha))
-    scope.CreateAttribute(LEAD_COLOR_ATTR, Sdf.ValueTypeNames.Color3f,
-                          custom=True).Set(Gf.Vec3f(*lead))
-    scope.CreateAttribute(SELECTED_COLOR_ATTR, Sdf.ValueTypeNames.Color3f,
-                          custom=True).Set(Gf.Vec3f(*selected))
+    scope.GetAttribute(LEAD_COLOR_ATTR).Set(Gf.Vec3f(*lead))
+    scope.GetAttribute(SELECTED_COLOR_ATTR).Set(Gf.Vec3f(*selected))
 
 
 def _control_row_key(stage, path):
@@ -304,7 +299,7 @@ def layout_for_noodles(out_stage, scope, rig_stage=None):
     for row, (_unplaced, _key, _name, prim) in enumerate(regions):
         _set_pos(prim, COLUMN_X, row * ROW_PITCH)
         color = prim.GetAttribute(COLOR_ATTR)
-        if color and color.IsValid() and color.Get() is not None:
+        if color and color.HasAuthoredValue():
             # The node wears the colour the region is painted in, so the
             # graph and the viewport name the same region the same way.
             prim.CreateAttribute(DISPLAY_COLOR_ATTR,
@@ -313,7 +308,7 @@ def layout_for_noodles(out_stage, scope, rig_stage=None):
 
     _set_pos(scope, COLUMN_X, -(ROW_PITCH + GROUP_GAP))
     lead = scope.GetAttribute(LEAD_COLOR_ATTR)
-    if lead and lead.IsValid() and lead.Get() is not None:
+    if lead and lead.HasAuthoredValue():
         scope.CreateAttribute(DISPLAY_COLOR_ATTR,
                               Sdf.ValueTypeNames.Color3f).Set(lead.Get())
     placed += 1

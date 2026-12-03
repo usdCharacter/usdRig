@@ -1961,7 +1961,7 @@ class TouchPosePanel(QtWidgets.QDialog):
         # -- how the patches look ----------------------------------------
         #
         # All three are SAVED with the regions (`rigExec:touch:alpha`,
-        # `touchpose:leadColor`, `touchpose:selectedColor` on the scope), so this row is not
+        # `leadColor`, `selectedColor` on the scope), so this row is not
         # a viewer preference -- it is editing the touch layer, the same
         # way the region list above it does.
         look = QtWidgets.QHBoxLayout()
