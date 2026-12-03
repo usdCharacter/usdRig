@@ -8,7 +8,10 @@
 #include "rigExec/internal/moverPacket.h"
 #include "rigExec/internal/moverGraph.h"
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/geometryKernels.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <cmath>
@@ -410,12 +413,15 @@ _OracleCurveMover(const rigExec::RigExecMoverOracleContext &ctx)
                 }
             }
         }
+        std::vector<rigExec::RigExecReal> knotScratch;
+        const std::vector<rigExec::RigExecReal> &realKnots =
+            rigExec::RigExecVectorAs(knotVec, &knotScratch);
         if (!rigExec::RigExecApplyWire(
                 &scratch,
-                rigExec::RigExecNurbsCurve{&rest, curveOrder, &knotVec},
-                rigExec::RigExecNurbsCurve{&posed, curveOrder, &knotVec},
-                rigExec::RigExecAsRr(bindAll.data()), bindAll.size(), dropoff,
-                0, scratch.size())) {
+                rigExec::RigExecNurbsCurve{&rest, curveOrder, &realKnots},
+                rigExec::RigExecNurbsCurve{&posed, curveOrder, &realKnots},
+                rigExec::RigExecAsRr(bindAll.data()), bindAll.size(),
+                rigExec::RigExecToReal(dropoff), 0, scratch.size())) {
             diagnostics->push_back(
                 "MoverFailed " + moverPath.GetString() +
                 ": wire driver curve or bind coordinates do not "
@@ -481,9 +487,9 @@ _OracleCurveMover(const rigExec::RigExecMoverOracleContext &ctx)
                 const GfVec3d y = rest[2] - rest[0];
                 const GfVec3d z = rest[3] - rest[0];
                 const double determinant = GfDot(x, GfCross(y, z));
-                const double epsilon =
-                    1e-10 * std::max({1.0, x.GetLength(), y.GetLength(),
-                                      z.GetLength()});
+                const double epsilon = rigExec::kRigExecFrameEpsilonScale *
+                                       std::max({1.0, x.GetLength(),
+                                                 y.GetLength(), z.GetLength()});
                 if (std::abs(determinant) < epsilon * epsilon * epsilon)
                     return point;
                 const GfVec3d delta = point - rest[0];

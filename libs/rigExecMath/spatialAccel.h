@@ -24,6 +24,9 @@
 #ifndef RIGEXEC_MATH_SPATIAL_ACCEL_H
 #define RIGEXEC_MATH_SPATIAL_ACCEL_H
 
+#include "rigExecMath/epsilons.h"
+#include "rigExecMath/real.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -67,17 +70,17 @@ struct BvhNode {
 // Squared distance from p to the node box in double precision. Exact
 // to double rounding; prune sites subtract the sound float-error pad.
 template <class Vec3>
-double
+RigExecReal
 BoxLowerSq(const BvhNode &node, const Vec3 &p)
 {
-    double lower = 0.0;
+    RigExecReal lower = 0.0;
     for (int k = 0; k < 3; ++k) {
-        const double v = double(p[k]);
-        if (v < double(node.lo[k])) {
-            const double d = double(node.lo[k]) - v;
+        const RigExecReal v = RigExecReal(p[k]);
+        if (v < RigExecReal(node.lo[k])) {
+            const RigExecReal d = RigExecReal(node.lo[k]) - v;
             lower += d * d;
-        } else if (v > double(node.hi[k])) {
-            const double d = v - double(node.hi[k]);
+        } else if (v > RigExecReal(node.hi[k])) {
+            const RigExecReal d = v - RigExecReal(node.hi[k]);
             lower += d * d;
         }
     }
@@ -85,24 +88,24 @@ BoxLowerSq(const BvhNode &node, const Vec3 &p)
 }
 
 // Unit roundoff of the leaf float arithmetic.
-constexpr double kRigExecBvhUnitRoundoff =
-    double(std::numeric_limits<float>::epsilon()) * 0.5;
+constexpr RigExecReal kRigExecBvhUnitRoundoff =
+    RigExecReal(std::numeric_limits<float>::epsilon()) * RigExecReal(0.5);
 
 // Conservative arithmetic envelope for clamped segment projection and
 // distance: the reconstructed point is a rounded convex combination of
 // finite endpoints. This does not bound triangle barycentric reciprocals
 // and must never be used to discard a triangle candidate.
-constexpr double kRigExecBvhKernelFlops = 256.0;
+constexpr RigExecReal kRigExecBvhKernelFlops = 256.0;
 
 // Largest input magnitude behind a prune decision: the node's bounds and
 // the query point, which together bound every leaf-kernel input.
-inline double
-BvhCoordMag(const BvhNode &node, double queryMag)
+inline RigExecReal
+BvhCoordMag(const BvhNode &node, RigExecReal queryMag)
 {
-    double m = queryMag;
+    RigExecReal m = queryMag;
     for (int k = 0; k < 3; ++k) {
-        m = std::max(m, std::fabs(double(node.lo[k])));
-        m = std::max(m, std::fabs(double(node.hi[k])));
+        m = std::max(m, std::fabs(RigExecReal(node.lo[k])));
+        m = std::max(m, std::fabs(RigExecReal(node.hi[k])));
     }
     return m;
 }
@@ -112,12 +115,12 @@ BvhCoordMag(const BvhNode &node, double queryMag)
 // times the kernel envelope times coordinate magnitude (absolute slack
 // for kernel error at zero distance, with margin for the circularity
 // that the error itself scales with the distance).
-inline double
-BvhDistStar(double bestDist, double coordMag)
+inline RigExecReal
+BvhDistStar(RigExecReal bestDist, RigExecReal coordMag)
 {
-    const double u = kRigExecBvhUnitRoundoff;
-    return bestDist * (1.0 + 16.0 * u) +
-           4.0 * kRigExecBvhKernelFlops * u * coordMag;
+    const RigExecReal u = kRigExecBvhUnitRoundoff;
+    return bestDist * (RigExecReal(1.0) + RigExecReal(16.0) * u) +
+           RigExecReal(4.0) * kRigExecBvhKernelFlops * u * coordMag;
 }
 
 // Sound prune pad: an upper bound on how far a node's exact lower bound
@@ -128,14 +131,15 @@ BvhDistStar(double bestDist, double coordMag)
 // magnitude, plus the point subtraction) scaled by twice the distance;
 // its square; the length-squared chain; double rounding of the bound;
 // subnormal/underflow slack.
-inline double
-BvhPrunePad(double coordMag, double distStar, double lower)
+inline RigExecReal
+BvhPrunePad(RigExecReal coordMag, RigExecReal distStar, RigExecReal lower)
 {
-    const double u = kRigExecBvhUnitRoundoff;
-    const double e1 =
-        kRigExecBvhKernelFlops * u * coordMag + 2.0 * u * distStar;
-    return 2.0 * distStar * e1 + e1 * e1 + 6.0 * u * distStar * distStar +
-           1e-15 * lower + 1e-37;
+    const RigExecReal u = kRigExecBvhUnitRoundoff;
+    const RigExecReal e1 =
+        kRigExecBvhKernelFlops * u * coordMag + RigExecReal(2.0) * u * distStar;
+    return RigExecReal(2.0) * distStar * e1 + e1 * e1 +
+           RigExecReal(6.0) * u * distStar * distStar +
+           kRigExecBvhRelativeSlack * lower + kRigExecBvhAbsoluteSlack;
 }
 
 // Median-split build over n items with 6-float bounds. Splits halve the
@@ -463,21 +467,21 @@ template <class Vec3> struct RigExecSegmentBvh {
         uint32_t stack[64];
         int top = 0;
         stack[top++] = 0;
-        double best = std::numeric_limits<double>::infinity();
-        double queryMag = std::fabs(double(p[0]));
-        queryMag = std::max(queryMag, std::fabs(double(p[1])));
-        queryMag = std::max(queryMag, std::fabs(double(p[2])));
+        RigExecReal best = std::numeric_limits<RigExecReal>::infinity();
+        RigExecReal queryMag = std::fabs(RigExecReal(p[0]));
+        queryMag = std::max(queryMag, std::fabs(RigExecReal(p[1])));
+        queryMag = std::max(queryMag, std::fabs(RigExecReal(p[2])));
         uint32_t bestOrd = 0;
         bool haveBest = false;
         while (top > 0) {
             const spatialAccelDetail::BvhNode &node = nodes[stack[--top]];
             // BoxLowerSq is squared; best tracks distance, so compare
             // against best squared. best is +inf until the first leaf.
-            const double coordMag =
+            const RigExecReal coordMag =
                 spatialAccelDetail::BvhCoordMag(node, queryMag);
-            const double distStar =
+            const RigExecReal distStar =
                 spatialAccelDetail::BvhDistStar(best, coordMag);
-            const double lower = spatialAccelDetail::BoxLowerSq(node, p);
+            const RigExecReal lower = spatialAccelDetail::BoxLowerSq(node, p);
             if (haveBest && lower - spatialAccelDetail::BvhPrunePad(
                                         coordMag, distStar, lower) >
                                 best * best) {
@@ -488,9 +492,9 @@ template <class Vec3> struct RigExecSegmentBvh {
                      ++i) {
                     const uint32_t s = order[i];
                     const float d = segDist(p, points[s], points[s + 1]);
-                    if (double(d) < best ||
-                        (haveBest && double(d) == best && s < bestOrd)) {
-                        best = double(d);
+                    if (RigExecReal(d) < best ||
+                        (haveBest && RigExecReal(d) == best && s < bestOrd)) {
+                        best = RigExecReal(d);
                         bestOrd = s;
                         haveBest = true;
                     }
@@ -499,8 +503,10 @@ template <class Vec3> struct RigExecSegmentBvh {
             }
             const spatialAccelDetail::BvhNode &left = nodes[node.child];
             const spatialAccelDetail::BvhNode &right = nodes[node.child + 1];
-            const double lowerLeft = spatialAccelDetail::BoxLowerSq(left, p);
-            const double lowerRight = spatialAccelDetail::BoxLowerSq(right, p);
+            const RigExecReal lowerLeft =
+                spatialAccelDetail::BoxLowerSq(left, p);
+            const RigExecReal lowerRight =
+                spatialAccelDetail::BoxLowerSq(right, p);
             // The stack pops the LAST push, so the nearer child goes on
             // last and is visited first. Visiting it first finds a tight
             // best early and lets the farther subtree be pruned; the

@@ -1,4 +1,7 @@
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "poseSceneTranslation.h"
 #include "pxr/base/gf/quatf.h"
 #include "pxr/base/vt/types.h"
@@ -691,7 +694,9 @@ RigExecTranslateScenePoseInterpolator(
                                        "rotation per driver: " +
                                            childPath.GetString());
                 for (const GfQuatf &q : rotations) {
-                    const double s = q.GetReal() < 0 ? -1.0 : 1.0;
+                    const rigExec::RigExecReal s =
+                        q.GetReal() < 0 ? -rigExec::RigExecReal(1)
+                                        : rigExec::RigExecReal(1);
                     const GfVec3f &v = q.GetImaginary();
                     method.targets.insert(
                         method.targets.end(),
@@ -700,8 +705,9 @@ RigExecTranslateScenePoseInterpolator(
             }
             method.targetScales.push_back(scale);
         }
-        desc.poses.push_back(RigExecRbfEulerFromQuaternion(RigExecToRr(
-            GfQuatd(rotation.GetReal(), GfVec3d(rotation.GetImaginary())))));
+        const GfVec3d imaginary(rotation.GetImaginary());
+        desc.poses.push_back(rbfScratch::ToEuler(rbfScratch::MakeQuat(
+            rotation.GetReal(), imaginary[0], imaginary[1], imaginary[2])));
         desc.translations.push_back(RrVec3d(translation[0] / 100.0,
                                             translation[1] / 100.0,
                                             translation[2] / 100.0));
@@ -775,15 +781,18 @@ RigExecResolveScenePoseInterpolator(
         RigExecResolveSceneTypedRead(scene, record.mask, time, delivered,
                                      &value, error) &&
         value.IsHolding<float>())
-        input->mask = double(value.UncheckedGet<float>());
+        input->mask =
+            rigExec::RigExecToReal(double(value.UncheckedGet<float>()));
     input->numeric.assign(record.numericReads.size(), 0.0);
     for (size_t k = 0; k < record.numericReads.size(); ++k)
         if (RigExecResolveSceneTypedRead(scene, record.numericReads[k], time,
                                          delivered, &value, error)) {
             if (value.IsHolding<double>())
-                input->numeric[k] = value.UncheckedGet<double>();
+                input->numeric[k] =
+                    rigExec::RigExecToReal(value.UncheckedGet<double>());
             else if (value.IsHolding<float>())
-                input->numeric[k] = double(value.UncheckedGet<float>());
+                input->numeric[k] =
+                    rigExec::RigExecToReal(double(value.UncheckedGet<float>()));
         }
     return true;
 }

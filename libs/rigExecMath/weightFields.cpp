@@ -1,4 +1,5 @@
 // RigExec volumetric weight-field kernels implementation.
+#include "rigExecMath/realMath.h"
 #include "weightFields.h"
 #include "spatialAccel.h"
 
@@ -111,9 +112,9 @@ RigExecCurveDistance(const RrVec3f &p, const RrVec3f *curvePoints, size_t count)
 namespace {
 
 inline RrVec3f
-_ToLocal(const RrMat4d &worldToLocal, const RrVec3f &p)
+_ToLocal(const RrMat4r &worldToLocal, const RrVec3f &p)
 {
-    return RigExecWeightToLocal<RrVec3f, RrVec3d>(worldToLocal, p);
+    return RigExecWeightToLocal<RrVec3f, RrVec3r>(worldToLocal, p);
 }
 
 constexpr size_t kRigExecFieldGrain = 1024;
@@ -122,7 +123,7 @@ constexpr size_t kRigExecFieldGrain = 1024;
 
 void
 RigExecSphereWeightField(const std::vector<RrVec3f> &points,
-                         const RrMat4d &matrix,
+                         const RrMat4r &matrix,
                          const RigExecFalloffParams &params,
                          std::vector<float> *weights, const RrVec3f &positive,
                          const RrVec3f &negative)
@@ -132,7 +133,7 @@ RigExecSphereWeightField(const std::vector<RrVec3f> &points,
 }
 void
 RigExecPlaneWeightField(const std::vector<RrVec3f> &points,
-                        const RrMat4d &matrix, int axis,
+                        const RrMat4r &matrix, int axis,
                         const RigExecFalloffParams &params,
                         std::vector<float> *weights,
                         const RigExecPlaneBounds *bounds)
@@ -143,7 +144,7 @@ RigExecPlaneWeightField(const std::vector<RrVec3f> &points,
 void
 RigExecCurveWeightField(const std::vector<RrVec3f> &points,
                         const std::vector<RrVec3f> &curve,
-                        const RrMat4d &matrix,
+                        const RrMat4r &matrix,
                         const RigExecFalloffParams &params,
                         std::vector<float> *weights)
 {
@@ -155,7 +156,7 @@ RigExecCurveWeightField(const std::vector<RrVec3f> &points,
 
 void
 RigExecSphereWeightField(RigExecWeightPointView points,
-                         const RrMat4d &worldToLocal,
+                         const RrMat4r &worldToLocal,
                          const RigExecFalloffParams &params,
                          std::vector<float> *weights,
                          const RrVec3f &positiveScales,
@@ -167,7 +168,7 @@ RigExecSphereWeightField(RigExecWeightPointView points,
     const RigExecFalloffKernelParams k = _KernelParams(params);
     RigExecRunRanges(ranges, points.count, kRigExecFieldGrain,
                      [&](size_t begin, size_t end) {
-                         RigExecSphereWeightFieldKernel<RrVec3f, RrVec3d>(
+                         RigExecSphereWeightFieldKernel<RrVec3f, RrVec3r>(
                              points.data, begin, end, worldToLocal, k,
                              positiveScales, negativeScales, out);
                      });
@@ -175,7 +176,7 @@ RigExecSphereWeightField(RigExecWeightPointView points,
 
 void
 RigExecPlaneWeightField(RigExecWeightPointView points,
-                        const RrMat4d &worldToLocal, int axis,
+                        const RrMat4r &worldToLocal, int axis,
                         const RigExecFalloffParams &params,
                         std::vector<float> *weights,
                         const RigExecPlaneBounds *bounds,
@@ -186,7 +187,7 @@ RigExecPlaneWeightField(RigExecWeightPointView points,
     const RigExecFalloffKernelParams k = _KernelParams(params);
     RigExecRunRanges(ranges, points.count, kRigExecFieldGrain,
                      [&](size_t begin, size_t end) {
-                         RigExecPlaneWeightFieldKernel<RrVec3f, RrVec3d>(
+                         RigExecPlaneWeightFieldKernel<RrVec3f, RrVec3r>(
                              points.data, begin, end, worldToLocal, axis, k,
                              bounds != nullptr, bounds ? bounds->extentU : 0.0f,
                              bounds ? bounds->extentV : 0.0f, out);
@@ -196,7 +197,7 @@ RigExecPlaneWeightField(RigExecWeightPointView points,
 void
 RigExecCurveWeightField(RigExecWeightPointView points,
                         RigExecWeightPointView curvePoints,
-                        const RrMat4d &worldToLocal,
+                        const RrMat4r &worldToLocal,
                         const RigExecFalloffParams &params,
                         std::vector<float> *weights,
                         std::vector<RrVec3f> *curveScratch,
@@ -221,7 +222,7 @@ RigExecCurveWeightField(RigExecWeightPointView points,
             RigExecRunRanges(
                 ranges, points.count, kRigExecFieldGrain,
                 [&](size_t begin, size_t end) {
-                    RigExecCurveWeightFieldKernel<RrVec3f, RrVec3d>(
+                    RigExecCurveWeightFieldKernel<RrVec3f, RrVec3r>(
                         points.data, begin, end, worldToLocal, k,
                         [&](const RrVec3f &local) {
                             return bvh.QueryNearest(local, localCurve.data(),
@@ -236,7 +237,7 @@ RigExecCurveWeightField(RigExecWeightPointView points,
     const RigExecFalloffKernelParams k = _KernelParams(params);
     RigExecRunRanges(ranges, points.count, kRigExecFieldGrain,
                      [&](size_t begin, size_t end) {
-                         RigExecCurveWeightFieldKernel<RrVec3f, RrVec3d>(
+                         RigExecCurveWeightFieldKernel<RrVec3f, RrVec3r>(
                              points.data, begin, end, worldToLocal, k,
                              [&](const RrVec3f &local) {
                                  return RigExecCurveDistanceKernel(

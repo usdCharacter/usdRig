@@ -2,6 +2,7 @@
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecEvalCore/chain.h"
 #include "rigExecEvalCore/opSteps.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecOps/deform/derivedOps.h"
 #include "rigExecOps/deform/projectorOps.h"
 #include "rigExecStdTypes/stdTypes.h"
@@ -224,7 +225,7 @@ RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
         return lend(kept.cdata(), kept.size());
     }
     case Read::WorldToMesh:
-        return put(revision.binding.meshWorldInverse);
+        return put(RigExecToRr(revision.binding.meshWorldInverse));
     case Read::FrameBase:
     case Read::FrameFinal:
     case Read::FrameMask: {
@@ -242,7 +243,7 @@ RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
             return fail();
         const size_t k = size_t(lookup.part);
         if (!resolved(k))
-            return put(GfMatrix4d(1.0));
+            return put(RrMat4r(1));
         const size_t slot = size_t(slots[k]);
         return put(RigExecWorldFromRest(B.restFrames[slot].points,
                                         read == Read::FrameBase
@@ -250,13 +251,16 @@ RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
                                             : B.finalMatrix[slot]));
     }
     case Read::RayOrigin:
-        return put(scalar(Role::RayOrigin, GfVec3d(0.0, 0.0, 0.0)));
+        return put(
+            RigExecToRr(scalar(Role::RayOrigin, GfVec3d(0.0, 0.0, 0.0))));
     case Read::RayDirection:
-        return put(scalar(Role::RayDirection, GfVec3d(0.0, 0.0, 1.0)));
+        return put(
+            RigExecToRr(scalar(Role::RayDirection, GfVec3d(0.0, 0.0, 1.0))));
     case Read::RayUp:
-        return put(scalar(Role::RayUp, GfVec3d(0.0, 1.0, 0.0)));
+        return put(RigExecToRr(scalar(Role::RayUp, GfVec3d(0.0, 1.0, 0.0))));
     case Read::ShaderOffset:
-        return put(scalar(Role::ShaderOffset, GfMatrix4d(1.0)));
+        return put(RigExecConvertMat4<RrMat4d>(
+            scalar(Role::ShaderOffset, GfMatrix4d(1.0))));
     case Read::Reproject: {
         const VtValue v = leaf(leaves.decl.Role(Role::ProjectionMode));
         const uint8_t reproject =
@@ -280,9 +284,7 @@ RigExecBakedStoreDerived(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
     const auto &[c, d] = B.derivedIndex[output.object];
     Derived &derived = B.chains[size_t(c)].derived[size_t(d)];
     if (derived.matrixTarget) {
-        static_assert(sizeof(rigExecStd::Mat4d) == sizeof(GfMatrix4d),
-                      "a derived matrix copies as a GfMatrix4d");
-        std::memcpy(&derived.matrix, value, sizeof(GfMatrix4d));
+        std::memcpy(derived.matrix.data(), value, sizeof(RrMat4d));
         derived.haveMatrix = true;
         derived.haveResult = true;
         if (step) {

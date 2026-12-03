@@ -5,6 +5,7 @@
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/profiler.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedBuildContext.h"
 
 #include "pxr/base/work/dispatcher.h"
 #include "pxr/usd/usd/timeCode.h"

@@ -1,6 +1,7 @@
 // Witness that EvalCore's step kinds are the ordinals the baked program and
 // the wire schema already agree on: same numbers, same spellings.
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecBinary/format.h"
 #include "rigExecEvalCore/kinds.h"
 #include "rigExecEvalCore/step.h"
 #include <cstdint>

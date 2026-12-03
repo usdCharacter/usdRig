@@ -4,6 +4,7 @@
 #define RIGEXEC_MATH_RIBBON_KERNEL_H
 
 #include "matrixKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -42,7 +43,7 @@ RigExecApplyRibbonKernel(V *points, size_t count, const B *bindCoords,
         const D p = matrixDetail::Wide<D>(points[i]);
         const D a = maps[k].TransformAffine(p);
         const D b = maps[k + 1].TransformAffine(p);
-        points[i] = matrixDetail::Narrow<V>(a + (b - a) * double(t));
+        points[i] = matrixDetail::Narrow<V>(a + (b - a) * RigExecReal(t));
     }
     return true;
 }

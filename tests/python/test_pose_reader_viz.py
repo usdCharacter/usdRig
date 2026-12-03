@@ -37,8 +37,10 @@ from pxr import Gf, Plug, Sdf, Usd  # noqa: E402
 import gizmoFrames  # noqa: E402
 import poseReaderModel as viz  # noqa: E402
 import shapeEditorModel  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 _failures = []
+_EXTENT = 384.8
 
 
 def _Check(condition, message):
@@ -118,7 +120,9 @@ def TestRestFrames():
                 worst = max(worst, math.degrees(viz._AngleBetween(
                     shape.axis, reader.liveAxis)))
     print("    neutral cone vs live axis at rest, worst: %.2e deg" % worst)
-    _Check(worst < 1e-4, "every neutral cone points along the live driver "
+    _Check(math.radians(worst)
+           < rigexec_test_tol.Length(math.radians(1e-4), _EXTENT),
+           "every neutral cone points along the live driver "
            "at rest: worst %.2e deg" % worst)
     worst = 0.0
     for reader in translation:

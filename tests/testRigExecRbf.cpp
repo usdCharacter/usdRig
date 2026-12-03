@@ -30,6 +30,7 @@
 // through a library: rigExecMath links arch/tf/gf/vt and nothing else, and a
 // dependency added for a test is a dependency the shipped library carries.
 #include "rigExecMath/rbf.h"
+#include "rigExecTestTol.h"
 
 #include <algorithm>
 #include <cmath>
@@ -479,8 +480,10 @@ TestKernelsAndMetric()
 {
     // the reference implementation.
     CHECK(Agrees(RigExecRbfGaussian(0.0, 1.0), 1.0, 0.0));
-    CHECK(Agrees(RigExecRbfGaussian(1.0, 1.0), std::exp(-1.0), 0.0));
-    CHECK(Agrees(RigExecRbfGaussian(2.0, 4.0), std::exp(-0.25), 0.0));
+    CHECK(
+        Agrees(RigExecRbfGaussian(1.0, 1.0), std::exp(RigExecReal(-1.0)), 0.0));
+    CHECK(Agrees(RigExecRbfGaussian(2.0, 4.0), std::exp(RigExecReal(-0.25)),
+                 0.0));
     CHECK(Agrees(RigExecRbfLinear(0.0, 2.0), 1.0, 0.0));
     CHECK(Agrees(RigExecRbfLinear(1.0, 2.0), 0.5, 0.0));
     CHECK(Agrees(RigExecRbfLinear(3.0, 2.0), 0.0, 0.0));
@@ -491,7 +494,7 @@ TestKernelsAndMetric()
     // RigLogic's three other weight functions at the ratio; the two the
     // fixture pins keep their own enum values and arithmetic.
     CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Exponential, 1.0, 2.0),
-                 std::exp(-1.0), 0.0));
+                 std::exp(RigExecReal(-1.0)), 0.0));
     CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Cubic, 1.0, 2.0), 0.875,
                  0.0));
     CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Quintic, 1.0, 2.0),
@@ -507,12 +510,13 @@ TestKernelsAndMetric()
     for (double angle : {0.1, 0.7, 1.3, 2.9}) {
         const double width = 0.37;
         CHECK(RigExecRbfCombine(angle, width, 0.0, 0.0, true, false) ==
-              angle / width);
+              RigExecReal(angle) / RigExecReal(width));
     }
     // Right-angled triangle when both channels are on.
     {
         const double d = RigExecRbfCombine(0.6, 0.3, 0.008, 0.004, true, true);
-        CHECK(Agrees(d, std::sqrt(2.0 * 2.0 + 2.0 * 2.0), 1e-15));
+        CHECK(Agrees(d, std::sqrt(2.0 * 2.0 + 2.0 * 2.0),
+                     RigExecTestTol::Roundoff));
     }
     // No width and not sitting on the pose is infinite, and both kernels
     // take that to zero without a branch.
@@ -527,54 +531,57 @@ TestKernelsAndMetric()
 
     // Euler <-> quaternion round trip, and the unit-norm the whole metric
     // assumes.
-    for (const RrVec3d &euler :
-         {RrVec3d(0.3, -0.7, 1.1), RrVec3d(0.0, 0.0, 0.0),
-          RrVec3d(-2.5, 0.4, 0.9)}) {
-        const RrQuatd q = RigExecRbfQuaternionFromEuler(euler);
-        CHECK(Agrees(q.GetLength(), 1.0, 1e-14));
-        const RrVec3d back = RigExecRbfEulerFromQuaternion(q);
-        CHECK((back - euler).GetLength() < 1e-12);
+    for (const RrVec3r &euler :
+         {RrVec3r(0.3, -0.7, 1.1), RrVec3r(0.0, 0.0, 0.0),
+          RrVec3r(-2.5, 0.4, 0.9)}) {
+        const RrQuatr q = RigExecRbfQuaternionFromEuler(euler);
+        CHECK(Agrees(q.GetLength(), 1.0, RigExecTestTol::UnitNorm));
+        const RrVec3r back = RigExecRbfEulerFromQuaternion(q);
+        CHECK((back - euler).GetLength() < RigExecTestTol::Reconstruct);
         CHECK(Agrees(RigExecRbfAngleBetween(q, q), 0.0, 1e-7));
     }
 
     // Swing/twist: a pure twist about the axis has identity swing, and a
     // pure swing perpendicular to it has identity twist.
     {
-        const RrVec3d axis(0.0, 1.0, 0.0);
-        RrQuatd swing, twist;
+        const RrVec3r axis(0.0, 1.0, 0.0);
+        RrQuatr swing, twist;
         RigExecRbfSwingTwist(
-            RigExecRbfQuaternionFromEuler(RrVec3d(0.0, 1.1, 0.0)), axis, &swing,
+            RigExecRbfQuaternionFromEuler(RrVec3r(0.0, 1.1, 0.0)), axis, &swing,
             &twist);
-        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatd(1.0)), 0.0, 1e-7));
-        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatd(1.0)), 1.1, 1e-12));
+        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatr(1.0)), 0.0, 1e-7));
+        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatr(1.0)), 1.1,
+                     RigExecTestTol::Reconstruct));
         RigExecRbfSwingTwist(
-            RigExecRbfQuaternionFromEuler(RrVec3d(0.8, 0.0, 0.0)), axis, &swing,
+            RigExecRbfQuaternionFromEuler(RrVec3r(0.8, 0.0, 0.0)), axis, &swing,
             &twist);
-        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatd(1.0)), 0.0, 1e-7));
-        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatd(1.0)), 0.8, 1e-12));
+        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatr(1.0)), 0.0, 1e-7));
+        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatr(1.0)), 0.8,
+                     RigExecTestTol::Reconstruct));
     }
 
     // The angle takes the SHORT way round the double cover. Without the
     // |dot| a pose more than a half turn away measures as though it were
     // close, which is the whole point of the reference implementation.
     {
-        const RrQuatd a = RigExecRbfQuaternionFromEuler(RrVec3d(0.0, 0.0, 0.0));
-        const RrQuatd b = RigExecRbfQuaternionFromEuler(RrVec3d(0.0, 0.0, 3.0));
+        const RrQuatr a = RigExecRbfQuaternionFromEuler(RrVec3r(0.0, 0.0, 0.0));
+        const RrQuatr b = RigExecRbfQuaternionFromEuler(RrVec3r(0.0, 0.0, 3.0));
         const double direct = RigExecRbfAngleBetween(a, b);
-        const RrQuatd negated = RrQuatd(-b.GetReal(), -b.GetImaginary());
-        CHECK(Agrees(RigExecRbfAngleBetween(a, negated), direct, 1e-12));
+        const RrQuatr negated = RrQuatr(-b.GetReal(), -b.GetImaginary());
+        CHECK(Agrees(RigExecRbfAngleBetween(a, negated), direct,
+                     RigExecTestTol::Reconstruct));
         CHECK(direct <= 3.141592653589794);
     }
 
     // Gauss-Jordan against a known inverse, and a singular matrix refused
     // rather than returned as garbage.
     {
-        std::vector<std::vector<double>> inverse;
+        std::vector<std::vector<RigExecReal>> inverse;
         CHECK(RigExecRbfInvert({{4.0, 7.0}, {2.0, 6.0}}, &inverse));
-        CHECK(Agrees(inverse[0][0], 0.6, 1e-15));
-        CHECK(Agrees(inverse[0][1], -0.7, 1e-15));
-        CHECK(Agrees(inverse[1][0], -0.2, 1e-15));
-        CHECK(Agrees(inverse[1][1], 0.4, 1e-15));
+        CHECK(Agrees(inverse[0][0], 0.6, RigExecTestTol::Roundoff));
+        CHECK(Agrees(inverse[0][1], -0.7, RigExecTestTol::Roundoff));
+        CHECK(Agrees(inverse[1][0], -0.2, RigExecTestTol::Roundoff));
+        CHECK(Agrees(inverse[1][1], 0.4, RigExecTestTol::Roundoff));
         CHECK(!RigExecRbfInvert({{1.0, 2.0}, {2.0, 4.0}}, &inverse));
     }
 }
@@ -621,13 +628,13 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
         // Always evaluate the UNCLAMPED weights first: the fixture's
         // `weights` column is the solver's own answer, and the clamp is a
         // separate step applied on top of it.
-        solver.Evaluate(rotations[i], translation, &found, true);
+        solver.EvaluateScratch(rotations[i], translation, &found, true);
         std::ostringstream what;
         what << label << " sample " << i;
         CompareRow(found, expected[i], what.str(), worst, &reported, tolerance);
 
         for (double value : found) {
-            if (value < -1.0e-9) {
+            if (value < -RigExecTestTol::Solve) {
                 ++(*negativeSeen);
             }
         }
@@ -657,7 +664,7 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
         }
 
         if (!clamped.empty() && i < clamped.size()) {
-            solver.Evaluate(rotations[i], translation, &found, false);
+            solver.EvaluateScratch(rotations[i], translation, &found, false);
             std::ostringstream clampWhat;
             clampWhat << label << " clamped sample " << i;
             CompareRow(found, clamped[i], clampWhat.str(), worst, &reported,
@@ -690,7 +697,8 @@ TestCases(const Json &fixture, Worst *worst, int *refusedSeen,
         desc.kernel = KernelFrom(record.Text("kernel"));
         desc.radius = record.Number("radius_in");
         desc.translationRadius = record.Number("translation_radius_in");
-        desc.falloffs = Doubles(record.At("falloffs"));
+        const std::vector<double> falloffs = Doubles(record.At("falloffs"));
+        desc.falloffs.assign(falloffs.begin(), falloffs.end());
         desc.poseTypes = PoseTypes(record.At("pose_types"));
         const std::vector<double> axis = Doubles(record.At("twist_axis"));
         if (axis.size() == 3) {
@@ -710,7 +718,8 @@ TestCases(const Json &fixture, Worst *worst, int *refusedSeen,
         // failure than 60 disagreeing samples.
         int reported = 0;
         const std::string label = name.empty() ? "case" : name;
-        if (!Agrees(solver.GetRadius(), record.Number("radius"), 1e-12)) {
+        if (!Agrees(solver.GetRadius(), record.Number("radius"),
+                    RigExecTestTol::Reconstruct)) {
             ++failures;
             std::printf("FAIL %s radius: got %.17g, oracle %.17g\n"
                         "     (%s)\n",
@@ -718,7 +727,8 @@ TestCases(const Json &fixture, Worst *worst, int *refusedSeen,
                         record.Number("radius"), record.Text("why").c_str());
         }
         CHECK(Agrees(solver.GetTranslationRadius(),
-                     record.Number("translation_radius"), 1e-12));
+                     record.Number("translation_radius"),
+                     RigExecTestTol::Reconstruct));
         CompareRow(solver.GetRadii(), Doubles(record.At("radii")),
                    label + " radii", worst, &reported);
         CompareRow(solver.GetTranslationRadii(),
@@ -804,10 +814,12 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
         const JsonPtr &fit = record.At("fit");
         int reported = 0;
         if (fit) {
-            if (!Agrees(report.width, fit->Number("width"), 1e-12) ||
+            if (!Agrees(report.width, fit->Number("width"),
+                        RigExecTestTol::Reconstruct) ||
                 report.perPose != fit->Bool("per_pose") ||
                 !Agrees(report.translationWidth,
-                        fit->Number("translation_width"), 1e-12)) {
+                        fit->Number("translation_width"),
+                        RigExecTestTol::Reconstruct)) {
                 ++failures;
                 std::printf("FAIL %s fit: width %.17g/%.17g, translation "
                             "%.17g/%.17g, per-pose %d/%d\n",
@@ -817,8 +829,10 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
                             static_cast<int>(report.perPose),
                             static_cast<int>(fit->Bool("per_pose")));
             }
-            CHECK(Agrees(report.coverage, fit->Number("coverage"), 1e-9));
-            CHECK(Agrees(report.overshoot, fit->Number("overshoot"), 1e-9));
+            CHECK(Agrees(report.coverage, fit->Number("coverage"),
+                         RigExecTestTol::Solve));
+            CHECK(Agrees(report.overshoot, fit->Number("overshoot"),
+                         RigExecTestTol::Solve));
         }
         if (report.perPose) {
             ++(*perPose);
@@ -832,9 +846,11 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
         CompareRow(solver.GetTranslationRadii(),
                    Doubles(record.At("translation_radii")),
                    name + " translation radii", worst, &reported);
-        CHECK(Agrees(solver.GetRadius(), record.Number("radius"), 1e-12));
+        CHECK(Agrees(solver.GetRadius(), record.Number("radius"),
+                     RigExecTestTol::Reconstruct));
         CHECK(Agrees(solver.GetTranslationRadius(),
-                     record.Number("translation_radius"), 1e-12));
+                     record.Number("translation_radius"),
+                     RigExecTestTol::Reconstruct));
         CHECK(solver.GetEnableRotation() ==
               record.Bool("enable_rotation", true));
         CHECK(solver.GetEnableTranslation() ==

@@ -3,6 +3,7 @@
 #define RIGEXEC_API_FRAME_READER_H
 
 #include "rigExec/api/gfMath.h"
+#include "rigExec/api/ticks.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec3f.h"
@@ -245,7 +246,7 @@ public:
     virtual ~RigExecFrameReader() = default;
 
     virtual bool IsValid() const = 0;
-    virtual UsdTimeCode GetTime() const = 0;
+    virtual RigExecTicks GetTicks() const = 0;
     virtual size_t GetDiagnosticCount() const = 0;
     virtual const std::string &GetDiagnostic(size_t index) const = 0;
     virtual RigExecFrameCounters GetCounters() const = 0;
@@ -352,7 +353,7 @@ using RigExecSharedFrame = std::shared_ptr<const RigExecFrameReader>;
 class RigExecRetimedFrameReader final : public RigExecFrameReader {
 public:
     /// \p frame must not be null.
-    RigExecRetimedFrameReader(RigExecSharedFrame frame, UsdTimeCode time)
+    RigExecRetimedFrameReader(RigExecSharedFrame frame, RigExecTicks time)
         : _frame(std::move(frame)), _time(time)
     {
     }
@@ -361,7 +362,7 @@ public:
     {
         return _frame->IsValid();
     }
-    UsdTimeCode GetTime() const override
+    RigExecTicks GetTicks() const override
     {
         return _time;
     }
@@ -459,14 +460,14 @@ public:
 
 private:
     RigExecSharedFrame _frame;
-    UsdTimeCode _time;
+    RigExecTicks _time;
 };
 
 /// \p frame as read at \p time; \p frame itself when its time already is.
 inline RigExecSharedFrame
-RigExecFrameAtTime(RigExecSharedFrame frame, UsdTimeCode time)
+RigExecFrameAtTime(RigExecSharedFrame frame, RigExecTicks time)
 {
-    if (!frame || frame->GetTime() == time)
+    if (!frame || frame->GetTicks() == time)
         return frame;
     return std::make_shared<RigExecRetimedFrameReader>(std::move(frame), time);
 }

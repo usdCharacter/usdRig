@@ -18,8 +18,9 @@ using RigExecWireVec2f = std::array<float, 2>;
 using RigExecWireVec3i = std::array<int32_t, 3>;
 /// Row-major, m[r][c] at [r * 4 + c].
 using RigExecWireMatrix4d = std::array<double, 16>;
+using RigExecWireAffine34f = std::array<float, 12>;
 /// Point-frame landmarks: the origin, then the X, Y and Z tips.
-using RigExecWireLandmarks = std::array<RigExecWireVec3d, 4>;
+using RigExecWireLandmarks = std::array<RigExecWireVec3f, 4>;
 using RigExecWireIntPair = std::pair<int32_t, int32_t>;
 using RigExecWireUIntPair = std::pair<uint32_t, uint32_t>;
 using RigExecWireBool3 = std::array<bool, 3>;
@@ -62,17 +63,17 @@ struct RigExecWireAncestorRead {
 
 struct RigExecWireConstraintSource {
     RigExecWireFrame frame;
-    double normalizedWeight = 1;
-    RigExecWireVec3d translationOffset{};
-    RigExecWireVec3d rotationOffsetDegrees{};
+    float normalizedWeight = 1;
+    RigExecWireVec3f translationOffset{};
+    RigExecWireVec3f rotationOffsetDegrees{};
 };
 
 struct RigExecWireSplineIkParams {
-    double preserveVolume = 1;
-    double midFollowWeight = 0.5;
-    double roll = 0;
-    double twist = 0;
-    double minLengthRatio = 0;
+    float preserveVolume = 1;
+    float midFollowWeight = 0.5f;
+    float roll = 0;
+    float twist = 0;
+    float minLengthRatio = 0;
     bool aimRootTangent = false;
 };
 

@@ -12,7 +12,9 @@
 #define RIGEXEC_MATH_SPACE_MATCH_KERNEL_H
 
 #include "ikFkMatchKernel.h"
+#include "rigExecMath/real.h"
 #include "switchMathKernel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +32,7 @@ constexpr size_t RigExecSpaceMatchStride = 6;
 /// singular; true otherwise, with the closest channels a few passes reach.
 template <class Run>
 bool
-RigExecSpaceMatchSolve(const double target[16], double active,
+RigExecSpaceMatchSolve(const RigExecReal target[16], RigExecReal active,
                        RigExecIkFkMatchChannels *ch, Run &&run)
 {
     namespace k = ikFkMatchKernel;
@@ -38,13 +40,13 @@ RigExecSpaceMatchSolve(const double target[16], double active,
     // Without masks or filters P does not depend on A, and the second pass
     // only confirms the first.
     constexpr int kPasses = 4;
-    constexpr double kSettled = 1e-9;
+    constexpr RigExecReal kSettled = kRigExecSpaceMatchSettled;
     for (int pass = 0; pass < kPasses; ++pass) {
         const k::M4 avars = k::Compose(*ch);
-        double posed[16];
+        RigExecReal posed[16];
         if (!run(avars.data(), active, posed))
             return false;
-        double error = 0.0;
+        RigExecReal error = 0.0;
         for (int i = 0; i < 16; ++i) {
             error = std::max(error, std::abs(posed[i] - target[i]));
         }
@@ -64,16 +66,16 @@ RigExecSpaceMatchSolve(const double target[16], double active,
 /// The current space's row is the current channels, give or take a solve.
 template <class Run>
 bool
-RigExecSpaceMatchSolveAll(const double target[16],
+RigExecSpaceMatchSolveAll(const RigExecReal target[16],
                           const RigExecIkFkMatchChannels &current,
-                          size_t spaces, Run &&run, double *out)
+                          size_t spaces, Run &&run, RigExecReal *out)
 {
     for (size_t space = 0; space < spaces; ++space) {
         RigExecIkFkMatchChannels ch = current;
-        if (!RigExecSpaceMatchSolve(target, double(space), &ch, run)) {
+        if (!RigExecSpaceMatchSolve(target, RigExecReal(space), &ch, run)) {
             return false;
         }
-        double *row = out + space * RigExecSpaceMatchStride;
+        RigExecReal *row = out + space * RigExecSpaceMatchStride;
         for (int k = 0; k < 3; ++k) {
             row[k] = ch.t[k];
             row[3 + k] = ch.r[k];
@@ -104,7 +106,7 @@ inline constexpr char kRigExecSpaceMatchNotFinite[] =
 template <class Mat3, class Vec3, class Mat4, class Compose>
 RigExecSpaceMatchOutcome
 RigExecSpaceMatchT(const Mat4 &target, const RigExecIkFkMatchChannels &current,
-                   size_t spaces, Compose &&compose, double *out)
+                   size_t spaces, Compose &&compose, RigExecReal *out)
 {
     if (!spaces)
         return RigExecSpaceMatchOutcome::Unsolved;
@@ -114,7 +116,8 @@ RigExecSpaceMatchT(const Mat4 &target, const RigExecIkFkMatchChannels &current,
         return RigExecSpaceMatchOutcome::NotFinite;
     }
     bool refused = false;
-    const auto run = [&](const double *avars, double active, double *posed) {
+    const auto run = [&](const RigExecReal *avars, RigExecReal active,
+                         RigExecReal *posed) {
         Mat4 composed, matrix;
         if (!compose(avars, active, &composed))
             return false;

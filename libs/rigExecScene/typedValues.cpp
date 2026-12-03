@@ -76,8 +76,8 @@ RigExecTypedValueStore::PublishSource(RigExecValueId id, const VtValue &value,
         return Publish(id, value.UncheckedGet<TfToken>(), blocked,
                        authoritative, 1, error);
     if (value.IsHolding<RigExecPointFrame>())
-        return Publish(id, value.UncheckedGet<RigExecPointFrame>(), blocked,
-                       authoritative, 1, error);
+        return Publish(id, RigExecToRr(value.UncheckedGet<RigExecPointFrame>()),
+                       blocked, authoritative, 1, error);
     return Publish(id, value, blocked, authoritative,
                    value.IsArrayValued() ? value.GetArraySize() : 1, error);
 }

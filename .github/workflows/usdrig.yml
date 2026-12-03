@@ -24,6 +24,10 @@ env:
   # *_serial/_parallel, ...; see cmake/TestLabels.cmake). Pushes to main,
   # manual runs and the nightly schedule run every test.
   RIGEXEC_CTEST_SCOPE: ${{ github.event_name == 'pull_request' && '-LE variant' || '' }}
+# The ccache jobs below compile through precompiled headers. Without these
+# sloppiness flags ccache counts every such compile as uncacheable ("could
+# not use precompiled header") and the restored cache is never hit.
+  CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
 
 jobs:
   hidden-locks:
@@ -544,8 +548,17 @@ jobs:
             -DRIGEXEC_BUILD_PYTHON=OFF \
             -DRIGEXEC_BUILD_USDNOODLES=OFF
 
+      # The restored cache carries earlier runs' counters; start from zero so
+      # the statistics below describe this build alone.
+      - name: Zero ccache statistics
+        run: ccache --zero-stats
+
       - name: Build
         run: ninja -C build -j"$(nproc)"
+
+      - name: ccache statistics
+        if: always()
+        run: ccache --show-stats --verbose
 
       - name: rigExecPose smoke
         run: |

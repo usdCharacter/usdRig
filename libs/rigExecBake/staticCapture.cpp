@@ -4,6 +4,7 @@
 #include "rigExecBake/pathTable.h"
 #include "rigExec/api/assetTransform.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec2f.h"
@@ -47,12 +48,20 @@ _ToVec3d(const GfVec3d &v)
     return RigExecWireVec3d{v[0], v[1], v[2]};
 }
 
+template <class V>
+RigExecWireVec3f
+_ToWireVec3f(const V &v)
+{
+    return RigExecWireVec3f{float(v[0]), float(v[1]), float(v[2])};
+}
+
 RigExecWireFrame
 _ToFrame(const RigExecPointFrame &f)
 {
     RigExecWireFrame out;
+    const std::array<GfVec3d, 4> axes = RigExecLandmarksToAxesT(f.points);
     for (size_t i = 0; i < 4; ++i) {
-        out.points[i] = _ToVec3d(f.points[i]);
+        out.points[i] = _ToWireVec3f(axes[i]);
     }
     out.flags = f.flags;
     return out;
@@ -685,19 +694,19 @@ RigExecBakeCaptureStatics(
         const RigExecBakedProgramImpl::ConstraintArrays &arrays =
             program.constraintArrays[k];
         fb::RigExecWireConstraintArrays &out = pose.constraintArrays[k];
-        out.weights = arrays.weights;
+        RigExecAssignElements(&out.weights, arrays.weights);
         out.translationOffsets.clear();
         out.translationOffsets.reserve(arrays.translationOffsets.size());
-        for (const GfVec3d &v : arrays.translationOffsets) {
-            out.translationOffsets.push_back(_ToVec3d(v));
+        for (const RrVec3r &v : arrays.translationOffsets) {
+            out.translationOffsets.push_back(_ToWireVec3f(v));
         }
         out.rotationOffsets.clear();
         out.rotationOffsets.reserve(arrays.rotationOffsets.size());
-        for (const GfVec3d &v : arrays.rotationOffsets) {
-            out.rotationOffsets.push_back(_ToVec3d(v));
+        for (const RrVec3r &v : arrays.rotationOffsets) {
+            out.rotationOffsets.push_back(_ToWireVec3f(v));
         }
         out.ok = arrays.ok;
-        out.poleWeights = arrays.poleWeights;
+        RigExecAssignElements(&out.poleWeights, arrays.poleWeights);
         out.poleOk = arrays.poleOk;
         out.diagnostics = arrays.diagnostics;
         out.poleDiagnostics = arrays.poleDiagnostics;

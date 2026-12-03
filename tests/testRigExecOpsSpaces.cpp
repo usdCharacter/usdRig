@@ -8,6 +8,7 @@
 #include "rigExec/api/rigDesc.h"
 #include "rigExecMath/affineFrameKernel.h"
 #include "rigExecMath/providerMatrixKernel.h"
+#include "rigExecMath/real.h"
 #include "rigExecOps/space/providerOps.h"
 #include "rigExecOps/space/spaceOps.h"
 #include "rigExecRigTypes/rigTypes.h"
@@ -24,10 +25,10 @@
 using namespace rigExec;
 using namespace rigExecOps;
 using rigExecRig::PointFrame;
-using rigExecStd::Mat3d;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat3r;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
+using rigExecStd::Vec3r;
 
 namespace {
 int failures = 0;
@@ -93,10 +94,10 @@ struct Harness {
     }
 };
 
-Mat4d
-Translate(double x, double y, double z)
+Mat4r
+Translate(RigExecReal x, RigExecReal y, RigExecReal z)
 {
-    Mat4d m;
+    Mat4r m;
     m.SetIdentity();
     m._mtx[3][0] = x;
     m._mtx[3][1] = y;
@@ -105,17 +106,16 @@ Translate(double x, double y, double z)
 }
 
 PointFrame
-Moved(double x, double y, double z, uint32_t flags = 1)
+Moved(RigExecReal x, RigExecReal y, RigExecReal z, uint32_t flags = 1)
 {
     PointFrame frame;
-    for (auto &point : frame.points)
-        point = Vec3d(point[0] + x, point[1] + y, point[2] + z);
+    frame.points[0] = Vec3r(x, y, z);
     frame.flags = flags;
     return frame;
 }
 
 bool
-SameMatrix(const Mat4d &a, const Mat4d &b)
+SameMatrix(const Mat4r &a, const Mat4r &b)
 {
     return SameBits(a, b);
 }
@@ -136,19 +136,19 @@ TestProviderMatrix()
                    &ProviderMatrixBase()},
                   {&ProviderMatrixOut()});
         CHECK(h.Run({&rest, &posed, &base}));
-        CHECK(SameMatrix(h.Out<Mat4d>(0), Translate(1, 0, 0)));
+        CHECK(SameMatrix(h.Out<Mat4r>(0), Translate(1, 0, 0)));
         CHECK(h.Run({&rest, &invalid, &base}));
-        CHECK(SameMatrix(h.Out<Mat4d>(0), Translate(0, 0, 0)));
+        CHECK(SameMatrix(h.Out<Mat4r>(0), Translate(0, 0, 0)));
         // An unusable rest falls back to rest -> base, a joint then to
         // base -> final.
         CHECK(h.Run({&unusableRest, &posed, &base}));
-        CHECK(SameMatrix(h.Out<Mat4d>(0),
+        CHECK(SameMatrix(h.Out<Mat4r>(0),
                          joint ? Translate(1, 0, 0) : Translate(0, 2, 0)));
-        using F = RigExecProviderFrameT<Vec3d>;
-        const Mat4d kernel = RigExecProviderFinalMatrixT<Mat3d, Vec3d, Mat4d>(
+        using F = RigExecProviderFrameT<Vec3r>;
+        const Mat4r kernel = RigExecProviderFinalMatrixT<Mat3r, Vec3r, Mat4r>(
             F{unusableRest.points, true, true}, F{posed.points, true, false},
             F{base.points, true, false}, joint);
-        CHECK(SameMatrix(h.Out<Mat4d>(0), kernel));
+        CHECK(SameMatrix(h.Out<Mat4r>(0), kernel));
     }
     ProviderMatrixPayload basePayload;
     basePayload.posed = false;
@@ -156,9 +156,9 @@ TestProviderMatrix()
               {&ProviderMatrixRest(), &ProviderMatrixBase()},
               {&ProviderMatrixOut()});
     CHECK(h.Run({&rest, &base}));
-    CHECK(SameMatrix(h.Out<Mat4d>(0), Translate(0, 2, 0)));
+    CHECK(SameMatrix(h.Out<Mat4r>(0), Translate(0, 2, 0)));
     CHECK(h.Run({&unusableRest, &base}));
-    CHECK(SameMatrix(h.Out<Mat4d>(0), Translate(0, 0, 0)));
+    CHECK(SameMatrix(h.Out<Mat4r>(0), Translate(0, 0, 0)));
     const ProviderMatrixPayload posedPayload;
     Harness missing(ProviderMatrix(), &posedPayload,
                     {&ProviderMatrixRest(), &ProviderMatrixBase()},
@@ -183,7 +183,7 @@ TestFrameMatrix()
         const RigExecArray<uint8_t> present(bits, 2);
         CHECK(h.Run({&rest, &frame, &present}));
         CHECK(h.Out<uint8_t>(1) == (position == 1));
-        CHECK(SameMatrix(h.Out<Mat4d>(0), position == 1 ? Translate(0, 0, 3)
+        CHECK(SameMatrix(h.Out<Mat4r>(0), position == 1 ? Translate(0, 0, 3)
                                                         : Translate(0, 0, 0)));
     }
     FrameMatrixPayload constraint;
@@ -225,8 +225,8 @@ TestProviderRefresh()
                      current = Moved(2, 0, 0);
     const PointFrame carries[] = {Moved(5, 0, 0), Moved(0, 5, 0)};
     const RigExecArray<PointFrame> carry(carries, 2);
-    const Mat4d parents[] = {Translate(0, 0, 0)};
-    const RigExecArray<Mat4d> blocking(parents, 1);
+    const Mat4r parents[] = {Translate(0, 0, 0)};
+    const RigExecArray<Mat4r> blocking(parents, 1);
     const uint8_t no[] = {0}, yes[] = {0, 1};
     const RigExecArray<uint8_t> none(no, 1), constrained(yes, 2);
     CHECK(h.Run(
@@ -239,8 +239,8 @@ TestProviderRefresh()
     CHECK(carried.Size() == 2 && carried[1].points[0][0] == 2 &&
           carried[1].points[0][1] == 5);
     // A parent space off identity holds its descendant in place.
-    const Mat4d moved[] = {Translate(0, 0, 1)};
-    const RigExecArray<Mat4d> held(moved, 1);
+    const Mat4r moved[] = {Translate(0, 0, 1)};
+    const RigExecArray<Mat4r> held(moved, 1);
     CHECK(h.Run(
         {&before, &before, &raw, &current, &none, &carry, &carry, &held}));
     const auto kept = h.Out<RigExecArray<PointFrame>>(3);
@@ -257,7 +257,7 @@ TestProviderRefresh()
     CHECK(SameBits(h.Out<PointFrame>(0), raw));
     CHECK(SameBits(h.Out<PointFrame>(1), before));
     PointFrame nonFinite = current;
-    nonFinite.points[0][0] = std::numeric_limits<double>::quiet_NaN();
+    nonFinite.points[0][0] = std::numeric_limits<RigExecReal>::quiet_NaN();
     CHECK(!h.Run({&before, &before, &raw, &nonFinite, &none, &carry, &carry,
                   &blocking}));
     CHECK(h.error.find("ProviderRefresh") != std::string::npos);
@@ -269,7 +269,8 @@ TestProviderRefresh()
                &blocking},
               ProviderRefreshFinalOut(), 3,
               [&](int frame) {
-                  moving = Moved(2.0 + 0.25 * frame, 0, 0);
+                  moving =
+                      Moved(RigExecReal(2.0) + RigExecReal(0.25) * frame, 0, 0);
                   return &moving;
               },
               &steadyError) == 0);
@@ -292,11 +293,11 @@ TestProviderArithmetic()
     const std::vector<const RigExecPortHandle *> outs = {
         &ProviderArithmeticMatrix(), &ProviderArithmeticFrame(),
         &ProviderArithmeticAuthoritativeOut()};
-    const RigExecArray<Mat4d> noMatrices;
+    const RigExecArray<Mat4r> noMatrices;
     const RigExecArray<uint8_t> noFlags;
     const RigExecArray<PointFrame> noFrames;
-    const RigExecArray<double> noScalars;
-    const RigExecArray<Vec3d> noVectors;
+    const RigExecArray<RigExecReal> noScalars;
+    const RigExecArray<Vec3r> noVectors;
     const RigExecArray<int32_t> noOrders;
     ProviderArithmeticPayload payload;
 
@@ -304,11 +305,11 @@ TestProviderArithmetic()
     payload.kind = K::AvarMatrix;
     payload.slots = {-1, 0, 1, 2};
     Harness avars(ProviderArithmetic(), &payload, ins, outs);
-    const double xyz[] = {1, 2, 3};
-    const RigExecArray<double> translate(xyz, 3);
+    const RigExecReal xyz[] = {1, 2, 3};
+    const RigExecArray<RigExecReal> translate(xyz, 3);
     CHECK(avars.Run({&noMatrices, &noFlags, &noFrames, &translate, &noVectors,
                      &noOrders, &noFlags}));
-    CHECK(SameMatrix(avars.Out<Mat4d>(0), Translate(1, 2, 3)));
+    CHECK(SameMatrix(avars.Out<Mat4r>(0), Translate(1, 2, 3)));
     CHECK(avars.Out<uint8_t>(2) == 0);
     CHECK(ProviderPackOrder("XYZ") != 0 && ProviderPackOrder("xy") == 0);
 
@@ -317,23 +318,23 @@ TestProviderArithmetic()
     payload.kind = K::SpaceExpression;
     payload.slots = {0, 1, -1};
     Harness space(ProviderArithmetic(), &payload, ins, outs);
-    const Mat4d pair[] = {Translate(1, 0, 0), Translate(0, 2, 0)};
-    const RigExecArray<Mat4d> matrices(pair, 2);
+    const Mat4r pair[] = {Translate(1, 0, 0), Translate(0, 2, 0)};
+    const RigExecArray<Mat4r> matrices(pair, 2);
     const uint8_t authoredFlags[] = {1, 0}, connectedFlags[] = {0, 0};
     const RigExecArray<uint8_t> authored(authoredFlags, 2),
         connected(connectedFlags, 2);
     CHECK(space.Run({&matrices, &authored, &noFrames, &noScalars, &noVectors,
                      &noOrders, &noFlags}));
-    CHECK(SameMatrix(space.Out<Mat4d>(0), pair[0]));
+    CHECK(SameMatrix(space.Out<Mat4r>(0), pair[0]));
     CHECK(space.Out<uint8_t>(2) == 1);
     CHECK(space.Run({&matrices, &connected, &noFrames, &noScalars, &noVectors,
                      &noOrders, &noFlags}));
-    CHECK(SameMatrix(space.Out<Mat4d>(0), pair[1]));
+    CHECK(SameMatrix(space.Out<Mat4r>(0), pair[1]));
     payload.slots = {0, -1, -1};
     Harness authoredOnly(ProviderArithmetic(), &payload, ins, outs);
     CHECK(authoredOnly.Run({&matrices, &connected, &noFrames, &noScalars,
                             &noVectors, &noOrders, &noFlags}));
-    CHECK(SameMatrix(authoredOnly.Out<Mat4d>(0), pair[0]));
+    CHECK(SameMatrix(authoredOnly.Out<Mat4r>(0), pair[0]));
     CHECK(authoredOnly.Out<uint8_t>(2) == 0);
 
     payload.kind = K::MatrixToFrame;
@@ -353,7 +354,7 @@ TestProviderArithmetic()
     const RigExecArray<uint8_t> resets(resetFlags, 1);
     CHECK(relative.Run({&matrices, &noFlags, &noFrames, &noScalars, &noVectors,
                         &noOrders, &resets}));
-    CHECK(SameMatrix(relative.Out<Mat4d>(0), pair[0]));
+    CHECK(SameMatrix(relative.Out<Mat4r>(0), pair[0]));
 
     // An input absent this frame: a connection falls back to the authored
     // space, and a missing source is named as the unavailable input.
@@ -367,7 +368,7 @@ TestProviderArithmetic()
     const RigExecArray<uint8_t> absentConnection(connectionAbsent, 3);
     CHECK(fallback.Run({&matrices, &connected, &noFrames, &noScalars,
                         &noVectors, &noOrders, &noFlags, &absentConnection}));
-    CHECK(SameMatrix(fallback.Out<Mat4d>(0), pair[0]));
+    CHECK(SameMatrix(fallback.Out<Mat4r>(0), pair[0]));
     CHECK(fallback.Out<uint8_t>(2) == 0);
     CHECK(fallback.Out<int32_t>(3) == -1);
     payload.kind = K::MatrixToFrame;
@@ -407,11 +408,11 @@ TestAffineFrame()
         &AffineFrameIntItems(),    &AffineFrameDoubleItems(),
         &AffineFrameMatrixItems(), &AffineFrameItemSpans(),
         &AffineFrameFrames()};
-    const RigExecArray<Mat4d> noMatrices;
-    const RigExecArray<double> noDoubles;
+    const RigExecArray<Mat4r> noMatrices;
+    const RigExecArray<RigExecReal> noDoubles;
     const RigExecArray<uint8_t> noBools;
     const RigExecArray<int32_t> noInts;
-    const RigExecArray<Vec3d> noVectors;
+    const RigExecArray<Vec3r> noVectors;
     const RigExecArray<rigExecStd::Vec3i> noIntVectors;
 
     // Copy frame: the source relation, everything else at its default.
@@ -424,18 +425,18 @@ TestAffineFrame()
     CHECK(copy.Run({&noMatrices, &noDoubles, &noBools, &noInts, &noVectors,
                     &noIntVectors, &noInts, &noDoubles, &noMatrices, &noInts,
                     &frames}));
-    CHECK(SameMatrix(copy.Out<Mat4d>(0), Translate(1, 2, 3)));
+    CHECK(SameMatrix(copy.Out<Mat4r>(0), Translate(1, 2, 3)));
     // Preserving the location keeps the incoming translation.
     payload.slots = {0, 0, 0};
     Harness keep(AffineFrame(), &payload, ins, {&AffineFrameOut()});
-    const Mat4d incomings[] = {Translate(9, 8, 7)};
-    const RigExecArray<Mat4d> incoming(incomings, 1);
+    const Mat4r incomings[] = {Translate(9, 8, 7)};
+    const RigExecArray<Mat4r> incoming(incomings, 1);
     const uint8_t preserve[] = {1};
     const RigExecArray<uint8_t> preserveLocation(preserve, 1);
     CHECK(keep.Run({&incoming, &noDoubles, &preserveLocation, &noInts,
                     &noVectors, &noIntVectors, &noInts, &noDoubles, &noMatrices,
                     &noInts, &frames}));
-    CHECK(SameMatrix(keep.Out<Mat4d>(0), Translate(9, 8, 7)));
+    CHECK(SameMatrix(keep.Out<Mat4r>(0), Translate(9, 8, 7)));
 
     // An Armature blend whose target arrays disagree fails the evaluation.
     const auto &constraint = rigExec::RigExecAffineFrameTypes[5];
@@ -447,8 +448,8 @@ TestAffineFrame()
     payload.texts = {"ARMATURE_BLEND"};
     Harness armature(AffineFrame(), &payload, ins, {&AffineFrameOut()});
     CHECK(armature.evaluator);
-    const double weights[] = {1};
-    const RigExecArray<double> weightItems(weights, 1);
+    const RigExecReal weights[] = {1};
+    const RigExecArray<RigExecReal> weightItems(weights, 1);
     const int32_t span[] = {0, 1};
     const RigExecArray<int32_t> spans(span, 2);
     CHECK(!armature.Run({&noMatrices, &noDoubles, &noBools, &noInts, &noVectors,

@@ -51,7 +51,7 @@ RecordMovers(const rigExec::RigExecBakedProgramImpl &B,
 /// What the fold takes from \p records: the first valid one.
 inline bool
 FirstValidRecord(const rigExec::RigExecBakedProgramImpl &B,
-                 const std::vector<int> &records, GfMatrix4d *matrix)
+                 const std::vector<int> &records, rigExec::RrMat4r *matrix)
 {
     for (const int record : records) {
         if (record >= 0 && size_t(record) < B.frameMatrixValid.size() &&
@@ -97,78 +97,86 @@ CheckFrameRecords(int *failures, const std::string &where,
            "one frameMatrix per record");
     expect(where, B.frameMatrixValid.size() == B.frameRecords.size(),
            "one frameMatrixValid per record");
-    const auto check = [&](const std::string &at, int slot,
-                           const rigExec::RigExecBakedProgramImpl::GeomRevision
-                               &r,
-                           const std::vector<int> &records) {
-        expect(at, slot >= 0 && size_t(slot) < B.paths.size(),
-               "valid provider slot");
-        for (const int id : records) {
-            const bool validId = id >= 0 && size_t(id) < B.frameRecords.size();
-            expect(at, validId, "record index is in range");
-            if (!validId)
-                continue;
-            if (size_t(id) >= B.frameMatrixValid.size() ||
-                size_t(id) >= B.frameMatrix.size())
-                continue;
-            const auto &record = B.frameRecords[size_t(id)];
-            expect(at, record.slot == slot,
-                   "record belongs to the requested provider");
-            expect(at, record.version < B.fin.size(),
-                   "record names a typed final-frame version");
-            size_t producers = 0;
-            for (const auto &step : B.steps) {
-                const rigExec::RigExecBakedStepIdentity identity =
-                    rigExec::RigExecBakedIdentityOf(B, step);
-                if (identity.kind !=
-                        rigExec::RigExecBakedOpOriginKind::FrameMatrix ||
-                    identity.object != id)
+    const auto check =
+        [&](const std::string &at, int slot,
+            const rigExec::RigExecBakedProgramImpl::GeomRevision &r,
+            const std::vector<int> &records) {
+            expect(at, slot >= 0 && size_t(slot) < B.paths.size(),
+                   "valid provider slot");
+            for (const int id : records) {
+                const bool validId =
+                    id >= 0 && size_t(id) < B.frameRecords.size();
+                expect(at, validId, "record index is in range");
+                if (!validId)
                     continue;
-                ++producers;
-                bool readsVersion = false;
-                for (const auto &range : step.reads)
-                    readsVersion =
-                        readsVersion ||
-                        (range.domain ==
-                             rigExec::RigExecBakedSlotDomain::PoseFin &&
-                         record.version >= range.begin &&
-                         record.version < range.end);
-                expect(at, readsVersion,
-                       "checkpoint producer reads the exact frame version");
-            }
-            expect(at, producers == 1,
-                   "checkpoint has exactly one declared producer");
-            if (literalFacts) {
-                const auto fact = literalFacts->find(id);
-                if (fact != literalFacts->end() &&
-                    record.version < B.fin.size()) {
-                    expect(at, B.fin[record.version] == fact->second.frame,
-                           "literal checkpoint frame");
-                    expect(at,
-                           bool(B.frameMatrixValid[size_t(id)]) ==
-                               fact->second.hasValue,
-                           "literal checkpoint presence");
-                    if (fact->second.hasValue)
+                if (size_t(id) >= B.frameMatrixValid.size() ||
+                    size_t(id) >= B.frameMatrix.size())
+                    continue;
+                const auto &record = B.frameRecords[size_t(id)];
+                expect(at, record.slot == slot,
+                       "record belongs to the requested provider");
+                expect(at, record.version < B.fin.size(),
+                       "record names a typed final-frame version");
+                size_t producers = 0;
+                for (const auto &step : B.steps) {
+                    const rigExec::RigExecBakedStepIdentity identity =
+                        rigExec::RigExecBakedIdentityOf(B, step);
+                    if (identity.kind !=
+                            rigExec::RigExecBakedOpOriginKind::FrameMatrix ||
+                        identity.object != id)
+                        continue;
+                    ++producers;
+                    bool readsVersion = false;
+                    for (const auto &range : step.reads)
+                        readsVersion =
+                            readsVersion ||
+                            (range.domain ==
+                                 rigExec::RigExecBakedSlotDomain::PoseFin &&
+                             record.version >= range.begin &&
+                             record.version < range.end);
+                    expect(at, readsVersion,
+                           "checkpoint producer reads the exact frame version");
+                }
+                expect(at, producers == 1,
+                       "checkpoint has exactly one declared producer");
+                if (literalFacts) {
+                    const auto fact = literalFacts->find(id);
+                    if (fact != literalFacts->end() &&
+                        record.version < B.fin.size()) {
                         expect(at,
-                               B.frameMatrix[size_t(id)] == fact->second.matrix,
-                               "literal checkpoint matrix");
+                               rigExec::RigExecToGf(B.fin[record.version]) ==
+                                   fact->second.frame,
+                               "literal checkpoint frame");
+                        expect(at,
+                               bool(B.frameMatrixValid[size_t(id)]) ==
+                                   fact->second.hasValue,
+                               "literal checkpoint presence");
+                        if (fact->second.hasValue)
+                            expect(at,
+                                   rigExec::RigExecToGf(
+                                       B.frameMatrix[size_t(id)]) ==
+                                       fact->second.matrix,
+                                   "literal checkpoint matrix");
+                    }
                 }
             }
-        }
-        GfMatrix4d bound(1.0);
-        const bool recordAnswered = FirstValidRecord(B, records, &bound);
-        if (rigExecOriginalQuery::configuration.check && !literalFacts) {
-            const VtValue value = recordAnswered ? VtValue(bound) : VtValue();
-            rigExecOriginalQuery::Emit(
-                at, r.moverPath.GetString(),
-                slot >= 0 && size_t(slot) < B.paths.size()
-                    ? B.paths[size_t(slot)].GetString()
-                    : std::string(),
-                r.binding.transformPhase.GetAsString(), B.lastTime.IsDefault(),
-                B.lastTime.GetValue(), recordAnswered ? &value : nullptr);
-        }
-        return recordAnswered;
-    };
+            rigExec::RrMat4r bound(1);
+            const bool recordAnswered = FirstValidRecord(B, records, &bound);
+            if (rigExecOriginalQuery::configuration.check && !literalFacts) {
+                const VtValue value = recordAnswered
+                                          ? VtValue(rigExec::RigExecToGf(bound))
+                                          : VtValue();
+                rigExecOriginalQuery::Emit(
+                    at, r.moverPath.GetString(),
+                    slot >= 0 && size_t(slot) < B.paths.size()
+                        ? B.paths[size_t(slot)].GetString()
+                        : std::string(),
+                    r.binding.transformPhase.GetAsString(),
+                    B.lastTime.IsDefault(), B.lastTime.GetValue(),
+                    recordAnswered ? &value : nullptr);
+            }
+            return recordAnswered;
+        };
     for (const auto &chain : B.chains) {
         for (const auto &revision : chain.revisions) {
             if (revision.binding.transformPhase.kind !=

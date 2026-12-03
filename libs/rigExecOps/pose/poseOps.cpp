@@ -9,6 +9,7 @@
 #include "rigExecEvalCore/pose.h"
 #include "rigExecMath/avarScale.h"
 #include "rigExecMath/poseArithmeticKernel.h"
+#include "rigExecMath/real.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecRuntime/poseMath.h"
 #include "rigExecRuntime/rbfSolver.h"
@@ -175,7 +176,7 @@ namespace {
 
 using rigExec::RigExecOpBatch;
 using rigExec::RigExecOpIo;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
 using namespace opIo;
 using namespace fieldIo;
@@ -211,15 +212,16 @@ AvarInputsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
 {
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     const auto targets = ListAt<uint32_t>(batch, kTargets, k);
-    const auto &values = *In<RigExecArray<double>>(io, AvarInputsValues());
+    const auto &values =
+        *In<RigExecArray<rigExec::RigExecReal>>(io, AvarInputsValues());
     if (values.Size() != targets.Size())
         return Fail(error, "AvarInputs", "needs one value per binding");
-    auto &out = Out<RigExecArray<double>>(io, AvarInputsOut());
+    auto &out = Out<RigExecArray<rigExec::RigExecReal>>(io, AvarInputsOut());
     out.Resize(size_t(ValueAt<uint64_t>(batch, kAvarCount, k)));
     rigExec::RigExecWriteAvarBindings(
         targets.Size(), [&](size_t i) { return targets.data[i]; },
         [&](size_t i) { return values[i]; },
-        [&](uint32_t avar, double value) { out[avar] = value; });
+        [&](uint32_t avar, rigExec::RigExecReal value) { out[avar] = value; });
     return true;
 }
 
@@ -275,7 +277,7 @@ CheckSpaceCheckpoint(const rigExec::RigExecOpCheck &check, std::string *error)
 
 /// Op state: one checkpoint input per slot.
 using CheckpointInputs =
-    std::vector<rigExec::RigExecSpaceCheckpointInputT<Mat4d>>;
+    std::vector<rigExec::RigExecSpaceCheckpointInputT<Mat4r>>;
 
 bool
 SpaceCheckpointOne(const RigExecOpBatch &batch, size_t k, std::string *error)
@@ -283,23 +285,24 @@ SpaceCheckpointOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     const auto noScale = ListAt<uint8_t>(batch, kNoScale, k);
     const size_t slots = noScale.Size();
-    const auto &avars = *In<RigExecArray<double>>(io, SpaceCheckpointAvars());
+    const auto &avars =
+        *In<RigExecArray<rigExec::RigExecReal>>(io, SpaceCheckpointAvars());
     const auto &orders =
         *In<RigExecArray<uint32_t>>(io, SpaceCheckpointRotOrders());
     const auto &signs =
         *In<RigExecArray<uint32_t>>(io, SpaceCheckpointRotationSigns());
     const auto &posedD =
-        *In<RigExecArray<Mat4d>>(io, SpaceCheckpointPosedDefault());
+        *In<RigExecArray<Mat4r>>(io, SpaceCheckpointPosedDefault());
     const auto &parentDinv =
-        *In<RigExecArray<Mat4d>>(io, SpaceCheckpointParentDefaultInverse());
+        *In<RigExecArray<Mat4r>>(io, SpaceCheckpointParentDefaultInverse());
     const auto &parentM =
-        *In<RigExecArray<Mat4d>>(io, SpaceCheckpointParentExpression());
+        *In<RigExecArray<Mat4r>>(io, SpaceCheckpointParentExpression());
     const auto &parentAuthored = *In<RigExecArray<uint8_t>>(
         io, SpaceCheckpointParentExpressionAuthored());
     const auto &posedAuthored =
         *In<RigExecArray<uint8_t>>(io, SpaceCheckpointPosedAuthored());
     const auto &posedAuthoredM =
-        *In<RigExecArray<Mat4d>>(io, SpaceCheckpointPosedAuthoredMatrix());
+        *In<RigExecArray<Mat4r>>(io, SpaceCheckpointPosedAuthoredMatrix());
     if (avars.Size() != slots * 11 || orders.Size() != slots ||
         signs.Size() != slots || posedD.Size() != slots ||
         parentDinv.Size() != slots || parentM.Size() != slots ||
@@ -325,8 +328,8 @@ SpaceCheckpointOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         view.parentSpaceAuthored = parentAuthored[s] != 0;
         inputs[s] = rigExec::eval::CheckpointInputOf<CheckpointMath>(view);
     }
-    const Mat4d *anchor = In<Mat4d>(io, SpaceCheckpointAnchor());
-    Out<Mat4d>(io, SpaceCheckpointOut()) =
+    const Mat4r *anchor = In<Mat4r>(io, SpaceCheckpointAnchor());
+    Out<Mat4r>(io, SpaceCheckpointOut()) =
         rigExec::eval::SpaceCheckpointMatrix<CheckpointMath>(
             inputs.data(), slots,
             anchor ? *anchor : CheckpointMath::Identity4());
@@ -433,7 +436,7 @@ struct PoseInterpolatorState {
     rigExec::RigExecRbfMethodTable method;
     rigExec::RigExecMlNetwork network;
     rigExec::RigExecAnimatedMapsTable maps;
-    std::vector<double> weights;
+    std::vector<rigExec::RigExecReal> weights;
     rigExec::RigExecPoseInterpolatorInputsT<PointFrame> input;
     rigExec::RigExecPoseInterpolatorScratch buffers;
 };
@@ -500,12 +503,15 @@ BuildMethod(const RigExecOpBatch &batch, size_t k, PoseInterpolatorState &s,
     table.twistAxis = int(ValueAt<uint32_t>(batch, kMethodTwistAxis, k));
     table.rawCount = size_t(ValueAt<uint64_t>(batch, kMethodRawCount, k));
     table.targetCount = size_t(ValueAt<uint64_t>(batch, kMethodTargetCount, k));
-    table.radius = ValueAt<double>(batch, kMethodRadius, k);
-    table.weightThreshold = ValueAt<double>(batch, kMethodWeightThreshold, k);
-    table.targets = ListOf<double>(batch, kMethodTargets, k);
-    table.distanceTargets = ListOf<double>(batch, kMethodDistanceTargets, k);
-    table.targetScales = ListOf<double>(batch, kMethodScales, k);
-    table.coefficients = ListOf<double>(batch, kMethodCoefficients, k);
+    table.radius = ValueAt<rigExec::RigExecReal>(batch, kMethodRadius, k);
+    table.weightThreshold =
+        ValueAt<rigExec::RigExecReal>(batch, kMethodWeightThreshold, k);
+    table.targets = ListOf<rigExec::RigExecReal>(batch, kMethodTargets, k);
+    table.distanceTargets =
+        ListOf<rigExec::RigExecReal>(batch, kMethodDistanceTargets, k);
+    table.targetScales = ListOf<rigExec::RigExecReal>(batch, kMethodScales, k);
+    table.coefficients =
+        ListOf<rigExec::RigExecReal>(batch, kMethodCoefficients, k);
     const size_t targets = table.targetCount;
     if (targets != ValueAt<uint64_t>(batch, kPoseCount, k) ||
         table.targets.size() != targets * table.rawCount ||
@@ -558,10 +564,10 @@ BuildMaps(const RigExecOpBatch &batch, size_t k, PoseInterpolatorState &s,
           std::string *error)
 {
     const auto inputs = ListAt<int32_t>(batch, kMapRowInputs, k);
-    const auto from = ListAt<double>(batch, kMapFrom, k);
-    const auto to = ListAt<double>(batch, kMapTo, k);
-    const auto slope = ListAt<double>(batch, kMapSlope, k);
-    const auto cut = ListAt<double>(batch, kMapCut, k);
+    const auto from = ListAt<rigExec::RigExecReal>(batch, kMapFrom, k);
+    const auto to = ListAt<rigExec::RigExecReal>(batch, kMapTo, k);
+    const auto slope = ListAt<rigExec::RigExecReal>(batch, kMapSlope, k);
+    const auto cut = ListAt<rigExec::RigExecReal>(batch, kMapCut, k);
     const auto begin = ListAt<uint64_t>(batch, kMapBegin, k);
     const auto unclamped = ListAt<uint8_t>(batch, kMapUnclamped, k);
     const size_t rows = inputs.Size();
@@ -709,10 +715,10 @@ PoseInterpolatorOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     auto &input = state.input;
     input.enabled = InOr(io, PoseInterpolatorEnabled(), uint8_t(1)) != 0;
     input.numeric.clear();
-    if (const auto *numeric =
-            In<RigExecArray<double>>(io, PoseInterpolatorNumeric()))
+    if (const auto *numeric = In<RigExecArray<rigExec::RigExecReal>>(
+            io, PoseInterpolatorNumeric()))
         input.numeric.assign(numeric->begin(), numeric->end());
-    input.mask = InOr(io, PoseInterpolatorMask(), 1.0);
+    input.mask = InOr(io, PoseInterpolatorMask(), rigExec::RigExecReal(1.0));
     input.driverFinal = In<PointFrame>(io, PoseInterpolatorDriverFinal());
     input.driverRest = In<PointFrame>(io, PoseInterpolatorDriverRest());
     input.parentFinal = In<PointFrame>(io, PoseInterpolatorParentFinal());
@@ -802,7 +808,7 @@ enum SlotActivityField : uint32_t { kActive };
 enum ComposeSlotField : uint32_t { kSlotActive, kSlotNoScale };
 
 PointFrame
-FrameOf(const std::array<rigExecStd::Vec3d, 4> &points, unsigned flags)
+FrameOf(const std::array<rigExecStd::Vec3r, 4> &points, unsigned flags)
 {
     PointFrame frame;
     frame.points = points;
@@ -828,21 +834,22 @@ bool
 RestComposeOne(const RigExecOpBatch &batch, size_t k, std::string *error)
 {
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
-    Mat4d &restM = Out<Mat4d>(io, RestComposeRestMatrix());
+    Mat4r &restM = Out<Mat4r>(io, RestComposeRestMatrix());
     PointFrame &rest = Out<PointFrame>(io, RestComposeRest());
-    Mat4d &roundTrip = Out<Mat4d>(io, RestComposeRoundTrip());
+    Mat4r &roundTrip = Out<Mat4r>(io, RestComposeRoundTrip());
     if (!FlagAt(batch, kActive, k)) {
         restM = rigExec::eval::UnavailableSpace<SlotMath>();
         rest = UnavailableFrame();
         roundTrip = rigExec::eval::UnavailableSpace<SlotMath>();
         return true;
     }
-    const auto &avars = *In<RigExecArray<double>>(io, RestComposeRestAvars());
+    const auto &avars =
+        *In<RigExecArray<rigExec::RigExecReal>>(io, RestComposeRestAvars());
     if (avars.Size() != 6)
         return Fail(error, "RestCompose", "needs six rest avars");
-    const Mat4d identity = SlotMath::Identity4();
+    const Mat4r identity = SlotMath::Identity4();
     const auto composed = rigExec::eval::RestComposeSlot<SlotMath>(
-        &avars[0], *In<Mat4d>(io, RestComposeRestSpace()),
+        &avars[0], *In<Mat4r>(io, RestComposeRestSpace()),
         InOr(io, RestComposeIntervening(), identity),
         InOr(io, RestComposeParentRest(), identity));
     restM = composed.restM;
@@ -880,29 +887,29 @@ bool
 LadderComposeOne(const RigExecOpBatch &batch, size_t k, std::string *error)
 {
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
-    Mat4d &selfD = Out<Mat4d>(io, LadderComposeSelfDefault());
-    Mat4d &parentDinv = Out<Mat4d>(io, LadderComposeParentDefaultInverse());
-    Mat4d &defaultRoundTrip = Out<Mat4d>(io, LadderComposeDefaultRoundTrip());
-    Mat4d &posedD = Out<Mat4d>(io, LadderComposePosedDefault());
-    Mat4d &parentSpaceM = Out<Mat4d>(io, LadderComposeParentSpace());
-    Mat4d &posedM = Out<Mat4d>(io, LadderComposePosedAuthoredMatrix());
+    Mat4r &selfD = Out<Mat4r>(io, LadderComposeSelfDefault());
+    Mat4r &parentDinv = Out<Mat4r>(io, LadderComposeParentDefaultInverse());
+    Mat4r &defaultRoundTrip = Out<Mat4r>(io, LadderComposeDefaultRoundTrip());
+    Mat4r &posedD = Out<Mat4r>(io, LadderComposePosedDefault());
+    Mat4r &parentSpaceM = Out<Mat4r>(io, LadderComposeParentSpace());
+    Mat4r &posedM = Out<Mat4r>(io, LadderComposePosedAuthoredMatrix());
     uint8_t &posedAuthored = Out<uint8_t>(io, LadderComposePosedAuthored());
     uint8_t &parentAuthored =
         Out<uint8_t>(io, LadderComposeParentSpaceAuthored());
     uint32_t &sign = Out<uint32_t>(io, LadderComposeOutRotationSign());
     if (!FlagAt(batch, kActive, k)) {
-        const Mat4d unavailable = rigExec::eval::UnavailableSpace<SlotMath>();
+        const Mat4r unavailable = rigExec::eval::UnavailableSpace<SlotMath>();
         selfD = parentDinv = defaultRoundTrip = posedD = parentSpaceM = posedM =
             unavailable;
         posedAuthored = parentAuthored = 0;
         sign = 0;
         return true;
     }
-    const auto &spaces = *In<RigExecArray<Mat4d>>(io, LadderComposeSpaces());
+    const auto &spaces = *In<RigExecArray<Mat4r>>(io, LadderComposeSpaces());
     const auto &authored =
         *In<RigExecArray<uint8_t>>(io, LadderComposeAuthored());
-    const auto &avars =
-        *In<RigExecArray<double>>(io, LadderComposeDefaultAvars());
+    const auto &avars = *In<RigExecArray<rigExec::RigExecReal>>(
+        io, LadderComposeDefaultAvars());
     if (spaces.Size() != 6 || authored.Size() != 6 || avars.Size() != 6)
         return Fail(error, "LadderCompose",
                     "needs six channel spaces, authored flags and default "
@@ -914,11 +921,11 @@ LadderComposeOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         in.authored[c + 1] = authored[c] != 0;
         in.defaultAvars[c] = avars[c];
     }
-    in.parentSpaceLeaf = *In<Mat4d>(io, LadderComposeParentSpaceLeaf());
-    in.rotationSign = *In<rigExecStd::Vec3d>(io, LadderComposeRotationSign());
-    in.ownRest = *In<Mat4d>(io, LadderComposeOwnRest());
-    in.parentRest = In<Mat4d>(io, LadderComposeParentRest());
-    in.parentDefault = In<Mat4d>(io, LadderComposeParentDefault());
+    in.parentSpaceLeaf = *In<Mat4r>(io, LadderComposeParentSpaceLeaf());
+    in.rotationSign = *In<rigExecStd::Vec3r>(io, LadderComposeRotationSign());
+    in.ownRest = *In<Mat4r>(io, LadderComposeOwnRest());
+    in.parentRest = In<Mat4r>(io, LadderComposeParentRest());
+    in.parentDefault = In<Mat4r>(io, LadderComposeParentDefault());
     const auto ladder = rigExec::eval::LadderComposeSlot<SlotMath>(in);
     selfD = ladder.selfD;
     parentDinv = ladder.parentDinv;
@@ -954,13 +961,14 @@ ComposeSlotOne(const RigExecOpBatch &batch, size_t k, std::string *error)
 {
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     PointFrame &base = Out<PointFrame>(io, ComposeSlotBase());
-    Mat4d &posedM = Out<Mat4d>(io, ComposeSlotPosedMatrix());
+    Mat4r &posedM = Out<Mat4r>(io, ComposeSlotPosedMatrix());
     if (!FlagAt(batch, kSlotActive, k)) {
         base = UnavailableFrame();
         posedM = rigExec::eval::UnavailableSpace<SlotMath>();
         return true;
     }
-    const auto &avars = *In<RigExecArray<double>>(io, ComposeSlotAvars());
+    const auto &avars =
+        *In<RigExecArray<rigExec::RigExecReal>>(io, ComposeSlotAvars());
     if (avars.Size() != 11)
         return Fail(error, "ComposeSlot", "needs 11 avars");
     rigExec::eval::PoseSlotComposeT<SlotMath> view;
@@ -970,13 +978,13 @@ ComposeSlotOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     view.rotationSign = *In<uint32_t>(io, ComposeSlotRotationSign());
     view.noScaleAvars = FlagAt(batch, kSlotNoScale, k);
     view.posedAuthored = *In<uint8_t>(io, ComposeSlotPosedAuthored()) != 0;
-    view.posedAuthoredM = In<Mat4d>(io, ComposeSlotPosedAuthoredMatrix());
-    view.posedD = In<Mat4d>(io, ComposeSlotPosedDefault());
-    view.parentDinv = In<Mat4d>(io, ComposeSlotParentDefaultInverse());
-    view.parentSpaceM = In<Mat4d>(io, ComposeSlotParentSpace());
+    view.posedAuthoredM = In<Mat4r>(io, ComposeSlotPosedAuthoredMatrix());
+    view.posedD = In<Mat4r>(io, ComposeSlotPosedDefault());
+    view.parentDinv = In<Mat4r>(io, ComposeSlotParentDefaultInverse());
+    view.parentSpaceM = In<Mat4r>(io, ComposeSlotParentSpace());
     view.parentSpaceAuthored =
         *In<uint8_t>(io, ComposeSlotParentSpaceAuthored()) != 0;
-    std::array<rigExecStd::Vec3d, 4> points = {
+    std::array<rigExecStd::Vec3r, 4> points = {
         SlotMath::Vec3Of(0, 0, 0), SlotMath::Vec3Of(0, 0, 0),
         SlotMath::Vec3Of(0, 0, 0), SlotMath::Vec3Of(0, 0, 0)};
     unsigned flags = 0;
@@ -1050,9 +1058,9 @@ CheckSwitchedComposeSlot(const rigExec::RigExecOpCheck &check,
 }
 
 void
-PublishSlotFrame(const Mat4d &matrix, PointFrame &base, Mat4d &posedM)
+PublishSlotFrame(const Mat4r &matrix, PointFrame &base, Mat4r &posedM)
 {
-    std::array<rigExecStd::Vec3d, 4> points = {
+    std::array<rigExecStd::Vec3r, 4> points = {
         SlotMath::Vec3Of(0, 0, 0), SlotMath::Vec3Of(0, 0, 0),
         SlotMath::Vec3Of(0, 0, 0), SlotMath::Vec3Of(0, 0, 0)};
     unsigned flags = 0;
@@ -1067,7 +1075,7 @@ SwitchedComposeSlotOne(const RigExecOpBatch &batch, size_t k,
 {
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     PointFrame &base = Out<PointFrame>(io, SwitchedComposeSlotBase());
-    Mat4d &posedM = Out<Mat4d>(io, SwitchedComposeSlotPosedMatrix());
+    Mat4r &posedM = Out<Mat4r>(io, SwitchedComposeSlotPosedMatrix());
     if (!FlagAt(batch, kSwitchedActive, k)) {
         base = UnavailableFrame();
         posedM = rigExec::eval::UnavailableSpace<SlotMath>();
@@ -1075,12 +1083,12 @@ SwitchedComposeSlotOne(const RigExecOpBatch &batch, size_t k,
     }
     if (*In<uint8_t>(io, SwitchedComposeSlotPosedAuthored()) != 0) {
         PublishSlotFrame(
-            *In<Mat4d>(io, SwitchedComposeSlotPosedAuthoredMatrix()), base,
+            *In<Mat4r>(io, SwitchedComposeSlotPosedAuthoredMatrix()), base,
             posedM);
         return true;
     }
     const auto &avars =
-        *In<RigExecArray<double>>(io, SwitchedComposeSlotAvars());
+        *In<RigExecArray<rigExec::RigExecReal>>(io, SwitchedComposeSlotAvars());
     if (avars.Size() != 11)
         return Fail(error, "SwitchedComposeSlot", "needs 11 avars");
     rigExec::eval::PoseSlotComposeT<SlotMath> view;
@@ -1096,8 +1104,8 @@ SwitchedComposeSlotOne(const RigExecOpBatch &batch, size_t k,
         return Fail(error, "SwitchedComposeSlot",
                     "needs one source default and posed space per space");
     input.avars = rigExec::eval::ComposeSlotAvars<SlotMath>(view);
-    input.active = *In<double>(io, SwitchedComposeSlotActive());
-    Mat4d matrix = SlotMath::Identity4();
+    input.active = *In<rigExec::RigExecReal>(io, SwitchedComposeSlotActive());
+    Mat4r matrix = SlotMath::Identity4();
     if (!rigExec::RigExecRunSpaceSwitchArithmetic<
             spaceSwitchFields::SwitchMath>(spaceSwitchFields::RecordOf(setup),
                                            input, &matrix))
@@ -1120,16 +1128,16 @@ ShiftedComposeSlotOne(const RigExecOpBatch &batch, size_t k)
 {
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     PointFrame &out = Out<PointFrame>(io, ShiftedComposeSlotOut());
-    const auto &delta = *In<rigExecStd::Vec3d>(io, ShiftedComposeSlotDelta());
+    const auto &delta = *In<rigExecStd::Vec3r>(io, ShiftedComposeSlotDelta());
     if (delta[0] == 0 && delta[1] == 0 && delta[2] == 0) {
         out = *In<PointFrame>(io, ShiftedComposeSlotBase());
-        Out<Mat4d>(io, ShiftedComposeSlotPosedMatrix()) =
+        Out<Mat4r>(io, ShiftedComposeSlotPosedMatrix()) =
             rigExec::eval::pose_ops::SpaceOfFrame<SlotMath>(out.points,
                                                             out.flags);
         return true;
     }
-    PublishSlotFrame(*In<Mat4d>(io, ShiftedComposeSlotShifted()), out,
-                     Out<Mat4d>(io, ShiftedComposeSlotPosedMatrix()));
+    PublishSlotFrame(*In<Mat4r>(io, ShiftedComposeSlotShifted()), out,
+                     Out<Mat4r>(io, ShiftedComposeSlotPosedMatrix()));
     return true;
 }
 
@@ -1151,9 +1159,9 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 
 const rigExec::RigExecPortDesc kAvarInputsPorts[] = {
-    {&AvarInputsValues(), &rigExecStd::DoubleArray(), kRigExecPortInput,
+    {&AvarInputsValues(), &rigExecStd::RealArray(), kRigExecPortInput,
      "values"},
-    {&AvarInputsOut(), &rigExecStd::DoubleArray(), kRigExecPortOutput, "out",
+    {&AvarInputsOut(), &rigExecStd::RealArray(), kRigExecPortOutput, "out",
      rigExec::RigExecOutputBound::Field, nullptr, nullptr, kAvarCount},
 };
 
@@ -1189,27 +1197,27 @@ const rigExec::RigExecOpDesc kAvarInputsDesc = [] {
 }();
 
 const rigExec::RigExecPortDesc kSpaceCheckpointPorts[] = {
-    {&SpaceCheckpointAvars(), &rigExecStd::DoubleArray(), kRigExecPortInput,
+    {&SpaceCheckpointAvars(), &rigExecStd::RealArray(), kRigExecPortInput,
      "avars"},
     {&SpaceCheckpointRotOrders(), &rigExecStd::UIntArray(), kRigExecPortInput,
      "rotOrders"},
     {&SpaceCheckpointRotationSigns(), &rigExecStd::UIntArray(),
      kRigExecPortInput, "rotationSigns"},
-    {&SpaceCheckpointPosedDefault(), &rigExecStd::Mat4dArray(),
+    {&SpaceCheckpointPosedDefault(), &rigExecStd::Mat4rArray(),
      kRigExecPortInput, "posedDefault"},
-    {&SpaceCheckpointParentDefaultInverse(), &rigExecStd::Mat4dArray(),
+    {&SpaceCheckpointParentDefaultInverse(), &rigExecStd::Mat4rArray(),
      kRigExecPortInput, "parentDefaultInverse"},
-    {&SpaceCheckpointParentExpression(), &rigExecStd::Mat4dArray(),
+    {&SpaceCheckpointParentExpression(), &rigExecStd::Mat4rArray(),
      kRigExecPortInput, "parentExpression"},
     {&SpaceCheckpointParentExpressionAuthored(), &rigExecStd::BoolArray(),
      kRigExecPortInput, "parentExpressionAuthored"},
     {&SpaceCheckpointPosedAuthored(), &rigExecStd::BoolArray(),
      kRigExecPortInput, "posedAuthored"},
-    {&SpaceCheckpointPosedAuthoredMatrix(), &rigExecStd::Mat4dArray(),
+    {&SpaceCheckpointPosedAuthoredMatrix(), &rigExecStd::Mat4rArray(),
      kRigExecPortInput, "posedAuthoredMatrix"},
-    {&SpaceCheckpointAnchor(), &rigExecStd::Mat4dType(),
+    {&SpaceCheckpointAnchor(), &rigExecStd::Mat4rType(),
      kRigExecPortInput | kRigExecPortOptional, "anchor"},
-    {&SpaceCheckpointOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&SpaceCheckpointOut(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "out"},
 };
 
@@ -1248,10 +1256,9 @@ constexpr uint32_t kOptionalInput = kRigExecPortInput | kRigExecPortOptional;
 const rigExec::RigExecPortDesc kPoseInterpolatorPorts[] = {
     {&PoseInterpolatorEnabled(), &rigExecStd::BoolType(), kOptionalInput,
      "enabled"},
-    {&PoseInterpolatorNumeric(), &rigExecStd::DoubleArray(), kOptionalInput,
+    {&PoseInterpolatorNumeric(), &rigExecStd::RealArray(), kOptionalInput,
      "numeric"},
-    {&PoseInterpolatorMask(), &rigExecStd::DoubleType(), kOptionalInput,
-     "mask"},
+    {&PoseInterpolatorMask(), &rigExecStd::RealType(), kOptionalInput, "mask"},
     {&PoseInterpolatorDriverFinal(), &rigExecRig::PointFrameType(),
      kOptionalInput, "driverFinal"},
     {&PoseInterpolatorDriverRest(), &rigExecRig::PointFrameType(),
@@ -1375,17 +1382,17 @@ const rigExec::RigExecFieldDesc kPoseInterpolatorFields[] = {
     Enum("methodTwistAxis", 2u),
     Value("methodRawCount", rigExecStd::UInt64Type()),
     Value("methodTargetCount", rigExecStd::UInt64Type()),
-    Value("methodRadius", rigExecStd::DoubleType()),
-    Value("methodWeightThreshold", rigExecStd::DoubleType()),
+    Value("methodRadius", rigExecStd::RealType()),
+    Value("methodWeightThreshold", rigExecStd::RealType()),
     Count("methodTargetsCount"),
-    Items("methodTargets", rigExecStd::DoubleType(), kMethodTargetsCount),
+    Items("methodTargets", rigExecStd::RealType(), kMethodTargetsCount),
     Count("methodDistanceTargetsCount"),
-    Items("methodDistanceTargets", rigExecStd::DoubleType(),
+    Items("methodDistanceTargets", rigExecStd::RealType(),
           kMethodDistanceTargetsCount),
     Count("methodScaleCount"),
-    Items("methodTargetScales", rigExecStd::DoubleType(), kMethodScaleCount),
+    Items("methodTargetScales", rigExecStd::RealType(), kMethodScaleCount),
     Count("methodCoefficientCount"),
-    Items("methodCoefficients", rigExecStd::DoubleType(),
+    Items("methodCoefficients", rigExecStd::RealType(),
           kMethodCoefficientCount),
     Value("networkInputCount", rigExecStd::UInt64Type()),
     Count("networkLayerCount"),
@@ -1409,13 +1416,13 @@ const rigExec::RigExecFieldDesc kPoseInterpolatorFields[] = {
     Count("mapRowCount"),
     Items("mapRowInputs", rigExecStd::IntType(), kMapRowCount),
     Count("mapFromCount"),
-    Items("mapRowFrom", rigExecStd::DoubleType(), kMapFromCount),
+    Items("mapRowFrom", rigExecStd::RealType(), kMapFromCount),
     Count("mapToCount"),
-    Items("mapRowTo", rigExecStd::DoubleType(), kMapToCount),
+    Items("mapRowTo", rigExecStd::RealType(), kMapToCount),
     Count("mapSlopeCount"),
-    Items("mapRowSlope", rigExecStd::DoubleType(), kMapSlopeCount),
+    Items("mapRowSlope", rigExecStd::RealType(), kMapSlopeCount),
     Count("mapCutCount"),
-    Items("mapRowCut", rigExecStd::DoubleType(), kMapCutCount),
+    Items("mapRowCut", rigExecStd::RealType(), kMapCutCount),
     Count("mapBeginCount"),
     Items("mapBegin", rigExecStd::UInt64Type(), kMapBeginCount),
     Count("mapUnclampedCount"),
@@ -1441,19 +1448,19 @@ const rigExec::RigExecOpDesc kPoseInterpolatorDesc = [] {
 }();
 
 const rigExec::RigExecPortDesc kRestComposePorts[] = {
-    {&RestComposeRestAvars(), &rigExecStd::DoubleArray(), kRigExecPortInput,
+    {&RestComposeRestAvars(), &rigExecStd::RealArray(), kRigExecPortInput,
      "restAvars"},
-    {&RestComposeRestSpace(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    {&RestComposeRestSpace(), &rigExecStd::Mat4rType(), kRigExecPortInput,
      "restSpace"},
-    {&RestComposeIntervening(), &rigExecStd::Mat4dType(), kOptionalInput,
+    {&RestComposeIntervening(), &rigExecStd::Mat4rType(), kOptionalInput,
      "intervening"},
-    {&RestComposeParentRest(), &rigExecStd::Mat4dType(), kOptionalInput,
+    {&RestComposeParentRest(), &rigExecStd::Mat4rType(), kOptionalInput,
      "parentRest"},
-    {&RestComposeRestMatrix(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&RestComposeRestMatrix(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "restMatrix"},
     {&RestComposeRest(), &rigExecRig::PointFrameType(), kRigExecPortOutput,
      "rest"},
-    {&RestComposeRoundTrip(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&RestComposeRoundTrip(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "roundTrip"},
 };
 
@@ -1495,33 +1502,33 @@ const rigExec::RigExecOpDesc kRestComposeDesc = internalOps::WithSchema(
     internalOps::kRestCompose);
 
 const rigExec::RigExecPortDesc kLadderComposePorts[] = {
-    {&LadderComposeSpaces(), &rigExecStd::Mat4dArray(), kRigExecPortInput,
+    {&LadderComposeSpaces(), &rigExecStd::Mat4rArray(), kRigExecPortInput,
      "spaces"},
     {&LadderComposeAuthored(), &rigExecStd::BoolArray(), kRigExecPortInput,
      "authored"},
-    {&LadderComposeParentSpaceLeaf(), &rigExecStd::Mat4dType(),
+    {&LadderComposeParentSpaceLeaf(), &rigExecStd::Mat4rType(),
      kRigExecPortInput, "parentSpaceLeaf"},
-    {&LadderComposeRotationSign(), &rigExecStd::Vec3dType(), kRigExecPortInput,
+    {&LadderComposeRotationSign(), &rigExecStd::Vec3rType(), kRigExecPortInput,
      "rotationSign"},
-    {&LadderComposeDefaultAvars(), &rigExecStd::DoubleArray(),
-     kRigExecPortInput, "defaultAvars"},
-    {&LadderComposeOwnRest(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    {&LadderComposeDefaultAvars(), &rigExecStd::RealArray(), kRigExecPortInput,
+     "defaultAvars"},
+    {&LadderComposeOwnRest(), &rigExecStd::Mat4rType(), kRigExecPortInput,
      "ownRest"},
-    {&LadderComposeParentRest(), &rigExecStd::Mat4dType(), kOptionalInput,
+    {&LadderComposeParentRest(), &rigExecStd::Mat4rType(), kOptionalInput,
      "parentRest"},
-    {&LadderComposeParentDefault(), &rigExecStd::Mat4dType(), kOptionalInput,
+    {&LadderComposeParentDefault(), &rigExecStd::Mat4rType(), kOptionalInput,
      "parentDefault"},
-    {&LadderComposeSelfDefault(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&LadderComposeSelfDefault(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "selfDefault"},
-    {&LadderComposeParentDefaultInverse(), &rigExecStd::Mat4dType(),
+    {&LadderComposeParentDefaultInverse(), &rigExecStd::Mat4rType(),
      kRigExecPortOutput, "parentDefaultInverse"},
-    {&LadderComposeDefaultRoundTrip(), &rigExecStd::Mat4dType(),
+    {&LadderComposeDefaultRoundTrip(), &rigExecStd::Mat4rType(),
      kRigExecPortOutput, "defaultRoundTrip"},
-    {&LadderComposePosedDefault(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&LadderComposePosedDefault(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "posedDefault"},
-    {&LadderComposeParentSpace(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&LadderComposeParentSpace(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "parentSpace"},
-    {&LadderComposePosedAuthoredMatrix(), &rigExecStd::Mat4dType(),
+    {&LadderComposePosedAuthoredMatrix(), &rigExecStd::Mat4rType(),
      kRigExecPortOutput, "posedAuthoredMatrix"},
     {&LadderComposePosedAuthored(), &rigExecStd::BoolType(), kRigExecPortOutput,
      "posedAuthored"},
@@ -1539,29 +1546,28 @@ const rigExec::RigExecOpDesc kLadderComposeDesc = internalOps::WithSchema(
     internalOps::kLadderCompose);
 
 const rigExec::RigExecPortDesc kComposeSlotPorts[] = {
-    {&ComposeSlotAvars(), &rigExecStd::DoubleArray(), kRigExecPortInput,
-     "avars"},
+    {&ComposeSlotAvars(), &rigExecStd::RealArray(), kRigExecPortInput, "avars"},
     {&ComposeSlotRotOrder(), &rigExecStd::UIntType(), kOptionalInput,
      "rotOrder"},
     {&ComposeSlotRotationSign(), &rigExecStd::UIntType(), kRigExecPortInput,
      "rotationSign"},
     {&ComposeSlotPosedAuthored(), &rigExecStd::BoolType(), kRigExecPortInput,
      "posedAuthored"},
-    {&ComposeSlotPosedAuthoredMatrix(), &rigExecStd::Mat4dType(),
+    {&ComposeSlotPosedAuthoredMatrix(), &rigExecStd::Mat4rType(),
      kRigExecPortInput, "posedAuthoredMatrix"},
-    {&ComposeSlotPosedDefault(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    {&ComposeSlotPosedDefault(), &rigExecStd::Mat4rType(), kRigExecPortInput,
      "posedDefault"},
-    {&ComposeSlotParentDefaultInverse(), &rigExecStd::Mat4dType(),
+    {&ComposeSlotParentDefaultInverse(), &rigExecStd::Mat4rType(),
      kRigExecPortInput, "parentDefaultInverse"},
-    {&ComposeSlotParentSpace(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    {&ComposeSlotParentSpace(), &rigExecStd::Mat4rType(), kRigExecPortInput,
      "parentSpace"},
     {&ComposeSlotParentSpaceAuthored(), &rigExecStd::BoolType(),
      kRigExecPortInput, "parentSpaceAuthored"},
-    {&ComposeSlotParentPosed(), &rigExecStd::Mat4dType(), kOptionalInput,
+    {&ComposeSlotParentPosed(), &rigExecStd::Mat4rType(), kOptionalInput,
      "parentPosed"},
     {&ComposeSlotBase(), &rigExecRig::PointFrameType(), kRigExecPortOutput,
      "base"},
-    {&ComposeSlotPosedMatrix(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&ComposeSlotPosedMatrix(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "posedMatrix"},
 };
 
@@ -1583,7 +1589,7 @@ const rigExec::RigExecOpDesc kComposeSlotDesc = internalOps::WithSchema(
     internalOps::kComposeSlot);
 
 const rigExec::RigExecPortDesc kSwitchedComposeSlotPorts[] = {
-    {&SwitchedComposeSlotAvars(), &rigExecStd::DoubleArray(), kRigExecPortInput,
+    {&SwitchedComposeSlotAvars(), &rigExecStd::RealArray(), kRigExecPortInput,
      "avars"},
     {&SwitchedComposeSlotRotOrder(), &rigExecStd::UIntType(), kOptionalInput,
      "rotOrder"},
@@ -1591,29 +1597,29 @@ const rigExec::RigExecPortDesc kSwitchedComposeSlotPorts[] = {
      kRigExecPortInput, "rotationSign"},
     {&SwitchedComposeSlotPosedAuthored(), &rigExecStd::BoolType(),
      kRigExecPortInput, "posedAuthored"},
-    {&SwitchedComposeSlotPosedAuthoredMatrix(), &rigExecStd::Mat4dType(),
+    {&SwitchedComposeSlotPosedAuthoredMatrix(), &rigExecStd::Mat4rType(),
      kRigExecPortInput, "posedAuthoredMatrix"},
-    {&SwitchedComposeSlotPosedDefault(), &rigExecStd::Mat4dType(),
+    {&SwitchedComposeSlotPosedDefault(), &rigExecStd::Mat4rType(),
      kRigExecPortInput, "posedDefault"},
-    {&SwitchedComposeSlotParentDefaultInverse(), &rigExecStd::Mat4dType(),
+    {&SwitchedComposeSlotParentDefaultInverse(), &rigExecStd::Mat4rType(),
      kRigExecPortInput, "parentDefaultInverse"},
-    {&SwitchedComposeSlotParentPosed(), &rigExecStd::Mat4dType(),
+    {&SwitchedComposeSlotParentPosed(), &rigExecStd::Mat4rType(),
      kOptionalInput, "parentPosed"},
-    {&SwitchedComposeSlotParentDefault(), &rigExecStd::Mat4dType(),
+    {&SwitchedComposeSlotParentDefault(), &rigExecStd::Mat4rType(),
      kOptionalInput, "parentDefault"},
-    {&SwitchedComposeSlotActive(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&SwitchedComposeSlotActive(), &rigExecStd::RealType(), kRigExecPortInput,
      "active"},
-    {&SwitchedComposeSlotSpaceDefault(), &rigExecStd::Mat4dType(),
+    {&SwitchedComposeSlotSpaceDefault(), &rigExecStd::Mat4rType(),
      kOptionalInput, "spaceDefault"},
-    {&SwitchedComposeSlotSpacePosed(), &rigExecStd::Mat4dType(), kOptionalInput,
+    {&SwitchedComposeSlotSpacePosed(), &rigExecStd::Mat4rType(), kOptionalInput,
      "spacePosed"},
-    {&SwitchedComposeSlotSourceDefaults(), &rigExecStd::Mat4dArray(),
+    {&SwitchedComposeSlotSourceDefaults(), &rigExecStd::Mat4rArray(),
      kRigExecPortInput, "sourceDefaults"},
-    {&SwitchedComposeSlotSourcePosed(), &rigExecStd::Mat4dArray(),
+    {&SwitchedComposeSlotSourcePosed(), &rigExecStd::Mat4rArray(),
      kRigExecPortInput, "sourcePosed"},
     {&SwitchedComposeSlotBase(), &rigExecRig::PointFrameType(),
      kRigExecPortOutput, "base"},
-    {&SwitchedComposeSlotPosedMatrix(), &rigExecStd::Mat4dType(),
+    {&SwitchedComposeSlotPosedMatrix(), &rigExecStd::Mat4rType(),
      kRigExecPortOutput, "posedMatrix"},
 };
 
@@ -1629,7 +1635,7 @@ SwitchedComposeSlotValuesOf(const void *payload, RigExecFieldValues &out)
 const rigExec::RigExecFieldDesc kSwitchedComposeSlotFields[] = {
     Count("filterCount"),
     Items("filters", rigExecStd::IntType(), spaceSwitchFields::kFilterCount),
-    Value("twistAxis", rigExecStd::Vec3dType()),
+    Value("twistAxis", rigExecStd::Vec3rType()),
     Fixed(Flag("affectTranslation"), 3),
     Fixed(Flag("affectRotation"), 3),
     Fixed(Flag("affectScale"), 3),
@@ -1651,13 +1657,13 @@ const rigExec::RigExecOpDesc kSwitchedComposeSlotDesc = internalOps::WithSchema(
 const rigExec::RigExecPortDesc kShiftedComposeSlotPorts[] = {
     {&ShiftedComposeSlotBase(), &rigExecRig::PointFrameType(),
      kRigExecPortInput, "base"},
-    {&ShiftedComposeSlotDelta(), &rigExecStd::Vec3dType(), kRigExecPortInput,
+    {&ShiftedComposeSlotDelta(), &rigExecStd::Vec3rType(), kRigExecPortInput,
      "delta"},
-    {&ShiftedComposeSlotShifted(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    {&ShiftedComposeSlotShifted(), &rigExecStd::Mat4rType(), kRigExecPortInput,
      "shifted"},
     {&ShiftedComposeSlotOut(), &rigExecRig::PointFrameType(),
      kRigExecPortOutput, "out"},
-    {&ShiftedComposeSlotPosedMatrix(), &rigExecStd::Mat4dType(),
+    {&ShiftedComposeSlotPosedMatrix(), &rigExecStd::Mat4rType(),
      kRigExecPortOutput, "posedMatrix"},
 };
 

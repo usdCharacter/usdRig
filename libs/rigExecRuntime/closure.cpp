@@ -1,5 +1,6 @@
 // Runtime adapter for the shared readiness and value propagation loop.
 #include "rigExecEvalCore/closure.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecRuntime/labels.h"
 #include "rigExecRuntime/store.h"
@@ -189,7 +190,7 @@ _RrRawSlotMemo(const RrProgram *program, int slot, std::string *key,
             _RrMemoArray<float>(program, slot, key);
             break;
         case RigExecWireInputTag::DoubleArray:
-            _RrMemoArray<double>(program, slot, key);
+            _RrMemoArray<RigExecReal>(program, slot, key);
             break;
         case RigExecWireInputTag::Vec2fArray:
             _RrMemoArray<RrVec2f>(program, slot, key);
@@ -387,15 +388,15 @@ RrResetExcludedValue(RrProgram *p, uint32_t domain, uint32_t slot)
     auto *pose = static_cast<RrPoseScratch *>(p->pose.get());
     RrPointFrame invalid;
     invalid.flags = 0;
-    RrMat4d identity;
+    RrMat4r identity;
     identity.SetIdentity();
-    RrMat4d invalidMatrix = identity;
-    invalidMatrix[3][0] = std::numeric_limits<double>::quiet_NaN();
+    RrMat4r invalidMatrix = identity;
+    invalidMatrix[3][0] = std::numeric_limits<RigExecReal>::quiet_NaN();
     using D = RigExecWireSlotDomain;
     switch (D(domain)) {
     case D::Avars:
         std::fill(s.avars.begin() + size_t(slot) * 11,
-                  s.avars.begin() + (size_t(slot) + 1) * 11, 0);
+                  s.avars.begin() + (size_t(slot) + 1) * 11, RigExecReal(0));
         break;
     case D::PoseBase:
         s.base[slot] = invalid;
@@ -485,7 +486,7 @@ RrResetExcludedValue(RrProgram *p, uint32_t domain, uint32_t slot)
             pose->restFrames[slot] = invalid;
             pose->restM[slot] = identity;
             for (auto &point : pose->restPts[slot])
-                point = RrVec3d(0);
+                point = RrVec3r(0);
         }
         break;
     case D::Ladder:
@@ -519,7 +520,7 @@ RrOpValue(const RrProgram *p, uint32_t domain, uint32_t slot, std::string *key)
         for (size_t i = 0; i < p->slotMeta->xformSlots.size(); ++i)
             if (p->slotMeta->xformSlots[i] == int32_t(slot)) {
                 RrPointFrame seed;
-                RrMat4d matrix;
+                RrMat4r matrix;
                 RigExecOpKeyAppend(
                     key, uint8_t(RrXformSeed(*p, i, &seed, &matrix) ? 1 : 0));
                 RigExecOpKeyAppend(key, matrix);
@@ -720,14 +721,14 @@ RrPublishSmallValue(const RrProgram *p, RigExecOpValueState *value)
         key.Append(v.points);
         key.Append(v.flags);
     };
-    const auto matrix = [&](const std::vector<RrMat4d> &values) {
+    const auto matrix = [&](const std::vector<RrMat4r> &values) {
         if (slot >= values.size())
             return false;
         key.Append(values[slot]);
         return true;
     };
     const auto flagged = [&](const std::vector<char> &flags,
-                             const std::vector<RrMat4d> &values) {
+                             const std::vector<RrMat4r> &values) {
         if (slot >= flags.size() || slot >= values.size())
             return false;
         key.Append(flags[slot]);

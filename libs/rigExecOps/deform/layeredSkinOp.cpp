@@ -31,22 +31,22 @@ namespace {
 
 using namespace opIo;
 using namespace fieldIo;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 
 enum LayeredSkinField : uint32_t { kElementSize, kDualQuaternion };
 
 const Points kNoBase;
-const Mat4d kIdentity(1.0);
+const Mat4r kIdentity(1.0);
 
 bool
 SkinOne(const rigExec::RigExecOpIo &io, int32_t elementSize,
         bool dualQuaternion, std::vector<Vec3f> *points, std::string *error)
 {
     const auto &transforms =
-        *In<RigExecArray<Mat4d>>(io, LayeredSkinTransforms());
+        *In<RigExecArray<Mat4r>>(io, LayeredSkinTransforms());
     const auto &indices = *In<RigExecArray<int>>(io, LayeredSkinIndices());
     const Envelope &weights = *In<Envelope>(io, LayeredSkinWeights());
     const Envelope &mask = *In<Envelope>(io, LayeredSkinMask());
@@ -58,13 +58,13 @@ SkinOne(const rigExec::RigExecOpIo &io, int32_t elementSize,
             indices.Size(), weights.Data(), weights.Size(), elementSize,
             mask.Data(), mask.Size(), count))
         return Fail(error, "LayeredSkin", "unusable skin layout or mask");
-    const rigExec::RigExecSkinLayoutOf<Mat4d> layout{
+    const rigExec::RigExecSkinLayoutOf<Mat4r> layout{
         transforms.Data(), transforms.Size(),   indices.Data(), weights.Data(),
         indices.Size(),    size_t(elementSize), count};
-    if (!rigExec::RigExecApplyLayeredSkinKernel<Vec3f, Vec3d, Mat4d>(
+    if (!rigExec::RigExecApplyLayeredSkinKernel<Vec3f, Vec3r, Mat4r>(
             layout, dualQuaternion, base.Data(), base.Size(), mask.Data(),
             mask.Size(),
-            InOr<Mat4d>(io, LayeredSkinInputTransform(), kIdentity),
+            InOr<Mat4r>(io, LayeredSkinInputTransform(), kIdentity),
             points->data(), points->size()) ||
         !AllFinite(*points))
         return Fail(error, "LayeredSkin",
@@ -174,7 +174,7 @@ using rigExec::kRigExecPortOutput;
 const rigExec::RigExecPortDesc kPorts[] = {
     {&LayeredSkinPoints(), &rigExecStd::Vec3fArray(),
      kRigExecPortInput | rigExec::kRigExecPortNeighbourhood, "points"},
-    Authored({&LayeredSkinTransforms(), &rigExecStd::Mat4dArray(),
+    Authored({&LayeredSkinTransforms(), &rigExecStd::Mat4rArray(),
               kRigExecPortInput, "transforms"},
              kInfluences),
     Authored({&LayeredSkinIndices(), &rigExecStd::IntArray(), kRigExecPortInput,
@@ -188,7 +188,7 @@ const rigExec::RigExecPortDesc kPorts[] = {
              kMask),
     {&LayeredSkinBase(), &rigExecStd::Vec3fArray(),
      kRigExecPortInput | kRigExecPortOptional, "basePoints"},
-    Authored({&LayeredSkinInputTransform(), &rigExecStd::Mat4dType(),
+    Authored({&LayeredSkinInputTransform(), &rigExecStd::Mat4rType(),
               kRigExecPortInput | kRigExecPortOptional, "inputTransform"},
              kTransform),
     {&LayeredSkinOut(), &rigExecStd::Vec3fArray(),

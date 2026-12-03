@@ -9,6 +9,7 @@
 /// 4x4, each with Gf's operators and members (GfVec3f, GfVec3d and
 /// GfMatrix4d, or the runtime's RrVec3f, RrVec3d and RrMat4d).
 
+#include "rigExecMath/real.h"
 #include "rigExecMath/skinKernel.h"
 
 #include <cmath>
@@ -75,7 +76,7 @@ RigExecApplyLayeredSkinKernel(const L &layout, bool dualQuaternion,
     for (size_t i = 0; i < count; ++i) {
         const V &p = points[i];
         const D carried = inputTransform.Transform(
-            D(double(p[0]), double(p[1]), double(p[2])));
+            D(RigExecReal(p[0]), RigExecReal(p[1]), RigExecReal(p[2])));
         points[i] = V(float(carried[0]), float(carried[1]), float(carried[2]));
         const float w = maskCount == 0 ? 1.0f : mask[i];
         if (w == 1)

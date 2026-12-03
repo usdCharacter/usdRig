@@ -1,5 +1,6 @@
 #include "rigExecSchema/schemaNames.h"
 #include "weightProgram.h"
+#include "rigExecMath/epsilons.h"
 #include <algorithm>
 #include <cmath>
 namespace rigExec {
@@ -69,7 +70,8 @@ Volume(const std::vector<RigExecWeightRecord> &records,
     }
     const GfMatrix4d rigid = input.placement.RemoveScaleShear();
     const double det = rigid.GetDeterminant();
-    if (!std::isfinite(det) || std::abs(det) < 1e-12) {
+    if (!std::isfinite(det) ||
+        std::abs(det) < kRigExecWeightFrameSingularDeterminant) {
         *error = who + ": degenerate volume placement";
         return false;
     }

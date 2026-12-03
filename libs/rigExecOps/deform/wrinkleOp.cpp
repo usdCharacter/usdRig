@@ -1,5 +1,6 @@
 #include "rigExecOps/deform/wrinkleOp.h"
 
+#include "rigExecMath/real.h"
 #include "rigExecMath/wrinkleKernel.h"
 #include "rigExecOps/authoring.h"
 #include "rigExecOps/deform/weightPacket.h"
@@ -125,7 +126,7 @@ MeshOf(WrinkleState &state, size_t pointCount, const RigExecArray<int> &counts,
 /// An integer setting the host wrote as a double; one outside int's range
 /// reads -1, which every integer setting refuses.
 int
-IntOf(double v)
+IntOf(rigExec::RigExecReal v)
 {
     return std::isfinite(v) && v >= -2147483648.0 && v <= 2147483647.0 ? int(v)
                                                                        : -1;
@@ -173,10 +174,11 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         return false;
     rigExec::RigExecWrinkleSettingsView &s = state.settings;
     s = SettingsAt(batch, k);
-    if (const auto *v = In<RigExecArray<double>>(io, WrinkleSettings())) {
+    if (const auto *v =
+            In<RigExecArray<rigExec::RigExecReal>>(io, WrinkleSettings())) {
         if (v->Size() != 12)
             return Fail(error, "Wrinkle", "the settings hold twelve values");
-        const RigExecArray<double> &a = *v;
+        const RigExecArray<rigExec::RigExecReal> &a = *v;
         s.iterations = IntOf(a[0]);
         s.neighborDistance = IntOf(a[1]);
         s.restLengthScale = float(a[2]);
@@ -239,7 +241,7 @@ WrinkleRange(const rigExec::RigExecOpBatch &batch, size_t k,
     }
     state.points.assign(from, from + n);
     const rigExec::RigExecWrinkleMesh &mesh = *state.mesh;
-    if (!rigExec::RigExecApplyWrinkleWithTopology<Vec3f, rigExecStd::Vec3d>(
+    if (!rigExec::RigExecApplyWrinkleWithTopology<Vec3f, rigExecStd::Vec3r>(
             &state.points, state.restPoints, mesh.counts, mesh.indices,
             state.settings, mesh))
         return Fail(error, "Wrinkle",
@@ -429,7 +431,7 @@ const rigExec::RigExecPortDesc kPorts[] = {
      kRigExecPortOutput | rigExec::kRigExecPortPointwise, "out",
      rigExec::RigExecOutputBound::Input, &WrinklePoints()},
     {&WrinkleBase(), &rigExecStd::Vec3fArray(), kOptional, "base"},
-    {&WrinkleSettings(), &rigExecStd::DoubleArray(), kOptional, "settings"},
+    {&WrinkleSettings(), &rigExecStd::RealArray(), kOptional, "settings"},
     {&WrinkleTopology(), &rigExecStd::IntType(), kOptional, "topology"},
     {&WrinklePinPoints(), &rigExecStd::IntArray(), kOptional, "pinPoints"},
     {&WrinkleEnabled(), &rigExecStd::BoolType(), kOptional, "enabled"},

@@ -12,12 +12,17 @@
 
 #include "envelope.h"
 #include "frameParamsKernel.h"
+#include "rigExecMath/epsilons.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/runtimeMath.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace rigExec {
@@ -79,19 +84,19 @@ IsValidOrder(Order order)
 
 template <class V>
 bool
-NormalizeDirection(V *direction, double eps = 1e-12)
+NormalizeDirection(V *direction, RigExecReal eps = kRigExecLengthEpsilon)
 {
     if (!IsFinite(*direction)) {
         return false;
     }
-    const double largest =
+    const RigExecReal largest =
         std::max({std::abs((*direction)[0]), std::abs((*direction)[1]),
                   std::abs((*direction)[2])});
     if (largest < eps) {
         return false;
     }
     *direction /= largest;
-    const double length = direction->GetLength();
+    const RigExecReal length = direction->GetLength();
     if (!std::isfinite(length) || length < eps) {
         return false;
     }
@@ -110,10 +115,45 @@ OrderIndices(Order order)
 }
 
 template <class Point, class Double>
+typename RigExecConstraintMath<Point, Double>::Rotation
+SwingBetween(const Double &from, const Double &to)
+{
+    using Math = RigExecDualQuatMath<Point, Double>;
+    using Rotation = typename RigExecConstraintMath<Point, Double>::Rotation;
+    const RigExecReal toDegrees =
+        RigExecReal(180.0) / RigExecReal(3.14159265358979323846);
+    const RigExecReal parallel = RigExecReal(std::acos(0.9999999));
+    const RigExecReal pi = RigExecReal(3.14159265358979323846);
+    const Double cross = Math::Cross(from, to);
+    const RigExecReal sine = cross.GetLength();
+    const RigExecReal cosine = Math::Dot(from, to);
+    const RigExecReal angle = RigExecScratchAtan2(sine, cosine);
+    if (angle < parallel)
+        return Rotation(Double(1, 0, 0), 0.0);
+    if (angle <= pi - parallel && sine > kRrMinVectorLength)
+        return Rotation(cross / sine, angle * toDegrees);
+    Double axis = Math::Cross(from, Double(1, 0, 0));
+    if (axis.GetLength() < RigExecReal(0.00001))
+        axis = Math::Cross(from, Double(0, 1, 0));
+    return Rotation(axis.GetNormalized(), RigExecReal(180.0));
+}
+
+template <class Point, class Double>
 std::array<Double, 4>
 IdentityLandmarks()
 {
     return {Double(0, 0, 0), Double(1, 0, 0), Double(0, 1, 0), Double(0, 0, 1)};
+}
+
+template <class Point, class Double, class Mat4>
+typename RigExecDualQuatMath<Point, Double>::Quat
+RotationQuatOf(const Mat4 &m)
+{
+    using Math = RigExecDualQuatMath<Point, Double>;
+    using Mat3 = typename Math::Mat3;
+    return Math::ExtractRotationQuaternion(Mat3(m[0][0], m[0][1], m[0][2],
+                                                m[1][0], m[1][1], m[1][2],
+                                                m[2][0], m[2][1], m[2][2]));
 }
 
 template <class Point, class Double, class Order>
@@ -125,10 +165,10 @@ QuatFromEulerDegrees(const Double &degrees, Order order)
     const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0), Double(0, 0, 1)};
     Mat4 matrix(1.0);
     for (const int axis : OrderIndices(order)) {
-        matrix =
-            matrix * Mat4(Rotation(axes[axis], degrees[axis]), Double(0.0));
+        matrix = matrix * RrScratchTransform<Mat4>(
+                              Rotation(axes[axis], degrees[axis]), Double(0.0));
     }
-    return matrix.ExtractRotation().GetQuat().GetNormalized();
+    return RotationQuatOf<Point, Double>(matrix);
 }
 
 template <class Point, class Double, class Order>
@@ -138,30 +178,56 @@ EulerDegreesFromQuat(
     Order order)
 {
     using Rotation = typename RigExecConstraintMath<Point, Double>::Rotation;
-    const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0), Double(0, 0, 1)};
+    using Element = std::decay_t<decltype(std::declval<const Double &>()[0])>;
     const std::array<int, 3> indices = OrderIndices(order);
-    // Decompose(a, b, c) describes row-matrix factors in the reverse order
-    // Rc * Rb * Ra, so pass the application sequence reversed to invert
-    // QuatFromEulerDegrees exactly.
-    const Double ordered = Rotation(rotation).Decompose(
-        axes[indices[2]], axes[indices[1]], axes[indices[0]]);
     Double result(0.0);
-    result[indices[2]] = ordered[0];
-    result[indices[1]] = ordered[1];
-    result[indices[0]] = ordered[2];
+    if constexpr (std::is_same_v<Element, RigExecScratch>) {
+        const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0),
+                                Double(0, 0, 1)};
+        const Double ordered = Rotation(rotation).Decompose(
+            axes[indices[2]], axes[indices[1]], axes[indices[0]]);
+        result[indices[2]] = ordered[0];
+        result[indices[1]] = ordered[1];
+        result[indices[0]] = ordered[2];
+    } else {
+        using Vec3s = RrVec3T<RigExecScratch>;
+        const Vec3s axes[3] = {Vec3s(1, 0, 0), Vec3s(0, 1, 0), Vec3s(0, 0, 1)};
+        const auto &imaginary = rotation.GetImaginary();
+        const Vec3s im(imaginary[0], imaginary[1], imaginary[2]);
+        const RigExecScratch real = RigExecScratch(rotation.GetReal());
+        const RigExecScratch len = im.GetLength();
+        RrRotationT<RigExecScratch> scratch;
+        scratch.SetIdentity();
+        if (len > kRrMinVectorLength) {
+            const RigExecScratch norm = std::sqrt(real * real + len * len);
+            const RigExecScratch half =
+                std::abs(norm - 1.0) <= kRigExecUnitNormTolerance
+                    ? std::atan2(len, real)
+                    : std::acos(std::min(std::max(real, -1.0), 1.0));
+            scratch.SetAxisAngle(im / len, 2.0 * RrRadiansToDegrees(half));
+        }
+        const Vec3s ordered = scratch.Decompose(
+            axes[indices[2]], axes[indices[1]], axes[indices[0]]);
+        result[indices[2]] = Element(ordered[0]);
+        result[indices[1]] = Element(ordered[1]);
+        result[indices[0]] = Element(ordered[2]);
+    }
     return result;
 }
 
-inline double
-ShortestDegrees(double degrees)
+inline RigExecReal
+ShortestDegrees(RigExecReal degrees)
 {
-    double wrapped = std::fmod(degrees + 180.0, 360.0);
+    RigExecReal wrapped =
+        std::fmod(degrees + RigExecReal(180.0), RigExecReal(360.0));
     if (wrapped < 0.0) {
         wrapped += 360.0;
     }
     wrapped -= 180.0;
     // Resolve the exact half-turn tie without depending on fmod's sign.
-    return (wrapped == -180.0 && degrees > 0.0) ? 180.0 : wrapped;
+    return (wrapped == -RigExecReal(180.0) && degrees > RigExecReal(0.0))
+               ? RigExecReal(180.0)
+               : wrapped;
 }
 
 template <class Mask>
@@ -177,7 +243,7 @@ Affects(const Mask &mask, int axis)
 template <class Mask, class Double, class Params>
 void
 BlendGovernedShear(const Mask &scaleMask, const Double &targetShear,
-                   double weight, Params *params)
+                   RigExecReal weight, Params *params)
 {
     if (!scaleMask.x || !scaleMask.y || !scaleMask.z) {
         return;
@@ -204,8 +270,6 @@ DecomposeFrame(const F &frame,
            IsFinite(params->rotation.GetImaginary());
 }
 
-// RigExecMatrixToPoints: the identity landmarks carried by \p matrix,
-// classified reflected and degenerate.
 template <class Point, class Double, class F>
 F
 MatrixToFrame(const typename RigExecDualQuatMath<Point, Double>::Mat4 &matrix)
@@ -213,19 +277,18 @@ MatrixToFrame(const typename RigExecDualQuatMath<Point, Double>::Mat4 &matrix)
     using Mat3 = typename RigExecDualQuatMath<Point, Double>::Mat3;
     const std::array<Double, 4> rest = IdentityLandmarks<Point, Double>();
     F frame;
-    for (size_t i = 0; i < 4; ++i) {
-        frame.points[i] = matrix.TransformAffine(rest[i]);
+    frame.points[0] = matrix.TransformAffine(rest[0]);
+    for (size_t i = 1; i < 4; ++i) {
+        frame.points[i] = matrix.TransformDir(rest[i]);
     }
     frame.flags = kFrameValid;
     const auto &p = frame.points;
-    const Mat3 posed(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2],
-                     p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2],
-                     p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]);
+    const Mat3 posed(p[1][0], p[1][1], p[1][2], p[2][0], p[2][1], p[2][2],
+                     p[3][0], p[3][1], p[3][2]);
     if (posed.GetDeterminant() < 0) {
         frame.flags |= kFrameReflected;
     }
-    // The identity landmarks' epsilon: 1e-10 * max(1, unit lengths).
-    const double eps = 1e-10;
+    const RigExecReal eps = kRigExecFrameEpsilonScale;
     if (std::abs(posed.GetDeterminant()) <= eps * eps * eps) {
         frame.flags |= kFrameDegenerate;
     }
@@ -253,19 +316,20 @@ F
 TransformFrame(const F &frame, const Mat4 &space)
 {
     F out = frame;
-    for (auto &p : out.points) {
-        p = space.Transform(p);
+    out.points[0] = space.Transform(frame.points[0]);
+    for (size_t i = 1; i < 4; ++i) {
+        out.points[i] = space.TransformDir(frame.points[i]);
     }
     return out;
 }
 
 inline bool
-ValidateGlobalWeight(double weight, double *clamped)
+ValidateGlobalWeight(RigExecReal weight, RigExecReal *clamped)
 {
     if (!std::isfinite(weight)) {
         return false;
     }
-    *clamped = std::min(std::max(weight, 0.0), 1.0);
+    *clamped = std::min(std::max(weight, RigExecReal(0.0)), RigExecReal(1.0));
     return true;
 }
 
@@ -280,7 +344,7 @@ ValidateSourceWeight(const S &source)
 template <class Double, class Mask>
 Double
 ApplyEulerDelta(const Double &inputEuler, const Double &targetEuler,
-                const Mask &affect, double weight)
+                const Mask &affect, RigExecReal weight)
 {
     Double output = inputEuler;
     for (int axis = 0; axis < 3; ++axis) {
@@ -324,7 +388,7 @@ RigExecApplyPositionConstraintKernel(const F &input,
                                      const P &params)
 {
     using namespace constraintDetail;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }
@@ -336,7 +400,7 @@ RigExecApplyPositionConstraintKernel(const F &input,
     }
 
     Double target(0.0);
-    double totalWeight = 0.0;
+    RigExecReal totalWeight = 0.0;
     for (const S &source : sources) {
         if (!ValidateSourceWeight(source)) {
             return Failure(input);
@@ -370,20 +434,7 @@ RigExecApplyPositionConstraintKernel(const F &input,
         return Failure(input);
     }
     F output = input;
-    if (globalWeight >= 1.0) {
-        // At full strength the candidate owns its origin exactly; the other
-        // landmarks keep the preceding linear part rather than a + (b - a).
-        for (size_t point = 1; point < output.points.size(); ++point) {
-            output.points[point] =
-                constrainedOrigin + (input.points[point] - origin);
-        }
-        output.points[0] = constrainedOrigin;
-    } else {
-        const Double translation = constrainedOrigin - origin;
-        for (auto &point : output.points) {
-            point += translation;
-        }
-    }
+    output.points[0] = constrainedOrigin;
     return output;
 }
 
@@ -400,7 +451,7 @@ RigExecApplyRotationConstraintKernel(const F &input,
     using namespace constraintDetail;
     using Mat4 = typename RigExecDualQuatMath<Point, Double>::Mat4;
     using Params = RigExecTransformParamsKernelT<Point, Double>;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }
@@ -433,7 +484,7 @@ RigExecApplyRotationConstraintKernel(const F &input,
     }
     Double sourceAnchor(0.0), weightedDelta(0.0);
     bool hasSourceAnchor = false;
-    double totalWeight = 0.0;
+    RigExecReal totalWeight = 0.0;
     for (const S &source : sources) {
         if (!ValidateSourceWeight(source)) {
             return Failure(input);
@@ -492,7 +543,7 @@ RigExecApplyScaleConstraintKernel(const F &input, const std::vector<S> &sources,
 {
     using namespace constraintDetail;
     using Params = RigExecTransformParamsKernelT<Point, Double>;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }
@@ -508,7 +559,7 @@ RigExecApplyScaleConstraintKernel(const F &input, const std::vector<S> &sources,
         return Failure(input);
     }
     Double targetScale(0.0), targetShear(0.0);
-    double totalWeight = 0.0;
+    RigExecReal totalWeight = 0.0;
     for (const S &source : sources) {
         if (!ValidateSourceWeight(source)) {
             return Failure(input);
@@ -565,7 +616,7 @@ RigExecApplyParentConstraintKernel(const F &input,
     using Math = RigExecDualQuatMath<Point, Double>;
     using Mat4 = typename Math::Mat4;
     using Params = RigExecTransformParamsKernelT<Point, Double>;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }
@@ -596,7 +647,7 @@ RigExecApplyParentConstraintKernel(const F &input,
     Double targetTranslation(0.0), targetScale(0.0), targetShear(0.0);
     Double sourceAnchor(0.0), weightedRotationDelta(0.0);
     bool hasSourceAnchor = false;
-    double totalWeight = 0.0;
+    RigExecReal totalWeight = 0.0;
     for (const S &source : sources) {
         if (!ValidateSourceWeight(source)) {
             return Failure(input);
@@ -712,7 +763,7 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
     using Mat4 = typename Math::Mat4;
     using Quat = typename Math::Quat;
     using Rotation = typename CMath::Rotation;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }
@@ -747,7 +798,7 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
     if (!NormalizeDirection(&currentAim)) {
         return Failure(input);
     }
-    const Rotation swing(currentAim, targetAim);
+    const Rotation swing = SwingBetween<Point, Double>(currentAim, targetAim);
     Rotation twist(Double(1, 0, 0), 0.0);
     if (needsRollCorrection) {
         Double localUp = params.localUpVector;
@@ -763,7 +814,7 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
         if (!NormalizeDirection(&currentUp)) {
             return Failure(input);
         }
-        Double swungUp = swing.TransformDir(currentUp);
+        Double swungUp = RrScratchTransformDir(swing, currentUp);
         swungUp -= targetAim * Math::Dot(targetAim, swungUp);
         if (!NormalizeDirection(&swungUp)) {
             return Failure(input);
@@ -793,11 +844,10 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
     Mat4 aimedMatrix(1.0);
     CMath::SetRotate(&aimedMatrix, inputRotation);
     Mat4 swingMatrix(1.0), twistMatrix(1.0);
-    swingMatrix.SetRotate(swing);
-    twistMatrix.SetRotate(twist);
+    RrScratchSetRotate(swingMatrix, swing);
+    RrScratchSetRotate(twistMatrix, twist);
     aimedMatrix = aimedMatrix * swingMatrix * twistMatrix;
-    const Quat aimedRotation =
-        aimedMatrix.ExtractRotation().GetQuat().GetNormalized();
+    const Quat aimedRotation = RotationQuatOf<Point, Double>(aimedMatrix);
 
     const Double inputEuler = EulerDegreesFromQuat<Point, Double>(
         inputRotation, params.rotationOrder);

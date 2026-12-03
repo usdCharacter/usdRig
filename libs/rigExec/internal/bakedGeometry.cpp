@@ -12,6 +12,7 @@
 // RigExecBakedProgramImpl at Build.
 #include "rigExec/internal/bakedOpValues.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedBuildContext.h"
 #include "rigExec/internal/bakedSlotDomains.h"
 #include "rigExec/api/sceneDispatch.h"
 #include "rigExec/internal/bakedSchedule.h"

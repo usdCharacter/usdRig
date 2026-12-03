@@ -18,9 +18,11 @@
 #include "rigExec/internal/compiledProgram.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/usdTicks.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <map>
 
 namespace rigExec {
@@ -47,11 +49,11 @@ struct RigExecRigEvaluator::_WindowHistory {
         /// Per windowed op: its capture read its inner ops' full history.
         std::vector<char> complete;
     };
-    std::map<double, Tick> ticks;
+    std::map<RigExecTicks, Tick> ticks;
     size_t tickRuns = 0;
     /// The time GetWindowRings last answered, and per windowed op whether
     /// the inner rings a generation there reads were complete.
-    double placedTime = 0.0;
+    RigExecTicks placedTime = 0;
     bool placed = false;
     std::vector<char> placedInnerComplete;
 };
@@ -169,20 +171,21 @@ RigExecRigEvaluator::GetWindowRings(UsdTimeCode time,
     uint32_t deepest = 0;
     for (size_t w = 0; w < windowCount; ++w)
         deepest = std::max(deepest, hi[w]);
-    const double t = time.GetValue();
-    const auto key = [t](uint32_t offset) { return t - double(offset); };
-    const auto completeAt = [&h](double tau, size_t w) {
+    const RigExecTicks t = RigExecTicksOf(time);
+    const auto key = [t](uint32_t offset) {
+        return t - RigExecTicksOfTimeCodes(offset);
+    };
+    const auto completeAt = [&h](RigExecTicks tau, size_t w) {
         const auto found = h.ticks.find(tau);
         return found != h.ticks.end() && w < found->second.complete.size() &&
                found->second.complete[w];
     };
-    // The inner op Y's ring at tick tau: its captures at the frames before
-    // it, and whether every one of them is complete.
-    const auto ringAt = [&](double tau, size_t y, RigExecWindowRing *ring) {
+    const auto ringAt = [&](RigExecTicks tau, size_t y,
+                            RigExecWindowRing *ring) {
         ring->clear();
         bool complete = true;
         for (uint32_t k = ops[y].frames; k >= 1; --k) {
-            const auto found = h.ticks.find(tau - double(k));
+            const auto found = h.ticks.find(tau - RigExecTicksOfTimeCodes(k));
             RigExecWindowPacketPtr packet;
             if (found != h.ticks.end() && y < found->second.captures.size()) {
                 packet = found->second.captures[y];
@@ -219,7 +222,7 @@ RigExecRigEvaluator::GetWindowRings(UsdTimeCode time,
     // Oldest first, so an inner op's earlier captures exist before a tick
     // that reads them.
     for (uint32_t offset = deepest; offset >= 1; --offset) {
-        const double tau = key(offset);
+        const RigExecTicks tau = key(offset);
         bool needed = false;
         for (size_t w = 0; w < windowCount && !needed; ++w)
             needed = offset >= lo[w] && offset <= hi[w] && !completeAt(tau, w);
@@ -234,7 +237,7 @@ RigExecRigEvaluator::GetWindowRings(UsdTimeCode time,
         std::string why;
         std::vector<RigExecWindowPacketPtr> captures;
         bool ran = bind(&why) && RigExecSampleHistoryTickInputs(
-                                     *this, UsdTimeCode(tau), upstream,
+                                     *this, RigExecTimeCodeOf(tau), upstream,
                                      h.bindings, &inputs, &why);
         if (ran) {
             context.varyingInputCount = inputs.values.size();
@@ -283,11 +286,10 @@ RigExecRigEvaluator::GetWindowRings(UsdTimeCode time,
         RigExecWindowRing scratch;
         h.placedInnerComplete[y] = ringAt(t, y, &scratch) ? 1 : 0;
     }
-    // Keep the memo near the time asked: a scrub back and forth reuses it,
-    // a jump across the timeline does not grow it without bound.
-    const double reach = double(4 * deepest + 64);
+    const RigExecTicks reach =
+        RigExecTicksOfTimeCodes(4 * int64_t(deepest) + 64);
     for (auto it = h.ticks.begin(); it != h.ticks.end();) {
-        if (std::fabs(it->first - t) > reach)
+        if (std::llabs(it->first - t) > reach)
             it = h.ticks.erase(it);
         else
             ++it;
@@ -313,7 +315,7 @@ RigExecRigEvaluator::_NoteWindowCaptures(UsdTimeCode time)
         h.ops.size() != _bakedProgram->GetWindowedOpCount()) {
         return;
     }
-    const double t = time.GetValue();
+    const RigExecTicks t = RigExecTicksOf(time);
     if (!h.placed || h.placedTime != t ||
         h.placedInnerComplete.size() != h.ops.size()) {
         return;

@@ -111,19 +111,6 @@ _FoldScalar(uint64_t hash, const T &value)
     return _FoldBytes(hash, &value, sizeof(T));
 }
 
-// How one point frame folds: its twelve landmark doubles plus its flags,
-// bitwise like every other float in the digest.
-uint64_t
-_FoldPointFrame(uint64_t hash, const RigExecPointFrame &frame)
-{
-    for (int i = 0; i < 4; ++i) {
-        for (int a = 0; a < 3; ++a) {
-            hash = _FoldScalar(hash, frame.points[i][a]);
-        }
-    }
-    return _FoldScalar(hash, frame.flags);
-}
-
 // The constant head leaves: their table's own digest, which folds each
 // leaf as a sample (RigExecHeadLeafConstants). Null folds nothing.
 uint64_t
@@ -154,10 +141,6 @@ _FoldStageSeeds(uint64_t hash, const RigExecStageFrameSeeds &seeds)
             }
         }
     }
-    hash = _FoldU64(hash, static_cast<uint64_t>(seeds.xformFrames.size()));
-    for (const RigExecPointFrame &frame : seeds.xformFrames) {
-        hash = _FoldPointFrame(hash, frame);
-    }
     hash = _FoldU64(hash, static_cast<uint64_t>(seeds.deltaOk.size()));
     for (const char ok : seeds.deltaOk) {
         hash = _FoldScalar(hash, ok);
@@ -175,9 +158,14 @@ _FoldStageSeeds(uint64_t hash, const RigExecStageFrameSeeds &seeds)
     for (const char ok : seeds.nativeOk) {
         hash = _FoldScalar(hash, ok);
     }
-    hash = _FoldU64(hash, static_cast<uint64_t>(seeds.nativeFrames.size()));
-    for (const RigExecPointFrame &frame : seeds.nativeFrames) {
-        hash = _FoldPointFrame(hash, frame);
+    hash = _FoldU64(hash, static_cast<uint64_t>(seeds.nativeBase.size()));
+    for (const GfMatrix4d &m : seeds.nativeBase) {
+        for (int r = 0; r < 4; ++r) {
+            const GfVec4d row = m.GetRow(r);
+            for (int c = 0; c < 4; ++c) {
+                hash = _FoldScalar(hash, row[c]);
+            }
+        }
     }
     hash = _FoldU64(hash, static_cast<uint64_t>(seeds.intervening.size()));
     for (const GfMatrix4d &matrix : seeds.intervening)
@@ -602,7 +590,8 @@ _FoldWindowRings(uint64_t hash, const RigExecFrameInputs &inputs)
                 _FoldU64(hash, static_cast<uint64_t>(packet->scalars.size()));
             if (!packet->scalars.empty())
                 hash = _FoldBytes(hash, packet->scalars.data(),
-                                  packet->scalars.size() * sizeof(double));
+                                  packet->scalars.size() *
+                                      sizeof(packet->scalars[0]));
             hash = _FoldU64(hash, static_cast<uint64_t>(packet->points.size()));
             if (!packet->points.empty())
                 hash = _FoldBytes(hash, packet->points.data(),
@@ -1043,14 +1032,14 @@ RigExecControlStateDigestWithBurstCache(
 }
 
 uint64_t
-RigExecRefusalControlDigest(UsdTimeCode time, uint64_t stageEditSerial,
+RigExecRefusalControlDigest(RigExecTicks time, uint64_t stageEditSerial,
                             const std::vector<RigExecValueOverride> &overrides)
 {
     return RigExecRefusalControlDigest(time, stageEditSerial, overrides, {});
 }
 
 uint64_t
-RigExecRefusalControlDigest(UsdTimeCode time, uint64_t stageEditSerial,
+RigExecRefusalControlDigest(RigExecTicks time, uint64_t stageEditSerial,
                             const std::vector<RigExecValueOverride> &overrides,
                             const std::vector<RigExecUpstreamValue> &upstream)
 {
@@ -1063,12 +1052,11 @@ RigExecRefusalControlDigest(UsdTimeCode time, uint64_t stageEditSerial,
     // so an edit moves this digest at every frame and stale entries become
     // unreachable -- the reachability rule for a rig that cannot re-sample.
     hash = _FoldU64(hash, stageEditSerial);
-    if (time.IsDefault()) {
+    if (RigExecTicksIsDefault(time)) {
         hash = _FoldBytes(hash, "default", 7);
     } else {
         hash = _FoldBytes(hash, "time\x1f", 5);
-        const double value = time.GetValue();
-        hash = _FoldScalar(hash, value);
+        hash = _FoldU64(hash, uint64_t(time));
     }
     hash = _FoldUpstream(hash, upstream);
     return _FoldOverrides(hash, overrides);
@@ -1161,15 +1149,15 @@ RigExecFrameBytes(const RigExecFrameReader &frame)
     const auto keyed = [&](D domain, size_t valueBytes) {
         total += frame.GetCount(domain) * (sizeof(SdfPath) + valueBytes);
     };
-    keyed(D::JointFrameBase, sizeof(RigExecPointFrame));
-    keyed(D::JointFrameFinal, sizeof(RigExecPointFrame));
-    keyed(D::JointMatrix, sizeof(GfMatrix4d));
-    keyed(D::ControlFrame, sizeof(RigExecPointFrame));
-    keyed(D::ProviderTransform, sizeof(GfMatrix4d));
-    keyed(D::ProviderBaseTransform, sizeof(GfMatrix4d));
+    keyed(D::JointFrameBase, sizeof(RrPointFrame));
+    keyed(D::JointFrameFinal, sizeof(RrPointFrame));
+    keyed(D::JointMatrix, sizeof(RrMat4r));
+    keyed(D::ControlFrame, sizeof(RrPointFrame));
+    keyed(D::ProviderTransform, sizeof(RrMat4r));
+    keyed(D::ProviderBaseTransform, sizeof(RrMat4r));
     for (size_t i = 0, n = frame.GetCount(D::SolverFrames); i < n; ++i) {
         total += sizeof(SdfPath) +
-                 frame.GetSolverFrameCount(i) * sizeof(RigExecPointFrame);
+                 frame.GetSolverFrameCount(i) * sizeof(RrPointFrame);
     }
     for (size_t i = 0, n = frame.GetCount(D::MovedProperty); i < n; ++i) {
         total += sizeof(SdfPath) + _VtValueBytes(frame.GetMovedValue(i));
@@ -1181,7 +1169,7 @@ RigExecFrameBytes(const RigExecFrameReader &frame)
         total += sizeof(SdfPath) + sizeof(SdfPath) +
                  frame.GetWeightFieldWeights(i).size() * sizeof(float);
     }
-    keyed(D::WeightFrame, sizeof(GfMatrix4d));
+    keyed(D::WeightFrame, sizeof(RrMat4r));
     for (size_t i = 0, n = frame.GetDiagnosticCount(); i < n; ++i) {
         total += frame.GetDiagnostic(i).size();
     }
@@ -1257,7 +1245,7 @@ RigExecFrameCache::Lookup(const RigExecFrameCacheKey &key,
     if (corrupt) {
         RigExecFrameCacheEviction dropped;
         dropped.key = key;
-        dropped.time = entry ? entry->time : UsdTimeCode::Default();
+        dropped.time = entry ? entry->time : kRigExecDefaultTicks;
         _ReportEvictions({dropped});
         _misses.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -1292,9 +1280,8 @@ RigExecFrameCache::LookupProvenance(const RigExecFrameCacheKey &key,
 
 void
 RigExecFrameCache::NoteProvenanceAlias(const RigExecFrameCacheKey &key,
-                                       UsdTimeCode time)
+                                       RigExecTicks time)
 {
-    const double stamped = time.IsDefault() ? 0.0 : time.GetValue();
     _Shard &shard = _GetShard(key);
     std::lock_guard<std::mutex> lock(shard.mutex);
     const auto it = shard.map.find(key);
@@ -1305,16 +1292,16 @@ RigExecFrameCache::NoteProvenanceAlias(const RigExecFrameCacheKey &key,
     if (provenance.aliasTimes.size() >= kRigExecProvenanceAliasCap) {
         return;
     }
-    for (const double listed : provenance.aliasTimes) {
-        if (listed == stamped) {
+    for (const RigExecTicks listed : provenance.aliasTimes) {
+        if (listed == time) {
             return;
         }
     }
-    provenance.aliasTimes.push_back(stamped);
+    provenance.aliasTimes.push_back(time);
 }
 
 bool
-RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
+RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, RigExecTicks time,
                            RigExecSharedFrame frame,
                            const RigExecEntryProvenance *provenance)
 {
@@ -1322,7 +1309,7 @@ RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
 }
 
 bool
-RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
+RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, RigExecTicks time,
                            RigExecSharedFrame frame, size_t retainedBytes,
                            std::shared_ptr<const void> retained,
                            const RigExecEntryProvenance *provenance)
@@ -1347,15 +1334,10 @@ RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
     if (provenance) {
         entry->provenance = *provenance;
     }
-    // The publishing time is the first alias: one digest may serve many
-    // frames, and the publication is the first frame it served. A
-    // provenance that already names it (see RigExecFullEvalProvenance)
-    // is not listed twice.
-    const double stamped = time.IsDefault() ? 0.0 : time.GetValue();
     if (entry->provenance.aliasTimes.empty() ||
-        entry->provenance.aliasTimes.front() != stamped) {
+        entry->provenance.aliasTimes.front() != time) {
         entry->provenance.aliasTimes.insert(
-            entry->provenance.aliasTimes.begin(), stamped);
+            entry->provenance.aliasTimes.begin(), time);
     }
     entry->lastUse.store(_clock.fetch_add(1, std::memory_order_relaxed),
                          std::memory_order_relaxed);

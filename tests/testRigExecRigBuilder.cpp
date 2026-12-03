@@ -23,12 +23,12 @@ using namespace rigExec;
 
 static int failures = 0;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            ++failures;                                                    \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
-        }                                                                  \
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            ++failures;                                                        \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+        }                                                                      \
     } while (0)
 
 template <class Fn>
@@ -72,8 +72,8 @@ main()
     UsdPrim data = stage->DefinePrim(SdfPath("/Data"), TfToken("Xform"));
     data.CreateAttribute(TfToken("value"), SdfValueTypeNames->Float).Set(1.f);
 
-    RigExecRigBuilder builder = RigExecRigBuilder::Create(
-        stage, SdfPath("/Rig"), TfToken("Character"));
+    RigExecRigBuilder builder =
+        RigExecRigBuilder::Create(stage, SdfPath("/Rig"), TfToken("Character"));
     RigExecControlHandle rootControl = builder.AddControl("RootControl");
     RigExecControlHandle endControl = builder.AddControl("EndControl");
     RigExecControlHandle poleControl = builder.AddControl("PoleControl");
@@ -112,14 +112,11 @@ main()
                           TfToken("RigExecJoint"));
         const RigExecControlHandle outControl(stage,
                                               SdfPath("/Elsewhere/OutCtl"));
-        const RigExecJointHandle outJoint(stage,
-                                          SdfPath("/Elsewhere/OutJnt"));
-        CHECK(Throws([&] {
-            builder.AddControl("Stray", GfMatrix4d(), &outControl);
-        }));
-        CHECK(Throws([&] {
-            builder.AddJoint("Stray", GfMatrix4d(), &outJoint);
-        }));
+        const RigExecJointHandle outJoint(stage, SdfPath("/Elsewhere/OutJnt"));
+        CHECK(Throws(
+            [&] { builder.AddControl("Stray", GfMatrix4d(), &outControl); }));
+        CHECK(Throws(
+            [&] { builder.AddJoint("Stray", GfMatrix4d(), &outJoint); }));
         stage->RemovePrim(SdfPath("/Elsewhere"));
         stage->RemovePrim(SdfPath("/Rig/Arm"));
     }
@@ -143,51 +140,45 @@ main()
     checkScale(rootControl.GetPrim(), GfVec3d(2.0, 3.0, 4.0));
     checkScale(rootJoint.GetPrim(), GfVec3d(0.5, 1.5, 2.5));
 
-    rootControl.SetAvarScale(
-        0.0, -0.0, -0.5 * RigExecAvarScaleFloor);
-    checkScale(
-        rootControl.GetPrim(),
-        GfVec3d(RigExecAvarScaleFloor, -RigExecAvarScaleFloor,
-                -RigExecAvarScaleFloor));
+    rootControl.SetAvarScale(0.0, -0.0, -0.5 * RigExecAvarScaleFloorT<double>);
+    checkScale(rootControl.GetPrim(), GfVec3d(RigExecAvarScaleFloorT<double>,
+                                              -RigExecAvarScaleFloorT<double>,
+                                              -RigExecAvarScaleFloorT<double>));
 
     // Validate the complete triplet before writing any component. A
     // non-finite middle value must not leave sx partially updated.
     CHECK(Throws([&] {
-        rootJoint.SetAvarScale(
-            9.0, std::numeric_limits<double>::infinity(), 8.0);
+        rootJoint.SetAvarScale(9.0, std::numeric_limits<double>::infinity(),
+                               8.0);
     }));
     checkScale(rootJoint.GetPrim(), GfVec3d(0.5, 1.5, 2.5));
 
     RigExecControlHandle removedScaleControl =
         builder.AddControl("RemovedScaleControl");
     stage->RemovePrim(removedScaleControl.GetPath());
-    CHECK(Throws([&] {
-        removedScaleControl.SetAvarScale(7.0, 8.0, 9.0);
-    }));
+    CHECK(Throws([&] { removedScaleControl.SetAvarScale(7.0, 8.0, 9.0); }));
     CHECK(!stage->GetPrimAtPath(removedScaleControl.GetPath()));
 
     RigExecFkChainHandle fk = builder.AddFkChain("Fk");
-    fk.SetControls(std::vector<RigExecControlHandle>{
-        rootControl, endControl});
+    fk.SetControls(std::vector<RigExecControlHandle>{rootControl, endControl});
     fk.SetJoints(std::vector<RigExecJointHandle>{rootJoint, endJoint});
-    CHECK(Targets(fk.GetPrim(), "rigExec:controls") == SdfPathVector({
-        rootControl.GetPath(), endControl.GetPath()}));
-    CHECK(Targets(fk.GetPrim(), "rigExec:joints") == SdfPathVector({
-        rootJoint.GetPath(), endJoint.GetPath()}));
-    CHECK(Throws([&] {
-        fk.SetControls(SdfPathVector{rootJoint.GetPath()});
-    }));
+    CHECK(Targets(fk.GetPrim(), "rigExec:controls") ==
+          SdfPathVector({rootControl.GetPath(), endControl.GetPath()}));
+    CHECK(Targets(fk.GetPrim(), "rigExec:joints") ==
+          SdfPathVector({rootJoint.GetPath(), endJoint.GetPath()}));
+    CHECK(Throws([&] { fk.SetControls(SdfPathVector{rootJoint.GetPath()}); }));
 
     const UsdStageRefPtr otherStage = UsdStage::CreateInMemory();
-    RigExecControlHandle otherControl = RigExecRigBuilder::Create(
-        otherStage, SdfPath("/OtherRig")).AddControl("Other");
+    RigExecControlHandle otherControl =
+        RigExecRigBuilder::Create(otherStage, SdfPath("/OtherRig"))
+            .AddControl("Other");
     CHECK(Throws([&] {
         fk.SetControls(std::vector<RigExecControlHandle>{otherControl});
     }));
 
-    RigExecTwoBoneIkHandle twoBone = builder.AddTwoBoneIk(
-        "TwoBone", rootControl.GetPath(), endControl.GetPath(),
-        poleControl.GetPath());
+    RigExecTwoBoneIkHandle twoBone =
+        builder.AddTwoBoneIk("TwoBone", rootControl.GetPath(),
+                             endControl.GetPath(), poleControl.GetPath());
     CHECK(Targets(twoBone.GetPrim(), "rigExec:rootControl") ==
           SdfPathVector({rootControl.GetPath()}));
     CHECK(Targets(twoBone.GetPrim(), "rigExec:joints").empty());
@@ -203,8 +194,8 @@ main()
               .Get(&lowerOffset));
     CHECK(lowerOffset == -0.25);
     CHECK(Throws([&] {
-        builder.AddTwoBoneIk(
-            "BadTwoBone", rootJoint.GetPath(), endControl.GetPath(), {});
+        builder.AddTwoBoneIk("BadTwoBone", rootJoint.GetPath(),
+                             endControl.GetPath(), {});
     }));
     CHECK(!stage->GetPrimAtPath(SdfPath("/Rig/Solvers/BadTwoBone")));
 
@@ -240,8 +231,8 @@ main()
         chain.AddFloatMathMover("Parent", TfToken("add"), 10.f);
     RigExecFloatMathMoverHandle below =
         chain.AddFloatMathMover("Below", TfToken("add"), 1.f);
-    RigExecFloatMathMoverHandle nested = chain.Under(parent)
-        .AddFloatMathMover("Nested", TfToken("multiply"), 2.f);
+    RigExecFloatMathMoverHandle nested = chain.Under(parent).AddFloatMathMover(
+        "Nested", TfToken("multiply"), 2.f);
     CHECK(nested.GetPath() == parent.GetPath().AppendChild(TfToken("Nested")));
     CHECK(below.GetPath().GetParentPath() == chain.GetScopePath());
     CHECK(parent.GetPrim().HasAPI(TfToken("RigExecMoverAPI")));
@@ -255,8 +246,7 @@ main()
         defaultEnvelopeChain.AddSmoothMover("Smooth");
     const RigExecVolumeCorrectMoverHandle volume =
         defaultEnvelopeChain.AddVolumeCorrectMover("Volume");
-    for (const UsdPrim &mover :
-         {smooth.GetPrim(), volume.GetPrim()}) {
+    for (const UsdPrim &mover : {smooth.GetPrim(), volume.GetPrim()}) {
         float defaultWeight = 0.0f;
         CHECK(mover.GetAttribute(TfToken("inputs:defaultWeight"))
                   .Get(&defaultWeight));
@@ -267,35 +257,33 @@ main()
     // affected convenience path must preserve the builder's atomic-add
     // contract rather than leaving a partially configured mover behind.
     const float nan = std::numeric_limits<float>::quiet_NaN();
-    CHECK(Throws([&] {
-        defaultEnvelopeChain.AddSmoothMover("BadSmoothWeight", nan);
-    }));
+    CHECK(Throws(
+        [&] { defaultEnvelopeChain.AddSmoothMover("BadSmoothWeight", nan); }));
     CHECK(Throws([&] {
         defaultEnvelopeChain.AddVolumeCorrectMover("BadVolumeWeight", 2.0f);
     }));
     CHECK(Throws([&] {
-        defaultEnvelopeChain.AddFloatMathMover(
-            "BadFloatWeight", TfToken("add"), 1.0f, {}, nan);
+        defaultEnvelopeChain.AddFloatMathMover("BadFloatWeight", TfToken("add"),
+                                               1.0f, {}, nan);
     }));
     CHECK(Throws([&] {
-        defaultEnvelopeChain.AddVec3fMathMover(
-            "BadVecWeight", TfToken("add"), GfVec3f(1.0f), {}, nan);
+        defaultEnvelopeChain.AddVec3fMathMover("BadVecWeight", TfToken("add"),
+                                               GfVec3f(1.0f), {}, nan);
     }));
     CHECK(Throws([&] {
         defaultEnvelopeChain.AddMatrixMathMover(
             "BadMatrixWeight", TfToken("multiply"), GfMatrix4d(1.0), {}, nan);
     }));
-    for (const char *name : {
-             "BadSmoothWeight", "BadVolumeWeight",
-             "BadFloatWeight", "BadVecWeight", "BadMatrixWeight"}) {
+    for (const char *name :
+         {"BadSmoothWeight", "BadVolumeWeight", "BadFloatWeight",
+          "BadVecWeight", "BadMatrixWeight"}) {
         CHECK(!stage->GetPrimAtPath(
             defaultEnvelopeChain.GetScopePath().AppendChild(TfToken(name))));
     }
 
     RigExecParentConstraintHandle parentConstraint =
         chain.AddParentConstraint("ParentConstraint", rootJoint.GetPath());
-    parentConstraint.SetSources(
-        {rootControl.GetPath(), endControl.GetPath()});
+    parentConstraint.SetSources({rootControl.GetPath(), endControl.GetPath()});
     parentConstraint.SetTranslationOffsets(
         {GfVec3d(1, 2, 3), GfVec3d(4, 5, 6)});
     parentConstraint.SetRotationOffsets(
@@ -312,8 +300,9 @@ main()
         builder.NewMoverChain("Ik").AddSingleChainIkConstraint(
             "Solve", rootJoint.GetPath(), endJoint.GetPath(),
             endControl.GetPath(), {poleControl.GetPath()});
-    CHECK(Targets(ik.GetPrim(), "rigExec:moves") == SdfPathVector({
-        rootJoint.GetPath(), middleJoint.GetPath(), endJoint.GetPath()}));
+    CHECK(Targets(ik.GetPrim(), "rigExec:moves") ==
+          SdfPathVector({rootJoint.GetPath(), middleJoint.GetPath(),
+                         endJoint.GetPath()}));
 
     if (failures == 0) {
         std::printf("OK: native RigExec builder contract\n");

@@ -5,6 +5,7 @@
 #include "rigExec/internal/inputReplay.h"
 
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedBuildContext.h"
 #include "rigExec/internal/bakedProgramShared.h"
 #include "rigExec/internal/bakedBuildAttempt.h"
 #include "rigExec/internal/projectorCaptureNotice.h"
@@ -127,6 +128,10 @@ struct _DigestTable {
     void Matrix(const GfMatrix4d &m)
     {
         Bytes(m.GetArray(), sizeof(double) * 16);
+    }
+    void Matrix(const RrMat4r &m)
+    {
+        Bytes(&m[0][0], sizeof(RigExecReal) * 16);
     }
     void Value(double v)
     {
@@ -658,9 +663,9 @@ RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
         }
     }
 
-    B.posedM.assign(N, GfMatrix4d(1.0));
-    B.volumePlacement.assign(N, GfMatrix4d(1.0));
-    B.volumePlacementBase.assign(N, GfMatrix4d(1.0));
+    B.posedM.assign(N, RrMat4r(1));
+    B.volumePlacement.assign(N, RrMat4r(1));
+    B.volumePlacementBase.assign(N, RrMat4r(1));
     B.base.resize(N);
     B.fin.resize(N);
     if (!ctx.ok) {

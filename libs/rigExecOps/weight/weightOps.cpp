@@ -5,11 +5,14 @@
 #include "rigExecOps/internalOps.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecEvalCore/weights.h"
+#include "rigExecMath/epsilons.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/spatialAccel.h"
 #include "rigExecMath/weightFieldKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <cmath>
@@ -116,9 +119,9 @@ namespace {
 using rigExec::RigExecOpBatch;
 using rigExec::RigExecOpIo;
 using rigExec::RigExecPortHandle;
-using rigExecStd::Mat4d;
-using rigExecStd::Vec3d;
+using rigExecStd::Mat4r;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using Weights = rigExecStd::RigExecArray<float>;
 using namespace opIo;
 using namespace fieldIo;
@@ -170,7 +173,7 @@ struct FieldPorts {
 /// What every field reads before its kernel.
 struct Field {
     const Points *points = nullptr;
-    Mat4d worldToLocal;
+    Mat4r worldToLocal;
     rigExec::RigExecFalloffKernelParams falloff;
 };
 
@@ -180,9 +183,11 @@ BeginField(const WeightFieldSettings &p, const RigExecOpIo &io,
            Field *field)
 {
     field->points = In<Points>(io, ports.points);
-    const Mat4d rigid = In<Mat4d>(io, ports.placement)->RemoveScaleShear();
-    const double det = rigid.GetDeterminant();
-    if (!std::isfinite(det) || std::abs(det) < 1e-12)
+    const Mat4r rigid = In<Mat4r>(io, ports.placement)->RemoveScaleShear();
+    const rigExec::RigExecReal det =
+        rigExec::RigExecToReal(rigid.GetDeterminant());
+    if (!std::isfinite(det) ||
+        std::abs(det) < rigExec::kRigExecWeightFrameSingularDeterminant)
         return Fail(error, op, "degenerate placement");
     field->worldToLocal = rigid.GetInverse();
     auto &f = field->falloff;
@@ -209,15 +214,22 @@ Positive(const Vec3f &v)
 /// worldToLocal followed by 1 / \p scale per axis.
 bool
 ApplyScale(const RigExecOpIo &io, const RigExecPortHandle &port, const char *op,
-           std::string *error, Mat4d *worldToLocal)
+           std::string *error, Mat4r *worldToLocal)
 {
     const Vec3f scale = InOr(io, port, Vec3f(1.0f));
     if (!Positive(scale))
         return Fail(error, op, "scale must be finite and positive");
-    Mat4d divide(1.0);
-    divide.Set(1.0 / double(scale[0]), 0.0, 0.0, 0.0, 0.0,
-               1.0 / double(scale[1]), 0.0, 0.0, 0.0, 0.0,
-               1.0 / double(scale[2]), 0.0, 0.0, 0.0, 0.0, 1.0);
+    Mat4r divide(rigExec::RigExecReal(1.0));
+    divide.Set(rigExec::RigExecReal(1.0) / rigExec::RigExecReal(scale[0]),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(1.0) / rigExec::RigExecReal(scale[1]),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(1.0) / rigExec::RigExecReal(scale[2]),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(1.0));
     *worldToLocal = *worldToLocal * divide;
     return true;
 }
@@ -249,7 +261,7 @@ SphereWeightOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     if (!Positive(positive) || !Positive(negative))
         return Fail(error, "SphereWeight",
                     "signed scales must be finite and positive");
-    rigExec::RigExecSphereWeightFieldKernel<Vec3f, Vec3d>(
+    rigExec::RigExecSphereWeightFieldKernel<Vec3f, Vec3r>(
         f.points->Data(), 0, f.points->Size(), f.worldToLocal, f.falloff,
         positive, negative, Out<Weights>(io, ports.out).Data());
     return FinishField(p, io, ports, "SphereWeight", error);
@@ -284,7 +296,7 @@ PlaneWeightOne(const RigExecOpBatch &batch, size_t k, std::string *error)
             if (!std::isfinite(extent) || extent <= 0.0f)
                 return Fail(error, "PlaneWeight",
                             "extents must be finite and positive");
-    rigExec::RigExecPlaneWeightFieldKernel<Vec3f, Vec3d>(
+    rigExec::RigExecPlaneWeightFieldKernel<Vec3f, Vec3r>(
         f.points->Data(), 0, f.points->Size(), f.worldToLocal, int(axis),
         f.falloff, bounded, extentU, extentV,
         Out<Weights>(io, ports.out).Data());
@@ -323,7 +335,7 @@ CurveWeightOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     std::vector<Vec3f> &local = s.local;
     local.resize(curve.Size());
     for (size_t k = 0; k < curve.Size(); ++k)
-        local[k] = rigExec::RigExecWeightToLocal<Vec3f, Vec3d>(f.worldToLocal,
+        local[k] = rigExec::RigExecWeightToLocal<Vec3f, Vec3r>(f.worldToLocal,
                                                                curve[k]);
     float *const out = Out<Weights>(io, ports.out).Data();
     const size_t count = f.points->Size();
@@ -332,7 +344,7 @@ CurveWeightOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         count >= rigExec::kRigExecBvhMinQueries &&
         s.bvh.Update(local.data(), local.size())) {
         const rigExec::RigExecSegmentBvh<Vec3f> &bvh = s.bvh.bvh;
-        rigExec::RigExecCurveWeightFieldKernel<Vec3f, Vec3d>(
+        rigExec::RigExecCurveWeightFieldKernel<Vec3f, Vec3r>(
             f.points->Data(), 0, count, f.worldToLocal, f.falloff,
             [&](const Vec3f &q) {
                 return bvh.QueryNearest(
@@ -343,7 +355,7 @@ CurveWeightOne(const RigExecOpBatch &batch, size_t k, std::string *error)
             },
             out);
     } else {
-        rigExec::RigExecCurveWeightFieldKernel<Vec3f, Vec3d>(
+        rigExec::RigExecCurveWeightFieldKernel<Vec3f, Vec3r>(
             f.points->Data(), 0, count, f.worldToLocal, f.falloff,
             [&](const Vec3f &q) {
                 return rigExec::RigExecCurveDistanceKernel(q, local.data(),
@@ -531,10 +543,10 @@ RunVolumePlacement(const RigExecOpBatch &batch, size_t *failed,
             frame.points, (frame.flags & rigExecRig::kPointFrameValid) != 0,
             (frame.flags & rigExecRig::kPointFrameDegenerate) != 0,
             [](const rigExecRig::PointLandmarks &rest,
-               const rigExecRig::PointLandmarks &pose, Mat4d *matrix) {
+               const rigExecRig::PointLandmarks &pose, Mat4r *matrix) {
                 return rigExec::RrDualQuatPointsToMatrix(rest, pose, matrix);
             },
-            &Out<Mat4d>(io, VolumePlacementOut()));
+            &Out<Mat4r>(io, VolumePlacementOut()));
         if (placed == rigExec::RigExecVolumePlacementResult::NotFinite)
             return Fail(error, "VolumePlacement",
                         "a landmark of the volume's frame is not finite");
@@ -617,13 +629,13 @@ RunDynamicWeights(const RigExecOpBatch &batch, size_t *failed,
 /// The vector and matrix types rigExecEvalCore's field bodies run over.
 struct VolumeMath {
     using Vec3f = rigExecStd::Vec3f;
-    using Vec3d = rigExecStd::Vec3d;
-    using Mat4 = rigExecStd::Mat4d;
-    static Vec3d ToDouble(const Vec3f &p)
+    using Vec3r = rigExecStd::Vec3r;
+    using Mat4 = rigExecStd::Mat4r;
+    static Vec3r ToDouble(const Vec3f &p)
     {
         return {p[0], p[1], p[2]};
     }
-    static Vec3f ToFloat(const Vec3d &p)
+    static Vec3f ToFloat(const Vec3r &p)
     {
         return {float(p[0]), float(p[1]), float(p[2])};
     }
@@ -660,15 +672,15 @@ VolumeWeightsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     auto &s = *static_cast<VolumeState *>(rigExec::RigExecBatchState(batch, k));
     const rigExecRig::PointFrame &frame =
         *In<rigExecRig::PointFrame>(io, VolumeWeightsFrame());
-    Mat4d worldToLocal;
+    Mat4r worldToLocal;
     if (!rigExec::RigExecRigidWorldToLocalKernel(
             frame.points, (frame.flags & rigExecRig::kPointFrameValid) != 0,
             (frame.flags & rigExecRig::kPointFrameDegenerate) != 0,
             [](const rigExecRig::PointLandmarks &rest,
-               const rigExecRig::PointLandmarks &pose, Mat4d *matrix) {
+               const rigExecRig::PointLandmarks &pose, Mat4r *matrix) {
                 return rigExec::RrDualQuatPointsToMatrix(rest, pose, matrix);
             },
-            [](const Mat4d &m) { return m.RemoveScaleShear(); }, &worldToLocal))
+            [](const Mat4r &m) { return m.RemoveScaleShear(); }, &worldToLocal))
         return Fail(error, op,
                     "the volume's frame does not place it: it is not valid, "
                     "is degenerate or is not invertible");
@@ -992,7 +1004,7 @@ field never reaches somewhere the drawn guide does not.)",
 
 #define RIGEXEC_FIELD_PORT_DESCS(Op)                                           \
     {&Op##Points(), &rigExecStd::Vec3fArray(), kRigExecPortInput, "points"},   \
-        {&Op##Placement(), &rigExecStd::Mat4dType(), kRigExecPortInput,        \
+        {&Op##Placement(), &rigExecStd::Mat4rType(), kRigExecPortInput,        \
          "placement"},                                                         \
         {&Op##Strength(), &rigExecStd::FloatType(), kOptional, "strength"},    \
         {&Op##Invert(), &rigExecStd::FloatType(), kOptional, "invert"},        \
@@ -1164,7 +1176,7 @@ const rigExec::RigExecOpDesc kCombine = [] {
 const RigExecPortDesc kVolumePlacementPorts[] = {
     {&VolumePlacementFrame(), &rigExecRig::PointFrameType(), kRigExecPortInput,
      "frame"},
-    {&VolumePlacementOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&VolumePlacementOut(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "out"},
 };
 

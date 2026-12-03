@@ -8,6 +8,8 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/pose.h"
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 
 #include <algorithm>
 
@@ -19,15 +21,15 @@ inline bool
 RrApplyRevisedAncestorDelta(
     const RrProgram *program, const std::string &xformPath,
     const std::vector<RigExecWireAncestorRead> &ancestors,
-    std::array<RrVec3d, 4> *points, unsigned *flags)
+    std::array<RrVec3r, 4> *points, unsigned *flags)
 {
     const RrStore &store = program->store;
     const auto elementCount = [](const std::string &path) {
         return size_t(std::count(path.begin(), path.end(), '/'));
     };
     std::string closest;
-    std::array<RrVec3d, 4> closestBase = *points;
-    std::array<RrVec3d, 4> closestCurrent = *points;
+    std::array<RrVec3r, 4> closestBase = *points;
+    std::array<RrVec3r, 4> closestCurrent = *points;
     for (const RigExecWireAncestorRead &a : ancestors) {
         if (a.slot < 0 || size_t(a.slot) >= program->slotMeta->paths.size() ||
             size_t(a.base) >= store.base.size() ||
@@ -51,7 +53,7 @@ RrApplyRevisedAncestorDelta(
         }
     }
     if (!closest.empty()) {
-        RrMat4d delta;
+        RrMat4r delta;
         delta.SetIdentity();
         if (!RrPointsToMatrix(closestBase, closestCurrent, &delta)) {
             return false;
@@ -73,7 +75,7 @@ public:
     {
     }
 
-    bool posedMatrix(size_t slot, RrMat4d *out) const
+    bool posedMatrix(size_t slot, RrMat4r *out) const
     {
         if (slot >= _program->store.posedM.size()) {
             return false;
@@ -102,32 +104,36 @@ public:
         return slot < meta.parent.size() ? meta.parent[slot] : -1;
     }
 
-    double restAvar(size_t slot, size_t k) const
+    RigExecReal restAvar(size_t slot, size_t k) const
     {
-        return _program->ReadLadder(slot, RrLadderRestAvar0 + int(k)).f64;
+        return RigExecToReal(
+            _program->ReadLadder(slot, RrLadderRestAvar0 + int(k)).f64);
     }
 
-    double defaultAvar(size_t slot, size_t k) const
+    RigExecReal defaultAvar(size_t slot, size_t k) const
     {
-        return _program->ReadLadder(slot, RrLadderDefaultAvar0 + int(k)).f64;
+        return RigExecToReal(
+            _program->ReadLadder(slot, RrLadderDefaultAvar0 + int(k)).f64);
     }
 
-    RrMat4d ladderSpace(size_t slot, int channel) const
+    RrMat4r ladderSpace(size_t slot, int channel) const
     {
-        return _program->ReadLadder(slot, _LadderField(channel)).matrix;
+        return RrMat4r(
+            _program->ReadLadder(slot, _LadderField(channel)).matrix);
     }
 
-    RrMat4d interveningSpace(size_t slot) const
+    RrMat4r interveningSpace(size_t slot) const
     {
         return RrIntervening(*_program, slot);
     }
 
-    RrMat4d ladderParentSpaceLeaf(size_t slot) const
+    RrMat4r ladderParentSpaceLeaf(size_t slot) const
     {
-        return _program
-            ->ReadRegistered(
-                _program->ladderRead[slot][size_t(RrLadderParentSpace)])
-            .matrix;
+        return RrMat4r(
+            _program
+                ->ReadRegistered(
+                    _program->ladderRead[slot][size_t(RrLadderParentSpace)])
+                .matrix);
     }
 
     bool ladderChannelReady(size_t slot, int channel) const
@@ -188,12 +194,12 @@ public:
                 _program->inputState.valueOverridden[size_t(index)]);
     }
 
-    RrVec3d ladderRotationSign(size_t slot) const
+    RrVec3r ladderRotationSign(size_t slot) const
     {
-        return _program->ReadLadder(slot, RrLadderRotationSign).vec;
+        return RrVec3r(_program->ReadLadder(slot, RrLadderRotationSign).vec);
     }
 
-    bool restRoundTrip(size_t slot, RrMat4d *out) const
+    bool restRoundTrip(size_t slot, RrMat4r *out) const
     {
         const auto &tables = _RrScratch()->restRoundTrip;
         if (slot >= tables.size()) {
@@ -203,7 +209,7 @@ public:
         return true;
     }
 
-    bool defaultRoundTrip(size_t slot, RrMat4d *out) const
+    bool defaultRoundTrip(size_t slot, RrMat4r *out) const
     {
         const auto &tables = _RrScratch()->defaultRoundTrip;
         if (slot >= tables.size()) {
@@ -309,7 +315,7 @@ public:
         return _program->TextOrEmpty(meta.paths[slot]);
     }
 
-    bool finFrame(uint32_t version, std::array<RrVec3d, 4> *points,
+    bool finFrame(uint32_t version, std::array<RrVec3r, 4> *points,
                   unsigned *flags) const
     {
         if (size_t(version) >= _program->store.fin.size()) {
@@ -321,7 +327,7 @@ public:
         return true;
     }
 
-    bool restFrame(size_t slot, std::array<RrVec3d, 4> *points,
+    bool restFrame(size_t slot, std::array<RrVec3r, 4> *points,
                    unsigned *flags) const
     {
         const RrPoseScratch *scratch = _RrScratch();
@@ -341,18 +347,19 @@ public:
         if (c.matchConstants.size() != 4) {
             return false;
         }
-        facts->envelope =
-            double(_program->ReadConstraint(ci, RrConstraintDefaultWeight).f32);
+        facts->envelope = RigExecReal(
+            _program->ReadConstraint(ci, RrConstraintDefaultWeight).f32);
         for (size_t k = 0; k < 7; ++k) {
             const RrInputValue value =
                 _program->ReadConstraint(ci, RrConstraintMatchFirst + int(k));
-            facts->scalars[k] =
-                value.tag == RrInputTag::Float ? double(value.f32) : value.f64;
+            facts->scalars[k] = value.tag == RrInputTag::Float
+                                    ? RigExecReal(value.f32)
+                                    : RigExecToReal(value.f64);
         }
-        facts->ikValue = c.matchConstants[0];
-        facts->scaleCalibration = c.matchConstants[1];
-        facts->upperOffset = c.matchConstants[2];
-        facts->lowerOffset = c.matchConstants[3];
+        facts->ikValue = RigExecToReal(c.matchConstants[0]);
+        facts->scaleCalibration = RigExecToReal(c.matchConstants[1]);
+        facts->upperOffset = RigExecToReal(c.matchConstants[2]);
+        facts->lowerOffset = RigExecToReal(c.matchConstants[3]);
         facts->stretchLimb = c.matchStretchLimb;
         return true;
     }
@@ -373,7 +380,7 @@ public:
     /// its compose reads it, for the source reads source \p k's; a world
     /// source reads the identity.
     bool switchMatrix(size_t sw, eval::OpSwitchRead read, size_t k,
-                      RrMat4d *out) const
+                      RrMat4r *out) const
     {
         using R = eval::OpSwitchRead;
         const auto &switches = _program->poses->spaceSwitches;
@@ -394,7 +401,7 @@ public:
             if (!v->recompose.empty())
                 return false;
             if (v->anchor < 0) {
-                *out = RrMat4d(1.0);
+                *out = RrMat4r(1.0);
                 return true;
             }
             if (size_t(v->anchor) >= store.posedM.size())
@@ -402,7 +409,7 @@ public:
             *out = store.posedM[size_t(v->anchor)];
             return true;
         };
-        const auto table = [&](const std::vector<RrMat4d> &t, int slot) {
+        const auto table = [&](const std::vector<RrMat4r> &t, int slot) {
             if (slot < 0 || size_t(slot) >= t.size())
                 return false;
             *out = t[size_t(slot)];
@@ -418,7 +425,7 @@ public:
         case R::ParentDefault: {
             const int up = s.slot >= 0 ? parent(size_t(s.slot)) : -1;
             if (up < 0) {
-                *out = RrMat4d(1.0);
+                *out = RrMat4r(1.0);
                 return true;
             }
             return table(scratch->defaultRoundTrip, up);
@@ -433,7 +440,7 @@ public:
                 return false;
             const int source = s.sourceSlots[k];
             if (source < 0) {
-                *out = RrMat4d(1.0);
+                *out = RrMat4r(1.0);
                 return true;
             }
             if (read == R::SourcePosed)
@@ -447,15 +454,16 @@ public:
     }
 
     /// Space switch \p sw's selected space, a label as its index.
-    double switchActive(size_t sw) const
+    RigExecReal switchActive(size_t sw) const
     {
         const RigExecWireSpaceSwitch &s = _program->poses->spaceSwitches[sw];
         const RrInputValue selector = _program->ReadSpaceSwitch(sw);
         if (!s.tokenIndex)
-            return selector.f64;
+            return RigExecToReal(selector.f64);
         const std::string text = _program->TextOrEmpty(selector.token);
         const auto found = std::find(s.labels.begin(), s.labels.end(), text);
-        return found != s.labels.end() ? double(found - s.labels.begin()) : 0.0;
+        return found != s.labels.end() ? RigExecReal(found - s.labels.begin())
+                                       : RigExecReal(0.0);
     }
 
     size_t switchSourceCount(size_t sw) const
@@ -503,13 +511,13 @@ public:
         return k < c.ikRestLive.size() && c.ikRestLive[k];
     }
 
-    double ikStretch(size_t object) const
+    RigExecReal ikStretch(size_t object) const
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
         return _program->poses->constraints[ci].stretch
-                   ? double(
+                   ? RigExecReal(
                          _program->ReadConstraint(ci, RrConstraintStretch).f32)
-                   : 0.0;
+                   : RigExecReal(0.0);
     }
 
     eval::PoseU32List commitTargetReads(size_t object) const
@@ -522,15 +530,17 @@ public:
         return list;
     }
 
-    void ikPoleVector(size_t object, RrVec3d *pole, double *twistDegrees) const
+    void ikPoleVector(size_t object, RrVec3r *pole,
+                      RigExecReal *twistDegrees) const
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        *pole = _program->ReadConstraint(ci, RrConstraintPoleVector).vec;
-        *twistDegrees =
-            _program->ReadConstraint(ci, RrConstraintTwistDegrees).f64;
+        *pole =
+            RrVec3r(_program->ReadConstraint(ci, RrConstraintPoleVector).vec);
+        *twistDegrees = RigExecToReal(
+            _program->ReadConstraint(ci, RrConstraintTwistDegrees).f64);
     }
 
-    bool resolveIkEffector(size_t object, std::array<RrVec3d, 4> *points,
+    bool resolveIkEffector(size_t object, std::array<RrVec3r, 4> *points,
                            unsigned *flags) const
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
@@ -568,7 +578,7 @@ public:
                k < c.poleObjectNatives.size();
     }
 
-    bool resolveIkPole(size_t object, size_t k, std::array<RrVec3d, 4> *points,
+    bool resolveIkPole(size_t object, size_t k, std::array<RrVec3r, 4> *points,
                        unsigned *flags) const
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
@@ -610,12 +620,13 @@ public:
         return true;
     }
 
-    double harmonicsScalar(size_t object, size_t k) const
+    RigExecReal harmonicsScalar(size_t object, size_t k) const
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
         const RrInputValue value =
             _program->ReadConstraint(ci, RrConstraintHarmonicsFirst + int(k));
-        return value.tag == RrInputTag::Float ? double(value.f32) : value.f64;
+        return value.tag == RrInputTag::Float ? RigExecReal(value.f32)
+                                              : RigExecToReal(value.f64);
     }
 
     bool historyTick() const
@@ -642,15 +653,16 @@ public:
                 _program->store.weightFieldResults[size_t(c.weightField)];
             facts.fieldOk = field.ok;
             facts.fieldCount = field.values.size();
-            facts.fieldValue =
-                field.values.empty() ? 0.0 : double(field.values[0]);
+            facts.fieldValue = field.values.empty()
+                                   ? RigExecReal(0.0)
+                                   : RigExecReal(field.values[0]);
             facts.fieldError = field.error;
         } else if (facts.hasWeightObject) {
             facts.fieldOk = false;
             facts.fieldCount = 0;
         }
-        facts.defaultWeight =
-            double(_program->ReadConstraint(ci, RrConstraintDefaultWeight).f32);
+        facts.defaultWeight = RigExecReal(
+            _program->ReadConstraint(ci, RrConstraintDefaultWeight).f32);
         facts.ikFkMatch = c.ikFkMatch;
         facts.harmonics = c.harmonics;
         facts.radialBlend = (c.flags & RigExecWireConstraintRadialBlend) != 0;
@@ -666,7 +678,8 @@ public:
         facts.affectZ =
             _program->ReadConstraint(ci, RrConstraintAffectZ).boolean;
         facts.order = eval::pose_constraints::PoseEulerOrder(c.order);
-        facts.offset = _program->ReadConstraint(ci, RrConstraintOffset).vec;
+        facts.offset =
+            RrVec3r(_program->ReadConstraint(ci, RrConstraintOffset).vec);
         facts.blendShear = (c.flags & RigExecWireConstraintBlendShear) != 0;
         facts.translationAxes.x =
             _program->ReadConstraint(ci, RrConstraintTX).boolean;
@@ -712,7 +725,7 @@ public:
         return true;
     }
 
-    bool nativeFrame(int native, std::array<RrVec3d, 4> *points,
+    bool nativeFrame(int native, std::array<RrVec3r, 4> *points,
                      unsigned *flags) const
     {
         RrPointFrame frame;
@@ -728,7 +741,7 @@ public:
     }
 
     bool resolveNativeSource(size_t object, size_t k,
-                             std::array<RrVec3d, 4> *points,
+                             std::array<RrVec3r, 4> *points,
                              unsigned *flags) const
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
@@ -749,7 +762,7 @@ public:
             wireCommit.sourceAncestors[k].v, points, flags);
     }
 
-    bool resolveWorldUp(size_t object, std::array<RrVec3d, 4> *points,
+    bool resolveWorldUp(size_t object, std::array<RrVec3r, 4> *points,
                         unsigned *flags) const
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
@@ -807,11 +820,12 @@ public:
                 _program->store.weightFieldResults[size_t(c.weightField)];
             facts->fieldOk = field.ok;
             facts->fieldCount = field.values.size();
-            facts->fieldValue =
-                field.values.empty() ? 0.0 : double(field.values[0]);
+            facts->fieldValue = field.values.empty()
+                                    ? RigExecReal(0.0)
+                                    : RigExecReal(field.values[0]);
         }
-        facts->defaultWeight =
-            double(_program->ReadConstraint(ci, RrConstraintDefaultWeight).f32);
+        facts->defaultWeight = RigExecReal(
+            _program->ReadConstraint(ci, RrConstraintDefaultWeight).f32);
         return true;
     }
 
@@ -861,26 +875,32 @@ public:
                    .boolean;
     }
 
-    RrVec3d constraintVector(size_t object, eval::PoseConstraintVector v) const
+    RrVec3r constraintVector(size_t object, eval::PoseConstraintVector v) const
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
         const RigExecWireConstraint &c = _program->poses->constraints[ci];
         using V = eval::PoseConstraintVector;
         switch (v) {
         case V::Offset:
-            return _program->ReadConstraint(ci, RrConstraintOffset).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintOffset).vec);
         case V::AimVector:
-            return _program->ReadConstraint(ci, RrConstraintAimVector).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintAimVector).vec);
         case V::UpVector:
-            return _program->ReadConstraint(ci, RrConstraintUpVector).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintUpVector).vec);
         case V::RotationOffset:
-            return _program->ReadConstraint(ci, RrConstraintRotationOffset).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintRotationOffset).vec);
         case V::WorldUpVector:
-            return _program->ReadConstraint(ci, RrConstraintWorldUpVector).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintWorldUpVector).vec);
         case V::SceneUp:
             break;
         }
-        return RrVec3d(c.sceneUp[0], c.sceneUp[1], c.sceneUp[2]);
+        return RrVec3r(RigExecToReal(c.sceneUp[0]), RigExecToReal(c.sceneUp[1]),
+                       RigExecToReal(c.sceneUp[2]));
     }
 
     bool constraintSourceRead(size_t object, size_t k, int *slot,
@@ -943,7 +963,7 @@ public:
         return slot >= 0 && size_t(slot) < _program->slotMeta->paths.size();
     }
 
-    bool baseFrameAt(uint32_t version, std::array<RrVec3d, 4> *points,
+    bool baseFrameAt(uint32_t version, std::array<RrVec3r, 4> *points,
                      unsigned *flags) const
     {
         if (size_t(version) >= _program->store.base.size()) {
@@ -1046,7 +1066,7 @@ public:
         return state;
     }
 
-    void commitFrame(size_t object, size_t pos, std::array<RrVec3d, 4> *points,
+    void commitFrame(size_t object, size_t pos, std::array<RrVec3r, 4> *points,
                      unsigned *flags)
     {
         const RrPointFrame &frame = _program->store.commits[object].frames[pos];
@@ -1054,18 +1074,18 @@ public:
         *flags = frame.flags;
     }
 
-    void writeCommitDelta(size_t object, size_t pos, const RrMat4d &delta)
+    void writeCommitDelta(size_t object, size_t pos, const RrMat4r &delta)
     {
         _program->store.commits[object].deltas[pos] = delta;
     }
 
-    void commitDelta(size_t object, size_t pos, RrMat4d *delta)
+    void commitDelta(size_t object, size_t pos, RrMat4r *delta)
     {
         *delta = _program->store.commits[object].deltas[pos];
     }
 
     void commitStagedFrame(size_t object, size_t k,
-                           std::array<RrVec3d, 4> *points, unsigned *flags)
+                           std::array<RrVec3r, 4> *points, unsigned *flags)
     {
         const RrPointFrame &frame = _program->store.commits[object].staged[k];
         *points = frame.points;
@@ -1073,13 +1093,13 @@ public:
     }
 
     void writeCommitStaged(size_t object, size_t k,
-                           const std::array<RrVec3d, 4> &points, unsigned flags)
+                           const std::array<RrVec3r, 4> &points, unsigned flags)
     {
         _program->store.commits[object].staged[k] =
             RrPoseMath::MakeFrame(points, flags);
     }
 
-    bool writeFinVersion(uint32_t version, const std::array<RrVec3d, 4> &points,
+    bool writeFinVersion(uint32_t version, const std::array<RrVec3r, 4> &points,
                          unsigned flags)
     {
         if (size_t(version) >= _program->store.fin.size()) {
@@ -1090,42 +1110,8 @@ public:
         return true;
     }
 
-    void setMatchValuesValid(size_t object, bool value)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        _program->store.matchValid[ci] = value ? 1 : 0;
-    }
-
-    void setMatchShownMask(size_t object, unsigned mask)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        _program->store.matchShownMask[ci] = uint8_t(mask);
-    }
-
-    void writeMatchShown(size_t object, size_t k,
-                         const std::array<RrVec3d, 4> &points, unsigned flags)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        _program->store.matchShown[ci][k] =
-            RrPoseMath::MakeFrame(points, flags);
-        _program->store.matchShownMask[ci] |= uint8_t(1u << k);
-    }
-
-    bool matchValueOut(size_t object, double **ik, double **fk)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        if (ci >= _program->store.matchValues.size() ||
-            _program->store.matchValues[ci].size() < 31 ||
-            ci >= _program->store.matchShown.size()) {
-            return false;
-        }
-        *ik = _program->store.matchValues[ci].data();
-        *fk = _program->store.matchValues[ci].data() + 11;
-        return true;
-    }
-
     bool writeBaseVersion(uint32_t version,
-                          const std::array<RrVec3d, 4> &points, unsigned flags)
+                          const std::array<RrVec3r, 4> &points, unsigned flags)
     {
         if (size_t(version) >= _program->store.base.size()) {
             return false;
@@ -1172,7 +1158,7 @@ public:
     }
 
     void writeCommitFrame(size_t object, size_t pos,
-                          const std::array<RrVec3d, 4> &points, unsigned flags)
+                          const std::array<RrVec3r, 4> &points, unsigned flags)
     {
         _program->store.commits[object].frames[pos] =
             RrPoseMath::MakeFrame(points, flags);
@@ -1205,9 +1191,9 @@ public:
             auto &lines =
                 channel == 0 ? arrays.diagnostics : arrays.poleDiagnostics;
             auto &values = channel == 0 ? arrays.weights : arrays.poleWeights;
-            return eval::NormalizeConstraintArray<double>(
+            return eval::NormalizeConstraintArray<RigExecReal>(
                 channel, count, raw ? raw->size() : 0, raw != nullptr,
-                [&](size_t k) { return double((*raw)[k]); },
+                [&](size_t k) { return RigExecReal((*raw)[k]); },
                 [&](size_t size, size_t expected) {
                     lines.push_back(arrayPath + " " + name + " has " +
                                     std::to_string(size) + " entries for " +
@@ -1227,10 +1213,12 @@ public:
                                    : SchemaAttrText::inputsRotationOffsets;
             auto &values = channel == 1 ? arrays.translationOffsets
                                         : arrays.rotationOffsets;
-            return eval::NormalizeConstraintArray<RrVec3d>(
+            return eval::NormalizeConstraintArray<RrVec3r>(
                 channel, count, raw ? raw->size() : 0, raw != nullptr,
                 [&](size_t k) {
-                    return RrVec3d((*raw)[k][0], (*raw)[k][1], (*raw)[k][2]);
+                    return RrVec3r(RigExecToReal((*raw)[k][0]),
+                                   RigExecToReal((*raw)[k][1]),
+                                   RigExecToReal((*raw)[k][2]));
                 },
                 [&](size_t size, size_t expected) {
                     arrays.diagnostics.push_back(
@@ -1254,10 +1242,10 @@ public:
     }
 
     void writeConstraintSource(size_t object, size_t k,
-                               const std::array<RrVec3d, 4> &points,
-                               unsigned flags, double weight,
-                               const RrVec3d &translationOffset,
-                               const RrVec3d &rotationOffsetDegrees)
+                               const std::array<RrVec3r, 4> &points,
+                               unsigned flags, RigExecReal weight,
+                               const RrVec3r &translationOffset,
+                               const RrVec3r &rotationOffsetDegrees)
     {
         RrConstraintSource &source = _program->store.commits[object].sources[k];
         source.frame = RrPoseMath::MakeFrame(points, flags);
@@ -1275,7 +1263,7 @@ public:
             deltaBase >= _program->store.deltaPresent.size()) {
             return false;
         }
-        RrMat4d identity;
+        RrMat4r identity;
         identity.SetIdentity();
         scratch->deltaValues[deltaBase] = identity;
         _program->store.deltaValues[deltaBase] = identity;
@@ -1284,7 +1272,7 @@ public:
         return true;
     }
 
-    void writeDeltaMeasured(size_t deltaBase, const RrMat4d &delta)
+    void writeDeltaMeasured(size_t deltaBase, const RrMat4r &delta)
     {
         RrPoseScratch *scratch = runtimePoseDetail::_RrScratch(_program);
         scratch->deltaValues[deltaBase] = delta;
@@ -1299,7 +1287,7 @@ public:
         _program->store.deltaPresent[deltaBase] = 0;
     }
 
-    void observeCandidate(size_t object, const std::array<RrVec3d, 4> &points,
+    void observeCandidate(size_t object, const std::array<RrVec3r, 4> &points,
                           unsigned flags)
     {
         (void)object;

@@ -15,6 +15,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecGraph/windowHistory.h"
 #include "rigExecMath/clothKernel.h"
+#include "rigExecMath/real.h"
 
 #include <cmath>
 #include <cstdint>
@@ -456,11 +457,12 @@ RigExecClothPacket(const RigExecClothCompiledData &compiledRig,
                     3 * colliderCounts[k] * sizeof(float));
         at += 3 * colliderCounts[k];
     }
-    out->scalars = {double(p.stretchCompliance), double(p.bendCompliance),
-                    double(p.gravity[0]),        double(p.gravity[1]),
-                    double(p.gravity[2]),        double(p.damping),
-                    double(p.attract),           double(p.thickness),
-                    double(p.collisionDepth),    double(p.friction)};
+    out->scalars = {
+        RigExecReal(p.stretchCompliance), RigExecReal(p.bendCompliance),
+        RigExecReal(p.gravity[0]),        RigExecReal(p.gravity[1]),
+        RigExecReal(p.gravity[2]),        RigExecReal(p.damping),
+        RigExecReal(p.attract),           RigExecReal(p.thickness),
+        RigExecReal(p.collisionDepth),    RigExecReal(p.friction)};
     return true;
 }
 

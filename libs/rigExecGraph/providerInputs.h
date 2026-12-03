@@ -6,6 +6,7 @@
 
 #include "rigExecGraph/providerRecords.h"
 #include "rigExecMath/affineFrameKernel.h"
+#include "rigExecMath/real.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -135,7 +136,7 @@ AffineFrameInputClass(uint32_t kind, size_t position)
                 out = C::Vector;
             else if constexpr (std::is_same_v<T, typename AffineMath::Vec3i>)
                 out = C::IntVector;
-            else if constexpr (std::is_same_v<T, double>)
+            else if constexpr (std::is_same_v<T, RigExecReal>)
                 out = C::Double;
             else if constexpr (std::is_same_v<T, bool>)
                 out = C::Bool;
@@ -145,7 +146,7 @@ AffineFrameInputClass(uint32_t kind, size_t position)
                 out = C::Text;
             else if constexpr (std::is_same_v<T, std::vector<int>>)
                 out = C::IntItems;
-            else if constexpr (std::is_same_v<T, std::vector<double>>)
+            else if constexpr (std::is_same_v<T, std::vector<RigExecReal>>)
                 out = C::DoubleItems;
             else if constexpr (std::is_same_v<T, std::vector<Mat4>>)
                 out = C::MatrixItems;

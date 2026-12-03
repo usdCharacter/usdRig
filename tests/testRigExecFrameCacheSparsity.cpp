@@ -22,6 +22,7 @@
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/notice.h"
 #include "pxr/usd/usd/relationship.h"
+#include "rigExecFrameRead.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,10 +49,10 @@ static int failures = 0;
 namespace {
 
 // A pose whose bytes do not move with the tag, as in testRigExecFrameCache.
-RigExecRigPose
+rigExecTest::HandPose
 MakePose(double tag, size_t joints)
 {
-    RigExecRigPose pose;
+    rigExecTest::HandPose pose;
     pose.valid = true;
     for (size_t i = 0; i < joints; ++i) {
         RigExecPointFrame frame;
@@ -66,7 +67,7 @@ MakeInputs(UsdTimeCode time,
            std::initializer_list<std::pair<const char *, double>> samples)
 {
     RigExecFrameInputs inputs;
-    inputs.time = time;
+    inputs.ticks = RigExecTicksOf(time);
     for (const auto &s : samples) {
         inputs.Add(SdfPath(s.first), VtValue(s.second));
     }
@@ -397,56 +398,57 @@ void
 TestChangedControls()
 {
     const RigExecRetainedFrameState cached = MakeRetained(
-        7, 6, UsdTimeCode(1.0), {{"/Ctl/A", 1.0}, {"/Ctl/B", 2.0}});
+        7, 6, RigExecTicksOfTimeCodes(1), {{"/Ctl/A", 1.0}, {"/Ctl/B", 2.0}});
 
     const std::vector<RigExecValueOverride> noOverrides;
     CHECK(RigExecChangedControls(cached, cached.inputs, noOverrides).empty());
 
-    CHECK(RigExecChangedControls(
-              cached,
-              MakeInputs(UsdTimeCode(1.0), {{"/Ctl/A", 1.5}, {"/Ctl/B", 2.0}}),
-              noOverrides) == std::vector<RigExecControlId>{"/Ctl/A"});
+    CHECK(RigExecChangedControls(cached,
+                                 MakeInputs(RigExecTicksOfTimeCodes(1),
+                                            {{"/Ctl/A", 1.5}, {"/Ctl/B", 2.0}}),
+                                 noOverrides) ==
+          std::vector<RigExecControlId>{"/Ctl/A"});
     // Time is not a control: the plan reads it separately.
-    CHECK(RigExecChangedControls(
-              cached,
-              MakeInputs(UsdTimeCode(2.0), {{"/Ctl/A", 1.0}, {"/Ctl/B", 2.0}}),
-              noOverrides)
+    CHECK(RigExecChangedControls(cached,
+                                 MakeInputs(RigExecTicksOfTimeCodes(2),
+                                            {{"/Ctl/A", 1.0}, {"/Ctl/B", 2.0}}),
+                                 noOverrides)
               .empty());
     // Added and dropped paths are changes.
     CHECK(RigExecChangedControls(
-              cached, MakeInputs(UsdTimeCode(1.0), {{"/Ctl/A", 1.0}}),
+              cached, MakeInputs(RigExecTicksOfTimeCodes(1), {{"/Ctl/A", 1.0}}),
               noOverrides) == std::vector<RigExecControlId>{"/Ctl/B"});
     CHECK(RigExecChangedControls(
               cached,
-              MakeInputs(UsdTimeCode(1.0),
+              MakeInputs(RigExecTicksOfTimeCodes(1),
                          {{"/Ctl/A", 1.0}, {"/Ctl/B", 2.0}, {"/Ctl/C", 3.0}}),
               noOverrides) == std::vector<RigExecControlId>{"/Ctl/C"});
 
     // A value that stopped reading is a change; two valueless samples agree.
-    RigExecFrameInputs dropped = MakeInputs(UsdTimeCode(1.0), {});
+    RigExecFrameInputs dropped = MakeInputs(RigExecTicksOfTimeCodes(1), {});
     dropped.Add(SdfPath("/Ctl/A"), VtValue(), false);
     dropped.Add(SdfPath("/Ctl/B"), VtValue(2.0));
     CHECK(RigExecChangedControls(cached, dropped, noOverrides) ==
           std::vector<RigExecControlId>{"/Ctl/A"});
 
     // Source equality preserves floating bits, including signed zero.
-    CHECK(RigExecChangedControls(
-              cached,
-              MakeInputs(UsdTimeCode(1.0), {{"/Ctl/A", 1.0}, {"/Ctl/B", 2.0}}),
-              noOverrides)
+    CHECK(RigExecChangedControls(cached,
+                                 MakeInputs(RigExecTicksOfTimeCodes(1),
+                                            {{"/Ctl/A", 1.0}, {"/Ctl/B", 2.0}}),
+                                 noOverrides)
               .empty());
-    RigExecFrameInputs negZero = MakeInputs(UsdTimeCode(1.0), {});
+    RigExecFrameInputs negZero = MakeInputs(RigExecTicksOfTimeCodes(1), {});
     negZero.Add(SdfPath("/Zero"), VtValue(0.0));
     RigExecRetainedFrameState cachedZero =
-        MakeRetained(7, 6, UsdTimeCode(1.0), {});
+        MakeRetained(7, 6, RigExecTicksOfTimeCodes(1), {});
     cachedZero.inputs = negZero;
-    RigExecFrameInputs negZeroReq = MakeInputs(UsdTimeCode(1.0), {});
+    RigExecFrameInputs negZeroReq = MakeInputs(RigExecTicksOfTimeCodes(1), {});
     negZeroReq.Add(SdfPath("/Zero"), VtValue(-0.0));
     CHECK(RigExecChangedControls(cachedZero, negZeroReq, noOverrides) ==
           std::vector<RigExecControlId>{"/Zero"});
 
     // A changed NaN payload is a change; the same payload is retained.
-    RigExecFrameInputs nanReq = MakeInputs(UsdTimeCode(1.0), {});
+    RigExecFrameInputs nanReq = MakeInputs(RigExecTicksOfTimeCodes(1), {});
     nanReq.Add(SdfPath("/Ctl/A"),
                VtValue(std::numeric_limits<double>::quiet_NaN()));
     nanReq.Add(SdfPath("/Ctl/B"), VtValue(2.0));
@@ -491,11 +493,11 @@ TestPlanSparseReuse()
     index.Build(program, 7);
     index.MapControl("/Ctl/A", {1});
     index.MapControl("/Ctl/B", {2});
-    const auto cached = MakeRetained(7, 6, UsdTimeCode(1.0),
+    const auto cached = MakeRetained(7, 6, RigExecTicksOfTimeCodes(1),
                                      {{"/Ctl/A", 1.0}, {"/Ctl/B", 2.0}});
     CHECK(RigExecCanReuseRetainedPose(index, cached, 7, cached.inputs, {}));
-    const auto moved =
-        MakeInputs(UsdTimeCode(1.0), {{"/Ctl/A", 1.5}, {"/Ctl/B", 2.0}});
+    const auto moved = MakeInputs(RigExecTicksOfTimeCodes(1),
+                                  {{"/Ctl/A", 1.5}, {"/Ctl/B", 2.0}});
     CHECK(!RigExecCanReuseRetainedPose(index, cached, 7, moved, {}));
     CHECK(SetIs(
         index.AffectedByControls(RigExecChangedControls(cached, moved, {})),
@@ -533,7 +535,7 @@ TestUpstreamMissesSparseReuse()
     };
 
     RigExecRetainedFrameState cached =
-        MakeRetained(7, 6, UsdTimeCode(1.0), {{"/Ctl/A", 1.0}});
+        MakeRetained(7, 6, RigExecTicksOfTimeCodes(1), {{"/Ctl/A", 1.0}});
     cached.inputs.upstream = {up(30.0)};
 
     // The same table: as before, a hit.
@@ -624,7 +626,7 @@ TestRetainedBytesShareTheStaticTable()
     table->digestible.push_back(1);
 
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     inputs.staticSamples = table;
     inputs.values.push_back(entry);
     inputs.Add(fresh, VtValue(mesh));
@@ -657,7 +659,7 @@ TestRetainedBytesUnchangedByTheOrder()
     const std::string ty = "/Rig/Ctl.avars:ty";
     const std::string rz = "/Rig/Ctl.avars:rz";
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     inputs.Add(SdfPath(points), VtValue(VtVec3fArray(5, GfVec3f(1.0f))));
     inputs.Add(SdfPath(tx), VtValue(1.5));
     inputs.Add(SdfPath(ty), VtValue(), /*hasValue=*/false);
@@ -746,7 +748,7 @@ TestVaryingRevisionLeavesMissSparseReuse()
     index.MapControl("/Ctl/A", {1});
     const std::vector<RigExecValueOverride> noOverrides;
     RigExecRetainedFrameState cached =
-        MakeRetained(7, 6, UsdTimeCode(1.0), {{"/Ctl/A", 1.0}});
+        MakeRetained(7, 6, RigExecTicksOfTimeCodes(1), {{"/Ctl/A", 1.0}});
     cached.inputs.revisionLeaves = {{VtValue(), VtValue(0.5f)}};
     cached.inputs.varyingRevisionLeaves = {{0u, 1u}};
 
@@ -782,9 +784,11 @@ TestPlanTimeRule()
     RigExecOutputAffectedIndex index;
     index.Build(program, 7);
     CHECK(SetIs(index.Varying(), {4}));
-    const auto cached = MakeRetained(7, 6, UsdTimeCode(1.0), {{"/Ctl/A", 1.0}});
+    const auto cached =
+        MakeRetained(7, 6, RigExecTicksOfTimeCodes(1), {{"/Ctl/A", 1.0}});
     CHECK(RigExecCanReuseRetainedPose(index, cached, 7, cached.inputs, {}));
-    const auto later = MakeInputs(UsdTimeCode(2.0), {{"/Ctl/A", 1.0}});
+    const auto later =
+        MakeInputs(RigExecTicksOfTimeCodes(2), {{"/Ctl/A", 1.0}});
     CHECK(!RigExecCanReuseRetainedPose(index, cached, 7, later, {}));
 }
 
@@ -809,17 +813,19 @@ void
 TestRetainedPublishAndCompiledRigEviction()
 {
     RigExecFrameCache cache;
-    const RigExecSharedFrame pose = RigExecShareFrame(MakePose(1.0, 4));
+    const RigExecSharedFrame pose =
+        rigExecTest::ShareHandPose(MakePose(1.0, 4));
     const size_t poseBytes = RigExecFrameBytes(*pose);
     CHECK(poseBytes > 0);
 
     auto retained = std::make_shared<RigExecRetainedFrameState>(
-        MakeRetained(7, 6, UsdTimeCode(1.0), {{"/Ctl/A", 1.0}}));
+        MakeRetained(7, 6, RigExecTicksOfTimeCodes(1), {{"/Ctl/A", 1.0}}));
     const size_t retainedBytes = retained->RetainedBytes();
     CHECK(retainedBytes > 0);
 
     const RigExecFrameCacheKey key{7, 11};
-    CHECK(cache.Publish(key, UsdTimeCode(1.0), pose, retainedBytes, retained));
+    CHECK(cache.Publish(key, RigExecTicksOfTimeCodes(1), pose, retainedBytes,
+                        retained));
     CHECK(cache.Stats().bytes == poseBytes + retainedBytes);
 
     RigExecSharedFrame served;
@@ -835,35 +841,37 @@ TestRetainedPublishAndCompiledRigEviction()
 
     // A pose-only entry serves a null handle.
     const RigExecFrameCacheKey poseOnly{7, 12};
-    CHECK(cache.Publish(poseOnly, UsdTimeCode(1.0), pose));
+    CHECK(cache.Publish(poseOnly, RigExecTicksOfTimeCodes(1), pose));
     std::shared_ptr<const void> noHandle = std::make_shared<int>(1);
     CHECK(cache.Lookup(poseOnly, &served, &noHandle));
     CHECK(!noHandle);
 
     // Bytes without a handle are declined, like an invalid pose.
-    CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0), pose, 64, nullptr));
-    CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0),
+    CHECK(
+        !cache.Publish({7, 13}, RigExecTicksOfTimeCodes(1), pose, 64, nullptr));
+    CHECK(!cache.Publish({7, 13}, RigExecTicksOfTimeCodes(1),
                          RigExecShareFrame(RigExecRigPose()), 64, retained));
     // Oversized retained entries are dropped, never partially stored.
-    CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0), pose, cache.GetByteCap(),
-                         retained));
+    CHECK(!cache.Publish({7, 13}, RigExecTicksOfTimeCodes(1), pose,
+                         cache.GetByteCap(), retained));
 
     // Retained bytes count toward the cap: one full entry fits, two evict.
     cache.Clear();
-    CHECK(cache.Publish(key, UsdTimeCode(1.0), pose, retainedBytes, retained));
+    CHECK(cache.Publish(key, RigExecTicksOfTimeCodes(1), pose, retainedBytes,
+                        retained));
     cache.SetByteCap(poseBytes + retainedBytes);
     CHECK(cache.Stats().entryCount == 1);
-    CHECK(cache.Publish(poseOnly, UsdTimeCode(2.0), pose));
+    CHECK(cache.Publish(poseOnly, RigExecTicksOfTimeCodes(2), pose));
     CHECK(cache.Stats().entryCount == 1);
     CHECK(!cache.Lookup(key, &served, &handle));
 
     // EvictCompiledRig drops exactly the named compiled rig.
     cache.Clear();
     cache.SetByteCap(kRigExecFrameCacheDefaultByteCap);
-    CHECK(cache.Publish({7, 1}, UsdTimeCode(1.0), pose));
-    CHECK(
-        cache.Publish({7, 2}, UsdTimeCode(2.0), pose, retainedBytes, retained));
-    CHECK(cache.Publish({8, 1}, UsdTimeCode(1.0), pose));
+    CHECK(cache.Publish({7, 1}, RigExecTicksOfTimeCodes(1), pose));
+    CHECK(cache.Publish({7, 2}, RigExecTicksOfTimeCodes(2), pose, retainedBytes,
+                        retained));
+    CHECK(cache.Publish({8, 1}, RigExecTicksOfTimeCodes(1), pose));
     CHECK(cache.EvictCompiledRig(7) == 2);
     CHECK(!cache.Lookup({7, 1}, &served));
     CHECK(!cache.Lookup({7, 2}, &served, &handle));
@@ -879,19 +887,19 @@ TestCandidateIndex()
     RigExecSparseCandidateIndex candidates;
     CHECK(candidates.Size() == 0);
     const RigExecFrameCacheKey key{7, 11};
-    candidates.NotePublished(7, UsdTimeCode(1.0), key);
-    candidates.NotePublished(7, UsdTimeCode(2.0), {7, 12});
+    candidates.NotePublished(7, RigExecTicksOfTimeCodes(1), key);
+    candidates.NotePublished(7, RigExecTicksOfTimeCodes(2), {7, 12});
     CHECK(candidates.Size() == 2);
 
     RigExecFrameCacheKey found{0, 0};
-    CHECK(candidates.Find(7, UsdTimeCode(1.0), &found));
+    CHECK(candidates.Find(7, RigExecTicksOfTimeCodes(1), &found));
     CHECK(found == key);
-    CHECK(!candidates.Find(7, UsdTimeCode(3.0), &found));
-    CHECK(!candidates.Find(8, UsdTimeCode(1.0), &found));
-    CHECK(!candidates.Find(7, UsdTimeCode(1.0), nullptr));
+    CHECK(!candidates.Find(7, RigExecTicksOfTimeCodes(3), &found));
+    CHECK(!candidates.Find(8, RigExecTicksOfTimeCodes(1), &found));
+    CHECK(!candidates.Find(7, RigExecTicksOfTimeCodes(1), nullptr));
 
-    CHECK(candidates.Drop(7, UsdTimeCode(1.0)));
-    CHECK(!candidates.Drop(7, UsdTimeCode(1.0)));
+    CHECK(candidates.Drop(7, RigExecTicksOfTimeCodes(1)));
+    CHECK(!candidates.Drop(7, RigExecTicksOfTimeCodes(1)));
     CHECK(candidates.Size() == 1);
     candidates.Clear();
     CHECK(candidates.Size() == 0);
@@ -1061,10 +1069,12 @@ TestCaptureIndexCompiledRigInvalidation()
 
     RigExecFrameCache cache;
     RigExecTaskListCache memo;
-    const RigExecSharedFrame pose = RigExecShareFrame(MakePose(3.0, 2));
-    CHECK(cache.Publish({compiledRig, 1}, UsdTimeCode(1.0), pose));
-    CHECK(cache.Publish({compiledRig, 2}, UsdTimeCode(2.0), pose));
-    CHECK(cache.Publish({compiledRig + 1, 1}, UsdTimeCode(1.0), pose));
+    const RigExecSharedFrame pose =
+        rigExecTest::ShareHandPose(MakePose(3.0, 2));
+    CHECK(cache.Publish({compiledRig, 1}, RigExecTicksOfTimeCodes(1), pose));
+    CHECK(cache.Publish({compiledRig, 2}, RigExecTicksOfTimeCodes(2), pose));
+    CHECK(
+        cache.Publish({compiledRig + 1, 1}, RigExecTicksOfTimeCodes(1), pose));
     RigExecBakedClusterSet selected;
     selected.Resize(6);
     selected.Set(1);
@@ -1152,12 +1162,14 @@ TestKnownEmptyVsUnknown()
                 {0, 1, 2, 3, 4, 5}));
 
     // Planning: a moved known-empty control is a Hit with zero work.
-    const RigExecRetainedFrameState cached = MakeRetained(
-        7, 6, UsdTimeCode(1.0), {{"/Ctl/Empty", 1.0}, {"/Ctl/A", 1.0}});
+    const RigExecRetainedFrameState cached =
+        MakeRetained(7, 6, RigExecTicksOfTimeCodes(1),
+                     {{"/Ctl/Empty", 1.0}, {"/Ctl/A", 1.0}});
     const std::vector<RigExecValueOverride> noOverrides;
     CHECK(RigExecCanReuseRetainedPose(
         index, cached, 7,
-        MakeInputs(UsdTimeCode(1.0), {{"/Ctl/Empty", 2.0}, {"/Ctl/A", 1.0}}),
+        MakeInputs(RigExecTicksOfTimeCodes(1),
+                   {{"/Ctl/Empty", 2.0}, {"/Ctl/A", 1.0}}),
         noOverrides));
 }
 

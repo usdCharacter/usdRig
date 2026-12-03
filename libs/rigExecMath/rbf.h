@@ -7,6 +7,10 @@
 #ifndef RIGEXEC_MATH_RBF_H
 #define RIGEXEC_MATH_RBF_H
 
+#include "rigExecMath/epsilons.h"
+#include "rigExecMath/rbfScratchKernel.h"
+#include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include <array>
@@ -29,37 +33,40 @@ enum class RigExecRbfPoseType {
     Twist = 2,
 };
 
-constexpr double RigExecRbfSingular = 1.0e-12;
+constexpr RigExecReal RigExecRbfCoverageFloor = 0.5;
 
-constexpr double RigExecRbfCoverageFloor = 0.5;
+constexpr RigExecReal RigExecRbfNormalizeFloor = RigExecReal(1.0e-6);
 
-constexpr double RigExecRbfNormalizeFloor = 1.0e-6;
+RigExecReal RigExecRbfGaussian(RigExecReal distance, RigExecReal radius);
 
-double RigExecRbfGaussian(double distance, double radius);
+RigExecReal RigExecRbfLinear(RigExecReal distance, RigExecReal radius);
 
-double RigExecRbfLinear(double distance, double radius);
+RigExecReal RigExecRbfEvalKernel(RigExecRbfKernel kernel, RigExecReal distance,
+                                 RigExecReal radius);
 
-double RigExecRbfEvalKernel(RigExecRbfKernel kernel, double distance,
-                            double radius);
+RigExecReal RigExecRbfCombine(RigExecReal angle, RigExecReal width,
+                              RigExecReal gap, RigExecReal translationWidth,
+                              bool enableRotation, bool enableTranslation);
 
-double RigExecRbfCombine(double angle, double width, double gap,
-                         double translationWidth, bool enableRotation,
-                         bool enableTranslation);
+RrQuatr RigExecRbfQuaternionFromEuler(const RrVec3r &euler);
 
-RrQuatd RigExecRbfQuaternionFromEuler(const RrVec3d &euler);
+RrVec3r RigExecRbfEulerFromQuaternion(const RrQuatr &quaternion);
 
-RrVec3d RigExecRbfEulerFromQuaternion(const RrQuatd &quaternion);
+RigExecReal RigExecRbfAngleBetween(const RrQuatr &first, const RrQuatr &second);
 
-double RigExecRbfAngleBetween(const RrQuatd &first, const RrQuatd &second);
+void RigExecRbfSwingTwist(const RrQuatr &quaternion, const RrVec3r &axis,
+                          RrQuatr *swing, RrQuatr *twist);
 
-void RigExecRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis,
-                          RrQuatd *swing, RrQuatd *twist);
+RrVec3r RigExecRbfSlerpEuler(const RrVec3r &first, const RrVec3r &second,
+                             RigExecReal amount);
 
-RrVec3d RigExecRbfSlerpEuler(const RrVec3d &first, const RrVec3d &second,
-                             double amount);
+bool RigExecRbfInvert(const std::vector<std::vector<RigExecReal>> &matrix,
+                      std::vector<std::vector<RigExecReal>> *inverse,
+                      RigExecScratch diagonalNudge = 0.0);
 
-bool RigExecRbfInvert(const std::vector<std::vector<double>> &matrix,
-                      std::vector<std::vector<double>> *inverse);
+bool RigExecRbfInvert(const std::vector<std::vector<RigExecScratch>> &matrix,
+                      std::vector<std::vector<RigExecScratch>> *inverse,
+                      RigExecScratch diagonalNudge = 0.0);
 
 struct RigExecRbfSolverDesc {
     std::vector<RrVec3d> poses;
@@ -68,17 +75,17 @@ struct RigExecRbfSolverDesc {
 
     RigExecRbfKernel kernel = RigExecRbfKernel::Gaussian;
 
-    double radius = 0.0;
+    RigExecScratch radius = 0.0;
 
-    double translationRadius = 0.0;
+    RigExecScratch translationRadius = 0.0;
 
-    std::vector<double> falloffs;
+    std::vector<RigExecScratch> falloffs;
 
     std::vector<RigExecRbfPoseType> poseTypes;
 
     RrVec3d twistAxis{0.0, 1.0, 0.0};
 
-    double regularization = 0.0;
+    RigExecScratch regularization = 0.0;
 
     bool normalize = true;
 
@@ -86,6 +93,8 @@ struct RigExecRbfSolverDesc {
     bool enableTranslation = false;
 };
 
+/// The table, its solve and its evaluation run in RigExecScratch; only an
+/// evaluation's Real overloads narrow, once, at their output.
 class RigExecRbfSolver {
 public:
     RigExecRbfSolver() = default;
@@ -94,77 +103,77 @@ public:
     bool Solve();
 
     void Kernels(const RrVec3d &euler, const RrVec3d *translation,
-                 std::vector<double> *out) const;
+                 std::vector<RigExecScratch> *out) const;
 
-    void Evaluate(const RrVec3d &euler, const RrVec3d *translation,
-                  std::vector<double> *out,
+    void EvaluateScratch(const RrVec3d &euler, const RrVec3d *translation,
+                         std::vector<RigExecScratch> *out,
+                         bool allowNegativeWeights = true) const;
+
+    void Evaluate(const RrVec3r &euler, const RrVec3r *translation,
+                  std::vector<RigExecReal> *out,
                   bool allowNegativeWeights = true) const;
 
     template <class Vec3>
     void Evaluate(const Vec3 &euler, const Vec3 *translation,
-                  std::vector<double> *out,
+                  std::vector<RigExecReal> *out,
                   bool allowNegativeWeights = true) const
     {
-        const RrVec3d rotation(euler[0], euler[1], euler[2]);
+        const RrVec3d rotation{static_cast<double>(euler[0]),
+                               static_cast<double>(euler[1]),
+                               static_cast<double>(euler[2])};
         const RrVec3d moved =
-            translation ? RrVec3d((*translation)[0], (*translation)[1],
-                                  (*translation)[2])
+            translation ? RrVec3d{static_cast<double>((*translation)[0]),
+                                  static_cast<double>((*translation)[1]),
+                                  static_cast<double>((*translation)[2])}
                         : RrVec3d(0.0);
-        Evaluate(rotation, translation ? &moved : nullptr, out,
-                 allowNegativeWeights);
+        std::vector<RigExecScratch> wide;
+        EvaluateScratch(rotation, translation ? &moved : nullptr, &wide,
+                        allowNegativeWeights);
+        out->assign(wide.begin(), wide.end());
     }
 
-    void Normalize(std::vector<double> *weights) const;
-
-    double Distance(const RrQuatd &quaternion, size_t index) const;
-
-    double TranslationDistance(const RrVec3d *translation, size_t index) const;
-
-    double Ratio(const RrQuatd &quaternion, size_t index,
-                 const RrVec3d *translation) const;
-
-    std::vector<std::vector<double>> Matrix() const;
+    std::vector<std::vector<RigExecScratch>> Matrix() const;
 
     bool Degenerate() const;
 
-    std::vector<double> Spacing() const;
+    std::vector<RigExecScratch> Spacing() const;
 
-    std::vector<double> TranslationSpacing() const;
+    std::vector<RigExecScratch> TranslationSpacing() const;
 
-    double Coverage(int steps = 8) const;
+    RigExecScratch Coverage(int steps = 8) const;
 
-    double Overshoot(int steps = 8) const;
+    RigExecScratch Overshoot(int steps = 8) const;
 
-    void Walk(size_t first, size_t second, double amount, RrVec3d *euler,
-              RrVec3d *translation) const;
+    void Walk(size_t first, size_t second, RigExecScratch amount,
+              RrVec3d *euler, RrVec3d *translation) const;
 
     const std::vector<RrVec3d> &GetPoses() const
     {
-        return _poses;
+        return _table.poses;
     }
     const std::vector<RrVec3d> &GetTranslations() const
     {
-        return _translations;
+        return _table.translations;
     }
-    double GetRadius() const
+    RigExecScratch GetRadius() const
     {
-        return _radius;
+        return _table.radius;
     }
-    double GetTranslationRadius() const
+    RigExecScratch GetTranslationRadius() const
     {
-        return _translationRadius;
+        return _table.translationRadius;
     }
-    const std::vector<double> &GetRadii() const
+    const std::vector<RigExecScratch> &GetRadii() const
     {
-        return _radii;
+        return _table.radii;
     }
-    const std::vector<double> &GetTranslationRadii() const
+    const std::vector<RigExecScratch> &GetTranslationRadii() const
     {
-        return _translationRadii;
+        return _table.translationRadii;
     }
-    const std::vector<std::vector<double>> &GetWeights() const
+    const std::vector<std::vector<RigExecScratch>> &GetWeights() const
     {
-        return _weights;
+        return _table.weights;
     }
     const std::vector<RigExecRbfPoseType> &GetPoseTypes() const
     {
@@ -172,19 +181,19 @@ public:
     }
     const RrVec3d &GetTwistAxis() const
     {
-        return _twistAxis;
+        return _table.twistAxis;
     }
-    double GetRegularization() const
+    RigExecScratch GetRegularization() const
     {
         return _regularization;
     }
     bool GetEnableRotation() const
     {
-        return _enableRotation;
+        return _table.enableRotation;
     }
     bool GetEnableTranslation() const
     {
-        return _enableTranslation;
+        return _table.enableTranslation;
     }
     RigExecRbfKernel GetKernel() const
     {
@@ -192,61 +201,48 @@ public:
     }
     bool GetNormalize() const
     {
-        return _normalize;
+        return _table.normalize;
     }
     bool GetRegularizedSingular() const
     {
         return _regularizedSingular;
     }
 
-    void SetSolvedTable(const std::vector<double> &radii,
-                        const std::vector<double> &translationRadii,
-                        const std::vector<std::vector<double>> &weights);
+    void
+    SetSolvedTable(const std::vector<RigExecScratch> &radii,
+                   const std::vector<RigExecScratch> &translationRadii,
+                   const std::vector<std::vector<RigExecScratch>> &weights);
 
-    void ScaleWidths(double factor);
+    void ScaleWidths(RigExecScratch factor);
 
 private:
-    double _Kernel(double ratio) const;
-    double _Width(size_t index) const;
-    double _TranslationWidth(size_t index) const;
-    const RrVec3d *_Translation(size_t index) const;
-    double _MeasureRadius() const;
-    double _MeasureTranslationRadius() const;
-    std::vector<double>
-    _MeasureRadii(const std::vector<double> &falloffs) const;
-    std::vector<double>
-    _MeasureTranslationRadii(const std::vector<double> &falloffs) const;
+    RigExecScratch _MeasureRadius() const;
+    RigExecScratch _MeasureTranslationRadius() const;
+    std::vector<RigExecScratch>
+    _MeasureRadii(const std::vector<RigExecScratch> &falloffs) const;
+    std::vector<RigExecScratch>
+    _MeasureTranslationRadii(const std::vector<RigExecScratch> &falloffs) const;
 
-    std::vector<RrVec3d> _poses;
-    std::vector<RrVec3d> _translations;
-    std::vector<std::array<RrQuatd, 3>> _parts;
+    rbfScratch::Table _table;
     std::vector<RigExecRbfPoseType> _poseTypes;
-    RrVec3d _twistAxis{0.0, 1.0, 0.0};
     RigExecRbfKernel _kernel = RigExecRbfKernel::Gaussian;
-    double _radius = 0.0;
-    double _translationRadius = 0.0;
-    std::vector<double> _radii;
-    std::vector<double> _translationRadii;
-    double _regularization = 0.0;
-    bool _normalize = true;
-    bool _enableRotation = true;
-    bool _enableTranslation = false;
+    RigExecScratch _regularization = 0.0;
     bool _regularizedSingular = false;
-    std::vector<std::vector<double>> _weights;
 };
 
 struct RigExecRbfFitReport {
-    double width = 0.0;
-    double translationWidth = 0.0;
+    RigExecScratch width = 0.0;
+    RigExecScratch translationWidth = 0.0;
     bool perPose = false;
-    double scale = 0.0;
-    double coverage = 0.0;
-    double overshoot = 0.0;
+    RigExecScratch scale = 0.0;
+    RigExecScratch coverage = 0.0;
+    RigExecScratch overshoot = 0.0;
 };
 
-RigExecRbfSolver RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
-                                    RigExecRbfFitReport *report = nullptr,
-                                    double floor = RigExecRbfCoverageFloor);
+RigExecRbfSolver
+RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
+                   RigExecRbfFitReport *report = nullptr,
+                   RigExecScratch floor = RigExecRbfCoverageFloor);
 
 } // namespace rigExec
 

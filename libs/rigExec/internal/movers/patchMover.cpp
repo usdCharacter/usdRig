@@ -6,6 +6,8 @@
 #include "rigExec/internal/pathText.h"
 #include "rigExecMath/geometryKernels.h"
 #include "rigExecMath/patchKernel.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecScene/patchInputs.h"
 #include "rigExecScene/sceneDescriptors.h"
 
@@ -224,9 +226,11 @@ bool
 MixShapes(const std::vector<const GfVec3f *> &shapes,
           const std::vector<double> &weights, VtVec3fArray *uvPoints)
 {
-    return RigExecMixPatchShapes(shapes.data(), weights.data(), shapes.size(),
-                                 uvPoints->data(), uvPoints->size(),
-                                 RigExecGeometryRanges());
+    std::vector<rigExec::RigExecReal> scratch;
+    return RigExecMixPatchShapes(
+        shapes.data(), rigExec::RigExecVectorAs(weights, &scratch).data(),
+        shapes.size(), uvPoints->data(), uvPoints->size(),
+        RigExecGeometryRanges());
 }
 
 std::string
@@ -389,18 +393,23 @@ Payload(const std::vector<VtValue> &in, const Layout &layout,
     if (!ValidForm(uForm, &uPeriodic) || !ValidForm(vForm, &vPeriodic)) {
         return false;
     }
+    std::vector<rigExec::RigExecReal> pointWeightScratch, uKnotScratch,
+        vKnotScratch;
     RigExecNurbsPatch patch;
     patch.points = RigExecAsRr(patchPoints.cdata());
     patch.pointCount = patchPoints.size();
-    patch.pointWeights = pointWeights.cdata();
+    patch.pointWeights = rigExec::RigExecElementsAs(
+        pointWeights.cdata(), pointWeights.size(), &pointWeightScratch);
     patch.pointWeightCount = pointWeights.size();
     patch.uVertexCount = uVertexCount;
     patch.vVertexCount = vVertexCount;
     patch.uOrder = uOrder;
     patch.vOrder = vOrder;
-    patch.uKnots = uKnots.cdata();
+    patch.uKnots = rigExec::RigExecElementsAs(uKnots.cdata(), uKnots.size(),
+                                              &uKnotScratch);
     patch.uKnotCount = uKnots.size();
-    patch.vKnots = vKnots.cdata();
+    patch.vKnots = rigExec::RigExecElementsAs(vKnots.cdata(), vKnots.size(),
+                                              &vKnotScratch);
     patch.vKnotCount = vKnots.size();
     patch.uPeriodic = uPeriodic;
     patch.vPeriodic = vPeriodic;
@@ -589,18 +598,23 @@ Oracle(const RigExecMoverOracleContext &ctx)
         return RigExecOracleResult::PassThrough;
     }
 
+    std::vector<rigExec::RigExecReal> pointWeightScratch, uKnotScratch,
+        vKnotScratch;
     RigExecNurbsPatch patch;
     patch.points = RigExecAsRr(patchPoints.cdata());
     patch.pointCount = patchPoints.size();
-    patch.pointWeights = pointWeights.cdata();
+    patch.pointWeights = rigExec::RigExecElementsAs(
+        pointWeights.cdata(), pointWeights.size(), &pointWeightScratch);
     patch.pointWeightCount = pointWeights.size();
     patch.uVertexCount = uVertexCount;
     patch.vVertexCount = vVertexCount;
     patch.uOrder = uOrder;
     patch.vOrder = vOrder;
-    patch.uKnots = uKnots.cdata();
+    patch.uKnots = rigExec::RigExecElementsAs(uKnots.cdata(), uKnots.size(),
+                                              &uKnotScratch);
     patch.uKnotCount = uKnots.size();
-    patch.vKnots = vKnots.cdata();
+    patch.vKnots = rigExec::RigExecElementsAs(vKnots.cdata(), vKnots.size(),
+                                              &vKnotScratch);
     patch.vKnotCount = vKnots.size();
     patch.uPeriodic = uPeriodic;
     patch.vPeriodic = vPeriodic;

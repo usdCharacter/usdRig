@@ -792,7 +792,7 @@ RunSkinProgramAtTime(RigExecBakedProgram &program, RigExecRigEvaluator &owner,
 {
     if (pose) {
         *pose = RigExecRigPose();
-        pose->time = time;
+        pose->ticks = RigExecTicksOf(time);
     }
     return RigExecInputActionsRunProgram(program, owner, time, pose);
 }

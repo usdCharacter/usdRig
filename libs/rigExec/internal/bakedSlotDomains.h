@@ -37,16 +37,16 @@ const RigExecBakedSlotDomainOps &
 RigExecBakedSlotDomainOpsOf(RigExecBakedSlotDomain domain);
 
 /// The value a set-aside pose frame holds.
-inline RigExecPointFrame
+inline RrPointFrame
 RigExecBakedSetAsideFrame()
 {
-    RigExecPointFrame frame;
+    RrPointFrame frame;
     frame.flags = 0;
     return frame;
 }
 
 /// The value a set-aside matrix holds.
-GfMatrix4d RigExecBakedSetAsideMatrix();
+RrMat4r RigExecBakedSetAsideMatrix();
 
 // bakedPose.cpp
 void RigExecBakedResetAvars(RigExecBakedProgramImpl &, uint32_t);

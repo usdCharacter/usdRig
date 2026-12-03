@@ -23,6 +23,7 @@ The pose under test is applied as interactive overrides, never authored.
 
 Usage: test_ikfk_match.py [<generated schema resources dir>]
 """
+import math
 import os
 import random
 import sys
@@ -35,15 +36,12 @@ _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 from pxr import Gf, Usd  # noqa: E402
 
 import ikfkMatch  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 _failures = []
-# The FK chain lengthens through the rig's float32 stretch chain (a rest
-# offset times float(stretch)), so a joint the FK half places is exact to
-# that chain's precision: a few 1e-6 at the biped's 25-unit bones. An arm
-# switched to IK lands as exactly as the auto clavicle's fixed point, which
-# turns its root from the IK estimate rather than the FK direction.
-_POSITION = 1e-5
-_IK_POSITION = 1e-5
+_EXTENT = 384.8
+_POSITION = rigexec_test_tol.Length(1e-5, _EXTENT)
+_IK_POSITION = rigexec_test_tol.Length(1e-5, _EXTENT)
 
 
 def _Check(condition, message):
@@ -236,15 +234,22 @@ def TestRoundTrip(session, limbs):
         session.base.update(toIk)
         back, _ = ikfkMatch.Plan(limb, session.stage, TIME, session.Read(),
                                  toIk=False, current=session.base)
-        worst = 0.0
+        drifts = []
         for path, value in start.items():
             if path == limb.switchPath or path not in back:
                 continue
             # Angles may come back a full turn away; the rig cannot tell.
             delta = (back[path] - value + 180.0) % 360.0 - 180.0
-            worst = max(worst, abs(delta))
-        _Check(worst < 1e-4, "%s round trip FK->IK->FK drifts %.3g"
-               % (limb.switchControl.name, worst))
+            if path.name.startswith("avars:r"):
+                drift = math.radians(abs(delta))
+                limit = rigexec_test_tol.Unitless(math.radians(1e-4))
+            else:
+                drift = abs(delta)
+                limit = rigexec_test_tol.Length(1e-4, _EXTENT)
+            if drift > limit:
+                drifts.append((path.name, value, delta))
+        _Check(not drifts, "%s round trip FK->IK->FK drifts %r"
+               % (limb.switchControl.name, drifts))
 
 
 def TestStretch(session, limbs):

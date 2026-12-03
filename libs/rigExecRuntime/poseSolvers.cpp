@@ -1,5 +1,6 @@
 // Runtime hosts of the solver op nodes: their lookups and stored frames.
 
+#include "rigExecMath/realConvert.h"
 #include "rigExecSchema/schemaNames.h"
 #include "poseEvalHost.h"
 #include "poseInternal.h"
@@ -11,6 +12,7 @@
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/stdTypes.h"
 #include "rigExecMath/frameBlendKernel.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/ribbonFramesKernel.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/splineIkKernel.h"
@@ -58,11 +60,11 @@ _RrSolverScalar(const RigExecTypeDesc &type, T v, void *value,
 }
 
 rigExecRig::PointLandmarks
-_RrSolverLandmarks(const std::array<RrVec3d, 4> &points)
+_RrSolverLandmarks(const std::array<RrVec3r, 4> &points)
 {
     rigExecRig::PointLandmarks out;
     for (size_t i = 0; i < 4; ++i)
-        out[i] = rigExecStd::Vec3d(points[i][0], points[i][1], points[i][2]);
+        out[i] = RigExecConvertVec3<rigExecStd::Vec3r>(points[i]);
     return out;
 }
 
@@ -78,24 +80,24 @@ _RrSolverFrame(const RrPointFrame &frame)
 /// \p s's rigExec:space map from its rest frame, when the space names a
 /// slot and moved it; false otherwise.
 bool
-_RrSplineSpace(const RrProgram &p, const RigExecWireSolver &s, RrMat4d *delta)
+_RrSplineSpace(const RrProgram &p, const RigExecWireSolver &s, RrMat4r *delta)
 {
     const auto &restPts =
         static_cast<const RrPoseScratch *>(p.pose.get())->restPts;
-    *delta = RrMat4d(1.0);
+    *delta = RrMat4r(1.0);
     return s.spaceSlot >= 0 && size_t(s.spaceSlot) < restPts.size() &&
            size_t(s.spaceRead) < p.store.fin.size() &&
            RrPointsToMatrix(restPts[size_t(s.spaceSlot)],
                             p.store.fin[size_t(s.spaceRead)], delta) &&
-           *delta != RrMat4d(1.0);
+           *delta != RrMat4r(1.0);
 }
 
-std::array<RrVec3d, 4>
+std::array<RrVec3r, 4>
 _RrFromSolverLandmarks(const rigExecRig::PointLandmarks &points)
 {
-    std::array<RrVec3d, 4> out;
+    std::array<RrVec3r, 4> out;
     for (size_t i = 0; i < 4; ++i)
-        out[i] = RrVec3d(points[i][0], points[i][1], points[i][2]);
+        out[i] = RigExecConvertVec3<RrVec3r>(points[i]);
     return out;
 }
 
@@ -122,7 +124,7 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
     const RigExecWireSolver &s = p.poses->solvers[lookup.object];
     const RrPoseScratch &scratch =
         *static_cast<const RrPoseScratch *>(p.pose.get());
-    const std::vector<std::array<RrVec3d, 4>> &restPts = scratch.restPts;
+    const std::vector<std::array<RrVec3r, 4>> &restPts = scratch.restPts;
     const std::vector<RrPointFrame> &fin = p.store.fin;
     const size_t base = s.start >= 0 ? 1 : 0, n = s.controls.size();
     const auto rest = [&](int slot, rigExecRig::PointLandmarks *out) {
@@ -215,34 +217,38 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
         return true;
     }
     case Read::IkSpace: {
-        if (!_RrSolverType<RrMat4d>(type, false))
+        if (!_RrSolverType<RrMat4r>(type, false))
             break;
-        RrMat4d space = p.ReadSolver(lookup.object, RrSolverIkSpace).matrix;
+        RrMat4r space =
+            RrMat4r(p.ReadSolver(lookup.object, RrSolverIkSpace).matrix);
         if (s.spaceSlot >= 0) {
             if (size_t(s.spaceSlot) >= restPts.size() ||
                 size_t(s.spaceRead) >= fin.size())
                 return _RrSolverFail(error, "solver " +
                                                 std::to_string(lookup.object) +
                                                 " names no space frame");
-            RrMat4d delta(1.0);
+            RrMat4r delta(1.0);
             if (RrPointsToMatrix(restPts[size_t(s.spaceSlot)],
                                  fin[size_t(s.spaceRead)], &delta))
                 space = delta * space;
         }
-        std::memcpy(value, &space, sizeof(RrMat4d));
+        std::memcpy(value, &space, sizeof(RrMat4r));
         return true;
     }
     case Read::Bend:
         return _RrSolverScalar(
-            type, p.ReadSolver(lookup.object, RrSolverBend).f64, value, error);
+            type, RigExecToReal(p.ReadSolver(lookup.object, RrSolverBend).f64),
+            value, error);
     case Read::UpperOffset:
         return _RrSolverScalar(
-            type, p.ReadSolver(lookup.object, RrSolverUpperOffset).f64, value,
-            error);
+            type,
+            RigExecToReal(p.ReadSolver(lookup.object, RrSolverUpperOffset).f64),
+            value, error);
     case Read::LowerOffset:
         return _RrSolverScalar(
-            type, p.ReadSolver(lookup.object, RrSolverLowerOffset).f64, value,
-            error);
+            type,
+            RigExecToReal(p.ReadSolver(lookup.object, RrSolverLowerOffset).f64),
+            value, error);
     case Read::Stretch:
         return _RrSolverScalar(type,
                                p.ReadSolver(lookup.object, RrSolverStretch).f32,
@@ -258,14 +264,18 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
     case Read::UpperScale:
         return _RrSolverScalar(
             type,
-            s.upperScale ? p.ReadSolver(lookup.object, RrSolverUpperScale).f64
-                         : 1.0,
+            RigExecToReal(
+                s.upperScale
+                    ? p.ReadSolver(lookup.object, RrSolverUpperScale).f64
+                    : 1.0),
             value, error);
     case Read::LowerScale:
         return _RrSolverScalar(
             type,
-            s.lowerScale ? p.ReadSolver(lookup.object, RrSolverLowerScale).f64
-                         : 1.0,
+            RigExecToReal(
+                s.lowerScale
+                    ? p.ReadSolver(lookup.object, RrSolverLowerScale).f64
+                    : 1.0),
             value, error);
     case Read::SoftDistance:
         return _RrSolverScalar(
@@ -320,8 +330,9 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
         return rest(s.end, static_cast<rigExecRig::PointLandmarks *>(value));
     case Read::TwistTurns:
         return _RrSolverScalar(
-            type, p.ReadSolver(lookup.object, RrSolverTwistTurns).f64, value,
-            error);
+            type,
+            RigExecToReal(p.ReadSolver(lookup.object, RrSolverTwistTurns).f64),
+            value, error);
     case Read::DriverPoints: {
         if (!_RrSolverType<rigExecStd::Vec3f>(type, true) ||
             lookup.object >= p.store.ribbonConstant.size())
@@ -346,7 +357,7 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
     case Read::SplineRestJoints: {
         if (!_RrSolverType<rigExecRig::PointFrame>(type, true))
             break;
-        RrMat4d delta(1.0);
+        RrMat4r delta(1.0);
         const bool spaced = _RrSplineSpace(p, s, &delta);
         const size_t count = size_t(s.splineCount);
         auto &out =
@@ -391,7 +402,7 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
                            " names no rest slot " + std::to_string(slot));
         const RrPointFrame frame =
             slot >= 0 ? scratch.restFrames[size_t(slot)] : RrPointFrame();
-        RrMat4d delta(1.0);
+        RrMat4r delta(1.0);
         *static_cast<rigExecRig::PointFrame *>(value) = _RrSolverFrame(
             _RrSplineSpace(p, s, &delta) ? _RrTransformFrame(frame, delta)
                                          : frame);
@@ -435,24 +446,29 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
                           _RrLiveSolver(&p, object, RrSolverMinLengthRatio);
         const auto &folded = s.splineParams;
         const auto leaf = [&](int field) {
-            return p.ReadSolver(object, field).f64;
+            return RigExecToReal(p.ReadSolver(object, field).f64);
         };
-        double v = 0.0;
+        RigExecReal v = 0.0;
         switch (Read(lookup.part)) {
         case Read::PreserveVolume:
-            v = live ? leaf(RrSolverPreserveVolume) : folded.preserveVolume;
+            v = rigExec::RigExecToReal(live ? leaf(RrSolverPreserveVolume)
+                                            : folded.preserveVolume);
             break;
         case Read::MidFollow:
-            v = live ? leaf(RrSolverMidFollowWeight) : folded.midFollowWeight;
+            v = rigExec::RigExecToReal(live ? leaf(RrSolverMidFollowWeight)
+                                            : folded.midFollowWeight);
             break;
         case Read::Roll:
-            v = live ? RrDegreesToRadians(leaf(RrSolverRoll)) : folded.roll;
+            v = rigExec::RigExecToReal(
+                live ? RrDegreesToRadians(leaf(RrSolverRoll)) : folded.roll);
             break;
         case Read::SplineTwist:
-            v = live ? RrDegreesToRadians(leaf(RrSolverTwist)) : folded.twist;
+            v = rigExec::RigExecToReal(
+                live ? RrDegreesToRadians(leaf(RrSolverTwist)) : folded.twist);
             break;
         default:
-            v = live ? leaf(RrSolverMinLengthRatio) : folded.minLengthRatio;
+            v = rigExec::RigExecToReal(live ? leaf(RrSolverMinLengthRatio)
+                                            : folded.minLengthRatio);
             break;
         }
         return _RrSolverScalar(type, v, value, error);
@@ -492,36 +508,38 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
         return true;
     }
     case Read::Bone2dChannels: {
-        if (!_RrSolverType<double>(type, true) ||
+        if (!_RrSolverType<RigExecReal>(type, true) ||
             lookup.object >= p.solverBone2dRead.size())
             break;
         const std::vector<int32_t> &reads = p.solverBone2dRead[lookup.object];
         const size_t bones = reads.size() / kRigExecBone2dChannelCount;
-        auto &out = *static_cast<rigExecStd::RigExecArray<double> *>(value);
+        auto &out =
+            *static_cast<rigExecStd::RigExecArray<RigExecReal> *>(value);
         out.Resize(bones * kRigExecBone2dChannelCount);
         for (size_t k = 0; k < bones; ++k) {
             RigExecBone2dChannels ch;
             for (size_t c = 0; c < kRigExecBone2dChannelCount; ++c) {
                 const RrInputValue v =
                     p.ReadRegistered(reads[k * kRigExecBone2dChannelCount + c]);
-                RigExecBone2dSetChannel(&ch, c,
-                                        v.tag == RrInputTag::Bool
-                                            ? (v.boolean ? 1.0 : 0.0)
-                                            : v.f64);
+                RigExecBone2dSetChannel(
+                    &ch, c,
+                    v.tag == RrInputTag::Bool
+                        ? (v.boolean ? RigExecReal(1.0) : RigExecReal(0.0))
+                        : RigExecToReal(v.f64));
             }
-            const double values[] = {ch.tx,
-                                     ch.ty,
-                                     ch.rz,
-                                     ch.sx,
-                                     double(ch.sideFlip),
-                                     double(ch.endFlip),
-                                     double(ch.lock),
-                                     ch.lockX,
-                                     ch.lockY,
-                                     ch.lockAngle,
-                                     ch.offsetX,
-                                     ch.offsetY,
-                                     ch.targetIndex};
+            const RigExecReal values[] = {ch.tx,
+                                          ch.ty,
+                                          ch.rz,
+                                          ch.sx,
+                                          RigExecReal(ch.sideFlip),
+                                          RigExecReal(ch.endFlip),
+                                          RigExecReal(ch.lock),
+                                          ch.lockX,
+                                          ch.lockY,
+                                          ch.lockAngle,
+                                          ch.offsetX,
+                                          ch.offsetY,
+                                          ch.targetIndex};
             std::memcpy(out.Data() + k * kRigExecBone2dChannelCount, values,
                         sizeof(values));
         }
@@ -529,30 +547,33 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
     }
     case Read::BlendWeight:
         return _RrSolverScalar(
-            type, double(p.ReadSolver(lookup.object, RrSolverBlendWeight).f32),
+            type,
+            RigExecReal(p.ReadSolver(lookup.object, RrSolverBlendWeight).f32),
             value, error);
     case Read::Bone2dSelectors: {
-        if (!_RrSolverType<double>(type, true) ||
+        if (!_RrSolverType<RigExecReal>(type, true) ||
             lookup.object >= p.solverBone2dSelectorRead.size())
             break;
         const std::vector<int32_t> &reads =
             p.solverBone2dSelectorRead[lookup.object];
-        auto &out = *static_cast<rigExecStd::RigExecArray<double> *>(value);
+        auto &out =
+            *static_cast<rigExecStd::RigExecArray<RigExecReal> *>(value);
         out.Resize(reads.size());
         for (size_t g = 0; g < reads.size(); ++g)
-            out[g] = p.ReadRegistered(reads[g]).f64;
+            out[g] = RigExecToReal(p.ReadRegistered(reads[g]).f64);
         return true;
     }
     case Read::GroupSelectors: {
-        if (!_RrSolverType<double>(type, true) ||
+        if (!_RrSolverType<RigExecReal>(type, true) ||
             lookup.object >= p.solverJointGroupRead.size())
             break;
         const std::vector<int32_t> &reads =
             p.solverJointGroupRead[lookup.object];
-        auto &out = *static_cast<rigExecStd::RigExecArray<double> *>(value);
+        auto &out =
+            *static_cast<rigExecStd::RigExecArray<RigExecReal> *>(value);
         out.Resize(reads.size());
         for (size_t g = 0; g < reads.size(); ++g)
-            out[g] = p.ReadRegistered(reads[g]).f64;
+            out[g] = rigExec::RigExecToReal(p.ReadRegistered(reads[g]).f64);
         return true;
     }
     }

@@ -312,8 +312,9 @@ RigExecBakedProgramImpl::ConstraintArrays::Names()
 }
 
 bool
-RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
+RigExecBakedProgram::Run(UsdTimeCode hostTime, RigExecRigPose *pose)
 {
+    const UsdTimeCode time = RigExecTimeCodeOf(RigExecTicksOf(hostTime));
     if (_impl->runState == RigExecBakedRunState::Retired) {
         if (pose) {
             pose->diagnostics.push_back("program released: run refused");
@@ -383,16 +384,15 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
         size_t captured = B.xformSlots.size();
         for (size_t k = 0; k < B.xformSlots.size(); ++k) {
             const size_t slot = size_t(B.xformSlots[k]);
-            RigExecPointFrame frame;
             GfMatrix4d matrix(1.0);
             if (!E._FrameFromXformRelativeToAsset(
-                    B.assetRoot, &cache, B.paths[slot], &frame, &matrix)) {
+                    B.assetRoot, &cache, B.paths[slot], nullptr, &matrix)) {
                 B.requiredStageFramesAdmission.admitted = false;
                 B.requiredStageFramesAdmission.firstBadTarget = int32_t(k);
                 captured = k;
                 break;
             }
-            written = inputs.XformSeed(k, frame, matrix) && written;
+            written = inputs.XformSeed(k, matrix) && written;
         }
         const bool admitted = B.requiredStageFramesAdmission.admitted;
         for (size_t k = 0; admitted && k < B.deltaBasePaths.size(); ++k) {
@@ -402,12 +402,10 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
             written = inputs.DeltaBase(k, matrix, ok) && written;
         }
         for (size_t k = 0; admitted && k < B.nativeSources.size(); ++k) {
-            RigExecPointFrame frame;
+            GfMatrix4d matrix(1.0);
             const bool ok = E._FrameFromXformRelativeToAsset(
-                B.assetRoot, &cache, B.nativeSources[k].path, &frame, nullptr);
-            written =
-                inputs.NativeSource(k, ok ? frame : RigExecPointFrame(), ok) &&
-                written;
+                B.assetRoot, &cache, B.nativeSources[k].path, nullptr, &matrix);
+            written = inputs.NativeSource(k, matrix, ok) && written;
         }
         if (!inputs.Commit() || !written) {
             *inputError = "the stage frames could not be written as inputs";
@@ -415,7 +413,7 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
         }
         for (size_t k = 0; k < captured; ++k) {
             const size_t slot = size_t(B.xformSlots[k]);
-            GfMatrix4d matrix;
+            RrMat4r matrix;
             if (!RigExecBakedXformSeed(B, k, &B.base[slot], &matrix)) {
                 *inputError = "the stage frames could not be read as inputs";
                 return false;
@@ -728,25 +726,21 @@ RigExecBakedProgram::SampleStageFrameSeeds(UsdTimeCode time,
     RigExecStageFrameSeeds sampled;
     sampled.xformBase.reserve(B.xformSlots.size());
     for (size_t k = 0; k < B.xformSlots.size(); ++k) {
-        RigExecPointFrame frame;
-        GfMatrix4d matrix;
+        RrPointFrame frame;
+        RrMat4r matrix;
         if (!RigExecBakedXformSeed(B, k, &frame, &matrix)) {
             if (error)
                 *error = "xform slot " + std::to_string(k) +
                          " is no input of the op nodes";
             return false;
         }
-        sampled.xformBase.push_back(matrix);
+        sampled.xformBase.push_back(RigExecToGf(matrix));
     }
-    sampled.xformFrames.reserve(B.xformSlots.size());
-    for (const int slot : B.xformSlots)
-        sampled.xformFrames.push_back(B.base[size_t(slot)]);
     for (size_t k = 0; k < B.xformSlots.size(); ++k) {
         const size_t slot = size_t(B.xformSlots[k]);
-        RigExecPointFrame frame;
         GfMatrix4d matrix(1.0);
-        if (!E._FrameFromXformRelativeToAsset(B.assetRoot, &cache,
-                                              B.paths[slot], &frame, &matrix)) {
+        if (!E._FrameFromXformRelativeToAsset(
+                B.assetRoot, &cache, B.paths[slot], nullptr, &matrix)) {
             if (sampled.requiredStageFramesAdmission.admitted) {
                 sampled.requiredStageFramesAdmission.admitted = false;
                 sampled.requiredStageFramesAdmission.firstBadTarget =
@@ -755,7 +749,6 @@ RigExecBakedProgram::SampleStageFrameSeeds(UsdTimeCode time,
             break;
         }
         sampled.xformBase[k] = matrix;
-        sampled.xformFrames[k] = frame;
     }
     sampled.deltaOk.reserve(B.deltaBasePaths.size());
     sampled.deltaBase.reserve(B.deltaBasePaths.size());
@@ -767,32 +760,40 @@ RigExecBakedProgram::SampleStageFrameSeeds(UsdTimeCode time,
             sampled.deltaBase.push_back(matrix);
         } else {
             bool ok = false;
-            if (!RigExecBakedDeltaBase(B, k, &matrix, &ok)) {
+            RrMat4r real;
+            if (!RigExecBakedDeltaBase(B, k, &real, &ok)) {
                 if (error)
                     *error = "delta base " + std::to_string(k) +
                              " is no input of the op nodes";
                 return false;
             }
             sampled.deltaOk.push_back(ok);
-            sampled.deltaBase.push_back(matrix);
+            sampled.deltaBase.push_back(RigExecToGf(real));
         }
     }
     sampled.nativeOk.reserve(B.nativeSources.size());
-    sampled.nativeFrames.reserve(B.nativeSources.size());
+    sampled.nativeBase.reserve(B.nativeSources.size());
     for (size_t k = 0; k < B.nativeSources.size(); ++k) {
-        RigExecPointFrame frame;
+        GfMatrix4d matrix(1.0);
         bool ok = false;
         if (sampled.requiredStageFramesAdmission.admitted)
             ok = E._FrameFromXformRelativeToAsset(
-                B.assetRoot, &cache, B.nativeSources[k].path, &frame, nullptr);
-        else if (!RigExecBakedNativeFrame(B, k, &frame, &ok)) {
-            if (error)
-                *error = "native source " + std::to_string(k) +
-                         " is no input of the op nodes";
-            return false;
+                B.assetRoot, &cache, B.nativeSources[k].path, nullptr, &matrix);
+        else {
+            RrPointFrame real;
+            if (!RigExecBakedNativeFrame(B, k, &real, &ok)) {
+                if (error)
+                    *error = "native source " + std::to_string(k) +
+                             " is no input of the op nodes";
+                return false;
+            }
+            RrMat4r m(1);
+            RigExecPointsToMatrix(RigExecIdentityLandmarksT<RrVec3r>(),
+                                  real.points, &m);
+            matrix = RigExecToGf(m);
         }
         sampled.nativeOk.push_back(ok);
-        sampled.nativeFrames.push_back(ok ? frame : RigExecPointFrame());
+        sampled.nativeBase.push_back(ok ? matrix : GfMatrix4d(1.0));
     }
     sampled.intervening.reserve(B.interveningSlots.size());
     for (size_t k = 0; k < B.interveningSlots.size(); ++k) {

@@ -30,6 +30,7 @@
 
 #include "rigExec/api/cancellation.h"
 #include "rigExec/api/profiler.h"
+#include "rigExec/api/usdTicks.h"
 
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/usd/timeCode.h"
@@ -740,13 +741,14 @@ private:
                     const RigExecWarmPhaseTimings *timings = nullptr);
     // The time's current fence token: the sidecar's entry, or zero when the
     // time was never scoped-purged. Call with _mutex held.
-    RigExecWarmFenceToken _CurrentFenceTokenLocked(const SdfPath &rig,
-                                                   double timeValue) const;
+    RigExecWarmFenceToken
+    _CurrentFenceTokenLocked(const SdfPath &rig, RigExecTicks timeValue) const;
     // Merges a request for an already-queued (rig, time): coalesces, or
     // promotes a queued sweep to neighbor keeping its sequence. Answers
     // whether the time was queued (and merged). Call with _mutex held.
-    bool _MergeIfQueuedLocked(const std::pair<SdfPath, double> &coalesceKey,
-                              RigExecWarmPriority priority);
+    bool
+    _MergeIfQueuedLocked(const std::pair<SdfPath, RigExecTicks> &coalesceKey,
+                         RigExecWarmPriority priority);
     // One trigger time's outcome: enqueued (count it), skipped (already
     // queued or unsampleable -- the trigger continues), or stop (stale
     // generation, per-rig cap, or sampling budget -- the trigger ends).
@@ -787,14 +789,15 @@ private:
     // Coalescing index: (rig, time value) -> queue key. Queued jobs only;
     // a popped job leaves the index, so a re-enqueue while it runs queues
     // honestly beside it (idempotent warming, not a duplicate run).
-    std::map<std::pair<SdfPath, double>, _QueueKey> _queuedByRigAndTime;
+    std::map<std::pair<SdfPath, RigExecTicks>, _QueueKey> _queuedByRigAndTime;
     // Running jobs remain visible to scoped edit retirement after they
     // leave the queue. Counts cover overlapping jobs at the same time.
-    std::map<std::pair<SdfPath, double>, size_t> _runningByRigAndTime;
+    std::map<std::pair<SdfPath, RigExecTicks>, size_t> _runningByRigAndTime;
     // Per-time publish fence tokens: (rig, time value) ->
     // current token, assigned by CancelGenerationTimes from the rig's
     // monotonic counter below. Absent means never-purged (token zero).
-    std::map<std::pair<SdfPath, double>, RigExecWarmFenceToken> _fenceTokens;
+    std::map<std::pair<SdfPath, RigExecTicks>, RigExecWarmFenceToken>
+        _fenceTokens;
     std::map<SdfPath, RigExecWarmFenceToken> _fenceCounters;
     // In-flight per rig: queued plus popped-and-executing. Drives the cap.
     std::map<SdfPath, size_t> _inFlight;

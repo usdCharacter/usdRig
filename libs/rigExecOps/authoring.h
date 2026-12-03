@@ -16,6 +16,9 @@ inline constexpr const char *kTyped = "Typed";
 /// The extraPlugInfo key naming a class's node-graph icon.
 inline constexpr const char *kNodeGraphIcon = "nodeGraphIcon";
 
+inline constexpr const char *kRealAuthored = "double";
+inline constexpr const char *kMat4rAuthored = "matrix4d";
+
 /// An op whose class schema.usda keeps by hand: the properties it declares
 /// are checked against that class, which stays their source.
 inline constexpr rigExec::RigExecSchemaInfo

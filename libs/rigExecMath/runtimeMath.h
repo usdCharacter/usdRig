@@ -17,6 +17,8 @@
 #ifndef RIGEXEC_MATH_RUNTIME_MATH_H
 #define RIGEXEC_MATH_RUNTIME_MATH_H
 
+#include "rigExecMath/epsilons.h"
+
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -24,8 +26,9 @@
 
 namespace rigExec {
 
-/// GF_MIN_VECTOR_LENGTH: the short-vector guard of Normalize.
-inline constexpr double kRrMinVectorLength = 1e-10;
+template <class S>
+inline constexpr S kRrFactorEpsilon = S(kRigExecMatrixFactorEpsilon);
+template <> inline constexpr float kRrFactorEpsilon<float> = 1e-5f;
 
 inline double
 RrSqrt(double v)
@@ -63,559 +66,346 @@ RrClamp(float value, float min, float max)
     return value;
 }
 
-struct RrVec2f {
-    float _data[2];
+template <class S> struct RrVec2T {
+    using ScalarType = S;
+    S _data[2];
 
-    RrVec2f() = default;
-    explicit RrVec2f(float s)
+    RrVec2T() = default;
+    explicit RrVec2T(S s)
     {
         _data[0] = s;
         _data[1] = s;
     }
-    RrVec2f(float x, float y)
+    RrVec2T(S x, S y)
     {
         _data[0] = x;
         _data[1] = y;
     }
+    template <class U> explicit RrVec2T(const RrVec2T<U> &other)
+    {
+        _data[0] = static_cast<S>(other[0]);
+        _data[1] = static_cast<S>(other[1]);
+    }
 
-    const float *data() const
+    const S *data() const
     {
         return _data;
     }
-    float *data()
+    S *data()
     {
         return _data;
     }
-    float operator[](size_t i) const
+    S operator[](size_t i) const
     {
         return _data[i];
     }
-    float &operator[](size_t i)
+    S &operator[](size_t i)
     {
         return _data[i];
     }
 
-    bool operator==(const RrVec2f &v) const
+    bool operator==(const RrVec2T &v) const
     {
         return _data[0] == v._data[0] && _data[1] == v._data[1];
     }
-    bool operator!=(const RrVec2f &v) const
+    bool operator!=(const RrVec2T &v) const
     {
         return !(*this == v);
     }
 
-    RrVec2f operator-() const
+    RrVec2T operator-() const
     {
-        return RrVec2f(-_data[0], -_data[1]);
+        return RrVec2T(-_data[0], -_data[1]);
     }
 
-    RrVec2f &operator+=(const RrVec2f &v)
+    RrVec2T &operator+=(const RrVec2T &v)
     {
         _data[0] += v._data[0];
         _data[1] += v._data[1];
         return *this;
     }
-    RrVec2f &operator-=(const RrVec2f &v)
+    RrVec2T &operator-=(const RrVec2T &v)
     {
         _data[0] -= v._data[0];
         _data[1] -= v._data[1];
         return *this;
     }
-    RrVec2f &operator*=(double s)
+    RrVec2T &operator*=(double s)
     {
-        _data[0] *= s;
-        _data[1] *= s;
+        _data[0] = static_cast<S>(_data[0] * s);
+        _data[1] = static_cast<S>(_data[1] * s);
         return *this;
     }
-    RrVec2f &operator/=(double s)
+    RrVec2T &operator/=(double s)
     {
         return *this *= (1.0 / s);
     }
 
-    RrVec2f operator+(const RrVec2f &v) const
+    RrVec2T operator+(const RrVec2T &v) const
     {
-        return RrVec2f(*this) += v;
+        return RrVec2T(*this) += v;
     }
-    RrVec2f operator-(const RrVec2f &v) const
+    RrVec2T operator-(const RrVec2T &v) const
     {
-        return RrVec2f(*this) -= v;
+        return RrVec2T(*this) -= v;
     }
-    RrVec2f operator*(double s) const
+    RrVec2T operator*(double s) const
     {
-        return RrVec2f(*this) *= s;
+        return RrVec2T(*this) *= s;
     }
-    RrVec2f operator/(double s) const
+    RrVec2T operator/(double s) const
     {
         return *this * (1.0 / s);
     }
-    friend RrVec2f operator*(double s, const RrVec2f &v)
+    friend RrVec2T operator*(double s, const RrVec2T &v)
     {
         return v * s;
     }
 
-    float operator*(const RrVec2f &v) const
+    S operator*(const RrVec2T &v) const
     {
         return _data[0] * v[0] + _data[1] * v[1];
     }
 
-    float GetLengthSq() const
+    S GetLengthSq() const
     {
         return *this * *this;
     }
-    float GetLength() const
+    S GetLength() const
     {
         return RrSqrt(GetLengthSq());
     }
-    float Normalize(float eps = float(kRrMinVectorLength))
+    S Normalize(S eps = S(kRrMinVectorLength))
     {
-        float length = GetLength();
+        S length = GetLength();
         *this /= (length > eps) ? length : eps;
         return length;
     }
-    RrVec2f GetNormalized(float eps = float(kRrMinVectorLength)) const
+    RrVec2T GetNormalized(S eps = S(kRrMinVectorLength)) const
     {
-        RrVec2f normalized(*this);
+        RrVec2T normalized(*this);
         normalized.Normalize(eps);
         return normalized;
     }
 };
 
-struct RrVec2d {
-    double _data[2];
+using RrVec2f = RrVec2T<float>;
+using RrVec2d = RrVec2T<double>;
 
-    RrVec2d() = default;
-    explicit RrVec2d(double s)
-    {
-        _data[0] = s;
-        _data[1] = s;
-    }
-    RrVec2d(double x, double y)
-    {
-        _data[0] = x;
-        _data[1] = y;
-    }
+template <class S> struct RrVec3T {
+    using ScalarType = S;
+    S _data[3];
 
-    const double *data() const
-    {
-        return _data;
-    }
-    double *data()
-    {
-        return _data;
-    }
-    double operator[](size_t i) const
-    {
-        return _data[i];
-    }
-    double &operator[](size_t i)
-    {
-        return _data[i];
-    }
-
-    bool operator==(const RrVec2d &v) const
-    {
-        return _data[0] == v._data[0] && _data[1] == v._data[1];
-    }
-    bool operator!=(const RrVec2d &v) const
-    {
-        return !(*this == v);
-    }
-
-    RrVec2d operator-() const
-    {
-        return RrVec2d(-_data[0], -_data[1]);
-    }
-
-    RrVec2d &operator+=(const RrVec2d &v)
-    {
-        _data[0] += v._data[0];
-        _data[1] += v._data[1];
-        return *this;
-    }
-    RrVec2d &operator-=(const RrVec2d &v)
-    {
-        _data[0] -= v._data[0];
-        _data[1] -= v._data[1];
-        return *this;
-    }
-    RrVec2d &operator*=(double s)
-    {
-        _data[0] *= s;
-        _data[1] *= s;
-        return *this;
-    }
-    RrVec2d &operator/=(double s)
-    {
-        return *this *= (1.0 / s);
-    }
-
-    RrVec2d operator+(const RrVec2d &v) const
-    {
-        return RrVec2d(*this) += v;
-    }
-    RrVec2d operator-(const RrVec2d &v) const
-    {
-        return RrVec2d(*this) -= v;
-    }
-    RrVec2d operator*(double s) const
-    {
-        return RrVec2d(*this) *= s;
-    }
-    RrVec2d operator/(double s) const
-    {
-        return *this * (1.0 / s);
-    }
-    friend RrVec2d operator*(double s, const RrVec2d &v)
-    {
-        return v * s;
-    }
-
-    double operator*(const RrVec2d &v) const
-    {
-        return _data[0] * v[0] + _data[1] * v[1];
-    }
-
-    double GetLengthSq() const
-    {
-        return *this * *this;
-    }
-    double GetLength() const
-    {
-        return RrSqrt(GetLengthSq());
-    }
-    double Normalize(double eps = kRrMinVectorLength)
-    {
-        double length = GetLength();
-        *this /= (length > eps) ? length : eps;
-        return length;
-    }
-    RrVec2d GetNormalized(double eps = kRrMinVectorLength) const
-    {
-        RrVec2d normalized(*this);
-        normalized.Normalize(eps);
-        return normalized;
-    }
-};
-
-struct RrVec3f {
-    float _data[3];
-
-    RrVec3f() = default;
-    explicit RrVec3f(float s)
+    RrVec3T() = default;
+    explicit RrVec3T(S s)
     {
         _data[0] = s;
         _data[1] = s;
         _data[2] = s;
     }
-    RrVec3f(float x, float y, float z)
+    RrVec3T(S x, S y, S z)
     {
         _data[0] = x;
         _data[1] = y;
         _data[2] = z;
     }
+    template <class U> explicit RrVec3T(const RrVec3T<U> &other)
+    {
+        _data[0] = static_cast<S>(other[0]);
+        _data[1] = static_cast<S>(other[1]);
+        _data[2] = static_cast<S>(other[2]);
+    }
 
-    const float *data() const
+    static RrVec3T XAxis()
+    {
+        return RrVec3T(1.0, 0.0, 0.0);
+    }
+    static RrVec3T YAxis()
+    {
+        return RrVec3T(0.0, 1.0, 0.0);
+    }
+    static RrVec3T ZAxis()
+    {
+        return RrVec3T(0.0, 0.0, 1.0);
+    }
+
+    RrVec3T &Set(S x, S y, S z)
+    {
+        _data[0] = x;
+        _data[1] = y;
+        _data[2] = z;
+        return *this;
+    }
+
+    const S *data() const
     {
         return _data;
     }
-    float *data()
+    S *data()
     {
         return _data;
     }
-    float operator[](size_t i) const
+    S operator[](size_t i) const
     {
         return _data[i];
     }
-    float &operator[](size_t i)
+    S &operator[](size_t i)
     {
         return _data[i];
     }
 
-    bool operator==(const RrVec3f &v) const
+    bool operator==(const RrVec3T &v) const
     {
         return _data[0] == v._data[0] && _data[1] == v._data[1] &&
                _data[2] == v._data[2];
     }
-    bool operator!=(const RrVec3f &v) const
+    bool operator!=(const RrVec3T &v) const
     {
         return !(*this == v);
     }
 
-    RrVec3f operator-() const
+    RrVec3T operator-() const
     {
-        return RrVec3f(-_data[0], -_data[1], -_data[2]);
+        return RrVec3T(-_data[0], -_data[1], -_data[2]);
     }
 
-    RrVec3f &operator+=(const RrVec3f &v)
+    RrVec3T &operator+=(const RrVec3T &v)
     {
         _data[0] += v._data[0];
         _data[1] += v._data[1];
         _data[2] += v._data[2];
         return *this;
     }
-    RrVec3f &operator-=(const RrVec3f &v)
+    RrVec3T &operator-=(const RrVec3T &v)
     {
         _data[0] -= v._data[0];
         _data[1] -= v._data[1];
         _data[2] -= v._data[2];
         return *this;
     }
-    RrVec3f &operator*=(double s)
+    RrVec3T &operator*=(double s)
     {
-        _data[0] *= s;
-        _data[1] *= s;
-        _data[2] *= s;
+        _data[0] = static_cast<S>(_data[0] * s);
+        _data[1] = static_cast<S>(_data[1] * s);
+        _data[2] = static_cast<S>(_data[2] * s);
         return *this;
     }
-    RrVec3f &operator/=(double s)
+    RrVec3T &operator/=(double s)
     {
         return *this *= (1.0 / s);
     }
 
-    RrVec3f operator+(const RrVec3f &v) const
+    RrVec3T operator+(const RrVec3T &v) const
     {
-        return RrVec3f(*this) += v;
+        return RrVec3T(*this) += v;
     }
-    RrVec3f operator-(const RrVec3f &v) const
+    RrVec3T operator-(const RrVec3T &v) const
     {
-        return RrVec3f(*this) -= v;
+        return RrVec3T(*this) -= v;
     }
-    RrVec3f operator*(double s) const
+    RrVec3T operator*(double s) const
     {
-        return RrVec3f(*this) *= s;
+        return RrVec3T(*this) *= s;
     }
-    RrVec3f operator/(double s) const
+    RrVec3T operator/(double s) const
     {
         return *this * (1.0 / s);
     }
-    friend RrVec3f operator*(double s, const RrVec3f &v)
+    friend RrVec3T operator*(double s, const RrVec3T &v)
     {
         return v * s;
     }
 
-    float operator*(const RrVec3f &v) const
+    S operator*(const RrVec3T &v) const
     {
         return _data[0] * v[0] + _data[1] * v[1] + _data[2] * v[2];
     }
 
-    float GetLengthSq() const
+    S GetLengthSq() const
     {
         return *this * *this;
     }
-    float GetLength() const
+    S GetLength() const
     {
         return RrSqrt(GetLengthSq());
     }
-    float Normalize(float eps = float(kRrMinVectorLength))
+    S Normalize(S eps = S(kRrMinVectorLength))
     {
-        float length = GetLength();
+        S length = GetLength();
         *this /= (length > eps) ? length : eps;
         return length;
     }
-    RrVec3f GetNormalized(float eps = float(kRrMinVectorLength)) const
+    RrVec3T GetNormalized(S eps = S(kRrMinVectorLength)) const
     {
-        RrVec3f normalized(*this);
+        RrVec3T normalized(*this);
         normalized.Normalize(eps);
         return normalized;
     }
 };
 
-struct RrVec3d {
-    double _data[3];
+using RrVec3f = RrVec3T<float>;
+using RrVec3d = RrVec3T<double>;
 
-    RrVec3d() = default;
-    explicit RrVec3d(double s)
-    {
-        _data[0] = s;
-        _data[1] = s;
-        _data[2] = s;
-    }
-    RrVec3d(double x, double y, double z)
-    {
-        _data[0] = x;
-        _data[1] = y;
-        _data[2] = z;
-    }
+template <class S> struct RrVec4T {
+    using ScalarType = S;
+    S _data[4];
 
-    static RrVec3d XAxis()
-    {
-        return RrVec3d(1.0, 0.0, 0.0);
-    }
-    static RrVec3d YAxis()
-    {
-        return RrVec3d(0.0, 1.0, 0.0);
-    }
-    static RrVec3d ZAxis()
-    {
-        return RrVec3d(0.0, 0.0, 1.0);
-    }
-
-    RrVec3d &Set(double x, double y, double z)
-    {
-        _data[0] = x;
-        _data[1] = y;
-        _data[2] = z;
-        return *this;
-    }
-
-    const double *data() const
-    {
-        return _data;
-    }
-    double *data()
-    {
-        return _data;
-    }
-    double operator[](size_t i) const
-    {
-        return _data[i];
-    }
-    double &operator[](size_t i)
-    {
-        return _data[i];
-    }
-
-    bool operator==(const RrVec3d &v) const
-    {
-        return _data[0] == v._data[0] && _data[1] == v._data[1] &&
-               _data[2] == v._data[2];
-    }
-    bool operator!=(const RrVec3d &v) const
-    {
-        return !(*this == v);
-    }
-
-    RrVec3d operator-() const
-    {
-        return RrVec3d(-_data[0], -_data[1], -_data[2]);
-    }
-
-    RrVec3d &operator+=(const RrVec3d &v)
-    {
-        _data[0] += v._data[0];
-        _data[1] += v._data[1];
-        _data[2] += v._data[2];
-        return *this;
-    }
-    RrVec3d &operator-=(const RrVec3d &v)
-    {
-        _data[0] -= v._data[0];
-        _data[1] -= v._data[1];
-        _data[2] -= v._data[2];
-        return *this;
-    }
-    RrVec3d &operator*=(double s)
-    {
-        _data[0] *= s;
-        _data[1] *= s;
-        _data[2] *= s;
-        return *this;
-    }
-    RrVec3d &operator/=(double s)
-    {
-        return *this *= (1.0 / s);
-    }
-
-    RrVec3d operator+(const RrVec3d &v) const
-    {
-        return RrVec3d(*this) += v;
-    }
-    RrVec3d operator-(const RrVec3d &v) const
-    {
-        return RrVec3d(*this) -= v;
-    }
-    RrVec3d operator*(double s) const
-    {
-        return RrVec3d(*this) *= s;
-    }
-    RrVec3d operator/(double s) const
-    {
-        return *this * (1.0 / s);
-    }
-    friend RrVec3d operator*(double s, const RrVec3d &v)
-    {
-        return v * s;
-    }
-
-    double operator*(const RrVec3d &v) const
-    {
-        return _data[0] * v[0] + _data[1] * v[1] + _data[2] * v[2];
-    }
-
-    double GetLengthSq() const
-    {
-        return *this * *this;
-    }
-    double GetLength() const
-    {
-        return RrSqrt(GetLengthSq());
-    }
-    double Normalize(double eps = kRrMinVectorLength)
-    {
-        double length = GetLength();
-        *this /= (length > eps) ? length : eps;
-        return length;
-    }
-    RrVec3d GetNormalized(double eps = kRrMinVectorLength) const
-    {
-        RrVec3d normalized(*this);
-        normalized.Normalize(eps);
-        return normalized;
-    }
-};
-
-struct RrVec4d {
-    double _data[4];
-
-    RrVec4d() = default;
-    explicit RrVec4d(double s)
+    RrVec4T() = default;
+    explicit RrVec4T(S s)
     {
         _data[0] = s;
         _data[1] = s;
         _data[2] = s;
         _data[3] = s;
     }
-    RrVec4d(double x, double y, double z, double w)
+    RrVec4T(S x, S y, S z, S w)
     {
         _data[0] = x;
         _data[1] = y;
         _data[2] = z;
         _data[3] = w;
     }
+    template <class U> explicit RrVec4T(const RrVec4T<U> &other)
+    {
+        _data[0] = static_cast<S>(other[0]);
+        _data[1] = static_cast<S>(other[1]);
+        _data[2] = static_cast<S>(other[2]);
+        _data[3] = static_cast<S>(other[3]);
+    }
 
-    const double *data() const
+    const S *data() const
     {
         return _data;
     }
-    double *data()
+    S *data()
     {
         return _data;
     }
-    double operator[](size_t i) const
+    S operator[](size_t i) const
     {
         return _data[i];
     }
-    double &operator[](size_t i)
+    S &operator[](size_t i)
     {
         return _data[i];
     }
 
-    bool operator==(const RrVec4d &v) const
+    bool operator==(const RrVec4T &v) const
     {
         return _data[0] == v._data[0] && _data[1] == v._data[1] &&
                _data[2] == v._data[2] && _data[3] == v._data[3];
     }
-    bool operator!=(const RrVec4d &v) const
+    bool operator!=(const RrVec4T &v) const
     {
         return !(*this == v);
     }
 
-    RrVec4d operator-() const
+    RrVec4T operator-() const
     {
-        return RrVec4d(-_data[0], -_data[1], -_data[2], -_data[3]);
+        return RrVec4T(-_data[0], -_data[1], -_data[2], -_data[3]);
     }
 
-    RrVec4d &operator+=(const RrVec4d &v)
+    RrVec4T &operator+=(const RrVec4T &v)
     {
         _data[0] += v._data[0];
         _data[1] += v._data[1];
@@ -623,7 +413,7 @@ struct RrVec4d {
         _data[3] += v._data[3];
         return *this;
     }
-    RrVec4d &operator-=(const RrVec4d &v)
+    RrVec4T &operator-=(const RrVec4T &v)
     {
         _data[0] -= v._data[0];
         _data[1] -= v._data[1];
@@ -631,67 +421,70 @@ struct RrVec4d {
         _data[3] -= v._data[3];
         return *this;
     }
-    RrVec4d &operator*=(double s)
+    RrVec4T &operator*=(double s)
     {
-        _data[0] *= s;
-        _data[1] *= s;
-        _data[2] *= s;
-        _data[3] *= s;
+        _data[0] = static_cast<S>(_data[0] * s);
+        _data[1] = static_cast<S>(_data[1] * s);
+        _data[2] = static_cast<S>(_data[2] * s);
+        _data[3] = static_cast<S>(_data[3] * s);
         return *this;
     }
-    RrVec4d &operator/=(double s)
+    RrVec4T &operator/=(double s)
     {
         return *this *= (1.0 / s);
     }
 
-    RrVec4d operator+(const RrVec4d &v) const
+    RrVec4T operator+(const RrVec4T &v) const
     {
-        return RrVec4d(*this) += v;
+        return RrVec4T(*this) += v;
     }
-    RrVec4d operator-(const RrVec4d &v) const
+    RrVec4T operator-(const RrVec4T &v) const
     {
-        return RrVec4d(*this) -= v;
+        return RrVec4T(*this) -= v;
     }
-    RrVec4d operator*(double s) const
+    RrVec4T operator*(double s) const
     {
-        return RrVec4d(*this) *= s;
+        return RrVec4T(*this) *= s;
     }
-    RrVec4d operator/(double s) const
+    RrVec4T operator/(double s) const
     {
         return *this * (1.0 / s);
     }
-    friend RrVec4d operator*(double s, const RrVec4d &v)
+    friend RrVec4T operator*(double s, const RrVec4T &v)
     {
         return v * s;
     }
 
-    double operator*(const RrVec4d &v) const
+    S operator*(const RrVec4T &v) const
     {
         return _data[0] * v[0] + _data[1] * v[1] + _data[2] * v[2] +
                _data[3] * v[3];
     }
 
-    double GetLengthSq() const
+    S GetLengthSq() const
     {
         return *this * *this;
     }
-    double GetLength() const
+    S GetLength() const
     {
         return RrSqrt(GetLengthSq());
     }
-    double Normalize(double eps = kRrMinVectorLength)
+    S Normalize(S eps = S(kRrMinVectorLength))
     {
-        double length = GetLength();
+        S length = GetLength();
         *this /= (length > eps) ? length : eps;
         return length;
     }
-    RrVec4d GetNormalized(double eps = kRrMinVectorLength) const
+    RrVec4T GetNormalized(S eps = S(kRrMinVectorLength)) const
     {
-        RrVec4d normalized(*this);
+        RrVec4T normalized(*this);
         normalized.Normalize(eps);
         return normalized;
     }
 };
+
+using RrVec4f = RrVec4T<float>;
+using RrVec4d = RrVec4T<double>;
 
 struct RrVec3i {
     int32_t _data[3];
@@ -730,87 +523,82 @@ struct RrVec3i {
     }
 };
 
-inline float
-RrDot(const RrVec2f &a, const RrVec2f &b)
+template <class S>
+inline S
+RrDot(const RrVec2T<S> &a, const RrVec2T<S> &b)
 {
     return a * b;
 }
 
-inline double
-RrDot(const RrVec2d &a, const RrVec2d &b)
+template <class S>
+inline S
+RrDot(const RrVec3T<S> &a, const RrVec3T<S> &b)
 {
     return a * b;
 }
 
-inline float
-RrDot(const RrVec3f &a, const RrVec3f &b)
+template <class S>
+inline S
+RrDot(const RrVec4T<S> &a, const RrVec4T<S> &b)
 {
     return a * b;
 }
 
-inline double
-RrDot(const RrVec3d &a, const RrVec3d &b)
+template <class S>
+inline RrVec3T<S>
+RrCross(const RrVec3T<S> &a, const RrVec3T<S> &b)
 {
-    return a * b;
+    return RrVec3T<S>(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+                      a[0] * b[1] - a[1] * b[0]);
 }
 
-inline RrVec3f
-RrCross(const RrVec3f &a, const RrVec3f &b)
-{
-    return RrVec3f(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
-                   a[0] * b[1] - a[1] * b[0]);
-}
-
-inline RrVec3d
-RrCross(const RrVec3d &a, const RrVec3d &b)
-{
-    return RrVec3d(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
-                   a[0] * b[1] - a[1] * b[0]);
-}
-
-inline RrVec3f
-operator^(const RrVec3f &a, const RrVec3f &b)
+template <class S>
+inline RrVec3T<S>
+operator^(const RrVec3T<S> &a, const RrVec3T<S> &b)
 {
     return RrCross(a, b);
 }
 
-inline RrVec3d
-operator^(const RrVec3d &a, const RrVec3d &b)
-{
-    return RrCross(a, b);
-}
+template <class S> struct RrRotationT;
+template <class S> struct RrQuatT;
 
-struct RrRotation;
-struct RrQuatd;
-
-inline RrVec3d
-RrProject(const RrVec4d &v)
+template <class S>
+inline RrVec3T<S>
+RrProject(const RrVec4T<S> &v)
 {
     if (v[3] == 1.0) {
-        return RrVec3d(v[0], v[1], v[2]);
+        return RrVec3T<S>(v[0], v[1], v[2]);
     } else if (v[3] == 0.0) {
-        return RrVec3d(v[0], v[1], v[2]);
+        return RrVec3T<S>(v[0], v[1], v[2]);
     } else {
-        return RrVec3d(v[0] / v[3], v[1] / v[3], v[2] / v[3]);
+        return RrVec3T<S>(v[0] / v[3], v[1] / v[3], v[2] / v[3]);
     }
 }
 
-struct RrMat3d {
-    double _mtx[3][3];
+template <class S> struct RrMat3T {
+    using ScalarType = S;
+    using Vec3 = RrVec3T<S>;
+    S _mtx[3][3];
 
-    RrMat3d() = default;
-    RrMat3d(double m00, double m01, double m02, double m10, double m11,
-            double m12, double m20, double m21, double m22)
+    RrMat3T() = default;
+    RrMat3T(S m00, S m01, S m02, S m10, S m11, S m12, S m20, S m21, S m22)
     {
         Set(m00, m01, m02, m10, m11, m12, m20, m21, m22);
     }
-    explicit RrMat3d(double s)
+    explicit RrMat3T(S s)
     {
         SetDiagonal(s);
     }
+    template <class U> explicit RrMat3T(const RrMat3T<U> &other)
+    {
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                _mtx[r][c] = static_cast<S>(other._mtx[r][c]);
+            }
+        }
+    }
 
-    RrMat3d &Set(double m00, double m01, double m02, double m10, double m11,
-                 double m12, double m20, double m21, double m22)
+    RrMat3T &Set(S m00, S m01, S m02, S m10, S m11, S m12, S m20, S m21, S m22)
     {
         _mtx[0][0] = m00;
         _mtx[0][1] = m01;
@@ -824,7 +612,7 @@ struct RrMat3d {
         return *this;
     }
 
-    RrMat3d &SetDiagonal(double s)
+    RrMat3T &SetDiagonal(S s)
     {
         _mtx[0][0] = s;
         _mtx[0][1] = 0.0;
@@ -838,47 +626,47 @@ struct RrMat3d {
         return *this;
     }
 
-    RrMat3d &SetIdentity()
+    RrMat3T &SetIdentity()
     {
         return SetDiagonal(1.0);
     }
 
-    RrMat3d &SetScale(double s)
+    RrMat3T &SetScale(S s)
     {
         return SetDiagonal(s);
     }
 
-    void SetRow(int i, const RrVec3d &v)
+    void SetRow(int i, const Vec3 &v)
     {
         _mtx[i][0] = v[0];
         _mtx[i][1] = v[1];
         _mtx[i][2] = v[2];
     }
-    RrVec3d GetRow(int i) const
+    Vec3 GetRow(int i) const
     {
-        return RrVec3d(_mtx[i][0], _mtx[i][1], _mtx[i][2]);
+        return Vec3(_mtx[i][0], _mtx[i][1], _mtx[i][2]);
     }
-    void SetColumn(int i, const RrVec3d &v)
+    void SetColumn(int i, const Vec3 &v)
     {
         _mtx[0][i] = v[0];
         _mtx[1][i] = v[1];
         _mtx[2][i] = v[2];
     }
-    RrVec3d GetColumn(int i) const
+    Vec3 GetColumn(int i) const
     {
-        return RrVec3d(_mtx[0][i], _mtx[1][i], _mtx[2][i]);
+        return Vec3(_mtx[0][i], _mtx[1][i], _mtx[2][i]);
     }
 
-    double *operator[](size_t i)
+    S *operator[](size_t i)
     {
         return _mtx[i];
     }
-    const double *operator[](size_t i) const
+    const S *operator[](size_t i) const
     {
         return _mtx[i];
     }
 
-    bool operator==(const RrMat3d &m) const
+    bool operator==(const RrMat3T &m) const
     {
         return (_mtx[0][0] == m._mtx[0][0] && _mtx[0][1] == m._mtx[0][1] &&
                 _mtx[0][2] == m._mtx[0][2] && _mtx[1][0] == m._mtx[1][0] &&
@@ -886,14 +674,14 @@ struct RrMat3d {
                 _mtx[2][0] == m._mtx[2][0] && _mtx[2][1] == m._mtx[2][1] &&
                 _mtx[2][2] == m._mtx[2][2]);
     }
-    bool operator!=(const RrMat3d &m) const
+    bool operator!=(const RrMat3T &m) const
     {
         return !(*this == m);
     }
 
-    RrMat3d &operator*=(const RrMat3d &m)
+    RrMat3T &operator*=(const RrMat3T &m)
     {
-        RrMat3d tmp = *this;
+        RrMat3T tmp = *this;
 
         _mtx[0][0] = tmp._mtx[0][0] * m._mtx[0][0] +
                      tmp._mtx[0][1] * m._mtx[1][0] +
@@ -934,21 +722,21 @@ struct RrMat3d {
         return *this;
     }
 
-    RrMat3d &operator*=(double d)
+    RrMat3T &operator*=(double d)
     {
-        _mtx[0][0] *= d;
-        _mtx[0][1] *= d;
-        _mtx[0][2] *= d;
-        _mtx[1][0] *= d;
-        _mtx[1][1] *= d;
-        _mtx[1][2] *= d;
-        _mtx[2][0] *= d;
-        _mtx[2][1] *= d;
-        _mtx[2][2] *= d;
+        _mtx[0][0] = static_cast<S>(_mtx[0][0] * d);
+        _mtx[0][1] = static_cast<S>(_mtx[0][1] * d);
+        _mtx[0][2] = static_cast<S>(_mtx[0][2] * d);
+        _mtx[1][0] = static_cast<S>(_mtx[1][0] * d);
+        _mtx[1][1] = static_cast<S>(_mtx[1][1] * d);
+        _mtx[1][2] = static_cast<S>(_mtx[1][2] * d);
+        _mtx[2][0] = static_cast<S>(_mtx[2][0] * d);
+        _mtx[2][1] = static_cast<S>(_mtx[2][1] * d);
+        _mtx[2][2] = static_cast<S>(_mtx[2][2] * d);
         return *this;
     }
 
-    RrMat3d &operator+=(const RrMat3d &m)
+    RrMat3T &operator+=(const RrMat3T &m)
     {
         _mtx[0][0] += m._mtx[0][0];
         _mtx[0][1] += m._mtx[0][1];
@@ -962,7 +750,7 @@ struct RrMat3d {
         return *this;
     }
 
-    RrMat3d &operator-=(const RrMat3d &m)
+    RrMat3T &operator-=(const RrMat3T &m)
     {
         _mtx[0][0] -= m._mtx[0][0];
         _mtx[0][1] -= m._mtx[0][1];
@@ -976,63 +764,63 @@ struct RrMat3d {
         return *this;
     }
 
-    friend RrMat3d operator*(const RrMat3d &m1, const RrMat3d &m2)
+    friend RrMat3T operator*(const RrMat3T &m1, const RrMat3T &m2)
     {
-        RrMat3d tmp(m1);
+        RrMat3T tmp(m1);
         tmp *= m2;
         return tmp;
     }
-    friend RrMat3d operator*(const RrMat3d &m1, double d)
+    friend RrMat3T operator*(const RrMat3T &m1, double d)
     {
-        RrMat3d m = m1;
+        RrMat3T m = m1;
         return m *= d;
     }
-    friend RrMat3d operator*(double d, const RrMat3d &m)
+    friend RrMat3T operator*(double d, const RrMat3T &m)
     {
         return m * d;
     }
-    friend RrMat3d operator+(const RrMat3d &m1, const RrMat3d &m2)
+    friend RrMat3T operator+(const RrMat3T &m1, const RrMat3T &m2)
     {
-        RrMat3d tmp(m1);
+        RrMat3T tmp(m1);
         tmp += m2;
         return tmp;
     }
-    friend RrMat3d operator-(const RrMat3d &m1, const RrMat3d &m2)
+    friend RrMat3T operator-(const RrMat3T &m1, const RrMat3T &m2)
     {
-        RrMat3d tmp(m1);
+        RrMat3T tmp(m1);
         tmp -= m2;
         return tmp;
     }
-    friend RrMat3d operator-(const RrMat3d &m)
+    friend RrMat3T operator-(const RrMat3T &m)
     {
-        return RrMat3d(-m._mtx[0][0], -m._mtx[0][1], -m._mtx[0][2],
+        return RrMat3T(-m._mtx[0][0], -m._mtx[0][1], -m._mtx[0][2],
                        -m._mtx[1][0], -m._mtx[1][1], -m._mtx[1][2],
                        -m._mtx[2][0], -m._mtx[2][1], -m._mtx[2][2]);
     }
 
-    friend RrVec3d operator*(const RrVec3d &vec, const RrMat3d &m)
+    friend Vec3 operator*(const Vec3 &vec, const RrMat3T &m)
     {
-        return RrVec3d(vec[0] * m._mtx[0][0] + vec[1] * m._mtx[1][0] +
-                           vec[2] * m._mtx[2][0],
-                       vec[0] * m._mtx[0][1] + vec[1] * m._mtx[1][1] +
-                           vec[2] * m._mtx[2][1],
-                       vec[0] * m._mtx[0][2] + vec[1] * m._mtx[1][2] +
-                           vec[2] * m._mtx[2][2]);
+        return Vec3(vec[0] * m._mtx[0][0] + vec[1] * m._mtx[1][0] +
+                        vec[2] * m._mtx[2][0],
+                    vec[0] * m._mtx[0][1] + vec[1] * m._mtx[1][1] +
+                        vec[2] * m._mtx[2][1],
+                    vec[0] * m._mtx[0][2] + vec[1] * m._mtx[1][2] +
+                        vec[2] * m._mtx[2][2]);
     }
 
-    friend RrVec3d operator*(const RrMat3d &m, const RrVec3d &vec)
+    friend Vec3 operator*(const RrMat3T &m, const Vec3 &vec)
     {
-        return RrVec3d(vec[0] * m._mtx[0][0] + vec[1] * m._mtx[0][1] +
-                           vec[2] * m._mtx[0][2],
-                       vec[0] * m._mtx[1][0] + vec[1] * m._mtx[1][1] +
-                           vec[2] * m._mtx[1][2],
-                       vec[0] * m._mtx[2][0] + vec[1] * m._mtx[2][1] +
-                           vec[2] * m._mtx[2][2]);
+        return Vec3(vec[0] * m._mtx[0][0] + vec[1] * m._mtx[0][1] +
+                        vec[2] * m._mtx[0][2],
+                    vec[0] * m._mtx[1][0] + vec[1] * m._mtx[1][1] +
+                        vec[2] * m._mtx[1][2],
+                    vec[0] * m._mtx[2][0] + vec[1] * m._mtx[2][1] +
+                        vec[2] * m._mtx[2][2]);
     }
 
-    RrMat3d GetTranspose() const
+    RrMat3T GetTranspose() const
     {
-        RrMat3d transpose;
+        RrMat3T transpose;
         transpose._mtx[0][0] = _mtx[0][0];
         transpose._mtx[0][1] = _mtx[1][0];
         transpose._mtx[0][2] = _mtx[2][0];
@@ -1055,7 +843,7 @@ struct RrMat3d {
                 _mtx[0][2] * _mtx[1][1] * _mtx[2][0]);
     }
 
-    RrMat3d GetInverse(double *detPtr = nullptr, double eps = 0) const
+    RrMat3T GetInverse(double *detPtr = nullptr, double eps = 0) const
     {
         double a00, a01, a02, a10, a11, a12, a20, a21, a22;
         double det, rcp;
@@ -1076,19 +864,24 @@ struct RrMat3d {
             *detPtr = det;
         }
 
-        RrMat3d inverse;
+        RrMat3T inverse;
 
         if (std::fabs(det) > eps) {
             rcp = 1.0 / det;
-            inverse._mtx[0][0] = (-(a12 * a21) + a11 * a22) * rcp;
-            inverse._mtx[0][1] = (a02 * a21 - a01 * a22) * rcp;
-            inverse._mtx[0][2] = (-(a02 * a11) + a01 * a12) * rcp;
-            inverse._mtx[1][0] = (a12 * a20 - a10 * a22) * rcp;
-            inverse._mtx[1][1] = (-(a02 * a20) + a00 * a22) * rcp;
-            inverse._mtx[1][2] = (a02 * a10 - a00 * a12) * rcp;
-            inverse._mtx[2][0] = (-(a11 * a20) + a10 * a21) * rcp;
-            inverse._mtx[2][1] = (a01 * a20 - a00 * a21) * rcp;
-            inverse._mtx[2][2] = (-(a01 * a10) + a00 * a11) * rcp;
+            inverse._mtx[0][0] =
+                static_cast<S>((-(a12 * a21) + a11 * a22) * rcp);
+            inverse._mtx[0][1] = static_cast<S>((a02 * a21 - a01 * a22) * rcp);
+            inverse._mtx[0][2] =
+                static_cast<S>((-(a02 * a11) + a01 * a12) * rcp);
+            inverse._mtx[1][0] = static_cast<S>((a12 * a20 - a10 * a22) * rcp);
+            inverse._mtx[1][1] =
+                static_cast<S>((-(a02 * a20) + a00 * a22) * rcp);
+            inverse._mtx[1][2] = static_cast<S>((a02 * a10 - a00 * a12) * rcp);
+            inverse._mtx[2][0] =
+                static_cast<S>((-(a11 * a20) + a10 * a21) * rcp);
+            inverse._mtx[2][1] = static_cast<S>((a01 * a20 - a00 * a21) * rcp);
+            inverse._mtx[2][2] =
+                static_cast<S>((-(a01 * a10) + a00 * a11) * rcp);
         } else {
             inverse.SetScale(FLT_MAX);
         }
@@ -1097,32 +890,54 @@ struct RrMat3d {
     }
 };
 
-struct RrMat4d {
-    double _mtx[4][4];
+using RrMat3f = RrMat3T<float>;
+using RrMat3d = RrMat3T<double>;
 
-    RrMat4d() = default;
-    RrMat4d(double m00, double m01, double m02, double m03, double m10,
-            double m11, double m12, double m13, double m20, double m21,
-            double m22, double m23, double m30, double m31, double m32,
-            double m33)
+template <class S> struct RrMat4T {
+    using ScalarType = S;
+    using Vec3 = RrVec3T<S>;
+    using Vec4 = RrVec4T<S>;
+    using Mat3 = RrMat3T<S>;
+    using Quat = RrQuatT<S>;
+    S _mtx[4][4];
+
+    RrMat4T() = default;
+    RrMat4T(S m00, S m01, S m02, S m03, S m10, S m11, S m12, S m13, S m20,
+            S m21, S m22, S m23, S m30, S m31, S m32, S m33)
     {
         Set(m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23, m30,
             m31, m32, m33);
     }
-    explicit RrMat4d(double s)
+    explicit RrMat4T(S s)
     {
         SetDiagonal(s);
     }
-    RrMat4d(const RrRotation &rotate, const RrVec3d &translate);
-    RrMat4d(const RrMat3d &rotmx, const RrVec3d &translate)
+    template <class U> explicit RrMat4T(const RrMat4T<U> &other)
+    {
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 4; ++c) {
+                _mtx[r][c] = static_cast<S>(other._mtx[r][c]);
+            }
+        }
+    }
+    template <class R>
+    RrMat4T(const RrRotationT<R> &rotate, const Vec3 &translate);
+    RrMat4T(const Mat3 &rotmx, const Vec3 &translate)
     {
         SetTransform(rotmx, translate);
     }
 
-    RrMat4d &Set(double m00, double m01, double m02, double m03, double m10,
-                 double m11, double m12, double m13, double m20, double m21,
-                 double m22, double m23, double m30, double m31, double m32,
-                 double m33)
+    const S *data() const
+    {
+        return &_mtx[0][0];
+    }
+    S *data()
+    {
+        return &_mtx[0][0];
+    }
+
+    RrMat4T &Set(S m00, S m01, S m02, S m03, S m10, S m11, S m12, S m13, S m20,
+                 S m21, S m22, S m23, S m30, S m31, S m32, S m33)
     {
         _mtx[0][0] = m00;
         _mtx[0][1] = m01;
@@ -1143,7 +958,7 @@ struct RrMat4d {
         return *this;
     }
 
-    RrMat4d &SetDiagonal(double s)
+    RrMat4T &SetDiagonal(S s)
     {
         _mtx[0][0] = s;
         _mtx[0][1] = 0.0;
@@ -1164,12 +979,12 @@ struct RrMat4d {
         return *this;
     }
 
-    RrMat4d &SetIdentity()
+    RrMat4T &SetIdentity()
     {
         return SetDiagonal(1.0);
     }
 
-    RrMat4d &SetScale(double s)
+    RrMat4T &SetScale(S s)
     {
         _mtx[0][0] = s;
         _mtx[0][1] = 0.0;
@@ -1191,39 +1006,39 @@ struct RrMat4d {
         return *this;
     }
 
-    void SetRow(int i, const RrVec4d &v)
+    void SetRow(int i, const Vec4 &v)
     {
         _mtx[i][0] = v[0];
         _mtx[i][1] = v[1];
         _mtx[i][2] = v[2];
         _mtx[i][3] = v[3];
     }
-    RrVec4d GetRow(int i) const
+    Vec4 GetRow(int i) const
     {
-        return RrVec4d(_mtx[i][0], _mtx[i][1], _mtx[i][2], _mtx[i][3]);
+        return Vec4(_mtx[i][0], _mtx[i][1], _mtx[i][2], _mtx[i][3]);
     }
-    void SetColumn(int i, const RrVec4d &v)
+    void SetColumn(int i, const Vec4 &v)
     {
         _mtx[0][i] = v[0];
         _mtx[1][i] = v[1];
         _mtx[2][i] = v[2];
         _mtx[3][i] = v[3];
     }
-    RrVec4d GetColumn(int i) const
+    Vec4 GetColumn(int i) const
     {
-        return RrVec4d(_mtx[0][i], _mtx[1][i], _mtx[2][i], _mtx[3][i]);
+        return Vec4(_mtx[0][i], _mtx[1][i], _mtx[2][i], _mtx[3][i]);
     }
 
-    double *operator[](size_t i)
+    S *operator[](size_t i)
     {
         return _mtx[i];
     }
-    const double *operator[](size_t i) const
+    const S *operator[](size_t i) const
     {
         return _mtx[i];
     }
 
-    bool operator==(const RrMat4d &m) const
+    bool operator==(const RrMat4T &m) const
     {
         return (_mtx[0][0] == m._mtx[0][0] && _mtx[0][1] == m._mtx[0][1] &&
                 _mtx[0][2] == m._mtx[0][2] && _mtx[0][3] == m._mtx[0][3] &&
@@ -1234,14 +1049,14 @@ struct RrMat4d {
                 _mtx[3][0] == m._mtx[3][0] && _mtx[3][1] == m._mtx[3][1] &&
                 _mtx[3][2] == m._mtx[3][2] && _mtx[3][3] == m._mtx[3][3]);
     }
-    bool operator!=(const RrMat4d &m) const
+    bool operator!=(const RrMat4T &m) const
     {
         return !(*this == m);
     }
 
-    RrMat4d &operator*=(const RrMat4d &m)
+    RrMat4T &operator*=(const RrMat4T &m)
     {
-        RrMat4d tmp = *this;
+        RrMat4T tmp = *this;
 
         _mtx[0][0] =
             tmp._mtx[0][0] * m._mtx[0][0] + tmp._mtx[0][1] * m._mtx[1][0] +
@@ -1310,28 +1125,28 @@ struct RrMat4d {
         return *this;
     }
 
-    RrMat4d &operator*=(double d)
+    RrMat4T &operator*=(double d)
     {
-        _mtx[0][0] *= d;
-        _mtx[0][1] *= d;
-        _mtx[0][2] *= d;
-        _mtx[0][3] *= d;
-        _mtx[1][0] *= d;
-        _mtx[1][1] *= d;
-        _mtx[1][2] *= d;
-        _mtx[1][3] *= d;
-        _mtx[2][0] *= d;
-        _mtx[2][1] *= d;
-        _mtx[2][2] *= d;
-        _mtx[2][3] *= d;
-        _mtx[3][0] *= d;
-        _mtx[3][1] *= d;
-        _mtx[3][2] *= d;
-        _mtx[3][3] *= d;
+        _mtx[0][0] = static_cast<S>(_mtx[0][0] * d);
+        _mtx[0][1] = static_cast<S>(_mtx[0][1] * d);
+        _mtx[0][2] = static_cast<S>(_mtx[0][2] * d);
+        _mtx[0][3] = static_cast<S>(_mtx[0][3] * d);
+        _mtx[1][0] = static_cast<S>(_mtx[1][0] * d);
+        _mtx[1][1] = static_cast<S>(_mtx[1][1] * d);
+        _mtx[1][2] = static_cast<S>(_mtx[1][2] * d);
+        _mtx[1][3] = static_cast<S>(_mtx[1][3] * d);
+        _mtx[2][0] = static_cast<S>(_mtx[2][0] * d);
+        _mtx[2][1] = static_cast<S>(_mtx[2][1] * d);
+        _mtx[2][2] = static_cast<S>(_mtx[2][2] * d);
+        _mtx[2][3] = static_cast<S>(_mtx[2][3] * d);
+        _mtx[3][0] = static_cast<S>(_mtx[3][0] * d);
+        _mtx[3][1] = static_cast<S>(_mtx[3][1] * d);
+        _mtx[3][2] = static_cast<S>(_mtx[3][2] * d);
+        _mtx[3][3] = static_cast<S>(_mtx[3][3] * d);
         return *this;
     }
 
-    RrMat4d &operator+=(const RrMat4d &m)
+    RrMat4T &operator+=(const RrMat4T &m)
     {
         _mtx[0][0] += m._mtx[0][0];
         _mtx[0][1] += m._mtx[0][1];
@@ -1352,7 +1167,7 @@ struct RrMat4d {
         return *this;
     }
 
-    RrMat4d &operator-=(const RrMat4d &m)
+    RrMat4T &operator-=(const RrMat4T &m)
     {
         _mtx[0][0] -= m._mtx[0][0];
         _mtx[0][1] -= m._mtx[0][1];
@@ -1373,69 +1188,69 @@ struct RrMat4d {
         return *this;
     }
 
-    friend RrMat4d operator*(const RrMat4d &m1, const RrMat4d &m2)
+    friend RrMat4T operator*(const RrMat4T &m1, const RrMat4T &m2)
     {
-        RrMat4d tmp(m1);
+        RrMat4T tmp(m1);
         tmp *= m2;
         return tmp;
     }
-    friend RrMat4d operator*(const RrMat4d &m1, double d)
+    friend RrMat4T operator*(const RrMat4T &m1, double d)
     {
-        RrMat4d m = m1;
+        RrMat4T m = m1;
         return m *= d;
     }
-    friend RrMat4d operator*(double d, const RrMat4d &m)
+    friend RrMat4T operator*(double d, const RrMat4T &m)
     {
         return m * d;
     }
-    friend RrMat4d operator+(const RrMat4d &m1, const RrMat4d &m2)
+    friend RrMat4T operator+(const RrMat4T &m1, const RrMat4T &m2)
     {
-        RrMat4d tmp(m1);
+        RrMat4T tmp(m1);
         tmp += m2;
         return tmp;
     }
-    friend RrMat4d operator-(const RrMat4d &m1, const RrMat4d &m2)
+    friend RrMat4T operator-(const RrMat4T &m1, const RrMat4T &m2)
     {
-        RrMat4d tmp(m1);
+        RrMat4T tmp(m1);
         tmp -= m2;
         return tmp;
     }
-    friend RrMat4d operator-(const RrMat4d &m)
+    friend RrMat4T operator-(const RrMat4T &m)
     {
-        return RrMat4d(
+        return RrMat4T(
             -m._mtx[0][0], -m._mtx[0][1], -m._mtx[0][2], -m._mtx[0][3],
             -m._mtx[1][0], -m._mtx[1][1], -m._mtx[1][2], -m._mtx[1][3],
             -m._mtx[2][0], -m._mtx[2][1], -m._mtx[2][2], -m._mtx[2][3],
             -m._mtx[3][0], -m._mtx[3][1], -m._mtx[3][2], -m._mtx[3][3]);
     }
 
-    friend RrVec4d operator*(const RrMat4d &m, const RrVec4d &vec)
+    friend Vec4 operator*(const RrMat4T &m, const Vec4 &vec)
     {
-        return RrVec4d(vec[0] * m._mtx[0][0] + vec[1] * m._mtx[0][1] +
-                           vec[2] * m._mtx[0][2] + vec[3] * m._mtx[0][3],
-                       vec[0] * m._mtx[1][0] + vec[1] * m._mtx[1][1] +
-                           vec[2] * m._mtx[1][2] + vec[3] * m._mtx[1][3],
-                       vec[0] * m._mtx[2][0] + vec[1] * m._mtx[2][1] +
-                           vec[2] * m._mtx[2][2] + vec[3] * m._mtx[2][3],
-                       vec[0] * m._mtx[3][0] + vec[1] * m._mtx[3][1] +
-                           vec[2] * m._mtx[3][2] + vec[3] * m._mtx[3][3]);
+        return Vec4(vec[0] * m._mtx[0][0] + vec[1] * m._mtx[0][1] +
+                        vec[2] * m._mtx[0][2] + vec[3] * m._mtx[0][3],
+                    vec[0] * m._mtx[1][0] + vec[1] * m._mtx[1][1] +
+                        vec[2] * m._mtx[1][2] + vec[3] * m._mtx[1][3],
+                    vec[0] * m._mtx[2][0] + vec[1] * m._mtx[2][1] +
+                        vec[2] * m._mtx[2][2] + vec[3] * m._mtx[2][3],
+                    vec[0] * m._mtx[3][0] + vec[1] * m._mtx[3][1] +
+                        vec[2] * m._mtx[3][2] + vec[3] * m._mtx[3][3]);
     }
 
-    friend RrVec4d operator*(const RrVec4d &vec, const RrMat4d &m)
+    friend Vec4 operator*(const Vec4 &vec, const RrMat4T &m)
     {
-        return RrVec4d(vec[0] * m._mtx[0][0] + vec[1] * m._mtx[1][0] +
-                           vec[2] * m._mtx[2][0] + vec[3] * m._mtx[3][0],
-                       vec[0] * m._mtx[0][1] + vec[1] * m._mtx[1][1] +
-                           vec[2] * m._mtx[2][1] + vec[3] * m._mtx[3][1],
-                       vec[0] * m._mtx[0][2] + vec[1] * m._mtx[1][2] +
-                           vec[2] * m._mtx[2][2] + vec[3] * m._mtx[3][2],
-                       vec[0] * m._mtx[0][3] + vec[1] * m._mtx[1][3] +
-                           vec[2] * m._mtx[2][3] + vec[3] * m._mtx[3][3]);
+        return Vec4(vec[0] * m._mtx[0][0] + vec[1] * m._mtx[1][0] +
+                        vec[2] * m._mtx[2][0] + vec[3] * m._mtx[3][0],
+                    vec[0] * m._mtx[0][1] + vec[1] * m._mtx[1][1] +
+                        vec[2] * m._mtx[2][1] + vec[3] * m._mtx[3][1],
+                    vec[0] * m._mtx[0][2] + vec[1] * m._mtx[1][2] +
+                        vec[2] * m._mtx[2][2] + vec[3] * m._mtx[3][2],
+                    vec[0] * m._mtx[0][3] + vec[1] * m._mtx[1][3] +
+                        vec[2] * m._mtx[2][3] + vec[3] * m._mtx[3][3]);
     }
 
-    RrMat4d GetTranspose() const
+    RrMat4T GetTranspose() const
     {
-        RrMat4d transpose;
+        RrMat4T transpose;
         transpose._mtx[0][0] = _mtx[0][0];
         transpose._mtx[0][1] = _mtx[1][0];
         transpose._mtx[0][2] = _mtx[2][0];
@@ -1479,18 +1294,17 @@ struct RrMat4d {
                 _mtx[row1][col3] * _mtx[row2][col2] * _mtx[row3][col1]);
     }
 
-    /// GfMatrix4d::_Jacobi3, arithmetic untouched: the symmetric 3x3
-    /// eigen-decomposition Factor rests on.
-    void _Jacobi3(RrVec3d *eigenvalues, RrVec3d eigenvectors[3]) const
+    void _Jacobi3(RrVec3T<double> *eigenvalues,
+                  RrVec3T<double> eigenvectors[3]) const
     {
         eigenvalues->Set(_mtx[0][0], _mtx[1][1], _mtx[2][2]);
-        eigenvectors[0] = RrVec3d::XAxis();
-        eigenvectors[1] = RrVec3d::YAxis();
-        eigenvectors[2] = RrVec3d::ZAxis();
+        eigenvectors[0] = RrVec3T<double>::XAxis();
+        eigenvectors[1] = RrVec3T<double>::YAxis();
+        eigenvectors[2] = RrVec3T<double>::ZAxis();
 
-        RrMat4d a = (*this);
-        RrVec3d b = *eigenvalues;
-        RrVec3d z = RrVec3d(0.0);
+        RrMat4T a = (*this);
+        RrVec3T<double> b = *eigenvalues;
+        RrVec3T<double> z = RrVec3T<double>(0.0);
 
         for (int i = 0; i < 50; i++) {
             double sm = 0.0;
@@ -1571,15 +1385,12 @@ struct RrMat4d {
         }
     }
 
-    /// GfMatrix4d::Factor, arithmetic untouched. False when the matrix is
-    /// singular, which still produces a usable factorization -- a zero
-    /// scale is a legitimate transform to take apart.
-    bool Factor(RrMat4d *r, RrVec3d *s, RrMat4d *u, RrVec3d *t, RrMat4d *p,
-                double eps = 1e-10) const
+    bool Factor(RrMat4T *r, Vec3 *s, RrMat4T *u, Vec3 *t, RrMat4T *p,
+                S eps = kRrFactorEpsilon<S>) const
     {
         p->SetDiagonal(1);
 
-        RrMat4d a;
+        RrMat4T<double> a;
         for (int i = 0; i < 3; i++) {
             for (int j = 0; j < 3; j++)
                 a._mtx[i][j] = _mtx[i][j];
@@ -1592,42 +1403,43 @@ struct RrMat4d {
         const double detSign = (det < 0.0 ? -1.0 : 1.0);
         const bool isSingular = det * detSign < eps;
 
-        const RrMat4d b = a * a.GetTranspose();
-        RrVec3d eigenvalues;
-        RrVec3d eigenvectors[3];
+        const RrMat4T<double> b = a * a.GetTranspose();
+        RrVec3T<double> eigenvalues;
+        RrVec3T<double> eigenvectors[3];
         b._Jacobi3(&eigenvalues, eigenvectors);
-        r->Set(eigenvectors[0][0], eigenvectors[0][1], eigenvectors[0][2], 0.0,
-               eigenvectors[1][0], eigenvectors[1][1], eigenvectors[1][2], 0.0,
-               eigenvectors[2][0], eigenvectors[2][1], eigenvectors[2][2], 0.0,
-               0.0, 0.0, 0.0, 1.0);
+        const RrMat4T<double> rTmp(eigenvectors[0][0], eigenvectors[0][1],
+                                   eigenvectors[0][2], 0.0, eigenvectors[1][0],
+                                   eigenvectors[1][1], eigenvectors[1][2], 0.0,
+                                   eigenvectors[2][0], eigenvectors[2][1],
+                                   eigenvectors[2][2], 0.0, 0.0, 0.0, 0.0, 1.0);
 
-        RrMat4d sInv;
+        RrMat4T<double> sInv;
         sInv.SetIdentity();
         for (int i = 0; i < 3; i++) {
             if (eigenvalues[i] < eps) {
-                (*s)[i] = detSign * eps;
+                (*s)[i] = static_cast<S>(detSign * eps);
             } else {
-                (*s)[i] = detSign * std::sqrt(eigenvalues[i]);
+                (*s)[i] = static_cast<S>(detSign * std::sqrt(eigenvalues[i]));
             }
             sInv._mtx[i][i] = 1.0 / (*s)[i];
         }
 
-        *u = *r * sInv * r->GetTranspose() * a;
+        *u = RrMat4T(rTmp * sInv * rTmp.GetTranspose() * a);
+        *r = RrMat4T(rTmp);
         return !isSingular;
     }
 
-    RrMat4d GetInverse(double *detPtr = nullptr, double eps = 0) const
+    RrMat4T GetInverse(double *detPtr = nullptr, double eps = 0) const
     {
-        double x00, x01, x02, x03;
-        double x10, x11, x12, x13;
-        double x20, x21, x22, x23;
-        double x30, x31, x32, x33;
+        S x00, x01, x02, x03;
+        S x10, x11, x12, x13;
+        S x20, x21, x22, x23;
+        S x30, x31, x32, x33;
         double y01, y02, y03, y12, y13, y23;
-        double z00, z10, z20, z30;
-        double z01, z11, z21, z31;
+        S z00, z10, z20, z30;
+        S z01, z11, z21, z31;
         double z02, z03, z12, z13, z22, z23, z32, z33;
 
-        // Pickle 1st two columns of matrix into registers
         x00 = _mtx[0][0];
         x01 = _mtx[0][1];
         x10 = _mtx[1][0];
@@ -1637,7 +1449,6 @@ struct RrMat4d {
         x30 = _mtx[3][0];
         x31 = _mtx[3][1];
 
-        // Compute all six 2x2 determinants of 1st two columns
         y01 = x00 * x11 - x10 * x01;
         y02 = x00 * x21 - x20 * x01;
         y03 = x00 * x31 - x30 * x01;
@@ -1645,7 +1456,6 @@ struct RrMat4d {
         y13 = x10 * x31 - x30 * x11;
         y23 = x20 * x31 - x30 * x21;
 
-        // Pickle 2nd two columns of matrix into registers
         x02 = _mtx[0][2];
         x03 = _mtx[0][3];
         x12 = _mtx[1][2];
@@ -1655,7 +1465,6 @@ struct RrMat4d {
         x32 = _mtx[3][2];
         x33 = _mtx[3][3];
 
-        // Compute all 3x3 cofactors for 2nd two columns
         z33 = x02 * y12 - x12 * y02 + x22 * y01;
         z23 = x12 * y03 - x32 * y01 - x02 * y13;
         z13 = x02 * y23 - x22 * y03 + x32 * y02;
@@ -1665,7 +1474,6 @@ struct RrMat4d {
         z12 = x23 * y03 - x33 * y02 - x03 * y23;
         z02 = x13 * y23 - x23 * y13 + x33 * y12;
 
-        // Compute all six 2x2 determinants of 2nd two columns
         y01 = x02 * x13 - x12 * x03;
         y02 = x02 * x23 - x22 * x03;
         y03 = x02 * x33 - x32 * x03;
@@ -1673,43 +1481,40 @@ struct RrMat4d {
         y13 = x12 * x33 - x32 * x13;
         y23 = x22 * x33 - x32 * x23;
 
-        // Compute all 3x3 cofactors for 1st two columns
-        z30 = x11 * y02 - x21 * y01 - x01 * y12;
-        z20 = x01 * y13 - x11 * y03 + x31 * y01;
-        z10 = x21 * y03 - x31 * y02 - x01 * y23;
-        z00 = x11 * y23 - x21 * y13 + x31 * y12;
-        z31 = x00 * y12 - x10 * y02 + x20 * y01;
-        z21 = x10 * y03 - x30 * y01 - x00 * y13;
-        z11 = x00 * y23 - x20 * y03 + x30 * y02;
-        z01 = x20 * y13 - x30 * y12 - x10 * y23;
+        z30 = static_cast<S>(x11 * y02 - x21 * y01 - x01 * y12);
+        z20 = static_cast<S>(x01 * y13 - x11 * y03 + x31 * y01);
+        z10 = static_cast<S>(x21 * y03 - x31 * y02 - x01 * y23);
+        z00 = static_cast<S>(x11 * y23 - x21 * y13 + x31 * y12);
+        z31 = static_cast<S>(x00 * y12 - x10 * y02 + x20 * y01);
+        z21 = static_cast<S>(x10 * y03 - x30 * y01 - x00 * y13);
+        z11 = static_cast<S>(x00 * y23 - x20 * y03 + x30 * y02);
+        z01 = static_cast<S>(x20 * y13 - x30 * y12 - x10 * y23);
 
-        // Compute 4x4 determinant and its reciprocal.
         double det = x30 * z30 + x20 * z20 + x10 * z10 + x00 * z00;
         if (detPtr) {
             *detPtr = det;
         }
 
-        RrMat4d inverse;
+        RrMat4T inverse;
 
         if (std::fabs(det) > eps) {
             double rcp = 1.0 / det;
-            // Multiply all 3x3 cofactors by reciprocal and transpose.
-            inverse._mtx[0][0] = z00 * rcp;
-            inverse._mtx[0][1] = z10 * rcp;
-            inverse._mtx[1][0] = z01 * rcp;
-            inverse._mtx[0][2] = z20 * rcp;
-            inverse._mtx[2][0] = z02 * rcp;
-            inverse._mtx[0][3] = z30 * rcp;
-            inverse._mtx[3][0] = z03 * rcp;
-            inverse._mtx[1][1] = z11 * rcp;
-            inverse._mtx[1][2] = z21 * rcp;
-            inverse._mtx[2][1] = z12 * rcp;
-            inverse._mtx[1][3] = z31 * rcp;
-            inverse._mtx[3][1] = z13 * rcp;
-            inverse._mtx[2][2] = z22 * rcp;
-            inverse._mtx[2][3] = z32 * rcp;
-            inverse._mtx[3][2] = z23 * rcp;
-            inverse._mtx[3][3] = z33 * rcp;
+            inverse._mtx[0][0] = static_cast<S>(z00 * rcp);
+            inverse._mtx[0][1] = static_cast<S>(z10 * rcp);
+            inverse._mtx[1][0] = static_cast<S>(z01 * rcp);
+            inverse._mtx[0][2] = static_cast<S>(z20 * rcp);
+            inverse._mtx[2][0] = static_cast<S>(z02 * rcp);
+            inverse._mtx[0][3] = static_cast<S>(z30 * rcp);
+            inverse._mtx[3][0] = static_cast<S>(z03 * rcp);
+            inverse._mtx[1][1] = static_cast<S>(z11 * rcp);
+            inverse._mtx[1][2] = static_cast<S>(z21 * rcp);
+            inverse._mtx[2][1] = static_cast<S>(z12 * rcp);
+            inverse._mtx[1][3] = static_cast<S>(z31 * rcp);
+            inverse._mtx[3][1] = static_cast<S>(z13 * rcp);
+            inverse._mtx[2][2] = static_cast<S>(z22 * rcp);
+            inverse._mtx[2][3] = static_cast<S>(z32 * rcp);
+            inverse._mtx[3][2] = static_cast<S>(z23 * rcp);
+            inverse._mtx[3][3] = static_cast<S>(z33 * rcp);
         } else {
             inverse.SetScale(FLT_MAX);
         }
@@ -1717,58 +1522,54 @@ struct RrMat4d {
         return inverse;
     }
 
-    // GfMatrix4d::Transform: the row vector (vec, 1) times the matrix,
-    // projected back by GfProject, which scales by 1 / w and by one when
-    // w is zero.
-    RrVec3d Transform(const RrVec3d &vec) const
+    Vec3 Transform(const Vec3 &vec) const
     {
-        const double x = vec[0] * _mtx[0][0] + vec[1] * _mtx[1][0] +
-                         vec[2] * _mtx[2][0] + _mtx[3][0];
-        const double y = vec[0] * _mtx[0][1] + vec[1] * _mtx[1][1] +
-                         vec[2] * _mtx[2][1] + _mtx[3][1];
-        const double z = vec[0] * _mtx[0][2] + vec[1] * _mtx[1][2] +
-                         vec[2] * _mtx[2][2] + _mtx[3][2];
-        const double w = vec[0] * _mtx[0][3] + vec[1] * _mtx[1][3] +
-                         vec[2] * _mtx[2][3] + _mtx[3][3];
-        const double inv = (w != 0.0) ? 1.0 / w : 1.0;
-        return RrVec3d(inv * x, inv * y, inv * z);
+        const S x = vec[0] * _mtx[0][0] + vec[1] * _mtx[1][0] +
+                    vec[2] * _mtx[2][0] + _mtx[3][0];
+        const S y = vec[0] * _mtx[0][1] + vec[1] * _mtx[1][1] +
+                    vec[2] * _mtx[2][1] + _mtx[3][1];
+        const S z = vec[0] * _mtx[0][2] + vec[1] * _mtx[1][2] +
+                    vec[2] * _mtx[2][2] + _mtx[3][2];
+        const S w = vec[0] * _mtx[0][3] + vec[1] * _mtx[1][3] +
+                    vec[2] * _mtx[2][3] + _mtx[3][3];
+        const S inv = (w != S(0)) ? S(1) / w : S(1);
+        return Vec3(inv * x, inv * y, inv * z);
     }
 
-    RrVec3d TransformDir(const RrVec3d &vec) const
+    Vec3 TransformDir(const Vec3 &vec) const
     {
-        return RrVec3d(
+        return Vec3(
             vec[0] * _mtx[0][0] + vec[1] * _mtx[1][0] + vec[2] * _mtx[2][0],
             vec[0] * _mtx[0][1] + vec[1] * _mtx[1][1] + vec[2] * _mtx[2][1],
             vec[0] * _mtx[0][2] + vec[1] * _mtx[1][2] + vec[2] * _mtx[2][2]);
     }
 
-    RrVec3d TransformAffine(const RrVec3d &vec) const
+    Vec3 TransformAffine(const Vec3 &vec) const
     {
-        return RrVec3d(vec[0] * _mtx[0][0] + vec[1] * _mtx[1][0] +
-                           vec[2] * _mtx[2][0] + _mtx[3][0],
-                       vec[0] * _mtx[0][1] + vec[1] * _mtx[1][1] +
-                           vec[2] * _mtx[2][1] + _mtx[3][1],
-                       vec[0] * _mtx[0][2] + vec[1] * _mtx[1][2] +
-                           vec[2] * _mtx[2][2] + _mtx[3][2]);
+        return Vec3(vec[0] * _mtx[0][0] + vec[1] * _mtx[1][0] +
+                        vec[2] * _mtx[2][0] + _mtx[3][0],
+                    vec[0] * _mtx[0][1] + vec[1] * _mtx[1][1] +
+                        vec[2] * _mtx[2][1] + _mtx[3][1],
+                    vec[0] * _mtx[0][2] + vec[1] * _mtx[1][2] +
+                        vec[2] * _mtx[2][2] + _mtx[3][2]);
     }
 
-    RrVec3d ExtractTranslation() const
+    Vec3 ExtractTranslation() const
     {
-        return RrVec3d(_mtx[3][0], _mtx[3][1], _mtx[3][2]);
+        return Vec3(_mtx[3][0], _mtx[3][1], _mtx[3][2]);
     }
 
-    RrMat3d ExtractRotationMatrix() const
+    Mat3 ExtractRotationMatrix() const
     {
-        return RrMat3d(_mtx[0][0], _mtx[0][1], _mtx[0][2], _mtx[1][0],
-                       _mtx[1][1], _mtx[1][2], _mtx[2][0], _mtx[2][1],
-                       _mtx[2][2]);
+        return Mat3(_mtx[0][0], _mtx[0][1], _mtx[0][2], _mtx[1][0], _mtx[1][1],
+                    _mtx[1][2], _mtx[2][0], _mtx[2][1], _mtx[2][2]);
     }
 
-    RrQuatd ExtractRotationQuat() const;
+    Quat ExtractRotationQuat() const;
 
-    RrRotation ExtractRotation() const;
+    RrRotationT<double> ExtractRotation() const;
 
-    RrMat4d &SetTranslateOnly(const RrVec3d &t)
+    RrMat4T &SetTranslateOnly(const Vec3 &t)
     {
         _mtx[3][0] = t[0];
         _mtx[3][1] = t[1];
@@ -1777,13 +1578,13 @@ struct RrMat4d {
         return *this;
     }
 
-    RrMat4d &SetTranslate(const RrVec3d &t)
+    RrMat4T &SetTranslate(const Vec3 &t)
     {
         SetIdentity();
         return SetTranslateOnly(t);
     }
 
-    RrMat4d &SetScale(const RrVec3d &s)
+    RrMat4T &SetScale(const Vec3 &s)
     {
         SetIdentity();
         _mtx[0][0] = s[0];
@@ -1792,27 +1593,27 @@ struct RrMat4d {
         return *this;
     }
 
-    void _SetRotateFromQuat(double r, const RrVec3d &i)
+    void _SetRotateFromQuat(S r, const Vec3 &i)
     {
-        _mtx[0][0] = 1.0 - 2.0 * (i[1] * i[1] + i[2] * i[2]);
-        _mtx[0][1] = 2.0 * (i[0] * i[1] + i[2] * r);
-        _mtx[0][2] = 2.0 * (i[2] * i[0] - i[1] * r);
+        _mtx[0][0] = static_cast<S>(1.0 - 2.0 * (i[1] * i[1] + i[2] * i[2]));
+        _mtx[0][1] = static_cast<S>(2.0 * (i[0] * i[1] + i[2] * r));
+        _mtx[0][2] = static_cast<S>(2.0 * (i[2] * i[0] - i[1] * r));
 
-        _mtx[1][0] = 2.0 * (i[0] * i[1] - i[2] * r);
-        _mtx[1][1] = 1.0 - 2.0 * (i[2] * i[2] + i[0] * i[0]);
-        _mtx[1][2] = 2.0 * (i[1] * i[2] + i[0] * r);
+        _mtx[1][0] = static_cast<S>(2.0 * (i[0] * i[1] - i[2] * r));
+        _mtx[1][1] = static_cast<S>(1.0 - 2.0 * (i[2] * i[2] + i[0] * i[0]));
+        _mtx[1][2] = static_cast<S>(2.0 * (i[1] * i[2] + i[0] * r));
 
-        _mtx[2][0] = 2.0 * (i[2] * i[0] + i[1] * r);
-        _mtx[2][1] = 2.0 * (i[1] * i[2] - i[0] * r);
-        _mtx[2][2] = 1.0 - 2.0 * (i[1] * i[1] + i[0] * i[0]);
+        _mtx[2][0] = static_cast<S>(2.0 * (i[2] * i[0] + i[1] * r));
+        _mtx[2][1] = static_cast<S>(2.0 * (i[1] * i[2] - i[0] * r));
+        _mtx[2][2] = static_cast<S>(1.0 - 2.0 * (i[1] * i[1] + i[0] * i[0]));
     }
 
-    RrMat4d &SetRotateOnly(const RrQuatd &rot);
-    RrMat4d &SetRotate(const RrQuatd &rot);
-    RrMat4d &SetRotateOnly(const RrRotation &rot);
-    RrMat4d &SetRotate(const RrRotation &rot);
+    RrMat4T &SetRotateOnly(const Quat &rot);
+    RrMat4T &SetRotate(const Quat &rot);
+    template <class R> RrMat4T &SetRotateOnly(const RrRotationT<R> &rot);
+    template <class R> RrMat4T &SetRotate(const RrRotationT<R> &rot);
 
-    RrMat4d &SetRotate(const RrMat3d &mx3)
+    RrMat4T &SetRotate(const Mat3 &mx3)
     {
         _mtx[0][0] = mx3[0][0];
         _mtx[0][1] = mx3[0][1];
@@ -1837,7 +1638,7 @@ struct RrMat4d {
         return *this;
     }
 
-    RrMat4d &SetRotateOnly(const RrMat3d &mx3)
+    RrMat4T &SetRotateOnly(const Mat3 &mx3)
     {
         _mtx[0][0] = mx3[0][0];
         _mtx[0][1] = mx3[0][1];
@@ -1854,37 +1655,39 @@ struct RrMat4d {
         return *this;
     }
 
-    RrMat4d &SetTransform(const RrMat3d &rotate, const RrVec3d &translate)
+    RrMat4T &SetTransform(const Mat3 &rotate, const Vec3 &translate)
     {
         SetRotate(rotate);
         return SetTranslateOnly(translate);
     }
-    RrMat4d &SetTransform(const RrRotation &rotate, const RrVec3d &translate);
+    template <class R>
+    RrMat4T &SetTransform(const RrRotationT<R> &rotate, const Vec3 &translate);
 
     bool Orthonormalize(bool issueWarning = true);
 
-    RrMat4d GetOrthonormalized(bool issueWarning = true) const
+    RrMat4T GetOrthonormalized(bool issueWarning = true) const
     {
-        RrMat4d result = *this;
+        RrMat4T result = *this;
         result.Orthonormalize(issueWarning);
         return result;
     }
 
-    /// GfMatrix4d::RemoveScaleShear: the orthonormalized rotation and the
-    /// translation; the matrix itself when it does not factor.
-    RrMat4d RemoveScaleShear() const
+    RrMat4T RemoveScaleShear() const
     {
-        RrMat4d scaleOrient, rotation, perspective;
-        RrVec3d scale, translation;
+        RrMat4T scaleOrient, rotation, perspective;
+        Vec3 scale, translation;
         if (!Factor(&scaleOrient, &scale, &rotation, &translation,
                     &perspective))
             return *this;
         rotation.Orthonormalize();
-        RrMat4d translate(1.0);
+        RrMat4T translate(1.0);
         translate.SetTranslateOnly(translation);
         return rotation * translate;
     }
 };
+
+using RrMat4f = RrMat4T<float>;
+using RrMat4d = RrMat4T<double>;
 
 inline constexpr double kRrMinOrthoTolerance = 1e-6;
 
@@ -1913,16 +1716,28 @@ RrSinCos(double v, double *s, double *c)
 #endif
 }
 
+inline void
+RrSinCos(float v, float *s, float *c)
+{
+#if defined(__linux__) && defined(__GLIBC__)
+    ::sincosf(v, s, c);
+#else
+    *s = std::sin(v);
+    *c = std::cos(v);
+#endif
+}
+
 inline bool
 RrIsClose(double a, double b, double epsilon)
 {
     return std::fabs(a - b) < epsilon;
 }
 
+template <class S>
 inline bool
-RrIsClose(const RrVec3d &a, const RrVec3d &b, double tolerance)
+RrIsClose(const RrVec3T<S> &a, const RrVec3T<S> &b, double tolerance)
 {
-    RrVec3d delta = a - b;
+    RrVec3T<S> delta = a - b;
     return delta.GetLengthSq() <= tolerance * tolerance;
 }
 
@@ -1932,69 +1747,77 @@ RrSqr(double x)
     return x * x;
 }
 
-inline bool RrOrthogonalizeBasis(RrVec3d *tx, RrVec3d *ty, RrVec3d *tz,
+template <class S>
+inline bool RrOrthogonalizeBasis(RrVec3T<S> *tx, RrVec3T<S> *ty, RrVec3T<S> *tz,
                                  bool normalize,
                                  double eps = kRrMinOrthoTolerance);
 
-struct RrQuatd {
-    RrVec3d _imaginary;
-    double _real;
+template <class S> struct RrQuatT {
+    using ScalarType = S;
+    using Vec3 = RrVec3T<S>;
+    Vec3 _imaginary;
+    S _real;
 
-    RrQuatd() = default;
-    explicit RrQuatd(double real) : _imaginary(0), _real(real)
+    RrQuatT() = default;
+    explicit RrQuatT(S real) : _imaginary(0), _real(real)
     {
     }
-    RrQuatd(double real, const RrVec3d &imaginary)
-        : _imaginary(imaginary), _real(real)
+    RrQuatT(S real, const Vec3 &imaginary) : _imaginary(imaginary), _real(real)
+    {
+    }
+    template <class U>
+    explicit RrQuatT(const RrQuatT<U> &other)
+        : _imaginary(other.GetImaginary()),
+          _real(static_cast<S>(other.GetReal()))
     {
     }
 
-    void SetReal(double real)
+    void SetReal(S real)
     {
         _real = real;
     }
-    void SetImaginary(const RrVec3d &imaginary)
+    void SetImaginary(const Vec3 &imaginary)
     {
         _imaginary = imaginary;
     }
-    void SetImaginary(double i, double j, double k)
+    void SetImaginary(S i, S j, S k)
     {
-        _imaginary = RrVec3d(i, j, k);
+        _imaginary = Vec3(i, j, k);
     }
 
-    double GetReal() const
+    S GetReal() const
     {
         return _real;
     }
-    const RrVec3d &GetImaginary() const
+    const Vec3 &GetImaginary() const
     {
         return _imaginary;
     }
 
-    static RrQuatd GetZero()
+    static RrQuatT GetZero()
     {
-        return RrQuatd(0.0, RrVec3d(0.0, 0.0, 0.0));
+        return RrQuatT(0.0, Vec3(0.0, 0.0, 0.0));
     }
-    static RrQuatd GetIdentity()
+    static RrQuatT GetIdentity()
     {
-        return RrQuatd(1.0, RrVec3d(0.0, 0.0, 0.0));
+        return RrQuatT(1.0, Vec3(0.0, 0.0, 0.0));
     }
 
-    double GetLength() const
+    S GetLength() const
     {
         return RrSqrt(_GetLengthSquared());
     }
 
-    RrQuatd GetNormalized(double eps = kRrMinVectorLength) const
+    RrQuatT GetNormalized(S eps = S(kRrMinVectorLength)) const
     {
-        RrQuatd ret(*this);
+        RrQuatT ret(*this);
         ret.Normalize(eps);
         return ret;
     }
 
-    double Normalize(double eps = kRrMinVectorLength)
+    S Normalize(S eps = S(kRrMinVectorLength))
     {
-        double length = GetLength();
+        S length = GetLength();
         if (length < eps) {
             *this = GetIdentity();
         } else {
@@ -2003,52 +1826,52 @@ struct RrQuatd {
         return length;
     }
 
-    RrQuatd GetConjugate() const
+    RrQuatT GetConjugate() const
     {
-        return RrQuatd(GetReal(), -GetImaginary());
+        return RrQuatT(GetReal(), -GetImaginary());
     }
 
-    RrQuatd GetInverse() const
+    RrQuatT GetInverse() const
     {
         return GetConjugate() / _GetLengthSquared();
     }
 
-    RrVec3d Transform(const RrVec3d &point) const
+    Vec3 Transform(const Vec3 &point) const
     {
-        double tmpDot = RrDot(_imaginary, _imaginary);
-        double tmpSqr = _real * _real;
+        S tmpDot = RrDot(_imaginary, _imaginary);
+        S tmpSqr = _real * _real;
         return (2 * RrDot(_imaginary, point) * _imaginary +
                 (tmpSqr - tmpDot) * point +
                 2 * _real * RrCross(_imaginary, point)) /
                (tmpSqr + tmpDot);
     }
 
-    RrQuatd operator-() const
+    RrQuatT operator-() const
     {
-        return RrQuatd(-GetReal(), -GetImaginary());
+        return RrQuatT(-GetReal(), -GetImaginary());
     }
 
-    bool operator==(const RrQuatd &q) const
+    bool operator==(const RrQuatT &q) const
     {
         return (GetReal() == q.GetReal() && GetImaginary() == q.GetImaginary());
     }
-    bool operator!=(const RrQuatd &q) const
+    bool operator!=(const RrQuatT &q) const
     {
         return !(*this == q);
     }
 
-    RrQuatd &operator*=(const RrQuatd &q)
+    RrQuatT &operator*=(const RrQuatT &q)
     {
-        double r1 = GetReal();
-        double r2 = q.GetReal();
-        const RrVec3d &i1 = GetImaginary();
-        const RrVec3d &i2 = q.GetImaginary();
+        S r1 = GetReal();
+        S r2 = q.GetReal();
+        const Vec3 &i1 = GetImaginary();
+        const Vec3 &i2 = q.GetImaginary();
 
-        double r = r1 * r2 - RrDot(i1, i2);
+        S r = r1 * r2 - RrDot(i1, i2);
 
-        RrVec3d i(r1 * i2[0] + r2 * i1[0] + (i1[1] * i2[2] - i1[2] * i2[1]),
-                  r1 * i2[1] + r2 * i1[1] + (i1[2] * i2[0] - i1[0] * i2[2]),
-                  r1 * i2[2] + r2 * i1[2] + (i1[0] * i2[1] - i1[1] * i2[0]));
+        Vec3 i(r1 * i2[0] + r2 * i1[0] + (i1[1] * i2[2] - i1[2] * i2[1]),
+               r1 * i2[1] + r2 * i1[1] + (i1[2] * i2[0] - i1[0] * i2[2]),
+               r1 * i2[2] + r2 * i1[2] + (i1[0] * i2[1] - i1[1] * i2[0]));
 
         SetReal(r);
         SetImaginary(i);
@@ -2056,67 +1879,68 @@ struct RrQuatd {
         return *this;
     }
 
-    RrQuatd &operator*=(double s)
+    RrQuatT &operator*=(S s)
     {
         _real *= s;
         _imaginary *= s;
         return *this;
     }
 
-    RrQuatd &operator/=(double s)
+    RrQuatT &operator/=(S s)
     {
         _real /= s;
         _imaginary /= s;
         return *this;
     }
 
-    RrQuatd &operator+=(const RrQuatd &q)
+    RrQuatT &operator+=(const RrQuatT &q)
     {
         _real += q._real;
         _imaginary += q._imaginary;
         return *this;
     }
 
-    RrQuatd &operator-=(const RrQuatd &q)
+    RrQuatT &operator-=(const RrQuatT &q)
     {
         _real -= q._real;
         _imaginary -= q._imaginary;
         return *this;
     }
 
-    friend RrQuatd operator+(const RrQuatd &q1, const RrQuatd &q2)
+    friend RrQuatT operator+(const RrQuatT &q1, const RrQuatT &q2)
     {
-        return RrQuatd(q1) += q2;
+        return RrQuatT(q1) += q2;
     }
-    friend RrQuatd operator-(const RrQuatd &q1, const RrQuatd &q2)
+    friend RrQuatT operator-(const RrQuatT &q1, const RrQuatT &q2)
     {
-        return RrQuatd(q1) -= q2;
+        return RrQuatT(q1) -= q2;
     }
-    friend RrQuatd operator*(const RrQuatd &q1, const RrQuatd &q2)
+    friend RrQuatT operator*(const RrQuatT &q1, const RrQuatT &q2)
     {
-        return RrQuatd(q1) *= q2;
+        return RrQuatT(q1) *= q2;
     }
-    friend RrQuatd operator*(const RrQuatd &q, double s)
+    friend RrQuatT operator*(const RrQuatT &q, S s)
     {
-        return RrQuatd(q) *= s;
+        return RrQuatT(q) *= s;
     }
-    friend RrQuatd operator*(double s, const RrQuatd &q)
+    friend RrQuatT operator*(S s, const RrQuatT &q)
     {
-        return RrQuatd(q) *= s;
+        return RrQuatT(q) *= s;
     }
-    friend RrQuatd operator/(const RrQuatd &q, double s)
+    friend RrQuatT operator/(const RrQuatT &q, S s)
     {
-        return RrQuatd(q) /= s;
+        return RrQuatT(q) /= s;
     }
 
-    double _GetLengthSquared() const
+    S _GetLengthSquared() const
     {
         return RrDot(_imaginary, _imaginary) + _real * _real;
     }
 };
 
-inline RrQuatd
-RrSlerp(double alpha, const RrQuatd &q0, const RrQuatd &q1)
+template <class S>
+inline RrQuatT<S>
+RrSlerp(double alpha, const RrQuatT<S> &q0, const RrQuatT<S> &q1)
 {
     double cosTheta =
         q0.GetImaginary() * q1.GetImaginary() + q0.GetReal() * q1.GetReal();
@@ -2130,7 +1954,8 @@ RrSlerp(double alpha, const RrQuatd &q0, const RrQuatd &q1)
     double scale0, scale1;
 
     if (1.0 - cosTheta > 0.00001) {
-        double theta = std::acos(cosTheta), sinTheta = std::sin(theta);
+        S theta = static_cast<S>(std::acos(cosTheta)),
+          sinTheta = std::sin(theta);
 
         scale0 = std::sin((1.0 - alpha) * theta) / sinTheta;
         scale1 = std::sin(alpha * theta) / sinTheta;
@@ -2143,131 +1968,137 @@ RrSlerp(double alpha, const RrQuatd &q0, const RrQuatd &q1)
         scale1 = -scale1;
     }
 
-    return scale0 * q0 + scale1 * q1;
+    return static_cast<S>(scale0) * q0 + static_cast<S>(scale1) * q1;
 }
 
-inline RrQuatd
-RrSlerp(const RrQuatd &q0, const RrQuatd &q1, double alpha)
+template <class S>
+inline RrQuatT<S>
+RrSlerp(const RrQuatT<S> &q0, const RrQuatT<S> &q1, double alpha)
 {
     return RrSlerp(alpha, q0, q1);
 }
+using RrQuatf = RrQuatT<float>;
+using RrQuatd = RrQuatT<double>;
 
-struct RrRotation {
-    RrVec3d _axis;
-    double _angle;
+template <class S> struct RrRotationT {
+    using ScalarType = S;
+    using Vec3 = RrVec3T<S>;
+    using Quat = RrQuatT<S>;
+    Vec3 _axis;
+    S _angle;
 
-    RrRotation()
+    RrRotationT()
     {
     }
-    RrRotation(const RrVec3d &axis, double angle)
+    RrRotationT(const Vec3 &axis, S angle)
     {
         SetAxisAngle(axis, angle);
     }
-    RrRotation(const RrQuatd &quat)
+    RrRotationT(const Quat &quat)
     {
         SetQuat(quat);
     }
-    RrRotation(const RrVec3d &rotateFrom, const RrVec3d &rotateTo)
+    RrRotationT(const Vec3 &rotateFrom, const Vec3 &rotateTo)
     {
         SetRotateInto(rotateFrom, rotateTo);
     }
 
-    RrRotation &SetAxisAngle(const RrVec3d &axis, double angle)
+    RrRotationT &SetAxisAngle(const Vec3 &axis, S angle)
     {
         _axis = axis;
         _angle = angle;
-        if (!RrIsClose(_axis * _axis, 1.0, 1e-10)) {
+        if (!RrIsClose(_axis * _axis, 1.0, kRigExecUnitAxisTolerance)) {
             _axis.Normalize();
         }
         return *this;
     }
 
-    RrRotation &SetQuat(const RrQuatd &quat)
+    RrRotationT &SetQuat(const Quat &quat)
     {
-        double len = quat.GetImaginary().GetLength();
+        S len = quat.GetImaginary().GetLength();
         if (len > kRrMinVectorLength) {
-            double x = std::acos(RrClamp(quat.GetReal(), -1.0, 1.0));
+            S x = std::acos(RrClamp(quat.GetReal(), S(-1.0), S(1.0)));
             SetAxisAngle(quat.GetImaginary() / len,
-                         2.0 * RrRadiansToDegrees(x));
+                         static_cast<S>(2.0 * RrRadiansToDegrees(x)));
         } else {
             SetIdentity();
         }
         return *this;
     }
 
-    RrRotation &SetRotateInto(const RrVec3d &rotateFrom,
-                              const RrVec3d &rotateTo)
+    RrRotationT &SetRotateInto(const Vec3 &rotateFrom, const Vec3 &rotateTo)
     {
-        RrVec3d from = rotateFrom.GetNormalized();
-        RrVec3d to = rotateTo.GetNormalized();
+        Vec3 from = rotateFrom.GetNormalized();
+        Vec3 to = rotateTo.GetNormalized();
 
-        double cos = RrDot(from, to);
+        S cos = RrDot(from, to);
 
         if (cos > 0.9999999) {
             return SetIdentity();
         }
 
         if (cos < -0.9999999) {
-            RrVec3d tmp = RrCross(from, RrVec3d(1.0, 0.0, 0.0));
+            Vec3 tmp = RrCross(from, Vec3(1.0, 0.0, 0.0));
             if (tmp.GetLength() < 0.00001) {
-                tmp = RrCross(from, RrVec3d(0.0, 1.0, 0.0));
+                tmp = RrCross(from, Vec3(0.0, 1.0, 0.0));
             }
             return SetAxisAngle(tmp.GetNormalized(), 180.0);
         }
 
-        RrVec3d axis = RrCross(rotateFrom, rotateTo).GetNormalized();
-        return SetAxisAngle(axis, RrRadiansToDegrees(std::acos(cos)));
+        Vec3 axis = RrCross(rotateFrom, rotateTo).GetNormalized();
+        return SetAxisAngle(axis,
+                            static_cast<S>(RrRadiansToDegrees(std::acos(cos))));
     }
 
-    RrRotation &SetIdentity()
+    RrRotationT &SetIdentity()
     {
-        _axis = RrVec3d(1.0, 0.0, 0.0);
+        _axis = Vec3(1.0, 0.0, 0.0);
         _angle = 0.0;
         return *this;
     }
 
-    const RrVec3d &GetAxis() const
+    const Vec3 &GetAxis() const
     {
         return _axis;
     }
-    double GetAngle() const
+    S GetAngle() const
     {
         return _angle;
     }
 
-    RrQuatd GetQuat() const
+    Quat GetQuat() const
     {
-        double radians = RrDegreesToRadians(_angle) / 2.0;
-        double sinR, cosR;
+        S radians = static_cast<S>(RrDegreesToRadians(_angle) / 2.0);
+        S sinR, cosR;
         RrSinCos(radians, &sinR, &cosR);
-        RrVec3d axis = _axis * sinR;
-        return RrQuatd(cosR, axis).GetNormalized();
+        Vec3 axis = _axis * sinR;
+        return Quat(cosR, axis).GetNormalized();
     }
 
-    RrRotation GetInverse() const
+    RrRotationT GetInverse() const
     {
-        return RrRotation(_axis, -_angle);
+        return RrRotationT(_axis, -_angle);
     }
 
-    RrVec3d Decompose(const RrVec3d &axis0, const RrVec3d &axis1,
-                      const RrVec3d &axis2) const
+    Vec3 Decompose(const Vec3 &axis0, const Vec3 &axis1,
+                   const Vec3 &axis2) const
     {
-        RrMat4d mat;
+        RrMat4T<S> mat;
         mat.SetRotate(*this);
 
-        RrVec3d nAxis0 = axis0.GetNormalized();
-        RrVec3d nAxis1 = axis1.GetNormalized();
-        RrVec3d nAxis2 = axis2.GetNormalized();
+        Vec3 nAxis0 = axis0.GetNormalized();
+        Vec3 nAxis1 = axis1.GetNormalized();
+        Vec3 nAxis2 = axis2.GetNormalized();
 
-        RrMat4d axes(nAxis0[0], nAxis1[0], nAxis2[0], 0, nAxis0[1], nAxis1[1],
-                     nAxis2[1], 0, nAxis0[2], nAxis1[2], nAxis2[2], 0, 0, 0, 0,
-                     1);
+        RrMat4T<S> axes(nAxis0[0], nAxis1[0], nAxis2[0], 0, nAxis0[1],
+                        nAxis1[1], nAxis2[1], 0, nAxis0[2], nAxis1[2],
+                        nAxis2[2], 0, 0, 0, 0, 1);
 
-        RrMat4d m = axes.GetTranspose() * mat * axes;
+        RrMat4T<S> m = axes.GetTranspose() * mat * axes;
 
         int i = 0, j = 1, k = 2;
-        double r0, r1, r2;
-        double cy = std::sqrt(m[i][i] * m[i][i] + m[j][i] * m[j][i]);
+        S r0, r1, r2;
+        S cy = std::sqrt(m[i][i] * m[i][i] + m[j][i] * m[j][i]);
         if (cy > 1e-6) {
             r0 = std::atan2(m[k][j], m[k][k]);
             r1 = std::atan2(-m[k][i], cy);
@@ -2278,31 +2109,38 @@ struct RrRotation {
             r2 = 0;
         }
 
-        RrVec3d axisCross = RrCross(nAxis0, nAxis1);
-        double axisHand = RrDot(axisCross, nAxis2);
+        Vec3 axisCross = RrCross(nAxis0, nAxis1);
+        S axisHand = RrDot(axisCross, nAxis2);
         if (axisHand >= 0.0) {
             r0 = -r0;
             r1 = -r1;
             r2 = -r2;
         }
 
-        return RrVec3d(RrRadiansToDegrees(r0), RrRadiansToDegrees(r1),
-                       RrRadiansToDegrees(r2));
+        return Vec3(static_cast<S>(RrRadiansToDegrees(r0)),
+                    static_cast<S>(RrRadiansToDegrees(r1)),
+                    static_cast<S>(RrRadiansToDegrees(r2)));
     }
 
-    RrVec3d TransformDir(const RrVec3d &vec) const
+    Vec3 TransformDir(const Vec3 &vec) const
     {
-        return RrMat4d().SetRotate(*this).TransformDir(vec);
+        return RrMat4T<S>().SetRotate(*this).TransformDir(vec);
     }
 };
 
-inline RrMat4d::RrMat4d(const RrRotation &rotate, const RrVec3d &translate)
+using RrRotationf = RrRotationT<float>;
+using RrRotation = RrRotationT<double>;
+
+template <class S>
+template <class R>
+inline RrMat4T<S>::RrMat4T(const RrRotationT<R> &rotate, const Vec3 &translate)
 {
     SetTransform(rotate, translate);
 }
 
-inline RrQuatd
-RrMat4d::ExtractRotationQuat() const
+template <class S>
+inline RrQuatT<S>
+RrMat4T<S>::ExtractRotationQuat() const
 {
     int i;
 
@@ -2312,19 +2150,20 @@ RrMat4d::ExtractRotationQuat() const
         i = (_mtx[1][1] > _mtx[2][2] ? 1 : 2);
     }
 
-    RrVec3d im;
-    double r;
+    Vec3 im;
+    S r;
 
     if (_mtx[0][0] + _mtx[1][1] + _mtx[2][2] > _mtx[i][i]) {
-        r = 0.5 * std::sqrt(_mtx[0][0] + _mtx[1][1] + _mtx[2][2] + _mtx[3][3]);
-        im = RrVec3d((_mtx[1][2] - _mtx[2][1]) / (4.0 * r),
-                     (_mtx[2][0] - _mtx[0][2]) / (4.0 * r),
-                     (_mtx[0][1] - _mtx[1][0]) / (4.0 * r));
+        r = static_cast<S>(
+            0.5 * std::sqrt(_mtx[0][0] + _mtx[1][1] + _mtx[2][2] + _mtx[3][3]));
+        im = Vec3(static_cast<S>((_mtx[1][2] - _mtx[2][1]) / (4.0 * r)),
+                  static_cast<S>((_mtx[2][0] - _mtx[0][2]) / (4.0 * r)),
+                  static_cast<S>((_mtx[0][1] - _mtx[1][0]) / (4.0 * r)));
     } else {
         int j = (i + 1) % 3;
         int k = (i + 2) % 3;
-        double q =
-            0.5 * std::sqrt(_mtx[i][i] - _mtx[j][j] - _mtx[k][k] + _mtx[3][3]);
+        S q = static_cast<S>(
+            0.5 * std::sqrt(_mtx[i][i] - _mtx[j][j] - _mtx[k][k] + _mtx[3][3]));
 
         im[i] = q;
         im[j] = (_mtx[i][j] + _mtx[j][i]) / (4 * q);
@@ -2332,24 +2171,27 @@ RrMat4d::ExtractRotationQuat() const
         r = (_mtx[j][k] - _mtx[k][j]) / (4 * q);
     }
 
-    return RrQuatd(RrClamp(r, -1.0, 1.0), im);
+    return Quat(RrClamp(r, S(-1.0), S(1.0)), im);
 }
 
-inline RrRotation
-RrMat4d::ExtractRotation() const
+template <class S>
+inline RrRotationT<double>
+RrMat4T<S>::ExtractRotation() const
 {
-    return RrRotation(ExtractRotationQuat());
+    return RrRotationT<double>(RrQuatT<double>(ExtractRotationQuat()));
 }
 
-inline RrMat4d &
-RrMat4d::SetRotateOnly(const RrQuatd &rot)
+template <class S>
+inline RrMat4T<S> &
+RrMat4T<S>::SetRotateOnly(const Quat &rot)
 {
     _SetRotateFromQuat(rot.GetReal(), rot.GetImaginary());
     return *this;
 }
 
-inline RrMat4d &
-RrMat4d::SetRotate(const RrQuatd &rot)
+template <class S>
+inline RrMat4T<S> &
+RrMat4T<S>::SetRotate(const Quat &rot)
 {
     SetRotateOnly(rot);
 
@@ -2365,16 +2207,21 @@ RrMat4d::SetRotate(const RrQuatd &rot)
     return *this;
 }
 
-inline RrMat4d &
-RrMat4d::SetRotateOnly(const RrRotation &rot)
+template <class S>
+template <class R>
+inline RrMat4T<S> &
+RrMat4T<S>::SetRotateOnly(const RrRotationT<R> &rot)
 {
-    RrQuatd quat = rot.GetQuat();
-    _SetRotateFromQuat(quat.GetReal(), quat.GetImaginary());
+    const RrQuatT<R> quat = rot.GetQuat();
+    _SetRotateFromQuat(static_cast<S>(quat.GetReal()),
+                       Vec3(quat.GetImaginary()));
     return *this;
 }
 
-inline RrMat4d &
-RrMat4d::SetRotate(const RrRotation &rot)
+template <class S>
+template <class R>
+inline RrMat4T<S> &
+RrMat4T<S>::SetRotate(const RrRotationT<R> &rot)
 {
     SetRotateOnly(rot);
 
@@ -2390,19 +2237,119 @@ RrMat4d::SetRotate(const RrRotation &rot)
     return *this;
 }
 
-inline RrMat4d &
-RrMat4d::SetTransform(const RrRotation &rotate, const RrVec3d &translate)
+template <class S>
+template <class R>
+inline RrMat4T<S> &
+RrMat4T<S>::SetTransform(const RrRotationT<R> &rotate, const Vec3 &translate)
 {
     SetRotate(rotate);
     return SetTranslateOnly(translate);
 }
 
-inline bool
-RrOrthogonalizeBasis(RrVec3d *tx, RrVec3d *ty, RrVec3d *tz, bool normalize,
-                     double eps)
+template <class S>
+inline RrQuatT<S>
+RrScratchQuat(const RrRotationT<S> &rotation)
 {
-    RrVec3d ax, bx, cx, ay, by, cy, az, bz, cz;
+    const S radians =
+        static_cast<S>(RrDegreesToRadians(rotation.GetAngle()) / 2.0);
+    S sinR, cosR;
+    RigExecScratchSinCos(radians, &sinR, &cosR);
+    return RrQuatT<S>(cosR, rotation.GetAxis() * sinR).GetNormalized();
+}
 
+template <class S>
+inline RrRotationT<S>
+RrScratchRotateInto(const RrVec3T<S> &rotateFrom, const RrVec3T<S> &rotateTo)
+{
+    const RrVec3T<S> from = rotateFrom.GetNormalized();
+    const RrVec3T<S> to = rotateTo.GetNormalized();
+    const S cos = RrDot(from, to);
+    RrRotationT<S> rotation;
+    if (cos > 0.9999999)
+        return rotation.SetIdentity();
+    if (cos < -0.9999999) {
+        RrVec3T<S> tmp = RrCross(from, RrVec3T<S>(1.0, 0.0, 0.0));
+        if (tmp.GetLength() < 0.00001)
+            tmp = RrCross(from, RrVec3T<S>(0.0, 1.0, 0.0));
+        return rotation.SetAxisAngle(tmp.GetNormalized(), 180.0);
+    }
+    const RrVec3T<S> axis = RrCross(rotateFrom, rotateTo).GetNormalized();
+    return rotation.SetAxisAngle(
+        axis, static_cast<S>(RrRadiansToDegrees(RigExecScratchAcos(cos))));
+}
+
+template <class Rotation>
+inline constexpr bool kRrScratchRotation =
+    std::is_same_v<Rotation, RrRotationT<float>>;
+
+template <class M, class Rotation>
+inline void
+RrScratchSetRotate(M &m, const Rotation &rotation)
+{
+    if constexpr (kRrScratchRotation<Rotation>)
+        m.SetRotate(RrScratchQuat(rotation));
+    else
+        m.SetRotate(rotation);
+}
+
+template <class M, class Rotation, class V>
+inline M
+RrScratchTransform(const Rotation &rotation, const V &translate)
+{
+    if constexpr (kRrScratchRotation<Rotation>) {
+        M m;
+        m.SetRotate(RrScratchQuat(rotation));
+        m.SetTranslateOnly(translate);
+        return m;
+    } else {
+        return M(rotation, translate);
+    }
+}
+
+template <class Rotation, class V>
+inline V
+RrScratchTransformDir(const Rotation &rotation, const V &v)
+{
+    if constexpr (kRrScratchRotation<Rotation>)
+        return RrMat4T<float>()
+            .SetRotate(RrScratchQuat(rotation))
+            .TransformDir(v);
+    else
+        return rotation.TransformDir(v);
+}
+
+template <class S>
+inline RrQuatT<S>
+RrScratchSlerp(double alpha, const RrQuatT<S> &q0, const RrQuatT<S> &q1)
+{
+    double cosTheta =
+        q0.GetImaginary() * q1.GetImaginary() + q0.GetReal() * q1.GetReal();
+    bool flip1 = false;
+    if (cosTheta < 0.0) {
+        cosTheta = -cosTheta;
+        flip1 = true;
+    }
+    double scale0, scale1;
+    if (1.0 - cosTheta > 0.00001) {
+        S theta = static_cast<S>(std::acos(cosTheta)),
+          sinTheta = RigExecScratchSin(theta);
+        scale0 = std::sin((1.0 - alpha) * theta) / sinTheta;
+        scale1 = std::sin(alpha * theta) / sinTheta;
+    } else {
+        scale0 = 1.0 - alpha;
+        scale1 = alpha;
+    }
+    if (flip1)
+        scale1 = -scale1;
+    return static_cast<S>(scale0) * q0 + static_cast<S>(scale1) * q1;
+}
+
+template <class S>
+inline bool
+RrOrthogonalizeBasis(RrVec3T<S> *tx, RrVec3T<S> *ty, RrVec3T<S> *tz,
+                     bool normalize, double eps)
+{
+    RrVec3T<S> ax, bx, cx, ay, by, cy, az, bz, cz;
     if (normalize) {
         tx->Normalize();
         ty->Normalize();
@@ -2450,9 +2397,9 @@ RrOrthogonalizeBasis(RrVec3d *tx, RrVec3d *ty, RrVec3d *tz, bool normalize,
             cz.Normalize();
         }
 
-        RrVec3d xDiff = *tx - cx;
-        RrVec3d yDiff = *ty - cy;
-        RrVec3d zDiff = *tz - cz;
+        RrVec3T<S> xDiff = *tx - cx;
+        RrVec3T<S> yDiff = *ty - cy;
+        RrVec3T<S> zDiff = *tz - cz;
 
         double error =
             RrDot(xDiff, xDiff) + RrDot(yDiff, yDiff) + RrDot(zDiff, zDiff);
@@ -2479,27 +2426,26 @@ RrOrthogonalizeBasis(RrVec3d *tx, RrVec3d *ty, RrVec3d *tz, bool normalize,
     return iter < MAX_ITERS;
 }
 
+template <class S>
 inline bool
-RrMat4d::Orthonormalize(bool issueWarning)
+RrMat4T<S>::Orthonormalize(bool issueWarning)
 {
     (void)issueWarning;
-    RrVec3d r0(_mtx[0][0], _mtx[0][1], _mtx[0][2]);
-    RrVec3d r1(_mtx[1][0], _mtx[1][1], _mtx[1][2]);
-    RrVec3d r2(_mtx[2][0], _mtx[2][1], _mtx[2][2]);
-
+    RrVec3T<double> r0(_mtx[0][0], _mtx[0][1], _mtx[0][2]);
+    RrVec3T<double> r1(_mtx[1][0], _mtx[1][1], _mtx[1][2]);
+    RrVec3T<double> r2(_mtx[2][0], _mtx[2][1], _mtx[2][2]);
     bool result = RrOrthogonalizeBasis(&r0, &r1, &r2, true);
 
-    _mtx[0][0] = r0[0];
-    _mtx[0][1] = r0[1];
-    _mtx[0][2] = r0[2];
-    _mtx[1][0] = r1[0];
-    _mtx[1][1] = r1[1];
-    _mtx[1][2] = r1[2];
-    _mtx[2][0] = r2[0];
-    _mtx[2][1] = r2[1];
-    _mtx[2][2] = r2[2];
+    _mtx[0][0] = static_cast<S>(r0[0]);
+    _mtx[0][1] = static_cast<S>(r0[1]);
+    _mtx[0][2] = static_cast<S>(r0[2]);
+    _mtx[1][0] = static_cast<S>(r1[0]);
+    _mtx[1][1] = static_cast<S>(r1[1]);
+    _mtx[1][2] = static_cast<S>(r1[2]);
+    _mtx[2][0] = static_cast<S>(r2[0]);
+    _mtx[2][1] = static_cast<S>(r2[1]);
+    _mtx[2][2] = static_cast<S>(r2[2]);
 
-    // Divide out any homogeneous coordinate - unless it's zero.
     if (_mtx[3][3] != 1.0 && !RrIsClose(_mtx[3][3], 0.0, kRrMinVectorLength)) {
         _mtx[3][0] /= _mtx[3][3];
         _mtx[3][1] /= _mtx[3][3];
@@ -2509,6 +2455,7 @@ RrMat4d::Orthonormalize(bool issueWarning)
 
     return result;
 }
+
 // Chunk 11: GfCamera-compatible frustum math
 
 // Fit-mode policy mirroring GfCamera::FOVDirection.
@@ -2611,100 +2558,6 @@ RrLookAtRotation(const RrVec3d &forward, const RrVec3d &up)
     basis[2][1] = -forward[1];
     basis[2][2] = -forward[2];
     return basis.ExtractRotation();
-}
-
-// A fraction of the transform's ROTATION about the pivot it turns about,
-// not a fraction of the resulting position. The USD twin is
-// RigExecPartialTransform in rigExecMath/geometryKernels.cpp; the two must
-// agree bit for bit, so this is a transcription of it and not a second
-// derivation. See that function for why the pivot has to be recovered from
-// the screw axis rather than taken from the translation.
-struct RrPartialDecomposition {
-    RrMat4d original;
-    RrVec3d scale, axis, translation;
-    double angle = 0;
-};
-inline RrPartialDecomposition
-RrDecomposePartialTransform(const RrMat4d &transform)
-{
-    // Row lengths are the scale; dividing them out leaves the rotation.
-    RrMat4d basis = transform;
-    basis.SetTranslateOnly(RrVec3d(0.0, 0.0, 0.0));
-    RrVec3d scale(1.0, 1.0, 1.0);
-    for (int axis = 0; axis < 3; ++axis) {
-        const RrVec3d row(basis[axis][0], basis[axis][1], basis[axis][2]);
-        const double length = row.GetLength();
-        if (length > 1e-12) {
-            scale[axis] = length;
-            const RrVec3d unit = row / length;
-            basis[axis][0] = unit[0];
-            basis[axis][1] = unit[1];
-            basis[axis][2] = unit[2];
-        }
-    }
-
-    const RrRotation rotation = basis.ExtractRotation();
-    const RrVec3d axis = rotation.GetAxis().GetNormalized();
-    double angle = rotation.GetAngle();
-    // Match the native partial transform's quaternion-sign-independent arc.
-    if (angle > 180.0)
-        angle -= 360.0;
-    const RrVec3d translation = transform.ExtractTranslation();
-
-    return {transform, scale, axis, translation, angle};
-}
-inline RrMat4d
-RrApplyPartialDecomposition(const RrPartialDecomposition &d, double weight)
-{
-    const double w = RrClamp(weight, 0.0, 1.0);
-    if (w <= 0.0)
-        return RrMat4d(1.0);
-    if (w >= 1.0)
-        return d.original;
-    const auto &scale = d.scale;
-    const auto &axis = d.axis;
-    const auto &translation = d.translation;
-    const double angle = d.angle;
-    RrMat4d scaled(1.0);
-    scaled.SetScale(RrVec3d(1.0 + (scale[0] - 1.0) * w,
-                            1.0 + (scale[1] - 1.0) * w,
-                            1.0 + (scale[2] - 1.0) * w));
-
-    RrMat4d out(1.0);
-    out.SetRotate(RrRotation(axis, angle * w));
-    out = scaled * out;
-
-    // Below about a tenth of a degree there is no meaningful axis to turn
-    // about and the chord and the arc agree to within float noise.
-    const double radians = RrDegreesToRadians(angle);
-    if (std::abs(std::sin(0.5 * radians)) < 1e-4) {
-        out.SetTranslateOnly(translation * w);
-        return out;
-    }
-
-    // Split the translation into the part along the axis and the part
-    // across it, which is (I - R) applied to the pivot and so names it.
-    const double along = RrDot(translation, axis);
-    const RrVec3d across = translation - axis * along;
-    const double half = 0.5 / std::tan(0.5 * radians);
-    const RrVec3d pivot = across * 0.5 + RrCross(axis, across) * half;
-
-    // p' = R_w (p - pivot) + pivot + w * along * axis.
-    const RrMat4d partial = out;
-    out.SetTranslateOnly(pivot - partial.TransformDir(pivot) +
-                         axis * (along * w));
-    return out;
-}
-inline RrMat4d
-RrPartialTransform(const RrMat4d &transform, double weight)
-{
-    const double w = RrClamp(weight, 0.0, 1.0);
-    if (w <= 0.0)
-        return RrMat4d(1.0);
-    if (w >= 1.0)
-        return transform;
-    return RrApplyPartialDecomposition(RrDecomposePartialTransform(transform),
-                                       w);
 }
 
 } // namespace rigExec

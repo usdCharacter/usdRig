@@ -534,7 +534,7 @@ BenchScrub(BenchRig *rig, const char *name, const std::vector<double> &frames)
         if (sampled && pose.valid && RigExecControlStateDigestible(inputs)) {
             published +=
                 cache.Publish(KeyFor(rig->compiledRig, inputs, noOverrides),
-                              UsdTimeCode(t), RigExecShareFrame(pose))
+                              RigExecNearestTicks(t), RigExecShareFrame(pose))
                     ? 1
                     : 0;
         }
@@ -674,7 +674,7 @@ BenchEdit(BenchRig *rig, const std::vector<double> &frames)
         }
         digests[i] = RigExecControlStateDigest(warmed[i], noOverrides);
         cache.Publish(KeyFor(rig->compiledRig, warmed[i], noOverrides),
-                      UsdTimeCode(frames[i]), RigExecShareFrame(pose));
+                      RigExecNearestTicks(frames[i]), RigExecShareFrame(pose));
     }
 
     // The affected-frame computation itself: re-sample and re-digest the
@@ -1018,7 +1018,7 @@ BenchMemory(BenchRig *rig, const std::vector<double> &frames)
             }
             poseBytes = RigExecFrameBytes(*RigExecShareFrame(pose));
             cache.Publish(KeyFor(rig->compiledRig, inputs, overrides),
-                          UsdTimeCode(t), RigExecShareFrame(pose));
+                          RigExecNearestTicks(t), RigExecShareFrame(pose));
         }
     }
     RigExecFrameCacheStats stats = cache.Stats();
@@ -1051,7 +1051,7 @@ BenchMemory(BenchRig *rig, const std::vector<double> &frames)
                 return false;
             }
             cache.Publish(KeyFor(rig->compiledRig, inputs, overrides),
-                          UsdTimeCode(t), RigExecShareFrame(pose));
+                          RigExecNearestTicks(t), RigExecShareFrame(pose));
         }
     }
     stats = cache.Stats();
@@ -1131,7 +1131,7 @@ BenchStress(BenchRig *rig, const std::vector<double> &frames, double seconds)
                                          noOverrides, &inputs, nullptr) &&
                 RigExecControlStateDigestible(inputs)) {
                 cache.Publish(KeyFor(rig->compiledRig, inputs, noOverrides),
-                              UsdTimeCode(t), RigExecShareFrame(pose));
+                              RigExecNearestTicks(t), RigExecShareFrame(pose));
                 ++uiPublishes;
             }
         }
@@ -1204,7 +1204,8 @@ BenchTrace(BenchRig *rig, const std::vector<double> &frames)
                                   *rig->evaluator, UsdTimeCode(frames[i]),
                                   noOverrides, &inputs, nullptr)) {
                 cache.Publish(KeyFor(rig->compiledRig, inputs, noOverrides),
-                              UsdTimeCode(frames[i]), RigExecShareFrame(pose));
+                              RigExecNearestTicks(frames[i]),
+                              RigExecShareFrame(pose));
             }
         }
     }

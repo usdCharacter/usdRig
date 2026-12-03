@@ -9,6 +9,7 @@
 #include <iterator>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -253,6 +254,31 @@ inline FrameRead
 ReadFrame(rigExec::RigExecSharedFrame frame)
 {
     return FrameRead(std::move(frame));
+}
+
+struct HandPose : rigExec::RigExecFrameDomains {
+    bool valid = false;
+    rigExec::RigExecTicks ticks = rigExec::kRigExecDefaultTicks;
+    std::vector<std::string> diagnostics;
+};
+
+inline rigExec::RigExecSharedFrame
+ShareHandPose(const HandPose &hand)
+{
+    rigExec::RigExecRigPose pose;
+    static_cast<rigExec::RigExecPoseTables &>(pose) = hand;
+    pose.valid = hand.valid;
+    pose.ticks = hand.ticks;
+    pose.diagnostics = hand.diagnostics;
+    return std::make_shared<rigExec::RigExecPoseFrameReader>(
+        std::make_shared<const rigExec::RigExecRigPose>(std::move(pose)),
+        std::make_shared<const rigExec::RigExecFrameDomains>(hand));
+}
+
+inline FrameRead
+ReadFrame(const HandPose &hand)
+{
+    return FrameRead(ShareHandPose(hand));
 }
 
 inline FrameRead

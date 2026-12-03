@@ -1349,6 +1349,10 @@ TestADualQuaternionSkinChunksLikeTheDynamicPath(const std::string &stagePath)
     const RigExecRigPose dual = evaluator.Evaluate(UsdTimeCode::Default());
     evaluator.ClearInteractiveOverrides();
     CHECK(dual.valid);
+    if (!dual.valid)
+        for (const std::string &diagnostic : dual.diagnostics)
+            std::printf("FAIL dual-quaternion chunks: %s\n",
+                        diagnostic.c_str());
     if (dual.comparisonMismatches != 0) {
         ++failures;
         std::printf("FAIL dual-quaternion chunks: %zu baked/dynamic "
@@ -1618,7 +1622,7 @@ TestEveryPoseWriteHasItsOwnStorage(const BuiltProgram &built, const char *name)
         }
         (*writer)[entry] = commit;
     };
-    const auto names = [&broken](const std::vector<RigExecPointFrame> &table,
+    const auto names = [&broken](const std::vector<RrPointFrame> &table,
                                  uint32_t entry) {
         if (entry >= table.size()) {
             ++broken;
@@ -2594,12 +2598,12 @@ TestVerifierRestoresInputsAndChecksSelectedWork()
     const SdfPath input("/Rig/Channels.value");
     inputs.SetProperty(input, VtValue(.25f));
     B.propertyResults[input] = VtValue(.25f);
-    B.posedD = {GfMatrix4d(2)};
-    B.parentSpaceM = {GfMatrix4d(3)};
+    B.posedD = {RrMat4r(2)};
+    B.parentSpaceM = {RrMat4r(3)};
     B.parentSpaceAuthored = {1};
     B.rotationSign = {5};
-    B.lastPosedD = {GfMatrix4d(4)};
-    B.lastParentSpaceM = {GfMatrix4d(5)};
+    B.lastPosedD = {RrMat4r(4)};
+    B.lastParentSpaceM = {RrMat4r(5)};
     B.lastParentSpaceAuthored = {1};
     B.lastRotationSign = {3};
     B.headOverrides = {VtValue(.4f)};
@@ -2613,12 +2617,12 @@ TestVerifierRestoresInputsAndChecksSelectedWork()
     B.chains[0].revisions[0].created = true;
     RigExecBakedRunShadow before;
     before.Capture(B);
-    B.posedD[0] = GfMatrix4d(9);
-    B.parentSpaceM[0] = GfMatrix4d(9);
+    B.posedD[0] = RrMat4r(9);
+    B.parentSpaceM[0] = RrMat4r(9);
     B.parentSpaceAuthored[0] = 0;
     B.rotationSign[0] = 0;
-    B.lastPosedD[0] = GfMatrix4d(9);
-    B.lastParentSpaceM[0] = GfMatrix4d(9);
+    B.lastPosedD[0] = RrMat4r(9);
+    B.lastParentSpaceM[0] = RrMat4r(9);
     B.lastParentSpaceAuthored[0] = 0;
     B.lastRotationSign[0] = 0;
     B.headOverrides.clear();
@@ -2628,11 +2632,11 @@ TestVerifierRestoresInputsAndChecksSelectedWork()
     B.propertyResults.clear();
     B.chains[0].scheduleDirty = B.chains[0].revisions[0].created = false;
     before.Restore(&B);
-    CHECK(B.posedD[0] == GfMatrix4d(2));
-    CHECK(B.parentSpaceM[0] == GfMatrix4d(3));
+    CHECK(B.posedD[0] == RrMat4r(2));
+    CHECK(B.parentSpaceM[0] == RrMat4r(3));
     CHECK(B.parentSpaceAuthored[0] == 1 && B.rotationSign[0] == 5);
-    CHECK(B.lastPosedD[0] == GfMatrix4d(4));
-    CHECK(B.lastParentSpaceM[0] == GfMatrix4d(5));
+    CHECK(B.lastPosedD[0] == RrMat4r(4));
+    CHECK(B.lastParentSpaceM[0] == RrMat4r(5));
     CHECK(B.lastParentSpaceAuthored[0] == 1 && B.lastRotationSign[0] == 3);
     CHECK(B.headOverrides[0].UncheckedGet<float>() == .4f);
     CHECK(B.lastHeadOverrides[0].UncheckedGet<float>() == .2f);
@@ -2799,8 +2803,8 @@ TestTheValidatorRejectsAMalformedGraph()
     {
         // SCC placement outputs must lose stale validity on every visit.
         RigExecBakedProgramImpl B;
-        B.volumePlacement.resize(1, GfMatrix4d(1));
-        B.volumePlacementBase.resize(1, GfMatrix4d(1));
+        B.volumePlacement.resize(1, RrMat4r(1));
+        B.volumePlacementBase.resize(1, RrMat4r(1));
         B.placedVolumes = {1};
         for (auto domain : {D::WeightFrames, D::WeightFramesBase})
             B.steps.push_back(HandStep({RigExecBakedOne(domain, 0)},
@@ -2808,7 +2812,7 @@ TestTheValidatorRejectsAMalformedGraph()
         CHECK(ScheduleByHand(&B));
         CHECK(B.steps.empty() && B.opAdapter.excludedValues.size() == 2);
         for (int visit = 0; visit < 2; ++visit) {
-            B.volumePlacement[0] = B.volumePlacementBase[0] = GfMatrix4d(1);
+            B.volumePlacement[0] = B.volumePlacementBase[0] = RrMat4r(1);
             CHECK(RigExecBakedExecuteOpGraph(&B, UsdTimeCode(1), false));
             CHECK(std::isnan(B.volumePlacement[0][3][0]));
             CHECK(std::isnan(B.volumePlacementBase[0][3][0]));
@@ -3484,7 +3488,7 @@ TestASwitchCycleIsDetectedNotEmitted()
 {
     using D = RigExecBakedSlotDomain;
     const auto program = [](RigExecBakedProgramImpl *B, bool both) {
-        B->posedM.assign(2, GfMatrix4d(3));
+        B->posedM.assign(2, RrMat4r(3));
         B->steps.push_back(HandStep({RigExecBakedOne(D::PosedM, 1)},
                                     {RigExecBakedOne(D::PosedM, 0)}));
         B->steps.push_back(
@@ -3509,7 +3513,7 @@ TestASwitchCycleIsDetectedNotEmitted()
         CHECK(B.excludedSteps.size() == 2 && B.steps.empty());
         CHECK(B.opAdapter.excludedValues.size() == 2);
         for (int visit = 0; visit < 2; ++visit) {
-            B.posedM.assign(2, GfMatrix4d(3));
+            B.posedM.assign(2, RrMat4r(3));
             CHECK(RigExecBakedExecuteOpGraph(&B, UsdTimeCode(1), false));
             CHECK(std::isnan(B.posedM[0][3][0]) &&
                   std::isnan(B.posedM[1][3][0]));

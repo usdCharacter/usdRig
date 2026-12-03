@@ -28,7 +28,8 @@ main(int argc, char **argv)
             throw std::runtime_error(error);
         const std::string weight =
             "/Rig/Movers/Deform/Detail.inputs:defaultWeight";
-        if (reader->GetBakeTime() != 1 || !reader->FindInput(weight, nullptr))
+        if (reader->GetBakeTime() != rigExec::RigExecTicksOfTimeCodes(1) ||
+            !reader->FindInput(weight, nullptr))
             throw std::runtime_error("expected a bake at frame 1 with " +
                                      weight + " as an input");
         auto evaluate = [&](double value) {

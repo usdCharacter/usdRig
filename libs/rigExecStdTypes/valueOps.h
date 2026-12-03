@@ -52,6 +52,10 @@ RIGEXEC_STD_COMPONENTS(RrVec3i, int32_t, 3)
 RIGEXEC_STD_COMPONENTS(RrMat3d, double, 9)
 RIGEXEC_STD_COMPONENTS(RrMat4d, double, 16)
 RIGEXEC_STD_COMPONENTS(RrQuatd, double, 4)
+RIGEXEC_STD_COMPONENTS(RrVec4f, float, 4)
+RIGEXEC_STD_COMPONENTS(RrMat3f, float, 9)
+RIGEXEC_STD_COMPONENTS(RrMat4f, float, 16)
+RIGEXEC_STD_COMPONENTS(RrQuatf, float, 4)
 #undef RIGEXEC_STD_COMPONENTS
 
 /// The column kind of scalar \p S; None for any other type.

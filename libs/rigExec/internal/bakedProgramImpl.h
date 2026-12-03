@@ -23,7 +23,7 @@
 #include "rigExec/internal/scalarReferenceAdapter.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/internal/pathText.h"
-#include "rigExec/api/profiler.h"
+
 #include "rigExec/internal/solverKernels.h"
 #include "rigExec/internal/valueAddress.h"
 #include "rigExec/api/types.h"
@@ -47,6 +47,7 @@
 #include "rigExec/api/gfMath.h"
 #include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/rbf.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExec/api/gfSolvers.h"
@@ -100,6 +101,9 @@ class RigExecRigEvaluator;
 struct RigExecRigPose;
 struct RigExecHeadLeafConstants;
 struct RigExecFrozenSamplerMemo;
+/// rigExec/internal/bakedBuildContext.h
+struct RigExecBakedBuildContext;
+class RigExecProfiler;
 
 TF_DEFINE_PRIVATE_TOKENS(
     _bakedImplTokens,
@@ -148,9 +152,10 @@ RigExecBakedParseEulerOrder(const TfToken &t)
 }
 
 inline bool
-RigExecBakedUsable(const RigExecPointFrame &frame)
+RigExecBakedUsable(const RrPointFrame &frame)
 {
-    return RigExecConstraintFrameUsable(frame);
+    return RigExecFrameUsableT(frame.points, frame.IsValid(),
+                               frame.IsDegenerate());
 }
 
 // True when \p attribute or anything it resolves through carries animation,
@@ -361,28 +366,6 @@ struct RigExecBakedSourceWatch {
     /// RIGEXEC_SPARSE_SOURCE_WATCH (default on), read with the index.
     bool sparseVisit = true;
 };
-
-/// Publishes \p value at \p key into \p map, in one comparison when the
-/// caller walks its keys in ascending order.
-///
-/// \p inOrder is the caller's promise that every key it publishes into this
-/// map is strictly greater than the last one it published, which makes the
-/// map's end the correct hint and the insertion O(1) rather than a search
-/// from the root. Strictly greater matters twice over: it is what makes the
-/// hint right, and it is what makes an emplace the same publication as the
-/// assignment it replaced, because no key is ever published twice. Without
-/// the promise this IS that assignment.
-template <class Map, class Value>
-inline void
-RigExecBakedEmplace(Map *map, bool inOrder, const SdfPath &key,
-                    const Value &value)
-{
-    if (inOrder) {
-        map->emplace_hint(map->end(), key, value);
-    } else {
-        (*map)[key] = value;
-    }
-}
 
 inline constexpr const char *const RigExecBakedAvarNames[11] = {
     SchemaAttrText::avarsTx,
@@ -875,7 +858,7 @@ struct RigExecBakedGeomChain {
         /// authored base, and a MATRIX published in place of a vec3f
         /// array -- when this run measured one or its ray missed.
         bool matrixTarget = false;
-        GfMatrix4d matrix{1.0};
+        RrMat4d matrix{1};
         bool haveMatrix = false;
     };
     std::vector<Derived> derived;
@@ -1042,6 +1025,7 @@ struct RigExecBakedOpProgram {
     std::vector<uint32_t> deltaBaseInputs, nativeInputs, xformInputs,
         interveningInputs;
     std::shared_ptr<const RigExecRigDesc> desc;
+    eval::OpMatchOutputs matchOutputs;
     bool useSimd = true;
 };
 
@@ -1092,6 +1076,7 @@ enum class RigExecBakedOpFamily : uint8_t {
     /// The normals or extent of derived target `object` (a derivedIndex
     /// id) through RecomputeNormals or RecomputeExtent.
     Derived,
+    IkFkMatchPresent,
 };
 
 /// Where an op node's step comes from: its family, that family's object and
@@ -1348,25 +1333,25 @@ struct RigExecBakedProgramImpl {
     /// computations.cpp makes, re-taken on any frame the ladder is
     /// recomputed on, because an animated posed:space can cross identity.
     std::vector<char> posedAuthored;
-    std::vector<GfMatrix4d> posedAuthoredM;
-    std::vector<GfMatrix4d> restM; // asset-space rest
-    std::vector<std::array<GfVec3d, 4>> restPts;
-    std::vector<RigExecPointFrame> restFrames;
-    std::vector<GfMatrix4d> selfD; // default:space
-    std::vector<GfMatrix4d> posedD, parentSpaceM;
+    std::vector<RrMat4r> posedAuthoredM;
+    std::vector<RrMat4r> restM;
+    std::vector<std::array<RrVec3r, 4>> restPts;
+    std::vector<RrPointFrame> restFrames;
+    std::vector<RrMat4r> selfD;
+    std::vector<RrMat4r> posedD, parentSpaceM;
     std::vector<char> parentSpaceAuthored;
-    std::vector<GfMatrix4d> lastPosedD, lastParentSpaceM;
+    std::vector<RrMat4r> lastPosedD, lastParentSpaceM;
     std::vector<char> lastParentSpaceAuthored;
     std::vector<unsigned char> lastRotationSign;
-    std::vector<GfMatrix4d> parentDinv; // parent default^-1
+    std::vector<RrMat4r> parentDinv;
     std::vector<TfToken> rotOrder;
     /// The frame round trips exec performs between its ladder computations,
     /// which a deep chain drifts without. Per slot, in slot order, because
     /// a child reads its parent's.
-    std::vector<GfMatrix4d> restRoundTrip, defaultRoundTrip;
+    std::vector<RrMat4r> restRoundTrip, defaultRoundTrip;
     /// What the last compose of each slot left, for the move comparison
     /// that sets `restChanged` and `ladderChanged`. Seeded by Build.
-    std::vector<GfMatrix4d> lastRestM, lastSelfD, lastParentDinv,
+    std::vector<RrMat4r> lastRestM, lastSelfD, lastParentDinv,
         lastPosedAuthoredM;
     std::vector<char> lastPosedAuthored;
     std::vector<TfToken> lastRotOrder;
@@ -1404,8 +1389,8 @@ struct RigExecBakedProgramImpl {
     std::vector<float> poseWeights;
     std::map<SdfPath, int> poseWeightIndex;
 
-    std::vector<double> avarConstants;     // providers * 11
-    std::vector<AvarBinding> avarBindings; // the varying ones only
+    std::vector<RigExecReal> avarConstants; // providers * 11
+    std::vector<AvarBinding> avarBindings;  // the varying ones only
     /// The rest, kept only so a drag can reach one. Walked per frame while an
     /// interactive override stands and never otherwise.
     std::vector<AvarBinding> avarConstantBindings;
@@ -1432,8 +1417,8 @@ struct RigExecBakedProgramImpl {
     size_t boundInputs = 0;
     size_t varyingInputs = 0;
 
-    std::vector<double> avars;
-    std::vector<GfMatrix4d> posedM;
+    std::vector<RigExecReal> avars;
+    std::vector<RrMat4r> posedM;
     /// The pose frames, in SSA form.
     ///
     /// Slot i's FIRST version is entry i -- what the compose writes, and for
@@ -1453,7 +1438,7 @@ struct RigExecBakedProgramImpl {
     ///
     /// Cost: Sigma|writes| frames, 96 bytes each -- a biped's walk is under
     /// 200 KB -- allocated once at Build and never resized in a run.
-    std::vector<RigExecPointFrame> base, fin;
+    std::vector<RrPointFrame> base, fin;
     /// Slot -> the entry holding its LAST version, which is what the
     /// matrices and the publication read. Sized N at Build.
     std::vector<uint32_t> finLast, baseLast;
@@ -1469,7 +1454,7 @@ struct RigExecBakedProgramImpl {
     /// this run. Kept across runs like deltaValues: a step the cone skipped
     /// left the record it would write again.
     std::vector<RigExecBakedFrameRecord> frameRecords;
-    std::vector<GfMatrix4d> frameMatrix;
+    std::vector<RrMat4r> frameMatrix;
     std::vector<char> frameMatrixValid;
 
     /// The number of RigExecBakedPointsBinding ids handed out at Build.
@@ -1489,7 +1474,7 @@ struct RigExecBakedProgramImpl {
     // One ProviderMatrix step writes each entry the program can read, and
     // no larger, so there is no on-demand fill and no per-frame reset: an
     // entry no step writes simply keeps a value nothing reads.
-    std::vector<GfMatrix4d> finalMatrix, baseMatrix;
+    std::vector<RrMat4r> finalMatrix, baseMatrix;
     /// Whether some step or the epilogue reads this slot's final / base
     /// matrix, which is what decides that a ProviderMatrix step exists for
     /// it. Build fills both.
@@ -1497,8 +1482,14 @@ struct RigExecBakedProgramImpl {
 
     std::vector<Solver> solvers;
     std::vector<int> guideSolvers;
+    struct IkFkMatchPresentation {
+        std::vector<int> slots;
+        std::vector<int> walks;
+        std::vector<int> nodes;
+    };
+    std::vector<IkFkMatchPresentation> presentations;
     std::map<SdfPath, int> solverIndex;
-    std::vector<RigExecPointFrameArray> aggregates;
+    std::vector<RrPointFrameArray> aggregates;
 
     std::vector<Constraint> constraints;
 
@@ -1549,7 +1540,7 @@ struct RigExecBakedProgramImpl {
         std::vector<int> recompose;
     };
     std::vector<SpaceCheckpoint> switchFrameContexts;
-    std::vector<GfMatrix4d> switchFrames;
+    std::vector<RrMat4r> switchFrames;
     struct AutoClavicle {
         struct FrameRead {
             RigExecValueId value = UINT64_MAX;
@@ -1707,7 +1698,7 @@ struct RigExecBakedProgramImpl {
     /// superset of the closed steps and so the same answer.
     RigExecBakedClusterSet closed;
     /// The avar table as the last run left it, for the per-provider compare.
-    std::vector<double> lastAvars;
+    std::vector<RigExecReal> lastAvars;
     /// The override flags as the last run left them, so that the run AFTER a
     /// drag is released re-runs what the drag was holding.
     std::vector<char> lastOverridden;
@@ -1847,7 +1838,7 @@ struct RigExecBakedProgramImpl {
 
     std::vector<GeomChain> chains;
 
-    std::vector<GfMatrix4d> deltaValues;
+    std::vector<RrMat4r> deltaValues;
     std::vector<char> deltaPresent;
     std::vector<SdfPath> deltaBasePaths;
 
@@ -1925,7 +1916,7 @@ struct RigExecBakedProgramImpl {
     std::function<void(uint32_t)> opBeforeBody,
         opAfterBody; ///< opt-in test observation
     std::vector<WeightField> weightFields;
-    std::vector<GfMatrix4d> volumePlacementBase;
+    std::vector<RrMat4r> volumePlacementBase;
     /// Discovery allocates identities on entry, including authored back-edges.
     /// The canonical graph diagnoses cycles after all producer reads exist.
     std::map<SdfPath, int> weightIndex;
@@ -1937,7 +1928,7 @@ struct RigExecBakedProgramImpl {
     /// like deltaValues, and carried by a retained frozen workspace: a run
     /// that skips a slot's node keeps its last placement; its inputs are
     /// unchanged.
-    std::vector<GfMatrix4d> volumePlacement;
+    std::vector<RrMat4r> volumePlacement;
     /// Per provider slot: 1 where the dynamic walk places this volume (a key
     /// of the evaluator's _volumeWeightMatrixTaps). A subset of
     /// noScaleAvars: a volume outside the rig that only a constraint names
@@ -3351,369 +3342,6 @@ RigExecBakedRecordFold(Sink *sink, const UsdPrim &prim, const TfToken &name)
     sink->Prim(prim.GetPath());
 }
 
-// The compiled rig, in terms the program can name.
-// RigExecRigEvaluator's compiled structures are private nested types, so only
-// bakedProgram.cpp can read them. It restates the parts each domain's bake
-// needs as the plain records below and hands those over; the per-domain bake
-// functions then depend on the SHAPE of the compiled rig rather than on the
-// evaluator, which is what keeps the friendship to one file.
-
-/// One frame constraint of the compiled walk.
-struct RigExecBakedConstraintSpec {
-    SdfPath moverPath;
-    TfToken schemaType;
-    SdfPathVector targets;
-    /// Per target, whether a read phase asked for its frame as of this
-    /// constraint (the evaluator's _nativePhaseCheckpoints membership). A
-    /// SingleChainIK names its whole chain here, and the dynamic walk
-    /// records every one of them.
-    std::vector<char> snapshotTargets;
-    /// SingleChainIK: the inferred joint chain, first joint through end, and
-    /// the two bindings it resolves beside its sources.
-    SdfPathVector ikChain;
-    /// Parallel to ikChain: 1 where a pose step BELOW this constraint wrote
-    /// that joint, so the chain measures from what that step left.
-    std::vector<char> ikRestLive;
-    SdfPath effector, effectorXform;
-    SdfPathVector poleObjects, poleObjectXforms;
-    /// _IkUsesAnimatedTs over the chain, answered where the evaluator's
-    /// private state is visible. "autoDetect" resolves against it; the other
-    /// two modes ignore it.
-    bool ikUsesAnimatedTs = false;
-    /// One source path per binding, in the compiled order, and beside it the
-    /// plain Xformable the binding reads off the stage when the walk holds
-    /// no frame for it (the compiled _FrameSourceBinding::xformPath). Empty
-    /// for a RigExec provider, whose frame the walk always has.
-    SdfPathVector sources;
-    SdfPathVector sourceXforms;
-    /// Non-empty when rigExec:moves named <prim>.points: the constraint
-    /// writes the GEOMETRY domain and revises no transform.
-    SdfPath pointsTarget;
-    /// Empty when the aim constraint named no world-up object.
-    SdfPath worldUpObject;
-    SdfPath worldUpXform;
-    /// rigExec:space on a rotation constraint; empty when none is named.
-    SdfPath space;
-    /// rigExec:blendShear and rigExec:worldUpRotationOnly, compiled.
-    bool blendShear = false;
-    bool worldUpRotationOnly = false;
-    /// rigExec:weightBlend == "radial" (transform-domain matrix mover).
-    bool radialBlend = false;
-    /// rigExec:weightObject, empty when the constraint binds none.
-    SdfPath weightObject;
-};
-
-/// One geometry revision of a compiled chain.
-struct RigExecBakedRevisionSpec {
-    SdfPath moverPath;
-    SdfPath target;
-    RigExecRevisionOp op = RigExecRevisionOp::Skin;
-    RigExecRevisionBinding binding;
-    bool transformFinalPhase = false;
-    /// rigExec:pointFrame == "posed": the points this cluster moves
-    /// were already carried into the rig's posed frame by a skin. See
-    /// RigExecClusterInPointFrame.
-    bool transformPosedPoints = false;
-    bool skinTopologyFixed = false;
-    /// Whether a read phase asked for the target's points as of this
-    /// revision (the evaluator's _nativePhaseCheckpoints membership).
-    bool snapshotAfter = false;
-};
-
-/// One geometry chain and the derived targets maintained from its result.
-struct RigExecBakedChainSpec {
-    SdfPath target;
-    std::vector<RigExecBakedRevisionSpec> revisions;
-    std::vector<RigExecBakedRevisionSpec> derived;
-};
-
-/// One entry of the interleaved solver/constraint walk.
-struct RigExecBakedWalkEntry {
-    bool solverBatch = false;
-    /// Solver batches only: the batch's dependency level, and its solvers in
-    /// batch order with the (joint, element) outputs each one publishes.
-    size_t level = 0;
-    SdfPathVector batchSolvers;
-    std::vector<std::vector<std::pair<SdfPath, int>>> solverJoints;
-    /// Parallel to solverJoints: whether a read phase asked for that joint's
-    /// frame as of that solver (the evaluator's _nativePhaseCheckpoints
-    /// membership).
-    std::vector<std::vector<char>> solverSnapshotJoints;
-    /// Per solver, the joints whose REST is LIVE: a pose step below this
-    /// solver in the rig's hierarchical stack already wrote them, so the
-    /// solver measures from the frame that step left rather than from the
-    /// authored rest. Empty on every rig with no pose step below a
-    /// solver that writes one of its joints, which is every shipped rig.
-    std::vector<SdfPathVector> solverLiveRestJoints;
-    /// Constraints only.
-    RigExecBakedConstraintSpec constraint;
-};
-
-/// The Build-time scratch every per-domain bake function shares.
-///
-/// Members shared by every per-domain bake function -- refuse, fold,
-/// readToken, targets, bind, slotOf -- so that every domain records the
-/// same invalidation facts for the same read.
-/// Dropping one of them is how a captured constant stops being invalidated,
-/// which is silent until an edit produces a wrong answer.
-struct RigExecBakedBuildContext {
-    RigExecBakedProgramImpl *program = nullptr;
-    UsdStageRefPtr stage;
-    /// Where a captured value is read, and where input classification probes
-    /// so that a selection cannot depend on the caller's time code.
-    UsdTimeCode capture = UsdTimeCode::Default();
-    UsdTimeCode probe = UsdTimeCode::Default();
-    /// Every property a chain writes; an input resolving through one cannot
-    /// be captured.
-    std::set<SdfPath> chainTargets;
-    /// Each RigExecRibbon's resolved driver-points attribute, restated from
-    /// the evaluator's own compiled map (which only Build's file can name).
-    std::map<SdfPath, SdfPath> ribbonDriverPoints;
-    /// The aggregate solvers no batch runs, in dependency order: a guide-only
-    /// RigExecBlendPointFrames may read another one's aggregate, and the
-    /// order is what makes the reader run second.
-    std::vector<SdfPath> guideOnlySolvers;
-    /// Every aggregate solver of the compiled rig, baked or not: a blend input that
-    /// names one must already be baked, or the bake is refused.
-    std::set<SdfPath> aggregateSolvers;
-    std::vector<std::string> *reasons = nullptr;
-    bool ok = true;
-
-    /// Records one reason the compiled rig cannot be expressed, and refuses it.
-    void Refuse(const std::string &what, const SdfPath &where);
-    /// Records \p name as read for its VALUE: an edit rebuilds the program
-    /// and an interactive override on it cannot be placed.
-    void Fold(const UsdPrim &prim, const TfToken &name);
-    /// Records \p name as read for its SHAPE -- whether it is authored at
-    /// all. An edit rebuilds; an override, which authors nothing, places.
-    void FoldShape(const UsdPrim &prim, const TfToken &name);
-    TfToken ReadToken(const UsdPrim &prim, const TfToken &name,
-                      const TfToken &fallback);
-    /// Fold plus the relationship's targets.
-    SdfPathVector Targets(const UsdPrim &prim, const TfToken &name);
-    /// The provider slot of \p path, or -1.
-    ///
-    /// EITHER kind: the table is the ordered union of the exec-seeded
-    /// providers and the plain Xformables a constraint targets, and both
-    /// kinds are LIVE -- the prologue seeds an xform-derived slot from the
-    /// stage and a constraint revises it like any other target. So a
-    /// `SlotOf(x) < 0` refusal reads "is no provider slot at all", NOT "is
-    /// not a pose provider". A caller that means "publishes
-    /// computeRestFrame" or "is composed from avars" must test
-    /// slotKind[slot] == FirstFramePose itself, as the solver rest binding does.
-    int SlotOf(const SdfPath &path) const;
-    /// The RESOLVING half of Bind: reads the stage and decides what the
-    /// channel is, recording nothing.
-    ///
-    /// Every call is a read of the composed stage and of `chainTargets`, so
-    /// calls for distinct channels are independent and may run concurrently
-    /// -- which is the point: a rig's providers carry about twenty channels
-    /// each and resolving them is most of what Build costs. The compile-time
-    /// structure digest already reads this stage from its own thread, so
-    /// concurrent readers are not a new assumption here.
-    ///
-    /// The caller must commit every result afterwards: through CommitBind,
-    /// ON ONE THREAD and in program order, or through RigExecBakedRecordBind
-    /// into a RigExecBakedCommitShard per contiguous chunk of that order,
-    /// merged by RigExecBakedMergeCommitShards. Skipping that leaves the
-    /// input unregistered -- no override index, nothing in the invalidation
-    /// index -- which is a silently wrong program rather than a failure.
-    template <class T>
-    RigExecBakedInput<T> ResolveBind(const UsdPrim &prim, const TfToken &name,
-                                     T fallback, SdfPathVector *walk,
-                                     bool sourceValue = false) const;
-
-    /// The RECORDING half: the counters, the invalidation index and the
-    /// override index.
-    ///
-    /// Order-bearing, and that is why it is separate rather than locked.
-    /// It hands out `overrideIndex` from a running counter, so the order
-    /// these are committed in IS the numbering a program carries. Call it in
-    /// the same order the bindings appear in the program and a parallel
-    /// resolve produces a bake identical to a serial one, byte for byte;
-    /// call it in completion order and the program still works while no two
-    /// builds of one rig agree. Large loops commit via shards
-    /// (RigExecBakedRecordBind).
-    template <class T>
-    void CommitBind(const UsdPrim &prim, const TfToken &name,
-                    RigExecBakedInput<T> *input, const SdfPathVector &walk);
-
-    /// Binds \p name as a per-frame input, registering it for overrides and
-    /// for invalidation. Resolve and commit together, for the call sites
-    /// that have no reason to separate them.
-    template <class T>
-    RigExecBakedInput<T> Bind(const UsdPrim &prim, const TfToken &name,
-                              T fallback, bool sourceValue = false);
-};
-
-inline void
-RigExecBakedBuildContext::FoldShape(const UsdPrim &prim, const TfToken &name)
-{
-    if (prim) {
-        const SdfPath path = prim.GetPath().AppendProperty(name);
-        program->rebuild.insert(path);
-        program->shapeFolded.insert(path);
-        program->named.insert(path);
-        program->prims.insert(prim.GetPath());
-    }
-}
-
-template <class T>
-RigExecBakedInput<T>
-RigExecBakedBuildContext::Bind(const UsdPrim &prim, const TfToken &name,
-                               T fallback, bool sourceValue)
-{
-    SdfPathVector walk;
-    RigExecBakedInput<T> input =
-        ResolveBind(prim, name, fallback, &walk, sourceValue);
-    CommitBind(prim, name, &input, walk);
-    return input;
-}
-
-/// Whether \p name is an animation channel a bake reads per frame rather
-/// than folding: an `avars:` property (the schema's namespace for what an
-/// animator authors) other than the transform channels, which a value edit
-/// patches in place (RigExecProgramAvarPatch), and the channels that choose
-/// how a frame composes, which are structure.
-inline bool
-RigExecBakedIsLiveChannel(const TfToken &name)
-{
-    if (!TfStringStartsWith(name, SchemaNamePrefix::avars)) {
-        return false;
-    }
-    const auto &T = *_bakedImplTokens;
-    const TfToken *const notLive[] = {&T.avarsTx,
-                                      &T.avarsTy,
-                                      &T.avarsTz,
-                                      &T.avarsSx,
-                                      &T.avarsSy,
-                                      &T.avarsSz,
-                                      &T.avarsRx,
-                                      &T.avarsRy,
-                                      &T.avarsRz,
-                                      &T.avarsRspin,
-                                      &T.avarsUnitScaleFactor,
-                                      &T.avarsRotationOrder,
-                                      &T.avarsRotationSign,
-                                      &T.avarsDefaultSpace};
-    for (const TfToken *channel : notLive) {
-        if (name == *channel) {
-            return false;
-        }
-    }
-    return true;
-}
-
-template <class T>
-RigExecBakedInput<T>
-RigExecBakedBuildContext::ResolveBind(const UsdPrim &prim, const TfToken &name,
-                                      T fallback, SdfPathVector *walk,
-                                      bool sourceValue) const
-{
-    RigExecBakedInput<T> input = RigExecBakedBindInput(
-        prim, name, fallback, capture, chainTargets, walk);
-    // An input that reads an animation channel -- on its head or on any hop
-    // of its connection walk -- is read per frame from the start, the way a
-    // keyed one is, instead of being folded. Switches, spaces and dials are
-    // edited interactively, a folded value moves only by rebaking the
-    // program, and every consumer already handles an input that is varying
-    // at bind (a keyed channel is one). Decided here, before anything reads
-    // `varying` or copies the constant, so no consumer precomputes from a
-    // value that can move.
-    if (!input.varying && input.head) {
-        bool live = RigExecBakedIsLiveChannel(input.head.GetName());
-        for (size_t i = 0; walk && !live && i < walk->size(); ++i) {
-            const SdfPath &hop = (*walk)[i];
-            live = hop.IsPropertyPath() &&
-                   RigExecBakedIsLiveChannel(hop.GetNameToken());
-        }
-        if (live) {
-            input.varying = true;
-            input.query = UsdAttributeQuery();
-            input.resolvedAttr = input.head;
-            return input;
-        }
-    }
-    // Only opted-in direct numeric arguments sample ordinary source edits.
-    if constexpr (std::is_same_v<T, double> || std::is_same_v<T, GfVec3d>) {
-        if (sourceValue && !input.varying && input.head &&
-            input.head.GetTypeName().GetType() ==
-                (std::is_same_v<T, double> ? SdfValueTypeNames->Double
-                                           : SdfValueTypeNames->Double3)
-                    .GetType() &&
-            walk && walk->size() == 1 &&
-            walk->front() == input.head.GetPath() &&
-            !input.head.ValueMightBeTimeVarying() &&
-            input.head.GetNumTimeSamples() == 0 && !input.head.HasSpline()) {
-            input.sourceBacked = true;
-            input.sourceFallback = fallback;
-            input.query = UsdAttributeQuery(input.head);
-        }
-    }
-    // A selection that moves with the time code is read the long way,
-    // through this generation's resolved inputs, rather than through a
-    // query pinned to the wrong attribute.
-    if (input.varying && input.query.IsValid()) {
-        bool viaChain = false, varying = false;
-        UsdAttribute atProbe;
-        RigExecBakedClassifyInput<T>(prim.GetAttribute(name), probe,
-                                     chainTargets, &viaChain, &varying,
-                                     &atProbe);
-        if (atProbe.GetPath() != input.query.GetAttribute().GetPath()) {
-            input.query = UsdAttributeQuery();
-            input.resolvedAttr = prim.GetAttribute(name);
-        }
-    }
-    // Splines read via resolved inputs: a pinned query misses spline edits.
-    if (input.varying && input.query.IsValid() &&
-        input.query.GetAttribute().HasSpline()) {
-        input.query = UsdAttributeQuery();
-        input.resolvedAttr = prim.GetAttribute(name);
-    }
-    return input;
-}
-
-template <class T>
-void
-RigExecBakedBuildContext::CommitBind(const UsdPrim &prim, const TfToken &name,
-                                     RigExecBakedInput<T> *input,
-                                     const SdfPathVector &walk)
-{
-    RigExecBakedProgramSink sink{program};
-    RigExecBakedRecordBind(&sink, prim, name, input, walk);
-}
-
-// The per-domain halves of Build and Run.
-// Build calls the two builders in program order and Run calls the two
-// executors in program order; each pair lives in one file so that a domain's
-// bake and its frame path are read side by side.
-
-/// Bakes the interleaved solver/constraint walk into \p ctx's program.
-void RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
-                           const std::vector<RigExecBakedWalkEntry> &walk);
-
-/// Bakes the geometry chains and their derived targets into \p ctx's program.
-void
-RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
-                          const std::vector<RigExecBakedChainSpec> &chains);
-
-/// Binds source and namespace parent anchors to typed provider compose outputs.
-bool RigExecBakedBindSpaceSwitchVersions(RigExecBakedProgramImpl *program,
-                                         std::string *error = nullptr);
-
-/// Appends the pose half of the program in program order: the compose
-/// subtrees, then one Solve and one commit per walk entry, then the
-/// rest->pose matrices and the phased-read finals.
-void RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program);
-
-/// Appends the geometry half: per chain its OpChainTail, then its derived
-/// targets' op nodes.
-void RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program);
-/// The op nodes' steps (bakedOpNodes.cpp), after the geometry steps: what
-/// RigExecBakedProgramTesting::SetOpInjector hands, compiled for the
-/// schedule, with a run of it. False with the reason when they cannot run.
-bool RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program,
-                              std::string *error);
 /// Whether \p kind is an op step.
 inline bool
 RigExecBakedIsOpStep(RigExecBakedStepKind kind)
@@ -3756,7 +3384,7 @@ void RigExecBakedRunOpChainTail(RigExecBakedProgramImpl *program,
 /// decompose. \p matrix is written either way.
 bool RigExecBakedEvalFrameRecord(const RigExecBakedProgramImpl &program,
                                  const RigExecBakedFrameRecord &record,
-                                 GfMatrix4d *matrix);
+                                 RrMat4r *matrix);
 
 /// The points \p binding resolves to this run: its first candidate whose
 /// chain read a base, as `*points` / `*count`. False for the tail, and then
@@ -3941,22 +3569,20 @@ bool RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
                               std::vector<GfMatrix4d> *transforms);
 
 bool RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
-                           GfMatrix4d *matrix, bool *ok);
+                           RrMat4r *matrix, bool *ok);
 
 bool RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
-                             RigExecPointFrame *frame, bool *ok);
+                             RrPointFrame *frame, bool *ok);
 bool RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
-                           RigExecPointFrame *frame, GfMatrix4d *matrix);
-GfMatrix4d RigExecBakedIntervening(const RigExecBakedProgramImpl &B,
-                                   size_t slot);
+                           RrPointFrame *frame, RrMat4r *matrix);
+RrMat4r RigExecBakedIntervening(const RigExecBakedProgramImpl &B, size_t slot);
 
 class RigExecBakedStageInputEdit {
 public:
     explicit RigExecBakedStageInputEdit(const RigExecBakedProgramImpl &B);
     bool DeltaBase(size_t k, const GfMatrix4d &matrix, bool ok);
-    bool NativeSource(size_t k, const RigExecPointFrame &frame, bool ok);
-    bool XformSeed(size_t k, const RigExecPointFrame &frame,
-                   const GfMatrix4d &matrix);
+    bool NativeSource(size_t k, const GfMatrix4d &matrix, bool ok);
+    bool XformSeed(size_t k, const GfMatrix4d &matrix);
     bool Intervening(size_t slot, const GfMatrix4d &matrix);
     bool Commit();
 
@@ -4267,16 +3893,16 @@ RigExecBakedDescribePropertyChains(
 void RigExecBakedDeclareInputDependencies(RigExecBakedProgramImpl *program);
 
 struct RigExecBakedLadderTables {
-    std::vector<GfMatrix4d> restM;
-    std::vector<std::array<GfVec3d, 4>> restPts;
-    std::vector<RigExecPointFrame> restFrames;
-    std::vector<GfMatrix4d> selfD, parentDinv, posedD, parentSpaceM;
+    std::vector<RrMat4r> restM;
+    std::vector<std::array<RrVec3r, 4>> restPts;
+    std::vector<RrPointFrame> restFrames;
+    std::vector<RrMat4r> selfD, parentDinv, posedD, parentSpaceM;
     std::vector<char> parentSpaceAuthored;
     std::vector<unsigned char> rotationSign;
     std::vector<TfToken> rotOrder;
-    std::vector<GfMatrix4d> restRoundTrip, defaultRoundTrip;
+    std::vector<RrMat4r> restRoundTrip, defaultRoundTrip;
     std::vector<char> posedAuthored;
-    std::vector<GfMatrix4d> posedAuthoredM;
+    std::vector<RrMat4r> posedAuthoredM;
 };
 
 /// Shadows a run's mutable state for RIGEXEC_BAKED_VERIFY_CONES: Capture,
@@ -4326,10 +3952,10 @@ struct RigExecBakedRunShadow {
     std::vector<char> headOverrideMoved, readerWalkMoved, readerWalkChanged;
 
     RigExecBakedLadderTables tables;
-    std::vector<GfMatrix4d> lastRestM, lastSelfD, lastParentDinv,
+    std::vector<RrMat4r> lastRestM, lastSelfD, lastParentDinv,
         lastPosedAuthoredM;
     std::vector<char> lastPosedAuthored;
-    std::vector<GfMatrix4d> lastPosedD, lastParentSpaceM;
+    std::vector<RrMat4r> lastPosedD, lastParentSpaceM;
     std::vector<char> lastParentSpaceAuthored;
     std::vector<unsigned char> lastRotationSign;
     std::vector<TfToken> lastRotOrder;
@@ -4391,7 +4017,7 @@ struct RigExecBakedRunShadow {
         VtVec3fArray result, spare, lastBase;
         uint64_t resultVersion = 0;
         bool haveResult = false, haveBase = false, baseDirty = false;
-        GfMatrix4d matrix{1.0};
+        RrMat4d matrix{1};
         bool haveMatrix = false;
     };
     struct ChainState {
@@ -4406,16 +4032,16 @@ struct RigExecBakedRunShadow {
         std::vector<RigExecGroupSource> resultIds, spareIds;
     };
     struct SolverState {
-        std::vector<RigExecPointFrame> outFrames;
+        std::vector<RrPointFrame> outFrames;
         std::vector<char> outPresent;
         std::vector<int> fallbackSlots;
     };
     struct CommitState {
         std::vector<char> present, deltaOk;
-        std::vector<RigExecPointFrame> frames, staged;
-        std::vector<GfMatrix4d> deltas;
+        std::vector<RrPointFrame> frames, staged;
+        std::vector<RrMat4r> deltas;
         std::vector<uint8_t> outcome;
-        std::vector<RigExecConstraintSource> sources;
+        std::vector<RrConstraintSource> sources;
         bool abandoned = true;
         bool recordAfter = true, recordEveryTarget = true;
     };
@@ -4423,7 +4049,7 @@ struct RigExecBakedRunShadow {
     std::optional<RigExecOraclePublicationContext> oraclePublications;
     std::map<SdfPath, RigExecWeightReferenceContext> oracleWeightInputs;
     RigExecTypedValueStore providerValues{0};
-    std::vector<GfMatrix4d> switchFrames;
+    std::vector<RrMat4r> switchFrames;
     RigExecOpAdapterState opAdapter;
     /// Travels with opAdapter: its sourceWatchSerial names this watch's
     /// generation, so a restore keeps the kept keys and their watch a pair.
@@ -4437,22 +4063,22 @@ struct RigExecBakedRunShadow {
     std::vector<std::shared_ptr<eval::OpPortValue>> opLookedUp;
     std::vector<std::string> chainContentKeys, packetContentKeys;
     RigExecOpExecution opExecution;
-    std::vector<double> avars;
+    std::vector<RigExecReal> avars;
     std::vector<float> poseWeights;
     std::vector<RigExecWeightPacket> weightPackets;
-    std::vector<GfMatrix4d> posedM, finalMatrix, baseMatrix;
-    std::vector<RigExecPointFrame> base, fin;
-    std::vector<RigExecPointFrameArray> aggregates;
+    std::vector<RrMat4r> posedM, finalMatrix, baseMatrix;
+    std::vector<RrPointFrame> base, fin;
+    std::vector<RrPointFrameArray> aggregates;
     std::vector<SolverState> solvers;
     std::vector<CommitState> commits;
     std::vector<ChainState> chains;
     std::vector<StepState> steps;
-    std::vector<GfMatrix4d> deltaValues;
+    std::vector<RrMat4r> deltaValues;
     std::vector<char> deltaPresent;
     std::vector<RigExecBakedProgramImpl::WeightField> weightFields;
-    std::vector<GfMatrix4d> volumePlacementBase;
-    std::vector<GfMatrix4d> volumePlacement;
-    std::vector<GfMatrix4d> frameMatrix;
+    std::vector<RrMat4r> volumePlacementBase;
+    std::vector<RrMat4r> volumePlacement;
+    std::vector<RrMat4r> frameMatrix;
     std::vector<char> frameMatrixValid;
     bool avarsDisturbed = false;
 };
@@ -4603,10 +4229,13 @@ RigExecBakedResolvePathLeaves(const RigExecBakedProgramImpl &,
                               const RigExecBakedPathLeaves &);
 void RigExecBakedResetWeightField(RigExecBakedProgramImpl *, int);
 
-/// RigExecIkFkMatchConstraint (bakedIkFkMatch.cpp): the publication of every
-/// match's values and presented frames into \p pose.
-void RigExecBakedPresentIkFkMatches(const RigExecBakedProgramImpl &B,
-                                    RigExecRigPose *pose);
+void RigExecBakedPublishIkFkMatchValues(const RigExecBakedProgramImpl &B,
+                                        RigExecRigPose *pose);
+void RigExecBakedPlanIkFkMatchPresentations(RigExecBakedProgramImpl *program);
+bool RigExecBakedAddIkFkMatchPresentOp(const RigExecBakedProgramImpl &B,
+                                       RigExecRigDescBuilder *builder,
+                                       eval::OpStepLayout *layout, size_t o,
+                                       std::string *error);
 
 /// Settles every windowed op's step, canonical op and inner windowed ops,
 /// and the history-tick mask, from the compiled graph. Build calls it once

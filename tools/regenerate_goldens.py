@@ -85,8 +85,7 @@ def record_fixtures(build, out_dir):
         target = (out_dir or FIXTURES) / directory / (fixture + ".golden")
         target.parent.mkdir(parents=True, exist_ok=True)
         run([pose, FIXTURES / directory / (fixture + ".usda"), "--rig", rig,
-             "--frames", "0,1,2,3,4", "--cpu-reference", "--golden-out", target],
-            {"RIGEXEC_ENABLE_SIMD": "0"})
+             "--frames", "0,1,2,3,4", "--cpu-reference", "--golden-out", target])
 
 
 def record_program(build):

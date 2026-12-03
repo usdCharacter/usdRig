@@ -8,6 +8,7 @@
 #include "rigExec/internal/moverPacket.h"
 
 #include "rigExecMath/geometryKernels.h"
+#include "rigExecMath/realMath.h"
 
 #include "pxr/usd/usd/attribute.h"
 #include <type_traits>
@@ -195,7 +196,7 @@ _OracleLatticeMover(const rigExec::RigExecMoverOracleContext &ctx)
         std::vector<rigExec::RrVec3f> scratch =
             rigExec::RigExecRrPoints(points);
         if (!rigExec::RigExecApplyLatticeGridKernel<rigExec::RrVec3f,
-                                                    rigExec::RrVec3d>(
+                                                    rigExec::RrVec3r>(
                 &scratch, rigExec::RigExecRrPoints(posedCage),
                 rigExec::RigExecToRr(divisions), params.latticeSettings,
                 rigExec::RigExecToRr(params.targetToLattice),
