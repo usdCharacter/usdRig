@@ -1479,6 +1479,24 @@ jobs:
           path: usd-install
           key: openusd-${{ matrix.os }}-${{ runner.arch }}-${{ steps.usd.outputs.sha }}-${{ steps.msvc.outputs.version }}${{ steps.xcode.outputs.version }}-exec-imaging-nopy-v1
 
+      # Compiler cache for macOS, where the build is the job's longest
+      # step. Pull requests restore from main's or their own earlier pushes.
+      - name: Install ccache on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: brew install ccache
+
+      - name: ccache on macOS
+        if: runner.os == 'macOS'
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache-usdrig
+          key: ccache-${{ matrix.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-
+
       - name: Build OpenUSD on Windows
         if: runner.os == 'Windows' && steps.usd-cache.outputs.cache-hit != 'true'
         shell: cmd
@@ -1527,10 +1545,14 @@ jobs:
           export USD="$GITHUB_WORKSPACE/usd-install"
           source bin/_env.sh
           export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
+          export CCACHE_DIR="$HOME/.ccache-usdrig" CCACHE_MAXSIZE=2G
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSD_INSTALL_DIR="$USD" -DCMAKE_PREFIX_PATH="$USD" \
             -DRIGEXEC_BUILD_PYTHON=OFF -DRIGEXEC_BUILD_USDNOODLES=OFF
           cmake --build build --parallel ${{ matrix.jobs }}
+          ccache --show-stats
           ctest --test-dir build $RIGEXEC_CTEST_SCOPE \
             --parallel ${{ matrix.jobs }} --output-on-failure --no-tests=error
           cmake --install build --prefix "$GITHUB_WORKSPACE/usdrig-install"
