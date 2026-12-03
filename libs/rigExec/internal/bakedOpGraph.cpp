@@ -1312,7 +1312,12 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
                                    &B.opWorkspace, &state.candidateOps);
     };
     pxr::WorkDispatcher *dispatcher = nullptr;
-    if (state.parallel && !RigExecFrozenSerialActive()) {
+    // RIGEXEC_BAKED_INLINE_US=0 still dispatches every run.
+    const auto &view = B.clustering;
+    const bool threadsPay =
+        view.inlineUs <= 0 ||
+        view.serialCost >= kRigExecBakedMinParallelGain * view.criticalPathCost;
+    if (state.parallel && threadsPay && !RigExecFrozenSerialActive()) {
         callbacks.dispatch = [&](std::function<void()> task) {
             dispatcher->Run(std::move(task));
         };

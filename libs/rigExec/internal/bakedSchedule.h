@@ -99,6 +99,10 @@ void RigExecBakedAssignStepCosts(RigExecBakedProgramImpl *program,
 /// clustering of every bake made with 8 or fewer workers.
 constexpr size_t kRigExecBakedReferenceConcurrency = 8;
 constexpr double kRigExecBakedInlineRunUs = 50;
+/// The least model speed-up (serial cost over critical path) for which a
+/// program dispatches its clusters to threads: below it the longest chain
+/// is most of the work, and the dispatches cost more than threads save.
+constexpr double kRigExecBakedMinParallelGain = 1.5;
 double RigExecBakedScheduleInlineUs();
 
 /// The translation grain, in microseconds, for a program whose model serial
