@@ -10,10 +10,20 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Nightly run of every test, including the reruns pull requests skip.
+  schedule:
+    - cron: "0 8 * * *"
 
 concurrency:
-  group: usdrig-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: usdrig-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+env:
+  # Pull requests skip the `variant` tests: reruns of a suite under another
+  # schedule, environment or driver (Cones_*, *Serial, *FineClusters,
+  # *_serial/_parallel, ...; see cmake/TestLabels.cmake). Pushes to main,
+  # manual runs and the nightly schedule run every test.
+  RIGEXEC_CTEST_SCOPE: ${{ github.event_name == 'pull_request' && '-LE variant' || '' }}
 
 jobs:
   hidden-locks:
@@ -549,11 +559,11 @@ jobs:
           retention-days: 5
 
   # --------------------------------------------------------------------------
-  # Full configured CTest suite, including cone verification and example
-  # parity, in three shards: shard k runs tests k, k+3, k+6, ... in
-  # registration order (ctest -I), so together they run every test once, plus
-  # the FIXTURES_SETUP tests a shard's tests require. Name and label filters
-  # are reserved for local focused runs.
+  # Configured CTest suite in three shards: shard k runs tests k, k+3, k+6,
+  # ... in registration order (ctest -I), so together they run every test
+  # once, plus the FIXTURES_SETUP tests a shard's tests require. Pull
+  # requests leave out the `variant` reruns (RIGEXEC_CTEST_SCOPE); main, manual
+  # and nightly runs include them.
   # --------------------------------------------------------------------------
   ctest-cpp-shard:
     name: ctest (full suite, shard ${{ matrix.shard }}/3)
@@ -599,7 +609,7 @@ jobs:
           source bin/_env.sh
           export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           ctest --test-dir build \
-            -I ${{ matrix.shard }},,3 \
+            -I ${{ matrix.shard }},,3 $RIGEXEC_CTEST_SCOPE \
             -j"$(nproc)" \
             --output-on-failure --no-tests=error
 
@@ -1500,7 +1510,7 @@ jobs:
           if errorlevel 1 exit /b 1
           cmake --build build --parallel ${{ matrix.jobs }} -- -k 0
           if errorlevel 1 exit /b 1
-          ctest --test-dir build --parallel ${{ matrix.jobs }} --output-on-failure --no-tests=error
+          ctest --test-dir build %RIGEXEC_CTEST_SCOPE% --parallel ${{ matrix.jobs }} --output-on-failure --no-tests=error
           if errorlevel 1 exit /b 1
           cmake --install build --prefix "%GITHUB_WORKSPACE%/usdrig-install"
           if errorlevel 1 exit /b 1
@@ -1521,7 +1531,7 @@ jobs:
             -DUSD_INSTALL_DIR="$USD" -DCMAKE_PREFIX_PATH="$USD" \
             -DRIGEXEC_BUILD_PYTHON=OFF -DRIGEXEC_BUILD_USDNOODLES=OFF
           cmake --build build --parallel ${{ matrix.jobs }}
-          ctest --test-dir build \
+          ctest --test-dir build $RIGEXEC_CTEST_SCOPE \
             --parallel ${{ matrix.jobs }} --output-on-failure --no-tests=error
           cmake --install build --prefix "$GITHUB_WORKSPACE/usdrig-install"
           cmake -S tests/installedScene -B installed-scene-build -G Ninja \

@@ -471,7 +471,9 @@ minutes, so keep ccache on and share it (`RIGEXEC_FAST_BUILD=1`). The
 pre-push tier is required before pushing and before a change that touches
 scheduling, environment switches, serial/parallel evaluation or the Python
 bindings.
-CI runs the whole suite on every platform (`.github/workflows/usdrig.yml`).
+CI on a pull request runs every test but the `variant` reruns on every
+platform; pushes to main and a nightly run include them
+(`.github/workflows/usdrig.yml`).
 
 `tests/fixtures/minimal.rigexec` is the checked-in program
 `testRigExecRuntimeFixture` opens; files of an older format are refused, not
