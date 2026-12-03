@@ -47,7 +47,7 @@ def _node_for(stage, path):
     )
 
 
-def _make_view(stage, paths, scope="/", selected=()):
+def _make_view(stage, paths, selected=()):
     nodes = {path: _node_for(stage, path) for path in paths}
     view = SimpleNamespace(
         nodeGraph=SimpleNamespace(getStage=lambda: stage, nodes=nodes),
@@ -56,7 +56,6 @@ def _make_view(stage, paths, scope="/", selected=()):
         _marqueeBaseSelectedNodes=set(),
         _marqueePrevSelectedNodes=set(),
         _spatialIndex=MagicMock(),
-        _currentPrimPath=None if scope == "/" else scope,
         _addNewNodeFast=MagicMock(side_effect=lambda prim, _stage: str(prim.GetPath())),
     )
     # The real scope rule, not a reimplementation of it: a stub that guessed
@@ -121,7 +120,7 @@ class ValidateNodesAgainstStageTest(unittest.TestCase):
         view._spatialIndex.removeNode.assert_called_once_with("/Alpha")
 
     def test_synthesized_io_nodes_are_never_dropped(self) -> None:
-        """Blueprint I/O nodes carry '#' and have no prim to validate."""
+        """A '#' id is synthesized and has no prim to validate."""
         view = _make_view(self.stage, ["/Alpha"])
         view.nodes["/Bp#input"] = SimpleNamespace(
             id="/Bp#input", selected=False, getUsdPrim=lambda: None)
@@ -157,22 +156,6 @@ class AdoptPrimsNewToScopeTest(unittest.TestCase):
         view = _make_view(self.stage, ["/Keeper"])
 
         self.assertEqual(GraphView._adoptPrimsNewToScope(view, {"/Keeper/Child"}), [])
-
-    def test_container_scope_adopts_only_its_own_children(self) -> None:
-        UsdGeom.Sphere.Define(self.stage, "/Keeper/Child")
-        UsdGeom.Sphere.Define(self.stage, "/Elsewhere")
-        view = _make_view(self.stage, [], scope="/Keeper")
-        # _graphScopeParentPath only consults _currentPrimPath for the
-        # blueprint graphs, so stand one in.
-        from UsdNoodles.nodeGraphBlueprint import NodeGraphBlueprint
-
-        view.nodeGraph = NodeGraphBlueprint()
-        view.nodeGraph.setStage(self.stage)
-
-        added = GraphView._adoptPrimsNewToScope(
-            view, {"/Keeper/Child", "/Elsewhere"})
-
-        self.assertEqual(added, ["/Keeper/Child"])
 
     def test_removed_and_property_paths_are_ignored(self) -> None:
         view = _make_view(self.stage, ["/Keeper"])
@@ -247,7 +230,7 @@ class NodeIdPrimPathTest(unittest.TestCase):
     def test_a_plain_node_id_is_already_a_prim_path(self):
         self.assertEqual(self._primPath("/World/Cube"), "/World/Cube")
 
-    def test_a_synthesized_io_node_keeps_only_the_blueprint_path(self):
+    def test_a_synthesized_node_id_keeps_only_the_prim_path(self):
         self.assertEqual(
             self._primPath("/World/Bp#input:drive:x"), "/World/Bp"
         )

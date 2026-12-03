@@ -27,31 +27,31 @@ except ImportError:
 
 
 def _load_3node_fixture(harness):
-    """Load the 3-node fixture (NodeA -> NodeB -> NodeC) and return the BP path."""
-    from pxr import Usd
+    """Load the 3-node fixture (NodeA -> NodeB -> NodeC) and return the stage.
+
+    The fixture is opened as an anonymous copy so edits made by one test
+    never leak into the next through the shared layer registry.
+    """
+    from pxr import Sdf, Usd
 
     fixture_path = Path(__file__).parent / "fixtures" / "headless_test_3nodes.usda"
-    stage = Usd.Stage.Open(str(fixture_path))
-    harness.load_blueprint(stage, "/TestBP")
+    stage = Usd.Stage.Open(Sdf.Layer.OpenAsAnonymous(str(fixture_path)))
+    harness.load_stage_with_nodes(stage, "/TestGraph")
     return stage
 
 
 _SUBLAYER_ROOT_USDA = """#usda 1.0
 
-def Blueprint "TestBP"
+def Scope "TestGraph"
 {
-    def ExecNode "NodeA"
+    def Xform "NodeA"
     {
-        uniform token info:implementationSource = "id"
-        token id = "TestNodeA"
         float2 ui:nodegraph:node:pos = (0.1, 0.1)
         token outputs:result = "Float_t"
     }
 
-    def ExecNode "NodeB"
+    def Xform "NodeB"
     {
-        uniform token info:implementationSource = "id"
-        token id = "TestNodeB"
         float2 ui:nodegraph:node:pos = (0.3, 0.1)
         float inputs:x = 0
         token outputs:result = "Float_t"
@@ -62,11 +62,11 @@ def Blueprint "TestBP"
 
 _SUBLAYER_OVERLAY_USDA = """#usda 1.0
 
-over "TestBP"
+over "TestGraph"
 {
     over "NodeB"
     {
-        prepend token inputs:x.connect = </TestBP/NodeA.outputs:result>
+        prepend token inputs:x.connect = </TestGraph/NodeA.outputs:result>
     }
 }
 """
@@ -96,10 +96,10 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
     """Deleting a node must remove the USD connections that referenced it."""
 
     def _node_id(self, name):
-        return f"/TestBP/{name}"
+        return f"/TestGraph/{name}"
 
     def test_delete_middle_node_clears_dangling_link(self):
-        """Deleting NodeB should leave no link referencing /TestBP/NodeB."""
+        """Deleting NodeB should leave no link referencing /TestGraph/NodeB."""
         stage = _load_3node_fixture(self.harness)
         gv = self.harness.graph_view
 
@@ -122,7 +122,7 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
                 f"{link.targetNodeId}.{link.targetPort}",
             )
 
-        node_c = stage.GetPrimAtPath("/TestBP/NodeC")
+        node_c = stage.GetPrimAtPath("/TestGraph/NodeC")
         self.assertTrue(node_c, "NodeC prim must exist in fixture")
         x_attr = node_c.GetAttribute("inputs:x")
         self.assertTrue(
@@ -132,7 +132,7 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
         for conn in x_attr.GetConnections():
             self.assertNotEqual(
                 conn.GetPrimPath().pathString,
-                "/TestBP/NodeB",
+                "/TestGraph/NodeB",
                 "NodeC.inputs:x still has a USD connection to deleted NodeB",
             )
 
@@ -183,17 +183,17 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
         from pxr import Sdf
 
         stage, root, overlay = _build_sublayer_stage()
-        self.harness.load_blueprint(stage, "/TestBP")
+        self.harness.load_stage_with_nodes(stage, "/TestGraph")
         gv = self.harness.graph_view
 
-        node_a = gv.nodes["/TestBP/NodeA"]
-        node_b = gv.nodes["/TestBP/NodeB"]
+        node_a = gv.nodes["/TestGraph/NodeA"]
+        node_b = gv.nodes["/TestGraph/NodeB"]
         a_prim = node_a.getUsdPrim()
         b_prim = node_b.getUsdPrim()
 
-        expected_conn = Sdf.Path("/TestBP/NodeA.outputs:result")
+        expected_conn = Sdf.Path("/TestGraph/NodeA.outputs:result")
 
-        overlay_spec_before = overlay.GetAttributeAtPath("/TestBP/NodeB.inputs:x")
+        overlay_spec_before = overlay.GetAttributeAtPath("/TestGraph/NodeB.inputs:x")
         self.assertIsNotNone(
             overlay_spec_before,
             "fixture invariant: overlay must author NodeB.inputs:x",
@@ -221,13 +221,13 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
         )
 
         self.helper.clear_selection()
-        self.helper.select_node("/TestBP/NodeB")
+        self.helper.select_node("/TestGraph/NodeB")
         gv.deleteSelectedNodes()
 
-        self.assertNotIn("/TestBP/NodeB", gv.nodes)
+        self.assertNotIn("/TestGraph/NodeB", gv.nodes)
 
         def _overlay_authors_connection():
-            spec = overlay.GetAttributeAtPath("/TestBP/NodeB.inputs:x")
+            spec = overlay.GetAttributeAtPath("/TestGraph/NodeB.inputs:x")
             if not spec:
                 return False
             items = (
@@ -242,7 +242,7 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
             _overlay_authors_connection(),
             "After delete, overlay must no longer author the connection",
         )
-        root_spec = root.GetAttributeAtPath("/TestBP/NodeB.inputs:x")
+        root_spec = root.GetAttributeAtPath("/TestGraph/NodeB.inputs:x")
         if root_spec:
             root_conns = (
                 list(root_spec.connectionPathList.explicitItems)
@@ -257,14 +257,14 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
             )
 
         self.helper.undo()
-        self.assertIn("/TestBP/NodeB", gv.nodes)
+        self.assertIn("/TestGraph/NodeB", gv.nodes)
         self.assertTrue(
             _overlay_authors_connection(),
             "Undo must restore the connection on the overlay layer",
         )
 
         self.helper.redo()
-        self.assertNotIn("/TestBP/NodeB", gv.nodes)
+        self.assertNotIn("/TestGraph/NodeB", gv.nodes)
         self.assertFalse(
             _overlay_authors_connection(),
             "Redo must again remove the connection from the overlay layer",
@@ -302,11 +302,11 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
             self.assertNotEqual(link.sourceNodeId, node_b_id)
             self.assertNotEqual(link.targetNodeId, node_b_id)
 
-        node_c = stage.GetPrimAtPath("/TestBP/NodeC")
+        node_c = stage.GetPrimAtPath("/TestGraph/NodeC")
         x_attr = node_c.GetAttribute("inputs:x")
         for conn in x_attr.GetConnections():
             self.assertNotEqual(
                 conn.GetPrimPath().pathString,
-                "/TestBP/NodeB",
+                "/TestGraph/NodeB",
                 "Redo failed to remove NodeC.inputs:x -> NodeB connection",
             )

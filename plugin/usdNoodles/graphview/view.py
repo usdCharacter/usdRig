@@ -90,10 +90,8 @@ def __init__(view, parent=None, settingsObject=None):
     view.panY = 0.0
     view.lastMousePos = view._widgetPoint()
     view.nodeGraph = NodeGraph()
-    view._startupSamplePending = True
 
     subscribe_edit_target_warning(view._showWarningPopup)
-    view._currentPrimPath = None
     view.drawLinks = True
     view.drawNodes = True
     view.drawText = True
@@ -527,10 +525,6 @@ def _viewportAnchor(view):
     )
 
 
-def currentPrimPath(view):
-    return view._currentPrimPath
-
-
 def _printProfilingStatsIfNeeded(view):
     """Print profiling stats every N frames when profiling is enabled."""
     if view._profiler.enabled:
@@ -705,7 +699,6 @@ def _makeCommandRegistry(view):
         (_intents.ClearSelection, "_clearSelectionAndSync"),
         (_intents.FinishNodeDrag, "_finalizeNodeDrag"),
         (_intents.AutoLayout, "_autoLayoutNodes"),
-        (_intents.OpenContainer, "_openSelectedContainer"),
         (_intents.SaveStage, "_saveStage"),
         (_intents.Undo, "_performUndo"),
         (_intents.Redo, "_performRedo"),
@@ -771,7 +764,6 @@ class GraphView(GraphWidgetBase):
     links = property(links)
     groupStickers = property(groupStickers)
     linksChanged = property(_getLinksChanged, _setLinksChanged)
-    currentPrimPath = property(currentPrimPath)
     _disposeView = _disposeView
     __init__ = __init__
     setUsdviewApi = setUsdviewApi

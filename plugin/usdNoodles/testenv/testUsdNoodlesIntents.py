@@ -60,7 +60,6 @@ class TestCommandRegistry(unittest.TestCase):
             (intents.Navigate("forward"), "navigateForward"),
             (intents.FinishNodeDrag(), "_finalizeNodeDrag"),
             (intents.AutoLayout(), "_autoLayoutNodes"),
-            (intents.OpenContainer(), "_openSelectedContainer"),
             (intents.SaveStage(), "_saveStage"),
             (intents.Undo(), "_performUndo"),
             (intents.Redo(), "_performRedo"),

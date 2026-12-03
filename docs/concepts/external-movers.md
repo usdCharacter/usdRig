@@ -267,6 +267,15 @@ class MyMover "MyMover" (
 `nodeGraphIcon` is a path relative to that plugin's resources directory. The
 RigExec schema declares its own node types' icons the same way.
 
+The node graph reads three more keys from the same entry, and none of them
+names a particular schema. `bool nodeGraphNode = 1` makes the type's prims
+graph nodes wherever they sit on the stage, not only as root children, and
+brings the prims their relationships target into the graph with them.
+`bool nodeGraphGroup = 1` makes selecting a prim of the type select its node
+children and their targets. `bool nodeGraphCreatable = 0` keeps the type out
+of the graph's create menu. A subtype inherits its base's keys. The RigExec
+touch region types use all three.
+
 ## Build an op plugin
 
 The sources define the op library's entry with

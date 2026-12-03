@@ -60,7 +60,7 @@ def _mock_prim_with_docs(attrs_docs):
     prim.GetAttribute.side_effect = get_attribute
     prim.GetPath.return_value = "/Root/TestNode"
     prim.GetName.return_value = "TestNode"
-    prim.GetTypeName.return_value = "ExecNode"
+    prim.GetTypeName.return_value = "TestNodeType"
     prim.IsValid.return_value = True
     prim.GetAttributes.return_value = []
     return prim

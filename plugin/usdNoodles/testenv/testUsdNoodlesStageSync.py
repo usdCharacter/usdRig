@@ -54,13 +54,6 @@ if _has_usd:
 else:
     _has_stage_sync = False
 
-try:
-    from UsdNoodles.nodeGraphBlueprint import NodeGraphBlueprint
-
-    _has_blueprint = True
-except ImportError:  # pragma: no cover - native module not built
-    _has_blueprint = False
-
 # The Qt bridge is the only optional piece here; the editor module that uses
 # it is product code, so its import is not guarded -- a broken staged package
 # fails the run instead of quietly skipping the dock coverage.
@@ -125,7 +118,7 @@ def _node_for(stage, path):
 
 
 def _synthetic_node(nodeId):
-    """A Blueprint / Container I/O node: synthesized, never prim-backed."""
+    """A synthesized ('#') node: never prim-backed."""
     return SimpleNamespace(
         id=nodeId,
         name=nodeId.split("#", 1)[1] if "#" in nodeId else nodeId,
@@ -135,7 +128,7 @@ def _synthetic_node(nodeId):
         _position=(0.0, 0.0),
         _title_collapsed=False,
         titleCollapsed=False,
-        _cachedType="Blueprint",
+        _cachedType="Synthesized",
         getUsdPrim=lambda: None,
         invalidateCache=MagicMock(),
         invalidate_value_row=MagicMock(),
@@ -194,7 +187,7 @@ class _StubView:
     guessed at it would pass while the shipped rule was wrong.
     """
 
-    def __init__(self, stage, paths=(), scope="/"):
+    def __init__(self, stage, paths=()):
         self.nodeGraph = _StubGraph(stage)
         for path in paths:
             self.nodeGraph.nodes[path] = _node_for(stage, path)
@@ -202,7 +195,6 @@ class _StubView:
         self._selectedNodes = set()
         self._marqueeBaseSelectedNodes = set()
         self._marqueePrevSelectedNodes = set()
-        self._currentPrimPath = None if scope == "/" else scope
         self._syncingSelection = False
         self._cachedShowAttributeValues = False
         self.linksChanged = False
@@ -247,13 +239,13 @@ class _ClosedHostReads(_StubView):
     """A view whose host surface refuses reads once the editor is closed.
 
     usdview's dataModel keeps ``signalStageReplaced`` connected, and a closed
-    Qt widget is not a destroyed one, so the slot can fire while the api, the
-    graph and the current prim path are going away. Asking for any of them
+    Qt widget is not a destroyed one, so the slot can fire while the api and
+    the graph are going away. Asking for any of them
     then fails, which is what the teardown race looks like from the inside --
     the effect assertions alone only catch the damage a successful read does.
     """
 
-    _HOST_READS = frozenset(("_usdviewApi", "nodeGraph", "_currentPrimPath"))
+    _HOST_READS = frozenset(("_usdviewApi", "nodeGraph"))
 
     def __init__(self, *args, **kwargs):
         object.__setattr__(self, "_hostClosed", False)
@@ -364,23 +356,6 @@ class GraphScopeParentPathTest(unittest.TestCase):
         view = _StubView(stage)
         self.assertEqual(stage_adapter.graphScopeParentPath(view), "/")
 
-    @unittest.skipUnless(_has_blueprint, "nodeGraphBlueprint not importable")
-    def test_a_blueprint_graph_scopes_to_its_own_prim(self):
-        stage = Usd.Stage.CreateInMemory()
-        view = _StubView(stage)
-        view.nodeGraph = NodeGraphBlueprint()
-        view.nodeGraph.setStage(stage)
-        view._currentPrimPath = Sdf.Path("/Keeper")
-        self.assertEqual(stage_adapter.graphScopeParentPath(view), "/Keeper")
-
-    @unittest.skipUnless(_has_blueprint, "nodeGraphBlueprint not importable")
-    def test_a_scope_without_a_prim_reconciles_nothing(self):
-        stage = Usd.Stage.CreateInMemory()
-        view = _StubView(stage)
-        view.nodeGraph = NodeGraphBlueprint()
-        view._currentPrimPath = None
-        self.assertIsNone(stage_adapter.graphScopeParentPath(view))
-
 
 @unittest.skipUnless(_has_stage_sync, "stage_sync module not available")
 class ValidateNodesAgainstStageTest(unittest.TestCase):
@@ -430,7 +405,7 @@ class ValidateNodesAgainstStageTest(unittest.TestCase):
         self.assertEqual(sorted(view.nodes), ["/Alpha", "/Keeper"])
 
     def test_synthesized_io_nodes_are_never_dropped(self) -> None:
-        """Blueprint I/O nodes carry '#' and have no prim to validate."""
+        """A '#' id is synthesized and has no prim to validate."""
         view = _StubView(self.stage, ["/Alpha"])
         view.nodes["/Bp#input"] = _synthetic_node("/Bp#input")
 
@@ -474,20 +449,6 @@ class AdoptPrimsNewToScopeTest(unittest.TestCase):
         view = _StubView(self.stage, ["/Keeper"])
 
         self.assertEqual(stage_adapter.adoptPrimsNewToScope(view, {"/Hidden"}), [])
-
-    @unittest.skipUnless(_has_blueprint, "nodeGraphBlueprint not importable")
-    def test_container_scope_adopts_only_its_own_children(self) -> None:
-        UsdGeom.Sphere.Define(self.stage, "/Keeper/Child")
-        UsdGeom.Sphere.Define(self.stage, "/Elsewhere")
-        view = _StubView(self.stage, [], scope="/Keeper")
-        view.nodeGraph = NodeGraphBlueprint()
-        view.nodeGraph.setStage(self.stage)
-
-        added = stage_adapter.adoptPrimsNewToScope(
-            view, {"/Keeper/Child", "/Elsewhere"}
-        )
-
-        self.assertEqual(added, ["/Keeper/Child"])
 
     def test_a_pseudo_root_resync_reconciles_scope_membership(self):
         """"/" names no child: membership is reconciled against the
@@ -854,141 +815,22 @@ class ApplyUsdChangesTest(unittest.TestCase):
 
 @unittest.skipUnless(_has_stage_sync, "stage_sync module not available")
 class ScopeMoveTest(unittest.TestCase):
-    """A namespace move retargets the scope, its pins and displayed nodes.
+    """A namespace move rebuilds the displayed nodes it touches.
 
-    The blueprint/container scope is the prim the graph was opened on:
-    when it -- or one of its ancestors -- moves, reconciliation follows
-    the live scope before adopting children, and the synthetic I/O nodes
-    are generated from the destination loader inputs -- stale view-only
-    pins are dropped. Displayed ids at or under a classified source are
-    rebuilt fresh from their live destinations; a prim the canvas never
-    showed is never admitted, and a delete plus an unrelated create
-    never retargets.
+    Displayed ids at or under a classified source are rebuilt fresh from
+    their live destinations; a prim the canvas never showed is never
+    admitted.
     """
 
     def setUp(self) -> None:
         self.stage = Usd.Stage.CreateInMemory()
-        for path in ("/World", "/World/Bp", "/World/Bp/A", "/Other"):
+        for path in ("/World", "/Other"):
             UsdGeom.Sphere.Define(self.stage, path)
-
-    def _scopedView(self, paths, scope="/World/Bp"):
-        view = _StubView(self.stage, paths, scope=scope)
-        nodes = view.nodeGraph.nodes
-        view.nodeGraph = NodeGraphBlueprint()
-        view.nodeGraph.setStage(self.stage)
-        view.nodeGraph.nodes.update(nodes)
-        return view
 
     def _move(self, old, new):
         edit = Sdf.BatchNamespaceEdit()
         edit.Add(old, new)
         self.assertTrue(self.stage.GetEditTarget().GetLayer().Apply(edit))
-
-    @unittest.skipUnless(_has_blueprint, "nodeGraphBlueprint not importable")
-    def test_a_moved_scope_is_retargeted_before_child_adoption(self) -> None:
-        view = self._scopedView(["/World/Bp/A"])
-        oldNode = view.nodes["/World/Bp/A"]
-        self._move("/World/Bp", "/World/Bp2")
-        before = _layer_text(self.stage)
-
-        stage_adapter.applyUsdChanges(
-            view,
-            {"/World/Bp", "/World/Bp2"},
-            set(),
-            movedPaths={"/World/Bp": "/World/Bp2"},
-        )
-
-        self.assertEqual(str(view._currentPrimPath), "/World/Bp2")
-        self.assertEqual(_layer_text(self.stage), before)
-        self.assertNotIn("/World/Bp/A", view.nodes)
-        self.assertIsNot(view.nodes["/World/Bp2/A"], oldNode)
-        # A child created afterwards appears under the new scope.
-        UsdGeom.Sphere.Define(self.stage, "/World/Bp2/B")
-        stage_adapter.applyUsdChanges(view, {"/World/Bp2/B"}, set())
-        self.assertIn("/World/Bp2/B", view.nodes)
-
-    @unittest.skipUnless(_has_blueprint, "nodeGraphBlueprint not importable")
-    def test_scope_pins_exist_only_at_the_new_path(self) -> None:
-        self.stage.GetPrimAtPath("/World/Bp").CreateAttribute(
-            "input:x", Sdf.ValueTypeNames.Float
-        ).Set(1.0)
-        view = self._scopedView([])
-        pin = _synthetic_node("/World/Bp#input:x")
-        view.nodes[pin.id] = pin
-        view.nodes["/World/Bp#input:stale"] = _synthetic_node(
-            "/World/Bp#input:stale"
-        )
-        keep = _synthetic_node("/Other#input:y")
-        view.nodes[keep.id] = keep
-        self._move("/World/Bp", "/World/Bp2")
-
-        stage_adapter.applyUsdChanges(
-            view,
-            {"/World/Bp", "/World/Bp2"},
-            set(),
-            movedPaths={"/World/Bp": "/World/Bp2"},
-        )
-
-        self.assertNotIn("/World/Bp#input:x", view.nodes)
-        self.assertNotIn("/World/Bp#input:stale", view.nodes)
-        self.assertNotIn("/World/Bp2#input:stale", view.nodes)
-        rebuilt = view.nodes["/World/Bp2#input:x"]
-        self.assertIsNot(rebuilt, pin)
-        self.assertEqual(rebuilt.name, "x")
-        self.assertEqual(rebuilt.outputPins, ["x"])
-        self.assertIs(view.nodes["/Other#input:y"], keep)
-
-    @unittest.skipUnless(_has_blueprint, "nodeGraphBlueprint not importable")
-    def test_an_ancestor_move_retargets_the_scope(self) -> None:
-        self.stage.GetPrimAtPath("/World/Bp").CreateAttribute(
-            "input:x", Sdf.ValueTypeNames.Float
-        ).Set(1.0)
-        UsdGeom.Sphere.Define(self.stage, "/World/Bp/Sibling")
-        view = self._scopedView(["/World/Bp/A"])
-        oldNode = view.nodes["/World/Bp/A"]
-        pin = _synthetic_node("/World/Bp#input:x")
-        view.nodes[pin.id] = pin
-        view.nodes["/World/Bp#input:stale"] = _synthetic_node(
-            "/World/Bp#input:stale"
-        )
-        self._move("/World", "/Elsewhere")
-
-        stage_adapter.applyUsdChanges(
-            view,
-            {"/World", "/Elsewhere"},
-            set(),
-            movedPaths={"/World": "/Elsewhere"},
-        )
-
-        self.assertEqual(
-            str(view._currentPrimPath), "/Elsewhere/Bp"
-        )
-        self.assertNotIn("/World/Bp#input:x", view.nodes)
-        self.assertNotIn("/Elsewhere/Bp#input:stale", view.nodes)
-        rebuilt = view.nodes["/Elsewhere/Bp#input:x"]
-        self.assertIsNot(rebuilt, pin)
-        self.assertEqual(rebuilt.name, "x")
-        self.assertEqual(rebuilt.outputPins, ["x"])
-        self.assertNotIn("/World/Bp/A", view.nodes)
-        self.assertIsNot(view.nodes["/Elsewhere/Bp/A"], oldNode)
-        self.assertNotIn("/Elsewhere/Bp/Sibling", view.nodes)
-
-    @unittest.skipUnless(_has_blueprint, "nodeGraphBlueprint not importable")
-    def test_a_delete_plus_create_never_retargets_the_scope(self) -> None:
-        """Without a USD-classified pair, two resyncs are just a delete
-        and an unrelated create: the scope and its pins stay put."""
-        view = self._scopedView([])
-        pin = _synthetic_node("/World/Bp#input:x")
-        view.nodes[pin.id] = pin
-        self.stage.RemovePrim("/World/Bp")
-        UsdGeom.Sphere.Define(self.stage, "/World/Bp2")
-
-        stage_adapter.applyUsdChanges(
-            view, {"/World/Bp", "/World/Bp2"}, set(), movedPaths={}
-        )
-
-        self.assertEqual(str(view._currentPrimPath), "/World/Bp")
-        self.assertIs(view.nodes["/World/Bp#input:x"], pin)
 
     def test_a_displayed_move_source_outside_scope_is_rebuilt_fresh(
         self,
@@ -1050,7 +892,7 @@ class ReplaceStalenessTest(unittest.TestCase):
 
         sync.replace(stageA, "stage", None, "frame-A")
         hooks.stage_context = snapshotB = stage_sync.StageContext(idsB)
-        sync.replace(stageB, "blueprint", "/Beta", "frame-B")
+        sync.replace(stageB, "stage", None, "frame-B")
         sync.replace(None, "stage", None, "frame-None")
 
         finishA, finishB, finishNone = hooks.queued
@@ -1058,7 +900,7 @@ class ReplaceStalenessTest(unittest.TestCase):
         beginB = stage_sync.BeginReload(2, "frame-B")
         beginNone = stage_sync.BeginReload(3, "frame-None")
         loadA = stage_sync.Load(1, stageA, "stage", None)
-        loadB = stage_sync.Load(2, stageB, "blueprint", "/Beta")
+        loadB = stage_sync.Load(2, stageB, "stage", None)
         clear = stage_sync.ClearHistory(3)
         self.assertEqual(hooks.events, [
             ("listen", hooks.receiver),
@@ -1159,11 +1001,11 @@ class LoadFailureTest(unittest.TestCase):
 
         hooks.events.clear()
         hooks.load_error = None
-        hooks.sync.replace(stageB, "container", "/Box", "frame-B")
+        hooks.sync.replace(stageB, "stage", None, "frame-B")
         _, finishB = hooks.queued
         finishB()
         begin = stage_sync.BeginReload(2, "frame-B")
-        load = stage_sync.Load(2, stageB, "container", "/Box")
+        load = stage_sync.Load(2, stageB, "stage", None)
         finish = stage_sync.FinishReload(2)
         self.assertEqual(hooks.events, [
             ("read", hooks.stage_context), ("unregister",),
@@ -1179,8 +1021,6 @@ class ReloadModeTest(unittest.TestCase):
     def test_each_mode_emits_a_successful_load_and_finish(self) -> None:
         for mode, prim_path in (
             ("stage", None),
-            ("blueprint", "/Bp"),
-            ("container", "/Box"),
         ):
             with self.subTest(mode=mode):
                 stage, frame = object(), object()
@@ -1429,7 +1269,7 @@ class ReplaceAfterCloseTest(unittest.TestCase):
         closed_epoch = hooks.sync.epoch()
         events = hooks.events[:]
 
-        hooks.sync.replace(object(), "blueprint", "/Bp", "late-frame")
+        hooks.sync.replace(object(), "stage", None, "late-frame")
 
         self.assertEqual(hooks.events, events)
         self.assertEqual(hooks.sync.epoch(), closed_epoch)
@@ -1470,8 +1310,6 @@ class ProductionAdapterTest(unittest.TestCase):
     def test_load_effect_brackets_the_selected_loader_even_on_failure(self) -> None:
         for mode, loader, args in (
             ("stage", "_populateStage", ()),
-            ("blueprint", "_populateBlueprint", ("/Bp",)),
-            ("container", "_populateContainer", ("/Box",)),
         ):
             for fail in (False, True):
                 with self.subTest(mode=mode, fail=fail):
@@ -1780,7 +1618,7 @@ class DeltaRecordsTest(unittest.TestCase):
     def test_every_record_is_frozen_slotted_and_stamped(self) -> None:
         records = [
             stage_sync.BeginReload(7, "frame"),
-            stage_sync.Load(7, object(), "blueprint", "/Bp"),
+            stage_sync.Load(7, object(), "stage", None),
             stage_sync.ClearHistory(7),
             stage_sync.Remove(7, ("/A",)),
             stage_sync.Adopt(7, ("/B",)),

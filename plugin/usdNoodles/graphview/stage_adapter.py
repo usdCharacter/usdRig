@@ -15,14 +15,11 @@ from pxr import Gf, Sdf, Tf, Usd
 
 from UsdNoodles.nodeGraph import NodeGraph, unsubscribe_edit_target_warning
 
-from ..nodeGraphBlueprint import NodeGraphBlueprint
 from ..pinUtils import is_hidden_namespace_pin, is_relationship_pin, split_direction_hint
 from ..usdNoticeHandler import UsdNoticeHandler
 from .legacy import legacy_symbol
 from . import model, selection
 from .stage_sync import (
-    MODE_BLUEPRINT,
-    MODE_CONTAINER,
     MODE_STAGE,
     BeginReload,
     ClearHistory,
@@ -39,17 +36,10 @@ from .stage_sync import (
 def graphScopeParentPath(view):
     """The prim whose children this graph shows.
 
-    NodeGraphStage walks the pseudo-root's children; the blueprint and
-    container graphs walk the children of the prim they were opened on.
-    Reconciling against the stage has to use the same rule the loaders
-    use, or a resync deep in the hierarchy would add a node this view was
-    never meant to show.
+    NodeGraphStage walks the pseudo-root's children, so reconciliation
+    measures against the root too: a resync deep in the hierarchy must
+    not add a node this view was never meant to show.
     """
-    from ..nodeGraphBlueprint import NodeGraphBlueprint
-    from ..nodeGraphBpContainer import NodeGraphBpContainer
-
-    if isinstance(view.nodeGraph, (NodeGraphBlueprint, NodeGraphBpContainer)):
-        return str(view._currentPrimPath) if view._currentPrimPath else None
     return "/"
 
 
@@ -97,7 +87,7 @@ def validateNodesAgainstStage(view):
     """
     stale = []
     for nodeId, node in list(view.nodes.items()):
-        # Blueprint I/O nodes are synthesized, not backed by a prim.
+        # A '#' id is synthesized, not backed by a prim.
         if "#" in nodeId:
             continue
         try:
@@ -237,229 +227,6 @@ def _movedDestinationForPath(pathStr, movedPaths):
         return None
 
 
-def retargetMovedScope(view, movedPaths):
-    """Follow the blueprint/container scope across a namespace move.
-
-    The blueprint and container graphs scope themselves to the prim they
-    were opened on (see ``graphScopeParentPath``). When that prim -- or
-    one of its ancestors -- moves, the scope has to move with it or
-    reconciliation starts measuring against a path that no longer
-    resolves: new children never appear and the graph disagrees with
-    what a reload would produce. Runs before child adoption, which
-    measures against the scope.
-
-    Only USD-classified pairs are followed; a delete plus an unrelated
-    create never retargets the scope.
-
-    Returns:
-        tuple[str, str] | None: the ``(oldScope, newScope)`` the view
-        moved across, or None when the scope did not move.
-    """
-    if not movedPaths:
-        return None
-    current = getattr(view, "_currentPrimPath", None)
-    if current is None:
-        return None
-    currentStr = str(current)
-    newScope = _movedDestinationForPath(currentStr, movedPaths)
-    if newScope is None or newScope == currentStr:
-        return None
-    view._currentPrimPath = Sdf.Path(newScope)
-    return (currentStr, newScope)
-
-
-def rebuiltScopePins(view, oldScope, newScope):
-    """Fresh I/O models for a moved scope, generated from the destination.
-
-    Blueprint and container I/O nodes are synthesized, not prim-backed:
-    their ids borrow the scope path (``/Bp#input:x``) and their pins come
-    from the scope prim's attributes and its children's connection
-    metadata. A namespace move carries those to the new scope, so the
-    fresh models are exactly what the loader run against the moved stage
-    would emit -- the shared ``scope_endpoints`` derivation, under the
-    graph's own fieldname mode -- never a copy of the cached pin lists,
-    which may hold view-only pins the stage never authored.
-
-    Only display placement carries over, for pins the destination still
-    has under the same complete suffix: the setters below never author
-    USD.
-
-    Returns:
-        dict[str, tuple]: ``{oldId: (newId, freshModel)}``.
-    """
-    from UsdNoodles.core import FontMetrics
-
-    from ..models import NodeModel
-    from ..nodeGraphBlueprint import NodeGraphBlueprint
-    from ..nodeGraphBpContainer import NodeGraphBpContainer
-    from ..scopeEndpoints import (
-        accept_blueprint_child,
-        accept_container_child,
-        endpoint_origins,
-        endpoint_position,
-        scope_endpoints,
-    )
-
-    if isinstance(view.nodeGraph, NodeGraphBpContainer):
-        inputType, outputType = "ContainerInput", "ContainerOutput"
-        acceptChild = accept_container_child
-    elif isinstance(view.nodeGraph, NodeGraphBlueprint):
-        inputType, outputType = "BlueprintInput", "BlueprintOutput"
-        acceptChild = accept_blueprint_child
-    else:
-        return {}
-
-    stage = view.nodeGraph.getStage()
-    if stage is None:
-        return {}
-    try:
-        scopePrim = stage.GetPrimAtPath(newScope)
-    except Exception:
-        return {}
-    if not scopePrim or not scopePrim.IsValid():
-        return {}
-
-    newScopeStr = str(newScope)
-    oldScopeStr = str(oldScope)
-    try:
-        inputSpecs, outputSpecs = scope_endpoints(
-            scopePrim,
-            newScopeStr,
-            getattr(view.nodeGraph, "_useFieldnames", True),
-            acceptChild,
-        )
-    except Exception:
-        return {}
-
-    if not (inputSpecs or outputSpecs):
-        return {}
-
-    fontAtlas = getattr(view, "fontAtlas", None)
-    fontMetrics = fontAtlas if fontAtlas is not None else FontMetrics()
-    measure = (
-        view.textRenderer.calculateTextWidth
-        if fontAtlas is not None
-        else _measureScopeTextWithoutAtlas
-    )
-    sizeNode = view.nodeGraph._calculateNodeSize
-    factory = getattr(view, "_nodeFactory", None)
-
-    # Use destination child bounds, including children not on the canvas.
-    # These temporary models are never installed or used for adoption.
-    children = []
-    for child in scopePrim.GetChildren():
-        if not acceptChild(child):
-            continue
-        if factory is not None:
-            node = factory.create_node_from_prim(child, stage)
-            if node is None:
-                continue
-        else:
-            node = NodeModel(stage=stage, primPath=child.GetPath())
-        # Populate the lazy USD fields consumed by the native layout pass.
-        _ = (
-            node.position,
-            node.name,
-            node.type,
-            node.schemaTypeName,
-            node.inputPins,
-            node.outputPins,
-            node.inputPinTypes,
-            node.outputPinTypes,
-        )
-        sizeNode(node, measure, fontMetrics)
-        children.append(node)
-    inputX, outputX, startY = endpoint_origins(children)
-
-    rebuilt = {}
-    for isInput, specs, x in (
-        (True, inputSpecs, inputX),
-        (False, outputSpecs, outputX),
-    ):
-        for index, (suffix, displayName) in enumerate(specs):
-            newId = newScopeStr + suffix
-            oldId = oldScopeStr + suffix
-            node = NodeModel()
-            node.id = newId
-            node.name = displayName
-            if isInput:
-                node.type = inputType
-                node.outputPins = [displayName]
-            else:
-                node.type = outputType
-                node.inputPins = [displayName]
-            node.setDisplayPosition(endpoint_position(x, startY, index))
-            sizeNode(node, measure, fontMetrics)
-            old = view.nodes.get(oldId)
-            if old is not None:
-                position = getattr(old, "position", None)
-                if position is not None:
-                    try:
-                        node.setDisplayPosition(position)
-                    except Exception:
-                        pass
-                zOrder = getattr(old, "zOrder", None)
-                if zOrder is not None:
-                    try:
-                        node.zOrder = zOrder
-                    except Exception:
-                        pass
-            rebuilt[oldId] = (newId, node)
-    return rebuilt
-
-
-def _measureScopeTextWithoutAtlas(text, fontSize):
-    return len(text) * fontSize * 0.5
-
-
-def installScopePins(view, rebuilt, oldScope=None):
-    """Drop the stale synthetic ids and insert the prebuilt models.
-
-    Args:
-        rebuilt: ``{oldId: (newId, freshModel)}`` from ``rebuiltScopePins``.
-        oldScope: the scope the view moved away from. Any synthetic id
-            still hanging off it afterwards is a stale view-only pin the
-            destination loader did not emit, and is dropped.
-
-    Returns:
-        list[str]: the fresh synthetic node ids.
-    """
-    fresh = []
-    for oldId, (newId, node) in rebuilt.items():
-        if oldId in view.nodes:
-            _dropNodeId(view, oldId)
-        if newId in view.nodes:
-            continue
-        state = model.state_for_view(view)
-        if state is not None:
-            state.apply(model.GraphDelta(ops=(model.InsertNode(newId, node),)))
-        else:
-            view.nodes[newId] = node
-        fresh.append(newId)
-    if oldScope is not None:
-        try:
-            oldPrefix = Sdf.Path(oldScope)
-        except Exception:
-            oldPrefix = None
-        for nodeId in list(view.nodes):
-            if "#" not in nodeId:
-                continue
-            primHalf = _nodeIdPrimPath(nodeId)
-            stale = False
-            if oldPrefix is not None:
-                try:
-                    stale = Sdf.Path(primHalf).HasPrefix(oldPrefix)
-                except Exception:
-                    stale = False
-            else:
-                stale = _isPathRelated(primHalf, oldScope) and len(
-                    primHalf
-                ) >= len(oldScope)
-            if stale:
-                _dropNodeId(view, nodeId)
-    return fresh
-
-
 def capturedDisplayedMoves(view, movedPaths):
     """The displayed nodes a namespace move must rebuild, and their state.
 
@@ -472,8 +239,7 @@ def capturedDisplayedMoves(view, movedPaths):
 
     Only displayed ids resolve: a pair whose source was never displayed
     is an unrelated prim the graph must not admit, and no stage walk
-    enumerates undisplayed siblings. Synthetic ids hang off the scope
-    and are rebuilt by ``rebuiltScopePins`` instead.
+    enumerates undisplayed siblings. Synthetic ('#') ids are skipped.
 
     Returns:
         dict[str, tuple]: ``{sourceId: (destination, position, zOrder)}``.
@@ -682,9 +448,8 @@ def remapMovedNodes(view, movedPaths):
         for oldId, newId in remap.items():
             node = view.nodes[oldId]
             node.id = newId
-            # Synthesized Blueprint I/O nodes are not prim-backed: their id only
-            # borrows the blueprint's path, and their title is a pin name. Move
-            # the id and leave the rest of the model alone.
+            # A synthesized ('#') node is not prim-backed: move the id and
+            # leave the rest of the model alone.
             if "#" not in newId:
                 # Repoint the model at the prim's new home. The Usd.Prim
                 # captured at construction expired the moment the namespace edit
@@ -753,21 +518,6 @@ def remapMovedNodes(view, movedPaths):
     view._dragLinkResolvedTarget = _remapIdInTuple(view._dragLinkResolvedTarget)
     view._reconnectOldSourceNodeId = _remapId(view._reconnectOldSourceNodeId)
     view._reconnectOldTargetNodeId = _remapId(view._reconnectOldTargetNodeId)
-
-    # The blueprint / container graphs scope themselves to the prim they were
-    # opened on (see graphScopeParentPath). If that prim moved, the scope has
-    # to move with it or reconciliation starts measuring against a path that
-    # no longer resolves and empties the graph.
-    if view._currentPrimPath is not None:
-        currentStr = str(view._currentPrimPath)
-        for oldPath, newPath in movedPaths.items():
-            if _isPathRelated(currentStr, oldPath) and len(currentStr) >= len(
-                oldPath
-            ):
-                view._currentPrimPath = Sdf.Path(
-                    newPath + currentStr[len(oldPath):]
-                )
-                break
 
     # Node ids are baked into the vertex, text and icon caches, so the old
     # id's geometry would linger while the new id drew nothing. Links are
@@ -919,13 +669,6 @@ def _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPath
         view._invalidateBackReferenceLinkDataCache()
 
     moved = movedPaths or {}
-    # A moving scope is retargeted -- and its synthetic pins generated
-    # from the destination loader inputs -- BEFORE the invalidation pass
-    # below: invalidating a prim-less node wipes the pin caches it cannot
-    # re-read from USD. The fresh models stay out of the graph until the
-    # pass is over (see installScopePins).
-    scopeMove = retargetMovedScope(view, moved if resyncedPaths else {})
-    freshPins = rebuiltScopePins(view, *scopeMove) if scopeMove else {}
 
     # Process resynced paths (structural changes - more expensive)
     for pathStr in resyncedPaths:
@@ -966,7 +709,6 @@ def _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPath
     # that are already nodes, so neither of them can notice that a prim was
     # deleted, deactivated or renamed out from under one.
     if resyncedPaths:
-        installScopePins(view, freshPins, scopeMove[0] if scopeMove else None)
         # Capture BEFORE validation drops the source ids: the adoption
         # below rebuilds them from their live destinations.
         displayMoves = capturedDisplayedMoves(view, moved)
@@ -1014,22 +756,7 @@ def _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPath
 
 
 def stageLoadMode(view):
-    """Which loader a reload of this view has to re-run.
-
-    The mode is the view's own history, not the stage's: a container graph and
-    a blueprint graph both scope themselves to a prim, and a plain graph does
-    not, so the choice follows the graph that is currently loaded -- read it
-    BEFORE any loader replaces it.
-    """
-    from ..nodeGraphBpContainer import NodeGraphBpContainer
-
-    if (
-        isinstance(view.nodeGraph, NodeGraphBpContainer)
-        and view._currentPrimPath
-    ):
-        return MODE_CONTAINER
-    if view._currentPrimPath is not None:
-        return MODE_BLUEPRINT
+    """Which loader a reload of this view has to re-run: the stage loader."""
     return MODE_STAGE
 
 
@@ -1044,7 +771,6 @@ def readNoticeContext(view):
 
 
 def prepareGraphSwitch(view):
-    view._startupSamplePending = False
     view._clearValueInteractionState()
     view._lastPrimTreeSelection = []
     view._lastSelectedNode = None
@@ -1092,8 +818,7 @@ def prepareGraphSwitch(view):
 
 
 def resetUnboundGraph(view):
-    """Drop graph, scope and history without touching USD or GL."""
-    view._currentPrimPath = None
+    """Drop graph and history without touching USD or GL."""
     view._undoHistory = None
     view._nodeGraph = NodeGraph()
     view._prepareGraphSwitch()
@@ -1124,12 +849,7 @@ def _beginReloadOnView(view, frame):
 def _loadOnView(view, delta):
     old_state = model.attached_state(view)
     old_graph = getattr(view, "nodeGraph", None)
-    if delta.mode == MODE_CONTAINER:
-        view._populateContainer(delta.stage, delta.prim_path)
-    elif delta.mode == MODE_BLUEPRINT:
-        view._populateBlueprint(delta.stage, delta.prim_path)
-    else:
-        view._populateStage(delta.stage)
+    view._populateStage(delta.stage)
     model.note_graph_replaced(view, old_state, old_graph)
 
 
@@ -1219,64 +939,7 @@ def _onStageReplaced(view):
         else Usd.TimeCode.Default()
     )
     stage = view._usdviewApi.stage if view._usdviewApi else None
-    sync.replace(
-        stage, stageLoadMode(view), view._currentPrimPath, frame
-    )
-
-
-def loadBlueprint(view, stage, primPath, useFieldnames=True):
-    view._stageSync.loadGraph(
-        stage,
-        (lambda: view._populateBlueprint(stage, primPath, useFieldnames))
-        if stage is not None
-        else view._resetUnboundGraph,
-        view._resetUnboundGraph,
-    )
-
-
-def populateBlueprint(view, stage, primPath, useFieldnames=True):
-    populateScopedGraph(view, NodeGraphBlueprint, stage, primPath, useFieldnames)
-
-
-def loadContainer(view, stage, primPath, useFieldnames=True):
-    view._stageSync.loadGraph(
-        stage,
-        (lambda: view._populateContainer(stage, primPath, useFieldnames))
-        if stage is not None
-        else view._resetUnboundGraph,
-        view._resetUnboundGraph,
-    )
-
-
-def populateContainer(view, stage, primPath, useFieldnames=True):
-    from ..nodeGraphBpContainer import NodeGraphBpContainer
-
-    populateScopedGraph(view, NodeGraphBpContainer, stage, primPath, useFieldnames)
-
-
-def populateScopedGraph(view, graphType, stage, primPath, useFieldnames):
-    # The model loaders own the scope check and raise on a missing scope;
-    # the switch must fail rather than bind a graph scoped to nothing.
-    epoch = view._stageSync.epoch()
-    graph = graphType()
-    graph.load(
-        stage,
-        primPath,
-        view.textRenderer.calculateTextWidth,
-        view.fontAtlas,
-        useFieldnames,
-        nodeFactory=view._nodeFactory,
-    )
-    if view._stageSync.isClosed() or view._stageSync.epoch() != epoch:
-        return
-    view._currentPrimPath = primPath
-    view._nodeGraph = graph
-    view._initUndoTracking(stage)
-    view._seedNodeZOrders()
-    view._gridPlaceNodes(list(view.nodes.values()))
-    view._resetRenderCachesAfterBulkMove()
-    if view.nodes:
-        view.frameAll()
+    sync.replace(stage, stageLoadMode(view), None, frame)
 
 
 def loadStage(view, stage):
@@ -1308,37 +971,10 @@ def populateStage(view, stage):
     graph.linksChanged = True
     if view._stageSync.isClosed() or view._stageSync.epoch() != epoch:
         return
-    view._currentPrimPath = None
     view._nodeGraph = graph
     view._initUndoTracking(stage)
     view._seedNodeZOrders()
     view._resetRenderCachesAfterBulkMove()
-
-
-def loadSampleGraph(view, jsonPath):
-    view._stageSync.loadGraph(
-        None, lambda: view._populateSampleGraph(jsonPath), view._resetUnboundGraph
-    )
-
-
-def populateSampleGraph(view, jsonPath):
-    from ..nodeGraphJson import NodeGraphJson
-
-    epoch = view._stageSync.epoch()
-    graph = NodeGraphJson()
-    graph.load(jsonPath, view.textRenderer.calculateTextWidth, view.fontAtlas)
-    stage = graph.getStage()
-    if stage is None:
-        raise RuntimeError(f"Could not load sample graph: {jsonPath}")
-    if view._stageSync.isClosed() or view._stageSync.epoch() != epoch:
-        return
-    # The layer editor reads the converted stage from nodeGraphReplaced.
-    view._currentPrimPath = None
-    view._nodeGraph = graph
-    view._initUndoTracking(stage)
-    view._resetRenderCachesAfterBulkMove()
-    if view.nodes:
-        view.frameScene()
 
 
 def _valueRowOnlyChange(node, propertyName):
@@ -1398,7 +1034,6 @@ def _reloadLinksFromUSD(view):
 
 def _reloadCurrentGraph(view):
     """Rebuild after undo/redo, preserving curated membership and placement."""
-    from ..nodeGraphBpContainer import NodeGraphBpContainer
     from ..nodeGraphStage import NodeGraphStage
 
     stage = view.nodeGraph.getStage()
@@ -1421,20 +1056,9 @@ def _reloadCurrentGraph(view):
     # Disable notice handler during reload to avoid recursive processing
     with view._stageSync.suppressed():
         epoch = view._stageSync.epoch()
-        graph = type(view.nodeGraph)() if isinstance(
-            view.nodeGraph, (NodeGraphStage, NodeGraphBlueprint, NodeGraphBpContainer)
-        ) else NodeGraphBlueprint()
-        if isinstance(graph, NodeGraphStage):
-            graph.setStage(stage)
-            graph.syncSelectionToPrimTree = True
-        else:
-            graph.load(
-                stage,
-                view._currentPrimPath,
-                view.textRenderer.calculateTextWidth,
-                view.fontAtlas,
-                nodeFactory=view._nodeFactory,
-            )
+        graph = NodeGraphStage()
+        graph.setStage(stage)
+        graph.syncSelectionToPrimTree = True
         if view._stageSync.isClosed() or view._stageSync.epoch() != epoch:
             return
         view._nodeGraph = graph

@@ -1,26 +1,27 @@
 @echo off
-rem Headless end-to-end test of TOUCHPOSE IN THE NODE GRAPH
+rem Headless end-to-end test of TOUCH REGIONS IN THE NODE GRAPH
 rem (tests\testUsdviewNoodlesTouch.py) on examples\biped\Biped_stack.usda --
-rem the combined stage: the layered rig plus the TouchPose regions, which
+rem the combined stage: the layered rig plus the touch regions, which
 rem is the only one where both halves of the graph exist at once. Over
 rem the regions layer alone there are regions and no controls to link to,
 rem and over the rig alone there are no regions.
 rem
 rem Why it exists: usdNoodles builds its graph from whatever prims a load
-rem path hands it, and TouchPose is invisible to the one the editor uses
-rem when usdview opens a stage: that loader reads the stage's ROOT
-rem CHILDREN, and the regions hang off /Biped/TouchPose. Nothing about
-rem that is visible from a unit test of the pieces.
+rem path hands it. The stage loader reads the stage's ROOT CHILDREN plus
+rem every prim whose schema declares nodeGraphNode in its plugInfo, and the
+rem regions hang off /Biped/Rig/TouchPose. Whether the shipped
+rem RigExecTouchRegion schema actually declares that is not visible from a
+rem unit test of the pieces.
 rem
-rem Asserts, on the stage usdview itself composed: the TouchPose group is
-rem found by property and not by path; every authored region becomes a
-rem node; every region's touchpose:control is drawn as a relationship
-rem link whose target is BOTH the prim the region names AND a node that
-rem is in the graph, so the noodle lands somewhere; the region nodes have
-rem authored positions, none at the origin and none overlapping; the
-rem 144-to-1,362-int face array costs a pin row and not a rendered value;
-rem the Scope schema's proxyPrim/purpose/visibility rows are gone; and
-rem selecting the group prim expands to the regions and their controls.
+rem Asserts, on the stage usdview itself composed: the RigExecTouchRegions
+rem groups are found by their schema and not by path; every authored region
+rem becomes a node; every region's rigExec:touch:control is drawn as a
+rem relationship link whose target is BOTH the prim the region names AND a
+rem node that is in the graph, so the noodle lands somewhere; the region
+rem nodes have authored positions, none at the origin and none overlapping;
+rem the 144-to-1,362-int face array costs a pin row and not a rendered
+rem value; the proxyPrim/purpose/visibility rows are gone; and selecting
+rem the group prim expands to the regions and their controls.
 rem Prints RIGEXEC_NOODLES_TOUCH_OK.
 rem
 rem Usage: run_testusdview_noodles_touch.bat [stage.usda] [rendererDisplayName]

@@ -1366,7 +1366,7 @@ def _createNodeFromHotbox(view, node_data, screen_pos):
 
     parent_path = view._resolveParentPath(stage)
     if not parent_path:
-        view._showPopupMessage("No Blueprint/Container found to add node to")
+        view._showPopupMessage("No parent prim to add the node under")
         return
 
     editor = _view_editor(view)
@@ -1389,28 +1389,18 @@ def _resolveParentPath(view, stage):
     """Resolve the parent path for node creation.
 
     The usdview selection wins: new prims are created under the prim
-    focused in the prim tree. With nothing selected, fall back to the
-    container the graph is currently displaying, then to the first
-    Blueprint on the stage, then to the root.
+    focused in the prim tree. With nothing selected, they go at the root.
     """
-    from ..primAuthoring import PrimAuthor
-
     selectedParent = view._resolveSelectedParentPrim()
     if selectedParent is not None:
         return selectedParent.GetPath()
-
-    parent_path = view._currentPrimPath if view._currentPrimPath else None
-    if not parent_path:
-        parent_path = PrimAuthor.get_current_container_path(
-            stage, view._usdviewApi.dataModel if view._usdviewApi else None
-        )
-    return parent_path
+    return Sdf.Path.absoluteRootPath
 
 
 def _beginRename(view, nodeId):
     """Open the inline editor on *nodeId*, seeded with its current name."""
-    # Blueprint I/O nodes are synthesized rather than backed by a prim, so
-    # there is no name to change.
+    # A synthesized ('#') node is not backed by a prim, so there is no
+    # name to change.
     if "#" in nodeId:
         view._showPopupMessage("This node is not backed by a prim")
         return

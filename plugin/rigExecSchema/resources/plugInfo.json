@@ -591,7 +591,9 @@
                         "bases": [
                             "UsdTyped"
                         ],
+                        "nodeGraphCreatable": false,
                         "nodeGraphIcon": "icons/touch_region.png",
+                        "nodeGraphNode": true,
                         "schemaIdentifier": "RigExecTouchRegion",
                         "schemaKind": "concreteTyped"
                     },
@@ -600,7 +602,10 @@
                         "bases": [
                             "UsdGeomScope"
                         ],
+                        "nodeGraphCreatable": false,
+                        "nodeGraphGroup": true,
                         "nodeGraphIcon": "icons/touch_regions.png",
+                        "nodeGraphNode": true,
                         "schemaIdentifier": "RigExecTouchRegions",
                         "schemaKind": "concreteTyped"
                     },

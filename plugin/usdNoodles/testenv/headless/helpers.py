@@ -13,7 +13,7 @@ creating nodes, moving them, connecting pins, and controlling
 undo/redo.
 """
 
-from pxr import Gf, Sdf
+from pxr import Gf
 
 
 class GraphTestHelper:
@@ -33,15 +33,14 @@ class GraphTestHelper:
     def add_node(self, stage, parent_path, node_type_id, position):
         """Create a node prim in the USD stage and register it in the GraphView.
 
-        Creates a ``def Container`` prim with the given ``node_type_id``
-        set as the ``token id`` attribute. ``ExecNode`` prims are
-        suppressed by the node factory and can never become nodes. To
-        create Shader prims, use ``PrimAuthor.create_node_prim`` directly.
+        Creates a plain ``def Xform`` prim; the generic USD prim library
+        turns any valid prim into a node. To create Shader prims, use
+        ``PrimAuthor.create_node_prim`` directly.
 
         Args:
             stage: Usd.Stage
-            parent_path: str path to parent Blueprint prim
-            node_type_id: str logical node type (set as ``token id``)
+            parent_path: str path to the parent prim
+            node_type_id: str logical node type; unused, kept for callers
             position: tuple or Gf.Vec2d (x, y) in display coordinates
 
         Returns:
@@ -50,17 +49,9 @@ class GraphTestHelper:
         from UsdNoodles.primAuthoring import PrimAuthor
 
         pos = Gf.Vec2d(position[0], position[1])
-        prim_path = PrimAuthor.create_node_prim(stage, parent_path, "Container", pos)
+        prim_path = PrimAuthor.create_node_prim(stage, parent_path, "Xform", pos)
         if prim_path is None:
             return None
-
-        # Set the node type ID on the prim
-        layer = stage.GetEditTarget().GetLayer()
-        prim_spec = layer.GetPrimAtPath(prim_path)
-        if prim_spec:
-            attr_spec = Sdf.AttributeSpec(prim_spec, "id", Sdf.ValueTypeNames.Token)
-            if attr_spec:
-                attr_spec.default = node_type_id
 
         prim = stage.GetPrimAtPath(prim_path)
         if not prim or not prim.IsValid():
@@ -96,7 +87,7 @@ class GraphTestHelper:
             # Write position to USD session layer
             if not hasattr(self.gv, "nodeGraph") or self.gv.nodeGraph is None:
                 raise RuntimeError(
-                    "GraphView has no loaded graph — call load_blueprint first"
+                    "GraphView has no loaded graph — call load_stage first"
                 )
             stage = self.gv.nodeGraph.getStage()
             prim = stage.GetPrimAtPath(node_id)

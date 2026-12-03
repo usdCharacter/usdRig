@@ -9,8 +9,6 @@
 """Undo ownership and replay across graph views, without a GL context."""
 
 import gc
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 import weakref
@@ -34,7 +32,6 @@ class _View:
     _cachedValueWriteMode = "default"
 
     _populateStage = GraphView._populateStage
-    _populateSampleGraph = GraphView._populateSampleGraph
 
     def __init__(self, stage):
         # This double isolates replay from widget reconciliation. Live notice
@@ -85,24 +82,6 @@ class _View:
 
 
 class UndoHistoryTest(unittest.TestCase):
-    def test_json_sample_binds_history_to_its_converted_stage(self):
-        view = _View(None)
-        view.textRenderer = SimpleNamespace(calculateTextWidth=lambda _text: 0)
-        view.fontAtlas = None
-        with TemporaryDirectory() as directory:
-            sample = Path(directory) / "empty.json"
-            sample.write_text('{"nodes": []}', encoding="utf-8")
-            GraphView._loadSampleGraph(view, str(sample))
-        stage = view.nodeGraph.getStage()
-        self.assertIsNotNone(stage)
-        self.assertIsNone(view._stageSync.boundStage())
-        self.assertIs(view._undoHistory, history_for_stage(stage))
-        stage.DefinePrim("/Value").CreateAttribute(
-            "amount", Sdf.ValueTypeNames.Double).Set(0)
-        view.edit(11)
-        GraphView._performUndo(view)
-        self.assertEqual(_value(stage), 0)
-
     def test_graph_without_a_stage_does_not_record_commands(self):
         view = _View(None)
         _push_undo_command("No stage", lambda _view: None, lambda _view: None,

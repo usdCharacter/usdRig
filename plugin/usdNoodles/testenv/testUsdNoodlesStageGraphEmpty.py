@@ -13,8 +13,7 @@ Opening Noodles on a stage graphs NO prims: the canvas is the user's --
 'A' puts prims on it and 'D' takes them off -- and a reload after undo
 preserves exactly that membership instead of re-running an opening scan.
 ``NodeGraphStage.load`` keeps its root-children scan as the explicit
-loader primitive (TouchPose discovery is tested against it directly);
-the view just no longer invokes it on open or reload.
+loader primitive; the view just no longer invokes it on open or reload.
 """
 
 import unittest
@@ -65,7 +64,6 @@ class _OpenStubView:
 
     def __init__(self, stage):
         self.nodeGraph = None
-        self._currentPrimPath = "sentinel, loadStage must clear this"
         self._nodeFactory = NodeFactory([UsdPrimLibrary()])
         self.textRenderer = MagicMock()
         self.textRenderer.calculateTextWidth = _measure
@@ -126,7 +124,6 @@ class OpenStageGraphsNothingTest(unittest.TestCase):
         self.assertIs(view.nodeGraph.getStage(), stage)
         self.assertTrue(view.nodeGraph.syncSelectionToPrimTree)
         self.assertTrue(view.nodeGraph.linksChanged)
-        self.assertIsNone(view._currentPrimPath)
         self.assertIs(view._stageSync.boundStage(), stage)
         view._initUndoTracking.assert_called_once_with(stage)
         view._seedNodeZOrders.assert_called_once_with()

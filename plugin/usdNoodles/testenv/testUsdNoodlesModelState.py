@@ -149,7 +149,6 @@ class _ModelView:
         self._dragLinkResolvedTarget = None
         self._reconnectOldSourceNodeId = None
         self._reconnectOldTargetNodeId = None
-        self._currentPrimPath = None
         self._syncingSelection = False
         self._nextZOrder = 0
         self.fontAtlas = None

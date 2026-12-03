@@ -84,53 +84,38 @@ class TestHeadlessScreenshot(NoodlesHeadlessTestCase):
 class TestHeadlessGraphLoading(NoodlesHeadlessTestCase):
     """Verify graph loading works in headless mode."""
 
-    def _find_asset_path(self, filename):
-        """Find a test asset file relative to the usd_noodles package."""
-        # Try the UsdNoodles assets path
-        try:
-            from UsdNoodles import graphView as gv_mod
+    def _fixture_path(self):
+        return Path(__file__).parent / "fixtures" / "headless_test_3nodes.usda"
 
-            assets_dir = Path(gv_mod.__file__).parent / "assets"
-            candidate = assets_dir / filename
-            if candidate.exists():
-                return str(candidate)
-        except (ImportError, AttributeError):
-            pass
+    def test_load_stage_prims(self):
+        """Graphing a stage's prims should populate nodes."""
+        from pxr import Usd
 
-        # Fallback: search relative to test directory
-        test_dir = Path(__file__).parent.parent
-        for subdir in ["src/usd_noodles/assets", "assets"]:
-            candidate = test_dir / subdir / filename
-            if candidate.exists():
-                return str(candidate)
+        stage = Usd.Stage.CreateInMemory()
+        stage.DefinePrim("/Single", "Xform")
 
-        return None
-
-    def test_load_json_graph(self):
-        """Loading a JSON graph should populate nodes."""
-        asset_path = self._find_asset_path("test_single_node.json")
-        if asset_path is None:
-            self.skipTest("test_single_node.json asset not found")
-
-        self.harness.load_json_graph(asset_path)
+        self.harness.load_stage_with_nodes(stage)
         self.assertGreater(
             len(self.harness.graph_view.nodes),
             0,
-            "No nodes loaded from JSON graph",
+            "No nodes graphed from the stage",
         )
 
-    def test_load_empty_blueprint(self):
-        """Loading an empty Blueprint should result in an empty graph."""
-        # setUp already loads an empty Blueprint
+    def test_load_empty_stage(self):
+        """Loading a stage should open an empty graph."""
+        # setUp already loads a plain stage with an empty parent prim
         self.assertEqual(self.helper.get_node_count(), 0)
 
     def test_image_not_all_black_with_graph(self):
         """Screenshot of a loaded graph should contain non-black pixels."""
-        asset_path = self._find_asset_path("body_graph.json")
-        if asset_path is None:
-            self.skipTest("body_graph.json asset not found")
+        from pxr import Usd
 
-        self.harness.load_json_graph(asset_path)
+        fixture_path = self._fixture_path()
+        if not fixture_path.exists():
+            self.skipTest("headless_test_3nodes.usda fixture not found")
+
+        stage = Usd.Stage.Open(str(fixture_path))
+        self.harness.load_stage_with_nodes(stage, "/TestGraph")
         image = self.harness.capture_screenshot()
         self.assertTrue(
             image_is_nonempty(image),
@@ -141,12 +126,12 @@ class TestHeadlessGraphLoading(NoodlesHeadlessTestCase):
         """Loading the 3-node USDA fixture should produce 3 nodes."""
         from pxr import Usd
 
-        fixture_path = Path(__file__).parent / "fixtures" / "headless_test_3nodes.usda"
+        fixture_path = self._fixture_path()
         if not fixture_path.exists():
             self.skipTest("headless_test_3nodes.usda fixture not found")
 
         stage = Usd.Stage.Open(str(fixture_path))
-        self.harness.load_blueprint(stage, "/TestBP")
+        self.harness.load_stage_with_nodes(stage, "/TestGraph")
         self.assertEqual(
             self.helper.get_node_count(),
             3,

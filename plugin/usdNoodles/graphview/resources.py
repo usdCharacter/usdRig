@@ -61,12 +61,12 @@ class GLContextNotCurrentError(RuntimeError):
 
 
 def resolve_assets_path():
-    """The directory holding the editor's fonts, shaders and sample graphs.
+    """The directory holding the editor's fonts and shaders.
 
     Prefers the installed ``UsdNoodles`` plugin resources, else the package's
-    own ``assets`` directory. Kept local instead of reusing
-    ``UsdNoodles._getAssetsPath``: importing the top-level package from here
-    would cycle back through the widget module that imports this one.
+    own ``assets`` directory. Kept here rather than in the top-level package:
+    importing that from here would cycle back through the widget module that
+    imports this one.
     """
     from pxr import Plug
 
@@ -524,15 +524,6 @@ def initializeGL(view):
     if bundle is None:
         view.doneCurrent()
         return
-
-    if (
-        view._startupSamplePending
-        and not view._stageSync.isClosed()
-        and not view.nodes
-    ):
-        sampleGraphPath = assetsPath / "bodyGraph.json"
-        if sampleGraphPath.exists():
-            view._loadSampleGraph(str(sampleGraphPath))
 
     view.initialized = True
     view.textChanged = True

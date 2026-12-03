@@ -92,11 +92,6 @@ class AutoLayout:
 
 
 @dataclass(frozen=True)
-class OpenContainer:
-    pass
-
-
-@dataclass(frozen=True)
 class SaveStage:
     pass
 
@@ -200,7 +195,7 @@ _INTENT_TYPES = frozenset((
     Select, SelectAll, ClearSelection, BeginMarquee, UpdateMarquee,
     FinishMarquee, Navigate, Pan, Zoom, BeginNodeDrag, UpdateNodeDrag,
     FinishNodeDrag, AutoLayout,
-    OpenContainer, SaveStage, Undo, Redo, Create, Activate, RemoveVisual,
+    SaveStage, Undo, Redo, Create, Activate, RemoveVisual,
     DeleteSelection,
     Rename, SetValue, Schema, Connect, Disconnect, Replace, Reconnect,
 ))

@@ -27,31 +27,31 @@ except ImportError:
 
 
 def _load_3node_fixture(harness):
-    """Load the 3-node fixture (NodeA -> NodeB -> NodeC) and return the stage."""
-    from pxr import Usd
+    """Load the 3-node fixture (NodeA -> NodeB -> NodeC) and return the stage.
+
+    The fixture is opened as an anonymous copy so edits made by one test
+    never leak into the next through the shared layer registry.
+    """
+    from pxr import Sdf, Usd
 
     fixture_path = Path(__file__).parent / "fixtures" / "headless_test_3nodes.usda"
-    stage = Usd.Stage.Open(str(fixture_path))
-    harness.load_blueprint(stage, "/TestBP")
+    stage = Usd.Stage.Open(Sdf.Layer.OpenAsAnonymous(str(fixture_path)))
+    harness.load_stage_with_nodes(stage, "/TestGraph")
     return stage
 
 
 _RELATIONSHIP_USDA = """#usda 1.0
 
-def Blueprint "TestBP"
+def Scope "TestGraph"
 {
-    def ExecNode "Constraint"
+    def Xform "Constraint"
     {
-        uniform token info:implementationSource = "id"
-        token id = "TestConstraint"
         float2 ui:nodegraph:node:pos = (0.1, 0.1)
-        prepend rel sources = </TestBP/Driver>
+        prepend rel sources = </TestGraph/Driver>
     }
 
-    def ExecNode "Driver"
+    def Xform "Driver"
     {
-        uniform token info:implementationSource = "id"
-        token id = "TestDriver"
         float2 ui:nodegraph:node:pos = (0.3, 0.1)
     }
 }
@@ -73,7 +73,7 @@ class TestRemoveCreatesDanglingLinks(NoodlesHeadlessTestCase):
     """Removing a connected node must create dangling links, not hide them."""
 
     def _node_id(self, name):
-        return f"/TestBP/{name}"
+        return f"/TestGraph/{name}"
 
     def test_remove_middle_attribute_node_creates_dangling(self):
         """Removing NodeB should leave dangling links on NodeA and NodeC ports."""
@@ -128,12 +128,12 @@ class TestRemoveCreatesDanglingLinks(NoodlesHeadlessTestCase):
     def test_remove_relationship_target_creates_dangling(self):
         """Removing a relationship target should create dangling link (circle only, no noodle)."""
         stage = _build_relationship_stage()
-        self.harness.load_blueprint(stage, "/TestBP")
+        self.harness.load_stage_with_nodes(stage, "/TestGraph")
         gv = self.harness.graph_view
 
         # Both nodes should be loaded
-        constraint_id = "/TestBP/Constraint"
-        driver_id = "/TestBP/Driver"
+        constraint_id = "/TestGraph/Constraint"
+        driver_id = "/TestGraph/Driver"
         self.assertIn(constraint_id, gv.nodes)
         self.assertIn(driver_id, gv.nodes)
 

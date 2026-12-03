@@ -31,8 +31,6 @@ from pxr import Sdf
 # ---------------------------------------------------------------------------
 
 MODE_STAGE = "stage"
-MODE_BLUEPRINT = "blueprint"
-MODE_CONTAINER = "container"
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,9 +46,8 @@ class BeginReload:
 
 @dataclass(frozen=True, slots=True)
 class Load:
-    """Re-run the loader for *mode* (one of MODE_STAGE / MODE_BLUEPRINT /
-    MODE_CONTAINER) on *stage*. The stage is live only inside the
-    owner-thread dispatch that applies this record."""
+    """Re-run the loader for *mode* (MODE_STAGE) on *stage*. The stage is
+    live only inside the owner-thread dispatch that applies this record."""
 
     epoch: int
     stage: object
@@ -116,10 +113,10 @@ class NoticeContext:
 def _nodeIdPrimPath(nodeId):
     """The prim-path half of a node id.
 
-    Most node ids ARE prim paths. Blueprint / Container I/O nodes are
-    synthesized rather than prim-backed and carry their pin in a ``#`` suffix
-    (``/Bp#input:foo:bar``); the part before the ``#`` is still the prim path
-    they hang off, which is what makes them follow that prim when it moves.
+    Node ids ARE prim paths. A synthesized node, one not backed by a prim,
+    carries a ``#`` suffix (``/Prim#pin``); the part before the ``#`` is the
+    prim path it hangs off, which is what makes it follow that prim when it
+    moves.
     """
     return nodeId.split("#", 1)[0]
 

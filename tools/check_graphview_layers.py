@@ -180,7 +180,7 @@ def _check_symbols(rel, class_line, names, symbols, *, composed=False):
                 f"{rel}:{line}: R1 {name}: layer {layer!r} is not in the "
                 f"vocabulary ({', '.join(LAYERS)})"
             )
-        elif composed and layer == "compat" and name != "_loadSampleGraph":
+        elif composed and layer == "compat":
             violations.append(
                 f"{rel}:{line}: R1 {name}: record its owning layer, not the compat binding"
             )
@@ -661,7 +661,7 @@ _SELF_CASES = [
                 }
             ),
             f"{PACKAGE_DIR}/stage_sync.py": "from UsdNoodles.core import "
-            "NodeGraphBlueprint\nfrom UsdNoodles.spatial import SpatialIndex\n",
+            "LinkData\nfrom UsdNoodles.spatial import SpatialIndex\n",
         },
         [],
     ),
@@ -747,7 +747,7 @@ _SELF_CASES = [
                 }
             ),
             f"{PACKAGE_DIR}/stage_sync.py": "from UsdNoodles.core import "
-            "NodeGraphBlueprint\n",
+            "LinkData\n",
         },
         ["R2 module has no layer entry"],
     ),
@@ -835,7 +835,7 @@ _SELF_CASES = [
                 }
             ),
             f"{PACKAGE_DIR}/stage_sync.py": "from UsdNoodles.core import "
-            "NodeGraphBlueprint\n",
+            "LinkData\n",
         },
         [],
     ),

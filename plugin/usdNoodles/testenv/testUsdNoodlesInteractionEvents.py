@@ -49,7 +49,6 @@ UNGUARDED = [
     "_updateContextMenuState",
     "_showPinSelectionMenu",
     "_updateNodeCreationHotbox",
-    "_openSelectedContainer",
     "_openPreferences",
     "_onPreferencesClosed",
     "_showHotkeyPopup",
@@ -298,16 +297,16 @@ class _NoGLWidgetFixture(unittest.TestCase):
     def setUp(self):
         super().setUp()
         self._stage = Usd.Stage.CreateInMemory()
-        self._bp_path = "/TestBP"
-        self._stage.DefinePrim(self._bp_path, "Blueprint")
-        self.harness.graph_view.loadBlueprint(self._stage, self._bp_path)
+        self._parent_path = "/TestGraph"
+        self._stage.DefinePrim(self._parent_path, "Scope")
+        self.harness.graph_view.loadStage(self._stage)
         # The load binds the stage's undo history; clear it last so the
         # first test does not clear the pre-load None history.
         self.helper.clear_undo_stack()
 
     def tearDown(self):
         self._stage = None
-        self._bp_path = None
+        self._parent_path = None
         super().tearDown()
 
     @property
@@ -315,8 +314,8 @@ class _NoGLWidgetFixture(unittest.TestCase):
         return self._stage
 
     @property
-    def bp_path(self):
-        return self._bp_path
+    def parent_path(self):
+        return self._parent_path
 
 
 class LiveEventDeliveryTests:
@@ -362,7 +361,7 @@ class LiveEventDeliveryTests:
     def test_delete_key_dispatches_delete_selection_intent(self):
         view = self._reset_input_state()
         node_id = self.helper.add_node(
-            self.stage, self.bp_path, "TestNode", (100, 200)
+            self.stage, self.parent_path, "TestNode", (100, 200)
         )
         self.assertIsNotNone(node_id)
         self.helper.select_node(node_id)
@@ -464,10 +463,9 @@ class LiveEventDeliveryTests:
 
         show_menu()
         self.assertFalse(view._contextMenuActions["Clear Selection"].isEnabled())
-        self.assertFalse(view._contextMenuActions["Open Container"].isEnabled())
 
         node_id = self.helper.add_node(
-            self.stage, self.bp_path, "TestNode", (100, 200)
+            self.stage, self.parent_path, "TestNode", (100, 200)
         )
         self.helper.select_node(node_id)
         show_menu()

@@ -3953,7 +3953,10 @@ class RigExecTouchRegions "RigExecTouchRegions" (
     inherits = </Scope>
     customData = {
         dictionary extraPlugInfo = {
+            bool nodeGraphCreatable = 0
+            bool nodeGraphGroup = 1
             string nodeGraphIcon = "icons/touch_regions.png"
+            bool nodeGraphNode = 1
         }
         string className = "TouchRegions"
     }
@@ -4040,7 +4043,9 @@ class RigExecTouchRegion "RigExecTouchRegion" (
     inherits = </Typed>
     customData = {
         dictionary extraPlugInfo = {
+            bool nodeGraphCreatable = 0
             string nodeGraphIcon = "icons/touch_region.png"
+            bool nodeGraphNode = 1
         }
         string className = "TouchRegion"
     }
