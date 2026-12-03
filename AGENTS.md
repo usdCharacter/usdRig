@@ -27,7 +27,10 @@ starting its workflow, and keep this list current when adding or changing skills
 - [compose-character](skills/compose-character/SKILL.md): Use when composing,
   fitting, or rebuilding a character from `asset_lib/components`, or adapting
   an existing rig to that library. Covers component selection, character fit
-  layers, bindings, deformation attachments, assembly, validation, a worked
+  layers, bindings, deformation attachments, assembly, validation, telling a
+  rig delivery from a guidance request, reference-driven gait review with
+  labeled solved chains and per-paw contact records, a character-independent
+  component reproducer before a shared component changes, a worked
   control-handoff
   [walkthrough](skills/compose-character/worked-control-handoff.md), a
   worked trunk-and-head binding
