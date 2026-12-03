@@ -443,6 +443,21 @@ bin/test_changed.sh --run <changed paths>               # the whole direct set, 
 count, at most 8). `--quick` leaves out the `variant`, `Cones_*` and
 `ExampleParity*` reruns, which are most of a direct set's time.
 
+The direct set comes from CMake link lines and misses tests: private links,
+reruns of an executable under another name, and tests that drive a tool
+through a script. A coverage map selects from what each test actually ran,
+by changed function:
+
+```sh
+tools/coverage_tests.py record build-cov coverage-map.json --functions   # once, ~45 min on 4 cores
+bin/test_changed.sh --run --quick --cov=coverage-map.json <changed paths>
+```
+
+`tools/coverage_tests.py --help` says how to configure `build-cov`. An edit
+outside a function body, or in a file the map lacks, falls back to the file
+or the library set, and tests added after the map was recorded always run.
+Run the direct set without `--cov` before pushing.
+
 Each test carries a label per project library on its own link line
 (`rigExecGraph`, `rigExecRuntime`, `rigExecScene`, ...), `usd-free` when it
 links no OpenUSD library, `fast` for usd-free or math-only tests, and

@@ -47,6 +47,7 @@ run pxr-libraries    "$PY" tools/check_pxr_libraries.py
 run graphview-self   "$PY" tools/check_graphview_layers.py --self-test
 run graphview-layers "$PY" tools/check_graphview_layers.py
 run licenses         "$PY" tools/check_licenses.py
+run coverage-self    "$PY" tools/coverage_tests.py --self-test
 run generated-docs   "$PY" -W ignore docs/build_pages.py --check
 
 if "${CLANG_FORMAT:-clang-format}" --version 2>/dev/null | grep -q 'version 18\.1\.8\b'; then
