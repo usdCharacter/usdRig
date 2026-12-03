@@ -54,18 +54,6 @@ TF_DEFINE_PRIVATE_TOKENS(
 
 } // namespace
 
-const TfToken &
-RigExecTouchPoseTokens::RegionPrimvar()
-{
-    return _tokens->rigExecTouchRegion;
-}
-
-const TfToken &
-RigExecTouchPoseTokens::TablePrimvar()
-{
-    return _tokens->rigExecTouchTable;
-}
-
 // the generated shader
 
 namespace {

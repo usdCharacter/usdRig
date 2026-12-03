@@ -244,17 +244,6 @@ _NewPropertyRevision()
     return revision;
 }
 
-std::vector<RigExecWireVec3f>
-_ToVec3fs(const std::vector<GfVec3f> &points)
-{
-    std::vector<RigExecWireVec3f> out;
-    out.reserve(points.size());
-    for (const GfVec3f &p : points) {
-        out.push_back(RigExecWireVec3f{p[0], p[1], p[2]});
-    }
-    return out;
-}
-
 void
 _ToAttributes(const std::vector<UsdAttribute> &attrs,
               RigExecBakePathTable *interner, std::vector<uint32_t> *paths,

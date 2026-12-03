@@ -121,18 +121,6 @@ Get(Reader &r, rigExecStd::Mat4r &m)
         m[i][3] = rigExec::RigExecReal(i == 3 ? 1 : 0);
     }
 }
-inline void
-PutFlags(Writer &w, const std::array<bool, 3> &flags)
-{
-    for (bool f : flags)
-        w.Bool(f);
-}
-inline void
-GetFlags(Reader &r, std::array<bool, 3> &flags)
-{
-    for (bool &f : flags)
-        f = r.Bool();
-}
 
 /// The bytes one item of \p T takes.
 template <class T> inline constexpr size_t kBytes = sizeof(T);

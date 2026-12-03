@@ -35,9 +35,9 @@ OpenUSD license terms and their Pixar notices.
 `thirdparty/flatbuffers` holds unmodified C++ runtime headers of
 [Google FlatBuffers](https://github.com/google/flatbuffers) 25.12.19 (tag
 `v25.12.19`, commit `7e163021e59cca4f8e1e35a7c828b5c6b7915953`) under the
-Apache License 2.0 ([license](thirdparty/flatbuffers/LICENSE)). The generated
-headers in `libs/rigExecBinary/generated` are `flatc` output from RigExec
-schemas. FlatBuffers is not relicensed under MIT, and its license accompanies
+Apache License 2.0 ([license](thirdparty/flatbuffers/LICENSE)). The headers
+the build generates into `rigExecBinary/generated` are `flatc` output from
+RigExec schemas. FlatBuffers is not relicensed under MIT, and its license accompanies
 source and binary distributions that contain it, including builds that
 compile it in.
 
@@ -105,8 +105,8 @@ project (2026-11-14). The one asset in `examples/` that is not ours is the
 Squarebit Eye shader above: it keeps its own EULA and nothing here relicenses
 it.
 
-Generated output — the `flatc` headers in `libs/rigExecBinary/generated`, the
-schema resources under `plugin/rigExecSchema/resources` and the node pages in
+Generated output — the `flatc` headers the build writes into
+`rigExecBinary/generated`, the schema resources under `plugin/rigExecSchema/resources` and the node pages in
 `docs/nodes` — is machine output. Its origin class is the fact the manifest
 records; the grant comes from the generator and its inputs.
 

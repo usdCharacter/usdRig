@@ -349,7 +349,7 @@
       "destinations": {
         "cmake_install": "thirdparty/flatbuffers/include/flatbuffers headers installed; LICENSE installed as share/rigExec/licenses/FlatBuffers-LICENSE.txt",
         "usdview_zip": "none",
-        "generated_output": "libs/rigExecBinary/generated headers are flatc output and inherit Apache-2.0 header provenance (see generated-flatbuffers-headers)"
+        "generated_output": "the build generates rigExecBinary/generated headers with flatc; they are flatc output and inherit Apache-2.0 header provenance"
       },
       "matched_files": 18
     },
@@ -430,31 +430,6 @@
       "matched_files": 153
     },
     {
-      "id": "generated-flatbuffers-headers",
-      "precedence": 3,
-      "category": "generated",
-      "globs": [
-        "libs/rigExecBinary/generated/**"
-      ],
-      "carve_outs": [],
-      "spdx": null,
-      "holder": null,
-      "holder_status": "origin class only: the checked-in files are flatc output over RigExec schemas, so the file's own origin is a tool, not an author; the FlatBuffers runtime headers they include remain Apache-2.0",
-      "provenance": [
-        "bin/gen_flatbuffers.sh writes libs/rigExecBinary/generated, which is checked in, from libs/rigExecBinary/rigexec.fbs and presentation.fbs",
-        "the script refuses any flatc other than 25.12.19 because the generated headers static_assert the runtime headers in thirdparty/flatbuffers",
-        "THIRD_PARTY_NOTICES.md: 'The generated headers in libs/rigExecBinary/generated are flatc output from RigExec schemas'"
-      ],
-      "required_texts": [
-        {
-          "path": "thirdparty/flatbuffers/LICENSE"
-        }
-      ],
-      "generator": "bin/gen_flatbuffers.sh (flatc 25.12.19)",
-      "exception_scope": "Treat as origin class, not a license grant. A checker must not read a missing SPDX header here as a violation, and must not treat the generated headers as project-original.",
-      "matched_files": 2
-    },
-    {
       "id": "generated-schema-resources",
       "precedence": 3,
       "category": "generated",
@@ -532,10 +507,6 @@
         {
           "glob": "libs/rigExecMath/conditionalTableKernel.h",
           "handled_by": "openriglogic-ports"
-        },
-        {
-          "glob": "libs/rigExecBinary/generated/**",
-          "handled_by": "generated-flatbuffers-headers"
         }
       ],
       "spdx": "MIT",

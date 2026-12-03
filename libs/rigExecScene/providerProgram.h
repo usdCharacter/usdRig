@@ -62,7 +62,6 @@ struct RigExecProviderProgram {
     /// extends the program. An op body names its owner only through this
     /// table: SdfPath::GetString interns under Sdf's table locks.
     std::vector<std::string> ownerTexts;
-    RigExecValueId FindValue(const std::string &key) const;
 };
 /// Owning-thread, compilation-local indexes for an append-only program.
 /// First producers win, including duplicate outputs. Discard these indexes

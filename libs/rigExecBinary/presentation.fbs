@@ -2,8 +2,7 @@
 // engine shows for a baked rig. It travels as a nested buffer in the
 // File.presentation field of rigexec.fbs (file identifier REXP) and is read
 // by consumers such as the Godot add-on; the runtime never interprets it.
-// Its floats are presentation-only. Regenerate with
-// bin/gen_flatbuffers.sh or bin/gen_flatbuffers.bat after any edit.
+// Its floats are presentation-only. The build generates its C++ header.
 namespace rigExec.fb;
 
 enum PresentationUnit : ubyte { AssetUnits = 0, Degrees, Ratio }

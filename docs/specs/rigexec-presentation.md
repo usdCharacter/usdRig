@@ -18,11 +18,9 @@ RigExec does not author presentations. An exporter builds the REXP buffer, and
 `libs/rigExecBake/bake.h`) embeds it unchanged. The bake refuses a buffer
 that does not verify as REXP, or a control whose input the file does not
 list. `RigExecFormatOpen` bounds and verifies the nested buffer whenever it
-opens a file. After a schema edit, regenerate with `bin/gen_flatbuffers.sh`
-or `bin/gen_flatbuffers.bat` and regenerate any exporter's builder code; CI
-regenerates the checked-in headers with the pinned flatc release into an
-empty directory and fails on any drift, including a header left behind by a
-renamed or deleted schema.
+opens a file. The build generates the C++ headers from the schema with the
+pinned flatc release; after a schema edit, regenerate any exporter's builder
+code.
 Unsupported data must be diagnosed during export or loading rather than
 silently discarded.
 

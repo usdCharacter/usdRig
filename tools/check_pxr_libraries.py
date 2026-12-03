@@ -47,7 +47,6 @@ EXCLUDED_DIRS = {
     "third_party",
     "thirdparty",
     "plugin/usdNoodles",
-    "libs/rigExecBinary/generated",
     # Imported-target description of Houdini's own USD build, not a usdRig
     # target.
     "cmake/houdini",

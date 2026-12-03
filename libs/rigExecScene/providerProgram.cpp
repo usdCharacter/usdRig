@@ -204,12 +204,6 @@ RigExecProviderRoutedKey(const SdfPath &consumer, const TfToken &phase)
 {
     return "connection:" + consumer.GetString() + ":" + phase.GetString();
 }
-RigExecValueId
-RigExecProviderProgram::FindValue(const std::string &key) const
-{
-    const auto found = valueIds.find(key);
-    return found == valueIds.end() ? RigExecNoProviderValue : found->second;
-}
 bool
 RigExecBuildProviderProgram(const RigExecSceneDescriptors &scene,
                             RigExecProviderProgram *output, std::string *error,
