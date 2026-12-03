@@ -5,6 +5,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecSchema/schemaTokens.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedBuildContext.h"
 #include "rigExec/internal/bakedSlotDomains.h"
 
 #include "rigExec/api/types.h"

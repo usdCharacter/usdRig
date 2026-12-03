@@ -13,6 +13,7 @@
 
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedBuildContext.h"
 #include "rigExec/internal/bakedTrace.h"
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/api/frozenContext.h"

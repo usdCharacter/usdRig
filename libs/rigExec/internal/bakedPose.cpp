@@ -7,6 +7,7 @@
 // captured into RigExecBakedProgramImpl at Build (see bakedProgramImpl.h),
 // and the compiled walk arrives restated as RigExecBakedWalkEntry.
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedBuildContext.h"
 #include "rigExec/internal/bakedSlotDomains.h"
 #include "rigExec/internal/bakedExecCrossCheckRows.h"
 #include "rigExec/internal/bakedKeyTable.h"

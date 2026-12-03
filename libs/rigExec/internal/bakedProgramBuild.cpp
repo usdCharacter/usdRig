@@ -5,6 +5,7 @@
 #include "rigExec/internal/inputReplay.h"
 
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedBuildContext.h"
 #include "rigExec/internal/bakedProgramShared.h"
 #include "rigExec/internal/bakedBuildAttempt.h"
 #include "rigExec/internal/projectorCaptureNotice.h"
