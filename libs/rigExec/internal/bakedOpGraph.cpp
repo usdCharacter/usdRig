@@ -406,7 +406,8 @@ WatchEntry(const RigExecBakedProgramImpl &B,
         return bits(now) || take;
     }
     case K::Written: {
-        const GfMatrix4d now = RigExecBakedIntervening(B, entry.at);
+        const GfMatrix4d now =
+            RigExecToGf(RigExecBakedIntervening(B, entry.at));
         const bool same = !take && value.IsHolding<GfMatrix4d>() &&
                           std::memcmp(value.UncheckedGet<GfMatrix4d>().data(),
                                       now.data(), 16 * sizeof(double)) == 0;

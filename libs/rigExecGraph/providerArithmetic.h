@@ -4,6 +4,7 @@
 #include "rigExecMath/avarScale.h"
 #include "rigExecMath/poseArithmeticKernel.h"
 #include "rigExecMath/providerArithmeticKernel.h"
+#include "rigExecMath/real.h"
 #include <cstddef>
 #include <cstdint>
 namespace rigExec {
@@ -18,7 +19,7 @@ RigExecProviderReadAvarMatrix(const Op &op, Store &store, size_t first)
                    ? uint64_t(op.inputs[first + offset])
                    : UINT64_MAX;
     };
-    const auto scalar = [&](size_t offset, double fallback) {
+    const auto scalar = [&](size_t offset, RigExecReal fallback) {
         const auto v = store.ReadScalar(id(offset));
         return v ? *v : fallback;
     };
@@ -27,7 +28,7 @@ RigExecProviderReadAvarMatrix(const Op &op, Store &store, size_t first)
                                  RigExecNormalizeRotationSign((*signValue)[1]),
                                  RigExecNormalizeRotationSign((*signValue)[2]))
                              : V(1, 1, 1);
-    const double units = scalar(0, 1);
+    const RigExecReal units = scalar(0, 1);
     return RigExecProviderComposeAvars<Math>(
         scalar(1, 0) * units, scalar(2, 0) * units, scalar(3, 0) * units,
         op.scaleAvars ? scalar(4, 1) : 1, op.scaleAvars ? scalar(5, 1) : 1,
@@ -53,7 +54,7 @@ RigExecRunProviderArithmetic(const Op &op, Store &store)
         const auto *m = store.ReadMatrix(id(input));
         return m ? *m : M(1.0);
     };
-    const auto scalar = [&](size_t input, double fallback) {
+    const auto scalar = [&](size_t input, RigExecReal fallback) {
         const auto v = store.ReadScalar(id(input));
         return v ? *v : fallback;
     };

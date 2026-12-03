@@ -369,7 +369,7 @@ RigExecCanReuseRetainedPose(const RigExecOutputAffectedIndex &index,
         return false;
     auto dirty = index.AffectedByControls(
         RigExecChangedControls(cached, requested, overrides));
-    if (requested.time != cached.inputs.time) {
+    if (requested.ticks != cached.inputs.ticks) {
         dirty.Union(index.Varying());
     }
     if (!overrides.empty())
@@ -379,7 +379,7 @@ RigExecCanReuseRetainedPose(const RigExecOutputAffectedIndex &index,
 
 RigExecEntryProvenance
 RigExecFullEvalProvenance(const RigExecBakedProgramImpl &program,
-                          UsdTimeCode time)
+                          RigExecTicks time)
 {
     RigExecEntryProvenance provenance;
     const size_t clusters = program.clustering.clusters.size();
@@ -403,7 +403,7 @@ RigExecFullEvalProvenance(const RigExecBakedProgramImpl &program,
             provenance.constantRegions.push_back(region);
         }
     }
-    provenance.aliasTimes.push_back(time.IsDefault() ? 0.0 : time.GetValue());
+    provenance.aliasTimes.push_back(time);
     return provenance;
 }
 
@@ -424,7 +424,7 @@ RigExecCaptureRetainedState(const RigExecFrameInputs &inputs,
 
 void
 RigExecSparseCandidateIndex::NotePublished(uint64_t compiledRig,
-                                           UsdTimeCode time,
+                                           RigExecTicks time,
                                            const RigExecFrameCacheKey &key)
 {
     std::lock_guard<std::mutex> lock(_mutex);
@@ -432,7 +432,7 @@ RigExecSparseCandidateIndex::NotePublished(uint64_t compiledRig,
 }
 
 bool
-RigExecSparseCandidateIndex::Find(uint64_t compiledRig, UsdTimeCode time,
+RigExecSparseCandidateIndex::Find(uint64_t compiledRig, RigExecTicks time,
                                   RigExecFrameCacheKey *key) const
 {
     if (!key) {
@@ -448,7 +448,7 @@ RigExecSparseCandidateIndex::Find(uint64_t compiledRig, UsdTimeCode time,
 }
 
 bool
-RigExecSparseCandidateIndex::Drop(uint64_t compiledRig, UsdTimeCode time)
+RigExecSparseCandidateIndex::Drop(uint64_t compiledRig, RigExecTicks time)
 {
     std::lock_guard<std::mutex> lock(_mutex);
     return _map.erase(std::make_pair(compiledRig, time)) > 0;
@@ -526,7 +526,7 @@ RigExecVerifyHitWithLive(RigExecSharedFrame cached, RigExecLiveRunner live)
 }
 
 RigExecEntryProvenance
-RigExecFullEvalProvenance(const RigExecProgramView &program, UsdTimeCode time)
+RigExecFullEvalProvenance(const RigExecProgramView &program, RigExecTicks time)
 {
     if (!program)
         return {};

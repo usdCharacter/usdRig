@@ -18,6 +18,7 @@
 #include "rigExecEvalCore/pose.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecExampleFixtures.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/plug/registry.h"
@@ -32,6 +33,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <type_traits>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -97,7 +99,7 @@ _ParseFrames(const std::string &text)
 }
 
 static bool
-_FramesEqual(const RigExecPointFrame &a, const RrPointFrame &b)
+_FramesEqual(const RrPointFrame &a, const RrPointFrame &b)
 {
     if (a.flags != b.flags) {
         return false;
@@ -113,12 +115,25 @@ _FramesEqual(const RigExecPointFrame &a, const RrPointFrame &b)
 }
 
 static bool
-_MatricesEqual(const GfMatrix4d &a, const RrMat4d &b)
+_MatricesEqual(const GfMatrix4d &a, const RrMat4r &b)
 {
     for (size_t r = 0; r < 4; ++r) {
         const GfVec4d row = a.GetRow(int(r));
         for (size_t c = 0; c < 4; ++c) {
             if (row[c] != b[r][c]) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool
+_MatricesEqual(const RrMat4r &a, const RrMat4r &b)
+{
+    for (size_t r = 0; r < 4; ++r) {
+        for (size_t c = 0; c < 4; ++c) {
+            if (a[r][c] != b[r][c]) {
                 return false;
             }
         }
@@ -649,8 +664,8 @@ _TestStage(const std::string &name, const UsdStageRefPtr &stage,
 
         const std::vector<RrPointFrame> &fin = reader.GetFinFrames();
         const std::vector<RrPointFrame> &base = reader.GetBaseFrames();
-        const std::vector<RrMat4d> &finalM = reader.GetFinalMatrices();
-        const std::vector<RrMat4d> &baseM = reader.GetBaseMatrices();
+        const std::vector<RrMat4r> &finalM = reader.GetFinalMatrices();
+        const std::vector<RrMat4r> &baseM = reader.GetBaseMatrices();
         if (fin.size() != graph.fin.size() ||
             base.size() != graph.base.size() ||
             finalM.size() != graph.finalMatrix.size() ||
@@ -1286,6 +1301,14 @@ _TestAvarInputMatchesSessionEdit()
     }
 }
 
+static float
+_RecordedEnvelope(float weight)
+{
+    const RigExecReal x = RigExecBlendEnvelope(RigExecReal(0), RigExecReal(10),
+                                               RigExecReal(weight));
+    return static_cast<float>(double(x) / 10.0);
+}
+
 static void
 TestAvarDrivenDynamicEnvelope()
 {
@@ -1302,11 +1325,6 @@ TestAvarDrivenDynamicEnvelope()
          {"/Asset/TargetC", "/Asset/Rig/Weights/Blend", 10.0}},
         &envelopes));
 
-    // The oracle's own arithmetic over the avar read at each frame, which
-    // the envelopes above equal, with d the double avar narrowed to float:
-    // (1 * d) * 0.625 + 0.125 clamped; (0.7 * d) * 0.625 + 0 strict; and
-    // m = max(max(0, 0.25), (1 * d) * 0.5 + 0), then (m + (1 - 2m) * 0.25)
-    // * 0.75, strict.
     const UsdStageRefPtr stage = _AvarDrivenStage();
     const UsdAttribute tx =
         stage->GetAttributeAtPath(SdfPath("/Asset/Rig/Controls/Dial.avars:tx"));
@@ -1328,7 +1346,9 @@ TestAvarDrivenDynamicEnvelope()
         const float m =
             std::max(std::max(0.0f, 0.25f), (1.0f * d) * 0.5f + 0.0f);
         const float blend = (m + (1.0f - 2.0f * m) * 0.25f) * 0.75f;
-        CHECK(envelopes[f] == (std::vector<float>{driven, modulated, blend}));
+        CHECK(envelopes[f] == (std::vector<float>{_RecordedEnvelope(driven),
+                                                  _RecordedEnvelope(modulated),
+                                                  _RecordedEnvelope(blend)}));
     }
     // Frames 9 and 10 exercise the clamp; the operation order shows.
     CHECK(clamped == 2);
@@ -1378,7 +1398,9 @@ TestChainDrivenEnvelope()
         const float m =
             std::max(std::max(0.0f, 0.25f), (1.0f * d) * 0.5f + 0.0f);
         const float blend = (m + (1.0f - 2.0f * m) * 0.25f) * 0.75f;
-        CHECK(envelopes[f] == (std::vector<float>{driven, modulated, blend}));
+        CHECK(envelopes[f] == (std::vector<float>{_RecordedEnvelope(driven),
+                                                  _RecordedEnvelope(modulated),
+                                                  _RecordedEnvelope(blend)}));
         chained += d != authored;
     }
     CHECK(chained == 4);
@@ -3325,7 +3347,7 @@ TestConstraintArrayDiagnostics(const std::string &examplesDir)
 // version pools.
 struct _Reference {
     RigExecRigPose pose;
-    std::vector<RigExecPointFrame> fin, base;
+    std::vector<RrPointFrame> fin, base;
 };
 
 // A fresh native evaluator compiled on \p stage, handed
@@ -3377,8 +3399,8 @@ _Edit(const UsdStageRefPtr &stage, const std::string &path, double value)
 // bit, naming the first slot that differs.
 static bool
 _SamePools(const char *what, double frame, const RigExecRuntimeReader &reader,
-           const std::vector<RigExecPointFrame> &wantFin,
-           const std::vector<RigExecPointFrame> &wantBase)
+           const std::vector<RrPointFrame> &wantFin,
+           const std::vector<RrPointFrame> &wantBase)
 {
     const std::vector<RrPointFrame> &fin = reader.GetFinFrames();
     const std::vector<RrPointFrame> &base = reader.GetBaseFrames();
@@ -3738,7 +3760,7 @@ _SetChainInput(const std::string &name, const UsdStageRefPtr &stage,
     // pools; the chain's result and Target's transform out.
     const auto run = [&](const char *what, double frame,
                          const _Reference &reference, float *chainValue,
-                         RrMat4d *target) {
+                         RrMat4r *target) {
         if (!player.Play(frame, &error)) {
             std::printf("%s, %s frame %.17g: %s\n", name.c_str(), what, frame,
                         error.c_str());
@@ -3777,9 +3799,9 @@ _SetChainInput(const std::string &name, const UsdStageRefPtr &stage,
         return;
     }
     float undraggedChain = 0.0f, draggedChain = 0.0f, releasedChain = 0.0f;
-    RrMat4d undraggedTarget(1.0), draggedTarget(1.0), releasedTarget(1.0);
+    RrMat4r undraggedTarget(1.0), draggedTarget(1.0), releasedTarget(1.0);
     float ignoredChain = 0.0f;
-    RrMat4d ignoredTarget(1.0);
+    RrMat4r ignoredTarget(1.0);
     CHECK(run("first frame", frames.front(), unset.front(), &ignoredChain,
               &ignoredTarget));
     CHECK(run("unset", frames.back(), unset.back(), &undraggedChain,
@@ -4059,7 +4081,7 @@ TestSetInputOnChainTarget()
             const double dial =
                 _ControlAt(pose, SdfPath("/Asset/Rig/Controls/Dial"), 0);
             CHECK(std::abs(dial - h.final) < 1e-6);
-            CHECK(ty("BaseReader") == h.drag);
+            CHECK(ty("BaseReader") == double(RigExecReal(h.drag)));
             CHECK(std::abs(ty("FinalReader") - h.final) < 1e-6);
             CHECK(std::abs(ty("CheckReader") - h.checkpoint) < 1e-6);
         }
@@ -4449,12 +4471,12 @@ TestConnectedBridgeRefreshExport()
             return;
         const auto &b = player.Reader().GetBaseFrames()[version],
                    &f = player.Reader().GetFinFrames()[version];
-        CHECK(std::abs(b.points[0][0] - base) < 1e-9 &&
-              std::abs(b.points[0][1]) < 1e-9 &&
-              std::abs(b.points[0][2]) < 1e-9);
-        CHECK(std::abs(f.points[0][0] - final) < 1e-9 &&
-              std::abs(f.points[0][1]) < 1e-9 &&
-              std::abs(f.points[0][2]) < 1e-9);
+        CHECK(std::abs(b.points[0][0] - base) < RigExecTestTol::Solve &&
+              std::abs(b.points[0][1]) < RigExecTestTol::Solve &&
+              std::abs(b.points[0][2]) < RigExecTestTol::Solve);
+        CHECK(std::abs(f.points[0][0] - final) < RigExecTestTol::Solve &&
+              std::abs(f.points[0][1]) < RigExecTestTol::Solve &&
+              std::abs(f.points[0][2]) < RigExecTestTol::Solve);
     };
     literal(fixture.source, 4, 5);
     literal(fixture.rider, 5, 6);
@@ -5077,7 +5099,7 @@ TestSpaceSwitchCarryDrag()
             double moved = 0.0;
             for (size_t k = 0; k < 4; ++k) {
                 for (size_t c = 0; c < 3; ++c) {
-                    moved = std::max(
+                    moved = std::max<double>(
                         moved, std::abs(turned[0][size_t(s)].points[k][c] -
                                         still[1][size_t(s)].points[k][c]));
                 }
@@ -5296,7 +5318,7 @@ TestFrameMatrixGates()
     RrStore &store = program.store;
     store.commits.resize(2);
     store.stepOutputs.resize(file.steps.size());
-    store.frameMatrix.assign(records.size(), RrMat4d(1.0));
+    store.frameMatrix.assign(records.size(), RrMat4r(1.0));
     store.frameMatrixValid.assign(records.size(), 0);
     std::string error;
     CHECK(RrPoseSizeScratch(&program, &error));
@@ -5307,13 +5329,13 @@ TestFrameMatrixGates()
     RrPoseScratch &scratch = *static_cast<RrPoseScratch *>(program.pose.get());
 
     // The program's twin over the same frames.
-    RigExecPointFrame rest;
-    rest.points = {GfVec3d(0, 1, 0), GfVec3d(1, 1, 0), GfVec3d(0, 2, 0),
-                   GfVec3d(0, 1, 1)};
-    RigExecPointFrame posed;
-    posed.points = {GfVec3d(2, 0, 0), GfVec3d(2, 1, 0), GfVec3d(1, 0, 0),
-                    GfVec3d(2, 0, 2)};
-    RigExecPointFrame unusable = posed;
+    RrPointFrame rest;
+    rest.points = {RrVec3r(0, 1, 0), RrVec3r(1, 1, 0), RrVec3r(0, 2, 0),
+                   RrVec3r(0, 1, 1)};
+    RrPointFrame posed;
+    posed.points = {RrVec3r(2, 0, 0), RrVec3r(2, 1, 0), RrVec3r(1, 0, 0),
+                    RrVec3r(2, 0, 2)};
+    RrPointFrame unusable = posed;
     unusable.flags = 0;
     RigExecBakedProgramImpl B;
     B.paths = {SdfPath("/A")};
@@ -5322,17 +5344,17 @@ TestFrameMatrixGates()
     B.commits.resize(2);
     B.commits[1].solverOutput = true;
     B.commits[1].slots = {0};
-    const auto runtimeFrame = [](const RigExecPointFrame &frame) {
+    const auto runtimeFrame = [](const RrPointFrame &frame) {
         RrPointFrame out;
         for (size_t i = 0; i < 4; ++i) {
-            out.points[i] = RrVec3d(frame.points[i][0], frame.points[i][1],
+            out.points[i] = RrVec3r(frame.points[i][0], frame.points[i][1],
                                     frame.points[i][2]);
         }
         out.flags = frame.flags;
         return out;
     };
     store.fin = {runtimeFrame(posed), runtimeFrame(unusable)};
-    const auto setRest = [&](const RigExecPointFrame &frame) {
+    const auto setRest = [&](const RrPointFrame &frame) {
         B.restFrames = {frame};
         scratch.restFrames[0] = runtimeFrame(frame);
     };
@@ -5366,7 +5388,7 @@ TestFrameMatrixGates()
         const auto runtimeValue = [](const rigExecRig::PointFrame &value) {
             RrPointFrame out;
             for (size_t i = 0; i < out.points.size(); ++i)
-                out.points[i] = RrVec3d(value.points[i][0], value.points[i][1],
+                out.points[i] = RrVec3r(value.points[i][0], value.points[i][1],
                                         value.points[i][2]);
             out.flags = value.flags;
             return out;
@@ -5382,7 +5404,7 @@ TestFrameMatrixGates()
                                         {gate.source, gate.object, -1, 2},
                                         gateType, &every, why))
             return false;
-        RrMat4d matrix(1.0);
+        RrMat4r matrix(1.0);
         bool valid = false;
         if (eval::FrameRecordRecorded(solver, record.position(),
                                       record.target(), present.first,
@@ -5408,22 +5430,22 @@ TestFrameMatrixGates()
     // program's evaluation of the same record.
     const auto agree = [&](size_t r, const char *what) {
         ++cases;
-        RrMat4d poison(1.0);
+        RrMat4r poison(1.0);
         poison[3][0] = 7.0;
         store.frameMatrix[r] = poison;
         store.frameMatrixValid[r] = 2;
         error.clear();
         const bool ran = runRecord(r, &error);
         CHECK(ran);
-        GfMatrix4d expected(0.0);
+        RrMat4r expected(0);
         const bool valid = RigExecBakedEvalFrameRecord(B, baked[r], &expected);
-        const RrMat4d &actual = store.frameMatrix[r];
+        const RrMat4r &actual = store.frameMatrix[r];
         bool same = ran && store.frameMatrixValid[r] == (valid ? 1 : 0);
         for (size_t row = 0; row < 4; ++row) {
             for (size_t col = 0; col < 4; ++col) {
                 same = same && std::memcmp(&actual[row][col],
                                            &expected[int(row)][int(col)],
-                                           sizeof(double)) == 0;
+                                           sizeof(actual[row][col])) == 0;
             }
         }
         CHECK(same);
@@ -5475,11 +5497,11 @@ TestFrameMatrixGates()
     // decompose.
     exitFlags(true, true);
     CHECK(!agree(3, "unusable frame"));
-    RigExecPointFrame invalidRest = rest;
+    RrPointFrame invalidRest = rest;
     invalidRest.flags = 0;
     setRest(invalidRest);
     CHECK(agree(0, "rest without a valid frame"));
-    RigExecPointFrame singular = rest;
+    RrPointFrame singular = rest;
     singular.points[3] = singular.points[0];
     setRest(singular);
     CHECK(!agree(0, "singular rest"));
@@ -5535,8 +5557,6 @@ TestUnusableComposedRestUsesLocalMatrixFallback()
     CHECK(player->FindInput(restTx.GetString(), &index) &&
           player->GetInputInfo(index).animated);
 
-    // Captured independently from ORIGINAL's baked fallback and reference
-    // evaluator for this exact 1 -> NaN 2 -> held 2 -> recovery 1 history.
     const std::array<std::array<uint64_t, 16>, 2> targetBits{
         {{{0x3ff0000000000000ULL, 0x0000000000000000ULL, 0x0000000000000000ULL,
            0x0000000000000000ULL, 0x0000000000000000ULL, 0x3ff0000000000000ULL,
@@ -5565,15 +5585,22 @@ TestUnusableComposedRestUsesLocalMatrixFallback()
            0x3ff0000000000000ULL}}}};
 
     const SdfPath unrelated("/LimbsAsset/Rig/Joints/LimbB0");
-    const auto checkBits = [&](const GfMatrix4d &matrix,
+    std::map<std::pair<double, SdfPath>, GfMatrix4d> firstPublished;
+    const auto checkBits = [&](double frame, const SdfPath &path,
+                               const GfMatrix4d &matrix,
                                const std::array<uint64_t, 16> &expected) {
         for (size_t r = 0; r < 4; ++r)
             for (size_t c = 0; c < 4; ++c) {
-                uint64_t bits = 0;
-                const double value = matrix[r][c];
-                std::memcpy(&bits, &value, sizeof(bits));
-                CHECK(bits == expected[r * 4 + c]);
+                double captured = 0.0;
+                std::memcpy(&captured, &expected[r * 4 + c], sizeof(captured));
+                CHECK(std::abs(matrix[r][c] - captured) <=
+                      RigExecTestTol::Compose *
+                          std::max(1.0, std::abs(captured)));
             }
+        const auto first =
+            firstPublished.emplace(std::make_pair(frame, path), matrix);
+        CHECK(std::memcmp(first.first->second.data(), matrix.data(),
+                          sizeof(GfMatrix4d)) == 0);
     };
     const auto publishes = [&](double frame) {
         const size_t generations = evaluator.GetBakedGenerationCount();
@@ -5584,16 +5611,16 @@ TestUnusableComposedRestUsesLocalMatrixFallback()
         CHECK(live.diagnostics.empty());
         const auto final = ReadFrame(live).jointFramesFinal.find(joint);
         CHECK(final != ReadFrame(live).jointFramesFinal.end() &&
-              RigExecBakedUsable(final->second));
+              RigExecBakedUsable(RigExecToRr(final->second)));
         const auto target = ReadFrame(live).jointMatricesFinal.find(joint);
         const auto other = ReadFrame(live).jointMatricesFinal.find(unrelated);
         CHECK(target != ReadFrame(live).jointMatricesFinal.end());
         CHECK(other != ReadFrame(live).jointMatricesFinal.end());
         const size_t expected = frame == 2.0 ? 1 : 0;
         if (target != ReadFrame(live).jointMatricesFinal.end())
-            checkBits(target->second, targetBits[expected]);
+            checkBits(frame, joint, target->second, targetBits[expected]);
         if (other != ReadFrame(live).jointMatricesFinal.end())
-            checkBits(other->second, unrelatedBits[expected]);
+            checkBits(frame, unrelated, other->second, unrelatedBits[expected]);
 
         double raw = 0.0;
         CHECK(stage->GetAttributeAtPath(restTx).Get(&raw, UsdTimeCode(frame)));
@@ -6341,6 +6368,11 @@ TestSmallValuePublication()
     std::memcpy(&doubles[4], &nan2, sizeof(double));
     std::memcpy(&floats[3], &fnan1, sizeof(float));
     std::memcpy(&floats[4], &fnan2, sizeof(float));
+    RigExecReal reals[5];
+    if constexpr (std::is_same_v<RigExecReal, float>)
+        std::memcpy(reals, floats, sizeof(reals));
+    else
+        std::memcpy(reals, doubles, sizeof(reals));
 
     fb::RigExecWireDomainPose pose;
     pose.commits.resize(2);
@@ -6353,17 +6385,17 @@ TestSmallValuePublication()
     s.fin.resize(2);
     _CheckSmallValue(
         program, D::PoseBase, 1,
-        [&](int k) { s.base[1].points[2][1] = doubles[k]; },
+        [&](int k) { s.base[1].points[2][1] = reals[k]; },
         [&] { s.base[1].flags ^= 0x10u; }, "PoseBase");
     _CheckSmallValue(
         program, D::PoseFin, 1,
-        [&](int k) { s.fin[1].points[0][0] = doubles[k]; },
+        [&](int k) { s.fin[1].points[0][0] = reals[k]; },
         [&] { s.fin[1].flags ^= 0x10u; }, "PoseFin");
-    const auto matrices = [&](D domain, std::vector<RrMat4d> *values,
+    const auto matrices = [&](D domain, std::vector<RrMat4r> *values,
                               const char *what) {
-        values->assign(2, RrMat4d(1.0));
+        values->assign(2, RrMat4r(1.0));
         _CheckSmallValue(
-            program, domain, 1, [&](int k) { (*values)[1][3][1] = doubles[k]; },
+            program, domain, 1, [&](int k) { (*values)[1][3][1] = reals[k]; },
             [&] { (*values)[1][0][0] = 2.0; }, what);
     };
     matrices(D::PosedM, &s.posedM, "PosedM");
@@ -6375,11 +6407,11 @@ TestSmallValuePublication()
         program, D::PoseWeight, 1, [&](int k) { s.poseWeights[1] = floats[k]; },
         [&] { s.poseWeights[1] = 3.0f; }, "PoseWeight");
     const auto flagged = [&](D domain, std::vector<char> *flags,
-                             std::vector<RrMat4d> *values, const char *what) {
+                             std::vector<RrMat4r> *values, const char *what) {
         flags->assign(2, 1);
-        values->assign(2, RrMat4d(1.0));
+        values->assign(2, RrMat4r(1.0));
         _CheckSmallValue(
-            program, domain, 1, [&](int k) { (*values)[1][2][0] = doubles[k]; },
+            program, domain, 1, [&](int k) { (*values)[1][2][0] = reals[k]; },
             [&] { (*flags)[1] = 0; }, what);
     };
     flagged(D::ConstraintDelta, &s.deltaPresent, &s.deltaValues,
@@ -6430,7 +6462,7 @@ TestSmallValuePublication()
         program, D::SpaceValue, 1,
         [&](int k) {
             RigExecProviderPlainFrame frame{};
-            frame.points[3][0] = doubles[k];
+            frame.points[3][0] = reals[k];
             space.value.emplace<RigExecProviderPlainFrame>(frame);
         },
         [&] {

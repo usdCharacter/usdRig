@@ -3,6 +3,9 @@
 #include "poseSceneTranslation.h"
 #include "sceneCompileInputs.h"
 #include "rigExec/internal/pathText.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
+#include "rigExecMath/switchMathKernel.h"
 
 #include "pxr/base/tf/staticTokens.h"
 
@@ -98,6 +101,17 @@ Uniform(const RigExecSceneCompileInputs &source, const SdfPath &property,
     }
     if (boxed.IsHolding<T>())
         *value = boxed.UncheckedGet<T>();
+    return true;
+}
+
+bool
+UniformReal(const RigExecSceneCompileInputs &source, const SdfPath &property,
+            double fallback, rigExec::RigExecReal *value, std::string *error)
+{
+    double stored = fallback;
+    if (!Uniform(source, property, fallback, &stored, error))
+        return false;
+    *value = rigExec::RigExecToReal(stored);
     return true;
 }
 
@@ -212,8 +226,12 @@ RigExecTranslateSceneSkeleton2d(
                             "; a skeleton cannot hang from its own bones");
         }
         const auto found = rests.find(start);
+        const std::array<GfVec3d, 4> startAxes =
+            found == rests.end()
+                ? std::array<GfVec3d, 4>{}
+                : RigExecLandmarksToAxesT(found->second.points);
         if (found == rests.end() || !found->second.IsValid() ||
-            !plane.Set(&found->second.points, &found->second.points)) {
+            !plane.Set(&startAxes, &startAxes)) {
             return Fail(error, who + ": rigExec:startFrame " + Text(start) +
                                    " has no usable rest frame");
         }
@@ -264,7 +282,8 @@ RigExecTranslateSceneSkeleton2d(
         }
         const auto rest = rests.find(joint);
         if (rest == rests.end() || !rest->second.IsValid() ||
-            !plane.Rest(rest->second.points, &planar[k])) {
+            !plane.Rest(RigExecLandmarksToAxesT(rest->second.points),
+                        &planar[k])) {
             return Fail(
                 error,
                 who + ": bone " + bone +
@@ -291,20 +310,20 @@ RigExecTranslateSceneSkeleton2d(
         TfToken scaling;
         if (!Uniform(source, property(_tokens->boneAngleLimits), false, &limits,
                      error) ||
-            !Uniform(source, property(_tokens->boneMinAngle), 0.0, &b.minAngle,
-                     error) ||
-            !Uniform(source, property(_tokens->boneMaxAngle), 0.0, &b.maxAngle,
-                     error) ||
+            !UniformReal(source, property(_tokens->boneMinAngle), 0.0,
+                         &b.minAngle, error) ||
+            !UniformReal(source, property(_tokens->boneMaxAngle), 0.0,
+                         &b.maxAngle, error) ||
             !Uniform(source, property(_tokens->boneIndependentAngle), false,
                      &independent, error) ||
             !Uniform(source, property(_tokens->boneScalingMode),
                      _tokens->normal, &scaling, error) ||
-            !Uniform(source, property(_tokens->boneSquashFactor), 1.0,
-                     &b.squashFactor, error) ||
+            !UniformReal(source, property(_tokens->boneSquashFactor), 1.0,
+                         &b.squashFactor, error) ||
             !Uniform(source, property(_tokens->boneIgnoredByIk), false,
                      &ignored, error) ||
-            !Uniform(source, property(_tokens->boneMaxStretch), 1.0,
-                     &b.maxStretch, error)) {
+            !UniformReal(source, property(_tokens->boneMaxStretch), 1.0,
+                         &b.maxStretch, error)) {
             return false;
         }
         b.flags = uint8_t((independent ? kRigExecBone2dIndependentAngle : 0) |
@@ -326,14 +345,14 @@ RigExecTranslateSceneSkeleton2d(
                                            " has the tip joint " + Text(tip) +
                                            " with no rest frame");
                 }
-                double at[3];
+                rigExec::RigExecReal at[3];
                 plane.PointIn(tipRest->second.points[0], at);
                 const double a =
                     planar[k].angle * (3.14159265358979323846 / 180.0);
                 const double cs = std::cos(a), sn = std::sin(a);
                 const double dx = at[0] - planar[k].x, dy = at[1] - planar[k].y;
-                b.tipX = dx * cs + dy * sn;
-                b.tipY = -dx * sn + dy * cs;
+                b.tipX = rigExec::RigExecToReal(dx * cs + dy * sn);
+                b.tipY = rigExec::RigExecToReal(-dx * sn + dy * cs);
                 if (!std::isfinite(b.tipX) || !std::isfinite(b.tipY)) {
                     return Fail(error, who + ": bone " + bone +
                                            " has a non-finite tip");
@@ -361,10 +380,12 @@ RigExecTranslateSceneSkeleton2d(
             result.notes.push_back(
                 who + ": bone " + bone + " bone2d:squashFactor " +
                 std::to_string(b.squashFactor) + " is clamped to [0.01, 100]");
-            b.squashFactor = std::min(std::max(b.squashFactor, 0.01), 100.0);
+            b.squashFactor =
+                std::min(std::max(b.squashFactor, rigExec::RigExecReal(0.01)),
+                         rigExec::RigExecReal(100.0));
         }
         // maxStretch is clamped to >= 1.
-        b.maxStretch = std::max(1.0, b.maxStretch);
+        b.maxStretch = std::max(rigExec::RigExecReal(1.0), b.maxStretch);
         // Target candidates: authored IK goals, all bones but itself.
         const SdfPathVector targetOptions =
             source.Targets(joint.AppendProperty(_tokens->boneTargetCandidates));
@@ -415,14 +436,14 @@ RigExecTranslateSceneSkeleton2d(
         if (!controlOf(_tokens->boneAngleControl, &angleController) ||
             !controlOf(_tokens->bonePosControl, &posController) ||
             !controlOf(_tokens->boneScaleControl, &scaleController) ||
-            !Uniform(source, property(_tokens->boneAngleControlFactor), 0.0,
-                     &b.angleFactor, error) ||
-            !Uniform(source, property(_tokens->bonePosControlFactorX), 0.0,
-                     &b.posFactorX, error) ||
-            !Uniform(source, property(_tokens->bonePosControlFactorY), 0.0,
-                     &b.posFactorY, error) ||
-            !Uniform(source, property(_tokens->boneScaleControlFactor), 0.0,
-                     &b.scaleFactor, error)) {
+            !UniformReal(source, property(_tokens->boneAngleControlFactor), 0.0,
+                         &b.angleFactor, error) ||
+            !UniformReal(source, property(_tokens->bonePosControlFactorX), 0.0,
+                         &b.posFactorX, error) ||
+            !UniformReal(source, property(_tokens->bonePosControlFactorY), 0.0,
+                         &b.posFactorY, error) ||
+            !UniformReal(source, property(_tokens->boneScaleControlFactor), 0.0,
+                         &b.scaleFactor, error)) {
             return false;
         }
         if (!std::isfinite(b.angleFactor) || !std::isfinite(b.posFactorX) ||
@@ -532,7 +553,9 @@ RigExecTranslateSceneSkeleton2d(
             const auto spaceRest = rests.find(space);
             RigExecBone2dRest placement;
             if (spaceRest == rests.end() || !spaceRest->second.IsValid() ||
-                !plane.Placement(spaceRest->second.points, false, &placement)) {
+                !plane.Placement(
+                    RigExecLandmarksToAxesT(spaceRest->second.points), false,
+                    &placement)) {
                 return Fail(error,
                             head + " and reads " + Text(space) +
                                 ", whose rest is not "

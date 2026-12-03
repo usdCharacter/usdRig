@@ -5,6 +5,7 @@
 #include "rigExecOps/authoring.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecEvalCore/pose.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/singleChainIkKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
@@ -35,8 +36,8 @@ using rigExec::RigExecOpIo;
 using rigExecRig::PointFrame;
 using rigExecRig::PointFrameArray;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -49,7 +50,7 @@ enum IkField : uint32_t { kSingleChain, kPreserveJointOrientation };
 /// nothing.
 struct SingleChainIkState {
     std::vector<PointFrame> current, solved;
-    rigExec::RigExecSingleChainIkWorkspace<Vec3f, Vec3d> workspace;
+    rigExec::RigExecSingleChainIkWorkspace<Vec3f, Vec3r> workspace;
 };
 
 bool
@@ -62,12 +63,14 @@ SingleChainIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const PointFrameArray &chain =
         *In<PointFrameArray>(io, SingleChainIkChain());
     const PointFrame &effector = *In<PointFrame>(io, SingleChainIkEffector());
-    rigExec::RigExecSingleChainIkKernelParams<Vec3d> params;
+    rigExec::RigExecSingleChainIkKernelParams<Vec3r> params;
     params.mode = p.singleChain ? 1 : 0;
-    params.pole = InOr(io, SingleChainIkPole(), Vec3d(0.0, 1.0, 0.0));
-    params.twistDegrees = InOr(io, SingleChainIkTwist(), 0.0);
-    params.weight = InOr(io, SingleChainIkWeight(), 1.0);
-    params.stretch = InOr(io, SingleChainIkStretch(), 0.0);
+    params.pole = InOr(io, SingleChainIkPole(), Vec3r(0.0, 1.0, 0.0));
+    params.twistDegrees =
+        InOr(io, SingleChainIkTwist(), rigExec::RigExecReal(0.0));
+    params.weight = InOr(io, SingleChainIkWeight(), rigExec::RigExecReal(1.0));
+    params.stretch =
+        InOr(io, SingleChainIkStretch(), rigExec::RigExecReal(0.0));
     params.preserveJointOrientation = p.preserveJointOrientation;
     PointFrameArray &out = Out<PointFrameArray>(io, SingleChainIkOut());
     uint32_t &status = Out<uint32_t>(io, SingleChainIkStatus());
@@ -98,7 +101,7 @@ SingleChainIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
             return passThrough(SingleChainIkResult::Unprepared);
     }
     std::vector<PointFrame> &solved = state.solved;
-    rigExec::RigExecSolveSingleChainIkInto<Vec3f, Vec3d>(
+    rigExec::RigExecSolveSingleChainIkInto<Vec3f, Vec3r>(
         current, effector, params, state.workspace, &solved);
     out.frames.Assign(solved.data(), solved.size());
     out.rests = chain.rests;
@@ -131,7 +134,7 @@ constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
 constexpr rigExec::RigExecSchemaInfo kSchema = authoring::HandAuthored(
     rigExec::SchemaTypeName::RigExecSingleChainIkConstraint);
-const double kNoStretch = 0.0;
+const rigExec::RigExecReal kNoStretch = 0.0;
 const rigExec::RigExecPropertyInfo kStretch = authoring::WithType(
     authoring::Property(rigExec::SchemaAttrText::inputsStretch, &kNoStretch),
     "float");
@@ -141,11 +144,10 @@ const rigExec::RigExecPortDesc kPorts[] = {
      kRigExecPortInput, "chain"},
     {&SingleChainIkEffector(), &rigExecRig::PointFrameType(), kRigExecPortInput,
      "effector"},
-    {&SingleChainIkPole(), &rigExecStd::Vec3dType(), kOptional, "pole"},
-    {&SingleChainIkTwist(), &rigExecStd::DoubleType(), kOptional,
-     "twistDegrees"},
-    {&SingleChainIkWeight(), &rigExecStd::DoubleType(), kOptional, "weight"},
-    authoring::Authored({&SingleChainIkStretch(), &rigExecStd::DoubleType(),
+    {&SingleChainIkPole(), &rigExecStd::Vec3rType(), kOptional, "pole"},
+    {&SingleChainIkTwist(), &rigExecStd::RealType(), kOptional, "twistDegrees"},
+    {&SingleChainIkWeight(), &rigExecStd::RealType(), kOptional, "weight"},
+    authoring::Authored({&SingleChainIkStretch(), &rigExecStd::RealType(),
                          kOptional, "stretch"},
                         kStretch),
     {&SingleChainIkOut(), &rigExecRig::PointFrameArrayType(),

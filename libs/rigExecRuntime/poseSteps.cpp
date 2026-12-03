@@ -3,9 +3,11 @@
 #include "poseInternal.h"
 #include "poseEvalHost.h"
 #include "spaces.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecRuntime/spaceSwitchMath.h"
 #include "rigExecMath/avarScale.h"
 #include "rigExecMath/poseArithmeticKernel.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecEvalCore/constraintLookups.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecRigTypes/rigTypes.h"
@@ -27,15 +29,16 @@ _RrMatchChannelsOf(const RrProgram &program, const RrPoseScratch &scratch,
                    size_t slot)
 {
     RigExecIkFkMatchChannels channels;
-    const double *a = &program.store.avars[slot * 11];
+    const RigExecReal *a = &program.store.avars[slot * 11];
     const bool noScale = scratch.noScaleAvars[slot] != 0;
     const unsigned sign =
         slot < scratch.rotationSign.size() ? scratch.rotationSign[slot] : 0u;
     for (int k = 0; k < 3; ++k) {
         channels.t[k] = a[k];
-        channels.s[k] = noScale ? 1.0 : a[3 + k];
+        channels.s[k] = noScale ? RigExecReal(1.0) : a[3 + k];
         channels.r[k] = a[6 + k];
-        channels.sign[k] = (sign & (1u << k)) ? -1.0 : 1.0;
+        channels.sign[k] =
+            (sign & (1u << k)) ? -RigExecReal(1.0) : RigExecReal(1.0);
     }
     channels.spin = a[9];
     channels.units = a[10];
@@ -71,8 +74,8 @@ RrLookUpSpace(const RrProgram *program, const eval::OpLookup &lookup,
         const RrPointFrame &frame = scratch->restFrames[lookup.object];
         auto &value = *static_cast<rigExecRig::PointFrame *>(out);
         for (size_t i = 0; i < frame.points.size(); ++i)
-            value.points[i] = rigExecStd::Vec3d(
-                frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+            value.points[i] =
+                RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
         value.flags = frame.flags;
         return true;
     }
@@ -100,13 +103,15 @@ RrLookUpSpace(const RrProgram *program, const eval::OpLookup &lookup,
         return true;
     }
     if (lookup.source == uint8_t(eval::OpLookupSource::ProviderParentRaw)) {
-        if (type.size != sizeof(RrMat4d) ||
+        if (type.size != sizeof(RrMat4r) ||
             lookup.object >= program->ladderRead.size())
             return fail("slot " + std::to_string(lookup.object) +
                         " has no parent space");
         const RrWireValue raw =
             RrReadProviderRefreshBlocker(program, int(lookup.object));
-        std::memcpy(out, raw.matrix.data(), sizeof(RrMat4d));
+        auto *m = static_cast<RigExecReal *>(out);
+        for (size_t k = 0; k < 16; ++k)
+            m[k] = RigExecToReal(raw.matrix[k]);
         return true;
     }
     if (!scratch ||
@@ -152,22 +157,22 @@ _RrFillList(const RigExecTypeDesc &type, void *value, size_t count, At &&at)
     type.resize(value, count);
     T *out = static_cast<T *>(type.data(value));
     for (size_t k = 0; k < count; ++k)
-        out[k] = at(k);
+        out[k] = static_cast<T>(at(k));
     return true;
 }
 
 bool
 _RrFillMatrices(const RigExecTypeDesc &type, void *value,
                 const std::vector<int32_t> &slots,
-                const std::vector<RrMat4d> &table)
+                const std::vector<RrMat4r> &table)
 {
     if (!type.resize || !type.data)
         return false;
     type.resize(value, slots.size());
-    auto *out = static_cast<double *>(type.data(value));
+    auto *out = static_cast<RigExecReal *>(type.data(value));
     for (size_t k = 0; k < slots.size(); ++k)
         std::memcpy(out + 16 * k, table[size_t(slots[k])]._mtx,
-                    16 * sizeof(double));
+                    16 * sizeof(RigExecReal));
     return true;
 }
 
@@ -189,7 +194,7 @@ _RrLookUpCheckpoint(const RrProgram *program, uint32_t object,
     };
     switch (read) {
     case R::Avars:
-        return _RrFillList<double>(
+        return _RrFillList<RigExecReal>(
             type, value, slots.size() * kRigExecSlotAvars, [&](size_t k) {
                 return store.avars[size_t(slots[k / kRigExecSlotAvars]) *
                                        kRigExecSlotAvars +
@@ -221,10 +226,10 @@ _RrLookUpCheckpoint(const RrProgram *program, uint32_t object,
     case R::PosedAuthoredMatrix:
         return _RrFillMatrices(type, value, slots, scratch.posedAuthoredM);
     case R::Anchor:
-        if (context.anchor < 0 || type.size != 16 * sizeof(double))
+        if (context.anchor < 0 || type.size != 16 * sizeof(RigExecReal))
             return false;
         std::memcpy(value, store.posedM[size_t(context.anchor)]._mtx,
-                    16 * sizeof(double));
+                    16 * sizeof(RigExecReal));
         return true;
     }
     return false;
@@ -282,17 +287,17 @@ _RrLookUpInterpolator(const RrProgram *program, uint32_t object,
             program->ReadInterp(object).boolean ? 1 : 0;
         return true;
     case R::Numeric:
-        return _RrFillList<double>(
+        return _RrFillList<RigExecReal>(
             type, value, interp.valueInputs.size(), [&](size_t v) {
                 const RrInputValue read = program->ReadInterpValue(object, v);
-                return read.tag == RrInputTag::Float ? double(read.f32)
+                return read.tag == RrInputTag::Float ? RigExecReal(read.f32)
                                                      : read.f64;
             });
     case R::Mask:
-        if (type.size != sizeof(double))
+        if (type.size != sizeof(RigExecReal))
             return false;
-        *static_cast<double *>(value) =
-            double(program->ReadInterpMask(object).f32);
+        *static_cast<RigExecReal *>(value) =
+            RigExecReal(program->ReadInterpMask(object).f32);
         return true;
     case R::DriverFinal:
         return frame(interp.driverSlot, true);
@@ -322,32 +327,34 @@ _RrLookUpClavicle(const RrProgram *program, uint32_t object, uint8_t read,
     const auto &ac = program->poses->autoClavicles[object];
     if (read >= uint8_t(R::ScalarBegin)) {
         const size_t k = size_t(read - uint8_t(R::ScalarBegin));
-        if (k >= ac.scalarIndices.size() || type.size != sizeof(double))
+        if (k >= ac.scalarIndices.size() || type.size != sizeof(RigExecReal))
             return false;
         const int j = ac.scalarIndices[k];
-        double scalar = k == 0 ? 1.0 - ac.ikValue : 1.0;
+        RigExecReal scalar =
+            k == 0 ? RigExecToReal(1.0 - ac.ikValue) : RigExecReal(1.0);
         if (j >= 0) {
             if (object >= program->autoClavicleRead.size() ||
                 size_t(j) >= program->autoClavicleRead[object].size())
                 return false;
             const RrInputValue v = program->ReadRegistered(
                 program->autoClavicleRead[object][size_t(j)]);
-            scalar = v.tag == RrInputTag::Float ? double(v.f32) : v.f64;
+            scalar = rigExec::RigExecToReal(
+                v.tag == RrInputTag::Float ? RigExecReal(v.f32) : v.f64);
         } else if (k > 1) {
             return false;
         }
-        *static_cast<double *>(value) = scalar;
+        *static_cast<RigExecReal *>(value) = scalar;
         return true;
     }
     const RrStore &store = program->store;
     const RrPoseScratch &scratch =
         *_RrScratch(const_cast<RrProgram *>(program));
-    const auto matrix = [&](size_t k, double *out) {
+    const auto matrix = [&](size_t k, RigExecReal *out) {
         if (k >= ac.frames.size() || ac.frames[k].slot < 0)
             return false;
         const auto &frame = ac.frames[k];
         const size_t slot = size_t(frame.slot);
-        RrMat4d m;
+        RrMat4r m;
         if (frame.computation == 1) {
             if (slot >= scratch.defaultRoundTrip.size())
                 return false;
@@ -360,21 +367,21 @@ _RrLookUpClavicle(const RrProgram *program, uint32_t object, uint8_t read,
             m = eval::pose_ops::SpaceOfFrame<RrPoseMath>(table[slot].points,
                                                          table[slot].flags);
         }
-        std::memcpy(out, &m[0][0], 16 * sizeof(double));
+        std::memcpy(out, &m[0][0], 16 * sizeof(RigExecReal));
         return true;
     };
     if (read == uint8_t(R::FkDefaults) || read == uint8_t(R::LimbRests)) {
         if (!type.resize || !type.data)
             return false;
         type.resize(value, 3);
-        auto *out = static_cast<double *>(type.data(value));
+        auto *out = static_cast<RigExecReal *>(type.data(value));
         for (size_t e = 0; e < 3; ++e)
             if (!matrix(size_t(read) + e, out + 16 * e))
                 return false;
         return true;
     }
-    return type.size == 16 * sizeof(double) &&
-           matrix(size_t(read), static_cast<double *>(value));
+    return type.size == 16 * sizeof(RigExecReal) &&
+           matrix(size_t(read), static_cast<RigExecReal *>(value));
 }
 
 bool
@@ -412,7 +419,7 @@ _RrStoreComposeGroup(RrProgram *program, size_t step,
         slot >= store.posedM.size())
         return fail("no slot " + std::to_string(slot) + " to compose");
     if (target == T::ComposePosed) {
-        std::memcpy(&store.posedM[slot][0][0], value, 16 * sizeof(double));
+        std::memcpy(&store.posedM[slot][0][0], value, 16 * sizeof(RigExecReal));
         return true;
     }
     static_assert(sizeof(rigExecRig::PointFrame) == sizeof(RrPointFrame),
@@ -440,10 +447,10 @@ _RrStoreRest(RrProgram *program, uint32_t object, uint32_t port,
     const size_t slot = size_t(program->poses->composeGroups[object].begin);
     switch (P(port)) {
     case P::RestMatrix: {
-        RrMat4d &restM = scratch.restM[slot];
-        std::memcpy(restM._mtx, value, 16 * sizeof(double));
+        RrMat4r &restM = scratch.restM[slot];
+        std::memcpy(restM._mtx, value, 16 * sizeof(RigExecReal));
         if (std::memcmp(restM._mtx, scratch.lastRestM[slot]._mtx,
-                        16 * sizeof(double)) != 0) {
+                        16 * sizeof(RigExecReal)) != 0) {
             scratch.lastRestM[slot] = restM;
             program->store.restChanged[slot] = 1;
         }
@@ -458,7 +465,7 @@ _RrStoreRest(RrProgram *program, uint32_t object, uint32_t port,
     }
     case P::RoundTrip:
         std::memcpy(scratch.restRoundTrip[slot]._mtx, value,
-                    16 * sizeof(double));
+                    16 * sizeof(RigExecReal));
         return true;
     }
     return false;
@@ -481,8 +488,8 @@ _RrStoreLadder(RrProgram *program, uint32_t object, uint32_t port,
     using P = eval::OpLadderOutput;
     RrPoseScratch &s = *_RrScratch(program);
     const size_t slot = size_t(program->poses->composeGroups[object].begin);
-    const auto matrix = [&](std::vector<RrMat4d> &table) {
-        std::memcpy(table[slot]._mtx, value, 16 * sizeof(double));
+    const auto matrix = [&](std::vector<RrMat4r> &table) {
+        std::memcpy(table[slot]._mtx, value, 16 * sizeof(RigExecReal));
         return true;
     };
     const auto flag = [&](std::vector<char> &table) {
@@ -522,20 +529,22 @@ _RrStoreLadder(RrProgram *program, uint32_t object, uint32_t port,
     RrStore &store = program->store;
     if (slot < store.ladders.size()) {
         RrLadderLive &live = store.ladders[slot];
-        live.restSpace = program->ReadLadder(slot, RrLadderRestSpace).matrix;
+        live.restSpace =
+            RrMat4r(program->ReadLadder(slot, RrLadderRestSpace).matrix);
         live.defaultSpace =
-            program->ReadLadder(slot, RrLadderDefaultSpace).matrix;
-        live.posedSpace = program->ReadLadder(slot, RrLadderPosedSpace).matrix;
+            RrMat4r(program->ReadLadder(slot, RrLadderDefaultSpace).matrix);
+        live.posedSpace =
+            RrMat4r(program->ReadLadder(slot, RrLadderPosedSpace).matrix);
         for (int k = 0; k < 6; ++k) {
-            live.restAvars[size_t(k)] =
-                program->ReadLadder(slot, RrLadderRestAvar0 + k).f64;
-            live.defaultAvars[size_t(k)] =
-                program->ReadLadder(slot, RrLadderDefaultAvar0 + k).f64;
+            live.restAvars[size_t(k)] = RigExecToReal(
+                program->ReadLadder(slot, RrLadderRestAvar0 + k).f64);
+            live.defaultAvars[size_t(k)] = RigExecToReal(
+                program->ReadLadder(slot, RrLadderDefaultAvar0 + k).f64);
         }
         live.rotationOrder = s.rotOrder[slot];
     }
-    const auto same = [](const RrMat4d &a, const RrMat4d &b) {
-        return std::memcmp(a._mtx, b._mtx, 16 * sizeof(double)) == 0;
+    const auto same = [](const RrMat4r &a, const RrMat4r &b) {
+        return std::memcmp(a._mtx, b._mtx, 16 * sizeof(RigExecReal)) == 0;
     };
     if (same(s.selfD[slot], s.lastSelfD[slot]) &&
         same(s.parentDinv[slot], s.lastParentDinv[slot]) &&
@@ -656,10 +665,10 @@ RrLookUpCompose(const RrProgram *program, const eval::OpLookup &lookup,
     }
     const auto range = RrAvarReadRange(state, int64_t(lookup.object));
     type.resize(value, size_t(range.second - range.first));
-    auto *out = static_cast<double *>(type.data(value));
+    auto *out = static_cast<RigExecReal *>(type.data(value));
     for (uint32_t i = range.first; i < range.second; ++i)
-        out[i - range.first] =
-            program->ReadRegistered(int32_t(state.avarReads[i])).f64;
+        out[i - range.first] = RigExecToReal(
+            program->ReadRegistered(int32_t(state.avarReads[i])).f64);
     return true;
 }
 
@@ -747,19 +756,19 @@ RrStoreCompose(RrProgram *program, size_t step,
             return false;
         }
         std::memcpy(program->store.switchFrames[output.object]._mtx, value,
-                    16 * sizeof(double));
+                    16 * sizeof(RigExecReal));
         return true;
     }
     const RrInputState &state = program->inputState;
     const auto &values =
-        *static_cast<const rigExecStd::RigExecArray<double> *>(value);
+        *static_cast<const rigExecStd::RigExecArray<RigExecReal> *>(value);
     const auto range = RrAvarReadRange(state, int64_t(output.object));
     const unsigned channels = RigExecBoundAvarChannels(
         size_t(range.second - range.first), [&](size_t k) {
             return program->registeredReads[state.avarReads[range.first + k]]
                 .avar;
         });
-    std::vector<double> &avars = program->store.avars;
+    std::vector<RigExecReal> &avars = program->store.avars;
     const size_t first = size_t(output.object) * kRigExecSlotAvars;
     if (output.target != uint8_t(eval::OpOutputTarget::Avars) ||
         first + kRigExecSlotAvars > avars.size() ||
@@ -860,7 +869,7 @@ RrStoreSpace(RrProgram *program, size_t step, const eval::OpHostOutput &output,
             *static_cast<const uint8_t *>(value) != 0;
         return true;
     }
-    std::vector<RrMat4d> &matrices =
+    std::vector<RrMat4r> &matrices =
         target == T::ProviderFinalMatrix  ? store.finalMatrix
         : target == T::ProviderBaseMatrix ? store.baseMatrix
                                           : store.frameMatrix;
@@ -869,7 +878,7 @@ RrStoreSpace(RrProgram *program, size_t step, const eval::OpHostOutput &output,
             *error = "no matrix " + std::to_string(output.object) + " to store";
         return false;
     }
-    matrices[output.object] = *static_cast<const RrMat4d *>(value);
+    matrices[output.object] = *static_cast<const RrMat4r *>(value);
     return true;
 }
 

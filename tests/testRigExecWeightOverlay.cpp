@@ -1851,9 +1851,9 @@ TestUntappedVolumeSourceBakesWithTheWalksKeys(const std::string &examplesDir)
         return;
     }
     const GfMatrix4d placement =
-        RigExecVolumePlacement(B.fin[size_t(B.finLast[i])]);
+        RigExecVolumePlacement(RigExecToGf(B.fin[size_t(B.finLast[i])]));
     CHECK(placement != GfMatrix4d(1.0));
-    CHECK(B.volumePlacement[i] == placement);
+    CHECK(RigExecToGf(B.volumePlacement[i]) == placement);
 }
 
 static std::string

@@ -9,6 +9,7 @@
 
 #include "chainSolverKernel.h"
 #include "matrixKernel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <array>
@@ -104,7 +105,7 @@ RigExecSampleCurveRMFKernel(const V *cvs, size_t count, int sampleCount,
         arcLength[i] = arcLength[i - 1] +
                        (densePoints[i] - densePoints[i - 1]).GetLength();
     const float total = arcLength.back();
-    if (total <= 1e-12f)
+    if (total <= kRigExecFloatLengthEpsilon)
         return;
 
     const size_t n = size_t(sampleCount);
@@ -116,8 +117,9 @@ RigExecSampleCurveRMFKernel(const V *cvs, size_t count, int sampleCount,
         while (cursor + 1 < arcLength.size() && arcLength[cursor + 1] < target)
             ++cursor;
         const float span = arcLength[cursor + 1] - arcLength[cursor];
-        const float t =
-            span > 1e-12f ? (target - arcLength[cursor]) / span : 0.0f;
+        const float t = span > kRigExecFloatLengthEpsilon
+                            ? (target - arcLength[cursor]) / span
+                            : 0.0f;
         samples.positions.push_back(
             densePoints[cursor] +
             (densePoints[cursor + 1] - densePoints[cursor]) * t);
@@ -132,7 +134,7 @@ RigExecSampleCurveRMFKernel(const V *cvs, size_t count, int sampleCount,
     for (size_t k = 0; k < n; ++k) {
         const V tangent = pos[std::min(n - 1, k + 1)] - pos[k ? k - 1 : 0];
         const float len = tangent.GetLength();
-        tan[k] = len > 1e-12f ? tangent / len : V(1, 0, 0);
+        tan[k] = len > kRigExecFloatLengthEpsilon ? tangent / len : V(1, 0, 0);
     }
     nrm.resize(n);
     bin.resize(n);
@@ -156,7 +158,7 @@ RigExecSampleCurveRMFKernel(const V *cvs, size_t count, int sampleCount,
     for (size_t k = 0; k + 1 < n; ++k) {
         const V v1 = pos[k + 1] - pos[k];
         const float c1 = v1 * v1;
-        if (c1 <= 1e-20f) {
+        if (c1 <= kRigExecFloatLengthSqEpsilon) {
             nrm[k + 1] = nrm[k];
             bin[k + 1] = bin[k];
             continue;
@@ -165,10 +167,12 @@ RigExecSampleCurveRMFKernel(const V *cvs, size_t count, int sampleCount,
         const V tL = tan[k] - v1 * (2.0f / c1) * (v1 * tan[k]);
         const V v2 = tan[k + 1] - tL;
         const float c2 = v2 * v2;
-        V m = c2 > 1e-20f ? nL - v2 * (2.0f / c2) * (v2 * nL) : nL;
+        V m = c2 > kRigExecFloatLengthSqEpsilon
+                  ? nL - v2 * (2.0f / c2) * (v2 * nL)
+                  : nL;
         m -= tan[k + 1] * (tan[k + 1] * m);
         const float len = m.GetLength();
-        nrm[k + 1] = len > 1e-12f ? m / len : nrm[k];
+        nrm[k + 1] = len > kRigExecFloatLengthEpsilon ? m / len : nrm[k];
         bin[k + 1] = tan[k + 1] ^ nrm[k + 1];
     }
 }
@@ -249,9 +253,9 @@ RigExecSampleRibbonFramesKernel(const Point *posed, size_t posedCount,
         const Point &o = s.positions[k];
         return std::array<Double, 4>{
             matrixDetail::Wide<Double>(o),
-            matrixDetail::Wide<Double>(o + s.tangents[k]),
-            matrixDetail::Wide<Double>(o + s.normals[k]),
-            matrixDetail::Wide<Double>(o + s.binormals[k])};
+            matrixDetail::Wide<Double>(s.tangents[k]),
+            matrixDetail::Wide<Double>(s.normals[k]),
+            matrixDetail::Wide<Double>(s.binormals[k])};
     };
     for (size_t k = 0; k < n; ++k) {
         F frame;

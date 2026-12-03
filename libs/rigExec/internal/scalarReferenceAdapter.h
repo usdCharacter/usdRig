@@ -29,6 +29,14 @@ public:
     {
         return _source;
     }
+    double RestExtent() const
+    {
+        return _restExtent;
+    }
+    void SetRestExtent(double extent)
+    {
+        _restExtent = extent;
+    }
 
 private:
     struct Chain {
@@ -37,6 +45,7 @@ private:
         Writes writes;
     };
     uint64_t _generation = 0;
+    double _restExtent = -1.0;
     RigExecOracleScene _source;
     std::set<SdfPath> _protected;
     std::vector<Chain> _chains;

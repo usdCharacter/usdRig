@@ -7,7 +7,10 @@
 #include "meshConnectivity.h"
 #include "floatControl.h"
 #include "rangeRunner.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "smoothKernel.h"
+#include "rigExecMath/epsilons.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -26,13 +29,14 @@ template <class To, class From>
 To
 Convert(const From &p)
 {
-    return To(p[0], p[1], p[2]);
+    using S = typename To::ScalarType;
+    return To(static_cast<S>(p[0]), static_cast<S>(p[1]), static_cast<S>(p[2]));
 }
 template <class V>
-double
+RigExecReal
 Dot(const V &a, const V &b)
 {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    return RigExecToReal(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
 }
 template <class V>
 V
@@ -45,7 +49,7 @@ template <class Wide>
 bool
 Normalize(Wide *value)
 {
-    const double length = value->GetLength();
+    const RigExecReal length = RigExecToReal(value->GetLength());
     if (!(length > 0) || !std::isfinite(length))
         return false;
     *value /= length;
@@ -162,7 +166,7 @@ RigExecBuildTransportRestData(const std::vector<Point> &rest,
         if (!deltaMushDetail::Normalize(&nr))
             continue;
         int neighbor = -1;
-        double longest = 0;
+        RigExecReal longest = 0;
         Wide tr(0);
         // deltaMushDetail::BuildAdjacency orders neighbors by index, making equal-length
         // choices independent of face order and corner traversal direction.
@@ -170,7 +174,7 @@ RigExecBuildTransportRestData(const std::vector<Point> &rest,
             const Wide edge = deltaMushDetail::Convert<Wide>(rest[candidate]) -
                               deltaMushDetail::Convert<Wide>(rest[i]);
             const Wide projected = edge - deltaMushDetail::Dot(edge, nr) * nr;
-            const double length2 = projected.GetLengthSq();
+            const RigExecReal length2 = RigExecToReal(projected.GetLengthSq());
             if (length2 > longest) {
                 neighbor = candidate;
                 longest = length2;
@@ -275,7 +279,8 @@ RigExecApplyTransportWithRestData(
         const Wide edge = deltaMushDetail::Convert<Wide>(posed[neighbor]) -
                           deltaMushDetail::Convert<Wide>(posed[i]);
         Wide tp = edge - deltaMushDetail::Dot(edge, np) * np;
-        if (tp.GetLengthSq() <= edge.GetLengthSq() * 1e-24 ||
+        if (tp.GetLengthSq() <=
+                edge.GetLengthSq() * kRigExecCollapsedEdgeRatioSq ||
             !deltaMushDetail::Normalize(&tp)) {
             if (refuse(i))
                 return false;
@@ -341,12 +346,12 @@ RigExecTransportCornerOffsetsKernel(const std::vector<Point> &rest,
         failed->assign(rest.size(), 0);
     struct Basis {
         Wide x{0}, y{0}, z{0};
-        double weight = 0;
+        RigExecReal weight = 0;
     };
     const auto basis = [](const std::vector<Point> &points, int previous,
                           int vertex, int next) {
         const auto normalized = [](Wide v) {
-            const double length = v.GetLength();
+            const RigExecReal length = RigExecToReal(v.GetLength());
             return length > 0 ? v / length : Wide(0);
         };
         const Wide before =
@@ -369,12 +374,13 @@ RigExecTransportCornerOffsetsKernel(const std::vector<Point> &rest,
         result.z = normalized(deltaMushDetail::Cross(before, after));
         result.x = normalized(before + after);
         result.y = deltaMushDetail::Cross(result.z, result.x);
-        result.weight = std::acos(
-            std::max(-1.0, std::min(1.0, deltaMushDetail::Dot(before, after))));
+        result.weight = std::acos(std::max(
+            -RigExecReal(1.0),
+            std::min(RigExecReal(1.0), deltaMushDetail::Dot(before, after))));
         return result;
     };
     std::vector<Basis> restBasis, posedBasis;
-    std::vector<double> sums(rest.size(), 0);
+    std::vector<RigExecReal> sums(rest.size(), 0);
     size_t offset = 0;
     for (int count : counts) {
         if (count < 3 || size_t(count) > indices.size() - offset)
@@ -440,12 +446,12 @@ struct RigExecDeltaMushRestData {
     std::vector<int> counts;
     std::vector<int> indices;
     int iterations = 0;
-    double step = 0.0;
+    RigExecReal step = 0.0;
     bool pinBorders = false;
-    double distanceWeight = 0.0;
+    RigExecReal distanceWeight = 0.0;
     Settings settings;
     /// Per-vertex (neighbor, edge-distance weight) table.
-    std::vector<std::vector<std::pair<int, double>>> neighbors;
+    std::vector<std::vector<std::pair<int, RigExecReal>>> neighbors;
     std::vector<bool> pinned;
     /// Empty when the settings only smooth.
     std::vector<Point> smoothRest;
@@ -476,8 +482,8 @@ template <class Point, class Wide, class Settings>
 std::vector<Point>
 SmoothWithNeighbors(
     const std::vector<Point> &input,
-    const std::vector<std::vector<std::pair<int, double>>> &neighbors,
-    const std::vector<bool> &pinned, int iterations, double step,
+    const std::vector<std::vector<std::pair<int, RigExecReal>>> &neighbors,
+    const std::vector<bool> &pinned, int iterations, RigExecReal step,
     const Settings &settings)
 {
     std::vector<Wide> current;
@@ -490,25 +496,26 @@ SmoothWithNeighbors(
         for (size_t i = 0; i < current.size(); ++i) {
             if (pinned[i] || neighbors[i].empty())
                 continue;
-            const double influence =
-                weighted ? double(settings.smoothWeights[i]) : 1.0;
+            const RigExecReal influence =
+                weighted ? RigExecReal(settings.smoothWeights[i])
+                         : RigExecReal(1.0);
             Wide sum(0);
-            double total = 0;
+            RigExecReal total = 0;
             if (settings.smoothing ==
                 RigExecDeltaMushSmoothing::LengthWeighted) {
                 for (const auto &n : neighbors[i]) {
                     const Wide edge = current[n.first] - current[i];
-                    const double length = edge.GetLength();
+                    const RigExecReal length = RigExecToReal(edge.GetLength());
                     sum += edge * length;
                     total += length;
                 }
-                const double divisor = total * neighbors[i].size();
+                const RigExecReal divisor = total * neighbors[i].size();
                 next[i] = current[i];
                 if (divisor > std::numeric_limits<float>::epsilon() * 10)
                     next[i] += sum * (2 * step * influence / divisor);
             } else {
                 for (const auto &n : neighbors[i]) {
-                    const double w =
+                    const RigExecReal w =
                         settings.smoothing == RigExecDeltaMushSmoothing::Simple
                             ? 1
                             : n.second;
@@ -562,8 +569,8 @@ template <class Point, class Wide, class Settings>
 bool
 RigExecBuildDeltaMushRestData(
     const std::vector<Point> &rest, const std::vector<int> &counts,
-    const std::vector<int> &indices, int iterations, double step,
-    bool pinBorders, double distanceWeight, const Settings &settings,
+    const std::vector<int> &indices, int iterations, RigExecReal step,
+    bool pinBorders, RigExecReal distanceWeight, const Settings &settings,
     RigExecDeltaMushRestData<Point, Wide, Settings> *data)
 {
     if (!data)
@@ -659,12 +666,14 @@ RigExecBuildDeltaMushRestData(
     const auto connect = [&](int a, int b, size_t polygonUses) {
         if (polygonUses == 1 && pinBorders)
             built.pinned[a] = built.pinned[b] = true;
-        double length = (deltaMushDetail::Convert<Wide>(rest[a]) -
-                         deltaMushDetail::Convert<Wide>(rest[b]))
-                            .GetLength();
-        double w = distanceWeight == 0
-                       ? 1
-                       : std::pow(std::max(length, 1e-12), -distanceWeight);
+        RigExecReal length =
+            RigExecToReal((deltaMushDetail::Convert<Wide>(rest[a]) -
+                           deltaMushDetail::Convert<Wide>(rest[b]))
+                              .GetLength());
+        RigExecReal w = distanceWeight == 0
+                            ? 1
+                            : std::pow(std::max(length, kRigExecLengthEpsilon),
+                                       -distanceWeight);
         if (!std::isfinite(w))
             return false;
         built.neighbors[a].emplace_back(b, w);
@@ -717,8 +726,8 @@ bool
 RigExecBuildDeltaMushRestData(const std::vector<Point> &rest,
                               const std::vector<int> &counts,
                               const std::vector<int> &indices, int iterations,
-                              double step, bool pinBorders,
-                              double distanceWeight,
+                              RigExecReal step, bool pinBorders,
+                              RigExecReal distanceWeight,
                               RigExecDeltaMushRestData<Point, Wide> *data)
 {
     return RigExecBuildDeltaMushRestData<Point, Wide>(
@@ -740,7 +749,7 @@ bool
 RigExecApplyDeltaMushWithRestData(
     std::vector<Point> *points,
     const RigExecDeltaMushRestData<Point, Wide, Settings> &restData,
-    double displacement, std::vector<char> *kept = nullptr)
+    RigExecReal displacement, std::vector<char> *kept = nullptr)
 {
     if (!points || !restData.validated)
         return false;
@@ -841,7 +850,7 @@ template <class Point> struct RigExecDeltaMushMaskMemo {
     /// differently under another one), the entering points at the plan's
     /// `reads`, and its results at the plan's `activeList`.
     struct Result {
-        double displacement = 0;
+        RigExecReal displacement = 0;
         uint64_t floatControl = kRigExecUnknownFloatControl;
         std::vector<Point> readPoints;
         std::vector<Point> activeResult;
@@ -884,8 +893,9 @@ template <class Point, class Wide>
 bool
 RigExecApplyDeltaMushWithRestDataMasked(
     std::vector<Point> *points,
-    const RigExecDeltaMushRestData<Point, Wide> &restData, double displacement,
-    const std::vector<char> &active, const RigExecRangeRunner *ranges = nullptr,
+    const RigExecDeltaMushRestData<Point, Wide> &restData,
+    RigExecReal displacement, const std::vector<char> &active,
+    const RigExecRangeRunner *ranges = nullptr,
     RigExecDeltaMushMaskMemo<Point> *memo = nullptr)
 {
     if (!points || !restData.validated)
@@ -1010,7 +1020,7 @@ RigExecApplyDeltaMushWithRestDataMasked(
     if (memo && memo->result && floatControl != kRigExecUnknownFloatControl &&
         memo->result->floatControl == floatControl &&
         !std::memcmp(&memo->result->displacement, &displacement,
-                     sizeof(double))) {
+                     sizeof(RigExecReal))) {
         const typename Memo::Result &last = *memo->result;
         bool same = last.readPoints.size() == plan.reads.size();
         for (size_t k = 0; same && k < plan.reads.size(); ++k)
@@ -1057,19 +1067,21 @@ RigExecApplyDeltaMushWithRestDataMasked(
                     const size_t i = size_t(members[m]);
                     if (restData.pinned[i] || restData.neighbors[i].empty())
                         continue;
-                    const double influence =
-                        weighted ? double(settings.smoothWeights[i]) : 1.0;
+                    const RigExecReal influence =
+                        weighted ? RigExecReal(settings.smoothWeights[i])
+                                 : RigExecReal(1.0);
                     Wide sum(0);
-                    double total = 0;
+                    RigExecReal total = 0;
                     if (settings.smoothing ==
                         RigExecDeltaMushSmoothing::LengthWeighted) {
                         for (const auto &nb : restData.neighbors[i]) {
                             const Wide edge = current[nb.first] - current[i];
-                            const double length = edge.GetLength();
+                            const RigExecReal length =
+                                RigExecToReal(edge.GetLength());
                             sum += edge * length;
                             total += length;
                         }
-                        const double divisor =
+                        const RigExecReal divisor =
                             total * restData.neighbors[i].size();
                         nextValues[i] = current[i];
                         if (divisor >
@@ -1078,7 +1090,7 @@ RigExecApplyDeltaMushWithRestDataMasked(
                                 sum * (2 * restData.step * influence / divisor);
                     } else {
                         for (const auto &nb : restData.neighbors[i]) {
-                            const double w =
+                            const RigExecReal w =
                                 settings.smoothing ==
                                         RigExecDeltaMushSmoothing::Simple
                                     ? 1
@@ -1127,12 +1139,12 @@ RigExecApplyDeltaMushWithRestDataMasked(
         // corners, in its corner order.
         struct Basis {
             Wide x{0}, y{0}, z{0};
-            double weight = 0;
+            RigExecReal weight = 0;
         };
         const auto basis = [](const std::vector<Point> &pts, int previous,
                               int vertex, int nextIndex) {
             const auto normalized = [](Wide v) {
-                const double length = v.GetLength();
+                const RigExecReal length = RigExecToReal(v.GetLength());
                 return length > 0 ? v / length : Wide(0);
             };
             const Wide before =
@@ -1155,8 +1167,10 @@ RigExecApplyDeltaMushWithRestDataMasked(
             result.z = normalized(deltaMushDetail::Cross(before, after));
             result.x = normalized(before + after);
             result.y = deltaMushDetail::Cross(result.z, result.x);
-            result.weight = std::acos(std::max(
-                -1.0, std::min(1.0, deltaMushDetail::Dot(before, after))));
+            result.weight = std::acos(
+                std::max(RigExecReal(-1.0),
+                         std::min(RigExecReal(1.0),
+                                  deltaMushDetail::Dot(before, after))));
             return result;
         };
         // Each corner's two bases depend on that corner alone, so they are
@@ -1174,7 +1188,7 @@ RigExecApplyDeltaMushWithRestDataMasked(
                     posedBasis[corner] = basis(smoothPosed, k[0], k[1], k[2]);
                 }
             });
-        std::vector<double> sums(n, 0);
+        std::vector<RigExecReal> sums(n, 0);
         for (size_t corner = 0; corner < corners.size(); ++corner)
             sums[size_t(corners[corner][1])] += posedBasis[corner].weight;
         // Each corner's rotated detail, weighted by its share of the vertex.
@@ -1264,7 +1278,8 @@ RigExecApplyDeltaMushWithRestDataMasked(
                 deltaMushDetail::Convert<Wide>(smoothPosed[neighbor]) -
                 deltaMushDetail::Convert<Wide>(smoothPosed[i]);
             Wide tp = edge - deltaMushDetail::Dot(edge, np) * np;
-            if (tp.GetLengthSq() <= edge.GetLengthSq() * 1e-24 ||
+            if (tp.GetLengthSq() <=
+                    edge.GetLengthSq() * kRigExecCollapsedEdgeRatioSq ||
                 !deltaMushDetail::Normalize(&tp)) {
                 failed[i] = 1;
                 continue;
@@ -1306,8 +1321,8 @@ template <class Point, class Wide>
 bool
 RigExecDeltaMushMaskPreservesVerdict(
     const std::vector<Point> &points,
-    const RigExecDeltaMushRestData<Point, Wide> &restData, double displacement,
-    const RigExecRangeRunner *ranges = nullptr)
+    const RigExecDeltaMushRestData<Point, Wide> &restData,
+    RigExecReal displacement, const RigExecRangeRunner *ranges = nullptr)
 {
     (void)points;
     (void)displacement;
@@ -1317,14 +1332,12 @@ RigExecDeltaMushMaskPreservesVerdict(
 
 template <class Point, class Wide, class Settings = RigExecDeltaMushSettings>
 bool
-RigExecApplyDeltaMushKernel(std::vector<Point> *points,
-                            const std::vector<Point> &rest,
-                            const std::vector<int> &counts,
-                            const std::vector<int> &indices, int iterations,
-                            double step, bool pinBorders, double distanceWeight,
-                            double displacement,
-                            const Settings &settings = Settings(),
-                            std::vector<char> *kept = nullptr)
+RigExecApplyDeltaMushKernel(
+    std::vector<Point> *points, const std::vector<Point> &rest,
+    const std::vector<int> &counts, const std::vector<int> &indices,
+    int iterations, RigExecReal step, bool pinBorders,
+    RigExecReal distanceWeight, RigExecReal displacement,
+    const Settings &settings = Settings(), std::vector<char> *kept = nullptr)
 {
     if (!points || points->size() != rest.size())
         return false;
@@ -1349,11 +1362,14 @@ ComputationMapValid(const Matrix &computationToTarget)
         for (int col = 0; col < 4; ++col)
             if (!std::isfinite(computationToTarget[row][col]))
                 return false;
-    return !(std::abs(computationToTarget[0][3]) > 1e-12 ||
-             std::abs(computationToTarget[1][3]) > 1e-12 ||
-             std::abs(computationToTarget[2][3]) > 1e-12 ||
-             std::abs(computationToTarget[3][3] - 1) > 1e-12 ||
-             std::abs(computationToTarget.GetDeterminant()) < 1e-14);
+    return !(
+        std::abs(computationToTarget[0][3]) > kRigExecAffineColumnTolerance ||
+        std::abs(computationToTarget[1][3]) > kRigExecAffineColumnTolerance ||
+        std::abs(computationToTarget[2][3]) > kRigExecAffineColumnTolerance ||
+        std::abs(computationToTarget[3][3] - 1) >
+            kRigExecAffineColumnTolerance ||
+        std::abs(computationToTarget.GetDeterminant()) <
+            kRigExecSingularMatrixDeterminant);
 }
 
 // Runs \p apply(local, kept) on \p points carried into computation space by
@@ -1396,14 +1412,12 @@ ApplyInComputationSpace(std::vector<Point> *points,
 /// space; the identity map runs the plain kernel, bit for bit.
 template <class Point, class Wide, class Matrix, class Settings>
 bool
-RigExecApplyDeltaMushInSpaceKernel(std::vector<Point> *points,
-                                   const std::vector<Point> &rest,
-                                   const std::vector<int> &counts,
-                                   const std::vector<int> &indices,
-                                   int iterations, double step, bool pinBorders,
-                                   double distanceWeight, double displacement,
-                                   const Settings &settings,
-                                   const Matrix &computationToTarget)
+RigExecApplyDeltaMushInSpaceKernel(
+    std::vector<Point> *points, const std::vector<Point> &rest,
+    const std::vector<int> &counts, const std::vector<int> &indices,
+    int iterations, RigExecReal step, bool pinBorders,
+    RigExecReal distanceWeight, RigExecReal displacement,
+    const Settings &settings, const Matrix &computationToTarget)
 {
     if (!points || !deltaMushDetail::ComputationMapValid(computationToTarget))
         return false;
@@ -1426,8 +1440,8 @@ template <class Point, class Wide, class Matrix>
 bool
 RigExecApplyDeltaMushInSpaceWithRestData(
     std::vector<Point> *points,
-    const RigExecDeltaMushRestData<Point, Wide> &restData, double displacement,
-    const Matrix &computationToTarget)
+    const RigExecDeltaMushRestData<Point, Wide> &restData,
+    RigExecReal displacement, const Matrix &computationToTarget)
 {
     if (!points || !deltaMushDetail::ComputationMapValid(computationToTarget))
         return false;
@@ -1452,7 +1466,7 @@ template <class Point> struct RigExecDeltaMushGroupPlan {
     /// The members (F dilated by `iterations` smoothing rings), ascending.
     std::vector<int> members;
     /// Per member, its smoothing neighbors (local index, weight) in order.
-    std::vector<std::vector<std::pair<int, double>>> memberNeighbors;
+    std::vector<std::vector<std::pair<int, RigExecReal>>> memberNeighbors;
     /// Per group point, its local index.
     std::vector<int> active;
     /// Vertex transport: the faces touching the group in face order, their
@@ -1563,7 +1577,7 @@ RigExecBuildDeltaMushGroupPlan(
                          restData.neighbors.size() == restData.rest.size();
     for (int v : members) {
         plan->members.push_back(local(v));
-        std::vector<std::pair<int, double>> ring;
+        std::vector<std::pair<int, RigExecReal>> ring;
         if (smooths)
             for (const auto &nb : restData.neighbors[size_t(v)])
                 ring.emplace_back(local(nb.first), nb.second);
@@ -1645,7 +1659,7 @@ bool
 RigExecApplyDeltaMushGroup(
     const std::shared_ptr<const RigExecDeltaMushRestData<Point, Wide>>
         &restHandle,
-    double displacement, const Matrix &computationToTarget,
+    RigExecReal displacement, const Matrix &computationToTarget,
     const RigExecGroupPoints<Point> &groups, size_t begin, size_t end,
     Point *out, RigExecDeltaMushGroupState<Point, Wide> *state)
 {
@@ -1752,26 +1766,27 @@ RigExecApplyDeltaMushGroup(
             const auto &ring = plan.memberNeighbors[member];
             if (restData.pinned[i] || ring.empty())
                 continue;
-            const double influence =
-                weighted ? double(settings.smoothWeights[i]) : 1.0;
+            const RigExecReal influence =
+                weighted ? RigExecReal(settings.smoothWeights[i])
+                         : RigExecReal(1.0);
             Wide sum(0);
-            double total = 0;
+            RigExecReal total = 0;
             if (settings.smoothing ==
                 RigExecDeltaMushSmoothing::LengthWeighted) {
                 for (const auto &nb : ring) {
                     const Wide edge = current[size_t(nb.first)] - current[l];
-                    const double length = edge.GetLength();
+                    const RigExecReal length = RigExecToReal(edge.GetLength());
                     sum += edge * length;
                     total += length;
                 }
-                const double divisor = total * ring.size();
+                const RigExecReal divisor = total * ring.size();
                 nextValues[l] = current[l];
                 if (divisor > std::numeric_limits<float>::epsilon() * 10)
                     nextValues[l] +=
                         sum * (2 * restData.step * influence / divisor);
             } else {
                 for (const auto &nb : ring) {
-                    const double w =
+                    const RigExecReal w =
                         settings.smoothing == RigExecDeltaMushSmoothing::Simple
                             ? 1
                             : nb.second;
@@ -1804,12 +1819,12 @@ RigExecApplyDeltaMushGroup(
     if (settings.frameTransport == RigExecDeltaMushFrameTransport::Corner) {
         struct Basis {
             Wide x{0}, y{0}, z{0};
-            double weight = 0;
+            RigExecReal weight = 0;
         };
         const auto basis = [](const Point &previous, const Point &vertex,
                               const Point &following) {
             const auto normalized = [](Wide v) {
-                const double length = v.GetLength();
+                const RigExecReal length = RigExecToReal(v.GetLength());
                 return length > 0 ? v / length : Wide(0);
             };
             const Wide before =
@@ -1832,11 +1847,13 @@ RigExecApplyDeltaMushGroup(
             result.z = normalized(deltaMushDetail::Cross(before, after));
             result.x = normalized(before + after);
             result.y = deltaMushDetail::Cross(result.z, result.x);
-            result.weight = std::acos(std::max(
-                -1.0, std::min(1.0, deltaMushDetail::Dot(before, after))));
+            result.weight = std::acos(
+                std::max(-RigExecReal(1.0),
+                         std::min(RigExecReal(1.0),
+                                  deltaMushDetail::Dot(before, after))));
             return result;
         };
-        std::vector<double> sums(n, 0);
+        std::vector<RigExecReal> sums(n, 0);
         std::vector<Basis> restBasis(plan.corners.size()),
             posedBasis(plan.corners.size());
         for (size_t corner = 0; corner < plan.corners.size(); ++corner) {
@@ -1914,7 +1931,8 @@ RigExecApplyDeltaMushGroup(
                 deltaMushDetail::Convert<Wide>(smoothPosed[size_t(neighbor)]) -
                 deltaMushDetail::Convert<Wide>(smoothPosed[l]);
             Wide tp = edge - deltaMushDetail::Dot(edge, np) * np;
-            if (tp.GetLengthSq() <= edge.GetLengthSq() * 1e-24 ||
+            if (tp.GetLengthSq() <=
+                    edge.GetLengthSq() * kRigExecCollapsedEdgeRatioSq ||
                 !deltaMushDetail::Normalize(&tp))
                 continue;
             const Wide bp = deltaMushDetail::Cross(np, tp);

@@ -9,6 +9,7 @@
 #include "rigExec/internal/moverPacket.h"
 
 #include "rigExecMath/geometryKernels.h"
+#include "rigExecMath/realConvert.h"
 
 using rigExec::RigExecMoverParameters;
 
@@ -43,7 +44,8 @@ _OracleVolumeCorrectMover(const rigExec::RigExecMoverOracleContext &ctx)
     }
     const double reference = rigExec::RigExecBoundVolume(
         rigExec::RigExecAsRr(base.cdata()), base.size());
-    rigExec::RigExecApplyVolumeCorrect(&scratch, reference, 1.0f);
+    rigExec::RigExecApplyVolumeCorrect(&scratch,
+                                       rigExec::RigExecToReal(reference), 1.0f);
     std::copy(scratch.begin(), scratch.end(),
               rigExec::RigExecAsRr(points.data()));
     return RigExecOracleResult::Blend;

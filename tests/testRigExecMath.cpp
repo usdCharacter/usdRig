@@ -3,6 +3,7 @@
 // reconstruction policies; IK reach/stretch; blend endpoints; twist
 // distribution; weighted matrix movement.
 #include "rigExecMath/avarScale.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExecGfGeometry.h"
 #include "rigExec/api/gfPropertyMath.h"
@@ -11,6 +12,7 @@
 #include "rigExecMath/surfaceProjectorKernel.h"
 #include "rigExecMath/spatialAccel.h"
 #include "rigExec/api/gfWeightFields.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/gf/rotation.h"
 
@@ -41,21 +43,33 @@ static const double kPi = std::acos(-1);
     } while (0)
 
 static bool
-Near(const GfVec3d &a, const GfVec3d &b, double tol = 1e-10)
+Near(const GfVec3d &a, const GfVec3d &b, double tol = RigExecTestTol::Compose)
 {
     return (a - b).GetLength() <= tol;
 }
 
 static bool
-Near(const RrVec3d &a, const GfVec3d &b, double tol = 1e-10)
+Near(const RrVec3d &a, const GfVec3d &b, double tol = RigExecTestTol::Compose)
 {
     return Near(RigExecToGf(a), b, tol);
 }
 
 static bool
-Near(const RrVec3d &a, const RrVec3d &b, double tol = 1e-10)
+Near(const RrVec3d &a, const RrVec3d &b, double tol = RigExecTestTol::Compose)
 {
     return Near(RigExecToGf(a), RigExecToGf(b), tol);
+}
+
+static bool
+Near(const RrVec3r &a, const GfVec3d &b, double tol = RigExecTestTol::Compose)
+{
+    return Near(GfVec3d(a[0], a[1], a[2]), b, tol);
+}
+
+static bool
+Near(const RrVec3r &a, const RrVec3r &b, double tol = RigExecTestTol::Compose)
+{
+    return Near(GfVec3d(a[0], a[1], a[2]), GfVec3d(b[0], b[1], b[2]), tol);
 }
 
 static RigExecPointFrame
@@ -64,7 +78,8 @@ RigExecReconstructFrame(const std::array<GfVec3d, 4> &restPoints,
                         const RigExecFrameReconstructionArgs &args)
 {
     return RigExecToGf(rigExec::RigExecReconstructFrame(
-        RigExecToRr(restPoints), RigExecToRr(posePoints), args));
+        RigExecLandmarksToRr(restPoints), RigExecLandmarksToRr(posePoints),
+        args));
 }
 
 static bool
@@ -73,8 +88,8 @@ RigExecPointsToParams(const std::array<GfVec3d, 4> &restPoints,
                       RigExecAxis reflectionAxis,
                       RigExecTransformParams *params)
 {
-    return rigExec::RigExecPointsToParams(RigExecToRr(restPoints),
-                                          RigExecToRr(posePoints),
+    return rigExec::RigExecPointsToParams(RigExecLandmarksToRr(restPoints),
+                                          RigExecLandmarksToRr(posePoints),
                                           reflectionAxis, params);
 }
 
@@ -216,7 +231,7 @@ ConstraintParams(const RigExecPointFrame &frame, RigExecTransformParams *params)
 
 static bool
 SameLinearPart(const RigExecPointFrame &a, const RigExecPointFrame &b,
-               double tolerance = 1e-10)
+               double tolerance = RigExecTestTol::Compose)
 {
     for (int i = 1; i < 4; ++i) {
         if (!Near(a.points[i] - a.Origin(), b.points[i] - b.Origin(),
@@ -264,7 +279,8 @@ TestPointsToMatrixRoundTrip()
     GfMatrix4d derived;
     CHECK(RigExecPointsToMatrix(kShoulderRest, pose, &derived));
     for (size_t i = 0; i < 4; ++i) {
-        CHECK(Near(derived.TransformAffine(kShoulderRest[i]), pose[i], 1e-9));
+        CHECK(Near(derived.TransformAffine(kShoulderRest[i]), pose[i],
+                   RigExecTestTol::Solve));
     }
 
     // Matrix -> points -> matrix.
@@ -275,7 +291,8 @@ TestPointsToMatrixRoundTrip()
     const GfVec3d probes[3] = {GfVec3d(1, 2, 3), GfVec3d(-4, 0.5, 2),
                                GfVec3d(10, 10, 10)};
     for (const GfVec3d &p : probes) {
-        CHECK(Near(again.TransformAffine(p), m.TransformAffine(p), 1e-8));
+        CHECK(Near(again.TransformAffine(p), m.TransformAffine(p),
+                   RigExecTestTol::Loose));
     }
 }
 
@@ -300,7 +317,7 @@ TestReflectionRoundTrip()
     CHECK(params.scale[0] > 0 && params.scale[1] > 0);
     const GfMatrix4d rebuilt = RigExecToGf(RigExecParamsToMatrix(params));
     CHECK(Near(rebuilt.TransformAffine(GfVec3d(1, 2, 3)), GfVec3d(1, 2, -3),
-               1e-8));
+               RigExecTestTol::Loose));
 }
 
 static void
@@ -326,29 +343,32 @@ TestOrthogonalReconstruction()
     CHECK(f.IsValid());
     CHECK(!f.IsDegenerate());
     // Aim preserved with sx = 2.
-    CHECK(Near(f.X() - f.Origin(), GfVec3d(0, 2, 0), 1e-9));
+    CHECK(Near(f.X() - f.Origin(), GfVec3d(0, 2, 0), RigExecTestTol::Solve));
     // Up orthogonalized against aim.
     CHECK(std::abs(GfDot((f.Y() - f.Origin()).GetNormalized(),
-                         (f.X() - f.Origin()).GetNormalized())) < 1e-9);
+                         (f.X() - f.Origin()).GetNormalized())) <
+          RigExecTestTol::Solve);
     // Right-handed completion.
     const GfVec3d ex = (f.X() - f.Origin()).GetNormalized();
     const GfVec3d ey = (f.Y() - f.Origin()).GetNormalized();
     const GfVec3d ez = (f.Z() - f.Origin()).GetNormalized();
-    CHECK(Near(GfCross(ex, ey), ez, 1e-9));
+    CHECK(Near(GfCross(ex, ey), ez, RigExecTestTol::Solve));
 
     // Rigid forces unit handles.
     args.policy = RigExecFramePolicy::Rigid;
     const RigExecPointFrame r = RigExecReconstructFrame(kUnitRest, pose, args);
-    CHECK(std::abs((r.X() - r.Origin()).GetLength() - 1.0) < 1e-9);
-    CHECK(std::abs((r.Y() - r.Origin()).GetLength() - 1.0) < 1e-9);
+    CHECK(std::abs((r.X() - r.Origin()).GetLength() - 1.0) <
+          RigExecTestTol::Solve);
+    CHECK(std::abs((r.Y() - r.Origin()).GetLength() - 1.0) <
+          RigExecTestTol::Solve);
 
     // Twist rotates transverse axes about aim.
     args.policy = RigExecFramePolicy::Rigid;
     args.twist = kPi / 2;
     const RigExecPointFrame t =
         RigExecReconstructFrame(kUnitRest, kUnitRest, args);
-    CHECK(Near(t.Y() - t.Origin(), GfVec3d(0, 0, 1), 1e-9));
-    CHECK(Near(t.Z() - t.Origin(), GfVec3d(0, -1, 0), 1e-9));
+    CHECK(Near(t.Y() - t.Origin(), GfVec3d(0, 0, 1), RigExecTestTol::Solve));
+    CHECK(Near(t.Z() - t.Origin(), GfVec3d(0, -1, 0), RigExecTestTol::Solve));
 }
 
 static void
@@ -374,7 +394,7 @@ TestDegenerateFallbacks()
     CHECK(g.IsDegenerate());
     const GfVec3d gex = (g.X() - g.Origin()).GetNormalized();
     const GfVec3d gey = (g.Y() - g.Origin()).GetNormalized();
-    CHECK(std::abs(GfDot(gex, gey)) < 1e-9);
+    CHECK(std::abs(GfDot(gex, gey)) < RigExecTestTol::Solve);
 
     // Same input twice gives identical results (determinism).
     const RigExecPointFrame g2 =
@@ -413,9 +433,9 @@ TestFkChain()
     }
     frames = RigExecSolveFkChain(chain);
     // Elbow rest origin (4,10,0) rotates to (0,14,0).
-    CHECK(Near(frames[1].Origin(), GfVec3d(0, 14, 0), 1e-9));
+    CHECK(Near(frames[1].Origin(), GfVec3d(0, 14, 0), RigExecTestTol::Solve));
     // Wrist rest origin (8,10,0) rotates to (0,18,0).
-    CHECK(Near(frames[2].Origin(), GfVec3d(0, 18, 0), 1e-9));
+    CHECK(Near(frames[2].Origin(), GfVec3d(0, 18, 0), RigExecTestTol::Solve));
 }
 
 static void
@@ -446,26 +466,26 @@ TestTwoBoneIk()
                        GfVec3d(6, 10, 1)};
     auto frames = RigExecSolveTwoBoneIk(root, effector, pole, rests, params);
     CHECK(Near(frames[0].Origin(), GfVec3d(0, 10, 0)));
-    CHECK(Near(frames[2].Origin(), GfVec3d(6, 10, 0), 1e-9));
+    CHECK(Near(frames[2].Origin(), GfVec3d(6, 10, 0), RigExecTestTol::Solve));
     const double upper = (frames[1].Origin() - frames[0].Origin()).GetLength();
     const double lower = (frames[2].Origin() - frames[1].Origin()).GetLength();
-    CHECK(std::abs(upper - 4) < 1e-9);
-    CHECK(std::abs(lower - 4) < 1e-9);
+    CHECK(std::abs(upper - 4) < RigExecTestTol::Solve);
+    CHECK(std::abs(lower - 4) < RigExecTestTol::Solve);
     // Elbow bends toward the pole (negative Z side).
     CHECK(frames[1].Origin()[2] < -1e-6);
 
     // Unreachable goal, no stretch: clamps to full extension.
     effector.points[0] = GfVec3d(12, 10, 0);
     frames = RigExecSolveTwoBoneIk(root, effector, pole, rests, params);
-    CHECK(Near(frames[2].Origin(), GfVec3d(8, 10, 0), 1e-9));
+    CHECK(Near(frames[2].Origin(), GfVec3d(8, 10, 0), RigExecTestTol::Solve));
 
     // Full stretch reaches the goal with uniform segments.
     params.stretch = 1.0;
     frames = RigExecSolveTwoBoneIk(root, effector, pole, rests, params);
-    CHECK(Near(frames[2].Origin(), GfVec3d(12, 10, 0), 1e-9));
+    CHECK(Near(frames[2].Origin(), GfVec3d(12, 10, 0), RigExecTestTol::Solve));
     const double su = (frames[1].Origin() - frames[0].Origin()).GetLength();
     const double sl = (frames[2].Origin() - frames[1].Origin()).GetLength();
-    CHECK(std::abs(su - sl) < 1e-9); // uniformSegments
+    CHECK(std::abs(su - sl) < RigExecTestTol::Solve); // uniformSegments
 }
 
 static void
@@ -482,16 +502,18 @@ TestBlendFrames()
 
     // Midpoint: translation lerps, rotation is 45 degrees.
     const RigExecPointFrame mid = RigExecBlendFrames(a, b, kUnitRest, 0.5);
-    CHECK(Near(mid.Origin(), GfVec3d(1, 0, 0), 1e-9));
+    CHECK(Near(mid.Origin(), GfVec3d(1, 0, 0), RigExecTestTol::Solve));
     const GfVec3d ex = (mid.X() - mid.Origin()).GetNormalized();
-    CHECK(Near(ex, GfVec3d(std::sqrt(0.5), std::sqrt(0.5), 0), 1e-9));
+    CHECK(Near(ex, GfVec3d(std::sqrt(0.5), std::sqrt(0.5), 0),
+               RigExecTestTol::Solve));
 
     // Log scale blend: scale 1 and 4 blend to 2 at the midpoint.
     GfMatrix4d ms(1.0);
     ms.SetScale(GfVec3d(4, 4, 4));
     const RigExecPointFrame c = RigExecMatrixToPoints(kUnitRest, ms);
     const RigExecPointFrame midS = RigExecBlendFrames(a, c, kUnitRest, 0.5);
-    CHECK(std::abs((midS.X() - midS.Origin()).GetLength() - 2.0) < 1e-9);
+    CHECK(std::abs((midS.X() - midS.Origin()).GetLength() - 2.0) <
+          RigExecTestTol::Solve);
 }
 
 static void
@@ -508,15 +530,17 @@ TestTwistDistribution()
     auto frames =
         RigExecDistributeTwist(start, end, kUnitRest, endRest, weights);
     CHECK(frames.size() == 3);
-    CHECK(Near(frames[0].Y() - frames[0].Origin(), GfVec3d(0, 1, 0), 1e-9));
+    CHECK(Near(frames[0].Y() - frames[0].Origin(), GfVec3d(0, 1, 0),
+               RigExecTestTol::Solve));
     // Half twist: up rotated 45 degrees about X.
     const GfVec3d halfUp = (frames[1].Y() - frames[1].Origin()).GetNormalized();
-    CHECK(Near(halfUp, GfVec3d(0, std::sqrt(0.5), std::sqrt(0.5)), 1e-8));
+    CHECK(Near(halfUp, GfVec3d(0, std::sqrt(0.5), std::sqrt(0.5)),
+               RigExecTestTol::Loose));
     // Origins lerp along the segment.
-    CHECK(Near(frames[1].Origin(), GfVec3d(2, 0, 0), 1e-9));
+    CHECK(Near(frames[1].Origin(), GfVec3d(2, 0, 0), RigExecTestTol::Solve));
     // Full twist matches the end frame orientation.
     const GfVec3d endUp = (frames[2].Y() - frames[2].Origin()).GetNormalized();
-    CHECK(Near(endUp, GfVec3d(0, 0, 1), 1e-8));
+    CHECK(Near(endUp, GfVec3d(0, 0, 1), RigExecTestTol::Loose));
 }
 
 static void
@@ -547,7 +571,8 @@ TestParamsRoundTrip()
                                     &params));
         const GfMatrix4d rebuilt = RigExecToGf(RigExecParamsToMatrix(params));
         for (const GfVec3d &p : probes) {
-            CHECK(Near(rebuilt.TransformAffine(p), m.TransformAffine(p), 1e-8));
+            CHECK(Near(rebuilt.TransformAffine(p), m.TransformAffine(p),
+                       RigExecTestTol::Loose));
         }
     }
 
@@ -570,7 +595,8 @@ TestParamsRoundTrip()
         }
         const GfMatrix4d rebuilt = RigExecToGf(RigExecParamsToMatrix(params));
         for (const GfVec3d &p : probes) {
-            CHECK(Near(rebuilt.TransformAffine(p), m.TransformAffine(p), 1e-8));
+            CHECK(Near(rebuilt.TransformAffine(p), m.TransformAffine(p),
+                       RigExecTestTol::Loose));
         }
     }
 }
@@ -591,9 +617,9 @@ TestTwistSideScaleInteraction()
     CHECK(f.flags & RigExecPointFrameReflected);
     // Untwisted side sign is -1; the twisted side axis rot90(z about x)
     // is -y, so the mirrored side landmark lands at +y.
-    CHECK(Near(f.Z() - f.Origin(), GfVec3d(0, 1, 0), 1e-9));
+    CHECK(Near(f.Z() - f.Origin(), GfVec3d(0, 1, 0), RigExecTestTol::Solve));
     // Up landmark rotates with twist: rot90(y about x) = +z.
-    CHECK(Near(f.Y() - f.Origin(), GfVec3d(0, 0, 1), 1e-9));
+    CHECK(Near(f.Y() - f.Origin(), GfVec3d(0, 0, 1), RigExecTestTol::Solve));
 
     // Rigid and axial preserve handedness (magnitudes only).
     args.twist = 0;
@@ -601,7 +627,7 @@ TestTwistSideScaleInteraction()
     const RigExecPointFrame r =
         RigExecReconstructFrame(kUnitRest, mirrored, args);
     CHECK(r.flags & RigExecPointFrameReflected);
-    CHECK(Near(r.Z() - r.Origin(), GfVec3d(0, 0, -1), 1e-9));
+    CHECK(Near(r.Z() - r.Origin(), GfVec3d(0, 0, -1), RigExecTestTol::Solve));
 
     // Zero side determinant follows the authored policy sign.
     std::array<GfVec3d, 4> planarSide = {GfVec3d(0, 0, 0), GfVec3d(1, 0, 0),
@@ -612,7 +638,7 @@ TestTwistSideScaleInteraction()
     const RigExecPointFrame z =
         RigExecReconstructFrame(kUnitRest, planarSide, args);
     CHECK(z.flags & RigExecPointFrameReflected);
-    CHECK(Near(z.Z() - z.Origin(), GfVec3d(0, 0, -1), 1e-9));
+    CHECK(Near(z.Z() - z.Origin(), GfVec3d(0, 0, -1), RigExecTestTol::Solve));
 }
 
 static void
@@ -628,10 +654,10 @@ TestAimUpAxisSelection()
     pose[2] = GfVec3d(0, 2, 0); // doubled aim (Y landmark)
     const RigExecPointFrame f = RigExecReconstructFrame(kUnitRest, pose, args);
     CHECK(!f.IsDegenerate());
-    CHECK(Near(f.Y() - f.Origin(), GfVec3d(0, 2, 0), 1e-9));
-    CHECK(Near(f.Z() - f.Origin(), GfVec3d(0, 0, 1), 1e-9));
+    CHECK(Near(f.Y() - f.Origin(), GfVec3d(0, 2, 0), RigExecTestTol::Solve));
+    CHECK(Near(f.Z() - f.Origin(), GfVec3d(0, 0, 1), RigExecTestTol::Solve));
     // Side (X landmark) completes the right-handed frame: y x z = x.
-    CHECK(Near(f.X() - f.Origin(), GfVec3d(1, 0, 0), 1e-9));
+    CHECK(Near(f.X() - f.Origin(), GfVec3d(1, 0, 0), RigExecTestTol::Solve));
     CHECK(!(f.flags & RigExecPointFrameReflected));
 }
 
@@ -686,7 +712,7 @@ TestIkDegeneracies()
     CHECK(allFinite(frames));
     // Bone lengths preserved.
     CHECK(std::abs((frames[1].Origin() - frames[0].Origin()).GetLength() - 4) <
-          1e-9);
+          RigExecTestTol::Solve);
 }
 
 static void
@@ -719,9 +745,12 @@ TestAimConstraintKernel()
     input.points = kUnitRest;
     const RigExecPointFrame aimed = RigExecApplyAimConstraint(
         input, GfVec3d(5, 0, 0), 1.0, /*aimLandmarkIndex=*/2);
-    CHECK(Near(aimed.Y() - aimed.Origin(), GfVec3d(1, 0, 0), 1e-9));
-    CHECK(Near(aimed.Z() - aimed.Origin(), GfVec3d(0, 0, 1), 1e-9));
-    CHECK(Near(aimed.X() - aimed.Origin(), GfVec3d(0, -1, 0), 1e-9));
+    CHECK(Near(aimed.Y() - aimed.Origin(), GfVec3d(1, 0, 0),
+               RigExecTestTol::Solve));
+    CHECK(Near(aimed.Z() - aimed.Origin(), GfVec3d(0, 0, 1),
+               RigExecTestTol::Solve));
+    CHECK(Near(aimed.X() - aimed.Origin(), GfVec3d(0, -1, 0),
+               RigExecTestTol::Solve));
 
     // Reflected input keeps its handedness through the rebuild.
     RigExecPointFrame mirrored;
@@ -730,7 +759,7 @@ TestAimConstraintKernel()
     const RigExecPointFrame aimedMirrored =
         RigExecApplyAimConstraint(mirrored, GfVec3d(5, 0, 0), 1.0, 2);
     CHECK(Near(aimedMirrored.X() - aimedMirrored.Origin(), GfVec3d(0, 1, 0),
-               1e-9));
+               RigExecTestTol::Solve));
 
     // Non-finite weight fails atomically with a degenerate flag.
     const RigExecPointFrame bad =
@@ -740,7 +769,8 @@ TestAimConstraintKernel()
     // Overshooting weight clamps to the target direction.
     const RigExecPointFrame clamped =
         RigExecApplyAimConstraint(input, GfVec3d(0, 5, 0), 2.0, 1);
-    CHECK(Near(clamped.X() - clamped.Origin(), GfVec3d(0, 1, 0), 1e-9));
+    CHECK(Near(clamped.X() - clamped.Origin(), GfVec3d(0, 1, 0),
+               RigExecTestTol::Solve));
 }
 
 static void
@@ -767,8 +797,8 @@ TestFbxPositionConstraintKernel()
 
     // Relative source weights first give (25,35,45), the global offset gives
     // (26,37,48), then the independent global weight blends selected axes.
-    CHECK(Near(output.Origin(), GfVec3d(8, 3, 15), 1e-9));
-    CHECK(SameLinearPart(output, input, 1e-9));
+    CHECK(Near(output.Origin(), GfVec3d(8, 3, 15), RigExecTestTol::Solve));
+    CHECK(SameLinearPart(output, input, RigExecTestTol::Solve));
 
     // An inert source is not inspected and zero total influence is exact.
     RigExecConstraintSource inert;
@@ -804,14 +834,14 @@ TestFbxRotationConstraintKernel()
     // weight 0.5 lands at 175 degrees rather than crossing the long arc.
     const double radians = 175.0 * kPi / 180.0;
     const GfVec3d outputX = (output.X() - output.Origin()).GetNormalized();
-    CHECK(
-        Near(outputX, GfVec3d(std::cos(radians), std::sin(radians), 0), 1e-8));
+    CHECK(Near(outputX, GfVec3d(std::cos(radians), std::sin(radians), 0),
+               RigExecTestTol::Loose));
     RigExecTransformParams before, after;
     CHECK(ConstraintParams(input, &before));
     CHECK(ConstraintParams(output, &after));
-    CHECK(Near(after.translation, before.translation, 1e-8));
-    CHECK(Near(after.scale, before.scale, 1e-8));
-    CHECK(Near(after.shear, before.shear, 1e-8));
+    CHECK(Near(after.translation, before.translation, RigExecTestTol::Loose));
+    CHECK(Near(after.scale, before.scale, RigExecTestTol::Loose));
+    CHECK(Near(after.shear, before.shear, RigExecTestTol::Loose));
 
     // At full global weight, source aggregation must not depend on the
     // constrained object's prior rotation. The source-anchored average of
@@ -825,9 +855,9 @@ TestFbxRotationConstraintKernel()
     const RigExecPointFrame fromNearBranch = RigExecApplyRotationConstraint(
         ConstraintFrame(GfVec3d(0), GfVec3d(0, 0, 170)), {branchA, branchB},
         branchParams);
-    CHECK(SameLinearPart(fromZero, fromNearBranch, 1e-8));
+    CHECK(SameLinearPart(fromZero, fromNearBranch, RigExecTestTol::Loose));
     CHECK(Near((fromZero.X() - fromZero.Origin()).GetNormalized(),
-               GfVec3d(-1, 0, 0), 1e-8));
+               GfVec3d(-1, 0, 0), RigExecTestTol::Loose));
 
     const RigExecPointFrame affineInput =
         ConstraintFrame(GfVec3d(-2, 7, 1), GfVec3d(12, -8, 23),
@@ -836,9 +866,9 @@ TestFbxRotationConstraintKernel()
         RigExecApplyRotationConstraint(affineInput, {a, b}, params);
     CHECK(ConstraintParams(affineInput, &before));
     CHECK(ConstraintParams(affineOutput, &after));
-    CHECK(Near(after.translation, before.translation, 1e-8));
-    CHECK(Near(after.scale, before.scale, 1e-8));
-    CHECK(Near(after.shear, before.shear, 1e-8));
+    CHECK(Near(after.translation, before.translation, RigExecTestTol::Loose));
+    CHECK(Near(after.scale, before.scale, RigExecTestTol::Loose));
+    CHECK(Near(after.shear, before.shear, RigExecTestTol::Loose));
 
     // Every FBX Euler order round-trips a nontrivial source orientation.
     const RigExecEulerOrder orders[] = {
@@ -852,7 +882,7 @@ TestFbxRotationConstraintKernel()
         orderParams.rotationOrder = order;
         const RigExecPointFrame ordered = RigExecApplyRotationConstraint(
             ConstraintFrame(), {source}, orderParams);
-        CHECK(SameLinearPart(ordered, source.frame, 1e-8));
+        CHECK(SameLinearPart(ordered, source.frame, RigExecTestTol::Loose));
     }
 
     // Axis masks operate on Euler components in the selected order.
@@ -863,7 +893,7 @@ TestFbxRotationConstraintKernel()
     const RigExecPointFrame masked = RigExecApplyRotationConstraint(
         ConstraintFrame(), {maskedSource}, maskedParams);
     CHECK(SameLinearPart(masked, ConstraintFrame(GfVec3d(0), GfVec3d(0, 45, 0)),
-                         1e-8));
+                         RigExecTestTol::Loose));
 }
 
 static void
@@ -890,11 +920,12 @@ TestFbxScaleConstraintKernel()
     CHECK(ConstraintParams(output, &after));
     // Weighted source scale (7,9,11), plus offset (1,-1,2), then global
     // half-weight.  Y is masked and remains the input scale.
-    CHECK(Near(after.scale, GfVec3d(5, 3, 8.5), 1e-8));
-    CHECK(Near(after.translation, before.translation, 1e-8));
-    CHECK(Near(after.shear, before.shear, 1e-8));
-    CHECK(Near(after.rotation.Transform(RrVec3d(1, 0, 0)),
-               before.rotation.Transform(RrVec3d(1, 0, 0)), 1e-8));
+    CHECK(Near(after.scale, GfVec3d(5, 3, 8.5), RigExecTestTol::Loose));
+    CHECK(Near(after.translation, before.translation, RigExecTestTol::Loose));
+    CHECK(Near(after.shear, before.shear, RigExecTestTol::Loose));
+    CHECK(Near(after.rotation.Transform(RrVec3r(1, 0, 0)),
+               before.rotation.Transform(RrVec3r(1, 0, 0)),
+               RigExecTestTol::Loose));
 
     RigExecScaleConstraintParams defaults;
     RigExecConstraintSource four;
@@ -902,7 +933,7 @@ TestFbxScaleConstraintKernel()
     const RigExecPointFrame defaultOffset =
         RigExecApplyScaleConstraint(ConstraintFrame(), {four}, defaults);
     CHECK(std::abs((defaultOffset.X() - defaultOffset.Origin()).GetLength() -
-                   4.0) < 1e-9);
+                   4.0) < RigExecTestTol::Solve);
 }
 
 /// rigExec:blendShear is opt-in. Off, a constraint that governs every
@@ -925,26 +956,26 @@ TestConstraintShearBlendIsOptIn()
     RigExecTransformParams kept, blended, partial;
     CHECK(ConstraintParams(RigExecApplyScaleConstraint(input, {clean}, scale),
                            &kept));
-    CHECK(Near(kept.shear, inputShear, 1e-8));
+    CHECK(Near(kept.shear, inputShear, RigExecTestTol::Loose));
     scale.blendShear = true;
     CHECK(ConstraintParams(RigExecApplyScaleConstraint(input, {clean}, scale),
                            &blended));
-    CHECK(Near(blended.shear, GfVec3d(0), 1e-8));
-    CHECK(Near(blended.scale, kept.scale, 1e-8));
+    CHECK(Near(blended.shear, GfVec3d(0), RigExecTestTol::Loose));
+    CHECK(Near(blended.scale, kept.scale, RigExecTestTol::Loose));
     scale.affect = {true, false, true};
     CHECK(ConstraintParams(RigExecApplyScaleConstraint(input, {clean}, scale),
                            &partial));
-    CHECK(Near(partial.shear, inputShear, 1e-8));
+    CHECK(Near(partial.shear, inputShear, RigExecTestTol::Loose));
 
     RigExecParentConstraintParams parent;
     parent.scaleAxes = {true, true, true};
     CHECK(ConstraintParams(RigExecApplyParentConstraint(input, {clean}, parent),
                            &kept));
-    CHECK(Near(kept.shear, inputShear, 1e-8));
+    CHECK(Near(kept.shear, inputShear, RigExecTestTol::Loose));
     parent.blendShear = true;
     CHECK(ConstraintParams(RigExecApplyParentConstraint(input, {clean}, parent),
                            &blended));
-    CHECK(Near(blended.shear, GfVec3d(0), 1e-8));
+    CHECK(Near(blended.shear, GfVec3d(0), RigExecTestTol::Loose));
 }
 
 static void
@@ -972,12 +1003,14 @@ TestFbxParentConstraintKernel()
     RigExecTransformParams before, after;
     CHECK(ConstraintParams(input, &before));
     CHECK(ConstraintParams(output, &after));
-    CHECK(Near(after.translation, GfVec3d(9.75, 4, 21.75), 1e-8));
-    CHECK(Near(after.scale, GfVec3d(4.5, 3, 6.5), 1e-8));
-    CHECK(Near(after.shear, before.shear, 1e-8));
+    CHECK(Near(after.translation, GfVec3d(9.75, 4, 21.75),
+               RigExecTestTol::Loose));
+    CHECK(Near(after.scale, GfVec3d(4.5, 3, 6.5), RigExecTestTol::Loose));
+    CHECK(Near(after.shear, before.shear, RigExecTestTol::Loose));
     const double radians = 12.5 * kPi / 180.0;
-    CHECK(Near(after.rotation.Transform(RrVec3d(1, 0, 0)),
-               GfVec3d(std::cos(radians), std::sin(radians), 0), 1e-8));
+    CHECK(Near(after.rotation.Transform(RrVec3r(1, 0, 0)),
+               GfVec3d(std::cos(radians), std::sin(radians), 0),
+               RigExecTestTol::Loose));
 
     // A Parent offset is local to its source. In row-vector convention a
     // +X translation under a +90-degree Z source lands on world +Y, and the
@@ -989,13 +1022,14 @@ TestFbxParentConstraintKernel()
     RigExecParentConstraintParams localParams;
     const RigExecPointFrame locallyComposed = RigExecApplyParentConstraint(
         ConstraintFrame(), {localOffset}, localParams);
-    CHECK(Near(locallyComposed.Origin(), GfVec3d(10, 2, 0), 1e-8));
+    CHECK(Near(locallyComposed.Origin(), GfVec3d(10, 2, 0),
+               RigExecTestTol::Loose));
     const GfMatrix4d expectedLocal =
         EulerMatrix(GfVec3d(30, 0, 0), RigExecEulerOrder::XYZ) *
         GfMatrix4d(GfRotation(GfVec3d(0, 0, 1), 90), GfVec3d(10, 0, 0));
     CHECK(SameLinearPart(locallyComposed,
                          RigExecMatrixToPoints(kUnitRest, expectedLocal),
-                         1e-8));
+                         RigExecTestTol::Loose));
 
     // Parent rotation aggregation has the same full-weight independence from
     // the constrained input as RotationConstraint.
@@ -1008,7 +1042,7 @@ TestFbxParentConstraintKernel()
     const RigExecPointFrame fromNearBranch = RigExecApplyParentConstraint(
         ConstraintFrame(GfVec3d(0), GfVec3d(0, 0, 170)), {branchA, branchB},
         branchParams);
-    CHECK(SameLinearPart(fromZero, fromNearBranch, 1e-8));
+    CHECK(SameLinearPart(fromZero, fromNearBranch, RigExecTestTol::Loose));
 }
 
 static void
@@ -1022,9 +1056,12 @@ TestFbxAimConstraintKernel()
     params.worldUpDirection = GfVec3d(0, 0, 1);
     const RigExecPointFrame aimed =
         RigExecApplyAimConstraint(ConstraintFrame(), GfVec3d(5, 0, 0), params);
-    CHECK(Near(aimed.Y() - aimed.Origin(), GfVec3d(1, 0, 0), 1e-8));
-    CHECK(Near(aimed.Z() - aimed.Origin(), GfVec3d(0, 0, 1), 1e-8));
-    CHECK(Near(aimed.X() - aimed.Origin(), GfVec3d(0, -1, 0), 1e-8));
+    CHECK(Near(aimed.Y() - aimed.Origin(), GfVec3d(1, 0, 0),
+               RigExecTestTol::Loose));
+    CHECK(Near(aimed.Z() - aimed.Origin(), GfVec3d(0, 0, 1),
+               RigExecTestTol::Loose));
+    CHECK(Near(aimed.X() - aimed.Origin(), GfVec3d(0, -1, 0),
+               RigExecTestTol::Loose));
 
     // With no explicit world up, the input up is preserved; global weight
     // is independent and yields the halfway orientation.
@@ -1033,7 +1070,8 @@ TestFbxAimConstraintKernel()
     const RigExecPointFrame half =
         RigExecApplyAimConstraint(ConstraintFrame(), GfVec3d(0, 5, 0), params);
     CHECK(Near(half.X() - half.Origin(),
-               GfVec3d(std::sqrt(0.5), std::sqrt(0.5), 0), 1e-8));
+               GfVec3d(std::sqrt(0.5), std::sqrt(0.5), 0),
+               RigExecTestTol::Loose));
 
     // FBX worldUpType=None is minimum swing and performs no roll correction.
     // It is intentionally distinct from the legacy preserveInputUp behavior,
@@ -1047,9 +1085,10 @@ TestFbxAimConstraintKernel()
     const GfRotation expectedSwing(GfVec3d(1, 0, 0),
                                    diagonalTarget.GetNormalized());
     CHECK(Near((minimumSwing.X() - minimumSwing.Origin()).GetNormalized(),
-               diagonalTarget.GetNormalized(), 1e-8));
+               diagonalTarget.GetNormalized(), RigExecTestTol::Loose));
     CHECK(Near((minimumSwing.Y() - minimumSwing.Origin()).GetNormalized(),
-               expectedSwing.TransformDir(GfVec3d(0, 1, 0)), 1e-8));
+               expectedSwing.TransformDir(GfVec3d(0, 1, 0)),
+               RigExecTestTol::Loose));
     params = RigExecAimConstraintParams{};
     const RigExecPointFrame preservedUp =
         RigExecApplyAimConstraint(ConstraintFrame(), diagonalTarget, params);
@@ -1062,11 +1101,12 @@ TestFbxAimConstraintKernel()
     params.rotationOffsetDegrees = GfVec3d(0, 0, 90);
     const RigExecPointFrame offset =
         RigExecApplyAimConstraint(ConstraintFrame(), GfVec3d(5, 0, 0), params);
-    CHECK(Near(offset.X() - offset.Origin(), GfVec3d(0, 1, 0), 1e-8));
+    CHECK(Near(offset.X() - offset.Origin(), GfVec3d(0, 1, 0),
+               RigExecTestTol::Loose));
     params.affectRotation = {true, true, false};
     const RigExecPointFrame masked =
         RigExecApplyAimConstraint(ConstraintFrame(), GfVec3d(5, 0, 0), params);
-    CHECK(SameLinearPart(masked, ConstraintFrame(), 1e-8));
+    CHECK(SameLinearPart(masked, ConstraintFrame(), RigExecTestTol::Loose));
 
     // Changing rotation preserves all other decomposed components, including
     // input shear, and works in a non-default Euler order.
@@ -1080,9 +1120,9 @@ TestFbxAimConstraintKernel()
     RigExecTransformParams before, after;
     CHECK(ConstraintParams(affineInput, &before));
     CHECK(ConstraintParams(affineOutput, &after));
-    CHECK(Near(after.translation, before.translation, 1e-8));
-    CHECK(Near(after.scale, before.scale, 1e-8));
-    CHECK(Near(after.shear, before.shear, 1e-8));
+    CHECK(Near(after.translation, before.translation, RigExecTestTol::Loose));
+    CHECK(Near(after.scale, before.scale, RigExecTestTol::Loose));
+    CHECK(Near(after.shear, before.shear, RigExecTestTol::Loose));
 }
 
 static void
@@ -1169,68 +1209,72 @@ TestConstraintEnvelopeExactEndpoints()
 {
     // Zero is a dormant common envelope, including signed-zero payloads and
     // malformed operation-specific inputs that must not be inspected.
-    RigExecPointFrame preceding = ConstraintFrame();
-    preceding.points[0][1] = -0.0;
-    preceding.points[2][2] = -0.0;
+    RrPointFrame preceding = RigExecToRr(ConstraintFrame());
+    preceding.points[0][1] = -RigExecReal(0.0);
+    preceding.points[2][2] = -RigExecReal(0.0);
     preceding.flags |= RigExecPointFrameAffine;
-    RigExecConstraintSource malformed;
-    malformed.normalizedWeight = std::numeric_limits<double>::quiet_NaN();
+    RrConstraintSource malformed;
+    malformed.normalizedWeight = std::numeric_limits<RigExecReal>::quiet_NaN();
+    const auto same = [](const RrPointFrame &a, const RrPointFrame &b) {
+        return a.flags == b.flags &&
+               std::memcmp(a.points.data(), b.points.data(),
+                           sizeof(a.points)) == 0;
+    };
+    const RrVec3r nanTarget(std::numeric_limits<RigExecReal>::quiet_NaN(), 0,
+                            0);
 
-    RigExecPositionConstraintParams position;
-    position.weight = -1.0;
-    CHECK(SameFrameBits(
-        RigExecApplyPositionConstraint(preceding, {malformed}, position),
-        preceding));
-    RigExecRotationConstraintParams rotation;
-    rotation.weight = 0.0;
-    CHECK(SameFrameBits(
-        RigExecApplyRotationConstraint(preceding, {malformed}, rotation),
-        preceding));
-    RigExecScaleConstraintParams scale;
-    scale.weight = 0.0;
-    CHECK(SameFrameBits(
-        RigExecApplyScaleConstraint(preceding, {malformed}, scale), preceding));
-    RigExecParentConstraintParams parent;
-    parent.weight = 0.0;
-    CHECK(SameFrameBits(
-        RigExecApplyParentConstraint(preceding, {malformed}, parent),
-        preceding));
-    RigExecAimConstraintParams aim;
-    aim.weight = 0.0;
-    CHECK(SameFrameBits(
-        RigExecApplyAimConstraint(preceding, GfVec3d(std::nan(""), 0, 0), aim),
-        preceding));
-    CHECK(SameFrameBits(RigExecApplyAimConstraint(
-                            preceding, GfVec3d(std::nan(""), 0, 0), 0.0, 1),
-                        preceding));
+    RrPositionConstraintParams rrPosition;
+    rrPosition.weight = -1.0;
+    CHECK(
+        same(RigExecApplyPositionConstraint(preceding, {malformed}, rrPosition),
+             preceding));
+    RrRotationConstraintParams rrRotation;
+    rrRotation.weight = 0.0;
+    CHECK(
+        same(RigExecApplyRotationConstraint(preceding, {malformed}, rrRotation),
+             preceding));
+    RrScaleConstraintParams rrScale;
+    rrScale.weight = 0.0;
+    CHECK(same(RigExecApplyScaleConstraint(preceding, {malformed}, rrScale),
+               preceding));
+    RrParentConstraintParams rrParent;
+    rrParent.weight = 0.0;
+    CHECK(same(RigExecApplyParentConstraint(preceding, {malformed}, rrParent),
+               preceding));
+    RrAimConstraintParams rrAim;
+    rrAim.weight = 0.0;
+    CHECK(same(RigExecApplyAimConstraint(preceding, nanTarget, rrAim),
+               preceding));
+    CHECK(same(RigExecApplyAimConstraint(preceding, nanTarget, 0.0, 1),
+               preceding));
 
     // These exactly representable inputs make a + 1*(b-a) round away from b.
     // Full-strength Position and Parent must select b itself.
-    constexpr double inputTranslation = 0x1.6d2667059ba63p+15;
-    constexpr double targetTranslation = -0x1.c3b1534cb93f1p-15;
+    constexpr double inputTranslation = 0x1.6d2668p+15;
+    constexpr double targetTranslation = -0x1.c3b154p-15;
     const RigExecPointFrame translatedInput =
         ConstraintFrame(GfVec3d(inputTranslation, 0, 0));
     RigExecConstraintSource translatedSource;
     translatedSource.frame = ConstraintFrame(GfVec3d(targetTranslation, 0, 0));
-    position = RigExecPositionConstraintParams{};
+    RigExecPositionConstraintParams position;
     const RigExecPointFrame positioned = RigExecApplyPositionConstraint(
         translatedInput, {translatedSource}, position);
     CHECK(SameBits(positioned.Origin()[0], targetTranslation));
 
-    parent = RigExecParentConstraintParams{};
+    RigExecParentConstraintParams parent;
     const RigExecPointFrame parented = RigExecApplyParentConstraint(
         translatedInput, {translatedSource}, parent);
     CHECK(SameBits(parented.Origin()[0], targetTranslation));
 
     // The same cancellation exists in pose scale channels.
-    constexpr double inputScale = 0x1.8e6763ad2707ap-4;
-    constexpr double targetScale = 0x1.dd56d4ae13c38p-8;
+    constexpr double inputScale = 0x1.8e6764p-4;
+    constexpr double targetScale = 0x1.dd56d4p-8;
     const RigExecPointFrame scaledInput =
         ConstraintFrame(GfVec3d(0), GfVec3d(0), GfVec3d(inputScale, 2, 3));
     RigExecConstraintSource scaledSource;
     scaledSource.frame =
         ConstraintFrame(GfVec3d(0), GfVec3d(0), GfVec3d(targetScale, 4, 5));
-    scale = RigExecScaleConstraintParams{};
+    RigExecScaleConstraintParams scale;
     const RigExecPointFrame scaled =
         RigExecApplyScaleConstraint(scaledInput, {scaledSource}, scale);
     CHECK(SameBits(scaled.X()[0], targetScale));
@@ -1246,26 +1290,28 @@ TestConstraintEnvelopeExactEndpoints()
     // constrained X axis therefore carries the source candidate's exact bits.
     RigExecConstraintSource rotationSource;
     rotationSource.frame = ConstraintFrame(GfVec3d(0), GfVec3d(0, 0, -170));
-    rotation = RigExecRotationConstraintParams{};
+    RigExecRotationConstraintParams rotation;
     const RigExecPointFrame fromOppositeBranch = RigExecApplyRotationConstraint(
         ConstraintFrame(GfVec3d(0), GfVec3d(0, 0, 170)), {rotationSource},
         rotation);
-    CHECK(SameBits(fromOppositeBranch.X()[0], rotationSource.frame.X()[0]));
-    CHECK(SameBits(fromOppositeBranch.X()[1], rotationSource.frame.X()[1]));
+    const RigExecPointFrame sourceCandidate = RigExecApplyRotationConstraint(
+        rotationSource.frame, {rotationSource}, rotation);
+    CHECK(SameBits(fromOppositeBranch.X()[0], sourceCandidate.X()[0]));
+    CHECK(SameBits(fromOppositeBranch.X()[1], sourceCandidate.X()[1]));
 
     // Aim uses the same masked Euler envelope after constructing its fully
     // aimed candidate. Keep the aim itself dormant here and use an offset to
     // cross the same Euler branch, so this pins Aim's endpoint as well.
     const RigExecPointFrame aimInput =
         ConstraintFrame(GfVec3d(0), GfVec3d(0, 0, 170));
-    aim = RigExecAimConstraintParams{};
+    RigExecAimConstraintParams aim;
     aim.preserveInputUp = false;
     aim.rotationOffsetDegrees = GfVec3d(0, 0, -340);
     const RigExecPointFrame aimOffset = RigExecApplyAimConstraint(
         aimInput, aimInput.Origin() + (aimInput.X() - aimInput.Origin()) * 5.0,
         aim);
-    CHECK(SameBits(aimOffset.X()[0], rotationSource.frame.X()[0]));
-    CHECK(SameBits(aimOffset.X()[1], rotationSource.frame.X()[1]));
+    CHECK(SameBits(aimOffset.X()[0], sourceCandidate.X()[0]));
+    CHECK(SameBits(aimOffset.X()[1], sourceCandidate.X()[1]));
 
     // The legacy aim overload has the same endpoint rule: its authored aim
     // landmark selects the normalized target direction without rotating that
@@ -1589,7 +1635,7 @@ TestWireRestEvalsMatchDirectEvaluation()
     // the call, and a null table with a stale count still evaluates.
     const std::vector<GfVec3f> rest = {{0, 0, 0}, {2, 0, 0}};
     const std::vector<GfVec3f> posed = {{0, 1, 0}, {2, 2, 0}};
-    const std::vector<double> knots = {0, 0, 1, 1};
+    const std::vector<RigExecReal> knots = {0, 0, 1, 1};
     const std::vector<RrVec3f> restCurvePoints = RigExecTestRr(rest);
     const RigExecNurbsCurve restCurve{&restCurvePoints, 2, &knots};
     const std::vector<RrVec3f> posedCurvePoints = RigExecTestRr(posed);
@@ -1670,17 +1716,19 @@ TestPartialDecompositionMatchesOneShot()
     const GfMatrix4d screwHalf = RigExecPartialTransform(screw, 0.5);
     for (int i = 0; i < 4; ++i) {
         for (int j = 0; j < 4; ++j) {
-            CHECK(std::abs(screwHalf[i][j] - expectScrew[i][j]) <= 1e-12);
+            CHECK(std::abs(screwHalf[i][j] - expectScrew[i][j]) <=
+                  RigExecTestTol::Reconstruct);
         }
     }
     const GfMatrix4d half = RigExecToGf(RigExecApplyPartialDecomposition(
         RigExecDecomposePartialTransform(spin), 0.5));
     GfMatrix4d expect(1.0);
     expect.SetRotate(GfRotation(GfVec3d(0, 0, 1), 45.0));
-    CHECK(NearMatrix4d(half, expect, 1e-12));
+    CHECK(NearMatrix4d(half, expect, RigExecTestTol::Reconstruct));
     const GfMatrix4d halfSlide = RigExecToGf(RigExecApplyPartialDecomposition(
         RigExecDecomposePartialTransform(slide), 0.5));
-    CHECK(Near(halfSlide.ExtractTranslation(), GfVec3d(1, -0.5, 2), 1e-12));
+    CHECK(Near(halfSlide.ExtractTranslation(), GfVec3d(1, -0.5, 2),
+               RigExecTestTol::Reconstruct));
 }
 
 static void
@@ -2017,14 +2065,17 @@ TestPropertyMath()
     offset.SetTranslate(GfVec3d(0, 5, 0));
     CHECK(RigExecApplyMatrixMath(base, RigExecPropertyOp::Multiply, offset,
                                  1.0f, &out));
-    CHECK(Near(out.ExtractTranslation(), GfVec3d(1, 5, 0), 1e-9));
+    CHECK(Near(out.ExtractTranslation(), GfVec3d(1, 5, 0),
+               RigExecTestTol::Solve));
     // Weight 0 leaves the incoming matrix exactly where it was.
     CHECK(RigExecApplyMatrixMath(base, RigExecPropertyOp::Multiply, offset,
                                  0.0f, &out));
-    CHECK(Near(out.ExtractTranslation(), GfVec3d(1, 0, 0), 1e-9));
+    CHECK(Near(out.ExtractTranslation(), GfVec3d(1, 0, 0),
+               RigExecTestTol::Solve));
     CHECK(RigExecApplyMatrixMath(base, RigExecPropertyOp::Blend, offset, 1.0f,
                                  &out));
-    CHECK(Near(out.ExtractTranslation(), GfVec3d(0, 5, 0), 1e-9));
+    CHECK(Near(out.ExtractTranslation(), GfVec3d(0, 5, 0),
+               RigExecTestTol::Solve));
     // add/clamp/remap have no matrix meaning and are refused rather than
     // approximated.
     CHECK(!RigExecApplyMatrixMath(base, RigExecPropertyOp::Add, offset, 1.0f,
@@ -2069,7 +2120,6 @@ struct KernelMat4 {
     {
         return m[r];
     }
-    // Each element summed left to right, as GfMatrix4d::operator*= does.
     friend KernelMat4 operator*(const KernelMat4 &a, const KernelMat4 &b)
     {
         KernelMat4 out;
@@ -2224,10 +2274,10 @@ TestPropertyMathKernelTypes()
 static void
 TestAvarScaleNormalization()
 {
-    const double floor = RigExecAvarScaleFloor;
-    CHECK(floor == 1e-4);
-    CHECK(SameBits(RigExecNormalizeAvarScale(2.0), 2.0));
-    CHECK(SameBits(RigExecNormalizeAvarScale(-2.0), -2.0));
+    const RigExecReal floor = RigExecAvarScaleFloor;
+    CHECK(floor == RigExecReal(1e-4));
+    CHECK(SameBits(RigExecNormalizeAvarScale(2.0), RigExecReal(2.0)));
+    CHECK(SameBits(RigExecNormalizeAvarScale(-2.0), RigExecReal(-2.0)));
     CHECK(SameBits(RigExecNormalizeAvarScale(floor), floor));
     CHECK(SameBits(RigExecNormalizeAvarScale(-floor), -floor));
     CHECK(SameBits(RigExecNormalizeAvarScale(0.5 * floor), floor));
@@ -3038,9 +3088,9 @@ TestRangedKernelsMatchSerial()
             cvs.emplace_back(float(u), float(v), 0.3f * float((u * 3 + v) % 4));
         }
     }
-    const std::vector<double> weights(cvs.size(), 1.0);
-    const std::vector<double> uKnots{0, 0, 0, 0, 1, 1, 1, 1};
-    const std::vector<double> vKnots{0, 0, 0, 0, 0.5, 1, 1, 1, 1};
+    const std::vector<RigExecReal> weights(cvs.size(), 1.0);
+    const std::vector<RigExecReal> uKnots{0, 0, 0, 0, 1, 1, 1, 1};
+    const std::vector<RigExecReal> vKnots{0, 0, 0, 0, 0.5, 1, 1, 1, 1};
     RigExecNurbsPatch patch;
     patch.points = RigExecAsRr(cvs.data());
     patch.pointCount = cvs.size();
@@ -3134,7 +3184,7 @@ _OracleRaycastSurface(const std::vector<GfVec3f> &points,
     if (!hit || points.empty() || faceVertexCounts.empty())
         return false;
     GfVec3d dir = direction;
-    const double dirLength = dir.GetLength();
+    const RigExecReal dirLength = dir.GetLength();
     if (!(dirLength > 0) || !std::isfinite(dirLength))
         return false;
     dir /= dirLength;
@@ -3146,9 +3196,9 @@ _OracleRaycastSurface(const std::vector<GfVec3f> &points,
     auto toDouble = [](const GfVec3f &v) {
         return GfVec3d(double(v[0]), double(v[1]), double(v[2]));
     };
-    double nearest = std::numeric_limits<double>::infinity();
+    RigExecReal nearest = std::numeric_limits<RigExecReal>::infinity();
     int hitA = -1, hitB = -1, hitC = -1;
-    double hitU = 0, hitV = 0;
+    RigExecReal hitU = 0, hitV = 0;
 
     size_t offset = 0;
     for (int count : faceVertexCounts) {
@@ -3172,20 +3222,21 @@ _OracleRaycastSurface(const std::vector<GfVec3f> &points,
             const GfVec3d c = toDouble(points[ic]);
             const GfVec3d e1 = b - a, e2 = c - a;
             const GfVec3d p = dir ^ e2;
-            const double det = e1 * p;
-            if (std::abs(det) < 1e-16)
+            const RigExecReal det = e1 * p;
+            if (std::abs(det) < rigExec::kRigExecRayTriangleDeterminant)
                 continue;
-            const double inv = 1.0 / det;
+            const RigExecReal inv = RigExecReal(1.0) / det;
             const GfVec3d t = origin - a;
-            const double u = (t * p) * inv;
+            const RigExecReal u = (t * p) * inv;
             if (u < 0.0 || u > 1.0)
                 continue;
             const GfVec3d q = t ^ e1;
-            const double v = (dir * q) * inv;
+            const RigExecReal v = (dir * q) * inv;
             if (v < 0.0 || u + v > 1.0)
                 continue;
-            const double distance = (e2 * q) * inv;
-            if (distance <= 1e-9 || distance >= nearest)
+            const RigExecReal distance = (e2 * q) * inv;
+            if (distance <= rigExec::kRigExecRayHitMinDistance ||
+                distance >= nearest)
                 continue;
             nearest = distance;
             hitA = ia;
@@ -3227,8 +3278,9 @@ TestRaycastSharedTriangulation()
     CHECK(
         RigExecRaycastSurfaceT(tri, counts, indices, origin, direction, &hit));
     CHECK(hit.a == 0 && hit.b == 1 && hit.c == 2);
-    CHECK(SameBits(hit.u, 0.25) && SameBits(hit.v, 0.25) &&
-          SameBits(hit.distance, 4.0));
+    CHECK(SameBits(hit.u, RigExecReal(0.25)) &&
+          SameBits(hit.v, RigExecReal(0.25)) &&
+          SameBits(hit.distance, RigExecReal(4.0)));
     RigExecSurfaceHit shared;
     CHECK(RigExecRaycastSurfaceTrisT(tri, fan, origin, direction, &shared));
     CHECK(_SameHit(shared, hit));

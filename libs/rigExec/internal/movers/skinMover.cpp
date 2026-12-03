@@ -5,6 +5,7 @@
 // the row that points at them.
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExecMath/epsilons.h"
 
 #include "rigExec/api/gfDualQuat.h"
 
@@ -383,7 +384,7 @@ _OracleSkinMover(const rigExec::RigExecMoverOracleContext &ctx)
                 sum += identity * signedW;
                 s += GfMatrix3d(1.0) * complement;
             }
-            if (sum.Normalize().first < 1e-9) {
+            if (sum.Normalize().first < rigExec::RigExecDualQuatEpsilon) {
                 degenerate = true;
                 break;
             }

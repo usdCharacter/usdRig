@@ -1,10 +1,12 @@
 #ifndef RIGEXEC_MATH_POINT_FRAME_H
 #define RIGEXEC_MATH_POINT_FRAME_H
 
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace rigExec {
 
@@ -57,7 +59,21 @@ template <class Vec3> struct RigExecPointFrameT {
     }
 };
 
-using RrPointFrame = RigExecPointFrameT<RrVec3d>;
+using RrPointFrame = RigExecPointFrameT<RrVec3r>;
+
+struct RrPointFrameArray {
+    std::vector<RrPointFrame> frames;
+    std::vector<std::array<RrVec3r, 4>> rests;
+
+    bool operator==(const RrPointFrameArray &o) const
+    {
+        return frames == o.frames && rests == o.rests;
+    }
+    bool operator!=(const RrPointFrameArray &o) const
+    {
+        return !(*this == o);
+    }
+};
 
 enum class RigExecFramePolicy {
     Affine,
@@ -68,51 +84,51 @@ enum class RigExecFramePolicy {
 
 enum class RigExecAxis { X, Y, Z };
 
-bool RigExecPointsToMatrix(const std::array<RrVec3d, 4> &restPoints,
-                           const std::array<RrVec3d, 4> &posePoints,
-                           RrMat4d *matrix);
+bool RigExecPointsToMatrix(const std::array<RrVec3r, 4> &restPoints,
+                           const std::array<RrVec3r, 4> &posePoints,
+                           RrMat4r *matrix);
 
 RrPointFrame RigExecTransformFrame(const RrPointFrame &frame,
-                                   const RrMat4d &space);
+                                   const RrMat4r &space);
 
-bool RigExecPointsToMatrix(const std::array<RrVec3d, 4> &restPoints,
-                           const RrPointFrame &frame, RrMat4d *matrix);
+bool RigExecPointsToMatrix(const std::array<RrVec3r, 4> &restPoints,
+                           const RrPointFrame &frame, RrMat4r *matrix);
 
-RrPointFrame RigExecMatrixToPoints(const std::array<RrVec3d, 4> &restPoints,
-                                   const RrMat4d &matrix);
+RrPointFrame RigExecMatrixToPoints(const std::array<RrVec3r, 4> &restPoints,
+                                   const RrMat4r &matrix);
 
 struct RigExecFrameReconstructionArgs {
     RigExecFramePolicy policy = RigExecFramePolicy::Orthogonal;
     RigExecAxis aimAxis = RigExecAxis::X;
     RigExecAxis upAxis = RigExecAxis::Y;
-    double twist = 0.0;
+    RigExecReal twist = 0.0;
     RigExecAxis reflectionAxis = RigExecAxis::Z;
-    double zeroSideSign = 1.0;
+    RigExecReal zeroSideSign = 1.0;
     bool hasParentUp = false;
-    RrVec3d parentUp{0.0, 1.0, 0.0};
+    RrVec3r parentUp{0.0, 1.0, 0.0};
 };
 
 RrPointFrame
-RigExecReconstructFrame(const std::array<RrVec3d, 4> &restPoints,
-                        const std::array<RrVec3d, 4> &posePoints,
+RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
+                        const std::array<RrVec3r, 4> &posePoints,
                         const RigExecFrameReconstructionArgs &args);
 
 struct RigExecTransformParams {
-    RrVec3d translation{0.0, 0.0, 0.0};
-    RrQuatd rotation{1.0};
-    RrVec3d scale{1.0, 1.0, 1.0};
-    RrVec3d shear{0.0, 0.0, 0.0};
+    RrVec3r translation{0.0, 0.0, 0.0};
+    RrQuatr rotation{1.0};
+    RrVec3r scale{1.0, 1.0, 1.0};
+    RrVec3r shear{0.0, 0.0, 0.0};
     RigExecAxis reflectionAxis = RigExecAxis::Z;
 };
 
-bool RigExecPointsToParams(const std::array<RrVec3d, 4> &restPoints,
-                           const std::array<RrVec3d, 4> &posePoints,
+bool RigExecPointsToParams(const std::array<RrVec3r, 4> &restPoints,
+                           const std::array<RrVec3r, 4> &posePoints,
                            RigExecAxis reflectionAxis,
                            RigExecTransformParams *params);
 
-RrMat4d RigExecParamsToMatrix(const RigExecTransformParams &params);
+RrMat4r RigExecParamsToMatrix(const RigExecTransformParams &params);
 
-double RigExecFrameEpsilon(const std::array<RrVec3d, 4> &restPoints);
+RigExecReal RigExecFrameEpsilon(const std::array<RrVec3r, 4> &restPoints);
 
 } // namespace rigExec
 

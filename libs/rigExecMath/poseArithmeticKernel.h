@@ -3,6 +3,8 @@
 #include "conditionalTableKernel.h"
 #include "mlpKernel.h"
 #include "rbfMethodKernel.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -10,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 namespace rigExec {
 struct RigExecSpaceParentContext {
@@ -122,7 +125,6 @@ template <class Matrix> struct RigExecSpaceCheckpointInputT {
     Matrix parentExpression{1.0}, posedAuthoredMatrix{1.0};
     bool parentExpressionAuthored = false, posedAuthored = false;
 };
-/// Exact ordinary provider multiplication shared with contextual closures.
 template <class Matrix>
 Matrix
 RigExecComposeUnswitchedPoseMatrix(const Matrix &avars,
@@ -130,7 +132,28 @@ RigExecComposeUnswitchedPoseMatrix(const Matrix &avars,
                                    const Matrix &parentDefaultInverse,
                                    const Matrix &parentPosed)
 {
-    return avars * posedDefault * parentDefaultInverse * parentPosed;
+    RigExecScratch a[4][4], b[4][4];
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            a[i][j] = RigExecScratch(avars[i][j]);
+    const auto times = [](const RigExecScratch(&x)[4][4], const Matrix &y,
+                          RigExecScratch(&out)[4][4]) {
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                out[i][j] = ((x[i][0] * RigExecScratch(y[0][j]) +
+                              x[i][1] * RigExecScratch(y[1][j])) +
+                             x[i][2] * RigExecScratch(y[2][j])) +
+                            x[i][3] * RigExecScratch(y[3][j]);
+    };
+    times(a, posedDefault, b);
+    times(b, parentDefaultInverse, a);
+    times(a, parentPosed, b);
+    Matrix out(1.0);
+    using Element = std::decay_t<decltype(out[0][0])>;
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            out[i][j] = Element(b[i][j]);
+    return out;
 }
 template <class Math>
 typename Math::Matrix
@@ -169,7 +192,7 @@ template <class Matrix> struct RigExecSpaceSwitchInputsT {
     Matrix parentPosed{1.0}, parentDefault{1.0};
     Matrix spaceDefault{1.0}, spacePosed{1.0};
     bool hasCarry = false;
-    double active = 0;
+    RigExecReal active = 0;
     std::vector<RigExecSpaceSwitchSourceT<Matrix>> sources;
 };
 /// The native and portable backends supply only matrix/filter primitives.
@@ -184,17 +207,19 @@ RigExecRunSpaceSwitchArithmetic(const Record &record, const Input &input,
         (!record.filters.empty() &&
          record.filters.size() != input.sources.size()))
         return false;
-    const M unswitched =
-        Math::RoundTrip(input.avars * input.posedDefault *
-                        input.parentDefaultInverse * input.parentPosed);
+    const M unswitched = Math::RoundTrip(RigExecComposeUnswitchedPoseMatrix(
+        input.avars, input.posedDefault, input.parentDefaultInverse,
+        input.parentPosed));
     const M local =
         unswitched * input.parentPosed.GetInverse() * input.parentDefault;
     const M localInverse = local.GetInverse();
-    double active = std::isfinite(input.active) ? input.active : 0.0;
-    active = std::max(0.0, std::min(active, double(input.sources.size() - 1)));
+    RigExecReal active = rigExec::RigExecToReal(
+        std::isfinite(input.active) ? input.active : 0.0);
+    active = std::max(RigExecReal(0.0),
+                      std::min(active, RigExecReal(input.sources.size() - 1)));
     const size_t lower = size_t(std::floor(active));
     const size_t upper = std::min(lower + 1, input.sources.size() - 1);
-    const double blend = active - double(lower);
+    const RigExecReal blend = active - RigExecReal(lower);
     M carry(1.0), carryInverse(1.0);
     if (input.hasCarry) {
         carry = input.spaceDefault.GetInverse() * input.spacePosed;
@@ -291,12 +316,12 @@ template <class Frame> struct RigExecPoseDriverFramesT {
 };
 template <class Frame> struct RigExecPoseInterpolatorInputsT {
     bool enabled = true;
-    std::vector<double> numeric;
+    std::vector<RigExecReal> numeric;
     const Frame *driverFinal = nullptr, *driverRest = nullptr;
     const Frame *parentFinal = nullptr, *parentRest = nullptr;
     std::vector<RigExecPoseDriverFramesT<Frame>> extraDrivers;
     /// An ML solve's region mask (inputs:mask).
-    double mask = 1.0;
+    RigExecReal mask = 1.0;
 };
 enum class RigExecPoseInterpolatorStatus {
     Success,
@@ -328,13 +353,13 @@ RigExecPoseInterpolatorStatusLine(RigExecPoseInterpolatorStatus status,
 /// The arithmetic's working rows, kept by a caller that solves every frame
 /// so a steady frame allocates nothing.
 struct RigExecPoseInterpolatorScratch {
-    std::vector<double> row, work;
+    std::vector<RigExecReal> row, work;
 };
 /// Current frames and numeric channels are delivered after graph readiness.
 template <class Math, class Record, class Input>
 RigExecPoseInterpolatorStatus
 RigExecRunPoseInterpolatorArithmetic(Record &record, const Input &input,
-                                     std::vector<double> *weights,
+                                     std::vector<RigExecReal> *weights,
                                      RigExecPoseInterpolatorScratch *buffers)
 {
     using Q = typename Math::Quaternion;
@@ -361,13 +386,14 @@ RigExecRunPoseInterpolatorArithmetic(Record &record, const Input &input,
     };
     // A row's quaternion as (x, y, z, w) on the w >= 0 hemisphere, so a
     // euclidean distance or a network does not see the extraction's sign.
-    const auto push = [](std::vector<double> *row, const Q &q) {
+    const auto push = [](std::vector<RigExecReal> *row, const Q &q) {
         const auto &v = q.GetImaginary();
-        const double s = q.GetReal() < 0.0 ? -1.0 : 1.0;
-        row->push_back(s * v[0]);
-        row->push_back(s * v[1]);
-        row->push_back(s * v[2]);
-        row->push_back(s * q.GetReal());
+        const RigExecReal s =
+            rigExec::RigExecToReal(q.GetReal() < 0.0 ? -1.0 : 1.0);
+        row->push_back(rigExec::RigExecToReal(s * v[0]));
+        row->push_back(rigExec::RigExecToReal(s * v[1]));
+        row->push_back(rigExec::RigExecToReal(s * v[2]));
+        row->push_back(rigExec::RigExecToReal(s * q.GetReal()));
     };
     if (record.mapsSolve) {
         if (!record.maps || input.numeric.size() != record.maps->inputCount) {
@@ -388,7 +414,7 @@ RigExecRunPoseInterpolatorArithmetic(Record &record, const Input &input,
             return RigExecPoseInterpolatorStatus::CountMismatch;
         }
         const RigExecMlNetwork &net = *record.network;
-        std::vector<double> &row = buffers->row;
+        std::vector<RigExecReal> &row = buffers->row;
         row.clear();
         row.reserve(net.inputCount);
         if (input.driverFinal) {
@@ -442,7 +468,7 @@ RigExecRunPoseInterpolatorArithmetic(Record &record, const Input &input,
         // The raw row: numeric dials as read, or each frame driver's local
         // rotation from rest as (x, y, z, w) on the w >= 0 hemisphere, so a
         // euclidean distance does not depend on the extraction's sign.
-        std::vector<double> &row = buffers->row;
+        std::vector<RigExecReal> &row = buffers->row;
         row.clear();
         row.reserve(record.method.rawCount);
         if (numeric)
@@ -497,7 +523,7 @@ RigExecRunPoseInterpolatorArithmetic(Record &record, const Input &input,
 template <class Math, class Record, class Input>
 RigExecPoseInterpolatorStatus
 RigExecRunPoseInterpolatorArithmetic(Record &record, const Input &input,
-                                     std::vector<double> *weights)
+                                     std::vector<RigExecReal> *weights)
 {
     RigExecPoseInterpolatorScratch buffers;
     return RigExecRunPoseInterpolatorArithmetic<Math>(record, input, weights,

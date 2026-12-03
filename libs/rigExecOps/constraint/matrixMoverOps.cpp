@@ -1,3 +1,4 @@
+#include "rigExecMath/real.h"
 #include "rigExecOps/constraint/matrixMoverOps.h"
 
 #include "rigExecOps/fieldIo.h"
@@ -39,7 +40,7 @@ using rigExec::RigExecOpBatch;
 using rigExec::RigExecOpIo;
 using rigExecRig::PointFrame;
 using rigExecRig::PointLandmarks;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using Math = rigExec::RrPoseMathT<PointFrame>;
 namespace eval = rigExec::eval;
 using namespace opIo;
@@ -76,7 +77,7 @@ Finite(const PointFrame &frame)
 }
 
 bool
-Finite(const Mat4d &m)
+Finite(const Mat4r &m)
 {
     for (size_t r = 0; r < 4; ++r)
         for (size_t c = 0; c < 4; ++c)
@@ -92,7 +93,8 @@ MatrixMoverOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const PointFrame &in = *In<PointFrame>(io, MatrixMoverIn());
     const PointFrame &transform = *In<PointFrame>(io, MatrixMoverTransform());
     const PointFrame *space = In<PointFrame>(io, MatrixMoverSpace());
-    const double weight = *In<double>(io, MatrixMoverWeight());
+    const rigExec::RigExecReal weight =
+        *In<rigExec::RigExecReal>(io, MatrixMoverWeight());
     if (!Finite(in) || !Finite(transform) || (space && !Finite(*space)) ||
         !std::isfinite(weight))
         return Fail(error, "MatrixMover", "has a non-finite input");
@@ -127,14 +129,14 @@ bool
 ConstraintDeltaOne(const RigExecOpBatch &batch, size_t k, std::string *error)
 {
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
-    Mat4d &delta = Out<Mat4d>(io, ConstraintDeltaDelta());
+    Mat4r &delta = Out<Mat4r>(io, ConstraintDeltaDelta());
     uint8_t &measured = Out<uint8_t>(io, ConstraintDeltaMeasured());
     delta = Math::Identity4();
     measured = 1;
-    if (*In<double>(io, ConstraintDeltaWeight()) <= 0.0)
+    if (*In<rigExec::RigExecReal>(io, ConstraintDeltaWeight()) <= 0.0)
         return true;
     const PointFrame &solved = *In<PointFrame>(io, ConstraintDeltaSolved());
-    const Mat4d &base = *In<Mat4d>(io, ConstraintDeltaBase());
+    const Mat4r &base = *In<Mat4r>(io, ConstraintDeltaBase());
     const bool baseOk = *In<uint8_t>(io, ConstraintDeltaBaseOk()) != 0;
     if (!Finite(solved) || (baseOk && !Finite(base)))
         return Fail(error, "ConstraintDelta", "has a non-finite input");
@@ -190,7 +192,7 @@ const rigExec::RigExecPortDesc kMatrixMoverPorts[] = {
                         kSpace),
     {&MatrixMoverSpaceRest(), &rigExecRig::PointFrameType(), kOptional,
      "spaceRest"},
-    {&MatrixMoverWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&MatrixMoverWeight(), &rigExecStd::RealType(), kRigExecPortInput,
      "weight"},
     {&MatrixMoverOut(), &rigExecRig::PointFrameType(), kRigExecPortOutput,
      "out"},
@@ -199,13 +201,13 @@ const rigExec::RigExecPortDesc kMatrixMoverPorts[] = {
 const rigExec::RigExecPortDesc kConstraintDeltaPorts[] = {
     {&ConstraintDeltaSolved(), &rigExecRig::PointFrameType(), kRigExecPortInput,
      "solved"},
-    {&ConstraintDeltaBase(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    {&ConstraintDeltaBase(), &rigExecStd::Mat4rType(), kRigExecPortInput,
      "base"},
     {&ConstraintDeltaBaseOk(), &rigExecStd::BoolType(), kRigExecPortInput,
      "baseOk"},
-    {&ConstraintDeltaWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&ConstraintDeltaWeight(), &rigExecStd::RealType(), kRigExecPortInput,
      "weight"},
-    {&ConstraintDeltaDelta(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&ConstraintDeltaDelta(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "delta"},
     {&ConstraintDeltaMeasured(), &rigExecStd::BoolType(), kRigExecPortOutput,
      "measured"},

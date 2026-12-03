@@ -3,6 +3,8 @@
 #include "rigExecEvalCore/constraintLookups.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecMath/avarScale.h"
+#include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecOps/constraint/autoClavicleOps.h"
 #include "rigExecOps/pose/poseOps.h"
 #include "rigExecSchema/schemaNames.h"
@@ -20,7 +22,7 @@ namespace rigExec {
 
 namespace {
 
-using Doubles = rigExecStd::RigExecArray<double>;
+using Reals = rigExecStd::RigExecArray<RigExecReal>;
 
 bool
 Fail(std::string *error, const std::string &why)
@@ -79,16 +81,15 @@ FillList(const RigExecTypeDesc &type, void *value, size_t count, At &&at)
 /// Fills Mat4d list \p value with \p table's entries at \p slots.
 bool
 FillMatrices(const RigExecTypeDesc &type, void *value,
-             const std::vector<int> &slots,
-             const std::vector<GfMatrix4d> &table)
+             const std::vector<int> &slots, const std::vector<RrMat4r> &table)
 {
     if (!type.resize || !type.data)
         return false;
     type.resize(value, slots.size());
-    auto *out = static_cast<double *>(type.data(value));
+    auto *out = static_cast<RigExecReal *>(type.data(value));
     for (size_t k = 0; k < slots.size(); ++k)
         std::memcpy(out + 16 * k, table[size_t(slots[k])].data(),
-                    16 * sizeof(double));
+                    sizeof(RrMat4r));
     return true;
 }
 
@@ -109,7 +110,7 @@ LookUpCheckpoint(const RigExecBakedProgramImpl &B, uint32_t object,
     };
     switch (read) {
     case R::Avars:
-        return FillList<double>(
+        return FillList<RigExecReal>(
             type, value, slots.size() * kRigExecSlotAvars, [&](size_t k) {
                 return B.avars[size_t(slots[k / kRigExecSlotAvars]) *
                                    kRigExecSlotAvars +
@@ -138,10 +139,10 @@ LookUpCheckpoint(const RigExecBakedProgramImpl &B, uint32_t object,
     case R::PosedAuthoredMatrix:
         return FillMatrices(type, value, slots, B.posedAuthoredM);
     case R::Anchor:
-        if (context.anchor < 0 || type.size != 16 * sizeof(double))
+        if (context.anchor < 0 || type.size != sizeof(RrMat4r))
             return false;
         std::memcpy(value, B.posedM[size_t(context.anchor)].data(),
-                    16 * sizeof(double));
+                    sizeof(RrMat4r));
         return true;
     }
     return false;
@@ -203,8 +204,8 @@ InterpolatorPayload(const RigExecBakedProgramImpl::PoseInterpolator &interp,
     payload->poseCount = interp.poseSlots.size();
     payload->enableTranslation = interp.enableTranslation;
     payload->allowNegativeWeights = interp.allowNegativeWeights;
-    const auto vector = [](const RrVec3d &v) {
-        return rigExecStd::Vec3d(v[0], v[1], v[2]);
+    const auto vector = [](const RrVec3r &v) {
+        return RigExecConvertVec3<rigExecStd::Vec3r>(v);
     };
     if (interp.mapsSolve && interp.maps) {
         payload->solve = PoseSolve::Maps;
@@ -257,13 +258,11 @@ InterpolatorPayload(const RigExecBakedProgramImpl::PoseInterpolator &interp,
         payload->methodCoefficients = table.coefficients;
     } else {
         const RigExecRbfSolver &solver = interp.solver;
-        for (const RrVec3d &p : solver.GetPoses())
-            payload->rbfPoses.push_back(vector(p));
-        for (const RrVec3d &t : solver.GetTranslations())
-            payload->rbfTranslations.push_back(vector(t));
+        payload->rbfPoses = solver.GetPoses();
+        payload->rbfTranslations = solver.GetTranslations();
         for (const RigExecRbfPoseType type : solver.GetPoseTypes())
             payload->rbfPoseTypes.push_back(uint32_t(type));
-        payload->rbfTwistAxis = vector(solver.GetTwistAxis());
+        payload->rbfTwistAxis = solver.GetTwistAxis();
         payload->rbfKernel = uint32_t(solver.GetKernel());
         payload->rbfRadius = solver.GetRadius();
         payload->rbfTranslationRadius = solver.GetTranslationRadius();
@@ -293,11 +292,10 @@ ReadsExtraDrivers(const RigExecBakedProgramImpl::PoseInterpolator &interp)
 }
 
 void
-PutFrame(const RigExecPointFrame &frame, rigExecRig::PointFrame *out)
+PutFrame(const RrPointFrame &frame, rigExecRig::PointFrame *out)
 {
     for (size_t i = 0; i < 4; ++i)
-        out->points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        out->points[i] = RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     out->flags = frame.flags;
 }
 
@@ -347,18 +345,19 @@ LookUpInterpolator(const RigExecBakedProgramImpl &B, uint32_t object,
             RigExecBakedLeafRead(B, interp.enabled) ? 1 : 0;
         return true;
     case R::Numeric:
-        return FillList<double>(
+        return FillList<RigExecReal>(
             type, value, interp.valueInputs.size(), [&](size_t i) {
-                return i < interp.valueIsFloat.size() && interp.valueIsFloat[i]
-                           ? double(RigExecBakedLeafRead(
-                                 B, interp.floatValueInputs[i]))
-                           : RigExecBakedLeafRead(B, interp.valueInputs[i]);
+                return RigExecToReal(
+                    i < interp.valueIsFloat.size() && interp.valueIsFloat[i]
+                        ? double(RigExecBakedLeafRead(
+                              B, interp.floatValueInputs[i]))
+                        : RigExecBakedLeafRead(B, interp.valueInputs[i]));
             });
     case R::Mask:
-        if (type.size != sizeof(double))
+        if (type.size != sizeof(RigExecReal))
             return false;
-        *static_cast<double *>(value) =
-            double(RigExecBakedLeafRead(B, interp.mask));
+        *static_cast<RigExecReal *>(value) =
+            RigExecToReal(double(RigExecBakedLeafRead(B, interp.mask)));
         return true;
     case R::DriverFinal:
         return frame(interp.driverSlot, true);
@@ -509,10 +508,10 @@ StoreRest(RigExecBakedProgramImpl &B, uint32_t object, uint32_t port,
     const size_t slot = GroupSlot(B, object);
     switch (P(port)) {
     case P::RestMatrix: {
-        GfMatrix4d &restM = B.restM[slot];
-        std::memcpy(restM.data(), value, 16 * sizeof(double));
+        RrMat4r &restM = B.restM[slot];
+        std::memcpy(restM.data(), value, sizeof(RrMat4r));
         if (std::memcmp(restM.data(), B.lastRestM[slot].data(),
-                        16 * sizeof(double)) != 0) {
+                        sizeof(RrMat4r)) != 0) {
             B.lastRestM[slot] = restM;
             B.restChanged[slot] = 1;
         }
@@ -520,16 +519,15 @@ StoreRest(RigExecBakedProgramImpl &B, uint32_t object, uint32_t port,
     }
     case P::Rest: {
         const auto &frame = *static_cast<const rigExecRig::PointFrame *>(value);
-        std::array<GfVec3d, 4> points;
+        std::array<RrVec3r, 4> points;
         for (size_t i = 0; i < 4; ++i)
-            points[i] = GfVec3d(frame.points[i][0], frame.points[i][1],
-                                frame.points[i][2]);
+            points[i] = RigExecConvertVec3<RrVec3r>(frame.points[i]);
         B.restPts[slot] = points;
         B.restFrames[slot] = BakedPoseMath::MakeFrame(points, frame.flags);
         return true;
     }
     case P::RoundTrip:
-        std::memcpy(B.restRoundTrip[slot].data(), value, 16 * sizeof(double));
+        std::memcpy(B.restRoundTrip[slot].data(), value, sizeof(RrMat4r));
         return true;
     }
     return false;
@@ -607,8 +605,8 @@ StoreLadder(RigExecBakedProgramImpl &B, uint32_t object, uint32_t port,
 {
     using P = eval::OpLadderOutput;
     const size_t slot = GroupSlot(B, object);
-    const auto matrix = [&](std::vector<GfMatrix4d> &table) {
-        std::memcpy(table[slot].data(), value, 16 * sizeof(double));
+    const auto matrix = [&](std::vector<RrMat4r> &table) {
+        std::memcpy(table[slot].data(), value, sizeof(RrMat4r));
         return true;
     };
     const auto flag = [&](std::vector<char> &table) {
@@ -644,8 +642,8 @@ StoreLadder(RigExecBakedProgramImpl &B, uint32_t object, uint32_t port,
         return true;
     }
     B.rotOrder[slot] = RigExecBakedLadderRotOrder(B, slot);
-    const auto same = [](const GfMatrix4d &a, const GfMatrix4d &b) {
-        return std::memcmp(a.data(), b.data(), 16 * sizeof(double)) == 0;
+    const auto same = [](const RrMat4r &a, const RrMat4r &b) {
+        return std::memcmp(a.data(), b.data(), sizeof(RrMat4r)) == 0;
     };
     if (same(B.selfD[slot], B.lastSelfD[slot]) &&
         same(B.parentDinv[slot], B.lastParentDinv[slot]) &&
@@ -770,9 +768,8 @@ SwitchSetupOf(const RigExecBakedProgramImpl::SpaceSwitch &sw)
     rigExecOps::SpaceSwitchSetup setup;
     for (const auto filter : sw.kernelRecord.filters)
         setup.filters.push_back(int(filter));
-    setup.twistAxis = rigExecStd::Vec3d(sw.kernelRecord.twistAxis[0],
-                                        sw.kernelRecord.twistAxis[1],
-                                        sw.kernelRecord.twistAxis[2]);
+    setup.twistAxis =
+        RigExecConvertVec3<rigExecStd::Vec3r>(sw.kernelRecord.twistAxis);
     setup.affectTranslation = sw.kernelRecord.affectTranslation;
     setup.affectRotation = sw.kernelRecord.affectRotation;
     setup.affectScale = sw.kernelRecord.affectScale;
@@ -806,7 +803,8 @@ LookUpClavicle(const RigExecBakedProgramImpl &B, uint32_t object, uint8_t read,
     const auto &ac = B.autoClavicles[object];
     if (read >= uint8_t(R::ScalarBegin)) {
         const size_t k = size_t(read - uint8_t(R::ScalarBegin));
-        if (k >= ac.operation.scalars.size() || type.size != sizeof(double))
+        if (k >= ac.operation.scalars.size() ||
+            type.size != sizeof(RigExecReal))
             return false;
         const int j = ClavicleScalar(ac, k);
         double scalar = k == 0 ? 1.0 - ac.operation.constants.ikValue : 1.0;
@@ -817,39 +815,39 @@ LookUpClavicle(const RigExecBakedProgramImpl &B, uint32_t object, uint8_t read,
                          : RigExecBakedLeafRead(B, ac.scalars[size_t(j)].wide);
         else if (k > 1)
             return false;
-        *static_cast<double *>(value) = scalar;
+        *static_cast<RigExecReal *>(value) = RigExecToReal(scalar);
         return true;
     }
-    const auto matrix = [&](size_t k, double *out) {
+    const auto matrix = [&](size_t k, RigExecReal *out) {
         const auto *frame = ClavicleFrame(ac, k);
         if (!frame || frame->slot < 0)
             return false;
         const size_t slot = size_t(frame->slot);
-        GfMatrix4d m;
+        RrMat4r m;
         if (frame->computation == SchemaComputationText::computeDefaultFrame)
             m = B.defaultRoundTrip[slot];
         else {
-            const RigExecPointFrame &f =
+            const RrPointFrame &f =
                 frame->computation == SchemaComputationText::computeRestFrame
                     ? B.restFrames[slot]
                     : B.fin[slot];
             m = eval::pose_ops::SpaceOfFrame<BakedPoseMath>(f.points, f.flags);
         }
-        std::memcpy(out, m.data(), 16 * sizeof(double));
+        RigExecConvertElements(m.data(), 16, out);
         return true;
     };
     if (read == uint8_t(R::FkDefaults) || read == uint8_t(R::LimbRests)) {
         if (!type.resize || !type.data)
             return false;
         type.resize(value, 3);
-        auto *out = static_cast<double *>(type.data(value));
+        auto *out = static_cast<RigExecReal *>(type.data(value));
         for (size_t e = 0; e < 3; ++e)
             if (!matrix(size_t(read) + e, out + 16 * e))
                 return false;
         return true;
     }
-    return type.size == 16 * sizeof(double) &&
-           matrix(size_t(read), static_cast<double *>(value));
+    return type.size == sizeof(RrMat4r) &&
+           matrix(size_t(read), static_cast<RigExecReal *>(value));
 }
 
 /// Op node \p o of compose group \p g (origin part \p part): its compose,
@@ -1130,14 +1128,13 @@ StoreComposeGroup(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
     if (slot >= B.base.size() || slot >= B.posedM.size())
         return Fail(error, "no slot " + std::to_string(slot) + " to compose");
     if (target == T::ComposePosed) {
-        std::memcpy(B.posedM[slot].data(), value, 16 * sizeof(double));
+        std::memcpy(B.posedM[slot].data(), value, sizeof(RrMat4r));
         return true;
     }
     const auto &frame = *static_cast<const rigExecRig::PointFrame *>(value);
-    std::array<GfVec3d, 4> points;
+    std::array<RrVec3r, 4> points;
     for (size_t i = 0; i < 4; ++i)
-        points[i] =
-            GfVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        points[i] = RigExecConvertVec3<RrVec3r>(frame.points[i]);
     B.base[slot] = BakedPoseMath::MakeFrame(points, frame.flags);
     B.fin[slot] = B.base[slot];
     return true;
@@ -1325,9 +1322,9 @@ RigExecBakedLookUpCompose(const RigExecBakedProgramImpl &B,
                                std::to_string(lookup.object));
     const AvarBindings bindings(B, lookup.object);
     type.resize(value, bindings.Count());
-    auto *out = static_cast<double *>(type.data(value));
+    auto *out = static_cast<RigExecReal *>(type.data(value));
     for (size_t k = 0; k < bindings.Count(); ++k)
-        out[k] = RigExecBakedLeafRead(B, bindings.At(k).input);
+        out[k] = RigExecToReal(RigExecBakedLeafRead(B, bindings.At(k).input));
     return true;
 }
 
@@ -1400,10 +1397,10 @@ RigExecBakedStoreCompose(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
             return Fail(error,
                         "no space checkpoint " + std::to_string(output.object));
         std::memcpy(B.switchFrames[output.object].data(), value,
-                    16 * sizeof(double));
+                    sizeof(RrMat4r));
         return true;
     }
-    const Doubles &values = *static_cast<const Doubles *>(value);
+    const Reals &values = *static_cast<const Reals *>(value);
     const unsigned channels = AvarBindings(B, output.object).Channels();
     const size_t first = size_t(output.object) * kRigExecSlotAvars;
     if (output.target != uint8_t(eval::OpOutputTarget::Avars) ||
@@ -1415,7 +1412,7 @@ RigExecBakedStoreCompose(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
     size_t element = 0;
     for (size_t c = 0; c < kRigExecSlotAvars; ++c)
         if ((channels >> c) & 1u)
-            B.avars[first + c] = values[element++];
+            B.avars[first + c] = RigExecToReal(values[element++]);
     return true;
 }
 

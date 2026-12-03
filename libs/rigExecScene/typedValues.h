@@ -9,7 +9,7 @@
 namespace rigExec {
 using RigExecTypedValue =
     std::variant<std::monostate, double, float, GfVec3d, GfMatrix4d, TfToken,
-                 RigExecPointFrame, VtValue>;
+                 RrPointFrame, VtValue>;
 struct RigExecTypedValueState {
     RigExecTypedValue value;
     /// Retained source boxing lets pure xform arithmetic inspect exact USD
@@ -47,6 +47,12 @@ RigExecTypedSame(const RigExecPointFrame &a, const RigExecPointFrame &b)
         if (!RigExecTypedSame(a.points[i], b.points[i]))
             return false;
     return true;
+}
+inline bool
+RigExecTypedSame(const RrPointFrame &a, const RrPointFrame &b)
+{
+    return a.flags == b.flags &&
+           !std::memcmp(a.points.data(), b.points.data(), sizeof(a.points));
 }
 inline bool
 RigExecTypedSame(double a, double b)

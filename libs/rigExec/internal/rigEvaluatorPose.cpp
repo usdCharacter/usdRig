@@ -14,6 +14,7 @@
 #include "rigExec/internal/solverKernels.h"
 #include "rigExec/internal/weightPackets.h"
 #include "rigExec/internal/bodyPurity.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExec/api/gfSolvers.h"
 
@@ -137,7 +138,7 @@ _SolvePositionConstraint(const _ConstraintSolveContext &c)
     params.offset = _ResolvedRead(*c.resolved, c.prim, _kTranslationOffset,
                                   GfVec3d(0), c.time);
     params.affect = c.affect;
-    params.weight = c.weight;
+    params.weight = rigExec::RigExecToReal(c.weight);
     return RigExecApplyPositionConstraint(c.inputFrame, *c.sources, params);
 }
 
@@ -149,7 +150,7 @@ _SolveRotationConstraint(const _ConstraintSolveContext &c)
                                          GfVec3d(0), c.time);
     params.affect = c.affect;
     params.rotationOrder = c.order;
-    params.weight = c.weight;
+    params.weight = RigExecToReal(c.weight);
     params.carry = c.carry;
     return RigExecApplyRotationConstraint(c.inputFrame, *c.sources, params);
 }
@@ -161,7 +162,7 @@ _SolveScaleConstraint(const _ConstraintSolveContext &c)
     params.offset =
         _ResolvedRead(*c.resolved, c.prim, _kScaleOffset, GfVec3d(0), c.time);
     params.affect = c.affect;
-    params.weight = c.weight;
+    params.weight = RigExecToReal(c.weight);
     params.blendShear = c.blendShear;
     return RigExecApplyScaleConstraint(c.inputFrame, *c.sources, params);
 }
@@ -188,7 +189,7 @@ _SolveParentConstraint(const _ConstraintSolveContext &c)
             c.time, false);
     }
     params.rotationOrder = c.order;
-    params.weight = c.weight;
+    params.weight = RigExecToReal(c.weight);
     params.carry = c.carry;
     params.blendShear = c.blendShear;
     return RigExecApplyParentConstraint(c.inputFrame, *c.sources, params);
@@ -441,23 +442,17 @@ RigExecRigEvaluator::_FrameFromXformRelativeToAsset(
     return true;
 }
 
+namespace {
+
+template <class Frame, class Mat4, class Enumerator>
 bool
-RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
-                                 const RigExecPoseFrameEnumerator &providers,
-                                 RigExecPointFrame *frame)
+ApplyRevisedAncestorDelta(const SdfPath &xformPath, const Enumerator &providers,
+                          Frame *frame)
 {
-    // A native source that is not itself a written provider may still
-    // sit beneath a constrained transform provider. The closest
-    // revised ancestor contains all higher ancestor deltas, so apply
-    // it once to the stage-derived source frame.
-    // The comparison is over POINTS and not whole frames: a provider whose
-    // flags differ from its base while its points do not has not moved, and
-    // comparing the frames would make it the closest revised ancestor and
-    // ride the source on an identity that is not one.
     SdfPath closest;
-    RigExecPointFrame closestBase, closestCurrent;
-    auto select = [&](const SdfPath &provider, const RigExecPointFrame &base,
-                      const RigExecPointFrame &current) {
+    Frame closestBase, closestCurrent;
+    auto select = [&](const SdfPath &provider, const Frame &base,
+                      const Frame &current) {
         if (provider == xformPath || !xformPath.HasPrefix(provider) ||
             current.points == base.points) {
             return;
@@ -471,7 +466,8 @@ RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
     };
     providers(select);
     if (!closest.IsEmpty()) {
-        GfMatrix4d delta(1.0);
+        Mat4 delta;
+        delta.SetIdentity();
         if (!RigExecPointsToMatrix(closestBase.points, closestCurrent.points,
                                    &delta)) {
             return false;
@@ -479,6 +475,26 @@ RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
         *frame = RigExecMatrixToPoints(frame->points, delta);
     }
     return frame->IsValid();
+}
+
+} // namespace
+
+bool
+RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
+                                 const RigExecPoseFrameEnumerator &providers,
+                                 RigExecPointFrame *frame)
+{
+    return ApplyRevisedAncestorDelta<RigExecPointFrame, GfMatrix4d>(
+        xformPath, providers, frame);
+}
+
+bool
+RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
+                                 const RrPoseFrameEnumerator &providers,
+                                 RrPointFrame *frame)
+{
+    return ApplyRevisedAncestorDelta<RrPointFrame, RrMat4r>(xformPath,
+                                                            providers, frame);
 }
 
 bool

@@ -355,7 +355,7 @@ RigExecBackgroundScheduler::CancelGeneration(const SdfPath &rig)
             continue;
         }
         _queuedByRigAndTime.erase(
-            std::make_pair(rig, it->second.request.time.GetValue()));
+            std::make_pair(rig, RigExecTicksOf(it->second.request.time)));
         _ReportTransitionLocked(it->second.request,
                                 RigExecWarmTransitionKind::Canceled);
         retired.push_back(std::move(it->second.work));
@@ -400,7 +400,7 @@ RigExecBackgroundScheduler::ResetRig(const SdfPath &rig)
             continue;
         }
         _queuedByRigAndTime.erase(
-            std::make_pair(rig, it->second.request.time.GetValue()));
+            std::make_pair(rig, RigExecTicksOf(it->second.request.time)));
         _ReportTransitionLocked(it->second.request,
                                 RigExecWarmTransitionKind::Canceled);
         retired.push_back(std::move(it->second.work));
@@ -423,8 +423,8 @@ RigExecBackgroundScheduler::ResetRig(const SdfPath &rig)
 }
 
 RigExecWarmFenceToken
-RigExecBackgroundScheduler::_CurrentFenceTokenLocked(const SdfPath &rig,
-                                                     double timeValue) const
+RigExecBackgroundScheduler::_CurrentFenceTokenLocked(
+    const SdfPath &rig, RigExecTicks timeValue) const
 {
     const auto found = _fenceTokens.find(std::make_pair(rig, timeValue));
     return found == _fenceTokens.end() ? 0 : found->second;
@@ -440,10 +440,10 @@ RigExecBackgroundScheduler::CancelGenerationTimes(
     // per-time fence token from the rig's monotonic counter instead, so
     // an old job for a requeued time drops at the publish fence on token
     // mismatch and can never overwrite the new result.
-    std::map<double, bool> affected;
+    std::map<RigExecTicks, bool> affected;
     for (const UsdTimeCode &time : times) {
         if (time.IsNumeric() && std::isfinite(time.GetValue())) {
-            affected[time.GetValue()] = true;
+            affected[RigExecTicksOf(time)] = true;
         }
     }
     for (const auto &entry : affected) {
@@ -454,13 +454,13 @@ RigExecBackgroundScheduler::CancelGenerationTimes(
     std::vector<RigExecWarmWork> retired;
     for (auto it = _queue.begin(); it != _queue.end();) {
         if (it->second.request.rig != rig ||
-            affected.find(it->second.request.time.GetValue()) ==
+            affected.find(RigExecTicksOf(it->second.request.time)) ==
                 affected.end()) {
             ++it;
             continue;
         }
         _queuedByRigAndTime.erase(
-            std::make_pair(rig, it->second.request.time.GetValue()));
+            std::make_pair(rig, RigExecTicksOf(it->second.request.time)));
         _ReportTransitionLocked(it->second.request,
                                 RigExecWarmTransitionKind::Canceled);
         retired.push_back(std::move(it->second.work));
@@ -491,7 +491,7 @@ RigExecBackgroundScheduler::CurrentFenceToken(const SdfPath &rig,
         return 0;
     }
     std::lock_guard<std::mutex> lock(_mutex);
-    return _CurrentFenceTokenLocked(rig, time.GetValue());
+    return _CurrentFenceTokenLocked(rig, RigExecTicksOf(time));
 }
 
 bool
@@ -509,7 +509,7 @@ RigExecBackgroundScheduler::IsWarmRequestCurrent(
     if (!time.IsNumeric() || !std::isfinite(time.GetValue())) {
         return fenceToken == 0;
     }
-    return _CurrentFenceTokenLocked(rig, time.GetValue()) == fenceToken;
+    return _CurrentFenceTokenLocked(rig, RigExecTicksOf(time)) == fenceToken;
 }
 
 std::vector<UsdTimeCode>
@@ -519,7 +519,7 @@ RigExecBackgroundScheduler::QueuedTimes(const SdfPath &rig) const
     std::vector<UsdTimeCode> times;
     for (const auto &entry : _queuedByRigAndTime) {
         if (entry.first.first == rig) {
-            times.emplace_back(entry.first.second);
+            times.emplace_back(RigExecTimeCodeOf(entry.first.second));
         }
     }
     return times;
@@ -529,7 +529,7 @@ std::vector<UsdTimeCode>
 RigExecBackgroundScheduler::InFlightTimes(const SdfPath &rig) const
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    std::set<double> values;
+    std::set<RigExecTicks> values;
     for (const auto &entry : _queuedByRigAndTime) {
         if (entry.first.first == rig) {
             values.insert(entry.first.second);
@@ -542,8 +542,8 @@ RigExecBackgroundScheduler::InFlightTimes(const SdfPath &rig) const
     }
     std::vector<UsdTimeCode> times;
     times.reserve(values.size());
-    for (const double value : values) {
-        times.emplace_back(value);
+    for (const RigExecTicks value : values) {
+        times.emplace_back(RigExecTimeCodeOf(value));
     }
     return times;
 }
@@ -577,8 +577,8 @@ RigExecBackgroundScheduler::Enqueue(const SdfPath &rig, UsdTimeCode time,
                                : RigExecWarmDeclineReason::UnusableTime);
         return false;
     }
-    const double timeValue = time.GetValue();
-    const std::pair<SdfPath, double> coalesceKey =
+    const RigExecTicks timeValue = RigExecTicksOf(time);
+    const std::pair<SdfPath, RigExecTicks> coalesceKey =
         std::make_pair(rig, timeValue);
     std::unique_lock<std::mutex> lock(_mutex);
     if (_stopping) {
@@ -731,7 +731,8 @@ RigExecBackgroundScheduler::NotePlaybackAdvanced(const SdfPath &rig,
         // frame. Neighbors stand -- the
         // frames ahead still warm the imminent scrub path -- and the standing
         // neighbor-before-sweep order deprioritizes the sweep that remains.
-        _queuedByRigAndTime.erase(std::make_pair(rig, request.time.GetValue()));
+        _queuedByRigAndTime.erase(
+            std::make_pair(rig, RigExecTicksOf(request.time)));
         _ReportTransitionLocked(request, RigExecWarmTransitionKind::Shed);
         it = _queue.erase(it);
         const auto inFlight = _inFlight.find(rig);
@@ -876,13 +877,13 @@ RigExecBackgroundScheduler::_PopJob(_QueuedJob *job, bool wait)
     *job = std::move(next->second);
     job->request.poppedUs = _NowUs();
     _queuedByRigAndTime.erase(
-        std::make_pair(job->request.rig, job->request.time.GetValue()));
+        std::make_pair(job->request.rig, RigExecTicksOf(job->request.time)));
     _queue.erase(next);
     // Still in-flight -- the cap counts popped-and-executing -- until
     // _FinishJob lands.
     ++_running;
     ++_runningByRigAndTime[std::make_pair(job->request.rig,
-                                          job->request.time.GetValue())];
+                                          RigExecTicksOf(job->request.time))];
     _RecordQueueStateLocked();
     _ReportTransitionLocked(job->request, RigExecWarmTransitionKind::Running);
     return true;
@@ -955,7 +956,7 @@ RigExecBackgroundScheduler::_FinishJob(const RigExecWarmRequest &request,
         --_running;
     }
     const auto running = _runningByRigAndTime.find(
-        std::make_pair(request.rig, request.time.GetValue()));
+        std::make_pair(request.rig, RigExecTicksOf(request.time)));
     if (running != _runningByRigAndTime.end() && --running->second == 0) {
         _runningByRigAndTime.erase(running);
     }
@@ -1009,7 +1010,8 @@ RigExecBackgroundScheduler::_FinishJob(const RigExecWarmRequest &request,
 
 bool
 RigExecBackgroundScheduler::_MergeIfQueuedLocked(
-    const std::pair<SdfPath, double> &coalesceKey, RigExecWarmPriority priority)
+    const std::pair<SdfPath, RigExecTicks> &coalesceKey,
+    RigExecWarmPriority priority)
 {
     const auto queued = _queuedByRigAndTime.find(coalesceKey);
     if (queued == _queuedByRigAndTime.end()) {
@@ -1048,8 +1050,8 @@ RigExecBackgroundScheduler::_EnqueueTriggerTime(
     // No gate check here: the triggers check once per burst, and re-reading
     // per frame cost an env lookup per warmed frame. Mid-burst staleness is
     // still decided per frame below (stopping, generation, queued set, cap).
-    const double timeValue = time.GetValue();
-    const std::pair<SdfPath, double> coalesceKey =
+    const RigExecTicks timeValue = RigExecTicksOf(time);
+    const std::pair<SdfPath, RigExecTicks> coalesceKey =
         std::make_pair(rig, timeValue);
     // Taken before sampling: a cancel of this time while the factory runs
     // must not let the job carry the newer token.

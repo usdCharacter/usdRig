@@ -8,6 +8,7 @@
 #include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/dualQuatKernel.h"
 #include "rigExecMath/affineMath.h"
+#include "rigExecRrDoubleDualQuat.h"
 
 #include <array>
 #include <cstddef>
@@ -124,7 +125,7 @@ const Mat16 kPalette[] = {
 };
 constexpr size_t kPaletteSize = sizeof(kPalette) / sizeof(kPalette[0]);
 
-const double kBlendWeights[] = {0.25, 0.75, 0.25, 0.75};
+const RigExecReal kBlendWeights[] = {0.25, 0.75, 0.25, 0.75};
 
 // A caller's own record type for the accessor form. Its rigid member
 // deliberately does not sit at offset 0: an unguarded projection of a null
@@ -142,7 +143,7 @@ template <class Point, class Double> struct PaddedRecordT {
 };
 
 using PaddedRecordGf = PaddedRecordT<GfVec3f, GfVec3d>;
-using PaddedRecordRr = PaddedRecordT<RrVec3f, RrVec3d>;
+using PaddedRecordRr = PaddedRecordT<RrVec3f, RrVec3r>;
 
 static_assert(std::is_standard_layout<PaddedRecordGf>::value,
               "offsetof needs a standard-layout record");
@@ -254,7 +255,7 @@ CheckZeroWeightPaddingRule(const char *traitName)
     const auto palette = DecomposeKernelPalette<Point, Double>();
     const size_t paletteSize = 2;
     std::array<ScaledDualQuat, 2> survivors = {palette[0], palette[1]};
-    const double survivorWeights[] = {0.25, 0.75};
+    const RigExecReal survivorWeights[] = {0.25, 0.75};
     ScaledDualQuat reference;
     CHECK(RigExecBlendScaledDualQuatsKernel(survivors.data(), survivorWeights,
                                             paletteSize, &reference));
@@ -284,9 +285,9 @@ CheckZeroWeightPaddingRule(const char *traitName)
     // Indexed form: an index outside [0, paletteSize), and the same index at
     // a non-zero weight.
     const int outOfRange[] = {static_cast<int>(paletteSize), -1, -1000000};
-    const double zeroWeights[][3] = {
+    const RigExecReal zeroWeights[][3] = {
         {0.0, 0.25, 0.75}, {0.25, 0.0, 0.75}, {0.25, 0.75, 0.0}};
-    const double liveWeights[][3] = {
+    const RigExecReal liveWeights[][3] = {
         {0.5, 0.25, 0.75}, {0.25, 0.5, 0.75}, {0.25, 0.75, 0.5}};
     for (const int invalid : outOfRange) {
         const int slots[][3] = {
@@ -313,11 +314,7 @@ void
 CheckTraitsBlendBitForBit()
 {
     std::printf("trait parity: GfVec3f/GfVec3d versus RrVec3f/RrVec3d\n");
-    std::array<RigExecScaledDualQuat, kPaletteSize> gfPalette;
-    for (size_t i = 0; i < kPaletteSize; ++i) {
-        gfPalette[i] =
-            RigExecScaledDualQuatFromMatrix(ToMatrix<GfMatrix4d>(kPalette[i]));
-    }
+    const auto gfPalette = DecomposeKernelPalette<GfVec3f, GfVec3d>();
     const auto rrPalette = DecomposeKernelPalette<RrVec3f, RrVec3d>();
     for (size_t i = 0; i < kPaletteSize; ++i) {
         CHECK(gfPalette[i].isRigid == rrPalette[i].isRigid);
@@ -371,7 +368,7 @@ CheckStretchMeanRuns(const char *traitName)
     // One non-rigid influence at weight 1.0: the mean is that record's
     // stretch exactly.
     const int one[] = {1};
-    const double oneWeight[] = {1.0};
+    const RigExecReal oneWeight[] = {1.0};
     ScaledDualQuat single;
     CHECK(RigExecBlendScaledDualQuatsKernel(palette.data(), kPaletteSize, one,
                                             oneWeight, 1, &single));
@@ -385,14 +382,14 @@ static void
 TestStretchMeanRuns()
 {
     CheckStretchMeanRuns<GfVec3f, GfVec3d>("GfVec3f/GfVec3d");
-    CheckStretchMeanRuns<RrVec3f, RrVec3d>("RrVec3f/RrVec3d");
+    CheckStretchMeanRuns<RrVec3f, RrVec3r>("RrVec3f/RrVec3r");
 }
 
 static void
 TestZeroWeightPaddingRule()
 {
     CheckZeroWeightPaddingRule<GfVec3f, GfVec3d>("GfVec3f/GfVec3d");
-    CheckZeroWeightPaddingRule<RrVec3f, RrVec3d>("RrVec3f/RrVec3d");
+    CheckZeroWeightPaddingRule<RrVec3f, RrVec3r>("RrVec3f/RrVec3r");
 }
 
 static void
@@ -405,7 +402,7 @@ static void
 TestMissingRecordAtNonZeroOffset()
 {
     CheckMissingRecordAtNonZeroOffset<GfVec3f, GfVec3d>("GfVec3f/GfVec3d");
-    CheckMissingRecordAtNonZeroOffset<RrVec3f, RrVec3d>("RrVec3f/RrVec3d");
+    CheckMissingRecordAtNonZeroOffset<RrVec3f, RrVec3r>("RrVec3f/RrVec3r");
 }
 
 int

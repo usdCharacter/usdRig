@@ -90,3 +90,55 @@ python asset_lib/components/test_components.py
 
 This builds independently fitted legs at two sizes in a fresh namespace,
 evaluates their IK-driven geometry, and checks invalid fits are rejected.
+
+```text
+python asset_lib/components/example_control_handoff.py
+```
+
+This is the worked control handoff. It binds the `torso`, `spine` and one `leg`
+instance into a fresh `/Demo` namespace with the fit/composition split above,
+derives the public control table from the composed stage into
+`demo_rig.controls.json`, and checks that the table names every published
+control and every authored channel. It poses an unkeyed control
+(`/Demo/Rig/World/KneePole`, `avars:tz`) through a session layer and measures
+the weighted point indices the table claims move, indices 3 and 4, while the
+unweighted index 6 stays exactly put; it then shows that none of the five
+delivered `.usda` layers changed on disk. Before the pose it probes every
+authored channel in isolation at the end of its suggested range and requires
+each table row's expected mesh response to be exactly the points that move:
+the `World` channels and the foot rotations move no stand-in point at all,
+and those rows say so in `omitted_capability` instead of claiming a response.
+Rebuilding regenerates
+`demo_rig.components.usda` in a relocated copy of the character directory with
+the bindings' `library` path recomputed, and compares rest and keyed frame 25,
+both opened through `demo_animation.usda`, against the delivered build. The
+gates are `coverage`, `responses`, `pose`, `no-write`, `rebuild`,
+`missing-pole-control` and `prebuilt-only-recipe`; the last two are negative,
+so a table that drops the knee pole, or a recipe that only re-opens the
+prebuilt composition layer, fails.
+The body is a `UsdGeom.Points` stand-in and the fit values are arbitrary test
+numbers, so this proves wiring, coverage, per-property response and rebuild
+reproducibility rather than
+proportions or weight quality, and one `leg` instance is not a bilateral
+character. [worked-control-handoff.md](../../skills/compose-character/worked-control-handoff.md)
+walks through the table columns, the pose and the rebuild sequence.
+
+```text
+python asset_lib/components/example_trunk_head.py
+```
+
+This is the worked example for a multi-instance trunk and head chain: it binds
+the `torso`, `spine` and `head` instances in a fresh `/Demo` namespace through
+`compose_assembly` with a fit/composition split. It checks that the binder
+refuses a port name taken from another component (`spine` takes `COG`, `head`
+takes `Chest`, and `Hips` is `leg`'s port), that the validator refuses a node
+whose nearest provider ancestor differs from the manifest `parent`, that the
+corrected assembly compiles and moves only the weighted point indices without
+any skin cluster, and that the written entry asset, opened on its own without
+the model layer that carries its geometry, reopens headlessly with no
+composition errors and every control under the provider its manifest declares.
+Its body is a `UsdGeom.Points` stand-in and its fit values are arbitrary test
+numbers, so it proves the wiring rather than proportions or weight quality.
+The `eye`, `arm`, `leg` and `mouth` instances are not exercised by this
+example, so it is not a substitute for the full character validation the
+compose-character skill describes.

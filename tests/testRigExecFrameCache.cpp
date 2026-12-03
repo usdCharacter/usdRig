@@ -88,7 +88,7 @@ RigExecFrameInputs
 MakeInputs(std::initializer_list<std::pair<const char *, double>> samples)
 {
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     for (const auto &s : samples) {
         inputs.Add(SdfPath(s.first), VtValue(s.second));
     }
@@ -182,7 +182,7 @@ TestLookupWithNullPoseMisses()
 {
     RigExecFrameCache cache;
     const RigExecFrameCacheKey key{1, 2};
-    CHECK(cache.Publish(key, UsdTimeCode(1.0), MakePose(1.0, 1)));
+    CHECK(cache.Publish(key, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
     CHECK(!cache.Lookup(key, nullptr));
     const RigExecFrameCacheStats stats = cache.Stats();
     CHECK(stats.hits == 0);
@@ -198,7 +198,7 @@ TestPublishThenLookupHits()
     RigExecFrameCache cache;
     const RigExecFrameCacheKey key{4, 9};
     const RigExecSharedFrame published = MakePose(2.5, 3);
-    CHECK(cache.Publish(key, UsdTimeCode(6.0), published));
+    CHECK(cache.Publish(key, RigExecTicksOfTimeCodes(6), published));
     RigExecSharedFrame found;
     CHECK(cache.Lookup(key, &found));
     CHECK(PosesMatch(*published, *found));
@@ -219,19 +219,20 @@ TestStoredPoseIsShared()
 {
     RigExecFrameCache cache;
     const RigExecSharedFrame published = MakePose(2.5, 3);
-    CHECK(cache.Publish({4, 9}, UsdTimeCode(6.0), published));
+    CHECK(cache.Publish({4, 9}, RigExecTicksOfTimeCodes(6), published));
     RigExecSharedFrame first;
     RigExecSharedFrame second;
     CHECK(cache.Lookup({4, 9}, &first));
     CHECK(cache.Lookup({4, 9}, &second));
     CHECK(first == published);
     CHECK(second == published);
-    CHECK(cache.Publish({4, 10}, UsdTimeCode(7.0), first));
+    CHECK(cache.Publish({4, 10}, RigExecTicksOfTimeCodes(7), first));
     RigExecSharedFrame rekeyed;
     CHECK(cache.Lookup({4, 10}, &rekeyed));
     CHECK(rekeyed == published);
     CHECK(cache.Stats().bytes == 2 * RigExecFrameBytes(*published));
-    CHECK(!cache.Publish({4, 11}, UsdTimeCode(1.0), RigExecSharedFrame()));
+    CHECK(!cache.Publish({4, 11}, RigExecTicksOfTimeCodes(1),
+                         RigExecSharedFrame()));
 }
 
 // Either digest half misses: the compiled rig the program was built for and the
@@ -240,7 +241,7 @@ void
 TestEitherDigestHalfMisses()
 {
     RigExecFrameCache cache;
-    CHECK(cache.Publish({1, 2}, UsdTimeCode(1.0), MakePose(1.0, 1)));
+    CHECK(cache.Publish({1, 2}, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
     RigExecSharedFrame pose;
     CHECK(!cache.Lookup({9, 2}, &pose));
     CHECK(!cache.Lookup({1, 8}, &pose));
@@ -258,8 +259,8 @@ TestTimeIsNotKeyMaterial()
 {
     RigExecFrameCache cache;
     const RigExecFrameCacheKey key{1, 2};
-    CHECK(cache.Publish(key, UsdTimeCode(1.0), MakePose(1.0, 1)));
-    CHECK(cache.Publish(key, UsdTimeCode(2.0), MakePose(2.0, 1)));
+    CHECK(cache.Publish(key, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
+    CHECK(cache.Publish(key, RigExecTicksOfTimeCodes(2), MakePose(2.0, 1)));
     const RigExecFrameCacheStats stats = cache.Stats();
     CHECK(stats.published == 2);
     CHECK(stats.entryCount == 1);
@@ -276,7 +277,8 @@ TestPublishInvalidPoseDeclines()
     RigExecFrameCache cache;
     RigExecRigPose pose;
     pose.valid = false;
-    CHECK(!cache.Publish({1, 2}, UsdTimeCode(1.0), RigExecShareFrame(pose)));
+    CHECK(!cache.Publish({1, 2}, RigExecTicksOfTimeCodes(1),
+                         RigExecShareFrame(pose)));
     const RigExecFrameCacheStats stats = cache.Stats();
     CHECK(stats.published == 0);
     CHECK(stats.entryCount == 0);
@@ -291,7 +293,7 @@ void
 TestEvictDropsAndCounts()
 {
     RigExecFrameCache cache;
-    CHECK(cache.Publish({1, 2}, UsdTimeCode(1.0), MakePose(1.0, 1)));
+    CHECK(cache.Publish({1, 2}, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
     CHECK(cache.Evict({1, 2}));
     RigExecSharedFrame pose;
     CHECK(!cache.Lookup({1, 2}, &pose));
@@ -313,7 +315,7 @@ TestCapRoundTripsAndClearZeroesCounters()
     cache.SetByteCap(1024 * 1024);
     CHECK(cache.GetByteCap() == 1024 * 1024);
 
-    CHECK(cache.Publish({1, 2}, UsdTimeCode(1.0), MakePose(1.0, 1)));
+    CHECK(cache.Publish({1, 2}, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
     RigExecSharedFrame pose;
     CHECK(cache.Lookup({1, 2}, &pose));
     CHECK(!cache.Lookup({9, 9}, &pose));
@@ -344,13 +346,13 @@ TestPoseBytesCountsMaps()
 
     const RigExecSharedFrame one = MakePose(1.0, 1);
     const size_t expect =
-        sizeof(RigExecRigPose) + sizeof(SdfPath) + sizeof(RigExecPointFrame);
+        sizeof(RigExecRigPose) + sizeof(SdfPath) + sizeof(RrPointFrame);
     CHECK(RigExecFrameBytes(*one) == expect);
     // The tag rides a coordinate, so same-shape poses are same-bytes poses.
     CHECK(RigExecFrameBytes(*MakePose(7.5, 1)) == expect);
 
     RigExecFrameCache cache;
-    CHECK(cache.Publish({1, 2}, UsdTimeCode(1.0), one));
+    CHECK(cache.Publish({1, 2}, RigExecTicksOfTimeCodes(1), one));
     CHECK(cache.Stats().bytes == expect);
 }
 
@@ -519,9 +521,9 @@ void
 TestDigestIgnoresTime()
 {
     RigExecFrameInputs early = MakeInputs({{"/Rig/A", 1.0}});
-    early.time = UsdTimeCode(1.0);
+    early.ticks = RigExecTicksOf(UsdTimeCode(1.0));
     RigExecFrameInputs late = MakeInputs({{"/Rig/A", 1.0}});
-    late.time = UsdTimeCode(48.0);
+    late.ticks = RigExecTicksOf(UsdTimeCode(48.0));
     CHECK(RigExecControlStateDigest(early) == RigExecControlStateDigest(late));
 }
 
@@ -582,7 +584,7 @@ TestRecordedOrderAndStaticTableFoldAsPlain()
           true);
 
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     inputs.Add(SdfPath("/Rig/Z.avars:tx"), VtValue(1.25));
     for (const RigExecSampledInput &sample : table->samples) {
         inputs.values.push_back(sample);
@@ -684,40 +686,40 @@ TestRefusalDigestKeysTimeAndOverrides()
 {
     const std::vector<RigExecValueOverride> none;
     const std::vector<RigExecValueOverride> held{MakeOverride("/Rig/C", 2.0)};
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none) ==
-          RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none));
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none) !=
-          RigExecRefusalControlDigest(UsdTimeCode(3.0), 7, none));
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none) !=
-          RigExecRefusalControlDigest(UsdTimeCode::Default(), 7, none));
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none) !=
-          RigExecRefusalControlDigest(UsdTimeCode(2.0), 8, none));
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none) !=
-          RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, held));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none) ==
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none) !=
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(3), 7, none));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none) !=
+          RigExecRefusalControlDigest(kRigExecDefaultTicks, 7, none));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none) !=
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 8, none));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none) !=
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, held));
 
     const std::vector<RigExecValueOverride> moved{MakeOverride("/Rig/C", 3.0)};
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, held) !=
-          RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, moved));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, held) !=
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, moved));
 
     const std::vector<RigExecValueOverride> fwd{MakeOverride("/Rig/C", 2.0),
                                                 MakeOverride("/Rig/D", 3.0)};
     const std::vector<RigExecValueOverride> rev{MakeOverride("/Rig/D", 3.0),
                                                 MakeOverride("/Rig/C", 2.0)};
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, fwd) ==
-          RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, rev));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, fwd) ==
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, rev));
 
     const std::vector<RigExecValueOverride> dup{MakeOverride("/Rig/C", 2.0),
                                                 MakeOverride("/Rig/C", 5.0)};
     const std::vector<RigExecValueOverride> last{MakeOverride("/Rig/C", 5.0)};
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, dup) ==
-          RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, last));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, dup) ==
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, last));
 
     // The domain tag: a mode toggle crosses sampled and refusal digests
     // without moving the compiled rig, so the two must never agree.
     const RigExecFrameInputs inputs = MakeInputs({{"/Rig/A", 1.0}});
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(3.0), 7, none) !=
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(3), 7, none) !=
           RigExecControlStateDigest(inputs));
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(3.0), 7, none) !=
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(3), 7, none) !=
           RigExecControlStateDigest(inputs, held));
 
     // Digestibility is the same fail-closed gate: time always folds, so
@@ -786,18 +788,19 @@ TestDigestSeesUpstream()
           RigExecControlStateDigest(placed));
 
     // The refusal digest: the dynamic walk reads upstream values too.
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none, noUpstream) ==
-          RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none));
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none,
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none,
+                                      noUpstream) ==
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none,
                                       placed.upstream) !=
-          RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none));
-    CHECK(
-        RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none,
-                                    placed.upstream) !=
-        RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none, moved.upstream));
-    CHECK(RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none,
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none,
+                                      placed.upstream) !=
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none,
+                                      moved.upstream));
+    CHECK(RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none,
                                       placed.upstream) ==
-          RigExecRefusalControlDigest(UsdTimeCode(2.0), 7, none,
+          RigExecRefusalControlDigest(RigExecTicksOfTimeCodes(2), 7, none,
                                       placed.upstream));
 
     // Digestibility: an unhashable upstream value is a bypass.
@@ -866,10 +869,10 @@ TestLRUEvictsLeastRecentlyUsed()
     const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
     cache.SetByteCap(2 * entry);
-    CHECK(cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
-    CHECK(cache.Publish({1, 2}, UsdTimeCode(2.0), MakePose(2.0, 1)));
+    CHECK(cache.Publish({1, 1}, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
+    CHECK(cache.Publish({1, 2}, RigExecTicksOfTimeCodes(2), MakePose(2.0, 1)));
     CHECK(cache.Stats().evictions == 0);
-    CHECK(cache.Publish({1, 3}, UsdTimeCode(3.0), MakePose(3.0, 1)));
+    CHECK(cache.Publish({1, 3}, RigExecTicksOfTimeCodes(3), MakePose(3.0, 1)));
 
     const RigExecFrameCacheStats stats = cache.Stats();
     CHECK(stats.evictions == 1);
@@ -892,11 +895,11 @@ TestLookupRefreshesRecency()
     const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
     cache.SetByteCap(2 * entry);
-    CHECK(cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
-    CHECK(cache.Publish({1, 2}, UsdTimeCode(2.0), MakePose(2.0, 1)));
+    CHECK(cache.Publish({1, 1}, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
+    CHECK(cache.Publish({1, 2}, RigExecTicksOfTimeCodes(2), MakePose(2.0, 1)));
     RigExecSharedFrame pose;
     CHECK(cache.Lookup({1, 1}, &pose));
-    CHECK(cache.Publish({1, 3}, UsdTimeCode(3.0), MakePose(3.0, 1)));
+    CHECK(cache.Publish({1, 3}, RigExecTicksOfTimeCodes(3), MakePose(3.0, 1)));
 
     CHECK(cache.Lookup({1, 1}, &pose));
     CHECK(!cache.Lookup({1, 2}, &pose));
@@ -912,10 +915,10 @@ TestOverwriteRefreshesRecency()
     const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
     cache.SetByteCap(2 * entry);
-    CHECK(cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
-    CHECK(cache.Publish({1, 2}, UsdTimeCode(2.0), MakePose(2.0, 1)));
-    CHECK(cache.Publish({1, 1}, UsdTimeCode(3.0), MakePose(9.0, 1)));
-    CHECK(cache.Publish({1, 3}, UsdTimeCode(4.0), MakePose(3.0, 1)));
+    CHECK(cache.Publish({1, 1}, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
+    CHECK(cache.Publish({1, 2}, RigExecTicksOfTimeCodes(2), MakePose(2.0, 1)));
+    CHECK(cache.Publish({1, 1}, RigExecTicksOfTimeCodes(3), MakePose(9.0, 1)));
+    CHECK(cache.Publish({1, 3}, RigExecTicksOfTimeCodes(4), MakePose(3.0, 1)));
 
     RigExecSharedFrame pose;
     CHECK(cache.Lookup({1, 1}, &pose));
@@ -932,7 +935,7 @@ TestOversizedPublishDeclines()
     const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
     cache.SetByteCap(entry - 1);
-    CHECK(!cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
+    CHECK(!cache.Publish({1, 1}, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
     const RigExecFrameCacheStats stats = cache.Stats();
     CHECK(stats.published == 0);
     CHECK(stats.entryCount == 0);
@@ -946,9 +949,9 @@ TestLoweringCapEvictsDown()
 {
     const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
-    CHECK(cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
-    CHECK(cache.Publish({1, 2}, UsdTimeCode(2.0), MakePose(2.0, 1)));
-    CHECK(cache.Publish({1, 3}, UsdTimeCode(3.0), MakePose(3.0, 1)));
+    CHECK(cache.Publish({1, 1}, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
+    CHECK(cache.Publish({1, 2}, RigExecTicksOfTimeCodes(2), MakePose(2.0, 1)));
+    CHECK(cache.Publish({1, 3}, RigExecTicksOfTimeCodes(3), MakePose(3.0, 1)));
     cache.SetByteCap(entry);
 
     const RigExecFrameCacheStats stats = cache.Stats();
@@ -972,8 +975,8 @@ TestConcurrentLookupDuringPublish()
     constexpr int kKeys = 16;
     for (int i = 0; i < kKeys; ++i) {
         const RigExecFrameCacheKey key{7, uint64_t(i)};
-        CHECK(
-            cache.Publish(key, UsdTimeCode(double(i)), MakePose(double(i), 1)));
+        CHECK(cache.Publish(key, RigExecTicksOfTimeCodes(i),
+                            MakePose(double(i), 1)));
     }
 
     constexpr int kThreads = 4;
@@ -986,7 +989,7 @@ TestConcurrentLookupDuringPublish()
             for (int n = 0; n < kOps; ++n) {
                 const RigExecFrameCacheKey key{7, uint64_t((n + t) % kKeys)};
                 if (n % 3 == 0) {
-                    if (cache.Publish(key, UsdTimeCode(double(n)),
+                    if (cache.Publish(key, RigExecTicksOfTimeCodes(n),
                                       MakePose(double(n), 1))) {
                         ++publishes;
                     }
@@ -1011,7 +1014,7 @@ TestConcurrentLookupDuringPublish()
 
     // Still functional afterwards: a fresh key round-trips.
     const RigExecFrameCacheKey fresh{7, 999};
-    CHECK(cache.Publish(fresh, UsdTimeCode(1.0), MakePose(1.0, 1)));
+    CHECK(cache.Publish(fresh, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
     RigExecSharedFrame pose;
     CHECK(cache.Lookup(fresh, &pose));
     CHECK(PosesMatch(*MakePose(1.0, 1), *pose));
@@ -1031,7 +1034,7 @@ TestConcurrentPublishOfOneKey()
     for (int t = 0; t < kThreads; ++t) {
         workers.emplace_back([&, t]() {
             for (int n = 0; n < kOps; ++n) {
-                CHECK(cache.Publish(key, UsdTimeCode(double(n)),
+                CHECK(cache.Publish(key, RigExecTicksOfTimeCodes(n),
                                     MakePose(double(t), 1)));
             }
         });
@@ -1070,7 +1073,7 @@ TestClearDuringConcurrentPublishKeepsAccountingHonest()
                 if (n % 5 == 4) {
                     cache.Evict(key);
                 } else {
-                    cache.Publish(key, UsdTimeCode(double(n)),
+                    cache.Publish(key, RigExecTicksOfTimeCodes(n),
                                   MakePose(double(n), 1 + (n % 3)));
                 }
             }
@@ -1098,7 +1101,7 @@ TestClearDuringConcurrentPublishKeepsAccountingHonest()
 
     // A wrapped counter would evict this immediately after publishing it.
     const RigExecFrameCacheKey fresh{5, 999};
-    CHECK(cache.Publish(fresh, UsdTimeCode(1.0), MakePose(1.0, 1)));
+    CHECK(cache.Publish(fresh, RigExecTicksOfTimeCodes(1), MakePose(1.0, 1)));
     RigExecSharedFrame pose;
     CHECK(cache.Lookup(fresh, &pose));
     CHECK(cache.Stats().entryCount == 1);

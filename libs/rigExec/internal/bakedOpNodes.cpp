@@ -24,8 +24,10 @@
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/array.h"
 #include "rigExecStdTypes/stdTypes.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/matrix4d.h"
+#include "pxr/base/gf/matrix4f.h"
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/vt/array.h"
 
@@ -67,22 +69,22 @@ struct BakedOpHost {
 
     const void *Matrix(eval::OpHostSource source, uint32_t slot) const
     {
-        const std::vector<GfMatrix4d> &matrices =
+        const std::vector<RrMat4r> &matrices =
             source == eval::OpHostSource::FinalMatrix ? B.finalMatrix
                                                       : B.baseMatrix;
-        return slot < matrices.size() ? matrices[slot].data() : nullptr;
+        return slot < matrices.size() ? &matrices[slot][0][0] : nullptr;
     }
     const void *PresentMatrix(const eval::OpLookup &lookup) const
     {
         const bool record =
             lookup.source == uint8_t(eval::OpLookupSource::FrameRecord);
-        const std::vector<GfMatrix4d> &matrices =
+        const std::vector<RrMat4r> &matrices =
             record ? B.frameMatrix : B.deltaValues;
         const std::vector<char> &present =
             record ? B.frameMatrixValid : B.deltaPresent;
         return lookup.object < matrices.size() &&
                        lookup.object < present.size() && present[lookup.object]
-                   ? matrices[lookup.object].data()
+                   ? &matrices[lookup.object][0][0]
                    : nullptr;
     }
     bool RevisionLeaf(uint32_t id, bool *enabled, float *weight, bool *radial,
@@ -295,6 +297,9 @@ ConstantBytes(const VtValue &value, const RigExecTypeDesc &type,
         std::string(type.nameSpace) == "std" ? type.name : "";
     if (name == "Float" && value.IsHolding<float>()) {
         Bytes(&value.UncheckedGet<float>(), 1, out);
+    } else if (name == "Float" && value.IsHolding<double>()) {
+        const float v = float(value.UncheckedGet<double>());
+        Bytes(&v, 1, out);
     } else if (name == "Double" && value.IsHolding<double>()) {
         Bytes(&value.UncheckedGet<double>(), 1, out);
     } else if (name == "Int" && value.IsHolding<int>()) {
@@ -305,6 +310,9 @@ ConstantBytes(const VtValue &value, const RigExecTypeDesc &type,
         Bytes(&v, 1, out);
     } else if (name == "Mat4d" && value.IsHolding<GfMatrix4d>()) {
         Bytes(value.UncheckedGet<GfMatrix4d>().data(), 16, out);
+    } else if (name == "Mat4f" && value.IsHolding<GfMatrix4d>()) {
+        const GfMatrix4f v(value.UncheckedGet<GfMatrix4d>());
+        Bytes(v.data(), 16, out);
     } else if (name == "IntArray" && value.IsHolding<VtIntArray>()) {
         const VtIntArray &v = value.UncheckedGet<VtIntArray>();
         Bytes(v.cdata(), v.size(), out);
@@ -588,7 +596,7 @@ BindOpRun(RigExecBakedProgramImpl &B, const RigExecBakedOpProgram &op,
     if (op.layout.writtenInputs.empty())
         return true;
     RigExecInputWriter writer = state->run->BeginInputEdit();
-    const rigExecStd::Mat4d identity(1.0);
+    const rigExecStd::Mat4r identity(1.0);
     const rigExecRig::PointFrame frame;
     const uint8_t no = 0;
     const auto seed = [&](const std::vector<uint32_t> &inputs,
@@ -681,7 +689,8 @@ LeafFeeds(RigExecRevisionLeafType leaf, const RigExecTypeHandle *port)
         return port == &rigExecStd::FloatType();
     case T::Double:
     case T::Dial:
-        return port == &rigExecStd::DoubleType();
+        return port == &rigExecStd::DoubleType() ||
+               port == &rigExecStd::FloatType();
     case T::Vec3f:
         return port == &rigExecStd::Vec3fType();
     case T::Matrix4d:
@@ -691,7 +700,8 @@ LeafFeeds(RigExecRevisionLeafType leaf, const RigExecTypeHandle *port)
     case T::FloatArray:
         return port == &rigExecStd::FloatArray();
     case T::DoubleArray:
-        return port == &rigExecStd::DoubleArray();
+        return port == &rigExecStd::DoubleArray() ||
+               port == &rigExecStd::FloatArray();
     case T::Vec2fArray:
         return port == &rigExecStd::Vec2fArray();
     case T::Vec3fArray:
@@ -1487,7 +1497,7 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                             elements.push_back(phased(
                                 records(k), table(revision.influenceSlots[k])));
                         }
-                        if (feed.count && element != &rigExecStd::Mat4dType())
+                        if (feed.count && element != &rigExecStd::Mat4rType())
                             return Fail(error, revision.moverPathText +
                                                    ": its op lists influences "
                                                    "into an input that holds "
@@ -2225,11 +2235,11 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
             [&layout](uint32_t w) -> const RigExecTypeHandle & {
                 const eval::OpWrittenInput &written = layout.writtenInputs[w];
                 if (written.kind == uint8_t(eval::OpWrittenKind::Intervening))
-                    return rigExecStd::Mat4dType();
+                    return rigExecStd::Mat4rType();
                 if (!written.read)
                     return rigExecRig::PointFrameType();
                 return written.kind == uint8_t(eval::OpWrittenKind::XformSeed)
-                           ? rigExecStd::Mat4dType()
+                           ? rigExecStd::Mat4rType()
                            : rigExecStd::BoolType();
             });
         desc = builder->Build(&why);
@@ -2702,7 +2712,7 @@ RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
         for (size_t k = 0; k < joints.size(); ++k) {
             RigExecValueRef ref;
             ref.value = joints[k];
-            const auto *m = static_cast<const rigExecStd::Mat4d *>(
+            const auto *m = static_cast<const rigExecStd::Mat4r *>(
                 B.opState->run->GetValue(ref));
             if (!m)
                 return false;
@@ -2733,31 +2743,31 @@ RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
 
 bool
 RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
-                      GfMatrix4d *matrix, bool *ok)
+                      RrMat4r *matrix, bool *ok)
 {
-    *matrix = GfMatrix4d(1.0);
+    matrix->SetIdentity();
     *ok = false;
     if (!B.opProgram || !B.opState || !B.opState->run ||
         2 * k + 1 >= B.opProgram->deltaBaseInputs.size())
         return false;
     const eval::OpStepLayout &layout = B.opProgram->layout;
     const RigExecRunState &run = *B.opState->run;
-    const auto *m = static_cast<const double *>(
+    const auto *m = static_cast<const RigExecReal *>(
         eval::OpWrittenValue(layout, run, B.opProgram->deltaBaseInputs[2 * k]));
     const auto *flag = static_cast<const uint8_t *>(eval::OpWrittenValue(
         layout, run, B.opProgram->deltaBaseInputs[2 * k + 1]));
     if (!m || !flag)
         return false;
-    std::memcpy(matrix->data(), m, 16 * sizeof(double));
+    RigExecConvertElements(m, 16, &(*matrix)[0][0]);
     *ok = *flag != 0;
     return true;
 }
 
 bool
 RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
-                        RigExecPointFrame *frame, bool *ok)
+                        RrPointFrame *frame, bool *ok)
 {
-    *frame = RigExecPointFrame();
+    *frame = RrPointFrame();
     *ok = false;
     if (!B.opProgram || !B.opState || !B.opState->run ||
         2 * k + 1 >= B.opProgram->nativeInputs.size())
@@ -2771,8 +2781,7 @@ RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
     if (!value || !flag)
         return false;
     for (size_t i = 0; i < 4; ++i)
-        frame->points[i] = GfVec3d(value->points[i][0], value->points[i][1],
-                                   value->points[i][2]);
+        frame->points[i] = RigExecConvertVec3<RrVec3r>(value->points[i]);
     frame->flags = value->flags;
     *ok = *flag != 0;
     return true;
@@ -2780,10 +2789,10 @@ RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
 
 bool
 RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
-                      RigExecPointFrame *frame, GfMatrix4d *matrix)
+                      RrPointFrame *frame, RrMat4r *matrix)
 {
-    *frame = RigExecPointFrame();
-    *matrix = GfMatrix4d(1.0);
+    *frame = RrPointFrame();
+    matrix->SetIdentity();
     if (!B.opProgram || !B.opState || !B.opState->run ||
         2 * k + 1 >= B.opProgram->xformInputs.size())
         return false;
@@ -2791,30 +2800,30 @@ RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
     const RigExecRunState &run = *B.opState->run;
     const auto *value = static_cast<const rigExecRig::PointFrame *>(
         eval::OpWrittenValue(layout, run, B.opProgram->xformInputs[2 * k]));
-    const auto *m = static_cast<const double *>(
+    const auto *m = static_cast<const RigExecReal *>(
         eval::OpWrittenValue(layout, run, B.opProgram->xformInputs[2 * k + 1]));
     if (!value || !m)
         return false;
     for (size_t i = 0; i < 4; ++i)
-        frame->points[i] = GfVec3d(value->points[i][0], value->points[i][1],
-                                   value->points[i][2]);
+        frame->points[i] = RigExecConvertVec3<RrVec3r>(value->points[i]);
     frame->flags = value->flags;
-    std::memcpy(matrix->data(), m, 16 * sizeof(double));
+    RigExecConvertElements(m, 16, &(*matrix)[0][0]);
     return true;
 }
 
-GfMatrix4d
+RrMat4r
 RigExecBakedIntervening(const RigExecBakedProgramImpl &B, size_t slot)
 {
+    RrMat4r matrix;
+    matrix.SetIdentity();
     if (!B.opProgram || !B.opState || !B.opState->run ||
         slot >= B.opProgram->interveningInputs.size())
-        return GfMatrix4d(1.0);
-    const auto *m = static_cast<const double *>(
+        return matrix;
+    const auto *m = static_cast<const RigExecReal *>(
         eval::OpWrittenValue(B.opProgram->layout, *B.opState->run,
                              B.opProgram->interveningInputs[slot]));
-    GfMatrix4d matrix(1.0);
     if (m)
-        std::memcpy(matrix.data(), m, 16 * sizeof(double));
+        RigExecConvertElements(m, 16, &matrix[0][0]);
     return matrix;
 }
 
@@ -2845,18 +2854,18 @@ bool
 RigExecBakedStageInputEdit::DeltaBase(size_t k, const GfMatrix4d &matrix,
                                       bool ok)
 {
-    return _Write(_op ? _op->deltaBaseInputs : _none, k, matrix.data(), ok);
+    const RrMat4r real = RigExecToRr(matrix);
+    return _Write(_op ? _op->deltaBaseInputs : _none, k, real.data(), ok);
 }
 
 bool
-RigExecBakedStageInputEdit::NativeSource(size_t k,
-                                         const RigExecPointFrame &frame,
+RigExecBakedStageInputEdit::NativeSource(size_t k, const GfMatrix4d &matrix,
                                          bool ok)
 {
+    const RrPointFrame frame =
+        ok ? RigExecFrameFromMatrix(RigExecToRr(matrix)) : RrPointFrame();
     rigExecRig::PointFrame value;
-    for (size_t i = 0; i < 4; ++i)
-        value.points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+    value.points = frame.points;
     value.flags = frame.flags;
     return _Write(_op ? _op->nativeInputs : _none, k, &value, ok);
 }
@@ -2866,27 +2875,27 @@ RigExecBakedStageInputEdit::Intervening(size_t slot, const GfMatrix4d &matrix)
 {
     if (!_run)
         return true;
+    const RrMat4r real = RigExecToRr(matrix);
     return _writer.IsOpen() && slot < _op->interveningInputs.size() &&
            eval::WriteOpInput(_op->layout, &_writer,
-                              _op->interveningInputs[slot], matrix.data());
+                              _op->interveningInputs[slot], real.data());
 }
 
 bool
-RigExecBakedStageInputEdit::XformSeed(size_t k, const RigExecPointFrame &frame,
-                                      const GfMatrix4d &matrix)
+RigExecBakedStageInputEdit::XformSeed(size_t k, const GfMatrix4d &matrix)
 {
     if (!_run)
         return true;
     const std::vector<uint32_t> &inputs = _op->xformInputs;
+    const RrMat4r real = RigExecToRr(matrix);
+    const RrPointFrame frame = RigExecFrameFromMatrix(real);
     rigExecRig::PointFrame value;
-    for (size_t i = 0; i < 4; ++i)
-        value.points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+    value.points = frame.points;
     value.flags = frame.flags;
     return _writer.IsOpen() && 2 * k + 1 < inputs.size() &&
            eval::WriteOpInput(_op->layout, &_writer, inputs[2 * k], &value) &&
            eval::WriteOpInput(_op->layout, &_writer, inputs[2 * k + 1],
-                              matrix.data());
+                              real.data());
 }
 
 bool

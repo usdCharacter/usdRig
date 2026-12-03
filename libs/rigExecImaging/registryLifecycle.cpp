@@ -334,9 +334,10 @@ RigExecImagingRegistry::_Activate(const UsdStageRefPtr &stage,
                     [index, rigPath](
                         const std::vector<RigExecFrameCacheEviction> &evicted) {
                         for (const RigExecFrameCacheEviction &entry : evicted) {
-                            if (entry.time.IsNumeric()) {
-                                index->NoteEvicted(rigPath, entry.key,
-                                                   entry.time.GetValue());
+                            if (!RigExecTicksIsDefault(entry.time)) {
+                                index->NoteEvicted(
+                                    rigPath, entry.key,
+                                    RigExecTicksToTimeCode(entry.time));
                             }
                         }
                     });

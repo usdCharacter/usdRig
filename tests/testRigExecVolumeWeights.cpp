@@ -24,6 +24,7 @@
 #include "rigExecRuntimeDrive.h"
 #include "rigExecFrameRead.h"
 #include "pxr/usd/sdf/layer.h"
+#include "rigExecTestTol.h"
 #include <limits>
 #include <algorithm>
 
@@ -464,7 +465,7 @@ TestSphereUnderBone()
             const GfVec3d origin = frame->second.ExtractTranslation();
             const GfVec3d want =
                 t == 1.0 ? GfVec3d(1.5, 0, 0) : GfVec3d(0, 1.5, 0);
-            CHECK((origin - want).GetLength() < 1e-9);
+            CHECK((origin - want).GetLength() < RigExecTestTol::Solve);
         }
         const auto it = ReadFrame(pose).movedProperties.find(strip);
         CHECK(it != ReadFrame(pose).movedProperties.end());
@@ -1774,7 +1775,8 @@ TestVolumePlacementGate()
     CHECK(RigExecPointsToMatrix(RigExecIdentityLandmarks(), usable.points,
                                 &expected));
     CHECK(RigExecVolumePlacement(usable) == expected);
-    CHECK(GfIsClose(RigExecVolumePlacement(usable), placed, 1e-9));
+    CHECK(GfIsClose(RigExecVolumePlacement(usable), placed,
+                    RigExecTestTol::Solve));
 
     const GfMatrix4d identity(1.0);
     RigExecPointFrame degenerate = usable;

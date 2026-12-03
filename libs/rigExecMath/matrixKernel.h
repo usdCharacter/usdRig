@@ -6,6 +6,12 @@
 #ifndef RIGEXEC_MATH_MATRIX_KERNEL_H
 #define RIGEXEC_MATH_MATRIX_KERNEL_H
 
+#include "rigExecMath/epsilons.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
+
+#include <type_traits>
+#include <utility>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -29,7 +35,7 @@ template <class D, class V>
 D
 Wide(const V &p)
 {
-    return D(double(p[0]), double(p[1]), double(p[2]));
+    return D(RigExecReal(p[0]), RigExecReal(p[1]), RigExecReal(p[2]));
 }
 
 template <class V, class D>
@@ -40,7 +46,7 @@ Narrow(const D &p)
 }
 
 template <class D>
-double
+RigExecReal
 Dot(const D &a, const D &b)
 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -99,7 +105,8 @@ Store(__m128 v)
 /// q + w (T q - q) in double; w <= 0 is q and w >= 1 is T q.
 template <class D, class M>
 D
-RigExecWeightedMatrixPoint(const D &point, const M &transform, double weight)
+RigExecWeightedMatrixPoint(const D &point, const M &transform,
+                           RigExecReal weight)
 {
     if (weight <= 0.0)
         return point;
@@ -183,9 +190,9 @@ RigExecApplyWeightedMatrixSimdKernel(const V *in, V *out, float weight,
 template <class D> struct RigExecPartialDecompositionOf {
     D scale = D(1.0, 1.0, 1.0);
     D axis = D(1.0, 0.0, 0.0);
-    double angle = 0.0;
+    RigExecReal angle = 0.0;
     D translation = D(0.0, 0.0, 0.0);
-    double along = 0.0;
+    RigExecReal along = 0.0;
     D pivot = D(0.0, 0.0, 0.0);
     bool smallAngle = true;
 };
@@ -200,8 +207,8 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     basis.SetTranslateOnly(D(0.0, 0.0, 0.0));
     for (int axis = 0; axis < 3; ++axis) {
         const D row(basis[axis][0], basis[axis][1], basis[axis][2]);
-        const double length = row.GetLength();
-        if (length > 1e-12) {
+        const RigExecReal length = row.GetLength();
+        if (length > kRigExecLengthEpsilon) {
             d.scale[axis] = length;
             const D unit = row / length;
             basis[axis][0] = unit[0];
@@ -213,15 +220,32 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     // (its screw axis), so a half-weighted point lands on the arc rather
     // than inside it. Matrix extraction may choose either quaternion sign;
     // fractional weights follow the shortest arc for both.
-    const auto rotation = basis.ExtractRotation();
-    d.axis = rotation.GetAxis().GetNormalized();
-    d.angle = rotation.GetAngle();
+    const auto quat = basis.ExtractRotationQuat();
+    const auto imaginary = quat.GetImaginary();
+    const RigExecReal sine = rigExec::RigExecToReal(imaginary.GetLength());
+    d.axis = D(1.0, 0.0, 0.0);
+    d.angle = 0.0;
+    if (sine > kRrMinVectorLength) {
+        d.axis =
+            D(imaginary[0] / sine, imaginary[1] / sine, imaginary[2] / sine);
+        const RigExecReal real = rigExec::RigExecToReal(quat.GetReal());
+        const RigExecReal norm = std::sqrt(real * real + sine * sine);
+        const RigExecReal halfAngle =
+            std::abs(norm - RigExecReal(1.0)) <= kRigExecUnitNormTolerance
+                ? RigExecScratchAtan2(sine, real)
+                : RigExecScratchAcos(std::min(std::max(real, -RigExecReal(1.0)),
+                                              RigExecReal(1.0)));
+        d.angle = rigExec::RigExecToReal(
+            halfAngle *
+            (RigExecReal(360.0) / RigExecReal(3.14159265358979323846)));
+    }
     if (d.angle > 180.0)
         d.angle -= 360.0;
     d.translation = transform.ExtractTranslation();
     // Below about a tenth of a degree there is no meaningful axis; the
     // straight blend is correct and better conditioned.
-    const double radians = d.angle * (3.14159265358979323846 / 180.0);
+    const RigExecReal radians =
+        d.angle * (RigExecReal(3.14159265358979323846) / RigExecReal(180.0));
     d.smallAngle = std::abs(std::sin(0.5 * radians)) < 1e-4;
     if (d.smallAngle)
         return d;
@@ -229,7 +253,8 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     // is (I - R) applied to the pivot and so names it.
     d.along = matrixDetail::Dot(d.translation, d.axis);
     const D across = d.translation - d.axis * d.along;
-    const double half = 0.5 / std::tan(0.5 * radians);
+    const RigExecReal half =
+        RigExecReal(0.5) / RigExecScratchTan(RigExecReal(0.5) * radians);
     d.pivot = across * 0.5 + matrixDetail::Cross(d.axis, across) * half;
     return d;
 }
@@ -238,15 +263,17 @@ RigExecDecomposePartialTransformKernel(const M &transform)
 template <class M, class D>
 M
 RigExecApplyPartialDecompositionKernel(
-    const RigExecPartialDecompositionOf<D> &d, double w)
+    const RigExecPartialDecompositionOf<D> &d, RigExecReal w)
 {
-    M scaled(1.0);
-    scaled.SetScale(D(1.0 + (d.scale[0] - 1.0) * w,
-                      1.0 + (d.scale[1] - 1.0) * w,
-                      1.0 + (d.scale[2] - 1.0) * w));
+    M scaled(RigExecReal(1.0));
+    scaled.SetScale(D(RigExecReal(1.0) + (d.scale[0] - RigExecReal(1.0)) * w,
+                      RigExecReal(1.0) + (d.scale[1] - RigExecReal(1.0)) * w,
+                      RigExecReal(1.0) + (d.scale[2] - RigExecReal(1.0)) * w));
     using Rotation = decltype(M(1.0).ExtractRotation());
+    using RotationAxis =
+        std::decay_t<decltype(std::declval<const Rotation &>().GetAxis())>;
     M out(1.0);
-    out.SetRotate(Rotation(d.axis, d.angle * w));
+    out.SetRotate(Rotation(RotationAxis(d.axis), d.angle * w));
     out = scaled * out;
     if (d.smallAngle) {
         out.SetTranslateOnly(d.translation * w);

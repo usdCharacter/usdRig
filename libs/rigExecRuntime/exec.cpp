@@ -1,4 +1,5 @@
 // Runtime driver: sample sources, execute the common graph, then publish outputs.
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/runtime.h"
 #include "stageArrayInputs.h"
 
@@ -409,10 +410,10 @@ RigExecRuntimeReader::TouchAnimatedInputs()
     _program->store.animatedTouched = true;
 }
 
-double
+RigExecTicks
 RigExecRuntimeReader::GetBakeTime() const
 {
-    return _program->file ? _program->file->bakeTime : 0.0;
+    return _program->file ? _program->file->bakeTime : 0;
 }
 
 std::string
@@ -516,7 +517,7 @@ RigExecRuntimeReader::FindHostInput(std::string_view name, size_t *input) const
 }
 
 bool
-RigExecRuntimeReader::GetHostInputsTime(double *time) const
+RigExecRuntimeReader::GetHostInputsTime(RigExecTicks *time) const
 {
     if (time)
         *time = GetBakeTime();
@@ -949,7 +950,7 @@ RigExecRuntimeReader::GetJointRestMatrices() const
         if (slot >= restFrames.size()) {
             continue;
         }
-        RrMat4d rest;
+        RrMat4r rest;
         const RrPointFrame &frame = restFrames[slot];
         if (RrPointsToMatrix(RrIdentityLandmarks(), frame.points, &rest)) {
             out.push_back({_program->TextOrEmpty(meta.jointPaths[i]), rest});
@@ -1032,22 +1033,22 @@ RigExecRuntimeReader::GetIkFkMatches() const
     const auto &constraints = _program->poses->constraints;
     const auto &walkSteps = _program->poses->walkSteps;
     const RigExecRunState &run = *nodes->state->run;
-    using Doubles = rigExecStd::RigExecArray<double>;
+    using Reals = rigExecStd::RigExecArray<RigExecReal>;
     for (const eval::OpMatchOutput &match : nodes->matchOutputs.ikFk) {
         if (match.object >= walkSteps.size())
             continue;
         const int ci = walkSteps[match.object].index;
         const auto *status =
             eval::MatchOutputValue<uint32_t>(run, match.status);
-        const auto *ik = eval::MatchOutputValue<Doubles>(run, match.values[0]);
-        const auto *fk = eval::MatchOutputValue<Doubles>(run, match.values[1]);
+        const auto *ik = eval::MatchOutputValue<Reals>(run, match.values[0]);
+        const auto *fk = eval::MatchOutputValue<Reals>(run, match.values[1]);
         if (ci < 0 || size_t(ci) >= constraints.size() ||
             !constraints[size_t(ci)].ikFkMatch || !status || !ik || !fk ||
             !(*status & eval::kOpIkFkMatchMatched))
             continue;
         out.push_back({_program->TextOrEmpty(constraints[size_t(ci)].path),
-                       std::vector<double>(ik->begin(), ik->end()),
-                       std::vector<double>(fk->begin(), fk->end())});
+                       std::vector<RigExecReal>(ik->begin(), ik->end()),
+                       std::vector<RigExecReal>(fk->begin(), fk->end())});
     }
     _SortByPath(&out);
     return out;
@@ -1072,7 +1073,7 @@ RigExecRuntimeReader::GetSpaceMatches() const
         const auto *status =
             eval::MatchOutputValue<uint32_t>(run, match.status);
         const auto *values =
-            eval::MatchOutputValue<rigExecStd::RigExecArray<double>>(
+            eval::MatchOutputValue<rigExecStd::RigExecArray<RigExecReal>>(
                 run, match.values[0]);
         if (slot < 0 || size_t(slot) >= meta.paths.size() || !status ||
             !values || *status != uint32_t(RigExecSpaceMatchStatus::Matched) ||
@@ -1080,7 +1081,7 @@ RigExecRuntimeReader::GetSpaceMatches() const
              scratch.posedAuthored[size_t(slot)]))
             continue;
         out.push_back({_program->TextOrEmpty(meta.paths[size_t(slot)]),
-                       std::vector<double>(values->begin(), values->end())});
+                       std::vector<RigExecReal>(values->begin(), values->end())});
     }
     _SortByPath(&out);
     return out;
@@ -1098,13 +1099,13 @@ RigExecRuntimeReader::GetBaseFrames() const
     return _program->store.base;
 }
 
-const std::vector<RrMat4d> &
+const std::vector<RrMat4r> &
 RigExecRuntimeReader::GetFinalMatrices() const
 {
     return _program->store.finalMatrix;
 }
 
-const std::vector<RrMat4d> &
+const std::vector<RrMat4r> &
 RigExecRuntimeReader::GetBaseMatrices() const
 {
     return _program->store.baseMatrix;
@@ -1378,7 +1379,7 @@ RigExecRuntimeReader::_Execute(std::string *error)
     const RrOpNodes *nodes = program.opNodes.get();
     const RigExecWireSlotMeta *meta = program.slotMeta;
     const auto finalMatrix = [&](size_t slot) {
-        RrMat4d matrix;
+        RrMat4r matrix;
         if (!nodes || !RrServedMatrix(program, nodes->producers.finalMatrices,
                                       slot, &matrix))
             matrix = store.finalMatrix[slot];
@@ -1403,7 +1404,7 @@ RigExecRuntimeReader::_Execute(std::string *error)
         for (size_t slot = 0; slot < count; ++slot) {
             if (!store.volumePlaced[slot])
                 continue;
-            RrMat4d placement;
+            RrMat4r placement;
             if (!nodes || !RrServedMatrix(program, nodes->producers.placements,
                                           slot, &placement))
                 placement = store.volumePlacement[slot];
@@ -1419,7 +1420,7 @@ RigExecRuntimeReader::_Execute(std::string *error)
              ++k)
             if (store.xformMatrixPublished[k]) {
                 RrPointFrame seed;
-                RrMat4d base;
+                RrMat4r base;
                 if (RrXformSeed(program, k, &seed, &base))
                     visit(meta->paths[size_t(meta->xformSlots[k])],
                           std::make_pair(

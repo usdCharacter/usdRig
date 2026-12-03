@@ -36,8 +36,5 @@ bool RigExecRunProperty(const RigExecFloatPropertyRecord &, double base,
                         float envelope, double *result);
 bool RigExecRunProperty(const RigExecVec3PropertyRecord &, const GfVec3f &base,
                         float envelope, GfVec3f *result);
-bool RigExecRunProperty(const RigExecMatrixPropertyRecord &,
-                        const GfMatrix4d &base, float envelope,
-                        GfMatrix4d *result);
 } // namespace rigExec
 #endif

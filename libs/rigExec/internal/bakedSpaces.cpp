@@ -1500,7 +1500,7 @@ RigExecBakedPresentSpaceMatches(const RigExecBakedProgramImpl &B,
         const auto *status =
             eval::MatchOutputValue<uint32_t>(run, match.status);
         const auto *values =
-            eval::MatchOutputValue<rigExecStd::RigExecArray<double>>(
+            eval::MatchOutputValue<rigExecStd::RigExecArray<RigExecReal>>(
                 run, match.values[0]);
         if (slot < 0 || !status || !values ||
             *status != uint32_t(RigExecSpaceMatchStatus::Matched) ||

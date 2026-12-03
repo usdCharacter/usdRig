@@ -5,6 +5,7 @@
 // publication, weight fields and moved properties. Guides
 // are skipped: the runtime carries no tap request, which is the
 // guides-disabled shape the baked path mirrors.
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/poseInternal.h"
 #include "rigExecRuntime/store.h"
 
@@ -293,7 +294,7 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
             continue;
         }
         RrPointFrame seed;
-        RrMat4d matrix;
+        RrMat4r matrix;
         if (!RrXformSeed(*program, k, &seed, &matrix)) {
             poseDiagnostics->push_back(
                 "constraint target " + program->TextOrEmpty(meta.paths[slot]) +

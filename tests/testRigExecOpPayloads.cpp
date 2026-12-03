@@ -44,10 +44,10 @@
 
 using namespace rigExec;
 using namespace rigExecOps;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::Vec2f;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 
 namespace {
 int failures = 0;
@@ -303,7 +303,7 @@ TestFilledPayloads()
     {
         IkFkMatchPayload p;
         p.poleSwitch.filters = {0, 3, 1};
-        p.poleSwitch.twistAxis = Vec3d(0.0, 1.0, 0.0);
+        p.poleSwitch.twistAxis = Vec3r(0.0, 1.0, 0.0);
         p.poleSwitch.affectRotation = {{true, false, true}};
         p.poleSwitch.hasCarry = true;
         p.poleSwitch.world = {1, 0, 1};
@@ -367,7 +367,7 @@ TestFilledPayloads()
     }
     {
         SurfaceProjectorPayload p;
-        p.rayOrigin = Vec3d(1.0, 2.0, 3.0);
+        p.rayOrigin = Vec3r(1.0, 2.0, 3.0);
         p.shaderOffset[3][0] = 4.0;
         p.reproject = true;
         p.spaceNamed = true;
@@ -468,7 +468,7 @@ TestFilledPayloads()
         SwitchedComposeSlotPayload switched;
         switched.noScale = true;
         switched.space.filters = {0, 3};
-        switched.space.twistAxis = rigExecStd::Vec3d(0.0, 0.0, 1.0);
+        switched.space.twistAxis = rigExecStd::Vec3r(0.0, 0.0, 1.0);
         switched.space.affectRotation = {{true, false, true}};
         switched.space.hasCarry = true;
         switched.space.world = {1, 0};
@@ -664,10 +664,10 @@ TestSavedBytes()
         CheckSaved(FkChain(), &fk,
                    "010000000300000000000000ffffffff000000000100000001");
         TwoBoneIkPayload ik;
-        CheckSaved(TwoBoneIk(), &ik, "0100000000000000000000000000");
+        CheckSaved(TwoBoneIk(), &ik, "01000000000000000000");
         ik.softDistancePolicy = true;
         ik.scaleCalibration = -0.25;
-        CheckSaved(TwoBoneIk(), &ik, "010000000100000000000000d0bf");
+        CheckSaved(TwoBoneIk(), &ik, "010000000100000080be");
     }
     {
         BlendFramesPayload p;
@@ -702,8 +702,7 @@ TestSavedBytes()
     {
         HarmonicsPayload p;
         CheckSaved(Harmonics(), &p,
-                   "0100000000000000000014400000000000001440000000000000f03f"
-                   "01010000000000");
+                   "010000000000a0400000a0400000803f01010000000000");
         p.settings.waves = 3.0;
         p.settings.waveLength = -0.5;
         p.settings.frequency = 1.25;
@@ -712,22 +711,20 @@ TestSavedBytes()
         p.hasSpace = true;
         p.frames = 17;
         CheckSaved(Harmonics(), &p,
-                   "010000000000000000000840000000000000e0bf000000000000f43f"
-                   "00000111000000");
+                   "0100000000004040000000bf0000a03f00000111000000");
     }
     {
         IkFkMatchPayload p;
         CheckSaved(IkFkMatch(), &p,
-                   "010000000000000000000000000000000000f03f0000000000000000"
-                   "00000000000000000101010101010101010000000000000000000000"
-                   "000000000000000000000000f03f0000000000000000000000000000"
+                   "0100000000000000000000000000803f000000000000000001010101"
+                   "010101010100000000000000000000000000000000000000803f0000"
                    "0000000000000000000001");
         SpaceMatchPayload s;
         CheckSaved(SpaceMatch(), &s,
-                   "010000000000000000000000000000000000f03f0000000000000000"
-                   "0000000000000000010101010101010101000000000000000000");
+                   "0100000000000000000000000000803f000000000000000001010101"
+                   "0101010101000000000000000000");
         p.poleSwitch.filters = {0, 3, 1};
-        p.poleSwitch.twistAxis = Vec3d(0.0, 1.0, 0.0);
+        p.poleSwitch.twistAxis = Vec3r(0.0, 1.0, 0.0);
         p.poleSwitch.affectRotation = {{true, false, true}};
         p.poleSwitch.hasCarry = true;
         p.poleSwitch.world = {1, 0, 1};
@@ -739,24 +736,22 @@ TestSavedBytes()
         p.stretchLimb = false;
         CheckSaved(IkFkMatch(), &p,
                    "01000000030000000000000000000000030000000100000000000000"
-                   "00000000000000000000f03f00000000000000000101010100010101"
-                   "01010300000000000000010001030000000000000000010100000000"
-                   "000000000000000000000040000000000000c03f00000000000008c0"
+                   "0000803f000000000101010100010101010103000000000000000100"
+                   "01030000000000000000010100000000000000400000003e000040c0"
                    "00");
         s.space = p.poleSwitch;
         CheckSaved(SpaceMatch(), &s,
                    "01000000030000000000000000000000030000000100000000000000"
-                   "00000000000000000000f03f00000000000000000101010100010101"
-                   "01010300000000000000010001");
+                   "0000803f000000000101010100010101010103000000000000000100"
+                   "01");
     }
     {
         AutoClavicleOpPayload p;
         CheckSaved(AutoClavicle(), &p,
-                   "01000000000000000000f03f00000000000000000000000000000000"
-                   "0000000000000000000000000000f03f000000000000000000000000"
-                   "000000000000000000000000000000000000f03f000000000000f03f"
-                   "9a9999999999d93f0000000001000000000000000000000000000000"
-                   "000000000000000000000000000000000000");
+                   "010000000000803f0000000000000000000000000000803f00000000"
+                   "00000000000000000000803f0000803fcdcccc3e0000000001000000"
+                   "00000000000000000000000000000000000000000000000000000000"
+                   "0000");
         p.constants.basis[4] = -0.0;
         p.constants.kernel = 1;
         p.constants.normalize = false;
@@ -766,13 +761,11 @@ TestSavedBytes()
         p.constants.weights = {1.5};
         p.hasLimb = true;
         CheckSaved(AutoClavicle(), &p,
-                   "01000000000000000000f03f00000000000000000000000000000000"
-                   "00000000000000000000000000000080000000000000000000000000"
-                   "000000000000000000000000000000000000f03f000000000000f03f"
-                   "9a9999999999d93f01000000000400000000000000000000000000f0"
-                   "3f0000000000000000000000000000d03f000000000000e0bf010000"
-                   "0000000000000000000000e83f010000000000000000000000000000"
-                   "400100000000000000000000000000f83f01");
+                   "010000000000803f0000000000000000000000000000008000000000"
+                   "00000000000000000000803f0000803fcdcccc3e0100000000040000"
+                   "00000000000000803f000000000000803e000000bf01000000000000"
+                   "000000403f01000000000000000000004001000000000000000000c0"
+                   "3f01");
     }
     {
         WeightFieldPayload p;
@@ -825,9 +818,8 @@ TestDeformSavedBytes()
     {
         DeltaMushPayload p;
         CheckSaved(DeltaMush(), &p,
-                   "01000000 0a000000 000000000000e03f 01 0000000000000000 "
-                   "000000000000f03f 00000000 00000000 0000000000000000 "
-                   "0000000000000000 00 00");
+                   "010000000a0000000000003f01000000000000803f00000000000000"
+                   "00000000000000000000000000000000000000");
         p.iterations = 4;
         p.step = 0.25;
         p.pinBorders = false;
@@ -836,12 +828,10 @@ TestDeformSavedBytes()
         p.settings.smoothWeights = {0.0f, 1.0f, 0.5f};
         p.settings.edges = {0, 1, 1, 2};
         p.settings.onlySmooth = true;
-        CheckSaved(
-            DeltaMush(), &p,
-            "01000000 04000000 000000000000d03f 00 0000000000000000 "
-            "000000000000f03f 02000000 01000000 0300000000000000 00000000 "
-            "0000803f 0000003f 0400000000000000 00000000 01000000 01000000 "
-            "02000000 01 00");
+        CheckSaved(DeltaMush(), &p,
+                   "01000000040000000000803e00000000000000803f02000000010000"
+                   "000300000000000000000000000000803f0000003f04000000000000"
+                   "00000000000100000001000000020000000100");
     }
     {
         LatticePayload p;
@@ -896,16 +886,15 @@ TestDeformSavedBytes()
     {
         WirePayload p;
         CheckSaved(Wire(), &p,
-                   "01000000 04000000 0000000000000000 0000000000000000 "
-                   "00000000 00000000 00000000 00");
+                   "01000000040000000000000000000000000000000000000000000000"
+                   "0000000000");
         p.order = 3;
         p.knots = {0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
         p.dropoffDistance = 2.5;
         CheckSaved(Wire(), &p,
-                   "01000000 03000000 0600000000000000 0000000000000000 "
-                   "0000000000000000 0000000000000000 000000000000f03f "
-                   "000000000000f03f 000000000000f03f 0000000000000440 "
-                   "00000000 00000000 00000000 00");
+                   "01000000030000000600000000000000000000000000000000000000"
+                   "0000803f0000803f0000803f00002040000000000000000000000000"
+                   "00");
     }
     {
         NormalsPayload p;
@@ -938,30 +927,26 @@ TestDeformSavedBytes()
     }
     {
         SurfaceProjectorPayload p;
-        CheckSaved(
-            SurfaceProjector(), &p,
-            "01000000 000000000000000000000000000000000000000000000000 "
-            "00000000000000000000000000000000000000000000f03f "
-            "0000000000000000000000000000f03f0000000000000000 "
-            "000000000000f03f000000000000000000000000000000000000000000000000 "
-            "0000000000000000000000000000f03f00000000000000000000000000000000 "
-            "00000000000000000000000000000000000000000000f03f0000000000000000 "
-            "000000000000000000000000000000000000000000000000000000000000f03f "
-            "000000");
-        p.rayOrigin = Vec3d(1.0, 2.0, 3.0);
+        CheckSaved(SurfaceProjector(), &p,
+                   "0100000000000000000000000000000000000000000000000000803f"
+                   "000000000000803f00000000000000000000f03f0000000000000000"
+                   "00000000000000000000000000000000000000000000000000000000"
+                   "0000f03f000000000000000000000000000000000000000000000000"
+                   "0000000000000000000000000000f03f000000000000000000000000"
+                   "0000000000000000000000000000000000000000000000000000f03f"
+                   "000000");
+        p.rayOrigin = Vec3r(1.0, 2.0, 3.0);
         p.shaderOffset[3][0] = 4.0;
         p.reproject = true;
         p.spaceNamed = true;
-        CheckSaved(
-            SurfaceProjector(), &p,
-            "01000000 000000000000f03f00000000000000400000000000000840 "
-            "00000000000000000000000000000000000000000000f03f "
-            "0000000000000000000000000000f03f0000000000000000 "
-            "000000000000f03f000000000000000000000000000000000000000000000000 "
-            "0000000000000000000000000000f03f00000000000000000000000000000000 "
-            "00000000000000000000000000000000000000000000f03f0000000000000000 "
-            "000000000000104000000000000000000000000000000000000000000000f03f "
-            "010001");
+        CheckSaved(SurfaceProjector(), &p,
+                   "010000000000803f000000400000404000000000000000000000803f"
+                   "000000000000803f00000000000000000000f03f0000000000000000"
+                   "00000000000000000000000000000000000000000000000000000000"
+                   "0000f03f000000000000000000000000000000000000000000000000"
+                   "0000000000000000000000000000f03f000000000000000000000000"
+                   "0000104000000000000000000000000000000000000000000000f03f"
+                   "010001");
     }
 }
 
@@ -1044,15 +1029,18 @@ TestColumns()
     const std::vector<K> vec3f(3, K::Float32);
     CHECK(HasColumns(rigExecStd::Vec3fType(), vec3f, {0, 0, 0}));
     CHECK(HasColumns(rigExecStd::Vec3fArray(), vec3f, {1, 1, 1}));
-    CHECK(HasColumns(rigExecStd::Mat4dType(), std::vector<K>(16, K::Float64),
+    const K real = std::is_same<rigExec::RigExecReal, float>::value
+                       ? K::Float32
+                       : K::Float64;
+    CHECK(HasColumns(rigExecStd::Mat4rType(), std::vector<K>(16, real),
                      std::vector<uint32_t>(16, 0)));
     CHECK(HasColumns(rigExecStd::BoolType(), {K::UInt8}, {0}));
-    std::vector<K> frame(12, K::Float64);
+    std::vector<K> frame(12, real);
     frame.push_back(K::UInt32);
     CHECK(HasColumns(rigExecRig::PointFrameType(), frame,
                      std::vector<uint32_t>(13, 0)));
     std::vector<K> frameArray = frame;
-    frameArray.insert(frameArray.end(), 12, K::Float64);
+    frameArray.insert(frameArray.end(), 12, real);
     std::vector<uint32_t> frameArrayRuns(13, 1);
     frameArrayRuns.insert(frameArrayRuns.end(), 12, 2);
     CHECK(HasColumns(rigExecRig::PointFrameArrayType(), frameArray,

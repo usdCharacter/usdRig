@@ -8,6 +8,8 @@
 /// a game loop, a recorded transcript) feeds either without knowing which.
 /// Use an implementation from the thread that owns the evaluator behind it.
 
+#include "rigExec/api/ticks.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -132,7 +134,7 @@ public:
     virtual bool FindHostInput(std::string_view name, size_t *input) const = 0;
     /// The source time the inputs hold before any push, as a .rigexec holds
     /// its bake-time values; false when nothing was read for them yet.
-    virtual bool GetHostInputsTime(double *time) const = 0;
+    virtual bool GetHostInputsTime(RigExecTicks *time) const = 0;
     /// Input \p input holds \p value, of its kind, as the source holds it
     /// at the evaluated time: finite or not, an array of any count the
     /// program's fixed topology admits. False with the reason, changing

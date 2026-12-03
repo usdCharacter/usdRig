@@ -16,6 +16,7 @@
 #include "matrixKernel.h"
 #include "patchKernel.h"
 
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include <memory>
@@ -27,19 +28,19 @@
 
 namespace rigExec {
 
-using RigExecDeltaMushRest = RigExecDeltaMushRestData<RrVec3f, RrVec3d>;
+using RigExecDeltaMushRest = RigExecDeltaMushRestData<RrVec3f, RrVec3r>;
 
-using RigExecTransportRest = RigExecTransportRestData<RrVec3f, RrVec3d>;
+using RigExecTransportRest = RigExecTransportRestData<RrVec3f, RrVec3r>;
 
 bool RigExecApplyDeltaMush(std::vector<RrVec3f> *points,
                            const std::vector<RrVec3f> &rest,
                            const std::vector<int> &counts,
                            const std::vector<int> &indices, int iterations = 10,
-                           double step = 0.5, bool pinBorders = true,
-                           double distanceWeight = 0.0,
-                           double displacement = 1.0,
+                           RigExecReal step = 0.5, bool pinBorders = true,
+                           RigExecReal distanceWeight = 0.0,
+                           RigExecReal displacement = 1.0,
                            const RigExecDeltaMushSettings &settings = {},
-                           const RrMat4d &computationToTarget = RrMat4d(1),
+                           const RrMat4r &computationToTarget = RrMat4r(1),
                            const RigExecDeltaMushRest *restData = nullptr);
 
 bool RigExecApplyWrinkle(std::vector<RrVec3f> *points,
@@ -49,39 +50,39 @@ bool RigExecApplyWrinkle(std::vector<RrVec3f> *points,
                          const RigExecWrinkleSettings &settings = {},
                          const RigExecWrinkleMesh *topology = nullptr);
 
-double RigExecBoundVolume(const RrVec3f *points, size_t count);
+RigExecReal RigExecBoundVolume(const RrVec3f *points, size_t count);
 
 void RigExecApplyVolumeCorrect(std::vector<RrVec3f> *points,
-                               double referenceVolume, double strength);
+                               RigExecReal referenceVolume,
+                               RigExecReal strength);
 
 void RigExecApplyLaplacianSmooth(std::vector<RrVec3f> *points,
                                  const std::vector<int> &faceVertexCounts,
                                  const std::vector<int> &faceVertexIndices,
-                                 double strength,
+                                 RigExecReal strength,
                                  const RrVec3f *source = nullptr,
                                  size_t sourceCount = 0);
 
-void RigExecApplyLaplacianSmooth(std::vector<RrVec3f> *points,
-                                 const int *faceVertexCounts,
-                                 size_t faceVertexCountsSize,
-                                 const int *faceVertexIndices,
-                                 size_t faceVertexIndicesSize, double strength,
-                                 const RrVec3f *source = nullptr,
-                                 size_t sourceCount = 0);
+void RigExecApplyLaplacianSmooth(
+    std::vector<RrVec3f> *points, const int *faceVertexCounts,
+    size_t faceVertexCountsSize, const int *faceVertexIndices,
+    size_t faceVertexIndicesSize, RigExecReal strength,
+    const RrVec3f *source = nullptr, size_t sourceCount = 0);
 
 void RigExecApplyLaplacianSmoothWithAdjacency(
     std::vector<RrVec3f> *points, const RigExecMeshAdjacency &adjacency,
-    double strength, const RrVec3f *source = nullptr, size_t sourceCount = 0);
+    RigExecReal strength, const RrVec3f *source = nullptr,
+    size_t sourceCount = 0);
 
-RrMat4d RigExecPartialTransform(const RrMat4d &transform, double weight);
+RrMat4r RigExecPartialTransform(const RrMat4r &transform, RigExecReal weight);
 
-using RigExecPartialDecomposition = RigExecPartialDecompositionOf<RrVec3d>;
+using RigExecPartialDecomposition = RigExecPartialDecompositionOf<RrVec3r>;
 
 RigExecPartialDecomposition
-RigExecDecomposePartialTransform(const RrMat4d &transform);
+RigExecDecomposePartialTransform(const RrMat4r &transform);
 
-RrMat4d RigExecApplyPartialDecomposition(
-    const RigExecPartialDecomposition &decomposition, double w);
+RrMat4r RigExecApplyPartialDecomposition(
+    const RigExecPartialDecomposition &decomposition, RigExecReal w);
 
 std::vector<RrVec3f>
 RigExecComputeVertexNormals(const std::vector<RrVec3f> &points,
@@ -139,17 +140,17 @@ void RigExecApplyLattice(std::vector<RrVec3f> *points,
                          const std::vector<RrVec3f> &restCage,
                          const std::vector<RrVec3f> &posedCage,
                          const RrVec3i &divisions,
-                         RigExecSurfaceKernelCache<RrVec3f, RrVec3d> *cache);
+                         RigExecSurfaceKernelCache<RrVec3f, RrVec3r> *cache);
 
 struct RigExecNurbsCurve {
     const std::vector<RrVec3f> *points = nullptr;
     int order = 0;
-    const std::vector<double> *knots = nullptr;
+    const std::vector<RigExecReal> *knots = nullptr;
 
     bool IsValid() const;
-    double DomainStart() const;
-    double DomainEnd() const;
-    RrVec3f Evaluate(double u) const;
+    RigExecReal DomainStart() const;
+    RigExecReal DomainEnd() const;
+    RrVec3f Evaluate(RigExecReal u) const;
 };
 
 std::vector<RrVec2f> RigExecBindWire(const std::vector<RrVec3f> &points,
@@ -159,7 +160,7 @@ bool RigExecApplyWire(std::vector<RrVec3f> *points,
                       const RigExecNurbsCurve &restCurve,
                       const RigExecNurbsCurve &posedCurve,
                       const RrVec2f *bindCoords, size_t bindCount,
-                      double dropoffDistance, size_t begin, size_t end,
+                      RigExecReal dropoffDistance, size_t begin, size_t end,
                       const RrVec3f *restEvals = nullptr,
                       size_t restEvalCount = 0);
 
@@ -167,7 +168,7 @@ bool RigExecApplyWireGroup(RrVec3f *out, size_t begin, size_t end, size_t count,
                            const RigExecNurbsCurve &restCurve,
                            const RigExecNurbsCurve &posedCurve,
                            const RrVec2f *bindCoords, size_t bindCount,
-                           double dropoffDistance,
+                           RigExecReal dropoffDistance,
                            const RrVec3f *restEvals = nullptr,
                            size_t restEvalCount = 0);
 
@@ -179,8 +180,9 @@ struct RigExecWireBasis {
 bool RigExecBuildWireBasis(const RrVec2f *bindCoords, size_t bindCount,
                            size_t meshPointCount,
                            const std::vector<int> &indices, int order,
-                           const std::vector<double> &knots,
-                           size_t controlPointCount, double dropoffDistance,
+                           const std::vector<RigExecReal> &knots,
+                           size_t controlPointCount,
+                           RigExecReal dropoffDistance,
                            RigExecWireBasis *basis);
 
 bool RigExecApplyWireBasis(std::vector<RrVec3f> *points,
@@ -230,17 +232,15 @@ void RigExecApplySurfaceProject(std::vector<RrVec3f> *points,
                                 const std::vector<RrVec3f> &surfacePoints,
                                 const std::vector<int> &faceVertexCounts,
                                 const std::vector<int> &faceVertexIndices,
-                                double weight,
+                                RigExecReal weight,
                                 const RigExecSurfaceAccel *accel = nullptr);
 
-void RigExecApplySurfaceProject(std::vector<RrVec3f> *points,
-                                const RrVec3f *surfacePoints,
-                                size_t surfacePointsSize,
-                                const int *faceVertexCounts,
-                                size_t faceVertexCountsSize,
-                                const int *faceVertexIndices,
-                                size_t faceVertexIndicesSize, double weight,
-                                const RigExecSurfaceAccel *accel = nullptr);
+void RigExecApplySurfaceProject(
+    std::vector<RrVec3f> *points, const RrVec3f *surfacePoints,
+    size_t surfacePointsSize, const int *faceVertexCounts,
+    size_t faceVertexCountsSize, const int *faceVertexIndices,
+    size_t faceVertexIndicesSize, RigExecReal weight,
+    const RigExecSurfaceAccel *accel = nullptr);
 
 using RigExecCurveFrameSamples = RigExecCurveFrameSamplesT<RrVec3f>;
 

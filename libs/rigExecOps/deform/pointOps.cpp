@@ -7,6 +7,7 @@
 #include "rigExecOps/opIo.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecMath/meshConnectivity.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/smoothKernel.h"
 #include "rigExecMath/meshBoundsKernel.h"
 
@@ -309,7 +310,7 @@ MoverBlendRange(const rigExec::RigExecOpBatch &batch, size_t k,
 /// points the kernel scales.
 struct VolumeState {
     bool pass = false;
-    double reference = 0.0;
+    rigExec::RigExecReal reference = 0.0;
     std::vector<float> dense;
     std::vector<Vec3f> points;
 };
@@ -357,7 +358,7 @@ VolumePrepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
     const Points *base = In<Points>(io, VolumeCorrectBase());
     state.reference =
         base ? rigExec::RigExecBoundVolumeKernel(base->Data(), base->Size())
-             : *In<double>(io, VolumeCorrectReference());
+             : *In<rigExec::RigExecReal>(io, VolumeCorrectReference());
     const char *why = "";
     if (!weightPacket::ResolveMemberWeights(
             In<float>(io, VolumeCorrectDefaultWeight()),
@@ -487,7 +488,7 @@ const rigExec::RigExecPortDesc kMoverBlendPorts[] = {
 const rigExec::RigExecPortDesc kVolumePorts[] = {
     {&VolumeCorrectPoints(), &rigExecStd::Vec3fArray(),
      kRigExecPortInput | rigExec::kRigExecPortPointwise, "points"},
-    {&VolumeCorrectReference(), &rigExecStd::DoubleType(), kOptional,
+    {&VolumeCorrectReference(), &rigExecStd::RealType(), kOptional,
      "referenceVolume"},
     {&VolumeCorrectStrength(), &rigExecStd::FloatType(), kOptional, "strength"},
     {&VolumeCorrectEnvelope(), &rigExecStd::FloatArray(),

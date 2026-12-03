@@ -31,14 +31,14 @@ RigExecBakedMatchChannelsOf(const RigExecBakedProgramImpl &B, int slot,
 {
     RigExecIkFkMatchChannels &channels = *out;
     channels = RigExecIkFkMatchChannels();
-    const double *a = &B.avars[size_t(slot) * 11];
+    const RigExecReal *a = &B.avars[size_t(slot) * 11];
     const bool noScale = B.noScaleAvars[size_t(slot)] != 0;
     const unsigned sign = size_t(slot) < B.rotationSign.size()
                               ? B.rotationSign[size_t(slot)]
                               : 0u;
     for (int k = 0; k < 3; ++k) {
         channels.t[k] = a[k];
-        channels.s[k] = noScale ? 1.0 : a[3 + k];
+        channels.s[k] = noScale ? RigExecReal(1.0) : a[3 + k];
         channels.r[k] = a[6 + k];
         channels.sign[k] = RigExecRotationSignFromMask(sign, k);
     }
@@ -59,15 +59,15 @@ RigExecBakedPublishIkFkMatchValues(const RigExecBakedProgramImpl &B,
     const TfToken &ikValues = _tokens->outputsIkValues;
     const TfToken &fkValues = _tokens->outputsFkValues;
     const RigExecRunState &run = *B.opState->run;
-    using Doubles = rigExecStd::RigExecArray<double>;
+    using Reals = rigExecStd::RigExecArray<RigExecReal>;
     for (const eval::OpMatchOutput &match : B.opProgram->matchOutputs.ikFk) {
         if (match.object >= B.walkSteps.size())
             continue;
         const auto &c = B.constraints[size_t(B.walkSteps[match.object].index)];
         const auto *status =
             eval::MatchOutputValue<uint32_t>(run, match.status);
-        const auto *ik = eval::MatchOutputValue<Doubles>(run, match.values[0]);
-        const auto *fk = eval::MatchOutputValue<Doubles>(run, match.values[1]);
+        const auto *ik = eval::MatchOutputValue<Reals>(run, match.values[0]);
+        const auto *fk = eval::MatchOutputValue<Reals>(run, match.values[1]);
         if (!c.ikFkMatch || !status || !ik || !fk ||
             !(*status & rigExecOps::kIkFkMatchMatched))
             continue;

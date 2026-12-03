@@ -147,7 +147,7 @@ RigExecRigEvaluatorHostInputs::FindHostInput(std::string_view name,
 }
 
 bool
-RigExecRigEvaluatorHostInputs::GetHostInputsTime(double *) const
+RigExecRigEvaluatorHostInputs::GetHostInputsTime(RigExecTicks *) const
 {
     return false;
 }

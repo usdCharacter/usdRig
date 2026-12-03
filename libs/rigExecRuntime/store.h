@@ -15,6 +15,7 @@
 #define RIGEXEC_RUNTIME_STORE_H
 
 #include "rigExecBinary/format.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/inputs.h"
 #include "rigExecRuntime/opNodes.h"
 #include "rigExecRuntime/values.h"
@@ -40,17 +41,18 @@ namespace rigExec {
 // are their object bytes and contiguous runs of them key with one append.
 static_assert(sizeof(RrVec2f) == 2 * sizeof(float) &&
                   sizeof(RrVec3f) == 3 * sizeof(float) &&
-                  sizeof(RrVec3d) == 3 * sizeof(double) &&
-                  sizeof(RrMat4d) == 16 * sizeof(double) &&
+                  sizeof(RrVec3r) == 3 * sizeof(RigExecReal) &&
+                  sizeof(RrMat4r) == 16 * sizeof(RigExecReal) &&
                   std::is_trivially_copyable<RrVec2f>::value &&
                   std::is_trivially_copyable<RrVec3f>::value &&
-                  std::is_trivially_copyable<RrVec3d>::value &&
-                  std::is_trivially_copyable<RrMat4d>::value,
+                  std::is_trivially_copyable<RrVec3r>::value &&
+                  std::is_trivially_copyable<RrMat4r>::value,
               "key runs need padding-free, trivially copyable elements");
 template <> struct RigExecOpKeyBulkElement<RrVec2f> : std::true_type {};
 template <> struct RigExecOpKeyBulkElement<RrVec3f> : std::true_type {};
 template <> struct RigExecOpKeyBulkElement<RrVec3d> : std::true_type {};
 template <> struct RigExecOpKeyBulkElement<RrMat4d> : std::true_type {};
+template <> struct RigExecOpKeyBulkElement<RrMat4f> : std::true_type {};
 
 // The runtime's field numbers of each table's inputs, in the tables'
 // field order. A registered read (RrRegisteredRead) names the table field
@@ -157,11 +159,11 @@ enum RrWeightField : int {
 // One slot's live ladder values, recomputed by the pose prologue when
 // the ladders vary and seeded from the constants otherwise.
 struct RrLadderLive {
-    RrMat4d restSpace;
-    RrMat4d defaultSpace;
-    RrMat4d posedSpace;
-    double restAvars[6] = {0, 0, 0, 0, 0, 0};
-    double defaultAvars[6] = {0, 0, 0, 0, 0, 0};
+    RrMat4r restSpace;
+    RrMat4r defaultSpace;
+    RrMat4r posedSpace;
+    RigExecReal restAvars[6] = {0, 0, 0, 0, 0, 0};
+    RigExecReal defaultAvars[6] = {0, 0, 0, 0, 0, 0};
     uint32_t rotationOrder = 0;
 };
 
@@ -379,10 +381,10 @@ struct RrStore {
     RigExecOpWorkspace opWorkspace;
     RigExecOpExecution opExecution;
     RigExecOpAdapterState opAdapter;
-    std::vector<double> avars, lastAvars;
+    std::vector<RigExecReal> avars, lastAvars;
     std::vector<RrPointFrame> base, fin;
     std::vector<uint32_t> finLast, baseLast;
-    std::vector<RrMat4d> posedM, finalMatrix, baseMatrix;
+    std::vector<RrMat4r> posedM, finalMatrix, baseMatrix;
     std::vector<RrPointFrameArray> aggregates;
     std::vector<RrLadderLive> ladders;
     std::vector<std::vector<RrPointFrame>> solverOutFrames;
@@ -430,8 +432,8 @@ struct RrStore {
     std::vector<char> propertyPublished;
     std::vector<char> chainHaveBase, chainBaseDirty, lastHaveBase;
     std::vector<char> derivedHaveBase;
-    std::vector<RrMat4d> switchFrames;
-    std::vector<RrMat4d> deltaValues;
+    std::vector<RrMat4r> switchFrames;
+    std::vector<RrMat4r> deltaValues;
     std::vector<char> deltaPresent;
     std::vector<char> revisionRan;
     std::vector<RrRevisionPublish> revisionPublish;
@@ -443,14 +445,14 @@ struct RrStore {
     // run. Sized at Open and never cleared, so a node the closure skipped
     // keeps its placement. The weight field and the published weight frames
     // read them.
-    std::vector<RrMat4d> volumePlacement;
+    std::vector<RrMat4r> volumePlacement;
     std::vector<char> volumePlaced;
     // Per pose.frame_records entry, what its FrameMatrix step last wrote:
     // the provider matrix as the record's writer left it, and whether the
     // writer recorded it (identity and 0 where it did not). Sized at Open
     // and never cleared, so a step the closure skipped keeps its record.
     // An AtPrim transform phase reads them in the fold.
-    std::vector<RrMat4d> frameMatrix;
+    std::vector<RrMat4r> frameMatrix;
     std::vector<char> frameMatrixValid;
     std::vector<float> poseWeights;
     // One flag per override number (RigExecBakedProgramImpl::overridden),
@@ -474,7 +476,7 @@ struct RrStore {
     std::vector<RrWeightFieldResult> weightFieldResults;
     std::vector<char> weightFieldChanged;
     std::vector<RrWeightScalarReadContext> weightFieldContexts;
-    std::vector<RrMat4d> volumePlacementBase;
+    std::vector<RrMat4r> volumePlacementBase;
     std::vector<char> volumePlacedBase;
     std::vector<char> jointMatrixPublished;
     std::vector<RrStepOutput> stepOutputs;
@@ -549,15 +551,15 @@ struct RrStatic {
     const RigExecWireFile *file = nullptr;
 
     /// Constraint array \p k's authored tables.
-    const std::vector<double> &ArrayWeights(size_t k) const
+    const std::vector<float> &ArrayWeights(size_t k) const
     {
         return file->pose->constraintArrays[k].weights;
     }
-    const std::vector<RigExecWireVec3d> &ArrayTranslationOffsets(size_t k) const
+    const std::vector<RigExecWireVec3f> &ArrayTranslationOffsets(size_t k) const
     {
         return file->pose->constraintArrays[k].translationOffsets;
     }
-    const std::vector<RigExecWireVec3d> &ArrayRotationOffsets(size_t k) const
+    const std::vector<RigExecWireVec3f> &ArrayRotationOffsets(size_t k) const
     {
         return file->pose->constraintArrays[k].rotationOffsets;
     }
@@ -565,7 +567,7 @@ struct RrStatic {
     {
         return file->pose->constraintArrays[k].ok;
     }
-    const std::vector<double> &ArrayPoleWeights(size_t k) const
+    const std::vector<float> &ArrayPoleWeights(size_t k) const
     {
         return file->pose->constraintArrays[k].poleWeights;
     }
@@ -1211,15 +1213,15 @@ void RrPublishGeometry(RrProgram *program,
 // FrameFromMatrix, PointsToMatrix, MatrixToPoints, FrameRotation,
 // ElementOutSpace, ExtractElementFrame, RoundTrip.
 
-RrPointFrame RrFrameFromMatrix(const RrMat4d &m);
-bool RrPointsToMatrix(const std::array<RrVec3d, 4> &restPoints,
-                      const std::array<RrVec3d, 4> &posePoints,
-                      RrMat4d *matrix);
-bool RrPointsToMatrix(const std::array<RrVec3d, 4> &restPoints,
-                      const RrPointFrame &frame, RrMat4d *matrix);
-RrPointFrame RrMatrixToPoints(const std::array<RrVec3d, 4> &restPoints,
-                              const RrMat4d &matrix);
-RrMat4d RrElementOutSpace(const RrPointFrameArray *source, size_t index);
+RrPointFrame RrFrameFromMatrix(const RrMat4r &m);
+bool RrPointsToMatrix(const std::array<RrVec3r, 4> &restPoints,
+                      const std::array<RrVec3r, 4> &posePoints,
+                      RrMat4r *matrix);
+bool RrPointsToMatrix(const std::array<RrVec3r, 4> &restPoints,
+                      const RrPointFrame &frame, RrMat4r *matrix);
+RrPointFrame RrMatrixToPoints(const std::array<RrVec3r, 4> &restPoints,
+                              const RrMat4r &matrix);
+RrMat4r RrElementOutSpace(const RrPointFrameArray *source, size_t index);
 RrPointFrame RrExtractElementFrame(const RrPointFrameArray *source,
                                    size_t index);
 

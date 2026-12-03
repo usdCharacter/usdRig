@@ -1,3 +1,4 @@
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/opNodes.h"
 
 #include "rigExec/api/opFields.h"
@@ -251,7 +252,7 @@ struct RrOpHost {
 
     const void *Matrix(eval::OpHostSource source, uint32_t slot) const
     {
-        const std::vector<RrMat4d> &matrices =
+        const std::vector<RrMat4r> &matrices =
             source == eval::OpHostSource::FinalMatrix ? p.store.finalMatrix
                                                       : p.store.baseMatrix;
         return slot < matrices.size() ? &matrices[slot] : nullptr;
@@ -260,7 +261,7 @@ struct RrOpHost {
     {
         const bool record =
             lookup.source == uint8_t(eval::OpLookupSource::FrameRecord);
-        const std::vector<RrMat4d> &matrices =
+        const std::vector<RrMat4r> &matrices =
             record ? p.store.frameMatrix : p.store.deltaValues;
         const std::vector<char> &present =
             record ? p.store.frameMatrixValid : p.store.deltaPresent;
@@ -913,18 +914,18 @@ RrWriteStageInputs(RrProgram *p, std::string *error)
         return true;
     p->transformsMoved = false;
     const eval::OpStepLayout &layout = nodes->layout;
-    const auto value = [p](int32_t t, RrMat4d *matrix) {
-        *matrix = RrMat4d(1.0);
+    const auto value = [p](int32_t t, RrMat4r *matrix) {
+        *matrix = RrMat4r(1.0);
         if (t < 0 || size_t(t) >= p->transformValues.size() ||
             !p->transformHas[size_t(t)])
             return false;
-        *matrix = p->transformValues[size_t(t)];
+        *matrix = RrMat4r(p->transformValues[size_t(t)]);
         return true;
     };
     const size_t xforms = nodes->xformTransforms.size();
     size_t captured = xforms;
     for (size_t k = 0; k < xforms && captured == xforms; ++k) {
-        RrMat4d matrix;
+        RrMat4r matrix;
         if (!value(nodes->xformTransforms[k], &matrix))
             captured = k;
     }
@@ -946,7 +947,7 @@ RrWriteStageInputs(RrProgram *p, std::string *error)
         return out;
     };
     for (size_t k = 0; k < captured; ++k) {
-        RrMat4d matrix;
+        RrMat4r matrix;
         value(nodes->xformTransforms[k], &matrix);
         const rigExecRig::PointFrame frame = opFrame(RrFrameFromMatrix(matrix));
         if (!write(nodes->xformInputs, k, &frame, &matrix))
@@ -954,7 +955,7 @@ RrWriteStageInputs(RrProgram *p, std::string *error)
                                    " could not be written");
     }
     for (size_t k = 0; admitted && k < nodes->nativeTransforms.size(); ++k) {
-        RrMat4d matrix;
+        RrMat4r matrix;
         const bool has = value(nodes->nativeTransforms[k], &matrix);
         const RrPointFrame frame =
             has ? RrFrameFromMatrix(matrix) : RrPointFrame();
@@ -967,9 +968,9 @@ RrWriteStageInputs(RrProgram *p, std::string *error)
     for (size_t slot = 0; slot < nodes->interveningTransforms.size(); ++slot) {
         if (nodes->interveningTransforms[slot] < 0)
             continue;
-        RrMat4d matrix;
+        RrMat4r matrix;
         value(nodes->interveningTransforms[slot], &matrix);
-        const RrMat4d held = RrIntervening(*p, slot);
+        const RrMat4r held = RrIntervening(*p, slot);
         if (std::memcmp(&held, &matrix, sizeof(matrix)) != 0)
             nodes->interveningChanged[slot] = 1;
         if (!eval::WriteOpInput(layout, &writer, nodes->interveningInputs[slot],
@@ -978,7 +979,7 @@ RrWriteStageInputs(RrProgram *p, std::string *error)
                                    " could not be written");
     }
     for (size_t k = 0; admitted && k < nodes->deltaTransforms.size(); ++k) {
-        RrMat4d matrix;
+        RrMat4r matrix;
         const uint8_t ok = value(nodes->deltaTransforms[k], &matrix) ? 1 : 0;
         if (!write(nodes->deltaBaseInputs, k, &matrix, &ok))
             return Fail(error, "delta base " + std::to_string(k) +
@@ -1008,7 +1009,7 @@ _StageInputKey(const RrProgram &p, size_t step, std::string *key, bool seeding)
     if (size_t(s.object) < nodes->interveningReads.size())
         for (const uint32_t slot : nodes->interveningReads[size_t(s.object)]) {
             reads = reads || !seeding || nodes->interveningChanged[slot];
-            const RrMat4d matrix = RrIntervening(p, slot);
+            const RrMat4r matrix = RrIntervening(p, slot);
             append(slot);
             for (int r = 0; r < 4; ++r)
                 for (int col = 0; col < 4; ++col)
@@ -1030,7 +1031,7 @@ _StageInputKey(const RrProgram &p, size_t step, std::string *key, bool seeding)
         bool ok = false;
         append(uint8_t(RrNativeFrame(p, size_t(id), &frame, &ok) ? 1 : 0));
         append(uint8_t(ok ? 1 : 0));
-        for (const RrVec3d &point : frame.points)
+        for (const RrVec3r &point : frame.points)
             for (int i = 0; i < 3; ++i)
                 append(point[i]);
         append(frame.flags);
@@ -1044,7 +1045,7 @@ _StageInputKey(const RrProgram &p, size_t step, std::string *key, bool seeding)
     append(c.deltaBase);
     if (c.deltaBase >= 0) {
         reads = true;
-        RrMat4d matrix;
+        RrMat4r matrix;
         bool ok = false;
         append(
             uint8_t(RrDeltaBase(p, size_t(c.deltaBase), &matrix, &ok) ? 1 : 0));
@@ -1076,29 +1077,29 @@ RrClearStageInputSeeds(RrProgram *p)
                   nodes->interveningChanged.end(), char(0));
 }
 
-RrMat4d
+RrMat4r
 RrIntervening(const RrProgram &p, size_t slot)
 {
     const RrOpNodes *nodes = p.opNodes.get();
     if (!nodes || !nodes->state || !nodes->state->run ||
         slot >= nodes->interveningInputs.size())
-        return RrMat4d(1.0);
-    const auto *m = static_cast<const RrMat4d *>(eval::OpWrittenValue(
+        return RrMat4r(1.0);
+    const auto *m = static_cast<const RrMat4r *>(eval::OpWrittenValue(
         nodes->layout, *nodes->state->run, nodes->interveningInputs[slot]));
-    return m ? *m : RrMat4d(1.0);
+    return m ? *m : RrMat4r(1.0);
 }
 
 bool
-RrDeltaBase(const RrProgram &p, size_t k, RrMat4d *matrix, bool *ok)
+RrDeltaBase(const RrProgram &p, size_t k, RrMat4r *matrix, bool *ok)
 {
-    *matrix = RrMat4d(1.0);
+    *matrix = RrMat4r(1.0);
     *ok = false;
     const RrOpNodes *nodes = p.opNodes.get();
     if (!nodes || !nodes->state || !nodes->state->run ||
         2 * k + 1 >= nodes->deltaBaseInputs.size())
         return false;
     const RigExecRunState &run = *nodes->state->run;
-    const auto *m = static_cast<const RrMat4d *>(eval::OpWrittenValue(
+    const auto *m = static_cast<const RrMat4r *>(eval::OpWrittenValue(
         nodes->layout, run, nodes->deltaBaseInputs[2 * k]));
     const auto *flag = static_cast<const uint8_t *>(eval::OpWrittenValue(
         nodes->layout, run, nodes->deltaBaseInputs[2 * k + 1]));
@@ -1133,10 +1134,10 @@ RrNativeFrame(const RrProgram &p, size_t k, RrPointFrame *frame, bool *ok)
 }
 
 bool
-RrXformSeed(const RrProgram &p, size_t k, RrPointFrame *frame, RrMat4d *matrix)
+RrXformSeed(const RrProgram &p, size_t k, RrPointFrame *frame, RrMat4r *matrix)
 {
     *frame = RrPointFrame();
-    *matrix = RrMat4d(1.0);
+    *matrix = RrMat4r(1.0);
     const RrOpNodes *nodes = p.opNodes.get();
     if (!nodes || !nodes->state || !nodes->state->run ||
         2 * k + 1 >= nodes->xformInputs.size())
@@ -1144,7 +1145,7 @@ RrXformSeed(const RrProgram &p, size_t k, RrPointFrame *frame, RrMat4d *matrix)
     const RigExecRunState &run = *nodes->state->run;
     const auto *value = static_cast<const rigExecRig::PointFrame *>(
         eval::OpWrittenValue(nodes->layout, run, nodes->xformInputs[2 * k]));
-    const auto *m = static_cast<const RrMat4d *>(eval::OpWrittenValue(
+    const auto *m = static_cast<const RrMat4r *>(eval::OpWrittenValue(
         nodes->layout, run, nodes->xformInputs[2 * k + 1]));
     if (!value || !m)
         return false;
@@ -1413,14 +1414,14 @@ RrServedFrame(const RrProgram &program,
 bool
 RrServedMatrix(const RrProgram &program,
                const std::vector<eval::OpFrameProducer> &producers, size_t at,
-               RrMat4d *matrix)
+               RrMat4r *matrix)
 {
     if (at >= producers.size())
         return false;
     const void *value = ProducedValue(program, producers[at]);
     if (!value)
         return false;
-    std::memcpy(static_cast<void *>(matrix), value, sizeof(RrMat4d));
+    std::memcpy(static_cast<void *>(matrix), value, sizeof(RrMat4r));
     return true;
 }
 

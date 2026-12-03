@@ -15,6 +15,7 @@
 #include "pxr/usd/usd/stage.h"
 
 #include "rigExecFrameRead.h"
+#include "rigExecTestTol.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,7 +47,8 @@ Translate(double x, double y = 0, double z = 0)
 static bool
 Near(const GfVec3d &a, const GfVec3d &b)
 {
-    return (a - b).GetLength() < 1e-7;
+    return (a - b).GetLength() <=
+           RigExecTestTol::Accumulate * std::max(1.0, b.GetLength());
 }
 
 static void

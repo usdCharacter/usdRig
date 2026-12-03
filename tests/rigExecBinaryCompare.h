@@ -8,6 +8,7 @@
 #include "rigExec/internal/weightField.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecBake/revisionReads.h"
@@ -66,6 +67,12 @@ _BinaryEq(float a, float b)
     return _BinarySame(a, b);
 }
 
+inline bool
+_BinaryEq(double a, float b)
+{
+    return _BinarySame(float(a), b);
+}
+
 template <class A, class B>
 bool
 _BinaryEq(const A &a, const B &b)
@@ -84,8 +91,9 @@ _BinaryCheckEqual(const std::vector<A> &a, const std::vector<B> &b)
     }
 }
 
+template <class Mat4>
 void
-_BinaryCheckMatrix(const GfMatrix4d &m, const rigExec::RigExecWireMatrix4d &w)
+_BinaryCheckMatrix(const Mat4 &m, const rigExec::RigExecWireMatrix4d &w)
 {
     for (int r = 0; r < 4; ++r) {
         for (int c = 0; c < 4; ++c) {
@@ -94,16 +102,36 @@ _BinaryCheckMatrix(const GfMatrix4d &m, const rigExec::RigExecWireMatrix4d &w)
     }
 }
 
+template <class M>
 void
-_BinaryCheckVec(const GfVec3d &v, const rigExec::RigExecWireVec3d &w)
+_BinaryCheckAffine(const M &m, const rigExec::RigExecWireAffine34f &w)
+{
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            CHECK(_BinaryEq(float(m[r][c]), w[size_t(r * 3 + c)]));
+        }
+    }
+}
+
+template <class Vec3>
+void
+_BinaryCheckVec(const Vec3 &v, const rigExec::RigExecWireVec3d &w)
 {
     CHECK(_BinaryEq(v[0], w[0]) && _BinaryEq(v[1], w[1]) &&
           _BinaryEq(v[2], w[2]));
 }
 
+template <class V>
 void
-_BinaryCheckFrame(const rigExec::RigExecPointFrame &f,
-                  const rigExec::RigExecWireFrame &w)
+_BinaryCheckVec(const V &v, const rigExec::RigExecWireVec3f &w)
+{
+    CHECK(_BinaryEq(float(v[0]), w[0]) && _BinaryEq(float(v[1]), w[1]) &&
+          _BinaryEq(float(v[2]), w[2]));
+}
+
+template <class Frame>
+void
+_BinaryCheckFrame(const Frame &f, const rigExec::RigExecWireFrame &w)
 {
     for (size_t i = 0; i < 4; ++i) {
         _BinaryCheckVec(f.points[i], w.points[i]);
@@ -111,8 +139,9 @@ _BinaryCheckFrame(const rigExec::RigExecPointFrame &f,
     CHECK(f.flags == w.flags);
 }
 
+template <class Vec3>
 void
-_BinaryCompareLandmarkSet(const std::array<GfVec3d, 4> &live,
+_BinaryCompareLandmarkSet(const std::array<Vec3, 4> &live,
                           const rigExec::RigExecWireLandmarks &wire)
 {
     for (size_t i = 0; i < 4; ++i) {
@@ -844,13 +873,14 @@ _BinaryCompareSlotMeta(const rigExec::RigExecBakedProgramImpl &program,
     }
 }
 
+template <class M>
 void
-_BinaryCompareMatrices(const std::vector<GfMatrix4d> &live,
-                       const std::vector<rigExec::RigExecWireMatrix4d> &wire)
+_BinaryCompareMatrices(const std::vector<M> &live,
+                       const std::vector<rigExec::RigExecWireAffine34f> &wire)
 {
     CHECK(live.size() == wire.size());
     for (size_t i = 0; i < live.size() && i < wire.size(); ++i) {
-        _BinaryCheckMatrix(live[i], wire[i]);
+        _BinaryCheckAffine(live[i], wire[i]);
     }
 }
 
@@ -988,7 +1018,7 @@ _BinaryCompareKeyRead(const rigExec::RigExecRevisionLeafKey &key,
         if (a && a.Get(&literal,
                        key.time == rigExec::RigExecRevisionLeafTime::AtDefault
                            ? UsdTimeCode::Default()
-                           : UsdTimeCode(file.bakeTime)))
+                           : RigExecTimeCodeOf(file.bakeTime)))
             fallback = VtValue(literal);
     }
     using Tag = rigExec::fb::InputTag;
@@ -1120,7 +1150,7 @@ _BinaryCompareLeafSites(
                 a.Get(&held,
                       key.time == rigExec::RigExecRevisionLeafTime::AtDefault
                           ? UsdTimeCode::Default()
-                          : UsdTimeCode(file.bakeTime));
+                          : RigExecTimeCodeOf(file.bakeTime));
             CHECK(site.fallbackHasValue == (has || !key.fallback.IsEmpty()));
         } else
             CHECK(site.fallbackHasValue == !key.fallback.IsEmpty());
@@ -1670,9 +1700,9 @@ _BinaryCompareConstraint(
             }
         }
         CHECK(wire.harmonicsConstants ==
-              std::vector<double>({live.harmonicsSettings.waves,
-                                   live.harmonicsSettings.waveLength,
-                                   live.harmonicsSettings.frequency}));
+              std::vector<float>({float(live.harmonicsSettings.waves),
+                                  float(live.harmonicsSettings.waveLength),
+                                  float(live.harmonicsSettings.frequency)}));
         CHECK(live.harmonicsSettings.ignoreFirstFrame ==
               wire.harmonicsIgnoreFirstFrame);
         CHECK(live.harmonicsMatchVelocity == wire.harmonicsMatchVelocity);
@@ -1691,9 +1721,10 @@ _BinaryCompareConstraint(
             }
         }
         CHECK(wire.matchConstants ==
-              std::vector<double>(
-                  {live.matchIkValue, live.matchScaleCalibration,
-                   live.matchUpperOffset, live.matchLowerOffset}));
+              std::vector<float>({float(live.matchIkValue),
+                                  float(live.matchScaleCalibration),
+                                  float(live.matchUpperOffset),
+                                  float(live.matchLowerOffset)}));
         CHECK(live.matchStretchLimb == wire.matchStretchLimb);
         CHECK(int64_t(live.matchPoleSwitch) == int64_t(wire.matchPoleSwitch));
         _BinaryCompareFlags(live.matchPoleSourceRides,
@@ -1748,7 +1779,7 @@ _BinaryCompareCommit(const rigExec::RigExecBakedCommit &live,
     for (size_t i = 0; i < wire.sources.size() && i < live.sources.size();
          ++i) {
         _BinaryCheckFrame(live.sources[i].frame, wire.sources[i].frame);
-        CHECK(_BinaryEq(live.sources[i].normalizedWeight,
+        CHECK(_BinaryEq(float(live.sources[i].normalizedWeight),
                         wire.sources[i].normalizedWeight));
         _BinaryCheckVec(live.sources[i].translationOffset,
                         wire.sources[i].translationOffset);
@@ -2153,8 +2184,8 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
         }
     }
     for (size_t k = 0; k < program.xformSlots.size(); ++k) {
-        RigExecPointFrame seed;
-        GfMatrix4d matrix;
+        RrPointFrame seed;
+        RrMat4r matrix;
         CHECK(RigExecBakedXformSeed(program, k, &seed, &matrix));
         const std::string path =
             program.paths[size_t(program.xformSlots[k])].GetString();
@@ -2371,7 +2402,7 @@ _BinaryCompareRevision(
                 VtVec3fArray tail;
                 if (program.resolvedInputs) {
                     program.resolvedInputs->GetAttribute(
-                        sample.points, UsdTimeCode(file.bakeTime), &tail);
+                        sample.points, RigExecTimeCodeOf(file.bakeTime), &tail);
                 }
                 CHECK(points && _BinarySamePoints(tail, *points));
                 // The run consumed exactly what the binding resolves to.
@@ -2426,7 +2457,7 @@ _BinaryCompareRevision(
         CHECK(live.binding.shaderDials[i].GetString() ==
               _BinaryText(file, wire.shaderDials[i]));
     }
-    _BinaryCheckMatrix(live.binding.meshWorldInverse, wire.meshWorldInverse);
+    _BinaryCheckAffine(live.binding.meshWorldInverse, wire.meshWorldInverse);
     CHECK(int64_t(live.constraintDelta) == int64_t(wire.constraintDelta));
     CHECK(int64_t(live.driverFramesSolver) == int64_t(wire.driverFramesSolver));
     CHECK(live.finalPhase == wire.finalPhase);
@@ -2822,9 +2853,9 @@ _BinaryCompareDomainGeometry(
             _binaryStats->arrayPainted += (wire.valuesSlot >= 0 ? 1 : 0) +
                                           (wire.indicesSlot >= 0 ? 1 : 0);
         }
-        _BinaryCompareWeightFieldFacts(evaluator, wire, file.bakeTime,
-                                       i < resolved.size() && resolved[i] != 0,
-                                       file);
+        _BinaryCompareWeightFieldFacts(
+            evaluator, wire, RigExecTicksToTimeCode(file.bakeTime),
+            i < resolved.size() && resolved[i] != 0, file);
     }
     CHECK(geometry.weightFields.size() == program.weightFields.size());
     for (size_t f = 0;
@@ -3077,8 +3108,8 @@ _BinaryComparePathReads(const rigExec::RigExecBakedProgramImpl &program,
                         const _BinaryFile &file, const std::string &fixture)
 {
     std::vector<rigExec::RigExecBakeRevisionRead> enumerated;
-    rigExec::RigExecBakeEnumerateProgramReads(program, file.bakeTime,
-                                              &enumerated);
+    rigExec::RigExecBakeEnumerateProgramReads(
+        program, RigExecTicksToTimeCode(file.bakeTime), &enumerated);
     using Key = std::pair<std::string, bool>;
     std::map<Key, const rigExec::RigExecBakeRevisionRead *> first;
     std::set<Key> resolved;
@@ -3759,7 +3790,7 @@ _BinaryArrayOwners(const rigExec::RigExecRigEvaluator &evaluator,
         const auto &chain = program.chains[c];
         VtVec3fArray points;
         if (chain.baseQuery.IsValid() &&
-            chain.baseQuery.Get(&points, UsdTimeCode(file.bakeTime)))
+            chain.baseQuery.Get(&points, RigExecTimeCodeOf(file.bakeTime)))
             add(chain.baseQuery.GetAttribute().GetPath(), true, "chain base");
         for (const auto &revision : chain.revisions)
             keys(revision.leaves, "revision " + revision.moverPath.GetString());
@@ -3887,7 +3918,7 @@ _BinaryCheckDefaults(const rigExec::RigExecRigEvaluator &evaluator,
 {
     using Tag = rigExec::fb::InputTag;
     using Flags = rigExec::fb::InputSlotFlags;
-    const UsdTimeCode time(file.bakeTime);
+    const UsdTimeCode time = RigExecTimeCodeOf(file.bakeTime);
     CHECK(file.listedInputs <= file.inputs.size());
     const auto owners = _BinaryArrayOwners(evaluator, program, file);
     const auto &stage = program.stage;
@@ -4019,7 +4050,7 @@ _BinaryCheckDefaults(const rigExec::RigExecRigEvaluator &evaluator,
         CHECK(has == ((slot.flags() & uint8_t(Flags::HasValue)) != 0));
         if (!same) {
             std::printf("  default of %s differs from its value at %g\n",
-                        name.c_str(), file.bakeTime);
+                        name.c_str(), RigExecTicksToTimeCode(file.bakeTime));
         }
         CHECK(same);
         if (_binaryStats) {

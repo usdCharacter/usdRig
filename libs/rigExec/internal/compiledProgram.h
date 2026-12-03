@@ -22,6 +22,7 @@
 #include "rigExecMath/pointBlocks.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExec/api/gfPropertyMath.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecSchema/schemaNames.h"
@@ -1311,7 +1312,7 @@ struct RigExecBakedCommit {
     std::vector<int> slots;
     /// Filled this run, in `slots` order.
     std::vector<char> present;
-    std::vector<RigExecPointFrame> frames;
+    std::vector<RrPointFrame> frames;
     /// (descendant, closest revised ancestor), in the order the dynamic walk
     /// enumerates them.
     std::vector<std::pair<int, int>> propagate;
@@ -1319,10 +1320,10 @@ struct RigExecBakedCommit {
     /// the batch declares no candidate for it at all.
     std::vector<int> closestPos;
     /// Per candidate position: the hierarchy delta and whether it resolved.
-    std::vector<GfMatrix4d> deltas;
+    std::vector<RrMat4r> deltas;
     std::vector<char> deltaOk;
     /// Per pair: the staged frame and what happened to it.
-    std::vector<RigExecPointFrame> staged;
+    std::vector<RrPointFrame> staged;
     std::vector<uint8_t> outcome;
     /// The candidate set was not produced at all this run -- a disabled
     /// constraint, an unusable candidate, a solver batch that published
@@ -1333,7 +1334,7 @@ struct RigExecBakedCommit {
     /// Where this commit's propagation pairs start in its staging scratch.
     int stagingBase = 0;
     /// A constraint step's source scratch, sized at Build.
-    std::vector<RigExecConstraintSource> sources;
+    std::vector<RrConstraintSource> sources;
 
     // Every index below is into `fin` / `base`, and every one of them was
     // decided at Build: a read names the VERSION of a slot that was live at
@@ -1371,7 +1372,7 @@ struct RigExecBakedCommit {
     std::vector<AncestorRead> effectorAncestors;
     std::vector<uint32_t> poleReads;
     std::vector<std::vector<AncestorRead>> poleAncestors;
-    std::vector<RigExecPointFrame> ikChain, ikPrepared, ikRest, ikSolved;
+    std::vector<RrPointFrame> ikChain, ikPrepared, ikRest, ikSolved;
     /// Whether this run's exit records the target's frame for a read phase.
     /// True for every transform-domain exit and for a geometry-domain
     /// constraint that never got as far as solving; false once a
@@ -1436,15 +1437,15 @@ struct RigExecBakedConstraintArray {
         raw; ///< source weights/translation/rotation/pole raw samples
     size_t sourceCount = 0;
     bool parentOffsets = false;
-    std::vector<double> weights;
-    std::vector<GfVec3d> translationOffsets, rotationOffsets;
+    std::vector<RigExecReal> weights;
+    std::vector<RrVec3r> translationOffsets, rotationOffsets;
     /// At most one line: the dynamic walk's buildSources stops at the
     /// first array whose cardinality is wrong.
     std::vector<std::string> diagnostics;
     bool ok = true;
     /// What the run before read. A source is compared by VALUE.
-    std::vector<double> lastWeights;
-    std::vector<GfVec3d> lastTranslationOffsets, lastRotationOffsets;
+    std::vector<RigExecReal> lastWeights;
+    std::vector<RrVec3r> lastTranslationOffsets, lastRotationOffsets;
     std::vector<std::string> lastDiagnostics;
     bool lastOk = true;
     /// inputs:poleVectorWeights, read the same way for a SingleChainIK
@@ -1452,7 +1453,7 @@ struct RigExecBakedConstraintArray {
     /// point in the walk and owns its own diagnostic.
     bool readPole = false;
     size_t poleCount = 0;
-    std::vector<double> poleWeights, lastPoleWeights;
+    std::vector<RigExecReal> poleWeights, lastPoleWeights;
     std::vector<std::string> poleDiagnostics, lastPoleDiagnostics;
     bool poleOk = true, lastPoleOk = true;
 
@@ -1646,8 +1647,8 @@ struct RigExecBakedSolver : RigExecSolverRecord {
     /// The rest frames a spline needs to rebuild its rest description
     /// when the space has moved. Kept because the bind-time
     /// splineRest is measured at identity.
-    std::array<GfVec3d, 4> spaceRest = {GfVec3d(0), GfVec3d(1, 0, 0),
-                                        GfVec3d(0, 1, 0), GfVec3d(0, 0, 1)};
+    std::array<RrVec3r, 4> spaceRest = {RrVec3r(0), RrVec3r(1, 0, 0),
+                                        RrVec3r(0, 1, 0), RrVec3r(0, 0, 1)};
     // BlendPointFrames
     int inA = -1, inB = -1;
     RigExecBakedInput<float> blendWeight;
@@ -1714,7 +1715,7 @@ struct RigExecBakedSolver : RigExecSolverRecord {
     // job, so two solvers of one batch never write the same storage --
     // an invariant Build now refuses to violate rather than assumes (the
     // duplicate-slot check in bakedPose.cpp's commit sizing).
-    std::vector<RigExecPointFrame> outFrames;
+    std::vector<RrPointFrame> outFrames;
     std::vector<char> outPresent;
     /// Where each output lands in its commit's slot-ordered table.
     std::vector<int> outPosition;
@@ -2188,7 +2189,7 @@ public:
     /// The tables those digests fold: the avar constants, the bindings that
     /// hold them, the constants an edit has since animated, and the width
     /// of the avar table the prologue fills.
-    const std::vector<double> &GetAvarConstants() const noexcept;
+    const std::vector<RigExecReal> &GetAvarConstants() const noexcept;
     const std::vector<RigExecBakedAvarBinding> &
     GetAvarBindings() const noexcept;
     const std::vector<RigExecBakedAvarBinding> &

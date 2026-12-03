@@ -258,7 +258,7 @@ ReadFrame(rigExec::RigExecSharedFrame frame)
 
 struct HandPose : rigExec::RigExecFrameDomains {
     bool valid = false;
-    UsdTimeCode time = UsdTimeCode::Default();
+    rigExec::RigExecTicks ticks = rigExec::kRigExecDefaultTicks;
     std::vector<std::string> diagnostics;
 };
 
@@ -268,7 +268,7 @@ ShareHandPose(const HandPose &hand)
     rigExec::RigExecRigPose pose;
     static_cast<rigExec::RigExecPoseTables &>(pose) = hand;
     pose.valid = hand.valid;
-    pose.time = hand.time;
+    pose.ticks = hand.ticks;
     pose.diagnostics = hand.diagnostics;
     return std::make_shared<rigExec::RigExecPoseFrameReader>(
         std::make_shared<const rigExec::RigExecRigPose>(std::move(pose)),

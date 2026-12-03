@@ -8,6 +8,8 @@
 #ifndef RIGEXEC_MATH_JOINT_GROUP_KERNEL_H
 #define RIGEXEC_MATH_JOINT_GROUP_KERNEL_H
 
+#include "rigExecMath/real.h"
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -32,14 +34,15 @@ struct RigExecJointGroup {
 /// zero, clamped to the members (NaN selects the first); -1 for a disabled
 /// or empty group.
 inline int32_t
-RigExecJointGroupSlot(const RigExecJointGroup &group, double v)
+RigExecJointGroupSlot(const RigExecJointGroup &group, RigExecReal v)
 {
     if (!group.enabled || group.memberCount == 0) {
         return -1;
     }
     const int64_t count = int64_t(group.memberCount);
-    int64_t slot =
-        (v >= -0.5 && v < double(count) - 0.5) ? int64_t(std::llround(v)) : -1;
+    int64_t slot = (v >= -0.5 && v < RigExecReal(count) - 0.5)
+                       ? int64_t(std::llround(v))
+                       : -1;
     if (slot < 0) {
         slot = !(v >= 0.0) ? 0 : count - 1;
     }
@@ -56,7 +59,7 @@ template <class ParentOf>
 inline void
 RigExecResolveJointGroups(size_t count, ParentOf &&parentOf,
                           const RigExecJointGroup *groups, size_t groupCount,
-                          const int32_t *members, const double *selectors,
+                          const int32_t *members, const RigExecReal *selectors,
                           int32_t *slots, uint8_t *active)
 {
     for (size_t i = 0; i < count; ++i) {

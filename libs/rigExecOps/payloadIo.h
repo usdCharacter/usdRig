@@ -6,6 +6,7 @@
 
 #include "rigExec/api/payloadCodec.h"
 #include "rigExecStdTypes/stdTypes.h"
+#include "rigExecMath/realConvert.h"
 
 #include <array>
 #include <cstddef>
@@ -105,18 +106,20 @@ Get(Reader &r, rigExecStd::Vec3d &v)
         v[i] = r.F64();
 }
 inline void
-Put(Writer &w, const rigExecStd::Mat4d &m)
+Put(Writer &w, const rigExecStd::Mat4r &m)
 {
     for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j)
-            w.F64(m[i][j]);
+        for (int j = 0; j < 3; ++j)
+            Put(w, m[i][j]);
 }
 inline void
-Get(Reader &r, rigExecStd::Mat4d &m)
+Get(Reader &r, rigExecStd::Mat4r &m)
 {
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j)
-            m[i][j] = r.F64();
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 3; ++j)
+            Get(r, m[i][j]);
+        m[i][3] = rigExec::RigExecReal(i == 3 ? 1 : 0);
+    }
 }
 inline void
 PutFlags(Writer &w, const std::array<bool, 3> &flags)
@@ -132,7 +135,10 @@ GetFlags(Reader &r, std::array<bool, 3> &flags)
 }
 
 /// The bytes one item of \p T takes.
-template <class T> constexpr size_t kBytes = sizeof(T);
+template <class T> inline constexpr size_t kBytes = sizeof(T);
+template <>
+inline constexpr size_t kBytes<rigExecStd::Mat4r> =
+    12 * sizeof(rigExec::RigExecReal);
 
 template <class T>
 void

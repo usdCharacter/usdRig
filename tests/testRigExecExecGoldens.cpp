@@ -1,6 +1,7 @@
 #include "execRowsGolden.h"
 #include "rigExec/api/goldenPose.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/internal/bakedExecCrossCheckRows.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExecSchema/schemaNames.h"
@@ -173,8 +174,8 @@ main(int argc, char **argv)
             std::printf("FAIL: invalid pose at %g\n", time.GetValue());
             return 1;
         }
-        const std::string visit =
-            rows->GoldenVisit(visits++, time, rows->Judged(time));
+        const std::string visit = rows->GoldenVisit(
+            visits++, RigExecTicksOf(time), rows->Judged(time));
         if (visits == 1)
             rigExecRowsGolden::AddRestFrames(visit, &rest);
         std::string formatted;

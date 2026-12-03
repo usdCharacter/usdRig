@@ -7,6 +7,7 @@
 #include "rigExecMath/frameBlendKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
+#include "rigExecMath/real.h"
 #include "rigExecSchema/schemaNames.h"
 
 #include <algorithm>
@@ -53,8 +54,8 @@ using rigExecRig::PointFrame;
 using rigExecRig::PointFrameArray;
 using rigExecRig::PointLandmarks;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -67,9 +68,10 @@ BlendFramesOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     BlendFramesPayload p;
     p.logScale = FlagAt(batch, kLogScale, k);
-    const double weight = *In<double>(io, BlendFramesWeight());
+    const rigExec::RigExecReal weight =
+        *In<rigExec::RigExecReal>(io, BlendFramesWeight());
     Out<PointFrame>(io, BlendFramesOut()) =
-        rigExec::RigExecBlendFramesKernel<Vec3f, Vec3d>(
+        rigExec::RigExecBlendFramesKernel<Vec3f, Vec3r>(
             *In<PointFrame>(io, BlendFramesA()),
             *In<PointFrame>(io, BlendFramesB()),
             *In<PointLandmarks>(io, BlendFramesRest()), weight, p.logScale,
@@ -124,8 +126,10 @@ BlendFrameArraysOne(const RigExecOpBatch &batch, size_t k)
         out.rests.Resize(0);
         return true;
     }
-    const double weight =
-        std::min(std::max(InOr(io, BlendFrameArraysWeight(), 0.0), 0.0), 1.0);
+    const rigExec::RigExecReal weight = std::min(
+        std::max(InOr(io, BlendFrameArraysWeight(), rigExec::RigExecReal(0.0)),
+                 rigExec::RigExecReal(0.0)),
+        rigExec::RigExecReal(1.0));
     const bool logScale = FlagAt(batch, kArrayLogScale, k);
     using Landmarks = RigExecArray<PointLandmarks>;
     const Landmarks *joints = In<Landmarks>(io, BlendFrameArraysJointRests());
@@ -139,7 +143,7 @@ BlendFrameArraysOne(const RigExecOpBatch &batch, size_t k)
                                             ? &(*joints)[e]
                                             : nullptr;
         const PointLandmarks &rest = a->rests[e + leadA];
-        out.frames[e] = rigExec::RigExecBlendFramesKernel<Vec3f, Vec3d>(
+        out.frames[e] = rigExec::RigExecBlendFramesKernel<Vec3f, Vec3r>(
             a->frames[e + leadA], b->frames[e + leadB], rest, weight, logScale,
             outRest);
         out.rests[e] = outRest ? *outRest : rest;
@@ -178,15 +182,16 @@ bool
 RunDistributeTwist(const void *, void *, const RigExecOpIo &io,
                    std::string *error)
 {
-    const RigExecArray<double> &weights =
-        *In<RigExecArray<double>>(io, DistributeTwistWeights());
-    const double turns = InOr(io, DistributeTwistTurns(), 0.0);
+    const RigExecArray<rigExec::RigExecReal> &weights =
+        *In<RigExecArray<rigExec::RigExecReal>>(io, DistributeTwistWeights());
+    const rigExec::RigExecReal turns =
+        InOr(io, DistributeTwistTurns(), rigExec::RigExecReal(0.0));
     const PointLandmarks &startRest =
         *In<PointLandmarks>(io, DistributeTwistStartRest());
     PointFrameArray &out = Out<PointFrameArray>(io, DistributeTwistOut());
     const size_t n = weights.Size();
     out.frames.Resize(n);
-    if (!rigExec::RigExecDistributeTwistKernel<Vec3f, Vec3d>(
+    if (!rigExec::RigExecDistributeTwistKernel<Vec3f, Vec3r>(
             *In<PointFrame>(io, DistributeTwistStart()),
             *In<PointFrame>(io, DistributeTwistEnd()), startRest,
             *In<PointLandmarks>(io, DistributeTwistEndRest()), weights.Data(),
@@ -217,11 +222,12 @@ constexpr rigExec::RigExecSchemaInfo kBlendSchema =
 constexpr rigExec::RigExecSchemaInfo kTwistSchema =
     authoring::HandAuthored(types::RigExecTwistDistribution);
 
-const double kZero = 0.0;
+const rigExec::RigExecReal kZero = 0.0;
 const rigExec::RigExecPropertyInfo kWeight = authoring::WithType(
     authoring::Property(names::inputsWeight, &kZero), "float");
 const rigExec::RigExecPropertyInfo kTwistTurns =
-    authoring::Property(names::inputsTwistTurns, &kZero);
+    authoring::WithType(authoring::Property(names::inputsTwistTurns, &kZero),
+                        authoring::kRealAuthored);
 const rigExec::RigExecPropertyInfo kTwistStart =
     authoring::Relationship(names::rigExecStart);
 const rigExec::RigExecPropertyInfo kTwistEnd =
@@ -232,8 +238,8 @@ const rigExec::RigExecPortDesc kBlendPorts[] = {
     {&BlendFramesB(), &rigExecRig::PointFrameType(), kRigExecPortInput, "b"},
     {&BlendFramesRest(), &rigExecRig::PointLandmarksType(), kRigExecPortInput,
      "rest"},
-    Authored({&BlendFramesWeight(), &rigExecStd::DoubleType(),
-              kRigExecPortInput, "weight"},
+    Authored({&BlendFramesWeight(), &rigExecStd::RealType(), kRigExecPortInput,
+              "weight"},
              kWeight),
     {&BlendFramesOutRest(), &rigExecRig::PointLandmarksType(), kOptional,
      "outRest"},
@@ -252,9 +258,9 @@ const rigExec::RigExecPortDesc kTwistPorts[] = {
      kRigExecPortInput, "startRest"},
     {&DistributeTwistEndRest(), &rigExecRig::PointLandmarksType(),
      kRigExecPortInput, "endRest"},
-    {&DistributeTwistWeights(), &rigExecStd::DoubleArray(), kRigExecPortInput,
+    {&DistributeTwistWeights(), &rigExecStd::RealArray(), kRigExecPortInput,
      "weights"},
-    Authored({&DistributeTwistTurns(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&DistributeTwistTurns(), &rigExecStd::RealType(), kOptional,
               "twistTurns"},
              kTwistTurns),
     {&DistributeTwistJointRests(), &rigExecRig::PointLandmarksList(), kOptional,
@@ -269,7 +275,7 @@ const rigExec::RigExecPortDesc kTwistPorts[] = {
 const rigExec::RigExecPortDesc kArrayBlendPorts[] = {
     {&BlendFrameArraysA(), &rigExecRig::PointFrameArrayType(), kOptional, "a"},
     {&BlendFrameArraysB(), &rigExecRig::PointFrameArrayType(), kOptional, "b"},
-    Authored({&BlendFrameArraysWeight(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&BlendFrameArraysWeight(), &rigExecStd::RealType(), kOptional,
               "weight"},
              kWeight),
     {&BlendFrameArraysJointRests(), &rigExecRig::PointLandmarksList(),

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <set>
 #include "rigExec/internal/frameExtraction.h"
+#include "rigExecMath/realConvert.h"
 #include "pxr/base/tf/staticTokens.h"
 namespace rigExec {
 TF_DEFINE_PRIVATE_TOKENS(_tokens,
@@ -161,7 +162,7 @@ RigExecTranslateSceneConstraint(const RigExecSceneDescriptors &scene,
         return rows.empty() ? SdfPath{} : rows.front();
     };
     auto raw = [&](const TfToken &name, auto fallback, auto *value) {
-        *value = fallback;
+        *value = static_cast<std::decay_t<decltype(*value)>>(fallback);
         const auto property = path.AppendProperty(name);
         if (!source.Attribute(property))
             return true;
@@ -461,7 +462,7 @@ RigExecRefreshConstraintParameters(
     if (!descriptor || !input || !enabled || !defaultWeight)
         return Fail(error, "null constraint parameters destination");
     const auto read = [&](const char *name, auto fallback, auto *value) {
-        *value = fallback;
+        *value = static_cast<std::decay_t<decltype(*value)>>(fallback);
         VtValue boxed;
         if (!readValue(name, &boxed))
             return false;
@@ -483,12 +484,13 @@ RigExecRefreshConstraintParameters(
         record.singleChain.stretch = stretch;
         if (record.singleChain.mode == RigExecSingleChainIkMode::RotatePlane) {
             GfVec3d pole(0, 1, 0);
+            double twistDegrees = 0.0;
             if (!read(SchemaAttrText::inputsPoleVector, GfVec3d(0, 1, 0),
                       &pole) ||
-                !read(SchemaAttrText::inputsTwistDegrees, 0.0,
-                      &record.singleChain.twistDegrees))
+                !read(SchemaAttrText::inputsTwistDegrees, 0.0, &twistDegrees))
                 return false;
             record.singleChain.pole = RigExecToRr(pole);
+            record.singleChain.twistDegrees = RigExecToReal(twistDegrees);
         }
         if (record.singleChain.mode == RigExecSingleChainIkMode::RotatePlane &&
             descriptor->poleModeObject && !descriptor->poleObjects.empty()) {
@@ -503,8 +505,8 @@ RigExecRefreshConstraintParameters(
             GfVec3d pole(0);
             double total = 0;
             for (size_t k = 0; k < input->poleObjects.size(); ++k) {
-                const double weight =
-                    weights.empty() ? 1.0 : double(weights[k]);
+                const double weight = weights.empty() ? RigExecReal(1.0)
+                                                      : RigExecReal(weights[k]);
                 if (!RigExecConstraintFrameUsable(input->poleObjects[k]) ||
                     !std::isfinite(weight) || weight < 0)
                     return Fail(error,
@@ -518,7 +520,8 @@ RigExecRefreshConstraintParameters(
                     "single-chain IK pole weights have no positive total");
             record.singleChain.pole = RigExecToRr(pole / total);
         }
-        record.singleChain.weight = double(*defaultWeight);
+        record.singleChain.weight =
+            rigExec::RigExecToReal(double(*defaultWeight));
         return true;
     }
     if (record.kind == RigExecConstraintKind::IkFkMatch ||
@@ -532,7 +535,7 @@ RigExecRefreshConstraintParameters(
                                descriptor->path.GetString());
     for (size_t k = 0; k < input->sources.size(); ++k)
         input->sources[k].normalizedWeight =
-            weights.empty() ? 1.0 : double(weights[k]);
+            weights.empty() ? RigExecReal(1.0) : RigExecReal(weights[k]);
     auto mask = [&](const char *channel, bool fallback,
                     RigExecConstraintAxisMask *value) {
         const std::string prefix =
@@ -544,24 +547,24 @@ RigExecRefreshConstraintParameters(
     const double weight = double(*defaultWeight);
     switch (record.kind) {
     case RigExecConstraintKind::Position:
-        record.position.weight = weight;
+        record.position.weight = rigExec::RigExecToReal(weight);
         return mask("Translation", true, &record.position.affect) &&
                read(SchemaAttrText::inputsTranslationOffset, GfVec3d(0),
                     &record.position.offset);
     case RigExecConstraintKind::Rotation:
-        record.rotation.weight = weight;
+        record.rotation.weight = rigExec::RigExecToReal(weight);
         record.rotation.rotationOrder = descriptor->order;
         return mask("Rotation", true, &record.rotation.affect) &&
                read(SchemaAttrText::inputsRotationOffset, GfVec3d(0),
                     &record.rotation.offsetDegrees);
     case RigExecConstraintKind::Scale:
-        record.scale.weight = weight;
+        record.scale.weight = rigExec::RigExecToReal(weight);
         record.scale.blendShear = descriptor->blendShear;
         return mask("Scale", true, &record.scale.affect) &&
                read(SchemaAttrText::inputsScaleOffset, GfVec3d(0),
                     &record.scale.offset);
     case RigExecConstraintKind::Parent: {
-        record.parent.weight = weight;
+        record.parent.weight = rigExec::RigExecToReal(weight);
         record.parent.rotationOrder = descriptor->order;
         record.parent.blendShear = descriptor->blendShear;
         if (!mask("Translation", true, &record.parent.translationAxes) ||
@@ -590,7 +593,7 @@ RigExecRefreshConstraintParameters(
     }
     case RigExecConstraintKind::Aim: {
         auto &params = record.aim;
-        params.weight = weight;
+        params.weight = rigExec::RigExecToReal(weight);
         params.rotationOrder = descriptor->order;
         params.preserveInputUp = descriptor->preserveInputUp;
         params.worldUpDirection.reset();

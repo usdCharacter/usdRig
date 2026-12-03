@@ -8,6 +8,7 @@
 #include "rigExecOps/constraint/matrixMoverOps.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/stdTypes.h"
+#include "rigExecMath/realConvert.h"
 
 #include <string>
 #include <string_view>
@@ -184,17 +185,18 @@ RigExecBakedAddConstraintOp(const RigExecBakedProgramImpl &B,
             return Fail(error,
                         c.pathText + ": names an incomplete IK/FK match");
         IkFkMatchPayload match;
-        match.ikValue = c.matchIkValue;
-        match.scaleCalibration = c.matchScaleCalibration;
-        match.upperLengthOffset = c.matchUpperOffset;
-        match.lowerLengthOffset = c.matchLowerOffset;
+        match.ikValue = rigExec::RigExecToReal(c.matchIkValue);
+        match.scaleCalibration =
+            rigExec::RigExecToReal(c.matchScaleCalibration);
+        match.upperLengthOffset = rigExec::RigExecToReal(c.matchUpperOffset);
+        match.lowerLengthOffset = rigExec::RigExecToReal(c.matchLowerOffset);
         match.stretchLimb = c.matchStretchLimb;
         if (c.matchPoleSwitch >= 0) {
             const auto &sw = B.spaceSwitches[size_t(c.matchPoleSwitch)];
             const RigExecSpaceSwitchRecord &record = sw.kernelRecord;
             match.poleSwitch.filters = record.filters;
-            match.poleSwitch.twistAxis = rigExecStd::Vec3d(
-                record.twistAxis[0], record.twistAxis[1], record.twistAxis[2]);
+            match.poleSwitch.twistAxis =
+                RigExecConvertVec3<rigExecStd::Vec3r>(record.twistAxis);
             match.poleSwitch.affectTranslation = record.affectTranslation;
             match.poleSwitch.affectRotation = record.affectRotation;
             match.poleSwitch.affectScale = record.affectScale;

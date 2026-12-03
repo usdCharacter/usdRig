@@ -8,9 +8,9 @@ regeneration, an influence subset, several spheres on one bone, a pin bone's
 sphere, authored falloff samples and the setup transform; the other volume
 shapes from their field formulas: a rotated bone's sphere with half-axis
 scales, a plane (unbounded and bounded) and a curve under an Xform; then the
-checked-in volumeSkin fixtures and the docs example must hold exactly the
-rows the generator writes, and the F8 fixture evaluates its rigid and
-released rows as authored.
+checked-in volumeSkin fixtures and the docs example must hold the rows the
+generator writes (indices exactly, weights to the float weight tolerance),
+and the F8 fixture evaluates its rigid and released rows as authored.
 
 Usage: test_generate_skin_weights.py [<generated schema resources dir>]
 """
@@ -26,6 +26,7 @@ _setup_environment()
 
 from pxr import Gf, Sdf, Usd, UsdGeom, Vt  # noqa: E402
 import rigexec  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 _RESOURCES = None
 for _argument in list(sys.argv[1:]):
@@ -225,6 +226,13 @@ class GenerateSkinWeightsTest(unittest.TestCase):
                              "point %d: %s != %s" % (point, got, want))
             for (_, w), (_, v) in zip(got, want):
                 self.assertAlmostEqual(w, v, places=places, msg="point %d" % point)
+
+    def assert_generated(self, actual, expected, msg=None):
+        self.assertEqual(actual[0], expected[0], msg)
+        self.assertEqual(actual[2], expected[2], msg)
+        self.assertTrue(
+            rigexec_test_tol.CloseWeights(actual[3], expected[3], 0.0),
+            "%s: %s != %s" % (msg, actual[3], expected[3]))
 
     def test_two_nested_bones(self):
         stage = _stage()
@@ -593,12 +601,12 @@ class GenerateSkinWeightsTest(unittest.TestCase):
             stage = _copy(_FIXTURES / (name + ".usda"))
             authored = _rows(stage, mover)
             rigexec.binding.generate_skin_weights(stage, mover)
-            self.assertEqual(_rows(stage, mover), authored, name)
+            self.assert_generated(_rows(stage, mover), authored, name)
         stage = _copy(_EXAMPLE)
         mover = "/Skeleton2dAsset/Rig/Movers/Bind"
         authored = _rows(stage, mover)
         rigexec.binding.generate_skin_weights(stage, mover)
-        self.assertEqual(_rows(stage, mover), authored, "docs example")
+        self.assert_generated(_rows(stage, mover), authored, "docs example")
 
     def test_fixture_spheres_follow_the_rule(self):
         """Every Influence in the fixtures and the docs example is a sphere
@@ -646,7 +654,7 @@ class GenerateSkinWeightsTest(unittest.TestCase):
         flexi = [p for p in range(count) if p not in (0, 1, 2, 3, 10, 11)]
         rigexec.binding.generate_skin_weights(stage, mover, flexi)
         fixture = Usd.Stage.Open(str(_FIXTURES / "arm_3d_regenerated.usda"))
-        self.assertEqual(_rows(stage, mover), _rows(fixture, mover))
+        self.assert_generated(_rows(stage, mover), _rows(fixture, mover))
         _, f4, _, _ = _rows(_copy(_FIXTURES / "arm_3d.usda"), mover)
         _, f8, _, _ = _rows(fixture, mover)
         self.assertEqual(f8[0], [(0, 1.0)])

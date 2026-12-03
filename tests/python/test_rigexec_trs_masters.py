@@ -32,6 +32,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import rigexec_test_tol  # noqa: E402
 from test_rigexec_python import _setup_environment  # noqa: E402
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,15 +58,6 @@ _HEADWIRE = _CTL + "/headwire_top_follow/M_HeadwireTop"
 # than failing on a file that was never meant to have one.
 _BODY = "/Biped/Geom/body_geo.points"
 
-# The carry is a product of composed matrices, so it is exact only to
-# the rounding of that product. The biped's deepest joints are seventeen
-# matrices from the root (hips -> six spine -> chest -> four neck ->
-# skull -> face_upper -> head_tip -> a brow cluster), and under a
-# three-axis master rotation those accumulate 1.8e-06 of pure
-# double-precision drift -- measured, with the carry otherwise exact.
-# 1e-5 on a rig whose joints sit ~150 units from the origin is about
-# 1e-7 relative, which still catches anything real by four orders of
-# magnitude.
 _EPS = 1e-5
 
 
@@ -162,12 +154,12 @@ def _rides(before, after, s, label, eps):
                 v = p[0] * s[k] + p[1] * s[4 + k] + p[2] * s[8 + k] + s[12 + k]
                 if abs(q[k] - v) > worst:
                     worst, culprit = abs(q[k] - v), mesh
-    assert worst < eps, (label, culprit, worst)
+    assert worst <= eps, (label, culprit, worst)
     print("    %-28s %d points ride one map (worst %.2e)"
           % (label, sum(len(v) for v in before.values()), worst))
 
 
-def _carry(rest, moved, joints, label):
+def _carry(rest, moved, joints, label, extent):
     """Assert every joint rides ONE map, and return it.
 
     The map is read off the root joint and then held against all the
@@ -175,16 +167,32 @@ def _carry(rest, moved, joints, label):
     which is precisely what fails here.
     """
     s = _mul(_inv(rest[_ROOT_JOINT]), moved[_ROOT_JOINT])
-    worst, culprit = 0.0, None
+    linear = rigexec_test_tol.Unitless(_EPS) * _scale_of(s)[0]
+    length = rigexec_test_tol.Length(_EPS, extent)
+    worst = [0.0, 0.0]
+    culprit = [None, None]
     for j in joints:
         want = _mul(rest[j], s)
-        err = max(abs(p - q) for p, q in zip(want, moved[j]))
-        if err > worst:
-            worst, culprit = err, j
-    assert worst < _EPS, (label, culprit, worst)
-    print("    %-28s %d joints ride one map (worst %.2e)"
-          % (label, len(joints), worst))
+        for index, (p, q) in enumerate(zip(want, moved[j])):
+            kind = 1 if index >= 12 else 0
+            if abs(p - q) > worst[kind]:
+                worst[kind], culprit[kind] = abs(p - q), j
+    assert worst[0] <= linear, (label, "linear", culprit[0], worst[0], linear)
+    assert worst[1] <= length, (label, "translation", culprit[1], worst[1],
+                                length)
+    print("    %-28s %d joints ride one map (worst %.2e linear, %.2e "
+          "translation)" % (label, len(joints), worst[0], worst[1]))
     return s
+
+
+def _rest_extent(stage):
+    from pxr import Usd, UsdGeom
+    purposes = [UsdGeom.Tokens.default_, UsdGeom.Tokens.render,
+                UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide]
+    bounds = UsdGeom.BBoxCache(Usd.TimeCode.EarliestTime(), purposes)
+    asset = stage.GetPrimAtPath(_RIG).GetParent()
+    extent = bounds.ComputeUntransformedBound(asset).ComputeAlignedRange()
+    return 0.0 if extent.IsEmpty() else extent.GetSize().GetLength()
 
 
 def _scale_of(s):
@@ -213,6 +221,7 @@ def _check_file(path, mode):
 
     rest = _frames()
     joints = sorted(rest)
+    extent = _rest_extent(stage)
     assert len(joints) > 200, len(joints)
     assert _ROOT_JOINT in rest, _ROOT_JOINT
 
@@ -220,7 +229,7 @@ def _check_file(path, mode):
     _set_avar(stage, _MAIN, "tx", 25.0)
     _set_avar(stage, _MAIN, "ty", -10.0)
     _set_avar(stage, _MAIN, "rz", 20.0)
-    s = _carry(rest, _frames(), joints, "Main moved")
+    s = _carry(rest, _frames(), joints, "Main moved", extent)
     scale, spread = _scale_of(s)
     assert abs(scale - 1.0) < _EPS and spread < _EPS, (scale, spread)
     assert math.dist(s[12:15], (0, 0, 0)) > 1.0, s[12:15]
@@ -232,7 +241,7 @@ def _check_file(path, mode):
     _set_avar(stage, _MAIN, "rx", 15.0)
     _set_avar(stage, _MAIN, "ry", -35.0)
     _set_avar(stage, _MAIN, "rz", 20.0)
-    s = _carry(rest, _frames(), joints, "Main turned on 3 axes")
+    s = _carry(rest, _frames(), joints, "Main turned on 3 axes", extent)
     scale, spread = _scale_of(s)
     assert abs(scale - 1.0) < _EPS and spread < _EPS, (scale, spread)
     _zero(stage, _MAIN, ("rx", "ry", "rz"))
@@ -240,7 +249,7 @@ def _check_file(path, mode):
     # 2. A uniform master scale carries it to the same pose, bigger.
     for ax in "xyz":
         _set_avar(stage, _SHOT, "s" + ax, 2.0)
-    s = _carry(rest, _frames(), joints, "Shot scaled x2")
+    s = _carry(rest, _frames(), joints, "Shot scaled x2", extent)
     scale, spread = _scale_of(s)
     assert abs(scale - 2.0) < 1e-9 and spread < 1e-9, (scale, spread)
     _zero(stage, _SHOT, ("sx", "sy", "sz"))
@@ -255,7 +264,7 @@ def _check_file(path, mode):
     _set_avar(stage, _AUX, "tx", 17.0)
     for ax in "xyz":
         _set_avar(stage, _AUX, "s" + ax, 1.5)
-    _carry(posed, _frames(), joints, "Aux moved over a pose")
+    _carry(posed, _frames(), joints, "Aux moved over a pose", extent)
     _zero(stage, _AUX, ("tx", "sx", "sy", "sz"))
 
     # 3b. The SKINNED MESH scales with the masters, not just the joints.
@@ -285,9 +294,8 @@ def _check_file(path, mode):
             two = _points(rig, stage)
             worst = max(max(abs(b - 2.0 * a) for a, b in zip(pa, pb))
                         for pa, pb in zip(one, two))
-            # 1e-4 on a mesh whose points sit ~150 units out.
-            assert worst < 1e-4, ("skinned mesh under master scale",
-                                  label, worst)
+            assert worst <= rigexec_test_tol.Length(1e-4, extent), (
+                "skinned mesh under master scale", label, worst)
             print("    %-28s %d points scale exactly (worst %.2e)"
                   % ("skin follows: " + label, len(one), worst))
             for ax in "xyz":
@@ -329,13 +337,10 @@ def _check_file(path, mode):
                 for name, value in avars:
                     _set_avar(stage, _MAIN, name, value)
                 s = _carry(before_j, _frames(), joints,
-                           "Main %s over a face pose" % label)
-                # 2e-4 on points ~150 units out. The composed carry is a
-                # product of matrices and the three-axis case accumulates
-                # 4.8e-05 of pure double-precision drift, measured with it
-                # otherwise exact.
-                _rides(before_pts, _all_points(rig),
-                       s, "skin follows: " + label, 2e-4)
+                           "Main %s over a face pose" % label, extent)
+                _rides(before_pts, _all_points(rig), s,
+                       "skin follows: " + label,
+                       rigexec_test_tol.Length(2e-4, extent))
                 _zero(stage, _MAIN, [n for n, _ in avars])
         _zero(stage, _HEADWIRE, ("tx",))
         _set_avar(stage, _HEAD, "rz", 0.0)

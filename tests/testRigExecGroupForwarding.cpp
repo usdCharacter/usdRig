@@ -685,12 +685,11 @@ TestAGatedChainForwards()
     const Revision &mover = chain.revisions[size_t(gated)];
     // Its walks run the radial arm at a moved transform.
     const Memo *walk = WalkOf(B, B.chainRevisionBegin[size_t(c)] + gated, 0);
-    const GfMatrix4d identity(1.0);
+    const rigExec::RrMat4r identity(1.0);
     CHECK(WalksSparse(B, mover) && walk &&
-          walk->params.size() == 1 + sizeof(GfMatrix4d) &&
-          walk->params[0] == 1 &&
+          walk->params.size() == 1 + sizeof(identity) && walk->params[0] == 1 &&
           std::memcmp(walk->params.data() + 1, identity.data(),
-                      sizeof(GfMatrix4d)) != 0);
+                      sizeof(identity)) != 0);
     // Gated to the three groups holding its support: 50, 100 and 50 entries.
     for (size_t g = 0; g < mover.groupWritten.size(); ++g) {
         CHECK(bool(mover.groupWritten[g]) == (g < 3));

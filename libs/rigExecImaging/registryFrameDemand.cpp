@@ -173,11 +173,11 @@ RigExecImagingRegistry::ServiceFrameDemand(size_t maxFrames, bool allowFallback)
             const double db = std::abs(b - playhead);
             return da != db ? da < db : a > b;
         });
-        std::set<int64_t> seen;
+        std::set<RigExecTicks> seen;
         bool fallbackUsed = false;
-        std::map<int64_t, int> ages;
+        std::map<RigExecTicks, int> ages;
         for (const double time : wanted) {
-            const int64_t key = RigExecFrameTable::Key(time);
+            const RigExecTicks key = RigExecFrameTable::Key(time);
             if (!std::isfinite(time) || !seen.insert(key).second ||
                 _frameTable->Contains(time)) {
                 continue;

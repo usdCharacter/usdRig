@@ -12,6 +12,7 @@
 #include "rigExecMath/conditionalTableKernel.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/mlpKernel.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecSchema/schemaNames.h"
 
@@ -1148,7 +1149,9 @@ private:
                 const bool matrix = written->kind == 3 || written->read;
                 const char *name = !matrix              ? "PointFrame"
                                    : written->kind == 1 ? "Bool"
-                                                        : "Mat4d";
+                                   : std::is_same_v<RigExecReal, float>
+                                       ? "Mat4f"
+                                       : "Mat4d";
                 const char *space = matrix ? "std" : "rig";
                 if (written->type >= types.size() || !types[written->type] ||
                     types[written->type]->name != name ||
@@ -7042,9 +7045,9 @@ private:
             !c.sources.empty())
             return _Bad(row + ": harmonics field counts");
         RigExecHarmonicsSettings settings;
-        settings.waves = c.harmonicsConstants[0];
-        settings.waveLength = c.harmonicsConstants[1];
-        settings.frequency = c.harmonicsConstants[2];
+        settings.waves = RigExecToReal(c.harmonicsConstants[0]);
+        settings.waveLength = RigExecToReal(c.harmonicsConstants[1]);
+        settings.frequency = RigExecToReal(c.harmonicsConstants[2]);
         settings.ignoreFirstFrame = c.harmonicsIgnoreFirstFrame;
         if (!RigExecHarmonicsSettingsValid(settings))
             return _Bad(row + ": harmonics window is invalid");

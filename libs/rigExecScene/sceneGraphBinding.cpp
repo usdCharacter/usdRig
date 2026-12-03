@@ -23,17 +23,18 @@ RigExecReadSceneGraphValue(const RigExecTypedValueStore &store,
             else if constexpr (std::is_same_v<T, VtValue>) {
                 *output = value;
                 return !value.IsEmpty();
-            } else if constexpr (std::is_same_v<T, RigExecPointFrame>) {
+            } else if constexpr (std::is_same_v<T, RrPointFrame>) {
                 if (frameAsMatrix) {
                     if (!value.IsValid() || value.IsDegenerate())
                         return false;
-                    GfMatrix4d matrix(1.0);
-                    if (!RigExecPointsToMatrix(RigExecIdentityLandmarks(),
-                                               value, &matrix))
+                    RrMat4r matrix(1);
+                    if (!RigExecPointsToMatrix(
+                            RigExecIdentityLandmarksT<RrVec3r>(), value.points,
+                            &matrix))
                         return false;
-                    *output = VtValue(matrix);
+                    *output = VtValue(RigExecToGf(matrix));
                 } else
-                    *output = VtValue(value);
+                    *output = VtValue(RigExecToGf(value));
                 return true;
             } else {
                 *output = VtValue(value);

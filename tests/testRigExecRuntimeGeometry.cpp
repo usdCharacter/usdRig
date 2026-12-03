@@ -3378,8 +3378,9 @@ _ArraySetsMatch(const char *name, const std::string &leg,
     bool same = true;
     {
         RigExecRigPose pose;
-        if (!RigExecTestArrayReference(stage, rigPath, sets,
-                                       reader->GetBakeTime(), &pose, &error)) {
+        if (!RigExecTestArrayReference(
+                stage, rigPath, sets,
+                RigExecTicksToTimeCode(reader->GetBakeTime()), &pose, &error)) {
             std::printf("FAILED: %s, %s: %s\n", name, leg.c_str(),
                         error.c_str());
             ++failures;
@@ -4780,7 +4781,7 @@ _SameRun(const std::string &what, const RigExecRuntimeReader &want,
     for (size_t k = 0; same && k < wantJoints.size(); ++k) {
         same = wantJoints[k].path == gotJoints[k].path &&
                std::memcmp(&wantJoints[k].matrix, &gotJoints[k].matrix,
-                           sizeof(RrMat4d)) == 0;
+                           sizeof(wantJoints[k].matrix)) == 0;
     }
     if (!same) {
         std::printf("%s: joint matrices differ\n", what.c_str());

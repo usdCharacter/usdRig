@@ -19,6 +19,8 @@ rigexec_test_env.SetupPluginTest()
 
 from pxr import Plug, Sdf, Usd  # noqa: E402
 
+import rigexec_test_tol  # noqa: E402
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _EXAMPLE = os.path.normpath(os.path.join(
     _HERE, "..", "..", "examples", "components", "spider_leg_ik.usd"))
@@ -50,6 +52,14 @@ def _Origins(stage):
             for j in _JOINTS]
 
 
+def _Extent(origins):
+    return max(sum(v * v for v in origin) ** 0.5 for origin in origins)
+
+
+def _Near(value, reference, extent):
+    return abs(value - reference) <= rigexec_test_tol.Length(1e-9, extent)
+
+
 def _OpenDisconnected():
     """The spider leg with the solver deactivated, so rests drive directly."""
     stage = Usd.Stage.Open(_EXAMPLE)
@@ -70,13 +80,14 @@ def TestParentRestCarriesDescendants():
     stage = _OpenDisconnected()
     _Bump(stage, _JOINTS[0], "rest:tx", 3.0)
     moved = _Origins(stage)
+    extent = _Extent(base + moved)
     for index, joint in enumerate(_JOINTS):
         delta = moved[index][0] - base[index][0]
-        _Check(abs(delta - 3.0) < 1e-9,
+        _Check(_Near(delta, 3.0, extent),
                "%s moved by %.6f in x, expected 3.0: a parent's rest edit "
                "must carry every descendant" % (joint, delta))
         for axis in (1, 2):
-            _Check(abs(moved[index][axis] - base[index][axis]) < 1e-9,
+            _Check(_Near(moved[index][axis], base[index][axis], extent),
                    "%s moved off the x axis" % joint)
 
 
@@ -88,10 +99,11 @@ def TestRestMatchesAvarPropagation():
     avarStage = _OpenDisconnected()
     _Bump(avarStage, _JOINTS[0], "avars:tx", 3.0)
     avarOrigins = _Origins(avarStage)
+    extent = _Extent(restOrigins + avarOrigins)
     for index, joint in enumerate(_JOINTS):
         for axis in range(3):
-            _Check(abs(restOrigins[index][axis]
-                       - avarOrigins[index][axis]) < 1e-9,
+            _Check(_Near(restOrigins[index][axis], avarOrigins[index][axis],
+                         extent),
                    "%s: rest:tx and avars:tx disagree on axis %d "
                    "(%.6f vs %.6f)" % (joint, axis,
                                        restOrigins[index][axis],
@@ -101,7 +113,9 @@ def TestRestMatchesAvarPropagation():
 def TestTopLevelProviderUnchanged():
     """A provider with no RigExec ancestor keeps its absolute rest frame."""
     stage = _OpenDisconnected()
-    origin = _Origins(stage)[0]
+    origins = _Origins(stage)
+    origin = origins[0]
+    extent = _Extent(origins)
     # Read from the asset rather than written down here. The property being
     # asserted is that a top-level provider's evaluated frame IS its authored
     # rest -- there is no parent to be relative to -- and a literal copy of the
@@ -111,7 +125,7 @@ def TestTopLevelProviderUnchanged():
     _Check(authored is not None,
            "%s authors no rest:ty; this test needs one to compare against"
            % _JOINTS[0])
-    _Check(abs(origin[1] - authored) < 1e-9,
+    _Check(_Near(origin[1], authored, extent),
            "Shoulder is at y=%.9f, not its authored height %.9f; the "
            "top-level rest frame changed meaning, which it must not"
            % (origin[1], authored))
@@ -120,7 +134,7 @@ def TestTopLevelProviderUnchanged():
     # had crept in somewhere above it.
     for axis, name in ((0, "rest:tx"), (2, "rest:tz")):
         want = shoulder.GetAttribute(name).Get() or 0.0
-        _Check(abs(origin[axis] - want) < 1e-9,
+        _Check(_Near(origin[axis], want, extent),
                "Shoulder %s is %.9f, authored %.9f" % (name, origin[axis],
                                                        want))
 

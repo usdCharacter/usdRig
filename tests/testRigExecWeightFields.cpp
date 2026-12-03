@@ -482,6 +482,14 @@ _SameBitsf(float a, float b)
     return std::memcmp(&a, &b, sizeof(float)) == 0;
 }
 
+static GfVec3f
+_RealToLocal(const RrMat4r &worldToLocal, const GfVec3f &p)
+{
+    const RrVec3f local = RigExecWeightToLocal<RrVec3f, RrVec3r>(
+        worldToLocal, RrVec3f(p[0], p[1], p[2]));
+    return GfVec3f(local[0], local[1], local[2]);
+}
+
 // Segment distance transcribed from the kernel's documented behavior
 // (clamped projection, degenerate segment is its endpoint), validated
 // by the pins in TestCurveWeightFieldBvh, as the brute-force oracle.
@@ -516,13 +524,13 @@ TestCurveWeightFieldBvh()
             std::fill(w.begin(), w.end(), 0.0f);
             return w;
         }
+        const RrMat4r real = RigExecToRr(xform);
         std::vector<GfVec3f> localCurve(curve.size());
         for (size_t k = 0; k < curve.size(); ++k) {
-            localCurve[k] = GfVec3f(xform.TransformAffine(GfVec3d(curve[k])));
+            localCurve[k] = _RealToLocal(real, curve[k]);
         }
         for (size_t i = 0; i < points.size(); ++i) {
-            const GfVec3f local =
-                GfVec3f(xform.TransformAffine(GfVec3d(points[i])));
+            const GfVec3f local = _RealToLocal(real, points[i]);
             float best;
             if (localCurve.size() == 1) {
                 best = (local - localCurve[0]).GetLength();

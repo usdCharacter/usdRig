@@ -15,8 +15,7 @@ function(rigexec_add_fixture_checks name directory fixture rig)
     set(_bake "${name}Bake_${fixture}")
     rigexec_add_test(NAME ${_bake} COMMAND rigExecBakeTool
         "${_source}" --rig "${rig}" --time 1 -o "${_program}")
-    set_tests_properties(${_bake} PROPERTIES FIXTURES_SETUP ${_bake}
-        ENVIRONMENT "RIGEXEC_ENABLE_SIMD=0")
+    set_tests_properties(${_bake} PROPERTIES FIXTURES_SETUP ${_bake})
 
     foreach(_simd 0 1)
         set(_capture "${name}Reference_${fixture}_simd${_simd}")
@@ -45,7 +44,7 @@ function(rigexec_add_fixture_checks name directory fixture rig)
                 --golden-program "${_program}"
                 --golden-check "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/${directory}/${fixture}.golden")
             set_tests_properties(${_test} PROPERTIES FIXTURES_REQUIRED ${_bake}
-                LABELS "golden" ENVIRONMENT "RIGEXEC_ENABLE_SIMD=0")
+                LABELS "golden")
         endforeach()
     endif()
 endfunction()

@@ -39,7 +39,7 @@ namespace {
 using rigExec::RigExecOpBatch;
 using rigExec::RigExecOpIo;
 using rigExecRig::PointFrame;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
 using Frames = RigExecArray<PointFrame>;
 using Flags = RigExecArray<uint8_t>;
@@ -87,7 +87,7 @@ ElementFrame(const rigExecRig::PointFrameArray &source, size_t index)
         out.flags = kPointFrameDegenerate;
         return out;
     }
-    const Mat4d m = rigExec::RigExecElementOutSpaceT<Mat4d, rigExecStd::Vec4d>(
+    const Mat4r m = rigExec::RigExecElementOutSpaceT<Mat4r, rigExecStd::Vec4r>(
         f.points, index < source.rests.Size() ? &source.rests[index] : nullptr);
     out.flags = rigExec::RigExecMatrixLandmarksT(m, &out.points)
                     ? kPointFrameValid
@@ -267,7 +267,7 @@ PoseCommitOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     std::vector<uint8_t> outcome(pairs, uint8_t(Outcome::Skipped));
     std::vector<PointFrame> staged(pairs);
     if (any) {
-        std::vector<Mat4d> deltas(slots, PoseMath::Identity4());
+        std::vector<Mat4r> deltas(slots, PoseMath::Identity4());
         std::vector<char> deltaOk(slots, 0);
         for (size_t pos = 0; pos < slots; ++pos)
             if (present[pos])

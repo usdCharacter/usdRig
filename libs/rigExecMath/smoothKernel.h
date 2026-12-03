@@ -8,6 +8,7 @@
 #define RIGEXEC_MATH_SMOOTH_KERNEL_H
 
 #include "meshConnectivity.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -45,14 +46,15 @@ template <class V> struct RigExecGroupPoints {
 template <class Point, class Read>
 bool
 RigExecApplyLaplacianSmoothKernel(const RigExecMeshAdjacency &adjacency,
-                                  double strength, size_t count, Read read,
+                                  RigExecReal strength, size_t count, Read read,
                                   size_t begin, size_t end, Point *out,
                                   bool copyUntouched)
 {
     if (begin > end || end > count) {
         return false;
     }
-    const double s = std::min(std::max(strength, 0.0), 1.0);
+    const RigExecReal s =
+        std::min(std::max(strength, RigExecReal(0.0)), RigExecReal(1.0));
     const bool passThrough = s <= 0.0 || !adjacency.Covers(count);
     for (size_t i = begin; i < end; ++i) {
         const Point *self = read(i);
@@ -84,7 +86,7 @@ RigExecApplyLaplacianSmoothKernel(const RigExecMeshAdjacency &adjacency,
 template <class Point>
 bool
 RigExecApplyLaplacianSmoothGroup(const RigExecMeshAdjacency &adjacency,
-                                 double strength, size_t count,
+                                 RigExecReal strength, size_t count,
                                  const RigExecGroupPoints<Point> &groups,
                                  size_t begin, size_t end, Point *out)
 {
@@ -99,7 +101,7 @@ template <class Point>
 void
 RigExecApplyLaplacianSmoothWithAdjacencyKernel(
     std::vector<Point> *points, const RigExecMeshAdjacency &adjacency,
-    double strength, const Point *source, size_t sourceCount,
+    RigExecReal strength, const Point *source, size_t sourceCount,
     std::vector<Point> *scratch = nullptr)
 {
     const size_t count = points->size();
@@ -127,7 +129,7 @@ void
 RigExecApplyLaplacianSmoothMeshKernel(std::vector<Point> *points,
                                       const int *counts, size_t countsSize,
                                       const int *indices, size_t indicesSize,
-                                      double strength,
+                                      RigExecReal strength,
                                       const Point *source = nullptr,
                                       size_t sourceCount = 0)
 {

@@ -4,6 +4,7 @@
 
 #include "rigExec/api/frameReader.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/usdTicks.h"
 
 #include <algorithm>
 #include <memory>
@@ -78,13 +79,13 @@ private:
 
 public:
     explicit RigExecPoseFrameReader(const RigExecRigPose &pose)
-        : _tables(pose), _pose(&pose), _served(&pose.served), _time(pose.time)
+        : _tables(pose), _pose(&pose), _served(&pose.served), _time(pose.ticks)
     {
     }
 
     explicit RigExecPoseFrameReader(std::shared_ptr<const RigExecRigPose> pose)
         : _owned(std::move(pose)), _tables(*_owned), _pose(_owned.get()),
-          _served(&_owned->served), _time(_owned->time)
+          _served(&_owned->served), _time(_owned->ticks)
     {
     }
 
@@ -92,7 +93,7 @@ public:
                            RigExecServedFrames served)
         : _owned(std::move(pose)), _tables(*_owned), _pose(_owned.get()),
           _ownServed(std::move(served)), _served(&_ownServed),
-          _time(_owned->time)
+          _time(_owned->ticks)
     {
     }
 
@@ -100,12 +101,13 @@ public:
                            std::shared_ptr<const RigExecFrameDomains> frames)
         : _owned(std::move(pose)), _ownedFrames(std::move(frames)),
           _tables(*_owned), _domains(_ownedFrames.get()), _pose(_owned.get()),
-          _time(_owned->time)
+          _time(_owned->ticks)
     {
     }
 
-    RigExecPoseFrameReader(const RigExecFrameDomains &domains, UsdTimeCode time)
-        : _tables(domains), _domains(&domains), _time(time)
+    RigExecPoseFrameReader(const RigExecFrameDomains &domains,
+                           RigExecTicks ticks)
+        : _tables(domains), _domains(&domains), _time(ticks)
     {
     }
 
@@ -129,7 +131,7 @@ public:
     {
         return _pose && _pose->valid;
     }
-    UsdTimeCode GetTime() const override
+    RigExecTicks GetTicks() const override
     {
         return _time;
     }
@@ -311,7 +313,7 @@ private:
     const RigExecRigPose *_pose = nullptr;
     RigExecServedFrames _ownServed;
     const RigExecServedFrames *_served = nullptr;
-    UsdTimeCode _time;
+    RigExecTicks _time;
 };
 
 inline RigExecSharedFrame

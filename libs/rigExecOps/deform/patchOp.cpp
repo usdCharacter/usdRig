@@ -1,6 +1,7 @@
 #include "rigExecOps/deform/patchOp.h"
 
 #include "rigExecMath/patchKernel.h"
+#include "rigExecMath/real.h"
 #include "rigExecOps/authoring.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
@@ -38,7 +39,7 @@ using namespace opIo;
 using namespace fieldIo;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec3f;
-using Doubles = RigExecArray<double>;
+using Doubles = RigExecArray<rigExec::RigExecReal>;
 using Ints = RigExecArray<int>;
 
 enum PatchField : uint32_t {
@@ -94,7 +95,7 @@ PatchOne(const rigExec::RigExecOpIo &io, const PatchPayload &p,
 
     std::vector<Vec3f> uv = ToVector(*In<Points>(io, PatchUvPoints()));
     const size_t shapes = size_t(p.shapes);
-    std::vector<double> weights;
+    std::vector<rigExec::RigExecReal> weights;
     if (const Doubles *dials = In<Doubles>(io, PatchUvWeights()))
         weights.assign(dials->Data(), dials->Data() + dials->Size());
     else if (const Envelope *authored =
@@ -309,10 +310,10 @@ const rigExec::RigExecPortDesc kPorts[] = {
     Authored({&PatchControlPoints(), &rigExecStd::Vec3fArray(),
               kRigExecPortInput, "controlPoints"},
              kPatchProperty),
-    {&PatchPointWeights(), &rigExecStd::DoubleArray(), kRigExecPortInput,
+    {&PatchPointWeights(), &rigExecStd::RealArray(), kRigExecPortInput,
      "pointWeights"},
-    {&PatchUKnots(), &rigExecStd::DoubleArray(), kRigExecPortInput, "uKnots"},
-    {&PatchVKnots(), &rigExecStd::DoubleArray(), kRigExecPortInput, "vKnots"},
+    {&PatchUKnots(), &rigExecStd::RealArray(), kRigExecPortInput, "uKnots"},
+    {&PatchVKnots(), &rigExecStd::RealArray(), kRigExecPortInput, "vKnots"},
     Authored({&PatchUvPoints(), &rigExecStd::Vec3fArray(), kRigExecPortInput,
               "uvPoints"},
              kUvPoints),
@@ -324,7 +325,7 @@ const rigExec::RigExecPortDesc kPorts[] = {
         kUvShapes),
     {&PatchUvShapes(), &rigExecStd::Vec3fArray(),
      kRigExecPortInput | kRigExecPortOptional, "uvShapePoints"},
-    {&PatchUvWeights(), &rigExecStd::DoubleArray(),
+    {&PatchUvWeights(), &rigExecStd::RealArray(),
      kRigExecPortInput | kRigExecPortOptional, "uvWeightSources"},
     Authored({&PatchAuthoredUvWeights(), &rigExecStd::FloatArray(),
               kRigExecPortInput | kRigExecPortOptional, "uvWeights"},

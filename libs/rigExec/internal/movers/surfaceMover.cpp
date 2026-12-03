@@ -7,6 +7,7 @@
 #include "rigExec/internal/moverPacket.h"
 
 #include "rigExecMath/geometryKernels.h"
+#include "rigExecMath/realMath.h"
 
 #include "pxr/usd/usd/attribute.h"
 
@@ -208,7 +209,7 @@ _OracleSurfaceMover(const rigExec::RigExecMoverOracleContext &ctx)
             {counts.begin(), counts.end()}, {indices.begin(), indices.end()},
             1.0);
     } else if (!rigExec::RigExecApplySurfaceSnapKernel<rigExec::RrVec3f,
-                                                       rigExec::RrVec3d>(
+                                                       rigExec::RrVec3r>(
                    &scratch, rigExec::RigExecRrPoints(surfacePoints),
                    std::vector<int>(counts.begin(), counts.end()),
                    std::vector<int>(indices.begin(), indices.end()),

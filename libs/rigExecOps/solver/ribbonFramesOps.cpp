@@ -31,8 +31,8 @@ using rigExecRig::PointFrame;
 using rigExecRig::PointFrameArray;
 using rigExecRig::PointLandmarks;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -60,7 +60,7 @@ SampleRibbonFramesOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const size_t n = size_t(p.sampleCount);
     out.frames.Resize(n);
     out.rests.Resize(n);
-    if (!rigExec::RigExecSampleRibbonFramesKernel<Vec3f, Vec3d>(
+    if (!rigExec::RigExecSampleRibbonFramesKernel<Vec3f, Vec3r>(
             posed.Data(), posed.Size(), rest.Data(), rest.Size(), p.sampleCount,
             &scratch.posed, &scratch.rest, out.frames.Data(),
             out.rests.Data())) {

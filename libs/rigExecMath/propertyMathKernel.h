@@ -11,6 +11,7 @@
 
 #include "rigExecMath/envelope.h"
 #include "rigExecMath/pathCurveKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cmath>
@@ -136,17 +137,18 @@ RigExecEvaluateHermiteKeysKernel(const Key *keys, const Key *tangents,
     }
     const Key &a = keys[hi - 1];
     const Key &b = keys[hi];
-    const double h = double(b[0]) - double(a[0]);
+    const RigExecReal h = RigExecReal(b[0]) - RigExecReal(a[0]);
     if (h <= 0.0) {
         return a[1];
     }
-    const double t = (double(x) - double(a[0])) / h;
-    const double t2 = t * t;
-    const double t3 = t2 * t;
-    const double h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
-    const double h10 = t3 - 2.0 * t2 + t;
-    const double h01 = -2.0 * t3 + 3.0 * t2;
-    const double h11 = t3 - t2;
+    const RigExecReal t = (RigExecReal(x) - RigExecReal(a[0])) / h;
+    const RigExecReal t2 = t * t;
+    const RigExecReal t3 = t2 * t;
+    const RigExecReal h00 =
+        RigExecReal(2.0) * t3 - RigExecReal(3.0) * t2 + RigExecReal(1.0);
+    const RigExecReal h10 = t3 - RigExecReal(2.0) * t2 + t;
+    const RigExecReal h01 = -RigExecReal(2.0) * t3 + RigExecReal(3.0) * t2;
+    const RigExecReal h11 = t3 - t2;
     return float(h00 * a[1] + h10 * h * tangents[hi - 1][1] + h01 * b[1] +
                  h11 * h * tangents[hi][0]);
 }
@@ -317,7 +319,7 @@ RigExecApplyMatrixMathKernel(const M4 &base, RigExecPropertyOp op,
     for (size_t r = 0; r < 4; ++r) {
         for (size_t c = 0; c < 4; ++c) {
             (*result)[r][c] = RigExecBlendEnvelope(base[r][c], operated[r][c],
-                                                   double(weight));
+                                                   RigExecReal(weight));
         }
     }
     return true;

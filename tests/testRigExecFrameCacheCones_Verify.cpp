@@ -17,6 +17,7 @@
 // mutation control on each rig proves a match means something.
 
 #include "rigExec/api/frameCache.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/poseFrameReader.h"
@@ -67,7 +68,7 @@ MakePose(double tag)
 {
     rigExecTest::HandPose pose;
     pose.valid = true;
-    pose.time = UsdTimeCode(1.0);
+    pose.ticks = RigExecTicksOf(UsdTimeCode(1.0));
     for (int i = 0; i < 3; ++i) {
         RigExecPointFrame frame;
         frame.points[0] = GfVec3d(tag, double(i), 0.0);
@@ -97,7 +98,7 @@ ShadowKeyFor(RigExecRigEvaluator &evaluator, UsdTimeCode time,
         key->compiledRigSignature =
             RigExecFrameCacheCompiledRigSignature(evaluator);
         key->controlDigest = RigExecRefusalControlDigest(
-            time, evaluator.GetStageEditSerial(), overrides);
+            RigExecTicksOf(time), evaluator.GetStageEditSerial(), overrides);
         return true;
     }
     if (!RigExecControlStateDigestible(*inputs, overrides)) {
@@ -252,7 +253,8 @@ CheckShadowOnLiveRig(const char *what, RigExecRigEvaluator *evaluator,
         RigExecFrameInputs inputs;
         RigExecFrameCacheKey key;
         CHECK(ShadowKeyFor(*evaluator, time, noOverrides, &inputs, &key));
-        CHECK(cache.Publish(key, time, RigExecShareFrame(settled)));
+        CHECK(cache.Publish(key, RigExecTicksOf(time),
+                            RigExecShareFrame(settled)));
         RigExecSharedFrame hit;
         CHECK(cache.Lookup(key, &hit));
         const RigExecShadowVerdict verdict = RigExecVerifyHitWithLive(
@@ -363,7 +365,7 @@ TestVerifyIgnoresTime()
 {
     const rigExecTest::HandPose cached = MakePose(1.0);
     rigExecTest::HandPose live = cached;
-    live.time = UsdTimeCode(9.0);
+    live.ticks = RigExecTicksOf(UsdTimeCode(9.0));
     const RigExecShadowVerdict verdict =
         RigExecVerifyHitWithLive(rigExecTest::ShareHandPose(cached), [&live]() {
             return rigExecTest::ShareHandPose(live);
@@ -403,7 +405,7 @@ TestVerifySparseHit()
     const rigExecTest::HandPose cached = MakePose(1.0);
     RigExecFrameCache cache;
     const RigExecFrameCacheKey key{7, 11};
-    CHECK(cache.Publish(key, UsdTimeCode(1.0),
+    CHECK(cache.Publish(key, RigExecTicksOfTimeCodes(1),
                         rigExecTest::ShareHandPose(cached)));
 
     RigExecSharedFrame hit;
