@@ -109,6 +109,20 @@ What rigExec:touch:faces indexes. Only `face` today;
 the token is here so a point or edge set does not need a second
 attribute when one is wanted.
 
+#### `rigExec:touch:color`
+
+*Type:* `uniform color3f`. *Default:* `(1, 0.6, 0)`.
+
+The region's own colour, which edit mode draws every
+region in at once.
+
+#### `rigExec:touch:hilight`
+
+*Type:* `uniform int`. *Default:* `0`.
+
+Index into the parent's rigExec:touch:palette: the
+colour this region is drawn in while hovered.
+
 #### `rigExec:touch:control`
 
 *Relationship.*
@@ -129,15 +143,28 @@ The UsdGeomMesh whose faces these regions index.
 
 *Type:* `uniform color3f[]`. *Default:* `[]`.
 
-One ramp shared by every region, indexed by the
-region's own order. On the scope rather than per region: the
-overlay needs the whole ramp in a single read.
+One ramp shared by every region, indexed by each
+region's rigExec:touch:hilight. On the scope rather than per
+region: the overlay needs the whole ramp in a single read.
 
 #### `rigExec:touch:alpha`
 
 *Type:* `uniform float`. *Default:* `1`.
 
 Opacity the overlay draws the regions at.
+
+#### `rigExec:touch:leadColor`
+
+*Type:* `uniform color3f`. *Default:* `(0.054, 0.42, 0.187)`.
+
+Colour of the lead selected region, the one whose
+control was picked last.
+
+#### `rigExec:touch:selectedColor`
+
+*Type:* `uniform color3f`. *Default:* `(0.277, 0.277, 0.277)`.
+
+Colour of the other selected regions.
 
 #### `rigExec:touch:layerName`
 

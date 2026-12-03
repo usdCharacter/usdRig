@@ -3985,12 +3985,19 @@ class RigExecTouchRegions "RigExecTouchRegions" (
         doc = "The UsdGeomMesh whose faces these regions index."
     )
     uniform color3f[] rigExec:touch:palette = [] (
-        doc = """One ramp shared by every region, indexed by the
-        region's own order. On the scope rather than per region: the
-        overlay needs the whole ramp in a single read."""
+        doc = """One ramp shared by every region, indexed by each
+        region's rigExec:touch:hilight. On the scope rather than per
+        region: the overlay needs the whole ramp in a single read."""
     )
     uniform float rigExec:touch:alpha = 1 (
         doc = "Opacity the overlay draws the regions at."
+    )
+    uniform color3f rigExec:touch:leadColor = (0.054, 0.42, 0.187) (
+        doc = """Colour of the lead selected region, the one whose
+        control was picked last."""
+    )
+    uniform color3f rigExec:touch:selectedColor = (0.277, 0.277, 0.277) (
+        doc = "Colour of the other selected regions."
     )
     uniform token rigExec:touch:layerName = "" (
         doc = """This scope's name as a LAYER, for the editor's switch.
@@ -4063,6 +4070,14 @@ class RigExecTouchRegion "RigExecTouchRegion" (
         doc = """What rigExec:touch:faces indexes. Only `face` today;
         the token is here so a point or edge set does not need a second
         attribute when one is wanted."""
+    )
+    uniform color3f rigExec:touch:color = (1, 0.6, 0) (
+        doc = """The region's own colour, which edit mode draws every
+        region in at once."""
+    )
+    uniform int rigExec:touch:hilight = 0 (
+        doc = """Index into the parent's rigExec:touch:palette: the
+        colour this region is drawn in while hovered."""
     )
     rel rigExec:touch:control (
         doc = """The control a click in this region selects. Unauthored,
