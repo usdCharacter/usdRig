@@ -892,7 +892,8 @@ ProbeIkFkMatch(const B &b, int walk)
         usable = MatchMatrix(b.restFrames[size_t(slot)], &in.rests[i]);
     }
     const auto *ranStatus = static_cast<const uint32_t *>(nullptr);
-    const rigExecStd::RigExecArray<RigExecReal> *ranValues[2] = {nullptr, nullptr};
+    const rigExecStd::RigExecArray<RigExecReal> *ranValues[2] = {nullptr,
+                                                                 nullptr};
     if (b.opProgram && b.opState && b.opState->run)
         for (const eval::OpMatchOutput &match : b.opProgram->matchOutputs.ikFk)
             if (match.object == uint32_t(walk)) {
@@ -900,7 +901,8 @@ ProbeIkFkMatch(const B &b, int walk)
                 ranStatus = eval::MatchOutputValue<uint32_t>(run, match.status);
                 for (size_t k = 0; k < 2; ++k)
                     ranValues[k] = eval::MatchOutputValue<
-                        rigExecStd::RigExecArray<RigExecReal>>(run, match.values[k]);
+                        rigExecStd::RigExecArray<RigExecReal>>(run,
+                                                               match.values[k]);
             }
     const bool ranMatched =
         ranStatus && (*ranStatus & eval::kOpIkFkMatchMatched) != 0;

@@ -1073,7 +1073,8 @@ TestCaptureIndexCompiledRigInvalidation()
         rigExecTest::ShareHandPose(MakePose(3.0, 2));
     CHECK(cache.Publish({compiledRig, 1}, RigExecTicksOfTimeCodes(1), pose));
     CHECK(cache.Publish({compiledRig, 2}, RigExecTicksOfTimeCodes(2), pose));
-    CHECK(cache.Publish({compiledRig + 1, 1}, RigExecTicksOfTimeCodes(1), pose));
+    CHECK(
+        cache.Publish({compiledRig + 1, 1}, RigExecTicksOfTimeCodes(1), pose));
     RigExecBakedClusterSet selected;
     selected.Resize(6);
     selected.Set(1);

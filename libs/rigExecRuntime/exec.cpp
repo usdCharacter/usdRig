@@ -1080,8 +1080,9 @@ RigExecRuntimeReader::GetSpaceMatches() const
             (size_t(slot) < scratch.posedAuthored.size() &&
              scratch.posedAuthored[size_t(slot)]))
             continue;
-        out.push_back({_program->TextOrEmpty(meta.paths[size_t(slot)]),
-                       std::vector<RigExecReal>(values->begin(), values->end())});
+        out.push_back(
+            {_program->TextOrEmpty(meta.paths[size_t(slot)]),
+             std::vector<RigExecReal>(values->begin(), values->end())});
     }
     _SortByPath(&out);
     return out;
