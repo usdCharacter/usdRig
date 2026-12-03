@@ -7,19 +7,33 @@
 #include <cstddef>
 #include <cstdint>
 
-// The step-kind enum comes from the generated wire schema, whose Pack/UnPack
-// helpers format.h declares before including it.
-#include "rigExecBinary/format.h"
-
 namespace rigExec {
+namespace fb {
+// The generated wire schema (rigExecBinary/generated/rigexec_generated.h)
+// defines this enum. It is declared here without its enumerators so the
+// header-only step contract, which every op kernel includes, does not parse
+// that 1.3 MB header; kinds.cpp pins the ordinals below against the
+// definition.
+enum class StepKind : uint8_t;
+} // namespace fb
+
+/// The same alias format.h declares.
+using RigExecWireStepKind = fb::StepKind;
+
 namespace eval {
 
 /// The wire ordinal of a step; the same spelling the baked enum uses.
 using StepKind = RigExecWireStepKind;
 
+/// The schema's ordinals, for code that has not included the wire schema.
+constexpr StepKind StepKindOpNode = static_cast<StepKind>(0);
+constexpr StepKind StepKindOpChainHead = static_cast<StepKind>(1);
+constexpr StepKind StepKindOpChainRange = static_cast<StepKind>(2);
+constexpr StepKind StepKindOpChainTail = static_cast<StepKind>(3);
+
 /// One past the last ordinal.
 constexpr std::size_t StepKindCount =
-    static_cast<std::size_t>(fb::StepKind::OpChainTail) + 1;
+    static_cast<std::size_t>(StepKindOpChainTail) + 1;
 
 /// The kind's name, spelled by the schema the wire enum is generated from.
 const char *StepKindName(StepKind kind);
