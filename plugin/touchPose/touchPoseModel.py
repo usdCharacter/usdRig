@@ -69,6 +69,8 @@ TYPED_CONTROL = "rigExec:touch:control"
 TYPED_MESH = "rigExec:touch:mesh"
 TYPED_LAYER_NAME = "rigExec:touch:layerName"
 TYPED_LAYER_ORDER = "rigExec:touch:layerOrder"
+TYPED_PALETTE = "rigExec:touch:palette"
+TYPED_ALPHA = "rigExec:touch:alpha"
 
 
 def FindRegionScopes(stage, mesh_path=None):
@@ -189,6 +191,20 @@ def _TouchValue(prim, typed, custom):
             return value
     attr = prim.GetAttribute(custom)
     return attr.Get() if attr and attr.IsValid() else None
+
+
+def _ScopeValue(prim, typed, custom):
+    """A scope value: the authored typed one, else the custom fallback.
+
+    Authored only: the typed attributes carry schema fallbacks, which
+    would hide the value of a file written before the schema."""
+    if not prim:
+        return None
+    for name in (typed, custom):
+        attr = prim.GetAttribute(name)
+        if attr and attr.IsValid() and attr.HasAuthoredValue():
+            return attr.Get()
+    return None
 
 
 def _TouchTargets(prim, typed, custom):
@@ -384,11 +400,9 @@ class TouchModel(object):
         self.lead_color = _color(LEAD_COLOR_ATTR, DEFAULT_LEAD_COLOR)
         self.selected_color = _color(SELECTED_COLOR_ATTR,
                                      DEFAULT_SELECTED_COLOR)
-        attr = prim.GetAttribute(ALPHA_ATTR) if prim else None
-        value = attr.Get() if attr and attr.IsValid() else None
+        value = _ScopeValue(prim, TYPED_ALPHA, ALPHA_ATTR)
         self.alpha = float(value) if value is not None else 1.0
-        attr = prim.GetAttribute(PALETTE_ATTR) if prim else None
-        value = attr.Get() if attr and attr.IsValid() else None
+        value = _ScopeValue(prim, TYPED_PALETTE, PALETTE_ATTR)
         self.palette = [tuple(c) for c in value] if value else []
         self.PushColors()
         return self
