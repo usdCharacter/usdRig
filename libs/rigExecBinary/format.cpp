@@ -3277,10 +3277,20 @@ private:
             return true;
         }
         const bool refresh = _RefreshOf(step) >= 0;
+        if (_matrixStores.empty()) {
+            // Index the matrix stores (targets 7 to 10) by node once,
+            // instead of scanning every host output for every op step.
+            _matrixStores.resize(_f.opGraph->nodes.size());
+            const auto &outputs = _f.opGraph->hostOutputs;
+            for (size_t k = 0; k < outputs.size(); ++k)
+                if (outputs[k] && outputs[k]->target >= 7 &&
+                    outputs[k]->target <= 10 &&
+                    outputs[k]->node < _matrixStores.size())
+                    _matrixStores[size_t(outputs[k]->node)].push_back(k);
+        }
         std::set<std::pair<fb::SlotDomain, uint32_t>> stores;
-        for (const auto &output : _f.opGraph->hostOutputs)
-            if (output && output->node == node && output->target >= 7 &&
-                output->target <= 10)
+        for (const size_t k : _matrixStores[size_t(node)])
+            if (const auto &output = _f.opGraph->hostOutputs[k])
                 stores.emplace(output->target == 7 ? fb::SlotDomain::FinalMatrix
                                : output->target == 8
                                    ? fb::SlotDomain::BaseMatrix
@@ -9308,6 +9318,8 @@ private:
     std::unordered_set<const RigExecWireInput *> _sourceBackedOwners;
     std::vector<uint32_t> _bodyFinLast, _bodyBaseLast;
     std::map<size_t, std::set<std::pair<fb::SlotDomain, uint32_t>>> _bodyReads;
+    // _SpaceOp's index: host outputs storing a matrix, by op node.
+    std::vector<std::vector<size_t>> _matrixStores;
     /// Per chain, RigExecFormatGroupWriters' tables (empty without groups).
     std::vector<std::vector<std::vector<char>>> _groupWritten;
     std::vector<std::vector<std::vector<int>>> _groupEntering;
