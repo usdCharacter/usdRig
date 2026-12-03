@@ -10,6 +10,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/evaluatorTesting.h"
 #include "rigExecMath/harmonicsKernel.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/usd/sdf/layer.h"
@@ -172,15 +173,17 @@ Expected(double t, TxAt txAt, double weight = 1.0,
 {
     const RigExecHarmonicsSettings settings;
     const size_t window = RigExecHarmonicsWindowFrames(settings);
-    std::vector<double> positions;
+    std::vector<RigExecReal> positions;
     for (size_t k = window; k >= 1; --k) {
-        positions.insert(positions.end(), {txAt(t - double(k)), 5.0, 0.0});
+        positions.insert(positions.end(), {RigExecToReal(txAt(t - double(k))),
+                                           RigExecReal(5.0), RigExecReal(0.0)});
     }
-    positions.insert(positions.end(), {txAt(t), 5.0, 0.0});
-    double ring[3];
+    positions.insert(positions.end(), {RigExecToReal(txAt(t)), RigExecReal(5.0),
+                                       RigExecReal(0.0)});
+    RigExecReal ring[3];
     RigExecHarmonicsOffset(
         settings, params,
-        reinterpret_cast<const double(*)[3]>(positions.data()),
+        reinterpret_cast<const RigExecReal(*)[3]>(positions.data()),
         positions.size() / 3, ring);
     return GfVec3d(txAt(t) + weight * ring[0], 5.0 + weight * ring[1],
                    weight * ring[2]);
@@ -212,7 +215,7 @@ TestMatchesKernel()
         }
         const GfVec3d got = TipAt(pose);
         const GfVec3d want = Expected(double(t), AuthoredTx);
-        if ((got - want).GetLength() > 1e-9) {
+        if ((got - want).GetLength() > RigExecTestTol::Solve) {
             std::printf("t=%d got (%g %g %g) want (%g %g %g)\n", t, got[0],
                         got[1], got[2], want[0], want[1], want[2]);
             CHECK(false);
@@ -271,7 +274,8 @@ TestDragReadsAuthoredHistory()
     const auto draggedTx = [](double t) {
         return t == 25.0 ? 20.0 : AuthoredTx(t);
     };
-    CHECK((dragged - Expected(25.0, draggedTx)).GetLength() < 1e-9);
+    CHECK((dragged - Expected(25.0, draggedTx)).GetLength() <
+          RigExecTestTol::Solve);
     CHECK(std::fabs(dragged[0] - 20.0) > 1e-3);
     // Releasing restores the authored frame exactly.
     evaluator.ClearInteractiveOverrides();
@@ -290,7 +294,7 @@ TestSpaceAndEnvelope()
         for (int t : {5, 12, 31}) {
             const GfVec3d got = TipAt(evaluator.Evaluate(UsdTimeCode(t)));
             CHECK((got - GfVec3d(AuthoredTx(double(t)), 5, 0)).GetLength() <
-                  1e-9);
+                  RigExecTestTol::Solve);
         }
     }
     // Half the envelope, and the ring's own inputs.
@@ -309,7 +313,7 @@ TestSpaceAndEnvelope()
         for (int t : {8, 14, 33}) {
             const GfVec3d got = TipAt(evaluator.Evaluate(UsdTimeCode(t)));
             CHECK((got - Expected(double(t), AuthoredTx, 0.5, params))
-                      .GetLength() < 1e-9);
+                      .GetLength() < RigExecTestTol::Solve);
         }
     }
 }
@@ -337,7 +341,7 @@ TestEditClearsHistory()
             return -8.0 + (-4.0 + 8.0) * (t - 30.0) / 10.0;
         return -4.0;
     };
-    CHECK((got - Expected(35.0, edited)).GetLength() < 1e-9);
+    CHECK((got - Expected(35.0, edited)).GetLength() < RigExecTestTol::Solve);
 }
 
 // A background job (frozen snapshot, sampled inputs with their history)
@@ -399,7 +403,7 @@ ReaderTip(const RigExecRuntimeReader &reader)
     for (const RigExecRuntimeProviderFrames &frames :
          reader.GetProviderFramePublications()) {
         if (frames.path == kTip.GetString()) {
-            const RrVec3d &o = frames.final.points[0];
+            const RrVec3r &o = frames.final.points[0];
             return GfVec3d(o[0], o[1], o[2]);
         }
     }

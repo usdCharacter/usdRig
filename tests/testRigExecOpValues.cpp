@@ -312,7 +312,7 @@ TestProviderFloatScalar()
             B.providerValues.Publish(2, 1.5f);
         else
             B.providerValues.Publish(2, 1.5);
-        rigExecStd::RigExecArray<double> scalars;
+        rigExecStd::RigExecArray<RigExecReal> scalars;
         std::string error;
         CHECK(RigExecBakedLookUpSpace(B, lookup, type, &scalars, &error));
         CHECK(scalars.Size() == 1 && scalars[0] == 1.5);
@@ -382,15 +382,15 @@ TestPropertyValidityAndLadderState()
     const auto absent = Key(B, RigExecBakedSlotDomain::PropertyResult);
     B.propertyVersionValid[0] = 1;
     CHECK(Key(B, RigExecBakedSlotDomain::PropertyResult) != absent);
-    B.restRoundTrip = {GfMatrix4d(1.0)};
-    B.defaultRoundTrip = {GfMatrix4d(1.0)};
-    B.selfD = {GfMatrix4d(1.0)};
-    B.parentDinv = {GfMatrix4d(1.0)};
+    B.restRoundTrip = {RrMat4r(1)};
+    B.defaultRoundTrip = {RrMat4r(1)};
+    B.selfD = {RrMat4r(1)};
+    B.parentDinv = {RrMat4r(1)};
     B.posedAuthored = {0};
-    B.posedAuthoredM = {GfMatrix4d(1.0)};
+    B.posedAuthoredM = {RrMat4r(1)};
     B.rotOrder = {TfToken("XYZ")};
-    B.posedD = {GfMatrix4d(1.0)};
-    B.parentSpaceM = {GfMatrix4d(1.0)};
+    B.posedD = {RrMat4r(1)};
+    B.parentSpaceM = {RrMat4r(1)};
     B.parentSpaceAuthored = {0};
     B.rotationSign = {0};
     const auto ladder = Key(B, RigExecBakedSlotDomain::Ladder);
@@ -702,13 +702,13 @@ TestAvarBindingIndex()
                                               &covered) &&
               aloneEffective == effective);
         // The body writes the provider's avars and no other.
-        std::vector<double> expected = B.avars;
+        std::vector<RigExecReal> expected = B.avars;
         for (size_t i : varying)
             expected[B.avarBindings[i].slot] =
-                RigExecBakedLeafRead(B, B.avarBindings[i].input);
+                RigExecToReal(RigExecBakedLeafRead(B, B.avarBindings[i].input));
         for (size_t i : constant)
-            expected[B.avarConstantBindings[i].slot] =
-                RigExecBakedLeafRead(B, B.avarConstantBindings[i].input);
+            expected[B.avarConstantBindings[i].slot] = RigExecToReal(
+                RigExecBakedLeafRead(B, B.avarConstantBindings[i].input));
         // Stored through the AvarInputs output target, its bound channels
         // in ascending order.
         std::vector<char> bound(11, 0);
@@ -716,12 +716,12 @@ TestAvarBindingIndex()
             bound[B.avarBindings[i].slot % 11] = 1;
         for (size_t i : constant)
             bound[B.avarConstantBindings[i].slot % 11] = 1;
-        std::vector<double> values;
+        std::vector<RigExecReal> values;
         const size_t first = size_t(std::max(provider, 0)) * 11;
         for (size_t c = 0; c < 11 && first + c < expected.size(); ++c)
             if (bound[c])
                 values.push_back(expected[first + c]);
-        rigExecStd::RigExecArray<double> out;
+        rigExecStd::RigExecArray<RigExecReal> out;
         out.Assign(values.data(), values.size());
         const eval::OpHostOutput output{
             0, 0, uint8_t(eval::OpOutputTarget::Avars), uint32_t(provider)};
@@ -1215,6 +1215,19 @@ RefPut(std::string *out, const GfMatrix4d &v)
         for (int c = 0; c < 4; ++c)
             RefPut(out, v[r][c]);
 }
+void
+RefPut(std::string *out, const RrVec3r &v)
+{
+    for (int i = 0; i < 3; ++i)
+        RefPut(out, v[i]);
+}
+void
+RefPut(std::string *out, const RrMat4r &v)
+{
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            RefPut(out, v[r][c]);
+}
 template <class A>
 std::string
 RefRun(const A &values)
@@ -1365,12 +1378,12 @@ TestBulkValueKeyBytes()
 
     // A rest's four points after its matrix and frame.
     RigExecBakedProgramImpl R;
-    const std::array<GfVec3d, 4> points{{GfVec3d(-0.0, kDNaN, 1.0),
-                                         GfVec3d(2.0), GfVec3d(kDNaN2),
-                                         GfVec3d(0.0)}};
-    RigExecPointFrame frame;
-    frame.points[1] = GfVec3d(-0.0, kDNaN, 3.0);
-    R.restM = {SignedMatrix()};
+    const std::array<RrVec3r, 4> points{{RrVec3r(-0.0, kDNaN, 1.0),
+                                         RrVec3r(2.0), RrVec3r(kDNaN2),
+                                         RrVec3r(0.0)}};
+    RrPointFrame frame;
+    frame.points[1] = RrVec3r(-0.0, kDNaN, 3.0);
+    R.restM = {RigExecToRr(SignedMatrix())};
     R.restFrames = {frame};
     R.restPts = {points};
     std::string rest = ValueHeader(RigExecBakedSlotDomain::Rest);
@@ -1624,9 +1637,9 @@ TestSmallValuePublication()
         D::PoseFin, 1, B,
         [&](int k) { B.fin[1].points[0][0] = kSmallDoubles[k]; },
         [&] { B.fin[1].flags ^= 0x10u; }, "PoseFin");
-    const auto matrices = [&](D domain, std::vector<GfMatrix4d> *values,
+    const auto matrices = [&](D domain, std::vector<RrMat4r> *values,
                               const char *what) {
-        values->assign(2, GfMatrix4d(1.0));
+        values->assign(2, RrMat4r(1));
         CheckSmallValue(
             domain, 1, B, [&](int k) { (*values)[1][3][1] = kSmallDoubles[k]; },
             [&] { (*values)[1][0][0] = 2.0; }, what);
@@ -1641,13 +1654,13 @@ TestSmallValuePublication()
     CheckSmallValue(
         D::PoseWeight, 1, B, [&](int k) { B.poseWeights[1] = kSmallFloats[k]; },
         [&] { B.poseWeights[1] = 3.0f; }, "PoseWeight");
-    B.deltaValues.assign(2, GfMatrix4d(1.0));
+    B.deltaValues.assign(2, RrMat4r(1));
     B.deltaPresent.assign(2, 1);
     CheckSmallValue(
         D::ConstraintDelta, 1, B,
         [&](int k) { B.deltaValues[1][2][0] = kSmallDoubles[k]; },
         [&] { B.deltaPresent[1] = 0; }, "ConstraintDelta");
-    B.frameMatrix.assign(2, GfMatrix4d(1.0));
+    B.frameMatrix.assign(2, RrMat4r(1));
     B.frameMatrixValid.assign(2, 1);
     CheckSmallValue(
         D::FrameMatrix, 1, B,
@@ -1683,11 +1696,11 @@ TestSmallValuePublication()
     CheckSmallValue(
         D::SpaceValue, 1, B,
         [&](int k) {
-            RigExecPointFrame frame;
-            frame.points[3][0] = kSmallDoubles[k];
-            space.value.emplace<RigExecPointFrame>(frame);
+            RrPointFrame frame;
+            frame.points[3][0] = RigExecReal(kSmallDoubles[k]);
+            space.value.emplace<RrPointFrame>(frame);
         },
-        [&] { std::get<RigExecPointFrame>(space.value).flags ^= 0x10u; },
+        [&] { std::get<RrPointFrame>(space.value).flags ^= 0x10u; },
         "SpaceValue frame");
     {
         // An empty value keys its flags and index alone.

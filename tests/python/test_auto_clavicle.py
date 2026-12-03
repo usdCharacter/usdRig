@@ -28,8 +28,10 @@ _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 from pxr import Sdf, Usd  # noqa: E402
 
 import ikfkMatch  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 _failures = []
+_EXTENT = 384.8
 
 C = "/Biped/Rig/Main/Shot/Aux/Controls"
 CT = C + "/M_Body/M_Torso/M_Chest/M_ChestTop"
@@ -69,6 +71,10 @@ def _Moved(a, b, path, joint=False):
             frame(b, path).ExtractTranslation())
 
 
+def _Still(moved, tolerance):
+    return moved.GetLength() <= rigexec_test_tol.Length(tolerance, _EXTENT)
+
+
 def TestBehaviour(session):
     rest = session.Pose({})
     ik = {(C + "/L_Arm", "avars:ikfk"): 1.0}
@@ -76,25 +82,30 @@ def TestBehaviour(session):
     matched[(C + "/L_Arm", "avars:softStretch")] = 0.0
     matched[(C + "/L_Arm", "avars:stretchTop")] = 1.0
     matched[(C + "/L_Arm", "avars:stretchBottom")] = 1.0
-    _Check(_Moved(session.Pose(matched), rest, SWING).GetLength() < 1e-6,
-           "the IK arm at rest moves nothing")
+    still = _Moved(session.Pose(matched), rest, SWING)
+    _Check(_Still(still, 1e-6),
+           "the IK arm at rest moves nothing (%.3g)" % still.GetLength())
 
     raised = {(UPARM, "avars:ry"): -80.0}
     up = session.Pose(raised)
     lift = _Moved(up, rest, SWING)
     _Check(lift[1] > 5.0, "raising the arm lifts the shoulder (%.3f)"
            % lift[1])
-    _Check((_Moved(up, rest, SHOULDER, joint=True) - lift).GetLength() < 1e-6,
-           "the shoulder joint rides the moved swing")
+    ride = _Moved(up, rest, SHOULDER, joint=True) - lift
+    _Check(_Still(ride, 1e-6),
+           "the shoulder joint rides the moved swing (%.3g)"
+           % ride.GetLength())
 
     twisted = session.Pose({(UPARM, "avars:rx"): 60.0})
-    _Check(_Moved(twisted, rest, SWING).GetLength() < 1e-9,
-           "twisting the arm moves nothing")
+    still = _Moved(twisted, rest, SWING)
+    _Check(_Still(still, 1e-9),
+           "twisting the arm moves nothing (%.3g)" % still.GetLength())
 
     off = dict(raised)
     off[(SHLDR, "avars:autoClav")] = 0.0
-    _Check(_Moved(session.Pose(off), rest, SWING).GetLength() < 1e-9,
-           "autoClav 0 moves nothing")
+    still = _Moved(session.Pose(off), rest, SWING)
+    _Check(_Still(still, 1e-9),
+           "autoClav 0 moves nothing (%.3g)" % still.GetLength())
     half = dict(raised)
     half[(SHLDR, "avars:autoClav")] = 0.5
     halfLift = _Moved(session.Pose(half), rest, SWING).GetLength()

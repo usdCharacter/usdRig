@@ -46,7 +46,7 @@ namespace {
 
 using namespace opIo;
 using namespace fieldIo;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec3f;
 using Ints = RigExecArray<int>;
@@ -93,7 +93,7 @@ struct SurfaceProjectState {
     rigExec::RigExecSurfaceSnapSettingsView settings;
     std::vector<float> mask;
     std::vector<int> triangles;
-    Mat4d toSurface = Mat4d(1.0), toTarget = Mat4d(1.0), toMetric = Mat4d(1.0);
+    Mat4r toSurface = Mat4r(1.0), toTarget = Mat4r(1.0), toMetric = Mat4r(1.0);
     std::vector<float> dense;
     std::vector<Vec3f> points;
 };
@@ -146,18 +146,18 @@ ResolveSettings(const rigExec::RigExecOpBatch &batch, size_t k,
         state->triangles = ToVector(*triangles);
         s.triangles = {state->triangles.data(), state->triangles.size()};
     }
-    const Mat4d identity(1.0);
-    const Mat4d *surfaceMatrix = In<Mat4d>(io, SurfaceProjectSurfaceMatrix());
+    const Mat4r identity(1.0);
+    const Mat4r *surfaceMatrix = In<Mat4r>(io, SurfaceProjectSurfaceMatrix());
     if (!surfaceMatrix) {
         state->toSurface = InOr(io, SurfaceProjectTargetToSurface(), identity);
         state->toTarget = InOr(io, SurfaceProjectSurfaceToTarget(), identity);
         state->toMetric = InOr(io, SurfaceProjectSurfaceToMetric(), identity);
         return true;
     }
-    Mat4d surface = *surfaceMatrix;
-    Mat4d target = InOr(io, SurfaceProjectTargetMatrix(), identity);
-    const Mat4d *surfaceFrame = In<Mat4d>(io, SurfaceProjectSurfaceFrame());
-    const Mat4d *targetFrame = In<Mat4d>(io, SurfaceProjectTargetFrame());
+    Mat4r surface = *surfaceMatrix;
+    Mat4r target = InOr(io, SurfaceProjectTargetMatrix(), identity);
+    const Mat4r *surfaceFrame = In<Mat4r>(io, SurfaceProjectSurfaceFrame());
+    const Mat4r *targetFrame = In<Mat4r>(io, SurfaceProjectTargetFrame());
     const int32_t *space = In<int32_t>(io, SurfaceProjectPointSpace());
     bool usable = rigExec::RigExecSurfaceSnapValidMatrix(surface) &&
                   rigExec::RigExecSurfaceSnapValidMatrix(target) &&
@@ -271,7 +271,7 @@ ProjectRange(const rigExec::RigExecOpBatch &batch, size_t k,
             counts.Size(), indices.Data(), indices.Size(),
             InOr(io, SurfaceProjectStrength(), 1.0f));
     } else if (!rigExec::RigExecApplySurfaceSnapKernel<Vec3f,
-                                                       rigExecStd::Vec3d>(
+                                                       rigExecStd::Vec3r>(
                    &state.points, ToVector(surface), {}, {}, state.settings,
                    state.toSurface, state.toTarget, state.toMetric,
                    &state.snap->triangles, nullptr, &state.scratch)) {
@@ -341,11 +341,11 @@ const rigExec::RigExecPortDesc kPorts[] = {
      "faceVertexIndices"},
     {&SurfaceProjectStrength(), &rigExecStd::FloatType(), kOptional,
      "strength"},
-    {&SurfaceProjectTargetToSurface(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectTargetToSurface(), &rigExecStd::Mat4rType(), kOptional,
      "targetToSurface"},
-    {&SurfaceProjectSurfaceToTarget(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectSurfaceToTarget(), &rigExecStd::Mat4rType(), kOptional,
      "surfaceToTarget"},
-    {&SurfaceProjectSurfaceToMetric(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectSurfaceToMetric(), &rigExecStd::Mat4rType(), kOptional,
      "surfaceToMetric"},
     {&SurfaceProjectEnvelope(), &rigExecStd::FloatArray(),
      kOptional | rigExec::kRigExecPortPointwise, "envelope"},
@@ -362,15 +362,15 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&SurfaceProjectMask(), &rigExecStd::FloatArray(), kOptional, "mask"},
     {&SurfaceProjectTriangles(), &rigExecStd::IntArray(), kOptional,
      "triangles"},
-    {&SurfaceProjectSurfaceMatrix(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectSurfaceMatrix(), &rigExecStd::Mat4rType(), kOptional,
      "surfaceMatrix"},
-    {&SurfaceProjectTargetMatrix(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectTargetMatrix(), &rigExecStd::Mat4rType(), kOptional,
      "targetMatrix"},
     {&SurfaceProjectPointSpace(), &rigExecStd::IntType(), kOptional,
      "pointSpace"},
-    {&SurfaceProjectSurfaceFrame(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectSurfaceFrame(), &rigExecStd::Mat4rType(), kOptional,
      "surfaceFrame"},
-    {&SurfaceProjectTargetFrame(), &rigExecStd::Mat4dType(), kOptional,
+    {&SurfaceProjectTargetFrame(), &rigExecStd::Mat4rType(), kOptional,
      "targetFrame"},
 };
 

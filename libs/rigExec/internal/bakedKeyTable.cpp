@@ -532,6 +532,12 @@ RigExecServedFrames::Find(RigExecFrameDomain domain, const SdfPath &path,
 RigExecPointFrame
 RigExecServedFrames::PointFrame(RigExecFrameDomain domain, size_t index) const
 {
+    return RigExecToGf(_FrameAt(domain, index));
+}
+
+RrPointFrame
+RigExecServedFrames::_FrameAt(RigExecFrameDomain domain, size_t index) const
+{
     if (_detached)
         return _held[_table->heldStart[size_t(domain)] + index];
     const RigExecBakedPublishedKey &key = _table->Keys(domain)[index];
@@ -545,11 +551,10 @@ RigExecServedFrames::PointFrame(RigExecFrameDomain domain, size_t index) const
             : (*static_cast<
                   const rigExecStd::RigExecArray<rigExecRig::PointFrame> *>(
                   value))[key.element];
-    std::array<GfVec3d, 4> points;
-    for (size_t i = 0; i < 4; ++i)
-        points[i] =
-            GfVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
-    return BakedPoseMath::MakeFrame(points, frame.flags);
+    RrPointFrame out;
+    out.points = frame.points;
+    out.flags = frame.flags;
+    return out;
 }
 
 size_t
@@ -570,6 +575,12 @@ RigExecServedFrames::SolverFrameCount(size_t index) const
 RigExecPointFrame
 RigExecServedFrames::SolverFrame(size_t index, size_t frame) const
 {
+    return RigExecToGf(_SolverFrameAt(index, frame));
+}
+
+RrPointFrame
+RigExecServedFrames::_SolverFrameAt(size_t index, size_t frame) const
+{
     if (_detached)
         return _heldSolverFrames[_heldSolverStart[index] + frame];
     const RigExecBakedPublishedKey &key = _table->Keys(D::SolverFrames)[index];
@@ -579,10 +590,8 @@ RigExecServedFrames::SolverFrame(size_t index, size_t frame) const
     const auto &value =
         *static_cast<const rigExecRig::PointFrameArray *>(_view.DataAt(at));
     const rigExecRig::PointFrame &op = value.frames[key.element + frame];
-    RigExecPointFrame out;
-    for (size_t i = 0; i < 4; ++i)
-        out.points[i] =
-            GfVec3d(op.points[i][0], op.points[i][1], op.points[i][2]);
+    RrPointFrame out;
+    out.points = op.points;
     out.flags = op.flags;
     return out;
 }
@@ -590,10 +599,10 @@ RigExecServedFrames::SolverFrame(size_t index, size_t frame) const
 GfMatrix4d
 RigExecServedFrames::Matrix(RigExecFrameDomain domain, size_t index) const
 {
-    return _MatrixAt(domain, _KeyIndex(domain, index));
+    return RigExecToGf(_MatrixAt(domain, _KeyIndex(domain, index)));
 }
 
-GfMatrix4d
+RrMat4r
 RigExecServedFrames::_MatrixAt(RigExecFrameDomain domain, size_t index) const
 {
     if (_detached)
@@ -602,8 +611,8 @@ RigExecServedFrames::_MatrixAt(RigExecFrameDomain domain, size_t index) const
     const uint32_t at = _table->at[size_t(domain)][index];
     if (key.HostValue())
         return _hostMatrices[at];
-    GfMatrix4d matrix;
-    std::memcpy(matrix.data(), _view.DataAt(at), sizeof(GfMatrix4d));
+    RrMat4r matrix;
+    std::memcpy(matrix.data(), _view.DataAt(at), sizeof(RrMat4r));
     return matrix;
 }
 
@@ -631,7 +640,7 @@ RigExecServedFrames::Held() const
             if (MatrixDomain(domain))
                 held._heldMatrices.push_back(_MatrixAt(domain, i));
             else
-                held._held.push_back(PointFrame(domain, i));
+                held._held.push_back(_FrameAt(domain, i));
         }
     }
     held._solversOff = _solversOff;
@@ -644,7 +653,7 @@ RigExecServedFrames::Held() const
         held._heldSolverStart.push_back(0);
         for (size_t i = 0; i < solvers; ++i) {
             for (size_t k = 0, n = SolverFrameCount(i); k < n; ++k)
-                held._heldSolverFrames.push_back(SolverFrame(i, k));
+                held._heldSolverFrames.push_back(_SolverFrameAt(i, k));
             held._heldSolverStart.push_back(
                 uint32_t(held._heldSolverFrames.size()));
         }
@@ -685,8 +694,8 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
                                                 : B.finalMatrix[host.slot]);
             continue;
         }
-        RigExecPointFrame seed;
-        GfMatrix4d matrix;
+        RrPointFrame seed;
+        RrMat4r matrix;
         if (!RigExecBakedXformSeed(B, host.slot, &seed, &matrix)) {
             if (error)
                 *error = "xform slot " + std::to_string(host.slot) +
@@ -734,7 +743,7 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     return bool(served->_view);
 }
 
-RigExecPointFrame *
+RrPointFrame *
 RigExecServedAccess::Host(RigExecServedFrames &served,
                           RigExecFrameDomain domain, const SdfPath &path)
 {

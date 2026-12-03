@@ -60,10 +60,14 @@ inline bool Same(const GfVec3d &a, const GfVec3d &b);
 inline bool Same(const GfQuatd &a, const GfQuatd &b);
 inline bool Same(const GfMatrix3d &a, const GfMatrix3d &b);
 inline bool Same(const GfMatrix4d &a, const GfMatrix4d &b);
+inline bool Same(const RrVec3r &a, const RrVec3r &b);
+template <class S> bool Same(const RrMat4T<S> &a, const RrMat4T<S> &b);
 /// Field by field, mirroring each type's own operator==.
 inline bool Same(const RigExecPointFrame &a, const RigExecPointFrame &b);
+inline bool Same(const RrPointFrame &a, const RrPointFrame &b);
 inline bool Same(const RigExecPointFrameArray &a,
                  const RigExecPointFrameArray &b);
+inline bool Same(const RrPointFrameArray &a, const RrPointFrameArray &b);
 inline bool Same(const RigExecDualQuat &a, const RigExecDualQuat &b);
 inline bool Same(const RigExecScaledDualQuat &a,
                  const RigExecScaledDualQuat &b);
@@ -72,6 +76,7 @@ inline bool Same(const RigExecMoverParameters &a,
                  const RigExecMoverParameters &b);
 inline bool Same(const RigExecConstraintSource &a,
                  const RigExecConstraintSource &b);
+inline bool Same(const RrConstraintSource &a, const RrConstraintSource &b);
 /// Containers, elementwise.
 template <class T, size_t N>
 bool Same(const std::array<T, N> &a, const std::array<T, N> &b);
@@ -154,7 +159,39 @@ Same(const RigExecPointFrame &a, const RigExecPointFrame &b)
 }
 
 inline bool
+Same(const RrVec3r &a, const RrVec3r &b)
+{
+    return Same(a[0], b[0]) && Same(a[1], b[1]) && Same(a[2], b[2]);
+}
+
+template <class S>
+bool
+Same(const RrMat4T<S> &a, const RrMat4T<S> &b)
+{
+    for (int row = 0; row < 4; ++row) {
+        for (int column = 0; column < 4; ++column) {
+            if (!Same(a[row][column], b[row][column])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+inline bool
+Same(const RrPointFrame &a, const RrPointFrame &b)
+{
+    return a.flags == b.flags && Same(a.points, b.points);
+}
+
+inline bool
 Same(const RigExecPointFrameArray &a, const RigExecPointFrameArray &b)
+{
+    return Same(a.frames, b.frames) && Same(a.rests, b.rests);
+}
+
+inline bool
+Same(const RrPointFrameArray &a, const RrPointFrameArray &b)
 {
     return Same(a.frames, b.frames) && Same(a.rests, b.rests);
 }
@@ -245,6 +282,15 @@ Same(const RigExecMoverParameters &a, const RigExecMoverParameters &b)
 
 inline bool
 Same(const RigExecConstraintSource &a, const RigExecConstraintSource &b)
+{
+    return Same(a.frame, b.frame) &&
+           Same(a.normalizedWeight, b.normalizedWeight) &&
+           Same(a.translationOffset, b.translationOffset) &&
+           Same(a.rotationOffsetDegrees, b.rotationOffsetDegrees);
+}
+
+inline bool
+Same(const RrConstraintSource &a, const RrConstraintSource &b)
 {
     return Same(a.frame, b.frame) &&
            Same(a.normalizedWeight, b.normalizedWeight) &&

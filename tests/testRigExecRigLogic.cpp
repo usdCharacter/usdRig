@@ -66,12 +66,14 @@ About(const GfVec3d &axis, double degrees)
 }
 
 // (x, y, z, w) on the w >= 0 hemisphere, the row layout the solve reads.
+template <class S>
 void
-Push(std::vector<double> *row, const GfQuatf &q)
+Push(std::vector<S> *row, const GfQuatf &q)
 {
     const double s = q.GetReal() < 0 ? -1.0 : 1.0;
     const GfVec3f &v = q.GetImaginary();
-    row->insert(row->end(), {s * v[0], s * v[1], s * v[2], s * q.GetReal()});
+    row->insert(row->end(),
+                {S(s * v[0]), S(s * v[1]), S(s * v[2]), S(s * q.GetReal())});
 }
 
 UsdStageRefPtr
@@ -165,8 +167,9 @@ AuthorInterpolator(const UsdStageRefPtr &stage, const Case &c,
         pose.SetTranslation(spec.values);
         pose.SetScale(spec.scale);
         if (c.numeric) {
-            desc->targets.insert(desc->targets.end(), {double(spec.values[0]),
-                                                       double(spec.values[1])});
+            desc->targets.insert(
+                desc->targets.end(),
+                {RigExecReal(spec.values[0]), RigExecReal(spec.values[1])});
         } else {
             Push(&desc->targets, spec.elbow);
             Push(&desc->targets, spec.wrist);
@@ -282,9 +285,12 @@ TestCase(const Case &c)
             evaluator.Evaluate(UsdTimeCode(double(f + 1)));
         CHECK(pose.valid);
         live.push_back(pose);
-        const std::vector<double> row = ExpectedRow(c, f);
-        std::vector<double> scratch(RigExecRbfMethodScratchSize(table));
-        std::vector<double> expected(table.targetCount);
+        const std::vector<double> expectedRow = ExpectedRow(c, f);
+        std::vector<RigExecReal> rowScratch;
+        const std::vector<RigExecReal> &row =
+            RigExecVectorAs<RigExecReal>(expectedRow, &rowScratch);
+        std::vector<RigExecReal> scratch(RigExecRbfMethodScratchSize(table));
+        std::vector<RigExecReal> expected(table.targetCount);
         RigExecRbfMethodEvaluate(table, row.data(), scratch.data(),
                                  expected.data());
         bool any = false;
@@ -523,9 +529,12 @@ TestMlMover()
         std::vector<double> row = ExpectedRow({"", "", "", false}, f);
         row.resize(4);
         row.push_back(kKeys[f].dialX);
-        std::vector<double> scratch(RigExecMlScratchSize(rig.network)), out(2);
-        RigExecMlEvaluate(rig.network, row.data(), masks[f], scratch.data(),
-                          out.data());
+        std::vector<RigExecReal> realRow;
+        std::vector<RigExecReal> scratch(RigExecMlScratchSize(rig.network)),
+            out(2);
+        RigExecMlEvaluate(rig.network,
+                          RigExecVectorAs<RigExecReal>(row, &realRow).data(),
+                          RigExecToReal(masks[f]), scratch.data(), out.data());
         for (size_t k = 0; k < 2; ++k) {
             const double got = Published(pose, rig.outputs[k]);
             if (!(std::abs(got - out[k]) <= 2e-6)) {
@@ -727,9 +736,10 @@ TestAnimatedMaps()
         const RigExecRigPose pose =
             evaluator.Evaluate(UsdTimeCode(double(f + 1)));
         CHECK(pose.valid);
-        const double inputs[3] = {kKeys[f].dialX, kKeys[f].dialY,
-                                  double(blinks[f])};
-        double values[3], clampedValues[3];
+        const RigExecReal inputs[3] = {RigExecToReal(kKeys[f].dialX),
+                                       RigExecToReal(kKeys[f].dialY),
+                                       RigExecReal(blinks[f])};
+        RigExecReal values[3], clampedValues[3];
         RigExecAnimatedMapsEvaluate(table, inputs, values);
         RigExecAnimatedMapsEvaluate(clampedTable, inputs, clampedValues);
         sawClamp = sawClamp || values[1] == 1.0;

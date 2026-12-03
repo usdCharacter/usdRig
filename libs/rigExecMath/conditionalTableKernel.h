@@ -12,6 +12,8 @@
 #ifndef RIGEXEC_MATH_CONDITIONAL_TABLE_KERNEL_H
 #define RIGEXEC_MATH_CONDITIONAL_TABLE_KERNEL_H
 
+#include "rigExecMath/real.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <utility>
@@ -23,10 +25,10 @@ namespace rigExec {
 /// slope * x + cut.
 struct RigExecConditionalRow {
     int input = 0;
-    double from = 0.0;
-    double to = 0.0;
-    double slope = 0.0;
-    double cut = 0.0;
+    RigExecReal from = 0.0;
+    RigExecReal to = 0.0;
+    RigExecReal slope = 0.0;
+    RigExecReal cut = 0.0;
 };
 
 /// Rows as authored to rows as evaluated: a reversed interval is swapped, as
@@ -35,8 +37,7 @@ struct RigExecConditionalRow {
 /// [0, inputCount).
 inline bool
 RigExecConditionalTablePrepare(std::vector<RigExecConditionalRow> *rows,
-                               std::vector<size_t> *groupEnd,
-                               size_t inputCount)
+                               std::vector<size_t> *groupEnd, size_t inputCount)
 {
     const size_t count = rows->size();
     for (RigExecConditionalRow &row : *rows) {
@@ -50,10 +51,10 @@ RigExecConditionalTablePrepare(std::vector<RigExecConditionalRow> *rows,
     groupEnd->assign(count, count);
     for (size_t r = count; r > 0; --r) {
         const size_t i = r - 1;
-        (*groupEnd)[i] = (i + 1 < count &&
-                          (*rows)[i + 1].input == (*rows)[i].input)
-                             ? (*groupEnd)[i + 1]
-                             : i + 1;
+        (*groupEnd)[i] =
+            (i + 1 < count && (*rows)[i + 1].input == (*rows)[i].input)
+                ? (*groupEnd)[i + 1]
+                : i + 1;
     }
     return true;
 }
@@ -63,15 +64,15 @@ RigExecConditionalTablePrepare(std::vector<RigExecConditionalRow> *rows,
 /// so intervals that share an endpoint do not count it twice. The sum is
 /// clamped to [0, 1] when \p clamp is true (RigLogic's rule) and returned as
 /// is otherwise; a NaN input matches no interval.
-inline double
+inline RigExecReal
 RigExecConditionalTableEvaluate(const RigExecConditionalRow *rows,
                                 const size_t *groupEnd, size_t count,
-                                const double *inputs, bool clamp = true)
+                                const RigExecReal *inputs, bool clamp = true)
 {
-    double sum = 0.0;
+    RigExecReal sum = 0.0;
     for (size_t r = 0; r < count;) {
         const RigExecConditionalRow &row = rows[r];
-        const double x = inputs[row.input];
+        const RigExecReal x = inputs[row.input];
         if (row.from <= x && x <= row.to) {
             sum += row.slope * x + row.cut;
             r = groupEnd[r];
@@ -79,7 +80,8 @@ RigExecConditionalTableEvaluate(const RigExecConditionalRow *rows,
             ++r;
         }
     }
-    return clamp ? std::max(0.0, std::min(sum, 1.0)) : sum;
+    return clamp ? std::max(RigExecReal(0.0), std::min(sum, RigExecReal(1.0)))
+                 : sum;
 }
 
 /// A RigExecAnimatedMaps node's tables: every map's prepared rows, map
@@ -94,10 +96,16 @@ struct RigExecAnimatedMapsTable {
     /// (rigExec:clampOutput). A map past the end is clamped.
     std::vector<unsigned char> clamp;
 
-    size_t MapCount() const { return mapBegin.empty() ? 0 : mapBegin.size() - 1; }
+    size_t MapCount() const
+    {
+        return mapBegin.empty() ? 0 : mapBegin.size() - 1;
+    }
 
     /// Whether map \p m clamps its sum to [0, 1].
-    bool Clamps(size_t m) const { return m >= clamp.size() || clamp[m] != 0; }
+    bool Clamps(size_t m) const
+    {
+        return m >= clamp.size() || clamp[m] != 0;
+    }
 
     /// Appends one map's authored rows; false when a row names an input
     /// outside [0, inputCount).
@@ -142,7 +150,7 @@ struct RigExecAnimatedMapsTable {
 /// (MapCount values).
 inline void
 RigExecAnimatedMapsEvaluate(const RigExecAnimatedMapsTable &table,
-                            const double *inputs, double *values)
+                            const RigExecReal *inputs, RigExecReal *values)
 {
     for (size_t m = 0; m < table.MapCount(); ++m) {
         const size_t begin = table.mapBegin[m];

@@ -228,7 +228,7 @@ RigExecBakedProgram::_BuildPoseDescriptors(_BuildAttempt &build)
     // The native sources the walk registered, and the two buffers the
     // prologue fills and the cone compares. Sized here, once, and never
     // resized in a run.
-    B.deltaValues.assign(B.deltaBasePaths.size(), GfMatrix4d(1.0));
+    B.deltaValues.assign(B.deltaBasePaths.size(), RrMat4r(1));
     B.deltaPresent.assign(B.deltaBasePaths.size(), 0);
 }
 

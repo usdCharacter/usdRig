@@ -5,6 +5,7 @@
 /// rest curve, (u, d) its bind coordinates and f = 1 - smoothstep(0, dropoff,
 /// d). The kernel is rigExecMath/wireBasisKernel.h.
 
+#include "rigExecMath/real.h"
 #include "rigExecOps/library.h"
 
 #include <vector>
@@ -16,8 +17,8 @@ namespace rigExecOps {
 /// base spaces, the rest of the table).
 struct WirePayload {
     int order = 4;
-    std::vector<double> knots; // control point count + order
-    double dropoffDistance = 0.0;
+    std::vector<rigExec::RigExecReal> knots; // control point count + order
+    rigExec::RigExecReal dropoffDistance = 0.0;
     int drivers = 0;
     int spaces = 0;
     int bases = 0;

@@ -2,6 +2,7 @@
 #define RIGEXEC_MATH_PROPERTY_MATH_H
 
 #include "rigExecMath/propertyMathKernel.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include <cstddef>

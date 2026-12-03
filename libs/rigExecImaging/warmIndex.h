@@ -21,6 +21,7 @@
 
 #include "rigExecPlayback/backgroundScheduler.h"
 #include "rigExec/api/frameCache.h"
+#include "rigExec/api/usdTicks.h"
 
 #include <atomic>
 #include <cstdint>
@@ -224,7 +225,7 @@ private:
     };
     struct _Request {
         uint64_t token = 0;
-        std::map<double, std::shared_ptr<_Progress>> frames;
+        std::map<RigExecTicks, std::shared_ptr<_Progress>> frames;
     };
     // Registry-owner-only maps; no worker accesses them. Shared cells hold
     // immutable scope and a lock-free ready handoff, not a replacement lock.
@@ -239,9 +240,9 @@ private:
                                            uint64_t compiledRigSignature);
 
     mutable std::mutex _mutex;
-    std::map<std::pair<SdfPath, double>, _Frame> _frames;
+    std::map<std::pair<SdfPath, RigExecTicks>, _Frame> _frames;
     std::map<SdfPath, RigExecFrameGeneration> _generations;
-    std::set<std::pair<SdfPath, double>> _partialFallback;
+    std::set<std::pair<SdfPath, RigExecTicks>> _partialFallback;
 };
 
 } // namespace rigExec

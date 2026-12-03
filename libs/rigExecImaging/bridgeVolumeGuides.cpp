@@ -6,6 +6,7 @@
 
 #include "bridgeGuideGeometry.h"
 #include "rigExec/api/frameReader.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/api/rigEvaluator.h"
 
 #include "pxr/base/gf/matrix4d.h"
@@ -55,7 +56,7 @@ RigExecBridgeGuides::_FillVolumeGuides(const RigExecGuideCall &call,
         // silently stop drawing rather than draw the documented default.
         TfToken drawMode(_tFalloff);
         if (UsdAttribute a = prim.GetAttribute(_tGuideDrawMode)) {
-            a.Get(&drawMode, reader.GetTime());
+            a.Get(&drawMode, RigExecTimeCodeOf(reader.GetTicks()));
         }
         const bool clean = drawMode == _tCage || drawMode == _tBrackets ||
                            drawMode == _tShell || drawMode == _tFalloff;
@@ -95,7 +96,7 @@ RigExecBridgeGuides::_FillVolumeGuides(const RigExecGuideCall &call,
                     }
                 }
                 VtValue authored;
-                if (a.Get(&authored, reader.GetTime())) {
+                if (a.Get(&authored, RigExecTimeCodeOf(reader.GetTicks()))) {
                     if (authored.IsHolding<float>())
                         value = authored.UncheckedGet<float>();
                     else if (authored.IsHolding<double>())
@@ -138,7 +139,7 @@ RigExecBridgeGuides::_FillVolumeGuides(const RigExecGuideCall &call,
         if (typeName == SchemaTypeName::RigExecPlaneWeight) {
             TfToken axisToken(SchemaFallback::rigExecPlaneAxis);
             if (UsdAttribute a = prim.GetAttribute(_tRigExecPlaneAxis)) {
-                a.Get(&axisToken, reader.GetTime());
+                a.Get(&axisToken, RigExecTimeCodeOf(reader.GetTicks()));
             }
             const int axis =
                 axisToken == SchemaValueText::x
@@ -156,7 +157,7 @@ RigExecBridgeGuides::_FillVolumeGuides(const RigExecGuideCall &call,
             const double extentV = readFloat(_volumeInputsExtentV, 1.0f);
             TfToken boundsToken(SchemaFallback::rigExecPlaneBounds);
             if (UsdAttribute a = prim.GetAttribute(_tRigExecPlaneBounds)) {
-                a.Get(&boundsToken, reader.GetTime());
+                a.Get(&boundsToken, RigExecTimeCodeOf(reader.GetTicks()));
             }
             if (boundsToken != SchemaValueText::unbounded &&
                 boundsToken != SchemaValueText::bounded) {
@@ -243,7 +244,8 @@ RigExecBridgeGuides::_FillVolumeGuides(const RigExecGuideCall &call,
                 }
             } else if (typeName == SchemaTypeName::RigExecCurveWeight) {
                 VtVec3fArray curvePoints;
-                if (!_ReadCurveGuidePoints(prim, reader.GetTime(),
+                if (!_ReadCurveGuidePoints(prim,
+                                           RigExecTimeCodeOf(reader.GetTicks()),
                                            &curvePoints)) {
                     continue;
                 }
@@ -333,7 +335,7 @@ RigExecBridgeGuides::_FillWeightOverlay(const RigExecGuideCall &call,
     const UsdPrim weight = call.stage->GetPrimAtPath(weightOverlay);
     if (weight) {
         if (const UsdAttribute attr = weight.GetAttribute(_tWeightDisplay))
-            attr.Get(&display, reader.GetTime());
+            attr.Get(&display, RigExecTimeCodeOf(reader.GetTicks()));
     }
     published.weightDisplay = display == _tHeatmap
                                   ? RigExecWeightDisplay::Heatmap

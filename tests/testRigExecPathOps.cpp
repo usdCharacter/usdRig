@@ -6,6 +6,7 @@
 // timeline; a points set on the binary (the game's moving window) plays
 #include "rigExecRuntimeDrive.h"
 #include "rigExecFrameRead.h"
+#include "rigExecTestTol.h"
 
 #include "rigExec/api/cancellation.h"
 #include "rigExec/api/bakedProgram.h"
@@ -23,6 +24,7 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usdGeom/basisCurves.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -48,7 +50,7 @@ static int failures = 0;
 namespace {
 
 bool
-Near(double a, double b, double tolerance = 1e-9)
+Near(double a, double b, double tolerance = RigExecTestTol::Solve)
 {
     return std::fabs(a - b) <= tolerance;
 }
@@ -68,12 +70,14 @@ Curve(const std::vector<float> &xyz, RigExecPathBasis basis, bool pinned)
 double
 ChordLength(const RigExecPathCurve &curve, double length)
 {
-    double total = 0.0, previous[3], heading = 0.0;
-    RigExecSamplePath(curve, 0.0, previous, &heading);
+    double total = 0.0;
+    RigExecReal previous[3], heading = 0;
+    RigExecSamplePath(curve, 0, previous, &heading);
     const int steps = 20000;
     for (int i = 1; i <= steps; ++i) {
-        double p[3];
-        RigExecSamplePath(curve, length * i / steps, p, &heading);
+        RigExecReal p[3];
+        RigExecSamplePath(curve, RigExecToReal(length * i / steps), p,
+                          &heading);
         total += std::sqrt((p[0] - previous[0]) * (p[0] - previous[0]) +
                            (p[1] - previous[1]) * (p[1] - previous[1]) +
                            (p[2] - previous[2]) * (p[2] - previous[2]));
@@ -90,7 +94,7 @@ TestKernel()
     const RigExecPathCurve linear = Curve(ell, RigExecPathBasis::Linear, false);
     CHECK(RigExecPathCurveValid(linear));
     CHECK(Near(RigExecPathLength(linear), 4.0));
-    double p[3], heading = 0.0;
+    RigExecReal p[3], heading = 0;
     CHECK(RigExecSamplePath(linear, 1.0, p, &heading));
     CHECK(Near(p[0], 0.0) && Near(p[2], 1.0) && Near(heading, 0.0));
     CHECK(RigExecSamplePath(linear, 3.0, p, &heading));
@@ -138,7 +142,7 @@ TestKernel()
         const RigExecPathCurve rom =
             Curve(line, RigExecPathBasis::CatmullRom, true);
         CHECK(RigExecSamplePath(rom, 1.5, p, &heading));
-        CHECK(Near(p[2], 1.5, 1e-9) && Near(heading, 0.0));
+        CHECK(Near(p[2], 1.5, RigExecTestTol::Solve) && Near(heading, 0.0));
     }
     // Too few points for the basis, and a bezier count that is not 3k+1.
     CHECK(!RigExecPathCurveValid(
@@ -158,13 +162,14 @@ TestKernel()
         const RigExecPathCurve curve = Curve(ess, basis, true);
         const double length = RigExecPathLength(curve);
         CHECK(length > 4.0);
-        CHECK(Near(ChordLength(curve, length), length, 1e-6));
-        double a[3], b[3];
+        CHECK(Near(ChordLength(curve, length), length,
+                   RigExecTestTol::Accumulate * std::max(1.0, length)));
+        RigExecReal a[3], b[3];
         RigExecSamplePath(curve, 2.0, a, &heading);
-        RigExecSamplePath(curve, 2.001, b, &heading);
+        RigExecSamplePath(curve, RigExecToReal(2.001), b, &heading);
         const double step = std::sqrt((b[0] - a[0]) * (b[0] - a[0]) +
                                       (b[2] - a[2]) * (b[2] - a[2]));
-        CHECK(Near(step, 0.001, 1e-8));
+        CHECK(Near(step, 0.001, RigExecTestTol::Loose));
     }
 
     // A planar measure is ground distance: a ramp rising 1 over 2 on Z

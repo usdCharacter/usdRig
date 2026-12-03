@@ -30,6 +30,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_rigexec_python import _setup_environment  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(os.path.dirname(_HERE))
@@ -37,6 +38,7 @@ _FILES = [
     os.path.join(_REPO, "examples", "biped", "Biped.usda"),
     os.path.join(_REPO, "examples", "biped", "Biped_body.usda"),
 ]
+_EXTENTS = {"Biped.usda": 237.5, "Biped_body.usda": 384.8}
 _RIG = "/Biped/Rig"
 _CTL = _RIG + "/Main/Shot/Aux/Controls"
 _JNT = _RIG + "/Main/Shot/Aux/Joints"
@@ -74,12 +76,8 @@ def _inv_rigid(m):
             r[6], r[7], r[8], 0, nt[0], nt[1], nt[2], 1]
 
 
-def _close(a, b, eps=_EPS):
-    return abs(a - b) < eps
-
-
-def _close_vec(a, b, eps=_EPS):
-    return len(a) == len(b) and all(_close(p, q, eps) for p, q in zip(a, b))
+def _close_matrix(a, b, extent):
+    return rigexec_test_tol.CloseMatrix(a, b, extent, _EPS)
 
 
 def _set_avar(stage, path, name, value):
@@ -116,6 +114,7 @@ def _check_file(path, mode):
     print("  %s [%s]" % (os.path.basename(path), mode))
     stage = Usd.Stage.Open(path)
     assert stage, path
+    extent = _EXTENTS[os.path.basename(path)]
     joints = _finger_joints(stage)
     rig = rigexec.Rig(stage, _RIG)
     rig.cpu_reference = True
@@ -144,7 +143,7 @@ def _check_file(path, mode):
         want = _mul(rest[j], s)
         err = max(abs(p - q) for p, q in zip(want, moved[j]))
         worst = max(worst, err)
-        assert _close_vec(want, moved[j]), (j, want, moved[j])
+        assert _close_matrix(want, moved[j], extent), (j, want, moved[j])
     print("    %d finger joints ride S exactly (worst err %.2e)"
           % (len(joints), worst))
 
@@ -155,7 +154,7 @@ def _check_file(path, mode):
     _, curled = _frames()
     for j in joints:
         want = _mul(curled[j], s)
-        assert _close_vec(want, both[j]), (j, want, both[j])
+        assert _close_matrix(want, both[j], extent), (j, want, both[j])
     print("    wrist+curl == S of curl-only on all %d joints"
           % len(joints))
 
@@ -168,7 +167,7 @@ def _check_file(path, mode):
     s_ik = _mul(_inv_rigid(rest[_WRIST]), ik[_WRIST])
     for j in joints:
         want = _mul(rest[j], s_ik)
-        assert _close_vec(want, ik[j]), (j, want, ik[j])
+        assert _close_matrix(want, ik[j], extent), (j, want, ik[j])
     shift = math.dist(ik[_WRIST][12:15], rest[_WRIST][12:15])
     assert shift > 1.0, shift
     print("    half-blend IK move %.3f carries all %d joints"

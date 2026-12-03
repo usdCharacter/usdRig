@@ -2750,12 +2750,14 @@ _SampleConstraintArrays(const RigExecRigEvaluator &evaluator,
 
 bool
 _SampleWithPinnedChainBindings(
-    const RigExecRigEvaluator &evaluator, UsdTimeCode time,
+    const RigExecRigEvaluator &evaluator, UsdTimeCode hostTime,
     const std::vector<RigExecValueOverride> &overrides,
     const std::vector<RigExecUpstreamValue> &upstream,
     const RigExecChainSampleBindings &bindings, RigExecFrameInputs *out,
     std::string *error, bool verifyCurrency, bool attachWindows = true)
 {
+    const RigExecTicks ticks = RigExecTicksOf(hostTime);
+    const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     const auto fail = [&error](const std::string &why) {
         if (error) {
             *error = why;
@@ -2790,7 +2792,7 @@ _SampleWithPinnedChainBindings(
     // override is unplaceable live runs dynamically, so no frozen job at
     // these overrides may exist.
     RigExecFrameInputs sampled;
-    sampled.time = time;
+    sampled.ticks = ticks;
     sampled.SetOverrides(overrides);
     std::vector<char> overrideFlags;
     if (!_FrozenPlaceOverrides(B, overrides, sampled.overridePaths,
@@ -3353,11 +3355,13 @@ RigExecSampleFrameInputsWithBurstCache(
 
 bool
 RigExecSampleFrameInputsWithBurstCache(
-    const RigExecRigEvaluator &evaluator, UsdTimeCode time,
+    const RigExecRigEvaluator &evaluator, UsdTimeCode hostTime,
     const std::vector<RigExecValueOverride> &overrides,
     const std::vector<RigExecUpstreamValue> &upstream,
     RigExecBurstSampleCache *cache, RigExecFrameInputs *out, std::string *error)
 {
+    const RigExecTicks ticks = RigExecTicksOf(hostTime);
+    const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     const auto fail = [&error](const std::string &why) {
         if (error) {
             *error = why;
@@ -3410,7 +3414,7 @@ RigExecSampleFrameInputsWithBurstCache(
     _PlaceOverridesIntoResolved(overrides, &refreshed);
 
     RigExecFrameInputs sampled;
-    sampled.time = time;
+    sampled.ticks = ticks;
     sampled.SetOverrides(overrides);
     sampled.upstream = cache->upstreamAdmitted;
     const std::map<SdfPath, VtValue> *layer =
@@ -3808,18 +3812,6 @@ RigExecFrozenControlDigest(const RigExecFrameInputs &inputs, bool *exact)
                 }
             }
         };
-        const auto foldFrames =
-            [&hash](const std::vector<RigExecPointFrame> &frames) {
-                const size_t count = frames.size();
-                hash = _HashBytes(hash, &count, sizeof(count));
-                for (const RigExecPointFrame &frame : frames) {
-                    for (int i = 0; i < 4; ++i) {
-                        hash = _HashBytes(hash, frame.points[i].GetArray(),
-                                          3 * sizeof(double));
-                    }
-                    hash = _HashBytes(hash, &frame.flags, sizeof(frame.flags));
-                }
-            };
         const auto foldOk = [&hash](const std::vector<char> &oks) {
             const size_t count = oks.size();
             hash = _HashBytes(hash, &count, sizeof(count));
@@ -3833,11 +3825,10 @@ RigExecFrozenControlDigest(const RigExecFrameInputs &inputs, bool *exact)
             hash, &seeds.requiredStageFramesAdmission.firstBadTarget,
             sizeof(seeds.requiredStageFramesAdmission.firstBadTarget));
         foldMatrices(seeds.xformBase);
-        foldFrames(seeds.xformFrames);
         foldOk(seeds.deltaOk);
         foldMatrices(seeds.deltaBase);
         foldOk(seeds.nativeOk);
-        foldFrames(seeds.nativeFrames);
+        foldMatrices(seeds.nativeBase);
     }
     if (!inputs.upstream.empty()) {
         // The upstream values, by path: a job under another table hashes

@@ -22,20 +22,6 @@ namespace rigExec {
 // Defined in types.h; these declarations return it by value.
 struct RigExecPointFrameArray;
 
-/// Samples \p posed and \p rest driver curves at \p sampleCount arc-length
-/// parameters and packs the two rotation-minimizing frame sets into one
-/// aggregate: the posed samples become the published frames, the rest samples
-/// their paired landmark sets.
-///
-/// Answers an EMPTY aggregate for an unresolvable ribbon -- an empty curve on
-/// either side, fewer than two samples, or a sampler that returned a different
-/// count than was asked of it -- which is how an authoring error reaches the
-/// consumer here: no frames rather than stale ones.
-RigExecPointFrameArray RigExecSampleRibbonFrames(
-    const std::vector<GfVec3f> &posed, const std::vector<GfVec3f> &rest,
-    int sampleCount, const std::vector<std::array<GfVec3d, 4>> &jointRests = {},
-    const std::vector<bool> &jointRestLive = {});
-
 /// Resolves the sample positions of a RigExecTwistDistribution: leaves an
 /// authored \p weights alone, and fills an EMPTY one with \p count positions
 /// spread evenly over [0, 1] (a single sample sits at the start).
@@ -46,20 +32,6 @@ RigExecPointFrameArray RigExecSampleRibbonFrames(
 /// vector per solver per frame and not two. Pass \p count = 1 for an
 /// unauthored rigExec:count; the clamp to >= 1 is the kernel's.
 void RigExecResolveTwistWeights(int count, std::vector<double> *weights);
-
-/// Distributes twist from \p start to \p end over \p weights and pairs every
-/// resulting frame with the START rest landmarks, which is what makes the
-/// aggregate a rest-relative value its consumers can re-solve against.
-///
-/// \p startRest / \p endRest are the controls' rest frames; the caller
-/// substitutes identity landmarks for an unwired one.
-RigExecPointFrameArray RigExecSolveTwistDistribution(
-    const RigExecPointFrame &start, const RigExecPointFrame &end,
-    const std::array<GfVec3d, 4> &startRest,
-    const std::array<GfVec3d, 4> &endRest, const std::vector<double> &weights,
-    double twistTurns,
-    const std::vector<std::array<GfVec3d, 4>> &jointRests = {},
-    const std::vector<bool> &jointRestLive = {});
 
 /// The rotation part of a published point frame, as a quaternion; false for
 /// a frame that is invalid, degenerate or singular.

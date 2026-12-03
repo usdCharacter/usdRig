@@ -22,6 +22,7 @@
 //   - Native instancing. Inside a prototype the "world" space these
 //     transforms live in is prototype-common space, which is untested.
 #include "rigExecImaging/registry.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/imaging/hd/sceneIndex.h"
 #include "pxr/imaging/hd/xformSchema.h"
@@ -232,9 +233,9 @@ main(int argc, char **argv)
 
     // Both meshes have an identity local transform in the example, so after
     // flattening their world transforms must equal the turret's exactly.
-    Check(GfIsClose(barrelAt1024, turretAt1024, 1e-9),
+    Check(GfIsClose(barrelAt1024, turretAt1024, RigExecTestTol::Solve),
           "Barrel world == Turret world (identity local)");
-    Check(GfIsClose(sightAt1024, turretAt1024, 1e-9),
+    Check(GfIsClose(sightAt1024, turretAt1024, RigExecTestTol::Solve),
           "Sight world == Turret world (identity local)");
 
     // And the aim must actually aim -- at the target's WORLD position.

@@ -6,6 +6,7 @@
 #include "rigExec/api/rigDesc.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecMath/affineMath.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecOps/space/providerOps.h"
 #include "rigExecOps/space/spaceOps.h"
 #include "rigExecStdTypes/stdTypes.h"
@@ -21,6 +22,7 @@
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace rigExec {
@@ -36,21 +38,26 @@ SpaceFail(std::string *error, std::string why)
 }
 
 void
-PutFrame(const RigExecPointFrame &frame, rigExecRig::PointFrame *out)
+PutFrame(const RrPointFrame &frame, rigExecRig::PointFrame *out)
 {
     for (size_t i = 0; i < 4; ++i)
-        out->points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        out->points[i] = RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     out->flags = frame.flags;
 }
 
-RigExecPointFrame
+void
+PutFrame(const RigExecPointFrame &frame, rigExecRig::PointFrame *out)
+{
+    out->points = RigExecLandmarksToRr(frame.points);
+    out->flags = frame.flags;
+}
+
+RrPointFrame
 TakeFrame(const rigExecRig::PointFrame &frame)
 {
-    RigExecPointFrame out;
+    RrPointFrame out;
     for (size_t i = 0; i < 4; ++i)
-        out.points[i] =
-            GfVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        out.points[i] = RigExecConvertVec3<RrVec3r>(frame.points[i]);
     out.flags = frame.flags;
     return out;
 }
@@ -115,14 +122,22 @@ ReadScalar(const RigExecTypedValueStore &store, RigExecValueId id, double *out)
     return false;
 }
 
-void
-PutMatrix(const GfMatrix4d *matrix, rigExecStd::Mat4d *out)
+bool
+ReadReal(const RigExecTypedValueStore &store, RigExecValueId id,
+         RigExecReal *out)
 {
-    static_assert(sizeof(rigExecStd::Mat4d) == sizeof(GfMatrix4d),
-                  "a std matrix is sixteen doubles");
-    const GfMatrix4d identity(1.0);
-    std::memcpy(static_cast<void *>(out), (matrix ? matrix : &identity)->data(),
-                sizeof(GfMatrix4d));
+    double value = 0.0;
+    if (!ReadScalar(store, id, &value))
+        return false;
+    *out = RigExecToReal(value);
+    return true;
+}
+
+void
+PutMatrix(const GfMatrix4d *matrix, rigExecStd::Mat4r *out)
+{
+    *out = matrix ? RigExecConvertMat4<rigExecStd::Mat4r>(*matrix)
+                  : rigExecStd::Mat4r(1.0);
 }
 
 /// Whether \p id's value reads as arithmetic input class \p c this frame,
@@ -136,7 +151,7 @@ ArithmeticReadable(const RigExecTypedValueStore &store, RigExecValueId id,
     case ProviderClass::Matrix:
         return store.Read<GfMatrix4d>(id) != nullptr;
     case ProviderClass::Frame:
-        return store.Read<RigExecPointFrame>(id) != nullptr;
+        return store.Read<RrPointFrame>(id) != nullptr;
     case ProviderClass::Scalar:
         return ReadScalar(store, id, &scalar);
     case ProviderClass::Vector:
@@ -170,7 +185,7 @@ AffineReadable(const RigExecTypedValueStore &store, RigExecValueId id,
     case AffineClass::Int:
         return BoxedAs<int>(store, id) != nullptr;
     case AffineClass::Frame:
-        return store.Read<RigExecPointFrame>(id) != nullptr;
+        return store.Read<RrPointFrame>(id) != nullptr;
     case AffineClass::Text:
     case AffineClass::IntItems:
     case AffineClass::DoubleItems:
@@ -226,7 +241,7 @@ FillArithmetic(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         return true;
     }
     case ProviderRead::Matrices: {
-        auto &list = ListOf<rigExecStd::Mat4d>(out);
+        auto &list = ListOf<rigExecStd::Mat4r>(out);
         list.Assign(count(ProviderClass::Matrix));
         each(ProviderClass::Matrix, [&](size_t k, RigExecValueId id) {
             PutMatrix(store.Read<GfMatrix4d>(id), &list[k]);
@@ -248,25 +263,25 @@ FillArithmetic(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         auto &list = ListOf<rigExecRig::PointFrame>(out);
         list.Assign(count(ProviderClass::Frame));
         each(ProviderClass::Frame, [&](size_t k, RigExecValueId id) {
-            if (const auto *frame = store.Read<RigExecPointFrame>(id))
+            if (const auto *frame = store.Read<RrPointFrame>(id))
                 PutFrame(*frame, &list[k]);
         });
         return true;
     }
     case ProviderRead::Scalars: {
-        auto &list = ListOf<double>(out);
+        auto &list = ListOf<RigExecReal>(out);
         list.Assign(count(ProviderClass::Scalar));
         each(ProviderClass::Scalar, [&](size_t k, RigExecValueId id) {
-            ReadScalar(store, id, &list[k]);
+            ReadReal(store, id, &list[k]);
         });
         return true;
     }
     case ProviderRead::Vectors: {
-        auto &list = ListOf<rigExecStd::Vec3d>(out);
+        auto &list = ListOf<rigExecStd::Vec3r>(out);
         list.Assign(count(ProviderClass::Vector));
         each(ProviderClass::Vector, [&](size_t k, RigExecValueId id) {
             if (const auto *v = store.Read<GfVec3d>(id))
-                list[k] = rigExecStd::Vec3d((*v)[0], (*v)[1], (*v)[2]);
+                list[k] = RigExecConvertVec3<rigExecStd::Vec3r>(*v);
         });
         return true;
     }
@@ -328,9 +343,16 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         for (size_t p = 0; p < n; ++p)
             if (listed(p, c))
                 if (const auto *array = BoxedAs<Array>(store, op.inputs[p]))
-                    for (const auto &item : *array)
-                        std::memcpy(static_cast<void *>(&list[at++]), &item,
-                                    sizeof(item));
+                    for (const auto &item : *array) {
+                        auto &slot = list[at++];
+                        using Item = std::decay_t<decltype(item)>;
+                        if constexpr (std::is_same_v<Item, GfMatrix4d>)
+                            PutMatrix(&item, &slot);
+                        else if constexpr (std::is_same_v<Item, double>)
+                            slot = RigExecToReal(item);
+                        else
+                            slot = item;
+                    }
     };
     switch (read) {
     case ProviderRead::AffinePresent: {
@@ -345,16 +367,16 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         return true;
     }
     case ProviderRead::AffineMatrices:
-        fill(AffineClass::Matrix, ListOf<rigExecStd::Mat4d>(out),
+        fill(AffineClass::Matrix, ListOf<rigExecStd::Mat4r>(out),
              [&](size_t k, RigExecValueId id) {
                  PutMatrix(store.Read<GfMatrix4d>(id),
-                           &ListOf<rigExecStd::Mat4d>(out)[k]);
+                           &ListOf<rigExecStd::Mat4r>(out)[k]);
              });
         return true;
     case ProviderRead::AffineDoubles:
-        fill(AffineClass::Double, ListOf<double>(out),
+        fill(AffineClass::Double, ListOf<RigExecReal>(out),
              [&](size_t k, RigExecValueId id) {
-                 ReadScalar(store, id, &ListOf<double>(out)[k]);
+                 ReadReal(store, id, &ListOf<RigExecReal>(out)[k]);
              });
         return true;
     case ProviderRead::AffineBools:
@@ -372,11 +394,11 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
              });
         return true;
     case ProviderRead::AffineVectors:
-        fill(AffineClass::Vector, ListOf<rigExecStd::Vec3d>(out),
+        fill(AffineClass::Vector, ListOf<rigExecStd::Vec3r>(out),
              [&](size_t k, RigExecValueId id) {
                  if (const auto *v = store.Read<GfVec3d>(id))
-                     ListOf<rigExecStd::Vec3d>(out)[k] =
-                         rigExecStd::Vec3d((*v)[0], (*v)[1], (*v)[2]);
+                     ListOf<rigExecStd::Vec3r>(out)[k] =
+                         RigExecConvertVec3<rigExecStd::Vec3r>(*v);
              });
         return true;
     case ProviderRead::AffineIntVectors:
@@ -393,7 +415,7 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
     case ProviderRead::AffineFrames:
         fill(AffineClass::Frame, ListOf<rigExecRig::PointFrame>(out),
              [&](size_t k, RigExecValueId id) {
-                 if (const auto *frame = store.Read<RigExecPointFrame>(id))
+                 if (const auto *frame = store.Read<RrPointFrame>(id))
                      PutFrame(*frame, &ListOf<rigExecRig::PointFrame>(out)[k]);
              });
         return true;
@@ -402,11 +424,11 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
               static_cast<const VtIntArray *>(nullptr));
         return true;
     case ProviderRead::AffineDoubleItems:
-        items(AffineClass::DoubleItems, ListOf<double>(out),
+        items(AffineClass::DoubleItems, ListOf<RigExecReal>(out),
               static_cast<const VtDoubleArray *>(nullptr));
         return true;
     case ProviderRead::AffineMatrixItems:
-        items(AffineClass::MatrixItems, ListOf<rigExecStd::Mat4d>(out),
+        items(AffineClass::MatrixItems, ListOf<rigExecStd::Mat4r>(out),
               static_cast<const VtMatrix4dArray *>(nullptr));
         return true;
     case ProviderRead::AffineItemSpans: {
@@ -962,19 +984,19 @@ PublishAnswer(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
         if (input.computation == SchemaComputationText::computeRestFrame)
             store.Publish(input.value,
                           slot >= 0 ? B.restFrames[size_t(slot)]
-                                    : RigExecFrameFromMatrix(GfMatrix4d(1.0)),
+                                    : RrPointFrame(),
                           blocked, authority);
         else if (input.computation ==
                      SchemaComputationText::computePointFrame ||
                  input.computation ==
                      SchemaComputationText::computeBasePointFrame)
             store.Publish(input.value,
-                          slot >= 0 ? B.base[size_t(slot)]
-                                    : RigExecFrameFromMatrix(GfMatrix4d(1.0)),
+                          slot >= 0 ? B.base[size_t(slot)] : RrPointFrame(),
                           blocked, authority);
         else
             store.Publish(input.value,
-                          slot >= 0 ? RigExecBakedIntervening(B, size_t(slot))
+                          slot >= 0 ? RigExecToGf(RigExecBakedIntervening(
+                                          B, size_t(slot)))
                                     : GfMatrix4d(1.0),
                           blocked, authority);
         return true;
@@ -1025,10 +1047,10 @@ RigExecBakedLookUpSpace(const RigExecBakedProgramImpl &B,
         return true;
     }
     if (lookup.source == uint8_t(eval::OpLookupSource::ProviderFrame)) {
-        const RigExecPointFrame *frame =
+        const RrPointFrame *frame =
             type.size == sizeof(rigExecRig::PointFrame) &&
                     lookup.object < B.providerRefreshes.size()
-                ? B.providerValues.Read<RigExecPointFrame>(
+                ? B.providerValues.Read<RrPointFrame>(
                       lookup.read
                           ? B.providerRefreshes[lookup.object].currentValue
                           : B.providerRefreshes[lookup.object].baseValue)
@@ -1042,13 +1064,13 @@ RigExecBakedLookUpSpace(const RigExecBakedProgramImpl &B,
         return true;
     }
     if (lookup.source == uint8_t(eval::OpLookupSource::ProviderParentRaw)) {
-        if (type.size != sizeof(GfMatrix4d) ||
+        if (type.size != sizeof(RrMat4r) ||
             lookup.object >= B.providerParentRawLeaves.size())
             return SpaceFail(error, "slot " + std::to_string(lookup.object) +
                                         " has no parent space");
-        const GfMatrix4d raw =
-            RigExecBakedProviderParentRaw(B, int(lookup.object));
-        std::memcpy(out, raw.data(), sizeof(GfMatrix4d));
+        const RrMat4r raw =
+            RigExecToRr(RigExecBakedProviderParentRaw(B, int(lookup.object)));
+        std::memcpy(out, raw.data(), sizeof(RrMat4r));
         return true;
     }
     if (lookup.source != uint8_t(eval::OpLookupSource::CommitRecordGate) ||
@@ -1144,9 +1166,10 @@ RigExecBakedStoreSpace(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
                 TakeFrame(*static_cast<const rigExecRig::PointFrame *>(value)));
             return true;
         }
-        GfMatrix4d matrix;
-        std::memcpy(matrix.data(), value, sizeof(GfMatrix4d));
-        B.providerValues.Publish(op.output, matrix, false, authority != 0);
+        RrMat4r matrix;
+        std::memcpy(matrix.data(), value, sizeof(RrMat4r));
+        B.providerValues.Publish(op.output, RigExecToGf(matrix), false,
+                                 authority != 0);
         return true;
     }
     if (target >= T::RefreshBase) {
@@ -1187,14 +1210,14 @@ RigExecBakedStoreSpace(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
             *static_cast<const uint8_t *>(value) != 0;
         return true;
     }
-    std::vector<GfMatrix4d> &matrices =
+    std::vector<RrMat4r> &matrices =
         target == T::ProviderFinalMatrix  ? B.finalMatrix
         : target == T::ProviderBaseMatrix ? B.baseMatrix
                                           : B.frameMatrix;
     if (output.object >= matrices.size())
         return SpaceFail(error, "no matrix " + std::to_string(output.object) +
                                     " to store");
-    std::memcpy(matrices[output.object].data(), value, sizeof(GfMatrix4d));
+    std::memcpy(matrices[output.object].data(), value, sizeof(RrMat4r));
     return true;
 }
 

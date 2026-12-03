@@ -132,16 +132,16 @@ def RigExecRoot "Rig"
     CHECK(!RigExecFreezeProgram(evaluator, &frozen, &error) && Missing(error) &&
           !frozen);
     RigExecFrameInputs sampled;
-    sampled.time = UsdTimeCode(37);
+    sampled.ticks = RigExecTicksOf(UsdTimeCode(37));
     error.clear();
     CHECK(!RigExecSampleFrameInputs(evaluator, time, {}, &sampled, &error) &&
           Missing(error));
-    CHECK(sampled.time == UsdTimeCode(37));
+    CHECK(sampled.ticks == RigExecTicksOf(UsdTimeCode(37)));
     error.clear();
     CHECK(!RigExecSampleFrameInputsWithBurstCache(evaluator, time, {}, &burst,
                                                   &sampled, &error) &&
           Missing(error));
-    CHECK(sampled.time == UsdTimeCode(37));
+    CHECK(sampled.ticks == RigExecTicksOf(UsdTimeCode(37)));
 #ifdef RIGEXEC_TEST_ORACLE_RECOVERY
     // The same evaluator/time must recover without a scene edit or recompile.
     RigExecRegisterOracle();

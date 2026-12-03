@@ -26,6 +26,7 @@ struct Vec3f;
 struct Vec2f;
 struct Vec3i;
 struct Matrix4d;
+struct Affine34f;
 struct Landmarks;
 struct Frame;
 struct IntPair;
@@ -58,6 +59,10 @@ inline rigExec::fb::Matrix4d
 PackMatrix4d(const rigExec::RigExecWireMatrix4d &value);
 inline rigExec::RigExecWireMatrix4d
 UnPackMatrix4d(const rigExec::fb::Matrix4d &value);
+inline rigExec::fb::Affine34f
+PackAffine34f(const rigExec::RigExecWireAffine34f &value);
+inline rigExec::RigExecWireAffine34f
+UnPackAffine34f(const rigExec::fb::Affine34f &value);
 inline rigExec::fb::Landmarks
 PackLandmarks(const rigExec::RigExecWireLandmarks &value);
 inline rigExec::RigExecWireLandmarks
@@ -106,6 +111,7 @@ inline rigExec::fb::Vec3d Pack(const rigExec::RigExecWireVec3d &value);
 inline rigExec::fb::Vec3f Pack(const rigExec::RigExecWireVec3f &value);
 inline rigExec::fb::Vec3i Pack(const rigExec::RigExecWireVec3i &value);
 inline rigExec::fb::Matrix4d Pack(const rigExec::RigExecWireMatrix4d &value);
+inline rigExec::fb::Affine34f Pack(const rigExec::RigExecWireAffine34f &value);
 } // namespace flatbuffers
 
 #include "rigExecBinary/generated/rigexec_generated.h"
@@ -177,14 +183,31 @@ UnPackMatrix4d(const rigExec::fb::Matrix4d &value)
     return out;
 }
 
+inline rigExec::fb::Affine34f
+PackAffine34f(const rigExec::RigExecWireAffine34f &value)
+{
+    return rigExec::fb::Affine34f(
+        ::flatbuffers::span<const float, 12>(value.data(), 12));
+}
+
+inline rigExec::RigExecWireAffine34f
+UnPackAffine34f(const rigExec::fb::Affine34f &value)
+{
+    rigExec::RigExecWireAffine34f out;
+    for (::flatbuffers::uoffset_t i = 0; i < 12; ++i) {
+        out[i] = value.m()->Get(i);
+    }
+    return out;
+}
+
 inline rigExec::fb::Landmarks
 PackLandmarks(const rigExec::RigExecWireLandmarks &value)
 {
-    const rigExec::fb::Vec3d points[4] = {
-        PackVec3d(value[0]), PackVec3d(value[1]), PackVec3d(value[2]),
-        PackVec3d(value[3])};
+    const rigExec::fb::Vec3f points[4] = {
+        PackVec3f(value[0]), PackVec3f(value[1]), PackVec3f(value[2]),
+        PackVec3f(value[3])};
     return rigExec::fb::Landmarks(
-        ::flatbuffers::span<const rigExec::fb::Vec3d, 4>(points, 4));
+        ::flatbuffers::span<const rigExec::fb::Vec3f, 4>(points, 4));
 }
 
 inline rigExec::RigExecWireLandmarks
@@ -192,7 +215,7 @@ UnPackLandmarks(const rigExec::fb::Landmarks &value)
 {
     rigExec::RigExecWireLandmarks out;
     for (::flatbuffers::uoffset_t i = 0; i < 4; ++i) {
-        out[i] = UnPackVec3d(*value.p()->Get(i));
+        out[i] = UnPackVec3f(*value.p()->Get(i));
     }
     return out;
 }
@@ -200,11 +223,11 @@ UnPackLandmarks(const rigExec::fb::Landmarks &value)
 inline rigExec::fb::Frame
 PackFrame(const rigExec::RigExecWireFrame &value)
 {
-    const rigExec::fb::Vec3d points[4] = {
-        PackVec3d(value.points[0]), PackVec3d(value.points[1]),
-        PackVec3d(value.points[2]), PackVec3d(value.points[3])};
+    const rigExec::fb::Vec3f points[4] = {
+        PackVec3f(value.points[0]), PackVec3f(value.points[1]),
+        PackVec3f(value.points[2]), PackVec3f(value.points[3])};
     return rigExec::fb::Frame(
-        ::flatbuffers::span<const rigExec::fb::Vec3d, 4>(points, 4),
+        ::flatbuffers::span<const rigExec::fb::Vec3f, 4>(points, 4),
         value.flags);
 }
 
@@ -213,7 +236,7 @@ UnPackFrame(const rigExec::fb::Frame &value)
 {
     rigExec::RigExecWireFrame out;
     for (::flatbuffers::uoffset_t i = 0; i < 4; ++i) {
-        out.points[i] = UnPackVec3d(*value.p()->Get(i));
+        out.points[i] = UnPackVec3f(*value.p()->Get(i));
     }
     out.flags = value.flags();
     return out;
@@ -347,8 +370,8 @@ PackConstraintSource(const rigExec::RigExecWireConstraintSource &value)
 {
     return rigExec::fb::ConstraintSource(
         PackFrame(value.frame), value.normalizedWeight,
-        PackVec3d(value.translationOffset),
-        PackVec3d(value.rotationOffsetDegrees));
+        PackVec3f(value.translationOffset),
+        PackVec3f(value.rotationOffsetDegrees));
 }
 
 inline rigExec::RigExecWireConstraintSource
@@ -357,8 +380,8 @@ UnPackConstraintSource(const rigExec::fb::ConstraintSource &value)
     rigExec::RigExecWireConstraintSource out;
     out.frame = UnPackFrame(value.frame());
     out.normalizedWeight = value.normalizedWeight();
-    out.translationOffset = UnPackVec3d(value.translationOffset());
-    out.rotationOffsetDegrees = UnPackVec3d(value.rotationOffsetDegrees());
+    out.translationOffset = UnPackVec3f(value.translationOffset());
+    out.rotationOffsetDegrees = UnPackVec3f(value.rotationOffsetDegrees());
     return out;
 }
 
@@ -405,6 +428,12 @@ inline rigExec::fb::Matrix4d
 Pack(const rigExec::RigExecWireMatrix4d &value)
 {
     return PackMatrix4d(value);
+}
+
+inline rigExec::fb::Affine34f
+Pack(const rigExec::RigExecWireAffine34f &value)
+{
+    return PackAffine34f(value);
 }
 
 } // namespace flatbuffers
@@ -499,7 +528,7 @@ inline constexpr uint8_t RigExecWireConstraintRadialBlend =
 inline constexpr uint8_t RigExecWireConstraintPreserveJointOrientation =
     uint8_t(fb::ConstraintFlags::PreserveJointOrientation);
 
-inline constexpr uint32_t RigExecFormatVersion = 73;
+inline constexpr uint32_t RigExecFormatVersion = 76;
 
 /// Fields every Solver row carries before its kind-specific inputs, in
 /// registration order: the bake numbers them (serialize.cpp), the runtime

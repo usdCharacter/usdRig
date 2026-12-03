@@ -4,6 +4,8 @@
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/geometryKernels.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/math.h"
 #include "pxr/base/tf/getenv.h"
@@ -614,12 +616,14 @@ RigExecGpuDeformTranslation::Translate(
                             indices.push_back(int(i));
                 }
                 RigExecWireBasis basis;
+                std::vector<RigExecReal> knotScratch;
                 const bool built =
                     key.staticOk &&
                     RigExecBuildWireBasis(
                         RigExecAsRr(key.bindCoords.cdata()),
                         key.bindCoords.size(), pointCount, indices, key.order,
-                        key.knots, key.controlCount, key.dropoff, &basis);
+                        RigExecVectorAs(key.knots, &knotScratch),
+                        key.controlCount, RigExecToReal(key.dropoff), &basis);
                 if (!built)
                     key.staticOk = false;
                 std::vector<int32_t> counts(pointCount + 1, 0);

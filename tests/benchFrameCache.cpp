@@ -157,6 +157,13 @@ PointFrameArrayBytes(const RigExecPointFrameArray &array)
 }
 
 size_t
+PointFrameArrayBytes(const RrPointFrameArray &array)
+{
+    return VecBytes(array.frames) +
+           array.rests.size() * sizeof(std::array<RrVec3r, 4>);
+}
+
+size_t
 MoverParametersBytes(const RigExecMoverParameters &params)
 {
     return WeightPacketBytes(params.weights) + VecBytes(params.blendDeltas) +
@@ -355,7 +362,7 @@ MeasureArenaBytes(const RigExecBakedProgramImpl &B, const char *rig)
     line("property results", propertyBytes);
 
     size_t aggregateBytes = 0;
-    for (const RigExecPointFrameArray &array : B.aggregates) {
+    for (const RrPointFrameArray &array : B.aggregates) {
         aggregateBytes += PointFrameArrayBytes(array);
     }
     line("solver aggregates", aggregateBytes);

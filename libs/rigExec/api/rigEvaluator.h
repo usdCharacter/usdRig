@@ -11,6 +11,7 @@
 #include "rigExec/internal/moverGraphTypes.h"
 #include "rigExec/api/profiler.h"
 #include "rigExec/api/programView.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/internal/solverKernels.h"
 #include "rigExec/internal/valueAddress.h"
 
@@ -189,17 +190,19 @@ private:
     friend struct RigExecServedAccess;
 
     size_t _KeyIndex(RigExecFrameDomain domain, size_t index) const;
-    GfMatrix4d _MatrixAt(RigExecFrameDomain domain, size_t index) const;
+    RrPointFrame _FrameAt(RigExecFrameDomain domain, size_t index) const;
+    RrPointFrame _SolverFrameAt(size_t index, size_t frame) const;
+    RrMat4r _MatrixAt(RigExecFrameDomain domain, size_t index) const;
 
     std::shared_ptr<const RigExecBakedKeyTable> _table;
     RigExecFrameView _view;
-    std::vector<RigExecPointFrame> _host;
-    std::vector<RigExecPointFrame> _held;
-    std::vector<std::vector<RigExecPointFrame>> _hostSolvers;
-    std::vector<RigExecPointFrame> _heldSolverFrames;
+    std::vector<RrPointFrame> _host;
+    std::vector<RrPointFrame> _held;
+    std::vector<std::vector<RrPointFrame>> _hostSolvers;
+    std::vector<RrPointFrame> _heldSolverFrames;
     std::vector<uint32_t> _heldSolverStart;
-    std::vector<GfMatrix4d> _hostMatrices;
-    std::vector<GfMatrix4d> _heldMatrices;
+    std::vector<RrMat4r> _hostMatrices;
+    std::vector<RrMat4r> _heldMatrices;
     const std::vector<uint32_t> *_Omitted(RigExecFrameDomain domain) const;
 
     std::vector<uint32_t> _omittedJoints;
@@ -211,7 +214,7 @@ private:
 
 /// One evaluated generation of a rig.
 struct RigExecRigPose : RigExecFrameDomains {
-    UsdTimeCode time = UsdTimeCode::Default();
+    RigExecTicks ticks = kRigExecDefaultTicks;
     bool valid = false;
 
     /// The rig's named op node outputs (point arrays op nodes computed), as
@@ -256,6 +259,12 @@ using RigExecPoseFrameVisitor =
 /// carry no revision delta, which is all a visitor of this shape asks about.
 using RigExecPoseFrameEnumerator =
     TfFunctionRef<void(const RigExecPoseFrameVisitor &visit)>;
+
+using RrPoseFrameVisitor =
+    TfFunctionRef<void(const SdfPath &provider, const RrPointFrame &base,
+                       const RrPointFrame &current)>;
+using RrPoseFrameEnumerator =
+    TfFunctionRef<void(const RrPoseFrameVisitor &visit)>;
 
 /// Answers the FINAL frame of one provider; false when the walk holds none.
 using RigExecPoseFrameLookup =
@@ -309,6 +318,9 @@ bool
 RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
                                  const RigExecPoseFrameEnumerator &providers,
                                  RigExecPointFrame *frame);
+bool RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
+                                      const RrPoseFrameEnumerator &providers,
+                                      RrPointFrame *frame);
 
 /// Rebuilds a SingleChainIK input chain from its rest layout.
 ///
@@ -1485,7 +1497,7 @@ private:
     void _ClearValueCachesWholesale(bool avarValuesOnly);
     bool _wholesaleValueClears = false;
     /// Evaluate's body; Evaluate notifies the observers around it.
-    RigExecRigPose _EvaluateGeneration(UsdTimeCode time);
+    RigExecRigPose _EvaluateGeneration(RigExecTicks ticks);
     /// One transform-valued input to a pose-domain constraint.
     ///
     /// RigExec providers publish computePointFrame and are therefore tapped;

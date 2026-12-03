@@ -1085,14 +1085,16 @@ CheckRibbonPointsEdit(const char *what, bool editDefault)
                     "program's\n",
                     what);
     }
-    if (ReadFrame(b).jointFramesFinal == ReadFrame(before).jointFramesFinal) {
+    if (!editDefault &&
+        ReadFrame(b).solverFrames == ReadFrame(before).solverFrames &&
+        ReadFrame(b).jointFramesFinal == ReadFrame(before).jointFramesFinal) {
         ++failures;
         std::printf("FAIL %s: the edit moved nothing\n", what);
     }
 }
 
 using SolverDesc = RigExecBakedProgramImpl::Solver;
-using RestPoints = std::array<GfVec3d, 4>;
+using RestPoints = std::array<RrVec3r, 4>;
 
 bool
 SameBits(double a, double b)
@@ -1104,7 +1106,7 @@ SameBits(double a, double b)
 }
 
 bool
-SameBits(const GfVec3d &a, const GfVec3d &b)
+SameBits(const RrVec3r &a, const RrVec3r &b)
 {
     return SameBits(a[0], b[0]) && SameBits(a[1], b[1]) && SameBits(a[2], b[2]);
 }

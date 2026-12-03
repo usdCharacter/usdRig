@@ -3,6 +3,7 @@
 
 #include "rigExec/api/gfMath.h"
 #include "rigExecMath/propertyMath.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecSchema/schemaNames.h"
 
 #include "pxr/base/gf/matrix4d.h"
@@ -141,8 +142,9 @@ RigExecApplyMatrixMath(const GfMatrix4d &base, RigExecPropertyOp op,
     if (!result)
         return false;
     RrMat4d out;
-    if (!RigExecApplyMatrixMath(RigExecToRr(base), op, RigExecToRr(value),
-                                weight, &out))
+    if (!RigExecApplyMatrixMath(RigExecConvertMat4<RrMat4d>(base), op,
+                                RigExecConvertMat4<RrMat4d>(value), weight,
+                                &out))
         return false;
     *result = RigExecToGf(out);
     return true;

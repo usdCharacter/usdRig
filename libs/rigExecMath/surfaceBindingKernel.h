@@ -9,7 +9,9 @@
 /// twin and M a double 4x4, each with Gf's operators and members (GfVec3f,
 /// GfVec3d and GfMatrix4d, or the runtime's RrVec3f, RrVec3d and RrMat4d).
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <atomic>
@@ -73,7 +75,7 @@ template <class D, class V>
 D
 Widen(const V &v)
 {
-    return D(double(v[0]), double(v[1]), double(v[2]));
+    return D(RigExecReal(v[0]), RigExecReal(v[1]), RigExecReal(v[2]));
 }
 
 template <class V, class D>
@@ -186,7 +188,8 @@ RigExecPrepareSurfaceBinding(const RigExecSurfaceBinding<V> &b,
         surfaceRest *= frames[0];
         targetRest *= frames[1];
     }
-    if (std::abs(surfaceRest.GetDeterminant()) < 1e-14)
+    if (std::abs(surfaceRest.GetDeterminant()) <
+        kRigExecSingularMatrixDeterminant)
         return false;
     const M toBinding = surfaceRest.GetInverse() * surfaceToBinding;
     {
@@ -340,7 +343,8 @@ RigExecApplySurfaceBinding(const RigExecSurfaceBinding<V> &b, const V *surface,
                          ++k) {
                         tangent =
                             p[pi[size_t(k)]] - p[pi[size_t(po[size_t(s)])]];
-                        if (tangent.GetLengthSq() > 1e-20f)
+                        if (tangent.GetLengthSq() >
+                            kRigExecFloatLengthSqEpsilon)
                             break;
                     }
                 }

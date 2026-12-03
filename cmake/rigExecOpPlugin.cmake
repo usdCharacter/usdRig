@@ -14,6 +14,7 @@ function(_rigexec_op_registry_abi_version out_var)
         list(GET _includes 0 _include)
         set(_header "${_include}/rigExec/api/registry.h")
     endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_header}")
     file(STRINGS "${_header}" _line
         REGEX "kRigExecRegistryAbiVersion = [0-9]+")
     if (NOT _line MATCHES "kRigExecRegistryAbiVersion = ([0-9]+)")

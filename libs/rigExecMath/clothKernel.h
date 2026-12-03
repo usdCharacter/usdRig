@@ -39,6 +39,8 @@
 #define RIGEXEC_MATH_CLOTH_KERNEL_H
 
 #include "clothModel.h"
+#include "rigExecMath/epsilons.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cmath>
@@ -250,18 +252,20 @@ ClosestSegments(const float *p, const float *q, const float *r, const float *s,
     const auto clamp = [](float x) {
         return std::max(0.0f, std::min(1.0f, x));
     };
-    if (!(aa > 1e-12f)) {
+    if (!(aa > kRigExecFloatDenominatorEpsilon)) {
         *u = 0;
-        *v = bb > 1e-12f ? clamp(bd / bb) : 0;
+        *v = bb > kRigExecFloatDenominatorEpsilon ? clamp(bd / bb) : 0;
         return;
     }
-    if (!(bb > 1e-12f)) {
+    if (!(bb > kRigExecFloatDenominatorEpsilon)) {
         *v = 0;
         *u = clamp(-ad / aa);
         return;
     }
     const float denom = aa * bb - ab * ab;
-    *u = denom > 1e-12f ? clamp((ab * bd - ad * bb) / denom) : 0;
+    *u = denom > kRigExecFloatDenominatorEpsilon
+             ? clamp((ab * bd - ad * bb) / denom)
+             : 0;
     *v = (ab * *u + bd) / bb;
     if (*v < 0) {
         *v = 0;
@@ -536,7 +540,7 @@ RigExecBuildClothMesh(size_t pointCount, const int *counts, size_t countSize,
     }
     // Lumped masses: a third of each adjacent triangle's rest area,
     // normalized to a mean of one so compliance does not scale with units.
-    std::vector<double> mass(pointCount, 0.0);
+    std::vector<RigExecScratch> mass(pointCount, 0.0);
     for (size_t t = 0; t + 2 < built.triangles.size(); t += 3) {
         const float *a = restPoints + 3 * size_t(built.triangles[t]);
         const float *b = restPoints + 3 * size_t(built.triangles[t + 1]);
@@ -545,18 +549,18 @@ RigExecBuildClothMesh(size_t pointCount, const int *counts, size_t countSize,
         Sub(b, a, ab);
         Sub(c, a, ac);
         Cross(ab, ac, n);
-        const double area = 0.5 * double(Length(n));
+        const RigExecScratch area = 0.5 * RigExecScratch(Length(n));
         for (int k = 0; k < 3; ++k)
             mass[size_t(built.triangles[t + k])] += area / 3.0;
     }
-    double total = 0.0;
+    RigExecScratch total = 0.0;
     size_t massive = 0;
-    for (double m : mass)
+    for (RigExecScratch m : mass)
         if (m > 0.0) {
             total += m;
             ++massive;
         }
-    const double mean = massive ? total / double(massive) : 1.0;
+    const RigExecScratch mean = massive ? total / RigExecScratch(massive) : 1.0;
     built.pin.assign(pointCount, 0.0f);
     built.inverseMass.assign(pointCount, 0.0f);
     for (size_t i = 0; i < pointCount; ++i) {
@@ -565,7 +569,7 @@ RigExecBuildClothMesh(size_t pointCount, const int *counts, size_t countSize,
             return fail("a pin weight is not finite");
         p = std::min(1.0f, std::max(0.0f, p));
         built.pin[i] = p;
-        const double m = mass[i] > 0.0 ? mass[i] / mean : 1.0;
+        const RigExecScratch m = mass[i] > 0.0 ? mass[i] / mean : 1.0;
         built.inverseMass[i] =
             p >= settings.pinThreshold ? 0.0f : float(1.0 / m);
     }
@@ -690,7 +694,7 @@ RigExecClothMaterialFrame(const RigExecClothMesh &mesh, const float *points,
         const float du1 = uv[2] - uv[0], dv1 = uv[3] - uv[1];
         const float du2 = uv[4] - uv[0], dv2 = uv[5] - uv[1];
         const float det = du1 * dv2 - dv1 * du2;
-        if (std::abs(det) <= 1e-12f)
+        if (std::abs(det) <= kRigExecFloatDeterminantEpsilon)
             continue;
         for (size_t q = 0; q < 3; ++q) {
             frame[q] += (e1[q] * dv2 - e2[q] * dv1) / det;
@@ -698,7 +702,7 @@ RigExecClothMaterialFrame(const RigExecClothMesh &mesh, const float *points,
         }
     }
     const float nl = Length(frame + 6);
-    if (!(nl > 1e-12f)) {
+    if (!(nl > kRigExecFloatLengthEpsilon)) {
         frame[0] = frame[4] = frame[8] = 1;
         return;
     }
@@ -708,7 +712,7 @@ RigExecClothMaterialFrame(const RigExecClothMesh &mesh, const float *points,
     for (size_t q = 0; q < 3; ++q)
         frame[q] -= normalPart * frame[6 + q];
     float wl = Length(frame);
-    if (!(wl > 1e-12f)) {
+    if (!(wl > kRigExecFloatLengthEpsilon)) {
         float axis[3] = {1, 0, 0};
         if (std::abs(frame[6]) > 0.9f) {
             axis[0] = 0;
@@ -821,17 +825,17 @@ RigExecBuildClothGrid(const RigExecClothColliders &colliders,
         return finite;
     };
     // Cell size: the mean swept triangle extent, at least twice the pad.
-    double extent = 0.0;
+    RigExecScratch extent = 0.0;
     size_t measured = 0;
     for (size_t t = 0; t < triangleCount; ++t) {
         float lo[3], hi[3];
         if (!bounds(t, lo, hi))
             continue;
-        extent += double(
+        extent += RigExecScratch(
             std::max(hi[0] - lo[0], std::max(hi[1] - lo[1], hi[2] - lo[2])));
         ++measured;
     }
-    float cell = measured ? float(extent / double(measured)) : 1.0f;
+    float cell = measured ? float(extent / RigExecScratch(measured)) : 1.0f;
     cell = std::max(cell, 2.0f * pad);
     if (!(cell > 0.0f) || !std::isfinite(cell))
         cell = 1.0f;
@@ -1450,7 +1454,7 @@ RigExecClothBindings(const RigExecClothMesh &mesh, const RigExecClothStep &step,
             Sub(point, target, d);
             const float distance = Length(d);
             const float C = distance - length;
-            if (!(distance > 1e-12f) || (tether && C <= 0))
+            if (!(distance > kRigExecFloatLengthEpsilon) || (tether && C <= 0))
                 continue;
             for (float &v : d)
                 v /= distance;
@@ -1545,7 +1549,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                 Sub(v2, v0, e2);
                 Cross(e1, e2, n);
                 const float nl = Length(n);
-                if (!(nl > 1e-12f))
+                if (!(nl > kRigExecFloatLengthEpsilon))
                     continue;
                 for (float &v : n)
                     v /= nl;
@@ -1578,7 +1582,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                 for (size_t axis = 0; axis < 3; ++axis)
                     d[axis] -= along * n[axis];
                 const float slide = Length(d);
-                if (!(slide > 1e-12f))
+                if (!(slide > kRigExecFloatLengthEpsilon))
                     continue;
                 for (float &v : d)
                     v /= slide;
@@ -1669,7 +1673,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                         RigExecClothSampleMap(p, ClothThickness, a);
                     if (distance >= thickness)
                         continue;
-                    if (distance > 1e-10f)
+                    if (distance > kRigExecFloatContactEpsilon)
                         for (float &q : d)
                             q /= distance;
                     else {
@@ -1678,7 +1682,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                         Sub(x + 3 * size_t(l), x + 3 * size_t(k), e2);
                         Cross(e1, e2, d);
                         const float len = Length(d);
-                        if (!(len > 1e-10f))
+                        if (!(len > kRigExecFloatContactEpsilon))
                             continue;
                         for (float &q : d)
                             q /= len;
@@ -1709,7 +1713,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                     for (size_t q = 0; q < 3; ++q)
                         tangent[q] -= along * d[q];
                     const float slide = Length(tangent);
-                    if (!(slide > 1e-12f))
+                    if (!(slide > kRigExecFloatLengthEpsilon))
                         continue;
                     float mass = 0;
                     for (size_t q = 0; q < 3; ++q)

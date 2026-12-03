@@ -6,6 +6,7 @@
 #include "rigExec/api/types.h"
 #include "rigExecMath/deltaMushSettings.h"
 #include "rigExecMath/latticeKernel.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/surfaceSnapKernel.h"
 #include "rigExecMath/wrinkleSettings.h"
 
@@ -25,7 +26,7 @@ namespace rigExec {
 
 struct RigExecMoverHandler;
 
-using RigExecDeltaMushRest = RigExecDeltaMushRestData<RrVec3f, RrVec3d>;
+using RigExecDeltaMushRest = RigExecDeltaMushRestData<RrVec3f, RrVec3r>;
 struct RigExecVertexNormalsTopology;
 
 /// Immutable per-mover parameter packet (every concrete mover

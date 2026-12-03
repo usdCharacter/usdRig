@@ -9,6 +9,8 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/pose.h"
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecScene/poseProgram.h"
 
 #include <algorithm>
@@ -37,9 +39,9 @@ PrepareConstraintArrays(RigExecBakedProgramImpl::ConstraintArrays *arrays)
                                : SchemaAttrText::inputsPoleVectorWeights;
         auto &diagnostics = channel == 0 ? a.diagnostics : a.poleDiagnostics;
         auto &values = channel == 0 ? a.weights : a.poleWeights;
-        return eval::NormalizeConstraintArray<double>(
+        return eval::NormalizeConstraintArray<RigExecReal>(
             channel, count, raw ? raw->size() : 0, raw != nullptr,
-            [&](size_t k) { return double((*raw)[k]); },
+            [&](size_t k) { return RigExecReal((*raw)[k]); },
             [&](size_t size, size_t expected) {
                 diagnostics.push_back(a.pathText + " " + name + " has " +
                                       std::to_string(size) + " entries for " +
@@ -55,9 +57,9 @@ PrepareConstraintArrays(RigExecBakedProgramImpl::ConstraintArrays *arrays)
                                ? SchemaAttrText::inputsTranslationOffsets
                                : SchemaAttrText::inputsRotationOffsets;
         auto &values = channel == 1 ? a.translationOffsets : a.rotationOffsets;
-        return eval::NormalizeConstraintArray<GfVec3d>(
+        return eval::NormalizeConstraintArray<RrVec3r>(
             channel, count, raw ? raw->size() : 0, raw != nullptr,
-            [&](size_t k) { return (*raw)[k]; },
+            [&](size_t k) { return RigExecToRr((*raw)[k]); },
             [&](size_t size, size_t expected) {
                 a.diagnostics.push_back(a.pathText + " " + name + " has " +
                                         std::to_string(size) + " entries for " +
@@ -71,46 +73,54 @@ PrepareConstraintArrays(RigExecBakedProgramImpl::ConstraintArrays *arrays)
 }
 
 struct BakedPoseMath {
-    using Mat4 = GfMatrix4d;
-    using Mat3 = GfMatrix3d;
-    using Vec3 = GfVec3d;
-    using Quat = GfQuatd;
-    using Frame = RigExecPointFrame;
+    using Mat4 = RrMat4r;
+    using Mat3 = RrMat3r;
+    using Vec3 = RrVec3r;
+    using Quat = RrQuatr;
+    using Frame = RrPointFrame;
     static Mat4 Identity4()
     {
-        return Mat4(1.0);
+        Mat4 m;
+        m.SetIdentity();
+        return m;
     }
     static Mat3 Identity3()
     {
-        return Mat3(1.0);
+        Mat3 m;
+        m.SetIdentity();
+        return m;
     }
-    static Mat4 Mat4FromElements(double m00, double m01, double m02, double m03,
-                                 double m10, double m11, double m12, double m13,
-                                 double m20, double m21, double m22, double m23,
-                                 double m30, double m31, double m32, double m33)
+    static Mat4 Mat4FromElements(
+        RigExecReal m00, RigExecReal m01, RigExecReal m02, RigExecReal m03,
+        RigExecReal m10, RigExecReal m11, RigExecReal m12, RigExecReal m13,
+        RigExecReal m20, RigExecReal m21, RigExecReal m22, RigExecReal m23,
+        RigExecReal m30, RigExecReal m31, RigExecReal m32, RigExecReal m33)
     {
         return Mat4(m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23,
                     m30, m31, m32, m33);
     }
-    static Mat3 Mat3FromElements(double m00, double m01, double m02, double m10,
-                                 double m11, double m12, double m20, double m21,
-                                 double m22)
+    static Mat3 Mat3FromElements(RigExecReal m00, RigExecReal m01,
+                                 RigExecReal m02, RigExecReal m10,
+                                 RigExecReal m11, RigExecReal m12,
+                                 RigExecReal m20, RigExecReal m21,
+                                 RigExecReal m22)
     {
         return Mat3(m00, m01, m02, m10, m11, m12, m20, m21, m22);
     }
-    static Vec3 Vec3Of(double x, double y, double z)
+    static Vec3 Vec3Of(RigExecReal x, RigExecReal y, RigExecReal z)
     {
         return Vec3(x, y, z);
     }
-    static void SinCos(double v, double *s, double *c)
+    static void SinCos(RigExecReal v, RigExecReal *s, RigExecReal *c)
     {
-        GfSinCos(v, s, c);
+        RigExecScratchSinCos(v, s, c);
     }
-    static Quat QuatFromComponents(double w, double x, double y, double z)
+    static Quat QuatFromComponents(RigExecReal w, RigExecReal x, RigExecReal y,
+                                   RigExecReal z)
     {
         return Quat(w, Vec3(x, y, z));
     }
-    static void QuatToComponents(const Quat &q, double *w, Vec3 *im)
+    static void QuatToComponents(const Quat &q, RigExecReal *w, Vec3 *im)
     {
         *w = q.GetReal();
         *im = q.GetImaginary();
@@ -133,7 +143,7 @@ public:
     {
     }
 
-    bool posedMatrix(size_t slot, GfMatrix4d *out) const
+    bool posedMatrix(size_t slot, RrMat4r *out) const
     {
         if (slot >= _program->posedM.size()) {
             return false;
@@ -160,55 +170,62 @@ public:
         return slot < _program->parent.size() ? _program->parent[slot] : -1;
     }
 
-    double restAvar(size_t slot, size_t k) const
+    RigExecReal restAvar(size_t slot, size_t k) const
     {
-        return RigExecBakedLeafRead(*_program,
-                                    _program->ladders[slot].restAvars[k]);
+        return RigExecToReal(RigExecBakedLeafRead(
+            *_program, _program->ladders[slot].restAvars[k]));
     }
 
-    double defaultAvar(size_t slot, size_t k) const
+    RigExecReal defaultAvar(size_t slot, size_t k) const
     {
-        return RigExecBakedLeafRead(*_program,
-                                    _program->ladders[slot].defaultAvars[k]);
+        return RigExecToReal(RigExecBakedLeafRead(
+            *_program, _program->ladders[slot].defaultAvars[k]));
     }
 
-    GfMatrix4d ladderSpace(size_t slot, int channel) const
+    RrMat4r ladderSpace(size_t slot, int channel) const
     {
         const auto &L = _program->ladders[slot];
         switch (channel) {
         case eval::kPoseLadderRestSpace:
-            return _SpaceMatrix(L, 0,
-                                RigExecBakedLeafRead(*_program, L.restSpace));
+            return _SpaceMatrix(
+                L, 0,
+                RigExecToRr(RigExecBakedLeafRead(*_program, L.restSpace)));
         case eval::kPoseLadderDefaultSpace:
             return _SpaceMatrix(
-                L, 1, RigExecBakedLeafRead(*_program, L.defaultSpace));
+                L, 1,
+                RigExecToRr(RigExecBakedLeafRead(*_program, L.defaultSpace)));
         case eval::kPoseLadderPosedSpace:
-            return _SpaceMatrix(L, 2,
-                                RigExecBakedLeafRead(*_program, L.posedSpace));
+            return _SpaceMatrix(
+                L, 2,
+                RigExecToRr(RigExecBakedLeafRead(*_program, L.posedSpace)));
         case eval::kPoseLadderParentSpace:
-            return _SpaceMatrix(L, 3,
-                                RigExecBakedLeafRead(*_program, L.parentSpace));
+            return _SpaceMatrix(
+                L, 3,
+                RigExecToRr(RigExecBakedLeafRead(*_program, L.parentSpace)));
         case eval::kPoseLadderParentDefaultSpace:
-            return _SpaceMatrix(
-                L, 4, RigExecBakedLeafRead(*_program, L.parentDefaultSpace));
+            return _SpaceMatrix(L, 4,
+                                RigExecToRr(RigExecBakedLeafRead(
+                                    *_program, L.parentDefaultSpace)));
         case eval::kPoseLadderAvarDefaultSpace:
-            return _SpaceMatrix(
-                L, 5, RigExecBakedLeafRead(*_program, L.avarDefaultSpace));
+            return _SpaceMatrix(L, 5,
+                                RigExecToRr(RigExecBakedLeafRead(
+                                    *_program, L.avarDefaultSpace)));
         default:
-            return _SpaceMatrix(
-                L, 6, RigExecBakedLeafRead(*_program, L.posedDefaultSpace));
+            return _SpaceMatrix(L, 6,
+                                RigExecToRr(RigExecBakedLeafRead(
+                                    *_program, L.posedDefaultSpace)));
         }
     }
 
-    GfMatrix4d interveningSpace(size_t slot) const
+    RrMat4r interveningSpace(size_t slot) const
     {
         return RigExecBakedIntervening(*_program, slot);
     }
 
-    GfMatrix4d ladderParentSpaceLeaf(size_t slot) const
+    RrMat4r ladderParentSpaceLeaf(size_t slot) const
     {
-        return RigExecBakedLeafRead(*_program,
-                                    _program->ladders[slot].parentSpace);
+        return RigExecToRr(RigExecBakedLeafRead(
+            *_program, _program->ladders[slot].parentSpace));
     }
 
     bool ladderChannelReady(size_t slot, int channel) const
@@ -260,13 +277,13 @@ public:
                                 _program->upstreamOn[size_t(index)])));
     }
 
-    GfVec3d ladderRotationSign(size_t slot) const
+    RrVec3r ladderRotationSign(size_t slot) const
     {
-        return RigExecBakedLeafRead(*_program,
-                                    _program->ladders[slot].rotationSign);
+        return RigExecToRr(RigExecBakedLeafRead(
+            *_program, _program->ladders[slot].rotationSign));
     }
 
-    bool restRoundTrip(size_t slot, GfMatrix4d *out) const
+    bool restRoundTrip(size_t slot, RrMat4r *out) const
     {
         if (slot >= _program->restRoundTrip.size()) {
             return false;
@@ -275,7 +292,7 @@ public:
         return true;
     }
 
-    bool defaultRoundTrip(size_t slot, GfMatrix4d *out) const
+    bool defaultRoundTrip(size_t slot, RrMat4r *out) const
     {
         if (slot >= _program->defaultRoundTrip.size()) {
             return false;
@@ -376,25 +393,25 @@ public:
         return (*_program->pathTexts)[slot];
     }
 
-    bool finFrame(uint32_t version, std::array<GfVec3d, 4> *points,
+    bool finFrame(uint32_t version, std::array<RrVec3r, 4> *points,
                   unsigned *flags) const
     {
         if (size_t(version) >= _program->fin.size()) {
             return false;
         }
-        const RigExecPointFrame &frame = _program->fin[size_t(version)];
+        const RrPointFrame &frame = _program->fin[size_t(version)];
         *points = frame.points;
         *flags = frame.flags;
         return true;
     }
 
-    bool restFrame(size_t slot, std::array<GfVec3d, 4> *points,
+    bool restFrame(size_t slot, std::array<RrVec3r, 4> *points,
                    unsigned *flags) const
     {
         if (slot >= _program->restFrames.size()) {
             return false;
         }
-        const RigExecPointFrame &frame = _program->restFrames[slot];
+        const RrPointFrame &frame = _program->restFrames[slot];
         *points = frame.points;
         *flags = frame.flags;
         return true;
@@ -409,13 +426,16 @@ public:
             const auto &scalar = c.matchScalars[k];
             facts->scalars[k] =
                 scalar.isFloat
-                    ? double(RigExecBakedLeafRead(*_program, scalar.narrow))
-                    : RigExecBakedLeafRead(*_program, scalar.wide);
+                    ? RigExecReal(
+                          RigExecBakedLeafRead(*_program, scalar.narrow))
+                    : RigExecToReal(
+                          RigExecBakedLeafRead(*_program, scalar.wide));
         }
-        facts->ikValue = c.matchIkValue;
-        facts->scaleCalibration = c.matchScaleCalibration;
-        facts->upperOffset = c.matchUpperOffset;
-        facts->lowerOffset = c.matchLowerOffset;
+        facts->ikValue = rigExec::RigExecToReal(c.matchIkValue);
+        facts->scaleCalibration =
+            rigExec::RigExecToReal(c.matchScaleCalibration);
+        facts->upperOffset = rigExec::RigExecToReal(c.matchUpperOffset);
+        facts->lowerOffset = rigExec::RigExecToReal(c.matchLowerOffset);
         facts->stretchLimb = c.matchStretchLimb;
         return true;
     }
@@ -435,7 +455,7 @@ public:
     /// its compose reads it, for the source reads source \p k's; a world
     /// source reads the identity.
     bool switchMatrix(size_t sw, eval::OpSwitchRead read, size_t k,
-                      GfMatrix4d *out) const
+                      RrMat4r *out) const
     {
         using R = eval::OpSwitchRead;
         const RigExecBakedProgramImpl &B = *_program;
@@ -447,7 +467,7 @@ public:
             [&](const RigExecBakedProgramImpl::SpaceSwitch::FrameVersion &v) {
                 *out = v.context >= 0  ? B.switchFrames[size_t(v.context)]
                        : v.anchor >= 0 ? B.posedM[size_t(v.anchor)]
-                                       : GfMatrix4d(1.0);
+                                       : BakedPoseMath::Identity4();
                 return true;
             };
         switch (read) {
@@ -462,7 +482,7 @@ public:
         case R::ParentDefault:
             *out = B.parent[slot] >= 0
                        ? B.defaultRoundTrip[size_t(B.parent[slot])]
-                       : GfMatrix4d(1.0);
+                       : BakedPoseMath::Identity4();
             return true;
         case R::SpaceDefault:
             if (s.spaceSlot < 0)
@@ -477,7 +497,7 @@ public:
                 return false;
             const int source = s.sourceSlots[k];
             if (source < 0) {
-                *out = GfMatrix4d(1.0);
+                *out = BakedPoseMath::Identity4();
                 return true;
             }
             if (read == R::SourcePosed)
@@ -492,17 +512,19 @@ public:
     }
 
     /// Space switch \p sw's selected space, a label as its index.
-    double switchActive(size_t sw) const
+    RigExecReal switchActive(size_t sw) const
     {
         const RigExecBakedProgramImpl::SpaceSwitch &s =
             _program->spaceSwitches[sw];
         if (!s.tokenIndex)
-            return RigExecBakedLeafRead(*_program, s.activeInput);
+            return RigExecToReal(
+                RigExecBakedLeafRead(*_program, s.activeInput));
         const TfToken selected =
             RigExecBakedLeafRead(*_program, s.activeTokenInput);
         const auto label =
             std::find(s.labels.begin(), s.labels.end(), selected);
-        return label != s.labels.end() ? double(label - s.labels.begin()) : 0.0;
+        return label != s.labels.end() ? RigExecReal(label - s.labels.begin())
+                                       : RigExecReal(0);
     }
 
     size_t switchSourceCount(size_t sw) const
@@ -550,11 +572,11 @@ public:
         return k < c.ikRestLive.size() && c.ikRestLive[k];
     }
 
-    double ikStretch(size_t object) const
+    RigExecReal ikStretch(size_t object) const
     {
         const RigExecBakedProgramImpl::Constraint &c =
             _program->constraints[size_t(_program->walkSteps[object].index)];
-        return double(RigExecBakedLeafRead(*_program, c.stretch));
+        return RigExecToReal(RigExecBakedLeafRead(*_program, c.stretch));
     }
 
     eval::PoseU32List commitTargetReads(size_t object) const
@@ -567,15 +589,17 @@ public:
         return list;
     }
 
-    void ikPoleVector(size_t object, GfVec3d *pole, double *twistDegrees) const
+    void ikPoleVector(size_t object, RrVec3r *pole,
+                      RigExecReal *twistDegrees) const
     {
         const RigExecBakedProgramImpl::Constraint &c =
             _program->constraints[size_t(_program->walkSteps[object].index)];
-        *pole = RigExecBakedLeafRead(*_program, c.poleVector);
-        *twistDegrees = RigExecBakedLeafRead(*_program, c.twistDegrees);
+        *pole = RigExecToRr(RigExecBakedLeafRead(*_program, c.poleVector));
+        *twistDegrees =
+            RigExecToReal(RigExecBakedLeafRead(*_program, c.twistDegrees));
     }
 
-    bool resolveIkEffector(size_t object, std::array<GfVec3d, 4> *points,
+    bool resolveIkEffector(size_t object, std::array<RrVec3r, 4> *points,
                            unsigned *flags) const
     {
         const RigExecBakedProgramImpl::Constraint &c =
@@ -595,7 +619,7 @@ public:
         if ((*flags & RigExecPointFrameValid) == 0) {
             return false;
         }
-        const auto enumerate = [&](const RigExecPoseFrameVisitor &visit) {
+        const auto enumerate = [&](const RrPoseFrameVisitor &visit) {
             for (const RigExecBakedCommit::AncestorRead &a :
                  commit.effectorAncestors) {
                 if (a.slot < 0 || size_t(a.slot) >= _program->paths.size() ||
@@ -608,8 +632,8 @@ public:
                       _program->fin[size_t(a.fin)]);
             }
         };
-        const RigExecPoseFrameEnumerator providers(enumerate);
-        RigExecPointFrame frame;
+        const RrPoseFrameEnumerator providers(enumerate);
+        RrPointFrame frame;
         frame.points = *points;
         frame.flags = *flags;
         if (!RigExecApplyRevisedAncestorDelta(
@@ -632,7 +656,7 @@ public:
                k < commit.poleAncestors.size();
     }
 
-    bool resolveIkPole(size_t object, size_t k, std::array<GfVec3d, 4> *points,
+    bool resolveIkPole(size_t object, size_t k, std::array<RrVec3r, 4> *points,
                        unsigned *flags) const
     {
         const RigExecBakedProgramImpl::Constraint &c =
@@ -658,7 +682,7 @@ public:
         if ((*flags & RigExecPointFrameValid) == 0) {
             return false;
         }
-        const auto enumerate = [&](const RigExecPoseFrameVisitor &visit) {
+        const auto enumerate = [&](const RrPoseFrameVisitor &visit) {
             for (const RigExecBakedCommit::AncestorRead &a :
                  commit.poleAncestors[k]) {
                 if (a.slot < 0 || size_t(a.slot) >= _program->paths.size() ||
@@ -671,8 +695,8 @@ public:
                       _program->fin[size_t(a.fin)]);
             }
         };
-        const RigExecPoseFrameEnumerator providers(enumerate);
-        RigExecPointFrame frame;
+        const RrPoseFrameEnumerator providers(enumerate);
+        RrPointFrame frame;
         frame.points = *points;
         frame.flags = *flags;
         if (!RigExecApplyRevisedAncestorDelta(
@@ -694,25 +718,26 @@ public:
         return true;
     }
 
-    bool baseFrameAt(uint32_t version, std::array<GfVec3d, 4> *points,
+    bool baseFrameAt(uint32_t version, std::array<RrVec3r, 4> *points,
                      unsigned *flags) const
     {
         if (size_t(version) >= _program->base.size()) {
             return false;
         }
-        const RigExecPointFrame &frame = _program->base[size_t(version)];
+        const RrPointFrame &frame = _program->base[size_t(version)];
         *points = frame.points;
         *flags = frame.flags;
         return true;
     }
 
-    double harmonicsScalar(size_t object, size_t k) const
+    RigExecReal harmonicsScalar(size_t object, size_t k) const
     {
         const auto &s =
             _program->constraints[size_t(_program->walkSteps[object].index)]
                 .harmonicsScalars[k];
-        return s.isFloat ? double(RigExecBakedLeafRead(*_program, s.narrow))
-                         : RigExecBakedLeafRead(*_program, s.wide);
+        return s.isFloat
+                   ? RigExecReal(RigExecBakedLeafRead(*_program, s.narrow))
+                   : RigExecToReal(RigExecBakedLeafRead(*_program, s.wide));
     }
 
     bool historyTick() const
@@ -739,15 +764,16 @@ public:
                 _program->weightFields[size_t(c.weightField)];
             facts.fieldOk = field.ok;
             facts.fieldCount = field.values.size();
-            facts.fieldValue =
-                field.values.empty() ? 0.0 : double(field.values[0]);
+            facts.fieldValue = field.values.empty()
+                                   ? RigExecReal(0.0)
+                                   : RigExecReal(field.values[0]);
             facts.fieldError = field.error;
         } else if (facts.hasWeightObject) {
             facts.fieldOk = false;
             facts.fieldCount = 0;
         }
         facts.defaultWeight =
-            double(RigExecBakedLeafRead(*_program, c.defaultWeight));
+            RigExecReal(RigExecBakedLeafRead(*_program, c.defaultWeight));
         facts.ikFkMatch = c.ikFkMatch;
         facts.harmonics = c.harmonics;
         facts.radialBlend = c.radialBlend;
@@ -762,7 +788,7 @@ public:
         facts.affectZ = RigExecBakedLeafRead(*_program, c.affectZ);
         facts.order = static_cast<eval::pose_constraints::PoseEulerOrder>(
             static_cast<int>(c.order));
-        facts.offset = RigExecBakedLeafRead(*_program, c.offset);
+        facts.offset = RigExecToRr(RigExecBakedLeafRead(*_program, c.offset));
         facts.blendShear = c.blendShear;
         facts.translationAxes.x = RigExecBakedLeafRead(*_program, c.tX);
         facts.translationAxes.y = RigExecBakedLeafRead(*_program, c.tY);
@@ -800,10 +826,10 @@ public:
         return true;
     }
 
-    bool nativeFrame(int native, std::array<GfVec3d, 4> *points,
+    bool nativeFrame(int native, std::array<RrVec3r, 4> *points,
                      unsigned *flags) const
     {
-        RigExecPointFrame frame;
+        RrPointFrame frame;
         bool ok = false;
         if (native < 0 || size_t(native) >= _program->nativeSources.size() ||
             !RigExecBakedNativeFrame(*_program, size_t(native), &frame, &ok) ||
@@ -816,7 +842,7 @@ public:
     }
 
     bool resolveNativeSource(size_t object, size_t k,
-                             std::array<GfVec3d, 4> *points,
+                             std::array<RrVec3r, 4> *points,
                              unsigned *flags) const
     {
         const RigExecBakedProgramImpl::Constraint &c =
@@ -831,7 +857,7 @@ public:
             return false;
         }
         const auto &ancestors = commit.sourceAncestors[k];
-        const auto enumerate = [&](const RigExecPoseFrameVisitor &visit) {
+        const auto enumerate = [&](const RrPoseFrameVisitor &visit) {
             for (const RigExecBakedCommit::AncestorRead &a : ancestors) {
                 if (a.slot < 0 || size_t(a.slot) >= _program->paths.size() ||
                     size_t(a.base) >= _program->base.size() ||
@@ -843,8 +869,8 @@ public:
                       _program->fin[size_t(a.fin)]);
             }
         };
-        const RigExecPoseFrameEnumerator providers(enumerate);
-        RigExecPointFrame frame;
+        const RrPoseFrameEnumerator providers(enumerate);
+        RrPointFrame frame;
         frame.points = *points;
         frame.flags = *flags;
         if (!RigExecApplyRevisedAncestorDelta(
@@ -857,7 +883,7 @@ public:
         return true;
     }
 
-    bool resolveWorldUp(size_t object, std::array<GfVec3d, 4> *points,
+    bool resolveWorldUp(size_t object, std::array<RrVec3r, 4> *points,
                         unsigned *flags) const
     {
         const RigExecBakedProgramImpl::Constraint &c =
@@ -876,7 +902,7 @@ public:
         if ((*flags & RigExecPointFrameValid) == 0) {
             return false;
         }
-        const auto enumerate = [&](const RigExecPoseFrameVisitor &visit) {
+        const auto enumerate = [&](const RrPoseFrameVisitor &visit) {
             for (const RigExecBakedCommit::AncestorRead &a :
                  commit.worldUpAncestors) {
                 if (a.slot < 0 || size_t(a.slot) >= _program->paths.size() ||
@@ -889,8 +915,8 @@ public:
                       _program->fin[size_t(a.fin)]);
             }
         };
-        const RigExecPoseFrameEnumerator providers(enumerate);
-        RigExecPointFrame frame;
+        const RrPoseFrameEnumerator providers(enumerate);
+        RrPointFrame frame;
         frame.points = *points;
         frame.flags = *flags;
         if (!RigExecApplyRevisedAncestorDelta(
@@ -934,10 +960,12 @@ public:
                 P.weightFields[size_t(c.weightField)];
             facts->fieldOk = field.ok;
             facts->fieldCount = field.values.size();
-            facts->fieldValue =
-                field.values.empty() ? 0.0 : double(field.values[0]);
+            facts->fieldValue = field.values.empty()
+                                    ? RigExecReal(0.0)
+                                    : RigExecReal(field.values[0]);
         }
-        facts->defaultWeight = double(RigExecBakedLeafRead(P, c.defaultWeight));
+        facts->defaultWeight = rigExec::RigExecToReal(
+            double(RigExecBakedLeafRead(P, c.defaultWeight)));
         return true;
     }
 
@@ -1015,26 +1043,28 @@ public:
         }
     }
 
-    GfVec3d constraintVector(size_t object, eval::PoseConstraintVector v) const
+    RrVec3r constraintVector(size_t object, eval::PoseConstraintVector v) const
     {
         const RigExecBakedProgramImpl::Constraint &c =
             _program->constraints[size_t(_program->walkSteps[object].index)];
         using V = eval::PoseConstraintVector;
         switch (v) {
         case V::Offset:
-            return RigExecBakedLeafRead(*_program, c.offset);
+            return RigExecToRr(RigExecBakedLeafRead(*_program, c.offset));
         case V::AimVector:
-            return RigExecBakedLeafRead(*_program, c.aimVector);
+            return RigExecToRr(RigExecBakedLeafRead(*_program, c.aimVector));
         case V::UpVector:
-            return RigExecBakedLeafRead(*_program, c.upVector);
+            return RigExecToRr(RigExecBakedLeafRead(*_program, c.upVector));
         case V::RotationOffset:
-            return RigExecBakedLeafRead(*_program, c.rotationOffset);
+            return RigExecToRr(
+                RigExecBakedLeafRead(*_program, c.rotationOffset));
         case V::WorldUpVector:
-            return RigExecBakedLeafRead(*_program, c.worldUpVector);
+            return RigExecToRr(
+                RigExecBakedLeafRead(*_program, c.worldUpVector));
         case V::SceneUp:
             break;
         }
-        return c.sceneUp;
+        return RigExecToRr(c.sceneUp);
     }
 
     bool constraintSourceRead(size_t object, size_t k, int *slot,
@@ -1116,15 +1146,15 @@ public:
     }
 
 private:
-    GfMatrix4d _SpaceMatrix(const RigExecBakedProgramImpl::Ladder &L,
-                            size_t channel, const GfMatrix4d &fallback) const
+    RrMat4r _SpaceMatrix(const RigExecBakedProgramImpl::Ladder &L,
+                         size_t channel, const RrMat4r &fallback) const
     {
         const int id = L.spaceValues[channel];
         const auto *value =
             id >= 0
                 ? _program->providerValues.Read<GfMatrix4d>(RigExecValueId(id))
                 : nullptr;
-        return value ? *value : fallback;
+        return value ? RigExecToRr(*value) : fallback;
     }
 
     const RigExecBakedProgramImpl *_program;
@@ -1163,40 +1193,40 @@ public:
         return state;
     }
 
-    void commitFrame(size_t object, size_t pos, std::array<GfVec3d, 4> *points,
+    void commitFrame(size_t object, size_t pos, std::array<RrVec3r, 4> *points,
                      unsigned *flags)
     {
-        const RigExecPointFrame &frame = _program->commits[object].frames[pos];
+        const RrPointFrame &frame = _program->commits[object].frames[pos];
         *points = frame.points;
         *flags = frame.flags;
     }
 
-    void writeCommitDelta(size_t object, size_t pos, const GfMatrix4d &delta)
+    void writeCommitDelta(size_t object, size_t pos, const RrMat4r &delta)
     {
         _program->commits[object].deltas[pos] = delta;
     }
 
-    void commitDelta(size_t object, size_t pos, GfMatrix4d *delta)
+    void commitDelta(size_t object, size_t pos, RrMat4r *delta)
     {
         *delta = _program->commits[object].deltas[pos];
     }
 
     void commitStagedFrame(size_t object, size_t k,
-                           std::array<GfVec3d, 4> *points, unsigned *flags)
+                           std::array<RrVec3r, 4> *points, unsigned *flags)
     {
-        const RigExecPointFrame &frame = _program->commits[object].staged[k];
+        const RrPointFrame &frame = _program->commits[object].staged[k];
         *points = frame.points;
         *flags = frame.flags;
     }
 
     void writeCommitStaged(size_t object, size_t k,
-                           const std::array<GfVec3d, 4> &points, unsigned flags)
+                           const std::array<RrVec3r, 4> &points, unsigned flags)
     {
         _program->commits[object].staged[k] =
             BakedPoseMath::MakeFrame(points, flags);
     }
 
-    bool writeFinVersion(uint32_t version, const std::array<GfVec3d, 4> &points,
+    bool writeFinVersion(uint32_t version, const std::array<RrVec3r, 4> &points,
                          unsigned flags)
     {
         if (size_t(version) >= _program->fin.size()) {
@@ -1222,7 +1252,7 @@ public:
     }
 
     void writeMatchShown(size_t object, size_t k,
-                         const std::array<GfVec3d, 4> &points, unsigned flags)
+                         const std::array<RrVec3r, 4> &points, unsigned flags)
     {
         RigExecBakedProgramImpl::Constraint &c =
             _program->constraints[size_t(_program->walkSteps[object].index)];
@@ -1230,7 +1260,7 @@ public:
         c.matchShownMask |= 1u << k;
     }
 
-    bool matchValueOut(size_t object, double **ik, double **fk)
+    bool matchValueOut(size_t object, RigExecReal **ik, RigExecReal **fk)
     {
         RigExecBakedProgramImpl::Constraint &c =
             _program->constraints[size_t(_program->walkSteps[object].index)];
@@ -1240,7 +1270,7 @@ public:
     }
 
     bool writeBaseVersion(uint32_t version,
-                          const std::array<GfVec3d, 4> &points, unsigned flags)
+                          const std::array<RrVec3r, 4> &points, unsigned flags)
     {
         if (size_t(version) >= _program->base.size()) {
             return false;
@@ -1271,7 +1301,7 @@ public:
     }
 
     void writeCommitFrame(size_t object, size_t pos,
-                          const std::array<GfVec3d, 4> &points, unsigned flags)
+                          const std::array<RrVec3r, 4> &points, unsigned flags)
     {
         _program->commits[object].frames[pos] =
             BakedPoseMath::MakeFrame(points, flags);
@@ -1295,12 +1325,12 @@ public:
     }
 
     void writeConstraintSource(size_t object, size_t k,
-                               const std::array<GfVec3d, 4> &points,
-                               unsigned flags, double weight,
-                               const GfVec3d &translationOffset,
-                               const GfVec3d &rotationOffsetDegrees)
+                               const std::array<RrVec3r, 4> &points,
+                               unsigned flags, RigExecReal weight,
+                               const RrVec3r &translationOffset,
+                               const RrVec3r &rotationOffsetDegrees)
     {
-        RigExecConstraintSource &source = _program->commits[object].sources[k];
+        RrConstraintSource &source = _program->commits[object].sources[k];
         source.frame = BakedPoseMath::MakeFrame(points, flags);
         source.normalizedWeight = weight;
         source.translationOffset = translationOffset;
@@ -1313,12 +1343,12 @@ public:
             deltaBase >= _program->deltaPresent.size()) {
             return false;
         }
-        _program->deltaValues[deltaBase] = GfMatrix4d(1.0);
+        _program->deltaValues[deltaBase] = BakedPoseMath::Identity4();
         _program->deltaPresent[deltaBase] = 1;
         return true;
     }
 
-    void writeDeltaMeasured(size_t deltaBase, const GfMatrix4d &delta)
+    void writeDeltaMeasured(size_t deltaBase, const RrMat4r &delta)
     {
         _program->deltaValues[deltaBase] = delta;
         _program->deltaPresent[deltaBase] = 1;
@@ -1329,12 +1359,13 @@ public:
         _program->deltaPresent[deltaBase] = 0;
     }
 
-    void observeCandidate(size_t object, const std::array<GfVec3d, 4> &points,
+    void observeCandidate(size_t object, const std::array<RrVec3r, 4> &points,
                           unsigned flags)
     {
         if (_program->execCheckRows) {
             _program->execCheckRows->ObserveConstraintCandidate(
-                int(object), BakedPoseMath::MakeFrame(points, flags));
+                int(object),
+                RigExecToGf(BakedPoseMath::MakeFrame(points, flags)));
         }
     }
 

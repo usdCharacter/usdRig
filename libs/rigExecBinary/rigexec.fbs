@@ -180,12 +180,14 @@ struct Vec3i (native_type: "::rigExec::RigExecWireVec3i",
 /// Row-major m[r * 4 + c].
 struct Matrix4d (native_type: "::rigExec::RigExecWireMatrix4d",
                  native_type_pack_name: "Matrix4d") { m: [double:16]; }
-/// Point-frame landmarks: origin, then the X, Y and Z tips.
+struct Affine34f (native_type: "::rigExec::RigExecWireAffine34f",
+                  native_type_pack_name: "Affine34f") { m: [float:12]; }
+/// Point frame: origin, then the X, Y and Z axes.
 struct Landmarks (native_type: "::rigExec::RigExecWireLandmarks",
-                  native_type_pack_name: "Landmarks") { p: [Vec3d:4]; }
+                  native_type_pack_name: "Landmarks") { p: [Vec3f:4]; }
 /// RigExecPointFrame: landmarks plus RigExecPointFrameFlags.
 struct Frame (native_type: "::rigExec::RigExecWireFrame",
-              native_type_pack_name: "Frame") { p: [Vec3d:4]; flags: uint; }
+              native_type_pack_name: "Frame") { p: [Vec3f:4]; flags: uint; }
 struct IntPair (native_type: "::rigExec::RigExecWireIntPair",
                 native_type_pack_name: "IntPair") { first: int; second: int; }
 struct Bool3 (native_type: "::rigExec::RigExecWireBool3",
@@ -204,12 +206,12 @@ struct AncestorRead (native_type: "::rigExec::RigExecWireAncestorRead",
   slot: int; fin: uint; base: uint; }
 struct ConstraintSource (native_type: "::rigExec::RigExecWireConstraintSource",
                          native_type_pack_name: "ConstraintSource") {
-  frame: Frame; normalized_weight: double; translation_offset: Vec3d;
-  rotation_offset_degrees: Vec3d; }
+  frame: Frame; normalized_weight: float; translation_offset: Vec3f;
+  rotation_offset_degrees: Vec3f; }
 struct SplineIkParams (native_type: "::rigExec::RigExecWireSplineIkParams",
                        native_type_pack_name: "SplineIkParams") {
-  preserve_volume: double; mid_follow_weight: double; roll: double;
-  twist: double; min_length_ratio: double; aim_root_tangent: bool; }
+  preserve_volume: float; mid_follow_weight: float; roll: float;
+  twist: float; min_length_ratio: float; aim_root_tangent: bool; }
 /// One ordered property-reader hop; version -1 for SlotOnly.
 struct PropertyInputCandidate (native_type: "::rigExec::RigExecWirePropertyInputCandidate",
   native_type_pack_name: "PropertyInputCandidate") {
@@ -376,26 +378,26 @@ table SlotMeta {
 /// ladder, rotation orders, composed avar constants. One entry per slot in
 /// every vector except avar_constants (slots * 11).
 table Constants {
-  rest_m: [Matrix4d];
+  rest_m: [Affine34f];
   rest_pts: [Landmarks];
   rest_frames: [Frame];
-  self_d: [Matrix4d];
-  parent_dinv: [Matrix4d];
+  self_d: [Affine34f];
+  parent_dinv: [Affine34f];
   /// Token path ids.
   rot_order: [uint];
-  rest_round_trip: [Matrix4d];
-  default_round_trip: [Matrix4d];
+  rest_round_trip: [Affine34f];
+  default_round_trip: [Affine34f];
   /// 0/1.
   posed_authored: [ubyte];
-  posed_authored_m: [Matrix4d];
+  posed_authored_m: [Affine34f];
   /// 0/1.
   no_scale_avars: [ubyte];
-  /// slots * 11 doubles, in the avar-name order.
-  avar_constants: [double];
+  /// slots * 11 floats, in the avar-name order.
+  avar_constants: [float];
   /// avars:rotationSign packed into three bits (RigExecRotationSignMask).
   rotation_sign: [ubyte];
-  posed_d: [Matrix4d];
-  parent_space_m: [Matrix4d];
+  posed_d: [Affine34f];
+  parent_space_m: [Affine34f];
   parent_space_authored: [ubyte];
 }
 
@@ -530,17 +532,17 @@ table Skeleton2d {
   /// RigExecBone2dSetup::flags (kRigExecBone2dTip: the bone has a tip).
   flags: [ubyte];
   /// minAngle, maxAngle per bone, degrees.
-  limits: [double];
+  limits: [float];
   /// RigExecBone2dScaling.
   scaling: [ubyte];
-  squash_factor: [double];
-  max_stretch: [double];
+  squash_factor: [float];
+  max_stretch: [float];
   /// The tip per bone: the solve-order index of the child bone whose
   /// setup base it is, or -1 for the compiled offset below (an End joint).
   tip_bone: [int];
   /// tipX, tipY per bone in the bone's setup frame (0 for a child-bone tip
   /// or a pin).
-  tip: [double];
+  tip: [float];
   /// kRigExecBone2dChannelCount per bone in rigExec:joints order
   /// (RigExecBone2dChannelNames order).
   channels: [Input] (native_inline);
@@ -564,7 +566,7 @@ table Skeleton2d {
   pos_controller: [int];
   scale_controller: [int];
   /// Four control factors per bone: angle, posX, posY, scale.
-  control_factors: [double];
+  control_factors: [float];
 }
 table SolverRelationshipRequirement {
   port: string (required);
@@ -661,7 +663,7 @@ table Solver {
   scale_segments: bool;
   soft_distance_policy: bool;
   ik_scale_segments: bool;
-  scale_calibration: F64 (native_inline);
+  scale_calibration: F32 (native_inline);
   pin: Input;
   upper_scale: Input;
   lower_scale: Input;
@@ -721,7 +723,7 @@ table Constraint {
   preserve_input_up: bool;
   /// Token.
   world_up_type: uint;
-  scene_up: Vec3d (native_inline);
+  scene_up: Vec3f (native_inline);
   points_target: uint;
   delta_base_path: uint;
   delta_base: int = -1;
@@ -758,7 +760,7 @@ table Constraint {
   /// twist, each a Float or a Double read.
   match_scalars: [Input];
   /// rigExec:ikValue, scaleCalibration, upperLengthOffset, lowerLengthOffset.
-  match_constants: [double];
+  match_constants: [float];
   match_stretch_limb: bool;
   /// pose.space_switches[] index of the pole's switch, or -1.
   match_pole_switch: int = -1;
@@ -771,7 +773,7 @@ table Constraint {
   /// inputs:amplitude, decay and termination, each a Float or a Double read.
   harmonics_scalars: [Input];
   /// rigExec:waves, waveLength and frequency.
-  harmonics_constants: [double];
+  harmonics_constants: [float];
   harmonics_ignore_first_frame: bool;
   harmonics_match_velocity: bool;
   /// File.windowed_ops[] index, or -1.
@@ -832,13 +834,13 @@ table ConstraintArrays {
   read_pole: bool;
   pole_count: ulong;
   /// source_count weights when `ok`.
-  weights: [double];
+  weights: [float];
   /// source_count each when `ok` and `parent_offsets`.
-  translation_offsets: [Vec3d];
-  rotation_offsets: [Vec3d];
+  translation_offsets: [Vec3f];
+  rotation_offsets: [Vec3f];
   ok: bool = true;
   /// pole_count weights when `read_pole` and `pole_ok`.
-  pole_weights: [double];
+  pole_weights: [float];
   pole_ok: bool = true;
   /// The lines the array reads reported, replayed where the program
   /// replays them.
@@ -909,7 +911,7 @@ table SpaceSwitch {
   source_slots: [int];
   /// RotationFilter per source; empty means All.
   filters: [ubyte];
-  twist_axis: Vec3d (native_inline);
+  twist_axis: Vec3f (native_inline);
   /// rigExec:space, or -1.
   space_slot: int = -1;
   /// The namespace parent's version, which the switched compose divides
@@ -950,15 +952,15 @@ table AutoClavicleFrame {
 }
 table AutoClavicle {
   slot: int = -1;
-  basis: [double];
-  ik_value: F64 (native_inline);
-  gain: F64 (native_inline);
+  basis: [float];
+  ik_value: F32 (native_inline);
+  gain: F32 (native_inline);
   kernel: int;
   normalize: bool;
-  swings: [double];
-  widths: [double];
-  gains: [double];
-  weights: [double];
+  swings: [float];
+  widths: [float];
+  gains: [float];
+  weights: [float];
   has_limb: bool;
   frames: [AutoClavicleFrame] (native_inline);
   scalar_indices: [int];
@@ -1194,7 +1196,7 @@ table Revision {
   /// A surface projector target's static mesh world inverse. The writer
   /// stores the identity when it is unused; the object API's default is
   /// zeros.
-  mesh_world_inverse: Matrix4d (native_inline);
+  mesh_world_inverse: Affine34f (native_inline);
   /// <mover>.inputs:defaultWeight (Resolved, Float, fallback 1) on a main
   /// revision; absent on a derived one, which weighs 1.
   default_weight: Input;
@@ -1507,7 +1509,7 @@ table ProviderValue {
   vector: Vec3d;
   matrix: Matrix4d;
   token: string;
-  frame_points: [Vec3d];
+  frame_points: [Vec3f];
   frame_flags: uint;
   vec3f: Vec3f;
   vec2f: Vec2f;
@@ -1849,8 +1851,7 @@ table File {
   format_version: uint;
   /// Path id (Prim) of the RigExecRoot.
   rig: uint;
-  /// The time every static value and input default was read at.
-  bake_time: F64 (native_inline);
+  bake_time: long;
   /// Every name component and token text; names[0] is "".
   names: [string];
   /// paths[0] is {0, 0, None}.

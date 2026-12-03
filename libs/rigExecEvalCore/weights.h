@@ -19,11 +19,14 @@
 #include "rigExecEvalCore/host.h"
 #include "rigExecEvalCore/kinds.h"
 #include "rigExecEvalCore/step.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/spatialAccel.h"
 #include "rigExecMath/volumeFieldCheck.h"
 #include "rigExecMath/weightFieldKernel.h"
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecMath/realConvert.h"
 
 namespace rigExec {
 namespace eval {
@@ -177,7 +180,7 @@ SegmentDistance(const typename Math::Vec3f &p, const typename Math::Vec3f &a,
 {
     const typename Math::Vec3f ab = b - a;
     const float lengthSq = ab.GetLengthSq();
-    if (lengthSq <= 1e-20f) {
+    if (lengthSq <= kRigExecFloatLengthSqEpsilon) {
         return (p - a).GetLength();
     }
     const float t = Clamp01(Math::Dot(p - a, ab) / lengthSq);
@@ -329,10 +332,12 @@ typename Math::Mat4
 ApplyAxisScales(const typename Math::Mat4 &worldToLocal,
                 const typename Math::Vec3f &scales)
 {
-    typename Math::Mat4 divide(1.0);
-    divide[0][0] = 1.0 / double(scales[0]);
-    divide[1][1] = 1.0 / double(scales[1]);
-    divide[2][2] = 1.0 / double(scales[2]);
+    typename Math::Mat4 divide(RigExecReal(1.0));
+    divide[0][0] =
+        rigExec::RigExecToReal(RigExecReal(1.0) / RigExecReal(scales[0]));
+    divide[1][1] =
+        rigExec::RigExecToReal(RigExecReal(1.0) / RigExecReal(scales[1]));
+    divide[2][2] = rigExec::RigExecToReal(1.0 / RigExecReal(scales[2]));
     return worldToLocal * divide;
 }
 

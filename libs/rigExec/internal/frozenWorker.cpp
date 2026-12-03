@@ -7,6 +7,7 @@
 #include "rigExec/internal/generation.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/internal/weightPackets.h"
+#include "rigExecMath/realConvert.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -404,11 +405,10 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
     }
 
     if (inputs.stageSeeds.xformBase.size() != B.xformSlots.size() ||
-        inputs.stageSeeds.xformFrames.size() != B.xformSlots.size() ||
         inputs.stageSeeds.deltaOk.size() != B.deltaBasePaths.size() ||
         inputs.stageSeeds.deltaBase.size() != B.deltaBasePaths.size() ||
         inputs.stageSeeds.nativeOk.size() != B.nativeSources.size() ||
-        inputs.stageSeeds.nativeFrames.size() != B.nativeSources.size()) {
+        inputs.stageSeeds.nativeBase.size() != B.nativeSources.size()) {
         return false;
     }
     const auto &admission = inputs.stageSeeds.requiredStageFramesAdmission;
@@ -424,8 +424,7 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
     {
         RigExecBakedStageInputEdit edit(B);
         for (size_t k = 0; k < captured; ++k)
-            if (!edit.XformSeed(k, inputs.stageSeeds.xformFrames[k],
-                                inputs.stageSeeds.xformBase[k]))
+            if (!edit.XformSeed(k, inputs.stageSeeds.xformBase[k]))
                 return false;
         for (size_t k = 0; admission.admitted && k < B.deltaBasePaths.size();
              ++k)
@@ -434,7 +433,7 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
                 return false;
         for (size_t k = 0; admission.admitted && k < B.nativeSources.size();
              ++k)
-            if (!edit.NativeSource(k, inputs.stageSeeds.nativeFrames[k],
+            if (!edit.NativeSource(k, inputs.stageSeeds.nativeBase[k],
                                    inputs.stageSeeds.nativeOk[k] != 0))
                 return false;
         if (!edit.Commit())
@@ -442,7 +441,7 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
     }
     for (size_t k = 0; k < captured; ++k) {
         const size_t slot = size_t(B.xformSlots[k]);
-        GfMatrix4d matrix;
+        RrMat4r matrix;
         if (!RigExecBakedXformSeed(B, k, &B.base[slot], &matrix))
             return false;
         B.fin[slot] = B.base[slot];
@@ -681,7 +680,7 @@ _FrozenPublishGeometry(RigExecBakedProgramImpl &B, RigExecRigPose *pose)
                         VtValue(derived.result);
                 } else if (derived.haveMatrix) {
                     pose->movedProperties[derived.target] =
-                        VtValue(derived.matrix);
+                        VtValue(RigExecToGf(derived.matrix));
                 }
             }
         }
@@ -826,7 +825,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
                 edits ? edits->avars[i].value : origin.avars[binding.slot];
             if (modeChanged ||
                 std::memcmp(&value, &worker.avarPatchValues[i], sizeof(value)))
-                B.avars[binding.slot] = value;
+                B.avars[binding.slot] = RigExecToReal(value);
             worker.avarPatchValues[i] = value;
         }
         B.avarConstants = edits ? edits->constants : origin.avarConstants;
@@ -902,7 +901,8 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
         }
     } historyTickReset{B};
 
-    const UsdTimeCode time = inputs.time;
+    const RigExecTicks ticks = inputs.ticks;
+    const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     RigExecRigPose working;
     RigExecBakedClearRunStamps(&B);
     if (!_FrozenPrologue(&worker, snapshot, inputs, index, time, &working)) {
@@ -922,7 +922,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
         failed.diagnostics = std::move(working.diagnostics);
         RigExecBakedAppendFailedOpLines(B, &failed.diagnostics);
         failed.diagnostics.push_back(kRigExecIncompleteGenerationLine);
-        failed.time = time;
+        failed.ticks = ticks;
         *pose = std::move(failed);
         _FillRunReport(B);
         return true;
@@ -940,7 +940,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
 
     if (!B.requiredStageFramesAdmission.admitted) {
         RigExecBakedPublishStageFramesRefusal(&B, &working);
-        working.time = time;
+        working.ticks = ticks;
         *pose = std::move(working);
         return false;
     }
@@ -953,7 +953,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
         RigExecRigPose failed;
         failed.diagnostics = std::move(boundaryLines);
         failed.diagnostics.push_back(kRigExecIncompleteGenerationLine);
-        failed.time = time;
+        failed.ticks = ticks;
         *pose = std::move(failed);
         _FillRunReport(B);
         return true;
@@ -965,7 +965,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
         RigExecBakedRunScalarReference(&B, time, &working);
     working.executedOpCount = B.opExecution.executed;
     working.valid = scalarReferenceValid;
-    working.time = time;
+    working.ticks = ticks;
     *pose = std::move(working);
     _FillRunReport(B);
     release.complete = true;

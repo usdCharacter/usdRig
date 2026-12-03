@@ -1,5 +1,6 @@
 #include "rigExecOps/deform/surfaceBindingOp.h"
 
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/surfaceBindingKernel.h"
 #include "rigExecOps/authoring.h"
 #include "rigExecOps/fieldIo.h"
@@ -48,9 +49,10 @@ namespace {
 using namespace opIo;
 using namespace fieldIo;
 using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 
 template <class T>
 rigExec::RigExecSurfaceBindingList<T>
@@ -87,9 +89,9 @@ BindOne(const rigExec::RigExecOpIo &io, const SurfaceBindingPayload &p,
     b.smooth = p.smooth;
     b.strength = *In<float>(io, SurfaceBindingStrength());
     b.deltaMultiplier = *In<float>(io, SurfaceBindingDeltaMultiplier());
-    const Mat4d *frames = nullptr;
+    const Mat4r *frames = nullptr;
     if (p.framed) {
-        const auto *f = In<RigExecArray<Mat4d>>(io, SurfaceBindingFrames());
+        const auto *f = In<RigExecArray<Mat4r>>(io, SurfaceBindingFrames());
         if (!f || f->Size() != 2)
             return Fail(error, "SurfaceBinding",
                         "needs the surface's and the target's frames");
@@ -99,16 +101,19 @@ BindOne(const rigExec::RigExecOpIo &io, const SurfaceBindingPayload &p,
     const auto indices = List<int>(io, SurfaceBindingIndices());
     std::vector<Vec3f> surface =
         ToVector(*In<Points>(io, SurfaceBindingSurface()));
-    Mat4d toTarget = *In<Mat4d>(io, SurfaceBindingTargetRest());
-    if (!rigExec::RigExecPrepareSurfaceBinding<Vec3f, Vec3d, Mat4d>(
-            b, points->size(), *In<Mat4d>(io, SurfaceBindingSurfaceRest()),
-            *In<Mat4d>(io, SurfaceBindingTargetRest()),
-            *In<Mat4d>(io, SurfaceBindingSurfaceToBinding()), frames, counts,
-            indices, surface.data(), surface.size(), &toTarget))
+    const auto narrow = [&](const rigExec::RigExecPortHandle &port) {
+        return rigExec::RigExecConvertMat4<Mat4r>(*In<Mat4d>(io, port));
+    };
+    const Mat4r targetRest = narrow(SurfaceBindingTargetRest());
+    Mat4r toTarget = targetRest;
+    if (!rigExec::RigExecPrepareSurfaceBinding<Vec3f, Vec3r, Mat4r>(
+            b, points->size(), narrow(SurfaceBindingSurfaceRest()), targetRest,
+            narrow(SurfaceBindingSurfaceToBinding()), frames, counts, indices,
+            surface.data(), surface.size(), &toTarget))
         return Fail(error, "SurfaceBinding",
                     "unusable binding arrays, stencil, mask or coordinate "
                     "frame");
-    if (!rigExec::RigExecApplySurfaceBinding<Vec3f, Vec3d, Mat4d>(
+    if (!rigExec::RigExecApplySurfaceBinding<Vec3f, Vec3r, Mat4r>(
             b, surface.data(), surface.size(), counts, indices, toTarget,
             points->data(), points->size()) ||
         !AllFinite(*points))
@@ -319,7 +324,7 @@ const rigExec::RigExecPortDesc kPorts[] = {
     Authored({&SurfaceBindingSurfaceToBinding(), &rigExecStd::Mat4dType(),
               kRigExecPortInput, "surfaceToBinding"},
              kSurfaceToBinding),
-    Authored({&SurfaceBindingFrames(), &rigExecStd::Mat4dArray(),
+    Authored({&SurfaceBindingFrames(), &rigExecStd::Mat4rArray(),
               kRigExecPortInput | kRigExecPortOptional, "frames"},
              kFrames),
     {&SurfaceBindingSurface(), &rigExecStd::Vec3fArray(), kRigExecPortInput,

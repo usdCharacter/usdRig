@@ -9,6 +9,7 @@
 #include "rigExec/api/evaluator.h"
 #include "rigExec/api/registry.h"
 #include "rigExecEvalCore/opSteps.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/values.h"
 
 #include <cstddef>
@@ -71,9 +72,9 @@ bool RrRunOpStep(RrProgram *program, size_t step, std::string *error);
 bool RrNativeFrame(const RrProgram &program, size_t k, RrPointFrame *frame,
                    bool *ok);
 bool RrXformSeed(const RrProgram &program, size_t k, RrPointFrame *frame,
-                 RrMat4d *matrix);
-bool RrDeltaBase(const RrProgram &program, size_t k, RrMat4d *matrix, bool *ok);
-RrMat4d RrIntervening(const RrProgram &program, size_t slot);
+                 RrMat4r *matrix);
+bool RrDeltaBase(const RrProgram &program, size_t k, RrMat4r *matrix, bool *ok);
+RrMat4r RrIntervening(const RrProgram &program, size_t slot);
 bool RrWriteStageInputs(RrProgram *program, std::string *error);
 bool RrStageInputKey(const RrProgram &program, size_t step, std::string *key);
 bool RrStageInputSeeds(const RrProgram &program, size_t step);

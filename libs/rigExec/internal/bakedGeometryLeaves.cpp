@@ -29,6 +29,7 @@
 #include "rigExecEvalCore/skin.h"
 
 #include "rigExec/api/gfDualQuat.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/skinAcceptance.h"
 #include "rigExecMath/envelope.h"
 #include "rigExecMath/geometryKernels.h"
@@ -436,6 +437,8 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
                        ? put(int32_t(held.UncheckedGet<int>()))
                        : fail();
         case K::Float:
+            if (held.IsHolding<double>())
+                return put(float(held.UncheckedGet<double>()));
             return held.IsHolding<float>() ? put(held.UncheckedGet<float>())
                                            : fail();
         case K::Double:
@@ -451,6 +454,14 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         case K::IntArray:
             return array(static_cast<VtIntArray *>(nullptr));
         case K::FloatArray:
+            if (held.IsHolding<VtDoubleArray>()) {
+                const VtDoubleArray &authored =
+                    held.UncheckedGet<VtDoubleArray>();
+                VtFloatArray narrowed(authored.size());
+                for (size_t i = 0; i < authored.size(); ++i)
+                    narrowed[i] = float(authored[i]);
+                held = VtValue(std::move(narrowed));
+            }
             return array(static_cast<VtFloatArray *>(nullptr));
         case K::DoubleArray:
             return array(static_cast<VtDoubleArray *>(nullptr));
@@ -687,22 +698,34 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
                                               : Role::DriverBaseWeights));
         const auto array = [&](auto *none) {
             using A = std::remove_pointer_t<decltype(none)>;
+            if constexpr (std::is_same_v<A, VtArray<RigExecReal>> &&
+                          !std::is_same_v<RigExecReal, double>) {
+                if (held.IsHolding<VtDoubleArray>()) {
+                    const VtDoubleArray &authored =
+                        held.UncheckedGet<VtDoubleArray>();
+                    A narrowed(authored.size());
+                    for (size_t i = 0; i < authored.size(); ++i)
+                        narrowed[i] = RigExecToReal(authored[i]);
+                    held = VtValue(std::move(narrowed));
+                }
+            }
             if (!held.IsHolding<A>())
                 held = VtValue(A());
             const A &a = held.UncheckedGet<A>();
             return lend(a.cdata(), a.size());
         };
         return read == Read::WireKnots
-                   ? array(static_cast<VtDoubleArray *>(nullptr))
+                   ? array(static_cast<VtArray<RigExecReal> *>(nullptr))
                : read == Read::WireBindCoords
                    ? array(static_cast<VtVec2fArray *>(nullptr))
                    : array(static_cast<VtFloatArray *>(nullptr));
     }
     case Read::WireDropoff: {
         const VtValue v = leaf(leaves.decl.Role(Role::Dropoff));
-        return put(v.IsHolding<float>()
-                       ? double(v.UncheckedGet<float>())
-                       : RigExecMoverParameters().dropoffDistance);
+        return put(
+            v.IsHolding<float>()
+                ? RigExecReal(v.UncheckedGet<float>())
+                : RigExecToReal(RigExecMoverParameters().dropoffDistance));
     }
     case Read::WirePosedPoints:
         return put(uint8_t(token(Role::PointFrame, "rest") == "posed" ? 1 : 0));
@@ -794,10 +817,10 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         const VtValue v = leaf(leaves.decl.Role(
             Read(lookup.read) == Read::LatticeCageMatrix ? Role::SourceMatrix
                                                          : Role::TargetMatrix));
-        const GfMatrix4d m = v.IsHolding<GfMatrix4d>()
-                                 ? v.UncheckedGet<GfMatrix4d>()
-                                 : GfMatrix4d(1.0);
-        if (!type.triviallyCopyable || type.size != 16 * sizeof(double))
+        const RrMat4r m =
+            RigExecToRr(v.IsHolding<GfMatrix4d>() ? v.UncheckedGet<GfMatrix4d>()
+                                                  : GfMatrix4d(1.0));
+        if (!type.triviallyCopyable || type.size != sizeof(RrMat4r))
             return fail();
         std::memcpy(value, m.data(), type.size);
         return true;
@@ -812,14 +835,14 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
     }
     case Read::WrinkleSettings: {
         VtValue &held = B.revisionLeafHold[index];
-        held = VtValue(
-            VtDoubleArray{double(scalar(0, 80)), double(scalar(1, 2)),
-                          double(scalar(2, 1.0f)), double(scalar(3, 1.0f)),
-                          double(scalar(4, 1.0f)), double(scalar(5, 0.1f)),
-                          double(scalar(6, 0.2f)), scalar(7, true) ? 1.0 : 0.0,
-                          scalar(8, true) ? 1.0 : 0.0, double(scalar(9, 0.0f)),
-                          double(scalar(10, 1.0f)), double(scalar(11, 0))});
-        const VtDoubleArray &a = held.UncheckedGet<VtDoubleArray>();
+        using R = RigExecReal;
+        held = VtValue(VtArray<R>{
+            R(scalar(0, 80)), R(scalar(1, 2)), R(scalar(2, 1.0f)),
+            R(scalar(3, 1.0f)), R(scalar(4, 1.0f)), R(scalar(5, 0.1f)),
+            R(scalar(6, 0.2f)), scalar(7, true) ? R(1) : R(0),
+            scalar(8, true) ? R(1) : R(0), R(scalar(9, 0.0f)),
+            R(scalar(10, 1.0f)), R(scalar(11, 0))});
+        const VtArray<R> &a = held.UncheckedGet<VtArray<R>>();
         return lend(a.cdata(), a.size());
     }
     case Read::WrinkleTopology: {
@@ -845,21 +868,16 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         if (solver < 0 || size_t(solver) >= B.aggregates.size() ||
             type.element || type.size != sizeof(rigExecRig::PointFrameArray))
             return fail();
-        const RigExecPointFrameArray &from = B.aggregates[size_t(solver)];
+        const RrPointFrameArray &from = B.aggregates[size_t(solver)];
         auto &out = *static_cast<rigExecRig::PointFrameArray *>(value);
-        const auto landmarks = [](const std::array<GfVec3d, 4> &in,
-                                  rigExecRig::PointLandmarks *to) {
-            for (size_t i = 0; i < 4; ++i)
-                (*to)[i] = rigExecStd::Vec3d(in[i][0], in[i][1], in[i][2]);
-        };
         out.frames.Resize(from.frames.size());
         out.rests.Resize(from.rests.size());
         for (size_t k = 0; k < from.frames.size(); ++k) {
-            landmarks(from.frames[k].points, &out.frames[k].points);
+            out.frames[k].points = from.frames[k].points;
             out.frames[k].flags = from.frames[k].flags;
         }
         for (size_t k = 0; k < from.rests.size(); ++k)
-            landmarks(from.rests[k], &out.rests[k]);
+            out.rests[k] = from.rests[k];
         return true;
     }
     case Read::MushStep:
@@ -892,10 +910,10 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
     }
     case Read::MushComputationToTarget: {
         const VtValue v = leaf(leaves.decl.Role(Role::ComputationToTarget));
-        const GfMatrix4d m = v.IsHolding<GfMatrix4d>()
-                                 ? v.UncheckedGet<GfMatrix4d>()
-                                 : GfMatrix4d(1.0);
-        if (!type.triviallyCopyable || type.size != 16 * sizeof(double))
+        const RrMat4r m =
+            RigExecToRr(v.IsHolding<GfMatrix4d>() ? v.UncheckedGet<GfMatrix4d>()
+                                                  : GfMatrix4d(1.0));
+        if (!type.triviallyCopyable || type.size != sizeof(RrMat4r))
             return fail();
         std::memcpy(value, m.data(), type.size);
         return true;
@@ -952,10 +970,10 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         const VtValue v = leaf(leaves.decl.Role(
             Read(lookup.read) == Read::SurfaceMatrix ? Role::SourceMatrix
                                                      : Role::TargetMatrix));
-        const GfMatrix4d m = v.IsHolding<GfMatrix4d>()
-                                 ? v.UncheckedGet<GfMatrix4d>()
-                                 : GfMatrix4d(1.0);
-        if (!type.triviallyCopyable || type.size != 16 * sizeof(double))
+        const RrMat4r m =
+            RigExecToRr(v.IsHolding<GfMatrix4d>() ? v.UncheckedGet<GfMatrix4d>()
+                                                  : GfMatrix4d(1.0));
+        if (!type.triviallyCopyable || type.size != sizeof(RrMat4r))
             return fail();
         std::memcpy(value, m.data(), type.size);
         return true;

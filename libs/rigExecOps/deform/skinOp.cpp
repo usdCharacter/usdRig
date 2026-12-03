@@ -1,5 +1,6 @@
 #include "rigExecOps/deform/skinOp.h"
 
+#include "rigExecMath/real.h"
 #include "rigExecMath/skinAcceptance.h"
 #include "rigExecMath/skinKernel.h"
 #include "rigExecOps/deform/weightPacket.h"
@@ -53,15 +54,15 @@ namespace {
 
 using namespace opIo;
 using namespace fieldIo;
-using rigExecStd::Mat4d;
-using rigExecStd::Vec3d;
+using rigExecStd::Mat4r;
 using rigExecStd::Vec3f;
-using Transforms = rigExecStd::RigExecArray<Mat4d>;
+using rigExecStd::Vec3r;
+using Transforms = rigExecStd::RigExecArray<Mat4r>;
 using Indices = rigExecStd::RigExecArray<int32_t>;
-using Layout = rigExec::RigExecSkinLayoutOf<Mat4d>;
+using Layout = rigExec::RigExecSkinLayoutOf<Mat4r>;
 
 bool
-UsableMatrix(const Mat4d &m)
+UsableMatrix(const Mat4r &m)
 {
     for (int r = 0; r < 4; ++r)
         for (int c = 0; c < 4; ++c)
@@ -73,7 +74,7 @@ UsableMatrix(const Mat4d &m)
 bool
 Usable(const Transforms &transforms)
 {
-    for (const Mat4d &m : transforms)
+    for (const Mat4r &m : transforms)
         if (!UsableMatrix(m))
             return false;
     return true;
@@ -82,8 +83,8 @@ Usable(const Transforms &transforms)
 enum SkinField : uint32_t { kMethod, kElementSize, kWhole };
 
 using Palette =
-    decltype(rigExec::RigExecSkinDualQuatPaletteKernel<Vec3f, Vec3d>(
-        static_cast<const Mat4d *>(nullptr), size_t(0)));
+    decltype(rigExec::RigExecSkinDualQuatPaletteKernel<Vec3f, Vec3r>(
+        static_cast<const Mat4r *>(nullptr), size_t(0)));
 
 /// SkinGroups: G, the G + 1 point bounds, the G + 1 list offsets, then the
 /// lists. Without it one group holds every point and every joint in order.
@@ -184,7 +185,7 @@ struct SkinState {
 
 /// One range's own tables of its group's influences.
 struct SkinScratch {
-    std::vector<Mat4d> matrices;
+    std::vector<Mat4r> matrices;
     std::vector<float> rows;
     Palette palette;
 };
@@ -193,7 +194,7 @@ GroupTable
 GroupsOf(const rigExec::RigExecOpIo &io)
 {
     GroupTable table;
-    table.joints = InList<Mat4d>(io, SkinJoints()).Size();
+    table.joints = InList<Mat4r>(io, SkinJoints()).Size();
     if (const Indices *groups = In<Indices>(io, SkinGroups())) {
         table.data = groups->Data();
         table.groups = size_t(groups->Data()[0]);
@@ -347,15 +348,15 @@ DualQuatAccepts(const Layout &layout, const Palette &palette, bool weightsSafe)
 {
     return (weightsSafe && rigExec::RigExecDualQuatPaletteSafe(
                                palette.data(), palette.size())) ||
-           rigExec::RigExecDualQuatBlendsAccept(layout, [&](const int *indices,
-                                                            const double
-                                                                *weights,
-                                                            size_t count) {
-               Palette::value_type blend;
-               return rigExec::RigExecBlendScaledDualQuatsKernel<Vec3f, Vec3d>(
-                   palette.data(), palette.size(), indices, weights, count,
-                   &blend);
-           });
+           rigExec::RigExecDualQuatBlendsAccept(
+               layout, [&](const int *indices,
+                           const rigExec::RigExecReal *weights, size_t count) {
+                   Palette::value_type blend;
+                   return rigExec::RigExecBlendScaledDualQuatsKernel<Vec3f,
+                                                                     Vec3r>(
+                       palette.data(), palette.size(), indices, weights, count,
+                       &blend);
+               });
 }
 
 /// RigExecDualQuatWeightsSafe of \p layout, kept in \p state's entry
@@ -401,7 +402,7 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
     state.joints = !transforms;
     const size_t influences = transforms
                                   ? transforms->Size()
-                                  : InList<Mat4d>(io, SkinJoints()).Size();
+                                  : InList<Mat4r>(io, SkinJoints()).Size();
     if (influences == 0)
         return Fail(error, "Skin", "needs an influence");
     if (transforms && !Usable(*transforms))
@@ -440,10 +441,10 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         state.weightsSafe.assign(slots, 0);
     if (state.joints) {
         const size_t real =
-            InList<rigExecStd::Quatd>(io, SkinJointsReal()).Size();
+            InList<rigExecStd::Quatr>(io, SkinJointsReal()).Size();
         const size_t fed[] = {
-            real, InList<rigExecStd::Quatd>(io, SkinJointsDual()).Size(),
-            InList<rigExecStd::Mat3d>(io, SkinJointsStretch()).Size(),
+            real, InList<rigExecStd::Quatr>(io, SkinJointsDual()).Size(),
+            InList<rigExecStd::Mat3r>(io, SkinJointsStretch()).Size(),
             InList<uint8_t>(io, SkinJointsRigid()).Size()};
         for (const size_t n : fed)
             if (n != real || (n && n != influences))
@@ -453,7 +454,7 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         return true;
     }
     const Layout layout = LayoutOf(batch, k, state.elementSize);
-    rigExec::RigExecFoldSkinMatricesKernel<Vec3f, Vec3d>(
+    rigExec::RigExecFoldSkinMatricesKernel<Vec3f, Vec3r>(
         dualQuat, layout.transforms, layout.transformCount, batch.useSimd,
         &state.rows, &state.palette);
     state.rowsData = state.rows.data();
@@ -473,15 +474,15 @@ SkinPart(const SkinState &state, bool useSimd, const Vec3f *in, Vec3f *out,
 {
     if (state.method == SkinMethod::ClassicLinear) {
         if (useSimd)
-            rigExec::RigExecApplyLinearBlendSkinSimdKernel<Vec3f, Vec3d>(
+            rigExec::RigExecApplyLinearBlendSkinSimdKernel<Vec3f, Vec3r>(
                 in, out, part, rows);
         else
-            rigExec::RigExecApplyLinearBlendSkinKernel<Vec3f, Vec3d>(in, out,
+            rigExec::RigExecApplyLinearBlendSkinKernel<Vec3f, Vec3r>(in, out,
                                                                      part);
     } else if (!accepts) {
         std::copy(in, in + part.pointCount, out);
         return true;
-    } else if (!rigExec::RigExecApplyDualQuatSkinKernel<Vec3f, Vec3d>(
+    } else if (!rigExec::RigExecApplyDualQuatSkinKernel<Vec3f, Vec3r>(
                    in, out, part, palette.data(), palette.size())) {
         return Fail(error, "Skin", "dual quaternion blend is degenerate");
     }
@@ -523,7 +524,7 @@ SkinRange(const rigExec::RigExecOpBatch &batch, size_t k,
                         state.rowsData, state.palette, true, envelope, error);
     SkinScratch &scratch = *static_cast<SkinScratch *>(range.scratch);
     const GroupTable groups = GroupsOf(io);
-    const InList<Mat4d> joints(io, SkinJoints());
+    const InList<Mat4r> joints(io, SkinJoints());
     const bool dualQuat = state.method != SkinMethod::ClassicLinear;
     size_t g = 0;
     while (g + 1 < groups.groups && groups.Bound(g + 1) <= begin)
@@ -552,16 +553,16 @@ SkinRange(const rigExec::RigExecOpBatch &batch, size_t k,
                 if (state.jointPalette) {
                     const size_t at = groups.Joint(g, j);
                     entry.rigid.real =
-                        InList<rigExecStd::Quatd>(io, SkinJointsReal())[at];
+                        InList<rigExecStd::Quatr>(io, SkinJointsReal())[at];
                     entry.rigid.dual =
-                        InList<rigExecStd::Quatd>(io, SkinJointsDual())[at];
+                        InList<rigExecStd::Quatr>(io, SkinJointsDual())[at];
                     entry.stretch =
-                        InList<rigExecStd::Mat3d>(io, SkinJointsStretch())[at];
+                        InList<rigExecStd::Mat3r>(io, SkinJointsStretch())[at];
                     entry.isRigid =
                         InList<uint8_t>(io, SkinJointsRigid())[at] != 0;
                 } else {
                     entry = rigExec::RigExecScaledDualQuatFromMatrixKernel<
-                        Vec3f, Vec3d>(scratch.matrices[j]);
+                        Vec3f, Vec3r>(scratch.matrices[j]);
                 }
             }
             scratch.palette[count] = Palette::value_type();
@@ -684,7 +685,7 @@ using rigExec::kRigExecPortPointwise;
 const rigExec::RigExecPortDesc kPorts[] = {
     {&SkinPoints(), &rigExecStd::Vec3fArray(),
      kRigExecPortInput | kRigExecPortPointwise, "points"},
-    Authored({&SkinTransforms(), &rigExecStd::Mat4dArray(),
+    Authored({&SkinTransforms(), &rigExecStd::Mat4rArray(),
               kRigExecPortInput | kRigExecPortOptional, "transforms"},
              kInfluences),
     Authored(
@@ -699,15 +700,15 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&SkinOut(), &rigExecStd::Vec3fArray(),
      kRigExecPortOutput | kRigExecPortPointwise, "out",
      rigExec::RigExecOutputBound::Input, &SkinPoints()},
-    {&SkinJoints(), &rigExecStd::Mat4dType(),
+    {&SkinJoints(), &rigExecStd::Mat4rType(),
      kRigExecPortInput | kRigExecPortOptional | kRigExecPortArray, "joints"},
-    {&SkinJointsReal(), &rigExecStd::QuatdType(),
+    {&SkinJointsReal(), &rigExecStd::QuatrType(),
      kRigExecPortInput | kRigExecPortOptional | kRigExecPortArray,
      "jointsReal"},
-    {&SkinJointsDual(), &rigExecStd::QuatdType(),
+    {&SkinJointsDual(), &rigExecStd::QuatrType(),
      kRigExecPortInput | kRigExecPortOptional | kRigExecPortArray,
      "jointsDual"},
-    {&SkinJointsStretch(), &rigExecStd::Mat3dType(),
+    {&SkinJointsStretch(), &rigExecStd::Mat3rType(),
      kRigExecPortInput | kRigExecPortOptional | kRigExecPortArray,
      "jointsStretch"},
     {&SkinJointsRigid(), &rigExecStd::BoolType(),
@@ -760,16 +761,16 @@ bool
 JointOne(const rigExec::RigExecOpBatch &batch, size_t k)
 {
     const rigExec::RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
-    const Mat4d &influence = *In<Mat4d>(io, SkinJointInfluence());
-    Out<Mat4d>(io, SkinJointMatrix()) = influence;
+    const Mat4r &influence = *In<Mat4r>(io, SkinJointInfluence());
+    Out<Mat4r>(io, SkinJointMatrix()) = influence;
     if (SkinMethod(rigExec::RigExecPayloadColumnOf<uint32_t>(
             batch, kJointMethod)[k]) == SkinMethod::ClassicLinear)
         return true;
     const Palette::value_type entry =
-        rigExec::RigExecScaledDualQuatFromMatrixKernel<Vec3f, Vec3d>(influence);
-    Out<rigExecStd::Quatd>(io, SkinJointReal()) = entry.rigid.real;
-    Out<rigExecStd::Quatd>(io, SkinJointDual()) = entry.rigid.dual;
-    Out<rigExecStd::Mat3d>(io, SkinJointStretch()) = entry.stretch;
+        rigExec::RigExecScaledDualQuatFromMatrixKernel<Vec3f, Vec3r>(influence);
+    Out<rigExecStd::Quatr>(io, SkinJointReal()) = entry.rigid.real;
+    Out<rigExecStd::Quatr>(io, SkinJointDual()) = entry.rigid.dual;
+    Out<rigExecStd::Mat3r>(io, SkinJointStretch()) = entry.stretch;
     Out<uint8_t>(io, SkinJointRigid()) = entry.isRigid ? 1 : 0;
     return true;
 }
@@ -793,13 +794,13 @@ const rigExec::RigExecFieldDesc kJointFields[] = {
 };
 
 const rigExec::RigExecPortDesc kJointPorts[] = {
-    {&SkinJointInfluence(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    {&SkinJointInfluence(), &rigExecStd::Mat4rType(), kRigExecPortInput,
      "influence"},
-    {&SkinJointMatrix(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&SkinJointMatrix(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "matrix"},
-    {&SkinJointReal(), &rigExecStd::QuatdType(), kRigExecPortOutput, "real"},
-    {&SkinJointDual(), &rigExecStd::QuatdType(), kRigExecPortOutput, "dual"},
-    {&SkinJointStretch(), &rigExecStd::Mat3dType(), kRigExecPortOutput,
+    {&SkinJointReal(), &rigExecStd::QuatrType(), kRigExecPortOutput, "real"},
+    {&SkinJointDual(), &rigExecStd::QuatrType(), kRigExecPortOutput, "dual"},
+    {&SkinJointStretch(), &rigExecStd::Mat3rType(), kRigExecPortOutput,
      "stretch"},
     {&SkinJointRigid(), &rigExecStd::BoolType(), kRigExecPortOutput, "rigid"},
 };

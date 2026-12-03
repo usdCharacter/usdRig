@@ -28,8 +28,8 @@ using Fields = const RigExecTypeHandle *const[];
 
 namespace S = rigExecStd;
 
-Fields kLandmarkFields = {&S::Vec3dType(), &S::Vec3dType(), &S::Vec3dType(),
-                          &S::Vec3dType()};
+Fields kLandmarkFields = {&S::Vec3rType(), &S::Vec3rType(), &S::Vec3rType(),
+                          &S::Vec3rType()};
 Fields kFrameFields = {&PointLandmarksType(), &S::UIntType()};
 Fields kFrameArrayFields = {&PointFrameList(), &PointLandmarksList()};
 Fields kWeightFields = {&S::FloatArray(), &S::IntArray(), &S::FloatType(),
@@ -41,7 +41,7 @@ Fields kSkinFields = {&S::IntArray(), &S::FloatArray(), &S::UIntType(),
 Fields kBlendFields = {&S::Vec3fArray(), &S::IntArray(), &S::UIntArray(),
                        &S::UIntArray(), &S::UIntType()};
 Fields kCollisionFields = {&S::IntArray(), &S::UIntType()};
-Fields kNurbsFields = {&S::DoubleArray(), &S::Vec3dArray(), &S::DoubleArray(),
+Fields kNurbsFields = {&S::RealArray(), &S::Vec3rArray(), &S::RealArray(),
                        &S::UIntType()};
 
 struct Entry {

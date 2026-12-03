@@ -21,6 +21,7 @@
 #include "rigExecGraph/providerArithmetic.h"
 #include "rigExecGraph/providerInputs.h"
 #include "rigExecMath/affineFrameKernel.h"
+#include "rigExecMath/real.h"
 
 namespace rigExec {
 namespace eval {
@@ -59,8 +60,8 @@ ReadSpaceAffineField(
             Vec3i value;
             if (state.ReadAffineVec3i(id, &value))
                 out = value;
-        } else if constexpr (std::is_same_v<T, double>) {
-            double value = 0.0;
+        } else if constexpr (std::is_same_v<T, RigExecReal>) {
+            RigExecReal value = 0.0;
             if (state.ReadAffineDouble(id, &value))
                 out = value;
         } else if constexpr (std::is_same_v<T, bool>) {
@@ -79,8 +80,8 @@ ReadSpaceAffineField(
             std::vector<int> value;
             if (state.ReadAffineIntArray(id, &value))
                 out = std::move(value);
-        } else if constexpr (std::is_same_v<T, std::vector<double>>) {
-            std::vector<double> value;
+        } else if constexpr (std::is_same_v<T, std::vector<RigExecReal>>) {
+            std::vector<RigExecReal> value;
             if (state.ReadAffineDoubleArray(id, &value))
                 out = std::move(value);
         } else if constexpr (std::is_same_v<T, std::vector<Mat4>>) {

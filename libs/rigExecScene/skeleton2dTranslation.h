@@ -8,6 +8,7 @@
 #include "sceneDescriptors.h"
 #include "sceneTypedReads.h"
 #include "rigExec/api/gfMath.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/skeleton2dKernel.h"
 
 #include <array>
@@ -98,10 +99,13 @@ RigExecSetBone2dChannel(RigExecBone2dChannels *channels, size_t c,
     if (RigExecBone2dChannelIsBool(c)) {
         if (value.IsHolding<bool>()) {
             RigExecBone2dSetChannel(channels, c,
-                                    value.UncheckedGet<bool>() ? 1.0 : 0.0);
+                                    value.UncheckedGet<bool>()
+                                        ? RigExecReal(1.0)
+                                        : RigExecReal(0.0));
         }
     } else if (value.IsHolding<double>()) {
-        RigExecBone2dSetChannel(channels, c, value.UncheckedGet<double>());
+        RigExecBone2dSetChannel(channels, c,
+                                RigExecToReal(value.UncheckedGet<double>()));
     }
 }
 

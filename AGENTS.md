@@ -47,8 +47,18 @@ starting its workflow, and keep this list current when adding or changing skills
   (pose, provider, and blend-layout arithmetic among them) also compile into
   the USD-free runtime; keep them free of `pxr/` and `rigExecGraph` includes.
   `runtimeMath.h`, `dualQuatMath.h` and `affineMath.h` are the engine's own
-  vector, matrix and quaternion types (a `pxr`-free mirror of Gf, checked bit
-  for bit by `testRigExecRuntimeMath`); the runtime and the ops include them.
+  vector, matrix, quaternion and rotation templates on the scalar (`RrVec3T`,
+  `RrMat4T`, ...; `RrVec3d`/`RrVec3f` and friends are the double and float
+  instantiations), a `pxr`-free mirror of Gf in both precisions, checked bit
+  for bit against `GfVec*d`/`GfVec*f`, `GfMatrix*d`/`GfMatrix*f` and
+  `GfQuatd`/`GfQuatf` by `testRigExecRuntimeMath`; the runtime and the ops
+  include them.
+  `real.h` names the result scalar `RigExecReal` and `RigExecScratch`, a
+  kernel's deliberate double scratch; `realMath.h` the `Rr*r` vector,
+  matrix and quaternion aliases (`RrRealTypes<double>` and `<float>`) and
+  the `RrAffine34T` storage with its affine product, inverse and transforms. Results,
+  ports and state use these; host and stage boundary values, time and cost
+  numbers stay `double`.
   `skeleton2dKernel.h` is the 2D skeleton solve; its rules without a public
   source are listed in `docs/references.md`.
 - `libs/rigExecGraph`: the USD-free op scheduler. The archive is

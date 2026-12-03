@@ -13,6 +13,7 @@
 #define RIGEXEC_GRAPH_WINDOW_HISTORY_H
 
 #include "opGraph.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -27,7 +28,7 @@ namespace rigExec {
 /// published; copies share it.
 struct RigExecWindowPacket {
     /// Small values: a harmonics driver position, a cloth's parameters.
-    std::vector<double> scalars;
+    std::vector<RigExecReal> scalars;
     /// Large values: a cloth's entering and collider points.
     std::vector<float> points;
 
@@ -39,7 +40,7 @@ struct RigExecWindowPacket {
                points.size() == o.points.size() &&
                (scalars.empty() ||
                 std::memcmp(scalars.data(), o.scalars.data(),
-                            scalars.size() * sizeof(double)) == 0) &&
+                            scalars.size() * sizeof(RigExecReal)) == 0) &&
                (points.empty() ||
                 std::memcmp(points.data(), o.points.data(),
                             points.size() * sizeof(float)) == 0);

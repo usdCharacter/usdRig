@@ -1441,7 +1441,7 @@ _TestDefaults(const RigExecExampleFixture &fixture, const UsdStageRefPtr &stage,
         std::printf("%s: open: %s\n", fixture.stage, error.c_str());
         return;
     }
-    const double t = reader->GetBakeTime();
+    const double t = RigExecTicksToTimeCode(reader->GetBakeTime());
     CHECK(t == RigExecBakedProbeTime(stage).GetValue());
     RigExecRigEvaluator evaluator(stage, rigPath);
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
@@ -1514,7 +1514,7 @@ _TestSamplerDrive(const RigExecExampleFixture &fixture,
         std::printf("%s: open: %s\n", fixture.stage, error.c_str());
         return;
     }
-    CHECK(reader->GetBakeTime() == frames.front());
+    CHECK(RigExecTicksToTimeCode(reader->GetBakeTime()) == frames.front());
     RigExecInputSampler sampler;
     CHECK(sampler.Bind(stage, *reader, &error));
     CHECK(sampler.GetWarnings().empty());
@@ -1602,7 +1602,7 @@ _TestInputApi(const RigExecExampleFixture &fixture, const UsdStageRefPtr &stage,
     if (!fresh) {
         return;
     }
-    CHECK(fresh->GetBakeTime() == probe);
+    CHECK(RigExecTicksToTimeCode(fresh->GetBakeTime()) == probe);
 
     // Names unique and sorted, each found at its own index, and a fresh
     // reader holding every default.

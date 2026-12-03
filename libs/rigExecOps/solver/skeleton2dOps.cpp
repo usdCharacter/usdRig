@@ -1,3 +1,5 @@
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecOps/solver/skeleton2dOps.h"
 
 #include "rigExecOps/authoring.h"
@@ -45,14 +47,14 @@ struct Skeleton2dState {
     std::vector<PointFrame> frames;
 };
 
-const double *
-Data(const RigExecArray<double> *a)
+const rigExec::RigExecReal *
+Data(const RigExecArray<rigExec::RigExecReal> *a)
 {
     return a ? a->Data() : nullptr;
 }
 
 size_t
-Size(const RigExecArray<double> *a)
+Size(const RigExecArray<rigExec::RigExecReal> *a)
 {
     return a ? a->Size() : 0;
 }
@@ -64,7 +66,8 @@ RunSkeleton2d(const void *payload, void *state, const RigExecOpIo &io,
     const auto &p = *static_cast<const Skeleton2dPayload *>(payload);
     Skeleton2dState &s = *static_cast<Skeleton2dState *>(state);
     const Landmarks &rests = *In<Landmarks>(io, Skeleton2dRests());
-    const auto &channels = *In<RigExecArray<double>>(io, Skeleton2dChannels());
+    const auto &channels =
+        *In<RigExecArray<rigExec::RigExecReal>>(io, Skeleton2dChannels());
     const PointLandmarks *startRest =
         In<PointLandmarks>(io, Skeleton2dStartRest());
     const PointLandmarks *startPose =
@@ -73,9 +76,10 @@ RunSkeleton2d(const void *payload, void *state, const RigExecOpIo &io,
         In<Landmarks>(io, Skeleton2dExternalRests());
     const Landmarks *externalPoses =
         In<Landmarks>(io, Skeleton2dExternalPoses());
-    const auto *selectors = In<RigExecArray<double>>(io, Skeleton2dSelectors());
+    const auto *selectors =
+        In<RigExecArray<rigExec::RigExecReal>>(io, Skeleton2dSelectors());
     const auto *groupSelectors =
-        In<RigExecArray<double>>(io, Skeleton2dGroupSelectors());
+        In<RigExecArray<rigExec::RigExecReal>>(io, Skeleton2dGroupSelectors());
     const size_t externals = externalRests ? externalRests->Size() : 0;
     if (channels.Size() != rests.Size() * rigExec::kRigExecBone2dChannelCount)
         return Fail(error, "Skeleton2d", "needs every channel of every joint");
@@ -110,7 +114,7 @@ RunSkeleton2d(const void *payload, void *state, const RigExecOpIo &io,
         rigExec::RigExecSolveSkeleton2dJoints(
             p.order, s.rests, p.setup, extra, frames,
             [&](size_t j, rigExec::RigExecBone2dChannels *c) {
-                const double *v =
+                const rigExec::RigExecReal *v =
                     channels.Data() + j * rigExec::kRigExecBone2dChannelCount;
                 c->tx = v[0];
                 c->ty = v[1];
@@ -193,11 +197,10 @@ const rigExec::RigExecPortDesc kPorts[] = {
      "externalRests"},
     {&Skeleton2dExternalPoses(), &rigExecRig::PointLandmarksList(), kOptional,
      "externalPoses"},
-    {&Skeleton2dChannels(), &rigExecStd::DoubleArray(), kRigExecPortInput,
+    {&Skeleton2dChannels(), &rigExecStd::RealArray(), kRigExecPortInput,
      "channels"},
-    {&Skeleton2dSelectors(), &rigExecStd::DoubleArray(), kOptional,
-     "selectors"},
-    {&Skeleton2dGroupSelectors(), &rigExecStd::DoubleArray(), kOptional,
+    {&Skeleton2dSelectors(), &rigExecStd::RealArray(), kOptional, "selectors"},
+    {&Skeleton2dGroupSelectors(), &rigExecStd::RealArray(), kOptional,
      "groupSelectors"},
     {&Skeleton2dOut(), &rigExecRig::PointFrameArrayType(), kRigExecPortOutput,
      "out", rigExec::RigExecOutputBound::Input, &Skeleton2dRests()},
@@ -244,14 +247,14 @@ GetBone(Reader &r, rigExec::RigExecBone2dSetup &b)
 {
     b.parent = r.I32();
     b.flags = r.U8();
-    b.minAngle = r.F64();
-    b.maxAngle = r.F64();
+    b.minAngle = rigExec::RigExecToReal(r.F64());
+    b.maxAngle = rigExec::RigExecToReal(r.F64());
     b.scaling = r.Enum(rigExec::RigExecBone2dScaling::Uniform);
-    b.squashFactor = r.F64();
-    b.maxStretch = r.F64();
+    b.squashFactor = rigExec::RigExecToReal(r.F64());
+    b.maxStretch = rigExec::RigExecToReal(r.F64());
     b.tipBone = r.I32();
-    b.tipX = r.F64();
-    b.tipY = r.F64();
+    b.tipX = rigExec::RigExecToReal(r.F64());
+    b.tipY = rigExec::RigExecToReal(r.F64());
     b.spaceBegin = r.U32();
     b.spaceCount = r.U32();
     b.spaceSelector = r.I32();
@@ -260,10 +263,10 @@ GetBone(Reader &r, rigExec::RigExecBone2dSetup &b)
     b.angleController = r.I32();
     b.posController = r.I32();
     b.scaleController = r.I32();
-    b.angleFactor = r.F64();
-    b.posFactorX = r.F64();
-    b.posFactorY = r.F64();
-    b.scaleFactor = r.F64();
+    b.angleFactor = rigExec::RigExecToReal(r.F64());
+    b.posFactorX = rigExec::RigExecToReal(r.F64());
+    b.posFactorY = rigExec::RigExecToReal(r.F64());
+    b.scaleFactor = rigExec::RigExecToReal(r.F64());
 }
 
 void

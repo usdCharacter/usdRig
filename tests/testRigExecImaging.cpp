@@ -22,6 +22,7 @@
 #include "rigExec/api/frozenContext.h"
 #include "rigExecRuntimeDrive.h"
 #include "rigExecClothStage.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/usd/sdf/assetPath.h"
 #include "pxr/usd/sdf/types.h"
@@ -2190,9 +2191,11 @@ TestStandaloneControlGuide()
         if (moved && m != moved->prims.end()) {
             const GfMatrix4d want =
                 GfMatrix4d(1.0).SetTranslate(offset) * placement;
-            CHECK(GfIsClose(m->second.controlGuideFrame, want, 1e-9));
+            CHECK(GfIsClose(m->second.controlGuideFrame, want,
+                            RigExecTestTol::Solve));
             CHECK(!GfIsClose(m->second.controlGuideFrame, placement, 1e-6));
-            CHECK(GfIsClose(m->second.controlFrame, pivot, 1e-12));
+            CHECK(GfIsClose(m->second.controlFrame, pivot,
+                            RigExecTestTol::Reconstruct));
         }
         CHECK(attr.Clear());
         CHECK(bridge.EvaluateAndPublish(UsdTimeCode::Default()));
@@ -2231,7 +2234,7 @@ TestStandaloneControlGuide()
     for (int axis = 0; axis < 3; ++axis) {
         CHECK(std::abs(
                   scaled->second.controlGuideFrame.GetRow3(axis).GetLength() -
-                  1.0) < 1e-9);
+                  1.0) < RigExecTestTol::Solve);
     }
 
     // Zero and signed sub-floor avars are supported transform channels. They
@@ -2257,10 +2260,10 @@ TestStandaloneControlGuide()
     const GfVec3d floorExpected = authoredGuideScale * RigExecAvarScaleFloor;
     for (int axis = 0; axis < 3; ++axis) {
         CHECK(std::abs(floored->second.controlGuideScale[axis] -
-                       floorExpected[axis]) < 1e-12);
+                       floorExpected[axis]) < RigExecTestTol::Reconstruct);
         CHECK(std::abs(
                   floored->second.controlGuideFrame.GetRow3(axis).GetLength() -
-                  1.0) < 1e-9);
+                  1.0) < RigExecTestTol::Solve);
     }
 
     HdRetainedSceneIndexRefPtr upstream = HdRetainedSceneIndex::New();
@@ -2285,7 +2288,7 @@ TestStandaloneControlGuide()
         const GfMatrix4d matrix = guideXform.GetMatrix()->GetTypedValue(0.0f);
         for (int axis = 0; axis < 3; ++axis) {
             CHECK(std::abs(matrix.GetRow3(axis).GetLength() -
-                           floorExpected[axis]) < 1e-12);
+                           floorExpected[axis]) < RigExecTestTol::Reconstruct);
         }
     }
 }
@@ -2337,12 +2340,13 @@ TestJointHierarchyGuides(const std::string &examplesDir)
     CHECK(published->second.guideDrawSpheres.size() == 1);
     const GfVec3d expectedDelta(4.476721406958012, -2.6550437955052333, 0.0);
     const double expectedLength = expectedDelta.GetLength();
-    CHECK(std::abs(published->second.guideLengths[0] - expectedLength) < 1e-9);
+    CHECK(std::abs(published->second.guideLengths[0] - expectedLength) <
+          RigExecTestTol::Solve);
     CHECK(published->second.guideRadii[0] == 1.0);
     CHECK(published->second.guideDrawSpheres[0]);
     CHECK((published->second.guideFrames[0].GetRow3(0) -
            expectedDelta / expectedLength)
-              .GetLength() < 1e-9);
+              .GetLength() < RigExecTestTol::Solve);
     CHECK(published->second.guidePurpose == UsdGeomTokens->guide);
 
     const auto childPublished = snapshot->prims.find(childPath);
@@ -2386,7 +2390,7 @@ TestJointHierarchyGuides(const std::string &examplesDir)
     CHECK(coneSchema.GetHeight());
     if (coneSchema.GetHeight()) {
         CHECK(std::abs(coneSchema.GetHeight()->GetTypedValue(0.0f) -
-                       expectedLength) < 1e-9);
+                       expectedLength) < RigExecTestTol::Solve);
     }
     const HdSceneIndexPrim sphere = results->GetPrim(spherePath);
     CHECK(sphere.primType == HdPrimTypeTokens->sphere);
@@ -2439,7 +2443,7 @@ TestJointHierarchyGuides(const std::string &examplesDir)
     if (moved != movedSnapshot->prims.end()) {
         const GfVec3d movedDelta(6.0, -2.6550437955052333, 0.0);
         CHECK(std::abs(moved->second.guideLengths[0] - movedDelta.GetLength()) <
-              1e-9);
+              RigExecTestTol::Solve);
     }
 
     // Branching adds a second cone but not a duplicate parent sphere.
@@ -3857,7 +3861,8 @@ TestCompleteMotionPublication(const std::string &examplesDir)
                 transform->GetTypedValue(i ? 11.5f : -11.5f);
             for (int r = 0; r < 4; ++r)
                 for (int c = 0; c < 4; ++c)
-                    CHECK(std::abs(actual[r][c] - expected[r][c]) < 1e-8);
+                    CHECK(std::abs(actual[r][c] - expected[r][c]) <
+                          RigExecTestTol::Loose);
         }
     }
 }
@@ -3885,10 +3890,11 @@ TestDrivenXformResetBoundaries(const std::string &examplesDir)
             .GetMatrix()
             ->GetTypedValue(0);
     };
-    const auto close = [](const GfMatrix4d &a, const GfMatrix4d &b) {
+    const auto close = [](const GfMatrix4d &a, const GfMatrix4d &b,
+                          double tolerance = RigExecTestTol::Loose) {
         for (int r = 0; r < 4; ++r)
             for (int c = 0; c < 4; ++c)
-                if (std::abs(a[r][c] - b[r][c]) > 1e-8)
+                if (std::abs(a[r][c] - b[r][c]) > tolerance)
                     return false;
         return true;
     };
@@ -3954,7 +3960,8 @@ TestDrivenXformResetBoundaries(const std::string &examplesDir)
     own.xformBase = GfMatrix4d(1).SetTranslate(GfVec3d(7, 8, 9));
     own.xform = GfMatrix4d(1).SetTranslate(GfVec3d(7, 12, 9));
     results->NotifyGenerationPublished(bridge.GetStore()->Publish(snapshot));
-    CHECK(close(matrix(leaf), GfMatrix4d(1).SetTranslate(GfVec3d(8, 14, 12))));
+    CHECK(close(matrix(leaf), GfMatrix4d(1).SetTranslate(GfVec3d(8, 14, 12)),
+                RigExecTestTol::DoubleLoose));
     results->RemoveObserver(HdSceneIndexObserverPtr(&observer));
 }
 
@@ -4216,7 +4223,7 @@ TestFailedActivationKeepsLiveNoticeOrdering()
                                                    controlPath.GetText(), 1.0,
                                                    0, fullFrame) == 1);
     CHECK(std::abs(fullFrame[0] - 3.0) <
-          1e-9); // full scale, not the rigid guide
+          RigExecTestTol::Solve); // full scale, not the rigid guide
     CHECK(RigExecImaging_GetControlFrameAssetSpace(stageId.ToLongInt(),
                                                    controlPath.GetText(), 2.0,
                                                    0, fullFrame) == 0);
@@ -4247,7 +4254,7 @@ TestFailedActivationKeepsLiveNoticeOrdering()
             CHECK(it->second.hasControlGuide);
             CHECK(
                 std::abs(it->second.controlGuideFrame.ExtractTranslation()[0] -
-                         value) < 1e-9);
+                         value) < RigExecTestTol::Solve);
         }
     }
     registry->Deactivate();
@@ -4771,7 +4778,7 @@ TestConstraintDrivenXformPublishes(const std::string &examplesDir)
     // a local matrix published where a world matrix belongs: with a
     // non-identity asset root the two differ by that offset.
     auto close = [](const GfMatrix4d &a, const GfMatrix4d &b) {
-        return GfIsClose(a, b, 1e-9);
+        return GfIsClose(a, b, RigExecTestTol::Solve);
     };
     if (!close(childAt1001, parentAt1001) ||
         !close(childAt1024, parentAt1024)) {
@@ -5212,8 +5219,8 @@ TestGuideBoundsExport()
     };
     auto matches = [&b](const GfVec3d &min, const GfVec3d &max) {
         for (size_t i = 0; i < 3; ++i) {
-            if (std::abs(b[i] - min[i]) > 1e-9 ||
-                std::abs(b[i + 3] - max[i]) > 1e-9) {
+            if (std::abs(b[i] - min[i]) > RigExecTestTol::DoubleSolve ||
+                std::abs(b[i + 3] - max[i]) > RigExecTestTol::DoubleSolve) {
                 std::printf("  bounds (%g %g %g)..(%g %g %g), expected "
                             "(%g %g %g)..(%g %g %g)\n",
                             b[0], b[1], b[2], b[3], b[4], b[5], min[0], min[1],

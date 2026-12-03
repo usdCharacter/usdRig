@@ -9,6 +9,7 @@
 #include "rigExecScene/propertySceneTranslation.h"
 #include "rigExecScene/usdSceneAccess.h"
 #include "rigExecStdTypes/stdTypes.h"
+#include "rigExecMath/propertyMathKernel.h"
 
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/plug/registry.h"
@@ -232,10 +233,13 @@ TestMatrix()
         base.SetRotate(GfRotation(GfVec3d(1, 0, 0), -45.0));
         base.SetTranslateOnly(GfVec3d(-2, 0.5, 4));
         for (const float envelope : kEnvelopes) {
+            const RigExecMatrixPropertyRecord &record =
+                std::get<RigExecMatrixPropertyRecord>(
+                    chain.descriptors.front().record);
             GfMatrix4d expected;
-            CHECK(RigExecRunProperty(std::get<RigExecMatrixPropertyRecord>(
-                                         chain.descriptors.front().record),
-                                     base, envelope, &expected));
+            CHECK(record.opValid &&
+                  RigExecApplyMatrixMathKernel(base, record.op, record.value,
+                                               envelope, &expected));
             rigExecStd::Mat4d in, out;
             for (int r = 0; r < 4; ++r)
                 for (int c = 0; c < 4; ++c)

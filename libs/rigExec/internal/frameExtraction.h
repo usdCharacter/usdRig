@@ -33,14 +33,22 @@ RigExecIdentityLandmarks()
     return RigExecIdentityLandmarkPoints;
 }
 
-/// Samples an affine map at the identity landmarks.
-///
-/// A non-finite landmark makes the frame degenerate rather than propagating
-/// NaN into consumers.
 inline RigExecPointFrame
 RigExecFrameFromMatrix(const GfMatrix4d &m)
 {
     RigExecPointFrame frame;
+    std::array<GfVec3d, 4> axes;
+    frame.flags = RigExecMatrixLandmarksT(m, &axes)
+                      ? RigExecPointFrameValid
+                      : RigExecPointFrameDegenerate;
+    frame.points = RigExecAxesToLandmarksT(axes);
+    return frame;
+}
+
+inline RrPointFrame
+RigExecFrameFromMatrix(const RrMat4r &m)
+{
+    RrPointFrame frame;
     frame.flags = RigExecMatrixLandmarksT(m, &frame.points)
                       ? RigExecPointFrameValid
                       : RigExecPointFrameDegenerate;
@@ -59,9 +67,13 @@ RigExecElementOutSpace(const RigExecPointFrameArray *source, size_t index)
         !source->frames[index].IsValid()) {
         return m;
     }
+    const std::array<GfVec3d, 4> rest =
+        index < source->rests.size()
+            ? RigExecLandmarksToAxesT(source->rests[index])
+            : std::array<GfVec3d, 4>{};
     return RigExecElementOutSpaceT<GfMatrix4d, GfVec4d>(
-        source->frames[index].points,
-        index < source->rests.size() ? &source->rests[index] : nullptr);
+        RigExecLandmarksToAxesT(source->frames[index].points),
+        index < source->rests.size() ? &rest : nullptr);
 }
 
 /// Extracts element \p index of \p source as a scalar joint frame.
@@ -83,6 +95,34 @@ RigExecExtractElementFrame(const RigExecPointFrameArray *source, size_t index)
         }
     }
     RigExecPointFrame degenerate;
+    degenerate.flags = RigExecPointFrameDegenerate;
+    return degenerate;
+}
+
+inline RrMat4r
+RigExecElementOutSpace(const RrPointFrameArray *source, size_t index)
+{
+    RrMat4r m(1);
+    if (!source || index >= source->frames.size() ||
+        !source->frames[index].IsValid()) {
+        return m;
+    }
+    return RigExecElementOutSpaceT<RrMat4r, RrVec4r>(
+        source->frames[index].points,
+        index < source->rests.size() ? &source->rests[index] : nullptr);
+}
+
+inline RrPointFrame
+RigExecExtractElementFrame(const RrPointFrameArray *source, size_t index)
+{
+    if (source && index < source->frames.size()) {
+        const RrPointFrame &f = source->frames[index];
+        if (f.IsValid() && !f.IsDegenerate()) {
+            return RigExecFrameFromMatrix(
+                RigExecElementOutSpace(source, index));
+        }
+    }
+    RrPointFrame degenerate;
     degenerate.flags = RigExecPointFrameDegenerate;
     return degenerate;
 }

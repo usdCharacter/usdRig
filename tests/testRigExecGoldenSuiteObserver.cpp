@@ -24,14 +24,14 @@ main(int argc, char **argv)
         return 2;
     RigExecRigPose pose;
     pose.valid = true;
-    pose.time = UsdTimeCode(1);
+    pose.ticks = RigExecTicksOf(UsdTimeCode(1));
     pose.movedProperties[SdfPath("/A.value")] =
         VtValue(scenario == "bits" ? 0.0 : -0.0);
     a->Record(pose);
     if (b)
         b->Record(pose);
     if (scenario != "missing-generation") {
-        pose.time = UsdTimeCode(scenario == "time" ? 3 : 2);
+        pose.ticks = RigExecTicksOf(UsdTimeCode(scenario == "time" ? 3 : 2));
         a->Record(pose);
     }
     if (scenario == "extra-generation")

@@ -25,6 +25,7 @@
 
 #include "rigExec/api/hostInputs.h"
 #include "rigExec/api/registry.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecRuntime/values.h"
 
@@ -45,7 +46,7 @@ struct RrProgram;
 // asset-space matrix, row-major.
 struct RigExecRuntimeJointMatrix {
     std::string path;
-    RrMat4d matrix;
+    RrMat4r matrix;
 };
 
 // What a change to one input alone can move, at most (GetInputReach).
@@ -189,7 +190,7 @@ struct RigExecRuntimeScalarPrimvar {
 // A weight-frame output: the volume weight's path plus its placement.
 struct RigExecRuntimeWeightFrame {
     std::string path;
-    RrMat4d matrix;
+    RrMat4r matrix;
 };
 
 // A resolved weight-field output: the weight object's path, its target
@@ -207,8 +208,8 @@ struct RigExecRuntimeWeightField {
 // the imaging chain turns the pair into a world-space delta.
 struct RigExecRuntimeProviderXform {
     std::string path;
-    RrMat4d matrix;
-    RrMat4d base;
+    RrMat4r matrix;
+    RrMat4r base;
 };
 
 // A property chain's published value: the target's or a phased consumer's
@@ -351,8 +352,7 @@ public:
     // recomputes even where no Animated input took a new value. A stage
     // sampler calls it on every change of time.
     void TouchAnimatedInputs();
-    // The time the inputs' defaults were read at.
-    double GetBakeTime() const;
+    RigExecTicks GetBakeTime() const;
     // The text of Token value \p token: a token the file holds, or text
     // SetInputToken interned; empty for an unknown id.
     std::string GetTokenText(uint32_t token) const;
@@ -368,7 +368,7 @@ public:
     size_t GetHostInputCount() const override;
     const RigExecHostInputInfo &GetHostInputInfo(size_t input) const override;
     bool FindHostInput(std::string_view name, size_t *input) const override;
-    bool GetHostInputsTime(double *time) const override;
+    bool GetHostInputsTime(RigExecTicks *time) const override;
     bool SetHostInput(size_t input, const RigExecHostValue &value,
                       std::string *error) override;
     bool ClearHostInput(size_t input, bool blocked,
@@ -571,8 +571,8 @@ public:
                                RrPointFrame *final) const;
     // Empty when solver guides were disabled in the captured export context.
     std::vector<RigExecRuntimeSolverFrames> GetSolverFramePublications() const;
-    const std::vector<RrMat4d> &GetFinalMatrices() const;
-    const std::vector<RrMat4d> &GetBaseMatrices() const;
+    const std::vector<RrMat4r> &GetFinalMatrices() const;
+    const std::vector<RrMat4r> &GetBaseMatrices() const;
     const std::vector<RrWeightPacket> &GetWeightPackets() const;
 
 private:

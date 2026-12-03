@@ -1,4 +1,5 @@
 // Runtime driver: sample sources, execute the common graph, then publish outputs.
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/runtime.h"
 #include "stageArrayInputs.h"
 
@@ -408,10 +409,10 @@ RigExecRuntimeReader::TouchAnimatedInputs()
     _program->store.animatedTouched = true;
 }
 
-double
+RigExecTicks
 RigExecRuntimeReader::GetBakeTime() const
 {
-    return _program->file ? _program->file->bakeTime : 0.0;
+    return _program->file ? _program->file->bakeTime : 0;
 }
 
 std::string
@@ -515,7 +516,7 @@ RigExecRuntimeReader::FindHostInput(std::string_view name, size_t *input) const
 }
 
 bool
-RigExecRuntimeReader::GetHostInputsTime(double *time) const
+RigExecRuntimeReader::GetHostInputsTime(RigExecTicks *time) const
 {
     if (time)
         *time = GetBakeTime();
@@ -960,7 +961,7 @@ RigExecRuntimeReader::GetJointRestMatrices() const
         if (slot >= restFrames.size()) {
             continue;
         }
-        RrMat4d rest;
+        RrMat4r rest;
         const RrPointFrame &frame = restFrames[slot];
         if (RrPointsToMatrix(RrIdentityLandmarks(), frame.points, &rest)) {
             out.push_back({_program->TextOrEmpty(meta.jointPaths[i]), rest});
@@ -1045,9 +1046,10 @@ RigExecRuntimeReader::GetIkFkMatches() const
         if (!constraints[i].ikFkMatch || !store.matchValid[i])
             continue;
         const auto &values = store.matchValues[i];
-        out.push_back({_program->TextOrEmpty(constraints[i].path),
-                       std::vector<double>(values.begin(), values.begin() + 11),
-                       std::vector<double>(values.begin() + 11, values.end())});
+        out.push_back(
+            {_program->TextOrEmpty(constraints[i].path),
+             std::vector<RigExecReal>(values.begin(), values.begin() + 11),
+             std::vector<RigExecReal>(values.begin() + 11, values.end())});
     }
     _SortByPath(&out);
     return out;
@@ -1087,13 +1089,13 @@ RigExecRuntimeReader::GetBaseFrames() const
     return _program->store.base;
 }
 
-const std::vector<RrMat4d> &
+const std::vector<RrMat4r> &
 RigExecRuntimeReader::GetFinalMatrices() const
 {
     return _program->store.finalMatrix;
 }
 
-const std::vector<RrMat4d> &
+const std::vector<RrMat4r> &
 RigExecRuntimeReader::GetBaseMatrices() const
 {
     return _program->store.baseMatrix;

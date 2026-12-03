@@ -6,6 +6,7 @@
 
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecRuntime/rbfSolver.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/switchMathKernel.h"
 
 #include <algorithm>
@@ -14,7 +15,7 @@
 namespace rigExec {
 
 RrPointFrame
-RrFrameFromMatrix(const RrMat4d &m)
+RrFrameFromMatrix(const RrMat4r &m)
 {
     RrPointFrame frame;
     frame.flags = RigExecMatrixLandmarksT(m, &frame.points)
@@ -24,26 +25,26 @@ RrFrameFromMatrix(const RrMat4d &m)
 }
 
 bool
-RrPointsToMatrix(const std::array<RrVec3d, 4> &restPoints,
-                 const std::array<RrVec3d, 4> &posePoints, RrMat4d *matrix)
+RrPointsToMatrix(const std::array<RrVec3r, 4> &restPoints,
+                 const std::array<RrVec3r, 4> &posePoints, RrMat4r *matrix)
 {
     return RrDualQuatPointsToMatrix(restPoints, posePoints, matrix);
 }
 
 bool
-RrPointsToMatrix(const std::array<RrVec3d, 4> &restPoints,
-                 const RrPointFrame &frame, RrMat4d *matrix)
+RrPointsToMatrix(const std::array<RrVec3r, 4> &restPoints,
+                 const RrPointFrame &frame, RrMat4r *matrix)
 {
     return RrPointsToMatrix(restPoints, frame.points, matrix);
 }
 
 RrPointFrame
-RrMatrixToPoints(const std::array<RrVec3d, 4> &restPoints,
-                 const RrMat4d &matrix)
+RrMatrixToPoints(const std::array<RrVec3r, 4> &restPoints,
+                 const RrMat4r &matrix)
 {
     RrPointFrame frame;
     bool reflected = false, degenerate = false;
-    frame.points = RigExecMatrixToPointsT<RrMat3d>(restPoints, matrix,
+    frame.points = RigExecMatrixToPointsT<RrMat3r>(restPoints, matrix,
                                                    &reflected, &degenerate);
     frame.flags = RrPointFrameValid;
     if (reflected)
@@ -53,16 +54,16 @@ RrMatrixToPoints(const std::array<RrVec3d, 4> &restPoints,
     return frame;
 }
 
-RrMat4d
+RrMat4r
 RrElementOutSpace(const RrPointFrameArray *source, size_t index)
 {
-    RrMat4d m;
+    RrMat4r m;
     m.SetIdentity();
     if (!source || index >= source->frames.size() ||
         !source->frames[index].IsValid()) {
         return m;
     }
-    return RigExecElementOutSpaceT<RrMat4d, RrVec4d>(
+    return RigExecElementOutSpaceT<RrMat4r, RrVec4r>(
         source->frames[index].points,
         index < source->rests.size() ? &source->rests[index] : nullptr);
 }

@@ -1493,6 +1493,16 @@ RigExecWorldFromRest(const std::array<GfVec3d, 4> &restPoints,
     return rest * restToPose;
 }
 
+RrMat4r
+RigExecWorldFromRest(const std::array<RrVec3r, 4> &restPoints,
+                     const RrMat4r &restToPose)
+{
+    RrMat4r rest(1);
+    RigExecPointsToMatrix(RigExecIdentityLandmarksT<RrVec3r>(), restPoints,
+                          &rest);
+    return rest * restToPose;
+}
+
 void
 RigExecReadProjectorTarget(const UsdPrim &projectorPrim, RigExecRevisionOp op,
                            const RigExecRevisionBinding &binding,

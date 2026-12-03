@@ -6,6 +6,7 @@
 #include "rigExecEvalCore/envelope.h"
 #include "rigExecMath/matrixKernel.h"
 #include "rigExecOps/deform/matrixDeformDevice.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include <algorithm>
@@ -32,7 +33,7 @@ int failures = 0;
         }                                                                      \
     } while (0)
 
-using Math = eval::MatrixKernelMath<RrVec3f, RrVec3d, RrMat4d>;
+using Math = eval::MatrixKernelMath<RrVec3f, RrVec3r, RrMat4r>;
 
 constexpr uint32_t kPoints = 1001;
 
@@ -71,7 +72,7 @@ SameBits(const std::vector<RrVec3f> &points, const std::vector<float> &x,
 struct Inputs {
     std::vector<RrVec3f> points;
     std::vector<float> x, y, z, weights;
-    RrMat4d transform;
+    RrMat4r transform;
 };
 
 Inputs
@@ -93,8 +94,12 @@ MakeInputs()
         const float edges[] = {-0.5f, 0.0f, 1.0f, 1.5f};
         in.weights.push_back(i % 7 < 4 ? edges[i % 7] : next());
     }
-    in.transform = RrMat4d(0.8, 0.5, -0.2, 0.0, -0.45, 0.83, 0.31, 0.0, 0.27,
-                           -0.18, 1.1, 0.0, 1.5, -2.0, 0.25, 1.0);
+    in.transform = RrMat4r(
+        RigExecReal(0.8), RigExecReal(0.5), -RigExecReal(0.2), RigExecReal(0.0),
+        -RigExecReal(0.45), RigExecReal(0.83), RigExecReal(0.31),
+        RigExecReal(0.0), RigExecReal(0.27), -RigExecReal(0.18),
+        RigExecReal(1.1), RigExecReal(0.0), RigExecReal(1.5), -RigExecReal(2.0),
+        RigExecReal(0.25), RigExecReal(1.0));
     return in;
 }
 
@@ -134,7 +139,7 @@ MakeArena(RigExecGpuDevice &device)
 
 void
 RecordDeform(RigExecGpuCommandList &list, RigExecGpuKernel kernel,
-             const Arena &arena, const Inputs &in, const RrMat4d &transform,
+             const Arena &arena, const Inputs &in, const RrMat4r &transform,
              bool weighted, float weight)
 {
     list.Upload(arena.buffer, arena.Column(kMatrixDeviceInX).offset,
@@ -226,7 +231,7 @@ TestMatchesOpKernel(RigExecGpuDevice &device, RigExecGpuKernel kernel,
     CHECK(SameBits(full, out.x, out.y, out.z));
 
     std::vector<RrVec3f> uniform(kPoints);
-    RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3d>(
+    RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3r>(
         in.points.data(), uniform.data(), 0.37f, kPoints, in.transform);
     list.Clear();
     RecordDeform(list, kernel, arena, in, in.transform, false, 0.37f);
@@ -242,8 +247,12 @@ void
 TestChained(RigExecGpuDevice &device, RigExecGpuKernel kernel, const Inputs &in)
 {
     const Arena arena = MakeArena(device);
-    const RrMat4d second(0.9, -0.1, 0.0, 0.0, 0.1, 0.95, 0.2, 0.0, 0.0, -0.2,
-                         1.05, 0.0, -0.5, 0.75, 3.0, 1.0);
+    const RrMat4r second(RigExecReal(0.9), -RigExecReal(0.1), RigExecReal(0.0),
+                         RigExecReal(0.0), RigExecReal(0.1), RigExecReal(0.95),
+                         RigExecReal(0.2), RigExecReal(0.0), RigExecReal(0.0),
+                         -RigExecReal(0.2), RigExecReal(1.05), RigExecReal(0.0),
+                         -RigExecReal(0.5), RigExecReal(0.75), RigExecReal(3.0),
+                         RigExecReal(1.0));
     std::vector<RrVec3f> expected(kPoints);
     eval::ApplyMatrixKernelRange<Math>(false, in.transform, in.weights.data(),
                                        0, kPoints, in.points.data(),

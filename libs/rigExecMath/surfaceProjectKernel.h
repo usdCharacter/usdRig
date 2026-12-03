@@ -2,6 +2,7 @@
 #ifndef RIGEXEC_MATH_SURFACE_PROJECT_KERNEL_H
 #define RIGEXEC_MATH_SURFACE_PROJECT_KERNEL_H
 
+#include "rigExecMath/real.h"
 #include "spatialAccel.h"
 #include "surfaceSnapKernel.h"
 
@@ -77,9 +78,11 @@ RigExecApplySurfaceProjectKernel(
     std::vector<Point> *points, const Point *surfacePoints,
     size_t surfacePointsSize, const int *faceVertexCounts,
     size_t faceVertexCountsSize, const int *faceVertexIndices,
-    size_t faceVertexIndicesSize, double weight, const Accel *accel = nullptr)
+    size_t faceVertexIndicesSize, RigExecReal weight,
+    const Accel *accel = nullptr)
 {
-    const double w = std::min(std::max(weight, 0.0), 1.0);
+    const RigExecReal w =
+        std::min(std::max(weight, RigExecReal(0.0)), RigExecReal(1.0));
     if (points->empty() || surfacePointsSize == 0 || w <= 0.0) {
         return;
     }

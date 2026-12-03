@@ -11,6 +11,8 @@
 // geometry kernels' environment settings are read here too, so no run
 // reads the environment.
 // Cross-references that do not close are Open errors naming the table.
+#include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/runtime.h"
 
 #include "rigExecRuntime/store.h"
@@ -248,7 +250,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
         }
     }
     RrStore &store = program.store;
-    store.avars = file.constants->avarConstants;
+    RigExecAssignElements(&store.avars, file.constants->avarConstants);
     store.lastAvars = store.avars;
 
     // SSA versions, replicating BindPoseVersions: the seeds are the
@@ -558,7 +560,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     }
 
     // Store sizing.
-    RrMat4d identity;
+    RrMat4r identity;
     identity.SetIdentity();
     store.posedM.assign(slots, identity);
     store.finalMatrix.assign(slots, identity);
@@ -572,12 +574,14 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
             return program.RegisteredConstant(
                 program.ladderRead[i][size_t(field)]);
         };
-        live.restSpace = constant(RrLadderRestSpace).matrix;
-        live.defaultSpace = constant(RrLadderDefaultSpace).matrix;
-        live.posedSpace = constant(RrLadderPosedSpace).matrix;
+        live.restSpace = RrMat4r(constant(RrLadderRestSpace).matrix);
+        live.defaultSpace = RrMat4r(constant(RrLadderDefaultSpace).matrix);
+        live.posedSpace = RrMat4r(constant(RrLadderPosedSpace).matrix);
         for (int k = 0; k < 6; ++k) {
-            live.restAvars[k] = constant(RrLadderRestAvar0 + k).f64;
-            live.defaultAvars[k] = constant(RrLadderDefaultAvar0 + k).f64;
+            live.restAvars[k] =
+                RigExecToReal(constant(RrLadderRestAvar0 + k).f64);
+            live.defaultAvars[k] =
+                RigExecToReal(constant(RrLadderDefaultAvar0 + k).f64);
         }
         live.rotationOrder = constant(RrLadderRotationOrder).token;
     }

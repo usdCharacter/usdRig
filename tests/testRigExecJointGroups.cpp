@@ -9,6 +9,7 @@
 #include "pxr/base/plug/registry.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usd/relationship.h"
+#include "rigExecTestTol.h"
 
 #include <cmath>
 #include <cstdio>
@@ -208,7 +209,7 @@ FrameOf(const RigExecRigPose &pose, const std::string &joint)
 void
 Near(double actual, double expected, const std::string &what)
 {
-    if (!(std::fabs(actual - expected) <= 1e-9)) {
+    if (!(std::fabs(actual - expected) <= RigExecTestTol::Solve)) {
         std::printf("FAIL %s: %.12f, expected %.12f\n", what.c_str(), actual,
                     expected);
         ++failures;

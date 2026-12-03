@@ -27,6 +27,9 @@
 #include "rigExecGpu/gpuRunner.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExecMath/rbf.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/geometryKernels.h"
 #include "rigExecAuthoring/generateSkinWeights.h"
@@ -594,6 +597,14 @@ _SeqToDoubles(const py::object &obj)
     return out;
 }
 
+std::vector<rigExec::RigExecReal>
+_SeqToReals(const py::object &obj)
+{
+    std::vector<rigExec::RigExecReal> out;
+    rigExec::RigExecAssignElements(&out, _SeqToDoubles(obj));
+    return out;
+}
+
 GfVec3d
 _SeqToVec3d(const py::object &obj)
 {
@@ -625,9 +636,10 @@ _RbfDescFrom(const py::object &poses, const py::object &translations,
 {
     rigExec::RigExecRbfSolverDesc desc;
     for (const GfVec3d &pose : _SeqToVec3ds(poses))
-        desc.poses.push_back(rigExec::RigExecToRr(pose));
+        desc.poses.push_back(rigExec::RrVec3d(pose[0], pose[1], pose[2]));
     for (const GfVec3d &translation : _SeqToVec3ds(translations))
-        desc.translations.push_back(rigExec::RigExecToRr(translation));
+        desc.translations.push_back(
+            rigExec::RrVec3d(translation[0], translation[1], translation[2]));
     // Anything that is not "linear" is the gaussian, the fallback for an
     // unknown kernel name.
     desc.kernel = kernel == "linear" ? rigExec::RigExecRbfKernel::Linear
@@ -640,7 +652,8 @@ _RbfDescFrom(const py::object &poses, const py::object &translations,
                                      : rigExec::RigExecRbfPoseType::Whole);
     }
     if (!twistAxis.is_none()) {
-        desc.twistAxis = rigExec::RigExecToRr(_SeqToVec3d(twistAxis));
+        const GfVec3d axis = _SeqToVec3d(twistAxis);
+        desc.twistAxis = rigExec::RrVec3d(axis[0], axis[1], axis[2]);
     }
     desc.regularization = regularization;
     desc.enableRotation = enableRotation;
@@ -713,10 +726,12 @@ _RbfSolverFromTable(const py::dict &table)
     // measure its own; the per-pose ones and the inverted matrix are adopted
     // wholesale, because a shipped table's widths may carry a painted
     // poseFalloff that no falloff vector would reproduce.
-    desc.radius = get("radius").is_none() ? 0.0 : get("radius").cast<double>();
-    desc.translationRadius = get("translation_radius").is_none()
-                                 ? 0.0
-                                 : get("translation_radius").cast<double>();
+    desc.radius = rigExec::RigExecToReal(
+        get("radius").is_none() ? 0.0 : get("radius").cast<double>());
+    desc.translationRadius =
+        rigExec::RigExecToReal(get("translation_radius").is_none()
+                                   ? 0.0
+                                   : get("translation_radius").cast<double>());
     desc.normalize =
         get("normalize").is_none() ? true : get("normalize").cast<bool>();
 
@@ -1151,12 +1166,14 @@ PYBIND11_MODULE(_rigexec, m)
     using _Domain = rigExec::RigExecFrameDomain;
     py::class_<_Frame, std::shared_ptr<_Frame>>(
         m, "Pose", "One evaluated generation of a rig.")
-        .def_property_readonly("time",
-                               [](const _Frame &p) {
-                                   const UsdTimeCode time = p.GetTime();
-                                   return time.IsDefault() ? -1.0
-                                                           : time.GetValue();
-                               })
+        .def_property_readonly(
+            "time",
+            [](const _Frame &p) {
+                const rigExec::RigExecTicks time = p.GetTicks();
+                return rigExec::RigExecTicksIsDefault(time)
+                           ? -1.0
+                           : rigExec::RigExecTicksToTimeCode(time);
+            })
         .def_property_readonly("valid", &_Frame::IsValid)
         .def_property_readonly("diagnostics",
                                [](const _Frame &p) {
@@ -4011,7 +4028,10 @@ PYBIND11_MODULE(_rigexec, m)
                 pts.emplace_back(p[0], p[1], p[2]);
             for (const auto &c : controlPoints)
                 cvs.emplace_back(c[0], c[1], c[2]);
-            const rigExec::RigExecNurbsCurve curve{&cvs, order, &knots};
+            std::vector<rigExec::RigExecReal> knotScratch;
+            const std::vector<rigExec::RigExecReal> &realKnots =
+                rigExec::RigExecVectorAs(knots, &knotScratch);
+            const rigExec::RigExecNurbsCurve curve{&cvs, order, &realKnots};
             if (!curve.IsValid()) {
                 throw py::value_error(
                     "bind_wire: control points, order and knots do not "
@@ -4125,8 +4145,12 @@ PYBIND11_MODULE(_rigexec, m)
     m.def(
         "rbf_euler_from_quaternion",
         [](std::array<double, 4> q) {
-            const rigExec::RrVec3d e = rigExec::RigExecRbfEulerFromQuaternion(
-                rigExec::RrQuatd(q[0], rigExec::RrVec3d(q[1], q[2], q[3])));
+            const rigExec::RrVec3r e =
+                rigExec::RigExecRbfEulerFromQuaternion(rigExec::RrQuatr(
+                    rigExec::RigExecToReal(q[0]),
+                    rigExec::RrVec3r(rigExec::RigExecToReal(q[1]),
+                                     rigExec::RigExecToReal(q[2]),
+                                     rigExec::RigExecToReal(q[3]))));
             return py::make_tuple(e[0], e[1], e[2]);
         },
         py::arg("quaternion"),
@@ -4157,7 +4181,9 @@ PYBIND11_MODULE(_rigexec, m)
                     "or uniform, not '" +
                     mode + "'");
             }
-            return rigExec::RigExecBone2dCrossScale(scaling, sx, squashFactor);
+            return rigExec::RigExecBone2dCrossScale(
+                scaling, rigExec::RigExecToReal(sx),
+                rigExec::RigExecToReal(squashFactor));
         },
         py::arg("scaling_mode"), py::arg("sx"), py::arg("squash_factor") = 1.0,
         "The scale across a 2D bone for along-bone scale sx under\n"
@@ -4184,16 +4210,18 @@ PYBIND11_MODULE(_rigexec, m)
         [](py::dict table, py::object rotation, py::object translation,
            bool allow_negative) {
             rigExec::RigExecRbfSolver solver = _RbfSolverFromTable(table);
-            const rigExec::RrVec3d euler =
-                rigExec::RigExecToRr(_SeqToVec3d(rotation));
+            const GfVec3d rotationValue = _SeqToVec3d(rotation);
+            const rigExec::RrVec3d euler(rotationValue[0], rotationValue[1],
+                                         rotationValue[2]);
             rigExec::RrVec3d moved(0.0);
             const bool haveTranslation = !translation.is_none();
             if (haveTranslation) {
-                moved = rigExec::RigExecToRr(_SeqToVec3d(translation));
+                const GfVec3d t = _SeqToVec3d(translation);
+                moved = rigExec::RrVec3d(t[0], t[1], t[2]);
             }
             std::vector<double> out;
-            solver.Evaluate(euler, haveTranslation ? &moved : nullptr, &out,
-                            allow_negative);
+            solver.EvaluateScratch(euler, haveTranslation ? &moved : nullptr,
+                                   &out, allow_negative);
             return out;
         },
         py::arg("table"), py::arg("rotation"),

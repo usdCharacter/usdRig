@@ -24,9 +24,9 @@ bump here, and update the pinned sidecars.
 
 | Contract | Value | Defined in | Enforced by |
 |---|---|---|---|
-| `.rigexec` format (writer) | **73** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
-| `.rigexec` format (reader) | **73** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
-| Op registry ABI | **15** | `kRigExecRegistryAbiVersion` in `libs/rigExec/api/registry.h` | `cmake/rigExecOpPlugin.cmake` reads it into the `abiVersion` of the plugin's `RigExecOpLibrary` metadata; discovery (`libs/rigExecScene/opPlugins.cpp`) refuses a plugin or library entry built with another |
+| `.rigexec` format (writer) | **76** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
+| `.rigexec` format (reader) | **76** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
+| Op registry ABI | **16** | `kRigExecRegistryAbiVersion` in `libs/rigExec/api/registry.h` | `cmake/rigExecOpPlugin.cmake` reads it into the `abiVersion` of the plugin's `RigExecOpLibrary` metadata; discovery (`libs/rigExecScene/opPlugins.cpp`) refuses a plugin or library entry built with another |
 | Op binder ABI | **2** | `kRigExecExternalOpBinderAbiVersion` in `libs/rigExecScene/externalOps.h` | discovery refuses a binder table built with another |
 
 Reader rules: a reader opens only the version its writer writes. A file of any
@@ -103,9 +103,11 @@ in usdRig history.
 | 69 | 2026-11-29 | the executor flip's format: the retired solver, pose interpolator and weight object fields are gone |
 | 70 | 2026-11-29 | a file holds op steps only, numbered densely: step kinds `OpNode` 0 to `OpChainTail` 3, slot domains 0 to 36 (`CommitDelta`, `CommitStaging`, `Snapshots` and `SkinTopology` gone), op lookup sources 0 to 40, op output targets 0 to 47 and revision reads 0 to 60; `Revision.chunked` and the deprecated step and revision fields gone, and every revision runs as op chain members |
 | 71 | 2026-11-29 | a ProviderMatrix op node for every constraint-target Xformable, whose final matrix is the provider transform playback publishes |
-| 73 | 2026-11-30 | op inputs the host writes through the input writer (`OpNodeInput.host` 5, `OpGraph.written_inputs`): a constraint's delta base, and as inputs fed to no port the frames of the native sources constraints read and the xform-slot seeds; each reads a `File.transform_inputs` entry, a non-rig Xformable's relative-to-asset transform the host sets per frame (`xform_base`, `xform_frames`, `NativeSource.frame`/`ok`, `delta_base_matrix`/`ok` deprecated); the transform between a rig prim's parent and its anchor, an input fed to no port that a `TransformInput` with an `anchor` path supplies (`Ladder.intervening_space`/`intervening_reset` and `ProviderLeaf.intervening_read` removed); op lookup source 26 retired; **the only version a reader opens** |
+| 73 | 2026-11-30 | op inputs the host writes through the input writer (`OpNodeInput.host` 5, `OpGraph.written_inputs`): a constraint's delta base, and as inputs fed to no port the frames of the native sources constraints read and the xform-slot seeds; each reads a `File.transform_inputs` entry, a non-rig Xformable's relative-to-asset transform the host sets per frame (`xform_base`, `xform_frames`, `NativeSource.frame`/`ok`, `delta_base_matrix`/`ok` deprecated); the transform between a rig prim's parent and its anchor, an input fed to no port that a `TransformInput` with an `anchor` path supplies (`Ladder.intervening_space`/`intervening_reset` and `ProviderLeaf.intervening_read` removed); op lookup source 26 retired |
+| 75 | 2026-12-01 | `File.bake_time` is an integer tick count (705,600 ticks per time code, `INT64_MIN` for Default; `rigExec/api/ticks.h`), no longer an `F64`; a bake time off the tick grid is refused |
+| 76 | 2026-12-01 | engine results are float32: an `Affine34f` struct (row-vector 3x4 floats, the three linear rows then the translation row) replaces `Matrix4d` in the pose constants and `Revision.mesh_world_inverse`; `Landmarks` and `Frame` hold `Vec3f` points; `ConstraintSource`, `SplineIkParams`, `Constraint.scene_up`, `SpaceSwitch.twist_axis`, `ProviderValue.frame_points`, the constraint-array weights and offsets, `avar_constants`, the 2D skeleton, match, harmonics and auto-clavicle constants, `Solver.scale_calibration` and `AutoClavicle.ik_value`/`gain` are float; host-input and authored values (`Value`, `PathValue`, `File.double_arrays`/`vec3d_arrays`/`matrix4d_arrays`, `TransformInput.value`), the provider plain values' double kinds and the schedule costs stay double; **the only version a reader opens** |
 
-Versions 6 and 11–16 never appeared on `main`. Files written before version 73
+Versions 6 and 11–16 never appeared on `main`. Files written before version 76
 are outside every current reader: bake them again.
 
 ## Mover plugin API history (retired)

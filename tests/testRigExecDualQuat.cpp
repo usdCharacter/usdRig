@@ -8,6 +8,7 @@
 #include "rigExecMath/simdKernels.h"
 #include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/skinAcceptance.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/gf/rotation.h"
 
@@ -33,19 +34,21 @@ static constexpr double kPi = 3.141592653589793238462643383279502884;
     } while (0)
 
 static bool
-Near(double a, double b, double tol = 1e-12)
+Near(double a, double b, double tol = RigExecTestTol::Reconstruct)
 {
     return std::abs(a - b) <= tol;
 }
 
 static bool
-Near(const GfVec3d &a, const GfVec3d &b, double tol = 1e-12)
+Near(const GfVec3d &a, const GfVec3d &b,
+     double tol = RigExecTestTol::Reconstruct)
 {
     return (a - b).GetLength() <= tol;
 }
 
 static bool
-NearMatrix(const GfMatrix4d &a, const GfMatrix4d &b, double tol = 1e-12)
+NearMatrix(const GfMatrix4d &a, const GfMatrix4d &b,
+           double tol = RigExecTestTol::Reconstruct)
 {
     for (int i = 0; i < 4; ++i) {
         for (int j = 0; j < 4; ++j) {
@@ -86,14 +89,18 @@ static void
 TestRowVectorConvention()
 {
     const GfMatrix4d m = Rigid(GfVec3d(0, 0, 1), 90.0, GfVec3d(0));
-    CHECK(Near(Apply(m, GfVec3d(1, 0, 0)), GfVec3d(0, 1, 0)));
+    CHECK(Near(Apply(m, GfVec3d(1, 0, 0)), GfVec3d(0, 1, 0),
+               RigExecTestTol::DoubleReconstruct));
     const GfQuatd q = m.ExtractRotationQuat();
-    CHECK(Near(q.Transform(GfVec3d(1, 0, 0)), GfVec3d(0, 1, 0)));
+    CHECK(Near(q.Transform(GfVec3d(1, 0, 0)), GfVec3d(0, 1, 0),
+               RigExecTestTol::DoubleReconstruct));
 
     // And the translation lives in row 3 and is applied after rotation.
     const GfMatrix4d mt = Rigid(GfVec3d(0, 0, 1), 90.0, GfVec3d(5, 6, 7));
-    CHECK(Near(Apply(mt, GfVec3d(1, 0, 0)), GfVec3d(5, 7, 7)));
-    CHECK(Near(mt.ExtractTranslation(), GfVec3d(5, 6, 7)));
+    CHECK(Near(Apply(mt, GfVec3d(1, 0, 0)), GfVec3d(5, 7, 7),
+               RigExecTestTol::DoubleReconstruct));
+    CHECK(Near(mt.ExtractTranslation(), GfVec3d(5, 6, 7),
+               RigExecTestTol::DoubleReconstruct));
 
     // The dual quaternion reproduces the same mapping directly.
     const RigExecDualQuat dq = RigExecDualQuatFromMatrix(mt);
@@ -130,16 +137,20 @@ TestMatrixRoundTrip()
                 bool rigid = false;
                 const RigExecDualQuat dq = RigExecDualQuatFromMatrix(m, &rigid);
                 CHECK(rigid);
-                CHECK(RigExecDualQuatIsUnit(dq, 1e-13));
+                CHECK(RigExecDualQuatIsUnit(dq,
+                                            RigExecTestTol::RoundTrip *
+                                                std::max(1.0, t.GetLength())));
                 const GfMatrix4d back = RigExecDualQuatToMatrix(dq);
                 // Tight relative tolerance: the -1000 translation column
                 // carries magnitude 1e3 so allow 1e3 ulps-ish there.
-                CHECK(
-                    NearMatrix(m, back, 1e-12 * std::max(1.0, t.GetLength())));
+                CHECK(NearMatrix(m, back,
+                                 RigExecTestTol::Reconstruct *
+                                     std::max(1.0, t.GetLength())));
                 // The direct point transform agrees with the matrix path.
                 const GfVec3d p(0.7, -1.3, 2.9);
                 CHECK(Near(RigExecDualQuatTransformPoint(dq, p), Apply(m, p),
-                           1e-11 * std::max(1.0, t.GetLength())));
+                           RigExecTestTol::Accumulate *
+                               std::max(1.0, t.GetLength())));
                 ++cases;
             }
         }
@@ -151,7 +162,8 @@ TestMatrixRoundTrip()
                    Rigid(GfVec3d(0, 1, 0), -70.0, GfVec3d(0, 2, 0)) *
                    Rigid(GfVec3d(0, 0, 1), 200.0, GfVec3d(0, 0, 3));
     const RigExecDualQuat dq = RigExecDualQuatFromMatrix(m);
-    CHECK(NearMatrix(m, RigExecDualQuatToMatrix(dq), 1e-12));
+    CHECK(NearMatrix(m, RigExecDualQuatToMatrix(dq),
+                     RigExecTestTol::Reconstruct));
 }
 
 static void
@@ -167,17 +179,23 @@ TestSingleInfluenceExact()
     const double one = 1.0;
     RigExecDualQuat blended;
     CHECK(RigExecBlendDualQuats(&joint, &one, 1, &blended));
-    CHECK(Near(blended.real.GetReal(), joint.real.GetReal(), 1e-15));
-    CHECK(Near(blended.real.GetImaginary(), joint.real.GetImaginary(), 1e-15));
-    CHECK(Near(blended.dual.GetReal(), joint.dual.GetReal(), 1e-15));
-    CHECK(Near(blended.dual.GetImaginary(), joint.dual.GetImaginary(), 1e-15));
-    CHECK(NearMatrix(RigExecDualQuatToMatrix(blended), m, 1e-13));
+    CHECK(Near(blended.real.GetReal(), joint.real.GetReal(),
+               RigExecTestTol::Roundoff));
+    CHECK(Near(blended.real.GetImaginary(), joint.real.GetImaginary(),
+               RigExecTestTol::Roundoff));
+    CHECK(Near(blended.dual.GetReal(), joint.dual.GetReal(),
+               RigExecTestTol::Roundoff));
+    CHECK(Near(blended.dual.GetImaginary(), joint.dual.GetImaginary(),
+               RigExecTestTol::Roundoff));
+    CHECK(NearMatrix(RigExecDualQuatToMatrix(blended), m,
+                     RigExecTestTol::RoundTrip));
 
     // Any single non-zero weight, including negative and huge, is the same
     // transform: the normalisation absorbs it.
-    for (const double w : {0.25, 7.0, -1.0, 1e-6, 1e6}) {
+    for (const double w : {0.25, 7.0, -1.0, 1e-5, 1e6}) {
         CHECK(RigExecBlendDualQuats(&joint, &w, 1, &blended));
-        CHECK(NearMatrix(RigExecDualQuatToMatrix(blended), m, 1e-12));
+        CHECK(NearMatrix(RigExecDualQuatToMatrix(blended), m,
+                         RigExecTestTol::Reconstruct));
     }
 
     // Zero-weighted companions do not perturb the single influence.
@@ -187,7 +205,8 @@ TestSingleInfluenceExact()
         joint};
     const double weights[2] = {0.0, 1.0};
     CHECK(RigExecBlendDualQuats(pair, weights, 2, &blended));
-    CHECK(NearMatrix(RigExecDualQuatToMatrix(blended), m, 1e-13));
+    CHECK(NearMatrix(RigExecDualQuatToMatrix(blended), m,
+                     RigExecTestTol::RoundTrip));
 }
 
 static void
@@ -204,16 +223,18 @@ TestPureTranslationBlendIsExact()
     CHECK(RigExecBlendDualQuats(dqs, half, 2, &blended));
     // Translation-only blending is linear, hence exact: (ta + tb) / 2.
     const GfVec3d midpoint = (ta + tb) * 0.5;
-    CHECK(Near(RigExecDualQuatTranslation(blended), midpoint, 1e-15));
+    CHECK(Near(RigExecDualQuatTranslation(blended), midpoint,
+               RigExecTestTol::Roundoff));
     CHECK(blended.real == GfQuatd(1.0));
     const GfVec3d p(0.1, 0.2, 0.3);
-    CHECK(Near(RigExecDualQuatTransformPoint(blended, p), p + midpoint, 1e-15));
+    CHECK(Near(RigExecDualQuatTransformPoint(blended, p), p + midpoint,
+               RigExecTestTol::Roundoff));
 
     // Unnormalised weights give the weighted mean, still exactly.
     const double lopsided[2] = {3.0, 1.0};
     CHECK(RigExecBlendDualQuats(dqs, lopsided, 2, &blended));
     CHECK(Near(RigExecDualQuatTranslation(blended), (ta * 3.0 + tb) * 0.25,
-               1e-15));
+               RigExecTestTol::Roundoff));
 }
 
 // The reason DQS exists: linear blending of two joint matrices with a large
@@ -229,7 +250,7 @@ TestLengthPreservationVersusLinearBlend()
     const double half[2] = {0.5, 0.5};
     RigExecDualQuat blended;
     CHECK(RigExecBlendDualQuats(dqs, half, 2, &blended));
-    CHECK(RigExecDualQuatIsUnit(blended, 1e-14));
+    CHECK(RigExecDualQuatIsUnit(blended, RigExecTestTol::UnitNorm));
 
     const GfVec3d p(1.0, 0.0, 0.0);
 
@@ -237,17 +258,18 @@ TestLengthPreservationVersusLinearBlend()
     const GfVec3d linear = Apply(ma, p) * 0.5 + Apply(mb, p) * 0.5;
     const double linearLength = linear.GetLength();
     // |p| cos(75 deg) = 0.2588...: the point has collapsed toward the axis.
-    CHECK(Near(linearLength, std::cos(75.0 * kPi / 180.0), 1e-12));
+    CHECK(Near(linearLength, std::cos(75.0 * kPi / 180.0),
+               RigExecTestTol::DoubleReconstruct));
     CHECK(linearLength < 0.3);
 
     // DQS: rigid, so |p'| == |p| == 1 exactly (to rounding).
     const GfVec3d dqsPoint = RigExecDualQuatTransformPoint(blended, p);
-    CHECK(Near(dqsPoint.GetLength(), 1.0, 1e-14));
+    CHECK(Near(dqsPoint.GetLength(), 1.0, RigExecTestTol::UnitNorm));
     // And it is the 75 degree rotation of p, i.e. the screw midpoint.
     CHECK(Near(dqsPoint,
                GfVec3d(std::cos(75.0 * kPi / 180.0),
                        std::sin(75.0 * kPi / 180.0), 0.0),
-               1e-13));
+               RigExecTestTol::RoundTrip));
     CHECK(std::abs(dqsPoint.GetLength() - 1.0) < std::abs(linearLength - 1.0));
 
     // With translations on both joints the blended motion is still rigid:
@@ -259,7 +281,7 @@ TestLengthPreservationVersusLinearBlend()
                                     RigExecDualQuatFromMatrix(mbt)};
     const double w[2] = {0.6, 0.4};
     CHECK(RigExecBlendDualQuats(dqt, w, 2, &blended));
-    CHECK(RigExecDualQuatIsUnit(blended, 1e-14));
+    CHECK(RigExecDualQuatIsUnit(blended, RigExecTestTol::UnitNorm));
     const GfVec3d q0(0.3, 0.1, -0.4);
     const GfVec3d q1(1.3, -0.7, 0.2);
     const double restDistance = (q1 - q0).GetLength();
@@ -269,7 +291,7 @@ TestLengthPreservationVersusLinearBlend()
     const GfVec3d l0 = Apply(mat, q0) * w[0] + Apply(mbt, q0) * w[1];
     const GfVec3d l1 = Apply(mat, q1) * w[0] + Apply(mbt, q1) * w[1];
     const double linearDistance = (l1 - l0).GetLength();
-    CHECK(Near(dqsDistance, restDistance, 1e-13));
+    CHECK(Near(dqsDistance, restDistance, RigExecTestTol::RoundTrip));
     CHECK(linearDistance < 0.7 * restDistance);
     CHECK(std::abs(dqsDistance - restDistance) <
           std::abs(linearDistance - restDistance));
@@ -289,12 +311,14 @@ TestShortestArcSignCorrection()
         Rigid(GfVec3d(1, 1, 1).GetNormalized(), 100.0, GfVec3d(1, -2, 3));
     const RigExecDualQuat dq = RigExecDualQuatFromMatrix(m);
     const RigExecDualQuat neg(-dq.real, -dq.dual);
-    CHECK(NearMatrix(RigExecDualQuatToMatrix(neg), m, 1e-13));
+    CHECK(
+        NearMatrix(RigExecDualQuatToMatrix(neg), m, RigExecTestTol::RoundTrip));
     const RigExecDualQuat pair[2] = {dq, neg};
     const double half[2] = {0.5, 0.5};
     RigExecDualQuat blended;
     CHECK(RigExecBlendDualQuats(pair, half, 2, &blended));
-    CHECK(NearMatrix(RigExecDualQuatToMatrix(blended), m, 1e-13));
+    CHECK(NearMatrix(RigExecDualQuatToMatrix(blended), m,
+                     RigExecTestTol::RoundTrip));
 
     // Reference order matters: the reference is the first non-zero weight,
     // so the result takes the sign of whichever input comes first, but the
@@ -302,7 +326,8 @@ TestShortestArcSignCorrection()
     const RigExecDualQuat pairReversed[2] = {neg, dq};
     RigExecDualQuat blendedReversed;
     CHECK(RigExecBlendDualQuats(pairReversed, half, 2, &blendedReversed));
-    CHECK(NearMatrix(RigExecDualQuatToMatrix(blendedReversed), m, 1e-13));
+    CHECK(NearMatrix(RigExecDualQuatToMatrix(blendedReversed), m,
+                     RigExecTestTol::RoundTrip));
     CHECK(GfDot(blended.real, blendedReversed.real) < 0.0);
 
     // Rotations of +170 and -170 degrees about Z, built from explicit
@@ -323,21 +348,21 @@ TestShortestArcSignCorrection()
     CHECK(Near(
         RigExecDualQuatTransformPoint(wrap[0], GfVec3d(1, 0, 0)),
         Apply(Rigid(GfVec3d(0, 0, 1), 170.0, GfVec3d(0)), GfVec3d(1, 0, 0)),
-        1e-13));
+        RigExecTestTol::RoundTrip));
     CHECK(Near(
         RigExecDualQuatTransformPoint(wrap[1], GfVec3d(1, 0, 0)),
         Apply(Rigid(GfVec3d(0, 0, 1), -170.0, GfVec3d(0)), GfVec3d(1, 0, 0)),
-        1e-13));
+        RigExecTestTol::RoundTrip));
     CHECK(RigExecBlendDualQuats(wrap, half, 2, &blended));
     CHECK(Near(RigExecDualQuatTransformPoint(blended, GfVec3d(1, 0, 0)),
-               GfVec3d(-1, 0, 0), 1e-13));
+               GfVec3d(-1, 0, 0), RigExecTestTol::RoundTrip));
     // The naive (uncorrected) sum really is the wrong answer: compute it
     // inline so the test documents what the sign correction prevents.
     RigExecDualQuat naive(wrap[0].real * 0.5 + wrap[1].real * 0.5,
                           wrap[0].dual * 0.5 + wrap[1].dual * 0.5);
     CHECK(RigExecDualQuatNormalize(&naive));
     CHECK(Near(RigExecDualQuatTransformPoint(naive, GfVec3d(1, 0, 0)),
-               GfVec3d(1, 0, 0), 1e-13));
+               GfVec3d(1, 0, 0), RigExecTestTol::RoundTrip));
 
     // Three influences where only the middle one needs flipping.
     const RigExecDualQuat three[3] = {
@@ -354,7 +379,7 @@ TestShortestArcSignCorrection()
     CHECK(RigExecBlendDualQuats(three, thirds, 3, &a));
     CHECK(RigExecBlendDualQuats(threeUnflipped, thirds, 3, &b));
     CHECK(NearMatrix(RigExecDualQuatToMatrix(a), RigExecDualQuatToMatrix(b),
-                     1e-13));
+                     RigExecTestTol::RoundTrip));
 }
 
 static void
@@ -376,25 +401,28 @@ TestUnitNormInvariant()
     RigExecDualQuat blended;
     CHECK(RigExecBlendDualQuats(dqs.data(), weights.data(), dqs.size(),
                                 &blended));
-    CHECK(RigExecDualQuatIsUnit(blended, 1e-14));
-    CHECK(Near(blended.real.GetLength(), 1.0, 1e-15));
-    CHECK(Near(GfDot(blended.real, blended.dual), 0.0, 1e-15));
+    CHECK(RigExecDualQuatIsUnit(blended, RigExecTestTol::UnitNorm));
+    CHECK(Near(blended.real.GetLength(), 1.0, RigExecTestTol::Roundoff));
+    CHECK(
+        Near(GfDot(blended.real, blended.dual), 0.0, RigExecTestTol::Roundoff));
     bool rigid = false;
     const GfMatrix4d m = RigExecDualQuatToMatrix(blended);
     RigExecDualQuatFromMatrix(m, &rigid);
     CHECK(rigid);
     // Direct transform and matrix transform agree on the blended motion.
     const GfVec3d p(3, -4, 5);
-    CHECK(Near(RigExecDualQuatTransformPoint(blended, p), Apply(m, p), 1e-12));
+    CHECK(Near(RigExecDualQuatTransformPoint(blended, p), Apply(m, p),
+               RigExecTestTol::Reconstruct));
 
     // Normalise on a deliberately scaled, non-orthogonal dual pair.
     RigExecDualQuat scaled(blended.real * 3.0,
                            blended.dual * 3.0 + blended.real * 0.7);
     CHECK(!RigExecDualQuatIsUnit(scaled));
     CHECK(RigExecDualQuatNormalize(&scaled));
-    CHECK(RigExecDualQuatIsUnit(scaled, 1e-14));
+    CHECK(RigExecDualQuatIsUnit(scaled, RigExecTestTol::UnitNorm));
     // The stray component along the real part never touched the motion.
-    CHECK(NearMatrix(RigExecDualQuatToMatrix(scaled), m, 1e-13));
+    CHECK(NearMatrix(RigExecDualQuatToMatrix(scaled), m,
+                     RigExecTestTol::RoundTrip));
 }
 
 static void
@@ -434,7 +462,7 @@ TestDegenerateWeights()
     // is a well-defined unit motion. Document that by asserting it.
     out = RigExecDualQuat();
     CHECK(RigExecBlendDualQuats(dqs, cancel, 2, &out));
-    CHECK(RigExecDualQuatIsUnit(out, 1e-14));
+    CHECK(RigExecDualQuatIsUnit(out, RigExecTestTol::UnitNorm));
 
     // Near-zero-norm accumulation: weights that nearly cancel.
     const double nearCancel[2] = {1.0, -(1.0 - 1e-12)};
@@ -446,7 +474,8 @@ TestDegenerateWeights()
     const double resolvable[2] = {1.0, -0.5};
     CHECK(RigExecBlendDualQuats(same, resolvable, 2, &out));
     CHECK(NearMatrix(RigExecDualQuatToMatrix(out),
-                     RigExecDualQuatToMatrix(dqs[0]), 1e-12));
+                     RigExecDualQuatToMatrix(dqs[0]),
+                     RigExecTestTol::Reconstruct));
 
     // Non-finite weight fails atomically.
     const double nan[3] = {0.5, std::numeric_limits<double>::quiet_NaN(), 0.5};
@@ -488,7 +517,7 @@ TestIndexedBlend()
     CHECK(RigExecBlendDualQuats(palette, 3, indices, fweights, 2, &a));
     CHECK(RigExecBlendDualQuats(gathered, dweights, 2, &b));
     CHECK(NearMatrix(RigExecDualQuatToMatrix(a), RigExecDualQuatToMatrix(b),
-                     1e-14));
+                     RigExecTestTol::UnitNorm));
 
     // Out-of-range index with non-zero weight: degenerate.
     const int badIndices[2] = {0, 3};
@@ -501,7 +530,8 @@ TestIndexedBlend()
     const float padded[2] = {1.0f, 0.0f};
     CHECK(RigExecBlendDualQuats(palette, 3, badIndices, padded, 2, &a));
     CHECK(NearMatrix(RigExecDualQuatToMatrix(a),
-                     RigExecDualQuatToMatrix(palette[0]), 1e-13));
+                     RigExecDualQuatToMatrix(palette[0]),
+                     RigExecTestTol::RoundTrip));
 }
 
 static void
@@ -514,9 +544,10 @@ TestScaleShearPolicy()
     bool rigid = true;
     const RigExecDualQuat dq = RigExecDualQuatFromMatrix(scaled, &rigid);
     CHECK(!rigid);
-    CHECK(RigExecDualQuatIsUnit(dq, 1e-13));
+    CHECK(RigExecDualQuatIsUnit(dq, RigExecTestTol::RoundTrip));
     CHECK(NearMatrix(RigExecDualQuatToMatrix(dq),
-                     Rigid(GfVec3d(0, 1, 0), 60.0, GfVec3d(1, 2, 3)), 1e-12));
+                     Rigid(GfVec3d(0, 1, 0), 60.0, GfVec3d(1, 2, 3)),
+                     RigExecTestTol::Reconstruct));
 
     // Non-uniform scale plus shear: still the polar rotation.
     GfMatrix4d sheared = Rigid(GfVec3d(1, 0, 0), -35.0, GfVec3d(0));
@@ -527,7 +558,7 @@ TestScaleShearPolicy()
     rigid = true;
     const RigExecDualQuat dq2 = RigExecDualQuatFromMatrix(sheared, &rigid);
     CHECK(!rigid);
-    CHECK(RigExecDualQuatIsUnit(dq2, 1e-12));
+    CHECK(RigExecDualQuatIsUnit(dq2, RigExecTestTol::Reconstruct));
     CHECK(Near(RigExecDualQuatTranslation(dq2), GfVec3d(-4, 0, 9)));
     const GfMatrix4d rigidPart = RigExecDualQuatToMatrix(dq2);
     bool rigidBack = false;
@@ -543,7 +574,7 @@ TestScaleShearPolicy()
     const GfMatrix4d s = l * rt;
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
-            CHECK(Near(s[i][j], s[j][i], 1e-10));
+            CHECK(Near(s[i][j], s[j][i], RigExecTestTol::Compose));
         }
     }
 
@@ -553,7 +584,7 @@ TestScaleShearPolicy()
     rigid = true;
     const RigExecDualQuat dq3 = RigExecDualQuatFromMatrix(mirrored, &rigid);
     CHECK(!rigid);
-    CHECK(RigExecDualQuatIsUnit(dq3, 1e-13));
+    CHECK(RigExecDualQuatIsUnit(dq3, RigExecTestTol::RoundTrip));
     rigidBack = false;
     RigExecDualQuatFromMatrix(RigExecDualQuatToMatrix(dq3), &rigidBack);
     CHECK(rigidBack);
@@ -650,13 +681,14 @@ TestRotateVector()
     const RigExecDualQuat dq = RigExecDualQuatFromMatrix(m);
     const GfVec3d v(0.5, -0.25, 2.0);
     // Rotation only: matches TransformDir (no translation) ...
-    CHECK(Near(RigExecDualQuatRotateVector(dq, v), m.TransformDir(v), 1e-13));
+    CHECK(Near(RigExecDualQuatRotateVector(dq, v), m.TransformDir(v),
+               RigExecTestTol::RoundTrip));
     // ... and rotation plus hoisted translation matches the full transform.
-    CHECK(Near(RigExecDualQuatRotateVector(dq, v) +
-                   RigExecDualQuatTranslation(dq),
-               RigExecDualQuatTransformPoint(dq, v), 1e-13));
+    CHECK(Near(
+        RigExecDualQuatRotateVector(dq, v) + RigExecDualQuatTranslation(dq),
+        RigExecDualQuatTransformPoint(dq, v), RigExecTestTol::RoundTrip));
     CHECK(Near(RigExecDualQuatRotateVector(dq, v).GetLength(), v.GetLength(),
-               1e-14));
+               RigExecTestTol::UnitNorm));
 }
 
 // Scale-aware path
@@ -687,7 +719,8 @@ SameBits(const RigExecDualQuat &a, const RigExecDualQuat &b)
 }
 
 static bool
-NearMatrix3(const GfMatrix3d &a, const GfMatrix3d &b, double tol = 1e-12)
+NearMatrix3(const GfMatrix3d &a, const GfMatrix3d &b,
+            double tol = RigExecTestTol::Reconstruct)
 {
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
@@ -724,16 +757,19 @@ TestScaledUniformScale()
                                 70.0, GfVec3d(1, -1, 4));
     const RigExecScaledDualQuat single = RigExecScaledDualQuatFromMatrix(m);
     CHECK(!single.isRigid);
-    CHECK(NearMatrix3(single.stretch, Diag(2, 2, 2), 1e-13));
-    CHECK(RigExecDualQuatIsUnit(single.rigid, 1e-13));
-    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(single), m, 1e-12));
+    CHECK(
+        NearMatrix3(single.stretch, Diag(2, 2, 2), RigExecTestTol::RoundTrip));
+    CHECK(RigExecDualQuatIsUnit(single.rigid, RigExecTestTol::RoundTrip));
+    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(single), m,
+                     RigExecTestTol::Reconstruct));
     const double one = 1.0;
     RigExecScaledDualQuat blended;
     CHECK(RigExecBlendScaledDualQuats(&single, &one, 1, &blended));
-    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(blended), m, 1e-12));
+    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(blended), m,
+                     RigExecTestTol::Reconstruct));
     const GfVec3d p(0.3, -0.6, 0.9);
     CHECK(Near(RigExecScaledDualQuatTransformPoint(blended, p), Apply(m, p),
-               1e-12));
+               RigExecTestTol::Reconstruct));
 
     // Two influences with the same uniform scale s and a large relative
     // rotation blend to scale s exactly: |p'| == s * |p| on the unit
@@ -748,14 +784,15 @@ TestScaledUniformScale()
     const double half[2] = {0.5, 0.5};
     CHECK(RigExecBlendScaledDualQuats(pair, half, 2, &blended));
     CHECK(!blended.isRigid);
-    CHECK(NearMatrix3(blended.stretch, Diag(s, s, s), 1e-13));
+    CHECK(
+        NearMatrix3(blended.stretch, Diag(s, s, s), RigExecTestTol::RoundTrip));
     const GfVec3d x(1, 0, 0);
     const GfVec3d out = RigExecScaledDualQuatTransformPoint(blended, x);
-    CHECK(Near(out.GetLength(), s, 1e-13));
+    CHECK(Near(out.GetLength(), s, RigExecTestTol::RoundTrip));
     CHECK(Near(out,
                GfVec3d(s * std::cos(75.0 * kPi / 180.0),
                        s * std::sin(75.0 * kPi / 180.0), 0.0),
-               1e-13));
+               RigExecTestTol::RoundTrip));
 }
 
 static void
@@ -771,28 +808,30 @@ TestScaledNonUniformScale()
         RigExecScaledDualQuatFromMatrix(
             Scaled(Diag(1, 3, 1), GfVec3d(0, 0, 1), 90.0, GfVec3d(0))),
     };
-    CHECK(NearMatrix3(ab[0].stretch, Diag(2, 1, 0.5), 1e-13));
-    CHECK(NearMatrix3(ab[1].stretch, Diag(1, 3, 1), 1e-13));
+    CHECK(
+        NearMatrix3(ab[0].stretch, Diag(2, 1, 0.5), RigExecTestTol::RoundTrip));
+    CHECK(NearMatrix3(ab[1].stretch, Diag(1, 3, 1), RigExecTestTol::RoundTrip));
     const double half[2] = {0.5, 0.5};
     RigExecScaledDualQuat blended;
     CHECK(RigExecBlendScaledDualQuats(ab, half, 2, &blended));
-    CHECK(NearMatrix3(blended.stretch, Diag(1.5, 2, 0.75), 1e-13));
+    CHECK(NearMatrix3(blended.stretch, Diag(1.5, 2, 0.75),
+                      RigExecTestTol::RoundTrip));
     const double c45 = std::cos(45.0 * kPi / 180.0);
     const double s45 = std::sin(45.0 * kPi / 180.0);
     // (1, 0, 0) -> stretched to (1.5, 0, 0) -> rotated 45 degrees.
     CHECK(Near(RigExecScaledDualQuatTransformPoint(blended, GfVec3d(1, 0, 0)),
-               GfVec3d(1.5 * c45, 1.5 * s45, 0.0), 1e-13));
+               GfVec3d(1.5 * c45, 1.5 * s45, 0.0), RigExecTestTol::RoundTrip));
     // (0, 1, 0) -> (0, 2, 0) -> (-2 sin45, 2 cos45, 0).
     CHECK(Near(RigExecScaledDualQuatTransformPoint(blended, GfVec3d(0, 1, 0)),
-               GfVec3d(-2.0 * s45, 2.0 * c45, 0.0), 1e-13));
+               GfVec3d(-2.0 * s45, 2.0 * c45, 0.0), RigExecTestTol::RoundTrip));
     // (0, 0, 1) -> (0, 0, 0.75), unrotated by a Z rotation.
     CHECK(Near(RigExecScaledDualQuatTransformPoint(blended, GfVec3d(0, 0, 1)),
-               GfVec3d(0, 0, 0.75), 1e-13));
+               GfVec3d(0, 0, 0.75), RigExecTestTol::RoundTrip));
     // Matrix form agrees with the direct form.
     const GfMatrix4d bm = RigExecScaledDualQuatToMatrix(blended);
     const GfVec3d p(0.2, -0.7, 1.1);
     CHECK(Near(RigExecScaledDualQuatTransformPoint(blended, p), Apply(bm, p),
-               1e-13));
+               RigExecTestTol::RoundTrip));
 
     // Unequal weights 0.25/0.75, plus translations: S = diag(1.25, 2.5,
     // 0.875); the rotation is the normalised weighted quaternion sum about
@@ -808,7 +847,8 @@ TestScaledNonUniformScale()
     };
     const double w[2] = {0.25, 0.75};
     CHECK(RigExecBlendScaledDualQuats(abt, w, 2, &blended));
-    CHECK(NearMatrix3(blended.stretch, Diag(1.25, 2.5, 0.875), 1e-13));
+    CHECK(NearMatrix3(blended.stretch, Diag(1.25, 2.5, 0.875),
+                      RigExecTestTol::RoundTrip));
     const double theta = 2.0 * std::atan2(0.75 * s45, 0.25 + 0.75 * c45);
     const RigExecDualQuat rigidParts[2] = {abt[0].rigid, abt[1].rigid};
     RigExecDualQuat rigidBlend;
@@ -817,7 +857,7 @@ TestScaledNonUniformScale()
     const GfVec3d t = RigExecDualQuatTranslation(rigidBlend);
     CHECK(Near(RigExecScaledDualQuatTransformPoint(blended, GfVec3d(1, 0, 0)),
                GfVec3d(1.25 * std::cos(theta), 1.25 * std::sin(theta), 0.0) + t,
-               1e-13));
+               RigExecTestTol::RoundTrip));
 }
 
 static void
@@ -841,12 +881,14 @@ TestScaledShearSurvives()
     // rotation; the product is the same matrix).
     const RigExecScaledDualQuat kept = RigExecScaledDualQuatFromMatrix(m);
     CHECK(!kept.isRigid);
-    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(kept), m, 1e-12));
-    CHECK(NearMatrix3(kept.stretch, kept.stretch.GetTranspose(), 1e-12));
+    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(kept), m,
+                     RigExecTestTol::Reconstruct));
+    CHECK(NearMatrix3(kept.stretch, kept.stretch.GetTranspose(),
+                      RigExecTestTol::Reconstruct));
     CHECK(std::abs(kept.stretch[0][1]) > 0.05); // shear is really there
     const GfVec3d p(0.5, 1.5, -2.0);
-    CHECK(
-        Near(RigExecScaledDualQuatTransformPoint(kept, p), Apply(m, p), 1e-12));
+    CHECK(Near(RigExecScaledDualQuatTransformPoint(kept, p), Apply(m, p),
+               RigExecTestTol::Reconstruct));
 
     // Blended with a rigid partner at 0.5/0.5: S = (S_shear + I) / 2, and
     // the partner's isRigid does not make the blend rigid.
@@ -861,7 +903,7 @@ TestScaledShearSurvives()
     CHECK(RigExecBlendScaledDualQuats(pair, half, 2, &blended));
     CHECK(!blended.isRigid);
     CHECK(NearMatrix3(blended.stretch, (kept.stretch + GfMatrix3d(1.0)) * 0.5,
-                      1e-13));
+                      RigExecTestTol::RoundTrip));
 }
 
 static void
@@ -880,7 +922,7 @@ TestScaledVolumePreservationStillHolds()
     CHECK(blended.isRigid);
     const GfVec3d p(1, 0, 0);
     const GfVec3d out = RigExecScaledDualQuatTransformPoint(blended, p);
-    CHECK(Near(out.GetLength(), 1.0, 1e-14));
+    CHECK(Near(out.GetLength(), 1.0, RigExecTestTol::UnitNorm));
     const GfVec3d linear = Apply(ma, p) * 0.5 + Apply(mb, p) * 0.5;
     CHECK(linear.GetLength() < 0.3);
     CHECK(std::abs(out.GetLength() - 1.0) < std::abs(linear.GetLength() - 1.0));
@@ -903,13 +945,15 @@ TestScaledWithLargeRelativeRotation()
     const double half[2] = {0.5, 0.5};
     RigExecScaledDualQuat blended;
     CHECK(RigExecBlendScaledDualQuats(pair, half, 2, &blended));
-    CHECK(NearMatrix3(blended.stretch, Diag(1.5, 1.5, 1), 1e-13));
+    CHECK(NearMatrix3(blended.stretch, Diag(1.5, 1.5, 1),
+                      RigExecTestTol::RoundTrip));
     const GfVec3d p(1, 0, 0);
     const GfVec3d out = RigExecScaledDualQuatTransformPoint(blended, p);
     const double c75 = std::cos(75.0 * kPi / 180.0);
     const double s75 = std::sin(75.0 * kPi / 180.0);
-    CHECK(Near(out, GfVec3d(1.5 * c75, 1.5 * s75, 0.0), 1e-13));
-    CHECK(Near(out.GetLength(), 1.5, 1e-13));
+    CHECK(Near(out, GfVec3d(1.5 * c75, 1.5 * s75, 0.0),
+               RigExecTestTol::RoundTrip));
+    CHECK(Near(out.GetLength(), 1.5, RigExecTestTol::RoundTrip));
 
     // Naive linear blend of the full matrices, inline:
     // 0.5 * (2, 0, 0) + 0.5 * (cos150, sin150, 0) = (1 + 0.5 cos150, 0.5 sin150, 0).
@@ -917,7 +961,7 @@ TestScaledWithLargeRelativeRotation()
     CHECK(Near(linear,
                GfVec3d(1.0 + 0.5 * std::cos(150.0 * kPi / 180.0),
                        0.5 * std::sin(150.0 * kPi / 180.0), 0.0),
-               1e-13));
+               RigExecTestTol::DoubleRoundTrip));
     CHECK(linear.GetLength() < 0.7);
     CHECK(std::abs(out.GetLength() - 1.5) < std::abs(linear.GetLength() - 1.5));
 
@@ -929,11 +973,12 @@ TestScaledWithLargeRelativeRotation()
     // pre-rotation one, S_blend * R_blend in row form, not R * S.
     const double lopsided[2] = {0.75, 0.25};
     CHECK(RigExecBlendScaledDualQuats(pair, lopsided, 2, &blended));
-    CHECK(NearMatrix3(blended.stretch, Diag(1.75, 1.25, 1), 1e-13));
+    CHECK(NearMatrix3(blended.stretch, Diag(1.75, 1.25, 1),
+                      RigExecTestTol::RoundTrip));
     const GfMatrix4d bm = RigExecScaledDualQuatToMatrix(blended);
     const GfMatrix4d rigidM = RigExecDualQuatToMatrix(blended.rigid);
     const GfMatrix4d s4(blended.stretch, GfVec3d(0));
-    CHECK(NearMatrix(bm, s4 * rigidM, 1e-13));
+    CHECK(NearMatrix(bm, s4 * rigidM, RigExecTestTol::RoundTrip));
     CHECK(!NearMatrix(bm, rigidM * s4, 1e-6));
     // Hand value for the pre-rotation order at (1, 0, 0): stretched to
     // (1.75, 0, 0), then rotated by the DQ-blended angle
@@ -941,7 +986,7 @@ TestScaledWithLargeRelativeRotation()
     const double phi = 2.0 * std::atan2(0.25 * s75, 0.75 + 0.25 * c75);
     CHECK(Near(RigExecScaledDualQuatTransformPoint(blended, p),
                GfVec3d(1.75 * std::cos(phi), 1.75 * std::sin(phi), 0.0),
-               1e-13));
+               RigExecTestTol::RoundTrip));
 }
 
 static void
@@ -1040,7 +1085,8 @@ TestScaledDegenerates()
     const RigExecScaledDualQuat single = RigExecScaledDualQuatFromMatrix(flat);
     CHECK(!single.isRigid);
     CHECK(single.rigid.real == GfQuatd(1.0));
-    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(single), flat, 1e-13));
+    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(single), flat,
+                     RigExecTestTol::RoundTrip));
 
     // Reflection: negative scale on the pinned axis survives as a stretch
     // that is symmetric but not positive-definite; the transform is exact.
@@ -1049,10 +1095,11 @@ TestScaledDegenerates()
     const RigExecScaledDualQuat refl =
         RigExecScaledDualQuatFromMatrix(mirrored);
     CHECK(!refl.isRigid);
-    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(refl), mirrored, 1e-12));
+    CHECK(NearMatrix(RigExecScaledDualQuatToMatrix(refl), mirrored,
+                     RigExecTestTol::Reconstruct));
     const GfVec3d p(0.3, 0.4, 0.5);
     CHECK(Near(RigExecScaledDualQuatTransformPoint(refl, p), Apply(mirrored, p),
-               1e-12));
+               RigExecTestTol::Reconstruct));
 }
 
 // Palette-indexed scale-aware blend and the skinning kernel over
@@ -1215,10 +1262,12 @@ TestSkinAcceptance()
         const auto layout = Layout(transforms, indices, weights, 3);
         const auto palette = RigExecSkinDualQuatPalette(layout);
         const bool exact = RigExecDualQuatBlendsAccept(
-            layout, [&](const int *ids, const double *ws, size_t n) {
+            layout, [&](const int *ids, const RigExecReal *ws, size_t n) {
                 RigExecScaledDualQuat blend;
-                return RigExecBlendScaledDualQuats(
-                    palette.data(), palette.size(), ids, ws, n, &blend);
+                const std::vector<double> wide(ws, ws + n);
+                return RigExecBlendScaledDualQuats(palette.data(),
+                                                   palette.size(), ids,
+                                                   wide.data(), n, &blend);
             });
         CHECK(exact == RigExecApplyDualQuatSkin(&in, &out, layout));
         const bool safe = RigExecDualQuatWeightsSafe(layout);

@@ -172,17 +172,9 @@ struct RigExecRequiredStageFramesAdmission {
 
 struct RigExecStageFrameSeeds {
     RigExecRequiredStageFramesAdmission requiredStageFramesAdmission;
-    /// Per xformSlots entry: the relative transform and the frame, the
-    /// pose's two currencies of the same seed. Typed admission records the
-    /// first unavailable target. Failed/later entries remain captured values;
-    /// the worker finishes pure preparation then declines publication.
     std::vector<GfMatrix4d> xformBase;
-    std::vector<RigExecPointFrame> xformFrames;
-    /// Per nativeSources entry: whether the stage answered, and the frame
-    /// (default when it did not -- a source the stage cannot answer for is
-    /// recorded and carried into the step, never a bail, as live).
     std::vector<char> nativeOk;
-    std::vector<RigExecPointFrame> nativeFrames;
+    std::vector<GfMatrix4d> nativeBase;
     /// Per deltaBasePaths entry: whether the stage answered, and the base
     /// matrix the geometry-domain delta is measured against.
     std::vector<char> deltaOk;
@@ -192,10 +184,9 @@ struct RigExecStageFrameSeeds {
     bool operator==(const RigExecStageFrameSeeds &o) const
     {
         return requiredStageFramesAdmission == o.requiredStageFramesAdmission &&
-               xformBase == o.xformBase && xformFrames == o.xformFrames &&
-               nativeOk == o.nativeOk && nativeFrames == o.nativeFrames &&
-               deltaOk == o.deltaOk && deltaBase == o.deltaBase &&
-               intervening == o.intervening;
+               xformBase == o.xformBase && nativeOk == o.nativeOk &&
+               nativeBase == o.nativeBase && deltaOk == o.deltaOk &&
+               deltaBase == o.deltaBase && intervening == o.intervening;
     }
     bool operator!=(const RigExecStageFrameSeeds &o) const
     {

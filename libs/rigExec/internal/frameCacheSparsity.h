@@ -124,10 +124,10 @@ bool RigExecCanReuseRetainedPose(
 /// time as the first alias. Sorted and unique throughout.
 RigExecEntryProvenance
 RigExecFullEvalProvenance(const RigExecBakedProgramImpl &program,
-                          UsdTimeCode time);
+                          RigExecTicks time);
 /// Default on an empty view.
 RigExecEntryProvenance
-RigExecFullEvalProvenance(const RigExecProgramView &program, UsdTimeCode time);
+RigExecFullEvalProvenance(const RigExecProgramView &program, RigExecTicks time);
 
 /// Captures the retained frame state for a just-evaluated frame: the sampled
 /// inputs and standing overrides by value, plus the compiled rig, the
@@ -155,23 +155,23 @@ public:
     operator=(const RigExecSparseCandidateIndex &) = delete;
 
     /// Records that \p key was published for (\p compiledRig, \p time).
-    void NotePublished(uint64_t compiledRig, UsdTimeCode time,
+    void NotePublished(uint64_t compiledRig, RigExecTicks time,
                        const RigExecFrameCacheKey &key);
 
     /// Answers the key published for (\p compiledRig, \p time), or false. A null
     /// out-param misses rather than faults.
-    bool Find(uint64_t compiledRig, UsdTimeCode time,
+    bool Find(uint64_t compiledRig, RigExecTicks time,
               RigExecFrameCacheKey *key) const;
 
     /// Drops the key for (\p compiledRig, \p time), if any.
-    bool Drop(uint64_t compiledRig, UsdTimeCode time);
+    bool Drop(uint64_t compiledRig, RigExecTicks time);
 
     void Clear();
     size_t Size() const;
 
 private:
     mutable std::mutex _mutex;
-    std::map<std::pair<uint64_t, UsdTimeCode>, RigExecFrameCacheKey> _map;
+    std::map<std::pair<uint64_t, RigExecTicks>, RigExecFrameCacheKey> _map;
 };
 
 // Compiled rig invalidation through the baked capture index.

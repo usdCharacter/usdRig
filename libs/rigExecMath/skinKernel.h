@@ -9,6 +9,7 @@
 
 #include "dualQuatKernel.h"
 #include "matrixKernel.h"
+#include "rigExecMath/real.h"
 #include "skinAcceptance.h"
 
 #include <cmath>
@@ -93,9 +94,9 @@ D
 RigExecLinearBlendSkinPointKernel(const D &point, const L &layout, size_t i)
 {
     D sum(0.0);
-    double total = 0.0;
+    RigExecReal total = 0.0;
     for (size_t k = 0; k < layout.elementSize; ++k) {
-        const double w = layout.Weight(i, k);
+        const RigExecReal w = layout.Weight(i, k);
         if (w == 0.0)
             continue;
         sum += layout.Transform(i, k).TransformAffine(point) * w;
@@ -190,12 +191,11 @@ RigExecApplyLinearBlendSkinSimdKernel(const V *in, V *out, const L &layout,
             const float *t =
                 rows + size_t(layout.indices[i * layout.elementSize + k]) *
                            kRigExecSkinRowStride;
-            // Row-vector convention: p' = x*row0 + y*row1 + z*row2 + row3.
-            const __m128 moved =
+            const __m128 moved = _mm_add_ps(
                 _mm_add_ps(_mm_add_ps(_mm_mul_ps(qx, _mm_loadu_ps(t)),
                                       _mm_mul_ps(qy, _mm_loadu_ps(t + 4))),
-                           _mm_add_ps(_mm_mul_ps(qz, _mm_loadu_ps(t + 8)),
-                                      _mm_loadu_ps(t + 12)));
+                           _mm_mul_ps(qz, _mm_loadu_ps(t + 8))),
+                _mm_loadu_ps(t + 12));
             sum = _mm_add_ps(sum, _mm_mul_ps(_mm_set1_ps(w), moved));
             total += w;
         }

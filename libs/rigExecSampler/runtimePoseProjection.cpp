@@ -1,3 +1,4 @@
+#include "rigExecMath/realMath.h"
 #include "runtimePoseProjection.h"
 #include "rigExec/api/poseFrameReader.h"
 #include "rigExecSchema/schemaNames.h"
@@ -8,8 +9,9 @@
 
 namespace rigExec {
 namespace {
+template <class S>
 GfMatrix4d
-Matrix(const RrMat4d &source)
+Matrix(const RrMat4T<S> &source)
 {
     GfMatrix4d result(0.0);
     for (int row = 0; row < 4; ++row)
@@ -20,12 +22,7 @@ Matrix(const RrMat4d &source)
 RigExecPointFrame
 Frame(const RrPointFrame &source)
 {
-    RigExecPointFrame result;
-    result.flags = source.flags;
-    for (size_t point = 0; point < 4; ++point)
-        for (size_t axis = 0; axis < 3; ++axis)
-            result.points[point][axis] = source.points[point][axis];
-    return result;
+    return RigExecToGf(source);
 }
 template <class Map, class Value>
 bool
@@ -45,7 +42,7 @@ RigExecProjectRuntimeFrame(const RigExecRuntimeReader &reader, UsdTimeCode time,
                            bool valid, std::string *error)
 {
     RigExecRigPose result;
-    result.time = time;
+    result.ticks = RigExecTicksOf(time);
     result.valid = valid;
     for (const auto &provider : reader.GetProviderFramePublications()) {
         if (provider.publicationRole & 1) {

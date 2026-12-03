@@ -2,6 +2,7 @@
 
 #include "rigExecMath/ikFkMatchKernel.h"
 #include "rigExecMath/poseArithmeticKernel.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecOps/fieldIo.h"
@@ -68,9 +69,9 @@ namespace {
 
 using rigExec::RigExecIkFkMatchChannels;
 using rigExec::RigExecOpIo;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 using namespace spaceSwitchFields;
@@ -88,16 +89,16 @@ enum MatchField : uint32_t {
     kStretchLimb,
 };
 
-const double *
-Rows(const Mat4d &m)
+const rigExec::RigExecReal *
+Rows(const Mat4r &m)
 {
     return &m._mtx[0][0];
 }
 
-Mat4d
-FromRows(const double *rows)
+Mat4r
+FromRows(const rigExec::RigExecReal *rows)
 {
-    Mat4d m;
+    Mat4r m;
     std::copy(rows, rows + 16, &m._mtx[0][0]);
     return m;
 }
@@ -109,22 +110,23 @@ struct IkFkMatchState {
     SwitchRecord record;
 };
 
-/// RigExecRunSpaceSwitch, then its frame's matrix; false for a frame the
-/// pose walk would refuse (RigExecReadLandmarkMatrixT).
+/// The space switch's composed matrix read back through its landmarks;
+/// false for a frame the pose walk would refuse (RigExecReadLandmarkMatrixT).
 bool
-RunSwitch(const SwitchRecord &record, const SwitchInputs &input, Mat4d *out)
+RunSwitch(const SwitchRecord &record, const SwitchInputs &input, Mat4r *out)
 {
-    Mat4d composed(1.0);
+    Mat4r composed(1.0);
     return rigExec::RigExecRunSpaceSwitchArithmetic<SwitchMath>(record, input,
                                                                 &composed) &&
-           rigExec::RigExecReadLandmarkMatrixT<rigExec::RrMat3d, Vec3d>(
+           rigExec::RigExecReadLandmarkMatrixT<rigExec::RrMat3r, Vec3r>(
                composed, out) == rigExec::RigExecLandmarkRead::Read;
 }
 
 RigExecIkFkMatchChannels
-ChannelsAt(const RigExecArray<double> &values, size_t control)
+ChannelsAt(const RigExecArray<rigExec::RigExecReal> &values, size_t control)
 {
-    const double *v = values.Data() + control * kMatchChannelStride;
+    const rigExec::RigExecReal *v =
+        values.Data() + control * kMatchChannelStride;
     RigExecIkFkMatchChannels ch;
     for (int k = 0; k < 3; ++k) {
         ch.t[k] = v[k];
@@ -219,18 +221,21 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     struct {
         SwitchSettings poleSwitch;
         rigExec::RigExecFieldView<const uint8_t> poleSourceRides;
-        double ikValue, scaleCalibration, upperLengthOffset, lowerLengthOffset;
+        rigExec::RigExecReal ikValue, scaleCalibration, upperLengthOffset,
+            lowerLengthOffset;
         bool stretchLimb;
     } const p = {SwitchAt(batch, k),
                  ListAt<uint8_t>(batch, kRides, k),
-                 ValueAt<double>(batch, kIkValue, k),
-                 ValueAt<double>(batch, kScaleCalibration, k),
-                 ValueAt<double>(batch, kUpperLengthOffset, k),
-                 ValueAt<double>(batch, kLowerLengthOffset, k),
+                 ValueAt<rigExec::RigExecReal>(batch, kIkValue, k),
+                 ValueAt<rigExec::RigExecReal>(batch, kScaleCalibration, k),
+                 ValueAt<rigExec::RigExecReal>(batch, kUpperLengthOffset, k),
+                 ValueAt<rigExec::RigExecReal>(batch, kLowerLengthOffset, k),
                  FlagAt(batch, kStretchLimb, k)};
-    auto &ikValues = Out<RigExecArray<double>>(io, IkFkMatchIkValues());
-    auto &fkValues = Out<RigExecArray<double>>(io, IkFkMatchFkValues());
-    auto &shown = Out<RigExecArray<Mat4d>>(io, IkFkMatchShown());
+    auto &ikValues =
+        Out<RigExecArray<rigExec::RigExecReal>>(io, IkFkMatchIkValues());
+    auto &fkValues =
+        Out<RigExecArray<rigExec::RigExecReal>>(io, IkFkMatchFkValues());
+    auto &shown = Out<RigExecArray<Mat4r>>(io, IkFkMatchShown());
     uint32_t &shownMask = Out<uint32_t>(io, IkFkMatchShownMask());
     ikValues.Resize(11);
     fkValues.Resize(20);
@@ -240,42 +245,43 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         fkValues[k] = 0.0;
     shown.Resize(5);
     for (size_t k = 0; k < 5; ++k)
-        shown[k] = Mat4d(1.0);
+        shown[k] = Mat4r(1.0);
     shownMask = 0;
     if (!*In<uint8_t>(io, IkFkMatchEnabled()))
         return true;
-    const auto &sources = *In<RigExecArray<Mat4d>>(io, IkFkMatchSources());
-    const auto &rests = *In<RigExecArray<Mat4d>>(io, IkFkMatchRests());
+    const auto &sources = *In<RigExecArray<Mat4r>>(io, IkFkMatchSources());
+    const auto &rests = *In<RigExecArray<Mat4r>>(io, IkFkMatchRests());
     const auto &channelValues =
-        *In<RigExecArray<double>>(io, IkFkMatchChannels());
+        *In<RigExecArray<rigExec::RigExecReal>>(io, IkFkMatchChannels());
     if (sources.Size() != 10 || rests.Size() != 8 ||
         channelValues.Size() != 5 * kMatchChannelStride)
         return Fail(error, "IkFkMatch",
                     "needs 10 sources, 8 rests and 5 "
                     "controls' channels");
-    const Mat4d *input = sources.Data();
-    const Mat4d *rest = rests.Data();
-    const Mat4d *control = input + 5;
+    const Mat4r *input = sources.Data();
+    const Mat4r *rest = rests.Data();
+    const Mat4r *control = input + 5;
     RigExecIkFkMatchChannels channels[5];
     for (size_t i = 0; i < 5; ++i)
         channels[i] = ChannelsAt(channelValues, i);
     rigExec::RigExecLimbStretch limb;
-    limb.stretch = *In<double>(io, IkFkMatchStretch());
-    limb.softDistance = *In<double>(io, IkFkMatchSoftDistance());
-    limb.upperScale = *In<double>(io, IkFkMatchUpperScale());
-    limb.lowerScale = *In<double>(io, IkFkMatchLowerScale());
-    limb.pin = *In<double>(io, IkFkMatchPin());
+    limb.stretch = *In<rigExec::RigExecReal>(io, IkFkMatchStretch());
+    limb.softDistance = *In<rigExec::RigExecReal>(io, IkFkMatchSoftDistance());
+    limb.upperScale = *In<rigExec::RigExecReal>(io, IkFkMatchUpperScale());
+    limb.lowerScale = *In<rigExec::RigExecReal>(io, IkFkMatchLowerScale());
+    limb.pin = *In<rigExec::RigExecReal>(io, IkFkMatchPin());
     limb.scaleCalibration = p.scaleCalibration;
     // The IK solve's space carries its rest lengths and soft distance.
-    double space[16];
-    const double *spaceMatrix = nullptr;
+    rigExec::RigExecReal space[16];
+    const rigExec::RigExecReal *spaceMatrix = nullptr;
     if (*In<uint8_t>(io, IkFkMatchHasSpace())) {
-        const Mat4d carry = In<Mat4d>(io, IkFkMatchSpaceRest())->GetInverse() *
-                            *In<Mat4d>(io, IkFkMatchSpacePosed());
+        const Mat4r carry = In<Mat4r>(io, IkFkMatchSpaceRest())->GetInverse() *
+                            *In<Mat4r>(io, IkFkMatchSpacePosed());
         std::copy(Rows(carry), Rows(carry) + 16, space);
         spaceMatrix = space;
     }
-    double restOrigins[3][3], restUpper = 0, restLower = 0, spaceFactor = 1;
+    rigExec::RigExecReal restOrigins[3][3], restUpper = 0, restLower = 0,
+                                            spaceFactor = 1;
     for (size_t i = 0; i < 3; ++i)
         for (int k = 0; k < 3; ++k)
             restOrigins[i][k] = rest[i]._mtx[3][k];
@@ -291,7 +297,9 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     ikIn.ikPosed = Rows(control[0]);
     ikIn.ik = channels[0];
     ikIn.twistRadians =
-        *In<double>(io, IkFkMatchTwist()) * std::acos(-1.0) / 180.0;
+        *In<rigExec::RigExecReal>(io, IkFkMatchTwist()) *
+        rigExec::RigExecScratchAcos(-rigExec::RigExecReal(1.0)) /
+        rigExec::RigExecReal(180.0);
     ikIn.poleDistance =
         (rest[4].ExtractTranslation() - rest[1].ExtractTranslation())
             .GetLength() *
@@ -307,12 +315,12 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     // re-run with every source that rides the IK control carried by the
     // move, or its namespace parent carried the same way.
     RigExecIkFkMatchChannels pole = channels[1];
-    double poleFrame[16];
+    rigExec::RigExecReal poleFrame[16];
     bool poleOk = false;
     if (ik.ok) {
-        const Mat4d moved = control[0].GetInverse() * FromRows(ik.ikFrame);
+        const Mat4r moved = control[0].GetInverse() * FromRows(ik.ikFrame);
         const auto composed = rigExec::ikFkMatchKernel::Compose(channels[1]);
-        Mat4d parent = FromRows(composed.data()).GetInverse() * control[1];
+        Mat4r parent = FromRows(composed.data()).GetInverse() * control[1];
         const auto mode = IkFkPoleMode(*In<uint32_t>(io, IkFkMatchPoleMode()));
         if (mode == IkFkPoleMode::Switch) {
             IkFkMatchState &state = *static_cast<IkFkMatchState *>(
@@ -321,7 +329,7 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
             if (!SwitchInputsOf(io, p.poleSwitch, IkFkSwitchPorts(), &inputs))
                 return Fail(error, "IkFkMatch",
                             "the pole switch's sources do not match it");
-            inputs.active = *In<double>(io, IkFkMatchActive());
+            inputs.active = *In<rigExec::RigExecReal>(io, IkFkMatchActive());
             for (size_t k = 0;
                  k < inputs.sources.size() && k < p.poleSourceRides.Size(); ++k)
                 if (p.poleSourceRides[k] && !inputs.sources[k].world)
@@ -334,7 +342,7 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
             record.affectTranslation = p.poleSwitch.affectTranslation;
             record.affectRotation = p.poleSwitch.affectRotation;
             record.affectScale = p.poleSwitch.affectScale;
-            Mat4d switched(1.0);
+            Mat4r switched(1.0);
             if (RunSwitch(record, inputs, &switched))
                 parent = switched;
         } else if (mode == IkFkPoleMode::Ride) {
@@ -344,7 +352,7 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
                                                &pole, poleFrame);
     }
     rigExec::RigExecIkFkMatchFkInputs fkIn;
-    Mat4d offsets[3];
+    Mat4r offsets[3];
     for (size_t i = 0; i < 3; ++i) {
         fkIn.joints[i] = Rows(input[i]);
         fkIn.fkPosed[i] = Rows(control[2 + i]);
@@ -364,14 +372,15 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
                                       fkValues.Data());
         shownMask = kIkFkMatchMatched;
     }
-    const auto show = [&](size_t k, const double *frame) {
+    const auto show = [&](size_t k, const rigExec::RigExecReal *frame) {
         shown[k] = FromRows(frame);
         shownMask |= 1u << k;
     };
-    const double weight = *In<double>(io, IkFkMatchWeight());
+    const rigExec::RigExecReal weight =
+        *In<rigExec::RigExecReal>(io, IkFkMatchWeight());
     switch (rigExec::RigExecIkFkMatchShownSide(
-        *In<double>(io, IkFkMatchSwitch()), p.ikValue,
-        std::isfinite(weight) ? weight : 0.0)) {
+        *In<rigExec::RigExecReal>(io, IkFkMatchSwitch()), p.ikValue,
+        std::isfinite(weight) ? weight : rigExec::RigExecReal(0.0))) {
     case rigExec::RigExecIkFkMatchShown::IkSide:
         if (ik.ok && poleOk) {
             show(0, ik.ikFrame);
@@ -405,27 +414,28 @@ SpaceMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const struct {
         SwitchSettings space;
     } p = {SwitchAt(batch, k)};
-    auto &values = Out<RigExecArray<double>>(io, SpaceMatchValues());
+    auto &values =
+        Out<RigExecArray<rigExec::RigExecReal>>(io, SpaceMatchValues());
     auto &status = Out<uint32_t>(io, SpaceMatchStatus());
     SwitchInputs trial;
     if (!SwitchInputsOf(io, p.space, SpaceSwitchPorts(), &trial))
         return Fail(error, "SpaceMatch", "its sources do not match it");
     const auto &channelValues =
-        *In<RigExecArray<double>>(io, SpaceMatchChannels());
+        *In<RigExecArray<rigExec::RigExecReal>>(io, SpaceMatchChannels());
     if (channelValues.Size() != kMatchChannelStride)
         return Fail(error, "SpaceMatch", "needs one control's channels");
     const size_t spaces = trial.sources.size();
     values.Resize(spaces * rigExec::RigExecSpaceMatchStride);
     const SwitchRecord record = RecordOf(p.space);
-    const auto compose = [&](const double *avars, double active,
-                             Mat4d *composed) {
+    const auto compose = [&](const rigExec::RigExecReal *avars,
+                             rigExec::RigExecReal active, Mat4r *composed) {
         trial.avars = FromRows(avars);
         trial.active = active;
         return rigExec::RigExecRunSpaceSwitchArithmetic<SwitchMath>(
             record, trial, composed);
     };
-    switch (rigExec::RigExecSpaceMatchT<rigExec::RrMat3d, Vec3d>(
-        *In<Mat4d>(io, SpaceMatchTarget()), ChannelsAt(channelValues, 0),
+    switch (rigExec::RigExecSpaceMatchT<rigExec::RrMat3r, Vec3r>(
+        *In<Mat4r>(io, SpaceMatchTarget()), ChannelsAt(channelValues, 0),
         spaces, compose, values.Data())) {
     case rigExec::RigExecSpaceMatchOutcome::Matched:
         status = uint32_t(rigExec::RigExecSpaceMatchStatus::Matched);
@@ -461,44 +471,44 @@ constexpr uint32_t kOut = kRigExecPortOutput;
 
 const rigExec::RigExecPortDesc kIkFkPorts[] = {
     {&IkFkMatchEnabled(), &rigExecStd::BoolType(), kIn, "enabled"},
-    {&IkFkMatchWeight(), &rigExecStd::DoubleType(), kIn, "weight"},
-    {&IkFkMatchSwitch(), &rigExecStd::DoubleType(), kIn, "switch"},
-    {&IkFkMatchStretch(), &rigExecStd::DoubleType(), kIn, "stretch"},
-    {&IkFkMatchSoftDistance(), &rigExecStd::DoubleType(), kIn, "softDistance"},
-    {&IkFkMatchUpperScale(), &rigExecStd::DoubleType(), kIn, "upperScale"},
-    {&IkFkMatchLowerScale(), &rigExecStd::DoubleType(), kIn, "lowerScale"},
-    {&IkFkMatchPin(), &rigExecStd::DoubleType(), kIn, "pin"},
-    {&IkFkMatchTwist(), &rigExecStd::DoubleType(), kIn, "twist"},
-    {&IkFkMatchSources(), &rigExecStd::Mat4dArray(), kIn, "sources"},
-    {&IkFkMatchRests(), &rigExecStd::Mat4dArray(), kIn, "rests"},
-    {&IkFkMatchChannels(), &rigExecStd::DoubleArray(), kIn, "channels"},
+    {&IkFkMatchWeight(), &rigExecStd::RealType(), kIn, "weight"},
+    {&IkFkMatchSwitch(), &rigExecStd::RealType(), kIn, "switch"},
+    {&IkFkMatchStretch(), &rigExecStd::RealType(), kIn, "stretch"},
+    {&IkFkMatchSoftDistance(), &rigExecStd::RealType(), kIn, "softDistance"},
+    {&IkFkMatchUpperScale(), &rigExecStd::RealType(), kIn, "upperScale"},
+    {&IkFkMatchLowerScale(), &rigExecStd::RealType(), kIn, "lowerScale"},
+    {&IkFkMatchPin(), &rigExecStd::RealType(), kIn, "pin"},
+    {&IkFkMatchTwist(), &rigExecStd::RealType(), kIn, "twist"},
+    {&IkFkMatchSources(), &rigExecStd::Mat4rArray(), kIn, "sources"},
+    {&IkFkMatchRests(), &rigExecStd::Mat4rArray(), kIn, "rests"},
+    {&IkFkMatchChannels(), &rigExecStd::RealArray(), kIn, "channels"},
     {&IkFkMatchHasSpace(), &rigExecStd::BoolType(), kIn, "hasSpace"},
-    {&IkFkMatchSpaceRest(), &rigExecStd::Mat4dType(), kIn, "spaceRest"},
-    {&IkFkMatchSpacePosed(), &rigExecStd::Mat4dType(), kIn, "spacePosed"},
+    {&IkFkMatchSpaceRest(), &rigExecStd::Mat4rType(), kIn, "spaceRest"},
+    {&IkFkMatchSpacePosed(), &rigExecStd::Mat4rType(), kIn, "spacePosed"},
     {&IkFkMatchPoleMode(), &rigExecStd::UIntType(), kIn, "poleMode"},
-    {&IkFkMatchPosedDefault(), &rigExecStd::Mat4dType(), kIn,
+    {&IkFkMatchPosedDefault(), &rigExecStd::Mat4rType(), kIn,
      "polePosedDefault"},
-    {&IkFkMatchParentDefaultInverse(), &rigExecStd::Mat4dType(), kIn,
+    {&IkFkMatchParentDefaultInverse(), &rigExecStd::Mat4rType(), kIn,
      "poleParentDefaultInverse"},
-    {&IkFkMatchParentPosed(), &rigExecStd::Mat4dType(), kIn, "poleParentPosed"},
-    {&IkFkMatchParentDefault(), &rigExecStd::Mat4dType(), kIn,
+    {&IkFkMatchParentPosed(), &rigExecStd::Mat4rType(), kIn, "poleParentPosed"},
+    {&IkFkMatchParentDefault(), &rigExecStd::Mat4rType(), kIn,
      "poleParentDefault"},
-    {&IkFkMatchSwitchSpaceDefault(), &rigExecStd::Mat4dType(), kOptional,
+    {&IkFkMatchSwitchSpaceDefault(), &rigExecStd::Mat4rType(), kOptional,
      "poleSpaceDefault"},
-    {&IkFkMatchSwitchSpacePosed(), &rigExecStd::Mat4dType(), kOptional,
+    {&IkFkMatchSwitchSpacePosed(), &rigExecStd::Mat4rType(), kOptional,
      "poleSpacePosed"},
-    {&IkFkMatchSourceDefaults(), &rigExecStd::Mat4dArray(), kIn,
+    {&IkFkMatchSourceDefaults(), &rigExecStd::Mat4rArray(), kIn,
      "poleSourceDefaults"},
-    {&IkFkMatchSourcePosed(), &rigExecStd::Mat4dArray(), kIn,
+    {&IkFkMatchSourcePosed(), &rigExecStd::Mat4rArray(), kIn,
      "poleSourcePosed"},
-    {&IkFkMatchActive(), &rigExecStd::DoubleType(), kIn, "poleActive"},
-    {&IkFkMatchIkValues(), &rigExecStd::DoubleArray(), kOut, "ikValues",
+    {&IkFkMatchActive(), &rigExecStd::RealType(), kIn, "poleActive"},
+    {&IkFkMatchIkValues(), &rigExecStd::RealArray(), kOut, "ikValues",
      rigExec::RigExecOutputBound::Fixed, nullptr, nullptr,
      rigExec::kRigExecInvalidIndex, 11},
-    {&IkFkMatchFkValues(), &rigExecStd::DoubleArray(), kOut, "fkValues",
+    {&IkFkMatchFkValues(), &rigExecStd::RealArray(), kOut, "fkValues",
      rigExec::RigExecOutputBound::Fixed, nullptr, nullptr,
      rigExec::kRigExecInvalidIndex, 20},
-    {&IkFkMatchShown(), &rigExecStd::Mat4dArray(), kOut, "shown",
+    {&IkFkMatchShown(), &rigExecStd::Mat4rArray(), kOut, "shown",
      rigExec::RigExecOutputBound::Fixed, nullptr, nullptr,
      rigExec::kRigExecInvalidIndex, 5},
     {&IkFkMatchShownMask(), &rigExecStd::UIntType(), kOut, "shownMask"},
@@ -526,7 +536,7 @@ SpaceValues(const void *payload, RigExecFieldValues &out)
 const rigExec::RigExecFieldDesc kIkFkFields[] = {
     Count("filterCount"),
     Items("filters", rigExecStd::IntType(), kFilterCount),
-    Value("twistAxis", rigExecStd::Vec3dType()),
+    Value("twistAxis", rigExecStd::Vec3rType()),
     Fixed(Flag("affectTranslation"), 3),
     Fixed(Flag("affectRotation"), 3),
     Fixed(Flag("affectScale"), 3),
@@ -535,10 +545,10 @@ const rigExec::RigExecFieldDesc kIkFkFields[] = {
     Items("world", rigExecStd::BoolType(), kWorldCount),
     Count("rideCount"),
     Items("poleSourceRides", rigExecStd::BoolType(), kRideCount),
-    Value("ikValue", rigExecStd::DoubleType()),
-    Value("scaleCalibration", rigExecStd::DoubleType()),
-    Value("upperLengthOffset", rigExecStd::DoubleType()),
-    Value("lowerLengthOffset", rigExecStd::DoubleType()),
+    Value("ikValue", rigExecStd::RealType()),
+    Value("scaleCalibration", rigExecStd::RealType()),
+    Value("upperLengthOffset", rigExecStd::RealType()),
+    Value("lowerLengthOffset", rigExecStd::RealType()),
     Flag("stretchLimb"),
 };
 
@@ -572,23 +582,23 @@ const rigExec::RigExecOpDesc kIkFk = [] {
 
 const rigExec::RigExecPortDesc kSpacePorts[] = {
     authoring::Authored(
-        {&SpaceMatchTarget(), &rigExecStd::Mat4dType(), kIn, "target"},
+        {&SpaceMatchTarget(), &rigExecStd::Mat4rType(), kIn, "target"},
         kSpaceTarget),
-    {&SpaceMatchChannels(), &rigExecStd::DoubleArray(), kIn, "channels"},
-    {&SpaceMatchPosedDefault(), &rigExecStd::Mat4dType(), kIn, "posedDefault"},
-    {&SpaceMatchParentDefaultInverse(), &rigExecStd::Mat4dType(), kIn,
+    {&SpaceMatchChannels(), &rigExecStd::RealArray(), kIn, "channels"},
+    {&SpaceMatchPosedDefault(), &rigExecStd::Mat4rType(), kIn, "posedDefault"},
+    {&SpaceMatchParentDefaultInverse(), &rigExecStd::Mat4rType(), kIn,
      "parentDefaultInverse"},
-    {&SpaceMatchParentPosed(), &rigExecStd::Mat4dType(), kIn, "parentPosed"},
-    {&SpaceMatchParentDefault(), &rigExecStd::Mat4dType(), kIn,
+    {&SpaceMatchParentPosed(), &rigExecStd::Mat4rType(), kIn, "parentPosed"},
+    {&SpaceMatchParentDefault(), &rigExecStd::Mat4rType(), kIn,
      "parentDefault"},
-    {&SpaceMatchSpaceDefault(), &rigExecStd::Mat4dType(), kOptional,
+    {&SpaceMatchSpaceDefault(), &rigExecStd::Mat4rType(), kOptional,
      "spaceDefault"},
-    {&SpaceMatchSpacePosed(), &rigExecStd::Mat4dType(), kOptional,
+    {&SpaceMatchSpacePosed(), &rigExecStd::Mat4rType(), kOptional,
      "spacePosed"},
-    {&SpaceMatchSourceDefaults(), &rigExecStd::Mat4dArray(), kIn,
+    {&SpaceMatchSourceDefaults(), &rigExecStd::Mat4rArray(), kIn,
      "sourceDefaults"},
-    {&SpaceMatchSourcePosed(), &rigExecStd::Mat4dArray(), kIn, "sourcePosed"},
-    {&SpaceMatchValues(), &rigExecStd::DoubleArray(), kOut, "values",
+    {&SpaceMatchSourcePosed(), &rigExecStd::Mat4rArray(), kIn, "sourcePosed"},
+    {&SpaceMatchValues(), &rigExecStd::RealArray(), kOut, "values",
      rigExec::RigExecOutputBound::Input, &SpaceMatchSourceDefaults(), nullptr,
      rigExec::kRigExecInvalidIndex, rigExec::RigExecSpaceMatchStride},
     {&SpaceMatchStatus(), &rigExecStd::UIntType(), kOut, "status"},

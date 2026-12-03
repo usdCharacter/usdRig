@@ -34,7 +34,8 @@ main(int argc, char **argv)
         if (!reader)
             throw std::runtime_error(error);
         const std::string sx = "/Rig/Controls/Compression.avars:sx";
-        if (reader->GetBakeTime() != 1 || !reader->FindInput(sx, nullptr))
+        if (reader->GetBakeTime() != rigExec::RigExecTicksOfTimeCodes(1) ||
+            !reader->FindInput(sx, nullptr))
             throw std::runtime_error("expected a bake at frame 1 with " + sx +
                                      " as an input");
         const auto compressionAt = [](double frame) {

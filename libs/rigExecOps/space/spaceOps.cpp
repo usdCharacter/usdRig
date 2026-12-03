@@ -7,6 +7,7 @@
 #include "rigExecEvalCore/pose.h"
 #include "rigExecMath/providerMatrixKernel.h"
 #include "rigExecMath/providerRefreshKernel.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 
@@ -51,14 +52,14 @@ namespace {
 using rigExec::RigExecOpBatch;
 using rigExec::RigExecOpIo;
 using rigExecRig::PointFrame;
-using rigExecStd::Mat3d;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat3r;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
-using FrameView = rigExec::RigExecProviderFrameT<Vec3d>;
+using FrameView = rigExec::RigExecProviderFrameT<Vec3r>;
 
 FrameView
 View(const PointFrame &frame)
@@ -87,13 +88,13 @@ ProviderMatrixOne(const RigExecOpBatch &batch, size_t k)
     const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     const FrameView rest = View(*In<PointFrame>(io, ProviderMatrixRest()));
     const FrameView base = View(*In<PointFrame>(io, ProviderMatrixBase()));
-    Mat4d &out = Out<Mat4d>(io, ProviderMatrixOut());
+    Mat4r &out = Out<Mat4r>(io, ProviderMatrixOut());
     if (FlagAt(batch, kPosed, k))
-        out = rigExec::RigExecProviderFinalMatrixT<Mat3d, Vec3d, Mat4d>(
+        out = rigExec::RigExecProviderFinalMatrixT<Mat3r, Vec3r, Mat4r>(
             rest, View(*In<PointFrame>(io, ProviderMatrixFinal())), base,
             FlagAt(batch, kJoint, k));
     else
-        out = rigExec::RigExecProviderBaseMatrixT<Mat3d, Vec3d, Mat4d>(rest,
+        out = rigExec::RigExecProviderBaseMatrixT<Mat3r, Vec3r, Mat4r>(rest,
                                                                        base);
     return true;
 }
@@ -112,9 +113,9 @@ enum FrameMatrixField : uint32_t { kSolverOutput, kPosition, kTarget };
 
 /// What eval::FrameRecordMatrix needs of a math binding.
 struct FrameRecordMath {
-    using Mat4 = Mat4d;
-    using Mat3 = Mat3d;
-    using Vec3 = Vec3d;
+    using Mat4 = Mat4r;
+    using Mat3 = Mat3r;
+    using Vec3 = Vec3r;
     static Mat4 Identity4()
     {
         Mat4 m;
@@ -127,21 +128,30 @@ struct FrameRecordMath {
         m.SetIdentity();
         return m;
     }
-    static Mat4 Mat4FromElements(double m00, double m01, double m02, double m03,
-                                 double m10, double m11, double m12, double m13,
-                                 double m20, double m21, double m22, double m23,
-                                 double m30, double m31, double m32, double m33)
+    static Mat4
+    Mat4FromElements(rigExec::RigExecReal m00, rigExec::RigExecReal m01,
+                     rigExec::RigExecReal m02, rigExec::RigExecReal m03,
+                     rigExec::RigExecReal m10, rigExec::RigExecReal m11,
+                     rigExec::RigExecReal m12, rigExec::RigExecReal m13,
+                     rigExec::RigExecReal m20, rigExec::RigExecReal m21,
+                     rigExec::RigExecReal m22, rigExec::RigExecReal m23,
+                     rigExec::RigExecReal m30, rigExec::RigExecReal m31,
+                     rigExec::RigExecReal m32, rigExec::RigExecReal m33)
     {
         return Mat4(m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23,
                     m30, m31, m32, m33);
     }
-    static Mat3 Mat3FromElements(double m00, double m01, double m02, double m10,
-                                 double m11, double m12, double m20, double m21,
-                                 double m22)
+    static Mat3
+    Mat3FromElements(rigExec::RigExecReal m00, rigExec::RigExecReal m01,
+                     rigExec::RigExecReal m02, rigExec::RigExecReal m10,
+                     rigExec::RigExecReal m11, rigExec::RigExecReal m12,
+                     rigExec::RigExecReal m20, rigExec::RigExecReal m21,
+                     rigExec::RigExecReal m22)
     {
         return Mat3(m00, m01, m02, m10, m11, m12, m20, m21, m22);
     }
-    static Vec3 Vec3Of(double x, double y, double z)
+    static Vec3 Vec3Of(rigExec::RigExecReal x, rigExec::RigExecReal y,
+                       rigExec::RigExecReal z)
     {
         return Vec3(x, y, z);
     }
@@ -179,7 +189,7 @@ FrameMatrixOne(const RigExecOpBatch &batch, size_t k)
         !solverOutput && *In<uint8_t>(io, FrameMatrixRecordEveryTarget()) != 0);
     const PointFrame &rest = *In<PointFrame>(io, FrameMatrixRest());
     const PointFrame &frame = *In<PointFrame>(io, FrameMatrixFrame());
-    Mat4d &out = Out<Mat4d>(io, FrameMatrixOut());
+    Mat4r &out = Out<Mat4r>(io, FrameMatrixOut());
     out.SetIdentity();
     bool valid = false;
     if (recorded)
@@ -204,7 +214,7 @@ enum ProviderRefreshField : uint32_t { kBlockingCount, kBlockingCounts };
 /// What RigExecRefreshProviderFrames needs of a math binding.
 struct RefreshMath {
     using Frame = PointFrame;
-    using Matrix = Mat4d;
+    using Matrix = Mat4r;
     static bool Usable(const Frame &frame)
     {
         return rigExec::RigExecProviderFrameUsableT(View(frame));
@@ -212,14 +222,14 @@ struct RefreshMath {
     static bool PointsToMatrix(const Frame &before, const Frame &after,
                                Matrix *out)
     {
-        return rigExec::RigExecPointsToMatrixT<Mat3d>(before.points,
+        return rigExec::RigExecPointsToMatrixT<Mat3r>(before.points,
                                                       after.points, out);
     }
     static Frame Transform(const Frame &frame, const Matrix &delta)
     {
         Frame out;
         bool reflected = false, degenerate = false;
-        out.points = rigExec::RigExecMatrixToPointsT<Mat3d>(
+        out.points = rigExec::RigExecMatrixToPointsT<Mat3r>(
             frame.points, delta, &reflected, &degenerate);
         out.flags = rigExecRig::kPointFrameValid |
                     (reflected ? rigExecRig::kPointFrameReflected : 0u) |
@@ -336,8 +346,8 @@ ProviderRefreshOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         for (const uint8_t committed : *prior)
             constrained = constrained || committed != 0;
     const auto *parents =
-        In<RigExecArray<Mat4d>>(io, ProviderRefreshBlockingParents());
-    Mat4d identity;
+        In<RigExecArray<Mat4r>>(io, ProviderRefreshBlockingParents());
+    Mat4r identity;
     identity.SetIdentity();
     auto &blocked = *static_cast<std::vector<uint8_t> *>(
         rigExec::RigExecBatchState(batch, k));
@@ -405,7 +415,7 @@ const rigExec::RigExecPortDesc kProviderMatrixPorts[] = {
     {&ProviderMatrixFinal(), &rigExecRig::PointFrameType(), kOptional, "final"},
     {&ProviderMatrixBase(), &rigExecRig::PointFrameType(), kRigExecPortInput,
      "base"},
-    {&ProviderMatrixOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput, "out"},
+    {&ProviderMatrixOut(), &rigExecStd::Mat4rType(), kRigExecPortOutput, "out"},
 };
 
 void
@@ -448,7 +458,7 @@ const rigExec::RigExecPortDesc kFrameMatrixPorts[] = {
      "recordAfter"},
     {&FrameMatrixRecordEveryTarget(), &rigExecStd::BoolType(), kOptional,
      "recordEveryTarget"},
-    {&FrameMatrixOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput, "out"},
+    {&FrameMatrixOut(), &rigExecStd::Mat4rType(), kRigExecPortOutput, "out"},
     {&FrameMatrixValid(), &rigExecStd::BoolType(), kRigExecPortOutput, "valid"},
 };
 
@@ -499,7 +509,7 @@ const rigExec::RigExecPortDesc kProviderRefreshPorts[] = {
      kRigExecPortInput, "carryBase"},
     {&ProviderRefreshCarryFinal(), &rigExecRig::PointFrameList(),
      kRigExecPortInput, "carryFinal"},
-    {&ProviderRefreshBlockingParents(), &rigExecStd::Mat4dArray(), kOptional,
+    {&ProviderRefreshBlockingParents(), &rigExecStd::Mat4rArray(), kOptional,
      "blockingParents"},
     {&ProviderRefreshBaseOut(), &rigExecRig::PointFrameType(),
      kRigExecPortOutput, "baseOut"},

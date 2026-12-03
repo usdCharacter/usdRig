@@ -6,6 +6,7 @@
 /// rigExecMath/deltaMushKernel.h.
 
 #include "rigExecMath/deltaMushSettings.h"
+#include "rigExecMath/real.h"
 #include "rigExecOps/library.h"
 #include "rigExecStdTypes/stdTypes.h"
 
@@ -14,10 +15,10 @@ namespace rigExecOps {
 /// What a delta mush is configured with at compile.
 struct DeltaMushPayload {
     int iterations = 10;
-    double step = 0.5;
+    rigExec::RigExecReal step = 0.5;
     bool pinBorders = true;
-    double distanceWeight = 0.0;
-    double displacement = 1.0;
+    rigExec::RigExecReal distanceWeight = 0.0;
+    rigExec::RigExecReal displacement = 1.0;
     rigExec::RigExecDeltaMushSettings settings;
     /// Runs once over every point instead of group by group: what cuts its
     /// groups' reach can move per frame.
