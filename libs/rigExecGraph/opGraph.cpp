@@ -968,17 +968,30 @@ RigExecExecuteOpGraph(const RigExecCompiledGraph &graph,
     } else {
         std::atomic<uint64_t> sequence{0};
         std::function<void(uint32_t)> submit;
-        submit = [&](uint32_t cluster) {
-            callbacks.dispatch([&, cluster] {
+        // Runs a cluster, then the last successor it released in the same
+        // task, dispatching only the others: most clusters release one, so a
+        // chain of small clusters costs one dispatch, not one per cluster.
+        const auto drain = [&](uint32_t cluster) {
+            while (true) {
                 const uint32_t bodies = clusterBody(cluster);
                 complete(cluster,
                          sequence.fetch_add(bodies, std::memory_order_relaxed));
+                uint32_t kept = UINT32_MAX;
                 for (uint32_t next : graph.clusters[cluster].successors)
                     if (clusterCandidates[next] &&
                         unresolved[next].value.fetch_sub(
-                            1, std::memory_order_acq_rel) == 1)
-                        submit(next);
-            });
+                            1, std::memory_order_acq_rel) == 1) {
+                        if (kept != UINT32_MAX)
+                            submit(kept);
+                        kept = next;
+                    }
+                if (kept == UINT32_MAX)
+                    return;
+                cluster = kept;
+            }
+        };
+        submit = [&](uint32_t cluster) {
+            callbacks.dispatch([&drain, cluster] { drain(cluster); });
         };
         const auto region = [&] {
             for (uint32_t cluster : ready)
