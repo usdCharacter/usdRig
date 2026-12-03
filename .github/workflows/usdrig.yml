@@ -15,6 +15,12 @@ concurrency:
   group: usdrig-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# The ccache jobs below compile through precompiled headers. Without these
+# sloppiness flags ccache counts every such compile as uncacheable ("could
+# not use precompiled header") and the restored cache is never hit.
+env:
+  CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+
 jobs:
   hidden-locks:
     name: no new hidden locks
@@ -512,6 +518,10 @@ jobs:
 
       - name: Build
         run: ninja -C build -j"$(nproc)"
+
+      - name: ccache statistics
+        if: always()
+        run: ccache --show-stats
 
       - name: rigExecPose smoke
         run: |
