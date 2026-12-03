@@ -60,15 +60,26 @@ struct Report {
             *out = context.stats;
     }
 };
+// CRC-32 (reflected 0xEDB88320), one table lookup per byte.
+struct CRCTable {
+    uint32_t v[256];
+    constexpr CRCTable() : v()
+    {
+        for (uint32_t b = 0; b < 256; ++b) {
+            uint32_t c = b;
+            for (unsigned k = 0; k < 8; ++k)
+                c = (c >> 1) ^ (0xEDB88320u & uint32_t(0 - int(c & 1)));
+            v[b] = c;
+        }
+    }
+};
+constexpr CRCTable CRCBytes{};
 uint32_t
 CRC(const uint8_t *p, size_t n)
 {
     uint32_t c = ~0u;
-    for (size_t i = 0; i < n; ++i) {
-        c ^= p[i];
-        for (unsigned k = 0; k < 8; ++k)
-            c = (c >> 1) ^ (0xEDB88320u & uint32_t(0 - int(c & 1)));
-    }
+    for (size_t i = 0; i < n; ++i)
+        c = (c >> 8) ^ CRCBytes.v[(c ^ p[i]) & 0xFFu];
     return ~c;
 }
 uint64_t
