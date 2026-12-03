@@ -516,12 +516,17 @@ jobs:
             -DRIGEXEC_BUILD_PYTHON=OFF \
             -DRIGEXEC_BUILD_USDNOODLES=OFF
 
+      # The restored cache carries earlier runs' counters; start from zero so
+      # the statistics below describe this build alone.
+      - name: Zero ccache statistics
+        run: ccache --zero-stats
+
       - name: Build
         run: ninja -C build -j"$(nproc)"
 
       - name: ccache statistics
         if: always()
-        run: ccache --show-stats
+        run: ccache --show-stats --verbose
 
       - name: rigExecPose smoke
         run: |
