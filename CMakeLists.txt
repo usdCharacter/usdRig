@@ -3473,13 +3473,13 @@ endif()
 
 # Precompiled headers: the stable OpenUSD and standard headers nearly every
 # translation unit parses, compiled once. Never a project header, so editing
-# project code never rebuilds one. MSVC only. A consumer may define more
+# project code never rebuilds one. Every compiler. A consumer may define more
 # macros than its PCH was built with but none fewer, so the shared owner
 # links only usd, whose interface definitions every USD-facing target has.
 # The runtime stays USD-free with a standard-library PCH of its own.
 # -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON builds without them, which checks
 # that every source includes what it uses.
-if (MSVC AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS)
+if (NOT CMAKE_DISABLE_PRECOMPILE_HEADERS)
     set(_rigexec_pch_std
         <algorithm> <array> <atomic> <cmath> <cstddef> <cstdint> <cstdio>
         <cstring> <functional> <limits> <map> <memory> <optional> <set>
@@ -3512,21 +3512,72 @@ if (RIGEXEC_WITH_USD)
     add_library(rigExecUsdPch OBJECT
         "${CMAKE_CURRENT_BINARY_DIR}/rigExecUsdPch.cpp")
     target_link_libraries(rigExecUsdPch PRIVATE usd)
+    # GCC and Clang accept a PCH only from a compile with the same code
+    # model; every consumer library is position independent.
+    set_target_properties(rigExecUsdPch PROPERTIES
+        POSITION_INDEPENDENT_CODE ON)
     target_precompile_headers(rigExecUsdPch PRIVATE
         ${_rigexec_pch_std} ${_rigexec_pch_usd})
+    # Executables compile with the compiler's default code model, which
+    # GCC and Clang will not mix with the libraries' -fPIC header, so they
+    # reuse a second owner built the same way they are.
+    if (NOT MSVC)
+        file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rigExecUsdPchExe.cpp"
+            CONTENT "// Owns the executables' USD precompiled header.\n")
+        add_library(rigExecUsdPchExe OBJECT
+            "${CMAKE_CURRENT_BINARY_DIR}/rigExecUsdPchExe.cpp")
+        target_link_libraries(rigExecUsdPchExe PRIVATE usd)
+        target_precompile_headers(rigExecUsdPchExe PRIVATE
+            ${_rigexec_pch_std} ${_rigexec_pch_usd})
+    endif()
+
+    # The imaging libraries also parse Hydra's scene-index headers, several
+    # seconds per translation unit because hd/dataSource.h expands
+    # VtVisitValue over every known value type. They reuse a third owner
+    # that adds those headers, built against the imaging libraries' own
+    # requirements: Hydra, the export define and position independence.
+    set(_rigexec_pch_hd
+        <pxr/imaging/hd/filteringSceneIndex.h> <pxr/imaging/hd/tokens.h>)
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rigExecImagingPch.cpp"
+        CONTENT "// Owns the imaging libraries' precompiled header.\n")
+    add_library(rigExecImagingPch OBJECT
+        "${CMAKE_CURRENT_BINARY_DIR}/rigExecImagingPch.cpp")
+    target_link_libraries(rigExecImagingPch PRIVATE usd hd)
+    target_compile_definitions(rigExecImagingPch
+        PRIVATE RIGEXEC_IMAGING_EXPORTS)
+    set_target_properties(rigExecImagingPch PROPERTIES
+        POSITION_INDEPENDENT_CODE ON)
+    target_precompile_headers(rigExecImagingPch PRIVATE
+        ${_rigexec_pch_std} ${_rigexec_pch_usd} ${_rigexec_pch_hd})
+    # The imaging tests, benches and probes get the same headers from an
+    # owner built the way executables are, without the export define.
+    if (NOT MSVC)
+        file(CONFIGURE
+            OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rigExecImagingPchExe.cpp"
+            CONTENT "// Owns the imaging executables' precompiled header.\n")
+        add_library(rigExecImagingPchExe OBJECT
+            "${CMAKE_CURRENT_BINARY_DIR}/rigExecImagingPchExe.cpp")
+        target_link_libraries(rigExecImagingPchExe PRIVATE usd hd)
+        target_precompile_headers(rigExecImagingPchExe PRIVATE
+            ${_rigexec_pch_std} ${_rigexec_pch_usd} ${_rigexec_pch_hd})
+    endif()
 endif()  # RIGEXEC_WITH_USD
-    target_precompile_headers(rigExecRuntime PRIVATE ${_rigexec_pch_std})
+    # Every runtime source but one reaches the 1.3 MB generated wire schema
+    # through rigExecBinary/format.h, so the runtime's header carries it.
+    target_precompile_headers(rigExecRuntime PRIVATE ${_rigexec_pch_std}
+        "${CMAKE_CURRENT_SOURCE_DIR}/libs/rigExecBinary/format.h")
 
 if (RIGEXEC_WITH_USD)
     # The libraries, and every test, bench or probe executable linking one
-    # of the USD-facing libraries. The imaging object libraries carry the
-    # same compile options and definitions as rigExecImaging, so they
-    # reuse the same PCH.
-    set(_rigexec_pch_users rigExec rigExecScene rigExecOracle rigExecPlayback rigExecImaging
-        rigExecImagingContext rigExecImagingFrames
-        rigExecImagingInteraction rigExecImagingQueries rigExecImagingHost
+    # of the USD-facing libraries. The imaging libraries reuse the Hydra
+    # owner instead; the imaging object libraries carry the same compile
+    # options and definitions as rigExecImaging, so they share it.
+    set(_rigexec_pch_users rigExec rigExecScene rigExecOracle rigExecPlayback
         rigExecCompile rigExecEval rigExecSchedule rigExecVerify
         rigExecBake)
+    set(_rigexec_pch_imaging_users rigExecImaging
+        rigExecImagingContext rigExecImagingFrames
+        rigExecImagingInteraction rigExecImagingQueries rigExecImagingHost)
     get_property(_rigexec_pch_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(_target IN LISTS _rigexec_pch_targets)
         get_target_property(_type ${_target} TYPE)
@@ -3543,7 +3594,20 @@ if (RIGEXEC_WITH_USD)
         endif()
     endforeach()
     foreach(_target IN LISTS _rigexec_pch_users)
-        target_precompile_headers(${_target} REUSE_FROM rigExecUsdPch)
+        get_target_property(_type ${_target} TYPE)
+        get_target_property(_links ${_target} LINK_LIBRARIES)
+        if (TARGET rigExecImagingPchExe AND _type STREQUAL "EXECUTABLE"
+                AND rigExecImaging IN_LIST _links)
+            target_precompile_headers(${_target}
+                REUSE_FROM rigExecImagingPchExe)
+        elseif (TARGET rigExecUsdPchExe AND _type STREQUAL "EXECUTABLE")
+            target_precompile_headers(${_target} REUSE_FROM rigExecUsdPchExe)
+        else()
+            target_precompile_headers(${_target} REUSE_FROM rigExecUsdPch)
+        endif()
+    endforeach()
+    foreach(_target IN LISTS _rigexec_pch_imaging_users)
+        target_precompile_headers(${_target} REUSE_FROM rigExecImagingPch)
     endforeach()
 endif()  # RIGEXEC_WITH_USD
 endif()

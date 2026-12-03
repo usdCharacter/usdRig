@@ -1,4 +1,5 @@
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedBuildContext.h"
 
 #include "rigExec/api/compile.h"
 #include "rigExec/api/opFields.h"

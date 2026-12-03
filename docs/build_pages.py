@@ -503,6 +503,24 @@ def render_index(concepts=()):
 
 
 def main():
+    # --check renders every page and fails on drift instead of writing.
+    check = "--check" in sys.argv[1:]
+    stale = []
+
+    def emit(path, text, label):
+        if check:
+            try:
+                with open(path, encoding="utf-8") as stream:
+                    current = stream.read()
+            except FileNotFoundError:
+                current = None
+            if current != text:
+                stale.append(label)
+            return
+        with open(path, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        print("wrote %s" % label)
+
     classes = parse_schema(SCHEMA)
     # Every class a page reaches for, node schema and param groups alike:
     # an unchecked param group would surface as a bare KeyError deep in
@@ -516,19 +534,24 @@ def main():
     if missing:
         raise SystemExit("schema classes not found: %s" % ", ".join(missing))
     check_examples()
-    os.makedirs(NODES_DIR, exist_ok=True)
+    if not check:
+        os.makedirs(NODES_DIR, exist_ok=True)
     for key, note in OPERATORS.items():
-        page = render_page(key, note, classes)
-        with open(os.path.join(NODES_DIR, key + ".md"), "w", encoding="utf-8") as stream:
-            stream.write(page)
-        print("wrote nodes/%s.md" % key)
+        emit(os.path.join(NODES_DIR, key + ".md"),
+             render_page(key, note, classes), "nodes/%s.md" % key)
     concepts = load_concepts()
-    for page in concepts:
-        print("concept concepts/%s.md (order %d)"
-              % (page["slug"], page["order"]))
-    with open(os.path.join(RIG, "docs", "index.md"), "w", encoding="utf-8") as stream:
-        stream.write(render_index(concepts))
-    print("wrote index.md")
+    if not check:
+        for page in concepts:
+            print("concept concepts/%s.md (order %d)"
+                  % (page["slug"], page["order"]))
+    emit(os.path.join(RIG, "docs", "index.md"), render_index(concepts),
+         "index.md")
+    if check:
+        if stale:
+            raise SystemExit("generated docs are stale (edit docs/operator_notes.py "
+                             "or the schema, then run python3 docs/build_pages.py): "
+                             + ", ".join(stale))
+        print("ok: docs/nodes and docs/index.md match their sources")
 
 
 if __name__ == "__main__":
