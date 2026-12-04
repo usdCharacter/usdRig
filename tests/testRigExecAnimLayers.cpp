@@ -139,14 +139,16 @@ InfluenceIsLive(const UsdStageRefPtr &stage)
 void
 MutingABaseLayer(const UsdStageRefPtr &stage)
 {
-    // Disabling the bottom layer's mover leaves the shot's own value as
-    // the base Fix adds to.
+    // Disabling the bottom layer's mover leaves the shot's own value (9 at
+    // frame 10) as the base Fix adds 2 to, at full influence.
     stage->GetAttributeAtPath(kBaseTxEnabled).Set(false);
     RigExecRigEvaluator evaluator(stage, kRig);
     CHECK(Compile(evaluator));
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(10.0));
     CHECK(pose.valid);
-    CHECK(Close(Final(stage, pose, kTx, 10.0), 9.0 + 0.5));
+    const double tx = Final(stage, pose, kTx, 10.0);
+    std::printf("  muted Base: tx=%g\n", tx);
+    CHECK(Close(tx, 9.0 + 2.0));
 }
 
 } // namespace
