@@ -297,12 +297,12 @@ def Create(stage, rigPath):
     Give the rig at `rigPath` a layer stack, authored in the edit target,
     and return it: one replace layer, "Base", which is active.
     """
-    existing = Find(stage, rigPath)
-    if existing is not None and existing.Layers():
-        return existing
     root = stage.GetPrimAtPath(rigPath)
     if not root or root.GetTypeName() != ROOT_TYPE:
         raise ValueError("%s is not a rig root" % rigPath)
+    existing = Find(stage, rigPath)
+    if existing is not None and existing.Layers():
+        return existing
     stage.DefinePrim(root.GetPath().AppendChild(SCOPE_NAME), "Scope")
     stack = AnimLayerStack(stage, root.GetPath())
     stack.AddLayer(BASE_NAME)
