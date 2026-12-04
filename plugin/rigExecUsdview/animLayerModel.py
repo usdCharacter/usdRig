@@ -38,7 +38,7 @@
 import math
 import re
 
-from pxr import Gf, Sdf, Tf, Usd
+from pxr import Gf, Sdf, Tf, Ts, Usd
 
 import animLayerMath as alm
 import rigExecUndo
@@ -171,6 +171,30 @@ def _Key(attr, time, value):
         write()
 
 
+def _TimeCode(time):
+    """`time` (None, a number or a Usd.TimeCode) as a Usd.TimeCode."""
+    if time is None:
+        return Usd.TimeCode.Default()
+    if isinstance(time, Usd.TimeCode):
+        return time
+    return Usd.TimeCode(float(time))
+
+
+def _Reset(attr):
+    """`attr` with every opinion the edit target holds on it removed --
+    default, samples and spline -- authored again empty; returns it."""
+    prim = attr.GetPrim()
+    name, typeName = attr.GetName(), attr.GetTypeName()
+    variability = attr.GetVariability()
+    connections = attr.GetConnections() if attr.HasAuthoredConnections() \
+        else []
+    prim.RemoveProperty(name)
+    fresh = prim.CreateAttribute(name, typeName, False, variability)
+    if connections:
+        fresh.SetConnections(connections)
+    return fresh
+
+
 def _Weight(value):
     """A mover envelope as the evaluator takes it: one outside [0, 1], or
     not finite, passes the incoming value through (None here)."""
@@ -218,8 +242,7 @@ class AnimLayer(object):
     def Influence(self, time=None):
         """The layer's influence at `time` (default: its default value)."""
         attr = self.InfluenceAttr()
-        value = attr.Get(Usd.TimeCode.Default() if time is None
-                         else Usd.TimeCode(time)) if attr else None
+        value = attr.Get(_TimeCode(time)) if attr else None
         return 1.0 if value is None else float(value)
 
     @property
@@ -494,10 +517,8 @@ class AnimLayerStack(object):
         """Drop layer `key`'s influence keys; its default becomes the value
         the keys gave at `time` (default: the default it had)."""
         attr = self.Layer(key).InfluenceAttr()
-        value = attr.Get(Usd.TimeCode.Default() if time is None
-                         else Usd.TimeCode(time))
-        attr.Clear()
-        attr.Set(1.0 if value is None else float(value))
+        value = attr.Get(_TimeCode(time))
+        _Reset(attr).Set(1.0 if value is None else float(value))
 
     # -- movers --------------------------------------------------------
 
@@ -514,11 +535,14 @@ class AnimLayerStack(object):
             n += 1
         return layer.path.AppendChild(name)
 
-    def _EnsureMover(self, layer, attrPath, audible=None):
+    def _MoverWrite(self, layer, attrPath, audible, spline):
+        """
+        A callable that authors a new mover for `attrPath` on `layer` in
+        the edit target, its value `spline`, with Sdf calls alone: it may
+        run inside an Sdf.ChangeBlock, where the stage does not recompose.
+        Everything it needs is read now.
+        """
         attrPath = Sdf.Path(attrPath)
-        mover = layer.Movers().get(attrPath)
-        if mover is not None:
-            return mover
         avar = self.stage.GetAttributeAtPath(attrPath)
         kind = ChannelKind(attrPath.name, avar.GetTypeName()) if avar \
             else alm.KIND_ADD
@@ -526,20 +550,44 @@ class AnimLayerStack(object):
             layers = self.Layers()
             audible = alm.Audible(layers)[
                 [l.key for l in layers].index(layer.key)]
-        mover = self.stage.DefinePrim(self.MoverPath(layer, attrPath),
-                                      MOVER_TYPE)
-        mover.AddAppliedSchema(MOVER_API)
-        mover.CreateAttribute(OPERATION, Sdf.ValueTypeNames.Token, False,
-                              Sdf.VariabilityUniform).Set(
-            Operation(layer.blend, kind))
-        mover.CreateAttribute(VALUE, Sdf.ValueTypeNames.Float, False)
-        mover.CreateAttribute(WEIGHT, Sdf.ValueTypeNames.Float,
-                              False).SetConnections(
-            [layer.path.AppendProperty(INFLUENCE)])
-        mover.CreateAttribute(ENABLED, Sdf.ValueTypeNames.Bool,
-                              False).Set(bool(audible))
-        mover.CreateRelationship(MOVES, False).SetTargets([attrPath])
-        return mover
+        target = self.stage.GetEditTarget()
+        sdfLayer = target.GetLayer()
+        specPath = target.MapToSpecPath(self.MoverPath(layer, attrPath))
+        influence = target.MapToSpecPath(
+            layer.path.AppendProperty(INFLUENCE))
+        moves = target.MapToSpecPath(attrPath)
+        operation = Operation(layer.blend, kind)
+
+        def write():
+            prim = Sdf.CreatePrimInLayer(sdfLayer, specPath)
+            prim.specifier = Sdf.SpecifierDef
+            prim.typeName = MOVER_TYPE
+            prim.SetInfo("apiSchemas",
+                         Sdf.TokenListOp.Create(prependedItems=[MOVER_API]))
+            op = Sdf.AttributeSpec(prim, OPERATION, Sdf.ValueTypeNames.Token,
+                                   Sdf.VariabilityUniform)
+            op.default = operation
+            value = Sdf.AttributeSpec(prim, VALUE, Sdf.ValueTypeNames.Float)
+            if spline is not None:
+                value.SetSpline(spline)
+            weight = Sdf.AttributeSpec(prim, WEIGHT, Sdf.ValueTypeNames.Float)
+            weight.connectionPathList.explicitItems = [influence]
+            enabled = Sdf.AttributeSpec(prim, ENABLED,
+                                        Sdf.ValueTypeNames.Bool)
+            enabled.default = bool(audible)
+            rel = Sdf.RelationshipSpec(prim, MOVES, False)
+            rel.targetPathList.explicitItems = [moves]
+        return write
+
+    def _EnsureMover(self, layer, attrPath, audible=None):
+        """Layer `layer`'s mover for `attrPath`, made empty if missing."""
+        attrPath = Sdf.Path(attrPath)
+        mover = layer.Movers().get(attrPath)
+        if mover is not None:
+            return mover
+        path = self.MoverPath(layer, attrPath)
+        self._MoverWrite(layer, attrPath, audible, None)()
+        return self.stage.GetPrimAtPath(path)
 
     def _Refresh(self):
         """Re-author what each mover derives from its layer: its operation
@@ -633,7 +681,19 @@ class AnimLayerStack(object):
         """
         Key `value` on avar `attr` at `time` (a Usd.TimeCode or a number)
         so that the blended result is `value`, and return the key of the
-        layer that took it.
+        layer that took it. See PlanKey.
+        """
+        key, writes = self.PlanKey(attr, value, time)
+        for write in writes:
+            write()
+        return key
+
+    def PlanKey(self, attr, value, time):
+        """
+        (layer key, writes) for keying `value` on avar `attr` at `time`:
+        every read done now, the writes returned as callables that are
+        safe inside an Sdf.ChangeBlock, as gizmoTargets.AnimatedWrites
+        returns them.
 
         The layer is chosen by animLayerMath.ChooseKeyLayer, and the value
         stored on it is solved so that, with the layers above and below,
@@ -641,7 +701,7 @@ class AnimLayerStack(object):
         key on a channel first takes in what the channel shows at every
         time it is keyed below the layer, so one key does not flatten
         the curve. Raises animLayerMath.LayerLocked or KeyBlocked when the
-        key cannot be made; nothing is written then.
+        key cannot be made.
         """
         t = time.GetValue() if hasattr(time, "GetValue") else float(time)
         path = attr.GetPath()
@@ -663,20 +723,34 @@ class AnimLayerStack(object):
         if not weight:
             raise alm.KeyBlocked("layer %r has no influence at frame %g"
                                  % (own.name, t))
-        adoption = []
+        keys = []
         if index not in animating and own.blend == alm.BLEND_REPLACE:
-            adoption = self._Adoption(attr, layers, index, t)
+            keys = self._Adoption(attr, layers, index, t)
         when = Usd.TimeCode(t)
         contributions = self._Contributions(layers, audible, path, when,
                                             skip=index)
-        solved = alm.SolveKey(kind, float(value), self.Base(path, when),
-                              contributions, index, own.blend, weight)
-        mover = self._EnsureMover(own, path, audible[index])
+        keys.append((t, float(alm.SolveKey(
+            kind, float(value), self.Base(path, when), contributions, index,
+            own.blend, weight))))
+
+        import graphModel
+        mover = own.Movers().get(path)
+        if mover is None:
+            spline = Ts.Spline("float")
+            for at, v in keys:
+                graphModel.AuthorKnot(spline, at, v)
+            return own.key, [self._MoverWrite(own, path, audible[index],
+                                              spline)]
         valueAttr = mover.GetAttribute(VALUE)
-        for at, adopted in adoption:
-            _Key(valueAttr, at, adopted)
-        _Key(valueAttr, t, float(solved))
-        return own.key
+        if valueAttr.GetNumTimeSamples() and not valueAttr.HasSpline():
+            # A merged layer holds samples; keep them samples.
+            return own.key, [
+                (lambda at=at, v=v: valueAttr.Set(v, Usd.TimeCode(at)))
+                for at, v in keys]
+        spline = graphModel.SplineFor(valueAttr)
+        for at, v in keys:
+            graphModel.AuthorKnot(spline, at, v)
+        return own.key, [lambda: valueAttr.SetSpline(spline)]
 
     def _Adoption(self, attr, layers, index, t):
         """
@@ -749,13 +823,11 @@ class AnimLayerStack(object):
                     kind, self.Base(path, when), contributions))))
             baked[path] = samples
         self._WriteSettings(lower.prim, dict(blend=alm.BLEND_REPLACE))
-        influence = lower.InfluenceAttr()
-        influence.Clear()
-        influence.Set(1.0)
+        _Reset(lower.InfluenceAttr()).Set(1.0)
         lower = self.Layer(lower.key)
         for path, samples in baked.items():
-            valueAttr = self._EnsureMover(lower, path).GetAttribute(VALUE)
-            valueAttr.Clear()
+            valueAttr = _Reset(
+                self._EnsureMover(lower, path).GetAttribute(VALUE))
             for t, value in samples:
                 valueAttr.Set(value, Usd.TimeCode(t))
         self.RemoveLayer(upper.key)
@@ -790,7 +862,7 @@ def _CopyValue(source, target):
     """Copy `source`'s default, spline and samples onto `target`."""
     if not source or not target:
         return
-    target.Clear()
+    target = _Reset(target)
     value = source.Get(Usd.TimeCode.Default())
     if value is not None:
         target.Set(value)
@@ -859,16 +931,13 @@ def RoutedWrites(attr, value, time):
     stack = Find(attr.GetStage(), attr.GetPath())
     if stack is None or not stack.Layers():
         return None
-    outcome = {}
-
-    def write():
-        try:
-            outcome["layer"] = stack.Key(attr, value, time)
-        except (alm.KeyBlocked, alm.LayerLocked) as error:
-            outcome["error"] = "%s: not keyed on an animation layer: %s" % (
-                attr.GetPath(), error)
-
-    return [write], lambda: outcome.get("error")
+    try:
+        _, writes = stack.PlanKey(attr, value, time)
+    except (alm.KeyBlocked, alm.LayerLocked) as error:
+        message = "%s: not keyed on an animation layer: %s" % (
+            attr.GetPath(), error)
+        return [], lambda: message
+    return writes, lambda: None
 
 
 def _TrackedSpecs(stage, paths):
