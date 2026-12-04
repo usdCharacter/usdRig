@@ -94,34 +94,63 @@ Restructured:
   `_isStageViewMidTeardown`, a usdview app-controller query, moved to
   `graphview/view.py`.
 
-### Stage 4: one write path (partial)
+### Stage 4: one write path
 
 - The intents, the `Editor`, its journal and the prim authoring code moved
   into `model/internal/edit/` and are imported from `UsdNoodles.model`
   (`intents`, `Editor`, `EditObserver`, `Journal`, `authoring`).
   `nodeActivation.py`, `primAuthoring.py` and `primRename.py` became
   `authoring/activation.py`, `prims.py` and `rename.py`. The schema writes
-  left `apiSchemas.py` for `authoring/schemas.py`, and `write_node_position`
-  left `models.py` for `authoring/positions.py`.
+  left `apiSchemas.py` for `authoring/schemas.py`, `write_node_position`
+  left `models.py` for `authoring/positions.py`, the title-fold write left
+  `NodeModel` for `authoring/expansion.py`, and `write_value` and the value
+  drag's opinion capture left `noodlesValues.py` for `authoring/values.py`.
+  `noodlesValues` keeps the value model (types, packing, editability) and
+  authors nothing.
 - The `Editor` takes the stage, its ports (`record`, `library_for`, `warn`)
   and a registry. It never receives a view. It reaches the canvas through the
   `EditObserver` port, which `graphview/editing.py` implements as
   `ViewEditObserver`. `editor_for_view` and `view_editor` compose it, and
   replays get an observer for the view that undoes or redoes.
-- Deleting the selection (`Delete`) and moving nodes by drag or auto-layout
-  (`SetPositions`) are now intents, journaled and recorded like the rest.
-  Values, renames, backdrops, API schemas and connections already were.
-  Undo text, journal behaviour and edit-target warnings are unchanged.
+- Every view has an `Editor`; one built without gets one on first use. The
+  legacy `GraphView` write paths for views without one are gone: activation
+  undo, delete, rename undo, the connection fallbacks
+  (`_make_connection_edit`, `_make_reconnect_edits`,
+  `_resolveConnectionEndpoints`, `_deleteOldConnection`, `_abortConnection`),
+  position restore and `_authorNodePosition`, and the layer-routing helpers
+  (`_editOnLayer`, `_runLinkOperationOnLayer`, `_groupLinksByLayer`,
+  `_buildConnectionKwargs`). Without a `Usd.Stage` a gesture only updates
+  the display, cancels or warns; it never writes.
+- New intents: `SetExpansion` (a title fold; no history step, never raises),
+  `SavePositions` (the save-time flush of positions into the layer being
+  saved), and `PreviewValue` / `EndValuePreview` (a value drag authors live
+  and becomes one undo step, or restores what it replaced, through a
+  `ValuePreview` handle the gesture keeps). Deleting the selection
+  (`Delete`) and moving nodes (`SetPositions`) became intents earlier in
+  this stage; values, renames, backdrops, API schemas and connections
+  already were. The rename status constants (`RENAMED`, `NAME_TAKEN`, ...)
+  live in `intents`.
+- `NodeModel`'s `position` and `type` setters and its title fold only
+  change the display; the gestures behind them send `SetPositions` and
+  `SetExpansion`.
+- Node libraries describe and resolve, and author nothing. `node_spec`
+  returns an `intents.NodeSpec` (type, base name, attributes, API schemas
+  to prepend, status and failure messages) that `Create` authors through
+  `authoring.PrimAuthor.create_from_spec`; `Editor.creation_library` creates
+  as a given library describes. `create_node` stays as the
+  hook for an external library a `NodeSpec` cannot describe, and runs inside
+  the `Create` transaction. `create_connection` and `delete_connection` are
+  no longer part of `NodeLibrary`: `Connect`, `Disconnect` and `Reconnect`
+  author the list ops, and a library only resolves endpoints
+  (`prepare_connection_removal`, `_resolve_attr`, `_resolve_endpoint_path`)
+  and validates (`can_connect`).
+- A rename's undo and redo keep the prim where it stood among its siblings
+  (`Sdf.NamespaceEdit.same` in the journal's namespace patches), as the
+  rename itself does; before, a replayed rename moved it to the end.
 - R13 in `tools/check_graphview_layers.py` allows Usd/Sdf writes only in
-  `model/internal/edit/`. A layer package that writes fails the check. Files
-  that have not moved yet are ratcheted (`usd_writes_outside_edit`), and uses
-  of `authoring` count as writes.
-- Not done yet: the legacy `GraphView` write paths for views without an
-  `Editor` (activation undo, delete, rename undo, connection fallbacks,
-  position restore and the save-time position flush), the inline value drag
-  preview, `noodlesValues.write_value`, the `NodeModel` position, type and
-  expansion-state writes, and the node libraries' `create_node` and
-  connection methods. R13 counts each of these.
+  `model/internal/edit/`, and counts a use of `authoring` outside the model
+  as a write. The count (`usd_writes_outside_edit`) is 0, and no file is
+  allowlisted to reach into `model/internal/`.
 
 ### Stage 5: the view model (partial)
 

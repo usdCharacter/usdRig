@@ -47,13 +47,14 @@ names, and each package's `__all__` matches `tools/usdNoodlesApi.json`. Inside
 the new packages, imports follow the allowed direction, Qt, OpenGL and usdview
 stay in the layers that may use them, and only `view/` and `host/` take a
 parameter named `view`. Usd and Sdf writes are spelled only in
-`model/internal/edit/` (rule R13): a layer package that writes fails the
-check. Counts are ratcheted against the baseline recorded in
-`tools/usdNoodlesLayers.json`: `view.*` attributes used outside the view
-layer, function-scope imports, import cycles, surface allowlist entries, and
-Usd/Sdf writes (including uses of the model's `authoring` export) in files
-that have not moved yet. Any count that rises fails the check; after a count
-falls, `--write-baseline` records the lower number.
+`model/internal/edit/` (rule R13), and a use of the model's `authoring`
+export outside the model counts as a write; there are none left, and no
+file is allowlisted to reach into `model/internal/`. Counts are ratcheted
+against the baseline recorded in `tools/usdNoodlesLayers.json`: `view.*`
+attributes used outside the view layer, function-scope imports, import
+cycles, surface allowlist entries, and Usd/Sdf writes outside the edit
+package (now 0). Any count that rises fails the check; after a count falls,
+`--write-baseline` records the lower number.
 
 The model's first sealed surface is its ports, the calls the editor makes on
 the application that hosts it: `SettingsPort` (`NoodlesConfig` delegates to
@@ -75,12 +76,26 @@ The model layer already holds the graph's state and its read side:
 | `keys.py` | Defines `LinkKey`, the one link identity the model, selection, intents and editing share, with the graph-state (`link_key_for`) and selection/edit (`LinkKey.from_link`) derivations. |
 | `usd/populate/` | Reads a stage and returns `GraphDelta` lists: `populate_stage` for a load, `stale_nodes_delta` for prims that are gone or inactive. The caller applies them. |
 | `edit/intents.py` | Defines the frozen intents and dispatches them by exact type through `CommandRegistry`. |
-| `edit/editor.py` | The `Editor`: turns each editing intent (create, activate, rename, delete, positions, values, connections, API schemas, backdrops) into one journaled USD edit and a recorded replay. It takes the stage, its ports (`record`, `library_for`, `warn`) and the registry, and reaches the canvas only through the `EditObserver` port. |
+| `edit/editor.py` | The `Editor`: turns each editing intent (create, activate, rename, delete, positions, expansion state, values and value previews, connections, API schemas, backdrops) into one journaled USD edit and a recorded replay. It takes the stage, its ports (`record`, `library_for`, `warn`) and the registry, and reaches the canvas only through the `EditObserver` port. |
 | `edit/journal.py` | `EditSite`, the rollback `Journal`, the `transaction` every edit runs in, and the layer patches replays apply. |
-| `edit/authoring/` | The writes themselves: activation, positions, prims and backdrops, rename, API schemas and connection list ops. Exported as `authoring` for the code that still writes outside an intent; R13 counts those uses. |
+| `edit/authoring/` | The writes themselves: activation, positions, expansion state, values and the value-drag preview, prims and backdrops, rename, API schemas and connection list ops. Only the edit package calls them; `authoring` is exported for tests, and R13 fails any use of it outside the model. |
 
 All of these are imported from `UsdNoodles.model`, which imports no Qt,
 OpenGL or renderer code.
+
+Every write goes through an `Editor`. Each view has one (`editor_for_view`
+composes it, and `graphview/editing.py` makes one on demand for a view that
+was built without), so there is no second, view-side write path. The canvas
+only displays: setting a `NodeModel`'s position, type or title fold moves or
+redraws the node and authors nothing, and the gesture that changed it sends
+an intent (`SetPositions`, `SetExpansion`, `PreviewValue` and
+`EndValuePreview` for a value drag, `SavePositions` at save). Node libraries
+describe and resolve; they do not author. `node_spec` returns the
+`intents.NodeSpec` that `Create` authors, and a library resolves connection
+endpoints (`prepare_connection_removal`, `_resolve_attr`,
+`_resolve_endpoint_path`) for `Connect`, `Disconnect` and `Reconnect`. A
+library whose node a `NodeSpec` cannot describe may author it in
+`create_node`, which the `Editor` calls inside its journaled transaction.
 
 The view model holds the interaction state the widget used to keep on itself:
 
