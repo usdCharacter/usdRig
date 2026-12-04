@@ -473,6 +473,21 @@ class UndoStack(object):
         self._Notify()
 
 
+# Callables (stage, attrPaths) -> [(layer, specPath)] naming more specs a
+# write to attrPaths may land in, beyond the edit target. An editor
+# extension that routes writes away from the edit target registers one
+# (animLayerModel routes keys into animation layers and their mix), so
+# every EditRecorder snapshots those specs too and the routed write is
+# one undoable edit like any other.
+_SPEC_TRACKERS = []
+
+
+def AddSpecTracker(tracker):
+    """Register a spec tracker; see _SPEC_TRACKERS."""
+    if tracker not in _SPEC_TRACKERS:
+        _SPEC_TRACKERS.append(tracker)
+
+
 class EditRecorder(object):
     """
     Brackets one drag: Begin() snapshots the named attributes in the
@@ -502,6 +517,12 @@ class EditRecorder(object):
             if key not in self._before:
                 self._before[key] = AttributeSnapshot.Capture(
                     layer, specPath)
+        for tracker in _SPEC_TRACKERS:
+            for other, specPath in tracker(self._stage, self._paths):
+                key = (other.identifier, specPath)
+                if key not in self._before:
+                    self._before[key] = AttributeSnapshot.Capture(
+                        other, specPath)
 
     def Commit(self, label):
         entries = []

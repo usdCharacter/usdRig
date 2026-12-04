@@ -734,13 +734,23 @@ def PlanWrite(channel, value, time, mode):
         hadKeys = IsAnimated(attr) if mode == WRITE_DEFAULT else False
         return ([lambda: attr.Set(value)],
                 lambda: _DefaultWarning(attr, time, hadKeys))
-    return _AnimatedPlan(attr, value, time), None
+    return _AnimatedPlan(attr, value, time)
 
 
 def _AnimatedPlan(attr, value, time):
+    """(writes, warning) keying `value` at `time`.
+
+    With an animation layer stack on the stage the key goes to a layer
+    and the stack's mix, not to the edit target (animLayerModel), and the
+    warning says why when the stack refuses it (a locked layer, a
+    full-influence replace layer above)."""
+    import animLayerModel
+    routed = animLayerModel.RoutedWrites(attr, value, time)
+    if routed is not None:
+        return routed
     promotion = [] if time.IsDefault() else _PromotionWrites(attr)
     return promotion + gizmoTargets.AnimatedWrites(
-        attr, value, time, adopt=not promotion)
+        attr, value, time, adopt=not promotion, route=False), None
 
 
 def PlanReset(channel, time, mode):
@@ -761,7 +771,7 @@ def PlanReset(channel, time, mode):
             channel.family in (VALUE_FLOAT, VALUE_INT) and \
             not time.IsDefault():
         return _AnimatedPlan(attr, channel.Coerce(channel.fallback),
-                             time), None
+                             time)
     warning = None
     if hadKeys and mode == WRITE_DEFAULT:
         # Clearing a default under keys changes nothing the artist can

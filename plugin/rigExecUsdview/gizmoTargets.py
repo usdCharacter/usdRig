@@ -85,16 +85,29 @@ def SetAnimated(attr, value, time):
             write()
 
 
-def AnimatedWrites(attr, value, time, adopt=True):
+def AnimatedWrites(attr, value, time, adopt=True, route=True):
     """
     SetAnimated's reads done now, its writes returned as callables, so a
     caller can author several attributes in one Sdf.ChangeBlock after
     reading them all. `adopt` False skips copying a weaker layer's
     samples (the caller already copies them).
+
+    With an animation layer stack on the stage (animLayerModel), a key
+    goes to a layer and the stack's mix instead, and a key the stack
+    refuses is reported with Tf.Warn. `route` False skips that, for a
+    caller that already asked the stack.
     """
     from pxr import Ts
     if attr.GetVariability() == Sdf.VariabilityUniform:
         return [lambda: attr.Set(value)]
+    if route:
+        # Imported here: animLayerModel imports graphModel lazily, and
+        # graphModel imports this module.
+        import animLayerModel
+        routed = animLayerModel.RoutedWrites(attr, value, time)
+        if routed is not None:
+            writes, warning = routed
+            return writes + [lambda: animLayerModel.Warn(warning())]
     valueType = attr.GetTypeName().type
     if (time.IsDefault() or attr.GetNumTimeSamples() > 0 or
             not Ts.Spline.IsSupportedValueType(valueType)):
