@@ -15,5 +15,4 @@ TF_WRAP_MODULE {
   TF_WRAP(GraphLayout);
   TF_WRAP(VertexCache);
   TF_WRAP(RenderManagers);
-  TF_WRAP(GraphRenderer);
 }
