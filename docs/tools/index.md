@@ -52,6 +52,7 @@ stage when the gesture ends, as one undoable edit.
 | [Viewport gizmos](../specs/viewport-gizmos.md) | **RigExec ▸ Viewport ▸ Viewport Tools** | Move, rotate and scale controls in the viewport (++q++ ++w++ ++e++ ++r++). |
 | Avar Editor | **RigExec ▸ General Editors ▸ Avar Editor** | Every animation channel on the selected control, as sliders and fields. |
 | [Graph editor](../specs/graph-editor.md) | **RigExec ▸ Animation Editors ▸ Graph Editor** | Animation curves of the selected channels. |
+| [Animation layers](anim-layers.md) | **RigExec ▸ Animation Editors ▸ Animation Layers** | Key on blended layers: mute, solo, lock, replace or combine, influence. |
 | [View cube](../specs/view-cube.md) | **RigExec ▸ Viewport ▸ View Cube** | Orbit to a named view, and back home. |
 | Volume weights | **RigExec ▸ Animation Editors ▸ Volume Weight Editor** | Shape procedural weight fields. See [volume weights](../specs/volume-weights.md). |
 
