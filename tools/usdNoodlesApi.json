@@ -570,7 +570,9 @@
         "LinkId": {
           "kind": "class",
           "params": [],
-          "methods": {}
+          "methods": {
+            "sources_flip": []
+          }
         },
         "LinkRecord": {
           "kind": "class",
@@ -591,6 +593,8 @@
           "kind": "class",
           "params": [],
           "methods": {
+            "relationship_input_pins": [],
+            "relationship_output_pins": [],
             "bounds": []
           }
         },
@@ -612,6 +616,14 @@
         "PortRecord": {
           "kind": "class",
           "params": [],
+          "methods": {}
+        },
+        "ProfileSection": {
+          "kind": "class",
+          "params": [
+            "profiler",
+            "name"
+          ],
           "methods": {}
         },
         "Region": {

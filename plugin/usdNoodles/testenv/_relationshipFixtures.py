@@ -564,6 +564,7 @@ def make_row_hover_view(node, *, relationship_row_hover=True,
             portAtPoint=MagicMock(return_value={"found": False})
         ),
         nodeGraph=SimpleNamespace(),
+        liveGraph=SimpleNamespace(),
         _getRowHitMetrics=lambda n, r: GraphView._getRowHitMetrics(view, n, r),
         _getPortPosition=MagicMock() if port_position is None else port_position,
     )

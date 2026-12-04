@@ -50,9 +50,9 @@ from pxr.Usdviewq.qt import QtCore
 from ..widgets import valueCell
 from . import editing as _editing
 from UsdNoodles.model import intents as _intents
+from UsdNoodles.viewmodel import ProfileSection
 from . import selection as _selection
 from .legacy import legacy_symbol
-from .live_graph import live_graph_for
 from .stage_sync import _nodeIdPrimPath
 
 
@@ -566,7 +566,7 @@ def _updateHoveredPort(session, pos):
     # dual / output-dual / synthetic relationship / collapsed aggregate),
     # spatially rejected to the cursor's neighbourhood inside portAtPoint.
     hit = session._nodeRenderManager.portAtPoint(
-        live_graph_for(session),
+        session.liveGraph,
         worldPos[0],
         worldPos[1],
         hitRadius,
@@ -599,7 +599,7 @@ def _setHoveredPort(session, newHover):
 
 
 def _updateNodeUnderCursor(session, pos):
-    with legacy_symbol("_ProfileSection")(session._profiler, "Update Node Under Cursor"):
+    with ProfileSection(session._profiler, "Update Node Under Cursor"):
         worldMousePos = (QtCore.QPointF(pos) / session.zoom) + QtCore.QPointF(
             session.panX, session.panY
         )

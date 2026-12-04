@@ -30,6 +30,7 @@ from ...graphview import render_text as _render_text
 from ...graphview import resources as _resources
 from ...graphview.canvas_inputs import WidgetCanvas
 from ...graphview.interaction_events import GraphWidgetBase
+from ...graphview.live_graph import LiveGraph
 from ...widgets import HotkeyPopup, Minimap, NavigationHotkeyPopup, NodeCreationHotbox
 from ...widgets.selectableList import SelectableList
 from ...widgets.textInputWidget import TextInputWidget
@@ -128,6 +129,9 @@ def __init__(view, parent=None, *, config, make_session, resources=None):
 
     view._deferRenderCacheClear = False
     view._renderCacheClearPending = False
+    # The graph the live native passes and the port hit-test hand the
+    # bindings: the session's nodes over the renderer's mirror.
+    view.liveGraph = LiveGraph(view)
 
 
 def _disposeView(view):

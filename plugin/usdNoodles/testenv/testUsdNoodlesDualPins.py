@@ -792,7 +792,7 @@ class TestRelationshipGeometry(unittest.TestCase):
         self.assertLess(inner_max_x, outer_max_x)
 
     def test_arrowhead_points_point_toward_tip(self):
-        from UsdNoodles.pinUtils import arrowhead_points
+        from UsdNoodles.graphview.render_links import arrowhead_points
 
         tip, base_a, base_b = arrowhead_points(
             10.0,

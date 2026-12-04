@@ -21,6 +21,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from ....pinNames import is_relationship_input_pin, is_relationship_pin
+
 
 # Pan completion snap mirrors GraphView._updatePanAnimation.
 _PAN_SNAP_WORLD = 0.5
@@ -157,6 +159,18 @@ class LinkId:
     target_pin: str = ""
     dangling_id: str = ""
 
+    @property
+    def sources_flip(self):
+        """Whether the edge keeps an authored sources-to-sources direction.
+
+        ``pinUtils.make_link_for_relationship`` keeps the authored
+        direction when a relationship input pin targets another
+        relationship input pin instead of treating the current prim as
+        the output side; such an edge sources from an input pin by design.
+        """
+        return is_relationship_input_pin(self.owner_property) and \
+            is_relationship_input_pin(self.source_pin)
+
 
 def link_id_for(link):
     """Derive the canonical :class:`LinkId` for a link object."""
@@ -269,6 +283,16 @@ class NodeRecord:
     hovered: bool = False
     has_renderer: bool = False
     generation: int = 0
+
+    @property
+    def relationship_input_pins(self):
+        """The input pins that are relationship pins, in order."""
+        return tuple(pin for pin in self.input_pins if is_relationship_pin(pin))
+
+    @property
+    def relationship_output_pins(self):
+        """The output pins that are relationship pins, in order."""
+        return tuple(pin for pin in self.output_pins if is_relationship_pin(pin))
 
     def __post_init__(self):
         object.__setattr__(self, "position", _pair(self.position))

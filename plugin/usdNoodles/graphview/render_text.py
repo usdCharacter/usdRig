@@ -74,7 +74,7 @@ from collections import defaultdict
 from types import SimpleNamespace
 
 from pxr import Gf, Tf
-from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from UsdNoodles.render import NodeVertex
 
 from .. import noodlesConfig as _noodlesConfig

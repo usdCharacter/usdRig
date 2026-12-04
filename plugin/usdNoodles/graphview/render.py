@@ -51,26 +51,24 @@ Moved verbatim from ``GraphView`` as module-level functions whose first
 parameter is ``view``: ``paintGL``, ``_paintGLInner``, ``_renderConfig``,
 ``_seedNodeZOrders``, ``_worldSpaceProjectionMatrix`` and
 ``_screenSpaceProjectionMatrix``. ``NodeVertex`` comes from the native
-render facade and ``_ProfileSection`` is this module's own; neither reads
-the legacy ``graphView`` module.
+render facade and ``_ProfileSection`` is the view model's
+``ProfileSection``; neither reads the legacy ``graphView`` module.
 """
 
 from __future__ import annotations
 
-import importlib
-import time
 import weakref
 from dataclasses import dataclass, field
 
 from OpenGL import GL
 from OpenGL.error import GLError
 from pxr import Gf, Tf
-from pxr.Usdviewq.qt import QtGui
-from UsdNoodles.core import GraphModel, LinkData, NodeData
-from UsdNoodles.render import NodeVertex
+from PySide6 import QtGui
+from UsdNoodles.render import GraphModel, LinkData, NodeData, NodeVertex
+from UsdNoodles.viewmodel import ProfileSection as _ProfileSection
 
 from ..constants import MAX_RENDER_DEPTH
-from ..pinUtils import is_relationship_input_pin, is_relationship_pin
+from . import render_hotbox, render_links, render_nodes, render_overlays, render_text
 from .live_graph import populate_link as _populate_link
 
 
@@ -176,14 +174,14 @@ def _output_capable(pin, record):
     """
     if pin in record.output_pins:
         return True
-    return pin in record.input_pins and not is_relationship_pin(pin)
+    return pin in record.input_pins and pin not in record.relationship_input_pins
 
 
 def _input_capable(pin, record):
     """Whether *pin* can sink a link on this node record (dual of above)."""
     if pin in record.input_pins:
         return True
-    return pin in record.output_pins and not is_relationship_pin(pin)
+    return pin in record.output_pins and pin not in record.relationship_output_pins
 
 
 def _is_sources_flip(link_id):
@@ -192,11 +190,9 @@ def _is_sources_flip(link_id):
     ``pinUtils.make_link_for_relationship`` keeps the authored direction when
     a relationship input pin targets another relationship input pin instead
     of treating the current prim as the output side; such an edge sources
-    from an input pin by design.
+    from an input pin by design. The record's ``LinkId`` carries the fact.
     """
-    return is_relationship_input_pin(
-        str(getattr(link_id, "owner_property", ""))
-    ) and is_relationship_input_pin(str(getattr(link_id, "source_pin", "")))
+    return bool(getattr(link_id, "sources_flip", False))
 
 
 def _populate_node(copy, record):
@@ -221,12 +217,8 @@ def _populate_node(copy, record):
         copy.displayColorR = float(color[0])
         copy.displayColorG = float(color[1])
         copy.displayColorB = float(color[2])
-    copy.relationshipInputPins = [
-        pin for pin in record.input_pins if is_relationship_pin(pin)
-    ]
-    copy.relationshipOutputPins = [
-        pin for pin in record.output_pins if is_relationship_pin(pin)
-    ]
+    copy.relationshipInputPins = list(record.relationship_input_pins)
+    copy.relationshipOutputPins = list(record.relationship_output_pins)
     for pin, pin_type in record.input_pin_types:
         copy.inputPinTypes[pin] = pin_type
     for pin, pin_type in record.output_pin_types:
@@ -318,19 +310,15 @@ def _validate_records(frame):
                 )
 
 
-def _try_import_primitive(name):
-    """The ``draw`` of ``graphview.<name>``, or None when it has not landed.
-
-    Only the module's own absence is tolerated: anything else -- a broken
-    module, a missing ``draw`` -- propagates loudly.
-    """
-    try:
-        module = importlib.import_module("." + name, __package__)
-    except ModuleNotFoundError as error:
-        if error.name == __package__ + "." + name:
-            return None
-        raise
-    return module.draw
+# The primitive passes ``Renderer.draw`` runs, in order, by name. Each
+# ``draw`` is read from its module at call time, so a patched one is seen.
+_PRIMITIVES = (
+    ("render_links", render_links),
+    ("render_nodes", render_nodes),
+    ("render_text", render_text),
+    ("render_overlays", render_overlays),
+    ("render_hotbox", render_hotbox),
+)
 
 
 class Renderer:
@@ -347,13 +335,7 @@ class Renderer:
     revision changed them.
     """
 
-    _PRIMITIVE_MODULES = (
-        "render_links",
-        "render_nodes",
-        "render_text",
-        "render_overlays",
-        "render_hotbox",
-    )
+    _PRIMITIVE_MODULES = tuple(name for name, _module in _PRIMITIVES)
 
     def __init__(self, resources=None):
         self._resources = resources
@@ -536,11 +518,8 @@ class Renderer:
         self._apply_transform_inputs(frame)
         transforms = transforms_for_viewport(frame.viewport)
         drawn = []
-        for name in self._PRIMITIVE_MODULES:
-            painter = _try_import_primitive(name)
-            if painter is None:
-                continue
-            painter(frame, self._resources, mirror, transforms)
+        for name, module in _PRIMITIVES:
+            module.draw(frame, self._resources, mirror, transforms)
             drawn.append(name)
         self._primitives_drawn = tuple(drawn)
         return mirror
@@ -695,8 +674,6 @@ def _paintGLInner(view):
         GL.glClearColor(0.25, 0.25, 0.25, 1.0)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
         GL.glDepthFunc(GL.GL_LEQUAL)
-
-    from . import render_hotbox, render_links, render_overlays
 
     resources = view._render_resources
     # The view model builds the frame; the animator and pan already
@@ -885,22 +862,3 @@ def _invalidateGraphGeometry(view):
     view._nodeRenderManager.resetNodeQuadCaches()
     view._nodeTransformFrame.reset()
     view.textChanged = True
-
-
-class _ProfileSection:
-    """Context manager that records elapsed time into a RenderProfiler."""
-
-    __slots__ = ("_profiler", "_name", "_t0")
-
-    def __init__(self, profiler, name):
-        self._profiler = profiler
-        self._name = name
-
-    def __enter__(self):
-        self._t0 = time.perf_counter()
-        return self
-
-    def __exit__(self, *_exc):
-        elapsed_ms = (time.perf_counter() - self._t0) * 1000.0
-        self._profiler.recordTime(self._name, elapsed_ms)
-        return False

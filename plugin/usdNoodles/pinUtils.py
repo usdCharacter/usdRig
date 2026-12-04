@@ -14,7 +14,6 @@ Centralizes the logic for determining whether a USD attribute should appear as
 an input pin, output pin, or both (dual pin for non-namespaced attributes).
 """
 
-import math
 from typing import Any, cast
 
 from .pinNames import (
@@ -31,7 +30,6 @@ from ._schema_pin_names import get_display_pin_name_for_property_name
 # The pin-name rules live in pinNames; they stay importable from here.
 __all__ = [
     "RELATIONSHIP_LINK_BASE_COLOR",
-    "arrowhead_points",
     "classify_attribute",
     "classify_relationship",
     "collect_links_for_prim",
@@ -461,38 +459,6 @@ def inset_triangle_points(
     return cast(
         tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
         tuple(inset_points),
-    )
-
-
-def arrowhead_points(
-    tip_x: float,
-    tip_y: float,
-    prev_x: float,
-    prev_y: float,
-    *,
-    length: float,
-    width: float,
-) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float]]:
-    """Return a filled arrowhead triangle pointing from ``prev`` to ``tip``."""
-    dir_x = tip_x - prev_x
-    dir_y = tip_y - prev_y
-    magnitude = math.hypot(dir_x, dir_y)
-    if magnitude <= 1e-6:
-        unit_x, unit_y = 1.0, 0.0
-    else:
-        unit_x = dir_x / magnitude
-        unit_y = dir_y / magnitude
-
-    perp_x = -unit_y
-    perp_y = unit_x
-    base_center_x = tip_x - unit_x * length
-    base_center_y = tip_y - unit_y * length
-    half_width = width * 0.5
-
-    return (
-        (tip_x, tip_y),
-        (base_center_x + perp_x * half_width, base_center_y + perp_y * half_width),
-        (base_center_x - perp_x * half_width, base_center_y - perp_y * half_width),
     )
 
 

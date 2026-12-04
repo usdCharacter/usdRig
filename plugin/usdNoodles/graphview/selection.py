@@ -19,7 +19,7 @@ from ..pinUtils import direction_hint_candidate_names, split_direction_hint
 from ..schemaGraphHints import group_members, is_graph_group
 from UsdNoodles.model import intents as _intents
 from UsdNoodles.model import LinkKey
-from .legacy import legacy_symbol
+from UsdNoodles.viewmodel import ProfileSection
 
 
 class PrimTreeAdapter:
@@ -221,7 +221,7 @@ def set_link_selection_mode(session, mode):
 
 
 def _updateLinkSelectionFromNodes(session):
-    with legacy_symbol("_ProfileSection")(session._profiler, "Update Link Selection"):
+    with ProfileSection(session._profiler, "Update Link Selection"):
         for link in session.links:
             link.highlighted = False
         # Highlight flags changed on the link snapshot; re-mirror to C++.
@@ -528,7 +528,7 @@ def _onPrimSelectionChanged(session):
 
 
 def _syncSelectionToPrimtree(session):
-    with legacy_symbol("_ProfileSection")(session._profiler, "Sync Selection to Primtree"):
+    with ProfileSection(session._profiler, "Sync Selection to Primtree"):
         def paths():
             stage = session._usdviewApi.stage
             valid = {path for path in session._selectedNodes

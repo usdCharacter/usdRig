@@ -711,6 +711,7 @@ class TestHoverLeavesModelUntouched(unittest.TestCase):
         view._cachedPortHitRadiusMultiplier = 2.0
         view._nodeRenderManager = SimpleNamespace(portAtPoint=MagicMock(return_value=None))
         view.nodeGraph = object()
+        view.liveGraph = object()
         view._hoveredPort = None
         view._draggingLink = False
         view._dragLinkTempLink = None

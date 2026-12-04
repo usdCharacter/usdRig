@@ -75,7 +75,7 @@ CANVAS_PORT = (
     "_hasCurrentRenderContext", "_invalidateGraphGeometry",
     "_resetRenderCachesAfterBulkMove", "_seedNodeZOrders",
     "_deferRenderCacheClear", "_renderCacheClearPending",
-    "_valueGlyph", "_valueTextBand",
+    "_valueGlyph", "_valueTextBand", "liveGraph",
     # Text-input, token-popup, tooltip and value-cursor widget state.
     "_renameInput", "_valueEditInput", "_tokenPopup", "_tokenPopupList",
     "_tooltipTimer", "_tooltipScreenPos", "_valueCursorSet", "_valueFlash",
@@ -167,7 +167,7 @@ SESSION_STATE = (
     "_graphModelState", "_backReferenceLinkDataCache",
     "_marqueeBaseSelectedNodes", "_marqueeBaseSelectedLinks",
     "_marqueePrevSelectedNodes", "_marqueePrevSelectedLinks",
-    "_noticeHandler", "_historyReplayGuard", "liveGraph",
+    "_noticeHandler", "_historyReplayGuard",
 )
 
 

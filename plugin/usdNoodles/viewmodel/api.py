@@ -24,7 +24,8 @@ The frame: ``FrameBuilder`` pins one immutable ``Frame`` per paint from
 the records below; ``Frame.hit`` returns a ``Hit``; ``find_node`` and
 ``find_link`` look records up by identity, and ``build_link_record``
 detaches one live link (the canvas uses it for the link being dragged). Gesture machines and state
-bags stay internal.
+bags stay internal. ``ProfileSection`` times a named section into a profiler
+(the canvas' render profiler) for the paint passes and the graph handlers.
 """
 
 from .internal.editor import GraphEditorViewModel
@@ -60,6 +61,7 @@ from .internal.frame.records import (
 )
 from .internal.input import Button, EventKind, InputEvent, Keymap, Modifier
 from .internal.metrics import Region, TextMetrics
+from .internal.profiling import ProfileSection
 
 __all__ = [
     "AnimationOutputs",
@@ -87,6 +89,7 @@ __all__ = [
     "PanAnim",
     "PopupRecord",
     "PortRecord",
+    "ProfileSection",
     "Region",
     "TemporaryLinkRecord",
     "TextMetrics",

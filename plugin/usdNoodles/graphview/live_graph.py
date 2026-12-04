@@ -24,8 +24,8 @@ of failing.
 from pxr import Gf
 
 try:
-    from UsdNoodles.native.core import GraphModel
-except ImportError:  # the native core is not built; nothing draws then
+    from UsdNoodles.render import GraphModel
+except ImportError:  # the native renderer is not built; nothing draws then
     GraphModel = None
 
 

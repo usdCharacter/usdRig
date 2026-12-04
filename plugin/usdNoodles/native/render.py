@@ -15,6 +15,10 @@ the only module that imports the extension.
 
 # Imported for its side effect: _noodlesCore registers the core types.
 from . import core
+# The graph types the render bindings read and the renderer's mirror is
+# made of. The view builds that mirror and may import only this facade of
+# native, so these three core types are part of the render surface too.
+from .core import GraphModel, LinkData, NodeData
 from ._noodlesRender import (
     DefaultNodeRenderer,
     DummyContext,
@@ -46,9 +50,12 @@ __all__ = [
     "FontAtlas",
     "GLSLProgram",
     "GraffiNodeRenderer",
+    "GraphModel",
     "GraphNodeRenderer",
     "IconRenderManager",
+    "LinkData",
     "LinkRenderManager",
+    "NodeData",
     "NodeRenderManager",
     "NodeTransformFrame",
     "NodeVertex",

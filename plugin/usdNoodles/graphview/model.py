@@ -25,6 +25,7 @@ from pxr import Gf
 
 from UsdNoodles.core import LinkData
 from UsdNoodles.model import GraphModelState
+from UsdNoodles.viewmodel import ProfileSection
 
 from .. import noodlesValues
 from .._schema_pin_names import (
@@ -341,7 +342,7 @@ def rebuild_links(session):
     session._portHighlightsDirty = True
 
     # Rebuild spatial index with updated nodes and links
-    with legacy_symbol("_ProfileSection")(session._profiler, "Rebuild Spatial Index"):
+    with ProfileSection(session._profiler, "Rebuild Spatial Index"):
         session._spatialIndex.clear()
         for nodeId, node in session.nodes.items():
             bounds = Gf.Range2d(

@@ -12,12 +12,50 @@ The view-based adapters (``paintLinks``, ``_renderRelationshipArrowheads``,
 ``_renderDanglingIndicators``, ``_renderTemporaryLink`` and
 ``_relationshipArrowheadPoints``) retired in plan stage 6; the paint
 callback has drawn links from the frame since stage 5.
+``arrowhead_points`` moved here from ``pinUtils``: it is the pass's own
+geometry, not a pin rule.
 """
 
+import math
+from dataclasses import replace
+
+from UsdNoodles.render import LinkData
+
 from ..linkRenderer import sampleLinkCurve
-from ..pinUtils import arrowhead_points
 from .live_graph import populate_link
 from .render_text import _Projection
+
+
+def arrowhead_points(
+    tip_x: float,
+    tip_y: float,
+    prev_x: float,
+    prev_y: float,
+    *,
+    length: float,
+    width: float,
+) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float]]:
+    """Return a filled arrowhead triangle pointing from ``prev`` to ``tip``."""
+    dir_x = tip_x - prev_x
+    dir_y = tip_y - prev_y
+    magnitude = math.hypot(dir_x, dir_y)
+    if magnitude <= 1e-6:
+        unit_x, unit_y = 1.0, 0.0
+    else:
+        unit_x = dir_x / magnitude
+        unit_y = dir_y / magnitude
+
+    perp_x = -unit_y
+    perp_y = unit_x
+    base_center_x = tip_x - unit_x * length
+    base_center_y = tip_y - unit_y * length
+    half_width = width * 0.5
+
+    return (
+        (tip_x, tip_y),
+        (base_center_x + perp_x * half_width, base_center_y + perp_y * half_width),
+        (base_center_x - perp_x * half_width, base_center_y - perp_y * half_width),
+    )
 
 
 def _arrow_points(start, end, vertical, length, width):
@@ -81,9 +119,6 @@ def draw(frame, resources, mirror, transforms):
     length = max(12.0 / max(viewport.zoom, 1e-6), 4.0)
     width = max(10.0 / max(viewport.zoom, 1e-6), 3.0)
     if renderer is not None:
-        from dataclasses import replace
-        from UsdNoodles.core import LinkData
-
         wire = link
         if temp.snapped:
             inset = (end[0], end[1] - length)

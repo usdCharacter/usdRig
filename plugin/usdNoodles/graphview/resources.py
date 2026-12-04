@@ -445,7 +445,7 @@ class RenderResources:
         if self._pump_queued:
             return
         try:
-            from pxr.Usdviewq.qt import QtCore
+            from PySide6 import QtCore
         except ImportError:
             return
 
