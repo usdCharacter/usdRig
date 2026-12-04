@@ -15,16 +15,19 @@ built for usdview.
 
 ## Starting
 
-Open the panel and press **Create Animation Layers**. The stage gets one
-layer, **Base**, which is active. From then on, a key set with the
-[viewport gizmos](../specs/viewport-gizmos.md) or the Avar Editor lands on a
-layer instead of the edit target. Without a stack, keying works as it always
-has.
+Open the panel and press **Create Animation Layers**. The rig the selection
+belongs to gets one layer, **Base**, which is active. From then on, a key
+set with the [viewport gizmos](../specs/viewport-gizmos.md) or the Avar
+Editor lands on a layer instead of on the avar. Without a stack, keying
+works as it always has.
 
-A channel the shot already animates is copied into the bottom layer the
-first time you key it, so one new key never flattens the rest of its curve.
-**Adopt Selected Animation** does the same for every animated channel on the
-selected controls, up front.
+The shot's own animation on an avar stays where it is and is what the
+layers blend over. A replace layer's first key on an avar takes in what
+the avar shows at every frame it is keyed below the layer, so one new key
+never flattens the rest of its curve.
+
+Each rig has its own stack. The panel shows the stack of the rig the
+selection belongs to.
 
 ## The layer list
 
@@ -37,12 +40,16 @@ active.
 | Mute | Switch the layer off, as if it were not there. |
 | Solo | Hear only the soloed layers. Several can be soloed; mute wins over solo. |
 | Lock | Refuse keys on this layer. |
-| Blend | **Replace** fades from what is below to this layer's value. **Combine** adds a translation, multiplies a scale and composes a rotation. |
+| Blend | **Replace** fades from what is below to this layer's value. **Combine** multiplies a scale and adds every other avar, rotation angles included. |
 | Influence | How much of the layer goes into the mix, from 0 to 1. |
 
-Muting a layer is not the same as setting its influence to 0. Muted, a
-channel only that layer animates goes back to the shot's own value. At
-influence 0 the layer still animates it, toward the channel's rest value.
+Influence can be keyed. With the influence animated, the spin box shows
+◆ and editing it keys the influence at the current frame. **Key Influence**
+keys the current value at the current frame, and **Clear Influence Keys**
+goes back to one value, the one at the current frame.
+
+At influence 0, or muted, a layer has no effect. Muting also stops keys
+from landing on it.
 
 **Add** puts a new combine layer above the active one, **Duplicate** copies
 the active layer above itself, **Up** and **Down** reorder, and **Delete**
@@ -70,36 +77,42 @@ animates the same channel, since nothing on a lower layer could show through.
 
 ## How it is stored
 
-USD does not blend layers: the strongest one with an opinion wins. So the
-mix is computed by the panel and written back as plain USD:
+The layers live on the rig, and RigExec blends them live:
 
-- Each animation layer is its own USD layer, outside the stage's layer
-  stack.
-- A **mix** layer is the strongest sublayer of the session layer. It holds
-  the stack's settings in its `customLayerData` (`usdRigAnimLayers`) and the
-  mixed value of every animated channel as time samples, one per frame of
-  the stage's range plus every key time.
+- The stack is a `Scope` named `AnimLayers` under the rig root. Its
+  children are `RigExecAnimLayer` prims, top layer first. A layer's blend,
+  colour, influence, mute, solo and lock are attributes on that prim
+  (`rigExec:blend`, `rigExec:color`, `rigExec:influence`, `rigExec:mute`,
+  `rigExec:solo`, `rigExec:lock`). The influence can be animated like any
+  other attribute.
+- Under each layer, every avar the layer animates has a
+  `RigExecFloatMathMover` whose `inputs:value` holds the layer's curve for
+  that avar. Its operation is `blend` on a replace layer, and `add` (or
+  `multiply` on a scale) on a combine layer. Its `inputs:defaultWeight` is
+  connected to the layer's influence, and its `inputs:enabled` is off while
+  the layer is muted or silenced by a solo.
+- Movers run bottom layer first, so the evaluator computes the same blend
+  the panel describes, every frame, with no baked result to go stale.
 
-RigExec and every other reader see ordinary time samples on the channels
-the rig already reads. Nothing in RigExec, its schemas or the `.rigexec`
-format changes.
+Which layer is active, and the **Key the layer already animating a
+channel** setting, are kept in the scope's `customData`
+(`usdRigAnimLayers`).
 
-The session layer itself is stronger than the mix, so a value authored
-straight into the session on a channel the stack animates hides the mix.
-Keying that channel through the stack copies the session's keys into the
-bottom layer and removes them from the session.
+Nothing in the `.rigexec` format changes: the layers are ordinary movers,
+so a compiled rig plays them back like any other.
 
-**Export...** writes each layer and the mix to `.usda` files beside each
-other. Sublayer the mix file into a shot to bring the stack back.
+**Export...** writes the stack, as authored in the edit target, to one
+`.usda` file. Sublayer it into a shot to bring the layers back.
 
 ## Not yet
 
-- Influence is one number per layer, not animated.
-- The graph editor shows the mixed curve, not a layer's. Editing a curve
-  there writes to the edit target, which hides the mix on that channel.
+- The graph editor shows the blended curve, not a layer's own.
+- Rotation avars combine by adding angles, one avar at a time.
 - Non-keyframe layers (simulation, caches, constraints) and strips are not
   part of the stack.
 
 The model is `plugin/rigExecUsdview/animLayerModel.py`, with the blend rules
 in `animLayerMath.py`; both run headless in
 `tests/python/test_anim_layer_model.py` and `test_anim_layer_math.py`.
+`tests/python/test_anim_layer_engine.py` and `testRigExecAnimLayers` check
+that RigExec blends the same way.
