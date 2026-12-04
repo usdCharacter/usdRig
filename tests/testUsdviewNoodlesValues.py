@@ -347,7 +347,7 @@ def testUsdviewInputFunction(appController):
     _Check(undo.canUndo(), "the drag pushed no undo entry")
     _Check(undo.undoDescription().startswith("Set "),
            "undo says %r" % undo.undoDescription())
-    undo.undo(view)
+    undo.undo(view.session)
     _pump(app, 10)
     got = valuesPrim.GetAttribute("plain").Get()
     _Check(abs(got - 2.5) < 1e-4,
@@ -357,9 +357,9 @@ def testUsdviewInputFunction(appController):
            "the drag pushed more than one undo entry (%r still there)"
            % undo.undoDescription())
 
-    undo.redo(view)
+    undo.redo(view.session)
     _Check(abs(plainAttr.Get() - 3.5) < 1e-4, "redo did not restore the committed drag")
-    undo.undo(view)
+    undo.undo(view.session)
 
     # --- A drag ending under an outer suppression -----------------------
     undo.clear()
@@ -381,7 +381,7 @@ def testUsdviewInputFunction(appController):
            "last release did not reconcile the pending count edit")
     _Check(undo.canUndo() and abs(plainAttr.Get() - 3.5) < 1e-4,
            "nested release did not commit the preview")
-    undo.undo(view)
+    undo.undo(view.session)
     _Check(not undo.canUndo() and abs(plainAttr.Get() - 2.5) < 1e-4,
            "nested release did not create exactly one undo")
 
