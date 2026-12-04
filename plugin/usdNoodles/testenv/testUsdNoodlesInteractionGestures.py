@@ -101,6 +101,9 @@ class _Node:
         self._dragging = True
         self._dragPosition = self.position
 
+    def setDisplayPosition(self, value):
+        self._position = value
+
     def endDrag(self):
         self.end_calls += 1
         if self._dragging and self._dragPosition is not None:
@@ -143,7 +146,10 @@ def _make_move(x, y, buttons=None):
 
 def _make_node_drag_view(node, registry):
     """View shaped for a full press-move-release node drag on one node."""
+    stage = Usd.Stage.CreateInMemory()
+    stage.DefinePrim(node.id)
     view = SimpleNamespace(
+        nodeGraph=SimpleNamespace(getStage=lambda: stage),
         setFocus=MagicMock(),
         _renamingNodeId="",
         _tokenPopup=None,
