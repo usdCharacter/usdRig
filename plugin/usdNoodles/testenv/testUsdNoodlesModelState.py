@@ -33,7 +33,7 @@ import dataclasses
 import threading
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 try:
     from pxr import Gf, Sdf, Usd, UsdGeom
@@ -44,7 +44,6 @@ except ImportError as error:  # pragma: no cover - OpenUSD not installed
     _has_usd = False
 
 if _has_usd:
-    from UsdNoodles.graphview import legacy as legacy_module
     from UsdNoodles import model
     from UsdNoodles.graphview import model as graphview_model
     from UsdNoodles.graphview import stage_adapter, stage_sync
@@ -61,7 +60,7 @@ except ImportError as error:  # pragma: no cover - native module not built
     _has_native = False
 
 try:
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
 
     _has_graph_view = True
 except ImportError as error:  # pragma: no cover - Qt bridge not installed
@@ -833,22 +832,6 @@ class MovedBindingsTest(unittest.TestCase):
                 owned = getattr(graphview_model, function)
                 self.assertIs(bound, owned)
 
-    def test_legacy_symbol_reads_current_binding(self):
-        real = legacy_module.legacy_symbol("collect_links_for_prim")
-        self.assertTrue(callable(real))
-        sentinel = MagicMock()
-        with patch(
-            "UsdNoodles.graphView.collect_links_for_prim", sentinel
-        ):
-            self.assertIs(
-                legacy_module.legacy_symbol("collect_links_for_prim"),
-                sentinel,
-            )
-        self.assertIs(
-            legacy_module.legacy_symbol("collect_links_for_prim"), real
-        )
-        with self.assertRaises(AttributeError):
-            legacy_module.legacy_symbol("no_such_symbol_xyz")
 
 
 if __name__ == "__main__":

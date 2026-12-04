@@ -95,7 +95,7 @@ class NoodlesTestHarness:
             self._owns_app = True
 
         # Import GraphView after QApplication exists
-        from UsdNoodles.graphView import GraphView
+        from UsdNoodles.graphview.view import GraphView
 
         try:
             self.graph_view = GraphView(parent=None)

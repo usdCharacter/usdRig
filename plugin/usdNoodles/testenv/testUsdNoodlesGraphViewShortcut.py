@@ -21,7 +21,7 @@ from unittest.mock import MagicMock
 
 from pxr.Usdviewq.qt import QtCore
 from _fakePorts import injected_settings
-from UsdNoodles.graphView import GraphView
+from UsdNoodles.graphview.view import GraphView
 
 _KEY_TAB = QtCore.Qt.Key_Tab
 _KEY_A = QtCore.Qt.Key_A

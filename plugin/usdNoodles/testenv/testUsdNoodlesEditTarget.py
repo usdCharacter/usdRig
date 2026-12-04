@@ -28,7 +28,7 @@ from types import SimpleNamespace
 
 try:
     from pxr import Sdf, Usd
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
     from UsdNoodles.nodeGraph import (
         NodeGraph,
         subscribe_edit_target_warning,

@@ -14,17 +14,16 @@ with ``LinkKey``; import them from ``UsdNoodles.model``. What remains is
 the view-side glue that attaches a ``GraphModelState`` to a view
 (``state_for_view``) and the graph/topology and geometry subset of
 ``GraphView``, moved verbatim as module-level functions whose first
-parameter is ``view``. Names the suite patches on the legacy module
-resolve at call time through ``legacy_symbol``; everything else is
-imported directly.
+parameter is ``view``; every name they use is imported directly.
 """
 
 from contextlib import nullcontext
 
 from pxr import Gf
 
-from UsdNoodles.core import LinkData
+from UsdNoodles.core import LinkData, positionWriteGeneration
 from UsdNoodles.model import GraphModelState
+from UsdNoodles.render import NodeVertex
 from UsdNoodles.viewmodel import ProfileSection
 
 from .. import noodlesValues
@@ -35,6 +34,7 @@ from .._schema_pin_names import (
 from ..linkRenderer import computeLinkCurveBounds
 from ..nodeLayout import place_node
 from ..pinUtils import (
+    collect_links_for_prim,
     get_relationship_link_metadata,
     is_multi_target_relationship_input_pin,
     is_relationship_input_pin,
@@ -42,7 +42,6 @@ from ..pinUtils import (
     split_direction_hint,
 )
 from UsdNoodles.graphview import selection as _selection
-from .legacy import legacy_symbol
 
 
 _resolves_graph_pair = GraphModelState.can_wrap
@@ -160,8 +159,7 @@ def construct_node_for_insert(session, prim, stage):
 
 # ---------------------------------------------------------------------------
 # The graph/topology subset of GraphView, moved verbatim: module-level
-# functions whose first parameter is the duck-typed view. Names the suite
-# patches on the legacy module resolve through legacy_symbol at call time.
+# functions whose first parameter is the duck-typed view.
 # ---------------------------------------------------------------------------
 
 
@@ -198,7 +196,7 @@ def add_back_reference_dangling_links(session):
         cache = {}
         for prim in stage.Traverse():
             try:
-                link_dicts = legacy_symbol("collect_links_for_prim")(prim)
+                link_dicts = collect_links_for_prim(prim)
             except (RuntimeError, TypeError, AttributeError):
                 continue
             if not link_dicts:
@@ -782,7 +780,7 @@ def reconcile_moved_nodes(session):
     """
     if session.draggingNodes:
         return
-    gen = legacy_symbol("positionWriteGeneration")()
+    gen = positionWriteGeneration()
     if gen == session._reconcilePositionGen:
         return
     session._reconcilePositionGen = gen
@@ -1227,7 +1225,7 @@ def add_nodes_from_dangling_link(session, seed_link):
 def populate_node_links_from_prim(session, node, prim):
     node.inputLinks = []
     node.outputLinks = []
-    for link_data in legacy_symbol("collect_links_for_prim")(prim):
+    for link_data in collect_links_for_prim(prim):
         link = session._makeLinkFromUsdData(link_data)
         if link.is_input_link:
             node.inputLinks.append(link)
@@ -1609,7 +1607,7 @@ def append_triangle_vertices(session, vertices, points, depth, color):
     a = int(color[3] * 255)
     for point_x, point_y in points:
         vertices.append(
-            legacy_symbol("NodeVertex")(
+            NodeVertex(
                 float(point_x),
                 float(point_y),
                 depth,

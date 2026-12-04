@@ -7,7 +7,7 @@
 
 """Fake model ports for the suite.
 
-Tests inject these instead of patching ``UsdNoodles.graphView.NoodlesConfig``
+Tests inject these instead of patching ``NoodlesConfig`` on a module
 or shimming ``UsdNoodles.noodlesConfig`` in ``sys.modules``: NoodlesConfig
 delegates to whatever SettingsPort is injected, and imports no Qt.
 """

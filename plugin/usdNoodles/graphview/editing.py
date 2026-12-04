@@ -16,7 +16,6 @@ per-stage history. Nothing here authors USD.
 """
 
 import os
-import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
@@ -24,9 +23,10 @@ from functools import partial
 from pxr import Gf, Sdf, Tf, Usd
 
 from .. import noodlesValues
+from ..nodeGraph import warn_if_non_persistent_edit_target
+from ..nodeLayout import layout_graph
 from ..undoHistory import history_for_stage
 from . import selection as _selection
-from .legacy import legacy_symbol
 from UsdNoodles.model import Editor, LinkKey, intents
 from . import model as _model
 from .stage_adapter import savedRenamePlacement
@@ -74,11 +74,10 @@ class _Replay:
 def _record(history, session, description, replay, adapt=None):
     # No callbacks invoke this view: history supplies the replaying view.
     do, undo = _Replay(replay, True, adapt), _Replay(replay, False, adapt)
-    if 'UsdNoodles.graphView' in sys.modules:
-        push = legacy_symbol('_push_undo_command')
-        if push is not _push_undo_command:
-            push(description, do, undo, view=session)
-            return
+    if _push_undo_command is not _REAL_PUSH_UNDO_COMMAND:
+        # A test replaced this module's _push_undo_command: route through it.
+        _push_undo_command(description, do, undo, view=session)
+        return
     history.push(description, do, undo, view=session)
 
 
@@ -475,15 +474,15 @@ class _RenameVisual:
 
 
 def _warn_edit_target(stage):
-    legacy_symbol('warn_if_non_persistent_edit_target')(stage)
+    warn_if_non_persistent_edit_target(stage)
 
 
 def view_editor(session, *, stage=None, model=None, history=None, registry=None,
                 edit_target=None, author=None):
     """Compose the model's ``Editor`` for *view* (a callable returning it).
 
-    History pushes go through ``_record`` (so the legacy
-    ``graphView._push_undo_command`` hook still sees them) and replays are
+    History pushes go through ``_record`` (so a test that patches this
+    module's ``_push_undo_command`` still sees them) and replays are
     handed a ``ViewEditObserver`` of the view that undoes or redoes. Without
     a shared *registry*, ``DeleteSelection`` is registered here too.
     """
@@ -600,7 +599,7 @@ def auto_layout_nodes(session):
                 end_y - float(target_node.position[1]),
             )
         )
-    positions = legacy_symbol("layout_graph")(sizes, edges)
+    positions = layout_graph(sizes, edges)
     if not positions:
         return
 
@@ -872,7 +871,7 @@ def deleteSelectedNodes(session):
         Tf.Warn("Cannot delete nodes: no stage available")
         return
 
-    legacy_symbol("warn_if_non_persistent_edit_target")(stage)
+    warn_if_non_persistent_edit_target(stage)
     deletedCount, _ = _delete_selection(session, links_only_when_incident=True)
     if deletedCount > 0:
         session._showPopupMessage(f"Deleted {deletedCount} node(s)")
@@ -1067,6 +1066,9 @@ def _push_undo_command(description, do_func, undo_func, *, view):
         HistoryBridge(view.nodeGraph.getStage()).push(description, do_func, undo_func, view=view)
 
 
+_REAL_PUSH_UNDO_COMMAND = _push_undo_command
+
+
 def _finishConnectionReplacement(
     session,
     oldLink,
@@ -1245,8 +1247,12 @@ def _writeValueComponents(session, state, components, warn=True):
     return ok, reason, preview
 
 
-def _updateMung(session, event):
-    """Drag a number left/right. Live preview, nothing on the undo stack."""
+def _updateMung(session, event, shift=False, ctrl=False):
+    """Drag a number left/right. Live preview, nothing on the undo stack.
+
+    *shift* and *ctrl* are the held modifiers; the canvas decodes them from
+    the Qt event so this module stays free of Qt.
+    """
     state = session._mungState
     if state is None or not state["mungable"]:
         return
@@ -1257,12 +1263,7 @@ def _updateMung(session, event):
         if not session._mungActive:
             session._mungSuppression = session._stageSync.acquireSuppression(reconcile=True)
             session._mungActive = True
-        QtCore = legacy_symbol("QtCore")
-        mods = event.modifiers()
-        mult = noodlesValues.mung_multiplier(
-            bool(mods & QtCore.Qt.ShiftModifier),
-            bool(mods & QtCore.Qt.ControlModifier),
-        )
+        mult = noodlesValues.mung_multiplier(bool(shift), bool(ctrl))
         value = state["base"] + dx * state["step"] * mult
         components = noodlesValues.apply_delta(
             state["original"], state["comp"], value, state["typeName"]

@@ -49,7 +49,7 @@ try:
         Renderer,
         transforms_for_viewport,
     )
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
 
     _has_native = True
 except ImportError as error:  # pragma: no cover - needs staged natives

@@ -26,10 +26,8 @@ they call that module's picking queries and gesture cores through
 ``_gestures`` at call time.
 
 Moved verbatim from ``GraphView`` as module-level functions whose first
-parameter is ``view``. Names the suite patches on the legacy module
-(``QtWidgets`` here, plus ``NoodlesConfig`` in the shortcut helpers)
-resolve at call time through ``legacy_symbol``; everything else is
-imported directly. ``super()`` chains spell the Qt base explicitly as
+parameter is ``view``; every name they use is imported directly, so a
+test patches ``QtWidgets`` or ``NoodlesConfig`` on this module. ``super()`` chains spell the Qt base explicitly as
 ``QGLWidget.<method>(view, event)`` (the next implementation after the
 base in the view's MRO, exactly what the original ``super()`` reached).
 """
@@ -37,11 +35,12 @@ base in the view's MRO, exactly what the original ``super()`` reached).
 from threading import get_ident
 
 from pxr import Gf, Tf
-from pxr.Usdviewq.qt import QGLFormat, QGLWidget, QtCore, QtGui
+from pxr.Usdviewq.qt import QGLFormat, QGLWidget, QtCore, QtGui, QtWidgets
 
 from UsdNoodles.core import LinkSelectionMode
 
 from .. import noodlesValues
+from ..noodlesConfig import NoodlesConfig
 from ..noodlesPreferences import NoodlesPreferences
 from ..utils import M, MenuBuilder
 from ..widgets.selectableList import SelectableListItem
@@ -49,7 +48,6 @@ from UsdNoodles.model import intents as _intents
 from . import editing as _editing
 from . import interaction as _gestures
 from . import stage_adapter
-from .legacy import legacy_symbol
 
 
 def _updateNodeCreationHotbox(view):
@@ -158,7 +156,7 @@ def closeEvent(view, event):
 
 
 def enterEvent(view, event):
-    app = legacy_symbol("QtWidgets").QApplication.instance()
+    app = QtWidgets.QApplication.instance()
     if app:
         view._previousActiveWindow = app.activeWindow()
 
@@ -185,7 +183,7 @@ def leaveEvent(view, event):
     # A drag whose button release happened outside the widget would
     # otherwise leave _mungState live and the notice handler disabled.
     if view._mungState is not None and not (
-        legacy_symbol("QtWidgets").QApplication.mouseButtons() & QtCore.Qt.LeftButton
+        QtWidgets.QApplication.mouseButtons() & QtCore.Qt.LeftButton
     ):
         view._cancelMung()
 
@@ -206,7 +204,7 @@ def _resolveShortcutConflicts(view, shortcuts):
     sequence, reset every earlier configKey to its schema default so the
     latest definition takes effect.
     """
-    settings = legacy_symbol("NoodlesConfig").settings()
+    settings = NoodlesConfig.settings()
     if settings is None:
         return
 
@@ -215,7 +213,7 @@ def _resolveShortcutConflicts(view, shortcuts):
     # (e.g. "ctrl+s" vs "Ctrl+S").
     loaded = []
     for _name, configKey, _checkable, _checkedGetter, _handler in shortcuts:
-        shortcutStr = legacy_symbol("NoodlesConfig").get(configKey, "")
+        shortcutStr = NoodlesConfig.get(configKey, "")
         normalized = (
             QtGui.QKeySequence(shortcutStr).toString() if shortcutStr else ""
         )
@@ -246,7 +244,7 @@ def _resolveShortcutConflicts(view, shortcuts):
                 f"Resetting shortcut {configKey!r} from {normalized!r} to "
                 f"default {defaultStr!r} (conflicts with {seen[normalized]!r})"
             )
-            legacy_symbol("NoodlesConfig").set(configKey, defaultStr)
+            NoodlesConfig.set(configKey, defaultStr)
         else:
             seen[normalized] = configKey
 
@@ -336,7 +334,7 @@ def _setupShortcuts(view):
 
     for name, configKey, checkable, checkedGetter, handler in shortcuts:
         # Get shortcut from config (with default fallback already in schema)
-        shortcutStr = legacy_symbol("NoodlesConfig").get(configKey, "")
+        shortcutStr = NoodlesConfig.get(configKey, "")
 
         action = QtGui.QAction(name, view)
 
@@ -370,7 +368,7 @@ def updateShortcuts(view):
         return
 
     for configKey, action in view._shortcutActions.items():
-        shortcutStr = legacy_symbol("NoodlesConfig").get(configKey, "")
+        shortcutStr = NoodlesConfig.get(configKey, "")
         if shortcutStr:
             action.setShortcut(QtGui.QKeySequence(shortcutStr))
         else:
@@ -918,7 +916,7 @@ def event(view, event):
 
 def _showPinSelectionMenu(view, targetNodeId, pins, targetIsOutput):
     """Show a context menu to select which pin to connect to on a collapsed node."""
-    menu = legacy_symbol("QtWidgets").QMenu(view)
+    menu = QtWidgets.QMenu(view)
     menu.setTitle("Select Pin")
     for pin in pins:
         action = menu.addAction(pin)
@@ -1099,7 +1097,7 @@ def _showPropertyTooltip(view):
         doc = node.get_pin_documentation(pinName)
     if not doc:
         return
-    legacy_symbol("QtWidgets").QToolTip.showText(view._tooltipScreenPos, doc, view)
+    QtWidgets.QToolTip.showText(view._tooltipScreenPos, doc, view)
 
 
 def _updatePropertyTooltip(view, screenPos):
@@ -1107,7 +1105,7 @@ def _updatePropertyTooltip(view, screenPos):
     prop = view._getPropertyAtPoint(screenPos)
     if prop != view._tooltipProperty:
         view._tooltipTimer.stop()
-        legacy_symbol("QtWidgets").QToolTip.hideText()
+        QtWidgets.QToolTip.hideText()
         view._tooltipProperty = prop
         if prop is not None:
             view._tooltipTimer.start()
@@ -1120,7 +1118,7 @@ def _updatePropertyTooltip(view, screenPos):
 def _clearPropertyTooltip(view):
     view._tooltipTimer.stop()
     view._tooltipProperty = None
-    legacy_symbol("QtWidgets").QToolTip.hideText()
+    QtWidgets.QToolTip.hideText()
 
 
 def start_refresh_timer(view, callback):
@@ -1463,7 +1461,12 @@ def move_value_drag(view, event):
     # A value drag owns the pointer: no hover work, no node drag, no link
     # drag. Checked first so none of the scans below run per sample.
     if view._mungState is not None and (event.buttons() & QtCore.Qt.LeftButton):
-        view._updateMung(event)
+        mods = event.modifiers()
+        view._updateMung(
+            event,
+            bool(mods & QtCore.Qt.ShiftModifier),
+            bool(mods & QtCore.Qt.ControlModifier),
+        )
         view.lastMousePos = event.position().toPoint()
         view.update()
         return True
@@ -1797,6 +1800,10 @@ class GraphWidgetBase(QGLWidget):
 
     def _isOwnerThread(self):
         return self._ownerThread == get_ident()
+
+    def _postDeferred(self, callback):
+        """Run *callback* once from the event loop (a zero-delay timer)."""
+        QtCore.QTimer.singleShot(0, callback)
 
     def _postOwnerCallback(self, callback):
         if not self._callbacksClosed:

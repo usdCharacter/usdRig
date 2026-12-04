@@ -22,11 +22,7 @@ Connect/Reconnect/Disconnect dispatch; cancel paths dispatch nothing and
 restore the pre-gesture state.
 
 Moved verbatim from ``GraphView`` as module-level functions whose first
-parameter is ``view``. Names the suite patches on the legacy module
-(``QtWidgets``, ``_push_undo_command``,
-``warn_if_non_persistent_edit_target``) and legacy-only helpers
-(``_ProfileSection``, ``_ValueHit``) resolve at call time through
-``legacy_symbol``; everything else is imported directly.
+parameter is ``view``; every name they use is imported directly.
 
 ``guards_qt_boundary`` below is the wrapper the guarded Qt overrides keep.
 ``GraphWidgetBase``, the Qt base the composing view derives, moved to
@@ -52,7 +48,6 @@ from . import editing as _editing
 from UsdNoodles.model import intents as _intents
 from UsdNoodles.viewmodel import ProfileSection
 from . import selection as _selection
-from .legacy import legacy_symbol
 from .stage_sync import _nodeIdPrimPath
 
 
@@ -342,7 +337,7 @@ def _valueCellAtPoint(session, worldPoint):
             if valueCell.rect_contains(sub, x, y):
                 index = i
                 break
-        return legacy_symbol("_ValueHit")(nodeId, primPath, row.property_name, index, subs[index], row)
+        return _ValueHit(nodeId, primPath, row.property_name, index, subs[index], row)
     return None
 
 

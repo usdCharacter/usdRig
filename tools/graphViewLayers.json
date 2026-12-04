@@ -10,9 +10,6 @@
     "plugin/usdNoodles/graphview/stage_sync.py": {
       "layer": "stage_sync"
     },
-    "plugin/usdNoodles/graphview/legacy.py": {
-      "layer": "compat"
-    },
     "plugin/usdNoodles/graphview/model.py": {
       "layer": "model"
     },
@@ -51,6 +48,7 @@
         "_openPreferences": "interaction",
         "_openTokenPopup": "interaction",
         "_ownerCallback": "interaction",
+        "_postDeferred": "interaction",
         "_postOwnerCallback": "interaction",
         "_resolveShortcutConflicts": "interaction",
         "_runOwnerCallback": "interaction",

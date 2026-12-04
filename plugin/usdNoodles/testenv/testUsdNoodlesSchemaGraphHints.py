@@ -282,7 +282,7 @@ class TestDeclaredPrimsInStageGraph(unittest.TestCase):
 
 
 try:
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
     from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_graph_view = True

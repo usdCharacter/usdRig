@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from pxr import Gf, Sdf, Usd
 
-from UsdNoodles.graphView import GraphView
+from UsdNoodles.graphview.view import GraphView
 from UsdNoodles.graphview import editing, model
 from UsdNoodles.models import NodeModel
 from UsdNoodles.nodeLayout import layout_graph
@@ -83,7 +83,7 @@ class TestModelGeometry(unittest.TestCase):
             update=lambda: None,
         )
         with (
-            patch("UsdNoodles.graphView.layout_graph", wraps=layout_graph) as layout,
+            patch("UsdNoodles.graphview.editing.layout_graph", wraps=layout_graph) as layout,
             patch.object(editing, "edit_node_positions") as edit,
         ):
             editing.auto_layout_nodes(view)

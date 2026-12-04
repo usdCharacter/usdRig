@@ -770,7 +770,7 @@ class HotboxScrollbarEventsTest(unittest.TestCase):
 
 
 try:
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
 
     _has_graph_view = True
 except ImportError:

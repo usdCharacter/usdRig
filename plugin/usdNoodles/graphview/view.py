@@ -21,12 +21,12 @@ from UsdNoodles.spatial import SpatialIndex
 from UsdNoodles.view import GraphCanvas
 
 from ..nodeGraph import subscribe_edit_target_warning
+from ..noodlesConfig import NoodlesConfig
 from .compat import bind_compat
-from .legacy import legacy_symbol
 
 
 def _config():
-    return legacy_symbol("NoodlesConfig")
+    return NoodlesConfig
 
 
 def _dragLinkTempLink():

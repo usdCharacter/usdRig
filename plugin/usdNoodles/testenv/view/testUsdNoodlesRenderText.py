@@ -56,7 +56,7 @@ try:
         Renderer,
         transforms_for_viewport,
     )
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
     from UsdNoodles.models import NodeModel
     from UsdNoodles.widgets import valueCell
     from pxr import Gf, Sdf, Usd, UsdGeom

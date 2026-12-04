@@ -14,7 +14,9 @@ import unittest
 import weakref
 
 from pxr import Gf, Sdf, Usd
-from UsdNoodles.graphView import GraphView, _makeStageSync, _push_undo_command
+from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.graphview.stage_adapter import _makeStageSync
+from UsdNoodles.graphview.editing import _push_undo_command
 from UsdNoodles.model import authoring
 from UsdNoodles.undoHistory import history_for_stage, set_history_backend
 

@@ -26,7 +26,8 @@ from pxr import Sdf, Usd, UsdGeom
 
 try:
     from UsdNoodles.apiSchemas import API_SCHEMA_KIND
-    from UsdNoodles.graphView import GraphView, _makeStageSync
+    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.graphview.stage_adapter import _makeStageSync
     from UsdNoodles.model import intents
     from UsdNoodles.host.usdview import UsdviewSelection
 
@@ -197,7 +198,7 @@ class ApplyApiSchemaFromHotboxTest(unittest.TestCase):
     def _apply(self, view, identifier):
         """Run the apply path, capturing the undo/redo pair instead of pushing it."""
         with patch(
-            "UsdNoodles.graphView._push_undo_command"
+            "UsdNoodles.graphview.editing._push_undo_command"
         ) as pushUndoCommand:
             GraphView._applyApiSchemaFromHotbox(view, identifier)
         return pushUndoCommand

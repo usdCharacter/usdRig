@@ -13,9 +13,9 @@ testUsdNoodlesGraphViewRelationships drives GraphView methods unbound against
 duck-typed SimpleNamespace views. Everything here is the construction those
 scenarios repeat around themselves -- link and node stubs, view scaffolding,
 and the patch scaffolding around the USD link collectors -- never a scenario
-body or an assertion. Each patch target stays a module-attribute string, so it
-resolves through UsdNoodles.graphView when the patch is entered rather than
-through an import-time copy of the symbol.
+body or an assertion. Each patch target stays a module-attribute string on
+the module that owns and reads the symbol, so the patch replaces the binding
+the editor code uses rather than an import-time copy of it.
 
 The leading underscore keeps this module out of ``-p "test*.py"`` discovery;
 testenv/sitecustomize.py keeps the directory importable.
@@ -27,7 +27,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from pxr import Gf
-from UsdNoodles.graphView import GraphView, _makeStageSync
+from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.graphview.stage_adapter import _makeStageSync
 from UsdNoodles.host.usdview import UsdviewSelection
 from pxr.Usdviewq.qt import QtCore
 
@@ -49,13 +50,20 @@ def make_relationship_link():
     )
 
 
+# The module that owns (and reads) each patchable editor global.
+_GRAPH_SYMBOL_OWNERS = {
+    "collect_links_for_prim": "UsdNoodles.graphview.model",
+    "_push_undo_command": "UsdNoodles.graphview.editing",
+}
+
+
 def patched_graph_symbol(name, **kwargs):
-    """Patch a UsdNoodles.graphView module global for the block's duration."""
-    return patch("UsdNoodles.graphView.%s" % name, **kwargs)
+    """Patch an editor module global, on its owning module, for the block."""
+    return patch("%s.%s" % (_GRAPH_SYMBOL_OWNERS[name], name), **kwargs)
 
 
 def patched_collect_links(**kwargs):
-    """Patch UsdNoodles.graphView.collect_links_for_prim for the block."""
+    """Patch graphview.model's collect_links_for_prim for the block."""
     return patched_graph_symbol("collect_links_for_prim", **kwargs)
 
 

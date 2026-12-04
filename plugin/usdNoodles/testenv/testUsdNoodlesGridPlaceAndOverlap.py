@@ -43,7 +43,7 @@ from unittest.mock import MagicMock
 
 try:
     from pxr import Gf
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
     from UsdNoodles.models import _cpp_position, NodeModel
 
     _has_pxr = True

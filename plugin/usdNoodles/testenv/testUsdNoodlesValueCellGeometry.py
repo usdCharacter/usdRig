@@ -30,7 +30,7 @@ exactly the branch under test -- the same trap
 import unittest
 from types import SimpleNamespace
 
-from UsdNoodles.graphView import GraphView
+from UsdNoodles.graphview.view import GraphView
 
 try:
     from UsdNoodles.widgets import valueCell as vc

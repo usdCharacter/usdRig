@@ -18,7 +18,7 @@ from pxr import Sdf, Tf, Usd
 from pxr.Usdviewq.qt import QtCore, QtWidgets
 from UsdNoodles._qt_editor import NoodlesLayerEditorWidget
 from UsdNoodles.core import FontMetrics
-from UsdNoodles.graphView import GraphView
+from UsdNoodles.graphview.view import GraphView
 from UsdNoodles.graphview import stage_adapter
 from UsdNoodles.nodeGraph import NodeGraph
 from UsdNoodles.nodeGraphStage import NodeGraphStage

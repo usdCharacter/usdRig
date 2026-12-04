@@ -17,7 +17,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from UsdNoodles.graphView import GraphView
+from UsdNoodles.graphview.view import GraphView
 
 
 # Lightweight fakes (plain objects, NOT MagicMock).

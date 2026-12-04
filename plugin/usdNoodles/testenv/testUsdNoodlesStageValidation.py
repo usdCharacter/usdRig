@@ -30,7 +30,7 @@ from unittest.mock import MagicMock
 
 try:
     from pxr import Sdf, Usd, UsdGeom
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
 
     _has_graph = True
 except ImportError as error:  # pragma: no cover - import probe
@@ -185,7 +185,7 @@ class PathRelationTest(unittest.TestCase):
     """
 
     def _related(self, a, b):
-        from UsdNoodles.graphView import _isPathRelated
+        from UsdNoodles.graphview.stage_sync import _isPathRelated
 
         # Symmetric by construction; assert that rather than assuming it.
         forward = _isPathRelated(a, b)
@@ -223,7 +223,7 @@ class NodeIdPrimPathTest(unittest.TestCase):
     """``_nodeIdPrimPath``: node ids are prim paths, except when they are not."""
 
     def _primPath(self, nodeId):
-        from UsdNoodles.graphView import _nodeIdPrimPath
+        from UsdNoodles.graphview.stage_sync import _nodeIdPrimPath
 
         return _nodeIdPrimPath(nodeId)
 

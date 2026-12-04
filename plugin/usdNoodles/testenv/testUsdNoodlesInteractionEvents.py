@@ -14,7 +14,7 @@ zooms (or scrolls a visible hotbox), ShortcutOverride/HoverMove flow
 through event(), and a handler exception is caught by the Qt boundary
 guard. Shortcut-conflict migration resolves through the moved binding
 exactly as before, and the pin-selection menu still builds through the
-patched legacy QtWidgets.
+patched interaction_events QtWidgets.
 """
 
 import unittest
@@ -23,14 +23,13 @@ from unittest.mock import MagicMock, patch
 
 from pxr.Usdviewq.qt import QtCore, QtGui
 
-import UsdNoodles.graphView as legacy_module
 from _fakePorts import injected_settings
 from headless.base import NoodlesHeadlessTestCase
 from headless.harness import _configure_offscreen_env
 from headless.helpers import GraphTestHelper
 from pxr import Usd
-from UsdNoodles.graphView import GraphView
-from UsdNoodles.graphview import interaction, interaction_events
+from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.graphview import interaction_events
 from UsdNoodles.model import intents
 from UsdNoodles.graphview.interaction_events import GraphWidgetBase
 
@@ -92,23 +91,21 @@ class TestWidgetBaseBindings(unittest.TestCase):
         self.assertIsInstance(slot, staticmethod)
         self.assertIs(slot.__func__, interaction_events._apiSchemaHotboxItems)
 
-    def test_legacy_module_keeps_patch_surface(self):
-        for name in (
-            "QtWidgets",
-            "NoodlesConfig",
-            "_push_undo_command",
-            "_guardsQtBoundary",
-            "collect_links_for_prim",
-            "positionWriteGeneration",
-            "layout_graph",
-            "NodeVertex",
-            "warn_if_non_persistent_edit_target",
+    def test_owning_modules_keep_patch_surface(self):
+        # Each name the suite patches lives on the module that reads it.
+        from UsdNoodles.graphview import editing, model
+        for module, name in (
+            (interaction_events, "QtWidgets"),
+            (interaction_events, "NoodlesConfig"),
+            (editing, "_push_undo_command"),
+            (editing, "layout_graph"),
+            (editing, "warn_if_non_persistent_edit_target"),
+            (model, "collect_links_for_prim"),
+            (model, "positionWriteGeneration"),
+            (model, "NodeVertex"),
         ):
             with self.subTest(name=name):
-                self.assertTrue(hasattr(legacy_module, name))
-        self.assertIs(
-            legacy_module._guardsQtBoundary, interaction.guards_qt_boundary
-        )
+                self.assertTrue(hasattr(module, name))
 
 
 class _FakeSettings:
@@ -176,7 +173,7 @@ class TestShortcutConflictResolution(unittest.TestCase):
 
 class TestGuardCatchesHandlerException(unittest.TestCase):
     def test_broken_view_drops_event_and_warns(self):
-        with patch("UsdNoodles.graphView.Tf.Warn") as warn:
+        with patch("pxr.Tf.Warn") as warn:
             result = GraphView.keyPressEvent(SimpleNamespace(), MagicMock())
         self.assertIsNone(result)
         warn.assert_called_once()
@@ -208,7 +205,7 @@ def _make_pin_menu_view(**overrides):
 
 class TestPinSelectionMenu(unittest.TestCase):
     def _trigger(self, view, pin):
-        with patch("UsdNoodles.graphView.QtWidgets") as mock_qt:
+        with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
             GraphView._showPinSelectionMenu(view, "nodeA", ["p1", "p2"], False)
         menu = mock_qt.QMenu.return_value
         mock_qt.QMenu.assert_called_once_with(view)
@@ -386,7 +383,7 @@ class LiveEventDeliveryTests:
             patch.object(
                 view, "_autoLayoutNodes", side_effect=RuntimeError("boom")
             ),
-            patch("UsdNoodles.graphView.Tf.Warn") as warn,
+            patch("pxr.Tf.Warn") as warn,
         ):
             result = view.keyPressEvent(
                 self._key_event(QtCore.QEvent.KeyPress, QtCore.Qt.Key_L)

@@ -82,7 +82,7 @@ class GraphTestHelper:
         new_pos = Gf.Vec2d(new_position[0], new_position[1])
 
         if with_undo:
-            from UsdNoodles.graphView import _push_undo_command
+            from UsdNoodles.graphview.editing import _push_undo_command
 
             # Write position to USD session layer
             if not hasattr(self.gv, "nodeGraph") or self.gv.nodeGraph is None:

@@ -27,7 +27,7 @@ from unittest.mock import MagicMock
 from pxr import Usd, UsdGeom
 
 try:
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
     from UsdNoodles.graphview import editing
     from UsdNoodles.host.usdview import UsdviewSelection
 

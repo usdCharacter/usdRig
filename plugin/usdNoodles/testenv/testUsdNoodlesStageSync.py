@@ -47,7 +47,8 @@ except ImportError as error:  # pragma: no cover - OpenUSD not installed
 
 if _has_usd:
     from UsdNoodles.graphview import stage_adapter, stage_sync
-    from UsdNoodles.graphView import _makeStageSync, GraphView
+    from UsdNoodles.graphview.stage_adapter import _makeStageSync
+    from UsdNoodles.graphview.view import GraphView
     from UsdNoodles.usdNoticeHandler import UsdNoticeHandler
 
     _has_stage_sync = True
@@ -220,6 +221,10 @@ class _StubView:
 
     def _graphScopeParentPath(self):
         return stage_adapter.graphScopeParentPath(self)
+
+    def _postDeferred(self, callback):
+        # The canvas's zero-delay post, so the QTimer patch still intercepts.
+        QtCore.QTimer.singleShot(0, callback)
 
     def _valueRowOnlyChange(self, node, propertyName):
         return False
@@ -1330,8 +1335,8 @@ class ProductionAdapterTest(unittest.TestCase):
                             raise RuntimeError("loader boom")
 
                     setattr(view, loader, load)
-                    with patch("UsdNoodles.graphView.QtCore.QTimer.singleShot") as post, \
-                         patch("UsdNoodles.graphView.Tf.Warn") as warn:
+                    with patch("pxr.Usdviewq.qt.QtCore.QTimer.singleShot") as post, \
+                         patch("pxr.Tf.Warn") as warn:
                         view._stageSync.replace(stage, mode, args[0] if args else None, None)
                     post.assert_called_once()
                     self.assertEqual(warn.call_count, int(fail))
@@ -1421,7 +1426,7 @@ class ProductionAdapterTest(unittest.TestCase):
 
         try:
             with patch(
-                "UsdNoodles.graphView.QtCore.QTimer.singleShot"
+                "pxr.Usdviewq.qt.QtCore.QTimer.singleShot"
             ) as posted:
                 GraphView._onStageReplaced(view)
         finally:
@@ -1534,7 +1539,7 @@ class DockWindowCloseTest(unittest.TestCase):
         ran = []
 
         with patch(
-            "UsdNoodles.graphView.QtCore.QTimer.singleShot",
+            "pxr.Usdviewq.qt.QtCore.QTimer.singleShot",
             lambda delay, callback: queued.append(callback),
         ):
             # A reload started through the real signal and not yet finished:

@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 
 try:
     from pxr import Gf, Sdf, Usd
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
     from UsdNoodles.nodeGraphStage import (
         _append_collected_links as append_stage_collected_links,
     )
@@ -299,7 +299,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = make_back_ref_view(stage, nodes={"/Present": SimpleNamespace()})
 
         collect = MagicMock(return_value=[])
-        with patch("UsdNoodles.graphView.collect_links_for_prim", collect):
+        with patch("UsdNoodles.graphview.model.collect_links_for_prim", collect):
             GraphView._addBackReferenceDanglingLinks(view)
             first_traverse_count = stage.Traverse.call_count
             first_collect_count = collect.call_count
@@ -438,7 +438,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = make_connection_view(stage)
         view._reconnectingLink = True
 
-        with patch('UsdNoodles.graphView._push_undo_command') as push:
+        with patch('UsdNoodles.graphview.editing._push_undo_command') as push:
             GraphView._createConnection(
                 view, '/C', 'out', '/D', 'inp',
                 reconnect_state=('/A', 'out', '/B', 'inp', 'outputs:out', 'inputs:inp'),

@@ -142,9 +142,6 @@
       "view",
       "viewmodel"
     ],
-    "plugin/usdNoodles/graphview/legacy.py": [
-      "deleted"
-    ],
     "plugin/usdNoodles/graphview/model.py": [
       "model"
     ],

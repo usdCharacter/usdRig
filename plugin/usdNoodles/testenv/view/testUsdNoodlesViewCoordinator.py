@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pxr import Usd
 from pxr.Usdviewq.qt import QtWidgets
-from UsdNoodles.graphView import GraphView
+from UsdNoodles.graphview.view import GraphView
 from UsdNoodles.graphview import stage_adapter
 from UsdNoodles.nodeGraph import NodeGraph
 from UsdNoodles.view import make_resources

@@ -29,7 +29,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from pxr import Sdf, Tf, Usd
-from UsdNoodles.graphView import GraphView, _makeStageSync
+from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.graphview.stage_adapter import _makeStageSync
 from UsdNoodles.graphview import editing
 from UsdNoodles.model import intents
 from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
@@ -44,8 +45,8 @@ def _finish_reconnect_disconnect(view, push_undo_fn):
     def push(description, redo, undo, *, view):
         push_undo_fn(description, lambda: redo(view), lambda: undo(view))
 
-    with (patch("UsdNoodles.graphView._push_undo_command", side_effect=push),
-          patch("UsdNoodles.graphView.warn_if_non_persistent_edit_target")):
+    with (patch("UsdNoodles.graphview.editing._push_undo_command", side_effect=push),
+          patch("UsdNoodles.graphview.editing.warn_if_non_persistent_edit_target")):
         GraphView._finishReconnectDisconnect(view)
 
 
@@ -642,8 +643,8 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
         def record(description, redo, undo, *, view):
             push(description, lambda: redo(view), lambda: undo(view))
 
-        with (patch("UsdNoodles.graphView._push_undo_command", side_effect=record),
-              patch("UsdNoodles.graphView.warn_if_non_persistent_edit_target")):
+        with (patch("UsdNoodles.graphview.editing._push_undo_command", side_effect=record),
+              patch("UsdNoodles.graphview.editing.warn_if_non_persistent_edit_target")):
             GraphView._completeLinkDrag(view)
 
     # Scenario 1: drag input → release on empty → delete
@@ -719,7 +720,7 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
         view._dragLinkSyntheticTarget = None
         view._hoveredPort = None
         view._dragLinkValidTarget = False
-        with patch("UsdNoodles.graphView._push_undo_command") as push:
+        with patch("UsdNoodles.graphview.editing._push_undo_command") as push:
             GraphView._completeLinkDrag(view)
         push.assert_not_called()
         self.assertEqual(_connections(stage), ["/A.outputs:out"])

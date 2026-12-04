@@ -21,7 +21,7 @@ from unittest.mock import MagicMock, patch
 
 from pxr import Gf
 
-from UsdNoodles.graphView import GraphView
+from UsdNoodles.graphview.view import GraphView
 from UsdNoodles.graphview import interaction, interaction_events
 from UsdNoodles.widgets import valueCell
 from pxr.Usdviewq.qt import QtCore
@@ -947,7 +947,7 @@ class TestTooltipThroughLegacyLookup(unittest.TestCase):
         view = _HitView()
         view._tooltipTimer = MagicMock()
         view._tooltipProperty = ("/A", "in")
-        with patch("UsdNoodles.graphView.QtWidgets") as mock_qt:
+        with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
             GraphView._clearPropertyTooltip(view)
             mock_qt.QToolTip.hideText.assert_called_once_with()
         view._tooltipTimer.stop.assert_called_once_with()
@@ -960,14 +960,14 @@ class TestTooltipThroughLegacyLookup(unittest.TestCase):
         view._tooltipScreenPos = None
         view._getPropertyAtPoint = lambda _pos: ("/A", "in")
         view.mapToGlobal = lambda pos: ("global", pos)
-        with patch("UsdNoodles.graphView.QtWidgets") as mock_qt:
+        with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
             GraphView._updatePropertyTooltip(view, QtCore.QPoint(10, 20))
             mock_qt.QToolTip.hideText.assert_called_once_with()
         view._tooltipTimer.start.assert_called_once_with()
         self.assertEqual(view._tooltipProperty, ("/A", "in"))
         node = SimpleNamespace(get_pin_documentation=lambda pin: f"doc-for-{pin}")
         view.nodes = {"/A": node}
-        with patch("UsdNoodles.graphView.QtWidgets") as mock_qt:
+        with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
             GraphView._showPropertyTooltip(view)
             mock_qt.QToolTip.showText.assert_called_once_with(
                 ("global", QtCore.QPoint(10, 20)), "doc-for-in", view

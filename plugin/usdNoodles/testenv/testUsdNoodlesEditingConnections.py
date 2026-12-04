@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pxr import Gf, Sdf, Usd, UsdUI
-from UsdNoodles import graphView
+from UsdNoodles.graphview.view import GraphView
 from UsdNoodles.graphview import editing
 from UsdNoodles.model import authoring, intents
 from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
@@ -21,7 +21,7 @@ class View:
         self.nodes = {}
         self.links = []
         self.history = editing.HistoryBridge(stage)
-        self.editor = editing.editor_for_view(self, graphView.GraphView._makeCommandRegistry(self))
+        self.editor = editing.editor_for_view(self, GraphView._makeCommandRegistry(self))
         self.reloads = 0
 
     def _findLibraryForPrim(self, prim):
@@ -115,8 +115,8 @@ class EditingConnectionsTest(unittest.TestCase):
             view, *args, **kwargs)
         view._tokenPopup = dict(nodeId='/A', primPath='/A', prop='mode', original=('slow',))
         view._tokenPopupList = SimpleNamespace(get_selected_item=lambda: SimpleNamespace(name='fast'))
-        graphView.GraphView._commitTokenPopup(view)
-        graphView.GraphView._toggleBoolValue(view, SimpleNamespace(
+        GraphView._commitTokenPopup(view)
+        GraphView._toggleBoolValue(view, SimpleNamespace(
             nodeId='/A', primPath='/A', propertyName='enabled', row=SimpleNamespace(components=(False,))))
         self.assertEqual((token.Get(), flag.Get()), ('fast', True))
         view.history.undo(view)

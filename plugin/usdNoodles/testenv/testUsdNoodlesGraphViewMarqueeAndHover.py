@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 
 try:
     from pxr import Gf
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
     from pxr.Usdviewq.qt import QtCore
 
     _has_graph = True

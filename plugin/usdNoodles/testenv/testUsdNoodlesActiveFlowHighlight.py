@@ -16,7 +16,7 @@ from unittest.mock import MagicMock
 try:
     from UsdNoodles.core import LinkData, LinkSelectionMode
     from pxr import Gf
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
 
     _has_graph = True
 except ImportError as e:

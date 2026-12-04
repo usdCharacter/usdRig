@@ -23,7 +23,8 @@ from pxr import Usd
 
 try:
     from UsdNoodles import _usdNoodles as _noodles
-    from UsdNoodles.graphView import GraphView, _makeStageSync
+    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.graphview.stage_adapter import _makeStageSync
     from UsdNoodles.nodeFactory import NodeFactory
     from UsdNoodles.nodeGraphStage import NodeGraphStage
     from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary

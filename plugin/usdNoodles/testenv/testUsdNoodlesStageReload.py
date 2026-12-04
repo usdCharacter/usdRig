@@ -19,7 +19,7 @@ from pxr import Gf, Sdf, Tf, Usd
 from pxr.Usdviewq.qt import QtCore, QtWidgets
 from UsdNoodles.undoHistory import history_for_stage
 from UsdNoodles.usdNoticeHandler import UsdNoticeHandler
-from UsdNoodles.graphView import GraphView
+from UsdNoodles.graphview.view import GraphView
 from UsdNoodles.graphview.stage_sync import FinishReload
 from UsdNoodles.nodeGraphStage import NodeGraphStage
 from UsdNoodles._qt_editor import NoodlesEditorManager, _makeStageViewCurrent
@@ -40,7 +40,7 @@ class TestReloadLifecycle(unittest.TestCase):
         self.view.doneCurrent = MagicMock()
         self.view.update = MagicMock()
         self.posts = []
-        patcher = patch('UsdNoodles.graphView.QtCore.QTimer.singleShot',
+        patcher = patch('pxr.Usdviewq.qt.QtCore.QTimer.singleShot',
                         side_effect=lambda delay, callback: self.posts.append(callback))
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -81,7 +81,7 @@ class TestReloadLifecycle(unittest.TestCase):
         view = self.view
         view.loadStage(Usd.Stage.CreateInMemory())
         with (patch.object(view, '_seedNodeZOrders', side_effect=RuntimeError('stage broken')),
-              patch('UsdNoodles.graphView.Tf.Warn') as warn):
+              patch('pxr.Tf.Warn') as warn):
             view._onStageReplaced()
         self.assertIn('stage broken', warn.call_args.args[0])
         self.assertUnbound()

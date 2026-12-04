@@ -41,7 +41,8 @@ except ImportError as e:  # pragma: no cover - import guard
     _has_core = False
 
 try:
-    from UsdNoodles.graphView import GraphView, _makeStageSync
+    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.graphview.stage_adapter import _makeStageSync
     from UsdNoodles.graphview import editing
     from UsdNoodles.model import Editor, authoring, intents
     from UsdNoodles.models import NodeModel
@@ -341,7 +342,7 @@ class TestAutoLayoutAction(unittest.TestCase):
         positions = {"A": (100.0, 0.0), "B": (300.0, 0.0)}
         with (
             patch(
-                "UsdNoodles.graphView.layout_graph", return_value=positions
+                "UsdNoodles.graphview.editing.layout_graph", return_value=positions
             ) as layout,
             patch.object(editing, "edit_node_positions") as push,
         ):
@@ -359,7 +360,7 @@ class TestAutoLayoutAction(unittest.TestCase):
 
     def test_auto_layout_empty_graph_is_noop(self):
         view = SimpleNamespace(nodes={})
-        with patch("UsdNoodles.graphView.layout_graph") as layout:
+        with patch("UsdNoodles.graphview.editing.layout_graph") as layout:
             GraphView._autoLayoutNodes(view)
         layout.assert_not_called()
 
@@ -370,7 +371,7 @@ class TestAutoLayoutAction(unittest.TestCase):
             frameAll=MagicMock(),
         )
         with (
-            patch("UsdNoodles.graphView.layout_graph", return_value={}),
+            patch("UsdNoodles.graphview.editing.layout_graph", return_value={}),
             patch.object(editing, "edit_node_positions") as push,
         ):
             GraphView._autoLayoutNodes(view)
@@ -408,7 +409,7 @@ class TestAutoLayoutAction(unittest.TestCase):
         )
         with (
             patch(
-                "UsdNoodles.graphView.layout_graph",
+                "UsdNoodles.graphview.editing.layout_graph",
                 return_value={"A": (0.0, 0.0), "B": (1.0, 1.0)},
             ) as layout,
             patch.object(editing, "edit_node_positions"),
@@ -589,7 +590,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
         # Nothing moved since the last reconcile -> no per-node scan at all.
         view = self._view({"A": SimpleNamespace(positionVersion=1)})
         view._reconcilePositionGen = 7
-        with patch("UsdNoodles.graphView.positionWriteGeneration", return_value=7):
+        with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=7):
             GraphView._reconcileMovedNodes(view)
         view._applyMovedNodeDerivedState.assert_not_called()
 
@@ -597,7 +598,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
         # A drag refreshes derived state inline; the reconcile stays out of the way.
         view = self._view({"A": SimpleNamespace(positionVersion=1)})
         view.draggingNodes = True
-        with patch("UsdNoodles.graphView.positionWriteGeneration", return_value=99):
+        with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=99):
             GraphView._reconcileMovedNodes(view)
         view._applyMovedNodeDerivedState.assert_not_called()
 
@@ -610,7 +611,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
         )
         # A advanced past its watermark; B is already current.
         view._reconciledPositionVersions = {"A": 1, "B": 0}
-        with patch("UsdNoodles.graphView.positionWriteGeneration", return_value=5):
+        with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=5):
             GraphView._reconcileMovedNodes(view)
         # Routes the changed set through the single derived-state definition.
         view._applyMovedNodeDerivedState.assert_called_once_with({"A"})
@@ -621,7 +622,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
     def test_records_new_node_first_seen(self):
         # A node never reconciled before (no watermark) is treated as changed.
         view = self._view({"A": SimpleNamespace(positionVersion=1)})
-        with patch("UsdNoodles.graphView.positionWriteGeneration", return_value=2):
+        with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=2):
             GraphView._reconcileMovedNodes(view)
         view._applyMovedNodeDerivedState.assert_called_once_with({"A"})
 
@@ -631,7 +632,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
         # frame short-circuits instead of rescanning.
         view = self._view({"A": SimpleNamespace(positionVersion=2)})
         view._reconciledPositionVersions = {"A": 2}
-        with patch("UsdNoodles.graphView.positionWriteGeneration", return_value=5):
+        with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=5):
             GraphView._reconcileMovedNodes(view)
         # Delegates with an empty set (the helper no-ops); the point is that the
         # generation is recorded so the next frame short-circuits.

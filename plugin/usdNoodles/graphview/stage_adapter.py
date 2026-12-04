@@ -16,9 +16,9 @@ from pxr import Gf, Sdf, Tf, Usd
 from UsdNoodles.model import GraphDelta, InsertNode, MoveNodes, RemoveNode, stale_nodes_delta
 from UsdNoodles.nodeGraph import NodeGraph, unsubscribe_edit_target_warning
 
+from ..noodlesConfig import NoodlesConfig
 from ..pinUtils import is_hidden_namespace_pin, is_relationship_pin, split_direction_hint
 from ..usdNoticeHandler import UsdNoticeHandler
-from .legacy import legacy_symbol
 from . import model, selection
 from .stage_sync import (
     MODE_STAGE,
@@ -1012,7 +1012,7 @@ def _isPinPropertyChange(propertyName):
         return True
     if ":" not in propertyName:
         return False
-    hide_ui = bool(legacy_symbol("NoodlesConfig").get("hideUiNamespacePins", True))
+    hide_ui = bool(NoodlesConfig.get("hideUiNamespacePins", True))
     return not is_hidden_namespace_pin(propertyName, hide_ui=hide_ui)
 
 
@@ -1111,14 +1111,14 @@ def _makeStageSync(session):
     """This editor's stage-lifecycle service, bound to *view*.
 
     Policy lives in graphview/stage_sync, which imports no Qt or GL; the
-    widget-owned post and warn resolve this module's ``QtCore`` and ``Tf``
-    at call time, so the StageReload patch points keep intercepting them.
+    deferred post is the canvas's ``_postDeferred`` (a zero-delay Qt timer)
+    and the warning is ``Tf.Warn``, both resolved at call time.
     """
     return StageSync(
         read=lambda: readStageContext(session),
         notice=lambda: readNoticeContext(session),
         apply=lambda delta: applyStageDelta(session, delta),
-        post=lambda callback: legacy_symbol("QtCore").QTimer.singleShot(0, callback),
+        post=lambda callback: session._postDeferred(callback),
         on_owner=getattr(type(session), "_isOwnerThread", None) and session._isOwnerThread,
         post_notice=getattr(type(session), "_postOwnerCallback", None) and session._postOwnerCallback,
         listen=lambda receiver: UsdNoticeHandler(receiver),

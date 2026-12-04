@@ -52,7 +52,7 @@ class TestCommandRegistry(unittest.TestCase):
             payload.direction = "backward"
 
     def testGraphViewRegistryUsesItsViewHandlers(self):
-        from UsdNoodles.graphView import GraphView
+        from UsdNoodles.graphview.view import GraphView
 
         cases = (
             (intents.SelectAll(), "selectAll"),
@@ -74,7 +74,7 @@ class TestCommandRegistry(unittest.TestCase):
                 self.assertEqual(registry.dispatch(intent), method)
 
     def testLinkIntentsPreserveEndpointMetadata(self):
-        from UsdNoodles.graphView import GraphView
+        from UsdNoodles.graphview.view import GraphView
         from UsdNoodles.graphview import editing
         from UsdNoodles.model import Editor
 
@@ -91,7 +91,7 @@ class TestCommandRegistry(unittest.TestCase):
 
 class TestLinkRecords(unittest.TestCase):
     def testSerializedRecordMatchesAcrossLayerChange(self):
-        from UsdNoodles.graphView import GraphView
+        from UsdNoodles.graphview.view import GraphView
 
         stage = Usd.Stage.CreateInMemory()
         stage.DefinePrim("/Source")

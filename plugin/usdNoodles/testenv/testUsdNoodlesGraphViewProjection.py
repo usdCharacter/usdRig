@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 try:
     from UsdNoodles.constants import MAX_RENDER_DEPTH
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
     from pxr.Usdviewq.qt import QtGui
 
     _has_graph = True

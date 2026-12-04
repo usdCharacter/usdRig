@@ -63,7 +63,7 @@ CANVAS_PORT = (
     "update", "width", "height", "setCursor", "setUpdatesEnabled",
     "context", "makeCurrent", "doneCurrent",
     # The graph-replaced signal and the owner-thread posting service.
-    "nodeGraphReplaced", "_isOwnerThread", "_postOwnerCallback",
+    "nodeGraphReplaced", "_isOwnerThread", "_postOwnerCallback", "_postDeferred",
     # Messages and popups the canvas shows.
     "_showPopupMessage", "_showWarningPopup", "_showHotkeyPopup",
     "_showPinSelectionMenu", "_startValueFlash", "_afterUsdviewRefresh",

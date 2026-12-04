@@ -24,7 +24,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 try:
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
     from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_pxr = True

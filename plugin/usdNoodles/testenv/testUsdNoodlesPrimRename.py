@@ -42,7 +42,8 @@ except ImportError:
     _has_prim_rename = False
 
 try:
-    from UsdNoodles.graphView import GraphView, _makeStageSync
+    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.graphview.stage_adapter import _makeStageSync
 
     _has_graph_view = True
 except ImportError:

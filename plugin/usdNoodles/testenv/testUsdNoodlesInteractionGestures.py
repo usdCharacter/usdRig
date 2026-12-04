@@ -22,7 +22,9 @@ from unittest.mock import MagicMock, patch
 
 from pxr import Gf, Usd
 
-from UsdNoodles.graphView import GraphView, _makeStageSync
+from UsdNoodles.graphview.view import GraphView
+
+from UsdNoodles.graphview.stage_adapter import _makeStageSync
 from UsdNoodles.graphview import interaction
 from UsdNoodles.model import intents
 from UsdNoodles.viewmodel import GraphEditorViewModel
@@ -244,7 +246,7 @@ class TestNodeDragIntentSequence(unittest.TestCase):
         _register_recording_cores(registry, view)
         pushes = []
         with patch(
-            "UsdNoodles.graphView._push_undo_command",
+            "UsdNoodles.graphview.editing._push_undo_command",
             side_effect=lambda *args, **kwargs: pushes.append((args, kwargs)),
         ):
             GraphView.mousePressEvent(view, _make_press(10, 10))
@@ -288,7 +290,7 @@ class TestNodeDragIntentSequence(unittest.TestCase):
         view = _make_node_drag_view(node, None)
         pushes = []
         with patch(
-            "UsdNoodles.graphView._push_undo_command",
+            "UsdNoodles.graphview.editing._push_undo_command",
             side_effect=lambda *args, **kwargs: pushes.append((args, kwargs)),
         ):
             GraphView.mousePressEvent(view, _make_press(10, 10))

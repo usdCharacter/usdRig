@@ -47,7 +47,7 @@ except ImportError as e:  # pragma: no cover - import guard
     _has_layout = False
 
 try:
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview.view import GraphView
 
     _has_graph = True
 except ImportError as e:  # pragma: no cover - import guard
