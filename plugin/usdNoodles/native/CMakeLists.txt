@@ -4,10 +4,21 @@
 # noodles/LICENSE.txt); its own CMakeLists.txt is not vendored, so the
 # sources are listed here. Nothing of noodles is downloaded.
 #
-# The library is static and position-independent: it is linked into the
-# Python extension module, so no separate noodles shared library ships
-# beside it and NOODLES_STATIC keeps noodles/core/api.h from marking the
-# classes dllimport on Windows.
+# It is built as two static, position-independent libraries, each linked
+# into one Python extension module, so no separate noodles shared library
+# ships and NOODLES_STATIC keeps noodles/core/api.h from marking the classes
+# dllimport on Windows:
+#
+#   noodles_core   -> _noodlesCore    data types, layout, spatial index and
+#                                     link geometry; no OpenGL anywhere
+#   noodles_render -> _noodlesRender  GL render managers, text layout,
+#                                     vertex generation and caches
+#
+# _noodlesRender links noodles_core too, so both extensions hold a copy of
+# the core code. That is safe because the core sources keep no mutable
+# static state (only const lookup tables), and the Python classes of the
+# core types are registered once, by _noodlesCore, in the process-wide
+# Boost.Python converter registry that _noodlesRender's functions use.
 
 set(_noodles_dir "${CMAKE_CURRENT_SOURCE_DIR}/noodles")
 
@@ -78,20 +89,30 @@ else()
     set(_noodles_rapidjson_dir "${rapidjson_SOURCE_DIR}/include")
 endif()
 
-# -- The noodles library -----------------------------------------------------
+# -- The noodles libraries ----------------------------------------------------
 
-add_library(noodles STATIC
+# tools/check_internal_includes.py reads this list: the _noodlesCore closure
+# (these sources, core/*.cpp beside this file and every header they reach)
+# must reach no OpenGL, GLEW or USD imaging header and no noodles header
+# outside the core set. Keep it one source per line.
+set(_noodles_core_sources
     noodles/core/Animator.cpp
     noodles/core/GraphLayout.cpp
     noodles/core/NodeData.cpp
     noodles/core/NodeLayout.cpp
-    noodles/core/NodeVertex.cpp
     noodles/core/RenderConfig.cpp
+    noodles/render/LinkGeometry.cpp
+    noodles/spatial/SpatialIndex.cpp
+)
+
+# NodeVertex.cpp sits in noodles/core but sets up GL vertex attributes, so
+# it belongs to the render library.
+set(_noodles_render_sources
+    noodles/core/NodeVertex.cpp
     noodles/render/FontAtlas.cpp
     noodles/render/GraphNodeRenderer.cpp
     noodles/render/IconRenderManager.cpp
     noodles/render/IconVertexCache.cpp
-    noodles/render/LinkGeometry.cpp
     noodles/render/LinkRenderManager.cpp
     noodles/render/NodeRenderManager.cpp
     noodles/render/NodeTransformFrame.cpp
@@ -103,19 +124,76 @@ add_library(noodles STATIC
     noodles/render/TextRenderManager.cpp
     noodles/render/TextVertexCache.cpp
     noodles/render/VertexGenerator.cpp
-    noodles/spatial/SpatialIndex.cpp)
+)
+
+add_library(noodles_core STATIC ${_noodles_core_sources})
+target_include_directories(noodles_core PUBLIC "${_noodles_dir}")
+target_compile_definitions(noodles_core PUBLIC NOODLES_STATIC)
+# Vendored library: it keeps its own floating-point codegen, like the
+# extensions that link it; see cmake/rigexec_flags.cmake.
+set_target_properties(noodles_core PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    RIGEXEC_VENDORED TRUE)
+
+add_library(noodles_render STATIC ${_noodles_render_sources})
 # stb_image is header-only; exactly one translation unit provides it.
 set_source_files_properties(noodles/render/FontAtlas.cpp PROPERTIES
     COMPILE_DEFINITIONS STB_IMAGE_IMPLEMENTATION)
-target_include_directories(noodles
-    PUBLIC "${_noodles_dir}"
+target_include_directories(noodles_render
     PRIVATE "${_noodles_stb_dir}" "${_noodles_rapidjson_dir}")
 # GLEW_NO_GLU is public because the noodles render headers include
 # <GL/glew.h>, whichever GLEW provides it.
-target_compile_definitions(noodles PUBLIC NOODLES_STATIC GLEW_NO_GLU)
-target_link_libraries(noodles PUBLIC OpenGL::GL ${_noodles_glew})
-# Vendored library: it keeps its own floating-point codegen, like the
-# extension that links it; see cmake/rigexec_flags.cmake.
-set_target_properties(noodles PROPERTIES
+target_compile_definitions(noodles_render PUBLIC GLEW_NO_GLU)
+target_link_libraries(noodles_render PUBLIC
+    noodles_core OpenGL::GL ${_noodles_glew})
+set_target_properties(noodles_render PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     RIGEXEC_VENDORED TRUE)
+
+# -- The Python extension modules ---------------------------------------------
+#
+# Each extension carries moduleDeps.cpp itself, compiled with its own
+# package names: TF_WRAP_MODULE defines PyInit_<MFB_PACKAGE_NAME>, which must
+# match the file name, and loads the Python modules registered for
+# MFB_ALT_PACKAGE_NAME before wrapping anything. The extensions are built
+# into UsdNoodles/native, the package that imports them; core.py and
+# render.py there are their only importers.
+
+function(_usdnoodles_add_extension name library)
+    string(REGEX REPLACE "^_" "" _package "${name}")
+    add_library(${name} MODULE ${ARGN} moduleDeps.cpp)
+    target_link_libraries(${name} PRIVATE ${library} tf gf vt python)
+    target_compile_definitions(${name} PRIVATE
+        MFB_PACKAGE_NAME=${_package}
+        MFB_ALT_PACKAGE_NAME=${_package}
+        MFB_PACKAGE_MODULE=UsdNoodles)
+    # Vendored editor: this target keeps its own floating-point codegen. It
+    # carries the root contraction-family directory policy like every
+    # scope, and the exact-FP finalization walk exempts it through this
+    # marker; see cmake/rigexec_flags.cmake.
+    set_target_properties(${name} PROPERTIES RIGEXEC_VENDORED TRUE)
+    set_target_properties(${name} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${_usdnoodles_package_dir}/native")
+    if (WIN32)
+        set_target_properties(${name} PROPERTIES SUFFIX ".pyd")
+    elseif (APPLE)
+        set_target_properties(${name} PROPERTIES SUFFIX ".so")
+    endif()
+    install(TARGETS ${name}
+        LIBRARY DESTINATION "${_usdnoodles_install_dir}/native")
+endfunction()
+
+_usdnoodles_add_extension(_noodlesCore noodles_core
+    core/module.cpp
+    core/wrapGraphLayout.cpp
+    core/wrapLinkGeometry.cpp
+    core/wrapNodeData.cpp
+    core/wrapSpatial.cpp)
+
+_usdnoodles_add_extension(_noodlesRender noodles_render
+    render/module.cpp
+    render/wrapRenderManagers.cpp
+    render/wrapRendering.cpp
+    render/wrapTextLayout.cpp
+    render/wrapVertexCache.cpp)

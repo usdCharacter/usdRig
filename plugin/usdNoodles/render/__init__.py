@@ -5,46 +5,26 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-from UsdNoodles._usdNoodles import (  # noqa: F401
+from UsdNoodles.native.core import Glyph  # noqa: F401
+from UsdNoodles.native.render import (  # noqa: F401
+    DefaultNodeRenderer,
+    DummyContext,
     FontAtlas,
+    GraffiNodeRenderer,
+    GraphNodeRenderer,
     IconRenderManager,
     LinkRenderManager,
     NodeRenderManager,
     NodeTransformFrame,
+    NodeVertex,
+    NodeVertexCache,
+    PortInfo,
+    RenderProfiler,
     ShaderLibrary,
     StickerRenderer,
     TextRenderManager,
+    VertexGenerator,
 )
-
-try:
-    from UsdNoodles._usdNoodles import (  # noqa: F401
-        DefaultNodeRenderer,
-        DummyContext,
-        Glyph,
-        GraffiNodeRenderer,
-        GraphNodeRenderer,
-        NodeVertex,
-        NodeVertexCache,
-        PortInfo,
-        RenderProfiler,
-        VertexGenerator,
-    )
-except ImportError:
-    import logging
-
-    logging.getLogger(__name__).debug(
-        "Optional render classes not available (Qt/GL bindings not loaded)"
-    )
-    DefaultNodeRenderer = None
-    DummyContext = None
-    Glyph = None
-    GraffiNodeRenderer = None
-    GraphNodeRenderer = None
-    NodeVertex = None
-    NodeVertexCache = None
-    PortInfo = None
-    RenderProfiler = None
-    VertexGenerator = None
 
 NODE_VERTEX_ATTRIB_LAYOUT = [
     (0, 3, "GL_FLOAT", False, 48, 0),

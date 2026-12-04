@@ -819,7 +819,7 @@ jobs:
       - name: Build the staged editor
         run: |
           cmake --build build -j"$(nproc)" \
-            --target _usdNoodles usdNoodles_python_package rigExecImaging
+            --target _noodlesCore _noodlesRender usdNoodles_python_package rigExecImaging
 
       - name: Run the scenario suite
         run: |

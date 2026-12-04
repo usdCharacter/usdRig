@@ -15,8 +15,9 @@ The usdview node-graph editor under plugin/usdNoodles was localized from
 OpenUSD PR #4156 (pxr/usdImaging/usdNoodles). A copy of the TOST text is
 checked in at plugin/usdNoodles/LICENSE.txt.
 
-plugin/usdNoodles/moduleDeps.cpp is the OpenUSD pxr_library script-module
-dependency table (Copyright 2024 Pixar). Its header still points at
+plugin/usdNoodles/native/moduleDeps.cpp is the OpenUSD pxr_library
+script-module dependency table (Copyright 2024 Pixar), adapted so both
+noodles extension modules can compile it. Its header still points at
 https://openusd.org/license.
 
 libs/rigExecRuntime/runtimeMath.h is partly derived from OpenUSD Gf math.
