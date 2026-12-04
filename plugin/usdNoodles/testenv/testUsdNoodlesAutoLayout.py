@@ -16,10 +16,11 @@ Two surfaces:
    USD, locking in the data-edges-only relationship seam at the Python boundary.
    (The binding stays for compatibility; the view arranges through
    ``nodeLayout`` now.)
-2. The ``GraphView`` auto-layout action (``_autoLayoutNodes`` /
-   ``_applyNodePositions`` / ``_authorNodePosition`` and the "L" key) — tested as
-   unbound methods on headless view fixtures, including real USD authoring
-   and notice reconciliation through StageSync. The layout core itself
+2. The ``GraphView`` auto-layout action (``_autoLayoutNodes``, which sends
+   one ``SetPositions`` through ``edit_node_positions``, the stage-less
+   ``show_node_positions`` and the "L" key) — tested as unbound methods on
+   headless view fixtures, including real USD authoring through the
+   ``Editor`` and notice reconciliation through StageSync. The layout core itself
    (``nodeLayout.layout_graph`` / ``place_node``) is covered in
    testUsdNoodlesNodeLayout.py.
 """
@@ -41,6 +42,8 @@ except ImportError as e:  # pragma: no cover - import guard
 
 try:
     from UsdNoodles.graphView import GraphView, _makeStageSync
+    from UsdNoodles.graphview import editing
+    from UsdNoodles.model import Editor, authoring, intents
     from UsdNoodles.models import NodeModel
     from pxr import Sdf, Tf, Usd
     from pxr.Usdviewq.qt import QtCore
@@ -134,27 +137,40 @@ def _fake_node(position, size=(200.0, 100.0)):
     return SimpleNamespace(
         position=position,
         size=Gf.Vec2d(size[0], size[1]),
-        _writePositionToUsdRaw=MagicMock(),
         setDisplayPosition=MagicMock(),
     )
+
+
+class _PositionObserver:
+    """The ``EditObserver`` half a ``SetPositions`` edit uses."""
+
+    def __init__(self, view, stage, fail=False):
+        self.view = view
+        self._stage = stage
+        self.fail = fail
+
+    def stage(self):
+        return self._stage
+
+    def suppressed(self):
+        return self.view._stageSync.suppressed()
+
+    def node_position(self, node_id):
+        node = self.view.nodes.get(node_id)
+        return None if node is None else tuple(node.position)
+
+    def positions_begin(self, starts, journal):
+        pass
+
+    def positions_written(self, positions):
+        if self.fail:
+            raise RuntimeError("position edit failed")
+        editing.show_node_positions(self.view, dict(positions))
 
 
 @unittest.skipUnless(_has_graph, "GraphView not available")
 class TestAutoLayoutAction(unittest.TestCase):
     """The GraphView action layer without a rendering widget."""
-
-    def test_author_node_position_writes_usd_and_updates_cache(self):
-        node = _fake_node(Gf.Vec2d(0.0, 0.0))
-        view = SimpleNamespace(nodes={"A": node})
-        GraphView._authorNodePosition(view, "A", (10.0, 20.0))
-        node._writePositionToUsdRaw.assert_called_once()
-        node.setDisplayPosition.assert_called_once()
-        written = node._writePositionToUsdRaw.call_args[0][0]
-        self.assertEqual((written[0], written[1]), (10.0, 20.0))
-
-    def test_author_node_position_missing_node_is_noop(self):
-        view = SimpleNamespace(nodes={})
-        GraphView._authorNodePosition(view, "missing", (1.0, 2.0))  # must not raise
 
     def test_write_position_skips_instance_proxy(self):
         # USD forbids authoring to an instance proxy; the writer must skip it
@@ -168,8 +184,7 @@ class TestAutoLayoutAction(unittest.TestCase):
             GetAttribute=MagicMock(),
             CreateAttribute=MagicMock(),
         )
-        node = SimpleNamespace(_prim=prim)
-        NodeModel._writePositionToUsdRaw(node, Gf.Vec2d(1.0, 2.0))  # must not raise
+        authoring.write_node_position(prim, Gf.Vec2d(1.0, 2.0))  # must not raise
         prim.GetAttribute.assert_not_called()
         prim.CreateAttribute.assert_not_called()
 
@@ -213,26 +228,26 @@ class TestAutoLayoutAction(unittest.TestCase):
         self.assertTrue(view.textChanged)
         self.assertFalse(view.linksChanged)
 
-    def test_apply_node_positions_batches_and_refreshes(self):
+    def test_show_node_positions_moves_the_display_and_refreshes(self):
+        node = _fake_node(Gf.Vec2d(0.0, 0.0))
         view = SimpleNamespace(
-            nodes={"A": _fake_node(Gf.Vec2d(0.0, 0.0))},
-            _stageSync=_makeStageSync(None),
-            _authorNodePosition=MagicMock(),
+            nodes={"A": node},
             _resetRenderCachesAfterBulkMove=MagicMock(),
             update=MagicMock(),
         )
-        GraphView._applyNodePositions(view, {"A": (5.0, 6.0)})
-        view._authorNodePosition.assert_called_once_with("A", (5.0, 6.0))
+        editing.show_node_positions(view, {"A": (5.0, 6.0), "gone": (1.0, 1.0)})
+        node.setDisplayPosition.assert_called_once_with(Gf.Vec2d(5.0, 6.0))
         # Drawables re-bake here; the spatial index / link endpoints / port
-        # highlights are NOT touched by this method -- authoring bumped each
-        # node's self-versioning position and the single _reconcileMovedNodes
-        # pass applies those before the next paint / hit-test.
+        # highlights are NOT touched by this function -- the display move
+        # bumped each node's self-versioning position and the single
+        # _reconcileMovedNodes pass applies those before the next paint /
+        # hit-test.
         view._resetRenderCachesAfterBulkMove.assert_called_once_with(
             rebuild_links=False
         )
         view.update.assert_called_once()
 
-    def test_apply_node_positions_keeps_outer_suppression_on_return_and_error(self):
+    def test_set_positions_keeps_outer_suppression_on_return_and_error(self):
         stage = Usd.Stage.CreateInMemory()
         prim = stage.DefinePrim("/A")
         # Pre-author the attribute so edits produce info-only notices.
@@ -250,6 +265,14 @@ class TestAutoLayoutAction(unittest.TestCase):
         view._stageSync = _makeStageSync(view)
         self.addCleanup(view._stageSync.close)
         view._stageSync.bind(stage)
+        observer = _PositionObserver(view, stage)
+        recorded = []
+        editor = Editor(stage=lambda: stage, observer=lambda: observer,
+                        record=lambda *args: recorded.append(args[1]))
+
+        def move(pos):
+            editor.execute(intents.SetPositions(
+                ((node.id, pos),), "Auto Layout", (), False))
 
         noticed_positions = []
 
@@ -262,38 +285,36 @@ class TestAutoLayoutAction(unittest.TestCase):
         )
         self.addCleanup(listener.Revoke)
 
-        def author(node_id, pos):
-            GraphView._authorNodePosition(view, node_id, pos)
-
-        def author_then_fail(node_id, pos):
-            author(node_id, pos)
-            raise RuntimeError("position edit failed")
-
         outer = view._stageSync.acquireSuppression()
         try:
-            view._authorNodePosition = author
-            GraphView._applyNodePositions(view, {node.id: (250, 500)})
+            move((250, 500))
             self.assertEqual(attr.Get(), Gf.Vec2f(0.25, 0.5))
             self.assertEqual(node.position, Gf.Vec2d(250, 500))
             self.assertEqual(noticed_positions, [(0.25, 0.5)])
+            self.assertEqual(recorded, ["Auto Layout"])
             view._resetRenderCachesAfterBulkMove.assert_called_once_with(
                 rebuild_links=False
             )
             view.update.assert_called_once()
             view.update.reset_mock()
 
+            # The outer suppression still holds after the edit returns.
             attr.Set(Gf.Vec2f(0.5, 0.75))
             self.assertEqual(node.position, Gf.Vec2d(250, 500))
             view.update.assert_not_called()
 
-            view._authorNodePosition = author_then_fail
+            # A failed edit rolls its write back and records nothing.
+            observer.fail = True
             with self.assertRaisesRegex(RuntimeError, "position edit failed"):
-                GraphView._applyNodePositions(view, {node.id: (750, 1000)})
-            self.assertEqual(attr.Get(), Gf.Vec2f(0.75, 1.0))
-            self.assertEqual(node.position, Gf.Vec2d(750, 1000))
+                move((750, 1000))
+            observer.fail = False
+            self.assertEqual(attr.Get(), Gf.Vec2f(0.5, 0.75))
+            self.assertEqual(node.position, Gf.Vec2d(250, 500))
+            self.assertEqual(recorded, ["Auto Layout"])
 
+            # ...and the outer suppression still holds after the error.
             attr.Set(Gf.Vec2f(1.0, 1.25))
-            self.assertEqual(node.position, Gf.Vec2d(750, 1000))
+            self.assertEqual(node.position, Gf.Vec2d(250, 500))
             view._resetRenderCachesAfterBulkMove.assert_called_once_with(
                 rebuild_links=False
             )
@@ -305,19 +326,16 @@ class TestAutoLayoutAction(unittest.TestCase):
         attr.Set(Gf.Vec2f(1.25, 1.5))
         view.update.assert_called_once()
         self.assertEqual(node.position, Gf.Vec2d(1250, 1500))
-        self.assertEqual(
-            noticed_positions,
-            [(0.25, 0.5), (0.5, 0.75), (0.75, 1.0), (1.0, 1.25), (1.25, 1.5)],
-        )
+        self.assertEqual(noticed_positions[:2], [(0.25, 0.5), (0.5, 0.75)])
+        self.assertEqual(noticed_positions[-2:], [(1.0, 1.25), (1.25, 1.5)])
 
-    def test_auto_layout_applies_positions_and_pushes_single_undo(self):
+    def test_auto_layout_sends_one_set_positions_edit(self):
         view = SimpleNamespace(
             nodes={
                 "A": _fake_node(Gf.Vec2d(1.0, 1.0)),
                 "B": _fake_node(Gf.Vec2d(2.0, 2.0)),
             },
             links=[],
-            _applyNodePositions=MagicMock(),
             frameAll=MagicMock(),
         )
         positions = {"A": (100.0, 0.0), "B": (300.0, 0.0)}
@@ -325,15 +343,15 @@ class TestAutoLayoutAction(unittest.TestCase):
             patch(
                 "UsdNoodles.graphView.layout_graph", return_value=positions
             ) as layout,
-            patch("UsdNoodles.graphView._push_undo_command") as push,
+            patch.object(editing, "edit_node_positions") as push,
         ):
             GraphView._autoLayoutNodes(view)
-        view._applyNodePositions.assert_called_once()
-        applied = view._applyNodePositions.call_args[0][0]
+        push.assert_called_once()
+        pushed_view, applied, description, _apply = push.call_args[0]
+        self.assertIs(pushed_view, view)
         self.assertEqual(set(applied.keys()), {"A", "B"})
         self.assertEqual(applied["A"], (100.0, 0.0))
-        push.assert_called_once()
-        self.assertEqual(push.call_args[0][0], "Auto Layout")
+        self.assertEqual(description, "Auto Layout")
         view.frameAll.assert_called_once()
         sizes, edges = layout.call_args[0]
         self.assertEqual(set(sizes.keys()), {"A", "B"})
@@ -349,15 +367,13 @@ class TestAutoLayoutAction(unittest.TestCase):
         view = SimpleNamespace(
             nodes={"A": _fake_node(Gf.Vec2d(0.0, 0.0))},
             links=[],
-            _applyNodePositions=MagicMock(),
             frameAll=MagicMock(),
         )
         with (
             patch("UsdNoodles.graphView.layout_graph", return_value={}),
-            patch("UsdNoodles.graphView._push_undo_command") as push,
+            patch.object(editing, "edit_node_positions") as push,
         ):
             GraphView._autoLayoutNodes(view)
-        view._applyNodePositions.assert_not_called()
         push.assert_not_called()
         view.frameAll.assert_not_called()
 
@@ -388,7 +404,6 @@ class TestAutoLayoutAction(unittest.TestCase):
                     is_relationship_link=False,
                 ),
             ],
-            _applyNodePositions=MagicMock(),
             frameAll=MagicMock(),
         )
         with (
@@ -396,7 +411,7 @@ class TestAutoLayoutAction(unittest.TestCase):
                 "UsdNoodles.graphView.layout_graph",
                 return_value={"A": (0.0, 0.0), "B": (1.0, 1.0)},
             ) as layout,
-            patch("UsdNoodles.graphView._push_undo_command"),
+            patch.object(editing, "edit_node_positions"),
         ):
             GraphView._autoLayoutNodes(view)
         _sizes, edges = layout.call_args[0]
@@ -418,12 +433,11 @@ class TestAutoLayoutAction(unittest.TestCase):
                     is_relationship_link=True,
                 ),
             ],
-            _applyNodePositions=MagicMock(),
             frameAll=MagicMock(),
         )
-        with patch("UsdNoodles.graphView._push_undo_command"):
+        with patch.object(editing, "edit_node_positions") as push:
             GraphView._autoLayoutNodes(view)
-        applied = view._applyNodePositions.call_args[0][0]
+        applied = push.call_args[0][1]
         self.assertLess(applied["A"][0], applied["B"][0])
 
     def test_l_key_triggers_auto_layout(self):

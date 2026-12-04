@@ -11,31 +11,30 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock
 
 from pxr import Sdf, Usd
-from UsdNoodles.graphView import GraphView
+from UsdNoodles.graphview import editing
+from UsdNoodles.model import authoring, intents
 
 
 class _View:
-    _applyRestoreDeleted = GraphView._applyRestoreDeleted
-    _applyDeleteSelected = GraphView._applyDeleteSelected
-    _groupLinksByLayer = staticmethod(GraphView._groupLinksByLayer)
+    """A canvas-less view: deletion is the ``Activate`` edit on its Editor."""
 
     def __init__(self, stage, path):
         self.nodeGraph = SimpleNamespace(getStage=lambda: stage)
-        prim = stage.GetPrimAtPath(path)
-        self.nodes = {path: SimpleNamespace(getUsdPrim=lambda: prim)}
-        self._selectedNodes = {path}
-        self._spatialIndex = MagicMock()
-        self._rebuildLinks = MagicMock()
-        self.update = MagicMock()
-        GraphView._initUndoTracking(self, stage)
+        self.path = path
+        history = editing.HistoryBridge(stage)
+        self._undoHistory = history.history
+        self.editor = editing.view_editor(
+            lambda: self, stage=self.nodeGraph.getStage, history=history,
+        )
 
     def delete(self):
-        records, count = GraphView._deactivateNodesInUsd(self, list(self.nodes.items()))
-        GraphView._pushDeleteSelectedUndo(self, [], records)
-        return records, count
+        stage = self.nodeGraph.getStage()
+        # Where the deactivation lands: the edit target mapped to its spec.
+        record = authoring.capture_activation_at(stage.GetEditTarget(), self.path)
+        self.editor.execute(intents.Activate((self.path,), False))
+        return [record], 1
 
 
 class DeleteUndoTest(unittest.TestCase):

@@ -48,26 +48,18 @@ def bind_compat(cls):
     cls._screenProjCache = None
     cls._WARNING_POPUP_DURATION_MS = 1400
     cls._initUndoTracking = _editing._initUndoTracking
-    cls._applyNodePositions = _editing._applyNodePositions
-    cls._restoreNodePositions = _editing._restoreNodePositions
-    cls._authorNodePosition = _editing._authorNodePosition
     cls._performUndo = _editing._performUndo
     cls._performRedo = _editing._performRedo
     cls._persistNodePositions = _editing._persistNodePositions
     cls._saveLayerAsSpelled = staticmethod(_editing._saveLayerAsSpelled)
     cls._saveStage = _editing._saveStage
     cls._deleteAllSelected = _editing._deleteAllSelected
-    cls._deactivateNodesInUsd = _editing._deactivateNodesInUsd
-    cls._pushDeleteSelectedUndo = _editing._pushDeleteSelectedUndo
-    cls._applyRestoreDeleted = _editing._applyRestoreDeleted
-    cls._applyDeleteSelected = _editing._applyDeleteSelected
     cls.deleteSelectedNodes = _editing.deleteSelectedNodes
     cls._createNodeFromHotbox = _editing._createNodeFromHotbox
     cls._resolveParentPath = _editing._resolveParentPath
     cls._beginRename = _editing._beginRename
     cls._cancelRename = _editing._cancelRename
     cls._commitRename = _editing._commitRename
-    cls._onNodeCreated = _editing._onNodeCreated
     cls.linkSelectionMode = property(
         _selection.get_link_selection_mode, _selection.set_link_selection_mode
     )
@@ -161,16 +153,11 @@ def bind_compat(cls):
     cls._valueStateColors = _graphview_model.value_state_colors
     cls._valueTextWidth = _graphview_model.value_text_width
     cls._finishConnectionReplacement = _editing._finishConnectionReplacement
-    cls._deleteLinksInUsd = _editing._deleteLinksInUsd
-    cls._abortConnection = _editing._abortConnection
-    cls._resolveConnectionEndpoints = _editing._resolveConnectionEndpoints
-    cls._deleteOldConnection = _editing._deleteOldConnection
     cls._createConnection = _editing._createConnection
     cls._deleteConnection = _editing._deleteConnection
     cls._applyApiSchemaFromHotbox = _editing._applyApiSchemaFromHotbox
     cls._showApiSchemaResult = _editing._showApiSchemaResult
     cls._writeValueComponents = _editing._writeValueComponents
-    cls._pushValueUndo = _editing._pushValueUndo
     cls._updateMung = _editing._updateMung
     cls._finishMung = _editing._finishMung
     cls._cancelMung = _editing._cancelMung
@@ -191,10 +178,6 @@ def bind_compat(cls):
     cls._layerAuthorsAttrConnection = classmethod(_intents._layerAuthorsAttrConnection)
     cls._layerAuthorsRelTarget = classmethod(_intents._layerAuthorsRelTarget)
     cls._findConnectionAuthoringLayer = _intents._findConnectionAuthoringLayer
-    cls._editOnLayer = _intents._editOnLayer
-    cls._buildConnectionKwargs = staticmethod(_intents._buildConnectionKwargs)
-    cls._groupLinksByLayer = staticmethod(_intents._groupLinksByLayer)
-    cls._runLinkOperationOnLayer = _intents._runLinkOperationOnLayer
     cls._findLibraryForPrim = _intents._findLibraryForPrim
     cls._getNodeIdAtWorldPos = _interaction._getNodeIdAtWorldPos
     cls._getPropertyAtPoint = _interaction._getPropertyAtPoint

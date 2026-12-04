@@ -30,11 +30,11 @@ from unittest.mock import MagicMock
 from pxr import Gf, Sdf, Usd
 
 try:
-    from UsdNoodles.model import authoring
+    from UsdNoodles.model import authoring, intents
 
     INVALID_NAME, NAME_TAKEN, REFUSED = (
-        authoring.INVALID_NAME, authoring.NAME_TAKEN, authoring.REFUSED)
-    RENAMED, UNCHANGED = authoring.RENAMED, authoring.UNCHANGED
+        intents.INVALID_NAME, intents.NAME_TAKEN, intents.REFUSED)
+    RENAMED, UNCHANGED = intents.RENAMED, intents.UNCHANGED
     rename_prim, validate_new_name = authoring.rename_prim, authoring.validate_new_name
 
     _has_prim_rename = True
@@ -978,53 +978,59 @@ class ResyncStillReachesTheOwningNodeTest(unittest.TestCase):
     _has_graph_view and _has_prim_rename, "graphView module not available"
 )
 class RenameUndoTest(unittest.TestCase):
-    """The undo/redo pair a commit pushes."""
+    """The history step a ``Rename`` edit records."""
 
     def setUp(self):
+        from types import SimpleNamespace
+
+        from UsdNoodles.graphview import editing
+
         self.stage = _wiredStage()
+        stage = self.stage
+        self.history = editing.HistoryBridge(stage)
         self.gv = MagicMock()
-        self.gv.nodeGraph.getStage.return_value = self.stage
+        self.gv.nodeGraph = SimpleNamespace(getStage=lambda: stage)
+        self.editor = editing.view_editor(
+            lambda: self.gv, stage=lambda: stage, history=self.history)
+
+    def _rename(self, old, new):
+        return self.editor.execute(intents.Rename("/World", old, new))
 
     def test_undo_puts_the_name_and_the_wiring_back(self):
-        from UsdNoodles.graphView import _make_rename_undo
-
         before = self.stage.GetRootLayer().ExportToString()
-        status, newPath, message = rename_prim(
-            self.stage, self.stage.GetPrimAtPath("/World/Old"), "New"
-        )
+        status, newPath, message = self._rename("Old", "New")
         self.assertEqual(status, RENAMED, message)
+        self.assertEqual(str(newPath), "/World/New")
 
-        undo = _make_rename_undo("/World", "New", "Old")
-        undo(self.gv)
+        self.history.undo(self.gv)
 
         # Not just the name: the relationship targets and connections the
         # rename retargeted have to come back with it.
         self.assertEqual(self.stage.GetRootLayer().ExportToString(), before)
 
     def test_redo_reapplies_it(self):
-        from UsdNoodles.graphView import _make_rename_undo
-
-        rename_prim(self.stage, self.stage.GetPrimAtPath("/World/Old"), "New")
+        self._rename("Old", "New")
         after = self.stage.GetRootLayer().ExportToString()
 
-        _make_rename_undo("/World", "New", "Old")(self.gv)
-        _make_rename_undo("/World", "Old", "New")(self.gv)
+        self.history.undo(self.gv)
+        self.history.redo(self.gv)
 
         self.assertEqual(self.stage.GetRootLayer().ExportToString(), after)
 
-    def test_a_missing_prim_is_warned_about_not_raised(self):
-        from UsdNoodles.graphView import _make_rename_undo
+    def test_a_missing_prim_is_refused_not_raised(self):
+        status, newPath, _message = self._rename("NotThere", "Whatever")
 
-        _make_rename_undo("/World", "NotThere", "Whatever")(self.gv)
+        self.assertNotEqual(status, RENAMED)
+        self.assertIsNone(newPath)
+        self.assertFalse(self.history.history.canUndo())
 
     def test_the_undo_does_not_reload_the_graph(self):
         """Ctrl+Z after a rename is the same bug wearing a different hat: the
         undo callback used to answer by re-running a loader."""
-        from UsdNoodles.graphView import _make_rename_undo
+        self._rename("Old", "New")
+        self.gv._adoptRenamedPrim.reset_mock()
 
-        rename_prim(self.stage, self.stage.GetPrimAtPath("/World/Old"), "New")
-
-        _make_rename_undo("/World", "New", "Old")(self.gv)
+        self.history.undo(self.gv)
 
         self.gv._reloadCurrentGraph.assert_not_called()
         self.gv._adoptRenamedPrim.assert_called_once()
@@ -1058,9 +1064,14 @@ class RenameUndoKeepsTheGraphTest(unittest.TestCase):
         self.view._commitRename()
 
     def _undo(self, fromName, toName):
-        from UsdNoodles.graphView import _make_rename_undo
+        """Undo the rename (back to *toName*) or redo it (forward again)."""
+        from UsdNoodles.graphview import editing
 
-        _make_rename_undo("/World/Deep", fromName, toName)(self.view)
+        history = editing.HistoryBridge(self.stage).history
+        if toName == "Node":
+            history.undo(self.view)
+        else:
+            history.redo(self.view)
 
     def test_undo_brings_the_node_back_under_the_old_name(self):
         self._undo("Renamed", "Node")

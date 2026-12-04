@@ -273,7 +273,11 @@ def resolve_patches(stage, records, forward):
         batch = None
         if moved:
             batch = Sdf.BatchNamespaceEdit()
-            batch.Add(old if forward else new, new if forward else old)
+            # ``same`` keeps the spec where it stood among its siblings, as
+            # the namespace editor's own rename did; the default index
+            # would move it to the end of its parent's children.
+            batch.Add(old if forward else new, new if forward else old,
+                      Sdf.NamespaceEdit.same)
             if not layer.CanApply(batch):
                 raise RuntimeError(f"Cannot replay namespace edit on {identifier}")
         for before_path, after_path, _, _, _ in fields:

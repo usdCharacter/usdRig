@@ -5,7 +5,7 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-from pxr import Gf, Sdf
+from pxr import Gf
 from UsdNoodles.native.core import NodeData, assignRowSlots, buildDisplayPins
 
 from ._schema_pin_names import (
@@ -14,9 +14,7 @@ from ._schema_pin_names import (
     get_schema_aware_pin_entries,
     get_schema_aware_pin_properties,
 )
-from .nodeGraph import warn_if_non_persistent_edit_target
 from .pinUtils import split_direction_hint
-from UsdNoodles.model import authoring as _authoring
 
 
 class _NativeField:
@@ -351,17 +349,9 @@ class NodeModel:
 
     @type.setter
     def type(self, value):
-        """Set node type (writes to USD if available)."""
+        """Set the cached node type (display only; the stage is not touched)."""
         self._type = value
         _cpp_type.__set__(self, value)
-        if self._prim:
-            implSourceAttr = self._prim.GetAttribute("info:implementationSource")
-            if not implSourceAttr:
-                implSourceAttr = self._prim.CreateAttribute(
-                    "info:implementationSource", Sdf.ValueTypeNames.String
-                )
-            if implSourceAttr:
-                implSourceAttr.Set(value)
 
     @property
     def schemaTypeName(self):
@@ -413,108 +403,48 @@ class NodeModel:
 
     @position.setter
     def position(self, value):
-        """Set node position.
+        """Set the node's displayed position.
 
-        During drag operations, only updates the cached drag position.
-        Otherwise writes to the stage's current edit target immediately.
+        During a drag only the cached drag position moves. Nothing is
+        authored: positions reach the stage through the ``SetPositions``
+        intent (a drag's release, auto-layout, undo).
         """
         _cpp_position.__set__(self, value)
         if self._dragging:
             # During drag, just update the cached drag position
             self._dragPosition = value
         else:
-            self._writePositionToUsd(value)
             self._position = value
 
     def setDisplayPosition(self, value):
-        """Set the node's position for rendering only, without authoring USD.
+        """Set the node's position for rendering only.
 
-        Updates just the cached position and the embedded C++ ``NodeData`` base
-        that the render snapshot reads; unlike the ``position`` setter it does not
-        write ``ui:nodegraph:node:pos``. Used by auto-layout so placement can
-        never fail on a prim that won't accept the attribute (and opening a stage
-        never dirties it). A later drag still authors through the normal setter.
+        Updates just the cached position and the native ``NodeData`` record
+        the render snapshot reads, without ending a drag. Used by
+        auto-layout and by the ``SetPositions`` observer once the Editor
+        has authored ``ui:nodegraph:node:pos``.
         """
         _cpp_position.__set__(self, value)
         self._position = value
-
-    def _writePositionToUsdRaw(self, value):
-        """Write display coordinates to the stage's current edit target."""
-        _authoring.write_node_position(self._prim, value)
-
-    def _writePositionToUsd(self, value):
-        """Write position to the stage's current edit target.
-
-        Args:
-            value: Gf.Vec2d position in display coordinates.
-        """
-        if self._prim and self._prim.IsValid():
-            warn_if_non_persistent_edit_target(self._prim.GetStage())
-        self._writePositionToUsdRaw(value)
-
-    def _write_expansion_state_to_usd(self):
-        """Write expansion state to the stage's current edit target.
-
-        Never raises. Folding a title is a UI gesture, and the click that
-        triggered it must not be dropped because the stage refused the edit:
-        the node has already folded in the view by the time we get here, so a
-        refused write costs the persisted state, not the interaction.
-        """
-        if not self._prim or not self._prim.IsValid():
-            return
-        from pxr import Tf, UsdUI
-
-        # Authoring to an instance proxy raises outright, and bulk authoring
-        # (auto-layout, save) must not abort on instanced nodes -- the same
-        # reason _writePositionToUsdRaw skips them.
-        if self._prim.IsInstanceProxy():
-            return
-
-        path = self._prim.GetPath()
-        warn_if_non_persistent_edit_target(self._prim.GetStage())
-        state = "closed" if self._title_collapsed else "open"
-        try:
-            api = UsdUI.NodeGraphNodeAPI(self._prim)
-            attr = api.GetExpansionStateAttr()
-            if not attr or not attr.IsValid():
-                attr = api.CreateExpansionStateAttr()
-            # An attribute carrying an empty property name throws from its
-            # own truth test as readily as from Set(), so every check here
-            # has to stay inside the guard rather than in front of it.
-            if not attr or not attr.IsValid() or not attr.GetName():
-                Tf.Warn(
-                    "usdNoodles: could not author "
-                    "ui:nodegraph:node:expansionState on %s; the fold is "
-                    "not persisted" % path
-                )
-                return
-            attr.Set(state)
-        except (Tf.ErrorException, RuntimeError) as e:
-            Tf.Warn(
-                "usdNoodles: authoring ui:nodegraph:node:expansionState on "
-                "%s failed, so the fold is not persisted: %s" % (path, e)
-            )
 
     def beginDrag(self):
         """Begin a drag operation - cache position for performance.
 
         Call this when starting to drag the node. Position updates during
-        the drag will be cached locally and only written to USD on endDrag().
+        the drag are cached locally; the release authors them.
         """
         self._dragging = True
         # Cache current position as the starting drag position
         self._dragPosition = self.position
 
     def endDrag(self):
-        """End a drag operation - write final position to USD.
+        """End a drag operation: the drag position becomes the position.
 
-        Call this when the drag is complete. The final position is written
-        to the stage's current edit target.
+        Display only. The release authors the dragged positions as one
+        ``SetPositions`` intent, whose observer ends the drag the same way.
         """
         if self._dragging and self._dragPosition is not None:
             self._dragging = False
-            # Write the final drag position to USD
-            self._writePositionToUsd(self._dragPosition)
             # Update cache with final position
             self._position = self._dragPosition
             self._dragPosition = None
@@ -1132,10 +1062,14 @@ class NodeModel:
         self._rebuild_display_pins(is_output=is_output)
 
     def toggle_title_fold(self):
-        """Toggle title-level collapse: hides/shows all property rows."""
+        """Toggle title-level collapse: hides/shows all property rows.
+
+        Display only; answers the new state. The canvas persists it with
+        the ``SetExpansion`` intent.
+        """
         self._title_collapsed = not self._title_collapsed
         self.titleCollapsed = self._title_collapsed
-        self._write_expansion_state_to_usd()
+        return self._title_collapsed
 
     @property
     def is_title_collapsed(self):

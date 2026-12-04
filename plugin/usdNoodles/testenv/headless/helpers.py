@@ -111,7 +111,15 @@ class GraphTestHelper:
             do_move(self.gv)
             _push_undo_command("Move node", do_move, undo_move, view=self.gv)
         else:
+            # Setting a node's position only moves its display; the USD
+            # write goes through the model's authoring code.
+            from UsdNoodles.model import authoring
+
             node.position = new_pos
+            graph = getattr(self.gv, "nodeGraph", None)
+            stage = graph.getStage() if graph is not None else None
+            if stage is not None:
+                authoring.write_node_position(stage.GetPrimAtPath(node_id), new_pos)
 
     def get_node_position(self, node_id):
         """Get a node's current position.

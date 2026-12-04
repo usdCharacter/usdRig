@@ -14,6 +14,8 @@ particularly for node creation workflows.
 
 from pxr import Gf, Sdf, Tf
 
+from ..intents import BACKDROP_POSITION_SCALE
+
 try:
     from pxr import UsdUI
 except ImportError:
@@ -147,7 +149,115 @@ class PrimAuthor:
             traceback.print_exc()
             return None
 
-    BACKDROP_POSITION_SCALE = 1000.0
+    @staticmethod
+    def create_from_spec(stage, parent_path, spec, position):
+        """Author a node library's ``NodeSpec`` under *parent_path*.
+
+        At the stage's edit target: a ``def`` prim spec of the spec's type,
+        its attributes and ``ui:nodegraph:node:pos``, then any companion API
+        schemas. Answers the new prim's path, or None (with a warning).
+        """
+        try:
+            parent_path_str = str(parent_path)
+            unique_name = PrimAuthor.generate_unique_prim_name(
+                stage, parent_path_str, spec.base_name
+            )
+
+            if parent_path_str.endswith("/"):
+                prim_path = Sdf.Path(f"{parent_path_str}{unique_name}")
+            else:
+                prim_path = Sdf.Path(f"{parent_path_str}/{unique_name}")
+
+            target = stage.GetEditTarget()
+            layer = target.GetLayer()
+            spec_path = target.MapToSpecPath(prim_path)
+            if not spec_path:
+                Tf.Warn(f"Cannot map {prim_path} into the edit target")
+                return None
+            if not layer:
+                Tf.Warn("No edit target layer found")
+                return None
+
+            prim_spec = Sdf.CreatePrimInLayer(layer, spec_path)
+            if not prim_spec:
+                Tf.Warn(f"Failed to create prim spec at {prim_path}")
+                return None
+
+            prim_spec.specifier = Sdf.SpecifierDef
+            prim_spec.typeName = spec.type_name
+
+            for attribute in spec.attributes:
+                attr_spec = Sdf.AttributeSpec(
+                    prim_spec,
+                    attribute.name,
+                    Sdf.ValueTypeNames.Find(attribute.type_name),
+                )
+                if attr_spec:
+                    attr_spec.default = attribute.value
+
+            position_scale = 1.0 / 1000.0
+            scaled_pos = Gf.Vec2f(
+                position[0] * position_scale, position[1] * position_scale
+            )
+
+            pos_attr_spec = Sdf.AttributeSpec(
+                prim_spec, "ui:nodegraph:node:pos", Sdf.ValueTypeNames.Float2
+            )
+            if pos_attr_spec:
+                pos_attr_spec.default = scaled_pos
+
+            Tf.Status(spec.created.format(path=prim_path))
+
+        except (Tf.ErrorException, RuntimeError, TypeError) as e:
+            Tf.Warn(f"{spec.failure}: {e}")
+            return None
+
+        if spec.api_schemas:
+            PrimAuthor.prepend_api_schemas_at_spec(
+                stage, prim_path, spec.api_schemas, spec.defined_schemas
+            )
+        return prim_path
+
+    @staticmethod
+    def prepend_api_schemas_at_spec(stage, prim_path, names, defined=()):
+        """Prepend the API schemas *names* lack at *prim_path*'s spec.
+
+        From the spec, not the prim, so it is safe inside an
+        ``Sdf.ChangeBlock`` where a new prim does not compose yet. Names in
+        *defined* (applied by the type's definition) or already applied by
+        the spec are skipped; an explicit list op is extended in place.
+        """
+        target = stage.GetEditTarget()
+        spec = target.GetLayer().GetPrimAtPath(
+            target.MapToSpecPath(Sdf.Path(prim_path))
+        )
+        if not spec:
+            return
+        try:
+            current = spec.GetInfo("apiSchemas") or Sdf.TokenListOp()
+            have = set(defined)
+            have.update(current.GetAppliedItems())
+            missing = [name for name in names if name not in have]
+            if not missing:
+                return
+            merged = Sdf.TokenListOp()
+            if current.isExplicit:
+                merged.explicitItems = list(current.explicitItems) + missing
+            else:
+                for bucket in (
+                    "addedItems",
+                    "prependedItems",
+                    "appendedItems",
+                    "deletedItems",
+                    "orderedItems",
+                ):
+                    setattr(merged, bucket, getattr(current, bucket))
+                merged.prependedItems = list(merged.prependedItems) + missing
+            spec.SetInfo("apiSchemas", merged)
+        except (AttributeError, RuntimeError):
+            pass
+
+    BACKDROP_POSITION_SCALE = BACKDROP_POSITION_SCALE
 
     @staticmethod
     def author_backdrop(prim, name=None, position=None, size=None):

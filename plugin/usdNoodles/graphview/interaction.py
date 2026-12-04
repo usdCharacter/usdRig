@@ -1591,85 +1591,19 @@ def _cancelLinkReconnect(view):
 
 def _finishReconnectDisconnect(view):
     """Delete the original connection when dropped on empty space."""
-    if isinstance(view.nodeGraph.getStage(), Usd.Stage):
-        capture = _editing._reconnect_endpoints(view)
-        view._clearReconnectState()
-        return _editing._dispatch_connection(view, _intents.Disconnect(
-            capture.endpoints, description="Disconnect", prior_order=capture.order))
-    srcId = view._reconnectOldSourceNodeId
-    srcPort = view._reconnectOldSourcePort
-    tgtId = view._reconnectOldTargetNodeId
-    tgtPort = view._reconnectOldTargetPort
-
-    inputNode = view.nodes.get(tgtId)
-    outputNode = view.nodes.get(srcId)
-    if not inputNode or not outputNode:
+    if not isinstance(view.nodeGraph.getStage(), Usd.Stage):
         view._cancelLinkReconnect()
-        return
-
-    inputPrim = inputNode.getUsdPrim()
-    outputPrim = outputNode.getUsdPrim()
-    if not inputPrim or not outputPrim:
-        view._cancelLinkReconnect()
-        return
-
-    library = view._findLibraryForPrim(inputPrim)
-    if not library:
-        view._cancelLinkReconnect()
-        return
-
+        return None
+    capture = _editing._reconnect_endpoints(view)
     view._clearReconnectState()
-
-    stage = view.nodeGraph.getStage()
-    legacy_symbol("warn_if_non_persistent_edit_target")(stage)
-
-    with view._stageSync.suppressed():
-        success = library.delete_connection(
-            stage, outputPrim, srcPort, inputPrim, tgtPort
-        )
-        if success:
-            delete_fn = _editing._make_connection_edit(
-                srcId, srcPort, tgtId, tgtPort, create=False
-            )
-            create_fn = _editing._make_connection_edit(
-                srcId, srcPort, tgtId, tgtPort, create=True
-            )
-
-            def redo(gv):
-                delete_fn(gv)
-                gv.linksChanged = True
-                gv.update()
-
-            def undo(gv):
-                create_fn(gv)
-                gv.linksChanged = True
-                gv.update()
-
-            legacy_symbol("_push_undo_command")("Disconnect", redo, undo, view=view)
-
-            # Re-derive links from USD so the disconnected pin's port
-            # highlight (the relationship arrow / port circle) reflects the
-            # now-empty target. GetTargets is the source of truth; the
-            # in-place removal done at reconnect-start is not guaranteed to
-            # match relationship links (their propertyName fields can differ
-            # from the record), which would otherwise leave a stale link in
-            # self.links keeping the port "connected" (arrow stuck yellow).
-            # Mirrors the not-found branch below and _deleteConnection.
-            view.linksChanged = True
-            view._rebuildLinks()
-            view.update()
-        else:
-            # Connection not found in USD — it may have been replaced by
-            # another connection to the same pin. Rebuild links from USD
-            # so the UI reflects the actual stage state.
-            view.linksChanged = True
-            view._rebuildLinks()
+    return _editing._dispatch_connection(view, _intents.Disconnect(
+        capture.endpoints, description="Disconnect", prior_order=capture.order))
 
 
 def _finalizeNodeDrag(view):
-    """Finalize a node drag: write positions to USD and push undo command."""
+    """Finalize a node drag: author the moved positions as one ``SetPositions``."""
     # Capture old positions (pre-drag) and new positions (post-drag)
-    # before calling endDrag() which writes to USD.
+    # before ending the drags.
     old_positions = {}
     new_positions = {}
     for nid, node in view.nodes.items():
@@ -1686,25 +1620,15 @@ def _finalizeNodeDrag(view):
             if node.selected:
                 node.endDrag()
 
-    if new_positions and getattr(view, "_editor", None) is not None:
+    if new_positions:
         _editing.edit_node_positions(view, new_positions, "Move Nodes", finish,
                                      old_display=old_positions, warn=True)
         return
-    with view._stageSync.suppressed():
-        finish()
-
-    # Push undo command if positions actually changed
+    finish()
     Tf.Status(
         f"_finalizeNodeDrag: old_positions={len(old_positions)}, "
         f"new_positions={len(new_positions)}"
     )
-    if old_positions and new_positions:
-        legacy_symbol("_push_undo_command")(
-            "Move Nodes",
-            lambda gv, p=new_positions: gv._restoreNodePositions(p),
-            lambda gv, p=old_positions: gv._restoreNodePositions(p),
-            view=view,
-        )
 
 
 def _dispatch_gesture(view, intent, fallback):
@@ -1930,6 +1854,7 @@ def press_title_caret_toggle(view, event):
                 and caret_y_top <= worldPos[1] <= caret_y_bot
             ):
                 clickedNodeForTitle.toggle_title_fold()
+                _editing.persist_title_fold(view, clickedNodeForTitle)
                 if view.fontAtlas:
                     view.nodeGraph._calculateNodeSize(
                         clickedNodeForTitle,

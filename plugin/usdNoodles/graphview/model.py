@@ -1527,35 +1527,22 @@ def auto_layout_nodes(view):
     if not positions:
         return
 
-    # Capture old and new positions so the whole arrange is one undo step
-    # (mirrors _finalizeNodeDrag).
-    old_positions = {}
+    # The whole arrange is one SetPositions step (as a drag's release is);
+    # the Editor captures where each node starts.
     new_positions = {}
-    for node_id, node in view.nodes.items():
+    for node_id in view.nodes:
         new_pos = positions.get(node_id)
         if new_pos is None:
             continue
-        old = node.position
-        old_positions[node_id] = (old[0], old[1])
         new_positions[node_id] = (new_pos[0], new_pos[1])
 
     if not new_positions:
         return
 
-    if getattr(view, '_editor', None) is not None:
-        from .editing import edit_node_positions
+    from .editing import edit_node_positions, show_node_positions
 
-        edit_node_positions(view, new_positions, "Auto Layout",
-                            lambda: view._applyNodePositions(new_positions))
-    else:
-        view._applyNodePositions(new_positions)
-
-        legacy_symbol("_push_undo_command")(
-            "Auto Layout",
-            lambda gv, p=new_positions: gv._restoreNodePositions(p),
-            lambda gv, p=old_positions: gv._restoreNodePositions(p),
-            view=view,
-        )
+    edit_node_positions(view, new_positions, "Auto Layout",
+                        lambda: show_node_positions(view, new_positions))
 
     view.frameAll()
 

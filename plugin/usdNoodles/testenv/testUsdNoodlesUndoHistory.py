@@ -15,6 +15,7 @@ import weakref
 
 from pxr import Gf, Sdf, Usd
 from UsdNoodles.graphView import GraphView, _makeStageSync, _push_undo_command
+from UsdNoodles.model import authoring
 from UsdNoodles.undoHistory import history_for_stage, set_history_backend
 
 
@@ -26,6 +27,22 @@ def _stage():
 
 def _value(stage):
     return stage.GetAttributeAtPath("/Value.amount").Get()
+
+
+def _set_value(value):
+    """A replay that sets ``/Value.amount`` on the replaying view's stage."""
+    def replay(view):
+        view.nodeGraph.getStage().GetAttributeAtPath("/Value.amount").Set(value)
+    return replay
+
+
+def _restore_positions(positions):
+    """A replay that authors positions by path, canvas or no canvas."""
+    def replay(view):
+        stage = view.nodeGraph.getStage()
+        for path, pos in positions.items():
+            authoring.write_node_position(stage.GetPrimAtPath(path), pos)
+    return replay
 
 
 class _View:
@@ -74,8 +91,8 @@ class _View:
         stage = self.nodeGraph.getStage()
         old = _value(stage)
         stage.GetAttributeAtPath("/Value.amount").Set(value)
-        GraphView._pushValueUndo(self, "/Value", "amount", (old,), (value,),
-                                 Usd.TimeCode.Default())
+        _push_undo_command("Set /Value.amount", _set_value(value), _set_value(old),
+                           view=self)
 
     def _reloadCurrentGraph(self):
         self.reloads += 1
@@ -178,11 +195,11 @@ class UndoHistoryTest(unittest.TestCase):
     def test_move_undo_authors_nodes_absent_from_invoking_canvas(self):
         stage = _stage()
         origin, peer = _View(stage), _View(stage)
-        GraphView._restoreNodePositions(origin, {"/Value": (2000, 3000)})
+        _restore_positions({"/Value": (2000, 3000)})(origin)
         _push_undo_command(
             "Move",
-            lambda view: GraphView._restoreNodePositions(view, {"/Value": (2000, 3000)}),
-            lambda view: GraphView._restoreNodePositions(view, {"/Value": (0, 0)}),
+            _restore_positions({"/Value": (2000, 3000)}),
+            _restore_positions({"/Value": (0, 0)}),
             view=origin,
         )
         origin.bind(_stage())

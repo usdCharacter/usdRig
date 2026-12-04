@@ -24,7 +24,11 @@ plugin libraries (discovered via plugInfo.json) still claim their own types firs
 
 from __future__ import annotations
 
-from pxr import Gf, Sdf, Tf, Usd
+from dataclasses import replace
+
+from pxr import Tf, Usd
+
+from UsdNoodles.model import intents
 
 from .._schema_pin_names import populate_descriptor_pins
 from ..schemaGraphHints import concrete_prim_types
@@ -151,14 +155,8 @@ class UsdPrimLibrary(UsdTypedPrimLibraryBase):
         # types first (first-match-by-priority in the factory/registry).
         return bool(prim and prim.IsValid())
 
-    def create_node(
-        self,
-        stage: Usd.Stage,
-        parent_path: Sdf.Path,
-        identifier: str,
-        position: Gf.Vec2d,
-    ) -> Sdf.Path | None:
-        """Create a USD typed prim or shader node.
+    def node_spec(self, stage: Usd.Stage, identifier: str) -> intents.NodeSpec:
+        """Describe a USD typed prim or shader node; the Editor authors it.
 
         Concrete schema types (e.g. ``GeometryLight``, ``DomeLight``) take
         precedence over Sdr shader lookup. Several UsdLux light types are
@@ -169,177 +167,69 @@ class UsdPrimLibrary(UsdTypedPrimLibraryBase):
         shader with no schema-declared inputs.
 
         For identifiers that are *not* concrete schemas but *are* registered
-        in Sdr (real shaders like ``UsdPreviewSurface``), create a
+        in Sdr (real shaders like ``UsdPreviewSurface``), describe a
         ``UsdShade.Shader`` prim with the proper ``info:id`` attribute.
-        Otherwise fall back to generic typed-prim creation.
+        Otherwise fall back to the generic typed prim.
         """
+        typed = super().node_spec(stage, identifier)
         schema_reg = Usd.SchemaRegistry()
-        if schema_reg.FindConcretePrimDefinition(identifier) is not None:
-            prim_path = super().create_node(stage, parent_path, identifier, position)
-            if prim_path:
-                self._apply_auto_api_schemas_at_spec(stage, prim_path, identifier)
-            return prim_path
+        definition = schema_reg.FindConcretePrimDefinition(identifier)
+        if definition is not None:
+            return self._with_companion_schemas(typed, definition)
 
         # Not a concrete typed schema — check Sdr for shader identifiers.
         try:
             sdr = self._get_sdr_registry()
             sdr_node = sdr.GetShaderNodeByIdentifier(identifier)
             if sdr_node:
-                return self._create_shader_node(
-                    stage, parent_path, identifier, position, sdr_node
-                )
+                return self._shader_node_spec(sdr_node)
         except Exception:
             pass
 
-        # Fall back to generic typed prim creation (may still succeed for
-        # types the schema registry discovers lazily).
-        return super().create_node(stage, parent_path, identifier, position)
+        # Fall back to the generic typed prim (the schema registry may
+        # still discover the type lazily).
+        return typed
 
     @staticmethod
-    def _apply_auto_api_schemas(prim: Usd.Prim) -> None:
-        """Apply companion API schemas that the prim type expects.
+    def _with_companion_schemas(spec, definition):
+        """*spec* with the companion API schemas its type expects.
 
         In USD 24.11, ShadowAPI and ShapingAPI are standalone schemas — they
         don't declare ``apiSchemaAutoApplyTo`` and are not built-in on light
-        types. We apply them explicitly so light nodes surface shadow and
-        shaping pins. Extend the list below for other prim families.
+        types. They are prepended explicitly at the new spec so light nodes
+        surface shadow and shaping pins. Read from the prim definition, since
+        the new prim does not compose yet when they are authored. Extend
+        the list below for other prim families.
         """
-        applied = {str(s) for s in prim.GetAppliedSchemas()}
+        applied = tuple(str(s) for s in definition.GetAppliedAPISchemas())
         if not any("LightAPI" in s for s in applied):
-            return
+            return spec
 
         try:
             from pxr import UsdLux
         except ImportError:
-            return
+            return spec
 
-        for schema_cls in (UsdLux.ShadowAPI, UsdLux.ShapingAPI):
-            try:
-                schema_cls.Apply(prim)
-            except (AttributeError, RuntimeError):
-                pass
+        return replace(
+            spec,
+            api_schemas=tuple(
+                cls.__name__ for cls in (UsdLux.ShadowAPI, UsdLux.ShapingAPI)
+            ),
+            defined_schemas=applied,
+        )
 
     @staticmethod
-    def _apply_auto_api_schemas_at_spec(stage, prim_path, identifier):
-        """Companion schemas from the definition and the spec, not the prim.
-
-        Same rule and bytes as `_apply_auto_api_schemas`, safe inside an
-        Sdf.ChangeBlock where the new prim does not compose yet.
-        """
-        definition = Usd.SchemaRegistry().FindConcretePrimDefinition(identifier)
-        if definition is None:
-            return
-        applied = {str(s) for s in definition.GetAppliedAPISchemas()}
-        if not any("LightAPI" in s for s in applied):
-            return
-
-        try:
-            from pxr import UsdLux
-        except ImportError:
-            return
-
-        target = stage.GetEditTarget()
-        spec = target.GetLayer().GetPrimAtPath(
-            target.MapToSpecPath(Sdf.Path(prim_path))
+    def _shader_node_spec(sdr_node: object) -> intents.NodeSpec:
+        """A ``UsdShade.Shader`` prim with ``info:id`` from Sdr."""
+        shader_id = sdr_node.GetIdentifier()
+        shader_name = sdr_node.GetName()
+        return intents.NodeSpec(
+            type_name="Shader",
+            base_name=shader_name,
+            attributes=(intents.NodeAttribute("info:id", "token", shader_id),),
+            created=f"Created shader '{shader_name}' (id: {shader_id}) at {{path}}",
+            failure="Error creating shader node",
         )
-        if not spec:
-            return
-        try:
-            current = spec.GetInfo("apiSchemas") or Sdf.TokenListOp()
-            have = set(applied)
-            have.update(current.GetAppliedItems())
-            missing = [
-                cls.__name__
-                for cls in (UsdLux.ShadowAPI, UsdLux.ShapingAPI)
-                if cls.__name__ not in have
-            ]
-            if not missing:
-                return
-            merged = Sdf.TokenListOp()
-            if current.isExplicit:
-                merged.explicitItems = list(current.explicitItems) + missing
-            else:
-                for bucket in (
-                    "addedItems",
-                    "prependedItems",
-                    "appendedItems",
-                    "deletedItems",
-                    "orderedItems",
-                ):
-                    setattr(merged, bucket, getattr(current, bucket))
-                merged.prependedItems = list(merged.prependedItems) + missing
-            spec.SetInfo("apiSchemas", merged)
-        except (AttributeError, RuntimeError):
-            pass
-
-    def _create_shader_node(
-        self,
-        stage: Usd.Stage,
-        parent_path: Sdf.Path,
-        identifier: str,
-        position: Gf.Vec2d,
-        sdr_node: object,
-    ) -> Sdf.Path | None:
-        """Create a UsdShade.Shader prim with info:id from Sdr."""
-        try:
-            from UsdNoodles.model import authoring
-
-            shader_id = sdr_node.GetIdentifier()
-            shader_name = sdr_node.GetName()
-
-            unique_name = authoring.PrimAuthor.generate_unique_prim_name(
-                stage, parent_path, shader_name
-            )
-
-            parent_str = str(parent_path)
-            if parent_str.endswith("/"):
-                shader_path = Sdf.Path(f"{parent_str}{unique_name}")
-            else:
-                shader_path = Sdf.Path(f"{parent_str}/{unique_name}")
-
-            target = stage.GetEditTarget()
-            layer = target.GetLayer()
-            spec_path = target.MapToSpecPath(shader_path)
-            if not spec_path:
-                Tf.Warn(f"Cannot map {shader_path} into the edit target")
-                return None
-            if not layer:
-                Tf.Warn("No edit target layer found")
-                return None
-
-            prim_spec = Sdf.CreatePrimInLayer(layer, spec_path)
-            if not prim_spec:
-                Tf.Warn(f"Failed to create prim spec at {shader_path}")
-                return None
-
-            prim_spec.typeName = "Shader"
-            prim_spec.specifier = Sdf.SpecifierDef
-
-            id_attr_spec = Sdf.AttributeSpec(
-                prim_spec, "info:id", Sdf.ValueTypeNames.Token
-            )
-            if id_attr_spec:
-                id_attr_spec.default = shader_id
-
-            position_scale = 1.0 / 1000.0
-            scaled_pos = Gf.Vec2f(
-                position[0] * position_scale, position[1] * position_scale
-            )
-
-            pos_attr_spec = Sdf.AttributeSpec(
-                prim_spec, "ui:nodegraph:node:pos", Sdf.ValueTypeNames.Float2
-            )
-            if pos_attr_spec:
-                pos_attr_spec.default = scaled_pos
-
-            Tf.Status(
-                f"Created shader '{shader_name}' (id: {shader_id}) at {shader_path}"
-            )
-            return shader_path
-
-        except (Tf.ErrorException, RuntimeError, TypeError) as e:
-            Tf.Warn(f"Error creating shader node: {e}")
-            return None
 
     def create_node_descriptor_from_prim(
         self, prim: Usd.Prim, stage: Usd.Stage

@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, patch
 
 try:
     from pxr import Gf, Sdf, Usd
-    from UsdNoodles.graphView import GraphView, _makeStageSync
+    from UsdNoodles.graphView import GraphView
     from UsdNoodles.nodeGraphStage import (
         _append_collected_links as append_stage_collected_links,
     )
@@ -31,7 +31,6 @@ try:
         make_arrowhead_view,
         make_back_ref_view,
         make_box_node,
-        make_change_block_view,
         make_complete_drag_view,
         make_connection_view,
         make_dangling_link,
@@ -410,10 +409,13 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view._setupDanglingLinkEndpoint.assert_not_called()
 
     def test_create_connection_preserves_relationship_property_metadata(self):
-        view, library, output_node, input_node = make_connection_view()
+        stage = Usd.Stage.CreateInMemory()
+        sources = stage.DefinePrim("/ConstraintA").CreateRelationship("sources")
+        stage.DefinePrim("/ConstraintB").CreateRelationship("affects")
+        view = make_connection_view(stage)
 
-        with patched_graph_symbol("_push_undo_command"):
-            GraphView._createConnection(
+        with patched_graph_symbol("_push_undo_command") as push:
+            self.assertTrue(GraphView._createConnection(
                 view,
                 "/ConstraintA",
                 "sources",
@@ -421,78 +423,45 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
                 "affects",
                 sourcePropertyName="sources",
                 targetPropertyName="affects",
-            )
+            ))
 
-        library.create_connection.assert_called_once()
-        view._addLinkToGraph.assert_called_once_with(
-            "/ConstraintA",
-            "sources",
-            "/ConstraintB",
-            "affects",
-            output_node,
-            input_node,
-            sourcePropertyName="sources",
-            targetPropertyName="affects",
+        # The property names pick the relationship that holds the link.
+        self.assertEqual(
+            [path.GetPrimPath() for path in sources.GetTargets()],
+            [Sdf.Path("/ConstraintB")],
         )
+        push.assert_called_once()
+        self.assertEqual(push.call_args[0][0], "Create Connection")
+        view._rebuildLinks.assert_called_once()
 
-    def test_reconnect_checks_usd_when_delete_old_returns_false(self):
-        for old_remains in (False, True):
-            with self.subTest(old_remains=old_remains):
-                stage = Usd.Stage.CreateInMemory()
-                source = stage.DefinePrim('/A')
-                target = stage.DefinePrim('/B')
-                old_out = source.CreateAttribute('outputs:out', Sdf.ValueTypeNames.Float)
-                old_in = target.CreateAttribute('inputs:inp', Sdf.ValueTypeNames.Float)
-                old_in.AddConnection(old_out.GetPath())
-                new_source = stage.DefinePrim('/C')
-                new_target = stage.DefinePrim('/D')
-                new_out = new_source.CreateAttribute('outputs:out', Sdf.ValueTypeNames.Float)
-                new_in = new_target.CreateAttribute('inputs:inp', Sdf.ValueTypeNames.Float)
+    def test_reconnect_replaces_the_old_connection_in_one_edit(self):
+        stage = Usd.Stage.CreateInMemory()
+        source = stage.DefinePrim('/A')
+        target = stage.DefinePrim('/B')
+        old_out = source.CreateAttribute('outputs:out', Sdf.ValueTypeNames.Float)
+        old_in = target.CreateAttribute('inputs:inp', Sdf.ValueTypeNames.Float)
+        old_in.AddConnection(old_out.GetPath())
+        new_out = stage.DefinePrim('/C').CreateAttribute('outputs:out', Sdf.ValueTypeNames.Float)
+        new_in = stage.DefinePrim('/D').CreateAttribute('inputs:inp', Sdf.ValueTypeNames.Float)
+        view = make_connection_view(stage)
+        view._reconnectingLink = True
 
-                def create(*args, **kwargs):
-                    new_in.AddConnection(new_out.GetPath())
-                    if not old_remains:
-                        old_in.RemoveConnection(old_out.GetPath())
-                    return True
-
-                library = Mock()
-                library.create_connection.side_effect = create
-                library.delete_connection.side_effect = (
-                    lambda *args, **kwargs: new_in.RemoveConnection(new_out.GetPath())
-                )
-                view = SimpleNamespace(
-                    _resolveConnectionEndpoints=Mock(return_value=(
-                        object(), object(), new_source, new_target, library)),
-                    nodeGraph=SimpleNamespace(getStage=lambda: stage),
-                    _stageSync=_makeStageSync(None),
-                    _abortConnection=Mock(),
-                    _deleteOldConnection=Mock(return_value=False),
-                    _addLinkToGraph=Mock(),
-                    _clearReconnectState=Mock(),
-                    _invalidateBackReferenceLinkDataCache=Mock(),
-                    update=Mock(),
-                )
-                with patch('UsdNoodles.graphView._push_undo_command') as push:
-                    GraphView._createConnection(
-                        view, '/C', 'out', '/D', 'inp',
-                        reconnect_state=('/A', 'out', '/B', 'inp', 'outputs:out', 'inputs:inp'),
-                    )
-                self.assertEqual(old_in.GetConnections(), [old_out.GetPath()] if old_remains else [])
-                self.assertEqual(new_in.GetConnections(), [] if old_remains else [new_out.GetPath()])
-                self.assertEqual(view._abortConnection.call_count, int(old_remains))
-                self.assertEqual(view._addLinkToGraph.call_count, int(not old_remains))
-                self.assertEqual(push.call_count, int(not old_remains))
+        with patch('UsdNoodles.graphView._push_undo_command') as push:
+            GraphView._createConnection(
+                view, '/C', 'out', '/D', 'inp',
+                reconnect_state=('/A', 'out', '/B', 'inp', 'outputs:out', 'inputs:inp'),
+            )
+        self.assertEqual(old_in.GetConnections(), [])
+        self.assertEqual(new_in.GetConnections(), [new_out.GetPath()])
+        push.assert_called_once()
+        self.assertEqual(push.call_args[0][0], 'Reconnect')
+        view._clearReconnectState.assert_called_once()
 
     def test_create_connection_invalidates_back_reference_cache(self):
-
-
-
-
-
-
-        view, _library, _output_node, _input_node = make_connection_view(
-            show_popup=False
-        )
+        stage = Usd.Stage.CreateInMemory()
+        binding = stage.DefinePrim("/A").CreateRelationship("material:binding")
+        stage.DefinePrim("/B")
+        view = make_connection_view(stage)
 
         with patched_graph_symbol("_push_undo_command"):
             GraphView._createConnection(
@@ -505,39 +474,17 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
                 targetPropertyName="",
             )
 
+        self.assertEqual(binding.GetTargets(), [Sdf.Path("/B")])
         view._invalidateBackReferenceLinkDataCache.assert_called_once()
 
     def test_delete_connection_invalidates_back_reference_cache(self):
+        stage = Usd.Stage.CreateInMemory()
+        binding = stage.DefinePrim("/A").CreateRelationship("material:binding")
+        stage.DefinePrim("/B")
+        binding.AddTarget("/B")
+        view = make_connection_view(stage)
 
-
-
-
-
-        library = MagicMock()
-        library.delete_connection.return_value = True
-        output_prim = MagicMock()
-        output_prim.IsValid.return_value = True
-        input_prim = MagicMock()
-        input_prim.IsValid.return_value = True
-        output_node = SimpleNamespace(
-            outputLinks=[],
-            getUsdPrim=MagicMock(return_value=output_prim),
-        )
-        input_node = SimpleNamespace(
-            inputLinks=[],
-            getUsdPrim=MagicMock(return_value=input_prim),
-        )
-        stage = MagicMock()
-        view = SimpleNamespace(
-            nodes={"/A": output_node, "/B": input_node},
-            nodeGraph=SimpleNamespace(getStage=MagicMock(return_value=stage)),
-            _findLibraryForPrim=MagicMock(return_value=library),
-            _stageSync=_makeStageSync(None),
-            _removeLinkFromGraph=MagicMock(),
-            _invalidateBackReferenceLinkDataCache=MagicMock(),
-        )
-
-        with patched_graph_symbol("_push_undo_command"):
+        with patched_graph_symbol("_push_undo_command") as push:
             GraphView._deleteConnection(
                 view,
                 "/A",
@@ -548,7 +495,8 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
                 targetPropertyName="",
             )
 
-        library.delete_connection.assert_called_once()
+        self.assertEqual(binding.GetTargets(), [])
+        push.assert_called_once()
         view._invalidateBackReferenceLinkDataCache.assert_called_once()
 
     def test_add_node_from_dangling_link_uses_population_helper(self):
@@ -2072,27 +2020,6 @@ class RowEdgeDragStartTest(unittest.TestCase):
         self.assertIsNone(
             view._findRowEdgeDragStart(make_edge_drag_node(), Gf.Vec2d(3.0, 5.0))
         )
-
-
-@unittest.skipUnless(_has_graph, "GraphView modules not available")
-
-
-class ChangeBlockBatchingTest(unittest.TestCase):
-    """Verify _applyRestoreDeleted and _applyDeleteSelected use Sdf.ChangeBlock."""
-
-    @patch("pxr.Sdf.ChangeBlock")
-    def test_applyRestoreDeleted_uses_change_block(self, mock_block):
-        view = make_change_block_view()
-        GraphView._applyRestoreDeleted(view, [], [])
-        mock_block.assert_called_once()
-        mock_block.return_value.__enter__.assert_called_once()
-
-    @patch("pxr.Sdf.ChangeBlock")
-    def test_applyDeleteSelected_uses_change_block(self, mock_block):
-        view = make_change_block_view()
-        GraphView._applyDeleteSelected(view, [], [])
-        mock_block.assert_called_once()
-        mock_block.return_value.__enter__.assert_called_once()
 
 
 @unittest.skipUnless(_has_graph, "GraphView modules not available")

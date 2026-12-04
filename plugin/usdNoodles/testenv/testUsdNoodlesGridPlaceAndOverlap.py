@@ -203,15 +203,18 @@ class TestSetDisplayPositionNoUsdAuthor(unittest.TestCase):
         node.setDisplayPosition(Gf.Vec2d(42.0, 99.0))
         self.assertEqual((node._position[0], node._position[1]), (42.0, 99.0))
 
-    def test_does_not_call_write_position_to_usd(self):
-        """The regular position setter writes to USD; setDisplayPosition must
-        not. Spy on _writePositionToUsd and assert it stays untouched."""
-        node = self._make_node()
-        node._writePositionToUsd = MagicMock()
-        node._writePositionToUsdRaw = MagicMock()
+    def test_does_not_author_the_position(self):
+        """Neither setDisplayPosition nor the position setter authors: node
+        positions reach USD only as a ``SetPositions`` edit on the Editor."""
+        from pxr import Usd
+
+        stage = Usd.Stage.CreateInMemory()
+        prim = stage.DefinePrim("/Node", "Scope")
+        node = NodeModel(stage, prim.GetPath())
         node.setDisplayPosition(Gf.Vec2d(1.0, 2.0))
-        node._writePositionToUsd.assert_not_called()
-        node._writePositionToUsdRaw.assert_not_called()
+        node.position = Gf.Vec2d(3.0, 4.0)
+        self.assertEqual((node.position[0], node.position[1]), (3.0, 4.0))
+        self.assertFalse(prim.GetAttribute("ui:nodegraph:node:pos").IsValid())
 
     def test_reads_back_through_position_property_when_no_prim(self):
         """After setDisplayPosition, reading .position must return the value

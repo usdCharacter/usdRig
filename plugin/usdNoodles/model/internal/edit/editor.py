@@ -39,6 +39,7 @@ from UsdNoodles.apiSchemas import ALREADY_PRESENT, APPLIED
 from . import authoring, intents
 from .journal import (
     EditSite,
+    Journal,
     apply_patches,
     changed,
     find_layer,
@@ -121,6 +122,10 @@ class Editor:
                               (intents.Schema, self._schema),
                               (intents.Delete, self._delete),
                               (intents.SetPositions, self._set_positions),
+                              (intents.SetExpansion, self._set_expansion),
+                              (intents.SavePositions, self._save_positions),
+                              (intents.PreviewValue, self._preview_value),
+                              (intents.EndValuePreview, self._end_value_preview),
                               *((kind, self._edit_connections)
                                 for kind in (intents.Connect, intents.Disconnect,
                                              intents.Replace, intents.Reconnect))):
@@ -138,6 +143,14 @@ class Editor:
             yield
         finally:
             self.author = previous
+
+    def creation_library(self, library):
+        """Create nodes as *library* describes them (``NodeLibrary.node_spec``).
+
+        A library that describes no spec authors through its own
+        ``create_node``, inside the same transaction.
+        """
+        return self.creation_author(partial(_library_author, library))
 
     def _context(self, paths):
         stage = self.stage()
@@ -263,9 +276,9 @@ class Editor:
                 time = Usd.TimeCode(time)
             with transaction(stage, target, observer.suppressed) as journal:
                 backup = journal_layer(journal, layer)
-                ok, reason = noodlesValues.write_value(
+                ok, reason = authoring.write_value(
                     stage, stage.GetPrimAtPath(path.GetPrimPath()), path.name,
-                    intent.components, time, mode=mode, warn=True)
+                    intent.components, time, mode=mode, warn=self.warn)
                 if not ok:
                     journal.rollback()
                     return False, reason
@@ -434,6 +447,122 @@ class Editor:
             if records and intent.description:
                 self.record(stage, intent.description,
                             partial(_position_replay, site, records))
+
+    def _set_expansion(self, intent):
+        stage = self.stage()
+        prim = stage.GetPrimAtPath(intent.path) if stage else None
+        if not authoring.can_author_expansion(prim):
+            return False
+        self.warn(stage)
+        return authoring.write_expansion_state(prim, intent.collapsed)
+
+    def _save_positions(self, intent):
+        stage = self.stage()
+        if not stage:
+            raise RuntimeError("No stage to edit")
+        layer = Sdf.Layer.Find(intent.layer)
+        if layer is None:
+            raise RuntimeError(f"Layer to save is unavailable: {intent.layer}")
+        previous = stage.GetEditTarget()
+        with Sdf.ChangeBlock():
+            stage.SetEditTarget(layer)
+            journal = Journal()
+            journal_layer(journal, layer)
+            try:
+                for path, position in intent.positions:
+                    authoring.write_node_position(stage.GetPrimAtPath(path), position)
+            except BaseException:
+                journal.rollback()
+                raise
+            finally:
+                stage.SetEditTarget(previous)
+
+    def _preview_value(self, intent):
+        """One drag step, authored live; the view holds notices meanwhile."""
+        stage = self.stage()
+        path = Sdf.Path(intent.property)
+        attr = stage.GetAttributeAtPath(path) if stage else None
+        target = stage.GetEditTarget() if stage else None
+        preview = intent.preview
+        if preview is not None:
+            opinion = preview.opinion
+            if (target != preview.target or not attr
+                    or opinion.path != target.MapToSpecPath(attr.GetPath())
+                    or not opinion.matches(opinion.path)):
+                return False, '', intents.STALE_PREVIEW
+            current = preview
+        elif attr:
+            time = noodlesValues.value_write_time(attr, intent.time, intent.mode)
+            current = authoring.ValuePreview(
+                authoring.ValuePreviewOpinion(target, attr, time), target,
+                "default" if time.IsDefault() else "animation")
+        else:
+            current = None
+        if not stage:
+            return False, 'no stage', preview
+        ok, reason = authoring.write_value(
+            stage, stage.GetPrimAtPath(path.GetPrimPath()), path.name, intent.components,
+            intent.time, mode=current.mode if current is not None else intent.mode,
+            on_authored=current.opinion.capture if current is not None else None)
+        if not ok:
+            return False, reason, preview
+        return True, '', current
+
+    def _end_value_preview(self, intent):
+        """Restore the preview, or record it as one step (True when recorded)."""
+        preview = intent.preview
+        if not intent.commit:
+            try:
+                preview.opinion.restore()
+                return False
+            except (RuntimeError, Tf.ErrorException) as error:
+                Tf.Warn(f"Could not cancel value preview; recording undo: {error}")
+                return self._record_preview(preview, intent.watch)
+        recorded = self._record_preview(preview, intent.watch)
+        if recorded:
+            self.warn(self.stage())
+        return recorded
+
+    def _record_preview(self, preview, watch):
+        opinion = preview.opinion
+        path = opinion.path
+        if opinion.preview == opinion.original or not opinion.matches(path):
+            return False
+        stage = self.stage()
+        target = preview.target
+        watched = (watch(stage, opinion.scene_path, target) if watch is not None
+                   else _StaticWatch(str(opinion.scene_path)))
+        self.record(stage, "Set %s" % path,
+                    partial(_value_preview_replay, opinion, target, watched))
+        return True
+
+
+def _library_author(library, stage, parent_path, prim_type, position):
+    """Author a node as *library* describes it, or let it author its own."""
+    describe = getattr(library, "node_spec", None)
+    spec = describe(stage, prim_type) if describe is not None else None
+    if spec is not None:
+        return authoring.PrimAuthor.create_from_spec(stage, parent_path, spec, position)
+    return library.create_node(stage, parent_path, prim_type, position)
+
+
+class _StaticWatch:
+    """A property watch for an observer that follows no renames."""
+
+    replayDeclaration = None
+
+    def __init__(self, path):
+        self.path = path
+
+
+def _value_preview_replay(opinion, target, watch, forward, observer):
+    scene_path = watch.path
+    if not scene_path:
+        return
+    if forward:
+        opinion.redo(observer.stage(), scene_path, watch.replayDeclaration)
+    elif target.MapToSpecPath(Sdf.Path(scene_path)) == opinion.path:
+        opinion.restore(watch.replayDeclaration)
 
 
 def _layer_target(stage, target, layer_id):

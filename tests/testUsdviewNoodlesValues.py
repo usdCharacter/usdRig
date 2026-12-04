@@ -635,6 +635,8 @@ def testUsdviewInputFunction(appController):
     key(QtCore.Qt.Key_Tab)
 
     # --- A live write raises inside the real move handler ---------------
+    # The model's value writer packs the cell's components first, before it
+    # authors anything; failing there raises out of the live write.
     from UsdNoodles import noodlesValues
 
     undo.clear()
@@ -642,7 +644,7 @@ def testUsdviewInputFunction(appController):
     point = cellPoint(valuesNode, "plain")
     before = plainAttr.Get()
     press(point)
-    with patch.object(noodlesValues, "write_value",
+    with patch.object(noodlesValues, "pack_components",
                       side_effect=RuntimeError("injected live-write failure")) as write:
         move(offset(point, 100.0))
         _Check(write.call_count == 1, "the move did not reach the failing writer")

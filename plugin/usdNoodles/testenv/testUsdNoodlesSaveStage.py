@@ -10,12 +10,14 @@
 """Unit tests for GraphView._saveStage and GraphView._persistNodePositions.
 
 Covers:
-  _persistNodePositions (graphView.py:5541):
-    1. All node positions are written via _writePositionToUsdRaw
-    2. Edit target is set to the given layer during writes
-    3. Edit target is restored even when _writePositionToUsdRaw raises
+  _persistNodePositions:
+    1. Every node's position is written into the saved layer, as one
+       ``SavePositions`` intent on the ``Editor``
+    2. The edit target is the saved layer during the writes and is
+       restored afterwards, also with no nodes
+    3. A failed write rolls the layer back and restores the edit target
 
-  _saveStage (graphView.py:5559):
+  _saveStage:
     1. Early-returns: no stage, no edit-target layer, anonymous layer
     2. Successful save: _persistNodePositions + layer.Save() + popup
     3. Unsaved-layer warnings when other layers are dirty
@@ -24,24 +26,27 @@ Covers:
 Production methods run against view doubles without constructing a GL widget.
 """
 
-import os
 import unittest
-from collections import OrderedDict
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
+from pxr import Gf, Usd
 from UsdNoodles.graphView import GraphView
+from UsdNoodles.model import authoring
 
 
 _persist_node_positions = GraphView._persistNodePositions
 _save_layer_as_spelled = GraphView._saveLayerAsSpelled
 _save_stage = GraphView._saveStage
 
+_POSITION = "ui:nodegraph:node:pos"
+
 
 # -- helpers ---------------------------------------------------------------
 
 
 def _make_node(position=(100.0, 200.0)):
-    """Build a mock node with a position and _writePositionToUsdRaw stub."""
+    """Build a mock node with a position."""
     node = MagicMock()
     node.position = position
     return node
@@ -67,16 +72,31 @@ def _make_stage(*, edit_target_layer=None, layer_stack=None):
 
 
 def _make_view(stage=None, has_node_graph=True, nodes=None):
-    """Build a minimal mock view with the surface the production methods touch."""
+    """Build a minimal mock view with the surface _saveStage touches.
+
+    ``_persistNodePositions`` is a stand-in here; it runs for real, on a
+    real stage, in ``TestPersistNodePositions``.
+    """
     view = MagicMock(spec=[])
     view.nodeGraph = MagicMock() if has_node_graph else None
     if has_node_graph:
         view.nodeGraph.getStage.return_value = stage
     view._showPopupMessage = MagicMock()
     view.nodes = nodes if nodes is not None else {}
-    view._persistNodePositions = lambda stage, layer: GraphView._persistNodePositions(view, stage, layer)
+    view._persistNodePositions = MagicMock()
     view._saveLayerAsSpelled = GraphView._saveLayerAsSpelled
     return view
+
+
+class _Node:
+    """The two things the flush reads from a node: its prim and position."""
+
+    def __init__(self, prim, position):
+        self.prim = prim
+        self.position = Gf.Vec2d(*position)
+
+    def getUsdPrim(self):
+        return self.prim
 
 
 # -- _persistNodePositions tests -------------------------------------------
@@ -85,84 +105,94 @@ def _make_view(stage=None, has_node_graph=True, nodes=None):
 class TestPersistNodePositions(unittest.TestCase):
     """Coverage gap pattern #7 (LIFECYCLE_CLEANUP):
     edit target must be set to the layer, positions written, then the
-    previous target restored — even when _writePositionToUsdRaw raises."""
+    previous target restored -- even when a write raises."""
+
+    def setUp(self):
+        self.stage = Usd.Stage.CreateInMemory()
+        self.root = self.stage.GetRootLayer()
+        self.session = self.stage.GetSessionLayer()
+        self.stage.SetEditTarget(self.session)
+
+    def _view(self, positions):
+        nodes = {
+            path: _Node(self.stage.DefinePrim(path, "Scope"), pos)
+            for path, pos in positions.items()
+        }
+        stage = self.stage
+        return SimpleNamespace(
+            nodeGraph=SimpleNamespace(getStage=lambda: stage), nodes=nodes
+        )
+
+    def _root_position(self, path):
+        spec = self.root.GetAttributeAtPath(path + "." + _POSITION)
+        return None if spec is None else tuple(spec.default)
 
     def test_positions_written_to_all_nodes(self):
-        nodeA = _make_node(position=(10.0, 20.0))
-        nodeB = _make_node(position=(30.0, 40.0))
-        view = _make_view(nodes={"a": nodeA, "b": nodeB})
-        stage = MagicMock()
-        layer = _make_layer()
+        view = self._view({"/A": (10.0, 20.0), "/B": (30.0, 40.0)})
 
-        _persist_node_positions(view, stage, layer)
+        _persist_node_positions(view, self.stage, self.root)
 
-        nodeA._writePositionToUsdRaw.assert_called_once_with((10.0, 20.0))
-        nodeB._writePositionToUsdRaw.assert_called_once_with((30.0, 40.0))
+        self.assertEqual(self._root_position("/A"), tuple(Gf.Vec2f(0.01, 0.02)))
+        self.assertEqual(self._root_position("/B"), tuple(Gf.Vec2f(0.03, 0.04)))
+        self.assertIsNone(self.session.GetAttributeAtPath("/A." + _POSITION))
 
     def test_edit_target_set_to_layer_then_restored(self):
-        prev_target = MagicMock(name="prev_target")
-        stage = MagicMock()
-        stage.GetEditTarget.return_value = prev_target
-        layer = _make_layer()
-        view = _make_view(nodes={"n": _make_node()})
+        view = self._view({"/N": (100.0, 200.0)})
+        targets = []
+        write = authoring.write_node_position
 
-        _persist_node_positions(view, stage, layer)
+        def spy(prim, value):
+            targets.append(self.stage.GetEditTarget().GetLayer())
+            return write(prim, value)
 
-        calls = stage.SetEditTarget.call_args_list
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0][0][0], layer)
-        self.assertEqual(calls[1][0][0], prev_target)
+        with patch.object(authoring, "write_node_position", spy):
+            _persist_node_positions(view, self.stage, self.root)
+
+        self.assertEqual(targets, [self.root])
+        self.assertEqual(self.stage.GetEditTarget().GetLayer(), self.session)
 
     def test_empty_nodes_still_restores_edit_target(self):
-        prev_target = MagicMock(name="prev_target")
-        stage = MagicMock()
-        stage.GetEditTarget.return_value = prev_target
-        layer = _make_layer()
-        view = _make_view(nodes={})
+        view = self._view({})
+        before = self.root.ExportToString()
 
-        _persist_node_positions(view, stage, layer)
+        _persist_node_positions(view, self.stage, self.root)
 
-        calls = stage.SetEditTarget.call_args_list
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0][0][0], layer)
-        self.assertEqual(calls[1][0][0], prev_target)
+        self.assertEqual(self.root.ExportToString(), before)
+        self.assertEqual(self.stage.GetEditTarget().GetLayer(), self.session)
 
     def test_edit_target_restored_on_write_error(self):
-        prev_target = MagicMock(name="prev_target")
-        stage = MagicMock()
-        stage.GetEditTarget.return_value = prev_target
-        layer = _make_layer()
-        bad_node = _make_node()
-        bad_node._writePositionToUsdRaw.side_effect = RuntimeError("write boom")
-        view = _make_view(nodes={"bad": bad_node})
+        view = self._view({"/Bad": (1.0, 2.0)})
+        before = self.root.ExportToString()
 
-        with self.assertRaises(RuntimeError):
-            _persist_node_positions(view, stage, layer)
+        with patch.object(authoring, "write_node_position",
+                          side_effect=RuntimeError("write boom")):
+            with self.assertRaises(RuntimeError):
+                _persist_node_positions(view, self.stage, self.root)
 
-        calls = stage.SetEditTarget.call_args_list
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0][0][0], layer)
-        self.assertEqual(calls[1][0][0], prev_target)
+        self.assertEqual(self.root.ExportToString(), before)
+        self.assertEqual(self.stage.GetEditTarget().GetLayer(), self.session)
 
     def test_partial_write_restores_edit_target(self):
-        """First node succeeds, second raises — edit target still restored."""
-        prev_target = MagicMock(name="prev_target")
-        stage = MagicMock()
-        stage.GetEditTarget.return_value = prev_target
-        layer = _make_layer()
+        """First node succeeds, second raises -- the layer rolls back and the
+        edit target is restored."""
+        view = self._view({"/Good": (1.0, 2.0), "/Bad": (3.0, 4.0)})
+        before = self.root.ExportToString()
+        write = authoring.write_node_position
+        written = []
 
-        good_node = _make_node(position=(1.0, 2.0))
-        bad_node = _make_node()
-        bad_node._writePositionToUsdRaw.side_effect = RuntimeError("boom")
-        nodes = OrderedDict([("good", good_node), ("bad", bad_node)])
-        view = _make_view(nodes=nodes)
+        def flaky(prim, value):
+            if prim.GetPath().name == "Bad":
+                raise RuntimeError("boom")
+            written.append(str(prim.GetPath()))
+            return write(prim, value)
 
-        with self.assertRaises(RuntimeError):
-            _persist_node_positions(view, stage, layer)
+        with patch.object(authoring, "write_node_position", flaky):
+            with self.assertRaises(RuntimeError):
+                _persist_node_positions(view, self.stage, self.root)
 
-        good_node._writePositionToUsdRaw.assert_called_once_with((1.0, 2.0))
-        calls = stage.SetEditTarget.call_args_list
-        self.assertEqual(calls[1][0][0], prev_target)
+        self.assertEqual(written, ["/Good"])
+        self.assertEqual(self.root.ExportToString(), before)
+        self.assertEqual(self.stage.GetEditTarget().GetLayer(), self.session)
 
 
 # -- _saveStage: early returns --------------------------------------------
@@ -208,16 +238,16 @@ class TestSaveStageHappyPath(unittest.TestCase):
     def test_persist_positions_called_before_save(self):
         layer = _make_layer(identifier="/tmp/scene.usda")
         stage = _make_stage(edit_target_layer=layer)
-        node = _make_node()
-        view = _make_view(stage=stage, nodes={"n": node})
+        view = _make_view(stage=stage, nodes={"n": _make_node()})
 
         order = []
-        node._writePositionToUsdRaw.side_effect = lambda pos: order.append("persist")
+        view._persistNodePositions.side_effect = lambda *args: order.append("persist")
         layer.Save.side_effect = lambda: order.append("save")
 
         _save_stage(view)
 
         self.assertEqual(order, ["persist", "save"])
+        view._persistNodePositions.assert_called_once_with(stage, layer)
 
     def test_successful_save_shows_saved_popup(self):
         layer = _make_layer(identifier="/tmp/scene.usda")
@@ -279,9 +309,8 @@ class TestSaveStageErrorHandling(unittest.TestCase):
     def test_persist_failure_shows_popup_and_skips_save(self):
         layer = _make_layer()
         stage = _make_stage(edit_target_layer=layer)
-        node = _make_node()
-        node._writePositionToUsdRaw.side_effect = RuntimeError("write boom")
-        view = _make_view(stage=stage, nodes={"n": node})
+        view = _make_view(stage=stage, nodes={"n": _make_node()})
+        view._persistNodePositions.side_effect = RuntimeError("write boom")
 
         _save_stage(view)
 

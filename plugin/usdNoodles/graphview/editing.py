@@ -6,12 +6,13 @@
 #
 
 
-"""The canvas side of authored edits, and the legacy GraphView edit paths.
+"""The canvas side of authored edits.
 
-The ``Editor`` (``UsdNoodles.model``) makes every intent's USD edit; this
-module composes it for a view (``editor_for_view``), follows its edits on
-the canvas through ``ViewEditObserver`` and bridges its replays to the
-per-stage history.
+The ``Editor`` (``UsdNoodles.model``) makes every USD edit, each one an
+intent; this module composes it for a view (``editor_for_view``, or
+``_view_editor`` for a view that has none yet), follows its edits on the
+canvas through ``ViewEditObserver`` and bridges its replays to the
+per-stage history. Nothing here authors USD.
 """
 
 import os
@@ -23,11 +24,10 @@ from functools import partial
 from pxr import Gf, Sdf, Tf, Usd
 
 from .. import noodlesValues
-from ..pinUtils import usd_edge_exists
 from ..undoHistory import history_for_stage
 from . import selection as _selection
 from .legacy import legacy_symbol
-from UsdNoodles.model import Editor, Journal, LinkKey, authoring, intents
+from UsdNoodles.model import Editor, LinkKey, intents
 from . import model as _model
 from .stage_adapter import savedRenamePlacement
 from .stage_sync import _nodeIdPrimPath
@@ -537,57 +537,38 @@ def edit_node_positions(view, positions, description, apply, *, old_display=None
         tuple((key, tuple(pos)) for key, pos in starts.items()), warn))
 
 
+def persist_title_fold(view, node):
+    """Author *node*'s title fold as a ``SetExpansion`` intent.
+
+    The fold already shows; the write records no history step and never
+    raises, so a stage that refuses it costs only the persisted state.
+    """
+    prim = node.getUsdPrim()
+    if not prim or not prim.IsValid() or not view.nodeGraph.getStage():
+        return False
+    return _view_editor(view).execute(
+        intents.SetExpansion(str(prim.GetPath()), node.is_title_collapsed))
+
+
 def _restore_drag_state(node, position, dragging, drag_position):
     node.setDisplayPosition(position)
     node._dragging, node._dragPosition = dragging, drag_position
 
 
-def _applyNodePositions(view, positions):
-    """Author ``{nodeId: (x, y)}`` to USD in one batched change and re-render.
+def show_node_positions(view, positions):
+    """Show ``{nodeId: (x, y)}`` without authoring, and re-bake the drawables.
 
-    Writes every position inside a single ``Sdf.ChangeBlock`` with the USD
-    notice handler disabled (mirrors ``_finalizeNodeDrag`` /
-    ``_persistNodePositions``) so the move emits one notice instead of N,
-    then re-bakes the node/text/icon caches and refreshes only the moved
-    links' endpoints (connections are unchanged, so it skips the full
-    connection re-read). Used by auto-layout and its undo/redo.
+    A stage-less arrange: with a stage, ``SetPositions`` authors the
+    positions and its observer shows them. Only positions changed (not
+    connections), so the moved links' endpoints refresh incrementally on
+    the next paint instead of through a full ``_rebuildLinks``.
     """
-    with view._stageSync.suppressed():
-        with Sdf.ChangeBlock():
-            for node_id, pos in positions.items():
-                view._authorNodePosition(node_id, pos)
-    # Only positions changed (not connections): re-bake the node/text/icon
-    # drawables, then refresh the moved links' endpoints incrementally
-    # (paintLinks re-syncs to the C++ renderer each frame) -- far cheaper at
-    # scale than a full _rebuildLinks that re-reads every prim's connections.
-    # Authoring above bumped each node's position version, so
-    # _reconcileMovedNodes refreshes the spatial index, link endpoints, and
-    # port highlights before the next paint and hit-test. This method only
-    # re-bakes the drawables (which bake in the position) and requests a
-    # repaint.
+    for node_id, pos in positions.items():
+        node = view.nodes.get(node_id)
+        if node is not None:
+            node.setDisplayPosition(Gf.Vec2d(pos[0], pos[1]))
     view._resetRenderCachesAfterBulkMove(rebuild_links=False)
     view.update()
-
-
-def _restoreNodePositions(view, positions):
-    """Replay positions even for nodes absent from the invoking canvas."""
-    stage = view.nodeGraph.getStage()
-    with Sdf.ChangeBlock():
-        for node_id, pos in positions.items():
-            authoring.write_node_position(stage.GetPrimAtPath(_nodeIdPrimPath(node_id)), pos)
-            node = view.nodes.get(node_id)
-            if node is not None:
-                node.setDisplayPosition(Gf.Vec2d(*pos))
-
-
-def _authorNodePosition(view, node_id, pos):
-    """Write one node's position to USD and update its render caches."""
-    node = view.nodes.get(node_id)
-    if node is None:
-        return
-    vec = Gf.Vec2d(pos[0], pos[1])
-    node._writePositionToUsdRaw(vec)
-    node.setDisplayPosition(vec)
 
 
 def _performUndo(view):
@@ -638,26 +619,18 @@ def _performRedo(view):
 
 
 def _persistNodePositions(view, stage, layer):
-    """Write all current node positions to the given layer.
+    """Flush every node's position into *layer* ahead of saving it.
 
-    Positions live in the session layer during interactive edits.
-    This flushes them to a persistent layer before saving so they
-    survive reload.
+    Positions live in the session layer during interactive edits; the
+    ``SavePositions`` intent authors them into the saved layer so they
+    survive reload. It records no history step, and a failed write
+    restores the layer and raises.
     """
-    previous = stage.GetEditTarget()
-    with Sdf.ChangeBlock():
-        stage.SetEditTarget(layer)
-        journal = Journal()
-        if isinstance(layer, Sdf.Layer):
-            authoring.journal_layer(journal, layer)
-        try:
-            for node in view.nodes.values():
-                node._writePositionToUsdRaw(node.position)
-        except BaseException:
-            journal.rollback()
-            raise
-        finally:
-            stage.SetEditTarget(previous)
+    positions = tuple(
+        (str(prim.GetPath()), (float(node.position[0]), float(node.position[1])))
+        for node in view.nodes.values()
+        if (prim := node.getUsdPrim()) and prim.IsValid())
+    _view_editor(view).execute(intents.SavePositions(layer.identifier, positions))
 
 
 def _saveLayerAsSpelled(layer):
@@ -801,92 +774,6 @@ def _delete_selection(view, *, links_only_when_incident=False):
     return node_count, link_count
 
 
-def _deactivateNodesInUsd(view, selectedNodes):
-    """Deactivate selected nodes in USD and remove from graph state.
-
-    Returns (activation_edits, count), captured before each authored edit.
-    """
-    activation_edits = []
-    count = 0
-    for nodeId, node in selectedNodes:
-        prim = node.getUsdPrim()
-        if not prim or not prim.IsValid():
-            continue
-        try:
-            edit = authoring.capture_activation(prim)
-            if not prim.SetActive(False):
-                continue
-            activation_edits.append(edit)
-            del view.nodes[nodeId]
-            view._selectedNodes.discard(nodeId)
-            view._spatialIndex.removeNode(nodeId)
-            count += 1
-        except Exception as e:
-            Tf.Warn(f"Failed to delete node {nodeId}: {e}")
-            import traceback
-
-            traceback.print_exc()
-    return activation_edits, count
-
-
-def _pushDeleteSelectedUndo(view, deleted_links, activation_edits):
-    """Push an undo command that restores deleted links and nodes.
-
-    Links and nodes are stored with their layer info so undo/redo
-    can operate on the correct layers regardless of the current edit target.
-    """
-    stage = view.nodeGraph.getStage()
-    if not stage:
-        Tf.Warn(
-            "Cannot register undo for delete: no stage available. "
-            f"{len(deleted_links)} link(s) and {len(activation_edits)} node(s) "
-            "have already been deleted and will not be undoable."
-        )
-        return
-
-    # Links already have layer info from _deleteLinksInUsd
-    link_data_with_layers = deleted_links
-
-    def _undo(gv, link_data=link_data_with_layers, node_data=tuple(activation_edits)):
-        gv._applyRestoreDeleted(link_data, node_data)
-        gv.linksChanged = True
-        gv._rebuildLinks()
-        gv.update()
-
-    def _redo(gv, link_data=link_data_with_layers, node_data=tuple(activation_edits)):
-        gv._applyDeleteSelected(link_data, node_data)
-        gv.linksChanged = True
-        gv._rebuildLinks()
-        gv.update()
-
-    legacy_symbol("_push_undo_command")("Delete Selected", _redo, _undo, view=view)
-
-
-def _applyRestoreDeleted(view, link_data, node_data):
-    """Restore recorded activation opinions before reconnecting prims."""
-    stage = view.nodeGraph.getStage()
-    if not stage:
-        return
-    authoring.replay_activation(node_data, restore=True)
-    # Stage recomposition must finish before looking up reactivated prims.
-    for layer_id, link_records in view._groupLinksByLayer(link_data).items():
-        view._runLinkOperationOnLayer(
-            stage, layer_id, link_records, "create_connection", "restore"
-        )
-
-
-def _applyDeleteSelected(view, link_data, node_data):
-    """Remove connections, then reapply deletion at the captured spec paths."""
-    stage = view.nodeGraph.getStage()
-    if not stage:
-        return
-    for layer_id, link_records in view._groupLinksByLayer(link_data).items():
-        view._runLinkOperationOnLayer(
-            stage, layer_id, link_records, "delete_connection", "delete"
-        )
-    authoring.replay_activation(node_data, restore=False)
-
-
 def deleteSelectedNodes(view):
     """Delete all selected nodes (and their incident links) from USD.
 
@@ -970,9 +857,9 @@ def _createNodeFromHotbox(view, node_data, screen_pos):
 
     editor = _view_editor(view)
     try:
-        # The library can add type-specific attributes beyond PrimAuthor's
-        # common prim/position fields. Keep its strategy out of the payload.
-        with editor.creation_author(library.create_node):
+        # The library describes the prim (its NodeSpec) and the Editor
+        # authors it. Keep the library out of the payload.
+        with editor.creation_library(library):
             prim_path = editor.execute(intents.Create(
                 str(parent_path), identifier, world_pos))
     except RuntimeError as error:
@@ -1031,8 +918,8 @@ def _commitRename(view):
     refusal from USD closes it, because no amount of retyping changes a
     composition arc.
     """
-    INVALID_NAME, NAME_TAKEN = authoring.INVALID_NAME, authoring.NAME_TAKEN
-    RENAMED, UNCHANGED = authoring.RENAMED, authoring.UNCHANGED
+    INVALID_NAME, NAME_TAKEN = intents.INVALID_NAME, intents.NAME_TAKEN
+    RENAMED, UNCHANGED = intents.RENAMED, intents.UNCHANGED
 
     nodeId = view._renamingNodeId
     newName = view._renameInput.text.strip()
@@ -1099,22 +986,6 @@ def _select_created(view, prim, stage, identifier):
     return True
 
 
-def _onNodeCreated(view, prim, prim_path, stage, identifier):
-    """Handle post-creation setup: add to graph, select, push undo."""
-    if not _select_created(view, prim, stage, identifier):
-        return
-
-    created_path = str(prim_path)
-    legacy_symbol("_push_undo_command")(
-        f"Create Node: {identifier}",
-        _make_prim_activation_undo([created_path], activate=True),
-        _make_prim_activation_undo([created_path], activate=False),
-        view=view,
-    )
-
-    view.update()
-
-
 def _push_undo_command(description, do_func, undo_func, *, view):
     """Record an already applied edit in the view's stage history.
 
@@ -1122,163 +993,6 @@ def _push_undo_command(description, do_func, undo_func, *, view):
     """
     if view._undoHistory is not None:
         HistoryBridge(view.nodeGraph.getStage()).push(description, do_func, undo_func, view=view)
-
-
-def _make_prim_activation_undo(paths, activate):
-    """Return a callable that activates or deactivates prims at *paths*.
-
-    The activation opinion is authored to the stage's current edit target.
-
-    Args:
-        paths: List of prim path strings.
-        activate: True to set prims active, False to deactivate.
-    """
-
-    def _fn(gv, _paths=paths, _activate=activate):
-        stage = gv.nodeGraph.getStage()
-        if not stage:
-            return
-        for path_str in _paths:
-            prim = stage.GetPrimAtPath(path_str)
-            if prim:
-                prim.SetActive(_activate)
-
-    return _fn
-
-
-def _make_rename_undo(parent_path, from_name, to_name):
-    """Return a callable that renames a sibling of *parent_path*.
-
-    Named by (parent, name) rather than by a captured prim, because the prim
-    the caller held is invalidated by the rename that this reverses -- the
-    path it was fetched from no longer resolves.
-    """
-
-    def _fn(gv, _parent=parent_path, _from=from_name, _to=to_name):
-        RENAMED, rename_prim = authoring.RENAMED, authoring.rename_prim
-
-        stage = gv.nodeGraph.getStage()
-        if not stage:
-            return
-        oldPath = f"{_parent}/{_from}".replace("//", "/")
-        prim = stage.GetPrimAtPath(oldPath)
-        if not prim or not prim.IsValid():
-            Tf.Warn("Rename undo: no prim named %s under %s" % (_from, _parent))
-            return
-        placement = savedRenamePlacement(gv.nodes, oldPath)
-        status, newPath, message = rename_prim(stage, prim, _to)
-        if status != RENAMED:
-            Tf.Warn("Rename undo failed (%s): %s" % (status, message))
-            return
-        # Follow the node across, exactly as the forward rename does. Reloading
-        # instead would undo the name and lose the graph in the same gesture.
-        gv._adoptRenamedPrim(oldPath, str(newPath), *placement)
-
-    return _fn
-
-
-def _make_connection_edit(
-    src_id,
-    src_port,
-    tgt_id,
-    tgt_port,
-    create,
-    *,
-    source_property_name="",
-    target_property_name="",
-):
-    """Return a callable that creates or deletes a single USD connection.
-
-    The connection is authored on the stage's current edit target. If the
-    user has selected a sublayer, the connection lands there.
-
-    Args:
-        create: True to create the connection, False to delete it.
-    """
-
-    def _fn(gv):
-        stage = gv.nodeGraph.getStage()
-        if not stage:
-            return
-        out_p = stage.GetPrimAtPath(src_id)
-        in_p = stage.GetPrimAtPath(tgt_id)
-        if not (out_p and in_p):
-            return
-        lib = gv._findLibraryForPrim(in_p)
-        if not lib:
-            return
-        connection_kwargs = {}
-        if source_property_name or target_property_name:
-            connection_kwargs = {
-                "source_property_name": source_property_name,
-                "target_property_name": target_property_name,
-            }
-        if create:
-            lib.create_connection(
-                stage, out_p, src_port, in_p, tgt_port, **connection_kwargs
-            )
-        else:
-            lib.delete_connection(
-                stage, out_p, src_port, in_p, tgt_port, **connection_kwargs
-            )
-
-    return _fn
-
-
-def _make_reconnect_edits(
-    old_src,
-    old_src_port,
-    old_tgt,
-    old_tgt_port,
-    new_src,
-    new_src_port,
-    new_tgt,
-    new_tgt_port,
-    *,
-    sourcePropertyName="",
-    targetPropertyName="",
-    oldProperties=(),
-):
-    """Return (redo, undo) callables for a reconnection."""
-    props = dict(zip(("source_property_name", "target_property_name"), oldProperties))
-    delete_old = _make_connection_edit(
-        old_src, old_src_port, old_tgt, old_tgt_port, create=False, **props
-    )
-    create_old = _make_connection_edit(
-        old_src, old_src_port, old_tgt, old_tgt_port, create=True, **props
-    )
-    delete_new = _make_connection_edit(
-        new_src,
-        new_src_port,
-        new_tgt,
-        new_tgt_port,
-        create=False,
-        source_property_name=sourcePropertyName,
-        target_property_name=targetPropertyName,
-    )
-    create_new = _make_connection_edit(
-        new_src,
-        new_src_port,
-        new_tgt,
-        new_tgt_port,
-        create=True,
-        source_property_name=sourcePropertyName,
-        target_property_name=targetPropertyName,
-    )
-
-    def redo(gv):
-        delete_old(gv)
-        create_new(gv)
-        gv.linksChanged = True
-        gv.update()
-
-    def undo(gv):
-        delete_new(gv)
-        create_old(gv)
-        gv.linksChanged = True
-        gv.update()
-
-    return redo, undo
 
 
 def _finishConnectionReplacement(
@@ -1333,130 +1047,6 @@ def _finishConnectionReplacement(
     view._rebuildLinks()
 
 
-def _deleteLinksInUsd(view, stage, linksToDelete):
-    """Delete connections in USD and remove from local link list.
-
-    Returns (actually_deleted_links, count). Each deleted link record
-    includes '_layer_id' indicating which layer it was deleted from.
-    Deletes are issued via the authoring layer when one is identified;
-    a missing-but-named layer triggers a Tf.Warn via _editOnLayer.
-    """
-    actually_deleted = []
-    count = 0
-    for linkRecord in linksToDelete:
-        record = view._deserializeLinkRecord(linkRecord)
-        srcId = record["sourceNodeId"]
-        srcPort = record["sourcePort"]
-        tgtId = record["targetNodeId"]
-        tgtPort = record["targetPort"]
-        inputNode = view.nodes.get(tgtId)
-        outputNode = view.nodes.get(srcId)
-        if not inputNode or not outputNode:
-            continue
-        inputPrim = inputNode.getUsdPrim()
-        outputPrim = outputNode.getUsdPrim()
-        if not inputPrim or not outputPrim:
-            continue
-        library = view._findLibraryForPrim(inputPrim)
-        if not library:
-            continue
-
-        layer_id = view._findConnectionAuthoringLayer(
-            inputPrim, tgtPort, outputPrim, srcPort
-        )
-        connection_kwargs = view._buildConnectionKwargs(record)
-
-        fallback = stage.GetEditTarget().GetLayer()
-        with view._editOnLayer(stage, layer_id, fallback):
-            success = library.delete_connection(
-                stage,
-                outputPrim,
-                srcPort,
-                inputPrim,
-                tgtPort,
-                **connection_kwargs,
-            )
-
-        if success:
-            record_with_layer = dict(record)
-            record_with_layer["_layer_id"] = layer_id
-            actually_deleted.append(record_with_layer)
-            view._removeLinkFromGraph(
-                srcId,
-                srcPort,
-                tgtId,
-                tgtPort,
-                sourcePropertyName=record["sourcePropertyName"],
-                targetPropertyName=record["targetPropertyName"],
-            )
-            count += 1
-        elif layer_id is None:
-            Tf.Warn(
-                f"Failed to delete connection {srcId}.{srcPort} -> "
-                f"{tgtId}.{tgtPort}: authoring layer not found and "
-                f"fallback deletion returned False"
-            )
-    return actually_deleted, count
-
-
-def _abortConnection(view, message, reconnect_state=None):
-    Tf.Warn(message)
-    if view._reconnectingLink:
-        view._cancelLinkReconnect()
-    elif reconnect_state is not None:
-        oldSrcId, oldSrcPort, oldTgtId, oldTgtPort, *properties = reconnect_state
-        srcNode = view.nodes.get(oldSrcId)
-        tgtNode = view.nodes.get(oldTgtId)
-        if srcNode and tgtNode:
-            view._addLinkToGraph(
-                oldSrcId, oldSrcPort, oldTgtId, oldTgtPort, srcNode, tgtNode,
-                sourcePropertyName=properties[0] if properties else "",
-                targetPropertyName=properties[1] if properties else "",
-            )
-
-
-def _resolveConnectionEndpoints(view, outputNodeId, inputNodeId):
-    outputNode = view.nodes.get(outputNodeId)
-    inputNode = view.nodes.get(inputNodeId)
-    if not outputNode or not inputNode:
-        view._abortConnection("Cannot create connection: invalid node IDs")
-        return None
-
-    outputPrim = outputNode.getUsdPrim()
-    inputPrim = inputNode.getUsdPrim()
-    if not outputPrim or not inputPrim:
-        view._abortConnection("Cannot create connection: invalid USD prims")
-        return None
-
-    library = view._findLibraryForPrim(inputPrim)
-    if not library:
-        view._abortConnection(
-            f"Cannot create connection: no library handles prim type '{inputPrim.GetTypeName()}'"
-        )
-        return None
-
-    return outputNode, inputNode, outputPrim, inputPrim, library
-
-
-def _deleteOldConnection(view, stage, oldSrcId, oldSrcPort, oldTgtId, oldTgtPort, *properties):
-    oldInputNode = view.nodes.get(oldTgtId)
-    oldOutputNode = view.nodes.get(oldSrcId)
-    if not oldInputNode or not oldOutputNode:
-        return False
-    oldInputPrim = oldInputNode.getUsdPrim()
-    oldOutputPrim = oldOutputNode.getUsdPrim()
-    if not oldInputPrim or not oldOutputPrim:
-        return False
-    oldLib = view._findLibraryForPrim(oldInputPrim)
-    if not oldLib:
-        return False
-    return oldLib.delete_connection(
-        stage, oldOutputPrim, oldSrcPort, oldInputPrim, oldTgtPort,
-        **(dict(zip(("source_property_name", "target_property_name"), properties))
-           if any(properties) else {}),
-    )
-
-
 def _createConnection(
     view,
     outputNodeId,
@@ -1468,132 +1058,18 @@ def _createConnection(
     sourcePropertyName="",
     targetPropertyName="",
 ):
-    """Create a connection in USD via the appropriate node library."""
-    # Stub views take the direct library path: dispatch needs the view's
-    # Editor wiring, which doubles that never ran __init__ do not have.
-    if (isinstance(view.nodeGraph.getStage(), Usd.Stage)
-            and getattr(view, "_editor", None) is not None):
-        new = intents.LinkEndpoints(outputNodeId, outputPort, inputNodeId, inputPort,
-                                    sourcePropertyName, targetPropertyName)
-        if reconnect_state is None and view._reconnectingLink:
-            reconnect_state = _reconnect_endpoints(view)
-        command = (intents.Reconnect(*_reconnect_command_args(reconnect_state, new))
-                   if reconnect_state is not None else intents.Connect(new))
-        return _dispatch_connection(view, command, reconnect_state)
-
-    resolved = view._resolveConnectionEndpoints(outputNodeId, inputNodeId)
-    if not resolved:
-        view._abortConnection(
-            "Failed to resolve connection endpoints", reconnect_state
-        )
-        return
-
-    outputNode, inputNode, outputPrim, inputPrim, library = resolved
-
-    stage = view.nodeGraph.getStage()
-    if not stage:
+    """Create a connection in USD: one ``Connect``, or ``Reconnect`` when
+    a reconnect drag is in progress."""
+    if not isinstance(view.nodeGraph.getStage(), Usd.Stage):
         Tf.Warn("Cannot create connection: no stage")
-        return
-    legacy_symbol("warn_if_non_persistent_edit_target")(stage)
-
-    try:
-        with view._stageSync.suppressed():
-            try:
-                connection_kwargs = {}
-                if sourcePropertyName or targetPropertyName:
-                    connection_kwargs = {
-                        "source_property_name": sourcePropertyName,
-                        "target_property_name": targetPropertyName,
-                    }
-                success = library.create_connection(
-                    stage,
-                    outputPrim,
-                    outputPort,
-                    inputPrim,
-                    inputPort,
-                    **connection_kwargs,
-                )
-
-                if not success:
-                    view._abortConnection(
-                        "Failed to create connection in USD", reconnect_state
-                    )
-                    return
-
-                if reconnect_state is None and view._reconnectingLink:
-                    reconnect_state = (
-                        view._reconnectOldSourceNodeId, view._reconnectOldSourcePort,
-                        view._reconnectOldTargetNodeId, view._reconnectOldTargetPort,
-                        view._reconnectOldSourcePropertyName, view._reconnectOldTargetPropertyName,
-                    )
-                if reconnect_state is not None:
-                    view._clearReconnectState()
-                    if (not view._deleteOldConnection(stage, *reconnect_state)
-                            and usd_edge_exists(stage, *reconnect_state)):
-                        if not library.delete_connection(
-                            stage, outputPrim, outputPort, inputPrim, inputPort,
-                            **connection_kwargs,
-                        ):
-                            view.linksChanged = True
-                            Tf.Warn("Could not roll back the new connection in USD")
-                        view._abortConnection("Could not delete the old connection in USD", reconnect_state)
-                        return
-
-                view._addLinkToGraph(
-                    outputNodeId,
-                    outputPort,
-                    inputNodeId,
-                    inputPort,
-                    outputNode,
-                    inputNode,
-                    sourcePropertyName=sourcePropertyName,
-                    targetPropertyName=targetPropertyName,
-                )
-
-                if reconnect_state is not None:
-                    redo_fn, undo_fn = _make_reconnect_edits(
-                        *reconnect_state[:4],
-                        outputNodeId,
-                        outputPort,
-                        inputNodeId,
-                        inputPort,
-                        oldProperties=reconnect_state[4:],
-                        sourcePropertyName=sourcePropertyName,
-                        targetPropertyName=targetPropertyName,
-                    )
-                    legacy_symbol("_push_undo_command")("Reconnect", redo_fn, undo_fn, view=view)
-                else:
-                    legacy_symbol("_push_undo_command")(
-                        "Create Connection",
-                        _make_connection_edit(
-                            outputNodeId,
-                            outputPort,
-                            inputNodeId,
-                            inputPort,
-                            create=True,
-                            source_property_name=sourcePropertyName,
-                            target_property_name=targetPropertyName,
-                        ),
-                        _make_connection_edit(
-                            outputNodeId,
-                            outputPort,
-                            inputNodeId,
-                            inputPort,
-                            create=False,
-                            source_property_name=sourcePropertyName,
-                            target_property_name=targetPropertyName,
-                        ),
-                        view=view,
-                    )
-            finally:
-                # The notice handler is suppressed across the authoring window so
-                # _handleUsdChanges cannot drop the cached per-prim link scan that
-                # back-reference resolution reads from.  Drop it explicitly here so
-                # a later re-add of an absent prim does not resurrect a connection
-                # we just authored away.
-                view._invalidateBackReferenceLinkDataCache()
-    finally:
-        view.update()
+        return None
+    new = intents.LinkEndpoints(outputNodeId, outputPort, inputNodeId, inputPort,
+                                sourcePropertyName, targetPropertyName)
+    if reconnect_state is None and view._reconnectingLink:
+        reconnect_state = _reconnect_endpoints(view)
+    command = (intents.Reconnect(*_reconnect_command_args(reconnect_state, new))
+               if reconnect_state is not None else intents.Connect(new))
+    return _dispatch_connection(view, command, reconnect_state)
 
 
 def _deleteConnection(
@@ -1606,83 +1082,12 @@ def _deleteConnection(
     sourcePropertyName="",
     targetPropertyName="",
 ):
-    """Delete a connection in USD via the appropriate node library."""
-    if isinstance(view.nodeGraph.getStage(), Usd.Stage):
-        return _dispatch_connection(view, intents.Disconnect(intents.LinkEndpoints(
-            outputNodeId, outputPort, inputNodeId, inputPort,
-            sourcePropertyName, targetPropertyName)))
-
-    inputNode = view.nodes.get(inputNodeId)
-    outputNode = view.nodes.get(outputNodeId)
-    if not inputNode or not outputNode:
-        return
-
-    inputPrim = inputNode.getUsdPrim()
-    outputPrim = outputNode.getUsdPrim()
-    if not inputPrim or not outputPrim:
-        return
-
-    library = view._findLibraryForPrim(inputPrim)
-    if not library:
-        Tf.Warn(
-            f"Cannot delete connection: no library handles prim type '{inputPrim.GetTypeName()}'"
-        )
-        return
-
-    with view._stageSync.suppressed():
-        try:
-            connection_kwargs = {}
-            if sourcePropertyName or targetPropertyName:
-                connection_kwargs = {
-                    "source_property_name": sourcePropertyName,
-                    "target_property_name": targetPropertyName,
-                }
-            success = library.delete_connection(
-                view.nodeGraph.getStage(),
-                outputPrim,
-                outputPort,
-                inputPrim,
-                inputPort,
-                **connection_kwargs,
-            )
-
-            if success:
-                view._removeLinkFromGraph(
-                    outputNodeId,
-                    outputPort,
-                    inputNodeId,
-                    inputPort,
-                    sourcePropertyName=sourcePropertyName,
-                    targetPropertyName=targetPropertyName,
-                )
-
-                legacy_symbol("_push_undo_command")(
-                    "Delete Connection",
-                    _make_connection_edit(
-                        outputNodeId,
-                        outputPort,
-                        inputNodeId,
-                        inputPort,
-                        create=False,
-                        source_property_name=sourcePropertyName,
-                        target_property_name=targetPropertyName,
-                    ),
-                    _make_connection_edit(
-                        outputNodeId,
-                        outputPort,
-                        inputNodeId,
-                        inputPort,
-                        create=True,
-                        source_property_name=sourcePropertyName,
-                        target_property_name=targetPropertyName,
-                    ),
-                    view=view,
-                )
-        finally:
-            # Mirror _createConnection: drop the back-reference cache while the
-            # notice handler is still suppressed, so a later re-add of an
-            # absent prim does not resurrect the connection we just deleted.
-            view._invalidateBackReferenceLinkDataCache()
+    """Delete a connection in USD as one ``Disconnect`` intent."""
+    if not isinstance(view.nodeGraph.getStage(), Usd.Stage):
+        return None
+    return _dispatch_connection(view, intents.Disconnect(intents.LinkEndpoints(
+        outputNodeId, outputPort, inputNodeId, inputPort,
+        sourcePropertyName, targetPropertyName)))
 
 
 def _applyApiSchemaFromHotbox(view, identifier):
@@ -1747,80 +1152,25 @@ def _showApiSchemaResult(view, identifier, applied, alreadyPresent, skipped):
 
 
 def _writeValueComponents(view, state, components, warn=True):
-    """Author *components* and refresh just that node's cells."""
-    if warn:
-        intent = intents.SetValue(
-            str(Sdf.Path(state['primPath']).AppendProperty(state['prop'])),
-            tuple(components), view._cachedValueWriteMode, state.get('time'))
-        return _view_editor(view).execute(intent)
-    graph = view.nodeGraph
-    stage = graph.getStage()
-    if not stage:
-        return False, "no stage"
-    prim = stage.GetPrimAtPath(state["primPath"])
-    ok, reason = noodlesValues.write_value(
-        stage,
-        prim,
-        state["prop"],
-        components,
-        state.get("time"),
-        mode=state.get("writeMode", view._cachedValueWriteMode),
-        warn=warn, on_authored=state["opinion"].capture if state.get("opinion") else None,
-    )
-    if not ok:
-        return False, reason
-    node = graph.nodes.get(state["nodeId"]) if graph is view.nodeGraph else None
-    if node is not None and hasattr(node, "invalidate_value_row"):
-        node.invalidate_value_row(state["prop"])
-    return True, ""
+    """Author *components*: a committed ``SetValue``, or a drag step.
 
-
-def _make_value_edit(prim_path, property_name, components, time_code, mode):
-    """Return a callable that authors *components* onto one attribute.
-
-    Named by path rather than by a captured ``Usd.Prim``: ``_performUndo``
-    calls ``_reloadCurrentGraph`` afterwards, which rebuilds every node from
-    the stage, so a prim handle captured here would be talking about an
-    object nobody else is looking at any more.
+    A drag step (*warn* False) is a ``PreviewValue``: it answers
+    ``(ok, reason, preview)``, the preview handle to keep in the gesture
+    (``STALE_PREVIEW`` when the drag must be cancelled), and refreshes
+    just that node's cells.
     """
-
-    def _fn(
-        gv,
-        _path=str(prim_path),
-        _prop=property_name,
-        _components=tuple(components),
-        _time=time_code,
-        _mode=mode,
-    ):
-        stage = gv.nodeGraph.getStage()
-        if not stage:
-            return
-        prim = stage.GetPrimAtPath(_path)
-        if not prim or not prim.IsValid():
-            Tf.Warn("Value undo: no prim at %s" % _path)
-            return
-        ok, reason = noodlesValues.write_value(
-            stage, prim, _prop, _components, _time, mode=_mode
-        )
-        if not ok:
-            Tf.Warn("Value undo failed on %s.%s: %s" % (_path, _prop, reason))
-            return
-        node = gv.nodes.get(_path)
+    path = str(Sdf.Path(state['primPath']).AppendProperty(state['prop']))
+    if warn:
+        return _view_editor(view).execute(intents.SetValue(
+            path, tuple(components), view._cachedValueWriteMode, state.get('time')))
+    ok, reason, preview = _view_editor(view).execute(intents.PreviewValue(
+        path, tuple(components), view._cachedValueWriteMode, state.get('time'),
+        state.get('opinion')))
+    if ok:
+        node = view.nodeGraph.nodes.get(state["nodeId"])
         if node is not None and hasattr(node, "invalidate_value_row"):
-            node.invalidate_value_row(_prop)
-
-    return _fn
-
-
-def _pushValueUndo(view, primPath, propertyName, oldComponents, newComponents,
-                   timeCode):
-    """One undo entry per committed value edit, whatever gesture made it."""
-    mode = view._cachedValueWriteMode
-    legacy_symbol('_push_undo_command')(
-        f'Set {primPath}.{propertyName}',
-        _make_value_edit(primPath, propertyName, newComponents, timeCode, mode),
-        _make_value_edit(primPath, propertyName, oldComponents, timeCode, mode),
-        view=view)
+            node.invalidate_value_row(state["prop"])
+    return ok, reason, preview
 
 
 def _updateMung(view, event):
@@ -1846,27 +1196,18 @@ def _updateMung(view, event):
             state["original"], state["comp"], value, state["typeName"]
         )
         if components != state["current"]:
-            stage = view.nodeGraph.getStage()
-            attr = stage.GetAttributeAtPath(Sdf.Path(state["primPath"]).AppendProperty(state["prop"])) if stage else None
-            target = stage.GetEditTarget() if stage else None
             opinion = state.get("opinion")
-            if opinion and (target != state["editTarget"] or not attr
-                            or opinion.path != target.MapToSpecPath(attr.GetPath())
-                            or not opinion.matches(opinion.path)):
+            ok, reason, preview = view._writeValueComponents(state, components, warn=False)
+            if preview is intents.STALE_PREVIEW:
                 view._cancelMung()
                 return
-            if not opinion and attr:
-                time = noodlesValues.value_write_time(attr, state["time"], view._cachedValueWriteMode)
-                state["writeMode"] = "default" if time.IsDefault() else "animation"
-                state["opinion"] = noodlesValues.ValuePreviewOpinion(target, attr, time)
-                state["editTarget"] = target
-            ok, reason = view._writeValueComponents(state, components, warn=False)
             if view._mungState is not state:
                 return
             if not ok:
                 state["opinion"] = opinion
                 view._showWarningPopup("%s: %s" % (state["prop"], reason))
                 return
+            state["opinion"] = preview
             state["current"] = components
     except Exception:
         if view._mungState is state:
@@ -1892,45 +1233,26 @@ def _finishMung(view):
             view._beginValueEdit(state["nodeId"], state["prop"], state["comp"])
             return
         if state.get("opinion"):
-            if state["current"] == state["original"]:
-                _restoreMungOpinion(view, state)
-            elif _recordMungOpinion(view, state):
-                legacy_symbol("warn_if_non_persistent_edit_target")(view.nodeGraph.getStage())
+            commit = state["current"] != state["original"]
+            if _end_value_preview(view, state, commit) and commit:
                 view._startValueFlash(state["nodeId"], state["prop"], "commit")
     finally:
         _clearMung(view)
 
 
-def _recordMungOpinion(view, state):
-    opinion = state["opinion"]
-    path = opinion.path
-    if opinion.preview == opinion.original or not opinion.matches(path):
-        return False
-    stage = view.nodeGraph.getStage()
-    target = state["editTarget"]
-    watch = view._stageSync.watchProperty(stage, opinion.scene_path, target)
+def _end_value_preview(view, state, commit):
+    """Commit the drag's preview as one step, or restore what it replaced.
 
-    def replay(forward, view):
-        scene_path = watch.path
-        if not scene_path:
-            return
-        if forward:
-            opinion.redo(view.nodeGraph.getStage(), scene_path, watch.replayDeclaration)
-        elif target.MapToSpecPath(Sdf.Path(scene_path)) == opinion.path:
-            opinion.restore(watch.replayDeclaration)
+    Answers whether a step was recorded. The recorded step follows the
+    property across renames through the view's stage sync.
+    """
+    sync = view._stageSync
 
-    legacy_symbol("_push_undo_command")(
-        "Set %s" % path, _Replay(replay, True), _Replay(replay, False), view=view,
-    )
-    return True
+    def watch(stage, scene_path, target):
+        return sync.watchProperty(stage, scene_path, target)
 
-
-def _restoreMungOpinion(view, state):
-    try:
-        state["opinion"].restore()
-    except (RuntimeError, Tf.ErrorException) as error:
-        Tf.Warn(f"Could not cancel value preview; recording undo: {error}")
-        _recordMungOpinion(view, state)
+    return _view_editor(view).execute(
+        intents.EndValuePreview(state["opinion"], commit, watch))
 
 
 def _cancelMung(view):
@@ -1939,7 +1261,7 @@ def _cancelMung(view):
         return
     try:
         if state.get("opinion"):
-            _restoreMungOpinion(view, state)
+            _end_value_preview(view, state, False)
     finally:
         _clearMung(view)
     view.update()

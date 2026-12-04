@@ -15,7 +15,7 @@ The tests cover:
 
   * the TYPE WHITELIST -- only simple types get a cell. A matrix, an array,
     an asset path or a quaternion getting one is the failure this guards.
-  * ``write_value`` NEVER creates an attribute, and honours uniform /
+  * ``authoring.write_value`` NEVER creates an attribute, and honours uniform /
     time-sampled / default authoring exactly as ``gizmoMath.SetAnimated``
     does.
   * ``value_is_editable`` -- a schema fallback IS editable, a connection is
@@ -35,6 +35,12 @@ try:
 except ImportError as e:  # pragma: no cover - import guard
     print(f"UsdNoodles.noodlesValues import failed: {e}")
     _HAS_VALUES = False
+
+try:
+    from UsdNoodles.model import authoring
+except ImportError as e:  # pragma: no cover - import guard
+    print(f"UsdNoodles.model import failed: {e}")
+    authoring = None
 
 
 def _width(text):
@@ -411,11 +417,11 @@ class TestValueState(unittest.TestCase):
         )
 
 
-@unittest.skipUnless(_HAS_VALUES, "UsdNoodles.noodlesValues unavailable")
+@unittest.skipUnless(authoring is not None, "UsdNoodles.model unavailable")
 class TestWriteValue(unittest.TestCase):
     def test_default_authoring_leaves_no_time_samples(self):
         stage, prim = _stage_with({"f": ("float", 1.0)})
-        ok, reason = nv.write_value(stage, prim, "f", (2.5,), Usd.TimeCode(12.0))
+        ok, reason = authoring.write_value(stage, prim, "f", (2.5,), Usd.TimeCode(12.0))
         self.assertTrue(ok, reason)
         attr = prim.GetAttribute("f")
         self.assertEqual(attr.GetNumTimeSamples(), 0)
@@ -427,7 +433,7 @@ class TestWriteValue(unittest.TestCase):
         attr.Set(0.0, Usd.TimeCode(1.0))
         attr.Set(1.0, Usd.TimeCode(24.0))
         before = attr.GetNumTimeSamples()
-        ok, reason = nv.write_value(stage, prim, "f", (5.0,), Usd.TimeCode(12.0))
+        ok, reason = authoring.write_value(stage, prim, "f", (5.0,), Usd.TimeCode(12.0))
         self.assertTrue(ok, reason)
         self.assertEqual(attr.GetNumTimeSamples(), before + 1)
         self.assertAlmostEqual(attr.Get(Usd.TimeCode(12.0)), 5.0)
@@ -439,7 +445,7 @@ class TestWriteValue(unittest.TestCase):
         attr = prim.GetAttribute("f")
         attr.Set(0.0, Usd.TimeCode(1.0))
         before = attr.GetNumTimeSamples()
-        ok, reason = nv.write_value(
+        ok, reason = authoring.write_value(
             stage, prim, "f", (5.0,), Usd.TimeCode(12.0), mode="default"
         )
         self.assertTrue(ok, reason)
@@ -448,7 +454,7 @@ class TestWriteValue(unittest.TestCase):
 
     def test_mode_animation_samples_even_without_existing_samples(self):
         stage, prim = _stage_with({"f": ("float", 1.0)})
-        ok, reason = nv.write_value(
+        ok, reason = authoring.write_value(
             stage, prim, "f", (5.0,), Usd.TimeCode(12.0), mode="animation"
         )
         self.assertTrue(ok, reason)
@@ -461,7 +467,7 @@ class TestWriteValue(unittest.TestCase):
             "u", Sdf.ValueTypeNames.Token, variability=Sdf.VariabilityUniform
         )
         attr.Set("a")
-        ok, reason = nv.write_value(
+        ok, reason = authoring.write_value(
             stage, prim, "u", ("b",), Usd.TimeCode(12.0), mode="animation"
         )
         self.assertTrue(ok, reason)
@@ -473,7 +479,7 @@ class TestWriteValue(unittest.TestCase):
         # gaining a property because someone dragged over empty space would
         # be a far worse bug than a value not changing.
         stage, prim = _stage_with({})
-        ok, reason = nv.write_value(stage, prim, "ghost", (1.0,))
+        ok, reason = authoring.write_value(stage, prim, "ghost", (1.0,))
         self.assertFalse(ok)
         self.assertEqual(reason, "no such attribute")
         self.assertFalse(bool(prim.GetAttribute("ghost")))
@@ -482,14 +488,14 @@ class TestWriteValue(unittest.TestCase):
     def test_write_refuses_a_connected_attribute(self):
         stage, prim = _stage_with({"src": ("float", 1.0), "dst": ("float", 2.0)})
         prim.GetAttribute("dst").AddConnection(prim.GetAttribute("src").GetPath())
-        ok, reason = nv.write_value(stage, prim, "dst", (9.0,))
+        ok, reason = authoring.write_value(stage, prim, "dst", (9.0,))
         self.assertFalse(ok)
         self.assertEqual(reason, "driven by a connection")
         self.assertAlmostEqual(prim.GetAttribute("dst").Get(), 2.0)
 
     def test_vector_round_trip(self):
         stage, prim = _stage_with({"v": ("float3", Gf.Vec3f(1, 2, 3))})
-        ok, reason = nv.write_value(stage, prim, "v", (4.0, 5.0, 6.0))
+        ok, reason = authoring.write_value(stage, prim, "v", (4.0, 5.0, 6.0))
         self.assertTrue(ok, reason)
         self.assertEqual(prim.GetAttribute("v").Get(), Gf.Vec3f(4, 5, 6))
 

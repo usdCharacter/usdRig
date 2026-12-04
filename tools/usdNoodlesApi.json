@@ -106,6 +106,9 @@
             ],
             "creation_author": [
               "author"
+            ],
+            "creation_library": [
+              "library"
             ]
           }
         },

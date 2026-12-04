@@ -8,14 +8,13 @@
 """Legacy link-record helpers bound onto ``GraphView``.
 
 The intent payloads and their ``CommandRegistry`` live in the model
-(``UsdNoodles.model.intents``); what is left here serializes, matches and
-replays link records for the view's older delete and undo paths.
+(``UsdNoodles.model.intents``); what is left here serializes and matches
+link records, finds the layer that authored a link (a ``Delete`` routes
+removals of records without owner metadata there) and the library that
+handles a prim.
 """
 
-from collections import defaultdict
-from contextlib import contextmanager
-
-from pxr import Sdf, Tf
+from pxr import Tf
 
 from ..pinUtils import direction_hint_candidate_names
 
@@ -242,88 +241,6 @@ def _findConnectionAuthoringLayer(view, inputPrim, targetPort, outputPrim, srcPo
         if view._layerAuthorsRelTarget(layer, relEntries):
             return layer.identifier
     return None
-
-
-@contextmanager
-def _editOnLayer(view, stage, layer_id, fallback_layer):
-    """Set the stage edit target to the named layer, restore on exit.
-
-    Falls back to ``fallback_layer`` when ``layer_id`` is empty or no
-    longer loadable. Warns when a non-empty layer identifier can no
-    longer be resolved so silent fallback is observable.
-    """
-    layer = Sdf.Layer.Find(layer_id) if layer_id else fallback_layer
-    if layer is None:
-        if layer_id:
-            Tf.Warn(
-                f"Layer {layer_id!r} no longer loadable; falling back to "
-                f"{fallback_layer.identifier}"
-            )
-        layer = fallback_layer
-    prevTarget = stage.GetEditTarget()
-    try:
-        stage.SetEditTarget(layer)
-        yield layer
-    finally:
-        stage.SetEditTarget(prevTarget)
-
-
-def _buildConnectionKwargs(record):
-    """Build create/delete-connection kwargs from a deserialized record."""
-    if record["sourcePropertyName"] or record["targetPropertyName"]:
-        return {
-            "source_property_name": record["sourcePropertyName"],
-            "target_property_name": record["targetPropertyName"],
-        }
-    return {}
-
-
-def _groupLinksByLayer(link_data):
-    by_layer = defaultdict(list)
-    for link_record in link_data:
-        by_layer[link_record.get("_layer_id")].append(link_record)
-    return by_layer
-
-
-def _runLinkOperationOnLayer(
-    view, stage, layer_id, link_records, op_name, failure_verb
-):
-    """Call create_connection or delete_connection per record on a layer.
-
-    ``op_name`` must be ``"create_connection"`` or ``"delete_connection"``.
-    ``failure_verb`` appears in the ``Tf.Warn`` emitted on op failure.
-    Fallback (when ``layer_id`` is empty or no longer loadable) is the
-    stage's current edit target.
-    """
-    fallback = stage.GetEditTarget().GetLayer()
-    with view._editOnLayer(stage, layer_id, fallback):
-        for linkRecord in link_records:
-            record = view._deserializeLinkRecord(linkRecord)
-            srcId = record["sourceNodeId"]
-            srcPort = record["sourcePort"]
-            tgtId = record["targetNodeId"]
-            tgtPort = record["targetPort"]
-            outputPrim = stage.GetPrimAtPath(srcId)
-            inputPrim = stage.GetPrimAtPath(tgtId)
-            if not (inputPrim and outputPrim):
-                continue
-            library = view._findLibraryForPrim(inputPrim)
-            if not library:
-                continue
-            op = getattr(library, op_name)
-            success = op(
-                stage,
-                outputPrim,
-                srcPort,
-                inputPrim,
-                tgtPort,
-                **view._buildConnectionKwargs(record),
-            )
-            if not success:
-                Tf.Warn(
-                    f"Failed to {failure_verb} connection "
-                    f"{srcId}.{srcPort} -> {tgtId}.{tgtPort}"
-                )
 
 
 def _findLibraryForPrim(view, prim):

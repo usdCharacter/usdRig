@@ -273,9 +273,9 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
     def test_redo_reapplies_delete_after_undo(self):
         """Redo (Ctrl+Y) after undo must reapply the delete: node gone, links cleared.
 
-        Mirrors test_undo_restores_node_and_connections so the symmetric
-        _applyDeleteSelected path used by redo gets coverage parallel to
-        _applyRestoreDeleted used by undo.
+        Mirrors test_undo_restores_node_and_connections so the ``Delete``
+        edit's forward replay (redo) gets coverage parallel to its reverse
+        replay (undo).
         """
         stage = _load_3node_fixture(self.harness)
         gv = self.harness.graph_view

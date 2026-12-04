@@ -12,44 +12,32 @@
 Covers the logic added in D101275205:
   1. _startLinkReconnect: state machine branching (which end is closer)
   2. _cancelLinkReconnect: restores link and clears reconnect state
-  3. _finishReconnectDisconnect: USD deletion, undo command push, and
-     early-return recovery on validation failure
-  4. _abortConnection: delegates to _cancelLinkReconnect when reconnecting
-  5. _resolveConnectionEndpoints: validation and abort paths
-  6. _deleteOldConnection: validation and library delegation
-  7. _make_reconnect_edits: redo/undo closure correctness
-  8. _make_connection_edit: create vs delete on the current edit target
+  3. _finishReconnectDisconnect: a ``Disconnect`` intent on the view's
+     ``Editor`` against a real stage, its undo step, and recovery when
+     the connection cannot be removed
+  4. _completeLinkDrag: the same-pin no-op guard
+  5. _startLinkDrag: lifting a connected input into reconnect mode, and
+     the full lift-then-release flows
 
-The undo callbacks below exercise production functions with a supplied view.
-Controller methods run directly against view doubles with rendering mocked.
+Controller methods run directly against view doubles with rendering mocked;
+connection edits author a real in-memory stage through the model's
+``Editor``.
 """
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from pxr import Sdf, Tf, Usd
 from UsdNoodles.graphView import GraphView, _makeStageSync
-
-
-def _make_connection_edit(gv, *args, **kwargs):
-    """Bind the test view to the production replay callback."""
-    from UsdNoodles.graphView import _make_connection_edit as make_edit
-
-    callback = make_edit(*args, **kwargs)
-    return lambda: callback(gv)
-
-
-def _make_reconnect_edits(gv, *args, **kwargs):
-    from UsdNoodles.graphView import _make_reconnect_edits as make_edits
-
-    redo, undo = make_edits(*args, **kwargs)
-    return lambda: redo(gv), lambda: undo(gv)
+from UsdNoodles.graphview import editing
+from UsdNoodles.model import intents
+from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
 
 
 _start_link_reconnect = GraphView._startLinkReconnect
 _clear_reconnect_state = GraphView._clearReconnectState
 _cancel_link_reconnect = GraphView._cancelLinkReconnect
-_resolve_connection_endpoints = GraphView._resolveConnectionEndpoints
-_delete_old_connection = GraphView._deleteOldConnection
 
 
 def _finish_reconnect_disconnect(view, push_undo_fn):
@@ -59,12 +47,6 @@ def _finish_reconnect_disconnect(view, push_undo_fn):
     with (patch("UsdNoodles.graphView._push_undo_command", side_effect=push),
           patch("UsdNoodles.graphView.warn_if_non_persistent_edit_target")):
         GraphView._finishReconnectDisconnect(view)
-
-
-def _abort_connection(view, message):
-    with patch("UsdNoodles.graphView.Tf.Warn") as warn:
-        GraphView._abortConnection(view, message)
-    view._warnCalled = warn.call_args.args[0]
 
 
 def _is_same_pin_reconnect(view, outputNodeId, outputPort, inputNodeId, inputPort):
@@ -100,6 +82,22 @@ def _make_link(src_node_id, src_port, tgt_node_id, tgt_port, start, end):
     return link
 
 
+def _usd_link(src_node_id, src_port, tgt_node_id, tgt_port):
+    """A link as the graph holds one read from USD (no mock attributes)."""
+    return SimpleNamespace(
+        sourceNodeId=src_node_id,
+        sourcePort=src_port,
+        targetNodeId=tgt_node_id,
+        targetPort=tgt_port,
+        sourcePropertyName="",
+        targetPropertyName="",
+        start=(0.0, 0.0),
+        end=(100.0, 0.0),
+        isDangling=False,
+        is_relationship_link=False,
+    )
+
+
 def _make_node(node_id, has_prim=True, prim_type="NoodleSoupNode"):
     """Create a mock node with optional prim."""
     node = MagicMock()
@@ -117,13 +115,19 @@ def _make_node(node_id, has_prim=True, prim_type="NoodleSoupNode"):
     return node
 
 
-def _make_view(nodes=None, links=None):
-    """Create a duck-typed GraphView stand-in for disconnect-drag tests."""
+def _make_view(nodes=None, links=None, stage=None):
+    """Create a duck-typed GraphView stand-in for disconnect-drag tests.
+
+    *stage* defaults to a mock, which ``_finishReconnectDisconnect`` treats
+    as no stage; pass a real one to author connection edits through the
+    view's ``Editor``.
+    """
     view = MagicMock()
     view._stageSync = _makeStageSync(view)
     view.nodes = nodes or {}
     view.links = links or []
     view._reconnectingLink = False
+    view._reconnectCapture = None
     view._reconnectOldSourceNodeId = None
     view._reconnectOldSourcePort = None
     view._reconnectOldTargetNodeId = None
@@ -131,27 +135,39 @@ def _make_view(nodes=None, links=None):
     view._reconnectOldSourcePropertyName = ""
     view._reconnectOldTargetPropertyName = ""
     view.linksChanged = False
-    view._warnCalled = None
     view._clearReconnectState = lambda: GraphView._clearReconnectState(view)
     view._cancelLinkReconnect = MagicMock(
         side_effect=lambda: GraphView._cancelLinkReconnect(view))
-    view._abortConnection = lambda message: _abort_connection(view, message)
+    view._finishReconnectDisconnect = lambda: GraphView._finishReconnectDisconnect(view)
     view._hasExactLink.return_value = False
     view._findLinkToInput.return_value = None
 
-    library = MagicMock()
-    library.enabled = True
-    library.can_handle_prim.return_value = True
-    library.delete_connection.return_value = True
-    library.create_connection.return_value = True
+    library = UsdPrimLibrary()
     view._findLibraryForPrim = MagicMock(return_value=library)
-    view._library = library
     view._nodeLibraries = [library]
 
-    stage = MagicMock()
+    stage = MagicMock() if stage is None else stage
     view.nodeGraph.getStage.return_value = stage
     view._stage = stage
+    view._editor = editing.editor_for_view(view, intents.CommandRegistry())
     return view
+
+
+def _connected_stage(*sources):
+    """/A.outputs:out (and each of *sources*) connected to /B.inputs:inp."""
+    stage = Usd.Stage.CreateInMemory()
+    target = stage.DefinePrim("/B").CreateAttribute(
+        "inputs:inp", Sdf.ValueTypeNames.Float)
+    for path in ("/A", *sources):
+        out = stage.DefinePrim(path).CreateAttribute(
+            "outputs:out", Sdf.ValueTypeNames.Float)
+        target.AddConnection(out.GetPath())
+    return stage
+
+
+def _connections(stage):
+    attr = stage.GetAttributeAtPath("/B.inputs:inp")
+    return [str(path) for path in attr.GetConnections()] if attr else []
 
 
 def _set_reconnect_state(view, src_id, src_port, tgt_id, tgt_port):
@@ -299,434 +315,165 @@ class TestCancelLinkReconnect(unittest.TestCase):
         view._addLinkToGraph.assert_not_called()
 
 
+
+
 class TestFinishReconnectDisconnect(unittest.TestCase):
-    """Tests for _finishReconnectDisconnect (graphView.py:4394).
+    """Tests for _finishReconnectDisconnect (graphview/interaction.py).
 
     Branch map:
-      1. Nodes missing        → cancel (restore link)
-      2. Prims missing        → cancel (restore link)
-      3. Library missing      → cancel (restore link)
-      4. delete_connection ok  → push "Disconnect" undo
-      5. delete_connection fail → no undo pushed
-      6. Notice handler re-enabled in all cases (try/finally)
+      1. No Usd.Stage             → cancel (restore link), no edit
+      2. Connection removed       → one "Disconnect" undo step
+      3. Prims or library missing → warned, nothing authored, no undo,
+                                    links re-read from USD
+      4. Reconnect state cleared in all cases
     """
 
-    def _setup(self, node_has_prim=True, library_found=True, delete_ok=True):
-        nodeA = _make_node("/A", has_prim=node_has_prim)
-        nodeB = _make_node("/B", has_prim=node_has_prim)
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
+    def _setup(self, stage=None, library_found=True):
+        stage = _connected_stage() if stage is None else stage
+        nodeA = _make_node("/A")
+        nodeB = _make_node("/B")
+        view = _make_view(nodes={"/A": nodeA, "/B": nodeB}, stage=stage)
         _set_reconnect_state(view, "/A", "out", "/B", "inp")
-
         if not library_found:
             view._findLibraryForPrim.return_value = None
-        else:
-            view._library.delete_connection.return_value = delete_ok
 
         self.push_calls = []
 
         def _mock_push(desc, redo, undo):
             self.push_calls.append((desc, redo, undo))
 
-        return view, _mock_push
+        return view, stage, _mock_push
+
+    def _finish(self, view, push):
+        with patch.object(Tf, "Warn") as warn:
+            _finish_reconnect_disconnect(view, push)
+        return warn
+
+    def test_success_removes_the_connection_from_usd(self):
+        view, stage, push = self._setup()
+        self._finish(view, push)
+
+        self.assertEqual(_connections(stage), [])
 
     def test_success_pushes_disconnect_undo(self):
-        view, push = self._setup()
-        _finish_reconnect_disconnect(view, push)
+        view, _, push = self._setup()
+        self._finish(view, push)
 
         self.assertEqual(len(self.push_calls), 1)
         self.assertEqual(self.push_calls[0][0], "Disconnect")
 
+    def test_undo_restores_and_redo_removes_again(self):
+        view, stage, push = self._setup()
+        self._finish(view, push)
+        _, redo, undo = self.push_calls[0]
+
+        undo()
+        self.assertEqual(_connections(stage), ["/A.outputs:out"])
+        redo()
+        self.assertEqual(_connections(stage), [])
+
     def test_success_clears_reconnect_state(self):
-        view, push = self._setup()
-        _finish_reconnect_disconnect(view, push)
+        view, _, push = self._setup()
+        self._finish(view, push)
 
         self.assertFalse(view._reconnectingLink)
         self.assertIsNone(view._reconnectOldSourceNodeId)
 
     def test_success_does_not_override_edit_target(self):
-        view, push = self._setup()
-        stage = view.nodeGraph.getStage()
+        stage = _connected_stage()
+        session = Usd.EditTarget(stage.GetSessionLayer())
+        stage.SetEditTarget(session)
+        view, _, push = self._setup(stage)
 
-        _finish_reconnect_disconnect(view, push)
+        self._finish(view, push)
 
-        # Production code authors on whatever edit target is currently set —
-        # it no longer forces root and therefore makes no SetEditTarget call.
-        stage.SetEditTarget.assert_not_called()
+        # The edit authors where the connection's opinion lives and leaves
+        # the stage's edit target as it found it.
+        self.assertEqual(stage.GetEditTarget(), session)
+        self.assertEqual(_connections(stage), [])
 
     def test_success_rebuilds_links_from_usd(self):
         # Regression: a successful disconnect must re-derive links from USD so
         # the disconnected pin's port highlight (the relationship "arrow") stops
         # drawing connected. Relying only on the reconnect-start in-place removal
         # left the arrow stuck yellow when the in-place match missed.
-        view, push = self._setup()
-        _finish_reconnect_disconnect(view, push)
+        view, _, push = self._setup()
+        self._finish(view, push)
 
         view._rebuildLinks.assert_called_once()
         self.assertTrue(view.linksChanged)
 
     def test_success_repaints(self):
-        view, push = self._setup()
-        _finish_reconnect_disconnect(view, push)
+        view, _, push = self._setup()
+        self._finish(view, push)
 
         view.update.assert_called()
 
-    def test_delete_fails_no_undo_pushed(self):
-        view, push = self._setup(delete_ok=False)
-        _finish_reconnect_disconnect(view, push)
+    def test_missing_connection_pushes_no_undo(self):
+        stage = Usd.Stage.CreateInMemory()
+        stage.DefinePrim("/A")
+        stage.DefinePrim("/B")
+        view, _, push = self._setup(stage)
+        warn = self._finish(view, push)
 
-        self.assertEqual(len(self.push_calls), 0)
+        self.assertEqual(self.push_calls, [])
+        warn.assert_called_once()
 
     def test_missing_connection_rebuilds_from_usd_without_restoring_stale_link(self):
-        view, push = self._setup(delete_ok=False)
-        _finish_reconnect_disconnect(view, push)
+        stage = Usd.Stage.CreateInMemory()
+        stage.DefinePrim("/A")
+        stage.DefinePrim("/B")
+        view, _, push = self._setup(stage)
+        self._finish(view, push)
 
         view._rebuildLinks.assert_called_once()
         view._addLinkToGraph.assert_not_called()
+        self.assertFalse(view._reconnectingLink)
 
-    def test_missing_nodes_restores_link(self):
-        view = _make_view(nodes={})
+    def test_no_stage_cancels_and_restores_link(self):
+        nodeA = _make_node("/A")
+        nodeB = _make_node("/B")
+        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
         _set_reconnect_state(view, "/A", "out", "/B", "inp")
+        push = MagicMock()
 
-        _finish_reconnect_disconnect(view, MagicMock())
+        _finish_reconnect_disconnect(view, push)
 
+        view._cancelLinkReconnect.assert_called_once()
+        view._addLinkToGraph.assert_called_once()
         self.assertFalse(view._reconnectingLink)
         self.assertIsNone(view._reconnectOldSourceNodeId)
+        push.assert_not_called()
 
-    def test_missing_prims_restores_link(self):
-        view, push = self._setup(node_has_prim=False)
-        _finish_reconnect_disconnect(view, push)
-
-        self.assertFalse(view._reconnectingLink)
-        self.assertEqual(len(self.push_calls), 0)
-
-    def test_missing_library_restores_link(self):
-        view, push = self._setup(library_found=False)
-        _finish_reconnect_disconnect(view, push)
+    def test_missing_prims_author_nothing(self):
+        view, _, push = self._setup(Usd.Stage.CreateInMemory())
+        warn = self._finish(view, push)
 
         self.assertFalse(view._reconnectingLink)
-        self.assertEqual(len(self.push_calls), 0)
+        self.assertEqual(self.push_calls, [])
+        warn.assert_called_once()
 
-    def test_failed_disconnect_does_not_push_undo(self):
-        view, push = self._setup()
-        view._library.delete_connection.side_effect = RuntimeError("boom")
+    def test_missing_library_authors_nothing(self):
+        view, stage, push = self._setup(library_found=False)
+        warn = self._finish(view, push)
 
-        with self.assertRaises(RuntimeError):
-            _finish_reconnect_disconnect(view, push)
+        self.assertFalse(view._reconnectingLink)
+        self.assertEqual(self.push_calls, [])
+        self.assertEqual(_connections(stage), ["/A.outputs:out"])
+        warn.assert_called_once()
+
+    def test_library_error_is_warned_and_pushes_no_undo(self):
+        view, stage, push = self._setup()
+        library = MagicMock()
+        library.prepare_connection_removal.side_effect = RuntimeError("boom")
+        view._findLibraryForPrim.return_value = library
+
+        warn = self._finish(view, push)
 
         self.assertEqual(self.push_calls, [])
-
-
-class TestAbortConnection(unittest.TestCase):
-    """Tests for _abortConnection (graphView.py:5027)."""
-
-    def test_cancels_reconnect_when_reconnecting(self):
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B")
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-        _set_reconnect_state(view, "/A", "out", "/B", "inp")
-
-        _abort_connection(view, "test error")
-
-        self.assertFalse(view._reconnectingLink)
-        view._addLinkToGraph.assert_called_once()
-
-    def test_no_cancel_when_not_reconnecting(self):
-        view = _make_view()
-        _abort_connection(view, "test error")
-
-        self.assertFalse(view._reconnectingLink)
-        view._addLinkToGraph.assert_not_called()
-
-    def test_records_warning_message(self):
-        view = _make_view()
-        _abort_connection(view, "some problem")
-
-        self.assertEqual(view._warnCalled, "some problem")
-
-
-class TestResolveConnectionEndpoints(unittest.TestCase):
-    """Tests for _resolveConnectionEndpoints (graphView.py:5032)."""
-
-    def test_returns_tuple_on_success(self):
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B")
-        lib = MagicMock()
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-        view._findLibraryForPrim.return_value = lib
-
-        result = _resolve_connection_endpoints(view, "/A", "/B")
-
-        self.assertIsNotNone(result)
-        self.assertEqual(len(result), 5)
-
-    def test_returns_none_missing_output_node(self):
-        nodeB = _make_node("/B")
-        view = _make_view(nodes={"/B": nodeB})
-
-        result = _resolve_connection_endpoints(view, "/A", "/B")
-
-        self.assertIsNone(result)
-
-    def test_returns_none_missing_input_node(self):
-        nodeA = _make_node("/A")
-        view = _make_view(nodes={"/A": nodeA})
-
-        result = _resolve_connection_endpoints(view, "/A", "/B")
-
-        self.assertIsNone(result)
-
-    def test_returns_none_missing_output_prim(self):
-        nodeA = _make_node("/A", has_prim=False)
-        nodeB = _make_node("/B")
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-
-        result = _resolve_connection_endpoints(view, "/A", "/B")
-
-        self.assertIsNone(result)
-
-    def test_returns_none_missing_input_prim(self):
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B", has_prim=False)
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-
-        result = _resolve_connection_endpoints(view, "/A", "/B")
-
-        self.assertIsNone(result)
-
-    def test_returns_none_no_library(self):
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B")
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-        view._findLibraryForPrim.return_value = None
-
-        result = _resolve_connection_endpoints(view, "/A", "/B")
-
-        self.assertIsNone(result)
-
-    def test_aborts_with_prim_type_in_message_when_no_library(self):
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B", prim_type="CustomType")
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-        view._findLibraryForPrim.return_value = None
-
-        _resolve_connection_endpoints(view, "/A", "/B")
-
-        self.assertIn("CustomType", view._warnCalled)
-
-    def test_cancels_reconnect_on_missing_node(self):
-        """When reconnecting and resolution fails, the link is restored."""
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B")
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-        _set_reconnect_state(view, "/A", "out", "/B", "inp")
-
-        _resolve_connection_endpoints(view, "/A", "/MISSING")
-
-        self.assertFalse(view._reconnectingLink)
-
-
-class TestDeleteOldConnection(unittest.TestCase):
-    """Tests for _deleteOldConnection (graphView.py:5054)."""
-
-    def test_success_returns_true(self):
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B")
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-        stage = MagicMock()
-
-        result = _delete_old_connection(view, stage, "/A", "out", "/B", "inp")
-
-        self.assertTrue(result)
-
-    def test_delegates_to_library(self):
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B")
-        lib = MagicMock()
-        lib.delete_connection.return_value = True
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-        view._findLibraryForPrim.return_value = lib
-        stage = MagicMock()
-
-        _delete_old_connection(view, stage, "/A", "out", "/B", "inp")
-
-        lib.delete_connection.assert_called_once()
-
-    def test_returns_false_missing_input_node(self):
-        nodeA = _make_node("/A")
-        view = _make_view(nodes={"/A": nodeA})
-        result = _delete_old_connection(view, MagicMock(), "/A", "out", "/B", "inp")
-        self.assertFalse(result)
-
-    def test_returns_false_missing_output_node(self):
-        nodeB = _make_node("/B")
-        view = _make_view(nodes={"/B": nodeB})
-        result = _delete_old_connection(view, MagicMock(), "/A", "out", "/B", "inp")
-        self.assertFalse(result)
-
-    def test_returns_false_missing_prim(self):
-        nodeA = _make_node("/A", has_prim=False)
-        nodeB = _make_node("/B")
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-        result = _delete_old_connection(view, MagicMock(), "/A", "out", "/B", "inp")
-        self.assertFalse(result)
-
-    def test_returns_false_no_library(self):
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B")
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
-        view._findLibraryForPrim.return_value = None
-        result = _delete_old_connection(view, MagicMock(), "/A", "out", "/B", "inp")
-        self.assertFalse(result)
-
-
-class TestMakeReconnectEdits(unittest.TestCase):
-    """Tests for _make_reconnect_edits (graphView.py:140)."""
-
-    def _make_gv(self):
-        gv = MagicMock()
-        gv.linksChanged = False
-        lib = MagicMock()
-        gv._findLibraryForPrim.return_value = lib
-        stage = MagicMock()
-        gv.nodeGraph.getStage.return_value = stage
-        stage.GetPrimAtPath.return_value = MagicMock()
-        return gv, lib, stage
-
-    def test_redo_deletes_old_creates_new(self):
-        gv, lib, stage = self._make_gv()
-        redo, undo = _make_reconnect_edits(
-            gv,
-            "/A",
-            "out",
-            "/B",
-            "inp",
-            "/C",
-            "out2",
-            "/D",
-            "inp2",
-        )
-        redo()
-
-        lib.delete_connection.assert_called_once()
-        lib.create_connection.assert_called_once()
-        self.assertTrue(gv.linksChanged)
-
-    def test_undo_deletes_new_creates_old(self):
-        gv, lib, stage = self._make_gv()
-        redo, undo = _make_reconnect_edits(
-            gv,
-            "/A",
-            "out",
-            "/B",
-            "inp",
-            "/C",
-            "out2",
-            "/D",
-            "inp2",
-        )
-        undo()
-
-        lib.delete_connection.assert_called_once()
-        lib.create_connection.assert_called_once()
-        self.assertTrue(gv.linksChanged)
-
-    def test_redo_then_undo_symmetry(self):
-        """Redo then undo should result in two deletes and two creates."""
-        gv, lib, stage = self._make_gv()
-        redo, undo = _make_reconnect_edits(
-            gv,
-            "/A",
-            "out",
-            "/B",
-            "inp",
-            "/C",
-            "out2",
-            "/D",
-            "inp2",
-        )
-        redo()
-        undo()
-
-        self.assertEqual(lib.delete_connection.call_count, 2)
-        self.assertEqual(lib.create_connection.call_count, 2)
-
-
-class TestMakeConnectionEdit(unittest.TestCase):
-    """Tests for _make_connection_edit (graphView.py:104)."""
-
-    def _make_gv(self):
-        gv = MagicMock()
-        lib = MagicMock()
-        gv._findLibraryForPrim.return_value = lib
-        stage = MagicMock()
-        gv.nodeGraph.getStage.return_value = stage
-        out_prim = MagicMock()
-        in_prim = MagicMock()
-        stage.GetPrimAtPath.side_effect = lambda p: {
-            "/A": out_prim,
-            "/B": in_prim,
-        }.get(p)
-        return gv, lib, stage, out_prim, in_prim
-
-    def test_create_calls_create_connection(self):
-        gv, lib, stage, out_p, in_p = self._make_gv()
-        fn = _make_connection_edit(gv, "/A", "out", "/B", "inp", create=True)
-        fn()
-
-        lib.create_connection.assert_called_once_with(stage, out_p, "out", in_p, "inp")
-        lib.delete_connection.assert_not_called()
-
-    def test_delete_calls_delete_connection(self):
-        gv, lib, stage, out_p, in_p = self._make_gv()
-        fn = _make_connection_edit(gv, "/A", "out", "/B", "inp", create=False)
-        fn()
-
-        lib.delete_connection.assert_called_once_with(stage, out_p, "out", in_p, "inp")
-        lib.create_connection.assert_not_called()
-
-    def test_does_not_override_edit_target(self):
-        gv, lib, stage, _, _ = self._make_gv()
-        fn = _make_connection_edit(gv, "/A", "out", "/B", "inp", create=True)
-        fn()
-
-        # Production code authors on whatever edit target is currently set —
-        # it no longer forces root and therefore makes no SetEditTarget call.
-        stage.SetEditTarget.assert_not_called()
-
-    def test_no_op_when_stage_is_none(self):
-        gv = MagicMock()
-        gv.nodeGraph.getStage.return_value = None
-        fn = _make_connection_edit(gv, "/A", "out", "/B", "inp", create=True)
-        fn()
-
-    def test_no_op_when_prim_missing(self):
-        gv, lib, stage, _, _ = self._make_gv()
-        stage.GetPrimAtPath.side_effect = None
-        stage.GetPrimAtPath.return_value = None
-        fn = _make_connection_edit(gv, "/A", "out", "/B", "inp", create=True)
-        fn()
-
-        lib.create_connection.assert_not_called()
-
-    def test_no_op_when_library_missing(self):
-        gv, lib, stage, _, _ = self._make_gv()
-        gv._findLibraryForPrim.return_value = None
-        fn = _make_connection_edit(gv, "/A", "out", "/B", "inp", create=True)
-        fn()
-
-        lib.create_connection.assert_not_called()
-
-    def test_propagates_library_exception(self):
-        gv, lib, stage, _, _ = self._make_gv()
-        lib.create_connection.side_effect = RuntimeError("boom")
-        fn = _make_connection_edit(gv, "/A", "out", "/B", "inp", create=True)
-
-        with self.assertRaises(RuntimeError):
-            fn()
-
-        # No edit-target juggling means the exception just propagates.
-        stage.SetEditTarget.assert_not_called()
-
+        self.assertEqual(_connections(stage), ["/A.outputs:out"])
+        self.assertEqual(warn.call_args.args[0], "boom")
+        view._rebuildLinks.assert_called_once()
 
 class TestSamePinNoOp(unittest.TestCase):
     """Tests for the same-pin no-op guard in _completeLinkDrag.
@@ -853,12 +600,14 @@ class TestConnectedInputLift(unittest.TestCase):
         view._removeLinkFromGraph.assert_not_called()
 
 
+
+
 class TestConnectedInputLiftIntegration(unittest.TestCase):
     """End-to-end scenarios: port-drag lift feeding into _completeLinkDrag.
 
     These tests wire together _apply_connected_input_lift (the new lift block
     in _startLinkDrag) with the downstream release handlers to verify that
-    full user flows produce correct USD mutations.
+    full user flows produce correct USD mutations on a real stage.
 
     Scenarios from manual testing (T262819088):
       1. Drag input → empty space  → connection deleted, undo pushed
@@ -867,14 +616,14 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
       4. Lift + cancel (Escape)    → connection restored visually, no USD change
     """
 
-    def _setup(self, delete_ok=True):
-        """Build a view with A→B connected, lifted from B's input port."""
+    def _setup(self, *other_sources):
+        """Build a view with A→B connected in USD, lifted from B's input port."""
+        stage = _connected_stage(*other_sources)
         nodeA = _make_node("/A")
         nodeB = _make_node("/B")
-        link = _make_link("/A", "out", "/B", "inp", (0.0, 0.0), (100.0, 0.0))
-        view = _make_view(nodes={"/A": nodeA, "/B": nodeB})
+        link = _usd_link("/A", "out", "/B", "inp")
+        view = _make_view(nodes={"/A": nodeA, "/B": nodeB}, links=[link], stage=stage)
         view._findLinkToInput = MagicMock(return_value=link)
-        view._library.delete_connection.return_value = delete_ok
 
         self.push_calls = []
 
@@ -882,64 +631,71 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
             self.push_calls.append((desc, redo, undo))
 
         _apply_connected_input_lift(view, "/B", "inp")
-        return view, _mock_push
+        return view, stage, _mock_push
+
+    def _release_on_empty(self, view, push):
+        view._dragLinkValidTarget = False
+        view._dragLinkResolvedTarget = None
+        view._dragLinkSyntheticTarget = None
+        view._hoveredPort = None
+
+        def record(description, redo, undo, *, view):
+            push(description, lambda: redo(view), lambda: undo(view))
+
+        with (patch("UsdNoodles.graphView._push_undo_command", side_effect=record),
+              patch("UsdNoodles.graphView.warn_if_non_persistent_edit_target")):
+            GraphView._completeLinkDrag(view)
 
     # Scenario 1: drag input → release on empty → delete
 
-    def test_release_on_empty_calls_delete_connection(self):
-        """Lift + release on empty must invoke library.delete_connection."""
-        view, push = self._setup()
-        _finish_reconnect_disconnect(view, push)
-        view._library.delete_connection.assert_called_once()
+    def test_release_on_empty_removes_the_connection(self):
+        """Lift + release on empty must remove the connection from USD."""
+        view, stage, push = self._setup()
+        self._release_on_empty(view, push)
+        self.assertEqual(_connections(stage), [])
 
     def test_release_on_empty_pushes_disconnect_undo(self):
         """Lift + release on empty must push a 'Disconnect' undo entry."""
-        view, push = self._setup()
-        _finish_reconnect_disconnect(view, push)
+        view, _, push = self._setup()
+        self._release_on_empty(view, push)
         self.assertEqual(len(self.push_calls), 1)
         self.assertEqual(self.push_calls[0][0], "Disconnect")
 
     def test_release_on_empty_clears_reconnect_state(self):
         """Reconnect state must be cleared after disconnect."""
-        view, push = self._setup()
-        _finish_reconnect_disconnect(view, push)
+        view, _, push = self._setup()
+        self._release_on_empty(view, push)
         self.assertFalse(view._reconnectingLink)
         self.assertIsNone(view._reconnectOldSourceNodeId)
 
     def test_release_on_empty_deletes_correct_endpoints(self):
-        """delete_connection must be called with the original A→B endpoints."""
-        view, push = self._setup()
-        _finish_reconnect_disconnect(view, push)
-        call_args = view._library.delete_connection.call_args
-        # stage, outputPrim, srcPort, inputPrim, tgtPort
-        self.assertEqual(call_args[0][2], "out")  # srcPort
-        self.assertEqual(call_args[0][4], "inp")  # tgtPort
+        """Only the lifted A→B connection goes; C→B stays."""
+        view, stage, push = self._setup("/C")
+        self._release_on_empty(view, push)
+        self.assertEqual(_connections(stage), ["/C.outputs:out"])
 
     # Scenario 2: drag input → drop on same original source → cancel
 
     def test_drop_on_same_source_cancels_reconnect(self):
         """Dropping on the original source port must cancel, not delete."""
-        view, _ = self._setup()
+        view, _, _ = self._setup()
         # Simulate completing the drag back onto the original source (A.out → B.inp)
         cancelled = _is_same_pin_reconnect(view, "/A", "out", "/B", "inp")
         self.assertTrue(cancelled)
         self.assertFalse(view._reconnectingLink)
 
-    def test_drop_on_same_source_restores_link_visually(self):
-        """Cancel must add the link back to the graph."""
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B")
-        view, _ = self._setup()
-        view.nodes["/A"] = nodeA
-        view.nodes["/B"] = nodeB
+    def test_drop_on_same_source_restores_link_from_usd(self):
+        """Cancel must re-read the links, so the lifted link shows again."""
+        view, _, _ = self._setup()
         _is_same_pin_reconnect(view, "/A", "out", "/B", "inp")
-        view._addLinkToGraph.assert_called_once()
+        view._rebuildLinks.assert_called_once()
+        self.assertTrue(view.linksChanged)
 
     def test_drop_on_same_source_no_usd_mutation(self):
-        """Cancel must not call delete_connection."""
-        view, _ = self._setup()
+        """Cancel must leave the connection in USD."""
+        view, stage, _ = self._setup()
         _is_same_pin_reconnect(view, "/A", "out", "/B", "inp")
-        view._library.delete_connection.assert_not_called()
+        self.assertEqual(_connections(stage), ["/A.outputs:out"])
 
     # Scenario 3: output port drag → empty → no deletion
 
@@ -956,9 +712,9 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
 
     def test_output_port_release_on_empty_no_delete(self):
         """If _reconnectingLink is False (output drag), empty release = no-op."""
-        view = _make_view()
+        stage = _connected_stage()
+        view = _make_view(stage=stage)
         view._reconnectingLink = False
-        push_calls = []
         view._dragLinkResolvedTarget = None
         view._dragLinkSyntheticTarget = None
         view._hoveredPort = None
@@ -966,26 +722,23 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
         with patch("UsdNoodles.graphView._push_undo_command") as push:
             GraphView._completeLinkDrag(view)
         push.assert_not_called()
-        self.assertEqual(push_calls, [])
-        view._library.delete_connection.assert_not_called()
+        self.assertEqual(_connections(stage), ["/A.outputs:out"])
 
     # Scenario 4: lift + Escape (cancel) → restore visual, no USD change
 
     def test_cancel_reconnect_after_lift_restores_link(self):
-        """Escaping a port-drag (cancel) must restore the link visually."""
-        nodeA = _make_node("/A")
-        nodeB = _make_node("/B")
-        view, _ = self._setup()
-        view.nodes["/A"] = nodeA
-        view.nodes["/B"] = nodeB
+        """Escaping a port-drag (cancel) must re-read the links from USD."""
+        view, _, _ = self._setup()
         _cancel_link_reconnect(view)
-        view._addLinkToGraph.assert_called_once_with(
-            "/A", "out", "/B", "inp", nodeA, nodeB,
-            sourcePropertyName="", targetPropertyName=""
-        )
+        view._rebuildLinks.assert_called_once()
+        self.assertFalse(view._reconnectingLink)
 
     def test_cancel_reconnect_after_lift_no_usd_mutation(self):
-        """Escaping must not touch USD (delete_connection not called)."""
-        view, _ = self._setup()
+        """Escaping must not touch USD."""
+        view, stage, _ = self._setup()
         _cancel_link_reconnect(view)
-        view._library.delete_connection.assert_not_called()
+        self.assertEqual(_connections(stage), ["/A.outputs:out"])
+
+
+if __name__ == "__main__":
+    unittest.main()

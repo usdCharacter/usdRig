@@ -9,7 +9,7 @@
 
 from pxr import Gf, Tf
 
-from UsdNoodles.model import authoring, intents
+from UsdNoodles.model import intents
 
 try:
     from pxr import UsdUI
@@ -29,7 +29,7 @@ class GroupSticker:
 
     # Scale factor between USD coordinate space and screen/display coordinates.
     # Matches the positionScale used in models.py for node positions.
-    _POSITION_SCALE = authoring.PrimAuthor.BACKDROP_POSITION_SCALE
+    _POSITION_SCALE = intents.BACKDROP_POSITION_SCALE
 
     def __init__(
         self,

@@ -27,6 +27,7 @@ from pxr import Sdf, Usd, UsdGeom
 try:
     from UsdNoodles.apiSchemas import API_SCHEMA_KIND
     from UsdNoodles.graphView import GraphView, _makeStageSync
+    from UsdNoodles.model import intents
     from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_graph_view = True
@@ -376,16 +377,17 @@ class HotboxDispatchTest(unittest.TestCase):
         view._resolveParentPath.assert_not_called()
 
     def test_prim_entry_still_creates_a_prim(self) -> None:
+        # The library describes the prim; the Editor authors it under the
+        # resolved parent.
         library = MagicMock()
-        library.create_node.return_value = Sdf.Path("/Alpha/Cube")
+        library.node_spec.return_value = intents.NodeSpec(
+            type_name="Cube", base_name="Cube")
         view = _StubGraphView(self.stage, livePrims=[self.alpha])
         view._applyApiSchemaFromHotbox = MagicMock()
         view.zoom = 1.0
         view.panX = 0.0
         view.panY = 0.0
-        view._onNodeCreated = MagicMock()
 
-        UsdGeom.Cube.Define(self.stage, "/Alpha/Cube")
         GraphView._createNodeFromHotbox(
             view,
             {"identifier": "Cube", "library": library, "kind": "prim"},
@@ -393,7 +395,13 @@ class HotboxDispatchTest(unittest.TestCase):
         )
 
         view._applyApiSchemaFromHotbox.assert_not_called()
-        self.assertEqual(library.create_node.call_args[0][1], Sdf.Path("/Alpha"))
+        library.node_spec.assert_called_once_with(self.stage, "Cube")
+        library.create_node.assert_not_called()
+        self.assertEqual(
+            [(str(prim.GetPath().GetParentPath()), prim.GetTypeName())
+             for prim in self.alpha.GetChildren()],
+            [("/Alpha", "Cube")],
+        )
 
 
 @unittest.skipUnless(_has_graph_view, "graphView module not available")

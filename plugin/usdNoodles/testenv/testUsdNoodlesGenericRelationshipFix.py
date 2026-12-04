@@ -7,10 +7,19 @@
 
 #
 # pyre-strict
-"""Tests for T272405910: generic relationship connections authored in USD layer."""
+"""Tests for T272405910: generic relationship connections authored in USD layer.
+
+Connections are authored as ``Connect`` / ``Disconnect`` edits on the
+model's ``Editor``; the library resolves which relationship or attribute
+holds the link.
+"""
 
 import unittest
 from unittest.mock import MagicMock
+
+from pxr import Sdf, Usd
+
+from _connectionEditing import connect, disconnect
 
 
 class TestGenericRelationshipFix(unittest.TestCase):
@@ -33,137 +42,80 @@ class TestGenericRelationshipFix(unittest.TestCase):
                 return True
 
         self.lib = _Lib()
+        self.stage = Usd.Stage.CreateInMemory()
+
+    def _prim(self, path):
+        return self.stage.GetPrimAtPath(path) or self.stage.DefinePrim(path)
+
+    def _rel(self, path, targets=()):
+        prim_path, name = path.split(".")
+        rel = self._prim(prim_path).CreateRelationship(name)
+        if targets:
+            rel.SetTargets([Sdf.Path(target) for target in targets])
+        return rel
+
+    def _connect(self, *args, **kwargs):
+        return connect(self.stage, self.lib, *args, **kwargs)
+
+    def _disconnect(self, *args, **kwargs):
+        return disconnect(self.stage, self.lib, *args, **kwargs)
 
     # create_connection                                                    #
 
     def test_create_connection_authors_generic_input_relationship(self):
         """A relationship pin with any name (not 'sources') is authored on target."""
-        stage = MagicMock()
-        source_prim = MagicMock()
-        source_prim.GetPath.return_value = "/Driver"
-
-        target_relationship = MagicMock()
-        target_relationship.IsValid.return_value = True
-        target_relationship.GetTargets.return_value = []
-        target_relationship.GetPath.return_value = "/Driven.targets"
-
+        self._prim("/Driver")
         # Target prim has a relationship named "targets" (not in old frozenset)
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        target_prim = MagicMock()
-        target_prim.GetRelationship.return_value = target_relationship
-        target_prim.GetAttribute.return_value = invalid_attr
+        rel = self._rel("/Driven.targets")
 
-        result = self.lib.create_connection(
-            stage, source_prim, "", target_prim, "targets"
-        )
+        self.assertTrue(self._connect("/Driver", "", "/Driven", "targets"))
 
-        self.assertTrue(result)
-        target_relationship.SetTargets.assert_called_once_with(["/Driver"])
-        # Must not fall through to attribute path
-        target_prim.GetAttribute.assert_not_called()
+        self.assertEqual(rel.GetTargets(), [Sdf.Path("/Driver")])
+        # Must not fall through to the attribute path.
+        self.assertEqual(self._prim("/Driven").GetAuthoredAttributes(), [])
 
     def test_create_connection_authors_generic_output_relationship(self):
         """A relationship output pin with any name (not 'affects') is authored on source."""
-        stage = MagicMock()
-        source_prim = MagicMock()
-        source_prim.GetPath.return_value = "/ConstraintA"
+        rel = self._rel("/ConstraintA.bindMaterial")
+        # Target prim has no relationship (so the source-side path is taken)
+        self._prim("/Material")
 
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetTargets.return_value = []
-        source_relationship.GetPath.return_value = "/ConstraintA.bindMaterial"
+        self.assertTrue(self._connect("/ConstraintA", "bindMaterial", "/Material", ""))
 
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        source_prim.GetRelationship.return_value = source_relationship
-        source_prim.GetAttribute.return_value = invalid_attr
-
-        target_prim = MagicMock()
-        # Target prim has no relationship (so source-side path is taken)
-        invalid_rel = MagicMock()
-        invalid_rel.IsValid.return_value = False
-        target_prim.GetRelationship.return_value = invalid_rel
-        target_prim.GetPath.return_value = "/Material"
-
-        result = self.lib.create_connection(
-            stage, source_prim, "bindMaterial", target_prim, ""
-        )
-
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with(["/Material"])
+        self.assertEqual(rel.GetTargets(), [Sdf.Path("/Material")])
 
     def test_create_connection_generic_relationship_appends_to_existing_targets(self):
-        """Generic relationship authoring preserves existing targets (read-modify-write)."""
-        stage = MagicMock()
-        source_prim = MagicMock()
-        source_prim.GetPath.return_value = "/NewDriver"
+        """Generic relationship authoring preserves existing targets."""
+        self._prim("/NewDriver")
+        rel = self._rel("/Driven.targets", ["/ExistingDriver"])
 
-        target_relationship = MagicMock()
-        target_relationship.IsValid.return_value = True
-        target_relationship.GetTargets.return_value = ["/ExistingDriver"]
-        target_relationship.GetPath.return_value = "/Driven.targets"
+        self.assertTrue(self._connect("/NewDriver", "", "/Driven", "targets"))
 
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        target_prim = MagicMock()
-        target_prim.GetRelationship.return_value = target_relationship
-        target_prim.GetAttribute.return_value = invalid_attr
-
-        result = self.lib.create_connection(
-            stage, source_prim, "", target_prim, "targets"
-        )
-
-        self.assertTrue(result)
-        target_relationship.SetTargets.assert_called_once_with(
-            ["/ExistingDriver", "/NewDriver"]
+        self.assertCountEqual(
+            rel.GetTargets(), [Sdf.Path("/ExistingDriver"), Sdf.Path("/NewDriver")]
         )
 
     def test_create_connection_invalid_relationship_falls_through_to_attribute(self):
-        """Prim with no relationship and no attribute on the given name returns False."""
-        stage = MagicMock()
-        source_prim = MagicMock()
-        target_prim = MagicMock()
+        """Prims with no relationship and no attribute on the given name refuse."""
+        self._prim("/Source")
+        self._prim("/Target")
+        before = self.stage.GetRootLayer().ExportToString()
 
-        invalid_rel = MagicMock()
-        invalid_rel.IsValid.return_value = False
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
+        with self.assertRaises(RuntimeError):
+            self._connect("/Source", "nonexistent", "/Target", "nonexistent")
 
-        source_prim.GetRelationship.return_value = invalid_rel
-        source_prim.GetAttribute.return_value = invalid_attr
-        target_prim.GetRelationship.return_value = invalid_rel
-        target_prim.GetAttribute.return_value = invalid_attr
-
-        result = self.lib.create_connection(
-            stage, source_prim, "nonexistent", target_prim, "nonexistent"
-        )
-
-        self.assertFalse(result)
+        self.assertEqual(self.stage.GetRootLayer().ExportToString(), before)
 
     # delete_connection                                                    #
 
     def test_delete_connection_removes_generic_input_relationship_target(self):
-        """delete_connection removes a target from a generic input relationship."""
-        stage = MagicMock()
-        source_prim = MagicMock()
-        source_prim.GetPath.return_value = "/Driver"
+        """Disconnect removes a target from a generic input relationship."""
+        self._prim("/Driver")
+        rel = self._rel("/Driven.targets", ["/Driver"])
 
-        target_relationship = MagicMock()
-        target_relationship.IsValid.return_value = True
-        target_relationship.GetName.return_value = "targets"
-        target_relationship.GetTargets.return_value = ["/Driver"]
-        target_relationship.GetPath.return_value = "/Driven.targets"
+        self.assertTrue(self._disconnect("/Driver", "", "/Driven", "targets"))
 
-        target_prim = MagicMock()
-        target_prim.GetRelationship.return_value = target_relationship
-
-        result = self.lib.delete_connection(
-            stage, source_prim, "", target_prim, "targets"
-        )
-
-        self.assertTrue(result)
-        target_relationship.SetTargets.assert_called_once_with([])
+        self.assertEqual(rel.GetTargets(), [])
 
     # can_connect                                                          #
 
@@ -229,92 +181,30 @@ class TestGenericRelationshipFix(unittest.TestCase):
 
         self.assertFalse(result)
 
-    # create_connection — exception / edge cases                          #
-
-    def test_create_connection_returns_false_when_exception_raised(self):
-        """create_connection catches exceptions and returns False."""
-        stage = MagicMock()
-        source_prim = MagicMock()
-        target_prim = MagicMock()
-
-        # Source has no valid relationship, so target's GetRelationship raises first.
-        source_prim.GetRelationship.return_value.IsValid.return_value = False
-        target_prim.GetRelationship.side_effect = RuntimeError("boom")
-
-        result = self.lib.create_connection(
-            stage, source_prim, "out", target_prim, "targets"
-        )
-
-        self.assertFalse(result)
+    # create_connection — edge cases                                     #
 
     def test_create_connection_falls_through_to_attribute_when_no_relationship(self):
-        """create_connection uses attribute path when neither side has a relationship."""
-        stage = MagicMock()
+        """Connect uses the attribute path when neither side has a relationship."""
+        source = self._prim("/Source").CreateAttribute(
+            "outputs:value", Sdf.ValueTypeNames.Float)
+        target = self._prim("/Target").CreateAttribute(
+            "inputs:value", Sdf.ValueTypeNames.Float)
 
-        invalid_rel = MagicMock()
-        invalid_rel.IsValid.return_value = False
-        valid_attr = MagicMock()
-        valid_attr.IsValid.return_value = True
-        valid_attr.GetPath.return_value = "/Source.outputs:value"
+        self.assertTrue(self._connect("/Source", "value", "/Target", "value"))
 
-        source_prim = MagicMock()
-        source_prim.GetRelationship.return_value = invalid_rel
-        source_prim.GetAttribute.return_value = valid_attr
-
-        target_valid_attr = MagicMock()
-        target_valid_attr.IsValid.return_value = True
-        target_valid_attr.GetPath.return_value = "/Target.inputs:value"
-        target_prim = MagicMock()
-        target_prim.GetRelationship.return_value = invalid_rel
-        target_prim.GetAttribute.return_value = target_valid_attr
-
-        result = self.lib.create_connection(
-            stage, source_prim, "value", target_prim, "value"
-        )
-
-        self.assertTrue(result)
-        target_valid_attr.AddConnection.assert_called_once_with("/Source.outputs:value")
+        self.assertEqual(target.GetConnections(), [source.GetPath()])
 
     # delete_connection — source-side relationship                        #
 
     def test_delete_connection_removes_source_side_relationship_target(self):
-        """delete_connection removes a target from a source-side output relationship."""
-        stage = MagicMock()
+        """Disconnect removes a target from a source-side output relationship."""
+        rel = self._rel("/Driver.affects", ["/Driven"])
+        self._prim("/Driven")
 
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetName.return_value = "affects"
-        source_relationship.GetTargets.return_value = ["/Driven"]
-        source_relationship.GetPath.return_value = "/Driver.affects"
+        self.assertTrue(self._disconnect("/Driver", "affects", "/Driven", ""))
 
-        invalid_target_rel = MagicMock()
-        invalid_target_rel.IsValid.return_value = False
+        self.assertEqual(rel.GetTargets(), [])
 
-        source_prim = MagicMock()
-        source_prim.GetPath.return_value = "/Driver"
-        source_prim.GetRelationship.return_value = source_relationship
 
-        target_prim = MagicMock()
-        target_prim.GetPath.return_value = "/Driven"
-        target_prim.GetRelationship.return_value = invalid_target_rel
-
-        result = self.lib.delete_connection(
-            stage, source_prim, "affects", target_prim, ""
-        )
-
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with([])
-
-    def test_delete_connection_returns_false_when_exception_raised(self):
-        """delete_connection catches exceptions and returns False."""
-        stage = MagicMock()
-        source_prim = MagicMock()
-        target_prim = MagicMock()
-
-        target_prim.GetRelationship.side_effect = RuntimeError("boom")
-
-        result = self.lib.delete_connection(
-            stage, source_prim, "out", target_prim, "targets"
-        )
-
-        self.assertFalse(result)
+if __name__ == "__main__":
+    unittest.main()

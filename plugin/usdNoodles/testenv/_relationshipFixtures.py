@@ -266,52 +266,32 @@ def make_temp_link_triangle_view(*, end_pos, start_pos, valid_target):
     )
 
 
-def make_connection_view(*, delete_old_returns=True, show_popup=True):
-    """View shaped for _createConnection with an authoring library standing in
-    for the USD write path. Returns (view, library, output_node, input_node).
+def make_connection_view(stage):
+    """View shaped for _createConnection / _deleteConnection on *stage*.
+
+    Connection edits are ``Connect``, ``Reconnect`` and ``Disconnect``
+    intents on the view's ``Editor``; its observer re-reads the links
+    through ``_rebuildLinks`` and drops the back-reference cache.
     """
-    stage = MagicMock()
-    root_layer = MagicMock()
-    edit_target = MagicMock()
-    edit_target.GetLayer.return_value = root_layer
-    stage.GetEditTarget.return_value = edit_target
-    stage.GetRootLayer.return_value = root_layer
-    library = MagicMock()
-    library.create_connection.return_value = True
-    output_node = SimpleNamespace(outputLinks=[])
-    input_node = SimpleNamespace(inputLinks=[])
-    fields = dict(
-        _resolveConnectionEndpoints=MagicMock(
-            return_value=(
-                output_node,
-                input_node,
-                MagicMock(),
-                MagicMock(),
-                library,
-            )
-        ),
-        nodeGraph=SimpleNamespace(getStage=MagicMock(return_value=stage)),
+    from UsdNoodles.graphview import editing
+    from UsdNoodles.model import intents
+    from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
+
+    view = SimpleNamespace(
+        nodeGraph=SimpleNamespace(getStage=lambda: stage),
+        nodes={},
+        links=[],
+        linksChanged=False,
         _stageSync=_makeStageSync(None),
-        _abortConnection=MagicMock(),
-        _deleteOldConnection=MagicMock(return_value=delete_old_returns),
-        _addLinkToGraph=MagicMock(),
+        _findLibraryForPrim=lambda prim: UsdPrimLibrary(),
+        _rebuildLinks=MagicMock(),
         _clearReconnectState=MagicMock(),
         _invalidateBackReferenceLinkDataCache=MagicMock(),
         _reconnectingLink=False,
-        _reconnectOldSourceNodeId=None,
-        _reconnectOldSourcePort=None,
-        _reconnectOldTargetNodeId=None,
-        _reconnectOldTargetPort=None,
         update=MagicMock(),
     )
-    if show_popup:
-        fields["_showPopupMessage"] = MagicMock()
-    return (
-        SimpleNamespace(**fields),
-        library,
-        output_node,
-        input_node,
-    )
+    view._editor = editing.editor_for_view(view, intents.CommandRegistry())
+    return view
 
 
 def make_arrowhead_view(link):
@@ -985,17 +965,6 @@ def make_edge_drag_view():
     # exercises the band-center fallback inside _pinAtRowEdge.
     view._getPortPosition = lambda node, pin, is_output: None
     return view
-
-
-def make_change_block_view():
-    """View shaped for the layer-grouped delete/restore batching methods."""
-    return SimpleNamespace(
-        nodeGraph=SimpleNamespace(getStage=MagicMock(return_value=MagicMock())),
-        _groupNodesByLayer=MagicMock(return_value={}),
-        _groupLinksByLayer=MagicMock(return_value={}),
-        _setNodesActiveOnLayer=MagicMock(),
-        _runLinkOperationOnLayer=MagicMock(),
-    )
 
 
 def make_endpoint_pin_link(source_id, source_port, target_id, target_port,

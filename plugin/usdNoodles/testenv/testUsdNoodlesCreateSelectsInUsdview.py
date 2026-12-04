@@ -22,12 +22,13 @@ testUsdNoodlesHotboxTargets).
 """
 
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-from pxr import Sdf, Usd, UsdGeom
+from pxr import Usd, UsdGeom
 
 try:
     from UsdNoodles.graphView import GraphView
+    from UsdNoodles.graphview import editing
     from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_graph_view = True
@@ -117,8 +118,9 @@ class _StubGraphView:
     def _syncSelectionToPrimtree(self):
         return GraphView._syncSelectionToPrimtree(self)
 
-    def _onNodeCreated(self, prim, prim_path, stage, identifier):
-        return GraphView._onNodeCreated(self, prim, prim_path, stage, identifier)
+    def _selectCreated(self, prim, stage, identifier):
+        # What a Create edit's observer runs once the prim is authored.
+        return editing._select_created(self, prim, stage, identifier)
 
 
 @unittest.skipUnless(_has_graph_view, "graphView module not available")
@@ -127,18 +129,13 @@ class CreateSelectsInUsdviewTest(unittest.TestCase):
         self.stage = Usd.Stage.CreateInMemory()
         UsdGeom.Xform.Define(self.stage, "/World")
         self.newPrim = UsdGeom.Cube.Define(self.stage, "/World/Cube").GetPrim()
-        self.newPath = Sdf.Path("/World/Cube")
 
     def _create(self, view, nodeId="/World/Cube"):
         # Set on the stub, not patched onto GraphView: the stub is not a
         # GraphView instance, so a class-level patch would never resolve.
         view._addNewNodeFast = MagicMock(return_value=nodeId)
-        with patch("UsdNoodles.graphView._push_undo_command") as pushUndo:
-            view.nodes[nodeId] = _Node(nodeId)
-            view._onNodeCreated(
-                self.newPrim, self.newPath, self.stage, "Cube"
-            )
-        return pushUndo
+        view.nodes[nodeId] = _Node(nodeId)
+        return view._selectCreated(self.newPrim, self.stage, "Cube")
 
     def test_new_prim_is_selected_in_usdview(self):
         view = _StubGraphView(self.stage)
@@ -187,10 +184,7 @@ class CreateSelectsInUsdviewTest(unittest.TestCase):
         view.selection.addPrim(other)
 
         view._addNewNodeFast = MagicMock(return_value=None)
-        with patch("UsdNoodles.graphView._push_undo_command"):
-            view._onNodeCreated(
-                self.newPrim, self.newPath, self.stage, "Cube"
-            )
+        self.assertFalse(view._selectCreated(self.newPrim, self.stage, "Cube"))
 
         view._showPopupMessage.assert_called_once()
         self.assertEqual(view.selection.paths, ["/World/Other"])

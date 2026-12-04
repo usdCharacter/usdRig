@@ -4,11 +4,11 @@
 """Production command dispatch against local opinions on real USD layers."""
 
 import unittest
+import unittest.mock
 from types import SimpleNamespace
 
 from pxr import Sdf, Tf, Usd
 from UsdNoodles.graphview import editing
-from UsdNoodles.graphview import intents as link_records
 from UsdNoodles.model import Journal, authoring, intents
 
 
@@ -225,7 +225,7 @@ class EditingCoreTest(unittest.TestCase):
         before = self.session.ExportToString()
         positions = {'/Parent/A': (2050, 650)}
         editing.edit_node_positions(self.view, positions, 'Move Nodes',
-                                    lambda: editing._authorNodePosition(self.view, '/Parent/A', (2050, 650)))
+                                    lambda: editing.show_node_positions(self.view, positions))
         path = '/Parent/A.ui:nodegraph:node:pos'
         self.assertEqual(self.stage.GetAttributeAtPath(path).Get(), Gf.Vec2f(2.05, .65))
         self.view.history.undo(self.view)
@@ -252,7 +252,6 @@ class EditingCoreTest(unittest.TestCase):
         view._deserializeLinkRecord = lambda data: data
         view._findLibraryForPrim = lambda _: UsdPrimLibrary()
         view._findConnectionAuthoringLayer = lambda *_: link_layer.identifier
-        view._buildConnectionKwargs = link_records._buildConnectionKwargs
         view._removeLinkFromGraph = lambda *_, **__: view.links.clear()
         view.clearLinkSelection = view._clearRenderCache = view.update = lambda: None
         view._showPopupMessage = lambda _: None
@@ -483,8 +482,9 @@ class EditingCoreTest(unittest.TestCase):
         self.view.nodes = {'/Parent/A': NodeModel(stage=self.stage, primPath=Sdf.Path('/Parent/A'))}
         self.view.update = lambda: None
         self.view._resetRenderCachesAfterBulkMove = lambda **_: None
-        editing.edit_node_positions(self.view, {'/Parent/A': (2050, 650)}, 'Move Nodes',
-                                    lambda: editing._authorNodePosition(self.view, '/Parent/A', (2050, 650)))
+        positions = {'/Parent/A': (2050, 650)}
+        editing.edit_node_positions(self.view, positions, 'Move Nodes',
+                                    lambda: editing.show_node_positions(self.view, positions))
         before = self.session.ExportToString()
         observed = []
         attr_path = Sdf.Path('/Parent/A.ui:nodegraph:node:pos')
@@ -537,11 +537,15 @@ class EditingCoreTest(unittest.TestCase):
                                          self.stage)
         self.addCleanup(observation.Revoke)
 
-        def flaky(value):
-            raise RuntimeError('disk is full')
+        write = authoring.write_node_position
 
-        nodes['/Parent/B']._writePositionToUsdRaw = flaky
-        with self.assertRaisesRegex(RuntimeError, 'disk is full'):
+        def flaky(prim, value):
+            if str(prim.GetPath()) == '/Parent/B':
+                raise RuntimeError('disk is full')
+            return write(prim, value)
+
+        with unittest.mock.patch.object(authoring, 'write_node_position', flaky), \
+                self.assertRaisesRegex(RuntimeError, 'disk is full'):
             editing._persistNodePositions(self.view, self.stage, self.root)
         self.assertTrue(all(snapshot == before for snapshot in observed), observed)
         self.assertEqual(self.root.ExportToString(), before)

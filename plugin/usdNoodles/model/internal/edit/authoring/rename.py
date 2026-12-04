@@ -33,12 +33,8 @@ refusal.
 
 from pxr import Sdf, Usd
 
-# rename_prim outcomes.
-RENAMED = "renamed"
-UNCHANGED = "unchanged"  # the new name equals the old one; nothing authored
-INVALID_NAME = "invalidName"
-NAME_TAKEN = "nameTaken"
-REFUSED = "refused"  # USD declined; the message is its own whyNot
+# rename_prim outcomes: the statuses a ``Rename`` intent answers.
+from ..intents import INVALID_NAME, NAME_TAKEN, REFUSED, RENAMED, UNCHANGED
 
 
 def validate_new_name(prim, new_name):

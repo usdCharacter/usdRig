@@ -15,7 +15,7 @@ from unittest.mock import patch
 from pxr import Gf, Sdf, Usd
 
 from UsdNoodles.graphView import GraphView
-from UsdNoodles.graphview import model
+from UsdNoodles.graphview import editing, model
 from UsdNoodles.models import NodeModel
 from UsdNoodles.nodeLayout import layout_graph
 
@@ -64,37 +64,42 @@ class TestModelGeometry(unittest.TestCase):
             self.assertGreater(node.positionVersion, version)
         self.assertEqual(stage.GetRootLayer().ExportToString(), layer)
 
-    def test_auto_layout_applies_pin_aligned_positions_and_records_replay(self):
+    def test_auto_layout_sends_pin_aligned_positions_as_one_edit(self):
         sizes = {"A": (200.0, 100.0), "B": (200.0, 100.0)}
         old = {"A": (10.0, 20.0), "B": (30.0, 40.0)}
-        nodes = {key: SimpleNamespace(position=old[key], size=size) for key, size in sizes.items()}
-        applied = []
+        shown = []
+        nodes = {
+            key: SimpleNamespace(position=old[key], size=size,
+                                 setDisplayPosition=lambda pos, key=key: shown.append((key, tuple(pos))))
+            for key, size in sizes.items()
+        }
         frames = []
+        refreshes = []
         view = SimpleNamespace(
             nodes=nodes,
             links=[SimpleNamespace(sourceNodeId="A", targetNodeId="B", start=(210, 50), end=(30, 110))],
-            _applyNodePositions=applied.append,
             frameAll=lambda: frames.append(True),
+            _resetRenderCachesAfterBulkMove=lambda rebuild_links: refreshes.append(rebuild_links),
+            update=lambda: None,
         )
         with (
             patch("UsdNoodles.graphView.layout_graph", wraps=layout_graph) as layout,
-            patch("UsdNoodles.graphView._push_undo_command") as push,
+            patch.object(editing, "edit_node_positions") as edit,
         ):
             model.auto_layout_nodes(view)
         edges = [("A", "B", 30.0, 70.0)]
         expected = {key: tuple(pos) for key, pos in layout_graph(sizes, edges).items()}
         layout.assert_called_once_with(sizes, edges)
-        self.assertEqual(applied, [expected])
         self.assertEqual(frames, [True])
-        push.assert_called_once()
-        description, redo, undo = push.call_args.args
+        edit.assert_called_once()
+        edited_view, positions, description, show = edit.call_args.args
+        self.assertIs(edited_view, view)
+        self.assertEqual(positions, expected)
         self.assertEqual(description, "Auto Layout")
-        self.assertIs(push.call_args.kwargs["view"], view)
-        restored = []
-        replay_view = SimpleNamespace(_restoreNodePositions=restored.append)
-        undo(replay_view)
-        redo(replay_view)
-        self.assertEqual(restored, [old, expected])
+        # Without a stage the arrange only shows; nothing is recorded.
+        show()
+        self.assertEqual(sorted(shown), sorted(expected.items()))
+        self.assertEqual(refreshes, [False])
         self.assertIs(GraphView._autoLayoutNodes, model.auto_layout_nodes)
 
     def test_dual_port_and_value_rect_use_node_geometry(self):
