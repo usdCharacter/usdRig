@@ -492,7 +492,6 @@ def make_prim_tree_view(
         _showPopupMessage=MagicMock(),
         nodes=dict(nodes or {}),
         _selectedNodes=set(),
-        _getContainerChildNodes=MagicMock(return_value=[]),
         nodeGraph=SimpleNamespace(syncSelectionToPrimTree=False),
         _clearRenderCache=MagicMock(),
         textRenderer=SimpleNamespace(resetPositionCaches=MagicMock()),

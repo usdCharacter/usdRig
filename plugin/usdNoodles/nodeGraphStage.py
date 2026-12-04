@@ -11,7 +11,7 @@ from pxr import Tf
 from .models import NodeModel
 from .nodeGraph import createNodeRenderer, NodeGraph
 from .pinUtils import collect_links_for_prim
-from .touchPose import collect_graph_prims, find_touch_groups
+from .schemaGraphHints import declared_graph_prims
 
 
 def _append_collected_links(node, prim):
@@ -36,11 +36,10 @@ def _append_collected_links(node, prim):
 class NodeGraphStage(NodeGraph):
     """Loads all supported node prims from the root of a USD stage.
 
-    Unlike NodeGraphBlueprint, this does not require a Blueprint-typed
-    parent prim.  It traverses the stage's root children and creates nodes
-    for any ExecNode, Container, or Shader prims it finds -- plus the one
-    nested set worth going after, TouchPose's painted regions and the rig
-    controls they drive (see ``_addTouchPosePrims``).
+    It traverses the stage's root children and creates a node for each prim
+    a node library handles, then adds the prims whose schema declares them
+    graph nodes at any depth, with the prims they target (see
+    ``_addDeclaredPrims``).
     """
 
     def load(
@@ -55,7 +54,7 @@ class NodeGraphStage(NodeGraph):
         self.syncSelectionToPrimTree = True
 
         pseudoRoot = stage.GetPseudoRoot()
-        validTypes = {"ExecNode", "Container", "Shader"}
+        validTypes = {"Shader"}
 
         for child in pseudoRoot.GetChildren():
             if not child.IsActive():
@@ -64,7 +63,7 @@ class NodeGraphStage(NodeGraph):
                 child, stage, calculateTextWidth, fontMetrics, nodeFactory, validTypes
             )
 
-        touchNodeCount = self._addTouchPosePrims(
+        declaredNodeCount = self._addDeclaredPrims(
             stage, calculateTextWidth, fontMetrics, nodeFactory, validTypes
         )
 
@@ -81,7 +80,11 @@ class NodeGraphStage(NodeGraph):
         Tf.Status(
             f"Loaded {len(self.nodes)} nodes and "
             f"{len(self.stickers)} backdrops from stage root"
-            + (f" ({touchNodeCount} of them TouchPose)" if touchNodeCount else "")
+            + (
+                f" ({declaredNodeCount} of them schema-declared)"
+                if declaredNodeCount
+                else ""
+            )
         )
 
     def _addStagePrim(
@@ -122,31 +125,25 @@ class NodeGraphStage(NodeGraph):
         self.nodes[node.id] = node
         return True
 
-    def _addTouchPosePrims(
+    def _addDeclaredPrims(
         self, stage, calculateTextWidth, fontMetrics, nodeFactory, validTypes
     ):
-        """Add every TouchPose group, its regions, and the controls they drive.
+        """Add every prim whose schema says it is a graph node, at any depth.
 
-        The root-children scan above cannot reach them: TouchPose hangs off
-        the character (``/Biped/TouchPose``), so on the shipped biped that
-        scan produced exactly ONE node -- ``/Biped`` -- and no links at all.
-        The regions are the one nested set this loader goes looking for,
-        because they are a graph in their own right (region -> control) that
-        nothing else in the stage's root namespace stands for.
-
-        The controls come with them on purpose: the region nodes alone draw
-        98 links into thin air.
+        The root-children scan above cannot reach nested prims. A schema
+        that wants its prims in the graph wherever they sit says so with
+        ``nodeGraphNode`` in its plugInfo; their relationship targets come
+        in too, one hop, so the links those nodes draw land on nodes.
         """
         added = 0
-        for group in find_touch_groups(stage):
-            for prim in collect_graph_prims(group, stage):
-                if self._addStagePrim(
-                    prim,
-                    stage,
-                    calculateTextWidth,
-                    fontMetrics,
-                    nodeFactory,
-                    validTypes,
-                ):
-                    added += 1
+        for prim in declared_graph_prims(stage):
+            if self._addStagePrim(
+                prim,
+                stage,
+                calculateTextWidth,
+                fontMetrics,
+                nodeFactory,
+                validTypes,
+            ):
+                added += 1
         return added

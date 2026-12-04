@@ -13,7 +13,7 @@ from pxr import Gf, Tf
 from UsdNoodles.core import LinkSelectionMode
 
 from ..pinUtils import direction_hint_candidate_names, split_direction_hint
-from ..touchPose import collect_graph_prims, is_touch_group
+from ..schemaGraphHints import group_members, is_graph_group
 from .legacy import legacy_symbol
 
 
@@ -663,35 +663,6 @@ def _clearSelectionAndSync(view):
     view._syncSelectionToPrimtree()
 
 
-def _canOpenSelectedContainer(view):
-    """Check if exactly one node is selected and it's a Container type."""
-    if len(view._selectedNodes) != 1:
-        return False
-
-    selectedNodeId = next(iter(view._selectedNodes))
-    if selectedNodeId not in view.nodes:
-        return False
-
-    node = view.nodes[selectedNodeId]
-
-    # Check if the node's type is "Container"
-    # Containers can be:
-    # 1. A node with type "Container" (directly set from the prim)
-    # 2. A node whose ID is a valid USD prim path that has type "Container"
-    if node.type == "Container":
-        return True
-
-    # Also check the actual prim type in case the node type wasn't set correctly
-    if view._usdviewApi:
-        stage = view._usdviewApi.stage
-        if stage and "#" not in node.id:  # Skip virtual nodes
-            prim = stage.GetPrimAtPath(node.id)
-            if prim and prim.IsValid() and prim.GetTypeName() == "Container":
-                return True
-
-    return False
-
-
 def _selectNodesInMarquee(view, nodeIds, marqueeBounds):
     newlySelected = set()
     for nodeId in nodeIds:
@@ -767,24 +738,13 @@ def clearSelection(view):
     view.update()
 
 
-def _getContainerChildNodes(view, containerPrim):
-    """Get all child prims of a container/blueprint.
-
-    Args:
-        containerPrim: A Container or Blueprint prim
-
-    Returns:
-        List of child prims
-    """
-    return list(containerPrim.GetChildren())
-
-
 def addNodesFromPrimTreeSelection(view):
     """Add nodes from the USD prim tree selection to the editor.
 
     When the user presses 'A', this method:
     1. Gets the currently selected prims from the prim tree
-    2. If a Container or Blueprint is selected, adds all its child nodes
+    2. If a schema-declared group is selected, adds the group, its member
+       nodes and the prims they target (``schemaGraphHints.group_members``)
     3. Otherwise creates NodeModel instances for valid node prims
     4. Adds them to the graph with their incoming/outgoing links
     5. Links to nodes not in the graph become dangling links
@@ -852,33 +812,17 @@ def addNodesFromPrimTreeSelection(view):
         addedNodeIds = []
 
         for prim in selectedPrims:
-            primType = prim.GetTypeName()
-
-            # Check if this is a container-type prim (Container or Blueprint)
-            # If so, add all its child nodes instead of the container itself
-            # A TouchPose scope is the third kind of group: selecting it
-            # means "show me the regions", exactly as selecting a Container
-            # means "show me its nodes" (see touchPose.collect_graph_prims
-            # for why the controls come too).
-            isTouchGroup = is_touch_group(prim)
-            if primType in ["Container", "Blueprint"] or isTouchGroup:
-                if isTouchGroup:
-                    childNodes = collect_graph_prims(prim, stage)
-                else:
-                    childNodes = view._getContainerChildNodes(prim)
-                if childNodes:
-                    for childPrim in childNodes:
-                        childPathStr = str(childPrim.GetPath())
-                        if childPathStr in view.nodes:
-                            select_node(view, childPathStr)
-                            selectedExistingCount += 1
-                        elif view._addPrimAsNode(childPrim, stage, addedNodeIds):
-                            addedCount += 1
-                else:
-                    # Empty container - show message
-                    view._showPopupMessage(
-                        f"Container '{prim.GetName()}' has no nodes"
-                    )
+            # A prim whose schema declares it a group means "show me its
+            # members": the group, its declared node children, and the prims
+            # they target, so their links land on nodes.
+            if is_graph_group(prim):
+                for memberPrim in group_members(prim):
+                    memberPathStr = str(memberPrim.GetPath())
+                    if memberPathStr in view.nodes:
+                        select_node(view, memberPathStr)
+                        selectedExistingCount += 1
+                    elif view._addPrimAsNode(memberPrim, stage, addedNodeIds):
+                        addedCount += 1
             else:
                 primPathStr = str(prim.GetPath())
                 if primPathStr in view.nodes:

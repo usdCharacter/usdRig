@@ -2495,7 +2495,6 @@ class GraphWidgetBase(QGLWidget):
     _initContextMenu = _events._initContextMenu
     _updateContextMenuState = _events._updateContextMenuState
     _showPinSelectionMenu = _events._showPinSelectionMenu
-    _openSelectedContainer = _events._openSelectedContainer
     _openPreferences = _events._openPreferences
     _onPreferencesClosed = _events._onPreferencesClosed
 

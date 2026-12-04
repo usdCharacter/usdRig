@@ -51,24 +51,12 @@ set(_usdnoodles_definitions
     MFB_ALT_PACKAGE_NAME=usdNoodles
     MFB_PACKAGE_MODULE=UsdNoodles)
 
-add_library(usdNoodlesLib SHARED
-    usd/UsdPrimRegistry.cpp
-    moduleDeps.cpp)
-# Vendored editor: these targets keep their own floating-point codegen. They
-# carry the root contraction-family directory policy like every scope, and
-# the exact-FP finalization walk exempts them through this marker; see
-# cmake/rigexec_flags.cmake.
-set_target_properties(usdNoodlesLib PROPERTIES RIGEXEC_VENDORED TRUE)
-set_target_properties(usdNoodlesLib PROPERTIES OUTPUT_NAME usdNoodles)
-target_include_directories(usdNoodlesLib PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
-target_link_libraries(usdNoodlesLib PUBLIC
-    noodles
-    garch glf hio js tf gf vt sdf usd plug
-    python)
-target_compile_definitions(usdNoodlesLib PRIVATE ${_usdnoodles_definitions})
-
+# The extension carries moduleDeps.cpp itself: with the prim registry gone
+# there is no separate usdNoodles shared library to hold it, and the
+# TfScriptModuleLoader registration only has to run before the module wraps
+# anything, which a static registry function in the same object guarantees.
 add_library(_usdNoodles MODULE
+    moduleDeps.cpp
     bindings/module.cpp
     bindings/wrapGraphLayout.cpp
     bindings/wrapGraphRenderer.cpp
@@ -78,11 +66,18 @@ add_library(_usdNoodles MODULE
     bindings/wrapRendering.cpp
     bindings/wrapSpatial.cpp
     bindings/wrapTextLayout.cpp
-    bindings/wrapUndo.cpp
-    bindings/wrapUsdPrimRegistry.cpp
     bindings/wrapVertexCache.cpp)
-target_link_libraries(_usdNoodles PRIVATE usdNoodlesLib)
+target_include_directories(_usdNoodles PRIVATE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+target_link_libraries(_usdNoodles PRIVATE
+    noodles
+    garch glf hio js tf gf vt sdf usd plug
+    python)
 target_compile_definitions(_usdNoodles PRIVATE ${_usdnoodles_definitions})
+# Vendored editor: this target keeps its own floating-point codegen. It
+# carries the root contraction-family directory policy like every scope, and
+# the exact-FP finalization walk exempts it through this marker; see
+# cmake/rigexec_flags.cmake.
 set_target_properties(_usdNoodles PROPERTIES RIGEXEC_VENDORED TRUE)
 set_target_properties(_usdNoodles PROPERTIES
     PREFIX ""
@@ -92,7 +87,8 @@ if (WIN32)
 elseif (APPLE)
     set_target_properties(_usdNoodles PROPERTIES SUFFIX ".so")
 endif()
-# Installed in lib/python/UsdNoodles while usdNoodles lands in lib, so the
+# Installed in lib/python/UsdNoodles while the noodles library lands in lib,
+# so the extension looks two levels up for it.
 if (APPLE)
     set_property(TARGET _usdNoodles APPEND PROPERTY INSTALL_RPATH "@loader_path/../..")
 elseif (UNIX)
@@ -103,7 +99,6 @@ set(_usdnoodles_matching
     PATTERN ".*" EXCLUDE
     PATTERN "__pycache__" EXCLUDE
     PATTERN "bindings" EXCLUDE
-    PATTERN "usd" EXCLUDE
     PATTERN "*.py"
     PATTERN "*.json"
     PATTERN "*.png"
@@ -123,10 +118,6 @@ add_custom_target(usdNoodles_python_package ALL
     COMMENT "Staging the UsdNoodles package"
     VERBATIM)
 
-install(TARGETS usdNoodlesLib
-    RUNTIME DESTINATION "${RIGEXEC_INSTALL_LIBDIR}"
-    LIBRARY DESTINATION "${RIGEXEC_INSTALL_LIBDIR}"
-    ARCHIVE DESTINATION "${RIGEXEC_INSTALL_LIBDIR}")
 install(TARGETS _usdNoodles
     LIBRARY DESTINATION "${_usdnoodles_install_dir}")
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/"

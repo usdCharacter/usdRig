@@ -32,6 +32,7 @@ from pxr import Gf
 import touchPoseNative
 
 
+# Pre-schema names, read only as the fallback for older region layers.
 FAMILY = "touchpose:L0"
 CONTROL_REL = "touchpose:control"
 COLOR_ATTR = "touchpose:color"
@@ -69,6 +70,12 @@ TYPED_CONTROL = "rigExec:touch:control"
 TYPED_MESH = "rigExec:touch:mesh"
 TYPED_LAYER_NAME = "rigExec:touch:layerName"
 TYPED_LAYER_ORDER = "rigExec:touch:layerOrder"
+TYPED_PALETTE = "rigExec:touch:palette"
+TYPED_ALPHA = "rigExec:touch:alpha"
+TYPED_COLOR = "rigExec:touch:color"
+TYPED_HILIGHT = "rigExec:touch:hilight"
+TYPED_LEAD_COLOR = "rigExec:touch:leadColor"
+TYPED_SELECTED_COLOR = "rigExec:touch:selectedColor"
 
 
 def FindRegionScopes(stage, mesh_path=None):
@@ -189,6 +196,20 @@ def _TouchValue(prim, typed, custom):
             return value
     attr = prim.GetAttribute(custom)
     return attr.Get() if attr and attr.IsValid() else None
+
+
+def _AuthoredValue(prim, typed, custom):
+    """The authored typed value, else the authored custom fallback.
+
+    Authored only: the typed attributes carry schema fallbacks, which
+    would hide the value of a file written before the schema."""
+    if not prim:
+        return None
+    for name in (typed, custom):
+        attr = prim.GetAttribute(name)
+        if attr and attr.IsValid() and attr.HasAuthoredValue():
+            return attr.Get()
+    return None
 
 
 def _TouchTargets(prim, typed, custom):
@@ -346,10 +367,8 @@ class TouchModel(object):
                 continue
             indices = (subset.GetIndicesAttr().Get() if legacy
                        else _TouchValue(child, TYPED_FACES, FACES_ATTR))
-            color = child.GetAttribute(COLOR_ATTR).Get() \
-                if child.HasAttribute(COLOR_ATTR) else None
-            hilight = child.GetAttribute(HILIGHT_ATTR).Get() \
-                if child.HasAttribute(HILIGHT_ATTR) else 0
+            color = _AuthoredValue(child, TYPED_COLOR, COLOR_ATTR)
+            hilight = _AuthoredValue(child, TYPED_HILIGHT, HILIGHT_ATTR)
             regions.append(Region(
                 len(regions), child.GetName(), control,
                 tuple(color) if color is not None else (1.0, 0.6, 0.0),
@@ -376,19 +395,18 @@ class TouchModel(object):
 
     def ReadPalette(self, prim):
         """Adopt the palette and the two state colours off a prim."""
-        def _color(name, fallback):
-            attr = prim.GetAttribute(name) if prim else None
-            value = attr.Get() if attr and attr.IsValid() else None
+        def _color(typed, custom, fallback):
+            value = _AuthoredValue(prim, typed, custom)
             return tuple(value) if value is not None else fallback
 
-        self.lead_color = _color(LEAD_COLOR_ATTR, DEFAULT_LEAD_COLOR)
-        self.selected_color = _color(SELECTED_COLOR_ATTR,
+        self.lead_color = _color(TYPED_LEAD_COLOR, LEAD_COLOR_ATTR,
+                                 DEFAULT_LEAD_COLOR)
+        self.selected_color = _color(TYPED_SELECTED_COLOR,
+                                     SELECTED_COLOR_ATTR,
                                      DEFAULT_SELECTED_COLOR)
-        attr = prim.GetAttribute(ALPHA_ATTR) if prim else None
-        value = attr.Get() if attr and attr.IsValid() else None
+        value = _AuthoredValue(prim, TYPED_ALPHA, ALPHA_ATTR)
         self.alpha = float(value) if value is not None else 1.0
-        attr = prim.GetAttribute(PALETTE_ATTR) if prim else None
-        value = attr.Get() if attr and attr.IsValid() else None
+        value = _AuthoredValue(prim, TYPED_PALETTE, PALETTE_ATTR)
         self.palette = [tuple(c) for c in value] if value else []
         self.PushColors()
         return self
@@ -402,12 +420,12 @@ class TouchModel(object):
     #
     # The `.touch` file carries TWO.
     #
-    #   * `touchpose:color` per region -- the set's own `touchColor`,
+    #   * `rigExec:touch:color` per region -- the set's own `touchColor`,
     #     randomised by the authoring editor so every region differs. That
     #     is the EDIT set, right exactly when all regions are drawn at once.
     #
-    #   * `touchpose:palette`, six colours on the scope, indexed per region
-    #     by `touchpose:hilight`. That is the HIGHLIGHT set, drawn for the
+    #   * `rigExec:touch:palette`, six colours on the scope, indexed per
+    #     region by `rigExec:touch:hilight`. That is the HIGHLIGHT set, drawn for the
     #     one region under the cursor.
 
     def HoverColor(self, region):

@@ -26,22 +26,22 @@ class PrimAuthor:
 
     Provides methods for:
     - Generating unique prim names
-    - Creating node prims (ExecNode, Container, Shader)
+    - Creating node prims (typed schema prims and Shaders)
     - Setting up default attributes and positions
     """
 
     @staticmethod
     def generate_unique_prim_name(stage, parent_path, base_name):
         """
-        Generate a unique prim name like 'ExecNode1', 'ExecNode2', etc.
+        Generate a unique prim name like 'Xform1', 'Xform2', etc.
 
         Args:
             stage: The USD stage
-            parent_path: Parent container/blueprint path (as Sdf.Path or string)
-            base_name: Base name for the prim (e.g., "ExecNode", "Container")
+            parent_path: Parent prim path (as Sdf.Path or string)
+            base_name: Base name for the prim (e.g., "Xform", "Shader")
 
         Returns:
-            str: Unique prim name (e.g., "ExecNode1", "Container2")
+            str: Unique prim name (e.g., "Xform1", "Shader2")
         """
         # Ensure parent_path is a string
         if isinstance(parent_path, Sdf.Path):
@@ -74,8 +74,8 @@ class PrimAuthor:
 
         Args:
             stage: The USD stage
-            parent_path: Parent container/blueprint path (as Sdf.Path or string)
-            prim_type: Type of prim to create ("ExecNode", "Container", "Shader")
+            parent_path: Parent prim path (as Sdf.Path or string)
+            prim_type: Schema type name of the prim to create (e.g., "Shader")
             position: World-space position (Gf.Vec2d)
             edit_target: Optional specific layer to author in (defaults to stage's edit target)
 
@@ -161,7 +161,7 @@ class PrimAuthor:
 
         Args:
             stage: The USD stage
-            parent_path: Parent container/blueprint path (as Sdf.Path or string)
+            parent_path: Parent prim path (as Sdf.Path or string)
             position: World-space position (Gf.Vec2d)
             size: World-space size (Gf.Vec2d)
             description: Text label for the backdrop
@@ -254,42 +254,3 @@ class PrimAuthor:
 
             traceback.print_exc()
             return None
-
-    @staticmethod
-    def get_current_container_path(stage, data_model=None):
-        """
-        Get the current container/blueprint path for creating nodes.
-
-        This attempts to find the appropriate parent path for new nodes by:
-        1. Checking if there's a selected container/blueprint in the data model
-        2. Falling back to the root or a default blueprint
-
-        Args:
-            stage: The USD stage
-            data_model: Optional UsdviewApi.dataModel for selection context
-
-        Returns:
-            Sdf.Path or None: Path to the current container/blueprint
-        """
-        if data_model and data_model.selection:
-            # Get selected prims
-            selected_prims = data_model.selection.getPrims()
-
-            # Look for a Blueprint or Container in the selection
-            for prim in selected_prims:
-                prim_type = prim.GetTypeName()
-                if prim_type in ["Blueprint", "Container"]:
-                    return prim.GetPath()
-
-                # Check if the prim's parent is a Blueprint/Container
-                parent = prim.GetParent()
-                if parent and parent.GetTypeName() in ["Blueprint", "Container"]:
-                    return parent.GetPath()
-
-        # Fall back to searching for any Blueprint in the stage
-        for prim in stage.Traverse():
-            if prim.GetTypeName() == "Blueprint":
-                return prim.GetPath()
-
-        # If no Blueprint found, return root
-        return Sdf.Path("/")

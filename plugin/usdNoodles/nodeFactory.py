@@ -130,7 +130,7 @@ class NodeFactory:
         This method ensures consistent node creation across all code paths:
         - Hotbox creation (after prim is created)
         - USD tree add (user selects existing prims)
-        - Graph loading (loading Blueprint graphs)
+        - Graph loading (NodeGraphStage)
         - Dangling link expansion (double-clicking to add missing nodes)
 
         Args:

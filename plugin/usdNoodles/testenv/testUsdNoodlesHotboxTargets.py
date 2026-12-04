@@ -42,7 +42,6 @@ class _StubGraphView:
         livePrims=(),
         cachedPrims=(),
         focusPrim=None,
-        currentPrimPath=None,
     ):
         selection = MagicMock()
         selection.getPrims.return_value = list(livePrims)
@@ -53,7 +52,6 @@ class _StubGraphView:
         self._usdviewApi.dataModel.selection = selection
 
         self._lastPrimTreeSelection = list(cachedPrims)
-        self._currentPrimPath = currentPrimPath
 
         self._stageSync = _makeStageSync(self)
         self.nodeGraph = MagicMock()
@@ -175,18 +173,6 @@ class ResolveParentPathTest(unittest.TestCase):
         )
 
         self.assertEqual(GraphView._resolveParentPath(view, self.stage), Sdf.Path("/Beta"))
-
-    def test_selection_beats_the_displayed_container(self) -> None:
-        view = _StubGraphView(
-            self.stage, livePrims=[self.alpha], currentPrimPath="/Beta"
-        )
-
-        self.assertEqual(GraphView._resolveParentPath(view, self.stage), Sdf.Path("/Alpha"))
-
-    def test_displayed_container_is_used_when_nothing_is_selected(self) -> None:
-        view = _StubGraphView(self.stage, livePrims=[], currentPrimPath="/Beta")
-
-        self.assertEqual(GraphView._resolveParentPath(view, self.stage), "/Beta")
 
     def test_falls_back_to_the_stage_when_nothing_is_selected_or_displayed(self) -> None:
         view = _StubGraphView(self.stage, livePrims=[])

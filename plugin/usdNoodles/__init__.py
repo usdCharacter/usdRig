@@ -11,38 +11,7 @@ del Tf
 
 # (c) Meta Platforms, Inc. and affiliates. Confidential and proprietary.
 
-from pathlib import Path
-
 from pxr import Plug, Tf
-
-
-
-
-
-
-
-
-TEST_GRAPH_FILES = [
-    "test_single_node.json",
-]
-
-
-def _getAssetsPath():
-    plug = Plug.Registry().GetPluginWithName("UsdNoodles")
-
-    if plug:
-        resourcePath = Path(plug.resourcePath)
-        assetsInResources = resourcePath / "assets"
-        if assetsInResources.exists():
-            return assetsInResources
-        else:
-            return resourcePath
-    else:
-        resourcePath = Path(__file__).parent
-        assetsPath = resourcePath / "assets"
-        if assetsPath.exists():
-            return assetsPath
-        return resourcePath
 
 
 try:
@@ -57,8 +26,6 @@ try:
         NoodlesLayerEditorWindow,
         NoodlesPluginContainer,
         ShowNoodlesEditor,
-        ShowNoodlesEditorForBlueprint,
-        ShowNoodlesEditorForContainer,
         ShowNoodlesLayerEditor,
     )
 

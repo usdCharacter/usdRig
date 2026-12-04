@@ -85,7 +85,7 @@ class NodeLibrary(ABC):
 
         Families are used to organize nodes in the hotbox UI. For example,
         shaders might be grouped by "UsdPreviewSurface", "MaterialX", etc.,
-        while exec nodes might have "Execution" and "Containers".
+        and typed prims by the plugin that registers their schema.
 
         Returns:
             List[str]: List of family/category names
@@ -211,7 +211,7 @@ class NodeLibrary(ABC):
         Create a connection in USD between two ports.
 
         This method handles the USD-specific authoring for creating connections.
-        Different node types (ExecNode, Shader) have different connection conventions.
+        Different node types (typed prims, Shaders) have different connection conventions.
 
         Args:
             stage: USD stage

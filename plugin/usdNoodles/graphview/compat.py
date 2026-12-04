@@ -31,12 +31,6 @@ def bind_compat(cls):
     cls._hasCurrentRenderContext = render._hasCurrentRenderContext
     cls._clearPendingRenderCache = render._clearPendingRenderCache
     cls._invalidateGraphGeometry = render._invalidateGraphGeometry
-    cls._loadSampleGraph = stage_adapter.loadSampleGraph
-    cls._populateSampleGraph = stage_adapter.populateSampleGraph
-    cls.loadBlueprint = stage_adapter.loadBlueprint
-    cls._populateBlueprint = stage_adapter.populateBlueprint
-    cls.loadContainer = stage_adapter.loadContainer
-    cls._populateContainer = stage_adapter.populateContainer
     cls.loadStage = stage_adapter.loadStage
     cls._populateStage = stage_adapter.populateStage
     cls._resetRenderCachesAfterBulkMove = render._resetRenderCachesAfterBulkMove
@@ -94,13 +88,11 @@ def bind_compat(cls):
     cls._setLinkSelectionMode = _selection._setLinkSelectionMode
     cls._toggleFrameInPrimTree = _selection._toggleFrameInPrimTree
     cls._clearSelectionAndSync = _selection._clearSelectionAndSync
-    cls._canOpenSelectedContainer = _selection._canOpenSelectedContainer
     cls._selectNodesInMarquee = _selection._selectNodesInMarquee
     cls._selectLinksInMarquee = _selection._selectLinksInMarquee
     cls._updateMarqueeSelection = _selection._updateMarqueeSelection
     cls.selectAll = _selection.selectAll
     cls.clearSelection = _selection.clearSelection
-    cls._getContainerChildNodes = _selection._getContainerChildNodes
     cls.addNodesFromPrimTreeSelection = _selection.addNodesFromPrimTreeSelection
     cls.removeSelectedNodes = _selection.removeSelectedNodes
     cls._resolveSelectedPrims = _selection._resolveSelectedPrims

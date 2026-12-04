@@ -33,7 +33,7 @@ class NoodlesHeadlessTestCase(unittest.TestCase):
     harness = None
     helper = None
     _stage = None
-    _bp_path = None
+    _parent_path = None
 
     @classmethod
     def setUpClass(cls):
@@ -61,17 +61,17 @@ class NoodlesHeadlessTestCase(unittest.TestCase):
 
     def setUp(self):
         super().setUp()
-        # Create fresh empty stage with Blueprint
-        self._stage, self._bp_path = self.harness.create_empty_stage()
+        # Create a fresh plain stage with an empty parent prim
+        self._stage, self._parent_path = self.harness.create_empty_stage()
         # Load into GraphView (this binds the stage's undo history)
-        self.harness.load_blueprint(self._stage, self._bp_path)
+        self.harness.load_stage(self._stage)
         # Clear undo stack last: clearing before the first load would
         # clear the pre-load None history.
         self.helper.clear_undo_stack()
 
     def tearDown(self):
         self._stage = None
-        self._bp_path = None
+        self._parent_path = None
         super().tearDown()
 
     @property
@@ -79,5 +79,11 @@ class NoodlesHeadlessTestCase(unittest.TestCase):
         return self._stage
 
     @property
+    def parent_path(self):
+        """The plain prim new test nodes are authored under."""
+        return self._parent_path
+
+    @property
     def bp_path(self):
-        return self._bp_path
+        """Alias of ``parent_path`` kept for existing callers."""
+        return self._parent_path

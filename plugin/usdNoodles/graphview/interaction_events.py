@@ -520,8 +520,6 @@ def _getContextMenuConf(view):
             view._toggleFrameInPrimTree,
             view._frameInPrimTreeOnSelect,
         ),
-        (M.SEPARATOR,),
-        (M.ACTION, "Open Container", None, view._openSelectedContainer),
     ]
 
 
@@ -585,47 +583,10 @@ def _updateContextMenuState(view):
         view._frameInPrimTreeOnSelect
     )
 
-    # Enable "Open Container" only if exactly one node is selected and it's a container
-    canOpenContainer = view._canOpenSelectedContainer()
-    actions["Open Container"].setEnabled(canOpenContainer)
-
 
 def contextMenuEvent(view, event):
     view._updateContextMenuState()
     view._contextMenu.exec_(event.globalPos())
-
-
-def _openSelectedContainer(view):
-    """Open the selected container node in a new Noodles editor window."""
-    if not view._canOpenSelectedContainer():
-        Tf.Warn("Cannot open container: no single container node selected")
-        return
-
-    selectedNodeId = next(iter(view._selectedNodes))
-    node = view.nodes[selectedNodeId]
-
-    # Use the node's ID as the prim path (it should be a valid USD path)
-    containerPath = node.id
-
-    # Skip virtual nodes (they have # in their path)
-    if "#" in containerPath:
-        Tf.Warn(f"Cannot open virtual node as container: {containerPath}")
-        return
-
-    if not view._usdviewApi:
-        Tf.Warn("Cannot open container: usdviewApi not available")
-        return
-
-    # Import here to avoid circular dependency
-    from UsdNoodles import OpenNewNoodlesEditorForContainer
-
-    try:
-        OpenNewNoodlesEditorForContainer(view._usdviewApi, containerPath)
-    except Exception as e:
-        Tf.Warn(f"Error opening container: {e}")
-        import traceback
-
-        traceback.print_exc()
 
 
 def _openPreferences(view):

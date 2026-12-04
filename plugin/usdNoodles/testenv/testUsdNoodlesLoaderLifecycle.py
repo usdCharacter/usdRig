@@ -6,12 +6,10 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-"""Run the shipped graph loaders against live Tf senders without painting."""
+"""Run the stage loader against live Tf senders without painting."""
 
 import os
-from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -23,23 +21,20 @@ from UsdNoodles.core import FontMetrics
 from UsdNoodles.graphView import GraphView
 from UsdNoodles.graphview import stage_adapter
 from UsdNoodles.nodeGraph import NodeGraph
-from UsdNoodles.nodeGraphBlueprint import NodeGraphBlueprint
-from UsdNoodles.nodeGraphBpContainer import NodeGraphBpContainer
-from UsdNoodles.nodeGraphJson import NodeGraphJson
 from UsdNoodles.nodeGraphStage import NodeGraphStage
 from UsdNoodles.undoHistory import history_for_stage
 
 
-_BLUEPRINT = Sdf.Path('/Recipe')
-_CONTAINER = Sdf.Path('/Recipe/Nested')
+_RECIPE = Sdf.Path('/Recipe')
+_NESTED = Sdf.Path('/Recipe/Nested')
 
 
-def _scoped_stage():
+def _plain_stage():
     stage = Usd.Stage.CreateInMemory()
-    stage.DefinePrim(_BLUEPRINT, 'Blueprint')
-    stage.DefinePrim(_CONTAINER, 'Container')
-    for scope in (_BLUEPRINT, _CONTAINER):
-        stage.DefinePrim(scope.AppendChild('Visible'), 'Shader')
+    stage.DefinePrim(_RECIPE, 'Xform')
+    stage.DefinePrim(_NESTED, 'Scope')
+    for parent in (_RECIPE, _NESTED):
+        stage.DefinePrim(parent.AppendChild('Visible'), 'Shader')
     return stage
 
 
@@ -79,12 +74,12 @@ class LoaderLifecycleTest(unittest.TestCase):
             QtCore.QTimer, 'singleShot', side_effect=lambda delay, fn: self.posts.append(fn)
         ))
 
-    def assert_graph(self, graph_type, model_stage, bound_stage, scope):
+    def assert_graph(self, graph_type, model_stage, bound_stage):
         view = self.view
         self.assertIs(type(view.nodeGraph), graph_type)
         self.assertIs(view.nodeGraph.getStage(), model_stage)
         self.assertIs(view._stageSync.boundStage(), bound_stage)
-        self.assertEqual(view._currentPrimPath, scope)
+        self.assertEqual(stage_adapter.graphScopeParentPath(view), '/')
         expected_history = history_for_stage(model_stage)
         self.assertIs(view._undoHistory, expected_history)
         self.assertFalse(view._selectedNodes)
@@ -124,63 +119,49 @@ class LoaderLifecycleTest(unittest.TestCase):
         view._valueEditTarget = (node_id, 'inputs:amount', 0)
         view._dragLinkSourceNode = node_id
 
-    def test_all_loaders_switch_senders_and_scopes(self):
+    def test_stage_loads_switch_senders(self):
         view = self.view
-        first, blueprint, container = Usd.Stage.CreateInMemory(), _scoped_stage(), _scoped_stage()
+        first, second, third = Usd.Stage.CreateInMemory(), _plain_stage(), _plain_stage()
         first.DefinePrim('/NotOnCanvas', 'Shader')
         view.loadStage(first)
-        self.assert_graph(NodeGraphStage, first, first, None)
+        self.assert_graph(NodeGraphStage, first, first)
         self.assertTrue(view.nodeGraph.syncSelectionToPrimTree)
         self.assertFalse(view.nodes)
         self.assert_dispatch(first, '/StageEdit', True)
         self.select_and_pin('/StageEdit')
 
-        view.loadBlueprint(blueprint, _BLUEPRINT, useFieldnames=False)
-        self.assert_graph(NodeGraphBlueprint, blueprint, blueprint, _BLUEPRINT)
-        self.assertIn('/Recipe/Visible', view.nodes)
+        view.loadStage(second)
+        self.assert_graph(NodeGraphStage, second, second)
+        self.assertFalse(view.nodes)
         self.assert_dispatch(first, '/RetiredStageEdit', False)
-        self.assert_dispatch(blueprint, '/Recipe/BlueprintEdit', True)
-        self.assertIn('/Recipe/BlueprintEdit', view.nodes)
-        self.select_and_pin('/Recipe/Visible')
+        self.assert_dispatch(second, '/SecondEdit', True)
+        self.assertIn('/SecondEdit', view.nodes)
+        self.assert_dispatch(second, '/Recipe/Nested/DeepEdit', True)
+        self.assertNotIn('/Recipe/Nested/DeepEdit', view.nodes)
+        self.select_and_pin('/SecondEdit')
         history = view._undoHistory
         epoch = view._stageSync.epoch()
 
-        view.loadContainer(blueprint, _CONTAINER)
-        self.assert_graph(NodeGraphBpContainer, blueprint, blueprint, _CONTAINER)
+        view.loadStage(second)
+        self.assert_graph(NodeGraphStage, second, second)
         self.assertIs(view._undoHistory, history)
         self.assertEqual(view._stageSync.epoch(), epoch + 1)
-        self.assertIn('/Recipe/Nested/Visible', view.nodes)
-        self.assertNotIn('/Recipe/Visible', view.nodes)
-        self.assert_dispatch(blueprint, '/Recipe/OutsideContainer', True)
-        self.assertNotIn('/Recipe/OutsideContainer', view.nodes)
-        self.assert_dispatch(blueprint, '/Recipe/Nested/SameSenderEdit', True)
-        self.assertIn('/Recipe/Nested/SameSenderEdit', view.nodes)
+        self.assertFalse(view.nodes)
+        self.assert_dispatch(second, '/SameSenderEdit', True)
+        self.assertIn('/SameSenderEdit', view.nodes)
 
-        view.loadContainer(container, _CONTAINER)
-        self.assert_graph(NodeGraphBpContainer, container, container, _CONTAINER)
-        self.assert_dispatch(blueprint, '/Recipe/Nested/RetiredBlueprintEdit', False)
-        self.assert_dispatch(container, '/Recipe/Nested/ContainerEdit', True)
-        self.assertIn('/Recipe/Nested/ContainerEdit', view.nodes)
-        self.select_and_pin('/Recipe/Nested/ContainerEdit')
-
-        with TemporaryDirectory() as directory:
-            sample = Path(directory) / 'sample.json'
-            sample.write_text('{"nodes": [{"Sample": {"pos": [80, 120]}}]}',
-                              encoding='utf-8')
-            view._loadSampleGraph(str(sample))
-        converted = view.nodeGraph.getStage()
-        self.assertIsNotNone(converted)
-        self.assert_graph(NodeGraphJson, converted, None, None)
-        self.assertIn('/jsonGraph/Sample', view.nodes)
-        self.assert_dispatch(container, '/Recipe/Nested/RetiredContainerEdit', False)
-        self.assert_dispatch(converted, '/jsonGraph/UnboundSampleEdit', False)
-        self.select_and_pin('/jsonGraph/Sample')
+        view.loadStage(third)
+        self.assert_graph(NodeGraphStage, third, third)
+        self.assert_dispatch(second, '/RetiredSecondEdit', False)
+        self.assert_dispatch(third, '/ThirdEdit', True)
+        self.assertIn('/ThirdEdit', view.nodes)
+        self.select_and_pin('/ThirdEdit')
 
         view.loadStage(first)
-        self.assert_graph(NodeGraphStage, first, first, None)
+        self.assert_graph(NodeGraphStage, first, first)
         self.assertFalse(view.nodes)
-        self.assert_dispatch(converted, '/jsonGraph/RetiredSampleEdit', False)
-        self.assert_dispatch(container, '/Recipe/Nested/StillRetired', False)
+        self.assert_dispatch(third, '/RetiredThirdEdit', False)
+        self.assert_dispatch(second, '/StillRetired', False)
         self.assert_dispatch(first, '/ReboundStageEdit', True)
         self.assertEqual(set(view.nodes), {'/ReboundStageEdit'})
         self.assertFalse(self.posts)
@@ -189,10 +170,11 @@ class LoaderLifecycleTest(unittest.TestCase):
         view = self.view
         for replace in (False, True):
             with self.subTest(replace=replace):
-                old, new = _scoped_stage(), _scoped_stage()
+                old, new = _plain_stage(), _plain_stage()
                 self.host.stage = old
-                view.loadBlueprint(old, _BLUEPRINT)
-                self.select_and_pin('/Recipe/Visible')
+                view.loadStage(old)
+                self.assert_dispatch(old, '/OldEdit', True)
+                self.select_and_pin('/OldEdit')
                 old_layers = (old.GetRootLayer(), old.GetSessionLayer())
                 before = [layer.ExportToString() for layer in old_layers]
                 view.makeCurrent.reset_mock()
@@ -207,13 +189,15 @@ class LoaderLifecycleTest(unittest.TestCase):
                     self.assertIs(view.nodeGraph.getStage(), expected)
                     self.assertIs(view._undoHistory, history_for_stage(expected))
                     self.assertIsNone(view._stageSync.boundStage())
-                    if failure != 'populate':
-                        self.assertIn('/Recipe/Visible', view.nodes)
+                    if failure == 'populate':
+                        self.assertIn('/OldEdit', view.nodes)
+                    else:
+                        self.assertFalse(view.nodes)
                     raise RuntimeError(f'injected {failure}')
 
                 target, method = {
-                    'populate': (NodeGraphBlueprint, 'load'),
-                    'frame': (view, 'frameAll'),
+                    'populate': (NodeGraphStage, 'setStage'),
+                    'publish': (view, '_seedNodeZOrders'),
                     'Tf': (Tf.Notice, 'Register'),
                 }[failure]
                 with patch.object(target, method, side_effect=fail) as injected:
@@ -224,10 +208,10 @@ class LoaderLifecycleTest(unittest.TestCase):
                         self.assertIn(f'injected {failure}', warn.call_args.args[0])
                     else:
                         with self.assertRaisesRegex(RuntimeError, f'injected {failure}'):
-                            view.loadBlueprint(new, _BLUEPRINT)
+                            view.loadStage(new)
                     injected.assert_called_once()
                 self.reconcile.assert_not_called()
-                self.assert_graph(NodeGraph, None, None, None)
+                self.assert_graph(NodeGraph, None, None)
                 self.assertFalse(view.nodes)
                 self.assertTrue(view.textChanged)
                 self.assertTrue(view._renderCacheClearPending)
@@ -249,17 +233,17 @@ class LoaderLifecycleTest(unittest.TestCase):
                     self.assertTrue(view.updatesEnabled())
                     self.assertFalse(self.posts)
 
-                view.loadBlueprint(new, _BLUEPRINT)
-                self.assert_graph(NodeGraphBlueprint, new, new, _BLUEPRINT)
+                view.loadStage(new)
+                self.assert_graph(NodeGraphStage, new, new)
                 self.assert_dispatch(old, '/Recipe/StillRetiredAfterRecovery', False)
-                self.assert_dispatch(new, '/Recipe/RecoveryEdit', True)
-                self.assertIn('/Recipe/RecoveryEdit', view.nodes)
+                self.assert_dispatch(new, '/RecoveryEdit', True)
+                self.assertIn('/RecoveryEdit', view.nodes)
 
     def test_candidate_load_failure_before_publication(self):
         self._exercise_failed_switch('populate')
 
-    def test_scoped_frame_failure(self):
-        self._exercise_failed_switch('frame')
+    def test_post_publication_failure(self):
+        self._exercise_failed_switch('publish')
 
     def test_tf_acquisition_failure(self):
         self._exercise_failed_switch('Tf')

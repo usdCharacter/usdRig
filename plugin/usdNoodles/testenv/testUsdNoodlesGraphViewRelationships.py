@@ -16,12 +16,6 @@ from unittest.mock import MagicMock, Mock, patch
 try:
     from pxr import Gf, Sdf, Usd
     from UsdNoodles.graphView import GraphView, _makeStageSync
-    from UsdNoodles.nodeGraphBlueprint import (
-        _append_relationship_links as append_blueprint_relationship_links,
-    )
-    from UsdNoodles.nodeGraphBpContainer import (
-        _append_relationship_links as append_container_relationship_links,
-    )
     from UsdNoodles.nodeGraphStage import (
         _append_collected_links as append_stage_collected_links,
     )
@@ -1976,38 +1970,6 @@ class NodeGraphRelationshipHelpersTest(unittest.TestCase):
         self.assertEqual(node.outputLinks[0].propertyOwnerNodeId, "/Constraint")
         self.assertEqual(node.outputLinks[0].sourcePropertyName, "sources")
         self.assertTrue(node.outputLinks[0].is_relationship_link)
-
-    def test_blueprint_helper_filters_root_relationship_links(self):
-        node = SimpleNamespace(inputLinks=[], outputLinks=[])
-        records = [
-            collect_record("/Constraint", "sources", "/Blueprint", ""),
-            collect_record("/Constraint", "affects", "/Driven", ""),
-        ]
-
-        with patched_module_collect_links(
-            "UsdNoodles.nodeGraphBlueprint", return_value=records
-        ):
-            append_blueprint_relationship_links(node, MagicMock(), "/Blueprint")
-
-        self.assertEqual(len(node.inputLinks), 0)
-        self.assertEqual(len(node.outputLinks), 1)
-        self.assertEqual(node.outputLinks[0].propertyName, "affects")
-
-    def test_container_helper_filters_root_relationship_links(self):
-        node = SimpleNamespace(inputLinks=[], outputLinks=[])
-        records = [
-            collect_record("/Constraint", "sources", "/Container", ""),
-            collect_record("/Constraint", "affects", "/Driven", ""),
-        ]
-
-        with patched_module_collect_links(
-            "UsdNoodles.nodeGraphBpContainer", return_value=records
-        ):
-            append_container_relationship_links(node, MagicMock(), "/Container")
-
-        self.assertEqual(len(node.inputLinks), 0)
-        self.assertEqual(len(node.outputLinks), 1)
-        self.assertEqual(node.outputLinks[0].targetNodeId, "/Driven")
 
 
 @unittest.skipUnless(_has_graph, "GraphView modules not available")

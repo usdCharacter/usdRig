@@ -1,18 +1,21 @@
 #
-# TOUCHPOSE IN THE NODE GRAPH, end to end, on the stage usdview composed.
+# TOUCH REGIONS IN THE NODE GRAPH, end to end, on the stage usdview composed.
 #
-# The claim under test: the stage loader turns every painted region
-# into a node, and the noodle leaving it lands on the control that region
-# actually selects. So this asserts the graph NodeGraphStage.load builds
-# over usdviewApi's OWN stage, and it asserts COUNTS and ENDPOINTS, not
-# that a widget came up. (The editor window itself opens empty -- prims
-# reach the canvas via 'A' -- so this is the loader primitive's
-# contract, not a picture of what open shows.)
+# The claim under test: the stage loader turns every touch region into a
+# node, because the RigExecTouchRegion schema declares itself a graph node
+# at any depth (nodeGraphNode in its plugInfo), and the noodle leaving it
+# lands on the control that region actually selects. Nothing in the editor
+# names the touch schema; this is the schema-declared path doing its job on
+# the shipped biped. So this asserts the graph NodeGraphStage.load builds
+# over usdviewApi's OWN stage, and it asserts COUNTS and ENDPOINTS, not that
+# a widget came up. (The editor window itself opens empty -- prims reach the
+# canvas via 'A' -- so this is the loader primitive's contract, not a
+# picture of what open shows.)
 #
 # Deliberately no GL and no Noodles panel: the graph model is what has to
 # be right, the headless runners must not load an extra panel into the
 # app they are asserting against (see bin/_env.sh), and a GL assertion
-# would fail for reasons that have nothing to do with TouchPose.
+# would fail for reasons that have nothing to do with touch regions.
 #
 # Font metrics are the shipped Poppins atlas's own numbers rather than a
 # live atlas, because node SIZE is what proves the regions do not overlap
@@ -21,8 +24,9 @@
 import os
 
 
-SCOPE = "/Biped/Rig/TouchPose"
-CONTROL_REL = "touchpose:control"
+MAIN_GROUP = "/Biped/Rig/TouchPose"
+CONTROL_REL = "rigExec:touch:control"
+FACES_ATTR = "rigExec:touch:faces"
 
 
 def _Check(condition, message):
@@ -54,65 +58,83 @@ def _Overlaps(a, b):
             and ay < by + b.size[1] and by < ay + a.size[1])
 
 
+def _ControlPaths(region):
+    rel = region.GetRelationship(CONTROL_REL)
+    if not rel:
+        return []
+    return [p.GetPrimPath() for p in rel.GetForwardedTargets()]
+
+
 def testUsdviewInputFunction(appController):
+    from pxr import Usd
+
     from UsdNoodles.nodeFactory import NodeFactory
     from UsdNoodles.nodeGraphStage import NodeGraphStage
     from UsdNoodles.nodeLibs.registry import NodeLibraryRegistry
-    from UsdNoodles.touchPose import (
-        collect_graph_prims,
-        control_paths,
-        find_touch_groups,
-        is_touch_group,
-        is_touch_region,
+    from UsdNoodles.schemaGraphHints import (
+        group_members,
+        is_graph_group,
+        is_graph_node,
     )
 
     appController._processEvents()
     stage = appController._usdviewApi.stage
 
-    # --- 1. the data is there at all -----------------------------------
-    scope = stage.GetPrimAtPath(SCOPE)
-    _Check(bool(scope) and scope.IsValid(), "no TouchPose scope at %s" % SCOPE)
-    groups = find_touch_groups(stage)
-    _Check([str(g.GetPath()) for g in groups] == [SCOPE],
-           "find_touch_groups found %s" % [str(g.GetPath()) for g in groups])
+    # --- 1. the schema says what it should, and the data is there ------
+    def _IsRegion(prim):
+        return (prim.GetTypeName() == "RigExecTouchRegion"
+                and is_graph_node(prim))
 
-    authored = [c for c in scope.GetAllChildren() if is_touch_region(c)]
-    bound = [r for r in authored if control_paths(r)]
-    _Check(len(authored) > 0, "the scope holds no regions")
+    groups = [p for p in stage.Traverse(Usd.TraverseInstanceProxies(
+                  Usd.PrimIsActive & Usd.PrimIsLoaded & ~Usd.PrimIsAbstract))
+              if is_graph_group(p)]
+    groupPaths = [str(g.GetPath()) for g in groups]
+    _Check(MAIN_GROUP in groupPaths,
+           "%s is not a declared group; groups are %s"
+           % (MAIN_GROUP, groupPaths))
+    _Check(all(g.GetTypeName() == "RigExecTouchRegions" for g in groups),
+           "something other than RigExecTouchRegions declared itself a "
+           "group: %s" % [(str(g.GetPath()), str(g.GetTypeName()))
+                          for g in groups])
+
+    authored = [c for g in groups for c in g.GetAllChildren() if _IsRegion(c)]
+    bound = [r for r in authored if _ControlPaths(r)]
+    _Check(len(authored) > 0, "the groups hold no regions")
     _Check(len(bound) == len(authored),
            "%d of %d regions bind no control"
            % (len(authored) - len(bound), len(authored)))
 
-
     libraries = NodeLibraryRegistry().discover()
-    _Check("TouchPose" in [lib.get_name() for lib in libraries],
-           "the TouchPose node library was not discovered: %s"
-           % [lib.get_name() for lib in libraries])
-
     graph = NodeGraphStage()
     graph.setStage(stage)
     graph.load(stage, _TextWidth, _PoppinsMetrics(),
                nodeFactory=NodeFactory(libraries))
 
+    # --- 2. every region and every group is a node ---------------------
     regionNodes = {}
     groupNodes = {}
     for nodeId, node in graph.nodes.items():
+        if "#" in nodeId:
+            continue
         prim = stage.GetPrimAtPath(nodeId)
-        if is_touch_region(prim):
+        if not prim:
+            continue
+        if _IsRegion(prim):
             regionNodes[nodeId] = node
-        elif is_touch_group(prim):
+        elif is_graph_group(prim):
             groupNodes[nodeId] = node
 
     _Check(len(regionNodes) == len(authored),
            "%d regions authored, %d became nodes"
            % (len(authored), len(regionNodes)))
-    _Check(list(groupNodes) == [SCOPE],
-           "the group scope is not a node: %s" % sorted(groupNodes))
+    _Check(sorted(groupNodes) == sorted(groupPaths),
+           "the group prims are not all nodes: %s, expected %s"
+           % (sorted(groupNodes), sorted(groupPaths)))
 
     # --- 3. every link lands on the control the region names -----------
     expected = {}
     for region in authored:
-        expected[str(region.GetPath())] = str(control_paths(region)[0])
+        expected[str(region.GetPath())] = str(_ControlPaths(region)[0])
 
     drawn = {}
     for nodeId, node in regionNodes.items():
@@ -168,12 +190,12 @@ def testUsdviewInputFunction(appController):
     # assertion is about a big array costing nothing, so it has to be made
     # about the biggest array there is.
     def _FaceCount(path):
-        attr = stage.GetPrimAtPath(path).GetAttribute("touchpose:faces")
+        attr = stage.GetPrimAtPath(path).GetAttribute(FACES_ATTR)
         return len((attr.Get() if attr else None) or [])
 
     worst = max(sorted(regionNodes), key=_FaceCount)
     sample = stage.GetPrimAtPath(worst)
-    faces = sample.GetAttribute("touchpose:faces").Get()
+    faces = sample.GetAttribute(FACES_ATTR).Get()
     node = regionNodes[str(sample.GetPath())]
     _Check(len(faces) > 100,
            "the biggest region on the stage has only %d faces, which is too "
@@ -181,7 +203,7 @@ def testUsdviewInputFunction(appController):
     _Check(node.size[0] < 4000.0,
            "a region node is %.0f units wide -- the face array is being "
            "rendered" % node.size[0])
-    _Check("touchpose:faces" in list(node.inputPins),
+    _Check(FACES_ATTR in list(node.inputPins),
            "the faces row is missing: %s" % list(node.inputPins))
     noise = [p for p in list(node.inputPins) + list(node.outputPins)
              if p in ("purpose", "visibility", "proxyPrim")]
@@ -189,11 +211,15 @@ def testUsdviewInputFunction(appController):
            "schema boilerplate survived on a region node: %s" % noise)
 
     # --- 6. selecting the group in the prim tree means "the regions" ---
-    expanded = [str(p.GetPath()) for p in collect_graph_prims(scope, stage)]
-    _Check(expanded[0] == SCOPE, "the group is not first: %s" % expanded[:2])
-    _Check(len(expanded) == 1 + len(authored) + len(set(expected.values())),
+    main = stage.GetPrimAtPath(MAIN_GROUP)
+    mainRegions = [c for c in main.GetAllChildren() if _IsRegion(c)]
+    mainControls = {expected[str(r.GetPath())] for r in mainRegions}
+    expanded = [str(p.GetPath()) for p in group_members(main)]
+    _Check(expanded[:1] == [MAIN_GROUP],
+           "the group is not first: %s" % expanded[:2])
+    _Check(len(expanded) == 1 + len(mainRegions) + len(mainControls),
            "expanding the group yields %d prims, expected %d"
-           % (len(expanded), 1 + len(authored) + len(set(expected.values()))))
+           % (len(expanded), 1 + len(mainRegions) + len(mainControls)))
 
     shot = os.getenv("RIGEXEC_NOODLES_SHOT")
     if shot:

@@ -1,21 +1,24 @@
-"""Touch sets -> `UsdGeomSubset` overs. `pxr` only: no Qt, no ctypes.
+"""Touch sets -> typed `RigExecTouchRegions` layers. `pxr` only: no Qt.
 
-Stock USD, no schema work. A touch region is a named set of faces on a
-mesh with some data hanging off it, and `UsdGeomSubset` is exactly that,
-so the port needs no new prim type to hold the data -- only two custom
-properties on a standard subset:
+A touch region is a named set of faces on a mesh bound to one control.
+Regions are written as typed prims and typed properties only:
 
-    over "Biped" { over "Geom" { over "body_geo" {
-        uniform token subsetFamily:touchpose:L0:familyType = "nonOverlapping"
-        def GeomSubset "thumb_003_r_touch" {
-            uniform token elementType = "face"
-            uniform token familyName  = "touchpose:L0"
-            int[] indices = [21416, ...]
-            rel   touchpose:control = </Biped/Rig/.../thumb_003_r_def>
-            int   touchpose:hilight = 0
-            color3f touchpose:color = (0.038, 0.449, 0.508)
+    over "Biped" { over "Geom" { over "body_geo" { } }
+                   over "Rig" {
+        def RigExecTouchRegions "TouchPose" {
+            rel rigExec:touch:mesh = </Biped/Geom/body_geo>
+            uniform color3f[] rigExec:touch:palette = [...]
+            def RigExecTouchRegion "thumb_003_r_touch" {
+                uniform int[] rigExec:touch:faces = [21416, ...]
+                rel rigExec:touch:control = </Biped/Rig/.../thumb_003_r_def>
+                uniform int rigExec:touch:hilight = 0
+                uniform color3f rigExec:touch:color = (0.038, 0.449, 0.508)
+            }
         }
-    }}}
+    }}
+
+`read_back` still reads the older GeomSubset layout, whose family was
+`touchpose:L0`.
 
 WHY `nonOverlapping` AND NOT `partition`. Measured, not assumed: the 247
 shipped sets reference 23,867 distinct faces of `body_geo` with a maximum
@@ -44,21 +47,20 @@ import os
 from pxr import Gf, Sdf, Usd, UsdGeom, Vt
 
 FAMILY = "touchpose:L0"
-CONTROL_REL = "touchpose:control"
-HILIGHT_ATTR = "touchpose:hilight"
-COLOR_ATTR = "touchpose:color"
-PALETTE_ATTR = "touchpose:palette"
-ALPHA_ATTR = "touchpose:alpha"
+# Read only, from GeomSubset layers written before the typed schema.
+LEGACY_CONTROL_REL = "touchpose:control"
+HILIGHT_ATTR = "rigExec:touch:hilight"
+COLOR_ATTR = "rigExec:touch:color"
 # The authored STATE colours, carried in the same group record as the
 # palette (`leadColor`, `selectedColor`). Written out because the pick
 # loop needs a lead colour and a selected colour and the file already
 # says what they are -- inventing two would mean the port and the file
 # disagreed about what "selected" looks like.
-LEAD_COLOR_ATTR = "touchpose:leadColor"
-SELECTED_COLOR_ATTR = "touchpose:selectedColor"
-FACES_ATTR = "touchpose:faces"
-ELEMENT_ATTR = "touchpose:elementType"
-MESH_ATTR = "touchpose:mesh"
+LEAD_COLOR_ATTR = "rigExec:touch:leadColor"
+SELECTED_COLOR_ATTR = "rigExec:touch:selectedColor"
+REGION_TYPE = "RigExecTouchRegion"
+FACES_ATTR = "rigExec:touch:faces"
+CONTROL_REL = "rigExec:touch:control"
 
 
 
@@ -205,26 +207,13 @@ def _write_region(out_stage, scope, name, control, color, hilight, faces):
     """One region prim, typed. OFF the mesh -- see SCOPE_NAME for why."""
     prim = out_stage.DefinePrim(
         scope.GetPath().AppendChild(_identifier(name)),
-        "RigExecTouchRegion")
-    # The typed properties the reader looks for first. The custom
-    # `touchpose:*` attributes written below stay, so a file opened by a
-    # viewer built before the schema existed still works.
-    prim.GetAttribute("rigExec:touch:faces").Set(Vt.IntArray(list(faces)))
+        REGION_TYPE)
+    prim.GetAttribute(FACES_ATTR).Set(Vt.IntArray(list(faces)))
     prim.GetAttribute("rigExec:touch:elementType").Set(UsdGeom.Tokens.face)
     if control:
-        prim.GetRelationship("rigExec:touch:control").SetTargets(
-            [Sdf.Path(control)])
-    prim.CreateAttribute(FACES_ATTR, Sdf.ValueTypeNames.IntArray,
-                         custom=True).Set(Vt.IntArray(list(faces)))
-    prim.CreateAttribute(ELEMENT_ATTR, Sdf.ValueTypeNames.Token,
-                         custom=True).Set(UsdGeom.Tokens.face)
-    prim.CreateAttribute(HILIGHT_ATTR, Sdf.ValueTypeNames.Int,
-                         custom=True).Set(int(hilight))
-    prim.CreateAttribute(COLOR_ATTR, Sdf.ValueTypeNames.Color3f,
-                         custom=True).Set(Gf.Vec3f(*color))
-    if control:
-        prim.CreateRelationship(CONTROL_REL, custom=True).SetTargets(
-            [Sdf.Path(control)])
+        prim.GetRelationship(CONTROL_REL).SetTargets([Sdf.Path(control)])
+    prim.GetAttribute(HILIGHT_ATTR).Set(int(hilight))
+    prim.GetAttribute(COLOR_ATTR).Set(Gf.Vec3f(*color))
     return prim
 
 
@@ -252,15 +241,8 @@ def _write_palette(scope, palette, alpha, lead, selected):
     scope.GetAttribute("rigExec:touch:palette").Set(
         [Gf.Vec3f(*c) for c in (palette or [])])
     scope.GetAttribute("rigExec:touch:alpha").Set(float(alpha))
-    scope.CreateAttribute(PALETTE_ATTR, Sdf.ValueTypeNames.Color3fArray,
-                          custom=True).Set(
-        [Gf.Vec3f(*c) for c in (palette or [])])
-    scope.CreateAttribute(ALPHA_ATTR, Sdf.ValueTypeNames.Float,
-                          custom=True).Set(float(alpha))
-    scope.CreateAttribute(LEAD_COLOR_ATTR, Sdf.ValueTypeNames.Color3f,
-                          custom=True).Set(Gf.Vec3f(*lead))
-    scope.CreateAttribute(SELECTED_COLOR_ATTR, Sdf.ValueTypeNames.Color3f,
-                          custom=True).Set(Gf.Vec3f(*selected))
+    scope.GetAttribute(LEAD_COLOR_ATTR).Set(Gf.Vec3f(*lead))
+    scope.GetAttribute(SELECTED_COLOR_ATTR).Set(Gf.Vec3f(*selected))
 
 
 def _control_row_key(stage, path):
@@ -304,8 +286,7 @@ def layout_for_noodles(out_stage, scope, rig_stage=None):
     """
     regions = []
     for child in scope.GetChildren():
-        faces = child.GetAttribute(FACES_ATTR)
-        if not faces or not faces.IsValid():
+        if child.GetTypeName() != REGION_TYPE:
             continue
         rel = child.GetRelationship(CONTROL_REL)
         targets = rel.GetTargets() if rel else []
@@ -318,7 +299,7 @@ def layout_for_noodles(out_stage, scope, rig_stage=None):
     for row, (_unplaced, _key, _name, prim) in enumerate(regions):
         _set_pos(prim, COLUMN_X, row * ROW_PITCH)
         color = prim.GetAttribute(COLOR_ATTR)
-        if color and color.IsValid() and color.Get() is not None:
+        if color and color.HasAuthoredValue():
             # The node wears the colour the region is painted in, so the
             # graph and the viewport name the same region the same way.
             prim.CreateAttribute(DISPLAY_COLOR_ATTR,
@@ -327,7 +308,7 @@ def layout_for_noodles(out_stage, scope, rig_stage=None):
 
     _set_pos(scope, COLUMN_X, -(ROW_PITCH + GROUP_GAP))
     lead = scope.GetAttribute(LEAD_COLOR_ATTR)
-    if lead and lead.IsValid() and lead.Get() is not None:
+    if lead and lead.HasAuthoredValue():
         scope.CreateAttribute(DISPLAY_COLOR_ATTR,
                               Sdf.ValueTypeNames.Color3f).Set(lead.Get())
     placed += 1
@@ -401,8 +382,6 @@ def save_regions(out_path, mesh_path, rows, palette=None, alpha=1.0,
         "RigExecTouchRegions")
     scope.GetRelationship("rigExec:touch:mesh").SetTargets(
         [Sdf.Path(mesh_path)])
-    scope.CreateAttribute(MESH_ATTR, Sdf.ValueTypeNames.String,
-                          custom=True).Set(mesh_path)
     for name, control, color, hilight, faces in rows:
         _write_region(out_stage, scope, name, control, color, hilight, faces)
     _write_palette(scope, palette, alpha, lead, selected)
@@ -452,8 +431,6 @@ def author(doc, stage, out_path, mesh_path="/Biped/Geom/body_geo",
         "RigExecTouchRegions")
     scope.GetRelationship("rigExec:touch:mesh").SetTargets(
         [Sdf.Path(mesh_path)])
-    scope.CreateAttribute(MESH_ATTR, Sdf.ValueTypeNames.String,
-                          custom=True).Set(mesh_path)
     report = Report()
 
     for touch in doc.sets:
@@ -519,9 +496,9 @@ def read_back(stage, mesh_path="/Biped/Geom/body_geo", family=FAMILY):
     scope = scopes[0] if scopes else None
     if scope and scope.IsValid():
         for child in scope.GetChildren():
-            faces = child.GetAttribute(FACES_ATTR)
-            if not faces or not faces.IsValid():
+            if child.GetTypeName() != REGION_TYPE:
                 continue
+            faces = child.GetAttribute(FACES_ATTR)
             rel = child.GetRelationship(CONTROL_REL)
             targets = rel.GetTargets() if rel else []
             out.append((child.GetName(),
@@ -539,7 +516,7 @@ def read_back(stage, mesh_path="/Biped/Geom/body_geo", family=FAMILY):
             continue
         if subset.GetFamilyNameAttr().Get() != family:
             continue
-        rel = child.GetRelationship(CONTROL_REL)
+        rel = child.GetRelationship(LEGACY_CONTROL_REL)
         targets = rel.GetTargets() if rel else []
         out.append((child.GetName(),
                     str(targets[0]) if targets else None,

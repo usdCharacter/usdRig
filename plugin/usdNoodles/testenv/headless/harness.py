@@ -15,7 +15,8 @@ GraphView instantiation, and screenshot capture. Works on Linux
 Usage:
     harness = NoodlesTestHarness()
     harness.setup()
-    harness.load_json_graph("path/to/graph.json")
+    stage, parent_path = harness.create_empty_stage()
+    harness.load_stage(stage)
     image = harness.capture_screenshot()
     harness.teardown()
 """
@@ -136,27 +137,46 @@ class NoodlesTestHarness:
             self.app.processEvents()
 
     def create_empty_stage(self):
-        """Create an in-memory USD stage with an empty Blueprint prim.
+        """Create an in-memory USD stage with an empty plain parent prim.
+
+        New nodes are authored under the parent prim, so they stay out of
+        the stage graph's root-children adoption.
 
         Returns:
-            tuple: (stage, blueprint_path_str) e.g. (stage, "/TestBP")
+            tuple: (stage, parent_path_str) e.g. (stage, "/TestGraph")
         """
         from pxr import Usd
 
         stage = Usd.Stage.CreateInMemory()
-        bp_path = "/TestBP"
-        stage.DefinePrim(bp_path, "Blueprint")
-        return stage, bp_path
+        parent_path = "/TestGraph"
+        stage.DefinePrim(parent_path, "Scope")
+        return stage, parent_path
 
-    def load_blueprint(self, stage, prim_path):
-        """Load a Blueprint graph into the GraphView."""
-        self.graph_view.loadBlueprint(stage, prim_path)
+    def load_stage(self, stage):
+        """Open an empty stage graph on *stage* in the GraphView."""
+        self.graph_view.loadStage(stage)
 
-    def load_json_graph(self, json_path):
-        """Load a JSON graph fixture into the GraphView."""
-        self.graph_view._loadSampleGraph(json_path)
-        if self.graph_view.nodes:
-            self.graph_view.frameScene()
+    def load_stage_with_nodes(self, stage, parent_path="/"):
+        """Load *stage* and graph every child of *parent_path* as a node.
+
+        ``loadStage`` opens an empty graph; the children are added the way
+        the editor adds prims (``_addPrimAsNode``) and their links are
+        rebuilt from USD.
+
+        Returns:
+            list[str]: the node ids added.
+        """
+        gv = self.graph_view
+        gv.loadStage(stage)
+        parent = stage.GetPrimAtPath(parent_path)
+        added = []
+        if parent and parent.IsValid():
+            for child in parent.GetChildren():
+                gv._addPrimAsNode(child, stage, added)
+        gv._rebuildLinks()
+        if gv.nodes:
+            gv.frameScene()
+        return added
 
     def render_frame(self):
         """Force a single render pass (offscreen)."""

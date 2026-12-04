@@ -1175,7 +1175,7 @@ def rebuild_links(view):
 
 
     for node in view.nodes.values():
-        # Virtual nodes (Blueprint I/O) have no USD prim; keep their cached
+        # Virtual ('#') nodes have no USD prim; keep their cached
         # inputLinks/outputLinks as-is.
         if "#" in node.id:
             continue

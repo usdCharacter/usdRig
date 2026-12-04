@@ -528,11 +528,7 @@ class NoodlesEditorWindow(QtWidgets.QDockWidget):
         return self._windowId
 
     def _updateWindowTitle(self):
-        primPath = self._editorWidget.graphView.currentPrimPath
-        if primPath:
-            self.setWindowTitle(f"{self._windowTitle} - {primPath}")
-        else:
-            self.setWindowTitle(f"{self._windowTitle}")
+        self.setWindowTitle(f"{self._windowTitle}")
 
     def closeEvent(self, event):
         if _IS_MACOS and self._clickFilter:
@@ -571,23 +567,7 @@ class NoodlesEditorManager:
         self._nextWindowId = 1
         self._activeWindowId = None
         self._usdviewApi = None
-        self._testGraphIndex = 0
         self._macSwapper = None
-
-    def _getNextTestGraphPath(self):
-        from . import _getAssetsPath, TEST_GRAPH_FILES
-
-        assetsPath = _getAssetsPath()
-
-        for _ in range(len(TEST_GRAPH_FILES)):
-            filename = TEST_GRAPH_FILES[self._testGraphIndex]
-            self._testGraphIndex = (self._testGraphIndex + 1) % len(TEST_GRAPH_FILES)
-
-            graphPath = assetsPath / filename
-            if graphPath.exists():
-                return graphPath
-
-        return None
 
     def setUsdviewApi(self, usdviewApi):
         self._usdviewApi = usdviewApi
@@ -668,13 +648,7 @@ class NoodlesEditorManager:
         if layerWindow is not None:
             layerWindow.editorWidget.reattach()
 
-    def createNewEditor(
-        self,
-        floating=True,
-        primPath=None,
-        loadTestGraph=False,
-        isContainer=False,
-    ):
+    def createNewEditor(self, floating=True):
         if not self._usdviewApi:
             Tf.Warn("NoodlesEditorManager: usdviewApi not set")
             return None
@@ -685,13 +659,6 @@ class NoodlesEditorManager:
             _keepFloatingWindowOnScreen(window, self._usdviewApi.qMainWindow)
             window.raise_()
             window.activateWindow()
-            if primPath is not None:
-                stage = self._usdviewApi.stage
-                if isContainer:
-                    window.graphView.loadContainer(stage, primPath)
-                else:
-                    window.graphView.loadBlueprint(stage, primPath)
-                window._updateWindowTitle()
             if self._macSwapper:
                 self._macSwapper.activateNoodles()
             self._ensureLayerEditorVisible()
@@ -742,7 +709,7 @@ class NoodlesEditorManager:
         if _IS_MACOS:
             self._ensureMacSwapper(window, mainWindow)
 
-        self._loadContentInWindow(window, primPath, isContainer, loadTestGraph)
+        self._loadContentInWindow(window)
 
         return window
 
@@ -755,33 +722,12 @@ class NoodlesEditorManager:
             )
         self._macSwapper.activateNoodles()
 
-    def _loadContentInWindow(self, window, primPath, isContainer, loadTestGraph):
-        if primPath is not None:
-            stage = self._usdviewApi.stage
-            if isContainer:
-                window.graphView.loadContainer(stage, primPath)
-            else:
-                window.graphView.loadBlueprint(stage, primPath)
-            window._updateWindowTitle()
-        elif loadTestGraph:
-            self._loadTestGraphInWindow(window)
-        else:
-            self._loadStageInWindow(window)
+    def _loadContentInWindow(self, window):
+        self._loadStageInWindow(window)
 
         self._ensureLayerEditorVisible()
 
         return window
-
-    def _loadTestGraphInWindow(self, window):
-        testGraphPath = self._getNextTestGraphPath()
-        if not testGraphPath:
-            return
-
-        def load(graphView):
-            graphView._loadSampleGraph(str(testGraphPath))
-            window.setWindowTitle(f"{window._windowTitle} - {testGraphPath.name}")
-
-        self._whenGraphReady(window, load)
 
     def _loadStageInWindow(self, window):
         stage = self._usdviewApi.stage
@@ -798,8 +744,6 @@ class NoodlesEditorManager:
     def _whenGraphReady(self, window, load):
         graphView = window.graphView
         sync = graphView._stageSync
-        # The explicit request owns startup; initializeGL must not load a sample first.
-        graphView._startupSamplePending = False
         epoch = sync.epoch()
         request = window._graphReadyRequest = object()
 
@@ -815,7 +759,7 @@ class NoodlesEditorManager:
 
         QtCore.QTimer.singleShot(100, loadDeferred)
 
-    def showOrCreateEditor(self, floating=True, primPath=None):
+    def showOrCreateEditor(self, floating=True):
         """Show the existing editor if one is open, otherwise create a new one."""
         window = None
         if self._activeWindowId is not None and self._activeWindowId in self._windows:
@@ -824,17 +768,12 @@ class NoodlesEditorManager:
             window = self._windows[max(self._windows.keys())]
 
         if window is None:
-            return self.createNewEditor(floating=floating, primPath=primPath)
+            return self.createNewEditor(floating=floating)
 
         window.show()
         _keepFloatingWindowOnScreen(window, self._usdviewApi.qMainWindow)
         window.raise_()
         window.activateWindow()
-
-        if primPath is not None:
-            stage = self._usdviewApi.stage
-            window.graphView.loadBlueprint(stage, primPath)
-            window._updateWindowTitle()
 
         self._activeWindowId = window.windowId
         self._ensureLayerEditorVisible()
@@ -1155,21 +1094,9 @@ def ShowNoodlesLayerEditor(usdviewApi, floating=True):
     return _layerEditorManager.showOrCreate(floating=floating)
 
 
-def ShowNoodlesEditor(usdviewApi, floating=True, primPath=None):
+def ShowNoodlesEditor(usdviewApi, floating=True):
     _editorManager.setUsdviewApi(usdviewApi)
-    return _editorManager.showOrCreateEditor(floating=floating, primPath=primPath)
-
-
-def ShowNoodlesEditorForBlueprint(appController, primPath):
-    _editorManager.setUsdviewApi(appController._usdviewApi)
-    return _editorManager.createNewEditor(floating=True, primPath=primPath)
-
-
-def ShowNoodlesEditorForContainer(appController, primPath):
-    _editorManager.setUsdviewApi(appController._usdviewApi)
-    return _editorManager.createNewEditor(
-        floating=True, primPath=primPath, isContainer=True
-    )
+    return _editorManager.showOrCreateEditor(floating=floating)
 
 
 class NoodlesPluginContainer(plugin.PluginContainer):

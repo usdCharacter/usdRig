@@ -770,6 +770,11 @@ def TestImporterSkipsUnboundSets():
            and scope.GetAttribute(
                usdexport.SELECTED_COLOR_ATTR).Get() is not None,
            "the state colours went out with the palette")
+    untyped = sorted({name for prim in written.Traverse()
+                      for name in prim.GetAuthoredPropertyNames()
+                      if name.startswith("touchpose:")})
+    _Check(not untyped,
+           "the export writes typed properties only, got %s" % untyped)
 
     # ...and with no resolver at all nothing was looked for, so nothing
     # is missing and every set is authored.

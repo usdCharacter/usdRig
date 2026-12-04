@@ -10,9 +10,7 @@
 """Test the stage lifecycle and the host's GL teardown guards."""
 
 import os
-from pathlib import Path
 from threading import Event, Thread, get_ident
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, Mock, call, patch
@@ -23,8 +21,6 @@ from UsdNoodles.undoHistory import history_for_stage
 from UsdNoodles.usdNoticeHandler import UsdNoticeHandler
 from UsdNoodles.graphView import GraphView
 from UsdNoodles.graphview.stage_sync import FinishReload
-from UsdNoodles.nodeGraphBpContainer import NodeGraphBpContainer
-from UsdNoodles.nodeGraphBlueprint import NodeGraphBlueprint
 from UsdNoodles.nodeGraphStage import NodeGraphStage
 from UsdNoodles._qt_editor import NoodlesEditorManager, _makeStageViewCurrent
 
@@ -55,10 +51,8 @@ class TestReloadLifecycle(unittest.TestCase):
         view = self.view
         self.assertIsNone(view.nodeGraph.getStage())
         self.assertIsNone(view._stageSync.boundStage())
-        self.assertIsNone(view._currentPrimPath)
         self.assertIsNone(view._undoHistory)
         self.assertFalse(view.nodes)
-        self.assertFalse(view._startupSamplePending)
 
     def test_null_stage_drops_graph_and_recovers_paint(self):
         self.view.loadStage(self.stage)
@@ -71,31 +65,17 @@ class TestReloadLifecycle(unittest.TestCase):
         self.posts.pop()()
         self.assertTrue(self.view.updatesEnabled())
 
-    def test_replacement_preserves_graph_mode_and_scope(self):
-        for loader, prim_type, graph_type in (
-            (self.view.loadStage, None, NodeGraphStage),
-            (self.view.loadBlueprint, 'Blueprint', NodeGraphBlueprint),
-            (self.view.loadContainer, 'Container', NodeGraphBpContainer),
-        ):
-            with self.subTest(graph_type=graph_type):
-                stage = Usd.Stage.CreateInMemory()
-                replacement = Usd.Stage.CreateInMemory()
-                path = None
-                if prim_type:
-                    path = '/Scope'
-                    stage.DefinePrim(path, prim_type)
-                    replacement.DefinePrim(path, prim_type)
-                    loader(stage, path)
-                else:
-                    loader(stage)
-                self.assertFalse(self.posts)
-                self.view._usdviewApi.stage = replacement
-                self.view._onStageReplaced()
-                self.assertIsInstance(self.view.nodeGraph, graph_type)
-                self.assertEqual(self.view._currentPrimPath, path)
-                self.assertIs(self.view.nodeGraph.getStage(), replacement)
-                self.assertIs(self.view._stageSync.boundStage(), replacement)
-                self.posts.pop()()
+    def test_replacement_rebinds_the_stage_graph(self):
+        stage = Usd.Stage.CreateInMemory()
+        replacement = Usd.Stage.CreateInMemory()
+        self.view.loadStage(stage)
+        self.assertFalse(self.posts)
+        self.view._usdviewApi.stage = replacement
+        self.view._onStageReplaced()
+        self.assertIsInstance(self.view.nodeGraph, NodeGraphStage)
+        self.assertIs(self.view.nodeGraph.getStage(), replacement)
+        self.assertIs(self.view._stageSync.boundStage(), replacement)
+        self.posts.pop()()
 
     def test_failed_replacement_warns_and_finishes_pending_cache_clear(self):
         view = self.view
@@ -243,8 +223,7 @@ class TestReloadLifecycle(unittest.TestCase):
         self.assertIs(self.view._stageSync.boundStage(), directStage)
         self._assertOnlySurvivingFinishPaints(replacedEpoch)
 
-    def test_pending_finish_moves_to_same_stage_blueprint(self):
-        self.stage.DefinePrim('/Scope', 'Blueprint')
+    def test_pending_finish_moves_to_same_stage(self):
         replacedEpoch = self._queueReplacement()
         clearRenderCache = self.view._clearRenderCache
 
@@ -253,20 +232,18 @@ class TestReloadLifecycle(unittest.TestCase):
             clearRenderCache()
 
         with patch.object(self.view, '_clearRenderCache', side_effect=clearWhileDeferred):
-            self.view.loadBlueprint(self.stage, '/Scope')
-        self.assertIsInstance(self.view.nodeGraph, NodeGraphBlueprint)
-        self.assertEqual(self.view._currentPrimPath, '/Scope')
+            self.view.loadStage(self.stage)
+        self.assertIsInstance(self.view.nodeGraph, NodeGraphStage)
         self.assertIs(self.view.nodeGraph.getStage(), self.stage)
         self.assertIs(self.view._stageSync.boundStage(), self.stage)
         self._assertOnlySurvivingFinishPaints(replacedEpoch)
 
     def test_failed_direct_load_takes_over_pending_finish(self):
-        self.stage.DefinePrim('/Scope', 'Container')
         replacedEpoch = self._queueReplacement()
         with (patch.object(self.view, '_seedNodeZOrders',
                            side_effect=RuntimeError('load failed')),
               self.assertRaisesRegex(RuntimeError, 'load failed')):
-            self.view.loadContainer(self.stage, '/Scope')
+            self.view.loadStage(self.stage)
         self.assertUnbound()
         self._assertOnlySurvivingFinishPaints(replacedEpoch)
 
@@ -274,18 +251,6 @@ class TestReloadLifecycle(unittest.TestCase):
         replacedEpoch = self._queueReplacement()
         self.view.loadStage(None)
         self.assertUnbound()
-        self._assertOnlySurvivingFinishPaints(replacedEpoch)
-
-    def test_sample_load_takes_over_pending_finish_without_binding(self):
-        replacedEpoch = self._queueReplacement()
-        with TemporaryDirectory() as directory:
-            sample = Path(directory) / 'empty.json'
-            sample.write_text('{"nodes": []}', encoding='utf-8')
-            self.view._loadSampleGraph(str(sample))
-        stage = self.view.nodeGraph.getStage()
-        self.assertIsNotNone(stage)
-        self.assertIsNot(stage, self.stage)
-        self.assertIsNone(self.view._stageSync.boundStage())
         self._assertOnlySurvivingFinishPaints(replacedEpoch)
 
     def test_close_cancels_both_pending_finishes(self):
@@ -370,10 +335,8 @@ class TestReloadLifecycle(unittest.TestCase):
         manager = NoodlesEditorManager()
         first, second = Mock(), Mock()
         window = SimpleNamespace(graphView=self.view)
-        self.assertTrue(self.view._startupSamplePending)
         manager._whenGraphReady(window, first)
         manager._whenGraphReady(window, second)
-        self.assertFalse(self.view._startupSamplePending)
         self.view.initialized = True
         self.posts.pop(0)()
         self.posts.pop(0)()
@@ -1006,28 +969,6 @@ class TestReloadLifecycle(unittest.TestCase):
         with patch.object(rebuilt, 'invalidate_value_row', wraps=rebuilt.invalidate_value_row) as invalidate:
             self.assertTrue(stage.GetAttributeAtPath('/B.x').Set(7.0, time))
             invalidate.assert_called_with('x')
-
-    def test_history_reload_surfaces_missing_scope_without_publishing(self):
-        self.stage.DefinePrim('/Scope', 'Blueprint')
-        self.view.loadBlueprint(self.stage, '/Scope')
-        old = self.view.nodeGraph
-        self.stage.RemovePrim('/Scope')
-        replaced = Mock()
-        self.view.nodeGraphReplaced.connect(replaced)
-        with self.assertRaisesRegex(RuntimeError, '/Scope'):
-            self.view._reloadCurrentGraph()
-        self.assertIs(self.view.nodeGraph, old)
-        self.assertIs(self.view._stageSync.boundStage(), self.stage)
-        replaced.assert_not_called()
-
-    def test_missing_scoped_prim_leaves_no_graph_or_binding(self):
-        for loader in (self.view.loadBlueprint, self.view.loadContainer):
-            with self.subTest(loader=loader.__name__):
-                self.view.loadStage(self.stage)
-                with self.assertRaisesRegex(RuntimeError, '/Missing'):
-                    loader(self.stage, '/Missing')
-                self.assertUnbound()
-                self.assertFalse(self.posts)
 
     def test_failed_tf_acquisition_leaves_no_graph_and_recovery_receives_notices(self):
         view = self.view

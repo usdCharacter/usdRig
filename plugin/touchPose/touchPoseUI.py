@@ -97,7 +97,7 @@ except Exception:                                   # pragma: no cover
 
 
 # What the highlight OPENS at, and the slider moves it live from there.
-# The authored file says 0.478 (`touchpose:alpha`), drawn over an
+# The authored file says 0.478 (`rigExec:touch:alpha`), drawn over an
 # UNSHADED viewport; this is the value asked for over the shaded body.
 #
 # It is the opening value only: a reload keeps whatever the slider is at.
@@ -759,7 +759,7 @@ class TouchPoseController(QtCore.QObject,
         if changed:
             self._Redraw()
         # Written back onto the MODEL so Save persists it as
-        # `touchpose:alpha`.
+        # `rigExec:touch:alpha`.
         for model in self._models:
             model.alpha = self._opacity
         return self._opacity
@@ -1960,7 +1960,7 @@ class TouchPosePanel(QtWidgets.QDialog):
 
         # -- how the patches look ----------------------------------------
         #
-        # All three are SAVED with the regions (`touchpose:alpha`,
+        # All three are SAVED with the regions (`rigExec:touch:alpha`,
         # `leadColor`, `selectedColor` on the scope), so this row is not
         # a viewer preference -- it is editing the touch layer, the same
         # way the region list above it does.
@@ -1971,7 +1971,7 @@ class TouchPosePanel(QtWidgets.QDialog):
         self._opacity.setToolTip(
             "How much of the body shows through the highlight. Takes "
             "effect as you drag; saved with the regions as "
-            "touchpose:alpha.")
+            "rigExec:touch:alpha.")
         self._opacity.valueChanged.connect(self._OnOpacity)
         look.addWidget(self._opacity, 1)
         self._opacityLabel = QtWidgets.QLabel("")

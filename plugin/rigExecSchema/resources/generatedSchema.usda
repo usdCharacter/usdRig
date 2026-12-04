@@ -3998,6 +3998,12 @@ class RigExecTouchRegions "RigExecTouchRegions" (
         one opens live: the lowest order wins."""
         }
     )
+    uniform color3f rigExec:touch:leadColor = (0.054, 0.42, 0.187) (
+        customData = {
+            string userDocBrief = """Colour of the lead selected region, the one whose
+        control was picked last."""
+        }
+    )
     rel rigExec:touch:mesh (
         customData = {
             string userDocBrief = "The UsdGeomMesh whose faces these regions index."
@@ -4005,8 +4011,13 @@ class RigExecTouchRegions "RigExecTouchRegions" (
     )
     uniform color3f[] rigExec:touch:palette = [] (
         customData = {
-            string userDocBrief = """One ramp shared by every region, indexed by the
-        region's own order."""
+            string userDocBrief = """One ramp shared by every region, indexed by each
+        region's rigExec:touch:hilight."""
+        }
+    )
+    uniform color3f rigExec:touch:selectedColor = (0.277, 0.277, 0.277) (
+        customData = {
+            string userDocBrief = "Colour of the other selected regions."
         }
     )
     token visibility = "inherited" (
@@ -4209,6 +4220,12 @@ class RigExecTouchRegion "RigExecTouchRegion" (
     }
 )
 {
+    uniform color3f rigExec:touch:color = (1, 0.6, 0) (
+        customData = {
+            string userDocBrief = """The region's own colour, which edit mode draws every
+        region in at once."""
+        }
+    )
     rel rigExec:touch:control (
         customData = {
             string userDocBrief = "The control a click in this region selects."
@@ -4224,6 +4241,12 @@ class RigExecTouchRegion "RigExecTouchRegion" (
         customData = {
             string userDocBrief = """Face indices on the mesh named by the parent's
         rigExec:touch:mesh."""
+        }
+    )
+    uniform int rigExec:touch:hilight = 0 (
+        customData = {
+            string userDocBrief = """Index into the parent's rigExec:touch:palette: the
+        colour this region is drawn in while hovered."""
         }
     )
 }

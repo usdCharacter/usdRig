@@ -1,15 +1,15 @@
 #!/bin/bash
 # bin/test/run_testusdview_noodles_touch.sh -- headless end-to-end test of
-# TOUCHPOSE IN THE NODE GRAPH (tests/testUsdviewNoodlesTouch.py) on
+# TOUCH REGIONS IN THE NODE GRAPH (tests/testUsdviewNoodlesTouch.py) on
 # examples/biped/Biped_stack.usda. The POSIX twin of
 # run_testusdview_noodles_touch.bat, which carries the full rationale.
 #
-# In short: usdNoodles builds its graph from the prims a load path hands
-# it, and TouchPose is invisible to the one usdview uses when it opens a
-# stage: that loader reads root children, and the regions hang off
-# /Biped/TouchPose.
+# In short: the stage loader reads root children plus every prim whose
+# schema declares nodeGraphNode, and the regions hang off
+# /Biped/Rig/TouchPose, so this proves the shipped RigExecTouchRegion
+# schema declares it and the loader honours it.
 #
-# Asserts every authored region becomes a node, every touchpose:control
+# Asserts every authored region becomes a node, every rigExec:touch:control
 # is drawn as a relationship link onto a RigExec prim that is itself a
 # node in the graph, the regions are laid out (none at the origin, none
 # overlapping), the face array costs a pin row and not a rendered value,

@@ -12,8 +12,8 @@
 USD Prim Node Library Implementation.
 
 Unified library for all standard USD prim types, including UsdShade shaders.
-Discovers concrete typed prim schemas from UsdSchemaRegistry at runtime via the
-C++ UsdPrimRegistry, and queries the Sdr (Shader Definition Registry) for
+Discovers concrete typed prim schemas from UsdSchemaRegistry at runtime
+(``schemaGraphHints.concrete_prim_types``), and queries the Sdr (Shader Definition Registry) for
 shader-specific node types and port introspection.
 
 Standard USD plugin families (usdGeom, usdLux, usdMedia, usdRender, usdShade,
@@ -27,6 +27,7 @@ from __future__ import annotations
 from pxr import Gf, Sdf, Tf, Usd
 
 from .._schema_pin_names import populate_descriptor_pins
+from ..schemaGraphHints import concrete_prim_types
 from ..pinUtils import collect_links_for_prim
 from .usdTypedPrimBase import UsdTypedPrimLibraryBase
 
@@ -71,38 +72,17 @@ class UsdPrimLibrary(UsdTypedPrimLibraryBase):
     """
     Unified node library for standard USD prim types and UsdShade shaders.
 
-    Discovers standard USD concrete typed prim schemas from UsdSchemaRegistry
-    at runtime via the C++ UsdPrimRegistry. For Shader prims, additionally
+    Discovers concrete typed prim schemas from UsdSchemaRegistry at runtime,
+    grouped by the plugin that registers them. For Shader prims, additionally
     queries the Sdr (Shader Definition Registry) for port definitions and
     shader identifiers.
-
-    Uses the C++ backend for performance-critical operations on non-shader
-    prims (schema enumeration, connection reading). For shader prims, falls
-    back to Sdr-based introspection for richer port discovery.
     """
 
     def __init__(self, enabled: bool = True) -> None:
         super().__init__(enabled)
-        self._registry: object | None = None
-        self._discovery_failed: bool = False
         self._sdr_registry: object | None = None
         self._cached_sdr_families: list[str] | None = None
         self._cached_sdr_nodes: dict[str, list[dict[str, str]]] = {}
-
-    def _get_registry(self) -> object | None:
-        """Lazy-load the C++ UsdPrimRegistry."""
-        if self._registry is None and not self._discovery_failed:
-            try:
-                from UsdNoodles._usdNoodles import UsdPrimRegistry
-
-                self._registry = UsdPrimRegistry()
-            except ImportError as e:
-                Tf.Warn(
-                    f"UsdPrimLibrary: Failed to import UsdPrimRegistry: {e}. "
-                    "C++ prim discovery will be disabled."
-                )
-                self._discovery_failed = True
-        return self._registry
 
     def _get_sdr_registry(self) -> object:
         """Lazy-load the Sdr (Shader Definition Registry)."""
@@ -116,13 +96,9 @@ class UsdPrimLibrary(UsdTypedPrimLibraryBase):
         return "USD Prims"
 
     def get_families(self) -> list[str]:
-        """Return C++ UsdPrimRegistry families merged with Sdr shader families."""
-        families: set[str] = set()
-
-        # C++ families (usdGeom, usdLux, usdShade, etc.)
-        registry = self._get_registry()
-        if registry is not None:
-            families.update(registry.GetFamilies())
+        """Return schema plugin families merged with Sdr shader families."""
+        # Schema plugin families (usdGeom, usdLux, usdShade, etc.)
+        families: set[str] = set(concrete_prim_types())
 
         # Sdr shader families (UsdPreviewSurface, MaterialX, etc.)
         try:
@@ -137,20 +113,14 @@ class UsdPrimLibrary(UsdTypedPrimLibraryBase):
         return sorted(families)
 
     def get_node_types(self, family: str) -> list[dict[str, str]]:
-        """Return node types for a family, from C++ registry or Sdr."""
-        # Try C++ registry first (covers standard USD typed prims)
-        registry = self._get_registry()
-        if registry is not None:
-            cpp_types = [
-                {
-                    "name": t.typeName,
-                    "identifier": t.typeName,
-                    "family": t.family,
-                }
-                for t in registry.GetPrimTypes(family)
+        """Return node types for a family, from the schema registry or Sdr."""
+        # Concrete typed schemas first (covers standard and plugin prims)
+        type_names = concrete_prim_types().get(family, ())
+        if type_names:
+            return [
+                {"name": name, "identifier": name, "family": family}
+                for name in type_names
             ]
-            if cpp_types:
-                return cpp_types
 
         # Try Sdr (covers shader source-type families)
         if family in self._cached_sdr_nodes:
