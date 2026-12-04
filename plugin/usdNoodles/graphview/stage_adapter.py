@@ -13,6 +13,7 @@ through the view's state and hooks.
 
 from pxr import Gf, Sdf, Tf, Usd
 
+from UsdNoodles.model import GraphDelta, InsertNode, MoveNodes, RemoveNode, stale_nodes_delta
 from UsdNoodles.nodeGraph import NodeGraph, unsubscribe_edit_target_warning
 
 from ..pinUtils import is_hidden_namespace_pin, is_relationship_pin, split_direction_hint
@@ -47,7 +48,7 @@ def _dropNodeId(view, nodeId):
     """Forget one node id everywhere the view keys by it."""
     state = model.state_for_view(view)
     if state is not None:
-        state.apply(model.GraphDelta(ops=(model.RemoveNode(nodeId),)))
+        state.apply(GraphDelta(ops=(RemoveNode(nodeId),)))
     else:
         view.nodes.pop(nodeId, None)
     if hasattr(view, "_selection"):
@@ -85,18 +86,9 @@ def validateNodesAgainstStage(view):
     Returns:
         list[str]: node ids removed.
     """
-    stale = []
-    for nodeId, node in list(view.nodes.items()):
-        # A '#' id is synthesized, not backed by a prim.
-        if "#" in nodeId:
-            continue
-        try:
-            prim = node.getUsdPrim()
-        except Exception:
-            prim = None
-        if prim and prim.IsValid() and prim.IsActive():
-            continue
-        stale.append(nodeId)
+    # The model says what goes; dropping is the view's, because selection
+    # and the spatial index key by node id too.
+    stale = [op.node_id for op in stale_nodes_delta(view.nodes).ops]
 
     for nodeId in stale:
         _dropNodeId(view, nodeId)
@@ -127,7 +119,7 @@ def _addLivePrimNode(view, pathStr):
             return view._addNewNodeFast(prim, stage) or None
         node = model.construct_node_for_insert(view, prim, stage)
         if node is not None:
-            state.apply(model.GraphDelta(ops=(model.InsertNode(node.id, node),)))
+            state.apply(GraphDelta(ops=(InsertNode(node.id, node),)))
             return node.id
         return None
     except Exception as error:
@@ -440,8 +432,8 @@ def remapMovedNodes(view, movedPaths):
         # re-keying as one delta; the view-owned selection, cursor,
         # scope, and render lines below are unchanged.
         state.apply(
-            model.GraphDelta(
-                ops=(model.MoveNodes(pairs=tuple(remap.items())),)
+            GraphDelta(
+                ops=(MoveNodes(pairs=tuple(remap.items())),)
             )
         )
     else:

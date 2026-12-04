@@ -16,9 +16,6 @@
     "plugin/usdNoodles/graphview/model.py": {
       "layer": "model"
     },
-    "plugin/usdNoodles/graphview/keys.py": {
-      "layer": "model"
-    },
     "plugin/usdNoodles/graphView.py": {
       "layer": "compat",
       "symbols": {}

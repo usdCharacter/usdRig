@@ -45,7 +45,8 @@ except ImportError as error:  # pragma: no cover - OpenUSD not installed
 
 if _has_usd:
     from UsdNoodles.graphview import legacy as legacy_module
-    from UsdNoodles.graphview import model
+    from UsdNoodles import model
+    from UsdNoodles.graphview import model as graphview_model
     from UsdNoodles.graphview import stage_adapter, stage_sync
 
 try:
@@ -620,7 +621,7 @@ class StageSyncApplyTest(unittest.TestCase):
     def setUp(self):
         self.stage = _stage_with("A", "B")
         self.view = _ModelView(self.stage)
-        self.state = model.state_for_view(self.view)
+        self.state = graphview_model.state_for_view(self.view)
         self.published = []
         self.state.subscribe(self.published.append)
 
@@ -715,7 +716,7 @@ class StageSyncApplyTest(unittest.TestCase):
         self.view._spatialIndex = MagicMock()
         add_fast = MagicMock(return_value="/New")
         self.view._addNewNodeFast = add_fast
-        self.assertIsNone(model.state_for_view(self.view))
+        self.assertIsNone(graphview_model.state_for_view(self.view))
         UsdGeom.Sphere.Define(self.stage, "/New")
         added = stage_adapter.adoptPrimsNewToScope(self.view, {"/New"})
         self.assertEqual(added, ["/New"])
@@ -729,7 +730,7 @@ class StageSyncApplyTest(unittest.TestCase):
         new_graph.setStage(self.stage)
         new_graph.nodes["/X"] = _make_node(self.stage, "/X")
         self.view.nodeGraph = new_graph
-        fresh = model.note_graph_replaced(self.view, self.state, old_graph)
+        fresh = graphview_model.note_graph_replaced(self.view, self.state, old_graph)
         self.assertEqual(len(self.published), 1)
         changeset = self.published[0]
         self.assertEqual(changeset.removed_nodes, ("/A", "/B"))
@@ -817,7 +818,7 @@ class MovedBindingsTest(unittest.TestCase):
         for attribute, function in sorted(self._MOVED.items()):
             with self.subTest(attribute=attribute):
                 bound = getattr(GraphView, attribute)
-                owned = getattr(model, function)
+                owned = getattr(graphview_model, function)
                 self.assertIs(bound, owned)
 
     def test_legacy_symbol_reads_current_binding(self):

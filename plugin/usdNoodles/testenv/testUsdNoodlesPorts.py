@@ -44,11 +44,11 @@ except ImportError:  # needs the native core
 
 class PortSurfaceTest(unittest.TestCase):
     def test_model_exports_the_four_ports_as_protocols(self):
-        self.assertEqual(
-            sorted(model.__all__),
-            ["EditTargetPort", "HistoryPort", "SelectionSink", "SettingsPort"],
-        )
-        for name in model.__all__:
+        ports = ["EditTargetPort", "HistoryPort", "SelectionSink", "SettingsPort"]
+        # The model surface also carries the graph document since stage 3;
+        # tools/usdNoodlesApi.json pins the whole of it.
+        self.assertLessEqual(set(ports), set(model.__all__))
+        for name in ports:
             with self.subTest(name=name):
                 self.assertIn(typing.Protocol, getattr(model, name).__mro__)
 

@@ -4,6 +4,11 @@
   "layers": {
     "model": {
       "exports": {
+        "ChangeSet": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
         "EditTargetPort": {
           "kind": "class",
           "params": [],
@@ -12,6 +17,83 @@
               "message"
             ]
           }
+        },
+        "GraphDelta": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "GraphDeltaError": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "GraphDocument": {
+          "kind": "class",
+          "params": [
+            "revision",
+            "nodes",
+            "links",
+            "groups",
+            "*",
+            "topology_revision",
+            "subscribe"
+          ],
+          "methods": {
+            "revision": [],
+            "topology_revision": [],
+            "node": [
+              "node_id"
+            ],
+            "get": [
+              "node_id"
+            ],
+            "node_ids": [],
+            "nodes": [],
+            "links": [],
+            "links_of": [
+              "node_id"
+            ],
+            "groups": [],
+            "subscribe": [
+              "fn"
+            ]
+          }
+        },
+        "GraphModelState": {
+          "kind": "class",
+          "params": [
+            "node_graph",
+            "spatial_index"
+          ],
+          "methods": {
+            "can_wrap": [
+              "node_graph",
+              "spatial_index"
+            ],
+            "graph": [],
+            "document": [],
+            "spatial_index": [],
+            "revision": [],
+            "topology_revision": [],
+            "retired": [],
+            "subscribe": [
+              "callback"
+            ],
+            "transaction": [],
+            "apply": [
+              "delta"
+            ],
+            "replace": [
+              "node_graph",
+              "spatial_index"
+            ]
+          }
+        },
+        "GroupRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
         },
         "HistoryPort": {
           "kind": "class",
@@ -35,6 +117,75 @@
             ],
             "IsReplaying": []
           }
+        },
+        "InsertLink": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "InsertNode": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "KIND_ATTRIBUTE": {
+          "kind": "value"
+        },
+        "KIND_RELATIONSHIP": {
+          "kind": "value"
+        },
+        "LinkKey": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "from_link": [
+              "link"
+            ]
+          }
+        },
+        "LinkRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "touches": [
+              "node_id"
+            ]
+          }
+        },
+        "MoveNodes": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "NodeRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "pin": [
+              "name",
+              "is_output"
+            ]
+          }
+        },
+        "PinRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "RemoveLink": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "RemoveNode": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Replace": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
         },
         "SelectionSink": {
           "kind": "class",
@@ -70,6 +221,44 @@
             "save": [],
             "source": []
           }
+        },
+        "UpdateLink": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "UpdateNode": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "append_collected_links": {
+          "kind": "function",
+          "params": [
+            "node",
+            "prim"
+          ]
+        },
+        "link_key_for": {
+          "kind": "function",
+          "params": [
+            "link"
+          ]
+        },
+        "populate_stage": {
+          "kind": "function",
+          "params": [
+            "stage",
+            "make_node",
+            "size_node",
+            "shown"
+          ]
+        },
+        "stale_nodes_delta": {
+          "kind": "function",
+          "params": [
+            "nodes"
+          ]
         }
       }
     },

@@ -16,8 +16,7 @@ The editor is split into the following modules in `plugin/usdNoodles/graphview/`
 | --- | --- |
 | `view.py` | Composes `GraphView` on `GraphWidgetBase`, wires the registry, settings and host callbacks, and delivers `nodeGraphReplaced`. |
 | `stage_sync.py` | Binds the USD notice receiver, guards stage replacement with an epoch, and reconciles stage changes into the graph. |
-| `model.py` | Owns graph deltas, revisions, and subscriptions through `GraphModelState`, over the existing graph collections and spatial index. |
-| `keys.py` | Defines `LinkKey`, the one link identity the model, selection, intents and editing share, with the graph-state (`link_key_for`) and selection/edit (`LinkKey.from_link`) derivations. |
+| `model.py` | Finds the `GraphModelState` for a view and holds the view-side model helpers (port positions, layout, value rows). |
 | `selection.py` | Owns selection by node ID and `LinkKey`, remapping, and prim-tree synchronization. Model selection flags are projections of that state. |
 | `intents.py` | Defines frozen requests and dispatches them by exact type through `CommandRegistry`. |
 | `editing.py` | Executes authored edits, journals local USD opinions, and bridges to the existing per-stage history. |
@@ -60,6 +59,18 @@ adapters, and tests inject fakes from `testenv/_fakePorts.py`. Files that
 have not moved yet and are not headed for `host/` may import usdview only
 through the Qt shim `pxr.Usdviewq.qt`.
 `plugin/usdNoodles/FORK.md` records the upstream bases and what has diverged.
+
+The model layer already holds the graph's state and its read side:
+
+| Module under `model/internal/` | Responsibility |
+| --- | --- |
+| `state.py` | Owns graph deltas, revisions, and subscriptions through `GraphModelState`, over the existing graph collections and spatial index. |
+| `document.py` | Defines the `GraphDocument`, a plain snapshot of node, pin, link and group records that `GraphModelState.document` answers per revision. |
+| `keys.py` | Defines `LinkKey`, the one link identity the model, selection, intents and editing share, with the graph-state (`link_key_for`) and selection/edit (`LinkKey.from_link`) derivations. |
+| `usd/populate/` | Reads a stage and returns `GraphDelta` lists: `populate_stage` for a load, `stale_nodes_delta` for prims that are gone or inactive. The caller applies them. |
+
+All of these are imported from `UsdNoodles.model`, which imports no Qt,
+OpenGL or renderer code.
 
 ## From a USD notice to one change set
 

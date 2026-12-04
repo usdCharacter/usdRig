@@ -20,7 +20,7 @@ from UsdNoodles.core import LinkSelectionMode
 from ..pinUtils import direction_hint_candidate_names, split_direction_hint
 from ..schemaGraphHints import group_members, is_graph_group
 from .intents import RemoveVisual
-from .keys import LinkKey
+from UsdNoodles.model import LinkKey
 from .legacy import legacy_symbol
 
 

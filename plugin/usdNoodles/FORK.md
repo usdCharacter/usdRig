@@ -35,8 +35,9 @@ Removed outright:
 
 Restructured:
 
-- One `LinkKey` (`graphview/keys.py`) replaces the two copies in
-  `graphview/model.py` and `graphview/selection.py`.
+- One `LinkKey` (`graphview/keys.py`, now `model/internal/keys.py`)
+  replaces the two copies in `graphview/model.py` and
+  `graphview/selection.py`.
 - Pin-name rules moved to `pinNames.py`, breaking the
   `pinUtils` / `_schema_pin_names` cycle; `selection` and `intents` no longer
   import each other in a cycle.
@@ -58,6 +59,28 @@ Restructured:
 - The model reaches usdview only through `SettingsPort`, `HistoryPort`,
   `EditTargetPort` and `SelectionSink` (`model/internal/ports.py`), with
   usdview adapters in `host/usdview/`.
+
+### Stage 3: the graph document (partial)
+
+- The graph's state moved out of `graphview/model.py` into the model layer:
+  `GraphModelState`, `GraphDelta` and its ops, and `ChangeSet` live in
+  `model/internal/state.py`, with the bounds helpers they need in
+  `model/internal/geometry.py`. `graphview/keys.py` moved to
+  `model/internal/keys.py`. All are imported from `UsdNoodles.model`.
+- `model/internal/document.py` adds plain, frozen `NodeRecord`, `PinRecord`,
+  `LinkRecord` and `GroupRecord` and a `GraphDocument` over them.
+  `GraphModelState.document` answers one per revision.
+- Population and reconciliation read a stage and return deltas
+  (`model/internal/usd/populate/`): `nodeGraphStage.load` and
+  `stage_adapter.validateNodesAgainstStage` apply them. A load now builds
+  every node before inserting any.
+- `model/` imports `native.core` only, behind a guard, so it imports without
+  the extension, Qt, OpenGL or the renderer.
+- Not done yet: `NodeModel` still subclasses the native `NodeData`,
+  `NodeGraph` still subclasses the native `GraphModel`, and the graph still
+  exists three times (the Python graph, its native base and the renderer's
+  mirror). The C++ layout, display-pin and node-renderer code reads those
+  native bases directly, so each step needs the native build to check.
 
 ## native/
 

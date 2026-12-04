@@ -29,7 +29,7 @@ from ..undoHistory import history_for_stage
 from . import intents
 from . import selection as _selection
 from .legacy import legacy_symbol
-from .keys import LinkKey
+from UsdNoodles.model import LinkKey
 from . import model as _model
 from .stage_adapter import savedRenamePlacement
 from .stage_sync import _nodeIdPrimPath

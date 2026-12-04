@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "usdNoodles target layers. targets maps every file not yet in a layer package to the layer(s) it moves to, primary first (plan section 8); ratchet holds counts that may only fall (run tools/check_graphview_layers.py --write-baseline after a drop); allowlist lists the surface-rule reach-ins old files still make, and may only shrink; qt_shims are the pxr.Usdviewq modules a file not yet moved may import below the host (R12).",
+  "description": "usdNoodles target layers. targets maps every file not yet in a layer package to the layer(s) it moves to, primary first (plan section 8); ratchet holds counts that may only fall (run tools/check_graphview_layers.py --write-baseline after a drop); allowlist lists the surface-rule reach-ins old files still make, and may only shrink; qt_shims are the pxr.Usdviewq modules a file not yet moved may import below the host (R12). moved records each file (or part of one) that has reached its layer package: old path to new path(s), for readers following history; the checker does not read it.",
   "public": "{layer}/api.py",
   "sealed": "{layer}/internal/",
   "sealed_layers": [
@@ -142,9 +142,6 @@
     "plugin/usdNoodles/graphview/interaction_events.py": [
       "view",
       "viewmodel"
-    ],
-    "plugin/usdNoodles/graphview/keys.py": [
-      "model"
     ],
     "plugin/usdNoodles/graphview/legacy.py": [
       "deleted"
@@ -321,6 +318,21 @@
     "plugin/usdNoodles/widgets/widgetBase.py": [
       "viewmodel",
       "view"
+    ]
+  },
+  "moved": {
+    "plugin/usdNoodles/graphview/keys.py": [
+      "plugin/usdNoodles/model/internal/keys.py"
+    ],
+    "plugin/usdNoodles/graphview/model.py#GraphModelState": [
+      "plugin/usdNoodles/model/internal/state.py",
+      "plugin/usdNoodles/model/internal/geometry.py"
+    ],
+    "plugin/usdNoodles/nodeGraphStage.py#load": [
+      "plugin/usdNoodles/model/internal/usd/populate/stage.py"
+    ],
+    "plugin/usdNoodles/graphview/stage_adapter.py#validateNodesAgainstStage": [
+      "plugin/usdNoodles/model/internal/usd/populate/reconcile.py"
     ]
   },
   "ratchet": {

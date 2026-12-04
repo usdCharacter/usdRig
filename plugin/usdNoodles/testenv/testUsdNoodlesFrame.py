@@ -54,7 +54,7 @@ try:
     from pxr import Gf, Sdf, Usd, UsdGeom
 
     from UsdNoodles.core import LinkData
-    from UsdNoodles.graphview import model
+    from UsdNoodles import model
     from UsdNoodles.models import NodeModel
     from UsdNoodles.nodeGraph import NodeGraph
     from UsdNoodles.spatial import SpatialIndex

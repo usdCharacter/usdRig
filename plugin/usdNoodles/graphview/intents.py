@@ -15,7 +15,7 @@ from typing import Literal
 from pxr import Sdf, Tf
 
 from ..pinUtils import direction_hint_candidate_names
-from .keys import LinkKey
+from UsdNoodles.model import LinkKey
 
 
 # Payloads carry path strings and detached values. Handlers resolve live state.

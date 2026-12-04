@@ -11,8 +11,8 @@
 ids/pins plus the property identity and, for unresolved ends, the dangling
 id, without row/index or address. Two derivations build it from a live link:
 
-``link_key_for`` is the graph state's key (``model.GraphModelState``
-journals, ``ChangeSet`` link entries): the owning ``propertyName`` as given
+``link_key_for`` is the graph state's key (``GraphModelState``
+journals, ``ChangeSet`` link entries, ``LinkRecord.key``): the owning ``propertyName`` as given
 ("" for plain attribute links) and the endpoint ports as drawn.
 
 ``LinkKey.from_link`` is the selection and edit key: it resolves the owning
@@ -20,13 +20,13 @@ property to ``owner.property`` (falling back to the endpoint property name
 or the first direction-hint candidate for the port), prefers authored
 property names over drawn ports and prefers the data-side node ids.
 
-This module sits below ``model``, ``selection``, ``intents`` and
-``editing`` so none of them needs another for the type.
+It sits at the bottom of the model layer, below the graph state and the
+document, and the rest of the editor imports it from ``UsdNoodles.model``.
 """
 
 from dataclasses import dataclass
 
-from ..pinNames import direction_hint_candidate_names
+from UsdNoodles.pinNames import direction_hint_candidate_names
 
 
 KIND_ATTRIBUTE = "attribute"
