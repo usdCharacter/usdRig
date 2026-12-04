@@ -21,6 +21,7 @@ except ImportError:                                       # PySide2
     QtActionWidgets = QtWidgets
 
 try:
+    import animLayerModel
     import editorExtension
     import gizmoFrames
     import gizmoPreview
@@ -34,6 +35,7 @@ try:
     from graphCanvas import GraphCanvas, _Color, _Position
 except ImportError:                    # loader that did not add our dir
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import animLayerModel
     import editorExtension
     import gizmoFrames
     import gizmoPreview
@@ -389,6 +391,9 @@ class GraphEditorPanel(QtWidgets.QWidget):
         self._tangentDrag = None
         self._updating = False
         self._notice = ""
+        # Avars the active animation layer does not animate yet, while
+        # the editor shows that layer's curves.
+        self._layerMissing = []
         self._framed = False
         self._noticeKey = None
         self._frame = _FrameValue(usdviewApi.frame)
@@ -579,7 +584,16 @@ class GraphEditorPanel(QtWidgets.QWidget):
         self.weightedBox.setToolTip(WEIGHTED_TIP)
         self.weightedBox.toggled.connect(self._onWeighted)
         row.addWidget(self.weightedBox)
-        for box in (self.snapBox, self.weightedBox):
+
+        self.layerBox = QtWidgets.QCheckBox("Active Layer")
+        self.layerBox.setChecked(False)
+        self.layerBox.setToolTip(
+            "On a rig with animation layers, show and edit the active "
+            "layer's own curve for each avar instead of the blended "
+            "result. Choose the layer in the Animation Layers panel.")
+        self.layerBox.toggled.connect(self._onActiveLayer)
+        row.addWidget(self.layerBox)
+        for box in (self.snapBox, self.weightedBox, self.layerBox):
             # A QCheckBox's minimumSizeHint is narrower than its label,
             # so a full row shrinks it until the next widget overwrites
             # the text. Pinning the minimum to the text's own width plus
@@ -878,7 +892,11 @@ class GraphEditorPanel(QtWidgets.QWidget):
             primPaths = selection.getPrimPaths()
         except Exception:
             primPaths = []
-        return graphModel.DiscoverCurves(stage, propPaths, primPaths)
+        refs = graphModel.DiscoverCurves(stage, propPaths, primPaths)
+        self._layerMissing = []
+        if self.layerBox.isChecked():
+            refs, self._layerMissing = graphModel.LayerCurves(stage, refs)
+        return refs
 
     # -- curve list -----------------------------------------------------
 
@@ -893,9 +911,10 @@ class GraphEditorPanel(QtWidgets.QWidget):
             self.curveList.clear()
             for index, ref in enumerate(self._model.Curves()):
                 sampled = self.IsSampled(index)
+                primName, attrName = ref.Names()
                 item = QtWidgets.QTreeWidgetItem(
-                    [ref.primPath.name,
-                     ref.attrName + (" (samples)" if sampled else "")])
+                    [primName,
+                     attrName + (" (samples)" if sampled else "")])
                 if sampled:
                     item.setToolTip(
                         1, "Animated by time samples: each key is a sample, "
@@ -1366,6 +1385,10 @@ class GraphEditorPanel(QtWidgets.QWidget):
     def _onPropSelectionChanged(self):
         self.RefreshCurves()
 
+    def _onActiveLayer(self, checked):
+        del checked
+        self.RefreshCurves()
+
     def _onStageReplaced(self):
         self.AbortGesture()
         self._model.ClearCurves()
@@ -1417,6 +1440,13 @@ class GraphEditorPanel(QtWidgets.QWidget):
         del stage
         paths = set(notice.GetChangedInfoOnlyPaths())
         paths.update(notice.GetResyncedPaths())
+        if (self.layerBox.isChecked()
+                and self._model.ActiveGestureLabel() is None
+                and animLayerModel.IsStackChange(paths)):
+            # Another layer made active, or a layer's curve made or
+            # removed: the curve set itself changes.
+            self.RefreshCurves()
+            return
         if self._model.NoteExternalChange(paths):
             self.canvas.update()
             self._Sync()
@@ -1446,6 +1476,9 @@ class GraphEditorPanel(QtWidgets.QWidget):
         label = self._model.ActiveGestureLabel()
         if label is not None:
             text += "  [%s]" % label
+        if self._layerMissing:
+            text += "  (%d not on the active layer yet)" % len(
+                self._layerMissing)
         if self._notice:
             text += "  --  %s" % self._notice
         return text

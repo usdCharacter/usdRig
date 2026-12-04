@@ -30,6 +30,7 @@ from pxr import Plug, Sdf, Usd  # noqa: E402
 
 import animLayerMath as alm  # noqa: E402
 import animLayerModel as model  # noqa: E402
+import graphModel as gm  # noqa: E402
 import rigExecUndo  # noqa: E402
 
 RIG = Sdf.Path("/Asset/Rig")
@@ -473,6 +474,67 @@ def TestPreviewOverrides():
            "%s" % extra)
     _Check(model.PreviewOverrides({TY: 1.0}, stage) == {},
            "an unlayered avar adds nothing")
+
+
+def TestGraphShowsTheActiveLayer():
+    stage = _Stage()
+    stack = model.Create(stage, RIG)
+    base = stack.ActiveKey()
+    _Key(stage, TX, 5.0, 3)
+    fix = stack.AddLayer("Fix")
+    stack.SetActive(fix)
+    refs = gm.DiscoverCurves(stage, [TX, TY, WIRED], [])
+    _Check([r.attrPath for r in refs] == [TX, TY, WIRED],
+           "the editor's own curves: %s" % refs)
+
+    kept, missing = gm.LayerCurves(stage, refs)
+    _Check([r.attrPath for r in kept] == [WIRED],
+           "a layer that animates nothing has no curves; an avar no layer "
+           "can take keeps its own: %s" % kept)
+    _Check([r.attrPath for r in missing] == [TX, TY],
+           "both avars are missing from Fix")
+
+    _Key(stage, TX, 4.0, 5)
+    stack = model.Find(stage, RIG)
+    kept, missing = gm.LayerCurves(stage, refs)
+    fixValue = _Mover(stack, fix, TX).GetPath().AppendProperty(model.VALUE)
+    _Check([r.attrPath for r in kept] == [fixValue, WIRED],
+           "Fix's tx curve replaces the avar: %s" % kept)
+    _Check(kept[0].Names() == ("Ctrl", "avars:tx (Fix)"),
+           "listed by its avar and layer: %s" % (kept[0].Names(),))
+    _Check(kept[0].color == refs[0].color, "in the avar's colour")
+    _Check([r.attrPath for r in missing] == [TY], "ty is still missing")
+
+    stack.SetActive(base)
+    kept, _ = gm.LayerCurves(stage, refs)
+    _Check(kept[0].attrPath ==
+           _Mover(stack, base, TX).GetPath().AppendProperty(model.VALUE),
+           "the curve follows the active layer")
+
+    # Editing the layer's curve edits that layer alone, as one undo step.
+    stack.SetActive(fix)
+    before = _Shown(stack, TX, 8)
+    baseCurve = _Attr(stage, _Mover(stack, base, TX).GetPath()
+                      .AppendProperty(model.VALUE)).GetSpline()
+    spline = gm.SplineFor(_Attr(stage, fixValue))
+    gm.AuthorKnot(spline, 8, 10.0)
+    undo = rigExecUndo.UndoStack()
+    _Check(gm.ApplySpline(stage, fixValue, spline, undo, "Graph Edit"),
+           "the graph edit is written")
+    _Check(_Close(_Attr(stage, fixValue).Get(8), 10.0),
+           "Fix's own curve takes the key")
+    _Check(_Attr(stage, _Mover(stack, base, TX).GetPath().AppendProperty(
+        model.VALUE)).GetSpline() == baseCurve, "Base is untouched")
+    _Check(not _Close(_Shown(stack, TX, 8), before), "the blend moved")
+    undo.Undo()
+    _Check(_Close(_Shown(stack, TX, 8), before), "undo puts it back")
+
+    scope = RIG.AppendChild(model.SCOPE_NAME)
+    _Check(model.IsStackChange([scope]), "the active layer is a change")
+    _Check(model.IsStackChange([fixValue.GetPrimPath()]),
+           "a mover made or removed is a change")
+    _Check(not model.IsStackChange([fixValue]), "a key on a curve is not")
+    _Check(not model.IsStackChange([CTRL]), "a control is not")
 
 
 def TestTwoRigs():
