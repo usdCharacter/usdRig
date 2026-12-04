@@ -363,6 +363,12 @@ class Channel(object):
         pending = self.PendingValue()
         if pending is not None:
             return pending
+        # A channel animation layers revise shows what the rig computes,
+        # not the base the layers blend over.
+        import animLayerModel
+        layered = animLayerModel.LayeredValue(self.attr, time)
+        if layered is not None:
+            return layered
         return self.attr.Get(time)
 
     def Animated(self):
@@ -740,10 +746,10 @@ def PlanWrite(channel, value, time, mode):
 def _AnimatedPlan(attr, value, time):
     """(writes, warning) keying `value` at `time`.
 
-    With an animation layer stack on the stage the key goes to a layer
-    and the stack's mix, not to the edit target (animLayerModel), and the
-    warning says why when the stack refuses it (a locked layer, a
-    full-influence replace layer above)."""
+    With an animation layer stack on the rig the key goes to a layer's
+    mover, solved so the blended value is `value` (animLayerModel), and
+    the warning says why when the stack refuses it (a locked or muted
+    layer, a full-influence replace layer above)."""
     import animLayerModel
     routed = animLayerModel.RoutedWrites(attr, value, time)
     if routed is not None:

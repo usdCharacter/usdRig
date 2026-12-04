@@ -1,19 +1,23 @@
 #!/usr/bin/env python
 """
-Headless test for plugin/rigExecUsdview/animLayerModel.py: the animation
-layer stack on a USD stage -- the mix layer in the session layer, keys
-routed to a layer and solved so the mix shows the keyed value, blend
-modes and influence, mute, solo and lock, a full-influence replace layer
-blocking keys below it, merge down, adoption of the shot's own keys,
-undo, and export.
+Headless test for plugin/rigExecUsdview/animLayerModel.py: a rig's
+animation layer stack as RigExecAnimLayer prims and float math movers --
+creating it, keys routed to a layer and solved so the blend shows the
+keyed value, replace and combine (add and multiply), influence set and
+keyed, mute, solo and lock, a full-influence replace layer blocking keys
+below it, a replace layer taking in the animation below it, merge down,
+undo of keys and of structure, export, and what the usdview readers are
+handed.
 
-Everything here runs on an in-memory stage -- no Qt, no usdview.
+The blend computed here is the evaluator's (test_anim_layer_engine.py
+checks the two against each other). Everything here runs on an in-memory
+stage -- no Qt, no usdview, no evaluator.
 
-Usage: test_anim_layer_model.py
+Usage: test_anim_layer_model.py [schema resources dir]
 """
-import math
 import os
 import shutil
+import sys
 import tempfile
 
 # Sibling module: this script's own directory is sys.path[0]. It must run
@@ -22,18 +26,21 @@ import rigexec_test_env
 
 rigexec_test_env.SetupPluginTest()
 
-from pxr import Gf, Sdf, Usd  # noqa: E402
+from pxr import Plug, Sdf, Usd  # noqa: E402
 
 import animLayerMath as alm  # noqa: E402
 import animLayerModel as model  # noqa: E402
 import rigExecUndo  # noqa: E402
 
-CTRL = Sdf.Path("/Rig/Ctrl")
+RIG = Sdf.Path("/Asset/Rig")
+CTRL = Sdf.Path("/Asset/Rig/Controls/Ctrl")
 TX = CTRL.AppendProperty("avars:tx")
 TY = CTRL.AppendProperty("avars:ty")
 TZ = CTRL.AppendProperty("avars:tz")
-SCALE = CTRL.AppendProperty("xformOp:scale")
-ROT = CTRL.AppendProperty("avars:orient")
+SX = CTRL.AppendProperty("avars:sx")
+ORDER = CTRL.AppendProperty("avars:rotationOrder")
+WIRED = CTRL.AppendProperty("avars:wired")
+OTHER = Sdf.Path("/Asset/Other")
 
 
 def _Check(condition, message):
@@ -42,16 +49,19 @@ def _Check(condition, message):
 
 
 def _Close(a, b, tol=1e-5):
-    if a is None or b is None:
-        return False
+    return a is not None and b is not None and abs(a - b) <= tol
+
+
+def _Raises(kind, fn, message):
     try:
-        return all(abs(x - y) <= tol for x, y in zip(a, b))
-    except TypeError:
-        return abs(a - b) <= tol
+        fn()
+    except kind:
+        return
+    raise AssertionError(message)
 
 
 def _Stage():
-    """A rig control with a few channels, a frame range, and usdview's
+    """A rig with one control, a second rig, a frame range, and usdview's
     session layer as the edit target. avars:tz is keyed in the file."""
     fileLayer = Sdf.Layer.CreateAnonymous("rig.usda")
     fileLayer.ImportFromString('''#usda 1.0
@@ -59,19 +69,30 @@ def _Stage():
     startTimeCode = 1
     endTimeCode = 10
 )
-def Xform "Rig"
+def Xform "Asset"
 {
-    def Xform "Ctrl"
+    def RigExecRoot "Rig"
     {
-        custom double avars:tx = 0
-        custom double avars:ty = 0
-        custom double avars:tz = 0
-        double avars:tz.timeSamples = {
-            1: 0,
-            10: 9,
+        def Scope "Controls"
+        {
+            def RigExecControl "Ctrl"
+            {
+                double avars:tx = 0
+                double avars:ty = 0
+                double avars:tz = 0
+                double avars:tz.timeSamples = {
+                    1: 0,
+                    10: 9,
+                }
+                double avars:sx = 1
+                double avars:rotationOrder = 0
+                double avars:wired = 0
+                double avars:wired.connect = </Asset/Rig/Controls/Ctrl.avars:tx>
+            }
         }
-        double3 xformOp:scale = (1, 1, 1)
-        custom quatf avars:orient = (1, 0, 0, 0)
+    }
+    def RigExecRoot "Other"
+    {
     }
 }
 ''')
@@ -80,227 +101,272 @@ def Xform "Rig"
     return stage
 
 
+def _Attr(stage, path):
+    return stage.GetAttributeAtPath(path)
+
+
 def _Key(stage, path, value, time):
     """Key through the route the avar editor and the gizmo take; returns
     the warning, or None."""
-    attr = stage.GetAttributeAtPath(path)
-    routed = model.RoutedWrites(attr, value, Usd.TimeCode(time))
+    routed = model.RoutedWrites(_Attr(stage, path), value, Usd.TimeCode(time))
     _Check(routed is not None, "a stack routes the key on %s" % path)
     writes, warning = routed
+    # The gizmo and the avar editor run the writes inside one change
+    # block, so nothing they do may recompose the stage.
     with Sdf.ChangeBlock():
         for write in writes:
             write()
     return warning()
 
 
-def _Get(stage, path, time):
-    return stage.GetAttributeAtPath(path).Get(time)
+def _Shown(stack, path, time):
+    return stack.Evaluate(path, Usd.TimeCode(time))
 
 
-def _Axis(degrees):
-    half = math.radians(degrees) / 2.0
-    return Gf.Quatf(math.cos(half), Gf.Vec3f(0, 0, math.sin(half)))
+def _Mover(stack, key, path):
+    return stack.Layer(key).Movers().get(path)
 
 
 def TestChannelKind():
     names = Sdf.ValueTypeNames
     _Check(model.ChannelKind("avars:tx", names.Double) == alm.KIND_ADD,
-           "a float avar adds")
+           "a translate avar adds")
+    _Check(model.ChannelKind("avars:rz", names.Float) == alm.KIND_ADD,
+           "an Euler avar adds")
     _Check(model.ChannelKind("avars:sx", names.Double) == alm.KIND_MULTIPLY,
            "a scale avar multiplies")
-    _Check(model.ChannelKind("xformOp:scale", names.Double3) ==
-           alm.KIND_MULTIPLY, "a scale op multiplies")
-    _Check(model.ChannelKind("xformOp:scale:pivot", names.Float3) ==
-           alm.KIND_MULTIPLY, "a suffixed scale op multiplies")
-    _Check(model.ChannelKind("xformOp:orient", names.Quatf) ==
-           alm.KIND_QUAT, "a quaternion composes")
-    _Check(model.ChannelKind("visibility", names.Token) == alm.KIND_STEP,
-           "a token steps")
     _Check(model.ChannelKind("avars:rotationOrder", names.Double) ==
            alm.KIND_STEP, "the rotation order steps")
-    _Check(model.ChannelKind("points", names.Point3fArray) == alm.KIND_STEP,
-           "an array steps")
+    _Check(model.ChannelKind("avars:pick", names.Token) == alm.KIND_STEP,
+           "a token steps")
+    _Check(model.ChannelKind("avars:list", names.DoubleArray) ==
+           alm.KIND_STEP, "an array steps")
+    _Check(model.Operation(alm.BLEND_REPLACE, alm.KIND_ADD) == "blend",
+           "replace blends")
+    _Check(model.Operation(alm.BLEND_COMBINE, alm.KIND_ADD) == "add",
+           "combine adds")
+    _Check(model.Operation(alm.BLEND_COMBINE, alm.KIND_MULTIPLY) ==
+           "multiply", "combine multiplies a scale")
+
+
+def TestLayerable():
+    stage = _Stage()
+    _Check(model.Layerable(_Attr(stage, TX)), "a control avar is layerable")
+    _Check(not model.Layerable(_Attr(stage, ORDER)),
+           "the rotation order is not")
+    _Check(not model.Layerable(_Attr(stage, WIRED)),
+           "a connected avar is not: its movers would fight the wire")
+    xform = stage.DefinePrim("/Asset/Loose", "Xform")
+    loose = xform.CreateAttribute("avars:tx", Sdf.ValueTypeNames.Double)
+    _Check(not model.Layerable(loose), "an avar off a control is not")
 
 
 def TestNoStackNoRouting():
     stage = _Stage()
-    attr = stage.GetAttributeAtPath(TX)
-    _Check(model.Find(stage) is None, "a fresh stage has no stack")
-    _Check(model.RoutedWrites(attr, 1.0, Usd.TimeCode(1)) is None,
-           "without a stack keys are authored as before")
+    _Check(model.RoutedWrites(_Attr(stage, TX), 1.0, Usd.TimeCode(1))
+           is None, "no stack, no routing")
+    _Check(model.Find(stage) is None, "no stack found")
+    _Check(model.LayeredValue(_Attr(stage, TX), Usd.TimeCode(1)) is None,
+           "no stack, nothing layered")
 
 
 def TestCreate():
     stage = _Stage()
-    stack = model.Create(stage)
-    session = stage.GetSessionLayer()
-    _Check(session.subLayerPaths[0] == stack.mix.identifier,
-           "the mix is the session layer's strongest sublayer")
-    _Check(model.Find(stage) is stack, "Find returns the live stack")
-    _Check(model.Create(stage) is stack, "Create twice is one stack")
+    stack = model.Create(stage, RIG)
+    scope = stage.GetPrimAtPath(RIG.AppendChild(model.SCOPE_NAME))
+    _Check(scope and scope.GetTypeName() == "Scope", "the scope is made")
     layers = stack.Layers()
-    _Check([l.name for l in layers] == [model.BASE_NAME],
-           "a new stack has one Base layer")
-    _Check(stack.ActiveKey() == layers[0].key, "Base is active")
-    _Check(layers[0].blend == alm.BLEND_REPLACE and
-           layers[0].influence == 1.0, "Base replaces at full influence")
-    attr = stage.GetAttributeAtPath(TX)
-    _Check(model.RoutedWrites(attr, 1.0, Usd.TimeCode.Default()) is None,
-           "a default write is not routed")
+    _Check([l.key for l in layers] == [model.BASE_NAME], "one Base layer")
+    base = layers[0]
+    _Check(base.prim.GetTypeName() == model.LAYER_TYPE,
+           "a RigExecAnimLayer")
+    _Check(base.blend == alm.BLEND_REPLACE, "Base replaces")
+    _Check(_Close(base.influence, 1.0), "at full influence")
+    _Check(stack.ActiveKey() == model.BASE_NAME, "Base is active")
+    _Check(model.Find(stage, TX).rigPath == RIG,
+           "found from an avar of the rig")
+    _Check(model.Find(stage, OTHER) is None, "the other rig has no stack")
+    _Check(model.Create(stage, RIG).rigPath == RIG, "Create is idempotent")
+    _Check(stage.GetSessionLayer().GetPrimAtPath(scope.GetPath()),
+           "authored in the edit target")
+    _Raises(ValueError, lambda: model.Create(stage, CTRL),
+            "only a rig root takes a stack")
 
 
-def TestKeyAndBlend():
+def TestKeyReplace():
     stage = _Stage()
-    stack = model.Create(stage)
-    base = stack.ActiveKey()
-    _Check(_Key(stage, TX, 3.0, 5) is None, "keying Base works")
-    _Check(_Close(_Get(stage, TX, 5), 3.0), "the stage shows the key")
-    _Check(model.Animates(stack.Layer(base).layer, TX),
-           "the key is on Base")
-    _Check(stack.mix.ListTimeSamplesForPath(TX),
-           "the mix carries samples")
-    _Check(not stage.GetSessionLayer().GetAttributeAtPath(TX),
-           "nothing was written to the edit target")
-
-    over = stack.AddLayer("Polish", above=base)
-    _Check(stack.ActiveKey() == over, "a new layer is active")
-    _Check(stack.Layer(over).blend == alm.BLEND_COMBINE,
-           "a layer above Base combines")
-    _Check(_Key(stage, TX, 5.0, 5) is None, "keying Polish works")
-    _Check(_Close(_Get(stage, TX, 5), 5.0), "the mix shows what was keyed")
-    _Check(_Close(model.LayerValue(stack.Layer(over).layer, TX, 5,
-                                   alm.KIND_ADD), 2.0),
-           "Polish holds the offset, not the value")
-
-    stack.SetLayerSettings(over, influence=0.5)
-    _Check(_Close(_Get(stage, TX, 5), 4.0), "half influence, half offset")
-    stack.SetLayerSettings(over, influence=1.0)
-
-    stack.SetLayerSettings(over, mute=True)
-    _Check(_Close(_Get(stage, TX, 5), 3.0), "a muted layer drops out")
-    stack.SetLayerSettings(over, mute=False)
-    stack.SetLayerSettings(base, solo=True)
-    _Check(_Close(_Get(stage, TX, 5), 3.0), "a solo silences the rest")
-    stack.SetLayerSettings(base, solo=False)
-    _Check(_Close(_Get(stage, TX, 5), 5.0), "unsolo brings it back")
-    _Check(_Close(stack.Evaluate(TX, 5), 5.0), "Evaluate agrees")
+    stack = model.Create(stage, RIG)
+    _Check(_Key(stage, TX, 5.0, 3) is None, "keyed")
+    mover = _Mover(stack, model.BASE_NAME, TX)
+    _Check(mover is not None, "Base has a tx mover")
+    _Check(mover.GetTypeName() == model.MOVER_TYPE, "a float math mover")
+    _Check(model.MOVER_API in mover.GetAppliedSchemas(), "with MoverAPI")
+    _Check(mover.GetAttribute(model.OPERATION).Get() == "blend",
+           "replace blends")
+    _Check(mover.GetAttribute(model.WEIGHT).GetConnections() ==
+           [stack.Layer(model.BASE_NAME).path.AppendProperty(
+               model.INFLUENCE)], "its envelope is the layer's influence")
+    _Check(mover.GetRelationship(model.MOVES).GetTargets() == [TX],
+           "it moves tx")
+    _Check(mover.GetName() == "Controls_Ctrl__tx", "named for the channel")
+    _Check(_Close(_Shown(stack, TX, 3), 5.0), "the blend shows the key")
+    _Check(_Close(_Attr(stage, TX).Get(Usd.TimeCode(3)), 0.0),
+           "the avar's own value is untouched: it is the base")
+    _Check(_Close(model.LayeredValue(_Attr(stage, TX), Usd.TimeCode(3)),
+                  5.0), "the readers are handed the blend")
+    _Check(model.LayeredValue(_Attr(stage, TY), Usd.TimeCode(3)) is None,
+           "an avar no layer animates reads as itself")
+    _Check(model.RoutedWrites(_Attr(stage, TX), 1.0, Usd.TimeCode.Default())
+           is None, "a default is not routed")
+    _Check(model.RoutedWrites(_Attr(stage, ORDER), 1.0, Usd.TimeCode(1))
+           is None, "a step avar is not routed")
 
 
-def TestMuteRemovesChannel():
+def TestReplaceTakesInTheAnimationBelow():
     stage = _Stage()
-    stack = model.Create(stage)
-    over = stack.AddLayer("Only here")
-    _Check(_Key(stage, TY, 4.0, 3) is None, "key a channel on one layer")
-    _Check(_Close(_Get(stage, TY, 3), 4.0), "it shows")
-    stack.SetLayerSettings(over, mute=True)
-    _Check(not stack.mix.GetAttributeAtPath(TY),
-           "muting the only layer animating it takes it out of the mix")
-    _Check(_Close(_Get(stage, TY, 3), 0.0), "the shot's value shows again")
-    stack.SetLayerSettings(over, mute=False, influence=0.0)
-    _Check(stack.mix.GetAttributeAtPath(TY),
-           "influence 0 still animates the channel, to the rest value")
-    _Check(_Close(_Get(stage, TY, 3), 0.0), "and the rest value shows")
+    stack = model.Create(stage, RIG)
+    _Key(stage, TZ, 20.0, 5)
+    valueAttr = _Mover(stack, model.BASE_NAME, TZ).GetAttribute(model.VALUE)
+    times = model._Times(valueAttr)
+    _Check(times == [1.0, 5.0, 10.0],
+           "the shot's keys are taken in around the new one: %s" % times)
+    _Check(_Close(_Shown(stack, TZ, 1), 0.0), "frame 1 unchanged")
+    _Check(_Close(_Shown(stack, TZ, 10), 9.0), "frame 10 unchanged")
+    _Check(_Close(_Shown(stack, TZ, 5), 20.0), "frame 5 keyed")
 
 
-def TestScaleAndRotation():
+def TestCombine():
     stage = _Stage()
-    stack = model.Create(stage)
-    _Check(_Key(stage, SCALE, Gf.Vec3d(2, 2, 2), 1) is None, "scale on Base")
-    stack.AddLayer("Bigger")
-    _Check(_Key(stage, SCALE, Gf.Vec3d(6, 6, 6), 1) is None,
-           "scale on a combine layer")
-    _Check(_Close(_Get(stage, SCALE, 1), (6, 6, 6)), "scales multiply")
-    layer = stack.Layer(stack.ActiveKey()).layer
-    _Check(_Close(model.LayerValue(layer, SCALE, 1, alm.KIND_MULTIPLY),
-                  (3, 3, 3)), "the layer holds the factor")
+    stack = model.Create(stage, RIG)
+    _Key(stage, TX, 5.0, 3)
+    fix = stack.AddLayer("Fix")
+    _Check(stack.ActiveKey() == fix, "a new layer is active")
+    _Check(stack.Layer(fix).blend == alm.BLEND_COMBINE, "and combines")
+    _Check([l.key for l in stack.Layers()] == [model.BASE_NAME, fix],
+           "on top")
+    _Check(stage.GetPrimAtPath(stack.scopePath).GetChildrenNames()[0] ==
+           fix, "the top layer is the scope's first child")
+    _Key(stage, TX, 7.0, 3)
+    mover = _Mover(stack, fix, TX)
+    _Check(mover.GetAttribute(model.OPERATION).Get() == "add",
+           "combine adds")
+    _Check(_Close(mover.GetAttribute(model.VALUE).Get(Usd.TimeCode(3)),
+                  2.0), "the layer holds the difference")
+    _Check(_Close(_Shown(stack, TX, 3), 7.0), "the blend shows the key")
+    _Key(stage, SX, 3.0, 3)
+    mover = _Mover(stack, fix, SX)
+    _Check(mover.GetAttribute(model.OPERATION).Get() == "multiply",
+           "combine multiplies a scale")
+    _Check(_Close(_Shown(stack, SX, 3), 3.0), "scale keyed")
+    stack.SetLayerSettings(fix, blend=alm.BLEND_REPLACE)
+    _Check(_Mover(stack, fix, TX).GetAttribute(model.OPERATION).Get() ==
+           "blend", "a blend change re-authors the movers")
 
-    _Check(_Key(stage, ROT, _Axis(30), 1) is None, "rotation on the layer")
-    stack.SetActive(stack.Layers()[0].key)
-    _Check(_Key(stage, ROT, _Axis(90), 1) is None, "rotation on Base")
-    q = _Get(stage, ROT, 1)
-    _Check(alm.QuatClose(model.ToMath(q), model.ToMath(_Axis(90)), 1e-4),
-           "rotations compose to what was keyed, got %s" % q)
 
-
-def TestBlockedAndLocked():
+def TestInfluence():
     stage = _Stage()
-    stack = model.Create(stage)
-    base = stack.ActiveKey()
-    _Key(stage, TX, 1.0, 5)
-    top = stack.AddLayer("Override",
-                         settings=dict(blend=alm.BLEND_REPLACE))
-    _Check(_Key(stage, TX, 10.0, 5) is None, "keying the replace layer")
-    _Check(_Close(_Get(stage, TX, 5), 10.0), "a full replace wins")
-    stack.SetActive(base)
-    warning = _Key(stage, TX, 7.0, 5)
-    _Check(warning and "full-influence replace" in warning,
-           "a key under a full replace is refused, got %r" % warning)
-    _Check(_Close(_Get(stage, TX, 5), 10.0), "and nothing changed")
-    _Check(_Close(model.LayerValue(stack.Layer(base).layer, TX, 5,
-                                   alm.KIND_ADD), 1.0), "Base is untouched")
+    stack = model.Create(stage, RIG)
+    _Key(stage, TX, 5.0, 3)
+    fix = stack.AddLayer("Fix")
+    _Key(stage, TX, 7.0, 3)
+    stack.SetInfluence(fix, 0.5)
+    _Check(_Close(_Shown(stack, TX, 3), 6.0), "half the difference")
+    stack.SetInfluence(fix, 0.0, Usd.TimeCode(1))
+    stack.SetInfluence(fix, 1.0, Usd.TimeCode(10))
+    layer = stack.Layer(fix)
+    _Check(layer.InfluenceAnimated(), "the influence is keyed")
+    _Check(_Close(layer.Influence(1), 0.0) and
+           _Close(layer.Influence(10), 1.0), "at its keys")
+    _Raises(ValueError, lambda: stack.SetInfluence(fix, 0.3),
+            "a keyed influence takes no default")
+    warning = _Key(stage, TX, 9.0, 1)
+    _Check(warning and "influence" in warning,
+           "no key where the layer has no influence: %r" % warning)
+    _Key(stage, TX, 9.0, 10)
+    _Check(_Close(_Shown(stack, TX, 10), 9.0),
+           "a key at full influence shows")
+    stack.ClearInfluenceKeys(fix, 10)
+    layer = stack.Layer(fix)
+    _Check(not layer.InfluenceAnimated(), "keys cleared")
+    _Check(_Close(layer.influence, 1.0), "keeping the value at frame 10")
 
-    stack.SetActive(top)
-    stack.SetLayerSettings(top, lock=True)
-    warning = _Key(stage, TX, 3.0, 5)
-    _Check(warning, "a locked active layer refuses the key")
 
-    stack.SetLayerSettings(top, lock=False)
+def TestMuteSoloLock():
+    stage = _Stage()
+    stack = model.Create(stage, RIG)
+    _Key(stage, TX, 5.0, 3)
+    fix = stack.AddLayer("Fix")
+    _Key(stage, TX, 7.0, 3)
+    stack.SetLayerSettings(fix, mute=True)
+    enabled = _Mover(stack, fix, TX).GetAttribute(model.ENABLED)
+    _Check(enabled.Get() is False, "a muted layer's movers are disabled")
+    _Check(_Close(_Shown(stack, TX, 3), 5.0), "and drop out of the blend")
+    warning = _Key(stage, TX, 1.0, 3)
+    _Check(warning and "muted" in warning, "no key on a muted layer")
+    stack.SetLayerSettings(fix, mute=False, solo=True)
+    _Check(not _Mover(stack, model.BASE_NAME, TX)
+           .GetAttribute(model.ENABLED).Get(), "a solo silences the rest")
+    _Check(_Close(_Shown(stack, TX, 3), 2.0),
+           "Fix's difference over the shot's own value")
+    stack.SetLayerSettings(fix, solo=False, lock=True)
+    warning = _Key(stage, TX, 1.0, 3)
+    _Check(warning and "locked" in warning, "no key on a locked layer")
+    _Check(_Close(_Shown(stack, TX, 3), 7.0), "nothing changed")
+
+
+def TestBlockedBelowAFullReplace():
+    stage = _Stage()
+    stack = model.Create(stage, RIG)
+    top = stack.AddLayer("Top", settings=dict(blend=alm.BLEND_REPLACE))
+    _Key(stage, TX, 4.0, 3)
+    stack.SetActive(model.BASE_NAME)
+    warning = _Key(stage, TX, 1.0, 3)
+    _Check(warning is not None, "a full replace above blocks the key")
+    _Check(_Mover(stack, model.BASE_NAME, TX) is None,
+           "and no mover is left behind")
     stack.SetKeyAnimatingLayer(True)
-    stack.SetActive(base)
-    _Key(stage, TY, 2.0, 5)
-    _Check(model.Animates(stack.Layer(base).layer, TY),
-           "nothing animates it: the active layer takes the key")
-
-
-def TestAdoptAndSessionOpinion():
-    stage = _Stage()
-    # A key the artist made in the session before turning layers on.
-    session = stage.GetSessionLayer()
-    stage.GetAttributeAtPath(TX).Set(8.0, Usd.TimeCode(2))
-    stack = model.Create(stage)
-    base = stack.ActiveKey()
-    _Check(_Key(stage, TZ, 100.0, 5) is None, "key the file-animated tz")
-    _Check(_Close(_Get(stage, TZ, 5), 100.0), "the key shows")
-    _Check(_Close(_Get(stage, TZ, 10), 9.0),
-           "the file's own keys were adopted, not flattened")
-
-    _Check(_Key(stage, TX, 1.0, 5) is None, "key tx, which the session keys")
-    spec = session.GetAttributeAtPath(TX)
-    _Check(spec is None or not session.ListTimeSamplesForPath(TX),
-           "the session sample that would hide the mix is gone")
-    _Check(_Close(_Get(stage, TX, 5), 1.0), "the mix shows")
-    _Check(_Close(model.LayerValue(stack.Layer(base).layer, TX, 2,
-                                   alm.KIND_ADD), 8.0),
-           "the session's key was adopted into Base")
+    _Check(_Key(stage, TX, 6.0, 3) is None,
+           "keying the animating layer goes to Top")
+    _Check(_Close(_Shown(stack, TX, 3), 6.0), "keyed on %s" % top)
 
 
 def TestUndoOfRoutedKey():
     stage = _Stage()
-    model.Create(stage)
-    _Key(stage, TX, 2.0, 5)
+    stack = model.Create(stage, RIG)
     recorder = rigExecUndo.EditRecorder(stage, [TX])
     recorder.Begin()
     _Key(stage, TX, 6.0, 5)
     edit = recorder.Commit("Key tx")
     _Check(edit is not None, "the routed key is one undoable edit")
-    _Check(_Close(_Get(stage, TX, 5), 6.0), "keyed")
+    _Check(_Close(_Shown(stack, TX, 5), 6.0), "keyed")
     edit.Undo()
-    _Check(_Close(_Get(stage, TX, 5), 2.0), "undo puts the mix back")
+    _Check(_Mover(stack, model.BASE_NAME, TX) is None,
+           "undo removes the mover the key made")
+    _Check(model.LayeredValue(_Attr(stage, TX), Usd.TimeCode(5)) is None,
+           "and the readers see the avar again")
     edit.Redo()
-    _Check(_Close(_Get(stage, TX, 5), 6.0), "redo keys it again")
+    _Check(_Close(_Shown(stack, TX, 5), 6.0), "redo keys it again")
+    recorder = rigExecUndo.EditRecorder(stage, [TX])
+    recorder.Begin()
+    _Key(stage, TX, 2.0, 5)
+    edit = recorder.Commit("Key tx")
+    edit.Undo()
+    _Check(_Close(_Shown(stack, TX, 5), 6.0), "undo restores the old key")
 
 
 def TestStructureAndUndo():
     stage = _Stage()
-    stack = model.Create(stage)
     undo = rigExecUndo.UndoStack()
+    with model.Recording(None, undo, "Create", stage=stage, rigPath=RIG):
+        stack = model.Create(stage, RIG)
     base = stack.ActiveKey()
     _Key(stage, TX, 3.0, 5)
     with model.Recording(stack, undo, "Duplicate"):
         copy = stack.DuplicateLayer(base)
     _Check(len(stack.Layers()) == 2, "duplicated")
     _Check(stack.Layer(copy).name == "Base copy", "named as a copy")
-    _Check(_Close(_Get(stage, TX, 5), 3.0),
+    _Check(_Mover(stack, copy, TX) is not None, "with its movers")
+    _Check(_Close(_Shown(stack, TX, 5), 3.0),
            "a full replace copy of Base shows the same value")
     with model.Recording(stack, undo, "Move"):
         stack.MoveLayer(copy, -1)
@@ -310,72 +376,121 @@ def TestStructureAndUndo():
     undo.Undo()
     _Check([l.key for l in stack.Layers()] == [base],
            "undo the duplicate")
+    undo.Undo()
+    _Check(model.Find(stage, RIG) is None, "undo the stack")
+    undo.Redo()
+    _Check(model.Find(stage, RIG) is not None, "redo the stack")
+    stack = model.Find(stage, RIG)
+    _Raises(ValueError, lambda: stack.RemoveLayer(base),
+            "the last layer cannot be removed")
+    _Raises(ValueError, lambda: stack.SetLayerSettings(base, blend="over"),
+            "an unknown blend mode is refused")
+    _Raises(ValueError, lambda: stack.SetLayerSettings(base, color="red"),
+            "a colour is #rrggbb")
     try:
-        stack.RemoveLayer(base)
-    except ValueError:
+        with model.Recording(stack, undo, "Fails"):
+            stack.AddLayer("Doomed")
+            raise RuntimeError("boom")
+    except RuntimeError:
         pass
-    else:
-        raise AssertionError("the last layer cannot be removed")
-    try:
-        stack.SetLayerSettings(base, blend="overlay")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("an unknown blend mode is refused")
+    _Check([l.key for l in stack.Layers()] == [base],
+           "a failed edit is put back")
+
+
+def TestRemove():
+    stage = _Stage()
+    stack = model.Create(stage, RIG)
+    fix = stack.AddLayer("Fix")
+    _Key(stage, TX, 2.0, 3)
+    stack.RemoveLayer(fix)
+    _Check([l.key for l in stack.Layers()] == [model.BASE_NAME], "removed")
+    _Check(stack.ActiveKey() == model.BASE_NAME, "the next layer is active")
+    _Check(model.LayeredValue(_Attr(stage, TX), Usd.TimeCode(3)) is None,
+           "its channels read as themselves again")
 
 
 def TestMergeDown():
     stage = _Stage()
-    stack = model.Create(stage)
+    stack = model.Create(stage, RIG)
     base = stack.ActiveKey()
     _Key(stage, TX, 1.0, 1)
     _Key(stage, TX, 4.0, 10)
     over = stack.AddLayer("Offset", settings=dict(influence=0.5))
     _Key(stage, TX, 3.0, 5)
-    before = [_Get(stage, TX, t) for t in range(1, 11)]
+    _Key(stage, SX, 2.0, 5)
+    before = [_Shown(stack, TX, t) for t in range(1, 11)]
+    beforeScale = [_Shown(stack, SX, t) for t in range(1, 11)]
     merged = stack.MergeDown(over)
     _Check(merged == base, "merged into Base")
     _Check([l.key for l in stack.Layers()] == [base], "Offset is gone")
-    after = [_Get(stage, TX, t) for t in range(1, 11)]
+    layer = stack.Layer(base)
+    _Check(layer.blend == alm.BLEND_REPLACE and _Close(layer.influence, 1.0),
+           "Base is a full replace layer")
+    after = [_Shown(stack, TX, t) for t in range(1, 11)]
+    afterScale = [_Shown(stack, SX, t) for t in range(1, 11)]
     _Check(all(_Close(a, b) for a, b in zip(before, after)),
            "merging changes no frame: %s vs %s" % (before, after))
-    try:
-        stack.MergeDown(base)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("the bottom layer has nothing to merge into")
+    _Check(all(_Close(a, b) for a, b in zip(beforeScale, afterScale)),
+           "nor the scale: %s vs %s" % (beforeScale, afterScale))
+    _Raises(ValueError, lambda: stack.MergeDown(base),
+            "the bottom layer has nothing to merge into")
 
 
 def TestExport():
     stage = _Stage()
-    stack = model.Create(stage)
+    stack = model.Create(stage, RIG)
     _Key(stage, TX, 3.0, 5)
     stack.AddLayer("Polish")
     _Key(stage, TX, 5.0, 5)
     directory = tempfile.mkdtemp()
     try:
-        mixPath = stack.Export(directory, "shot")
-        _Check(os.path.exists(mixPath), "the mix file is written")
+        path = stack.Export(os.path.join(directory, "layers.usda"))
+        _Check(os.path.exists(path), "the file is written")
         other = Usd.Stage.CreateInMemory()
-        other.GetRootLayer().subLayerPaths.append(mixPath)
+        other.GetRootLayer().subLayerPaths.append(path)
         other.GetRootLayer().subLayerPaths.append(
             stage.GetRootLayer().identifier)
-        found = model.Find(other)
-        _Check(found is not None, "a sublayered mix file is a stack")
-        layers = found.Layers()
-        _Check([l.name for l in layers] == [model.BASE_NAME, "Polish"],
-               "with its layers")
-        _Check(not any(l.missing for l in layers), "and their files")
-        _Check(_Close(found.Evaluate(TX, 5), 5.0), "and the same mix")
+        found = model.Find(other, RIG)
+        _Check(found is not None, "a sublayered export is a stack")
+        _Check([l.name for l in found.Layers()] ==
+               [model.BASE_NAME, "Polish"], "with its layers")
+        _Check(_Close(found.Evaluate(TX, Usd.TimeCode(5)), 5.0),
+               "and the same blend")
     finally:
         shutil.rmtree(directory)
 
 
+def TestPreviewOverrides():
+    stage = _Stage()
+    stack = model.Create(stage, RIG)
+    _Key(stage, TX, 3.0, 5)
+    fix = stack.AddLayer("Fix")
+    _Key(stage, TX, 4.0, 5)
+    extra = model.PreviewOverrides({TX: 9.0, TY: 1.0}, stage)
+    want = {_Mover(stack, key, TX).GetPath().AppendProperty(model.WEIGHT): 0.0
+            for key in (model.BASE_NAME, fix)}
+    _Check(extra == want, "a drag holds the dragged avar's movers at zero: "
+           "%s" % extra)
+    _Check(model.PreviewOverrides({TY: 1.0}, stage) == {},
+           "an unlayered avar adds nothing")
+
+
+def TestTwoRigs():
+    stage = _Stage()
+    model.Create(stage, RIG)
+    otherStack = model.Create(stage, OTHER)
+    _Check(model.Find(stage, OTHER).rigPath == OTHER, "each rig its own")
+    _Check([l.key for l in otherStack.Layers()] == [model.BASE_NAME],
+           "with its own Base")
+
+
 def main():
+    if len(sys.argv) > 1:
+        Plug.Registry().RegisterPlugins(sys.argv[1])
     for name, test in sorted(globals().items()):
         if name.startswith("Test") and callable(test):
             test()
+            print("  ok: %s" % name)
     print("test_anim_layer_model: ok")
 
 

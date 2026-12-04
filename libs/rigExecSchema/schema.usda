@@ -4574,3 +4574,65 @@ class "RigExecJointGroupAPI" (
         steps at its keys."""
     )
 }
+
+################################################################
+# Animation layers
+################################################################
+
+class RigExecAnimLayer "RigExecAnimLayer" (
+    inherits = </Typed>
+    customData = {
+        string className = "AnimLayer"
+    }
+    doc = """One animation layer: a group of float math movers that key a
+    rig's control avars, and the settings an animation tool shows for it.
+
+    A layer is a grouping prim and computes nothing itself. Its children
+    are RigExecFloatMathMover prims, one per avar the layer animates, each
+    naming that avar on rigExec:moves and holding the layer's curve for it
+    on inputs:value. They blend through the mover stack like any other
+    math movers on a property: the base is the avar's authored value, and
+    the bottom sibling revises it first. Layers are siblings under one
+    parent prim beneath the rig root, so the layer listed last is the
+    bottom of the stack and the first listed is its top.
+
+    A child's operation follows the layer's blend: blend for replace, and
+    for combine add, or multiply on a scale avar (avars:sx, avars:sy,
+    avars:sz). Each child's inputs:defaultWeight connects to the layer's
+    rigExec:influence, so an influence keyed over time weights the layer
+    frame by frame inside the evaluator. A child's inputs:enabled is off
+    while the layer is muted, or silenced by another layer's solo.
+
+    Everything else on the layer (lock, color, and the prim's displayName)
+    is for the tools that key it. A rig that never authors a layer is
+    unchanged."""
+)
+{
+    uniform token rigExec:blend = "combine" (
+        allowedTokens = ["replace", "combine"]
+        doc = """How the layer's values meet what is below. replace mixes
+        from the incoming value to the layer's by the influence. combine
+        adds the influence times the layer's value, or on a scale avar
+        multiplies by 1 + influence * (value - 1)."""
+    )
+    uniform color3f rigExec:color = (0.5, 0.5, 0.5) (
+        doc = "The layer's color in the tools that list it."
+    )
+    float rigExec:influence = 1 (
+        doc = """How much of the layer reaches the result, in [0, 1].
+        Animatable. Every child mover's inputs:defaultWeight connects here,
+        so a value outside [0, 1] passes the layer through with a
+        diagnostic, as any mover envelope does."""
+    )
+    uniform bool rigExec:lock = false (
+        doc = "A locked layer takes no new keys from the tools."
+    )
+    uniform bool rigExec:mute = false (
+        doc = """A muted layer contributes nothing. The tools switch its
+        children's inputs:enabled off."""
+    )
+    uniform bool rigExec:solo = false (
+        doc = """While any unmuted layer under the same parent is soloed,
+        only soloed layers contribute. Mute wins over solo."""
+    )
+}
