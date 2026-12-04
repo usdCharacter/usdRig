@@ -47,7 +47,8 @@ except ImportError as error:  # pragma: no cover - OpenUSD not installed
     _has_usd = False
 
 if _has_usd:
-    from UsdNoodles.graphview import stage_adapter, stage_sync
+    from UsdNoodles.graphview import stage_adapter
+    from UsdNoodles.model import stage_source as stage_sync
     from UsdNoodles.graphview.stage_adapter import _makeStageSync
     from UsdNoodles.api import EditorSession
     from UsdNoodles.usdNoticeHandler import UsdNoticeHandler

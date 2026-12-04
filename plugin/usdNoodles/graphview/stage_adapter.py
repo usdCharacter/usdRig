@@ -20,18 +20,7 @@ from ..noodlesConfig import NoodlesConfig
 from ..pinUtils import is_hidden_namespace_pin, is_relationship_pin, split_direction_hint
 from ..usdNoticeHandler import UsdNoticeHandler
 from . import model, selection
-from .stage_sync import (
-    MODE_STAGE,
-    BeginReload,
-    ClearHistory,
-    FinishReload,
-    Load,
-    NoticeContext,
-    StageContext,
-    StageSync,
-    _isPathRelated,
-    _nodeIdPrimPath,
-)
+from UsdNoodles.model import stage_source as _stage_source
 
 
 def graphScopeParentPath(session):
@@ -411,9 +400,9 @@ def remapMovedNodes(session, movedPaths):
     # or under a moved path.
     remap = {}
     for nodeId in session.nodes:
-        primPath = _nodeIdPrimPath(nodeId)
+        primPath = _stage_source.node_id_prim_path(nodeId)
         for oldPath, newPath in movedPaths.items():
-            if not _isPathRelated(primPath, oldPath) or len(primPath) < len(
+            if not _stage_source.is_path_related(primPath, oldPath) or len(primPath) < len(
                 oldPath
             ):
                 continue
@@ -502,7 +491,7 @@ def remapMovedNodes(session, movedPaths):
     for _state in (session._mungState, session._tokenPopup):
         if _state and _state.get("nodeId") in remap:
             _state["nodeId"] = remap[_state["nodeId"]]
-            _state["primPath"] = _nodeIdPrimPath(_state["nodeId"])
+            _state["primPath"] = _stage_source.node_id_prim_path(_state["nodeId"])
     session._hoveredPort = _remapIdInTuple(session._hoveredPort)
     session._tooltipProperty = _remapIdInTuple(session._tooltipProperty)
     session._dragLinkSourceNode = _remapId(session._dragLinkSourceNode)
@@ -673,7 +662,7 @@ def _applyUsdChangesPass(session, resyncedPaths, infoChangedPaths, trace, movedP
             needsTextUpdate = True
         else:
             for nodeId in session.nodes:
-                if _isPathRelated(pathStr, nodeId):
+                if _stage_source.is_path_related(pathStr, nodeId):
                     session.nodes[nodeId].invalidateCache()
                     needsLinkRebuild = True
                     needsRepaint = True
@@ -749,17 +738,17 @@ def _applyUsdChangesPass(session, resyncedPaths, infoChangedPaths, trace, movedP
 
 def stageLoadMode(session):
     """Which loader a reload of this view has to re-run: the stage loader."""
-    return MODE_STAGE
+    return _stage_source.MODE_STAGE
 
 
 def readStageContext(session):
     """Snapshot the old graph's IDs on the owner thread."""
-    return StageContext(node_ids=tuple(session.nodes))
+    return _stage_source.StageContext(node_ids=tuple(session.nodes))
 
 
 def readNoticeContext(session):
     """One owner-thread read for a USD notice -- no whole-graph snapshot."""
-    return NoticeContext(syncing_selection=session._syncingSelection)
+    return _stage_source.NoticeContext(syncing_selection=session._syncingSelection)
 
 
 def prepareGraphSwitch(session):
@@ -882,13 +871,13 @@ def applyStageDelta(session, delta):
     Remove / Adopt / Invalidate are records of work reconciliation
     already did, so they carry nothing to apply here.
     """
-    if isinstance(delta, BeginReload):
+    if isinstance(delta, _stage_source.BeginReload):
         _beginReloadOnView(session, delta.frame)
-    elif isinstance(delta, Load):
+    elif isinstance(delta, _stage_source.Load):
         _loadOnView(session, delta)
-    elif isinstance(delta, ClearHistory):
+    elif isinstance(delta, _stage_source.ClearHistory):
         session._undoHistory = None
-    elif isinstance(delta, FinishReload):
+    elif isinstance(delta, _stage_source.FinishReload):
         _finishReloadOnView(session, delta.epoch)
 
 
@@ -917,7 +906,7 @@ def closeStageLifecycle(session):
 
 def _onStageReplaced(session):
     sync = getattr(session, "_stageSync", None)
-    if not isinstance(sync, StageSync):
+    if not isinstance(sync, _stage_source.StageSync):
         # Test doubles never ran __init__: same policy, transient service.
         sync = _makeStageSync(session)
         session._stageSync = sync
@@ -1114,7 +1103,7 @@ def _makeStageSync(session):
     deferred post is the canvas's ``_postDeferred`` (a zero-delay Qt timer)
     and the warning is ``Tf.Warn``, both resolved at call time.
     """
-    return StageSync(
+    return _stage_source.StageSync(
         read=lambda: readStageContext(session),
         notice=lambda: readNoticeContext(session),
         apply=lambda delta: applyStageDelta(session, delta),

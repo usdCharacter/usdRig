@@ -184,7 +184,9 @@ class PathRelationTest(unittest.TestCase):
     """
 
     def _related(self, a, b):
-        from UsdNoodles.graphview.stage_sync import _isPathRelated
+        from UsdNoodles.model import stage_source
+
+        _isPathRelated = stage_source.is_path_related
 
         # Symmetric by construction; assert that rather than assuming it.
         forward = _isPathRelated(a, b)
@@ -222,9 +224,9 @@ class NodeIdPrimPathTest(unittest.TestCase):
     """``_nodeIdPrimPath``: node ids are prim paths, except when they are not."""
 
     def _primPath(self, nodeId):
-        from UsdNoodles.graphview.stage_sync import _nodeIdPrimPath
+        from UsdNoodles.model import stage_source
 
-        return _nodeIdPrimPath(nodeId)
+        return stage_source.node_id_prim_path(nodeId)
 
     def test_a_plain_node_id_is_already_a_prim_path(self):
         self.assertEqual(self._primPath("/World/Cube"), "/World/Cube")

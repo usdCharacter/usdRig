@@ -376,6 +376,9 @@
             "shown"
           ]
         },
+        "stage_source": {
+          "kind": "module"
+        },
         "stale_nodes_delta": {
           "kind": "function",
           "params": [

@@ -138,9 +138,6 @@
     "plugin/usdNoodles/graphview/stage_adapter.py": [
       "model"
     ],
-    "plugin/usdNoodles/graphview/stage_sync.py": [
-      "model"
-    ],
     "plugin/usdNoodles/linkRenderer.py": [
       "view",
       "viewmodel"
@@ -372,6 +369,9 @@
     "plugin/usdNoodles/_usdNoodles.py": [
       "plugin/usdNoodles/native/core.py",
       "plugin/usdNoodles/native/render.py"
+    ],
+    "plugin/usdNoodles/graphview/stage_sync.py": [
+      "plugin/usdNoodles/model/internal/usd/stage_source.py"
     ]
   },
   "ratchet": {

@@ -46,7 +46,8 @@ except ImportError as error:  # pragma: no cover - OpenUSD not installed
 if _has_usd:
     from UsdNoodles import model
     from UsdNoodles.graphview import model as graphview_model
-    from UsdNoodles.graphview import stage_adapter, stage_sync
+    from UsdNoodles.graphview import stage_adapter
+    from UsdNoodles.model import stage_source as stage_sync
 
 try:
     from UsdNoodles.core import GraphModel, LinkData

@@ -9,6 +9,10 @@
 
 The service gates notices and reloads by lifetime and generation. Scheduling,
 warning and synchronous reconciliation are supplied by the caller.
+
+Moved from ``graphview/stage_sync.py`` (plan stage 6). Exported as the
+module ``UsdNoodles.model.stage_source``; ``node_id_prim_path`` and
+``is_path_related`` are the public names of the two path helpers.
 """
 
 from contextlib import contextmanager
@@ -142,6 +146,11 @@ def _isPathRelated(pathA, pathB):
     if shorter.endswith("/"):
         return True
     return longer[len(shorter)] in "/."
+
+
+# The public names other layers use for the two path helpers.
+node_id_prim_path = _nodeIdPrimPath
+is_path_related = _isPathRelated
 
 
 class _ReconcileTrace:

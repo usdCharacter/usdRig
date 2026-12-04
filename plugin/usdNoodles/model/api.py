@@ -29,6 +29,10 @@ journaled, recorded USD edit, the ``EditObserver`` port a host implements
 to follow those edits on a canvas, and the ``Journal`` observers register
 inverses on. ``authoring`` holds the writes themselves; code outside the
 model that still calls it is counted by R13 and may only shrink.
+
+``stage_source`` (plan stage 6) is the stage lifecycle service: the
+``StageSync`` that gates notices and reloads by epoch and owner thread,
+and the records (``BeginReload``, ``Load``, ``Remove``, ...) it publishes.
 """
 
 from .internal.document import (
@@ -65,6 +69,7 @@ from .internal.state import (
 )
 from .internal.usd.populate.reconcile import stale_nodes_delta
 from .internal.usd.populate.stage import append_collected_links, populate_stage
+from .internal.usd import stage_source
 
 __all__ = [
     "ChangeSet",
@@ -100,5 +105,6 @@ __all__ = [
     "intents",
     "link_key_for",
     "populate_stage",
+    "stage_source",
     "stale_nodes_delta",
 ]

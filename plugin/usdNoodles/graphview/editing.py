@@ -30,7 +30,7 @@ from . import selection as _selection
 from UsdNoodles.model import Editor, LinkKey, intents
 from . import model as _model
 from .stage_adapter import savedRenamePlacement
-from .stage_sync import _nodeIdPrimPath
+from UsdNoodles.model import stage_source as _stage_source
 
 
 class HistoryBridge:
@@ -809,8 +809,8 @@ def _link_removals(session, stage, links):
         # Legacy records lack owner metadata; retain their layer routing.
         layer_id = ''
         if not ends.owner_property:
-            source = stage.GetPrimAtPath(_nodeIdPrimPath(ends.source_id))
-            dest = stage.GetPrimAtPath(_nodeIdPrimPath(ends.target_id))
+            source = stage.GetPrimAtPath(_stage_source.node_id_prim_path(ends.source_id))
+            dest = stage.GetPrimAtPath(_stage_source.node_id_prim_path(ends.target_id))
             if source and dest:
                 layer_id = session._findConnectionAuthoringLayer(
                     dest, ends.target_port, source, ends.source_port) or ''
@@ -1429,7 +1429,7 @@ def _commitValueEdit(session):
 
     state = {
         "nodeId": nodeId,
-        "primPath": _nodeIdPrimPath(nodeId),
+        "primPath": _stage_source.node_id_prim_path(nodeId),
         "prop": propertyName,
         "time": session._currentTimeCode,
     }

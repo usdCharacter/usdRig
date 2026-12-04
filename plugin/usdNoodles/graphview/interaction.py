@@ -48,7 +48,7 @@ from . import editing as _editing
 from UsdNoodles.model import intents as _intents
 from UsdNoodles.viewmodel import ProfileSection
 from . import selection as _selection
-from .stage_sync import _nodeIdPrimPath
+from UsdNoodles.model import stage_source as _stage_source
 
 
 def _getNodeIdAtWorldPos(session, worldPos, margin=0.0):
@@ -320,7 +320,7 @@ def _valueCellAtPoint(session, worldPoint):
         < float(session._cachedValueMinPixelHeight)
     ):
         return None
-    primPath = _nodeIdPrimPath(nodeId)
+    primPath = _stage_source.node_id_prim_path(nodeId)
     for row, rect, subs, _h in session._valueRowGeometry(node):
         if not (rect.top <= y <= rect.bottom):
             continue

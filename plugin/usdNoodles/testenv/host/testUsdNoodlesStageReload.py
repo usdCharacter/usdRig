@@ -20,7 +20,7 @@ from pxr.Usdviewq.qt import QtCore, QtWidgets
 from UsdNoodles.undoHistory import history_for_stage
 from UsdNoodles.usdNoticeHandler import UsdNoticeHandler
 from UsdNoodles.api import EditorSession, open_editor
-from UsdNoodles.graphview.stage_sync import FinishReload
+from UsdNoodles.model import stage_source
 from UsdNoodles.nodeGraphStage import NodeGraphStage
 from UsdNoodles.host.usdview.internal.editor import NoodlesEditorManager, _makeStageViewCurrent
 
@@ -166,7 +166,7 @@ class TestReloadLifecycle(unittest.TestCase):
         self.effects.attach_mock(setUpdatesEnabled, 'setUpdatesEnabled')
 
         def record(delta):
-            if isinstance(delta, FinishReload):
+            if isinstance(delta, stage_source.FinishReload):
                 self.effects.finish(delta)
 
         self.enterContext(patch.object(view.session._stageSync, '_sink', record))
@@ -204,7 +204,7 @@ class TestReloadLifecycle(unittest.TestCase):
 
         surviving()
         self.assertEqual(self.effects.mock_calls, [
-            call.finish(FinishReload(replacedEpoch + 1)),
+            call.finish(stage_source.FinishReload(replacedEpoch + 1)),
             call.setUpdatesEnabled(True), call.update(),
         ])
         self.assertTrue(view.updatesEnabled())

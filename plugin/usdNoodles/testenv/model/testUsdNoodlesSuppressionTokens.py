@@ -10,7 +10,7 @@
 
 import unittest
 
-from UsdNoodles.graphview.stage_sync import StageSync
+from UsdNoodles.model.internal.usd.stage_source import StageSync
 
 
 class _RecordingHandler:
