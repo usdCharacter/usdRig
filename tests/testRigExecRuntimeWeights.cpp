@@ -9,6 +9,7 @@
 // per-volume steps and the retired whole-map form on the synthetic file, a
 // skipped step's kept placement white-box, and drags of one volume's control
 // on tests/fixtures/volume_placements.usda against live baked.
+#include "rigExecExampleSample.h"
 #include "rigExecBake/bake.h"
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
@@ -3177,6 +3178,9 @@ main(int argc, char **argv)
     bool sawBaking = false;
     for (const RigExecExampleFixture &fixture : kRigExecExampleFixtures) {
         if (!fixture.bakesToday) {
+            continue;
+        }
+        if (RigExecSampledOut(fixture.stage)) {
             continue;
         }
         sawBaking = true;

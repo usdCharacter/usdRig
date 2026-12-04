@@ -4,6 +4,7 @@
 // its inputs: the input sampler hands it the stage's animated inputs at
 // each frame, and a drag is an input set to an authored value, held to the
 // evaluator with the same value authored in the session layer.
+#include "rigExecExampleSample.h"
 #include "rigExecBake/bake.h"
 #include "rigExecBake/staticReport.h"
 #include "rigExec/api/bakedProgram.h"
@@ -5199,6 +5200,9 @@ main(int argc, char **argv)
     bool sawBaking = false;
     for (const RigExecExampleFixture &fixture : kRigExecExampleFixtures) {
         if (!fixture.bakesToday) {
+            continue;
+        }
+        if (RigExecSampledOut(fixture.stage)) {
             continue;
         }
         if (!only.empty() &&

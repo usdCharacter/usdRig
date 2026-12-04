@@ -490,9 +490,17 @@ the direct sets are for one `.cpp` edit, build included):
 | usd-free | `ctest --test-dir build -L usd-free -j 4` | 13 s |
 | direct, quick | `bin/test_changed.sh --run --quick <paths>` | 2.5 min (rigExecMath) to 7.5 min (rigExecGraph) |
 | direct | `bin/test_changed.sh --run <paths>` | 5 min (rigExecMath) |
+| pull-request sample | `RIGEXEC_EXAMPLE_SAMPLE=1 ctest --test-dir build -LE variant -j 4` | 2.2 min |
 | quick | `ctest --test-dir build -LE variant -E 'Cones_\|ExampleParity' -j 4` | 9.5 min |
 | pre-push | `ctest --test-dir build -E 'Cones_\|ExampleParity' -j 4` | ~16 min |
 | whole | `ctest --test-dir build -j 4` | 23 min |
+
+The pull-request sample is what CI runs on a pull request: the variant
+reruns are left out, and `RIGEXEC_EXAMPLE_SAMPLE=1` makes the slow suites skip
+their biped cases (`tests/rigExecExampleSample.h`), keeping every small
+example and one biped round trip (`verify_binary_biped_Biped_anim`). Main and
+nightly runs sweep every example, so a change to the biped or to code only it
+reaches needs the quick tier or more before you push. Measured 2026-12-04.
 
 A rebuild from a warm ccache takes seconds where a cold one takes 20
 minutes, so keep ccache on and share it (`RIGEXEC_FAST_BUILD=1`). The

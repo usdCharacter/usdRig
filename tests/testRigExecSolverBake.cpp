@@ -11,6 +11,7 @@
 // argv[1] = path to the examples directory (for the schema plugin).
 // argv[2] = --space-rest-candidates lists the space-rest refresh's
 // candidate solvers instead of running the suite.
+#include "rigExecExampleSample.h"
 #include "rigExecExampleFixtures.h"
 #include "rigExecPoseCompare.h"
 #include "rigExecFrameRead.h"
@@ -1760,6 +1761,9 @@ main(int argc, char **argv)
             rigs.push_back({what, make, frames, SdfPath(), std::string()});
         }
         for (const RigExecExampleFixture &fixture : kRigExecExampleFixtures) {
+            if (RigExecSampledOut(fixture.stage)) {
+                continue;
+            }
             const std::string path = std::string(argv[1]) + "/" + fixture.stage;
             rigs.push_back({std::string("example ") + fixture.stage,
                             [path] { return UsdStage::Open(path); },

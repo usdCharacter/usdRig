@@ -1,5 +1,6 @@
 // .rigexec bake conformance: the FlatBuffer file a bake writes, held to the
 // program it was baked from, and the format's refusals on real bakes.
+#include "rigExecExampleSample.h"
 #include "rigExecBake/bake.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExecBake/revisionReads.h"
@@ -4068,6 +4069,10 @@ struct _PruneKnobs {
 static void
 TestAPrunedBakeReplaysTheSameValues()
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "TestAPrunedBakeReplaysTheSameValues")) {
+        return;
+    }
     const std::string fixture = (std::filesystem::path(RIGEXEC_EXAMPLES_DIR) /
                                  "biped" / "Biped_anim.usda")
                                     .string();

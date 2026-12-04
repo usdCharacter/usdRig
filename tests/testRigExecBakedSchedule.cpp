@@ -30,6 +30,7 @@
 // argv[1] = path to the examples directory (containing biped/Biped.usda).
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecExampleSample.h"
 #include "rigExecBakedOriginStep.h"
 #include "rigExec/internal/weightField.h"
 #include "rigExec/internal/bakedSchedule.h"
@@ -7723,6 +7724,10 @@ struct PruneKnobs {
 void
 TestPruningKeepsEveryValue(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "TestPruningKeepsEveryValue")) {
+        return;
+    }
     const std::string path = examplesDir + "/biped/Biped_anim.usda";
     const SdfPath body("/Biped/Rig/Main/Shot/Aux/Controls/M_Body");
     struct PruneRun {
@@ -7936,8 +7941,13 @@ main(int argc, char **argv)
     }
     TestTheModeIsTheOneTheEnvironmentAsked();
     TestIndexedQueriesMatchExhaustiveWitnesses();
-    const BuiltProgram biped = Build(examplesDir + "/biped/Biped.usda");
-    const BuiltProgram animated = Build(examplesDir + "/biped/Biped_anim.usda");
+    // The example sample skips the biped stages; see rigExecExampleSample.h.
+    const bool bipeds =
+        !RigExecSampledOut("biped/Biped.usda", "the biped cases");
+    const BuiltProgram biped =
+        bipeds ? Build(examplesDir + "/biped/Biped.usda") : BuiltProgram();
+    const BuiltProgram animated =
+        bipeds ? Build(examplesDir + "/biped/Biped_anim.usda") : BuiltProgram();
     const BuiltProgram spider =
         Build(examplesDir + "/spider_legs_assembly_ref.usda");
     // Three revisions on one chain, which no example stage has and which
@@ -7946,13 +7956,17 @@ main(int argc, char **argv)
     // Two SOLVER commits on one pose slot, which no example stage has and
     // which the storage rules below are otherwise vacuous about.
     const BuiltProgram stackedSolvers = BuildStage(MakeStackedSolversStage());
-    TestTheGraphDescribesTheProgram(biped, "Biped");
-    TestTheGraphDescribesTheProgram(animated, "Biped_anim");
+    if (bipeds)
+        TestTheGraphDescribesTheProgram(biped, "Biped");
+    if (bipeds)
+        TestTheGraphDescribesTheProgram(animated, "Biped_anim");
     TestTheGraphDescribesTheProgram(spider, "spider_legs");
     TestTheGraphDescribesTheProgram(stacked, "stacked_revisions");
     TestTheGraphDescribesTheProgram(stackedSolvers, "stacked_solvers");
-    TestTheValidatorAcceptsTheProgram(biped, "Biped");
-    TestTheValidatorAcceptsTheProgram(animated, "Biped_anim");
+    if (bipeds)
+        TestTheValidatorAcceptsTheProgram(biped, "Biped");
+    if (bipeds)
+        TestTheValidatorAcceptsTheProgram(animated, "Biped_anim");
     TestTheValidatorAcceptsTheProgram(spider, "spider_legs");
     TestTheValidatorAcceptsTheProgram(stacked, "stacked_revisions");
     TestTheValidatorAcceptsTheProgram(stackedSolvers, "stacked_solvers");
@@ -7980,7 +7994,8 @@ main(int argc, char **argv)
     TestVerifierRestoresAdoptedLayoutsAndBlendCaches();
     TestVerifierRestoresInputsAndChecksSelectedWork();
     TestTheValidatorRejectsAMalformedGraph();
-    TestTheHeadValidatorRejectsAMalformedTier(biped);
+    if (bipeds)
+        TestTheHeadValidatorRejectsAMalformedTier(biped);
     TestAPlacementReadNeedsItsVolumesStep();
     TestTheValidatorRejectsALaterPoseVersion();
     TestTheValidatorRejectsABadFrameRecord(examplesDir + "/../tests/fixtures");
@@ -7993,7 +8008,8 @@ main(int argc, char **argv)
         // (04_BlendShapeFace).
         const std::string fixtures = examplesDir + "/../tests/fixtures";
         const BuiltProgram bipedStack =
-            Build(examplesDir + "/biped/Biped_stack.usda");
+            bipeds ? Build(examplesDir + "/biped/Biped_stack.usda")
+                   : BuiltProgram();
         const BuiltProgram face =
             Build(examplesDir + "/04_BlendShapeFace.usda");
         const BuiltProgram crossDomain =
@@ -8010,47 +8026,66 @@ main(int argc, char **argv)
             {&computedWeights, "computed_weights"},
         };
         for (const auto &[built, name] : chains) {
+            if (!bipeds && (built == &biped || built == &bipedStack)) {
+                continue;
+            }
             TestEachChainReaderBindsOneVersion(*built, name);
             TestThePointVersionsKeepTheOrder(*built, name);
         }
     }
     TestASwitchCycleIsDetectedNotEmitted();
-    TestTheClusteringIsSound(biped, "Biped");
+    if (bipeds)
+        TestTheClusteringIsSound(biped, "Biped");
     TestTheClusteringIsSound(spider, "spider_legs");
     TestTheClusteringIsSound(stacked, "stacked_revisions");
     TestTheClusteringIsSound(stackedSolvers, "stacked_solvers");
-    TestTheConeClosuresAreSound(biped, "Biped");
+    if (bipeds)
+        TestTheConeClosuresAreSound(biped, "Biped");
     TestTheConeClosuresAreSound(spider, "spider_legs");
     TestTheConeClosuresAreSound(stacked, "stacked_revisions");
     TestTheConeClosuresAreSound(stackedSolvers, "stacked_solvers");
-    TestEveryPoseWriteHasItsOwnStorage(biped, "Biped");
+    if (bipeds)
+        TestEveryPoseWriteHasItsOwnStorage(biped, "Biped");
     TestEveryPoseWriteHasItsOwnStorage(spider, "spider_legs");
     TestEveryPoseWriteHasItsOwnStorage(stacked, "stacked_revisions");
     TestEveryPoseWriteHasItsOwnStorage(stackedSolvers, "stacked_solvers");
-    TestTheReportIsDeterministic(examplesDir + "/biped/Biped.usda");
+    if (bipeds)
+        TestTheReportIsDeterministic(examplesDir + "/biped/Biped.usda");
     TestTheInfluenceValidityCheckRejectsWhatTheAssemblerRejects();
-    TestThePartitionIsCutOnlyWhereItPays(biped, "Biped");
+    if (bipeds)
+        TestThePartitionIsCutOnlyWhereItPays(biped, "Biped");
     TestThePartitionIsCutOnlyWhereItPays(spider, "spider_legs");
-    TestTheVertexPartitionCoversEveryVertexOnce(
-        examplesDir + "/biped/Biped.usda", "Biped", /*report=*/true);
+    if (bipeds) {
+        TestTheVertexPartitionCoversEveryVertexOnce(
+            examplesDir + "/biped/Biped.usda", "Biped", /*report=*/true);
+    }
     TestTheVertexPartitionCoversEveryVertexOnce(
         examplesDir + "/spider_legs_assembly_ref.usda", "spider_legs",
         /*report=*/false);
-    TestARejectedSkinPacketPassesThroughLikeTheDynamicPath(
-        examplesDir + "/biped/Biped.usda", "a non-finite defaultWeight",
-        TfToken("inputs:defaultWeight"), VtValue(std::nanf("")), true);
-    TestARejectedSkinPacketPassesThroughLikeTheDynamicPath(
-        examplesDir + "/biped/Biped.usda", "a non-finite jointWeight",
-        TfToken("rigExec:jointWeights"), VtValue(VtFloatArray()), true);
-    TestADualQuaternionSkinChunksLikeTheDynamicPath(examplesDir +
-                                                    "/biped/Biped.usda");
+    if (bipeds) {
+        TestARejectedSkinPacketPassesThroughLikeTheDynamicPath(
+            examplesDir + "/biped/Biped.usda", "a non-finite defaultWeight",
+            TfToken("inputs:defaultWeight"), VtValue(std::nanf("")), true);
+    }
+    if (bipeds) {
+        TestARejectedSkinPacketPassesThroughLikeTheDynamicPath(
+            examplesDir + "/biped/Biped.usda", "a non-finite jointWeight",
+            TfToken("rigExec:jointWeights"), VtValue(VtFloatArray()), true);
+    }
+    if (bipeds) {
+        TestADualQuaternionSkinChunksLikeTheDynamicPath(examplesDir +
+                                                        "/biped/Biped.usda");
+    }
     {
         // Chunked revisions: a fuse reads several chunks of its own, and in
         // oneloop_cross_domain the smooth reads the version a chunked skin's
         // fuse left.
-        const BuiltProgram chunked = Build(examplesDir + "/biped/Biped.usda");
-        TestEachChainReaderBindsOneVersion(chunked, "Biped (chunked)");
-        TestThePointVersionsKeepTheOrder(chunked, "Biped (chunked)");
+        if (bipeds) {
+            const BuiltProgram chunked =
+                Build(examplesDir + "/biped/Biped.usda");
+            TestEachChainReaderBindsOneVersion(chunked, "Biped (chunked)");
+            TestThePointVersionsKeepTheOrder(chunked, "Biped (chunked)");
+        }
         const BuiltProgram crossDomain =
             Build(examplesDir + "/../tests/fixtures/oneloop_cross_domain.usda");
         TestEachChainReaderBindsOneVersion(crossDomain,
@@ -8059,10 +8094,14 @@ main(int argc, char **argv)
                                          "oneloop_cross_domain (chunked)");
         // The one shape where speculative chunks read version r > 0 and a
         // fuse's own RevisionOut read spans several buffers.
-        const BuiltProgram bipedStack =
-            Build(examplesDir + "/biped/Biped_stack.usda");
-        TestEachChainReaderBindsOneVersion(bipedStack, "Biped_stack (chunked)");
-        TestThePointVersionsKeepTheOrder(bipedStack, "Biped_stack (chunked)");
+        if (bipeds) {
+            const BuiltProgram bipedStack =
+                Build(examplesDir + "/biped/Biped_stack.usda");
+            TestEachChainReaderBindsOneVersion(bipedStack,
+                                               "Biped_stack (chunked)");
+            TestThePointVersionsKeepTheOrder(bipedStack,
+                                             "Biped_stack (chunked)");
+        }
     }
     {
         // Range-pipelined point chains: a chain above the vertex target cut
@@ -8129,34 +8168,48 @@ main(int argc, char **argv)
         }
         (void)kept;
     }
-    TestTheDerivedCompareAgreesWithTheElementwiseOne(examplesDir +
-                                                     "/biped/Biped.usda");
-    TestARebuiltProgramKeepsItsRunState(examplesDir + "/biped/Biped.usda",
-                                        "Biped");
+    if (bipeds) {
+        TestTheDerivedCompareAgreesWithTheElementwiseOne(examplesDir +
+                                                         "/biped/Biped.usda");
+    }
+    if (bipeds) {
+        TestARebuiltProgramKeepsItsRunState(examplesDir + "/biped/Biped.usda",
+                                            "Biped");
+    }
     TestARebuiltProgramKeepsItsRunState(examplesDir + "/04_BlendShapeFace.usda",
                                         "04_BlendShapeFace");
-    TestARecompiledRigStillAgreesWithTheDynamicPath(
-        examplesDir + "/biped/Biped.usda", "Biped");
+    if (bipeds) {
+        TestARecompiledRigStillAgreesWithTheDynamicPath(
+            examplesDir + "/biped/Biped.usda", "Biped");
+    }
     TestARecompiledRigStillAgreesWithTheDynamicPath(
         examplesDir + "/04_BlendShapeFace.usda", "04_BlendShapeFace");
-    TestARepeatedTimeReExecutesNothing(examplesDir + "/biped/Biped.usda",
-                                       "Biped");
+    if (bipeds) {
+        TestARepeatedTimeReExecutesNothing(examplesDir + "/biped/Biped.usda",
+                                           "Biped");
+    }
     TestARepeatedTimeReExecutesNothing(
         examplesDir + "/spider_legs_assembly_ref.usda", "spider_legs");
-    TestADragReturnedToItsValueExecutesNothing(
-        examplesDir + "/biped/Biped.usda",
-        SdfPath("/Biped/Rig/Main/Shot/Aux/Controls/M_Body"),
-        TfToken("avars:ty"));
-    TestAConstraintDragRunsOnlyItsCone(
-        examplesDir + "/biped/Biped.usda",
-        SdfPath("/Biped/Rig/Movers/twist_aims/elbowTwist_l_def_aim"),
-        TfToken("inputs:defaultWeight"));
-    TestALeafControlDragRunsOnlyItsCone(
-        examplesDir + "/biped/Biped.usda",
-        SdfPath("/Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/"
-                "M_Chest/M_ChestTop/L_Shldr/L_UpArmSwing/L_UpArm/"
-                "L_LoArm/L_Hand"),
-        TfToken("avars:rz"));
+    if (bipeds) {
+        TestADragReturnedToItsValueExecutesNothing(
+            examplesDir + "/biped/Biped.usda",
+            SdfPath("/Biped/Rig/Main/Shot/Aux/Controls/M_Body"),
+            TfToken("avars:ty"));
+    }
+    if (bipeds) {
+        TestAConstraintDragRunsOnlyItsCone(
+            examplesDir + "/biped/Biped.usda",
+            SdfPath("/Biped/Rig/Movers/twist_aims/elbowTwist_l_def_aim"),
+            TfToken("inputs:defaultWeight"));
+    }
+    if (bipeds) {
+        TestALeafControlDragRunsOnlyItsCone(
+            examplesDir + "/biped/Biped.usda",
+            SdfPath("/Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/"
+                    "M_Chest/M_ChestTop/L_Shldr/L_UpArmSwing/L_UpArm/"
+                    "L_LoArm/L_Hand"),
+            TfToken("avars:rz"));
+    }
     {
         // Chains cut into vertex groups: the status step's gather, whole
         // readers, weight-field sharing, adoption across a renumbering, and
@@ -8168,7 +8221,8 @@ main(int argc, char **argv)
         TestASetAsideJoinFollowsTheBase();
         TestWholeReadersGatherAfterRangeRevisions();
     }
-    TestTheLiveGrainFollowsTheMachine(examplesDir + "/biped/Biped.usda");
+    if (bipeds)
+        TestTheLiveGrainFollowsTheMachine(examplesDir + "/biped/Biped.usda");
     // The shared cone table.
     TestTheConeTableIsPublishedOnce();
     {

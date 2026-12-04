@@ -17,6 +17,7 @@
 // attribute draws guides; and a registry playback that reads its static
 // inputs once, then again after each stage notice, so a Default edit or
 // keys authored after it opened play as a fresh playback plays them.
+#include "rigExecExampleSample.h"
 #include "rigExecBake/bake.h"
 #include "rigExecBinary/format.h"
 #include "rigExecImaging/bridge.h"
@@ -799,6 +800,9 @@ main(int argc, char **argv)
     int bakingRows = 0;
     for (const RigExecExampleFixture &fixture : kRigExecExampleFixtures) {
         if (!fixture.bakesToday) {
+            continue;
+        }
+        if (RigExecSampledOut(fixture.stage)) {
             continue;
         }
         ++bakingRows;

@@ -4,6 +4,7 @@
 // admission under edits, lifts and held frames, alongside numerical and
 // body-purity checks. Every registered example participates.
 // argv[1] = path to the examples directory.
+#include "rigExecExampleSample.h"
 #include "rigExec/internal/inputReplay.h"
 #include "rigExec/internal/bakedOpValues.h"
 #include "rigExec/api/bakedProgram.h"
@@ -848,6 +849,9 @@ TestWalkResolverEqualsGetAttribute(const std::string &examples)
     std::vector<std::pair<std::string, UsdStageRefPtr>> stages;
     std::vector<SdfPath> rigs;
     for (const Fixture &f : Fixtures(examples)) {
+        if (RigExecSampledOut(f.stage)) {
+            continue;
+        }
         stages.emplace_back(f.name, UsdStage::Open(f.stage));
         rigs.push_back(f.rig);
     }
@@ -1461,6 +1465,9 @@ void
 TestBindingFixtureInputs(const std::string &examples)
 {
     for (const Fixture &f : Fixtures(examples)) {
+        if (RigExecSampledOut(f.stage)) {
+            continue;
+        }
         UsdStageRefPtr stage = UsdStage::Open(f.stage);
         CHECK(stage);
         if (!stage)
@@ -1504,6 +1511,9 @@ TestAnAvarPatchExportsThePatchedBinding(const std::string &examples)
     const std::vector<Fixture> fixtures = Fixtures(examples);
     for (const char *name : {"09", "biped"}) {
         const Fixture &f = FixtureNamed(fixtures, name);
+        if (RigExecSampledOut(f.stage)) {
+            continue;
+        }
         UsdStageRefPtr stage = UsdStage::Open(f.stage);
         CHECK(stage);
         if (!stage) {
@@ -1849,6 +1859,9 @@ void
 TestADragUpstreamOfAMoverInputReachesItsLeaf(const std::string &examples)
 {
     for (const GeometryFixture &f : GeometryFixtures(examples)) {
+        if (RigExecSampledOut(f.stage)) {
+            continue;
+        }
         UsdStageRefPtr stage = Open(f);
         if (!stage) {
             continue;
@@ -1932,6 +1945,9 @@ TestRevisionLeavesCoverTheExporterEnumeration(const std::string &examples)
         {"compact_wire",
          examples + "/../tests/fixtures/leaves_routed_geometry.usda"});
     for (const GeometryFixture &f : fixtures) {
+        if (RigExecSampledOut(f.stage)) {
+            continue;
+        }
         if (!representatives.count(f.name))
             continue;
         ++selectedFixtures;
@@ -2534,6 +2550,9 @@ TestGeometryFixtureInputs(const std::string &examples)
         {"compact_wire",
          examples + "/../tests/fixtures/leaves_routed_geometry.usda"});
     for (const GeometryFixture &f : fixtures) {
+        if (RigExecSampledOut(f.stage)) {
+            continue;
+        }
         if (!representatives.count(f.name))
             continue;
         ++selectedFixtures;
@@ -2773,6 +2792,9 @@ PurityFixtures(const std::string &examples)
         out.push_back(std::move(f));
     }
     for (const Fixture &leaf : Fixtures(examples)) {
+        if (RigExecSampledOut(leaf.stage)) {
+            continue;
+        }
         if (std::string(leaf.name) != "computed_chains")
             continue;
         if (seen.insert(key(leaf.stage)).second) {
@@ -2800,6 +2822,9 @@ PurityFixtures(const std::string &examples)
         "wrinkle",
     };
     for (const GeometryFixture &geometry : GeometryFixtures(examples)) {
+        if (RigExecSampledOut(geometry.stage)) {
+            continue;
+        }
         if (!bodyGeometry.count(geometry.name))
             continue;
         if (geometry.make || seen.insert(key(geometry.stage)).second) {
@@ -2843,6 +2868,9 @@ TestNoBodyReadsTheStage(const std::string &examples)
     size_t fixtures = 0, runs = 0, baked = 0;
     std::vector<std::string> volatileRigs;
     for (const PurityFixture &f : PurityFixtures(examples)) {
+        if (RigExecSampledOut(f.stage)) {
+            continue;
+        }
         UsdStageRefPtr stage = f.make ? f.make() : UsdStage::Open(f.stage);
         CHECK(stage);
         if (!stage) {
@@ -3034,6 +3062,10 @@ StaleProviderLeaves(const RigExecBakedProgramImpl &B, const std::string &what)
 void
 TestSparseProviderLeaves(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "TestSparseProviderLeaves")) {
+        return;
+    }
     const Fixture f = FixtureNamed(Fixtures(examples), "biped");
     const UsdStageRefPtr stage = UsdStage::Open(f.stage);
     CHECK(stage);
@@ -3791,6 +3823,9 @@ KeyedSourceOps(const RigExecBakedProgramImpl &B)
 void
 TestSparseSourceKeys(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda", "TestSparseSourceKeys")) {
+        return;
+    }
     const Fixture f = FixtureNamed(Fixtures(examples), "biped");
     const UsdStageRefPtr stage = UsdStage::Open(f.stage);
     CHECK(stage);
@@ -3955,6 +3990,10 @@ TestSparseSourceKeys(const std::string &examples)
 void
 TestAFrozenCloneKeepsSparseSourceKeys(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "TestAFrozenCloneKeepsSparseSourceKeys")) {
+        return;
+    }
     const Fixture f = FixtureNamed(Fixtures(examples), "biped");
     const UsdStageRefPtr stage = UsdStage::Open(f.stage);
     CHECK(stage);
@@ -4143,6 +4182,10 @@ WatchFrozenJob(const RigExecRigEvaluator &evaluator,
 void
 TestTheSparseWatchVisitsWhatMoved(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "TestTheSparseWatchVisitsWhatMoved")) {
+        return;
+    }
     const Fixture f = FixtureNamed(Fixtures(examples), "biped");
     const UsdStageRefPtr stage = UsdStage::Open(f.stage);
     CHECK(stage);
@@ -4334,6 +4377,10 @@ TestTheSparseWatchVisitsWhatMoved(const std::string &examples)
 void
 TestALaneWatchFollowsPatchedConstants(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "TestALaneWatchFollowsPatchedConstants")) {
+        return;
+    }
     const Fixture f = FixtureNamed(Fixtures(examples), "biped");
     const UsdStageRefPtr stage = UsdStage::Open(f.stage);
     CHECK(stage);
@@ -4473,7 +4520,8 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
         return std::binary_search(P.sourceWatch.dirtyList.begin(),
                                   P.sourceWatch.dirtyList.end(), c);
     };
-    {
+    if (!RigExecSampledOut("biped/Biped_anim.usda",
+                           "TestATrackedConstraintKeepsItsKey")) {
         const Fixture f = FixtureNamed(Fixtures(examples), "biped");
         const UsdStageRefPtr stage = UsdStage::Open(f.stage);
         CHECK(stage);
@@ -4863,6 +4911,10 @@ TestADragResamplesOnlyReachedPathLeaves(const std::string &examples)
 void
 TestASparsePassVisitsOnlyCandidates(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "TestASparsePassVisitsOnlyCandidates")) {
+        return;
+    }
     const Fixture f = FixtureNamed(Fixtures(examples), "biped");
     const UsdStageRefPtr stage = UsdStage::Open(f.stage);
     CHECK(stage);

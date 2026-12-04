@@ -25,6 +25,7 @@
 // parity snapshot (examples/19_HarmonicsChain.usda at the snapshot's
 // frames 1060 and 1064), a synthetic classicLinear skin at elementSize
 // 10, and a synthetic matrix mover under dense and sparse envelopes.
+#include "rigExecExampleSample.h"
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/api/rigEvaluator.h"
@@ -899,7 +900,7 @@ main(int argc, char **argv)
     // The biped body skin, at the fixture's frames 1 to 3.
     const RigExecExampleFixture *biped = _Fixture("biped/Biped_body.usda");
     CHECK(biped != nullptr);
-    if (biped) {
+    if (biped && !RigExecSampledOut(biped->stage, "the biped body skin")) {
         _Case testCase =
             _FileCase(examplesDir, biped->stage, _ParseFrames(biped->frames),
                       "biped body skin");
