@@ -7,8 +7,8 @@
 
 #
 # Widget components for the usdNoodles graph editor.
-# Note: KeyBindingDialog is intentionally omitted here. Its import chain
-# (NoodlesConfig -> noodlesSettings -> PySide6) breaks headless CI tests.
+# Note: KeyBindingDialog is intentionally omitted here. It imports Qt
+# (pxr.Usdviewq.qt), which breaks headless CI tests.
 # Import it directly: from .widgets.keyBindingDialog import KeyBindingDialog
 
 from .groupSticker import GroupSticker, GroupStickerRenderer

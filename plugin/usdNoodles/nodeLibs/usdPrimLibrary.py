@@ -56,9 +56,10 @@ def _get_all_shader_nodes(registry: object) -> list:
 def _read_noodles_config(key: str, default: object) -> object:
     """Read a NoodlesConfig value, tolerating headless environments.
 
-    ``NoodlesConfig`` imports Qt (``pxr.Usdviewq.qt``) at module load. Node and
-    descriptor creation must work without a GUI (unit tests, batch tooling), so
-    when that import is unavailable fall back to the caller's default.
+    ``NoodlesConfig`` no longer imports Qt (it delegates to an injected
+    SettingsPort), but node and descriptor creation must work without a GUI
+    (unit tests, batch tooling), so if the import fails fall back to the
+    caller's default.
     """
     try:
         from ..noodlesConfig import NoodlesConfig

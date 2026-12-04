@@ -17,8 +17,6 @@ from a freshly constructed NodeGraph, paintGL crashes at runtime.
 These tests verify the contract is maintained after refactors.
 """
 
-import sys
-import types
 import unittest
 from unittest import mock
 
@@ -50,24 +48,15 @@ _has_config = _has_render_config and _has_helpers
 
 
 def _patch_config(values):
-    """Stub ``NoodlesConfig.get`` to return *values* (key -> value), else default.
+    """Serve ``NoodlesConfig.get`` from *values* (key -> value), else default.
 
-    Installs a fake ``UsdNoodles.noodlesConfig`` module in ``sys.modules``
-    so the inner ``from .noodlesConfig import NoodlesConfig`` in
-    ``build_render_config`` picks up the stub. Importing the real module would
-    pull in Qt (via ``noodlesSettings``), which is not a dep of the pytest
-    target — ``mock.patch("UsdNoodles.noodlesConfig.NoodlesConfig.get")``
-    would error at context-manager entry.
+    Injects a fake SettingsPort into NoodlesConfig for the block; the inner
+    ``from .noodlesConfig import NoodlesConfig`` in ``build_render_config``
+    reads it. NoodlesConfig imports no Qt, so this works headless.
     """
-    fake = types.ModuleType("UsdNoodles.noodlesConfig")
+    from _fakePorts import FakeSettings, injected_settings
 
-    class _FakeConfig:
-        @classmethod
-        def get(cls, key, default=None):
-            return values.get(key, default)
-
-    fake.NoodlesConfig = _FakeConfig
-    return mock.patch.dict(sys.modules, {"UsdNoodles.noodlesConfig": fake})
+    return injected_settings(FakeSettings(values))
 
 
 @unittest.skipUnless(_has_pxr, "UsdNoodles not available")

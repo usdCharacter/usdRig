@@ -181,8 +181,8 @@ class UsdTypedPrimLibraryBase(NodeLibrary):
         if not self.can_handle_prim(prim):
             return None
 
-        # Lazy import: NoodlesConfig pulls in noodlesSettings → pxr.Usdviewq → Qt.
-        # Deferring the import keeps nodeLibs importable in headless environments.
+        # Lazy import, kept from when NoodlesConfig pulled in usdview and Qt;
+        # it now delegates to an injected SettingsPort and imports neither.
         from ..noodlesConfig import NoodlesConfig
 
         descriptor = {

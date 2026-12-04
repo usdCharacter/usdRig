@@ -5,7 +5,12 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-"""Canonical graph selection and the usdview prim-tree bridge."""
+"""Canonical graph selection and the bridge to the host's selection.
+
+The host's own selection (usdview's prim tree) is reached only through the
+SelectionSink port the host installs on the view (host/usdview
+UsdviewSelection); none is installed when no host is attached.
+"""
 
 from dataclasses import replace
 
@@ -165,40 +170,37 @@ def reconcile(view):
         view._updateLinkSelectionFromNodes()
 
 
-def _tree_selection(view):
-    api = view._usdviewApi
-    return api.dataModel.selection if api and api.dataModel else None
+def selection_sink(view):
+    """The SelectionSink the host installed on *view*, or None."""
+    return getattr(view, "_selectionSink", None)
+
+
+def _tree_available(view):
+    sink = selection_sink(view)
+    return sink is not None and sink.available()
 
 
 def _prim_paths(view):
-    return {str(prim.GetPath()) for prim in _tree_selection(view).getPrims()} - {'/'}
+    return {str(prim.GetPath()) for prim in selection_sink(view).prims()} - {'/'}
 
 
 def _prop_paths(view):
-    return {str(prop.GetPath()) for prop in _tree_selection(view).getProps()}
+    return {str(prop.GetPath()) for prop in selection_sink(view).props()}
 
 
 def _write_tree_paths(view, paths, *, properties=False):
     stage = view._usdviewApi.stage
-    tree = _tree_selection(view)
+    sink = selection_sink(view)
     prim_paths = {path for path in paths if '.' not in path}
     prop_paths = paths - prim_paths
     if prim_paths != _prim_paths(view):
         prims = [stage.GetPrimAtPath(path) for path in sorted(prim_paths)]
-        with tree.batchPrimChanges:
-            tree.clearPrims()
-            for prim in prims:
-                if prim:
-                    tree.addPrim(prim)
+        sink.show_prims([prim for prim in prims if prim])
         if prims and prims[0] and view._frameInPrimTreeOnSelect:
-            view._frameInPrimTree(prims[0])
+            sink.reveal(prims[0])
     if properties and prop_paths != _prop_paths(view):
-        with tree.batchPropChanges:
-            tree.clearProps()
-            for path in sorted(prop_paths):
-                prop = stage.GetPropertyAtPath(path)
-                if prop:
-                    tree.addProp(prop)
+        props = [stage.GetPropertyAtPath(path) for path in sorted(prop_paths)]
+        sink.show_props([prop for prop in props if prop])
 
 
 def make_prim_tree_adapter(view, selection=None):
@@ -206,7 +208,7 @@ def make_prim_tree_adapter(view, selection=None):
         lambda: _prim_paths(view), lambda paths: _write_tree_paths(view, paths),
         view._selection if selection is None else selection,
         enabled=lambda: bool(view.nodeGraph and view.nodeGraph.syncSelectionToPrimTree
-                             and _tree_selection(view) and view._usdviewApi.stage),
+                             and _tree_available(view) and view._usdviewApi.stage),
     )
 
 
@@ -558,7 +560,7 @@ def _onPropSelectionChanged(view):
 
 def _onPrimSelectionChanged(view):
     def read_nodes():
-        prims = [p for p in _tree_selection(view).getPrims() if str(p.GetPath()) != '/']
+        prims = [p for p in selection_sink(view).prims() if str(p.GetPath()) != '/']
         if prims:
             view._lastPrimTreeSelection = prims
         return {str(p.GetPath()) for p in prims}.intersection(view.nodes)
@@ -588,30 +590,10 @@ def _syncSelectionToPrimtree(view):
 
 
 def _frameInPrimTree(view, prim):
-    if not view._usdviewApi or not prim:
-        return
-
-    try:
-        appController = getattr(
-            view._usdviewApi, "_UsdviewApi__appController", None
-        )
-        if not appController:
-            return
-
-        primPath = prim.GetPath()
-        item = appController._getItemAtPath(primPath, ensureExpanded=True)
-
-        if (
-            item
-            and hasattr(appController, "_ui")
-            and hasattr(appController._ui, "primView")
-        ):
-            primView = appController._ui.primView
-            # Scroll to make the item visible, centered if possible
-            primView.scrollToItem(item)
-
-    except Exception:
-        pass
+    """Scroll the host's tree to *prim* (SelectionSink.reveal)."""
+    sink = selection_sink(view)
+    if sink is not None and prim:
+        sink.reveal(prim)
 
 
 def _setLinkSelectionMode(view, mode):
@@ -719,15 +701,14 @@ def addNodesFromPrimTreeSelection(view):
         return
 
     try:
-        dataModel = view._usdviewApi.dataModel
-        if not dataModel or not dataModel.selection:
+        if not _tree_available(view):
             return
 
         stage = view._usdviewApi.stage
         if not stage:
             return
 
-        livePrims = list(dataModel.selection.getPrims())
+        livePrims = list(selection_sink(view).prims())
         # If only the root prim is selected (happens when canvas click resets selection),
         # fall back to the last meaningful prim tree selection. Also fall back when
         # the cached selection contains MORE non-root prims than the live API — this
@@ -927,16 +908,12 @@ def _resolveSelectedPrims(view):
     Returns:
         List[Usd.Prim]: Selected prims, empty if nothing is selected.
     """
-    if not view._usdviewApi:
-        return []
-
-    dataModel = getattr(view._usdviewApi, "dataModel", None)
-    if not dataModel or not dataModel.selection:
+    if not view._usdviewApi or not _tree_available(view):
         return []
 
     liveNonRoot = [
         prim
-        for prim in dataModel.selection.getPrims()
+        for prim in selection_sink(view).prims()
         if prim and prim.IsValid() and prim.GetPath().pathString != "/"
     ]
     cachedNonRoot = [
@@ -972,17 +949,11 @@ def _resolveSelectedParentPrim(view):
     if not selectedPrims:
         return None
 
-    dataModel = getattr(view._usdviewApi, "dataModel", None)
-    selection = getattr(dataModel, "selection", None) if dataModel else None
-    getFocusPrim = getattr(selection, "getFocusPrim", None)
-    if getFocusPrim is not None:
-        try:
-            focusPrim = getFocusPrim()
-        except Exception:
-            focusPrim = None
-        if focusPrim and focusPrim.IsValid():
-            focusPath = str(focusPrim.GetPath())
-            if any(str(prim.GetPath()) == focusPath for prim in selectedPrims):
-                return focusPrim
+    sink = selection_sink(view)
+    focusPrim = sink.focus_prim() if sink is not None else None
+    if focusPrim and focusPrim.IsValid():
+        focusPath = str(focusPrim.GetPath())
+        if any(str(prim.GetPath()) == focusPath for prim in selectedPrims):
+            return focusPrim
 
     return selectedPrims[-1]

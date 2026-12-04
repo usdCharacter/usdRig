@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "usdNoodles target layers. targets maps every file not yet in a layer package to the layer(s) it moves to, primary first (plan section 8); ratchet holds counts that may only fall (run tools/check_graphview_layers.py --write-baseline after a drop); allowlist lists the surface-rule reach-ins old files still make, and may only shrink.",
+  "description": "usdNoodles target layers. targets maps every file not yet in a layer package to the layer(s) it moves to, primary first (plan section 8); ratchet holds counts that may only fall (run tools/check_graphview_layers.py --write-baseline after a drop); allowlist lists the surface-rule reach-ins old files still make, and may only shrink; qt_shims are the pxr.Usdviewq modules a file not yet moved may import below the host (R12).",
   "public": "{layer}/api.py",
   "sealed": "{layer}/internal/",
   "sealed_layers": [
@@ -78,6 +78,9 @@
       "OpenGL"
     ]
   },
+  "qt_shims": [
+    "pxr.Usdviewq.qt"
+  ],
   "outside_consumers": {
     "tests/testUsdviewNoodles*.py": [
       "api"
@@ -223,15 +226,14 @@
       "model"
     ],
     "plugin/usdNoodles/noodlesConfig.py": [
-      "viewmodel",
-      "host"
+      "viewmodel"
     ],
     "plugin/usdNoodles/noodlesPreferences.py": [
       "view"
     ],
     "plugin/usdNoodles/noodlesSettings.py": [
-      "viewmodel",
-      "host"
+      "host",
+      "viewmodel"
     ],
     "plugin/usdNoodles/noodlesValues.py": [
       "model",

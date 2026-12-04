@@ -283,6 +283,7 @@ class TestDeclaredPrimsInStageGraph(unittest.TestCase):
 
 try:
     from UsdNoodles.graphView import GraphView
+    from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_graph_view = True
 except ImportError:
@@ -330,6 +331,8 @@ def _fake_view(stage, prims):
         return True
 
     view._addPrimAsNode = _add
+    # The prim tree reaches the editor through the SelectionSink port.
+    view._selectionSink = UsdviewSelection(view._usdviewApi)
     return view
 
 

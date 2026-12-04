@@ -12,9 +12,15 @@ This module provides a StateSource-based settings system that integrates with
 usdviewq's configuration framework. Settings are organized into logical categories
 and automatically persisted to disk.
 
+It is the usdview half of the editor's settings: only the usdview host
+imports it (noodlesSettingsFor / noodlesUiStateFor), wraps the data model in
+its SettingsPort (host/usdview UsdviewSettings) and injects that into
+NoodlesConfig, which the rest of the editor reads. The schema moves to the
+view model when this file splits (restructuring plan, section 8).
+
 Usage:
-    # Initialize (typically done in GraphView.__init__)
-    settings = NoodlesSettingsDataModel(parentStateSource)
+    # Attach (the usdview host does this before building GraphView)
+    settings = noodlesSettingsFor(parentStateSource)
 
     # Access settings
     fontSize = settings.nodeTitleFontSize
@@ -923,3 +929,25 @@ class NoodlesUIState(StateSource):
     @showGrid.setter
     def showGrid(self, value):
         self._showGrid = value
+
+
+def noodlesSettingsFor(settingsObject):
+    """The noodles settings in usdview's *settingsObject*, made on first use.
+
+    A second editor window attaches to the StateSource the first one made.
+    The host wraps the result in its SettingsPort (host/usdview
+    UsdviewSettings) and injects that into NoodlesConfig.
+    """
+    noodlesSettings = settingsObject.GetChildStateSource("noodles")
+    if noodlesSettings is None:
+        return NoodlesSettingsDataModel(settingsObject)
+    return noodlesSettings
+
+
+def noodlesUiStateFor(settingsObject, graphView):
+    """The UI layout state in usdview's *settingsObject*, tracking *graphView*
+    when this call makes it."""
+    uiState = settingsObject.GetChildStateSource("ui")
+    if uiState is None:
+        return NoodlesUIState(graphView, settingsObject)
+    return uiState

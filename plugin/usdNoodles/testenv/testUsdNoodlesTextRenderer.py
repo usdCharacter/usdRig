@@ -15,8 +15,6 @@ fallback, and the empty-input short circuit) by mocking the C++ ``_cpp`` object,
 so they need no GL context.
 """
 
-import sys
-import types
 import unittest
 from unittest import mock
 
@@ -40,19 +38,12 @@ _has_pxr = _has_render_config and _has_text_renderer
 
 
 def _patch_config(values):
-    """Stub ``NoodlesConfig.get`` via a ``sys.modules`` shim so the inner
-    ``from .noodlesConfig import NoodlesConfig`` in ``build_render_config``
-    picks it up without importing the real module (which transitively imports
-    Qt — not a dep of the pytest target)."""
-    fake = types.ModuleType("UsdNoodles.noodlesConfig")
+    """Serve ``NoodlesConfig.get`` from *values* through an injected fake
+    SettingsPort, which the inner ``from .noodlesConfig import NoodlesConfig``
+    in ``build_render_config`` reads (NoodlesConfig imports no Qt)."""
+    from _fakePorts import FakeSettings, injected_settings
 
-    class _FakeConfig:
-        @classmethod
-        def get(cls, key, default=None):
-            return values.get(key, default)
-
-    fake.NoodlesConfig = _FakeConfig
-    return mock.patch.dict(sys.modules, {"UsdNoodles.noodlesConfig": fake})
+    return injected_settings(FakeSettings(values))
 
 
 @unittest.skipUnless(_has_pxr, "UsdNoodles not available")

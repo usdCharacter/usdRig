@@ -48,6 +48,7 @@ def _disposeView(view):
     _disconnect(view._hostConnections)
     _disconnect(view._connections)
     view._usdviewApi = None
+    view._selectionSink = None
     view._disposeOwnerCallbacks()
     resources = getattr(view, "_render_resources", None)
     if resources is not None and resources.frame_source is not None:
@@ -70,7 +71,7 @@ def _setNodeGraph(view, value):
     view.nodeGraphReplaced.emit()
 
 
-def __init__(view, parent=None, settingsObject=None):
+def __init__(view, parent=None, settings=None):
     GraphWidgetBase.__init__(view, parent)
     view._initOwnerCallbacks()
     view._connections = []
@@ -83,8 +84,8 @@ def __init__(view, parent=None, settingsObject=None):
     view._configureWidgetFormat()
     NoodlesConfig = legacy_symbol("NoodlesConfig")
 
-    if settingsObject:
-        NoodlesConfig.initialize(settingsObject, graphView=view)
+    if settings is not None:
+        NoodlesConfig.initialize(settings)
     view.zoom = 1.0
     view.panX = 0.0
     view.panY = 0.0
@@ -131,6 +132,7 @@ def __init__(view, parent=None, settingsObject=None):
     view.navigationHotkeyPopup = NavigationHotkeyPopup(view.animator)
     view.frameTimer = view._widgetElapsedTimer()
     view._usdviewApi = None
+    view._selectionSink = None
     view.minimap = Minimap(view)
     view._nodeLibraries = NodeLibraryRegistry().discover()
 
@@ -562,11 +564,11 @@ def frameScene(view):
     if not view.nodes:
         return
 
-    if view._usdviewApi:
+    sink = _selection.selection_sink(view)
+    if sink is not None:
         try:
-            dataModel = view._usdviewApi.dataModel
-            if dataModel and dataModel.selection:
-                selectedPrims = dataModel.selection.getPrims()
+            if sink.available():
+                selectedPrims = sink.prims()
                 if selectedPrims:
                     matchedNodes = []
                     for prim in selectedPrims:

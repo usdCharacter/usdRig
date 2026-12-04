@@ -8,17 +8,18 @@
 """
 NoodlesConfig - Unified configuration access layer for the usdNoodles editor.
 
-This module provides a singleton configuration manager over the disk-based
-settings.
+NoodlesConfig is the editor's one entry point for settings. It delegates to
+an injected SettingsPort (UsdNoodles.model): the host builds the port and
+hands it to GraphView, and tests inject a fake. With no port, every lookup
+answers the caller's default and set() warns, as before initialization.
 
-Priority hierarchy (highest to lowest):
-1. Disk-based config (~/.usdview/state.json)
-2. Hardcoded defaults (in NoodlesSettingsDataModel)
+The usdview host's port (host/usdview UsdviewSettings) reads and writes the
+noodles StateSource in ~/.usdview/state.json, whose defaults are in
+NoodlesSettingsDataModel.
 
 Usage:
-    # Initialize during GraphView setup
-    from .noodlesConfig import NoodlesConfig
-    NoodlesConfig.initialize(settingsObject, graphView=self)
+    # The host injects its port (GraphView(settings=port) does this)
+    NoodlesConfig.initialize(port)
 
     # Access config values anywhere
     fontSize = NoodlesConfig.get("nodeTitleFontSize", 24.0)
@@ -26,81 +27,68 @@ Usage:
 
     # Save settings
     NoodlesConfig.save()
+
+    # Tests: swap in a fake port and put the previous one back
+    previous = NoodlesConfig.inject(fake)
+    NoodlesConfig.inject(previous)
 """
 
 from pxr import Tf
 
-from .noodlesSettings import NoodlesSettingsDataModel, NoodlesUIState
-
 
 class NoodlesConfig:
     """
-    Singleton configuration manager that handles priority/override logic.
+    Singleton configuration manager over the injected SettingsPort.
     Provides simple API for accessing settings throughout the editor.
-
-    Priority hierarchy (highest to lowest):
-    1. Disk-based config (~/.usdview/state.json)
-    2. Hardcoded defaults (in NoodlesSettingsDataModel)
     """
 
     _instance = None
-    _settings = None  # NoodlesSettingsDataModel (from disk/defaults)
-    _uiState = None  # NoodlesUIState (UI layout state)
+    _port = None  # SettingsPort (None: answer defaults)
+    _uiState = None  # Host UI layout state (usdview: NoodlesUIState)
 
     @classmethod
-    def initialize(cls, settingsObject, graphView=None):
+    def initialize(cls, settings, uiState=None):
         """
-        Initialize the config system.
-        Called during GraphView initialization.
+        Install the host's settings port.
 
         Args:
-            settingsObject: Settings instance from usdviewq's ConfigManager
-            graphView: GraphView instance for UI state tracking (optional)
+            settings: SettingsPort the host built (usdview: UsdviewSettings)
+            uiState: The host's UI layout state, kept for uiState() (optional)
         """
         if cls._instance is None:
             cls._instance = cls()
+        cls._port = settings
+        if uiState is not None:
+            cls._uiState = uiState
 
-        # Create or attach to NoodlesSettingsDataModel
-        noodlesSettings = settingsObject.GetChildStateSource("noodles")
-        if noodlesSettings is None:
-            cls._settings = NoodlesSettingsDataModel(settingsObject)
-        else:
-            cls._settings = noodlesSettings
-
-        # Create UI state tracker if graphView provided
-        if graphView:
-            uiState = settingsObject.GetChildStateSource("ui")
-            if uiState is None:
-                cls._uiState = NoodlesUIState(graphView, settingsObject)
-            else:
-                cls._uiState = uiState
-
+    @classmethod
+    def inject(cls, port):
+        """Install *port* (a SettingsPort, or None) and return the previous one."""
+        previous = cls._port
+        cls._port = port
+        return previous
 
     @classmethod
     def get(cls, key, default=None):
         """
-        Get a configuration value with priority handling.
-
-        Priority: disk settings > provided default
+        Get a configuration value.
 
         Args:
             key: Setting key (e.g., "nodeTitleFontSize")
-            default: Fallback if not found anywhere
+            default: Fallback if the port has no such setting (or no port)
 
         Returns:
             Configuration value
         """
-        # Disk-based settings first
-        if cls._settings and hasattr(cls._settings, key):
-            return getattr(cls._settings, key)
-
-        # Lowest priority: Provided default
+        port = cls._port
+        if port is not None:
+            return port.get(key, default)
         return default
 
     @classmethod
     def set(cls, key, value):
         """
-        Set a configuration value in the disk-based settings.
+        Set a configuration value through the port.
 
         To persist changes, call save() after setting values.
 
@@ -108,25 +96,26 @@ class NoodlesConfig:
             key: Setting key (e.g., "nodeTitleFontSize")
             value: New value for the setting
         """
-        if cls._settings and hasattr(cls._settings, key):
-            setattr(cls._settings, key, value)
-        else:
+        port = cls._port
+        if port is None or not port.set(key, value):
             Tf.Warn(f"Attempted to set unknown config key: {key}")
 
     @classmethod
     def settings(cls):
         """
-        Get direct access to NoodlesSettingsDataModel for advanced use.
+        Get the object the preference dialogs edit, for advanced use.
 
         Returns:
-            NoodlesSettingsDataModel instance or None if not initialized
+            The port's source (usdview: NoodlesSettingsDataModel) or None if
+            no port is installed
         """
-        return cls._settings
+        port = cls._port
+        return port.source() if port is not None else None
 
     @classmethod
     def uiState(cls):
         """
-        Get direct access to NoodlesUIState for UI state management.
+        Get direct access to the host's UI state for UI state management.
 
         Returns:
             NoodlesUIState instance or None if not initialized
@@ -136,20 +125,19 @@ class NoodlesConfig:
     @classmethod
     def save(cls):
         """
-        Save current settings to disk via Settings.save().
-
-        This persists all changes made to disk-based settings to
-        ~/.usdview/state.json.
+        Persist current settings through the port (usdview: Settings.save()
+        writes ~/.usdview/state.json).
         """
-        if cls._settings and cls._settings._parentStateSource:
-            cls._settings._parentStateSource.save()
+        port = cls._port
+        if port is not None:
+            port.save()
 
     @classmethod
     def isInitialized(cls):
         """
-        Check if the config system has been initialized.
+        Check if a settings port is installed.
 
         Returns:
             True if initialized, False otherwise
         """
-        return cls._settings is not None
+        return cls._port is not None

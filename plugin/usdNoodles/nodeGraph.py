@@ -147,21 +147,48 @@ def describeNonPersistentEditTarget(layer, stage=None):
     return None
 
 
-# Process-wide subscribers for non-persistent edit target warnings.
-# The UI layer (GraphView) subscribes its _showPopupMessage at construction
-# so any authoring site can call warn_if_non_persistent_edit_target() without
-# needing a back-reference to the UI.
+# Process-wide EditTargetPorts (UsdNoodles.model) that hear non-persistent
+# edit target warnings. The UI layer (GraphView) subscribes its
+# _showWarningPopup at construction so any authoring site can call
+# warn_if_non_persistent_edit_target() without needing a back-reference to
+# the UI.
 _EDIT_TARGET_WARNING_SUBSCRIBERS = []
+
+
+class _WarningCallback:
+    """An EditTargetPort over a plain ``callback(message)``."""
+
+    __slots__ = ("callback",)
+
+    def __init__(self, callback):
+        self.callback = callback
+
+    def warn(self, message):
+        self.callback(message)
+
+    def __eq__(self, other):
+        return isinstance(other, _WarningCallback) and other.callback == self.callback
+
+    __hash__ = None
+
+
+def add_edit_target_port(port):
+    """Register an EditTargetPort to hear non-persistent edit target warnings."""
+    _EDIT_TARGET_WARNING_SUBSCRIBERS.append(port)
+
+
+def remove_edit_target_port(port):
+    if port in _EDIT_TARGET_WARNING_SUBSCRIBERS:
+        _EDIT_TARGET_WARNING_SUBSCRIBERS.remove(port)
 
 
 def subscribe_edit_target_warning(callback):
     """Register ``callback(message)`` to receive non-persistent edit target warnings."""
-    _EDIT_TARGET_WARNING_SUBSCRIBERS.append(callback)
+    add_edit_target_port(_WarningCallback(callback))
 
 
 def unsubscribe_edit_target_warning(callback):
-    if callback in _EDIT_TARGET_WARNING_SUBSCRIBERS:
-        _EDIT_TARGET_WARNING_SUBSCRIBERS.remove(callback)
+    remove_edit_target_port(_WarningCallback(callback))
 
 
 def warn_if_non_persistent_edit_target(stage):
@@ -178,9 +205,9 @@ def warn_if_non_persistent_edit_target(stage):
     if not message:
         return None
     if _EDIT_TARGET_WARNING_SUBSCRIBERS:
-        for cb in list(_EDIT_TARGET_WARNING_SUBSCRIBERS):
+        for port in list(_EDIT_TARGET_WARNING_SUBSCRIBERS):
             try:
-                cb(message)
+                port.warn(message)
             except Exception as e:
                 Tf.Warn(f"edit target warning subscriber failed: {e}")
     else:

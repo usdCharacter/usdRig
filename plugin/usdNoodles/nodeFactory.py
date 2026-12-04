@@ -68,9 +68,10 @@ def _get_direction_group_pins_from_prim(prim: Usd.Prim) -> tuple[set[str], set[s
 def _hide_ui_pins() -> bool:
     """Whether ``ui:`` namespace attrs are hidden from pins (config, default on).
 
-    ``NoodlesConfig`` imports Qt (``pxr.Usdviewq.qt``) at module load. Descriptor
-    creation must work headless (unit tests, batch tooling), so when that import
-    is unavailable fall back to the documented default rather than crashing.
+    ``NoodlesConfig`` no longer imports Qt (it delegates to an injected
+    SettingsPort), but descriptor creation must work headless (unit tests,
+    batch tooling), so if the import fails fall back to the documented default
+    rather than crashing.
     """
     try:
         from .noodlesConfig import NoodlesConfig

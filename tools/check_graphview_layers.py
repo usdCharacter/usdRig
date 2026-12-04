@@ -405,7 +405,9 @@ def _write_inventory(root, inventory):
 # ---------------------------------------------------------------------------
 # usdNoodles target layers: R5 target map, R6 ratchets, and the sealed layer
 # packages (R7 direction, R8 surface, R9 public surface and API manifest,
-# R10 toolkits, R11 no view parameter). tools/usdNoodlesLayers.json holds the
+# R10 toolkits, R11 no view parameter), plus R12: a file not yet moved imports
+# pxr.Usdviewq only when its target is the host, Qt shims (qt_shims)
+# excepted. tools/usdNoodlesLayers.json holds the
 # map, the layer rules and the ratchet baseline; tools/usdNoodlesApi.json
 # holds each sealed layer's exported names and parameter names.
 # ---------------------------------------------------------------------------
@@ -857,6 +859,17 @@ def _toolkits_named(dotted, names, toolkit_roots):
     return found
 
 
+def _usdview_reach(dotted, names, roots, shims):
+    """The first non-shim pxr.Usdviewq module or name an import loads, or None."""
+    def under(candidate, prefixes):
+        return any(candidate == p or candidate.startswith(f"{p}.") for p in prefixes)
+
+    for candidate in [f"{dotted}.{name}" for name in names] or [dotted]:
+        if under(candidate, roots) and not under(candidate, shims):
+            return candidate
+    return None
+
+
 def _check_noodles(root, config, manifest):
     """Violations and the measured ratchet counts for the usdNoodles layers."""
     violations = []
@@ -890,6 +903,25 @@ def _check_noodles(root, config, manifest):
         if tree is not None:
             trees[rel] = tree
     counts, detail = _measure(root, sources, targets, trees)
+
+    # R12: below the host, a file not yet moved reaches usdview only through
+    # its Qt shims; settings, plugin and app APIs go through the host's ports.
+    usdview_roots = (config.get("toolkit_roots") or {}).get("pxr.Usdviewq") or []
+    usdview_layers = (config.get("toolkits") or {}).get("pxr.Usdviewq") or []
+    shims = config.get("qt_shims") or []
+    for rel in old:
+        primary = (targets.get(rel) or [None])[0]
+        if rel not in trees or primary is None or _family(primary) in usdview_layers:
+            continue
+        for line, dotted_names, names, _, _ in _import_records(trees[rel], rel):
+            for dotted in dotted_names:
+                reach = _usdview_reach(dotted, names, usdview_roots, shims)
+                if reach:
+                    violations.append(
+                        f"{rel}:{line}: R12 {reach} imported by a file whose target "
+                        f"is {primary}; only {', '.join(usdview_layers) or 'no layer'} "
+                        f"may import pxr.Usdviewq ({', '.join(shims) or 'no'} Qt "
+                        "shims excepted); reach the host through a model port")
 
     # R7, R10, R11 for files in layer packages; R8 for every importer.
     index = {_noodles_module(rel): rel for rel in sources}
@@ -1681,6 +1713,17 @@ _NOODLES_CASES = [
     }, ["R6 distinct view.* attributes outside the view layer rose from 0 to 1",
         "R6 function-scope imports rose from 0 to 1",
         "R6 import cycles rose from 0 to 1"]),
+    _noodles_case("old files reach usdview only through the Qt shims", {
+        f"{_N}/old.py": "from pxr.Usdviewq.settings import StateSource\n"
+        "from pxr.Usdviewq.qt import QtCore\nfrom pxr.Usdviewq import qt\n",
+        f"{_N}/oldView.py": "from pxr import Usdviewq, Tf\nimport pxr.Usdviewq.qt\n",
+        f"{_N}/oldHost.py": "from pxr.Usdviewq import plugin\n",
+    }, ["R12 pxr.Usdviewq.settings.StateSource imported by a file whose target is model",
+        "R12 pxr.Usdviewq imported by a file whose target is view"],
+        config=_noodles_config(
+            qt_shims=["pxr.Usdviewq.qt"],
+            targets={f"{_N}/old.py": ["model"], f"{_N}/oldView.py": ["view"],
+                     f"{_N}/oldHost.py": ["host", "viewmodel"]})),
     _noodles_case("sealed layer without a package", {
         f"{_N}/host/__init__.py": None, f"{_N}/host/api.py": None,
         f"{_N}/host/internal/__init__.py": None,

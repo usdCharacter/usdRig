@@ -50,6 +50,15 @@ counts are ratcheted against the baseline recorded in
 `tools/usdNoodlesLayers.json`: `view.*` attributes used outside the view
 layer, function-scope imports, and import cycles. Any count that rises fails
 the check; after a count falls, `--write-baseline` records the lower number.
+
+The model's first sealed surface is its ports, the calls the editor makes on
+the application that hosts it: `SettingsPort` (`NoodlesConfig` delegates to
+the injected one), `HistoryPort` (an external undo backend),
+`EditTargetPort` (edit-target warnings) and `SelectionSink` (the host's own
+selection, which the graph mirrors). `host/usdview/` holds the usdview
+adapters, and tests inject fakes from `testenv/_fakePorts.py`. Files that
+have not moved yet and are not headed for `host/` may import usdview only
+through the Qt shim `pxr.Usdviewq.qt`.
 `plugin/usdNoodles/FORK.md` records the upstream bases and what has diverged.
 
 ## From a USD notice to one change set

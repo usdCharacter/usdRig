@@ -7,9 +7,12 @@
 
 """Stage-scoped graph history, owned by the views displaying that stage."""
 
+from typing import Callable, Optional
 from weakref import WeakSet, WeakValueDictionary, ref
 
 from pxr import Usd
+
+from .model import HistoryPort
 
 
 _histories = WeakValueDictionary()
@@ -18,13 +21,15 @@ _histories = WeakValueDictionary()
 _history_backend = None
 
 
-def set_history_backend(fn):
+def set_history_backend(
+        fn: Optional[Callable[[Usd.Stage], Optional[HistoryPort]]]) -> None:
     """Route every stage's graph history through `fn(stage)` -> backend or
-    None (None: Noodles' own lists). A backend provides Push(description,
-    do_func, undo_func, edit_target, view_ref), Undo(), Redo(), CanUndo(),
-    CanRedo(), UndoText(), RedoText(), AddReloadListener(fn) -> token and
-    IsReplaying(); fn must return the same backend object while one history
-    serves the stage. Passing None restores Noodles' own history."""
+    None (None: Noodles' own lists). A backend is a HistoryPort
+    (UsdNoodles.model): Push(description, do_func, undo_func, edit_target,
+    view_ref), Undo(), Redo(), CanUndo(), CanRedo(), UndoText(), RedoText(),
+    AddReloadListener(fn) -> token and IsReplaying(); fn must return the same
+    backend object while one history serves the stage. Passing None restores
+    Noodles' own history."""
     global _history_backend
     _history_backend = fn
 

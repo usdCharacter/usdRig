@@ -27,6 +27,7 @@ from pxr import Sdf, Usd, UsdGeom
 try:
     from UsdNoodles.apiSchemas import API_SCHEMA_KIND
     from UsdNoodles.graphView import GraphView, _makeStageSync
+    from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_graph_view = True
 except ImportError:
@@ -50,6 +51,8 @@ class _StubGraphView:
         self._usdviewApi = MagicMock()
         self._usdviewApi.stage = stage
         self._usdviewApi.dataModel.selection = selection
+        # The prim tree reaches the editor through the SelectionSink port.
+        self._selectionSink = UsdviewSelection(self._usdviewApi)
 
         self._lastPrimTreeSelection = list(cachedPrims)
 

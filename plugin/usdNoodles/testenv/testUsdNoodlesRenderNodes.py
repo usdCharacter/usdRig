@@ -31,8 +31,9 @@ from __future__ import annotations
 import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, call
 
+from _fakePorts import FakeSettings, injected_settings
 from UsdNoodles.graphview.frame import (
     Frame,
     NodeRecord,
@@ -268,14 +269,12 @@ class NodeSelectionColorTest(unittest.TestCase):
         self.assertFalse(GraphView._isPrimTargetRelationshipLink(attribute))
 
     def test_selected_stroke_honors_patched_config(self):
-        with patch("UsdNoodles.graphView.NoodlesConfig") as config:
-            config.get.side_effect = lambda key, default: default
+        with injected_settings(FakeSettings()):
             self.assertEqual(
                 render_nodes_module._selected_stroke_color(),
                 [1.0, 1.0, 0.3, 1.0],
             )
-        with patch("UsdNoodles.graphView.NoodlesConfig") as config:
-            config.get.return_value = [9.0, 8.0, 7.0, 1.0]
+        with injected_settings(FakeSettings(every=[9.0, 8.0, 7.0, 1.0])):
             self.assertEqual(
                 render_nodes_module._selected_stroke_color(),
                 [9.0, 8.0, 7.0, 1.0],
@@ -414,8 +413,7 @@ class RenderNodesDrawTest(unittest.TestCase):
         frame = _frame([record])
         resources = _full_resources()
         renderer = Renderer(resources)
-        with patch("UsdNoodles.graphView.NoodlesConfig") as config:
-            config.get.side_effect = lambda key, default: default
+        with injected_settings(FakeSettings()):
             renderer.draw(frame)
         manager = resources.node_render_manager
         manager.renderNodesFromGraph.assert_called_once()
@@ -442,8 +440,7 @@ class RenderNodesDrawTest(unittest.TestCase):
         frame = _frame([_record("A")], hovered_port=("A", "in", False))
         resources = _full_resources()
         renderer = Renderer(resources)
-        with patch("UsdNoodles.graphView.NoodlesConfig") as config:
-            config.get.side_effect = lambda key, default: default
+        with injected_settings(FakeSettings()):
             renderer.draw(frame)
         manager = resources.node_render_manager
         manager.renderPortHighlightsFromGraph.assert_called_once()
@@ -459,8 +456,7 @@ class RenderNodesDrawTest(unittest.TestCase):
     def test_submits_port_highlights_without_hover(self):
         frame = _frame([_record("A")])
         resources = _full_resources()
-        with patch("UsdNoodles.graphView.NoodlesConfig") as config:
-            config.get.side_effect = lambda key, default: default
+        with injected_settings(FakeSettings()):
             Renderer(resources).draw(frame)
         args = (
             resources.node_render_manager.renderPortHighlightsFromGraph.call_args.args

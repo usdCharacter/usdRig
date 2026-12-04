@@ -28,6 +28,7 @@ from pxr import Sdf, Usd, UsdGeom
 
 try:
     from UsdNoodles.graphView import GraphView
+    from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_graph_view = True
 except ImportError:
@@ -88,12 +89,15 @@ class _StubGraphView:
         self._usdviewApi = MagicMock()
         self._usdviewApi.stage = stage
         self._usdviewApi.dataModel.selection = self.selection
+        # The prim tree reaches the editor through the SelectionSink port;
+        # framing the tree is the sink's reveal, spied on here.
+        self._selectionSink = UsdviewSelection(self._usdviewApi)
+        self._selectionSink.reveal = MagicMock()
 
         self.nodes = {}
         self._selectedNodes = set()
         self._syncingSelection = False
         self._frameInPrimTreeOnSelect = frameInPrimTree
-        self._frameInPrimTree = MagicMock()
 
         self._profiler = MagicMock()
         self._nodeRenderManager = MagicMock()
@@ -196,8 +200,8 @@ class CreateSelectsInUsdviewTest(unittest.TestCase):
 
         self._create(view)
 
-        view._frameInPrimTree.assert_called_once()
-        framed = view._frameInPrimTree.call_args[0][0]
+        view._selectionSink.reveal.assert_called_once()
+        framed = view._selectionSink.reveal.call_args[0][0]
         self.assertEqual(str(framed.GetPath()), "/World/Cube")
 
     def test_prim_tree_is_not_framed_when_the_option_is_off(self):
@@ -205,7 +209,7 @@ class CreateSelectsInUsdviewTest(unittest.TestCase):
 
         self._create(view)
 
-        view._frameInPrimTree.assert_not_called()
+        view._selectionSink.reveal.assert_not_called()
 
 
 if __name__ == "__main__":

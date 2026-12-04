@@ -3,7 +3,75 @@
   "description": "Public surface of each sealed usdNoodles layer: the names in <layer>/api.py __all__, with parameter names (classes: __init__ params and public methods). tools/check_graphview_layers.py fails when __all__ or a signature drifts from this file, so widening a layer is a reviewed diff here.",
   "layers": {
     "model": {
-      "exports": {}
+      "exports": {
+        "EditTargetPort": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "warn": [
+              "message"
+            ]
+          }
+        },
+        "HistoryPort": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "Push": [
+              "description",
+              "do_func",
+              "undo_func",
+              "edit_target",
+              "view_ref"
+            ],
+            "Undo": [],
+            "Redo": [],
+            "CanUndo": [],
+            "CanRedo": [],
+            "UndoText": [],
+            "RedoText": [],
+            "AddReloadListener": [
+              "fn"
+            ],
+            "IsReplaying": []
+          }
+        },
+        "SelectionSink": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "available": [],
+            "prims": [],
+            "props": [],
+            "focus_prim": [],
+            "show_prims": [
+              "prims"
+            ],
+            "show_props": [
+              "props"
+            ],
+            "reveal": [
+              "prim"
+            ]
+          }
+        },
+        "SettingsPort": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "get": [
+              "key",
+              "default"
+            ],
+            "set": [
+              "key",
+              "value"
+            ],
+            "save": [],
+            "source": []
+          }
+        }
+      }
     },
     "viewmodel": {
       "exports": {}

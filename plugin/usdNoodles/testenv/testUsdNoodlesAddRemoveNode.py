@@ -25,6 +25,7 @@ from unittest.mock import MagicMock
 
 try:
     from UsdNoodles.graphView import GraphView
+    from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_pxr = True
 except ImportError:
@@ -86,6 +87,8 @@ def _make_view(nodes=None, added_count_from_add_prim=1):
         return False
 
     view._addPrimAsNode = _fake_add_prim
+    # The prim tree reaches the editor through the SelectionSink port.
+    view._selectionSink = UsdviewSelection(api)
     return view
 
 

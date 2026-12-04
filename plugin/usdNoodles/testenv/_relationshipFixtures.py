@@ -28,6 +28,7 @@ from unittest.mock import MagicMock, patch
 
 from pxr import Gf
 from UsdNoodles.graphView import GraphView, _makeStageSync
+from UsdNoodles.host.usdview import UsdviewSelection
 from UsdNoodles.pinUtils import RELATIONSHIP_LINK_BASE_COLOR
 from pxr.Usdviewq.qt import QtCore
 
@@ -525,6 +526,8 @@ def make_prim_tree_view(
         return True
 
     view._addPrimAsNode = MagicMock(side_effect=fake_add)
+    # The prim tree reaches the editor through the SelectionSink port.
+    view._selectionSink = UsdviewSelection(view._usdviewApi)
     return view, added_paths
 
 

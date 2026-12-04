@@ -24,6 +24,7 @@ from unittest.mock import MagicMock, patch
 from pxr.Usdviewq.qt import QtCore, QtGui
 
 import UsdNoodles.graphView as legacy_module
+from _fakePorts import injected_settings
 from headless.base import NoodlesHeadlessTestCase
 from headless.harness import _configure_offscreen_env
 from headless.helpers import GraphTestHelper
@@ -110,7 +111,7 @@ class TestWidgetBaseBindings(unittest.TestCase):
 
 
 class _FakeSettings:
-    """Minimal fake of NoodlesConfig that records set() calls."""
+    """Minimal fake SettingsPort (and its source) that records set() calls."""
 
     def __init__(self, values, defaults):
         self._values = dict(values)
@@ -123,6 +124,13 @@ class _FakeSettings:
     def set(self, key, value):
         self._values[key] = value
         self.set_calls.append((key, value))
+        return True
+
+    def save(self):
+        pass
+
+    def source(self):
+        return self
 
     def getSettingInfo(self, key):
         if key not in self._defaults:
@@ -133,11 +141,7 @@ class _FakeSettings:
 def _resolve_conflicts(shortcuts, settings):
     entries = [(name, key, False, None, None) for name, key in shortcuts]
     view = SimpleNamespace()
-    with patch("UsdNoodles.graphView.NoodlesConfig") as config:
-        config.settings.return_value = settings
-        if settings is not None:
-            config.get.side_effect = settings.get
-            config.set.side_effect = settings.set
+    with injected_settings(settings):
         GraphView._resolveShortcutConflicts(view, entries)
 
 

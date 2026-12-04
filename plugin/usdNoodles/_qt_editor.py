@@ -21,7 +21,9 @@ from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
 from .graphView import GraphView
 from .graphview import stage_adapter
+from .host.usdview import UsdviewSelection, UsdviewSettings
 from .noodlesConfig import NoodlesConfig
+from .noodlesSettings import noodlesSettingsFor, noodlesUiStateFor
 from .utils import M, MenuBuilder
 from .widgets.keyBindingDialog import KeyBindingDialog
 
@@ -202,9 +204,20 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
             except Exception:
                 pass
 
-        # Create GraphView with settings
-        self._graphView = GraphView(self, settingsObject=settingsObject)
+        # Create GraphView with usdview's settings behind the SettingsPort
+        settings = None
+        if settingsObject:
+            settings = UsdviewSettings(noodlesSettingsFor(settingsObject))
+        self._graphView = GraphView(self, settings=settings)
+        if settingsObject:
+            NoodlesConfig.initialize(
+                settings, uiState=noodlesUiStateFor(settingsObject, self._graphView)
+            )
         self._graphView.setUsdviewApi(usdviewApi)
+        # The prim tree the graph's selection mirrors (SelectionSink)
+        self._graphView._selectionSink = (
+            UsdviewSelection(usdviewApi) if usdviewApi else None
+        )
         self._graphView.setSizePolicy(
             QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding
         )

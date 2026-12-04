@@ -34,6 +34,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from _fakePorts import FakeSettings, injected_settings
 from UsdNoodles.graphview.frame import (
     FlashRecord,
     Frame,
@@ -84,11 +85,9 @@ _CONFIG = {
 
 @contextlib.contextmanager
 def _config():
-    """A patched ``NoodlesConfig`` serving the fixed theme above."""
-    with patch("UsdNoodles.graphView.NoodlesConfig") as config:
-        config.get.side_effect = (
-            lambda key, default: _CONFIG.get(key, default)
-        )
+    """A fake SettingsPort serving the fixed theme above, injected into
+    NoodlesConfig."""
+    with injected_settings(FakeSettings(_CONFIG)) as config:
         yield config
 
 
