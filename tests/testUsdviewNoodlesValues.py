@@ -78,7 +78,7 @@ def testUsdviewInputFunction(appController):
     command.run()
     _pump(app, 50)
 
-    from UsdNoodles._qt_editor import GetEditorManager, GetLayerEditorManager
+    from UsdNoodles import GetEditorManager, GetLayerEditorManager
 
     editor = GetEditorManager().getActiveWindow()
     layerEditor = GetLayerEditorManager().getWindow()

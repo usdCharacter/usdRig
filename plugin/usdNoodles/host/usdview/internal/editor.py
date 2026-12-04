@@ -5,27 +5,36 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-# Qt-dependent UI classes for the Noodles Editor, extracted from __init__.py.
-# This module is conditionally imported by __init__.py when Qt/Usdviewq is
-# available. The separation keeps __init__.py under the C901 complexity
-# threshold and allows the noodles package to be imported in headless
-# (non-Qt) environments without errors.
+"""The usdview editor windows: the Noodles Editor and Layer Editor docks.
+
+The usdview adapter's Qt side. The windows embed the canvas that
+UsdNoodles.api.open_editor() builds and drive it through the session; the
+plugin container registers their commands with usdview. Only
+internal/plugin.py imports this module, and only when Qt/Usdviewq is
+available, so UsdNoodles still imports in headless (non-Qt) environments.
+"""
 
 import os
 import sys
 
-from UsdNoodles.api import open_editor
-from UsdNoodles.core import LinkSelectionMode
 from pxr import Tf
 from pxr.Usdviewq import plugin
 from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
-from .graphview import stage_adapter
-from .host.usdview import UsdviewSelection, UsdviewSettings
-from .noodlesConfig import NoodlesConfig
-from .noodlesSettings import noodlesSettingsFor, noodlesUiStateFor
-from .utils import M, MenuBuilder
-from .widgets.keyBindingDialog import KeyBindingDialog
+from UsdNoodles.api import open_editor
+from UsdNoodles.graphview import stage_adapter
+from UsdNoodles.noodlesConfig import NoodlesConfig
+from UsdNoodles.noodlesSettings import noodlesSettingsFor, noodlesUiStateFor
+from UsdNoodles.utils import M, MenuBuilder
+from UsdNoodles.viewmodel import link_selection_modes
+from UsdNoodles.widgets.keyBindingDialog import KeyBindingDialog
+
+from .selection import UsdviewSelection
+from .settings import UsdviewSettings
+
+# Raises ImportError where the native extension is not built, as the editor
+# always has: the plugin then registers nothing.
+LinkSelectionMode = link_selection_modes()
 
 _IS_MACOS = sys.platform == "darwin"
 
@@ -938,7 +947,7 @@ class NoodlesLayerEditorWidget(QtWidgets.QWidget):
                     item.setToolTip("Click to set as edit target")
                 self._listWidget.addItem(item)
             ng = self._activeNodeGraph()
-            from .nodeGraph import describeNonPersistentEditTarget
+            from UsdNoodles.nodeGraph import describeNonPersistentEditTarget
 
             warning = describeNonPersistentEditTarget(activeLayer, stage)
             if ng is None:
@@ -968,7 +977,7 @@ class NoodlesLayerEditorWidget(QtWidgets.QWidget):
             Tf.Warn(f"NoodlesLayerEditor: SetEditTarget failed: {e}")
             self.refresh()
             return
-        from .nodeGraph import describeNonPersistentEditTarget
+        from UsdNoodles.nodeGraph import describeNonPersistentEditTarget
 
         warning = describeNonPersistentEditTarget(layer, stage)
         if warning:

@@ -22,7 +22,7 @@ from UsdNoodles.usdNoticeHandler import UsdNoticeHandler
 from UsdNoodles.api import EditorSession, open_editor
 from UsdNoodles.graphview.stage_sync import FinishReload
 from UsdNoodles.nodeGraphStage import NodeGraphStage
-from UsdNoodles._qt_editor import NoodlesEditorManager, _makeStageViewCurrent
+from UsdNoodles.host.usdview.internal.editor import NoodlesEditorManager, _makeStageViewCurrent
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 _is_stage_view_mid_teardown = EditorSession._isStageViewMidTeardown

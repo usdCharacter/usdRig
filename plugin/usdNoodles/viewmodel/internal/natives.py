@@ -10,7 +10,8 @@
 The api layer composes a session but may not import ``native.core``; the
 view model may, so it makes them here: the animator, the spatial index,
 the temporary link drawn while a link is dragged out of a port, and the
-link selection mode. The import is guarded like the model's so the view
+link selection mode (link_selection_modes() hands a host the enum for its
+menus). The import is guarded like the model's so the view
 model stays importable where the extension is not built; asking for the
 helpers there raises.
 """
@@ -44,3 +45,10 @@ def session_natives():
         "temp_link": _drag_link_temp_link(),
         "link_selection_mode": LinkSelectionMode.NODES_ONLY,
     }
+
+
+def link_selection_modes():
+    """The native ``LinkSelectionMode`` enum, for a host's selection menu."""
+    if LinkSelectionMode is None:
+        raise ImportError("UsdNoodles.native.core is not built; an editor needs it")
+    return LinkSelectionMode

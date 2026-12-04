@@ -739,6 +739,10 @@
             "key"
           ]
         },
+        "link_selection_modes": {
+          "kind": "function",
+          "params": []
+        },
         "session_natives": {
           "kind": "function",
           "params": []

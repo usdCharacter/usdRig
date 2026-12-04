@@ -5,7 +5,7 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-from UsdNoodles import _usdNoodles as _noodles
+from UsdNoodles.native import core as _noodles
 from UsdNoodles.render import LinkRenderManager
 from pxr import Gf
 

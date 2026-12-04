@@ -95,15 +95,8 @@
     "plugin/usdNoodles/__init__.py": [
       "host"
     ],
-    "plugin/usdNoodles/_qt_editor.py": [
-      "host",
-      "api"
-    ],
     "plugin/usdNoodles/_schema_pin_names.py": [
       "model"
-    ],
-    "plugin/usdNoodles/_usdNoodles.py": [
-      "deleted"
     ],
     "plugin/usdNoodles/apiSchemas.py": [
       "model"
@@ -368,6 +361,17 @@
     ],
     "plugin/usdNoodles/iconRenderer.py": [
       "plugin/usdNoodles/view/internal/render/icon_renderer.py"
+    ],
+    "plugin/usdNoodles/_qt_editor.py": [
+      "plugin/usdNoodles/host/usdview/internal/editor.py",
+      "plugin/usdNoodles/host/usdview/internal/plugin.py"
+    ],
+    "plugin/usdNoodles/__init__.py#NoodlesPluginContainer registration": [
+      "plugin/usdNoodles/host/usdview/internal/plugin.py"
+    ],
+    "plugin/usdNoodles/_usdNoodles.py": [
+      "plugin/usdNoodles/native/core.py",
+      "plugin/usdNoodles/native/render.py"
     ]
   },
   "ratchet": {

@@ -16,8 +16,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 # _MacMenuBarSwapper and _NoodlesClickFilter are only instantiated when
-# _IS_MACOS is True in production (_qt_editor.py). Gate the Qt import on
-# platform too — on non-macOS configs `from pxr.Usdviewq.qt import ...` can
+# _IS_MACOS is True in production (host/usdview/internal/editor.py). Gate
+# the Qt import on platform too — on non-macOS configs `from pxr.Usdviewq.qt import ...` can
 # hang the entire test module load (triggering a 10-minute timeout) before
 # the @skipUnless decorator below has a chance to evaluate.
 _IS_MACOS = sys.platform == "darwin"
@@ -32,7 +32,7 @@ if _IS_MACOS:
 else:
     _has_qt = False
 
-MODULE = "UsdNoodles._qt_editor"
+MODULE = "UsdNoodles.host.usdview.internal.editor"
 
 
 def _make_action(text: str) -> MagicMock:
@@ -56,7 +56,7 @@ def _make_main_window() -> MagicMock:
 @unittest.skipUnless(_has_qt and _IS_MACOS, "macOS-only")
 class MacMenuBarSwapperTest(unittest.TestCase):
     def _make_swapper(self) -> "tuple":
-        from UsdNoodles._qt_editor import _MacMenuBarSwapper
+        from UsdNoodles.host.usdview.internal.editor import _MacMenuBarSwapper
 
         main_window = _make_main_window()
         swapper = _MacMenuBarSwapper(main_window)
@@ -139,7 +139,7 @@ class MacMenuBarSwapperTest(unittest.TestCase):
         self.assertEqual(swapper._noodlesMenuActions, [])
 
     def test_init_handles_missing_edit_menu(self) -> None:
-        from UsdNoodles._qt_editor import _MacMenuBarSwapper
+        from UsdNoodles.host.usdview.internal.editor import _MacMenuBarSwapper
 
         main_window = MagicMock()
         menu_bar = MagicMock()
@@ -152,7 +152,7 @@ class MacMenuBarSwapperTest(unittest.TestCase):
         self.assertIsNone(swapper._usdviewWindowAction)
 
     def test_activate_noodles_with_missing_usdview_actions(self) -> None:
-        from UsdNoodles._qt_editor import _MacMenuBarSwapper
+        from UsdNoodles.host.usdview.internal.editor import _MacMenuBarSwapper
 
         main_window = MagicMock()
         menu_bar = MagicMock()
@@ -171,7 +171,7 @@ class MacMenuBarSwapperTest(unittest.TestCase):
 @unittest.skipUnless(_has_qt and _IS_MACOS, "macOS-only")
 class NoodlesClickFilterTest(unittest.TestCase):
     def _make_filter(self) -> "tuple":
-        from UsdNoodles._qt_editor import _NoodlesClickFilter
+        from UsdNoodles.host.usdview.internal.editor import _NoodlesClickFilter
 
         editor_widget = MagicMock(spec=QtWidgets.QWidget)
         editor_widget.isAncestorOf = MagicMock(return_value=False)

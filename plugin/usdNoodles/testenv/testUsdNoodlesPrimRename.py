@@ -1290,7 +1290,7 @@ class _ReloadStubGraphView:
     """
 
     def __init__(self, stage):
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
         from UsdNoodles.nodeFactory import NodeFactory
         from UsdNoodles.nodeGraphStage import NodeGraphStage
 

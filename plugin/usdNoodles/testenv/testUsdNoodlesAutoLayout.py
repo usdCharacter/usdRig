@@ -32,7 +32,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 try:
-    from UsdNoodles import _usdNoodles as _noodles
+    from UsdNoodles.native import core as _noodles
     from pxr import Gf
 
     _has_core = True

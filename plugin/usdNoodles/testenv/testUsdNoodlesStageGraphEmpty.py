@@ -22,7 +22,7 @@ from unittest.mock import MagicMock
 from pxr import Usd
 
 try:
-    from UsdNoodles import _usdNoodles as _noodles
+    from UsdNoodles.native import core as _noodles
     from UsdNoodles.api import EditorSession
     from UsdNoodles.graphview.stage_adapter import _makeStageSync
     from UsdNoodles.nodeFactory import NodeFactory

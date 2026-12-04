@@ -27,7 +27,8 @@ detaches one live link (the canvas uses it for the link being dragged). Gesture 
 bags stay internal. ``ProfileSection`` times a named section into a profiler
 (the canvas' render profiler) for the paint passes and the graph handlers.
 ``session_natives()`` makes the native helpers (animator, spatial index,
-drag link, link selection mode) the api layer composes a session with.
+drag link, link selection mode) the api layer composes a session with;
+``link_selection_modes()`` is the selection-mode enum a host's menu offers.
 """
 
 from .internal.editor import GraphEditorViewModel
@@ -63,7 +64,7 @@ from .internal.frame.records import (
 )
 from .internal.input import Button, EventKind, InputEvent, Keymap, Modifier
 from .internal.metrics import Region, TextMetrics
-from .internal.natives import session_natives
+from .internal.natives import link_selection_modes, session_natives
 from .internal.profiling import ProfileSection
 
 __all__ = [
@@ -107,5 +108,6 @@ __all__ = [
     "find_node",
     "link_id_for",
     "link_id_from_key",
+    "link_selection_modes",
     "session_natives",
 ]

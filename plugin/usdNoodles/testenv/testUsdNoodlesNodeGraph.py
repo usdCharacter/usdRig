@@ -104,7 +104,7 @@ class TestGraphModelBindings(unittest.TestCase):
     """Verify C++ GraphModel bindings expose required methods."""
 
     def _make_graph_model(self):
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         return _noodles.GraphModel()
 
@@ -130,7 +130,7 @@ class TestGraphModelBindings(unittest.TestCase):
         # is_relationship_link is now a real bound C++ field (LinkData::
         # isRelationship), not a dynamic attribute; it must round-trip so the
         # render-snapshot sync can carry the regular/relationship classification.
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         link = _noodles.LinkData()
         self.assertFalse(link.is_relationship_link)
@@ -142,7 +142,7 @@ class TestGraphModelBindings(unittest.TestCase):
         self.assertEqual(model.getLinkCount(), 0)
 
     def test_sync_links_from_models_populates_held_vector(self):
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         model = self._make_graph_model()
         a = _noodles.LinkData()
@@ -153,7 +153,7 @@ class TestGraphModelBindings(unittest.TestCase):
         self.assertEqual(model.getLinkCount(), 2)
 
     def test_sync_links_from_models_replaces_previous(self):
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         model = self._make_graph_model()
         model.syncLinksFromModels([_noodles.LinkData(), _noodles.LinkData()])
@@ -167,7 +167,7 @@ class TestGraphModelBindings(unittest.TestCase):
         # The raw USD-derived content the C++ layout producer will consume must
         # round-trip through the new bindings (originals, fold state, ordered
         # entries, direction-group membership, dual pins).
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         node = _noodles.NodeData()
         # Plain std::vector<string> fields use USD's _tf to_python converter,
@@ -201,7 +201,7 @@ class TestGraphModelBindings(unittest.TestCase):
     def test_calculate_node_size_exposes_per_pin_center_y(self):
         # The per-pin row centers are the single source of truth that Python
         # hit-tests read; verify they are exposed and honor authored row slots.
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         model = self._make_graph_model()
         node = _noodles.NodeData()

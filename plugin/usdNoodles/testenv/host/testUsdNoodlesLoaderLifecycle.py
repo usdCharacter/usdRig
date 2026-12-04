@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 
 from pxr import Sdf, Tf, Usd
 from pxr.Usdviewq.qt import QtCore, QtWidgets
-from UsdNoodles._qt_editor import NoodlesLayerEditorWidget
+from UsdNoodles.host.usdview.internal.editor import NoodlesLayerEditorWidget
 from UsdNoodles.core import FontMetrics
 from UsdNoodles.api import open_editor
 from UsdNoodles.graphview import stage_adapter
