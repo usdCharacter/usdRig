@@ -415,7 +415,7 @@ class ViewEditObserver:
         for key, pos in positions:
             node = session.nodes.get(key)
             if node is not None:
-                node._dragging, node._dragPosition = False, None
+                node.endDrag()
                 node.setDisplayPosition(Gf.Vec2d(*pos))
         for node in session.nodes.values():
             if node.selected and getattr(node, '_dragging', False):
