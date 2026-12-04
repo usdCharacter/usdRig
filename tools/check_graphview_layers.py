@@ -143,7 +143,7 @@ def _bound_symbols(body, receiver=None):
 def _composed_symbols(root):
     for module, owner, receiver in (
         ("view", CLASS_NAME, None),
-        ("interaction", "GraphWidgetBase", None),
+        ("interaction_events", "GraphWidgetBase", None),
         ("compat", "bind_compat", "cls"),
     ):
         rel = f"{PACKAGE_DIR}/{module}.py"

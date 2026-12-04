@@ -34,10 +34,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from UsdNoodles.graphview import frame as frame_module
-from UsdNoodles.graphview.frame import (
+from UsdNoodles import viewmodel as frame_module
+from UsdNoodles.viewmodel import (
     Frame,
-    FrameSource,
+    FrameBuilder,
     InteractionState,
     LinkId,
     LinkRecord,
@@ -836,8 +836,8 @@ class RendererMirrorTest(unittest.TestCase):
         graph = SimpleNamespace(
             nodes={"A": live_a, "B": live_b}, links=[live_link]
         )
-        source = FrameSource(SimpleNamespace(nodeGraph=graph))
-        captured = source.capture(
+        source = FrameBuilder(graph=graph)
+        captured = source.build(
             Viewport(
                 pan_x=0.0, pan_y=0.0, zoom=1.0, width=800.0, height=600.0
             ),

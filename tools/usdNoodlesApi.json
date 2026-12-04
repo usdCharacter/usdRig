@@ -374,7 +374,386 @@
       }
     },
     "viewmodel": {
-      "exports": {}
+      "exports": {
+        "AnimationOutputs": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Button": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "EventKind": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "FlashRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Frame": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "hit": [
+              "point"
+            ]
+          }
+        },
+        "FrameBuilder": {
+          "kind": "class",
+          "params": [
+            "model_state",
+            "*",
+            "canvas",
+            "graph"
+          ],
+          "methods": {
+            "latest": [],
+            "revision": [],
+            "identity_generation": [],
+            "attach": [
+              "model_state"
+            ],
+            "detach": [],
+            "close": [],
+            "build": [
+              "viewport",
+              "interaction_state",
+              "time",
+              "*",
+              "advance"
+            ],
+            "hit": [
+              "point"
+            ]
+          }
+        },
+        "GlyphInputs": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "GraphEditorViewModel": {
+          "kind": "class",
+          "params": [
+            "document",
+            "editor",
+            "settings",
+            "metrics",
+            "*",
+            "canvas",
+            "animator"
+          ],
+          "methods": {
+            "reload_settings": [
+              "config"
+            ],
+            "graph": [],
+            "live_links": [],
+            "on_invalidate": [
+              "callback"
+            ],
+            "invalidate": [],
+            "interaction_state": [],
+            "viewport_record": [],
+            "frame": [
+              "time",
+              "*",
+              "advance"
+            ],
+            "latest": [],
+            "hit": [
+              "point"
+            ],
+            "update_hover": [
+              "point"
+            ],
+            "handle": [
+              "event"
+            ],
+            "apply": [
+              "intent"
+            ],
+            "connect": [
+              "endpoints"
+            ],
+            "delete_selection": [],
+            "frame_all": [],
+            "frame_selection": [],
+            "close": []
+          }
+        },
+        "Hit": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "HitCandidates": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "HitParams": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "HotboxRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "contains": [
+              "x",
+              "y"
+            ],
+            "item_at": [
+              "x",
+              "y"
+            ]
+          }
+        },
+        "InputEvent": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "ctrl": [],
+            "shift": []
+          }
+        },
+        "InteractionState": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Keymap": {
+          "kind": "class",
+          "params": [
+            "bindings"
+          ],
+          "methods": {
+            "defaults": [],
+            "from_settings": [
+              "config"
+            ],
+            "bind": [
+              "action",
+              "sequence"
+            ],
+            "action_for": [
+              "key",
+              "modifiers"
+            ],
+            "bindings": []
+          }
+        },
+        "LinkHitCandidate": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "LinkId": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "LinkRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Modifier": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "NodeHitCandidate": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "NodeRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "bounds": []
+          }
+        },
+        "OverlayState": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "PanAnim": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "PopupRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "PortRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Region": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "from_bounds": [
+              "bounds"
+            ],
+            "bounds": [],
+            "contains": [
+              "point"
+            ],
+            "intersects": [
+              "other"
+            ]
+          }
+        },
+        "Selection": {
+          "kind": "class",
+          "params": [
+            "node_ids",
+            "link_keys"
+          ],
+          "methods": {
+            "copy": [],
+            "update": [
+              "mode",
+              "node_ids",
+              "link_keys"
+            ],
+            "marquee": [
+              "base",
+              "mode",
+              "node_ids",
+              "link_keys"
+            ],
+            "remap": [
+              "path_map",
+              "model"
+            ]
+          }
+        },
+        "TemporaryLinkRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "TextMetrics": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "text_width": [
+              "text",
+              "size"
+            ],
+            "line_height": [
+              "size"
+            ]
+          }
+        },
+        "TransformFrameInputs": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "offset_for": [
+              "node_id"
+            ]
+          }
+        },
+        "TransformOffset": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "ValueCellCandidate": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "ValueEditorRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "ValueInput": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "ViewSettings": {
+          "kind": "class",
+          "params": [
+            "config"
+          ],
+          "methods": {
+            "reload": [
+              "config"
+            ],
+            "as_dict": []
+          }
+        },
+        "Viewport": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "world_bounds": [],
+            "screen_to_world": [
+              "point"
+            ],
+            "world_to_screen": [
+              "point"
+            ]
+          }
+        },
+        "build_link_record": {
+          "kind": "function",
+          "params": [
+            "link",
+            "index",
+            "*",
+            "generation",
+            "selected",
+            "hovered"
+          ]
+        },
+        "find_link": {
+          "kind": "function",
+          "params": [
+            "frame",
+            "link_id"
+          ]
+        },
+        "find_node": {
+          "kind": "function",
+          "params": [
+            "frame",
+            "node_id"
+          ]
+        },
+        "link_id_for": {
+          "kind": "function",
+          "params": [
+            "link"
+          ]
+        },
+        "link_id_from_key": {
+          "kind": "function",
+          "params": [
+            "key"
+          ]
+        }
+      }
     },
     "view": {
       "exports": {}

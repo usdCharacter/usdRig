@@ -141,7 +141,6 @@ class RenderResources:
     def __init__(self):
         from .render import Renderer
 
-        self.frame_source = None
         self.frame_renderer = Renderer(self)
         self.link_config = None
         self.font_atlas = None

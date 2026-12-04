@@ -14,7 +14,7 @@ from pxr import Gf, Tf
 from ..constants import MAX_RENDER_DEPTH
 from ..widgets.statusOverlay import StatusOverlay
 from ..widgets.valueCell import Rect, append_quad
-from .frame import find_node
+from UsdNoodles.viewmodel import find_node
 from .render_text import _Projection, _submit_quads, _vertex_class
 
 

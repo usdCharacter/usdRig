@@ -30,6 +30,9 @@
       "layer": "editing"
     },
     "plugin/usdNoodles/graphview/interaction.py": {
+      "layer": "interaction"
+    },
+    "plugin/usdNoodles/graphview/interaction_events.py": {
       "layer": "interaction",
       "symbols": {
         "_apiSchemaHotboxItems": "interaction",
@@ -75,12 +78,6 @@
         "updateShortcuts": "interaction",
         "wheelEvent": "interaction"
       }
-    },
-    "plugin/usdNoodles/graphview/interaction_events.py": {
-      "layer": "interaction"
-    },
-    "plugin/usdNoodles/graphview/frame.py": {
-      "layer": "render"
     },
     "plugin/usdNoodles/graphview/resources.py": {
       "layer": "render"
@@ -418,6 +415,12 @@
     },
     "plugin/rigExecUsdview/volumeWeightModel.py": {
       "layer": "model"
+    },
+    "plugin/usdNoodles/graphview/canvas_inputs.py": {
+      "layer": "render"
+    },
+    "plugin/usdNoodles/graphview/view_state.py": {
+      "layer": "coordinator"
     }
   },
   "line_ceilings": {

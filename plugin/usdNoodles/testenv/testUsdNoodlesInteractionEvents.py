@@ -32,7 +32,7 @@ from pxr import Usd
 from UsdNoodles.graphView import GraphView
 from UsdNoodles.graphview import interaction, interaction_events
 from UsdNoodles.model import intents
-from UsdNoodles.graphview.interaction import GraphWidgetBase
+from UsdNoodles.graphview.interaction_events import GraphWidgetBase
 
 UNGUARDED = [
     "event",

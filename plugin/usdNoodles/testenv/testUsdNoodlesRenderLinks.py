@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from UsdNoodles.graphview import render_links
-from UsdNoodles.graphview.frame import Frame, LinkId, LinkRecord, Viewport
+from UsdNoodles.viewmodel import Frame, LinkId, LinkRecord, Viewport
 from UsdNoodles.graphview.render import Renderer, transforms_for_viewport
 
 

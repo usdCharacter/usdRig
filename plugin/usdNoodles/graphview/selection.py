@@ -12,8 +12,6 @@ SelectionSink port the host installs on the view (host/usdview
 UsdviewSelection); none is installed when no host is attached.
 """
 
-from dataclasses import replace
-
 from pxr import Gf, Tf
 from UsdNoodles.core import LinkSelectionMode
 
@@ -21,66 +19,8 @@ from ..pinUtils import direction_hint_candidate_names, split_direction_hint
 from ..schemaGraphHints import group_members, is_graph_group
 from UsdNoodles.model import intents as _intents
 from UsdNoodles.model import LinkKey
+from UsdNoodles.viewmodel import Selection
 from .legacy import legacy_symbol
-
-
-def _path_rewriter(path_map):
-    prefixes = sorted(path_map, key=len, reverse=True)
-
-    def rewrite(path):
-        for old in prefixes:
-            if path == old or (path.startswith(old) and path[len(old)] in '/.#'):
-                return path_map[old] + path[len(old):]
-        return path
-
-    return rewrite
-
-
-class Selection:
-    def __init__(self, node_ids=(), link_keys=()):
-        self.node_ids = set(node_ids)
-        self.link_keys = set(link_keys)
-
-    def copy(self):
-        return Selection(self.node_ids, self.link_keys)
-
-    def update(self, mode, node_ids, link_keys):
-        nodes, links = set(node_ids), set(link_keys)
-        if mode == 'replace':
-            self.node_ids, self.link_keys = nodes, links
-        elif mode in ('union', 'add'):
-            self.node_ids |= nodes
-            self.link_keys |= links
-        elif mode in ('toggle', 'symmetric_difference'):
-            self.node_ids ^= nodes
-            self.link_keys ^= links
-        else:
-            raise ValueError(f'Unknown selection mode: {mode}')
-
-    def marquee(self, base, mode, node_ids, link_keys):
-        result = base.copy()
-        result.update(mode, node_ids, link_keys)
-        self.update('replace', result.node_ids, result.link_keys)
-
-    def _rewrite(self, path_map):
-        rewrite = _path_rewriter(path_map)
-        self.node_ids = {rewrite(path) for path in self.node_ids}
-        self.link_keys = {
-            replace(key, owner_property=rewrite(key.owner_property),
-                    source_id=rewrite(key.source_id), target_id=rewrite(key.target_id),
-                    dangling_id=rewrite(key.dangling_id))
-            for key in self.link_keys
-        }
-
-    def remap(self, path_map, model):
-        self._rewrite(path_map)
-        model = getattr(model, 'graph', model)
-        self.node_ids.intersection_update(model.nodes)
-        if self.link_keys:
-            self.link_keys.intersection_update(
-                link if isinstance(link, LinkKey) else LinkKey.from_link(link)
-                for link in model.links
-            )
 
 
 class PrimTreeAdapter:

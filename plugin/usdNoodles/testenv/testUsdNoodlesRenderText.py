@@ -35,7 +35,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from _fakePorts import FakeSettings, injected_settings
-from UsdNoodles.graphview.frame import (
+from UsdNoodles.viewmodel import (
     FlashRecord,
     Frame,
     GlyphInputs,
@@ -51,7 +51,7 @@ from UsdNoodles.graphview.frame import (
 try:
     from UsdNoodles import noodlesValues as nv
     from UsdNoodles.graphview import render_text as render_text_module
-    from UsdNoodles.graphview.frame import FrameSource, InteractionState
+    from UsdNoodles.viewmodel import FrameBuilder, InteractionState
     from UsdNoodles.graphview.render import (
         Renderer,
         transforms_for_viewport,
@@ -842,8 +842,8 @@ class RenderTextDrawTest(unittest.TestCase):
         graph = SimpleNamespace(
             nodes={"A": live_a, "B": live_b}, links=[live_link]
         )
-        source = FrameSource(SimpleNamespace(nodeGraph=graph))
-        captured = source.capture(
+        source = FrameBuilder(graph=graph)
+        captured = source.build(
             Viewport(
                 pan_x=0.0, pan_y=0.0, zoom=1.0, width=800.0, height=600.0
             ),

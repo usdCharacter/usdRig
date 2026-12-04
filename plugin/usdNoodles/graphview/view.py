@@ -29,9 +29,10 @@ from UsdNoodles.model import intents as _intents
 from . import editing as _editing, selection as _selection
 from . import interaction as _interaction
 from .compat import bind_compat
-from .interaction import GraphWidgetBase
+from .interaction_events import GraphWidgetBase
 from .legacy import legacy_symbol
 from .stage_adapter import _frameOf, _makeStageSync
+from .view_state import install as _install_view_state, make_view_model
 
 
 def _connect(connections, signal, callback):
@@ -51,10 +52,7 @@ def _disposeView(view):
     view._usdviewApi = None
     view._selectionSink = None
     view._disposeOwnerCallbacks()
-    resources = getattr(view, "_render_resources", None)
-    if resources is not None and resources.frame_source is not None:
-        resources.frame_source.close()
-        resources.frame_source = None
+    view.viewModel.close()
 
 
 def _getNodeGraph(view):
@@ -87,47 +85,25 @@ def __init__(view, parent=None, settings=None):
 
     if settings is not None:
         NoodlesConfig.initialize(settings)
-    view.zoom = 1.0
-    view.panX = 0.0
-    view.panY = 0.0
+    # Camera, selection, gesture, display and per-frame settings state
+    # live on the view model; view_state.FORWARDED maps the old names.
+    view.animator = Animator()
+    view.viewModel = make_view_model(view, NoodlesConfig, view.animator)
     view.lastMousePos = view._widgetPoint()
     view.nodeGraph = NodeGraph()
 
     subscribe_edit_target_warning(view._showWarningPopup)
-    view.drawLinks = True
-    view.drawNodes = True
-    view.drawText = True
-    view.animator = Animator()
-    view.linkDimming = view.animator.addProperty()
-    view.linkDimming.speed = 1.0
-    view.linkDimming.target = 1.0
-    view.linkDimming.current = 1.0
     view.initialized = False
     view.shaderLibrary = None
     view.linkRenderer = LinkRenderer()
     view.textRenderer = TextRenderer()
     view.statusOverlay = StatusOverlay()
     view.defaultRenderer = createNodeRenderer("default")
-    view.draggingNodes = False
-    view.spacePressed = False
-    view.ctrlPressedOnMouseDown = False
     view.mousePosOnMouseDown = view._widgetPoint()
-    view.nodeIdUnderCursor = ""
-    view.marqueeActive = False
     view.marqueeStart = view._widgetPointF()
     view.marqueeCurrent = view._widgetPointF()
     view.textChanged = True
 
-    panSpeed = NoodlesConfig.get("panAnimationSpeed", 18.0)
-    view._panXAnim = view.animator.addProperty()
-    view._panXAnim.speed = panSpeed
-    view._panXAnim.target = 0.0
-    view._panXAnim.current = 0.0
-    view._panYAnim = view.animator.addProperty()
-    view._panYAnim.speed = panSpeed
-    view._panYAnim.target = 0.0
-    view._panYAnim.current = 0.0
-    view._panAnimating = False
     view.hotkeyPopup = HotkeyPopup(view.animator)
     view.hotkeyPopup.set_parent_widget(view)
     view.navigationHotkeyPopup = NavigationHotkeyPopup(view.animator)
@@ -152,36 +128,20 @@ def __init__(view, parent=None, settings=None):
     view._previousActiveWindow = None
 
     view._linkSelectionMode = LinkSelectionMode.NODES_ONLY
-    view._selection = _selection.Selection()
-    view._marqueeBase = _selection.Selection()
-    view._marqueeMode = "replace"
     view._primTreeAdapter = _selection.make_prim_tree_adapter(view)
 
-    view._renamingNodeId = ""
     view._renameInput = TextInputWidget()
     view._renameInput.placeholder = "prim name"
 
-    view._valueEditTarget = None
     view._valueEditInput = TextInputWidget()
     view._valueEditInput.placeholder = "value"
-    view._valueEditFresh = True
-
-    view._valueEditError = False
-    view._mungState = None
-    view._mungActive = False
     view._mungSuppression = None
     view._tokenPopup = None
     view._tokenPopupList = SelectableList(max_visible_items=8)
     view._currentTimeCode = Usd.TimeCode.Default()
     view._valueCursorSet = None
-    view._valueHover = None
     view._valueFlash = None
-    view._cachedShowAttributeValues = NoodlesConfig.get(
-        "showAttributeValues", True
-    )
-    view._cachedValueWriteMode = NoodlesConfig.get("valueWriteMode", "auto")
 
-    view._linkUnderCursor = -1
     view._linksNeedSync = True
     view._lastSyncedLinkHover = -1
     view._portHighlightsDirty = True
@@ -190,23 +150,12 @@ def __init__(view, parent=None, settings=None):
 
     view._portHitRadiusMultiplierDefault = 1.5
 
-    view._hoveredPort = None  # tuple: (nodeId, portName, isOutput) or None
     view._hoveredPortColor = (1.0, 1.0, 0.0, 1.0)  # Yellow
 
-    view._tooltipProperty = None  # (nodeId, pinName) or None
     view._tooltipScreenPos = None  # QPoint for tooltip position
     view._tooltipTimer = view._createTooltipTimer()
 
-    view._draggingLink = False
-    view._dragLinkSourceNode = None  # nodeId
-    view._dragLinkSourcePort = None  # portName
-    view._dragLinkSourceIsOutput = None  # bool
-    view._dragLinkTempLink = None  # Reserved temporary LinkData (initialized below)
-    view._dragLinkCursorPos = None  # Current cursor world position
-    view._dragLinkValidTarget = False  # Is current hover a valid connection?
-    view._dragLinkSyntheticTarget = None  # nodeId, portName, isOutput
-    view._dragLinkResolvedTarget = None  # nodeId, portName, isOutput, propertyName
-
+    # The temporary LinkData drawn while a link is dragged out of a port.
     view._dragLinkTempLink = LinkData()
     view._dragLinkTempLink.sourceNodeId = ""
     view._dragLinkTempLink.targetNodeId = ""
@@ -216,30 +165,9 @@ def __init__(view, parent=None, settings=None):
     view._dragLinkTempLink.targetPropertyName = ""
     view._dragLinkTempLink.is_relationship_link = False
 
-    view._reconnectingLink = False
-    view._reconnectOldSourceNodeId = None
-    view._reconnectOldSourcePort = None
-    view._reconnectOldTargetNodeId = None
-    view._reconnectOldTargetPort = None
-    view._reconnectOldSourcePropertyName = ""
-    view._reconnectOldTargetPropertyName = ""
-    view._reconnectCapture = None
-
     view._frameInPrimTreeOnSelect = NoodlesConfig.get(
         "frameInPrimTreeOnSelect", True
     )
-
-    view._lastJumpDirection = "target"
-
-    view._lastSelectedNode = None
-    view._lastPinIndex = -1
-    view._lastLinkCycleIndex = 0
-
-    view._lastInputLinkIndex = -1
-    view._lastOutputLinkIndex = -1
-
-    view._lastDanglingLinkIndex = -1
-    view._danglingLinkFollowCount = 0
 
     view._contextMenu = None
     view._contextMenuActions = {}
@@ -352,11 +280,12 @@ def _onSettingsChanged(view):
     Updates cached values so we don't read from config every frame."""
     view._initCachedSettings()
     view.updateShortcuts()
-    view._profiler.enabled = view._cachedEnableRenderProfiling
+    settings = view.viewModel.settings
+    view._profiler.enabled = settings.enableRenderProfiling
     if view._profiler.enabled:
         view._profiler.reset()
-    view._panXAnim.speed = view._cachedPanAnimationSpeed
-    view._panYAnim.speed = view._cachedPanAnimationSpeed
+    view.viewModel.viewport.pan_x_anim.speed = settings.panAnimationSpeed
+    view.viewModel.viewport.pan_y_anim.speed = settings.panAnimationSpeed
     # Recalculate all node sizes + layouts (font sizes / margins may have
     # changed, which affects the cached layout metrics every renderer reads).
     if view.nodeGraph and view.fontAtlas:
@@ -380,37 +309,9 @@ def _initCachedSettings(view):
     # Drop the cached RenderConfig so the next paint rebuilds it from the new
     # settings.
     view._cachedRenderConfig = None
-    view._cachedLinkHoveredColor = NoodlesConfig.get("linkHoveredColor", [1.0, 1.0, 0.0, 1.0])
-    view._cachedLinkSelectedColor = NoodlesConfig.get("linkSelectedColor", [1.0, 1.0, 0.3, 1.0])
-    view._cachedLinkActiveColor = NoodlesConfig.get("linkActiveColor", [0.0, 0.8, 1.0, 1.0])
-    view._cachedLinkHighlightedColor = NoodlesConfig.get("linkHighlightedColor", [0.31, 0.78, 0.47, 1.0])
-    view._cachedLinkAttributeBaseColor = NoodlesConfig.get("linkAttributeBaseColor", [0.31, 0.55, 0.86, 1.0])
-    view._cachedLinkRelationshipBaseColor = NoodlesConfig.get("linkRelationshipBaseColor", [0.78, 0.24, 0.24, 1.0])
-    view._cachedNodeSelectedStrokeColor = NoodlesConfig.get("nodeSelectedStrokeColor", [1.0, 1.0, 0.3, 1.0])
-    view._cachedPanAnimationSpeed = NoodlesConfig.get("panAnimationSpeed", 18.0)
-    # Hit detection. Link picking matches the drawn ribbon width (its visible
-    # 0.5 SDF edge); see linkRenderer.findLinkUnderCursor.
-    view._cachedLinkLineWidth = NoodlesConfig.get("linkLineWidth", 12.0)
-    view._cachedPortHitRadiusMultiplier = NoodlesConfig.get("portHitRadiusMultiplier", 1.5)
-    view._cachedFrameInPrimTreeOnSelect = NoodlesConfig.get("frameInPrimTreeOnSelect", True)
-    view._cachedEnableRenderProfiling = NoodlesConfig.get("enableRenderProfiling", False)
-    view._cachedProfilingPrintInterval = NoodlesConfig.get("profilingPrintInterval", 60)
-    view._cachedNodeMarginV = NoodlesConfig.get("nodeMarginV", 18.0)
-    view._cachedNodePinFontSize = NoodlesConfig.get("nodePinFontSize", 18.0)
-    view._cachedPortRingThickness = NoodlesConfig.get("portRingThickness", 2.0)
-    view._cachedPortConnectedFillColor = NoodlesConfig.get("portConnectedFillColor", [0.7, 0.8, 0.0, 1.0])
-    view._cachedPortConnectedRingColor = NoodlesConfig.get("portConnectedRingColor", [1.0, 1.0, 1.0, 0.0])
-    view._cachedPortDisconnectedFillColor = NoodlesConfig.get("portDisconnectedFillColor", [0.235, 0.235, 0.235, 1.0])
-    view._cachedPortDisconnectedRingColor = NoodlesConfig.get("portDisconnectedRingColor", [0.7, 0.8, 0.0, 1.0])
-    view._cachedPortHoverColor = NoodlesConfig.get("portHoverColor", [0.4, 0.7, 1.0, 1.0])
-    # Minimap overlay visibility. Off skips both the per-frame minimap draw
-    # (which uploads a rect per node) and its mouse hit-testing.
-    view._cachedShowMinimap = NoodlesConfig.get("showMinimap", True)
-    view._cachedShowAttributeValues = NoodlesConfig.get("showAttributeValues", True)
-    view._cachedValueMinPixelHeight = NoodlesConfig.get("valueMinPixelHeight", 9.0)
-    view._cachedMungDragThresholdPx = NoodlesConfig.get("mungDragThresholdPx", 3.0)
-    view._cachedValueWriteMode = NoodlesConfig.get("valueWriteMode", "auto")
-    view._cachedValueFontScale = NoodlesConfig.get("valueFontScale", 0.9)
+    # The plain per-frame values (_cached<Key>) and the keymap live on the
+    # view model.
+    view.viewModel.reload_settings(NoodlesConfig)
     # Every value-cell colour is derived from the node theme, so a change
     # to the node background or the selection accent carries through to
     # the cells without anyone maintaining a second palette.
@@ -444,17 +345,17 @@ def _initCachedSettings(view):
 
 
 def _toggleDrawLinks(view, checked):
-    view.drawLinks = checked
+    view.viewModel.display.draw_links = checked
     view.update()
 
 
 def _toggleDrawNodes(view, checked):
-    view.drawNodes = checked
+    view.viewModel.display.draw_nodes = checked
     view.update()
 
 
 def _toggleDrawText(view, checked):
-    view.drawText = checked
+    view.viewModel.display.draw_text = checked
     view.update()
 
 
@@ -465,7 +366,7 @@ def _toggleShowAttributeValues(view, checked):
     graph laid out before they existed gets denser, and the user needs one
     switch rather than an argument.
     """
-    view._cachedShowAttributeValues = bool(checked)
+    view.viewModel.settings.showAttributeValues = bool(checked)
     legacy_symbol("NoodlesConfig").set("showAttributeValues", bool(checked))
     view._clearValueInteractionState()
     # The width reserve is decided by the layout pass, so this is a
@@ -483,12 +384,12 @@ def _setValueWriteMode(view, mode):
     (gizmoMath.WRITE_DEFAULT / WRITE_ANIMATION), so a user who knows one
     knows this one.
     """
-    view._cachedValueWriteMode = mode
+    view.viewModel.settings.valueWriteMode = mode
     legacy_symbol("NoodlesConfig").set("valueWriteMode", mode)
 
 
 def _toggleLinkDimming(view, checked):
-    view.linkDimming.target = 1.0 if checked else 0.0
+    view.viewModel.display.set_link_dimming(checked)
     view.update()
 
 
@@ -532,7 +433,7 @@ def _printProfilingStatsIfNeeded(view):
     """Print profiling stats every N frames when profiling is enabled."""
     if view._profiler.enabled:
         view._profilingFrameCount += 1
-        print_interval = view._cachedProfilingPrintInterval
+        print_interval = view.viewModel.settings.profilingPrintInterval
         if view._profilingFrameCount >= print_interval:
             view._profiler.printStats()
             view._profilingFrameCount = 0
@@ -792,3 +693,4 @@ class GraphView(GraphWidgetBase):
 
 
 bind_compat(GraphView)
+_install_view_state(GraphView)

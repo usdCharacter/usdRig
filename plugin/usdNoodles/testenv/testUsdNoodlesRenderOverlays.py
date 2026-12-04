@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from UsdNoodles.graphview import render_hotbox, render_overlays
-from UsdNoodles.graphview.frame import (
+from UsdNoodles.viewmodel import (
     Frame, HotboxRecord, OverlayState, PopupRecord, Viewport,
 )
 from UsdNoodles.graphview.render import transforms_for_viewport

@@ -28,28 +28,21 @@ parameter is ``view``. Names the suite patches on the legacy module
 (``_ProfileSection``, ``_ValueHit``) resolve at call time through
 ``legacy_symbol``; everything else is imported directly.
 
-``GraphWidgetBase`` below is the Qt base the composing view derives: it
-carries the native signals (including ``nodeGraphReplaced``), the
-``guards_qt_boundary`` wrapper the guarded overrides keep, and the Qt
-event overrides bound explicitly to the moved module functions in
-``interaction_events.py`` (never forwarding bodies). The QGLWidget GL
-lifecycle is inherited; the render-owned lifecycle bodies
-(``initializeGL``/``resizeGL``/``paintGL``) stay on the composing view
-until their own layer moves them.
+``guards_qt_boundary`` below is the wrapper the guarded Qt overrides keep.
+``GraphWidgetBase``, the Qt base the composing view derives, moved to
+``interaction_events.py`` next to the event functions it binds (plan stage
+5), which broke the import cycle between the two modules.
 """
 
 import functools
 from collections import namedtuple
 import traceback
-from threading import get_ident
 
 from pxr import Gf, Tf, Usd
-from pxr.Usdviewq.qt import QGLFormat, QGLWidget, QtCore
+from pxr.Usdviewq.qt import QtCore
 
-from .. import noodlesValues
 from ..widgets import valueCell
 from . import editing as _editing
-from . import interaction_events as _events
 from UsdNoodles.model import intents as _intents
 from . import selection as _selection
 from .legacy import legacy_symbol
@@ -2390,125 +2383,3 @@ def start_refresh_timer(view, callback):
 
     timer.timeout.connect(fire)
     timer.start(0)
-
-
-class GraphWidgetBase(QGLWidget):
-    """Qt base for the noodle graph view: signals, guards, event overrides.
-
-    The composing ``GraphView`` derives this and inherits every binding
-    below, so ``GraphView.<name>(duck_self, ...)`` unbound calls keep
-    working with their original signatures. Each right-hand side is the
-    moved module function from ``interaction_events``; overrides that
-    originally had ``_guardsQtBoundary`` keep it, and the static hotbox
-    helper keeps its descriptor. ``nodeGraphReplaced`` moved here with
-    its contract: it is emitted whenever ``nodeGraph`` is reassigned.
-    """
-
-    # Emitted whenever ``nodeGraph`` is reassigned (e.g. when a new stage
-    # or blueprint is loaded and the underlying NodeGraph instance is swapped).
-    # Listeners that subscribed to NodeGraph callbacks need this so they can
-    # re-register on the new instance.
-    nodeGraphReplaced = QtCore.Signal()
-
-    _VALUE_CURSORS = {
-        noodlesValues.KIND_FLOAT: QtCore.Qt.SizeHorCursor,
-        noodlesValues.KIND_INT: QtCore.Qt.SizeHorCursor,
-        noodlesValues.KIND_TEXT: QtCore.Qt.IBeamCursor,
-        noodlesValues.KIND_TOKEN_ENUM: QtCore.Qt.PointingHandCursor,
-        noodlesValues.KIND_BOOL: QtCore.Qt.PointingHandCursor,
-    }
-
-
-    _ownerCallback = QtCore.Signal(object)
-    _widgetPoint = staticmethod(QtCore.QPoint)
-    _widgetPointF = staticmethod(QtCore.QPointF)
-    _widgetElapsedTimer = staticmethod(QtCore.QElapsedTimer)
-
-    def _configureWidgetFormat(self):
-        glFormat = QGLFormat()
-        glFormat.setVersion(3, 2)
-        glFormat.setProfile(QGLFormat.OpenGLContextProfile.CoreProfile)
-        glFormat.setSamples(4)
-        QGLFormat.setDefaultFormat(glFormat)
-        self.setFormat(glFormat)
-
-    def _configureWidgetInput(self):
-        self.setAttribute(QtCore.Qt.WA_Hover, True)
-        self.setFocusPolicy(QtCore.Qt.StrongFocus)
-        self.setMouseTracking(True)
-        self.setMinimumSize(400, 300)
-
-    def _createTooltipTimer(self):
-        timer = QtCore.QTimer(self)
-        timer.setSingleShot(True)
-        timer.setInterval(500)
-        timer.timeout.connect(self._showPropertyTooltip)
-        return timer
-
-    def _initOwnerCallbacks(self):
-        self._ownerThread = get_ident()
-        self._callbacksClosed = False
-        self._refreshTimers = set()
-        self._ownerCallback.connect(self._runOwnerCallback, QtCore.Qt.QueuedConnection)
-
-    def _isOwnerThread(self):
-        return self._ownerThread == get_ident()
-
-    def _postOwnerCallback(self, callback):
-        if not self._callbacksClosed:
-            self._ownerCallback.emit(callback)
-
-    @QtCore.Slot(object)
-    def _runOwnerCallback(self, callback):
-        if not self._callbacksClosed:
-            callback()
-
-    def _disposeOwnerCallbacks(self):
-        self._callbacksClosed = True
-        self._tooltipTimer.stop()
-        self._tooltipTimer.timeout.disconnect(self._showPropertyTooltip)
-        for timer in self._refreshTimers:
-            timer.stop()
-            timer.deleteLater()
-        self._refreshTimers.clear()
-
-    # Raw Qt event dispatch and the keyboard/mouse-wheel overrides.
-    event = _events.event
-    keyPressEvent = guards_qt_boundary(_events.keyPressEvent)
-    keyReleaseEvent = guards_qt_boundary(_events.keyReleaseEvent)
-    wheelEvent = guards_qt_boundary(_events.wheelEvent)
-    enterEvent = _events.enterEvent
-    leaveEvent = _events.leaveEvent
-    contextMenuEvent = _events.contextMenuEvent
-    closeEvent = _events.closeEvent
-    timerEvent = _events.timerEvent
-    focusNextPrevChild = _events.focusNextPrevChild
-
-    # Shortcuts: conflict migration, widget actions, live updates.
-    _shouldInterceptShortcut = _events._shouldInterceptShortcut
-    _setupShortcuts = _events._setupShortcuts
-    _resolveShortcutConflicts = _events._resolveShortcutConflicts
-    updateShortcuts = _events.updateShortcuts
-
-    # Context menu, container opening, preferences dialog.
-    _getContextMenuConf = _events._getContextMenuConf
-    _initContextMenu = _events._initContextMenu
-    _updateContextMenuState = _events._updateContextMenuState
-    _showPinSelectionMenu = _events._showPinSelectionMenu
-    _openPreferences = _events._openPreferences
-    _onPreferencesClosed = _events._onPreferencesClosed
-
-    # Node-creation hotbox content.
-    _updateNodeCreationHotbox = _events._updateNodeCreationHotbox
-    _apiSchemaHotboxItems = staticmethod(_events._apiSchemaHotboxItems)
-
-    # Hotkey, toast and warning popups.
-    _showHotkeyPopup = _events._showHotkeyPopup
-    _showPopupMessage = _events._showPopupMessage
-    _showWarningPopup = _events._showWarningPopup
-
-    # Value-cell press dispatch and the token popup it opens.
-    _onValueCellPressed = _events._onValueCellPressed
-    _openTokenPopup = _events._openTokenPopup
-    _closeTokenPopup = _events._closeTokenPopup
-    _handleTokenPopupPress = _events._handleTokenPopupPress

@@ -111,6 +111,33 @@ Restructured:
   expansion-state writes, and the node libraries' `create_node` and
   connection methods. R13 counts each of these.
 
+### Stage 5: the view model (partial)
+
+- `viewmodel/` holds `GraphEditorViewModel`: the viewport (zoom, pan and its
+  animation), the selection and marquee, the pointer, hover, link-drag,
+  reconnect, edit and navigation state, the display toggles, the per-frame
+  settings (`ViewSettings`) and the `Keymap`. `handle(InputEvent)` applies
+  an event and returns the intents it produced; model writes go to the
+  injected editor. Pan, zoom, node drag (one `SetPositions` on release),
+  marquee and the keymap run headless; the gesture state records stay
+  internal.
+- `graphview/frame.py` moved to `viewmodel/internal/frame/` as
+  `FrameBuilder.build(viewport, interaction_state)`; `FrameSource` and
+  `capture_from_view` are gone. The widget's adapters moved to
+  `graphview/canvas_inputs.py` as `WidgetCanvas`, the canvas the widget
+  hands its view model. `Selection` moved from `graphview/selection.py`.
+- `GraphView` creates `view.viewModel` and no longer keeps that state.
+  `graphview/view_state.py` installs properties that forward the old
+  attribute names (`zoom`, `draggingNodes`, `_cachedLinkLineWidth`, ...) to
+  the view model, so the widget and its handlers behave as before.
+- `GraphWidgetBase` moved from `interaction.py` to `interaction_events.py`,
+  which breaks the `interaction` / `interaction_events` import cycle.
+- Not done yet: `view.*` attributes used outside the view layer fell from
+  372 to 352, not below 40. The graphview handlers (`interaction.py`,
+  `editing.py`, `model.py`, `stage_adapter.py`, `selection.py`) still read
+  the widget, through the forwarding properties, and the link-drag,
+  reconnect, value-edit and navigation gestures still run in the widget.
+
 ## native/
 
 The `noodles` C++ is vendored at `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314`

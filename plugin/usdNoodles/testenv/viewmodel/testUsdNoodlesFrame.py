@@ -8,35 +8,41 @@
 
 
 """
-Direct tests for the graphview/frame layer.
+Direct tests for the view model's frame builder (viewmodel/internal/frame).
 
-``FrameSource.capture(viewport, interaction_state, time)`` pins one
+``FrameBuilder.build(viewport, interaction_state, time)`` pins one
 immutable ``Frame`` (revision, identity generation, detached node/link
 records with explicit dangling records, overlay/hotbox records,
-transform inputs, hit candidates) and ``FrameSource.hit(point)`` picks
+transform inputs, hit candidates) and ``Frame.hit(point)`` picks
 against the same revision's candidates, transforms and draw ordering.
-Capture is available on demand before the first paint; a pan changes
+The view model builds on demand before the first paint; a pan changes
 the viewport half only; a stage switch bumps the generation while
 retained frames stay hittable.
 
-Most cases run against stub views and a duck-typed fake model state so
-the render layer's decoupling (no model/selection/editing imports, no
-Qt, no native module) is load-bearing. The ``RealModelInterop`` cases
-run the same source against a real ``GraphModelState``.
+Moved from testenv/testUsdNoodlesFrame.py with graphview/frame.py (plan
+stage 5): stub views became fixed graphs or canvas ports, and the
+widget adapters' case moved to testUsdNoodlesCanvasInputs.py with them.
+Most cases run against fake graphs and a duck-typed fake model state so
+the frame's decoupling (no model/selection/editing imports, no Qt, no
+native module) is load-bearing. The ``RealModelInterop`` cases run the
+same builder against a real ``GraphModelState``.
 """
 
 from __future__ import annotations
 
 import ast
 import dataclasses
+import os
 import threading
 import unittest
 from types import SimpleNamespace
 
-from UsdNoodles.graphview import frame
-from UsdNoodles.graphview.frame import (
+from UsdNoodles import viewmodel as frame
+from UsdNoodles.viewmodel.internal.frame import records as frame_records
+from UsdNoodles.viewmodel import (
     FlashRecord,
-    FrameSource,
+    FrameBuilder,
+    GraphEditorViewModel,
     HitParams,
     HotboxRecord,
     InteractionState,
@@ -208,9 +214,8 @@ def _two_node_graph():
 class FrameCaptureTest(unittest.TestCase):
     def test_capture_before_paint_and_hit_node(self):
         graph = _two_node_graph()
-        view = SimpleNamespace(nodeGraph=graph)
-        source = FrameSource(view)
-        captured = source.capture(_viewport(), _interaction(), 100.0)
+        source = FrameBuilder(graph=graph)
+        captured = source.build(_viewport(), _interaction(), 100.0)
         self.assertEqual(captured.revision, 0)
         self.assertEqual(captured.identity_generation, 0)
         self.assertEqual([r.node_id for r in captured.nodes], ["A", "B"])
@@ -225,8 +230,8 @@ class FrameCaptureTest(unittest.TestCase):
         self.assertEqual(hit.world, (60.0, 10.0))
 
     def test_hit_link_midpoint_and_miss(self):
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        captured = source.capture(_viewport(), _interaction(), 100.0)
+        source = FrameBuilder(graph=_two_node_graph())
+        captured = source.build(_viewport(), _interaction(), 100.0)
         hit = captured.hit((160.0, 30.0))
         self.assertIsNotNone(hit)
         self.assertEqual(hit.kind, "link")
@@ -240,14 +245,14 @@ class FrameCaptureTest(unittest.TestCase):
         graph = FakeGraph()
         graph.nodes["low"] = _make_node("low", x=0.0, y=0.0, z=1)
         graph.nodes["high"] = _make_node("high", x=0.0, y=0.0, z=9)
-        source = FrameSource(SimpleNamespace(nodeGraph=graph))
-        captured = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(graph=graph)
+        captured = source.build(_viewport(), _interaction(), 1.0)
         hit = captured.hit((60.0, 10.0))
         self.assertEqual((hit.kind, hit.node_id), ("node", "high"))
 
     def test_hit_port_bands(self):
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        captured = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(graph=_two_node_graph())
+        captured = source.build(_viewport(), _interaction(), 1.0)
         hit = captured.hit((60.0, 30.0))
         self.assertEqual(
             (hit.kind, hit.node_id, hit.pin, hit.is_output),
@@ -264,8 +269,8 @@ class FrameCaptureTest(unittest.TestCase):
         node._title_collapsed = True
         graph = FakeGraph()
         graph.nodes["A"] = node
-        source = FrameSource(SimpleNamespace(nodeGraph=graph))
-        captured = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(graph=graph)
+        captured = source.build(_viewport(), _interaction(), 1.0)
         self.assertEqual(captured.nodes[0].ports, ())
         hit = captured.hit((60.0, 30.0))
         self.assertEqual((hit.kind, hit.node_id), ("node", "A"))
@@ -281,14 +286,14 @@ class FrameCaptureTest(unittest.TestCase):
                 ),
             )
         )
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        captured = source.capture(_viewport(), state, 1.0)
+        source = FrameBuilder(graph=_two_node_graph())
+        captured = source.build(_viewport(), state, 1.0)
         hit = captured.hit((60.0, 30.0))
         self.assertEqual(
             (hit.kind, hit.node_id, hit.pin, hit.component),
             ("value_cell", "A", "in", 0),
         )
-        hidden = source.capture(
+        hidden = source.build(
             _viewport(),
             _interaction(show_values=False, value_cells=state.value_cells),
             2.0,
@@ -303,20 +308,20 @@ class FrameCaptureTest(unittest.TestCase):
                 visible=True, rect=(0.0, 0.0, 400.0, 300.0)
             )
         )
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        captured = source.capture(_viewport(), state, 1.0)
+        source = FrameBuilder(graph=_two_node_graph())
+        captured = source.build(_viewport(), state, 1.0)
         hit = captured.hit((60.0, 10.0))
         self.assertEqual(hit.kind, "hotbox")
 
     def test_hit_links_use_draw_tolerance(self):
         graph = _two_node_graph()
-        source = FrameSource(SimpleNamespace(nodeGraph=graph))
-        wide = source.capture(
+        source = FrameBuilder(graph=graph)
+        wide = source.build(
             _viewport(), _interaction(link_line_width=12.0), 1.0
         )
         # Tolerance max(0.5*12, 2/1) = 6: 3 units off still hits.
         self.assertEqual(wide.hit((160.0, 33.0)).kind, "link")
-        narrow = source.capture(
+        narrow = source.build(
             _viewport(), _interaction(link_line_width=0.5), 2.0
         )
         # Tolerance max(0.25, 2/1) = 2: 3 units off misses.
@@ -337,8 +342,8 @@ class FrameCaptureTest(unittest.TestCase):
                 dangling_direction="output",
             )
         )
-        source = FrameSource(SimpleNamespace(nodeGraph=graph))
-        captured = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(graph=graph)
+        captured = source.build(_viewport(), _interaction(), 1.0)
         self.assertEqual(len(captured.links), 2)
         self.assertEqual(len(captured.dangling_links), 1)
         dangling = captured.dangling_links[0]
@@ -369,12 +374,12 @@ class FrameSharingTest(unittest.TestCase):
             )
         )
         state = FakeState(graph)
-        source = FrameSource(None, state)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(state)
+        first = source.build(_viewport(), _interaction(), 1.0)
         graph.nodes["B"].position = (220.0, 10.0)
         graph.links[0].end = (220.0, 40.0)
         state.commit(changed_nodes=["B"])
-        second = source.capture(_viewport(), _interaction(), 2.0)
+        second = source.build(_viewport(), _interaction(), 2.0)
         self.assertEqual((first.revision, second.revision), (0, 1))
         by_id = lambda fr: {r.node_id: r for r in fr.nodes}
         first_nodes, second_nodes = by_id(first), by_id(second)
@@ -390,12 +395,12 @@ class FrameSharingTest(unittest.TestCase):
     def test_retained_frame_hits_after_model_moves_on(self):
         graph = _two_node_graph()
         state = FakeState(graph)
-        source = FrameSource(None, state)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(state)
+        first = source.build(_viewport(), _interaction(), 1.0)
         graph.nodes["A"].position = (500.0, 500.0)
         graph.nodes["B"].position = (700.0, 500.0)
         state.commit(changed_nodes=["A", "B"])
-        second = source.capture(_viewport(), _interaction(), 2.0)
+        second = source.build(_viewport(), _interaction(), 2.0)
         self.assertIsNot(second, first)
         self.assertEqual(first.revision, 0)
         self.assertEqual(second.revision, 1)
@@ -407,9 +412,9 @@ class FrameSharingTest(unittest.TestCase):
         self.assertEqual((moved.kind, moved.node_id), ("node", "A"))
 
     def test_pan_shares_graph_records(self):
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        first = source.capture(_viewport(), _interaction(), 1.0)
-        panned = source.capture(
+        source = FrameBuilder(graph=_two_node_graph())
+        first = source.build(_viewport(), _interaction(), 1.0)
+        panned = source.build(
             _viewport(pan_x=100.0, pan_y=50.0), _interaction(), 2.0
         )
         self.assertIs(panned.nodes, first.nodes)
@@ -425,12 +430,12 @@ class FrameSharingTest(unittest.TestCase):
 
     def test_stage_switch_bumps_generation(self):
         state_a = FakeState(_two_node_graph())
-        source = FrameSource(None, state_a)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(state_a)
+        first = source.build(_viewport(), _interaction(), 1.0)
         other = FakeGraph()
         other.nodes["Z"] = _make_node("Z", x=10.0, y=10.0)
         source.attach(FakeState(other))
-        second = source.capture(_viewport(), _interaction(), 2.0)
+        second = source.build(_viewport(), _interaction(), 2.0)
         self.assertEqual(first.identity_generation, 0)
         self.assertEqual(second.identity_generation, 1)
         self.assertEqual([r.node_id for r in second.nodes], ["Z"])
@@ -444,13 +449,13 @@ class FrameSharingTest(unittest.TestCase):
             ("node", "A", 0),
         )
 
-    def test_view_graph_swap_bumps_generation_without_state(self):
+    def test_canvas_graph_swap_bumps_generation_without_state(self):
         view = SimpleNamespace(nodeGraph=_two_node_graph())
-        source = FrameSource(view)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(canvas=SimpleNamespace(graph=lambda: view.nodeGraph))
+        first = source.build(_viewport(), _interaction(), 1.0)
         view.nodeGraph = FakeGraph()
         view.nodeGraph.nodes["Z"] = _make_node("Z")
-        second = source.capture(_viewport(), _interaction(), 2.0)
+        second = source.build(_viewport(), _interaction(), 2.0)
         self.assertEqual(
             (first.identity_generation, second.identity_generation), (0, 1)
         )
@@ -459,8 +464,8 @@ class FrameSharingTest(unittest.TestCase):
     def test_remap_rebuilds_and_incident_edges(self):
         graph = _two_node_graph()
         state = FakeState(graph)
-        source = FrameSource(None, state)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(state)
+        first = source.build(_viewport(), _interaction(), 1.0)
         node = graph.nodes.pop("B")
         node.name = "B2"
         graph.nodes["B2"] = node
@@ -468,7 +473,7 @@ class FrameSharingTest(unittest.TestCase):
             if link.targetNodeId == "B":
                 link.targetNodeId = "B2"
         state.commit(changed_nodes=["B2"], remaps=[("B", "B2")])
-        second = source.capture(_viewport(), _interaction(), 2.0)
+        second = source.build(_viewport(), _interaction(), 2.0)
         ids = [r.node_id for r in second.nodes]
         self.assertNotIn("B", ids)
         self.assertIn("B2", ids)
@@ -480,13 +485,13 @@ class FrameSharingTest(unittest.TestCase):
     def test_remove_node_drops_records_and_links(self):
         graph = _two_node_graph()
         state = FakeState(graph)
-        source = FrameSource(None, state)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(state)
+        first = source.build(_viewport(), _interaction(), 1.0)
         doomed = frame.link_id_for(graph.links[0])
         del graph.nodes["B"]
         del graph.links[0]
         state.commit(removed_nodes=["B"], removed_links=[doomed])
-        second = source.capture(_viewport(), _interaction(), 2.0)
+        second = source.build(_viewport(), _interaction(), 2.0)
         self.assertEqual([r.node_id for r in second.nodes], ["A"])
         self.assertEqual(second.links, ())
         self.assertEqual(second.dangling_links, ())
@@ -494,9 +499,9 @@ class FrameSharingTest(unittest.TestCase):
         self.assertIs(by_id(second)["A"], by_id(first)["A"])
 
     def test_selection_change_rebuilds_only_affected(self):
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        first = source.capture(_viewport(), _interaction(), 1.0)
-        second = source.capture(
+        source = FrameBuilder(graph=_two_node_graph())
+        first = source.build(_viewport(), _interaction(), 1.0)
+        second = source.build(
             _viewport(), _interaction(selected_nodes=("B",)), 2.0
         )
         by_id = lambda fr: {r.node_id: r for r in fr.nodes}
@@ -509,8 +514,8 @@ class FrameSharingTest(unittest.TestCase):
     def test_foreign_link_keys_equate_by_fields(self):
         graph = _two_node_graph()
         state = FakeState(graph)
-        source = FrameSource(None, state)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(state)
+        first = source.build(_viewport(), _interaction(), 1.0)
         foreign = SimpleNamespace(
             kind="attribute",
             owner_property="",
@@ -520,7 +525,7 @@ class FrameSharingTest(unittest.TestCase):
             target_pin="in",
             dangling_id="",
         )
-        second = source.capture(
+        second = source.build(
             _viewport(), _interaction(selected_links=(foreign,)), 2.0
         )
         self.assertTrue(second.links[0].selected)
@@ -547,32 +552,32 @@ class FrameSharingTest(unittest.TestCase):
         node.value_rows = value_rows
         graph = FakeGraph()
         graph.nodes["A"] = node
-        view = SimpleNamespace(nodeGraph=graph, _currentTimeCode=None)
-        source = FrameSource(view)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        canvas = SimpleNamespace(graph=lambda: graph, time_code=lambda: None)
+        source = FrameBuilder(canvas=canvas)
+        first = source.build(_viewport(), _interaction(), 1.0)
         self.assertEqual(len(first.nodes[0].value_inputs), 1)
         self.assertEqual(
             first.nodes[0].value_inputs[0].components, (1.5,)
         )
-        second = source.capture(
+        second = source.build(
             _viewport(), _interaction(time_code=24.0), 2.0
         )
         self.assertIsNot(second.nodes[0], first.nodes[0])
         self.assertEqual(
             second.nodes[0].value_inputs[0].components, (2.5,)
         )
-        third = source.capture(
+        third = source.build(
             _viewport(), _interaction(time_code=24.0), 3.0
         )
         self.assertIs(third.nodes[0], second.nodes[0])
-        # Rows are read through the view's live time code, never a
+        # Rows are read through the canvas's live time code, never a
         # synthesized one.
         self.assertEqual(seen, [None, None, None])
 
     def test_transform_offsets_shift_hits(self):
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        plain = source.capture(_viewport(), _interaction(), 1.0)
-        shifted = source.capture(
+        source = FrameBuilder(graph=_two_node_graph())
+        plain = source.build(_viewport(), _interaction(), 1.0)
+        shifted = source.build(
             _viewport(),
             _interaction(
                 transform_inputs=TransformFrameInputs(
@@ -598,7 +603,7 @@ class FrameSharingTest(unittest.TestCase):
         ][0]
         self.assertEqual(candidate.bounds, (50.0, 0.0, 170.0, 80.0))
         self.assertEqual(shifted.hit((110.0, 10.0)).node_id, "A")
-        stale = source.capture(
+        stale = source.build(
             _viewport(),
             _interaction(
                 transform_inputs=TransformFrameInputs(
@@ -616,7 +621,7 @@ class FrameSharingTest(unittest.TestCase):
 
 
 class FrameAnimationTest(unittest.TestCase):
-    def test_view_animations_run_before_graph_reads(self):
+    def test_canvas_animations_run_before_graph_reads(self):
         log = []
 
         class RecordingGraph(FakeGraph):
@@ -640,14 +645,13 @@ class FrameAnimationTest(unittest.TestCase):
 
         graph = RecordingGraph()
         graph.nodes["A"] = _make_node("A")
-        view = SimpleNamespace(
-            nodeGraph=graph,
-            _updateAnimator=lambda: log.append("animator"),
-            _updatePanAnimation=lambda: log.append("pan"),
+        canvas = SimpleNamespace(
+            graph=lambda: graph,
+            advance_animations=lambda: log.extend(("animator", "pan")),
         )
         del log[:]
-        source = FrameSource(view)
-        source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(canvas=canvas)
+        source.build(_viewport(), _interaction(), 1.0)
         self.assertEqual(log[:2], ["animator", "pan"])
         self.assertIn("read-nodes", log[2:])
 
@@ -660,12 +664,12 @@ class FrameAnimationTest(unittest.TestCase):
                 end_time=100.0,
             )
         )
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        early = source.capture(_viewport(), _interaction(overlay=live), 50.0)
+        source = FrameBuilder(graph=_two_node_graph())
+        early = source.build(_viewport(), _interaction(overlay=live), 50.0)
         self.assertIsNotNone(early.overlay.flash)
         self.assertIsNotNone(early.animations.flash)
         self.assertIs(early.animations.flash, early.overlay.flash)
-        late = source.capture(_viewport(), _interaction(overlay=live), 150.0)
+        late = source.build(_viewport(), _interaction(overlay=live), 150.0)
         self.assertIsNone(late.overlay.flash)
         self.assertIsNone(late.animations.flash)
         # The frozen input is never mutated by resolution.
@@ -680,14 +684,14 @@ class FrameAnimationTest(unittest.TestCase):
             speed=18.0,
             animating=True,
         )
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        first = source.capture(_viewport(), _interaction(pan=running), 1.0)
+        source = FrameBuilder(graph=_two_node_graph())
+        first = source.build(_viewport(), _interaction(pan=running), 1.0)
         # No elapsed time on the first capture: unmoved, still running.
         self.assertEqual(
             (first.animations.pan_x, first.animations.pan_animating),
             (0.0, True),
         )
-        second = source.capture(
+        second = source.build(
             _viewport(), _interaction(pan=running), 1.01
         )
         self.assertGreater(second.animations.pan_x, 0.0)
@@ -701,7 +705,7 @@ class FrameAnimationTest(unittest.TestCase):
             speed=18.0,
             animating=True,
         )
-        landed = source.capture(_viewport(), _interaction(pan=near), 1.02)
+        landed = source.build(_viewport(), _interaction(pan=near), 1.02)
         self.assertEqual(
             (landed.animations.pan_x, landed.animations.pan_animating),
             (100.0, False),
@@ -726,8 +730,8 @@ class FrameContractTest(unittest.TestCase):
         )
 
     def test_records_are_frozen(self):
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        captured = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(graph=_two_node_graph())
+        captured = source.build(_viewport(), _interaction(), 1.0)
         with self.assertRaises(dataclasses.FrozenInstanceError):
             captured.revision = 99
         with self.assertRaises(dataclasses.FrozenInstanceError):
@@ -750,8 +754,8 @@ class FrameContractTest(unittest.TestCase):
         node._display_color = (0.5, 0.25, 1.0)
         graph = _two_node_graph()
         graph.nodes["A"] = node
-        source = FrameSource(SimpleNamespace(nodeGraph=graph))
-        captured = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(graph=graph)
+        captured = source.build(_viewport(), _interaction(), 1.0)
         allowed_records = {
             getattr(frame, name)
             for name in (
@@ -789,10 +793,15 @@ class FrameContractTest(unittest.TestCase):
         self.assertEqual(record.display_color, (0.5, 0.25, 1.0))
 
     def test_frame_imports_no_model_writers(self):
-        with open(frame.__file__, encoding="utf-8") as handle:
-            tree = ast.parse(handle.read())
+        package = os.path.dirname(frame_records.__file__)
+        trees = []
+        for name in sorted(os.listdir(package)):
+            if name.endswith(".py"):
+                with open(os.path.join(package, name), encoding="utf-8") as handle:
+                    trees.append(ast.parse(handle.read()))
+        self.assertGreaterEqual(len(trees), 3)
         forbidden = ("model", "selection", "editing")
-        for node in ast.walk(tree):
+        for node in (n for tree in trees for n in ast.walk(tree)):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom):
@@ -806,28 +815,29 @@ class FrameContractTest(unittest.TestCase):
                 self.assertNotIn(
                     tail,
                     forbidden,
-                    "frame.py imports a model writer: %s" % name,
+                    "the frame imports a model writer: %s" % name,
                 )
 
-    def test_hit_before_first_paint_captures_on_demand(self):
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        self.assertIsNone(source.latest)
-        hit = source.hit((60.0, 10.0))
+    def test_hit_before_first_paint_builds_on_demand(self):
+        view_model = GraphEditorViewModel(_two_node_graph())
+        view_model.viewport.resize(800.0, 600.0)
+        self.assertIsNone(view_model.latest)
+        hit = view_model.hit((60.0, 10.0))
         self.assertEqual((hit.kind, hit.node_id), ("node", "A"))
-        self.assertIsNotNone(source.latest)
+        self.assertIsNotNone(view_model.latest)
 
-    def test_hit_without_view_or_frame_raises(self):
+    def test_builder_hit_without_frame_raises(self):
         with self.assertRaises(RuntimeError):
-            FrameSource(None).hit((0.0, 0.0))
+            FrameBuilder().hit((0.0, 0.0))
 
     def test_capture_is_owner_thread_confined(self):
-        source = FrameSource(SimpleNamespace(nodeGraph=_two_node_graph()))
-        captured = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(graph=_two_node_graph())
+        captured = source.build(_viewport(), _interaction(), 1.0)
         errors = []
 
         def attempt():
             try:
-                source.capture(_viewport(), _interaction(), 2.0)
+                source.build(_viewport(), _interaction(), 2.0)
                 errors.append("capture did not raise")
             except RuntimeError:
                 pass
@@ -843,71 +853,6 @@ class FrameContractTest(unittest.TestCase):
         worker.start()
         worker.join()
         self.assertEqual(errors, [])
-
-    def test_adapters_read_a_stub_view(self):
-        view = SimpleNamespace(
-            panX=4.0,
-            panY=6.0,
-            zoom=2.0,
-            width=lambda: 400,
-            height=300,
-            _selection=SimpleNamespace(
-                node_ids={"B", "A"}, link_keys=set()
-            ),
-            nodeIdUnderCursor="A",
-            _linkUnderCursor=3,
-            _hoveredPort=("A", "out", True),
-            _valueHover=("A", "p", 1),
-            _cachedLinkLineWidth=10.0,
-            _cachedShowAttributeValues=True,
-            _cachedValueMinPixelHeight=5.0,
-            textChanged=True,
-            _currentTimeCode=None,
-            _panXAnim=SimpleNamespace(current=1.0, target=9.0, speed=4.0),
-            _panYAnim=SimpleNamespace(current=2.0, target=8.0, speed=4.0),
-            _panAnimating=True,
-            linkDimming=SimpleNamespace(current=0.5),
-            marqueeActive=True,
-            marqueeStart=(0.0, 0.0),
-            marqueeCurrent=(50.0, 40.0),
-            _renamingNodeId="B",
-            _valueFlash=("A", "p", 2, 999.0, "commit"),
-            nodeCreationHotbox=SimpleNamespace(
-                is_visible=True, rect=(1.0, 2.0, 3.0, 4.0)
-            ),
-        )
-        viewport = frame.viewport_from_view(view)
-        self.assertEqual(
-            (viewport.pan_x, viewport.pan_y, viewport.zoom),
-            (4.0, 6.0, 2.0),
-        )
-        self.assertEqual((viewport.width, viewport.height), (400.0, 300.0))
-        state = frame.interaction_state_from_view(view)
-        self.assertEqual(state.selected_nodes, ("A", "B"))
-        self.assertEqual(state.node_under_cursor, "A")
-        self.assertEqual(state.link_under_cursor, 3)
-        self.assertEqual(state.hovered_port, ("A", "out", True))
-        self.assertEqual(state.value_hover, ("A", "p", 1))
-        self.assertEqual(state.link_line_width, 10.0)
-        self.assertTrue(state.content_changed)
-        self.assertEqual(
-            (state.pan.current_x, state.pan.target_x, state.pan.speed),
-            (1.0, 9.0, 4.0),
-        )
-        self.assertTrue(state.pan.animating)
-        self.assertEqual(state.link_dimming, 0.5)
-        self.assertEqual(
-            state.overlay.marquee_rect, (0.0, 0.0, 50.0, 40.0)
-        )
-        self.assertEqual(state.overlay.rename_node_id, "B")
-        self.assertEqual(state.overlay.flash.node_id, "A")
-        self.assertTrue(state.hotbox.visible)
-        legacy = SimpleNamespace(_valueFlash=("A", "p", 999.0, "commit"))
-        adapted = frame.interaction_state_from_view(legacy)
-        self.assertEqual(
-            (adapted.overlay.flash.component, adapted.overlay.flash.kind),
-            (0, "commit"),
-        )
 
 
 @unittest.skipUnless(_has_real, "real model stack not available")
@@ -961,8 +906,8 @@ class RealModelInteropTest(unittest.TestCase):
 
     def test_capture_and_hit_against_real_state(self):
         state, _graph = self._state(self._stage())
-        source = FrameSource(None, state)
-        captured = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(state)
+        captured = source.build(_viewport(), _interaction(), 1.0)
         self.assertEqual(captured.revision, 0)
         self.assertEqual(
             [r.node_id for r in captured.nodes], ["/A", "/B"]
@@ -978,8 +923,8 @@ class RealModelInteropTest(unittest.TestCase):
 
     def test_real_apply_shares_unchanged_records(self):
         state, graph = self._state(self._stage())
-        source = FrameSource(None, state)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(state)
+        first = source.build(_viewport(), _interaction(), 1.0)
         graph.nodes["/B"].setDisplayPosition(Gf.Vec2d(220.0, 10.0))
         graph.links[0].end = Gf.Vec2d(220.0, 40.0)
         state.apply(
@@ -992,7 +937,7 @@ class RealModelInteropTest(unittest.TestCase):
                 )
             )
         )
-        second = source.capture(_viewport(), _interaction(), 2.0)
+        second = source.build(_viewport(), _interaction(), 2.0)
         self.assertEqual((first.revision, second.revision), (0, 1))
         by_id = lambda fr: {r.node_id: r for r in fr.nodes}
         self.assertIs(by_id(second)["/A"], by_id(first)["/A"])
@@ -1006,8 +951,8 @@ class RealModelInteropTest(unittest.TestCase):
     def test_real_replace_bumps_generation(self):
         stage = self._stage()
         state, _graph = self._state(stage)
-        source = FrameSource(None, state)
-        first = source.capture(_viewport(), _interaction(), 1.0)
+        source = FrameBuilder(state)
+        first = source.build(_viewport(), _interaction(), 1.0)
         replacement = NodeGraph()
         replacement.setStage(stage)
         replacement.nodes["/A"] = self._node(stage, "/A", 5.0, 5.0)
@@ -1015,7 +960,7 @@ class RealModelInteropTest(unittest.TestCase):
         self.assertTrue(state.retired)
         spatial = SpatialIndex(maxDepth=4, maxItems=20)
         source.attach(model.GraphModelState(replacement, spatial))
-        second = source.capture(_viewport(), _interaction(), 2.0)
+        second = source.build(_viewport(), _interaction(), 2.0)
         self.assertEqual(
             (first.identity_generation, second.identity_generation),
             (0, 1),

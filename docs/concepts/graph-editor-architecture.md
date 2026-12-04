@@ -14,14 +14,15 @@ The editor is split into the following modules in `plugin/usdNoodles/graphview/`
 
 | Module | Responsibility |
 | --- | --- |
-| `view.py` | Composes `GraphView` on `GraphWidgetBase`, wires the registry, settings and host callbacks, and delivers `nodeGraphReplaced`. |
+| `view.py` | Composes `GraphView` on `GraphWidgetBase`, creates its `GraphEditorViewModel`, wires the registry, settings and host callbacks, and delivers `nodeGraphReplaced`. |
+| `view_state.py` | Installs the properties that forward the widget's old interaction-state names (`zoom`, `draggingNodes`, `_cachedLinkLineWidth` and the rest) to `view.viewModel`. |
 | `stage_sync.py` | Binds the USD notice receiver, guards stage replacement with an epoch, and reconciles stage changes into the graph. |
 | `model.py` | Finds the `GraphModelState` for a view and holds the view-side model helpers (port positions, layout, value rows). |
-| `selection.py` | Owns selection by node ID and `LinkKey`, remapping, and prim-tree synchronization. Model selection flags are projections of that state. |
+| `selection.py` | Applies the view model's `Selection` (node IDs and `LinkKey`s) to the canvas: remapping, model selection flags and prim-tree synchronization. |
 | `intents.py` | Holds the legacy link-record helpers that `GraphView` still binds; the intents themselves live in the model. |
 | `editing.py` | Composes the model's `Editor` for a view, follows its edits on the canvas through `ViewEditObserver`, and bridges its replays to the existing per-stage history. |
-| `interaction.py`, `interaction_events.py` | Own the Qt widget boundary, picking and hover, gesture state, and the translation of events, shortcuts, and menus into commands. |
-| `frame.py` | Captures detached records and defines picking against a captured `Frame`. |
+| `interaction.py`, `interaction_events.py` | Own picking and hover over live helpers, the gesture handlers, and the translation of Qt events, shortcuts, and menus into commands; `interaction_events.py` also defines `GraphWidgetBase`, the Qt widget boundary. |
+| `canvas_inputs.py` | `WidgetCanvas`, the widget's side of the view model's canvas port, and the adapters that detach the viewport and interaction state from the widget. |
 | `resources.py` | Owns the GL managers, atlas, buffers, and shaders. Allocation and disposal require the owning context to be current. |
 | `render.py` | Orchestrates paint and owns the renderer's detached native graph mirror. |
 | `render_nodes.py`, `render_links.py` | Draw node bodies, ports, icons, and stickers; and complete, dangling, and temporary links, respectively. |
@@ -79,6 +80,22 @@ The model layer already holds the graph's state and its read side:
 All of these are imported from `UsdNoodles.model`, which imports no Qt,
 OpenGL or renderer code.
 
+The view model holds the interaction state the widget used to keep on itself:
+
+| Module under `viewmodel/internal/` | Responsibility |
+| --- | --- |
+| `editor.py` | `GraphEditorViewModel`: the viewport, selection, marquee, gesture, display, edit and navigation state and the keymap. `handle(InputEvent)` applies an event and returns the intents it produced; model writes go to the injected editor's `execute`. |
+| `viewport.py` | `ViewportState`: zoom, pan and its animation, coordinate transforms, zoom limits and framing. |
+| `selection.py` | `Selection` by node ID and `LinkKey`, and the marquee state. |
+| `input.py` | `InputEvent`, its enums, and the `Keymap` built from the shortcut settings. |
+| `settings.py`, `metrics.py` | `ViewSettings`, the per-frame settings cache; the `TextMetrics` port and `Region`. |
+| `gestures/` | The headless gesture machines (pan, zoom, node drag, marquee) and the state records of the others. Internal. |
+| `frame/` | `FrameBuilder`, the frame records, `Frame` and picking. |
+
+`UsdNoodles.viewmodel` exports the view model, its input, frame and metrics
+types; it imports no Qt, OpenGL or usdview code and takes no `view`.
+`testenv/viewmodel/` drives it headless.
+
 ## From a USD notice to one change set
 
 `StageSync` checks the receiver's epoch before reconciling: a queued callback
@@ -121,7 +138,9 @@ rather than maintaining a second undo stack.
 
 ## Frame capture, picking, and drawing
 
-`FrameSource.capture` runs on the owner thread. It advances animations (or uses
+`FrameBuilder.build(viewport, interaction_state)` runs on the owner thread;
+`GraphEditorViewModel.frame()` calls it with the view model's state, or, for
+the widget, with what its `WidgetCanvas` detaches. It advances animations (or uses
 state already advanced by the paint callback), then pins a model revision,
 graph identity generation, viewport, animation offsets, node and port geometry,
 value and glyph inputs, links, overlays, and hit candidates. Model change
@@ -133,7 +152,7 @@ handles or mutable native model objects.
 `Frame.hit(point)` and the frame-based draw primitives use the same captured
 geometry and coordinate transforms. For example, the hotbox is tested in screen
 space, while picking a port uses the frame viewport to convert the pointer to
-world space. `FrameSource.hit` can capture on demand if there is no frame yet.
+world space. `GraphEditorViewModel.hit` builds a frame on demand if there is no frame yet.
 The widget paint callback captures a frame for links, status, marquee, and the
 hotbox. Other passes still use view-based adapters, and some Qt event handlers
 still pick through live helpers in `interaction.py`.

@@ -664,12 +664,11 @@ def _paintGLInner(view):
         GL.glDepthFunc(GL.GL_LEQUAL)
 
     from . import render_hotbox, render_links, render_overlays
-    from .frame import FrameSource
 
     resources = view._render_resources
-    if resources.frame_source is None:
-        resources.frame_source = FrameSource(view)
-    frame = resources.frame_source.capture_from_view(advance_view=False)
+    # The view model builds the frame; the animator and pan already
+    # advanced above, so the build does not step them again.
+    frame = view.viewModel.frame(advance=False)
     resources.link_config = view._renderConfig()
     mirror = resources.frame_renderer._mirror_for_draw(frame)
     transforms = transforms_for_viewport(frame.viewport)

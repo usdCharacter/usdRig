@@ -123,13 +123,13 @@
     "plugin/usdNoodles/graphview/__init__.py": [
       "deleted"
     ],
+    "plugin/usdNoodles/graphview/canvas_inputs.py": [
+      "view"
+    ],
     "plugin/usdNoodles/graphview/compat.py": [
       "deleted"
     ],
     "plugin/usdNoodles/graphview/editing.py": [
-      "viewmodel"
-    ],
-    "plugin/usdNoodles/graphview/frame.py": [
       "viewmodel"
     ],
     "plugin/usdNoodles/graphview/intents.py": [
@@ -180,6 +180,9 @@
     ],
     "plugin/usdNoodles/graphview/view.py": [
       "api",
+      "view"
+    ],
+    "plugin/usdNoodles/graphview/view_state.py": [
       "view"
     ],
     "plugin/usdNoodles/iconRenderer.py": [
@@ -347,12 +350,30 @@
       "plugin/usdNoodles/model/internal/edit/journal.py",
       "plugin/usdNoodles/model/internal/edit/authoring/positions.py",
       "plugin/usdNoodles/model/internal/edit/authoring/connections.py"
+    ],
+    "plugin/usdNoodles/graphview/frame.py": [
+      "plugin/usdNoodles/viewmodel/internal/frame/records.py",
+      "plugin/usdNoodles/viewmodel/internal/frame/hit.py",
+      "plugin/usdNoodles/viewmodel/internal/frame/builder.py",
+      "plugin/usdNoodles/graphview/canvas_inputs.py"
+    ],
+    "plugin/usdNoodles/graphview/selection.py#Selection": [
+      "plugin/usdNoodles/viewmodel/internal/selection.py"
+    ],
+    "plugin/usdNoodles/graphview/view.py#GraphView state": [
+      "plugin/usdNoodles/viewmodel/internal/editor.py",
+      "plugin/usdNoodles/viewmodel/internal/viewport.py",
+      "plugin/usdNoodles/viewmodel/internal/settings.py",
+      "plugin/usdNoodles/viewmodel/internal/gestures/state.py"
+    ],
+    "plugin/usdNoodles/graphview/interaction.py#GraphWidgetBase": [
+      "plugin/usdNoodles/graphview/interaction_events.py"
     ]
   },
   "ratchet": {
-    "view_attributes_outside_view": 372,
-    "function_scope_imports": 86,
-    "import_cycles": 3,
+    "view_attributes_outside_view": 352,
+    "function_scope_imports": 82,
+    "import_cycles": 2,
     "surface_allowlist": 0,
     "usd_writes_outside_edit": 46
   }

@@ -34,7 +34,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, call
 
 from _fakePorts import FakeSettings, injected_settings
-from UsdNoodles.graphview.frame import (
+from UsdNoodles.viewmodel import (
     Frame,
     NodeRecord,
     PortRecord,
