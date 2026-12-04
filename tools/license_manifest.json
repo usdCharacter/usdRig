@@ -36,10 +36,10 @@
       },
       {
         "archive": "examples/biped/Biped.usdz",
-        "blob": "2a4542c30dffffd7af5c33307fcbba4fb23a0b49",
-        "members": 31,
+        "blob": "1cf89b7e01ad1409387829c8742ec863794ebf45",
+        "members": 33,
         "legal_members": 0,
-        "refresh_note": "unchanged on this boundary",
+        "refresh_note": "repacked from Biped_stack.usda and its current layers: the touch regions are typed only, and Biped_autoclav.usda and Biped_ikfk_match.usda, which the stack now sublayers, are added; still payload only",
         "legal_members_mapped": 6
       },
       {
