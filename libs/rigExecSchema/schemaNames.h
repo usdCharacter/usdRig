@@ -84,6 +84,7 @@ inline constexpr const char *const localXform = "localXform";
 namespace SchemaTypeName {
 inline constexpr const char *const RigExecAimConstraint =
     "RigExecAimConstraint";
+inline constexpr const char *const RigExecAnimLayer = "RigExecAnimLayer";
 inline constexpr const char *const RigExecAnimatedMap = "RigExecAnimatedMap";
 inline constexpr const char *const RigExecAnimatedMaps = "RigExecAnimatedMaps";
 inline constexpr const char *const RigExecArmatureParent =

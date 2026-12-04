@@ -78,6 +78,7 @@ Domain(const TfToken &type)
         return RigExecSceneDomain::GeometryMover;
     if (name.rfind(SchemaNamePrefix::type, 0) != 0 ||
         name == SchemaTypeName::RigExecRoot ||
+        name == SchemaTypeName::RigExecAnimLayer ||
         name == SchemaTypeName::RigExecBlendInput ||
         name == SchemaTypeName::RigExecBlendSample ||
         name == SchemaTypeName::RigExecPose ||
