@@ -104,9 +104,13 @@ so a compiled rig plays them back like any other.
 **Export...** writes the stack, as authored in the edit target, to one
 `.usda` file. Sublayer it into a shot to bring the layers back.
 
+## In the graph editor
+
+Tick **Active Layer** in the [graph editor](../specs/graph-editor.md) to
+edit the active layer's own curves instead of the blended result.
+
 ## Not yet
 
-- The graph editor shows the blended curve, not a layer's own.
 - Rotation avars combine by adding angles, one avar at a time.
 - Non-keyframe layers (simulation, caches, constraints) and strips are not
   part of the stack.

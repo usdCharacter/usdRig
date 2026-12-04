@@ -29,6 +29,20 @@ active edit target. Broken tangent state is stored in
 the knot's `rigExec` custom data because equal slopes do not imply unified
 tangents. Unify copies the outgoing slope to the incoming side.
 
+## Animation layers
+
+On a rig with [animation layers](../tools/anim-layers.md), the editor shows
+each avar's blended result by default. Tick **Active Layer** to show and edit
+the active layer's own curve for each avar instead. The list names each one
+by its avar and layer, for example `avars:tx (Fix)`, and it keeps the avar's
+colour. Editing it changes that layer alone, the blend follows, and the edit
+is one step on the undo stack.
+
+The curves follow the layer chosen in the Animation Layers panel. An avar the
+active layer does not animate yet has no curve there; the status line counts
+them. Key it once from the viewport or the Avar Editor to give the layer a
+curve for it.
+
 ## Time and navigation
 
 The frame ruler runs along the top of the plot. The current time is a line
