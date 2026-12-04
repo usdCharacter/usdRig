@@ -36,6 +36,22 @@ class SettingsPort(Protocol):
         ...
 
 
+class StagePort(Protocol):
+    """The stage the host shows and the time it shows it at.
+
+    Read when asked, never cached: the host may replace its stage at any
+    time, and a closed editor must not ask at all.
+    """
+
+    def stage(self) -> Any:
+        """The host's current stage, or None when it shows none."""
+        ...
+
+    def frame(self) -> Any:
+        """The host's current time (a ``Usd.TimeCode`` or a number)."""
+        ...
+
+
 class HistoryPort(Protocol):
     """An external undo history serving one stage.
 

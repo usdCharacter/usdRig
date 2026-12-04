@@ -292,7 +292,7 @@ class TestPointInPort(unittest.TestCase):
         view._nodeRenderManager = SimpleNamespace(
             portAtPoint=MagicMock(return_value=hit)
         )
-        view.nodeGraph = object()
+        view.liveGraph = object()
         view._hoveredPort = None
         view._draggingLink = False
         view._dragLinkTempLink = None
@@ -306,7 +306,7 @@ class TestPointInPort(unittest.TestCase):
         self.assertTrue(changed)
         self.assertEqual(view._hoveredPort, ("/A", "in", False))
         view._nodeRenderManager.portAtPoint.assert_called_once_with(
-            view.nodeGraph, 60.0, 50.0, 16.0
+            view.liveGraph, 60.0, 50.0, 16.0
         )
 
     def test_same_hover_reports_no_change(self):

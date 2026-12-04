@@ -24,7 +24,8 @@ The editor is split into the following modules in `plugin/usdNoodles/graphview/`
 | `interaction.py`, `interaction_events.py` | Own picking and hover over live helpers, the gesture handlers, and the translation of Qt events, shortcuts, and menus into commands; `interaction_events.py` also defines `GraphWidgetBase`, the Qt widget boundary. |
 | `canvas_inputs.py` | `WidgetCanvas`, the widget's side of the view model's canvas port, and the adapters that detach the viewport and interaction state from the widget. |
 | `resources.py` | Owns the GL managers, atlas, buffers, and shaders. Allocation and disposal require the owning context to be current. |
-| `render.py` | Orchestrates paint and owns the renderer's detached native graph mirror. |
+| `render.py` | Orchestrates paint and owns the renderer's native graph mirror, the one native copy of the graph. |
+| `live_graph.py` | `LiveGraph`, the graph as the live node, port, text and icon passes and the port hit-test hand it to the bindings: the Python graph's nodes and links, with the renderer's mirror as its native graph. |
 | `render_nodes.py`, `render_links.py` | Draw node bodies, ports, icons, and stickers; and complete, dangling, and temporary links, respectively. |
 | `render_text.py`, `render_overlays.py`, `render_hotbox.py` | Draw text and inline values/editors, status and marquee overlays, and the node creation hotbox, respectively. |
 
@@ -57,8 +58,9 @@ falls, `--write-baseline` records the lower number.
 The model's first sealed surface is its ports, the calls the editor makes on
 the application that hosts it: `SettingsPort` (`NoodlesConfig` delegates to
 the injected one), `HistoryPort` (an external undo backend),
-`EditTargetPort` (edit-target warnings) and `SelectionSink` (the host's own
-selection, which the graph mirrors). `host/usdview/` holds the usdview
+`EditTargetPort` (edit-target warnings), `SelectionSink` (the host's own
+selection, which the graph mirrors) and `StagePort` (the stage the host shows
+and its current time; the view answers it from the usdview api it holds). `host/usdview/` holds the usdview
 adapters, and tests inject fakes from `testenv/_fakePorts.py`. Files that
 have not moved yet and are not headed for `host/` may import usdview only
 through the Qt shim `pxr.Usdviewq.qt`.
@@ -107,8 +109,8 @@ ordered `GraphDelta` operations through `GraphModelState.apply`.
 
 The pass runs in one model transaction. Synchronous reconciliation within an
 open transaction joins that transaction instead of publishing separately.
-`GraphModelState` journals graph changes and refreshes native adjacency and the
-spatial index before publishing one immutable `ChangeSet` at the outer commit.
+`GraphModelState` journals graph changes and refreshes the spatial index before
+publishing one immutable `ChangeSet` at the outer commit.
 The record identifies changed and removed nodes and links, remaps, and the
 current revisions. The topology revision tracks membership and endpoint
 identity, not ordinary value refreshes. A failed transaction rolls back its
@@ -165,6 +167,18 @@ visual records rather than complete edges. If validation fails, the previous
 mirror is retained and the bad frame is not drawn with it. Unchanged records
 can reuse render copies on idle draws and pans; drawing a retained older frame
 uses a mirror for that frame rather than assuming the latest one matches.
+
+The graph exists twice: the Python `NodeGraph`, whose nodes are `NodeModel`
+facades over native `NodeData` records (`NodeModel.native`), and the
+renderer's mirror. `NodeGraph` holds no native graph; node layout runs the
+native producer through the free `layoutNode`, and adjacency
+(`getConnectedNodeIds`) is computed from the Python links. The live node,
+port-highlight, text and icon passes and the port hit-test pass the bindings
+a `LiveGraph`, whose `native` is the mirror (the bindings take a native object
+or any object holding one as `native`). When those passes lay nodes out they
+copy them into the mirror in place (`Renderer.sync_layout`); from then on a
+candidate rebuilt for new link records carries the laid-out nodes over, and one
+rebuilt for a new model revision copies them afresh from the live nodes.
 
 The mirror is a rendering cache, not a second editable graph. The frame-based
 node and text passes share render transforms for placement; neither a transient

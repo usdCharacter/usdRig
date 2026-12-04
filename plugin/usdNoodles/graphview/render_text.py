@@ -81,6 +81,7 @@ from ..constants import MAX_RENDER_DEPTH, node_content_depth
 from ..widgets import valueCell
 from . import render_nodes
 from .legacy import legacy_symbol
+from .live_graph import live_graph_for
 
 
 _CACHES_ATTR = "_render_text_caches"
@@ -999,7 +1000,7 @@ def paintText(view):
         projection = view._worldSpaceProjectionMatrix()
 
         # Render node icons in title bars. The icons are generated + drawn
-        # entirely in C++ from the authoritative GraphModel snapshot (no
+        # entirely in C++ from the renderer's mirror snapshot (no
         # per-frame quad walk across the language boundary, and they ride
         # node drags via the shared transform frame). The C++ cull of
         # off-screen icons is always-on, matching the glyph cull below.
@@ -1008,7 +1009,7 @@ def paintText(view):
             and view._cppIconRenderer.isInitialized
         ):
             view._cppIconRenderer.renderNodeIcons(
-                view.nodeGraph,
+                live_graph_for(view),
                 projection,
                 view.zoom,
                 view.textChanged,
@@ -1020,7 +1021,7 @@ def paintText(view):
             )
 
         success = view.textRenderer.renderNodeText(
-            view.nodeGraph,
+            live_graph_for(view),
             projection,
             view.zoom,
             view.textChanged,

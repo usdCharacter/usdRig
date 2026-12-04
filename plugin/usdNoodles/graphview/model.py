@@ -328,22 +328,17 @@ def rebuild_links(view):
 
     _selection.reconcile(view)
 
-    # Sync the freshly-rebuilt links into the C++ View Model BEFORE rebuilding
-    # the connection cache, so the cache (isPortConnected / folded-header /
-    # synthetic-relationship endpoints, consumed by the port-highlight pass)
-    # reflects the current links rather than the previous frame's snapshot.
-    # paintLinks re-syncs the same list later for per-frame hover flags; this
-    # closes the update-path gap on the link-change frame itself.
-    view.nodeGraph.syncLinksFromModels(view.links)
-    # The snapshot was just refreshed from the rebuilt links; clear the
-    # incremental sync flag and force hover to re-derive against the new link
+    # The renderer's mirror takes its links, and builds its connection index
+    # (isPortConnected / folded-header / synthetic-relationship endpoints,
+    # consumed by the port-highlight pass), from the frame's link records, so
+    # the rebuilt links reach it with the next frame. Flag the legacy link
+    # snapshot stale and force hover to re-derive against the new link
     # indices on the next paint.
-    view._linksNeedSync = False
+    view._linksNeedSync = True
     view._lastSyncedLinkHover = -1
     # Connections were rebuilt, so per-port connected/disconnected colors may
     # have changed; force the port-highlight geometry to rebuild next paint.
     view._portHighlightsDirty = True
-    view._rebuildConnectionCache()
 
     # Rebuild spatial index with updated nodes and links
     with legacy_symbol("_ProfileSection")(view._profiler, "Rebuild Spatial Index"):
@@ -450,11 +445,8 @@ def add_node_from_dangling_link(view, link):
     Returns:
         True if the node was successfully added, False otherwise
     """
-    if not view._usdviewApi:
-        view._showPopupMessage("Cannot add node: no USD stage")
-        return False
-
-    stage = view._usdviewApi.stage
+    # The host's stage, through the view's StagePort.
+    stage = view._stagePort.stage()
     if not stage:
         view._showPopupMessage("Cannot add node: no USD stage")
         return False
@@ -580,8 +572,6 @@ def add_link_to_graph(
     linkIndex = len(view.links) - 1
     view._spatialIndex.insertLink(linkIndex, view._computeLinkBounds(link))
 
-    view._rebuildConnectionCache()
-
     outputNode.outputLinks.append(link)
     inputNode.inputLinks.append(link)
 
@@ -636,7 +626,6 @@ def remove_link_from_graph(
         view._spatialIndex.removeLink(i + 1)
         view._spatialIndex.insertLink(i, view._computeLinkBounds(view.links[i]))
 
-    view._rebuildConnectionCache()
     # A link was removed in place (no full rebuild); re-mirror to C++ and
     # rebuild port highlights (the removed connection changes port colors).
     view._linksNeedSync = True
@@ -1294,10 +1283,6 @@ def compute_link_bounds(view, link):
     prim-target arrow inset.
     """
     return computeLinkCurveBounds(link, margin=20.0)
-
-
-def rebuild_connection_cache(view):
-    view.nodeGraph.buildConnectionCache()
 
 
 # Placement and port geometry

@@ -60,6 +60,7 @@ from pxr import Tf
 from UsdNoodles.render import NODE_VERTEX_ATTRIB_LAYOUT
 
 from .legacy import legacy_symbol
+from .live_graph import live_graph_for
 
 
 _CACHE_ATTR = "_render_nodes_seen"
@@ -363,7 +364,8 @@ def paintNodes(view):
     try:
         projection = view._worldSpaceProjectionMatrix()
         projList = list(projection.data())
-        graph = view.nodeGraph
+        # The live graph: these nodes, drawn from the renderer's mirror.
+        graph = live_graph_for(view)
 
         # Node-quad appearance depends on selection (colors, stroke, and the
         # graffi highlight quad), so a selection-set change must regenerate.
@@ -404,8 +406,8 @@ def paintNodes(view):
                 _ = node.outputPins
                 view.nodeGraph._calculateNodeSize(node, calcWidth, view.fontAtlas)
 
-        # GraphModel.nodes is the authoritative render snapshot; re-sync from
-        # the Python models only when geometry will be regenerated, then
+        # The mirror's nodes are the authoritative render snapshot; re-sync
+        # from the Python models only when geometry will be regenerated, then
         # render from it. Keep sync and render adjacent — the freshness
         # invariant depends on no frame boundary between them.
         if needs_rebuild:
@@ -540,10 +542,11 @@ def _renderPortHighlightsCpp(view):
 
     Delegates the entire port-circle / relationship-triangle assembly to
     NodeRenderManager.renderPortHighlightsFromGraph, which reads the
-    authoritative GraphModel snapshot (synced in paintNodes/paintLinks) and
-    the C++ connection index. This is the sole port-highlight render path.
+    authoritative snapshot in the renderer's mirror (nodes synced in
+    paintNodes, links and the C++ connection index built with each mirror
+    candidate). This is the sole port-highlight render path.
     """
-    graph = view.nodeGraph
+    graph = live_graph_for(view)
     config = view._renderConfig()
     # Push the cached port appearance onto the shared render config (cheap and
     # idempotent); the C++ producer reads these instead of the Python caches.

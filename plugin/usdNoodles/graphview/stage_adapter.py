@@ -925,12 +925,10 @@ def _onStageReplaced(view):
         # usdview keeps this signal connected and a closed widget is not
         # a destroyed one: decide before the api or graph is read.
         return
-    frame = _frameOf(
-        getattr(view._usdviewApi, "frame", Usd.TimeCode.Default())
-        if view._usdviewApi
-        else Usd.TimeCode.Default()
-    )
-    stage = view._usdviewApi.stage if view._usdviewApi else None
+    # The host's stage and time, through the view's StagePort.
+    port = view._stagePort
+    frame = _frameOf(port.frame())
+    stage = port.stage()
     sync.replace(stage, stageLoadMode(view), None, frame)
 
 
@@ -1092,17 +1090,6 @@ def _reloadCurrentGraph(view):
 
     if view._stageSync.epoch() == epoch:
         view.nodeGraphReplaced.emit()
-
-
-def _isStageViewMidTeardown(view):
-    if not view._usdviewApi:
-        return False
-    try:
-        controller = view._usdviewApi._UsdviewApi__appController
-        sv = getattr(controller, "_stageView", None)
-        return sv is not None and not sv.updatesEnabled()
-    except AttributeError:
-        return False
 
 
 def _frameOf(value):

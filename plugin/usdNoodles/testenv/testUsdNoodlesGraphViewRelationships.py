@@ -112,12 +112,11 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = SimpleNamespace(
             links=[],
             nodes={"/Node": node},
-            nodeGraph=SimpleNamespace(syncLinksFromModels=MagicMock()),
+            nodeGraph=SimpleNamespace(),
             _populateNodeLinksFromPrim=MagicMock(),
             _surfaceConnectionEndpointPins=MagicMock(),
             _processNodeLinks=MagicMock(),
             _addBackReferenceDanglingLinks=MagicMock(),
-            _rebuildConnectionCache=MagicMock(),
             _spatialIndex=SimpleNamespace(
                 clear=MagicMock(),
                 insertNode=MagicMock(),
@@ -133,9 +132,10 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view._surfaceConnectionEndpointPins.assert_called_once()
         view._processNodeLinks.assert_called_once_with(node)
         view._addBackReferenceDanglingLinks.assert_called_once()
-        # The freshly-rebuilt links are synced into the C++ View Model before the
-        # connection cache is rebuilt, so the cache reflects the current links.
-        view.nodeGraph.syncLinksFromModels.assert_called_once_with(view.links)
+        # The renderer's mirror takes the rebuilt links from the next frame's
+        # link records; the legacy link snapshot is flagged stale.
+        self.assertTrue(view._linksNeedSync)
+        self.assertEqual(view._lastSyncedLinkHover, -1)
 
     def test_add_back_reference_swallows_collect_links_runtime_error(self):
         """RuntimeError from collect_links_for_prim must not surface; loop continues."""
@@ -1195,7 +1195,6 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             links=[],
             _spatialIndex=SimpleNamespace(insertLink=MagicMock()),
             _computeLinkBounds=MagicMock(return_value=MagicMock()),
-            _rebuildConnectionCache=MagicMock(),
             _classifyRelationshipLinkFromUsd=staticmethod(
                 GraphView._classifyRelationshipLinkFromUsd
             ),
@@ -1253,7 +1252,6 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             links=[],
             _spatialIndex=SimpleNamespace(insertLink=MagicMock()),
             _computeLinkBounds=MagicMock(return_value=MagicMock()),
-            _rebuildConnectionCache=MagicMock(),
             _classifyRelationshipLinkFromUsd=staticmethod(
                 GraphView._classifyRelationshipLinkFromUsd
             ),
@@ -1699,7 +1697,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
 
         # The wire ribbon's inset is now shader-side; link.end stays the node top.
         self.assertEqual(relationship_link.end, Gf.Vec2d(30.0, 18.0))
-        view.nodeGraph.syncLinksFromModels.assert_called_once_with([relationship_link])
+        view.liveGraph.syncLinksFromModels.assert_called_once_with([relationship_link])
         self.assertTrue(render_from_graph.called)
 
     def test_paint_links_batches_relationship_links_with_red_base_color(self):
@@ -1721,7 +1719,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             and call.kwargs.get("baseColor") == list(RELATIONSHIP_LINK_BASE_COLOR)
         ]
         self.assertEqual(len(relationship_calls), 2)
-        view.nodeGraph.syncLinksFromModels.assert_called_once_with(
+        view.liveGraph.syncLinksFromModels.assert_called_once_with(
             [regular_link, relationship_link]
         )
         view._renderRelationshipArrowheads.assert_called_once()

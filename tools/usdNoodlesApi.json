@@ -327,6 +327,14 @@
             "source": []
           }
         },
+        "StagePort": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "stage": [],
+            "frame": []
+          }
+        },
         "UpdateLink": {
           "kind": "class",
           "params": [],

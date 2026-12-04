@@ -60,7 +60,7 @@ Restructured:
   `EditTargetPort` and `SelectionSink` (`model/internal/ports.py`), with
   usdview adapters in `host/usdview/`.
 
-### Stage 3: the graph document (partial)
+### Stage 3: the graph document
 
 - The graph's state moved out of `graphview/model.py` into the model layer:
   `GraphModelState`, `GraphDelta` and its ops, and `ChangeSet` live in
@@ -76,11 +76,23 @@ Restructured:
   every node before inserting any.
 - `model/` imports `native.core` only, behind a guard, so it imports without
   the extension, Qt, OpenGL or the renderer.
-- Not done yet: `NodeModel` still subclasses the native `NodeData`,
-  `NodeGraph` still subclasses the native `GraphModel`, and the graph still
-  exists three times (the Python graph, its native base and the renderer's
-  mirror). The C++ layout, display-pin and node-renderer code reads those
-  native bases directly, so each step needs the native build to check.
+- `NodeModel` no longer subclasses the native `NodeData`: it is a facade
+  over one (`NodeModel.native`), and forwards every bound field it does not
+  define to it. `NodeGraph` no longer subclasses the native `GraphModel`; it
+  lays nodes out through the free `layoutNode` and answers
+  `getConnectedNodeIds` from its Python links. `NodeGraphStage.load` no
+  longer calls `GraphModel.clear()`, which only ever cleared the native base.
+- The graph exists twice instead of three times: the Python graph and the
+  renderer's mirror. The live node, port-highlight, text and icon passes and
+  the port hit-test hand the bindings a `LiveGraph` (`graphview/live_graph.py`)
+  whose `native` is the mirror, and copy laid-out nodes into it with
+  `Renderer.sync_layout`. `GraphModelState` no longer syncs a native graph on
+  commit, and `_rebuildConnectionCache` is gone: the mirror builds its
+  connection index with each candidate.
+- The model-bound files read the host's stage and time through a `StagePort`
+  (`model/internal/ports.py`) that the view answers from its usdview api;
+  `_isStageViewMidTeardown`, a usdview app-controller query, moved to
+  `graphview/view.py`.
 
 ### Stage 4: one write path (partial)
 

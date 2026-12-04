@@ -145,6 +145,9 @@
     "plugin/usdNoodles/graphview/legacy.py": [
       "deleted"
     ],
+    "plugin/usdNoodles/graphview/live_graph.py": [
+      "view"
+    ],
     "plugin/usdNoodles/graphview/model.py": [
       "model"
     ],

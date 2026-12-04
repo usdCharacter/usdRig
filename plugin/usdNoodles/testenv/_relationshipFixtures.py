@@ -336,7 +336,7 @@ def make_paint_links_view(links, *, width=100, height=80):
     render_from_graph = MagicMock()
     view = SimpleNamespace(
         linkRenderer=SimpleNamespace(renderLinksFromGraph=render_from_graph),
-        nodeGraph=SimpleNamespace(syncLinksFromModels=MagicMock()),
+        liveGraph=SimpleNamespace(syncLinksFromModels=MagicMock()),
         links=links,
         _linkUnderCursor=-1,
         _lastSyncedLinkHover=-1,
@@ -423,6 +423,7 @@ def make_node_expansion_view(
     """
     view = SimpleNamespace(
         _usdviewApi=SimpleNamespace(stage=stage),
+        _stagePort=SimpleNamespace(stage=lambda: stage),
         _showPopupMessage=MagicMock(),
         _nodeFactory=SimpleNamespace(
             create_node_from_prim=create_node_from_prim,

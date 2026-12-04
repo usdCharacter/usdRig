@@ -34,7 +34,6 @@ class NodeGraphStage(NodeGraph):
         fontMetrics,
         nodeFactory=None,
     ):
-        self.clear()
         self._stage = stage
         self.syncSelectionToPrimTree = True
 

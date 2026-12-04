@@ -55,6 +55,40 @@ def _disposeView(view):
     view.viewModel.close()
 
 
+class _HostStage:
+    """The view's StagePort (UsdNoodles.model) over the usdview api it holds.
+
+    Reads ``_usdviewApi`` when asked, never before: a closed editor decides
+    to stop before it asks, and a replaced api is read through.
+    """
+
+    __slots__ = ("_view",)
+
+    def __init__(self, view):
+        self._view = view
+
+    def stage(self):
+        api = self._view._usdviewApi
+        return api.stage if api else None
+
+    def frame(self):
+        api = self._view._usdviewApi
+        if not api:
+            return Usd.TimeCode.Default()
+        return getattr(api, "frame", Usd.TimeCode.Default())
+
+
+def _isStageViewMidTeardown(view):
+    if not view._usdviewApi:
+        return False
+    try:
+        controller = view._usdviewApi._UsdviewApi__appController
+        sv = getattr(controller, "_stageView", None)
+        return sv is not None and not sv.updatesEnabled()
+    except AttributeError:
+        return False
+
+
 def _getNodeGraph(view):
     return view._nodeGraph
 
@@ -109,6 +143,7 @@ def __init__(view, parent=None, settings=None):
     view.navigationHotkeyPopup = NavigationHotkeyPopup(view.animator)
     view.frameTimer = view._widgetElapsedTimer()
     view._usdviewApi = None
+    view._stagePort = _HostStage(view)
     view._selectionSink = None
     view.minimap = Minimap(view)
     view._nodeLibraries = NodeLibraryRegistry().discover()
@@ -671,6 +706,7 @@ class GraphView(GraphWidgetBase):
     _disposeView = _disposeView
     __init__ = __init__
     setUsdviewApi = setUsdviewApi
+    _isStageViewMidTeardown = _isStageViewMidTeardown
     _onFrameChanged = _onFrameChanged
     _onSettingsChanged = _onSettingsChanged
     _initCachedSettings = _initCachedSettings

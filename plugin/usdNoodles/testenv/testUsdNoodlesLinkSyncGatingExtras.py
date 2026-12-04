@@ -162,7 +162,6 @@ class TestAddLinkToGraphFlagsResync(unittest.TestCase):
             _linksNeedSync=False,
             _spatialIndex=SimpleNamespace(insertLink=MagicMock()),
             _computeLinkBounds=lambda link: None,
-            _rebuildConnectionCache=MagicMock(),
             _setupLinkEndpoints=MagicMock(),
             _classifyRelationshipLinkFromUsd=lambda *a, **kw: None,
         )
@@ -207,7 +206,6 @@ class TestRemoveLinkFromGraphFlagsResync(unittest.TestCase):
                 insertLink=MagicMock(),
             ),
             _computeLinkBounds=lambda link: None,
-            _rebuildConnectionCache=MagicMock(),
             _makeSerializedLinkRecord=lambda *a, **kw: "record-key",
             _linkMatchesRecord=lambda link, record: True,
             update=MagicMock(),

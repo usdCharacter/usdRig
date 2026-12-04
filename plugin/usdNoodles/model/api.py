@@ -42,7 +42,13 @@ from .internal.edit import authoring, intents
 from .internal.edit.editor import EditObserver, Editor
 from .internal.edit.journal import Journal
 from .internal.keys import KIND_ATTRIBUTE, KIND_RELATIONSHIP, LinkKey, link_key_for
-from .internal.ports import EditTargetPort, HistoryPort, SelectionSink, SettingsPort
+from .internal.ports import (
+    EditTargetPort,
+    HistoryPort,
+    SelectionSink,
+    SettingsPort,
+    StagePort,
+)
 from .internal.state import (
     ChangeSet,
     GraphDelta,
@@ -86,6 +92,7 @@ __all__ = [
     "Replace",
     "SelectionSink",
     "SettingsPort",
+    "StagePort",
     "UpdateLink",
     "UpdateNode",
     "append_collected_links",

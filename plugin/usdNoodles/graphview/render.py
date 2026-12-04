@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import importlib
 import time
+import weakref
 from dataclasses import dataclass, field
 
 from OpenGL import GL
@@ -352,7 +353,18 @@ def _try_import_primitive(name):
 
 
 class Renderer:
-    """Owns the render mirror and draws frames through the primitives."""
+    """Owns the render mirror and draws frames through the primitives.
+
+    The mirror is the one native ``GraphModel`` the editor keeps; the
+    Python ``NodeGraph`` is the other copy of the graph. Its links are
+    always built from the frame's link records. Its nodes start as copies
+    of the frame's node records; once the live node passes lay nodes out
+    and hand them over (``sync_layout``, through ``LiveGraph``), the mirror
+    is in layout mode: it holds those laid-out nodes, a rebuilt candidate
+    carries them over, and a candidate built for a new model revision
+    copies them afresh from the live nodes, as the commit that made the
+    revision changed them.
+    """
 
     _PRIMITIVE_MODULES = (
         "render_links",
@@ -380,6 +392,7 @@ class Renderer:
         self._builds_total = 0
         self._draws_total = 0
         self._primitives_drawn = ()
+        self._layout_source = None
 
     @property
     def resources(self):
@@ -465,7 +478,7 @@ class Renderer:
         self._node_copies_last_draw = node_count
         self._link_copies_last_draw = link_count
         candidate = GraphModel()
-        candidate.syncNodesFromModels(dict(self._node_copies))
+        self._fill_candidate_nodes(frame, candidate)
         candidate.syncLinksFromModels(list(self._link_copies))
         candidate.buildConnectionCache()
         self._check_candidate(frame, candidate)
@@ -477,6 +490,46 @@ class Renderer:
         self._last_links = frame.links
         self._builds_total += 1
         return candidate
+
+    def sync_layout(self, nodes, source=None):
+        """Copy the laid-out live *nodes* into the current mirror, in place.
+
+        The live node passes call this (through ``LiveGraph``) right before
+        they draw, so the mirror holds the nodes as last laid out. It puts
+        the mirror in layout mode; *source*, an object whose ``nodes`` are
+        the live nodes, is kept weakly so a candidate built for a new
+        revision can copy them afresh. Does nothing before the first sync.
+        """
+        if self._mirror is None:
+            return
+        self._mirror.syncNodesFromModels(nodes)
+        self._layout_source = (
+            weakref.ref(source) if source is not None else None
+        )
+
+    def _fill_candidate_nodes(self, frame, candidate):
+        """Give *candidate* its nodes.
+
+        Record copies until the first ``sync_layout``. In layout mode, the
+        live nodes again when the model revision or identity generation
+        moved (a commit changed them), else the previous mirror's nodes,
+        so a rebuild for link or hover records keeps the nodes the live
+        passes last synced (their positions do not carry a drag offset
+        twice).
+        """
+        source = (
+            self._layout_source() if self._layout_source is not None else None
+        )
+        if source is None or self._mirror is None:
+            candidate.syncNodesFromModels(dict(self._node_copies))
+            return
+        if (
+            frame.revision != self._mirror_revision
+            or frame.identity_generation != self._mirror_generation
+        ):
+            candidate.syncNodesFromModels(source.nodes)
+            return
+        candidate.copyNodesFrom(self._mirror)
 
     def _mirror_for_draw(self, frame):
         current = self._current_frame

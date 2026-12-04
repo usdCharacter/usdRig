@@ -17,6 +17,7 @@ from pxr import Tf
 from ..linkRenderer import sampleLinkCurve
 from ..pinUtils import arrowhead_points, is_relationship_pin
 from . import render_nodes
+from .live_graph import live_graph_for
 from .render_text import _Projection
 
 
@@ -25,7 +26,7 @@ def paintLinks(view):
     if not view.linkRenderer or not view.links:
         return
 
-    graph = view.nodeGraph
+    graph = live_graph_for(view)
     # Refresh the held C++ link snapshot only when it is stale (hover change
     # or a flagged link-field mutation), then render straight from it — no
     # per-call LinkData marshalling inside the draw. The C++ side filters out

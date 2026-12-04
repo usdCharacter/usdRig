@@ -13,6 +13,9 @@
     "plugin/usdNoodles/graphview/legacy.py": {
       "layer": "compat"
     },
+    "plugin/usdNoodles/graphview/live_graph.py": {
+      "layer": "render"
+    },
     "plugin/usdNoodles/graphview/model.py": {
       "layer": "model"
     },
@@ -108,6 +111,7 @@
         "_disposeView": "coordinator",
         "_frameNodeBounds": "coordinator",
         "_initCachedSettings": "coordinator",
+        "_isStageViewMidTeardown": "coordinator",
         "_isVisible": "coordinator",
         "_makeCommandRegistry": "coordinator",
         "_onFrameChanged": "coordinator",
@@ -239,7 +243,6 @@
         "_invalidateGraphGeometry": "render",
         "_isPinPropertyChange": "stage_sync",
         "_isPrimTargetRelationshipLink": "render",
-        "_isStageViewMidTeardown": "stage_sync",
         "_jumpToSourceNode": "interaction",
         "_jumpToSourceNodeInternal": "interaction",
         "_jumpToTargetNode": "interaction",
@@ -278,7 +281,6 @@
         "_pushBelowOccupied": "model",
         "_pushDeleteSelectedUndo": "editing",
         "_pushValueUndo": "editing",
-        "_rebuildConnectionCache": "model",
         "_rebuildLinks": "model",
         "_reconcileMovedNodes": "model",
         "_reinitializeGL": "render",

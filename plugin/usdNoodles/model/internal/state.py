@@ -561,15 +561,6 @@ class GraphModelState:
             spatial.insertNode(node_id, _node_bounds(node))
         for index, link in enumerate(graph.links):
             spatial.insertLink(index, _link_bounds(link))
-        sync_nodes = getattr(graph, "syncNodesFromModels", None)
-        if callable(sync_nodes):
-            sync_nodes(graph.nodes)
-        sync_links = getattr(graph, "syncLinksFromModels", None)
-        if callable(sync_links):
-            sync_links(graph.links)
-        build_cache = getattr(graph, "buildConnectionCache", None)
-        if callable(build_cache):
-            build_cache()
 
     def _apply_op(self, op):
         if isinstance(op, InsertNode):

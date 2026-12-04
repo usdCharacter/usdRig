@@ -42,7 +42,6 @@ def bind_compat(cls):
     cls.mouseReleaseEvent = _interaction.guards_qt_boundary(interaction_events.mouseReleaseEvent)
     cls._reloadLinksFromUSD = stage_adapter._reloadLinksFromUSD
     cls._reloadCurrentGraph = stage_adapter._reloadCurrentGraph
-    cls._isStageViewMidTeardown = stage_adapter._isStageViewMidTeardown
     cls._worldProjCacheKey = None
     cls._worldProjCache = None
     cls._screenProjCacheKey = None
@@ -116,7 +115,6 @@ def bind_compat(cls):
     cls._makeLinkFromUsdData = staticmethod(_graphview_model.make_link_from_usd_data)
     cls._populateNodeLinksFromPrim = _graphview_model.populate_node_links_from_prim
     cls._processNodeLinks = _graphview_model.process_node_links
-    cls._rebuildConnectionCache = _graphview_model.rebuild_connection_cache
     cls._rebuildLinks = _graphview_model.rebuild_links
     cls._reconcileMovedNodes = _graphview_model.reconcile_moved_nodes
     cls._removeLinkFromGraph = _graphview_model.remove_link_from_graph

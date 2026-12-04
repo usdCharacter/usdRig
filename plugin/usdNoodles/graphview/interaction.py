@@ -46,6 +46,7 @@ from . import editing as _editing
 from UsdNoodles.model import intents as _intents
 from . import selection as _selection
 from .legacy import legacy_symbol
+from .live_graph import live_graph_for
 from .stage_sync import _nodeIdPrimPath
 
 
@@ -559,7 +560,7 @@ def _updateHoveredPort(view, pos):
     # dual / output-dual / synthetic relationship / collapsed aggregate),
     # spatially rejected to the cursor's neighbourhood inside portAtPoint.
     hit = view._nodeRenderManager.portAtPoint(
-        view.nodeGraph,
+        live_graph_for(view),
         worldPos[0],
         worldPos[1],
         hitRadius,

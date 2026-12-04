@@ -5,7 +5,7 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-from UsdNoodles.core import FontMetrics, GraphModel, RenderConfig
+from UsdNoodles.core import FontMetrics, layoutNode, RenderConfig
 from pxr import Gf, Tf
 
 
@@ -281,7 +281,7 @@ def build_render_config():
     overrides + disk prefs + defaults) to the C++ ``RenderConfig``, and it is
     shared by every part of the render path so they never desync:
 
-    - node *sizing* (``_calculateNodeSize`` -> ``GraphModel.calculateNodeSize``),
+    - node *sizing* (``_calculateNodeSize`` -> the native ``layoutNode``),
     - the node *renderer* (``createNodeRenderer`` -> ports, stripes, backgrounds,
       selection stroke, collapse hit-test),
     - the C++ *text* layout (``TextRenderManager.renderNodeTextFromGraph``).
@@ -341,18 +341,19 @@ def build_render_config():
     return config
 
 
-class NodeGraph(GraphModel):
-    """USD-aware graph that extends the generic GraphModel."""
+class NodeGraph:
+    """The USD-backed node graph: its nodes, links and backdrops.
+
+    A plain Python object. It holds no native graph: the renderer owns the
+    one native ``GraphModel`` (its mirror), which the live render passes
+    fill from these nodes, and node layout runs the native producer
+    through the free ``layoutNode``.
+    """
 
     def __init__(self):
-        super().__init__()
         self.syncSelectionToPrimTree = False
         self._stage = None
-        # Intentionally shadow the C++ GraphModel members: self.nodes is the
-        # interaction / hit-test model (a dict of NodeModel). The C++
-        # GraphModel.nodes render snapshot is populated separately via
-        # syncNodesFromModels (a NodeModel can't be stored in the C++ map — it
-        # would slice to NodeData).
+        # The interaction / hit-test model: a dict of NodeModel by node id.
         self.nodes = {}
         self.links = []
         self.stickers = []
@@ -424,8 +425,26 @@ class NodeGraph(GraphModel):
         if callback in self._editTargetChangedCallbacks:
             self._editTargetChangedCallbacks.remove(callback)
 
+    def getConnectedNodeIds(self, nodeId):
+        """The ids of the nodes linked to *nodeId*, in no order.
+
+        The adjacency rule of the native ``GraphModel`` connection cache:
+        nothing for a node that is not in the graph; otherwise the other end
+        of every link that starts or ends at it (the node itself for a link
+        from it to itself).
+        """
+        if nodeId not in self.nodes:
+            return []
+        connected = set()
+        for link in self.links:
+            if link.sourceNodeId == nodeId:
+                connected.add(link.targetNodeId)
+            if link.targetNodeId == nodeId:
+                connected.add(link.sourceNodeId)
+        return list(connected)
+
     def _calculateNodeSize(self, node, calculateTextWidth, fontMetrics):
-        """Bridge to the single C++ layout producer (GraphModel.layoutNode).
+        """Bridge to the single C++ layout producer (``layoutNode``).
 
         Runs the whole node view-model in one atomic pass — display pins + row
         slots + displayRowKinds + size + per-pin centers — from the raw content
@@ -441,7 +460,7 @@ class NodeGraph(GraphModel):
             fm.descender = fontMetrics.descender
             fm.lineHeight = fontMetrics.lineHeight
             fontMetrics = fm
-        self.layoutNode(node, calculateTextWidth, fontMetrics, config)
+        layoutNode(node, calculateTextWidth, fontMetrics, config)
         # Layout epoch for the value-row geometry cache (see
         # NodeModel._row_layout_version): slots and kinds are fresh as of
         # this call. getattr-guarded for duck-typed nodes in headless tests.

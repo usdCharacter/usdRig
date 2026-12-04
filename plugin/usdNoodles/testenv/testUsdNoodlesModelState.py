@@ -50,7 +50,7 @@ if _has_usd:
     from UsdNoodles.graphview import stage_adapter, stage_sync
 
 try:
-    from UsdNoodles.core import LinkData
+    from UsdNoodles.core import GraphModel, LinkData
     from UsdNoodles.models import NodeModel
     from UsdNoodles.nodeGraph import NodeGraph
     from UsdNoodles.spatial import SpatialIndex
@@ -124,6 +124,19 @@ def _indexed(spatial):
 
 def _connected(graph, node_id):
     return set(graph.getConnectedNodeIds(node_id))
+
+
+def _port_connected(graph, node_id, port, is_output):
+    """The native connection index over the graph's current links.
+
+    The graph holds no native graph of its own any more; the renderer
+    builds this index for its mirror from the same links.
+    """
+    native = GraphModel()
+    native.syncNodesFromModels(graph.nodes)
+    native.syncLinksFromModels(list(graph.links))
+    native.buildConnectionCache()
+    return native.isPortConnected(node_id, port, is_output)
 
 
 class _ModelView:
@@ -456,8 +469,8 @@ class ModelStateOpsTest(unittest.TestCase):
         self.assertEqual(self.graph.links, [link])
         self.assertEqual(node_a.outputLinks, [link])
         self.assertEqual(node_b.inputLinks, [link])
-        self.assertTrue(self.graph.isPortConnected("/A", "out", True))
-        self.assertTrue(self.graph.isPortConnected("/B", "in", False))
+        self.assertTrue(_port_connected(self.graph, "/A", "out", True))
+        self.assertTrue(_port_connected(self.graph, "/B", "in", False))
         self.assertEqual(_connected(self.graph, "/A"), {"/B"})
         _, link_indices = _indexed(self.spatial)
         self.assertEqual(link_indices, {0})
@@ -468,7 +481,7 @@ class ModelStateOpsTest(unittest.TestCase):
         self.assertEqual(self.graph.links, [])
         self.assertEqual(node_a.outputLinks, [])
         self.assertEqual(node_b.inputLinks, [])
-        self.assertFalse(self.graph.isPortConnected("/A", "out", True))
+        self.assertFalse(_port_connected(self.graph, "/A", "out", True))
         self.assertEqual(_connected(self.graph, "/A"), set())
         _, link_indices = _indexed(self.spatial)
         self.assertEqual(link_indices, set())
@@ -808,11 +821,10 @@ class MovedBindingsTest(unittest.TestCase):
         "_resolvePortPropertyName": "resolve_port_property_name",
         "_findPinIndex": "find_pin_index",
         "_computeLinkBounds": "compute_link_bounds",
-        "_rebuildConnectionCache": "rebuild_connection_cache",
     }
 
     def test_moved_count(self):
-        self.assertEqual(len(self._MOVED), 31)
+        self.assertEqual(len(self._MOVED), 30)
 
     def test_explicit_assignment_not_forwarding(self):
         for attribute, function in sorted(self._MOVED.items()):
