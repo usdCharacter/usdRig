@@ -10,7 +10,7 @@ came from and how it has moved since.
 
 | Part | Upstream | Base revision | How it arrives |
 | --- | --- | --- | --- |
-| C++ node-graph core (`noodles`) | `facebookexperimental/noodles` | `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314` | Fetched by `CMakeLists.txt` (`FetchContent_Declare(noodles ...)`, pinned by URL and SHA-256) unless `NOODLES_ROOT` already holds a build |
+| C++ node-graph core (`noodles`) | `facebookexperimental/noodles` | `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314` | Vendored under `native/noodles/` and built by `native/CMakeLists.txt`; nothing is downloaded |
 | Python editor (this directory) | OpenUSD PR #4156, `pxr/usdImaging/usdNoodles` | `4b753359d308d7d0416dcee464e1c7d130bc39dc` | Localized into `plugin/usdNoodles/` and edited in place |
 
 Upstream is no longer synced. Do not merge, cherry-pick or re-vendor from
@@ -53,12 +53,29 @@ Restructured:
   (`tools/usdNoodlesLayers.json`), the public surface
   (`tools/usdNoodlesApi.json`) and ratchets that may only fall.
 
+### Stage 2: ports
+
+- The model reaches usdview only through `SettingsPort`, `HistoryPort`,
+  `EditTargetPort` and `SelectionSink` (`model/internal/ports.py`), with
+  usdview adapters in `host/usdview/`.
+
 ## native/
 
-Reserved for the C++ side (`native.core`, `native.render`) once it moves
-under `native/`. Record here, when it lands:
+The `noodles` C++ is vendored at `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314`
+under `native/noodles/` (stage 8).
 
-- which `noodles` sources were copied in rather than fetched, and from which
-  revision;
-- what was changed or dropped relative to `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314`;
-- whether `CMakeLists.txt` still fetches `noodles` at all.
+- Copied: `core/`, `spatial/`, `render/` (minus `GraphRenderer.{h,cpp}`),
+  `LICENSE.txt` and `THIRD_PARTY_LICENSES.txt`. Every copied file is still
+  byte-identical to upstream.
+- Not copied: `tests/`, `undo/` (no C++ used it), `assets/` (the shaders and
+  fonts already live in `assets/` here), the upstream `CMakeLists.txt` and the
+  upstream project documents.
+- Built by our own `native/CMakeLists.txt` as two static libraries:
+  `noodles_core` (no GL) and `noodles_render`. `core/NodeVertex.cpp` makes GL
+  calls, so it builds into `noodles_render`.
+- The single `_usdNoodles` extension is split into `_noodlesCore` and
+  `_noodlesRender`; `native/core.py` and `native/render.py` are the only
+  Python importers, and `_usdNoodles.py` re-exports both until stage 7.
+- Bound names with no Python caller are no longer bound.
+- `CMakeLists.txt` no longer fetches `noodles`. GLEW, stb and RapidJSON are
+  still taken from the system or, failing that, downloaded.

@@ -102,6 +102,9 @@
     "plugin/usdNoodles/_schema_pin_names.py": [
       "model"
     ],
+    "plugin/usdNoodles/_usdNoodles.py": [
+      "deleted"
+    ],
     "plugin/usdNoodles/apiSchemas.py": [
       "model"
     ],
