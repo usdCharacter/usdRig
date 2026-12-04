@@ -234,6 +234,14 @@ class RigExecUsdviewContainer(PluginContainer):
             "Layer Stack",
             lambda api: self._OpenLayerStackPanel(api))
 
+        # Animation layers: keys land on blended layers (mute, solo,
+        # lock, replace or combine, influence) and the viewport shows the
+        # mix. Same lazy-import reasoning as the panels above.
+        self._animLayers = plugRegistry.registerCommandPlugin(
+            "RigExecUsdviewContainer.animLayers",
+            "Animation Layers",
+            lambda api: self._OpenAnimLayersPanel(api))
+
         # The execution stack: what runs, in what order, and what it
         # writes. Same lazy-import reasoning as the panels above.
         self._execStack = plugRegistry.registerCommandPlugin(
@@ -351,6 +359,8 @@ class RigExecUsdviewContainer(PluginContainer):
                          self._assistant, 60)
         AddToRigExecMenu(plugUIBuilder, "Animation Editors",
                          self._graphEditor, 10)
+        AddToRigExecMenu(plugUIBuilder, "Animation Editors",
+                         self._animLayers, 20)
         AddToRigExecMenu(plugUIBuilder, "Animation Editors",
                          self._picker, 30)
         AddToRigExecMenu(plugUIBuilder, "Animation Editors",
@@ -559,6 +569,20 @@ class RigExecUsdviewContainer(PluginContainer):
             import layerStackUI
 
         return layerStackUI.OpenLayerStackPanel(
+            usdviewApi or self._api, self.MuteLayers, self._UndoStack())
+
+    def _OpenAnimLayersPanel(self, usdviewApi=None):
+        # Same lazy sibling import as _OpenLayerStackPanel. MuteLayers
+        # runs the one sublayer edit the panel makes (inserting the mix),
+        # with the rig's evaluation released around the resync.
+        try:
+            import animLayersUI
+        except ImportError:
+            sys.path.insert(
+                0, os.path.dirname(os.path.abspath(__file__)))
+            import animLayersUI
+
+        return animLayersUI.OpenAnimLayersPanel(
             usdviewApi or self._api, self.MuteLayers, self._UndoStack())
 
     def MuteLayers(self, change):
