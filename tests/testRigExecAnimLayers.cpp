@@ -36,8 +36,7 @@ const SdfPath kRig("/LayerAsset/Rig");
 const SdfPath kTx("/LayerAsset/Rig/Controls/Ctrl.avars:tx");
 const SdfPath kTy("/LayerAsset/Rig/Controls/Ctrl.avars:ty");
 const SdfPath kSx("/LayerAsset/Rig/Controls/Ctrl.avars:sx");
-const SdfPath kFixInfluence(
-    "/LayerAsset/Rig/AnimLayers/Fix.rigExec:influence");
+const SdfPath kFixInfluence("/LayerAsset/Rig/AnimLayers/Fix.rigExec:influence");
 const SdfPath kBaseTxEnabled(
     "/LayerAsset/Rig/AnimLayers/Base/Controls_Ctrl__tx.inputs:enabled");
 
