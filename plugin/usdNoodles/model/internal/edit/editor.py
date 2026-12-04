@@ -113,6 +113,7 @@ class Editor:
         self.author = author or authoring.PrimAuthor.create_node_prim
         self.registry = registry if registry is not None else intents.CommandRegistry()
         self._thread = get_ident()
+        self._handlers = {}
         for kind, handler in ((intents.Activate, self._activate),
                               (intents.Create, self._create),
                               (intents.Rename, self._rename),
@@ -130,11 +131,15 @@ class Editor:
                                 for kind in (intents.Connect, intents.Disconnect,
                                              intents.Replace, intents.Reconnect))):
             self.registry.register(kind, handler)
+            self._handlers[kind] = handler
 
     def execute(self, intent):
+        # The editor's own edits bypass the shared registry, so a UI gesture
+        # dispatches only the intent the UI sent.
         if get_ident() != self._thread:
             raise RuntimeError("Editor is confined to its owner thread")
-        return self.registry.dispatch(intent)
+        handler = self._handlers.get(type(intent))
+        return handler(intent) if handler else self.registry.dispatch(intent)
 
     @contextmanager
     def creation_author(self, author):
@@ -496,6 +501,8 @@ class Editor:
             current = authoring.ValuePreview(
                 authoring.ValuePreviewOpinion(target, attr, time), target,
                 "default" if time.IsDefault() else "animation")
+            if intent.started is not None:
+                intent.started(current)
         else:
             current = None
         if not stage:
