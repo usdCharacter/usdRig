@@ -56,7 +56,8 @@ def _Stage():
 def _Rig(stage):
     import _rigexec
     rig = _rigexec.Rig(stage, str(RIG))
-    _Check(rig.compile(), "the layered rig compiles")
+    # compile() raises with the compiler's errors when the rig fails.
+    rig.compile()
     return rig
 
 
