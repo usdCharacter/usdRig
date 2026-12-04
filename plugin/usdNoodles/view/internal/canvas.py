@@ -24,13 +24,13 @@ state a frame pins.
 
 from ...graphview import interaction as _interaction
 from ...graphview import interaction_events as _events
-from ...graphview import render as _render
-from ...graphview import render_nodes as _render_nodes
-from ...graphview import render_text as _render_text
-from ...graphview import resources as _resources
+from .render import renderer as _render
+from .render import nodes as _render_nodes
+from .render import text as _render_text
+from .render import resources as _resources
 from ...graphview.canvas_inputs import WidgetCanvas
 from ...graphview.interaction_events import GraphWidgetBase
-from ...graphview.live_graph import LiveGraph
+from .render.live_graph import LiveGraph
 from ...widgets import HotkeyPopup, Minimap, NavigationHotkeyPopup, NodeCreationHotbox
 from ...widgets.selectableList import SelectableList
 from ...widgets.textInputWidget import TextInputWidget
@@ -226,7 +226,7 @@ class GraphCanvas(GraphWidgetBase):
     _updatePropertyTooltip = _events._updatePropertyTooltip
     _clearPropertyTooltip = _events._clearPropertyTooltip
 
-    # GL lifecycle and render caches (graphview/resources.py, render.py).
+    # GL lifecycle and render caches (render/resources.py, render/renderer.py).
     initializeGL = _resources.initializeGL
     _reinitializeGL = _resources._reinitializeGL
     resizeGL = _resources.resizeGL
@@ -242,7 +242,7 @@ class GraphCanvas(GraphWidgetBase):
     _invalidateGraphGeometry = _render._invalidateGraphGeometry
     _resetRenderCachesAfterBulkMove = _render._resetRenderCachesAfterBulkMove
 
-    # Node and sticker passes (graphview/render_nodes.py).
+    # Node and sticker passes (render/nodes.py).
     paintNodes = _render_nodes.paintNodes
     _drawNodeVertices = _render_nodes._drawNodeVertices
     _renderPortHighlightsCpp = _render_nodes._renderPortHighlightsCpp
@@ -253,7 +253,7 @@ class GraphCanvas(GraphWidgetBase):
     )
 
     # Text, value cells, rename, mung, token popup and hotkey popups
-    # (graphview/render_text.py).
+    # (render/text.py).
     paintText = _render_text.paintText
     _paintValueCells = _render_text._paintValueCells
     _paintValueEditor = _render_text._paintValueEditor

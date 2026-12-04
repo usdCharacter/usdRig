@@ -145,32 +145,8 @@
     "plugin/usdNoodles/graphview/legacy.py": [
       "deleted"
     ],
-    "plugin/usdNoodles/graphview/live_graph.py": [
-      "view"
-    ],
     "plugin/usdNoodles/graphview/model.py": [
       "model"
-    ],
-    "plugin/usdNoodles/graphview/render.py": [
-      "view"
-    ],
-    "plugin/usdNoodles/graphview/render_hotbox.py": [
-      "view"
-    ],
-    "plugin/usdNoodles/graphview/render_links.py": [
-      "view"
-    ],
-    "plugin/usdNoodles/graphview/render_nodes.py": [
-      "view"
-    ],
-    "plugin/usdNoodles/graphview/render_overlays.py": [
-      "view"
-    ],
-    "plugin/usdNoodles/graphview/render_text.py": [
-      "view"
-    ],
-    "plugin/usdNoodles/graphview/resources.py": [
-      "view"
     ],
     "plugin/usdNoodles/graphview/selection.py": [
       "viewmodel"
@@ -183,9 +159,6 @@
     ],
     "plugin/usdNoodles/graphview/view.py": [
       "api"
-    ],
-    "plugin/usdNoodles/iconRenderer.py": [
-      "view"
     ],
     "plugin/usdNoodles/linkRenderer.py": [
       "view",
@@ -251,9 +224,6 @@
     ],
     "plugin/usdNoodles/spatial/__init__.py": [
       "native.core"
-    ],
-    "plugin/usdNoodles/textRenderer.py": [
-      "view"
     ],
     "plugin/usdNoodles/undoHistory.py": [
       "model",
@@ -381,6 +351,36 @@
     "plugin/usdNoodles/graphview/compat.py#bind_compat": [
       "plugin/usdNoodles/api/internal/session.py",
       "plugin/usdNoodles/view/internal/canvas.py"
+    ],
+    "plugin/usdNoodles/graphview/render.py": [
+      "plugin/usdNoodles/view/internal/render/renderer.py"
+    ],
+    "plugin/usdNoodles/graphview/render_hotbox.py": [
+      "plugin/usdNoodles/view/internal/render/hotbox.py"
+    ],
+    "plugin/usdNoodles/graphview/render_links.py": [
+      "plugin/usdNoodles/view/internal/render/links.py"
+    ],
+    "plugin/usdNoodles/graphview/render_nodes.py": [
+      "plugin/usdNoodles/view/internal/render/nodes.py"
+    ],
+    "plugin/usdNoodles/graphview/render_overlays.py": [
+      "plugin/usdNoodles/view/internal/render/overlays.py"
+    ],
+    "plugin/usdNoodles/graphview/render_text.py": [
+      "plugin/usdNoodles/view/internal/render/text.py"
+    ],
+    "plugin/usdNoodles/graphview/resources.py": [
+      "plugin/usdNoodles/view/internal/render/resources.py"
+    ],
+    "plugin/usdNoodles/graphview/live_graph.py": [
+      "plugin/usdNoodles/view/internal/render/live_graph.py"
+    ],
+    "plugin/usdNoodles/textRenderer.py": [
+      "plugin/usdNoodles/view/internal/render/text_renderer.py"
+    ],
+    "plugin/usdNoodles/iconRenderer.py": [
+      "plugin/usdNoodles/view/internal/render/icon_renderer.py"
     ]
   },
   "ratchet": {

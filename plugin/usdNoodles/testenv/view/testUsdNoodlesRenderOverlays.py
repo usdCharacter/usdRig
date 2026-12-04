@@ -3,11 +3,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from UsdNoodles.graphview import render_hotbox, render_overlays
+from UsdNoodles.view.internal.render import (
+    hotbox as render_hotbox,
+    overlays as render_overlays,
+)
 from UsdNoodles.viewmodel import (
     Frame, HotboxRecord, OverlayState, PopupRecord, Viewport,
 )
-from UsdNoodles.graphview.render import transforms_for_viewport
+from UsdNoodles.view.internal.render.renderer import transforms_for_viewport
 
 
 class TestRenderOverlays(unittest.TestCase):

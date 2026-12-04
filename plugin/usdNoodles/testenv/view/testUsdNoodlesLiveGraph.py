@@ -26,8 +26,8 @@ import unittest
 from types import SimpleNamespace
 
 try:
-    from UsdNoodles.graphview import live_graph as live_graph_module
-    from UsdNoodles.graphview.live_graph import LiveGraph, live_graph_for
+    from UsdNoodles.view.internal.render import live_graph as live_graph_module
+    from UsdNoodles.view.internal.render.live_graph import LiveGraph, live_graph_for
 
     _has_live_graph = True
 except ImportError as error:  # pragma: no cover - needs the graphview package
@@ -43,7 +43,7 @@ except ImportError as error:  # pragma: no cover - needs staged natives
     _has_node_graph = False
 
 try:
-    from UsdNoodles.graphview.render import Renderer
+    from UsdNoodles.view.internal.render.renderer import Renderer
 
     _has_renderer = True
 except ImportError as error:  # pragma: no cover - needs staged natives

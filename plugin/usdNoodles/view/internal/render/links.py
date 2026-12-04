@@ -21,9 +21,9 @@ from dataclasses import replace
 
 from UsdNoodles.render import LinkData
 
-from ..linkRenderer import sampleLinkCurve
+from ....linkRenderer import sampleLinkCurve
 from .live_graph import populate_link
-from .render_text import _Projection
+from .text import _Projection
 
 
 def arrowhead_points(
@@ -76,7 +76,7 @@ def draw(frame, resources, mirror, transforms):
     manager = getattr(resources, 'node_render_manager', None)
     config = getattr(resources, 'link_config', None)
     if renderer is not None and config is None:
-        from ..nodeGraph import build_render_config
+        from ....nodeGraph import build_render_config
 
         config = build_render_config()
     viewport = frame.viewport

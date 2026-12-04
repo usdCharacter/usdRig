@@ -77,11 +77,11 @@ from pxr import Gf, Tf
 from PySide6 import QtCore, QtGui, QtWidgets
 from UsdNoodles.render import NodeVertex
 
-from .. import noodlesConfig as _noodlesConfig
-from .. import noodlesValues
-from ..constants import MAX_RENDER_DEPTH, node_content_depth
-from ..widgets import valueCell
-from . import render_nodes
+from .... import noodlesConfig as _noodlesConfig
+from .... import noodlesValues
+from ....constants import MAX_RENDER_DEPTH, node_content_depth
+from ....widgets import valueCell
+from . import nodes as render_nodes
 from .live_graph import live_graph_for
 
 

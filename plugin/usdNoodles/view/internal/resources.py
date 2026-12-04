@@ -17,7 +17,7 @@ from UsdNoodles.render import NodeRenderManager, NodeTransformFrame, RenderProfi
 
 from ...linkRenderer import LinkRenderer
 from ...nodeGraph import createNodeRenderer
-from ...textRenderer import TextRenderer
+from .render.text_renderer import TextRenderer
 from ...widgets import GroupStickerRenderer, StatusOverlay
 
 # Frames the render profiler averages over.

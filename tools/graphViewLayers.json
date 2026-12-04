@@ -13,9 +13,6 @@
     "plugin/usdNoodles/graphview/legacy.py": {
       "layer": "compat"
     },
-    "plugin/usdNoodles/graphview/live_graph.py": {
-      "layer": "render"
-    },
     "plugin/usdNoodles/graphview/model.py": {
       "layer": "model"
     },
@@ -81,27 +78,6 @@
         "updateShortcuts": "interaction",
         "wheelEvent": "interaction"
       }
-    },
-    "plugin/usdNoodles/graphview/resources.py": {
-      "layer": "render"
-    },
-    "plugin/usdNoodles/graphview/render.py": {
-      "layer": "render"
-    },
-    "plugin/usdNoodles/graphview/render_nodes.py": {
-      "layer": "render"
-    },
-    "plugin/usdNoodles/graphview/render_text.py": {
-      "layer": "render"
-    },
-    "plugin/usdNoodles/graphview/render_links.py": {
-      "layer": "render"
-    },
-    "plugin/usdNoodles/graphview/render_overlays.py": {
-      "layer": "render"
-    },
-    "plugin/usdNoodles/graphview/render_hotbox.py": {
-      "layer": "render"
     },
     "plugin/usdNoodles/graphview/view.py": {
       "layer": "coordinator",

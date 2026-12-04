@@ -4,7 +4,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from UsdNoodles.graphview import render_links
+from UsdNoodles.view.internal.render import links as render_links
 from UsdNoodles.viewmodel import (
     Frame,
     LinkId,
@@ -12,7 +12,7 @@ from UsdNoodles.viewmodel import (
     TemporaryLinkRecord,
     Viewport,
 )
-from UsdNoodles.graphview.render import Renderer, transforms_for_viewport
+from UsdNoodles.view.internal.render.renderer import Renderer, transforms_for_viewport
 
 
 class TestRenderLinks(unittest.TestCase):
@@ -160,6 +160,20 @@ class TestTemporaryLink(unittest.TestCase):
         self.assertEqual(args[:2], (50.0, 30.0))
         self.assertGreater(args[1], args[3])
         self.assertGreater(args[1], args[5])
+
+    def test_arrowhead_points_point_toward_tip(self):
+        # Moved from testUsdNoodlesDualPins with arrowhead_points itself.
+        tip, base_a, base_b = render_links.arrowhead_points(
+            10.0,
+            5.0,
+            2.0,
+            5.0,
+            length=4.0,
+            width=6.0,
+        )
+
+        self.assertGreater(tip[0], base_a[0])
+        self.assertGreater(tip[0], base_b[0])
 
     def test_unsnapped_triangle_faces_the_drag_direction(self):
         for start, end, faces_right in (((10.0, 30.0), (50.0, 30.0), True),

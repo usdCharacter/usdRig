@@ -13,11 +13,11 @@ stage 6.
 
 from types import SimpleNamespace
 
-from ..constants import MAX_RENDER_DEPTH
-from ..widgets.statusOverlay import StatusOverlay
-from ..widgets.valueCell import Rect, append_quad
+from ....constants import MAX_RENDER_DEPTH
+from ....widgets.statusOverlay import StatusOverlay
+from ....widgets.valueCell import Rect, append_quad
 from UsdNoodles.viewmodel import find_node
-from .render_text import _Projection, _submit_quads, _vertex_class
+from .text import _Projection, _submit_quads, _vertex_class
 
 
 def draw(frame, resources, mirror, transforms):

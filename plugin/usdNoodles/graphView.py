@@ -16,7 +16,6 @@ from .noodlesConfig import NoodlesConfig
 from .pinUtils import collect_links_for_prim
 from .graphview.editing import _push_undo_command
 from .graphview.interaction import _ValueHit, guards_qt_boundary as _guardsQtBoundary
-from .graphview.render import _ProfileSection
 from .graphview.stage_adapter import _makeStageSync
 from .graphview.stage_sync import _isPathRelated, _nodeIdPrimPath
 from .graphview.view import GraphView

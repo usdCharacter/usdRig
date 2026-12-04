@@ -67,8 +67,14 @@ from PySide6 import QtGui
 from UsdNoodles.render import GraphModel, LinkData, NodeData, NodeVertex
 from UsdNoodles.viewmodel import ProfileSection as _ProfileSection
 
-from ..constants import MAX_RENDER_DEPTH
-from . import render_hotbox, render_links, render_nodes, render_overlays, render_text
+from ....constants import MAX_RENDER_DEPTH
+from . import (
+    hotbox as render_hotbox,
+    links as render_links,
+    nodes as render_nodes,
+    overlays as render_overlays,
+    text as render_text,
+)
 from .live_graph import populate_link as _populate_link
 
 
@@ -758,7 +764,7 @@ def _renderConfig(view):
     frame or per geometry rebuild.
     """
     if view._cachedRenderConfig is None:
-        from ..nodeGraph import build_render_config
+        from ....nodeGraph import build_render_config
 
         view._cachedRenderConfig = build_render_config()
     return view._cachedRenderConfig

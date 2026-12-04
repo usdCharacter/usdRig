@@ -60,7 +60,7 @@ from OpenGL.error import GLError
 from pxr import Tf
 from UsdNoodles.render import NODE_VERTEX_ATTRIB_LAYOUT, NodeVertex
 
-from .. import noodlesConfig as _noodlesConfig
+from .... import noodlesConfig as _noodlesConfig
 from .live_graph import live_graph_for
 
 
@@ -243,7 +243,7 @@ def _submit_node_quads(frame, resources, mirror, transforms):
     atlas = getattr(resources, "font_atlas", None)
     if atlas is None:
         return
-    from ..nodeGraph import build_render_config
+    from ....nodeGraph import build_render_config
 
     config = build_render_config()
     current = selected_node_ids(frame)
@@ -271,7 +271,7 @@ def _submit_port_highlights(frame, resources, mirror, transforms):
         return
     if not getattr(frame, "nodes", ()):
         return
-    from ..nodeGraph import build_render_config
+    from ....nodeGraph import build_render_config
 
     config = build_render_config()
     config.nodePortRingThickness = _theme_value("portRingThickness", 2.0)

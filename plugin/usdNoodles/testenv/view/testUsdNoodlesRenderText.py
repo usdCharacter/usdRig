@@ -50,9 +50,9 @@ from UsdNoodles.viewmodel import (
 
 try:
     from UsdNoodles import noodlesValues as nv
-    from UsdNoodles.graphview import render_text as render_text_module
+    from UsdNoodles.view.internal.render import text as render_text_module
     from UsdNoodles.viewmodel import FrameBuilder, InteractionState
-    from UsdNoodles.graphview.render import (
+    from UsdNoodles.view.internal.render.renderer import (
         Renderer,
         transforms_for_viewport,
     )
@@ -885,7 +885,7 @@ class RenderTextGLTest(unittest.TestCase):
         except Exception as error:
             self.skipTest("GL context unavailable: %s" % error)
         self.addCleanup(harness.teardown)
-        from UsdNoodles.graphview.resources import RenderResources
+        from UsdNoodles.view.internal.render.resources import RenderResources
 
         view = harness.graph_view
         try:

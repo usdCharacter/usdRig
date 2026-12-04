@@ -48,14 +48,14 @@ from UsdNoodles.viewmodel import (
 )
 
 try:
-    from UsdNoodles.graphview import render as render_module
-    from UsdNoodles.graphview import resources as resources_module
-    from UsdNoodles.graphview.render import (
+    from UsdNoodles.view.internal.render import renderer as render_module
+    from UsdNoodles.view.internal.render import resources as resources_module
+    from UsdNoodles.view.internal.render.renderer import (
         MirrorBuildError,
         Renderer,
         transforms_for_viewport,
     )
-    from UsdNoodles.graphview.resources import (
+    from UsdNoodles.view.internal.render.resources import (
         GLContextNotCurrentError,
         RenderResources,
     )

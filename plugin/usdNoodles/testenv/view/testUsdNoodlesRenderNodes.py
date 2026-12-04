@@ -44,8 +44,8 @@ from UsdNoodles.viewmodel import (
 )
 
 try:
-    from UsdNoodles.graphview import render_nodes as render_nodes_module
-    from UsdNoodles.graphview.render import (
+    from UsdNoodles.view.internal.render import nodes as render_nodes_module
+    from UsdNoodles.view.internal.render.renderer import (
         Renderer,
         transforms_for_viewport,
     )
@@ -519,7 +519,7 @@ class RenderNodesGLTest(unittest.TestCase):
         except Exception as error:
             self.skipTest("GL context unavailable: %s" % error)
         self.addCleanup(harness.teardown)
-        from UsdNoodles.graphview.resources import RenderResources
+        from UsdNoodles.view.internal.render.resources import RenderResources
 
         view = harness.graph_view
         try:

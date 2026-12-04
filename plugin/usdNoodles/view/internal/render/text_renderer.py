@@ -126,7 +126,7 @@ class TextRenderer:
         # Text shares the single RenderConfig bridge (build_render_config) with
         # node sizing and the node renderer (ports, stripes, backgrounds,
         # collapse hit-test), so all three stay in lockstep with NoodlesConfig.
-        from .nodeGraph import build_render_config
+        from ....nodeGraph import build_render_config
 
         proj = list(projection.data())
         try:

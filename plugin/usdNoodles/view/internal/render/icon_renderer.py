@@ -23,7 +23,7 @@ except ImportError:
 class CppIconRenderer:
     """Thin Python facade over the C++ ``IconRenderManager``.
 
-    Mirrors ``TextRenderer`` in textRenderer.py: per-node title + row icons are
+    Mirrors ``TextRenderer`` in text_renderer.py: per-node title + row icons are
     generated, held, and drawn entirely in C++ via ``renderNodeIcons`` ->
     ``IconRenderManager.renderIconsFromGraph`` (which reads the authoritative
     ``GraphModel.nodes`` snapshot — no per-frame quad marshalling across the
@@ -88,7 +88,7 @@ class CppIconRenderer:
         # Icons share the single RenderConfig bridge (build_render_config) with
         # node sizing, text, and the node renderer so they stay in lockstep with
         # NoodlesConfig.
-        from .nodeGraph import build_render_config
+        from ....nodeGraph import build_render_config
 
         proj = list(projection.data())
         try:

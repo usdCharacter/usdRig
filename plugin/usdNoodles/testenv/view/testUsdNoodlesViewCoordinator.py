@@ -103,7 +103,7 @@ class TestViewCoordinator(unittest.TestCase):
     def test_headless_driver_uses_canonical_class(self):
         from UsdNoodles.graphview.view import GraphView as CanonicalGraphView
         from headless.harness import GLNotAvailableError, NoodlesTestHarness
-        from UsdNoodles.graphview.resources import GLContextNotCurrentError
+        from UsdNoodles.view.internal.render.resources import GLContextNotCurrentError
 
         self.assertIs(GraphView, CanonicalGraphView)
         driver = NoodlesTestHarness()

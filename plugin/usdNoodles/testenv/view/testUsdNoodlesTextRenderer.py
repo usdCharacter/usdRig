@@ -27,11 +27,11 @@ except ImportError as e:
     _has_render_config = False
 
 try:
-    from UsdNoodles.textRenderer import TextRenderer
+    from UsdNoodles.view.internal.render.text_renderer import TextRenderer
 
     _has_text_renderer = True
 except ImportError as e:
-    print(f"UsdNoodles.textRenderer import failed: {e}")
+    print(f"UsdNoodles.view.internal.render.text_renderer import failed: {e}")
     _has_text_renderer = False
 
 _has_pxr = _has_render_config and _has_text_renderer

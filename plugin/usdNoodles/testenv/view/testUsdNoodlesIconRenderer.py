@@ -27,11 +27,11 @@ except ImportError as e:
     _has_render_config = False
 
 try:
-    from UsdNoodles.iconRenderer import CppIconRenderer
+    from UsdNoodles.view.internal.render.icon_renderer import CppIconRenderer
 
     _has_icon_renderer = True
 except ImportError as e:
-    print(f"UsdNoodles.iconRenderer import failed: {e}")
+    print(f"UsdNoodles.view.internal.render.icon_renderer import failed: {e}")
     _has_icon_renderer = False
 
 _has_pxr = _has_render_config and _has_icon_renderer
@@ -199,12 +199,12 @@ class TestCppIconRendererNodeIcons(unittest.TestCase):
         renderer.cleanup()
 
 
-@unittest.skipUnless(_has_icon_renderer, "UsdNoodles.iconRenderer not available")
+@unittest.skipUnless(_has_icon_renderer, "UsdNoodles.view.internal.render.icon_renderer not available")
 class TestIconRenderManagerExport(unittest.TestCase):
     """Regression: the C++ IconRenderManager must be re-exported from noodles.render."""
 
     def test_icon_render_manager_symbol_is_resolved(self):
-        # iconRenderer.py does `from UsdNoodles.render import IconRenderManager`,
+        # icon_renderer.py does `from UsdNoodles.render import IconRenderManager`,
         # caught silently to None on failure. If the C++ binding is registered in
         # the extension but NOT re-exported from noodles.render, that symbol is
         # None, the CppIconRenderer facade never initializes, and with useCppIcons
@@ -212,7 +212,7 @@ class TestIconRenderManagerExport(unittest.TestCase):
         # skipped, with no error logged). Assert the symbol the facade depends on
         # actually resolved to the bound class — this is the exact failure that
         # the _cpp-mocking facade tests above could not catch.
-        import UsdNoodles.iconRenderer as icon_renderer
+        import UsdNoodles.view.internal.render.icon_renderer as icon_renderer
 
         self.assertIsNotNone(
             icon_renderer.IconRenderManager,

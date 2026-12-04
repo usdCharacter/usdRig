@@ -12,9 +12,9 @@ The view-based ``_paintNodeCreationHotbox`` retired in plan stage 6.
 
 from OpenGL import GL
 
-from ..constants import MAX_RENDER_DEPTH
-from ..widgets.valueCell import Rect, append_quad
-from .render_text import _Projection, _submit_quads, _vertex_class
+from ....constants import MAX_RENDER_DEPTH
+from ....widgets.valueCell import Rect, append_quad
+from .text import _Projection, _submit_quads, _vertex_class
 
 
 def draw(frame, resources, mirror, transforms):

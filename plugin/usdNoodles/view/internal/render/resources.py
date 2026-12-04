@@ -51,9 +51,9 @@ from UsdNoodles.render import (
     ShaderLibrary,
 )
 
-from ..linkRenderer import LinkRenderer
-from ..textRenderer import TextRenderer
-from ..widgets import GroupStickerRenderer
+from ....linkRenderer import LinkRenderer
+from .text_renderer import TextRenderer
+from ....widgets import GroupStickerRenderer
 
 
 class GLContextNotCurrentError(RuntimeError):
@@ -139,7 +139,7 @@ class RenderResources:
     """
 
     def __init__(self):
-        from .render import Renderer
+        from .renderer import Renderer
 
         self.frame_renderer = Renderer(self)
         self.link_config = None
@@ -357,7 +357,7 @@ class RenderResources:
         if self.icon_renderer is None:
             factory = factories.get("icon_renderer")
             if factory is None:
-                from ..iconRenderer import CppIconRenderer
+                from .icon_renderer import CppIconRenderer
 
                 self.icon_renderer = CppIconRenderer()
             else:
