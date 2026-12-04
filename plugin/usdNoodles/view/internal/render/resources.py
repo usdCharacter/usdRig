@@ -478,15 +478,15 @@ def _reinitializeGL(view):
     # initializeGL() calls doneCurrent() — restore context for callers
     # (paintGL needs it current for _paintGLInner)
     view.makeCurrent()
-    view.linksChanged = True
+    view.session.linksChanged = True
     # The atlas was regenerated, so every cached glyph vertex and every
     # width-derived fit is suspect. Dropping them only costs one warmup
     # frame; keeping them risks wrong UVs.
-    view._valueGlyphCache.clear()
-    view._valueFitCache.clear()
-    view._valueAxisWidthCache.clear()
-    view._valueTextBandCache.clear()
-    view._valueDigitAdvanceCache.clear()
+    view.session._valueGlyphCache.clear()
+    view.session._valueFitCache.clear()
+    view.session._valueAxisWidthCache.clear()
+    view.session._valueTextBandCache.clear()
+    view.session._valueDigitAdvanceCache.clear()
 
 
 def initializeGL(view):
@@ -525,7 +525,7 @@ def initializeGL(view):
         return
 
     view.initialized = True
-    view.textChanged = True
+    view.session.textChanged = True
     view.doneCurrent()
 
 

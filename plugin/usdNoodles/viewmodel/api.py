@@ -26,6 +26,8 @@ the records below; ``Frame.hit`` returns a ``Hit``; ``find_node`` and
 detaches one live link (the canvas uses it for the link being dragged). Gesture machines and state
 bags stay internal. ``ProfileSection`` times a named section into a profiler
 (the canvas' render profiler) for the paint passes and the graph handlers.
+``session_natives()`` makes the native helpers (animator, spatial index,
+drag link, link selection mode) the api layer composes a session with.
 """
 
 from .internal.editor import GraphEditorViewModel
@@ -61,6 +63,7 @@ from .internal.frame.records import (
 )
 from .internal.input import Button, EventKind, InputEvent, Keymap, Modifier
 from .internal.metrics import Region, TextMetrics
+from .internal.natives import session_natives
 from .internal.profiling import ProfileSection
 
 __all__ = [
@@ -104,4 +107,5 @@ __all__ = [
     "find_node",
     "link_id_for",
     "link_id_from_key",
+    "session_natives",
 ]

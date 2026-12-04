@@ -25,7 +25,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 try:
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
+    from UsdNoodles.view import GraphCanvas
     from pxr.Usdviewq.qt import QtCore
 
     _has_graph = True
@@ -210,14 +211,14 @@ class TestGetPropertyAtPoint(unittest.TestCase):
         view = _make_view_for_hit_test({"/A": _make_node()})
         view.defaultRenderer = None
 
-        self.assertIsNone(GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 15)))
+        self.assertIsNone(EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 15)))
 
     def test_hits_input_row(self):
         view = _make_view_for_hit_test({"/A": _make_node()})
 
         # input row y=[10,20] — pick midpoint
         self.assertEqual(
-            GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 15)),
+            EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 15)),
             ("/A", "a"),
         )
 
@@ -226,26 +227,26 @@ class TestGetPropertyAtPoint(unittest.TestCase):
 
         # output row y=[20,30] — pick midpoint
         self.assertEqual(
-            GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 25)),
+            EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 25)),
             ("/A", "b"),
         )
 
     def test_skips_collapsed_node(self):
         view = _make_view_for_hit_test({"/A": _make_node(is_title_collapsed=True)})
 
-        self.assertIsNone(GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 15)))
+        self.assertIsNone(EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 15)))
 
     def test_skips_node_when_x_out_of_bounds(self):
         # Node spans x=[0, 100]; cursor at x=200 misses it entirely
         view = _make_view_for_hit_test({"/A": _make_node()})
 
-        self.assertIsNone(GraphView._getPropertyAtPoint(view, QtCore.QPoint(200, 15)))
+        self.assertIsNone(EditorSession._getPropertyAtPoint(view, QtCore.QPoint(200, 15)))
 
     def test_returns_none_when_no_row_matches(self):
         # Cursor in the title band (y < input row start)
         view = _make_view_for_hit_test({"/A": _make_node()})
 
-        self.assertIsNone(GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 5)))
+        self.assertIsNone(EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 5)))
 
     def test_topmost_node_wins_on_overlap(self):
         """When two nodes overlap, the one with higher zOrder must be returned."""
@@ -253,7 +254,7 @@ class TestGetPropertyAtPoint(unittest.TestCase):
         top = _make_node(inputPins=("top_in",), zOrder=5)
         view = _make_view_for_hit_test({"/Bottom": bottom, "/Top": top})
 
-        result = GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 15))
+        result = EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 15))
         self.assertEqual(result, ("/Top", "top_in"))
 
 
@@ -266,13 +267,15 @@ def _make_view_for_update_tooltip(
     current_screen_pos=None,
 ):
     timer = MagicMock()
-    return SimpleNamespace(
+    stub = SimpleNamespace(
         _getPropertyAtPoint=MagicMock(return_value=next_property),
         _tooltipProperty=current_property,
         _tooltipScreenPos=current_screen_pos,
         _tooltipTimer=timer,
         mapToGlobal=lambda p: ("global", p),
     )
+    stub.session = stub
+    return stub
 
 
 @unittest.skipUnless(_has_graph, "GraphView modules not available (headless CI)")
@@ -292,7 +295,7 @@ class TestUpdatePropertyTooltip(unittest.TestCase):
         )
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._updatePropertyTooltip(view, QtCore.QPoint(10, 20))
+            GraphCanvas._updatePropertyTooltip(view, QtCore.QPoint(10, 20))
 
             view._tooltipTimer.stop.assert_called_once()
             mock_qt.QToolTip.hideText.assert_called_once()
@@ -306,7 +309,7 @@ class TestUpdatePropertyTooltip(unittest.TestCase):
         )
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._updatePropertyTooltip(view, QtCore.QPoint(10, 20))
+            GraphCanvas._updatePropertyTooltip(view, QtCore.QPoint(10, 20))
 
             view._tooltipTimer.stop.assert_called_once()
             mock_qt.QToolTip.hideText.assert_called_once()
@@ -325,7 +328,7 @@ class TestUpdatePropertyTooltip(unittest.TestCase):
         )
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets"):
-            GraphView._updatePropertyTooltip(view, QtCore.QPoint(99, 88))
+            GraphCanvas._updatePropertyTooltip(view, QtCore.QPoint(99, 88))
 
             # Timer not touched when prop is unchanged
             view._tooltipTimer.stop.assert_not_called()
@@ -341,7 +344,7 @@ class TestUpdatePropertyTooltip(unittest.TestCase):
         )
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets"):
-            GraphView._updatePropertyTooltip(view, QtCore.QPoint(99, 88))
+            GraphCanvas._updatePropertyTooltip(view, QtCore.QPoint(99, 88))
 
             view._tooltipTimer.stop.assert_not_called()
             view._tooltipTimer.start.assert_not_called()
@@ -366,31 +369,33 @@ class TestShowPropertyTooltip(unittest.TestCase):
     """
 
     def _make_view(self, nodes=None, prop=("/A", "in"), screen_pos=("g", "p")):
-        return SimpleNamespace(
+        stub = SimpleNamespace(
             _tooltipProperty=prop,
             _tooltipScreenPos=screen_pos,
             nodes=nodes or {},
         )
+        stub.session = stub
+        return stub
 
     def test_no_property_returns_early(self):
         view = self._make_view(prop=None)
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._showPropertyTooltip(view)
+            GraphCanvas._showPropertyTooltip(view)
             mock_qt.QToolTip.showText.assert_not_called()
 
     def test_no_screen_pos_returns_early(self):
         view = self._make_view(screen_pos=None)
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._showPropertyTooltip(view)
+            GraphCanvas._showPropertyTooltip(view)
             mock_qt.QToolTip.showText.assert_not_called()
 
     def test_missing_node_returns_early(self):
         view = self._make_view(nodes={})  # /A is missing
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._showPropertyTooltip(view)
+            GraphCanvas._showPropertyTooltip(view)
             mock_qt.QToolTip.showText.assert_not_called()
 
     def test_node_without_get_pin_documentation_returns_early(self):
@@ -398,7 +403,7 @@ class TestShowPropertyTooltip(unittest.TestCase):
         view = self._make_view(nodes={"/A": node})
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._showPropertyTooltip(view)
+            GraphCanvas._showPropertyTooltip(view)
             mock_qt.QToolTip.showText.assert_not_called()
 
     def test_empty_documentation_does_not_show(self):
@@ -406,7 +411,7 @@ class TestShowPropertyTooltip(unittest.TestCase):
         view = self._make_view(nodes={"/A": node})
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._showPropertyTooltip(view)
+            GraphCanvas._showPropertyTooltip(view)
             mock_qt.QToolTip.showText.assert_not_called()
 
     def test_shows_tooltip_when_doc_present(self):
@@ -414,7 +419,7 @@ class TestShowPropertyTooltip(unittest.TestCase):
         view = self._make_view(nodes={"/A": node})
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._showPropertyTooltip(view)
+            GraphCanvas._showPropertyTooltip(view)
             mock_qt.QToolTip.showText.assert_called_once_with(
                 ("g", "p"), "doc-for-in", view
             )
@@ -424,7 +429,7 @@ class TestShowPropertyTooltip(unittest.TestCase):
 
 
 def _leave_event_cleanup(view):
-    GraphView._clearPropertyTooltip(view)
+    GraphCanvas._clearPropertyTooltip(view)
 
 
 @unittest.skipUnless(_has_graph, "GraphView modules not available (headless CI)")
@@ -436,6 +441,7 @@ class TestLeaveEventCleanup(unittest.TestCase):
             _tooltipTimer=MagicMock(),
             _tooltipProperty=("/A", "in"),
         )
+        view.session = view
 
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
             _leave_event_cleanup(view)

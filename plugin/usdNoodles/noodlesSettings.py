@@ -884,9 +884,9 @@ class NoodlesUIState(StateSource):
             state: Dictionary to populate with current UI state
         """
         # Capture current state from GraphView
-        state["zoom"] = self._graphView.zoom
-        state["panX"] = self._graphView.panX
-        state["panY"] = self._graphView.panY
+        state["zoom"] = self._graphView.session.zoom
+        state["panX"] = self._graphView.session.panX
+        state["panY"] = self._graphView.session.panY
         state["showMinimap"] = self._showMinimap
         state["showStatusOverlay"] = self._showStatusOverlay
         state["showGrid"] = self._showGrid
@@ -898,9 +898,9 @@ class NoodlesUIState(StateSource):
         This should be called after loading settings to restore the
         previous session's view state.
         """
-        self._graphView.zoom = self._zoom
-        self._graphView.panX = self._panX
-        self._graphView.panY = self._panY
+        self._graphView.session.zoom = self._zoom
+        self._graphView.session.panX = self._panX
+        self._graphView.session.panY = self._panY
         # Visibility flags can be queried by GraphView as needed
 
     @property

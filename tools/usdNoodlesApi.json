@@ -738,6 +738,10 @@
           "params": [
             "key"
           ]
+        },
+        "session_natives": {
+          "kind": "function",
+          "params": []
         }
       }
     },
@@ -771,6 +775,13 @@
             "owned_names": [],
             "close": []
           }
+        },
+        "open_editor": {
+          "kind": "function",
+          "params": [
+            "parent",
+            "settings"
+          ]
         }
       }
     },

@@ -23,7 +23,7 @@ from pxr import Usd
 
 try:
     from UsdNoodles import _usdNoodles as _noodles
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
     from UsdNoodles.graphview.stage_adapter import _makeStageSync
     from UsdNoodles.nodeFactory import NodeFactory
     from UsdNoodles.nodeGraphStage import NodeGraphStage
@@ -90,10 +90,10 @@ class _OpenStubView:
     def nodes(self):
         return self.nodeGraph.nodes
 
-    _populateStage = GraphView._populateStage if _has_graph else None
+    _populateStage = EditorSession._populateStage if _has_graph else None
 
     def loadStage(self, stage):
-        return GraphView.loadStage(self, stage)
+        return EditorSession.loadStage(self, stage)
 
 
 @unittest.skipUnless(_has_graph, "GraphView modules not available")
@@ -148,16 +148,16 @@ class _ReloadStubView(_OpenStubView):
         self.linksChanged = False
 
     def _addPrimAsNode(self, prim, stage, addedNodeIds):
-        return GraphView._addPrimAsNode(self, prim, stage, addedNodeIds)
+        return EditorSession._addPrimAsNode(self, prim, stage, addedNodeIds)
 
     def _populateNodeLinksFromPrim(self, node, prim):
-        return GraphView._populateNodeLinksFromPrim(self, node, prim)
+        return EditorSession._populateNodeLinksFromPrim(self, node, prim)
 
     def _nodeHasAuthoredPosition(self, node):
-        return GraphView._nodeHasAuthoredPosition(self, node)
+        return EditorSession._nodeHasAuthoredPosition(self, node)
 
     def _reloadCurrentGraph(self):
-        return GraphView._reloadCurrentGraph(self)
+        return EditorSession._reloadCurrentGraph(self)
 
 
 @unittest.skipUnless(_has_graph, "GraphView modules not available")

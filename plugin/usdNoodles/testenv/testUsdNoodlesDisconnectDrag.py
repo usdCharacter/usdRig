@@ -29,16 +29,16 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from pxr import Sdf, Tf, Usd
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import EditorSession
 from UsdNoodles.graphview.stage_adapter import _makeStageSync
 from UsdNoodles.graphview import editing
 from UsdNoodles.model import intents
 from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
 
 
-_start_link_reconnect = GraphView._startLinkReconnect
-_clear_reconnect_state = GraphView._clearReconnectState
-_cancel_link_reconnect = GraphView._cancelLinkReconnect
+_start_link_reconnect = EditorSession._startLinkReconnect
+_clear_reconnect_state = EditorSession._clearReconnectState
+_cancel_link_reconnect = EditorSession._cancelLinkReconnect
 
 
 def _finish_reconnect_disconnect(view, push_undo_fn):
@@ -47,7 +47,7 @@ def _finish_reconnect_disconnect(view, push_undo_fn):
 
     with (patch("UsdNoodles.graphview.editing._push_undo_command", side_effect=push),
           patch("UsdNoodles.graphview.editing.warn_if_non_persistent_edit_target")):
-        GraphView._finishReconnectDisconnect(view)
+        EditorSession._finishReconnectDisconnect(view)
 
 
 def _is_same_pin_reconnect(view, outputNodeId, outputPort, inputNodeId, inputPort):
@@ -60,7 +60,7 @@ def _is_same_pin_reconnect(view, outputNodeId, outputPort, inputNodeId, inputPor
     view._dragLinkSyntheticTarget = target
     view._dragLinkTempLink.is_relationship_link = False
     before = view._cancelLinkReconnect.call_count
-    GraphView._completeLinkDrag(view)
+    EditorSession._completeLinkDrag(view)
     return view._cancelLinkReconnect.call_count > before
 
 
@@ -136,10 +136,10 @@ def _make_view(nodes=None, links=None, stage=None):
     view._reconnectOldSourcePropertyName = ""
     view._reconnectOldTargetPropertyName = ""
     view.linksChanged = False
-    view._clearReconnectState = lambda: GraphView._clearReconnectState(view)
+    view._clearReconnectState = lambda: EditorSession._clearReconnectState(view)
     view._cancelLinkReconnect = MagicMock(
-        side_effect=lambda: GraphView._cancelLinkReconnect(view))
-    view._finishReconnectDisconnect = lambda: GraphView._finishReconnectDisconnect(view)
+        side_effect=lambda: EditorSession._cancelLinkReconnect(view))
+    view._finishReconnectDisconnect = lambda: EditorSession._finishReconnectDisconnect(view)
     view._hasExactLink.return_value = False
     view._findLinkToInput.return_value = None
 
@@ -182,7 +182,7 @@ def _set_reconnect_state(view, src_id, src_port, tgt_id, tgt_port):
 
 def _apply_connected_input_lift(view, nodeId, portName):
     view.nodes.setdefault(nodeId, _make_node(nodeId))
-    GraphView._startLinkDrag(view, nodeId, portName, False)
+    EditorSession._startLinkDrag(view, nodeId, portName, False)
 
 
 class TestStartLinkReconnect(unittest.TestCase):
@@ -645,7 +645,7 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
 
         with (patch("UsdNoodles.graphview.editing._push_undo_command", side_effect=record),
               patch("UsdNoodles.graphview.editing.warn_if_non_persistent_edit_target")):
-            GraphView._completeLinkDrag(view)
+            EditorSession._completeLinkDrag(view)
 
     # Scenario 1: drag input → release on empty → delete
 
@@ -721,7 +721,7 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
         view._hoveredPort = None
         view._dragLinkValidTarget = False
         with patch("UsdNoodles.graphview.editing._push_undo_command") as push:
-            GraphView._completeLinkDrag(view)
+            EditorSession._completeLinkDrag(view)
         push.assert_not_called()
         self.assertEqual(_connections(stage), ["/A.outputs:out"])
 

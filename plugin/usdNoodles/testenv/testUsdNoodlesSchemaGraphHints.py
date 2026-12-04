@@ -282,7 +282,7 @@ class TestDeclaredPrimsInStageGraph(unittest.TestCase):
 
 
 try:
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
     from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_graph_view = True
@@ -345,7 +345,7 @@ class TestGroupSelection(unittest.TestCase):
     def test_selecting_the_group_adds_regions_and_controls(self):
         stage = _make_stage()
         view = _fake_view(stage, [stage.GetPrimAtPath(GROUP)])
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
         self.assertEqual(len(view.nodes), 1 + 2 * len(REGIONS))
         for name in REGIONS:
             self.assertIn("%s/%s" % (GROUP, name), view.nodes)
@@ -355,7 +355,7 @@ class TestGroupSelection(unittest.TestCase):
         """Expansion is the group's meaning, not every node's."""
         stage = _make_stage()
         view = _fake_view(stage, [stage.GetPrimAtPath(GROUP + "/head")])
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
         self.assertEqual(list(view.nodes), [GROUP + "/head"])
 
 

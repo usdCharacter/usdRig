@@ -86,10 +86,11 @@ def testUsdviewInputFunction(appController):
     command.run()
     _pump(app, 50)
 
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.api import EditorSession
 
-    views = [w for w in app.allWidgets() if isinstance(w, GraphView)]
-    _Check(bool(views), "no GraphView after opening the Noodles Editor")
+    views = [w for w in app.allWidgets()
+             if isinstance(getattr(w, "session", None), EditorSession)]
+    _Check(bool(views), "no editor canvas after opening the Noodles Editor")
     view = views[0]
     _pump(app, 30)
 
@@ -105,16 +106,16 @@ def testUsdviewInputFunction(appController):
         selection.addPrim(prim)
     _pump(app, 10)
 
-    view.addNodesFromPrimTreeSelection()
+    view.session.addNodesFromPrimTreeSelection()
     _pump(app, 40)
 
     for path in ALL:
-        _Check(path in view.nodes,
-               "%s did not become a node: %s" % (path, sorted(view.nodes)))
+        _Check(path in view.session.nodes,
+               "%s did not become a node: %s" % (path, sorted(view.session.nodes)))
 
     # --- 2. the authored icon reaches the field the renderer reads ------
     # titleIconPath IS the C++ NodeData field. Empty here is the original bug.
-    iconPath = view.nodes[ICONED].titleIconPath
+    iconPath = view.session.nodes[ICONED].titleIconPath
     _Check(bool(iconPath),
            "%s authors ui:nodegraph:node:icon but the node's titleIconPath is "
            "empty -- the icon never reached the C++ icon producer" % ICONED)
@@ -137,7 +138,7 @@ def testUsdviewInputFunction(appController):
            % (image.width(), image.height()))
 
     # --- 3. a missing file anchors and then degrades silently -----------
-    missingPath = view.nodes[MISSING].titleIconPath
+    missingPath = view.session.nodes[MISSING].titleIconPath
     _Check(bool(missingPath),
            "%s authors an icon; the node kept no path at all" % MISSING)
     _Check(os.path.isabs(missingPath),
@@ -152,12 +153,12 @@ def testUsdviewInputFunction(appController):
            % missingPath)
 
     # No opinion at all: the C++ producer's own default icon, not a path.
-    _Check(view.nodes[NO_ICON].titleIconPath == "",
+    _Check(view.session.nodes[NO_ICON].titleIconPath == "",
            "%s authors no icon but carries %r"
-           % (NO_ICON, view.nodes[NO_ICON].titleIconPath))
+           % (NO_ICON, view.session.nodes[NO_ICON].titleIconPath))
 
     # --- 3b. a rig type with no opinion shows its schema's icon --------
-    typedPath = view.nodes[TYPED_DEFAULT].titleIconPath
+    typedPath = view.session.nodes[TYPED_DEFAULT].titleIconPath
     _Check(bool(typedPath),
            "%s is a RigExecControl with no icon opinion; its type declares "
            "one, but the node kept none" % TYPED_DEFAULT)
@@ -172,15 +173,15 @@ def testUsdviewInputFunction(appController):
 
     # An authored icon wins over the type's: a joint that authors the
     # control icon shows the control icon, from this layer.
-    _Check(_sameFile(view.nodes[TYPED_AUTHORED].titleIconPath, expected),
+    _Check(_sameFile(view.session.nodes[TYPED_AUTHORED].titleIconPath, expected),
            "%s authors the control icon but shows %r"
-           % (TYPED_AUTHORED, view.nodes[TYPED_AUTHORED].titleIconPath))
+           % (TYPED_AUTHORED, view.session.nodes[TYPED_AUTHORED].titleIconPath))
 
     # --- 4. the icons are actually drawn --------------------------------
-    node = view.nodes[ICONED]
-    view.zoom = 1.0
-    view.panX = float(node.position[0]) - 20.0
-    view.panY = float(node.position[1]) - 20.0
+    node = view.session.nodes[ICONED]
+    view.session.zoom = 1.0
+    view.session.panX = float(node.position[0]) - 20.0
+    view.session.panY = float(node.position[1]) - 20.0
 
     def repaint():
         view._clearRenderCache()
@@ -203,10 +204,10 @@ def testUsdviewInputFunction(appController):
     titleHeight = float(node.layoutTitleHeight) or 40.0
 
     def rect():
-        x0 = (float(node.position[0]) + 20.0 - view.panX) * view.zoom * scale
-        y0 = (float(node.position[1]) - view.panY) * view.zoom * scale
-        x1 = (float(node.position[0]) + 120.0 - view.panX) * view.zoom * scale
-        y1 = (float(node.position[1]) + titleHeight - view.panY) * view.zoom * scale
+        x0 = (float(node.position[0]) + 20.0 - view.session.panX) * view.session.zoom * scale
+        y0 = (float(node.position[1]) - view.session.panY) * view.session.zoom * scale
+        x1 = (float(node.position[0]) + 120.0 - view.session.panX) * view.session.zoom * scale
+        y1 = (float(node.position[1]) + titleHeight - view.session.panY) * view.session.zoom * scale
         return QtCore.QRect(int(x0), int(y0), int(x1 - x0), int(y1 - y0))
 
     box = rect().intersected(QtCore.QRect(0, 0, withIcon.width(),

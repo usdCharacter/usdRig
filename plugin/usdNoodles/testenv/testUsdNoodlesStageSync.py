@@ -18,9 +18,10 @@ editor makes (rebuild links vs repaint only, drop vs follow across a move).
 Reconciliation must never author a USD opinion; each case compares the root
 layer's export before and after to prove it.
 
-The import-identity case guards the two spelling-sensitive module names:
-UsdNoodles.graphview (the package directory) and UsdNoodles.graphView (the
-legacy module) must keep binding their own files on every platform.
+The import-identity case guards the spelling-sensitive module name:
+UsdNoodles.graphview (the package directory) must bind its own files on
+every platform, and the removed UsdNoodles.graphView spelling must bind
+nothing.
 
 Only OpenUSD is treated as an optional dependency here. The modules under
 test -- the graphview package, the notice handler, and the editor module that
@@ -48,7 +49,7 @@ except ImportError as error:  # pragma: no cover - OpenUSD not installed
 if _has_usd:
     from UsdNoodles.graphview import stage_adapter, stage_sync
     from UsdNoodles.graphview.stage_adapter import _makeStageSync
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
     from UsdNoodles.usdNoticeHandler import UsdNoticeHandler
 
     _has_stage_sync = True
@@ -1428,7 +1429,7 @@ class ProductionAdapterTest(unittest.TestCase):
             with patch(
                 "pxr.Usdviewq.qt.QtCore.QTimer.singleShot"
             ) as posted:
-                GraphView._onStageReplaced(view)
+                EditorSession._onStageReplaced(view)
         finally:
             view.openHost()
 
@@ -1511,8 +1512,8 @@ class DockWindowCloseTest(unittest.TestCase):
             self.closes.append(
                 (
                     window_id,
-                    self.view._stageSync.isClosed(),
-                    self.view._undoHistory is None,
+                    self.view.session._stageSync.isClosed(),
+                    self.view.session._undoHistory is None,
                 )
             )
 
@@ -1526,15 +1527,15 @@ class DockWindowCloseTest(unittest.TestCase):
         return (
             view.initialized,
             view.updatesEnabled(),
-            len(view.nodes),
-            len(view.links),
-            view._undoHistory,
-            view._stageSync.boundStage(),
+            len(view.session.nodes),
+            len(view.session.links),
+            view.session._undoHistory,
+            view.session._stageSync.boundStage(),
         )
 
     def test_close_teardowns_then_ignores_a_later_replace(self):
         view = self.view
-        service = view._stageSync
+        service = view.session._stageSync
         queued = []
         ran = []
 
@@ -1559,8 +1560,8 @@ class DockWindowCloseTest(unittest.TestCase):
             self.assertEqual(self.closes, [(7, True, True)])
             self.assertTrue(service.isClosed())
             self.assertEqual(service.epoch(), live + 1)
-            self.assertIsNone(view._undoHistory)
-            self.assertIsNone(view._stageSync.boundStage())
+            self.assertIsNone(view.session._undoHistory)
+            self.assertIsNone(view.session._stageSync.boundStage())
             torn_down = self._state()
 
             # usdview moves on to another stage and emits through the same
@@ -1591,7 +1592,7 @@ class DockWindowCloseTest(unittest.TestCase):
 
     def test_both_close_paths_teardown_once(self):
         view = self.view
-        service = view._stageSync
+        service = view.session._stageSync
         live = service.epoch()
         reads = self.api.api_reads
 
@@ -1610,8 +1611,8 @@ class DockWindowCloseTest(unittest.TestCase):
         self.window.close()
         self.assertEqual(service.epoch(), live + 1)
         self.assertEqual(self.closes, [(7, True, True)])
-        self.assertIsNone(view._undoHistory)
-        self.assertIsNone(view._stageSync.boundStage())
+        self.assertIsNone(view.session._undoHistory)
+        self.assertIsNone(view.session._stageSync.boundStage())
         self.assertEqual(self.api.post_close_reads, [])
         self.assertEqual(self.api.api_reads, reads)
 
@@ -1640,14 +1641,13 @@ class DeltaRecordsTest(unittest.TestCase):
 
 @unittest.skipUnless(_has_stage_sync, "stage_sync module not available")
 class ImportIdentityTest(unittest.TestCase):
-    """The two spelling-sensitive names must keep binding their own files.
+    """The spelling-sensitive package name must keep binding its own files.
 
-    ``graphview/`` (the package) and ``graphView.py`` (the legacy module)
-    differ only in case and separator. CPython's FileFinder checks the
-    directory first and only lowercases the file suffix, so both spellings
-    resolve correctly on case-insensitive platforms -- but a platform or a
-    PYTHONCASEOK-style deviation that bound the wrong one must fail HERE,
-    loudly, not silently half-import the editor.
+    ``graphview/`` (the package) and the removed ``graphView.py`` module
+    differ only in case. CPython's FileFinder matches names case-sensitively
+    even on case-insensitive platforms -- but a platform or a
+    PYTHONCASEOK-style deviation that bound the old spelling to the package
+    must fail HERE, loudly, not silently half-import the editor.
     """
 
     def test_the_package_binds_the_graphview_directory(self) -> None:
@@ -1660,15 +1660,13 @@ class ImportIdentityTest(unittest.TestCase):
             "UsdNoodles.graphview bound %s" % package.__file__,
         )
 
-    def test_the_legacy_module_binds_graphView_py(self) -> None:
-        module = sys.modules["UsdNoodles.graphView"]
-        self.assertTrue(
-            module.__file__.replace("\\", "/").endswith("graphView.py"),
-            "UsdNoodles.graphView bound %s" % module.__file__,
-        )
-        self.assertIsNot(
-            module, sys.modules.get("UsdNoodles.graphview")
-        )
+    def test_the_removed_module_spelling_binds_nothing(self) -> None:
+        # graphView.py is gone; its spelling must not resolve to the
+        # package directory on a case-insensitive platform either.
+        import importlib.util
+
+        self.assertIsNone(importlib.util.find_spec("UsdNoodles.graphView"))
+        self.assertNotIn("UsdNoodles.graphView", sys.modules)
 
 
 if __name__ == "__main__":

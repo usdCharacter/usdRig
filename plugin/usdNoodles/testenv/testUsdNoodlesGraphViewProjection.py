@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 try:
     from UsdNoodles.constants import MAX_RENDER_DEPTH
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.view import GraphCanvas
     from pxr.Usdviewq.qt import QtGui
 
     _has_graph = True
@@ -51,7 +51,7 @@ class ProjectionMatrixCacheTest(unittest.TestCase):
     def _make_view(self, panX=0.0, panY=0.0, zoom=1.0, width=200, height=100):
         # Mirror the class-level cache defaults on a lightweight stand-in so the
         # unbound methods can be exercised without building a real GL widget.
-        return SimpleNamespace(
+        stub = SimpleNamespace(
             panX=panX,
             panY=panY,
             zoom=zoom,
@@ -62,24 +62,26 @@ class ProjectionMatrixCacheTest(unittest.TestCase):
             _screenProjCacheKey=None,
             _screenProjCache=None,
         )
+        stub.session = stub
+        return stub
 
     def test_world_matrix_value_matches_ortho(self):
         view = self._make_view(panX=5.0, panY=7.0, zoom=2.0, width=200, height=100)
-        got = GraphView._worldSpaceProjectionMatrix(view)
+        got = GraphCanvas._worldSpaceProjectionMatrix(view)
         expected = _expected_world(5.0, 7.0, 2.0, 200, 100)
         self.assertEqual(list(got.data()), list(expected.data()))
 
     def test_world_matrix_cache_hit_returns_same_instance(self):
         view = self._make_view()
-        first = GraphView._worldSpaceProjectionMatrix(view)
-        second = GraphView._worldSpaceProjectionMatrix(view)
+        first = GraphCanvas._worldSpaceProjectionMatrix(view)
+        second = GraphCanvas._worldSpaceProjectionMatrix(view)
         self.assertIs(first, second)
 
     def test_world_matrix_rebuilds_on_pan_change(self):
         view = self._make_view(panX=0.0)
-        first = GraphView._worldSpaceProjectionMatrix(view)
+        first = GraphCanvas._worldSpaceProjectionMatrix(view)
         view.panX = 50.0
-        second = GraphView._worldSpaceProjectionMatrix(view)
+        second = GraphCanvas._worldSpaceProjectionMatrix(view)
         self.assertIsNot(first, second)
         self.assertEqual(
             list(second.data()),
@@ -88,26 +90,26 @@ class ProjectionMatrixCacheTest(unittest.TestCase):
 
     def test_world_matrix_rebuilds_on_zoom_change(self):
         view = self._make_view(zoom=1.0)
-        first = GraphView._worldSpaceProjectionMatrix(view)
+        first = GraphCanvas._worldSpaceProjectionMatrix(view)
         view.zoom = 3.0
-        second = GraphView._worldSpaceProjectionMatrix(view)
+        second = GraphCanvas._worldSpaceProjectionMatrix(view)
         self.assertIsNot(first, second)
 
     def test_screen_matrix_value_matches_ortho(self):
         view = self._make_view(width=320, height=240)
-        got = GraphView._screenSpaceProjectionMatrix(view)
+        got = GraphCanvas._screenSpaceProjectionMatrix(view)
         self.assertEqual(list(got.data()), list(_expected_screen(320, 240).data()))
 
     def test_screen_matrix_cache_hit_returns_same_instance(self):
         view = self._make_view()
-        first = GraphView._screenSpaceProjectionMatrix(view)
-        second = GraphView._screenSpaceProjectionMatrix(view)
+        first = GraphCanvas._screenSpaceProjectionMatrix(view)
+        second = GraphCanvas._screenSpaceProjectionMatrix(view)
         self.assertIs(first, second)
 
     def test_screen_matrix_rebuilds_on_resize(self):
         view = self._make_view(width=200, height=100)
-        first = GraphView._screenSpaceProjectionMatrix(view)
+        first = GraphCanvas._screenSpaceProjectionMatrix(view)
         # The widget reports a new size after a resize.
         view.width = lambda: 400
-        second = GraphView._screenSpaceProjectionMatrix(view)
+        second = GraphCanvas._screenSpaceProjectionMatrix(view)
         self.assertIsNot(first, second)

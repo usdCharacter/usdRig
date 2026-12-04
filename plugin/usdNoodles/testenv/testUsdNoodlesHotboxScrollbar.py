@@ -770,8 +770,7 @@ class HotboxScrollbarEventsTest(unittest.TestCase):
 
 
 try:
-    from UsdNoodles.graphview.view import GraphView
-
+    from UsdNoodles.view import GraphCanvas
     _has_graph_view = True
 except ImportError:
     _has_graph_view = False
@@ -821,7 +820,7 @@ class WheelRoutingTest(unittest.TestCase):
         self.view.nodeCreationHotbox = self.hotbox
 
     def _wheel(self, **kwargs):
-        GraphView.wheelEvent(self.view, _Wheel(**kwargs))
+        GraphCanvas.wheelEvent(self.view, _Wheel(**kwargs))
 
     def test_a_small_trackpad_delta_scrolls(self):
         self.hotbox._selectable_list.scroll_px = 0.0

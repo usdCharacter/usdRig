@@ -17,9 +17,12 @@ grows as code moves in (see FORK.md and the restructuring plan).
 
 ``EditorSession`` is one editor's host-neutral state and operations: the
 view model, the graph, the editor, the host ports and the graph handlers,
-reaching its canvas only through ``CANVAS_PORT``.
+reaching its canvas only through ``CANVAS_PORT``. ``open_editor(parent,
+settings)`` composes one: it returns the ``GraphCanvas`` a host embeds,
+whose ``session`` is the editor's ``EditorSession``.
 """
 
+from .internal.compose import open_editor
 from .internal.session import EditorSession
 
-__all__ = ["EditorSession"]
+__all__ = ["EditorSession", "open_editor"]

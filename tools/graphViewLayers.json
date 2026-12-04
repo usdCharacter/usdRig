@@ -13,10 +13,6 @@
     "plugin/usdNoodles/graphview/model.py": {
       "layer": "model"
     },
-    "plugin/usdNoodles/graphView.py": {
-      "layer": "compat",
-      "symbols": {}
-    },
     "plugin/usdNoodles/graphview/selection.py": {
       "layer": "selection"
     },
@@ -77,16 +73,6 @@
         "wheelEvent": "interaction"
       }
     },
-    "plugin/usdNoodles/graphview/view.py": {
-      "layer": "coordinator",
-      "symbols": {
-        "__init__": "coordinator"
-      }
-    },
-    "plugin/usdNoodles/graphview/compat.py": {
-      "layer": "compat",
-      "symbols": {}
-    },
     "plugin/rigExecUsdview/gizmoFrames.py": {
       "layer": "model"
     },
@@ -115,8 +101,5 @@
       "layer": "render"
     }
   },
-  "line_ceilings": {
-    "plugin/usdNoodles/graphView.py": 25,
-    "plugin/usdNoodles/graphview/view.py": 70
-  }
+  "line_ceilings": {}
 }

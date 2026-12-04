@@ -14,7 +14,8 @@ text-input and token-popup widgets, the context menu, the shortcuts and
 the timers. Everything else (the graph, the view model, the editor, the
 host ports) belongs to the session the composer makes for it: it hands
 ``make_session`` the canvas once the widget exists, and the canvas keeps
-the result as ``session``.
+the result as ``session``. What the session owns, the canvas reads as
+``view.session.<name>``; ``UsdNoodles.api.open_editor`` composes the two.
 
 ``view_model_port()`` is the canvas' side of the view model's canvas
 port (``WidgetCanvas``): the live graph, the time code, the default
@@ -68,19 +69,19 @@ def __init__(view, parent=None, *, config, make_session, resources=None):
     view.statusOverlay = resources.status_overlay
     view.defaultRenderer = resources.default_renderer
     view.mousePosOnMouseDown = view._widgetPoint()
-    view.marqueeStart = view._widgetPointF()
-    view.marqueeCurrent = view._widgetPointF()
+    view.session.marqueeStart = view._widgetPointF()
+    view.session.marqueeCurrent = view._widgetPointF()
 
-    view.hotkeyPopup = HotkeyPopup(view.animator)
+    view.hotkeyPopup = HotkeyPopup(view.session.animator)
     view.hotkeyPopup.set_parent_widget(view)
-    view.navigationHotkeyPopup = NavigationHotkeyPopup(view.animator)
+    view.navigationHotkeyPopup = NavigationHotkeyPopup(view.session.animator)
     view.frameTimer = view._widgetElapsedTimer()
     view.minimap = Minimap(view)
 
-    view.nodeCreationHotbox = NodeCreationHotbox(view.animator)
+    view.nodeCreationHotbox = NodeCreationHotbox(view.session.animator)
     view.nodeCreationHotbox.set_parent_widget(view)
     view._updateNodeCreationHotbox()  # Configure from libraries
-    view.nodeCreationHotbox.on_create = view._createNodeFromHotbox
+    view.nodeCreationHotbox.on_create = view.session._createNodeFromHotbox
     view._configureWidgetInput()
 
     view._previousActiveWindow = None
@@ -110,7 +111,7 @@ def __init__(view, parent=None, *, config, make_session, resources=None):
 
     view._preferencesDlg = None
 
-    view._initCachedSettings()
+    view.session._initCachedSettings()
 
     settings = config().settings()
     if settings:
@@ -135,12 +136,12 @@ def __init__(view, parent=None, *, config, make_session, resources=None):
 
 
 def _disposeView(view):
-    _disconnect(view._hostConnections)
+    _disconnect(view.session._hostConnections)
     _disconnect(view._connections)
-    view._usdviewApi = None
-    view._selectionSink = None
+    view.session._usdviewApi = None
+    view.session._selectionSink = None
     view._disposeOwnerCallbacks()
-    view.viewModel.close()
+    view.session.viewModel.close()
 
 
 def view_model_port(view):
@@ -151,26 +152,26 @@ def view_model_port(view):
 def _onSettingsChanged(view):
     """Called when settings change via preferences dialog.
     Updates cached values so we don't read from config every frame."""
-    view._initCachedSettings()
+    view.session._initCachedSettings()
     view.updateShortcuts()
-    settings = view.viewModel.settings
+    settings = view.session.viewModel.settings
     view._profiler.enabled = settings.enableRenderProfiling
     if view._profiler.enabled:
         view._profiler.reset()
-    view.viewModel.viewport.pan_x_anim.speed = settings.panAnimationSpeed
-    view.viewModel.viewport.pan_y_anim.speed = settings.panAnimationSpeed
+    view.session.viewModel.viewport.pan_x_anim.speed = settings.panAnimationSpeed
+    view.session.viewModel.viewport.pan_y_anim.speed = settings.panAnimationSpeed
     # Recalculate all node sizes + layouts (font sizes / margins may have
     # changed, which affects the cached layout metrics every renderer reads).
-    if view.nodeGraph and view.fontAtlas:
-        for node in view.nodes.values():
-            view.nodeGraph._calculateNodeSize(
+    if view.session.nodeGraph and view.fontAtlas:
+        for node in view.session.nodes.values():
+            view.session.nodeGraph._calculateNodeSize(
                 node,
                 view.textRenderer.calculateTextWidth
                 if view.textRenderer
                 else lambda t, s: s * 5,
                 view.fontAtlas,
             )
-    view.textChanged = True
+    view.session.textChanged = True
     view._clearRenderCache()
     view.update()
 
@@ -179,7 +180,7 @@ def _printProfilingStatsIfNeeded(view):
     """Print profiling stats every N frames when profiling is enabled."""
     if view._profiler.enabled:
         view._profilingFrameCount += 1
-        print_interval = view.viewModel.settings.profilingPrintInterval
+        print_interval = view.session.viewModel.settings.profilingPrintInterval
         if view._profilingFrameCount >= print_interval:
             view._profiler.printStats()
             view._profilingFrameCount = 0

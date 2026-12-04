@@ -47,8 +47,7 @@ except ImportError as e:  # pragma: no cover - import guard
     _has_layout = False
 
 try:
-    from UsdNoodles.graphview.view import GraphView
-
+    from UsdNoodles.api import EditorSession
     _has_graph = True
 except ImportError as e:  # pragma: no cover - import guard
     print(f"GraphView import failed: {e}")
@@ -520,7 +519,7 @@ class TestPlaceAddedNodes(unittest.TestCase):
         new = _tracked_node("N", 0.0, 0.0)
         new.inputLinks = [_link("P", "N")]
         view = SimpleNamespace(nodes={"P": pred, "N": new})
-        placed = GraphView._placeAddedNodes(view, [new], fallback=(0.0, 0.0))
+        placed = EditorSession._placeAddedNodes(view, [new], fallback=(0.0, 0.0))
         self.assertEqual(placed, [new])
         self.assertEqual(new.position, (850.0, 500.0))
         pred.setDisplayPosition.assert_not_called()
@@ -530,7 +529,7 @@ class TestPlaceAddedNodes(unittest.TestCase):
         keep = _tracked_node("K", 10.0, 20.0)
         keep.inputLinks = [_link("P", "K")]
         view = SimpleNamespace(nodes={"P": pred, "K": keep})
-        placed = GraphView._placeAddedNodes(view, [keep], fallback=(0.0, 0.0))
+        placed = EditorSession._placeAddedNodes(view, [keep], fallback=(0.0, 0.0))
         self.assertEqual(placed, [])
         self.assertEqual(keep.position, (10.0, 20.0))
         keep.setDisplayPosition.assert_not_called()
@@ -542,7 +541,7 @@ class TestPlaceAddedNodes(unittest.TestCase):
         new = _tracked_node("N", 0.0, 0.0)
         new.inputLinks = [_link("O", "N", relationship=True)]
         view = SimpleNamespace(nodes={"O": other, "N": new})
-        GraphView._placeAddedNodes(view, [new], fallback=(111.0, 222.0))
+        EditorSession._placeAddedNodes(view, [new], fallback=(111.0, 222.0))
         self.assertEqual(new.position, (850.0, 500.0))
 
     def test_batch_places_sequentially(self):
@@ -552,7 +551,7 @@ class TestPlaceAddedNodes(unittest.TestCase):
         first.inputLinks = [_link("P", "A")]
         second.inputLinks = [_link("A", "B")]
         view = SimpleNamespace(nodes={"P": pred, "A": first, "B": second})
-        placed = GraphView._placeAddedNodes(
+        placed = EditorSession._placeAddedNodes(
             view, [first, second], fallback=(0.0, 0.0)
         )
         self.assertEqual(placed, [first, second])

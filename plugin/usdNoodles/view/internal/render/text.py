@@ -983,7 +983,7 @@ def _submit_quads(resources, vertices, projection, radius, stroke):
 
 
 def paintText(view):
-    if not view.nodes or not view.shaderLibrary or not view.fontAtlas:
+    if not view.session.nodes or not view.shaderLibrary or not view.fontAtlas:
         return
 
     try:
@@ -1001,10 +1001,10 @@ def paintText(view):
             view._cppIconRenderer.renderNodeIcons(
                 live_graph_for(view),
                 projection,
-                view.zoom,
-                view.textChanged,
-                view.panX,
-                view.panY,
+                view.session.zoom,
+                view.session.textChanged,
+                view.session.panX,
+                view.session.panY,
                 float(view.width()),
                 float(view.height()),
                 True,
@@ -1013,18 +1013,18 @@ def paintText(view):
         success = view.textRenderer.renderNodeText(
             live_graph_for(view),
             projection,
-            view.zoom,
-            view.textChanged,
-            view.panX,
-            view.panY,
+            view.session.zoom,
+            view.session.textChanged,
+            view.session.panX,
+            view.session.panY,
             float(view.width()),
             float(view.height()),
             True,
         )
 
         # Only clear textChanged flag if rendering succeeded
-        if success and view.textChanged:
-            view.textChanged = False
+        if success and view.session.textChanged:
+            view.session.textChanged = False
 
     except Exception as e:
         Tf.Warn(f"Error rendering text: {e}")
@@ -1047,20 +1047,20 @@ def _paintValueCells(view):
     bucket for the quads, one per colour bucket for the glyphs, so the
     cost is O(visible value rows) with no per-row GL state changes.
     """
-    if not view.nodes or not view.shaderLibrary or not view.fontAtlas:
+    if not view.session.nodes or not view.shaderLibrary or not view.fontAtlas:
         return
     if not view.textRenderer or not view.textRenderer.font_atlas:
         return
 
     projection = view._worldSpaceProjectionMatrix()
-    fontSize = view._valueFontSize()
+    fontSize = view.session._valueFontSize()
     if fontSize <= 0.0:
         return
-    theme = view._cachedValueTheme
-    minPixelHeight = float(view._cachedValueMinPixelHeight)
-    editing = view._valueEditTarget
-    munging = view._mungState if view._mungActive else None
-    hover = view._valueHover
+    theme = view.session._cachedValueTheme
+    minPixelHeight = float(view.session._cachedValueMinPixelHeight)
+    editing = view.session._valueEditTarget
+    munging = view.session._mungState if view.session._mungActive else None
+    hover = view.session._valueHover
     flash = view._activeValueFlash()
 
     quadBatches = defaultdict(list)  # (radius, strokeColor) -> vertices
@@ -1070,7 +1070,7 @@ def _paintValueCells(view):
     def measure(text):
         return view.textRenderer.calculateTextWidth(text, fontSize)
 
-    for nodeId, node in view.nodes.items():
+    for nodeId, node in view.session.nodes.items():
         rowHeight = float(node.layoutPortLineHeight)
         # The LOD gate, and it FADES rather than pops: value text is
         # 0.9x the pin font, so it turns to noise a little before the
@@ -1078,7 +1078,7 @@ def _paintValueCells(view):
         # and the next would read as a bug.
         if rowHeight <= 0.0:
             continue
-        pixels = rowHeight * view.zoom
+        pixels = rowHeight * view.session.zoom
         if pixels < minPixelHeight:
             continue
         lodAlpha = min(1.0, (pixels - minPixelHeight) / max(1e-6, minPixelHeight))
@@ -1090,14 +1090,14 @@ def _paintValueCells(view):
             bounds = Gf.Range2d(position, position + Gf.Vec2d(node.size))
         except Exception:
             continue
-        if not view._isVisible(bounds):
+        if not view.session._isVisible(bounds):
             continue
 
         # Cells ride the node's own z-order band, exactly as its text and
         # icons do, so they raise together when a node is brought forward.
         depth = node_content_depth(node.zOrder)
         radius = None
-        for row, rect, subs, h in view._valueRowGeometry(node):
+        for row, rect, subs, h in view.session._valueRowGeometry(node):
             if radius is None:
                 radius = round(valueCell.corner_radius(h), 3)
             innerPad = valueCell.INNER_PAD_RATIO * h
@@ -1113,7 +1113,7 @@ def _paintValueCells(view):
                 and munging["nodeId"] == nodeId
                 and munging["prop"] == row.property_name
             )
-            fill, stroke, textColor, italic = view._valueStateColors(
+            fill, stroke, textColor, italic = view.session._valueStateColors(
                 row, theme, rowHovered, rowActive
             )
             if flash is not None and flash[0] == nodeId and (
@@ -1179,7 +1179,7 @@ def _paintValueCells(view):
             # glyphs will actually be set at.
             if tabular:
                 def rowMeasure(text, _size=fontSize):
-                    return view._valueTextWidth(text, _size, True)
+                    return view.session._valueTextWidth(text, _size, True)
             else:
                 rowMeasure = measure
             axisLabels = (
@@ -1187,7 +1187,7 @@ def _paintValueCells(view):
                 if row.has_swatch
                 else valueCell.AXIS_LABELS
             )
-            hairWidth = max(0.6 / max(view.zoom, 1e-3), 0.012 * h)
+            hairWidth = max(0.6 / max(view.session.zoom, 1e-3), 0.012 * h)
 
             # Fit ONCE for the whole value, so every component of a
             # vector is shown to the same number of decimals -- and once
@@ -1197,10 +1197,10 @@ def _paintValueCells(view):
                 slotWidth -= 0.20 * h * 2.2
             if row.count > 1:
                 slotWidth -= max(
-                    view._valueAxisWidth(label, fontSize * 0.8)
+                    view.session._valueAxisWidth(label, fontSize * 0.8)
                     for label in axisLabels[: row.count]
                 ) + innerPad * 0.5
-            texts = view._valueFittedTexts(
+            texts = view.session._valueFittedTexts(
                 nodeId, row, slotWidth, fontSize, rowMeasure
             )
 
@@ -1246,7 +1246,7 @@ def _paintValueCells(view):
                 axisWidth = 0.0
                 if row.count > 1:
                     axisWidth = (
-                        view._valueAxisWidth(
+                        view.session._valueAxisWidth(
                             axisLabels[min(index, 3)], fontSize * 0.8
                         )
                         + innerPad * 0.5
@@ -1287,7 +1287,7 @@ def _paintValueCells(view):
                     textX = (
                         sub.right
                         - innerPad
-                        - view._valueTextWidth(text, fontSize, tabular)
+                        - view.session._valueTextWidth(text, fontSize, tabular)
                     )
                 key = (textColor[0], textColor[1], textColor[2],
                        textColor[3] * lodAlpha)
@@ -1344,27 +1344,27 @@ def _paintValueEditor(view):
     selection accent as its outline -- so entering and leaving edit mode
     moves nothing.
     """
-    target = view._valueEditTarget
+    target = view.session._valueEditTarget
     if target is None:
         return
-    node = view.nodes.get(target[0])
+    node = view.session.nodes.get(target[0])
     if node is None:
         return
-    rect = view._valueCellRectFor(node, target[1], target[2])
+    rect = view.session._valueCellRectFor(node, target[1], target[2])
     if rect is None:
         return
     if not view.textRenderer or not view.textRenderer.font_atlas:
         return
 
-    row = view._findValueRow(target[0], target[1])
-    theme = view._cachedValueTheme
+    row = view.session._findValueRow(target[0], target[1])
+    theme = view.session._cachedValueTheme
     projection = view._worldSpaceProjectionMatrix()
     depth = node_content_depth(node.zOrder) + 0.0002
     rowHeight = float(node.layoutPortLineHeight) or 1.0
     innerPad = valueCell.INNER_PAD_RATIO * rowHeight
-    fontSize = view._valueFontSize()
+    fontSize = view.session._valueFontSize()
     radius = round(valueCell.corner_radius(rowHeight), 3)
-    error = view._valueEditError
+    error = view.session._valueEditError
 
     quads = []
     valueCell.append_quad(
@@ -1391,7 +1391,7 @@ def _paintValueEditor(view):
         noodlesValues.KIND_TEXT,
         noodlesValues.KIND_TOKEN_ENUM,
     )
-    width = view._valueTextWidth(text, fontSize, tabular)
+    width = view.session._valueTextWidth(text, fontSize, tabular)
     if leftAligned:
         textX = rect.left + innerPad
     else:
@@ -1400,7 +1400,7 @@ def _paintValueEditor(view):
 
     # Select-all on entry, shown the way a text field shows it.
     overlays = []
-    if view._valueEditFresh and text:
+    if view.session._valueEditFresh and text:
         valueCell.append_quad(
             overlays,
             NodeVertex,
@@ -1415,10 +1415,10 @@ def _paintValueEditor(view):
         )
 
     cursorText = text[: view._valueEditInput.cursor_position]
-    cursorX = textX + view._valueTextWidth(cursorText, fontSize, tabular)
+    cursorX = textX + view.session._valueTextWidth(cursorText, fontSize, tabular)
     view._valueEditInput._update_cursor_blink()
     if view._valueEditInput._cursor_visible:
-        caretWidth = max(1.2 / max(view.zoom, 1e-3), 0.015 * rowHeight)
+        caretWidth = max(1.2 / max(view.session.zoom, 1e-3), 0.015 * rowHeight)
         valueCell.append_quad(
             overlays,
             NodeVertex,
@@ -1467,7 +1467,7 @@ def _emitValueText(view, text, x, baselineY, depth, size, out,
         )
         return renderer.calculateTextWidth(text, size)
 
-    advance = view._valueDigitAdvance(size) if tabular else 0.0
+    advance = view.session._valueDigitAdvance(size) if tabular else 0.0
     cursor = x
     for ch in text:
         verts, natural = view._valueGlyph(ch, size)
@@ -1512,13 +1512,13 @@ def _valueTextBand(view, rowHeight):
     if atlas is None:
         return (valueCell.CELL_TOP_RATIO * rowHeight,
                 valueCell.CELL_HEIGHT_RATIO * rowHeight)
-    pinFont = float(view._cachedNodePinFontSize)
+    pinFont = float(view.session._cachedNodePinFontSize)
     typeFont = (
         float(_noodlesConfig.NoodlesConfig.get("nodePinTypeFontSize", 26.0))
         if _noodlesConfig.NoodlesConfig.get("showPinTypeLabels", True)
         else 0.0
     )
-    size = view._valueFontSize()
+    size = view.session._valueFontSize()
     # Pure function of (row height, fonts, atlas metrics): one entry per
     # distinct row height, recomputed only when a dependency changes.
     key = (
@@ -1530,7 +1530,7 @@ def _valueTextBand(view, rowHeight):
         float(atlas.ascender),
         float(atlas.descender),
     )
-    band = view._valueTextBandCache.get(key)
+    band = view.session._valueTextBandCache.get(key)
     if band is not None:
         return band
     lineHeight = float(atlas.lineHeight)
@@ -1547,7 +1547,7 @@ def _valueTextBand(view, rowHeight):
     if top + height > rowHeight:
         top = max(0.0, rowHeight - height)
     band = (top, height)
-    view._valueTextBandCache[key] = band
+    view.session._valueTextBandCache[key] = band
     return band
 
 
@@ -1561,7 +1561,7 @@ def _valueGlyph(view, ch, size):
     paint caches when the atlas is regenerated.
     """
     key = (ch, size)
-    cached = view._valueGlyphCache.get(key)
+    cached = view.session._valueGlyphCache.get(key)
     if cached is None:
         renderer = view.textRenderer
         glyph = []
@@ -1569,14 +1569,14 @@ def _valueGlyph(view, ch, size):
             ch, 0.0, 0.0, 0.0, size, glyph, node_index=-1.0
         )
         cached = (tuple(glyph), renderer.calculateTextWidth(ch, size))
-        view._valueGlyphCache[key] = cached
+        view.session._valueGlyphCache[key] = cached
     return cached
 
 
 def _valueBaselineY(view, rect):
     """Text baseline inside a value pill."""
     atlas = view.textRenderer.font_atlas
-    size = view._valueFontSize()
+    size = view.session._valueFontSize()
     blockHeight = (float(atlas.ascender) - float(atlas.descender)) * size
     top = rect.top + ((rect.bottom - rect.top) - blockHeight) * 0.5
     return top + float(atlas.ascender) * size
@@ -1623,7 +1623,7 @@ def _appendBoolSwitch(view, quadBatches, sub, h, depth, row, theme, alpha):
 
 def _appendChevron(view, out, cx, cy, size, depth, color, alpha):
     """The small downward chevron that says "this opens a list"."""
-    view._appendTriangleVertices(
+    view.session._appendTriangleVertices(
         out,
         [
             (cx - size * 0.55, cy - size * 0.28),
@@ -1637,17 +1637,17 @@ def _appendChevron(view, out, cx, cy, size, depth, color, alpha):
 
 def _paintNodeRename(view):
     """Draw the inline editor over the node being renamed."""
-    node = view.nodes.get(view._renamingNodeId)
+    node = view.session.nodes.get(view.session._renamingNodeId)
     if node is None:
         return
 
     projection = view._screenSpaceProjectionMatrix()
-    x = (float(node.position[0]) - view.panX) * view.zoom
-    y = (float(node.position[1]) - view.panY) * view.zoom
+    x = (float(node.position[0]) - view.session.panX) * view.session.zoom
+    y = (float(node.position[1]) - view.session.panY) * view.session.zoom
     # Never narrower than the text: a zoomed-out node is a few pixels wide
     # and the field has to stay legible to be typed into.
     minWidth, _ = view._renameInput.calculate_size(view.textRenderer)
-    width = max(float(node.size[0]) * view.zoom, minWidth)
+    width = max(float(node.size[0]) * view.session.zoom, minWidth)
 
     view._renameInput.render(
         view.textRenderer,
@@ -1668,8 +1668,8 @@ def _paintMungLadder(view):
     a user needs while dragging, and it belongs next to the cursor rather
     than in a status bar on the other side of the window.
     """
-    state = view._mungState
-    if state is None or not view._mungActive or not state["mungable"]:
+    state = view.session._mungState
+    if state is None or not view.session._mungActive or not state["mungable"]:
         return
     if not view.textRenderer or not view.textRenderer.font_atlas:
         return
@@ -1681,7 +1681,7 @@ def _paintMungLadder(view):
     step = state["step"] * multiplier
     label = "x%g /px" % step
 
-    theme = view._cachedValueTheme
+    theme = view.session._cachedValueTheme
     projection = view._screenSpaceProjectionMatrix()
     atlas = view.textRenderer.font_atlas
     fontSize = 15.0
@@ -1730,27 +1730,27 @@ def _paintTokenPopup(view):
     if not view.textRenderer or not view.textRenderer.font_atlas:
         return
 
-    theme = view._cachedValueTheme
+    theme = view.session._cachedValueTheme
     projection = view._screenSpaceProjectionMatrix()
     rect = popup["rect"]
     # The list is set in the SAME on-screen size as the cell it dropped
     # out of, so the token you are choosing looks like the token you are
     # replacing rather than like an operating-system menu.
-    onScreenFont = view._valueFontSize() * view.zoom
+    onScreenFont = view.session._valueFontSize() * view.session.zoom
     view._tokenPopupList.font_size = max(11.0, min(onScreenFont, 30.0))
     view._tokenPopupList.item_height = (
         view._tokenPopupList.font_size * 1.55
     )
     view._tokenPopupList.padding = view._tokenPopupList.font_size * 0.45
     width, height = view._tokenPopupList.calculate_size(view.textRenderer)
-    width = max(width, valueCell.rect_width(rect) * view.zoom)
-    x = (rect.left - view.panX) * view.zoom
-    y = (rect.bottom - view.panY) * view.zoom + 3.0
+    width = max(width, valueCell.rect_width(rect) * view.session.zoom)
+    x = (rect.left - view.session.panX) * view.session.zoom
+    y = (rect.bottom - view.session.panY) * view.session.zoom + 3.0
     # Clamped into the widget, and flipped above the cell rather than
     # drawn off the bottom edge.
     x = max(0.0, min(x, max(0.0, float(view.width()) - width)))
     if y + height > float(view.height()):
-        y = max(0.0, (rect.top - view.panY) * view.zoom - height - 3.0)
+        y = max(0.0, (rect.top - view.session.panY) * view.session.zoom - height - 3.0)
 
     background = []
     valueCell.append_quad(

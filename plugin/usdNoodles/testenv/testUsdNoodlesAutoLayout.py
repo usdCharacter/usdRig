@@ -41,7 +41,8 @@ except ImportError as e:  # pragma: no cover - import guard
     _has_core = False
 
 try:
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
+    from UsdNoodles.view import GraphCanvas
     from UsdNoodles.graphview.stage_adapter import _makeStageSync
     from UsdNoodles.graphview import editing
     from UsdNoodles.model import Editor, authoring, intents
@@ -201,8 +202,9 @@ class TestAutoLayoutAction(unittest.TestCase):
             textChanged=False,
             linksChanged=False,
         )
-        view._invalidateGraphGeometry = lambda: GraphView._invalidateGraphGeometry(view)
-        GraphView._resetRenderCachesAfterBulkMove(view)
+        view.session = view
+        view._invalidateGraphGeometry = lambda: GraphCanvas._invalidateGraphGeometry(view)
+        GraphCanvas._resetRenderCachesAfterBulkMove(view)
         view._clearRenderCache.assert_called_once()
         view.textRenderer.resetPositionCaches.assert_called_once()
         view._cppIconRenderer.resetPositionCaches.assert_called_once()
@@ -223,8 +225,9 @@ class TestAutoLayoutAction(unittest.TestCase):
             textChanged=False,
             linksChanged=False,
         )
-        view._invalidateGraphGeometry = lambda: GraphView._invalidateGraphGeometry(view)
-        GraphView._resetRenderCachesAfterBulkMove(view, rebuild_links=False)
+        view.session = view
+        view._invalidateGraphGeometry = lambda: GraphCanvas._invalidateGraphGeometry(view)
+        GraphCanvas._resetRenderCachesAfterBulkMove(view, rebuild_links=False)
         view._clearRenderCache.assert_called_once()
         self.assertTrue(view.textChanged)
         self.assertFalse(view.linksChanged)
@@ -346,7 +349,7 @@ class TestAutoLayoutAction(unittest.TestCase):
             ) as layout,
             patch.object(editing, "edit_node_positions") as push,
         ):
-            GraphView._autoLayoutNodes(view)
+            EditorSession._autoLayoutNodes(view)
         push.assert_called_once()
         pushed_view, applied, description, _apply = push.call_args[0]
         self.assertIs(pushed_view, view)
@@ -361,7 +364,7 @@ class TestAutoLayoutAction(unittest.TestCase):
     def test_auto_layout_empty_graph_is_noop(self):
         view = SimpleNamespace(nodes={})
         with patch("UsdNoodles.graphview.editing.layout_graph") as layout:
-            GraphView._autoLayoutNodes(view)
+            EditorSession._autoLayoutNodes(view)
         layout.assert_not_called()
 
     def test_auto_layout_no_positions_does_not_apply_or_undo(self):
@@ -374,7 +377,7 @@ class TestAutoLayoutAction(unittest.TestCase):
             patch("UsdNoodles.graphview.editing.layout_graph", return_value={}),
             patch.object(editing, "edit_node_positions") as push,
         ):
-            GraphView._autoLayoutNodes(view)
+            EditorSession._autoLayoutNodes(view)
         push.assert_not_called()
         view.frameAll.assert_not_called()
 
@@ -414,7 +417,7 @@ class TestAutoLayoutAction(unittest.TestCase):
             ) as layout,
             patch.object(editing, "edit_node_positions"),
         ):
-            GraphView._autoLayoutNodes(view)
+            EditorSession._autoLayoutNodes(view)
         _sizes, edges = layout.call_args[0]
         self.assertEqual(edges, [("A", "B"), ("B", "A")])
 
@@ -437,7 +440,7 @@ class TestAutoLayoutAction(unittest.TestCase):
             frameAll=MagicMock(),
         )
         with patch.object(editing, "edit_node_positions") as push:
-            GraphView._autoLayoutNodes(view)
+            EditorSession._autoLayoutNodes(view)
         applied = push.call_args[0][1]
         self.assertLess(applied["A"][0], applied["B"][0])
 
@@ -458,7 +461,7 @@ class TestAutoLayoutAction(unittest.TestCase):
             modifiers=MagicMock(return_value=QtCore.Qt.NoModifier),
             accept=MagicMock(),
         )
-        GraphView.keyPressEvent(view, event)
+        GraphCanvas.keyPressEvent(view, event)
         view._autoLayoutNodes.assert_called_once()
         event.accept.assert_called_once()
 
@@ -478,7 +481,7 @@ class TestLinkSnapshotSyncGating(unittest.TestCase):
             _lastSyncedLinkHover=-1,
             _linksNeedSync=False,
         )
-        GraphView._syncLinksIfNeeded(view, graph)
+        EditorSession._syncLinksIfNeeded(view, graph)
         graph.syncLinksFromModels.assert_not_called()
 
     def test_sync_runs_and_applies_hover_when_hover_changes(self):
@@ -490,7 +493,7 @@ class TestLinkSnapshotSyncGating(unittest.TestCase):
             _lastSyncedLinkHover=-1,
             _linksNeedSync=False,
         )
-        GraphView._syncLinksIfNeeded(view, graph)
+        EditorSession._syncLinksIfNeeded(view, graph)
         graph.syncLinksFromModels.assert_called_once_with(links)
         self.assertFalse(links[0].hovered)
         self.assertTrue(links[1].hovered)  # the hovered index
@@ -505,14 +508,14 @@ class TestLinkSnapshotSyncGating(unittest.TestCase):
             _lastSyncedLinkHover=-1,
             _linksNeedSync=True,
         )
-        GraphView._syncLinksIfNeeded(view, graph)
+        EditorSession._syncLinksIfNeeded(view, graph)
         graph.syncLinksFromModels.assert_called_once_with(links)
         self.assertFalse(view._linksNeedSync)  # flag cleared after sync
 
     def test_clear_link_selection_flags_resync(self):
         link = SimpleNamespace(selected=True)
         view = SimpleNamespace(links=[link], _selectedLinks={0}, _linksNeedSync=False)
-        GraphView.clearLinkSelection(view)
+        EditorSession.clearLinkSelection(view)
         self.assertFalse(link.selected)
         self.assertTrue(view._linksNeedSync)
 
@@ -525,7 +528,7 @@ class TestLinkSnapshotSyncGating(unittest.TestCase):
             _syncLinkSelectionToPrimtree=MagicMock(),
             update=MagicMock(),
         )
-        GraphView._selectLink(view, 0)
+        EditorSession._selectLink(view, 0)
         self.assertTrue(link.selected)
         self.assertTrue(view._linksNeedSync)
 
@@ -538,7 +541,7 @@ class TestLinkSnapshotSyncGating(unittest.TestCase):
             _syncLinkSelectionToPrimtree=MagicMock(),
             update=MagicMock(),
         )
-        GraphView._toggleLinkSelection(view, 0)
+        EditorSession._toggleLinkSelection(view, 0)
         self.assertTrue(link.selected)
         self.assertTrue(view._linksNeedSync)
 
@@ -546,7 +549,7 @@ class TestLinkSnapshotSyncGating(unittest.TestCase):
         # A pure endpoint move (drag / auto-layout) flags a re-sync so the link mirror
         # mirrors the moved endpoints without a full rebuild.
         view = SimpleNamespace(links=[], _linksNeedSync=False)
-        GraphView._updateLinksForMovedNodes(view, {"A"})
+        EditorSession._updateLinksForMovedNodes(view, {"A"})
         self.assertTrue(view._linksNeedSync)
 
     def test_update_node_spatial_bounds_reindexes_moved_node(self):
@@ -557,7 +560,7 @@ class TestLinkSnapshotSyncGating(unittest.TestCase):
         )
         spatial = SimpleNamespace(updateNode=MagicMock())
         view = SimpleNamespace(nodes={"A": node}, _spatialIndex=spatial)
-        GraphView._updateNodeSpatialBounds(view, {"A"})
+        EditorSession._updateNodeSpatialBounds(view, {"A"})
         spatial.updateNode.assert_called_once()
         called_id, bounds = spatial.updateNode.call_args[0]
         self.assertEqual(called_id, "A")
@@ -567,7 +570,7 @@ class TestLinkSnapshotSyncGating(unittest.TestCase):
     def test_update_node_spatial_bounds_skips_missing_node(self):
         spatial = SimpleNamespace(updateNode=MagicMock())
         view = SimpleNamespace(nodes={}, _spatialIndex=spatial)
-        GraphView._updateNodeSpatialBounds(view, {"gone"})  # must not raise
+        EditorSession._updateNodeSpatialBounds(view, {"gone"})  # must not raise
         spatial.updateNode.assert_not_called()
 
 
@@ -591,7 +594,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
         view = self._view({"A": SimpleNamespace(positionVersion=1)})
         view._reconcilePositionGen = 7
         with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=7):
-            GraphView._reconcileMovedNodes(view)
+            EditorSession._reconcileMovedNodes(view)
         view._applyMovedNodeDerivedState.assert_not_called()
 
     def test_skips_during_drag(self):
@@ -599,7 +602,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
         view = self._view({"A": SimpleNamespace(positionVersion=1)})
         view.draggingNodes = True
         with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=99):
-            GraphView._reconcileMovedNodes(view)
+            EditorSession._reconcileMovedNodes(view)
         view._applyMovedNodeDerivedState.assert_not_called()
 
     def test_reconciles_only_version_changed_nodes(self):
@@ -612,7 +615,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
         # A advanced past its watermark; B is already current.
         view._reconciledPositionVersions = {"A": 1, "B": 0}
         with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=5):
-            GraphView._reconcileMovedNodes(view)
+            EditorSession._reconcileMovedNodes(view)
         # Routes the changed set through the single derived-state definition.
         view._applyMovedNodeDerivedState.assert_called_once_with({"A"})
         # Watermark advanced so the next frame won't reprocess A.
@@ -623,7 +626,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
         # A node never reconciled before (no watermark) is treated as changed.
         view = self._view({"A": SimpleNamespace(positionVersion=1)})
         with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=2):
-            GraphView._reconcileMovedNodes(view)
+            EditorSession._reconcileMovedNodes(view)
         view._applyMovedNodeDerivedState.assert_called_once_with({"A"})
 
     def test_advances_generation_when_no_node_changed(self):
@@ -633,7 +636,7 @@ class TestReconcileMovedNodes(unittest.TestCase):
         view = self._view({"A": SimpleNamespace(positionVersion=2)})
         view._reconciledPositionVersions = {"A": 2}
         with patch("UsdNoodles.graphview.model.positionWriteGeneration", return_value=5):
-            GraphView._reconcileMovedNodes(view)
+            EditorSession._reconcileMovedNodes(view)
         # Delegates with an empty set (the helper no-ops); the point is that the
         # generation is recorded so the next frame short-circuits.
         view._applyMovedNodeDerivedState.assert_called_once_with(set())
@@ -655,14 +658,14 @@ class TestApplyMovedNodeDerivedState(unittest.TestCase):
 
     def test_refreshes_all_position_derived_state(self):
         view = self._view()
-        GraphView._applyMovedNodeDerivedState(view, {"A", "B"})
+        EditorSession._applyMovedNodeDerivedState(view, {"A", "B"})
         view._updateNodeSpatialBounds.assert_called_once_with({"A", "B"})
         view._updateLinksForMovedNodes.assert_called_once_with({"A", "B"})
         self.assertTrue(view._portHighlightsDirty)
 
     def test_empty_set_is_noop(self):
         view = self._view()
-        GraphView._applyMovedNodeDerivedState(view, set())
+        EditorSession._applyMovedNodeDerivedState(view, set())
         view._updateNodeSpatialBounds.assert_not_called()
         view._updateLinksForMovedNodes.assert_not_called()
         self.assertFalse(view._portHighlightsDirty)
@@ -680,10 +683,10 @@ class TestAutoLayoutTopCenterContract(unittest.TestCase):
             size=Gf.Vec2d(30.0, 40.0),
         )
         # Whole-prim relationship target: empty pin AND empty property name.
-        before = GraphView._getNodeTopCenterPosition(node)
+        before = EditorSession._getNodeTopCenterPosition(node)
         self.assertEqual((before[0], before[1]), (25.0, 12.0))  # 10 + 30*0.5, 12
 
         # Simulate the layout authoring a new position.
         node.position = Gf.Vec2d(100.0, 200.0)
-        after = GraphView._getNodeTopCenterPosition(node)
+        after = EditorSession._getNodeTopCenterPosition(node)
         self.assertEqual((after[0], after[1]), (115.0, 200.0))  # 100 + 30*0.5, 200

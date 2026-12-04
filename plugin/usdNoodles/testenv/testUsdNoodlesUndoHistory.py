@@ -14,7 +14,8 @@ import unittest
 import weakref
 
 from pxr import Gf, Sdf, Usd
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import EditorSession
+from UsdNoodles.view import GraphCanvas
 from UsdNoodles.graphview.stage_adapter import _makeStageSync
 from UsdNoodles.graphview.editing import _push_undo_command
 from UsdNoodles.model import authoring
@@ -48,9 +49,14 @@ def _restore_positions(positions):
 
 
 class _View:
+    # Stands in for both halves: the canvas reaches the session as .session.
+    @property
+    def session(self):
+        return self
+
     _cachedValueWriteMode = "default"
 
-    _populateStage = GraphView._populateStage
+    _populateStage = EditorSession._populateStage
 
     def __init__(self, stage):
         # This double isolates replay from widget reconciliation. Live notice
@@ -63,7 +69,7 @@ class _View:
         self.bind(stage)
 
     def bind(self, stage):
-        GraphView.loadStage(self, stage)
+        EditorSession.loadStage(self, stage)
 
     nodeGraph = property(lambda self: self._nodeGraph,
                          lambda self, graph: setattr(self, "_nodeGraph", graph))
@@ -81,13 +87,13 @@ class _View:
         self._undoHistory = None
 
     def _seedNodeZOrders(self):
-        GraphView._seedNodeZOrders(self)
+        GraphCanvas._seedNodeZOrders(self)
 
     def _resetRenderCachesAfterBulkMove(self):
         pass
 
     def _initUndoTracking(self, stage):
-        GraphView._initUndoTracking(self, stage)
+        EditorSession._initUndoTracking(self, stage)
 
     def edit(self, value):
         stage = self.nodeGraph.getStage()
@@ -115,12 +121,12 @@ class UndoHistoryTest(unittest.TestCase):
         self.assertTrue(av._undoHistory.canUndo())
         self.assertFalse(bv._undoHistory.canUndo())
         bv.edit(22)
-        GraphView._performUndo(bv)
+        EditorSession._performUndo(bv)
         self.assertEqual((_value(a), _value(b)), (11, 0))
-        GraphView._performUndo(av)
+        EditorSession._performUndo(av)
         self.assertEqual((_value(a), _value(b)), (0, 0))
-        GraphView._performRedo(av)
-        GraphView._performRedo(bv)
+        EditorSession._performRedo(av)
+        EditorSession._performRedo(bv)
         self.assertEqual((_value(a), _value(b)), (11, 22))
 
     def test_same_stage_views_share_order_and_survive_origin_rebind(self):
@@ -132,15 +138,15 @@ class UndoHistoryTest(unittest.TestCase):
         peer.edit(22)
         origin.bind(b)
         origin.edit(33)
-        GraphView._performUndo(peer)
+        EditorSession._performUndo(peer)
         self.assertEqual((_value(a), _value(b)), (11, 33))
-        GraphView._performUndo(peer)
+        EditorSession._performUndo(peer)
         self.assertEqual((_value(a), _value(b)), (0, 33))
         origin_ref = weakref.ref(origin)
         del origin
         gc.collect()
         self.assertIsNone(origin_ref())
-        GraphView._performRedo(peer)
+        EditorSession._performRedo(peer)
         self.assertEqual(_value(a), 11)
 
     def test_stage_identity_includes_distinct_sessions(self):
@@ -168,7 +174,7 @@ class UndoHistoryTest(unittest.TestCase):
         view = _View(stage)
         view.edit(11)
         stage.SetEditTarget(stage.GetSessionLayer())
-        GraphView._performUndo(view)
+        EditorSession._performUndo(view)
         self.assertEqual(_value(stage), 0)
         self.assertEqual(stage.GetEditTarget().GetLayer(), stage.GetSessionLayer())
         self.assertIsNone(stage.GetSessionLayer().GetPropertyAtPath("/Value.amount"))
@@ -205,10 +211,10 @@ class UndoHistoryTest(unittest.TestCase):
             view=origin,
         )
         origin.bind(_stage())
-        GraphView._performUndo(peer)
+        EditorSession._performUndo(peer)
         attr = stage.GetAttributeAtPath("/Value.ui:nodegraph:node:pos")
         self.assertEqual(attr.Get(), Gf.Vec2f(0, 0))
-        GraphView._performRedo(peer)
+        EditorSession._performRedo(peer)
         self.assertEqual(attr.Get(), Gf.Vec2f(2, 3))
 
 
@@ -315,7 +321,7 @@ class HistoryBackendTest(unittest.TestCase):
         self.assertFalse(view._undoHistory.bridged())
         view.edit(3)
         self.assertTrue(view._undoHistory.canUndo())
-        GraphView._performUndo(view)
+        EditorSession._performUndo(view)
         self.assertEqual(_value(stage), 0)
 
 

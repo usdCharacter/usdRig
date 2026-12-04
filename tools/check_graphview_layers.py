@@ -218,20 +218,34 @@ def _forbidden_import(module, names):
     return None
 
 
+def _retired(root, files):
+    """graphView.py and its inventory entry are both gone (plan stage 7).
+
+    The composed classes (GraphWidgetBase) are then checked on their own.
+    """
+    return GRAPHVIEW_FILE not in files and not (root / GRAPHVIEW_FILE).exists()
+
+
 def _check(root, inventory):
     violations = []
     files = inventory.get("files") or {}
 
     entry = files.get(GRAPHVIEW_FILE)
     shim = (entry or {}).get("layer") == "compat"
+    retired = _retired(root, files)
     if entry is not None and not shim and entry.get("class") != CLASS_NAME:
         violations.append(
             f"{GRAPHVIEW_FILE}:0: R1 {INVENTORY} records class "
             f"{entry.get('class')!r} for {GRAPHVIEW_FILE}, expected "
             f"{CLASS_NAME}"
         )
-    definitions = _graphview_definitions(root)
-    if definitions is None:
+    definitions = None if retired else _graphview_definitions(root)
+    if retired:
+        for rel, line, bound in _composed_symbols(root):
+            violations.extend(_check_symbols(
+                rel, line, bound, files.get(rel, {}).get("symbols", {}), composed=True,
+            ))
+    elif definitions is None:
         violations.append(
             f"{GRAPHVIEW_FILE}:0: R1 {GRAPHVIEW_FILE} is missing; the "
             f"inventory cannot be verified"
@@ -390,7 +404,7 @@ def _write_inventory(root, inventory):
         if rel not in files:
             files[rel] = {"layer": "unassigned"}
             added.append(rel)
-    if files.get(GRAPHVIEW_FILE, {}).get("layer") == "compat":
+    if files.get(GRAPHVIEW_FILE, {}).get("layer") == "compat" or _retired(root, files):
         for rel, _, bound in _composed_symbols(root):
             symbols = files[rel].setdefault("symbols", {})
             for name in sorted(bound.keys() - symbols.keys()):
@@ -1641,6 +1655,26 @@ _SELF_CASES += [
 ]
 
 
+# Stage 7 retires graphView.py: the composed widget base is checked on its own.
+_EVENTS_PROBE = f"{PACKAGE_DIR}/interaction_events.py"
+_RETIRED_INVENTORY = {
+    "files": {_EVENTS_PROBE: {"layer": "interaction",
+                              "symbols": {"wheelEvent": "interaction"}}},
+    "line_ceilings": {},
+}
+_SELF_CASES += [
+    ("retired graphView.py with every composed symbol assigned", {
+        _EVENTS_PROBE: "class GraphWidgetBase:\n    def wheelEvent(self, e): pass\n",
+        INVENTORY: json.dumps(_RETIRED_INVENTORY),
+    }, []),
+    ("retired graphView.py still checks composed symbols", {
+        _EVENTS_PROBE: "class GraphWidgetBase:\n    def wheelEvent(self, e): pass\n"
+        "    def newGesture(self): pass\n",
+        INVENTORY: json.dumps(_RETIRED_INVENTORY),
+    }, ["R1 newGesture: no layer assigned"]),
+]
+
+
 # usdNoodles target-layer cases: a five-layer fixture with one old module.
 _N = NOODLES_ROOT
 _REEXPORT = "from .api import *\nfrom .api import __all__\n"
@@ -1972,6 +2006,9 @@ def main(argv=None):
     if (inventory.get("files", {}).get(GRAPHVIEW_FILE) or {}).get("layer") == "compat":
         print(f"ok: {GRAPHVIEW_FILE} re-exports {VIEW_FILE}; "
               f"both have explicit ceilings at or below {VIEW_CEILING} lines")
+    elif _retired(root, inventory.get("files") or {}):
+        print(f"ok: {GRAPHVIEW_FILE} is retired; the composed classes carry "
+              f"their own layer assignments")
     else:
         print(
             f"ok: {len(symbols)} layer assignments cover the {total} direct "

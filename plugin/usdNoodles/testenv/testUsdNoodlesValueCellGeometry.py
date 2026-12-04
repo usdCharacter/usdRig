@@ -30,8 +30,7 @@ exactly the branch under test -- the same trap
 import unittest
 from types import SimpleNamespace
 
-from UsdNoodles.graphview.view import GraphView
-
+from UsdNoodles.api import EditorSession
 try:
     from UsdNoodles.widgets import valueCell as vc
 
@@ -97,13 +96,13 @@ def _rows_for(node):
         _cachedShowAttributeValues=True,
         _currentTimeCode=None,
         defaultRenderer=renderer,
-        _getRowHitMetrics=lambda n, r: GraphView._getRowHitMetrics(None, n, r),
+        _getRowHitMetrics=lambda n, r: EditorSession._getRowHitMetrics(None, n, r),
         _valueTextBand=lambda h: (0.0, h),
-        _valueRowLayout=lambda n: GraphView._valueRowLayout(None, n),
+        _valueRowLayout=lambda n: EditorSession._valueRowLayout(None, n),
     )
     slots = dict(zip(node.inputPins, node.inputRowSlots))
     return [(row.pin_name, slots[row.pin_name], rect)
-            for row, rect, _subs, _height in GraphView._valueRowGeometry(view, node)]
+            for row, rect, _subs, _height in EditorSession._valueRowGeometry(view, node)]
 
 
 @unittest.skipUnless(_HAS_CELL, "UsdNoodles.widgets.valueCell unavailable")

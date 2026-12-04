@@ -15,7 +15,8 @@ from unittest.mock import MagicMock, patch
 
 try:
     from pxr import Gf, Sdf, Usd
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
+    from UsdNoodles.view import GraphCanvas
     from UsdNoodles.nodeGraphStage import (
         _append_collected_links as append_stage_collected_links,
     )
@@ -72,7 +73,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
     def test_populate_node_links_from_prim_copies_metadata(self):
         node = SimpleNamespace(inputLinks=["stale"], outputLinks=["stale"])
         view = SimpleNamespace(
-            _makeLinkFromUsdData=GraphView._makeLinkFromUsdData,
+            _makeLinkFromUsdData=EditorSession._makeLinkFromUsdData,
         )
 
         records = [
@@ -80,7 +81,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             collect_record("/Constraint", "affects", "/Driven", ""),
         ]
         with patched_collect_links(return_value=records):
-            GraphView._populateNodeLinksFromPrim(view, node, MagicMock())
+            EditorSession._populateNodeLinksFromPrim(view, node, MagicMock())
 
         self.assertEqual(len(node.inputLinks), 0)
         self.assertEqual(len(node.outputLinks), 2)
@@ -117,7 +118,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _profiler=MagicMock(),
         )
 
-        GraphView._rebuildLinks(view)
+        EditorSession._rebuildLinks(view)
 
         view._populateNodeLinksFromPrim.assert_called_once_with(node, prim)
         view._surfaceConnectionEndpointPins.assert_called_once()
@@ -134,7 +135,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = make_back_ref_view(stage, nodes={"/Present": SimpleNamespace()})
 
         with patched_collect_links(side_effect=RuntimeError("usd boom")):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(view.links, [])
         # Cache populated to {} so we don't re-traverse on the next call.
@@ -145,7 +146,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = make_back_ref_view(stage, nodes={"/Present": SimpleNamespace()})
 
         with patched_collect_links(side_effect=TypeError("bad type")):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(view.links, [])
 
@@ -154,7 +155,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = make_back_ref_view(stage, nodes={"/Present": SimpleNamespace()})
 
         with patched_collect_links(side_effect=AttributeError("no attr")):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(view.links, [])
 
@@ -173,7 +174,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             target_property="inputs:inp",
         )
         with patched_collect_links(return_value=[link_data]):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(len(view.links), 1)
         added = view.links[0]
@@ -199,7 +200,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             target_property="inputs:inp",
         )
         with patched_collect_links(return_value=[link_data]):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(len(view.links), 1)
         added = view.links[0]
@@ -224,7 +225,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             target_property="inputs:inp",
         )
         with patched_collect_links(return_value=[link_data]):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(view.links, [])
 
@@ -249,7 +250,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             target_property="inputs:inp",
         )
         with patched_collect_links(return_value=[link_data]):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(view.links, [existing])
         view._setupDanglingLinkEndpoint.assert_not_called()
@@ -275,7 +276,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             target_property="inputs:inp",
         )
         with patched_collect_links(return_value=[link_data]):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(view.links, [])
         view._setupDanglingLinkEndpoint.assert_not_called()
@@ -288,7 +289,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             nodeGraph=SimpleNamespace(getStage=MagicMock(return_value=None)),
             _backReferenceLinkDataCache=None,
         )
-        GraphView._addBackReferenceDanglingLinks(view)
+        EditorSession._addBackReferenceDanglingLinks(view)
         self.assertEqual(view.links, [])
         # Cache untouched when there's no stage to scan.
         self.assertIsNone(view._backReferenceLinkDataCache)
@@ -300,10 +301,10 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
 
         collect = MagicMock(return_value=[])
         with patch("UsdNoodles.graphview.model.collect_links_for_prim", collect):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
             first_traverse_count = stage.Traverse.call_count
             first_collect_count = collect.call_count
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(stage.Traverse.call_count, first_traverse_count)
         self.assertEqual(collect.call_count, first_collect_count)
@@ -314,10 +315,10 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = make_back_ref_view(stage, nodes={"/Present": SimpleNamespace()})
 
         with patched_collect_links(return_value=[]):
-            GraphView._addBackReferenceDanglingLinks(view)
-            GraphView._invalidateBackReferenceLinkDataCache(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
+            EditorSession._invalidateBackReferenceLinkDataCache(view)
             self.assertIsNone(view._backReferenceLinkDataCache)
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(stage.Traverse.call_count, 2)
 
@@ -348,7 +349,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             target_property="inputs:inp_b",
         )
         with patched_collect_links(return_value=[link_to_a, link_to_b]):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(len(view.links), 2)
         present_nodes_used = {
@@ -371,7 +372,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             target_property="inputs:inp",
         )
         with patched_collect_links(return_value=[self_link]):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(view.links, [])
         view._setupDanglingLinkEndpoint.assert_not_called()
@@ -395,7 +396,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
 
         # Absent prim has no links of its own; back-ref must add nothing.
         with patched_collect_links(return_value=[]):
-            GraphView._addBackReferenceDanglingLinks(view)
+            EditorSession._addBackReferenceDanglingLinks(view)
 
         self.assertEqual(view.links, [existing_self])
         view._setupDanglingLinkEndpoint.assert_not_called()
@@ -407,7 +408,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = make_connection_view(stage)
 
         with patched_graph_symbol("_push_undo_command") as push:
-            self.assertTrue(GraphView._createConnection(
+            self.assertTrue(EditorSession._createConnection(
                 view,
                 "/ConstraintA",
                 "sources",
@@ -439,7 +440,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view._reconnectingLink = True
 
         with patch('UsdNoodles.graphview.editing._push_undo_command') as push:
-            GraphView._createConnection(
+            EditorSession._createConnection(
                 view, '/C', 'out', '/D', 'inp',
                 reconnect_state=('/A', 'out', '/B', 'inp', 'outputs:out', 'inputs:inp'),
             )
@@ -456,7 +457,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = make_connection_view(stage)
 
         with patched_graph_symbol("_push_undo_command"):
-            GraphView._createConnection(
+            EditorSession._createConnection(
                 view,
                 "/A",
                 "material:binding",
@@ -477,7 +478,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = make_connection_view(stage)
 
         with patched_graph_symbol("_push_undo_command") as push:
-            GraphView._deleteConnection(
+            EditorSession._deleteConnection(
                 view,
                 "/A",
                 "material:binding",
@@ -507,7 +508,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             data_targetNodeId="",
         )
 
-        result = GraphView._addNodeFromDanglingLink(view, link)
+        result = EditorSession._addNodeFromDanglingLink(view, link)
 
         self.assertTrue(result)
         view._populateNodeLinksFromPrim.assert_called_once_with(node, prim)
@@ -566,7 +567,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             data_targetNodeId="/Mat",
         )
 
-        result = GraphView._addNodeFromDanglingLink(view, link)
+        result = EditorSession._addNodeFromDanglingLink(view, link)
 
         self.assertTrue(result)
         self.assertIn("pos", placed)
@@ -627,10 +628,10 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             links=[],
         )
         view._collectSiblingDanglingLinks = lambda seed: (
-            GraphView._collectSiblingDanglingLinks(view, seed)
+            EditorSession._collectSiblingDanglingLinks(view, seed)
         )
         view._addNodeFromDanglingLink = lambda link: (
-            GraphView._addNodeFromDanglingLink(view, link)
+            EditorSession._addNodeFromDanglingLink(view, link)
         )
         view.links = [
             make_dangling_link(
@@ -639,7 +640,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             for i in range(3)
         ]
 
-        result = GraphView._addNodesFromDanglingLink(view, view.links[0])
+        result = EditorSession._addNodesFromDanglingLink(view, view.links[0])
 
         self.assertTrue(result)
         self.assertEqual(len(created), 3)
@@ -682,7 +683,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             nodes={"/Mesh": SimpleNamespace()},
         )
 
-        siblings = GraphView._collectSiblingDanglingLinks(view, seed)
+        siblings = EditorSession._collectSiblingDanglingLinks(view, seed)
 
         self.assertEqual(siblings, [seed, sibling_b, sibling_c])
 
@@ -698,12 +699,12 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             links=[seed, sibling_b, sibling_c],
             nodes={"/Mesh": present_node},
             _addNodeFromDanglingLink=MagicMock(return_value=True),
-            _collectSiblingDanglingLinks=lambda link: GraphView._collectSiblingDanglingLinks(
+            _collectSiblingDanglingLinks=lambda link: EditorSession._collectSiblingDanglingLinks(
                 view, link
             ),
         )
 
-        result = GraphView._addNodesFromDanglingLink(view, seed)
+        result = EditorSession._addNodesFromDanglingLink(view, seed)
 
         self.assertTrue(result)
         self.assertEqual(view._addNodeFromDanglingLink.call_count, 3)
@@ -734,11 +735,11 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _getPortPosition=MagicMock(return_value=Gf.Vec2d(100.0, 50.0)),
         )
 
-        idx = GraphView._findDanglingLinkAtPort(view, Gf.Vec2d(101.0, 51.0))
+        idx = EditorSession._findDanglingLinkAtPort(view, Gf.Vec2d(101.0, 51.0))
         self.assertEqual(idx, 1)
         view._getPortPosition.assert_called_with(node, "inp", False)
 
-        miss_idx = GraphView._findDanglingLinkAtPort(view, Gf.Vec2d(200.0, 200.0))
+        miss_idx = EditorSession._findDanglingLinkAtPort(view, Gf.Vec2d(200.0, 200.0))
         self.assertEqual(miss_idx, -1)
 
     def test_find_dangling_link_at_port_skips_when_both_endpoints_missing(self):
@@ -759,7 +760,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            GraphView._findDanglingLinkAtPort(view, Gf.Vec2d(0.0, 0.0)),
+            EditorSession._findDanglingLinkAtPort(view, Gf.Vec2d(0.0, 0.0)),
             -1,
         )
 
@@ -788,7 +789,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         )
         added_node_ids = []
 
-        result = GraphView._addPrimAsNode(view, prim, MagicMock(), added_node_ids)
+        result = EditorSession._addPrimAsNode(view, prim, MagicMock(), added_node_ids)
 
         self.assertTrue(result)
         view._populateNodeLinksFromPrim.assert_called_once_with(node, prim)
@@ -799,7 +800,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         driven_prim = make_sdf_prim("/Scope/DrivenNode")
         view, added_paths = make_prim_tree_view([driver_prim, driven_prim])
 
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
 
         self.assertEqual(added_paths, ["/Scope/DriverNode", "/Scope/DrivenNode"])
         view._showPopupMessage.assert_called_with("Added 2 node(s)")
@@ -809,7 +810,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         prim = make_sdf_prim("/Scope/Node")
         view, added_paths = make_prim_tree_view([prim, prim])
 
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
 
         self.assertEqual(added_paths, ["/Scope/Node"])
 
@@ -822,7 +823,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             [driver_prim], last_selection=[driver_prim, driven_prim]
         )
 
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
 
         self.assertEqual(
             sorted(added_paths),
@@ -845,7 +846,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             viewport_anchor=(120.0, 240.0),
         )
 
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
 
         self.assertIn("/Scope/NewNode", view.nodes)
         # Liveness first: the method wraps its whole body in a broad
@@ -879,7 +880,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             is_visible=False,
         )
 
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
 
         view._showPopupMessage.assert_called_with("Added 1 node(s)")
         view._frameNodeBounds.assert_called_once()
@@ -901,7 +902,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _getPortPosition=MagicMock(return_value=Gf.Vec2d(5.0, 6.0)),
         )
 
-        GraphView._updateLinkDrag(view, QtCore.QPoint(0, 0))
+        EditorSession._updateLinkDrag(view, QtCore.QPoint(0, 0))
 
         self.assertFalse(view._dragLinkValidTarget)
         self.assertIsNone(view._dragLinkSyntheticTarget)
@@ -914,11 +915,11 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             source_port="sources",
             source_node="/Constraint",
             nodes={"driver": make_box_node()},
-            _getNodeTopCenterPosition=GraphView._getNodeTopCenterPosition,
+            _getNodeTopCenterPosition=EditorSession._getNodeTopCenterPosition,
             node_id_under_cursor="driver",
         )
 
-        GraphView._updateLinkDrag(view, QtCore.QPoint(1, 2))
+        EditorSession._updateLinkDrag(view, QtCore.QPoint(1, 2))
 
         self.assertTrue(view._dragLinkValidTarget)
         self.assertEqual(view._dragLinkSyntheticTarget, ("driver", "", False, ""))
@@ -931,11 +932,11 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             source_port="sources",
             source_node="/Constraint",
             nodes={"/Constraint": make_box_node()},
-            _getNodeTopCenterPosition=GraphView._getNodeTopCenterPosition,
+            _getNodeTopCenterPosition=EditorSession._getNodeTopCenterPosition,
             node_id_under_cursor="/Constraint",
         )
 
-        GraphView._updateLinkDrag(view, QtCore.QPoint(1, 2))
+        EditorSession._updateLinkDrag(view, QtCore.QPoint(1, 2))
 
         self.assertTrue(view._dragLinkValidTarget)
         self.assertEqual(view._dragLinkSyntheticTarget, ("/Constraint", "", False, ""))
@@ -970,7 +971,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             node_id_under_cursor="/Constraint",
         )
 
-        GraphView._updateLinkDrag(view, QtCore.QPoint(10, 72))
+        EditorSession._updateLinkDrag(view, QtCore.QPoint(10, 72))
 
         self.assertTrue(view._dragLinkValidTarget)
         self.assertIsNone(view._dragLinkSyntheticTarget)
@@ -990,11 +991,11 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             source_port="affects",
             source_node="/Constraint",
             nodes={"driver": make_box_node()},
-            _getNodeTopCenterPosition=GraphView._getNodeTopCenterPosition,
+            _getNodeTopCenterPosition=EditorSession._getNodeTopCenterPosition,
             _getNodeIdAtWorldPos=MagicMock(return_value="driver"),
         )
 
-        GraphView._updateLinkDrag(view, QtCore.QPoint(25, 12))
+        EditorSession._updateLinkDrag(view, QtCore.QPoint(25, 12))
 
         self.assertTrue(view._dragLinkValidTarget)
         self.assertEqual(view._dragLinkSyntheticTarget, ("driver", "", False, ""))
@@ -1014,7 +1015,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             node_id_under_cursor="driver",
         )
 
-        GraphView._updateLinkDrag(view, QtCore.QPoint(1, 2))
+        EditorSession._updateLinkDrag(view, QtCore.QPoint(1, 2))
 
         self.assertTrue(view._dragLinkValidTarget)
         self.assertEqual(
@@ -1036,7 +1037,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             node_id_under_cursor="constraintB",
         )
 
-        GraphView._updateLinkDrag(view, QtCore.QPoint(1, 2))
+        EditorSession._updateLinkDrag(view, QtCore.QPoint(1, 2))
 
         self.assertTrue(view._dragLinkValidTarget)
         self.assertEqual(
@@ -1072,7 +1073,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _getPortPosition=MagicMock(return_value=Gf.Vec2d(7.0, 9.0)),
         )
 
-        GraphView._startLinkDrag(view, "/Constraint", "sources", True)
+        EditorSession._startLinkDrag(view, "/Constraint", "sources", True)
 
         self.assertTrue(view._draggingLink)
         self.assertTrue(temp_link.is_relationship_link)
@@ -1098,11 +1099,11 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _spatialIndex=SimpleNamespace(insertLink=MagicMock()),
             _computeLinkBounds=MagicMock(return_value=MagicMock()),
             _classifyRelationshipLinkFromUsd=staticmethod(
-                GraphView._classifyRelationshipLinkFromUsd
+                EditorSession._classifyRelationshipLinkFromUsd
             ),
         )
 
-        GraphView._addLinkToGraph(
+        EditorSession._addLinkToGraph(
             view,
             "/ConstraintA",
             "sources",
@@ -1155,11 +1156,11 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _spatialIndex=SimpleNamespace(insertLink=MagicMock()),
             _computeLinkBounds=MagicMock(return_value=MagicMock()),
             _classifyRelationshipLinkFromUsd=staticmethod(
-                GraphView._classifyRelationshipLinkFromUsd
+                EditorSession._classifyRelationshipLinkFromUsd
             ),
         )
 
-        GraphView._addLinkToGraph(
+        EditorSession._addLinkToGraph(
             view,
             "/MeshBody",
             "material:binding",
@@ -1185,7 +1186,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             node, port_position=MagicMock(return_value=Gf.Vec2d(130.0, 56.0))
         )
 
-        changed = GraphView._updateHoveredPort(view, QtCore.QPoint(60, 50))
+        changed = EditorSession._updateHoveredPort(view, QtCore.QPoint(60, 50))
 
         self.assertTrue(changed)
         self.assertEqual(view._hoveredPort, ("constraintB", "affects", True))
@@ -1218,7 +1219,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             ),
         )
 
-        changed = GraphView._updateHoveredPort(view, QtCore.QPoint(40, 75))
+        changed = EditorSession._updateHoveredPort(view, QtCore.QPoint(40, 75))
 
         self.assertTrue(changed)
         self.assertEqual(
@@ -1232,13 +1233,13 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             size=Gf.Vec2d(30.0, 40.0),
         )
         view = SimpleNamespace(
-            _getNodeTopCenterPosition=GraphView._getNodeTopCenterPosition,
+            _getNodeTopCenterPosition=EditorSession._getNodeTopCenterPosition,
             _resolveLinkDisplayPinName=MagicMock(return_value=""),
-            _getPropertyOutputSide=GraphView._getPropertyOutputSide,
+            _getPropertyOutputSide=EditorSession._getPropertyOutputSide,
             _getPortPosition=MagicMock(),
         )
 
-        position = GraphView._getLinkEndpointPosition(view, node, "", False, "")
+        position = EditorSession._getLinkEndpointPosition(view, node, "", False, "")
 
         self.assertEqual(position, Gf.Vec2d(25.0, 20.0))
 
@@ -1248,14 +1249,14 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             size=Gf.Vec2d(40.0, 30.0),
         )
         view = SimpleNamespace(
-            _getNodeTopCenterPosition=GraphView._getNodeTopCenterPosition,
+            _getNodeTopCenterPosition=EditorSession._getNodeTopCenterPosition,
             _resolveLinkDisplayPinName=MagicMock(return_value="translate"),
-            _getPropertyOutputSide=GraphView._getPropertyOutputSide,
-            _mirrorPortPosition=GraphView._mirrorPortPosition,
+            _getPropertyOutputSide=EditorSession._getPropertyOutputSide,
+            _mirrorPortPosition=EditorSession._mirrorPortPosition,
             _getPortPosition=MagicMock(return_value=Gf.Vec2d(10.0, 35.0)),
         )
 
-        position = GraphView._getLinkEndpointPosition(
+        position = EditorSession._getLinkEndpointPosition(
             view,
             node,
             "translate",
@@ -1279,11 +1280,11 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             )
         )
         view = SimpleNamespace(
-            _getNodeTopCenterPosition=GraphView._getNodeTopCenterPosition,
-            _getPropertyOutputSide=GraphView._getPropertyOutputSide,
-            _mirrorPortPosition=GraphView._mirrorPortPosition,
+            _getNodeTopCenterPosition=EditorSession._getNodeTopCenterPosition,
+            _getPropertyOutputSide=EditorSession._getPropertyOutputSide,
+            _mirrorPortPosition=EditorSession._mirrorPortPosition,
             _resolveLinkDisplayPinName=lambda n, p, prop, o: (
-                GraphView._resolveLinkDisplayPinName(view, n, p, prop, o)
+                EditorSession._resolveLinkDisplayPinName(view, n, p, prop, o)
             ),
             _getPortPosition=MagicMock(
                 side_effect=lambda _node_arg, pin_name, is_output: (
@@ -1294,7 +1295,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             ),
         )
 
-        position = GraphView._getLinkEndpointPosition(
+        position = EditorSession._getLinkEndpointPosition(
             view,
             node,
             "translation",
@@ -1315,7 +1316,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         node = SimpleNamespace(renderer=renderer)
         view = SimpleNamespace(defaultRenderer=None)
 
-        position = GraphView._getPortPosition(view, node, "translation", True)
+        position = EditorSession._getPortPosition(view, node, "translation", True)
 
         self.assertEqual(position, Gf.Vec2d(50.0, 35.0))
         renderer.resolvePortPosition.assert_called_once_with(node, "translation", True)
@@ -1327,7 +1328,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         node = SimpleNamespace(renderer=None)
         view = SimpleNamespace(defaultRenderer=default_renderer)
 
-        position = GraphView._getPortPosition(view, node, "p", False)
+        position = EditorSession._getPortPosition(view, node, "p", False)
 
         self.assertEqual(position, Gf.Vec2d(1.0, 2.0))
         default_renderer.resolvePortPosition.assert_called_once_with(node, "p", False)
@@ -1336,7 +1337,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         node = SimpleNamespace(renderer=None)
         view = SimpleNamespace(defaultRenderer=None)
 
-        self.assertIsNone(GraphView._getPortPosition(view, node, "x", True))
+        self.assertIsNone(EditorSession._getPortPosition(view, node, "x", True))
 
     def test_get_link_endpoint_position_uses_visible_output_side_for_relationship_source(
         self,
@@ -1344,7 +1345,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         node = make_endpoint_node("affects")
         view = make_endpoint_view(node, display_pin="affects")
 
-        position = GraphView._getLinkEndpointPosition(
+        position = EditorSession._getLinkEndpointPosition(
             view,
             node,
             "affects",
@@ -1362,7 +1363,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         node = make_endpoint_node("sources")
         view = make_endpoint_view(node, display_pin="sources")
 
-        position = GraphView._getLinkEndpointPosition(
+        position = EditorSession._getLinkEndpointPosition(
             view,
             node,
             "sources",
@@ -1380,7 +1381,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         node = make_endpoint_node("Group")
         view = make_endpoint_view(node, display_pin="Group")
 
-        position = GraphView._getLinkEndpointPosition(
+        position = EditorSession._getLinkEndpointPosition(
             view,
             node,
             "sources",
@@ -1408,7 +1409,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _hoveredPort=("ignored", "ignored", False),
         )
 
-        GraphView._completeLinkDrag(view)
+        EditorSession._completeLinkDrag(view)
 
         view._findLinkToInput.assert_not_called()
         view._createConnection.assert_called_once_with(
@@ -1429,7 +1430,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _dragLinkSyntheticTarget=("/Constraint", "", False, ""),
         )
 
-        GraphView._completeLinkDrag(view)
+        EditorSession._completeLinkDrag(view)
 
         view._findLinkToInput.assert_not_called()
         view._createConnection.assert_called_once_with(
@@ -1447,8 +1448,8 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         sources_link = SimpleNamespace(targetNodeId="/Node", targetPort="sources")
         view = SimpleNamespace(links=[sources_link, regular_link])
 
-        self.assertIsNone(GraphView._findLinkToInput(view, "/Node", "sources"))
-        self.assertIs(GraphView._findLinkToInput(view, "/Node", "weight"), regular_link)
+        self.assertIsNone(EditorSession._findLinkToInput(view, "/Node", "sources"))
+        self.assertIs(EditorSession._findLinkToInput(view, "/Node", "weight"), regular_link)
 
     def test_navigate_along_relationship_link_jumps_to_target_when_near_source(self):
         link = make_relationship_link()
@@ -1460,7 +1461,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _jumpToSourceNodeInternal=MagicMock(),
         )
 
-        result = GraphView._navigateAlongRelationshipLink(view, link, worldPos)
+        result = EditorSession._navigateAlongRelationshipLink(view, link, worldPos)
 
         self.assertTrue(result)
         view._jumpToTargetNodeInternal.assert_called_once_with(link, "/Driven")
@@ -1476,7 +1477,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _jumpToSourceNodeInternal=MagicMock(),
         )
 
-        result = GraphView._navigateAlongRelationshipLink(view, link, worldPos)
+        result = EditorSession._navigateAlongRelationshipLink(view, link, worldPos)
 
         self.assertTrue(result)
         view._jumpToSourceNodeInternal.assert_called_once_with(link, "/Constraint")
@@ -1493,7 +1494,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _jumpToSourceNodeInternal=MagicMock(),
         )
 
-        result = GraphView._navigateAlongRelationshipLink(view, link, worldPos)
+        result = EditorSession._navigateAlongRelationshipLink(view, link, worldPos)
 
         self.assertTrue(result)
         view._jumpToSourceNodeInternal.assert_called_once_with(link, "/Constraint")
@@ -1507,7 +1508,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _jumpToSourceNodeInternal=MagicMock(),
         )
 
-        result = GraphView._navigateAlongRelationshipLink(
+        result = EditorSession._navigateAlongRelationshipLink(
             view, link, Gf.Vec2d(10.0, 0.0)
         )
 
@@ -1523,10 +1524,10 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         link = make_relationship_link()
         link.targetPort = ""
         link.targetPropertyName = ""
-        self.assertTrue(GraphView._isPrimTargetRelationshipLink(link))
+        self.assertTrue(GraphCanvas._isPrimTargetRelationshipLink(link))
 
         link.targetPort = "in"
-        self.assertFalse(GraphView._isPrimTargetRelationshipLink(link))
+        self.assertFalse(GraphCanvas._isPrimTargetRelationshipLink(link))
 
     def test_has_exact_link_returns_true_for_duplicate(self):
         existing = SimpleNamespace(
@@ -1540,7 +1541,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = SimpleNamespace(links=[existing])
 
         self.assertTrue(
-            GraphView._hasExactLink(
+            EditorSession._hasExactLink(
                 view, "/Constraint", "sources", "/Driven", "", "sources", ""
             )
         )
@@ -1557,7 +1558,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view = SimpleNamespace(links=[existing])
 
         self.assertFalse(
-            GraphView._hasExactLink(
+            EditorSession._hasExactLink(
                 view, "/Constraint", "sources", "/Driven", "", "OTHER_PROP", ""
             )
         )
@@ -1565,7 +1566,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
     def test_has_exact_link_returns_false_for_empty_links(self):
         view = SimpleNamespace(links=[])
 
-        self.assertFalse(GraphView._hasExactLink(view, "/A", "out", "/B", "in"))
+        self.assertFalse(EditorSession._hasExactLink(view, "/A", "out", "/B", "in"))
 
     def test_complete_link_drag_rejects_duplicate_relationship_link(self):
         view = make_complete_drag_view(
@@ -1581,7 +1582,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _hoveredPort=("ignored", "ignored", False),
         )
 
-        GraphView._completeLinkDrag(view)
+        EditorSession._completeLinkDrag(view)
 
         view._createConnection.assert_not_called()
 
@@ -1605,7 +1606,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _reconnectOldTargetPort="old_target",
         )
 
-        GraphView._completeLinkDrag(view)
+        EditorSession._completeLinkDrag(view)
 
         view._createConnection.assert_not_called()
         view._cancelLinkReconnect.assert_called_once()
@@ -1626,7 +1627,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _addLinkToGraph=MagicMock(),
         )
 
-        GraphView._cancelLinkReconnect(view)
+        EditorSession._cancelLinkReconnect(view)
 
         view._addLinkToGraph.assert_called_once_with(
             "/Constraint",
@@ -1657,7 +1658,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _dragLinkTempLink=SimpleNamespace(start=None, end=None),
         )
 
-        GraphView._startLinkReconnect(view, 0, (10.0, 5.0))
+        EditorSession._startLinkReconnect(view, 0, (10.0, 5.0))
 
         self.assertEqual(view._reconnectOldSourcePropertyName, "affects")
         self.assertEqual(view._reconnectOldTargetPropertyName, "")
@@ -1684,7 +1685,7 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
             _layerAuthorsRelTarget=MagicMock(return_value=False),
         )
 
-        result = GraphView._findConnectionAuthoringLayer(
+        result = EditorSession._findConnectionAuthoringLayer(
             view, input_prim, "x", output_prim, "result"
         )
 
@@ -1719,7 +1720,7 @@ class LinkClickDispatchTest(unittest.TestCase):
     def test_click_dangling_link_selects(self):
         link = make_link_click_link(isDangling=True)
         view = make_link_click_view(link)
-        GraphView.mousePressEvent(view, make_mouse_press_event())
+        GraphCanvas.mousePressEvent(view, make_mouse_press_event())
 
         view._selectLink.assert_called_once_with(0, addToSelection=False)
         view._startLinkReconnect.assert_not_called()
@@ -1727,7 +1728,7 @@ class LinkClickDispatchTest(unittest.TestCase):
     def test_click_regular_link_starts_reconnect(self):
         link = make_link_click_link(isDangling=False)
         view = make_link_click_view(link)
-        GraphView.mousePressEvent(view, make_mouse_press_event())
+        GraphCanvas.mousePressEvent(view, make_mouse_press_event())
 
         view._startLinkReconnect.assert_called_once()
         view._selectLink.assert_not_called()
@@ -1750,10 +1751,10 @@ class RowHitMetricsSchemaTypeTest(unittest.TestCase):
     def test_schema_type_shifts_first_row_band_down(self):
         view = make_row_metrics_view()
         renderer = make_row_metrics_renderer()
-        typed_start, typed_h = GraphView._getRowHitMetrics(
+        typed_start, typed_h = EditorSession._getRowHitMetrics(
             view, make_typed_row_node("IrFkController"), renderer
         )
-        bare_start, bare_h = GraphView._getRowHitMetrics(
+        bare_start, bare_h = EditorSession._getRowHitMetrics(
             view, make_typed_row_node(""), renderer
         )
         # Bare baseline: pos.y + (titleFont*(asc-desc) + marginV*2) + marginV
@@ -1834,7 +1835,7 @@ class SurfaceConnectionEndpointPinsTest(unittest.TestCase):
         switch1 = make_pinnable_node("/Switch1", input_links=[link])
         view = make_surface_view([fk1, switch1])
 
-        GraphView._surfaceConnectionEndpointPins(view)
+        EditorSession._surfaceConnectionEndpointPins(view)
 
         # Producer FK1 gains the output endpoint "space".
         self.assertEqual(fk1.added_calls, [([], ["space"])])
@@ -1847,7 +1848,7 @@ class SurfaceConnectionEndpointPinsTest(unittest.TestCase):
         node_b = make_pinnable_node("/B")
         view = make_surface_view([node_a, node_b])
 
-        GraphView._surfaceConnectionEndpointPins(view)
+        EditorSession._surfaceConnectionEndpointPins(view)
 
         self.assertEqual(node_a.added_calls, [])
         self.assertEqual(node_b.added_calls, [])
@@ -1858,7 +1859,7 @@ class SurfaceConnectionEndpointPinsTest(unittest.TestCase):
         node_b = make_pinnable_node("/B", input_links=[link])
         view = make_surface_view([node_b])
 
-        GraphView._surfaceConnectionEndpointPins(view)
+        EditorSession._surfaceConnectionEndpointPins(view)
 
         self.assertEqual(node_b.added_calls, [(["in"], [])])
 
@@ -1868,7 +1869,7 @@ class SurfaceConnectionEndpointPinsTest(unittest.TestCase):
         switch1 = make_pinnable_node("/Switch1", input_links=[link])
         view = make_surface_view([fk1, switch1])
 
-        GraphView._surfaceConnectionEndpointPins(view)
+        EditorSession._surfaceConnectionEndpointPins(view)
 
         self.assertEqual(view.nodeGraph._calculateNodeSize.call_count, 2)
 
@@ -1878,7 +1879,7 @@ class SurfaceConnectionEndpointPinsTest(unittest.TestCase):
         switch1 = make_pinnable_node("/Switch1", input_links=[link], add_returns=False)
         view = make_surface_view([fk1, switch1])
 
-        GraphView._surfaceConnectionEndpointPins(view)
+        EditorSession._surfaceConnectionEndpointPins(view)
 
         view.nodeGraph._calculateNodeSize.assert_not_called()
 
@@ -1888,7 +1889,7 @@ class SurfaceConnectionEndpointPinsTest(unittest.TestCase):
         switch1 = make_pinnable_node("/Switch1", input_links=[link])
         view = make_surface_view([fk1, switch1], font_atlas=False)
 
-        GraphView._surfaceConnectionEndpointPins(view)
+        EditorSession._surfaceConnectionEndpointPins(view)
 
         view.nodeGraph._calculateNodeSize.assert_not_called()
         self.assertEqual(fk1.added_calls, [([], ["space"])])

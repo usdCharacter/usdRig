@@ -21,8 +21,7 @@ from unittest.mock import MagicMock
 
 from pxr.Usdviewq.qt import QtCore
 from _fakePorts import injected_settings
-from UsdNoodles.graphview.view import GraphView
-
+from UsdNoodles.view import GraphCanvas
 _KEY_TAB = QtCore.Qt.Key_Tab
 _KEY_A = QtCore.Qt.Key_A
 _KEY_J = QtCore.Qt.Key_J
@@ -39,7 +38,7 @@ _CTRL_MODIFIER = QtCore.Qt.ControlModifier
 _ALT_MODIFIER = QtCore.Qt.AltModifier
 _KEYPAD_MODIFIER = QtCore.Qt.KeypadModifier
 
-_should_intercept_shortcut = GraphView._shouldInterceptShortcut
+_should_intercept_shortcut = GraphCanvas._shouldInterceptShortcut
 
 
 def _make_event(key, modifiers=_NO_MODIFIER, text=""):
@@ -54,6 +53,7 @@ def _make_event(key, modifiers=_NO_MODIFIER, text=""):
 def _make_view(hotbox_showing=False):
     """Create a minimal mock standing in for GraphView."""
     view = MagicMock(spec=[])
+    view.session = view
     view.nodeCreationHotbox = MagicMock()
     view.nodeCreationHotbox.is_showing = hotbox_showing
     view._renamingNodeId = ""
@@ -160,7 +160,7 @@ class TestShouldInterceptShortcut(unittest.TestCase):
 def _resolve_shortcut_conflicts(shortcuts, settings):
     entries = [(name, key, False, None, None) for name, key in shortcuts]
     with injected_settings(settings):
-        GraphView._resolveShortcutConflicts(_make_view(), entries)
+        GraphCanvas._resolveShortcutConflicts(_make_view(), entries)
 
 
 class _FakeSettings:

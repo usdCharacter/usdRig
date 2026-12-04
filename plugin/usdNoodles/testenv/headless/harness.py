@@ -95,10 +95,9 @@ class NoodlesTestHarness:
             self._owns_app = True
 
         # Import GraphView after QApplication exists
-        from UsdNoodles.graphview.view import GraphView
-
+        from UsdNoodles.api import open_editor
         try:
-            self.graph_view = GraphView(parent=None)
+            self.graph_view = open_editor(parent=None)
         except Exception as e:
             raise GLNotAvailableError(
                 f"Failed to create GraphView — GL may not be available "
@@ -154,7 +153,7 @@ class NoodlesTestHarness:
 
     def load_stage(self, stage):
         """Open an empty stage graph on *stage* in the GraphView."""
-        self.graph_view.loadStage(stage)
+        self.graph_view.session.loadStage(stage)
 
     def load_stage_with_nodes(self, stage, parent_path="/"):
         """Load *stage* and graph every child of *parent_path* as a node.
@@ -167,15 +166,15 @@ class NoodlesTestHarness:
             list[str]: the node ids added.
         """
         gv = self.graph_view
-        gv.loadStage(stage)
+        gv.session.loadStage(stage)
         parent = stage.GetPrimAtPath(parent_path)
         added = []
         if parent and parent.IsValid():
             for child in parent.GetChildren():
-                gv._addPrimAsNode(child, stage, added)
-        gv._rebuildLinks()
-        if gv.nodes:
-            gv.frameScene()
+                gv.session._addPrimAsNode(child, stage, added)
+        gv.session._rebuildLinks()
+        if gv.session.nodes:
+            gv.session.frameScene()
         return added
 
     def render_frame(self):

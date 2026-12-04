@@ -104,15 +104,15 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
         gv = self.harness.graph_view
 
         node_b_id = self._node_id("NodeB")
-        self.assertIn(node_b_id, gv.nodes, "NodeB should be loaded")
+        self.assertIn(node_b_id, gv.session.nodes, "NodeB should be loaded")
 
         self.helper.clear_selection()
         self.helper.select_node(node_b_id)
 
-        gv.deleteSelectedNodes()
+        gv.session.deleteSelectedNodes()
 
-        self.assertNotIn(node_b_id, gv.nodes)
-        for link in gv.links:
+        self.assertNotIn(node_b_id, gv.session.nodes)
+        for link in gv.session.links:
             self.assertNotEqual(link.sourceNodeId, node_b_id)
             self.assertNotEqual(link.targetNodeId, node_b_id)
             self.assertFalse(
@@ -145,9 +145,9 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
         self.helper.clear_selection()
         self.helper.select_node(node_b_id)
 
-        gv.deleteSelectedNodes()
+        gv.session.deleteSelectedNodes()
 
-        for link in gv.links:
+        for link in gv.session.links:
             self.assertNotEqual(link.sourceNodeId, node_b_id)
             self.assertNotEqual(link.targetNodeId, node_b_id)
             self.assertFalse(getattr(link, "isDangling", False))
@@ -158,18 +158,18 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
         gv = self.harness.graph_view
 
         node_b_id = self._node_id("NodeB")
-        link_count_before = len(gv.links)
+        link_count_before = len(gv.session.links)
 
         self.helper.clear_selection()
         self.helper.select_node(node_b_id)
-        gv.deleteSelectedNodes()
+        gv.session.deleteSelectedNodes()
 
-        self.assertNotIn(node_b_id, gv.nodes)
+        self.assertNotIn(node_b_id, gv.session.nodes)
 
         self.helper.undo()
 
-        self.assertIn(node_b_id, gv.nodes)
-        self.assertEqual(len(gv.links), link_count_before)
+        self.assertIn(node_b_id, gv.session.nodes)
+        self.assertEqual(len(gv.session.links), link_count_before)
 
     def test_authoring_layer_is_sublayer_and_delete_undo_redo_target_it(self):
         """Multi-sublayer scenario: connection authored on an overlay sublayer.
@@ -186,8 +186,8 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
         self.harness.load_stage_with_nodes(stage, "/TestGraph")
         gv = self.harness.graph_view
 
-        node_a = gv.nodes["/TestGraph/NodeA"]
-        node_b = gv.nodes["/TestGraph/NodeB"]
+        node_a = gv.session.nodes["/TestGraph/NodeA"]
+        node_b = gv.session.nodes["/TestGraph/NodeB"]
         a_prim = node_a.getUsdPrim()
         b_prim = node_b.getUsdPrim()
 
@@ -204,7 +204,7 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
             "fixture invariant: overlay must prepend NodeA->NodeB connection",
         )
 
-        layer_id = gv._findConnectionAuthoringLayer(b_prim, "x", a_prim, "result")
+        layer_id = gv.session._findConnectionAuthoringLayer(b_prim, "x", a_prim, "result")
         self.assertIsNotNone(
             layer_id,
             "_findConnectionAuthoringLayer must locate the overlay layer",
@@ -222,9 +222,9 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
 
         self.helper.clear_selection()
         self.helper.select_node("/TestGraph/NodeB")
-        gv.deleteSelectedNodes()
+        gv.session.deleteSelectedNodes()
 
-        self.assertNotIn("/TestGraph/NodeB", gv.nodes)
+        self.assertNotIn("/TestGraph/NodeB", gv.session.nodes)
 
         def _overlay_authors_connection():
             spec = overlay.GetAttributeAtPath("/TestGraph/NodeB.inputs:x")
@@ -257,14 +257,14 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
             )
 
         self.helper.undo()
-        self.assertIn("/TestGraph/NodeB", gv.nodes)
+        self.assertIn("/TestGraph/NodeB", gv.session.nodes)
         self.assertTrue(
             _overlay_authors_connection(),
             "Undo must restore the connection on the overlay layer",
         )
 
         self.helper.redo()
-        self.assertNotIn("/TestGraph/NodeB", gv.nodes)
+        self.assertNotIn("/TestGraph/NodeB", gv.session.nodes)
         self.assertFalse(
             _overlay_authors_connection(),
             "Redo must again remove the connection from the overlay layer",
@@ -281,24 +281,24 @@ class TestDeleteRemovesIncidentLinks(NoodlesHeadlessTestCase):
         gv = self.harness.graph_view
 
         node_b_id = self._node_id("NodeB")
-        link_count_before = len(gv.links)
+        link_count_before = len(gv.session.links)
 
         self.helper.clear_selection()
         self.helper.select_node(node_b_id)
-        gv.deleteSelectedNodes()
-        link_count_after_delete = len(gv.links)
-        self.assertNotIn(node_b_id, gv.nodes)
+        gv.session.deleteSelectedNodes()
+        link_count_after_delete = len(gv.session.links)
+        self.assertNotIn(node_b_id, gv.session.nodes)
         self.assertLess(link_count_after_delete, link_count_before)
 
         self.helper.undo()
-        self.assertIn(node_b_id, gv.nodes)
-        self.assertEqual(len(gv.links), link_count_before)
+        self.assertIn(node_b_id, gv.session.nodes)
+        self.assertEqual(len(gv.session.links), link_count_before)
 
         self.helper.redo()
 
-        self.assertNotIn(node_b_id, gv.nodes)
-        self.assertEqual(len(gv.links), link_count_after_delete)
-        for link in gv.links:
+        self.assertNotIn(node_b_id, gv.session.nodes)
+        self.assertEqual(len(gv.session.links), link_count_after_delete)
+        for link in gv.session.links:
             self.assertNotEqual(link.sourceNodeId, node_b_id)
             self.assertNotEqual(link.targetNodeId, node_b_id)
 

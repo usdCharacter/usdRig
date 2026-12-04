@@ -49,8 +49,7 @@ try:
         Renderer,
         transforms_for_viewport,
     )
-    from UsdNoodles.graphview.view import GraphView
-
+    from UsdNoodles.view import GraphCanvas
     _has_native = True
 except ImportError as error:  # pragma: no cover - needs staged natives
     print("render-nodes imports failed: %s" % error)
@@ -210,7 +209,7 @@ class NodeSelectionColorTest(unittest.TestCase):
             "_relationshipLinkColor",
             "_isPrimTargetRelationshipLink",
         ):
-            bound = getattr(GraphView, name)
+            bound = getattr(GraphCanvas, name)
             self.assertIs(bound, getattr(module, name))
             self.assertEqual(bound.__module__, module.__name__)
 
@@ -220,7 +219,7 @@ class NodeSelectionColorTest(unittest.TestCase):
         )
         link = SimpleNamespace(hovered=False, selected=True)
         self.assertEqual(
-            GraphView._relationshipLinkColor(
+            GraphCanvas._relationshipLinkColor(
                 view, link, (0.0, 0.0, 1.0, 1.0), (1.0, 1.0, 0.0, 1.0)
             ),
             (1.0, 1.0, 0.0, 1.0),
@@ -232,7 +231,7 @@ class NodeSelectionColorTest(unittest.TestCase):
         )
         link = SimpleNamespace(hovered=True, selected=True)
         self.assertEqual(
-            GraphView._relationshipLinkColor(
+            GraphCanvas._relationshipLinkColor(
                 view, link, (0.0, 0.0, 1.0, 1.0), (1.0, 1.0, 0.0, 1.0)
             ),
             (0.0, 0.0, 1.0, 1.0),
@@ -242,9 +241,10 @@ class NodeSelectionColorTest(unittest.TestCase):
         view = SimpleNamespace(
             _cachedLinkRelationshipBaseColor=[0.78, 0.24, 0.24, 1.0]
         )
+        view.session = view
         link = SimpleNamespace(hovered=False, selected=False)
         self.assertEqual(
-            GraphView._relationshipLinkColor(
+            GraphCanvas._relationshipLinkColor(
                 view, link, (0.0, 0.0, 1.0, 1.0), (1.0, 1.0, 0.0, 1.0)
             ),
             (0.78, 0.24, 0.24, 1.0),
@@ -255,18 +255,18 @@ class NodeSelectionColorTest(unittest.TestCase):
             is_relationship_link=True, targetPort="", targetPropertyName=""
         )
         self.assertTrue(
-            GraphView._isPrimTargetRelationshipLink(prim_target)
+            GraphCanvas._isPrimTargetRelationshipLink(prim_target)
         )
         pin_target = SimpleNamespace(
             is_relationship_link=True,
             targetPort="in",
             targetPropertyName="",
         )
-        self.assertFalse(GraphView._isPrimTargetRelationshipLink(pin_target))
+        self.assertFalse(GraphCanvas._isPrimTargetRelationshipLink(pin_target))
         attribute = SimpleNamespace(
             is_relationship_link=False, targetPort="", targetPropertyName=""
         )
-        self.assertFalse(GraphView._isPrimTargetRelationshipLink(attribute))
+        self.assertFalse(GraphCanvas._isPrimTargetRelationshipLink(attribute))
 
     def test_selected_stroke_honors_patched_config(self):
         with injected_settings(FakeSettings()):

@@ -28,7 +28,8 @@ from headless.base import NoodlesHeadlessTestCase
 from headless.harness import _configure_offscreen_env
 from headless.helpers import GraphTestHelper
 from pxr import Usd
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import open_editor
+from UsdNoodles.view import GraphCanvas
 from UsdNoodles.graphview import interaction_events
 from UsdNoodles.model import intents
 from UsdNoodles.graphview.interaction_events import GraphWidgetBase
@@ -65,26 +66,26 @@ GUARDED = ["keyPressEvent", "keyReleaseEvent", "wheelEvent"]
 
 
 class TestWidgetBaseBindings(unittest.TestCase):
-    def test_graph_view_derives_from_widget_base(self):
+    def test_graph_canvas_derives_from_widget_base(self):
         from pxr.Usdviewq.qt import QGLWidget
 
-        self.assertTrue(issubclass(GraphView, GraphWidgetBase))
+        self.assertTrue(issubclass(GraphCanvas, GraphWidgetBase))
         self.assertIs(GraphWidgetBase.__bases__[0], QGLWidget)
 
     def test_signal_lives_on_base(self):
         self.assertIs(
-            GraphView.nodeGraphReplaced, GraphWidgetBase.nodeGraphReplaced
+            GraphCanvas.nodeGraphReplaced, GraphWidgetBase.nodeGraphReplaced
         )
 
     def test_event_bindings_are_explicit_assignments(self):
         for name in UNGUARDED:
             with self.subTest(name=name):
                 self.assertIs(
-                    getattr(GraphView, name), getattr(interaction_events, name)
+                    getattr(GraphCanvas, name), getattr(interaction_events, name)
                 )
         for name in GUARDED:
             with self.subTest(name=name):
-                bound = getattr(GraphView, name)
+                bound = getattr(GraphCanvas, name)
                 self.assertIs(bound.__wrapped__, getattr(interaction_events, name))
                 self.assertEqual(bound.__name__, name)
         slot = GraphWidgetBase.__dict__["_apiSchemaHotboxItems"]
@@ -140,7 +141,7 @@ def _resolve_conflicts(shortcuts, settings):
     entries = [(name, key, False, None, None) for name, key in shortcuts]
     view = SimpleNamespace()
     with injected_settings(settings):
-        GraphView._resolveShortcutConflicts(view, entries)
+        GraphCanvas._resolveShortcutConflicts(view, entries)
 
 
 class TestShortcutConflictResolution(unittest.TestCase):
@@ -174,7 +175,7 @@ class TestShortcutConflictResolution(unittest.TestCase):
 class TestGuardCatchesHandlerException(unittest.TestCase):
     def test_broken_view_drops_event_and_warns(self):
         with patch("pxr.Tf.Warn") as warn:
-            result = GraphView.keyPressEvent(SimpleNamespace(), MagicMock())
+            result = GraphCanvas.keyPressEvent(SimpleNamespace(), MagicMock())
         self.assertIsNone(result)
         warn.assert_called_once()
         self.assertIn("keyPressEvent", warn.call_args[0][0])
@@ -185,7 +186,7 @@ class TestGuardCatchesHandlerException(unittest.TestCase):
         )
         event = MagicMock()
         event.type.return_value = QtCore.QEvent.Paint
-        self.assertTrue(GraphView.event(view, event))
+        self.assertTrue(GraphCanvas.event(view, event))
 
 
 def _make_pin_menu_view(**overrides):
@@ -198,6 +199,7 @@ def _make_pin_menu_view(**overrides):
         _createConnection=MagicMock(),
         _cancelLinkReconnect=MagicMock(),
     )
+    view.session = view
     for key, value in overrides.items():
         setattr(view, key, value)
     return view
@@ -206,7 +208,7 @@ def _make_pin_menu_view(**overrides):
 class TestPinSelectionMenu(unittest.TestCase):
     def _trigger(self, view, pin):
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._showPinSelectionMenu(view, "nodeA", ["p1", "p2"], False)
+            GraphCanvas._showPinSelectionMenu(view, "nodeA", ["p1", "p2"], False)
         menu = mock_qt.QMenu.return_value
         mock_qt.QMenu.assert_called_once_with(view)
         menu.popup.assert_called_once_with(QtCore.QPoint(70, 80))
@@ -277,7 +279,7 @@ class _NoGLWidgetFixture(unittest.TestCase):
 
         if QtWidgets.QApplication.instance() is None:
             QtWidgets.QApplication([])
-        cls.graph_view = GraphView(parent=None)
+        cls.graph_view = open_editor(parent=None)
         cls.graph_view.resize(800, 600)
         # GL-created render state does not exist without initializeGL.
         # The load path only resets its caches, so stand in a mock; the
@@ -301,7 +303,7 @@ class _NoGLWidgetFixture(unittest.TestCase):
         self._stage = Usd.Stage.CreateInMemory()
         self._parent_path = "/TestGraph"
         self._stage.DefinePrim(self._parent_path, "Scope")
-        self.harness.graph_view.loadStage(self._stage)
+        self.harness.graph_view.session.loadStage(self._stage)
         # The load binds the stage's undo history; clear it last so the
         # first test does not clear the pre-load None history.
         self.helper.clear_undo_stack()
@@ -330,25 +332,25 @@ class LiveEventDeliveryTests:
     def _reset_input_state(self):
         view = self.harness.graph_view
         view.nodeCreationHotbox.hide()
-        view._renamingNodeId = ""
-        view._mungState = None
+        view.session._renamingNodeId = ""
+        view.session._mungState = None
         view._tokenPopup = None
-        view._valueEditTarget = None
-        view.spacePressed = False
+        view.session._valueEditTarget = None
+        view.session.spacePressed = False
         self.helper.clear_selection()
         return view
 
     def _recorded_intents(self, view):
         dispatched = []
-        original = view._commandRegistry.dispatch
+        original = view.session._commandRegistry.dispatch
 
         def recording(intent):
             dispatched.append(intent)
             return original(intent)
 
-        view._commandRegistry.dispatch = recording
+        view.session._commandRegistry.dispatch = recording
         self.addCleanup(
-            setattr, view._commandRegistry, "dispatch", original
+            setattr, view.session._commandRegistry, "dispatch", original
         )
         return dispatched
 
@@ -381,7 +383,7 @@ class LiveEventDeliveryTests:
         dispatched = self._recorded_intents(view)
         with (
             patch.object(
-                view, "_autoLayoutNodes", side_effect=RuntimeError("boom")
+                view.session, "_autoLayoutNodes", side_effect=RuntimeError("boom")
             ),
             patch("pxr.Tf.Warn") as warn,
         ):
@@ -432,21 +434,21 @@ class LiveEventDeliveryTests:
                 False,
             )
 
-        zoom_before = view.zoom
+        zoom_before = view.session.zoom
         view.wheelEvent(wheel())
-        self.assertGreater(view.zoom, zoom_before)
+        self.assertGreater(view.session.zoom, zoom_before)
 
         view.nodeCreationHotbox.show(QtCore.QPoint(10, 10))
         # Visibility comes from animator ticks; force it as the
         # scrollbar suite does.
         view.nodeCreationHotbox._alpha.current = 1.0
-        zoom_shown = view.zoom
+        zoom_shown = view.session.zoom
         with patch.object(
             view.nodeCreationHotbox, "handle_scroll_pixels"
         ) as scrolled:
             view.wheelEvent(wheel())
         scrolled.assert_called_once()
-        self.assertEqual(view.zoom, zoom_shown)
+        self.assertEqual(view.session.zoom, zoom_shown)
         view.nodeCreationHotbox.hide()
 
     def test_context_menu_updates_state(self):
@@ -501,9 +503,9 @@ class LiveEventDeliveryTests:
                 QtCore.QPointF(10, 10),
             )
         )
-        view._valueHover = ("node", "prop")
+        view.session._valueHover = ("node", "prop")
         view.leaveEvent(QtCore.QEvent(QtCore.QEvent.Leave))
-        self.assertIsNone(view._valueHover)
+        self.assertIsNone(view.session._valueHover)
         self.assertIsNone(view._valueCursorSet)
         self.assertFalse(view.focusNextPrevChild(True))
 
@@ -538,14 +540,14 @@ class LiveEventDeliveryTests:
 
     def test_close_event_runs_lifecycle_and_accepts(self):
         self._reset_input_state()
-        extra = GraphView(parent=None)
+        extra = open_editor(parent=None)
         self.addCleanup(extra.deleteLater)
         event = QtGui.QCloseEvent()
         with patch(
             "UsdNoodles.graphview.stage_adapter.closeStageLifecycle"
         ) as closed:
             extra.closeEvent(event)
-        closed.assert_called_once_with(extra)
+        closed.assert_called_once_with(extra.session)
         self.assertTrue(event.isAccepted())
 
 

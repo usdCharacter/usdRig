@@ -22,8 +22,9 @@ from unittest.mock import MagicMock, patch
 
 from pxr import Gf, Usd
 
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import EditorSession
 
+from UsdNoodles.view import GraphCanvas
 from UsdNoodles.graphview.stage_adapter import _makeStageSync
 from UsdNoodles.graphview import interaction
 from UsdNoodles.model import intents
@@ -200,9 +201,9 @@ def _make_node_drag_view(node, registry):
     view._updateNodeUnderCursor = MagicMock(
         side_effect=lambda pos: setattr(view, "nodeIdUnderCursor", node.id)
     )
-    view.clearSelection = lambda: GraphView.clearSelection(view)
-    view.clearLinkSelection = lambda: GraphView.clearLinkSelection(view)
-    view._finalizeNodeDrag = lambda: GraphView._finalizeNodeDrag(view)
+    view.clearSelection = lambda: EditorSession.clearSelection(view)
+    view.clearLinkSelection = lambda: EditorSession.clearLinkSelection(view)
+    view._finalizeNodeDrag = lambda: EditorSession._finalizeNodeDrag(view)
     return view
 
 
@@ -218,7 +219,7 @@ def _register_recording_cores(registry, view):
     )
     registry.register(
         intents.FinishNodeDrag,
-        lambda req: GraphView._finalizeNodeDrag(view),
+        lambda req: EditorSession._finalizeNodeDrag(view),
     )
 
 
@@ -226,12 +227,12 @@ class TestGestureBindings(unittest.TestCase):
     def test_moved_functions_are_bound_by_explicit_assignment(self):
         for name in MOVED:
             with self.subTest(name=name):
-                self.assertIs(getattr(GraphView, name), getattr(interaction, name))
+                self.assertIs(getattr(EditorSession, name), getattr(interaction, name))
 
     def test_mouse_entries_stay_thin_qt_overrides(self):
         for name in THIN_ENTRIES:
             with self.subTest(name=name):
-                entry = getattr(GraphView, name)
+                entry = getattr(GraphCanvas, name)
                 self.assertTrue(inspect.isfunction(entry))
                 self.assertEqual(
                     list(inspect.signature(entry).parameters), ["self", "event"]
@@ -249,7 +250,7 @@ class TestNodeDragIntentSequence(unittest.TestCase):
             "UsdNoodles.graphview.editing._push_undo_command",
             side_effect=lambda *args, **kwargs: pushes.append((args, kwargs)),
         ):
-            GraphView.mousePressEvent(view, _make_press(10, 10))
+            GraphCanvas.mousePressEvent(view, _make_press(10, 10))
             self.assertEqual(
                 registry.dispatched, [intents.BeginNodeDrag("/A", False)]
             )
@@ -258,7 +259,7 @@ class TestNodeDragIntentSequence(unittest.TestCase):
             self.assertEqual(node.end_calls, 0)
             self.assertEqual(pushes, [])
 
-            GraphView.mouseMoveEvent(view, _make_move(30, 40))
+            GraphCanvas.mouseMoveEvent(view, _make_move(30, 40))
             self.assertEqual(
                 registry.dispatched,
                 [
@@ -270,7 +271,7 @@ class TestNodeDragIntentSequence(unittest.TestCase):
             self.assertEqual(node.end_calls, 0)
             self.assertEqual(pushes, [])
 
-            GraphView.mouseReleaseEvent(view, MagicMock())
+            GraphCanvas.mouseReleaseEvent(view, MagicMock())
             self.assertEqual(
                 registry.dispatched,
                 [
@@ -293,9 +294,9 @@ class TestNodeDragIntentSequence(unittest.TestCase):
             "UsdNoodles.graphview.editing._push_undo_command",
             side_effect=lambda *args, **kwargs: pushes.append((args, kwargs)),
         ):
-            GraphView.mousePressEvent(view, _make_press(10, 10))
-            GraphView.mouseMoveEvent(view, _make_move(30, 40))
-            GraphView.mouseReleaseEvent(view, MagicMock())
+            GraphCanvas.mousePressEvent(view, _make_press(10, 10))
+            GraphCanvas.mouseMoveEvent(view, _make_move(30, 40))
+            GraphCanvas.mouseReleaseEvent(view, MagicMock())
         self.assertTrue(node.selected)
         self.assertEqual(node.begin_calls, 1)
         self.assertEqual(node.end_calls, 1)
@@ -308,7 +309,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
     def test_registry_routes_begin_node_drag(self):
         node = _Node("/A", (0.0, 0.0))
         view = _make_node_drag_view(node, None)
-        registry = GraphView._makeCommandRegistry(view)
+        registry = EditorSession._makeCommandRegistry(view)
         registry.dispatch(intents.BeginNodeDrag("/A", False))
         self.assertTrue(node.selected)
         self.assertTrue(view.draggingNodes)
@@ -319,7 +320,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
         node.selected = True
         node.beginDrag()
         view = _make_node_drag_view(node, None)
-        registry = GraphView._makeCommandRegistry(view)
+        registry = EditorSession._makeCommandRegistry(view)
         registry.dispatch(intents.UpdateNodeDrag(5.0, -3.0))
         self.assertEqual(node.position, Gf.Vec2d(5.0, -3.0))
         view._nodeTransformFrame.translate.assert_called_once_with("/A", 5.0, -3.0)
@@ -328,7 +329,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
         node = _Node("/A")
         view = _make_node_drag_view(node, None)
         view._selection = GraphEditorViewModel().selection
-        registry = GraphView._makeCommandRegistry(view)
+        registry = EditorSession._makeCommandRegistry(view)
         registry.dispatch(intents.BeginMarquee((1.0, 2.0), "replace"))
         self.assertTrue(view.marqueeActive)
         self.assertEqual(view._marqueeMode, "replace")
@@ -344,7 +345,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
         view = _make_node_drag_view(node, None)
         view.marqueeStart = QtCore.QPointF(0.0, 0.0)
         view._updateMarqueeSelection = MagicMock()
-        registry = GraphView._makeCommandRegistry(view)
+        registry = EditorSession._makeCommandRegistry(view)
         registry.dispatch(intents.UpdateMarquee((9.0, 9.0)))
         self.assertEqual(
             (view.marqueeCurrent.x(), view.marqueeCurrent.y()), (9.0, 9.0)
@@ -358,7 +359,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
         view.marqueeActive = True
         view._updateMarqueeSelection = MagicMock()
         view._syncLinkSelectionToPrimtree = MagicMock()
-        registry = GraphView._makeCommandRegistry(view)
+        registry = EditorSession._makeCommandRegistry(view)
         registry.dispatch(intents.FinishMarquee())
         view._updateMarqueeSelection.assert_called_once_with()
         self.assertFalse(view.marqueeActive)
@@ -368,7 +369,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
         node = _Node("/A")
         view = _make_node_drag_view(node, None)
         view.zoom = 2.0
-        registry = GraphView._makeCommandRegistry(view)
+        registry = EditorSession._makeCommandRegistry(view)
         registry.dispatch(intents.Pan(10.0, 20.0))
         self.assertAlmostEqual(view.panX, -5.0)
         self.assertAlmostEqual(view.panY, -10.0)
@@ -377,7 +378,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
         node = _Node("/A")
         view = _make_node_drag_view(node, None)
         view._zoomAroundPoint = MagicMock()
-        registry = GraphView._makeCommandRegistry(view)
+        registry = EditorSession._makeCommandRegistry(view)
         registry.dispatch(intents.Zoom((50.0, 60.0), 2.0))
         view._zoomAroundPoint.assert_called_once_with(2.0, (50.0, 60.0))
 
@@ -385,7 +386,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
         from UsdNoodles.graphview import editing
 
         view = SimpleNamespace(nodeGraph=SimpleNamespace(getStage=lambda: None))
-        registry = GraphView._makeCommandRegistry(view)
+        registry = EditorSession._makeCommandRegistry(view)
         editor = editing.editor_for_view(view, registry)
         self.assertIs(editor.registry, registry)
 
@@ -418,17 +419,18 @@ class TestReconnectDisconnectIntent(unittest.TestCase):
             minimap=SimpleNamespace(handleMouseRelease=MagicMock(return_value=False)),
             update=MagicMock(),
         )
-        view._completeLinkDrag = lambda: GraphView._completeLinkDrag(view)
+        view.session = view
+        view._completeLinkDrag = lambda: EditorSession._completeLinkDrag(view)
         view._finishReconnectDisconnect = (
-            lambda: GraphView._finishReconnectDisconnect(view)
+            lambda: EditorSession._finishReconnectDisconnect(view)
         )
-        view._clearReconnectState = lambda: GraphView._clearReconnectState(view)
+        view._clearReconnectState = lambda: EditorSession._clearReconnectState(view)
         calls = []
         with patch(
             "UsdNoodles.graphview.editing._dispatch_connection",
             side_effect=lambda v, i, r=None: calls.append(i) or True,
         ):
-            GraphView.mouseReleaseEvent(view, MagicMock())
+            GraphCanvas.mouseReleaseEvent(view, MagicMock())
         self.assertEqual(len(calls), 1)
         intent = calls[0]
         self.assertIsInstance(intent, intents.Disconnect)
@@ -465,8 +467,8 @@ class TestCancelledDrag(unittest.TestCase):
             _commandRegistry=registry,
             update=MagicMock(),
         )
-        view._clearReconnectState = lambda: GraphView._clearReconnectState(view)
-        GraphView._cancelLinkReconnect(view)
+        view._clearReconnectState = lambda: EditorSession._clearReconnectState(view)
+        EditorSession._cancelLinkReconnect(view)
         self.assertEqual(seen, [])
         view._addLinkToGraph.assert_called_once_with(
             "/A",

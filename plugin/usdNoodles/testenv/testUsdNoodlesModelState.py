@@ -60,8 +60,7 @@ except ImportError as error:  # pragma: no cover - native module not built
     _has_native = False
 
 try:
-    from UsdNoodles.graphview.view import GraphView
-
+    from UsdNoodles.api import EditorSession
     _has_graph_view = True
 except ImportError as error:  # pragma: no cover - Qt bridge not installed
     print("graphView imports failed: %s" % error)
@@ -190,7 +189,7 @@ class _ModelView:
         return _make_node(stage, str(prim.GetPath()))
 
     def _graphScopeParentPath(self):
-        return GraphView._graphScopeParentPath(self)
+        return EditorSession._graphScopeParentPath(self)
 
 
 @unittest.skipUnless(_has_usd and _has_native, "model layer not available")
@@ -828,7 +827,7 @@ class MovedBindingsTest(unittest.TestCase):
     def test_explicit_assignment_not_forwarding(self):
         for attribute, function in sorted(self._MOVED.items()):
             with self.subTest(attribute=attribute):
-                bound = getattr(GraphView, attribute)
+                bound = getattr(EditorSession, attribute)
                 owned = getattr(graphview_model, function)
                 self.assertIs(bound, owned)
 

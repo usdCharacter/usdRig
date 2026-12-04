@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from pxr import Gf, Sdf, Usd
 
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import EditorSession
 from UsdNoodles.graphview import editing, model
 from UsdNoodles.models import NodeModel
 from UsdNoodles.nodeLayout import layout_graph
@@ -27,7 +27,7 @@ class _GeometryView:
     _pushBelowOccupied = model.push_below_occupied
     _nodeHasVisiblePort = model.node_has_visible_port
     _mirrorPortPosition = staticmethod(model.mirror_port_position)
-    _getRowHitMetrics = GraphView._getRowHitMetrics
+    _getRowHitMetrics = EditorSession._getRowHitMetrics
     _valueRowLayout = model.value_row_layout
     _valueRowGeometry = model.value_row_geometry
 
@@ -100,7 +100,7 @@ class TestModelGeometry(unittest.TestCase):
         show()
         self.assertEqual(sorted(shown), sorted(expected.items()))
         self.assertEqual(refreshes, [False])
-        self.assertIs(GraphView._autoLayoutNodes, editing.auto_layout_nodes)
+        self.assertIs(EditorSession._autoLayoutNodes, editing.auto_layout_nodes)
 
     def test_dual_port_and_value_rect_use_node_geometry(self):
         row = SimpleNamespace(property_name="p", count=1, has_swatch=False)

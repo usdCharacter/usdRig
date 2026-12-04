@@ -57,12 +57,12 @@ class GraphTestHelper:
         if not prim or not prim.IsValid():
             return None
 
-        node_id = self.gv._addNewNodeFast(prim, stage)
+        node_id = self.gv.session._addNewNodeFast(prim, stage)
         if node_id is None:
             # A registered notice handler adopts authored prims on its
             # own; _addNewNodeFast skips prims already in the graph.
             candidate = str(prim_path)
-            if candidate in self.gv.nodes:
+            if candidate in self.gv.session.nodes:
                 return candidate
         return node_id
 
@@ -74,7 +74,7 @@ class GraphTestHelper:
             new_position: tuple or Gf.Vec2d (x, y) in display coordinates
             with_undo: if True, push an undo command for the move
         """
-        node = self.gv.nodes.get(node_id)
+        node = self.gv.session.nodes.get(node_id)
         if node is None:
             raise KeyError(f"Node not found: {node_id}")
 
@@ -85,11 +85,11 @@ class GraphTestHelper:
             from UsdNoodles.graphview.editing import _push_undo_command
 
             # Write position to USD session layer
-            if not hasattr(self.gv, "nodeGraph") or self.gv.nodeGraph is None:
+            if not hasattr(self.gv.session, "nodeGraph") or self.gv.session.nodeGraph is None:
                 raise RuntimeError(
                     "GraphView has no loaded graph — call load_stage first"
                 )
-            stage = self.gv.nodeGraph.getStage()
+            stage = self.gv.session.nodeGraph.getStage()
             prim = stage.GetPrimAtPath(node_id)
 
             def do_move(_view):
@@ -109,14 +109,14 @@ class GraphTestHelper:
                         pos_attr.Set(scaled)
 
             do_move(self.gv)
-            _push_undo_command("Move node", do_move, undo_move, view=self.gv)
+            _push_undo_command("Move node", do_move, undo_move, view=self.gv.session)
         else:
             # Setting a node's position only moves its display; the USD
             # write goes through the model's authoring code.
             from UsdNoodles.model import authoring
 
             node.position = new_pos
-            graph = getattr(self.gv, "nodeGraph", None)
+            graph = getattr(self.gv.session, "nodeGraph", None)
             stage = graph.getStage() if graph is not None else None
             if stage is not None:
                 authoring.write_node_position(stage.GetPrimAtPath(node_id), new_pos)
@@ -127,49 +127,49 @@ class GraphTestHelper:
         Returns:
             Gf.Vec2d: node position in display coordinates
         """
-        node = self.gv.nodes.get(node_id)
+        node = self.gv.session.nodes.get(node_id)
         if node is None:
             raise KeyError(f"Node not found: {node_id}")
         return Gf.Vec2d(node.position)
 
     def get_node_count(self):
         """Return the number of nodes in the graph."""
-        return len(self.gv.nodes)
+        return len(self.gv.session.nodes)
 
     def get_node_ids(self):
         """Return a list of all node IDs."""
-        return list(self.gv.nodes.keys())
+        return list(self.gv.session.nodes.keys())
 
     def select_node(self, node_id):
         """Select a single node."""
-        node = self.gv.nodes.get(node_id)
+        node = self.gv.session.nodes.get(node_id)
         if node is None:
             raise KeyError(f"Node not found: {node_id}")
         node.selected = True
-        self.gv._selectedNodes.add(node_id)
+        self.gv.session._selectedNodes.add(node_id)
 
     def clear_selection(self):
         """Clear all node selections."""
-        for node in self.gv.nodes.values():
+        for node in self.gv.session.nodes.values():
             node.selected = False
-        self.gv._selectedNodes.clear()
+        self.gv.session._selectedNodes.clear()
 
     def undo(self):
         """Execute undo in the graph's stage history."""
-        self.gv._performUndo()
+        self.gv.session._performUndo()
 
     def redo(self):
         """Execute redo in the graph's stage history."""
-        self.gv._performRedo()
+        self.gv.session._performRedo()
 
     def can_undo(self):
         """Check if undo is available."""
-        return self.gv._undoHistory.canUndo()
+        return self.gv.session._undoHistory.canUndo()
 
     def can_redo(self):
         """Check if redo is available."""
-        return self.gv._undoHistory.canRedo()
+        return self.gv.session._undoHistory.canRedo()
 
     def clear_undo_stack(self):
         """Clear the undo/redo stacks."""
-        self.gv._undoHistory.clear()
+        self.gv.session._undoHistory.clear()

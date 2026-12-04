@@ -27,7 +27,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from pxr import Gf
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import EditorSession
 from UsdNoodles.graphview.stage_adapter import _makeStageSync
 from UsdNoodles.host.usdview import UsdviewSelection
 from pxr.Usdviewq.qt import QtCore
@@ -173,7 +173,7 @@ def make_back_ref_view(stage, nodes, links=None):
         ),
     )
     view._invalidateBackReferenceLinkDataCache = (
-        lambda: GraphView._invalidateBackReferenceLinkDataCache(view)
+        lambda: EditorSession._invalidateBackReferenceLinkDataCache(view)
     )
     return view
 
@@ -278,7 +278,7 @@ def make_node_expansion_view(
         view.links = links
     if real_placement:
         view._placeAddedNodes = lambda added, fallback=None: (
-            GraphView._placeAddedNodes(view, added, fallback=fallback)
+            EditorSession._placeAddedNodes(view, added, fallback=fallback)
         )
     else:
         view._placeAddedNodes = MagicMock(return_value=[])
@@ -465,10 +465,10 @@ def make_endpoint_view(node, *, display_pin, port_position=None):
     view = SimpleNamespace(
         defaultRenderer=None,
         fontAtlas=None,
-        _getNodeTopCenterPosition=GraphView._getNodeTopCenterPosition,
+        _getNodeTopCenterPosition=EditorSession._getNodeTopCenterPosition,
         _resolveLinkDisplayPinName=MagicMock(return_value=display_pin),
-        _getPropertyOutputSide=GraphView._getPropertyOutputSide,
-        _mirrorPortPosition=GraphView._mirrorPortPosition,
+        _getPropertyOutputSide=EditorSession._getPropertyOutputSide,
+        _mirrorPortPosition=EditorSession._mirrorPortPosition,
         _getPortPosition=(
             MagicMock()
             if port_position is None
@@ -476,15 +476,15 @@ def make_endpoint_view(node, *, display_pin, port_position=None):
         ),
     )
     view._getVisiblePortPosition = lambda node_arg, pin_name, is_output: (
-        GraphView._getVisiblePortPosition(view, node_arg, pin_name, is_output)
+        EditorSession._getVisiblePortPosition(view, node_arg, pin_name, is_output)
     )
     view._getRelationshipRowEndpointPosition = lambda node_arg, pin_name, is_output: (
-        GraphView._getRelationshipRowEndpointPosition(
+        EditorSession._getRelationshipRowEndpointPosition(
             view, node_arg, pin_name, is_output
         )
     )
     view._nodeHasVisiblePort = lambda node_arg, pin_name, is_output: (
-        GraphView._nodeHasVisiblePort(view, node_arg, pin_name, is_output)
+        EditorSession._nodeHasVisiblePort(view, node_arg, pin_name, is_output)
     )
     return view
 
@@ -573,19 +573,19 @@ def make_row_hover_view(node, *, relationship_row_hover=True,
         ),
         nodeGraph=SimpleNamespace(),
         liveGraph=SimpleNamespace(),
-        _getRowHitMetrics=lambda n, r: GraphView._getRowHitMetrics(view, n, r),
+        _getRowHitMetrics=lambda n, r: EditorSession._getRowHitMetrics(view, n, r),
         _getPortPosition=MagicMock() if port_position is None else port_position,
     )
-    view._setHoveredPort = lambda new_hover: GraphView._setHoveredPort(
+    view._setHoveredPort = lambda new_hover: EditorSession._setHoveredPort(
         view, new_hover
     )
     view._relationshipDragRowHover = lambda world_pos_arg, port_extent_arg: (
-        GraphView._relationshipDragRowHover(view, world_pos_arg, port_extent_arg)
+        EditorSession._relationshipDragRowHover(view, world_pos_arg, port_extent_arg)
     )
     if relationship_row_hover is True:
         view._findRelationshipRowHover = (
             lambda node_arg, node_id_arg, world_pos_arg: (
-                GraphView._findRelationshipRowHover(
+                EditorSession._findRelationshipRowHover(
                     view, node_arg, node_id_arg, world_pos_arg
                 )
             )
@@ -595,7 +595,7 @@ def make_row_hover_view(node, *, relationship_row_hover=True,
     if property_row_hover is True:
         view._findPropertyRowHover = (
             lambda node_arg, node_id_arg, world_pos_arg: (
-                GraphView._findPropertyRowHover(
+                EditorSession._findPropertyRowHover(
                     view, node_arg, node_id_arg, world_pos_arg
                 )
             )
@@ -809,10 +809,10 @@ def make_edge_drag_view():
         fontAtlas=SimpleNamespace(ascender=0.8, descender=-0.2, lineHeight=1.2),
         defaultRenderer=make_row_metrics_renderer(),
     )
-    view._getRowHitMetrics = GraphView._getRowHitMetrics.__get__(view)
-    view._rowEdgePinCandidates = GraphView._rowEdgePinCandidates.__get__(view)
-    view._pinAtRowEdge = GraphView._pinAtRowEdge.__get__(view)
-    view._findRowEdgeDragStart = GraphView._findRowEdgeDragStart.__get__(view)
+    view._getRowHitMetrics = EditorSession._getRowHitMetrics.__get__(view)
+    view._rowEdgePinCandidates = EditorSession._rowEdgePinCandidates.__get__(view)
+    view._pinAtRowEdge = EditorSession._pinAtRowEdge.__get__(view)
+    view._findRowEdgeDragStart = EditorSession._findRowEdgeDragStart.__get__(view)
     # No glyph is drawn (REQ 3), so there is no port position to snap to; this
     # exercises the band-center fallback inside _pinAtRowEdge.
     view._getPortPosition = lambda node, pin, is_output: None

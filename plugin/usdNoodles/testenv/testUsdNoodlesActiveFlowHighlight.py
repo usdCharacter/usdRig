@@ -16,8 +16,7 @@ from unittest.mock import MagicMock
 try:
     from UsdNoodles.core import LinkData, LinkSelectionMode
     from pxr import Gf
-    from UsdNoodles.graphview.view import GraphView
-
+    from UsdNoodles.api import EditorSession
     _has_graph = True
 except ImportError as e:
     print(f"active-flow highlight imports failed: {e}")
@@ -139,7 +138,7 @@ class HighlightPropagationTest(unittest.TestCase):
             LinkSelectionMode.WITH_ALL_LINKS,
         )
 
-        GraphView._updateLinkSelectionFromNodes(view)
+        EditorSession._updateLinkSelectionFromNodes(view)
 
         # WITH_ALL_LINKS highlights links connected to selected nodes
         self.assertTrue(link.highlighted)
@@ -157,7 +156,7 @@ class HighlightPropagationTest(unittest.TestCase):
             LinkSelectionMode.WITH_ALL_LINKS,
         )
 
-        GraphView._updateLinkSelectionFromNodes(view)
+        EditorSession._updateLinkSelectionFromNodes(view)
 
         self.assertFalse(link.highlighted)
 
@@ -173,7 +172,7 @@ class HighlightPropagationTest(unittest.TestCase):
             LinkSelectionMode.NODES_ONLY,
         )
 
-        GraphView._updateLinkSelectionFromNodes(view)
+        EditorSession._updateLinkSelectionFromNodes(view)
 
         self.assertFalse(link.highlighted)
 
@@ -190,7 +189,7 @@ class HighlightPropagationTest(unittest.TestCase):
             LinkSelectionMode.WITH_INPUTS,
         )
 
-        GraphView._updateLinkSelectionFromNodes(view)
+        EditorSession._updateLinkSelectionFromNodes(view)
 
         # WITH_INPUTS highlights links where the selected node is the target
         self.assertFalse(link_out.highlighted)
@@ -209,7 +208,7 @@ class HighlightPropagationTest(unittest.TestCase):
             LinkSelectionMode.WITH_OUTPUTS,
         )
 
-        GraphView._updateLinkSelectionFromNodes(view)
+        EditorSession._updateLinkSelectionFromNodes(view)
 
         # WITH_OUTPUTS highlights links where the selected node is the source
         self.assertTrue(link_out.highlighted)
@@ -221,7 +220,7 @@ class HighlightPropagationTest(unittest.TestCase):
 
         view = _make_view({"/A": node_a}, [], LinkSelectionMode.WITH_ALL_LINKS)
 
-        GraphView._updateLinkSelectionFromNodes(view)
+        EditorSession._updateLinkSelectionFromNodes(view)
 
     def test_multiple_links_only_connected_highlighted(self):
         """Only links connected to selected nodes should be highlighted."""
@@ -237,7 +236,7 @@ class HighlightPropagationTest(unittest.TestCase):
             LinkSelectionMode.WITH_ALL_LINKS,
         )
 
-        GraphView._updateLinkSelectionFromNodes(view)
+        EditorSession._updateLinkSelectionFromNodes(view)
 
         self.assertTrue(link_ab.highlighted)
         self.assertFalse(link_bc.highlighted)
@@ -255,11 +254,11 @@ class HighlightPropagationTest(unittest.TestCase):
         )
         view.update = MagicMock()
         view._updateLinkSelectionFromNodes = (
-            lambda: GraphView._updateLinkSelectionFromNodes(view)
+            lambda: EditorSession._updateLinkSelectionFromNodes(view)
         )
 
         # Switch from NODES_ONLY to WITH_ALL_LINKS
-        GraphView.linkSelectionMode.fset(view, LinkSelectionMode.WITH_ALL_LINKS)
+        EditorSession.linkSelectionMode.fset(view, LinkSelectionMode.WITH_ALL_LINKS)
 
         self.assertEqual(view._linkSelectionMode, LinkSelectionMode.WITH_ALL_LINKS)
         self.assertTrue(link.highlighted)

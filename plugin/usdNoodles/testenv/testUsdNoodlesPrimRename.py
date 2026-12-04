@@ -42,7 +42,8 @@ except ImportError:
     _has_prim_rename = False
 
 try:
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
+    from UsdNoodles.view import GraphCanvas
     from UsdNoodles.graphview.stage_adapter import _makeStageSync
 
     _has_graph_view = True
@@ -273,6 +274,11 @@ class _StubGraphView:
     bug.
     """
 
+    # Stands in for both halves: the canvas reaches the session as .session.
+    @property
+    def session(self):
+        return self
+
     def __init__(self, stage):
         from UsdNoodles.widgets.textInputWidget import TextInputWidget
 
@@ -300,7 +306,7 @@ class _StubGraphView:
         self.nodeGraph = MagicMock()
         self.nodeGraph.getStage.return_value = stage
         self.nodeGraph.nodes = {}
-        GraphView._initUndoTracking(self, stage)
+        EditorSession._initUndoTracking(self, stage)
 
         # Reconciliation drops stale ids from the selection sets and the
         # spatial index; the adopted model is indexed by _addNewNodeFast.
@@ -354,41 +360,41 @@ class _StubGraphView:
         self._selectedNodes.clear()
 
     def _beginRename(self, nodeId):
-        return GraphView._beginRename(self, nodeId)
+        return EditorSession._beginRename(self, nodeId)
 
     def _cancelRename(self):
-        return GraphView._cancelRename(self)
+        return EditorSession._cancelRename(self)
 
     def _commitRename(self):
-        return GraphView._commitRename(self)
+        return EditorSession._commitRename(self)
 
     def _adoptRenamedPrim(self, oldNodeId, newPathStr, *placement):
-        return GraphView._adoptRenamedPrim(
+        return EditorSession._adoptRenamedPrim(
             self, oldNodeId, newPathStr, *placement
         )
 
     def _invalidateGraphGeometry(self):
-        GraphView._invalidateGraphGeometry(self)
+        GraphCanvas._invalidateGraphGeometry(self)
 
     def _resetRenderCachesAfterBulkMove(self, rebuild_links=True):
-        return GraphView._resetRenderCachesAfterBulkMove(self, rebuild_links)
+        return GraphCanvas._resetRenderCachesAfterBulkMove(self, rebuild_links)
 
     def _handleUsdChanges(self, resynced, infoOnly, movedPaths=None):
-        return GraphView._handleUsdChanges(
+        return EditorSession._handleUsdChanges(
             self, resynced, infoOnly, movedPaths
         )
 
     def _validateNodesAgainstStage(self):
-        return GraphView._validateNodesAgainstStage(self)
+        return EditorSession._validateNodesAgainstStage(self)
 
     def _adoptPrimsNewToScope(self, resyncedPaths):
-        return GraphView._adoptPrimsNewToScope(self, resyncedPaths)
+        return EditorSession._adoptPrimsNewToScope(self, resyncedPaths)
 
     def _graphScopeParentPath(self):
-        return GraphView._graphScopeParentPath(self)
+        return EditorSession._graphScopeParentPath(self)
 
     def _isPinPropertyChange(self, propName):
-        return GraphView._isPinPropertyChange(self, propName)
+        return EditorSession._isPinPropertyChange(self, propName)
 
     def _addNewNodeFast(self, prim, stage):
         """Enough of the real thing for reconciliation: a model at the path."""
@@ -1143,7 +1149,7 @@ class RenameOwnsTheKeyboardTest(unittest.TestCase):
         self.view._renameInput.cursor_position = 0
 
         for ch, key in (("Z", self.QtCore.Qt.Key_Z), ("Y", self.QtCore.Qt.Key_Y)):
-            GraphView.keyPressEvent(self.view, self._key(key, ch))
+            GraphCanvas.keyPressEvent(self.view, self._key(key, ch))
 
         self.view._performUndo.assert_not_called()
         self.view._performRedo.assert_not_called()
@@ -1152,7 +1158,7 @@ class RenameOwnsTheKeyboardTest(unittest.TestCase):
     def test_escape_cancels(self):
         self.view._beginRename("/World/Old")
 
-        GraphView.keyPressEvent(self.view, self._key(self.QtCore.Qt.Key_Escape))
+        GraphCanvas.keyPressEvent(self.view, self._key(self.QtCore.Qt.Key_Escape))
 
         self.assertEqual(self.view._renamingNodeId, "")
 
@@ -1160,7 +1166,7 @@ class RenameOwnsTheKeyboardTest(unittest.TestCase):
         self.view._beginRename("/World/Old")
         self.view._renameInput.text = "New"
 
-        GraphView.keyPressEvent(self.view, self._key(self.QtCore.Qt.Key_Return))
+        GraphCanvas.keyPressEvent(self.view, self._key(self.QtCore.Qt.Key_Return))
 
         self.assertEqual(self.view._renamingNodeId, "")
         self.assertTrue(self.stage.GetPrimAtPath("/World/New").IsValid())
@@ -1169,7 +1175,7 @@ class RenameOwnsTheKeyboardTest(unittest.TestCase):
         """The guard must not be a permanent keyboard hijack."""
         self.assertEqual(self.view._renamingNodeId, "")
 
-        GraphView.keyPressEvent(
+        GraphCanvas.keyPressEvent(
             self.view,
             self.QtGui.QKeyEvent(
                 self.QtCore.QEvent.KeyPress,
@@ -1209,7 +1215,7 @@ class DoubleClickOpensRenameTest(unittest.TestCase):
             self.QtCore.Qt.LeftButton if button is None else button
         )
         event.position.return_value = self.QtCore.QPointF(x, y)
-        GraphView.mouseDoubleClickEvent(self.view, event)
+        GraphCanvas.mouseDoubleClickEvent(self.view, event)
 
     def test_a_node_under_the_cursor_opens_the_editor(self):
         self._doubleClick(70.0, 35.0)
@@ -1265,7 +1271,7 @@ class AfterUsdviewRefreshTest(unittest.TestCase):
         usdviewRefresh.timeout.connect(lambda: order.append("usdview"))
         usdviewRefresh.start()
 
-        GraphView._afterUsdviewRefresh(owner, lambda: order.append("noodles"))
+        GraphCanvas._afterUsdviewRefresh(owner, lambda: order.append("noodles"))
         self.assertEqual(order, [])
 
         self._drain()
@@ -1300,7 +1306,7 @@ class _ReloadStubGraphView:
 
         self.nodeGraph = NodeGraphStage()
         self.nodeGraph.setStage(stage)
-        GraphView._initUndoTracking(self, stage)
+        EditorSession._initUndoTracking(self, stage)
         self._nextZOrder = 0
 
         self._stageSync = _makeStageSync(self)
@@ -1322,16 +1328,16 @@ class _ReloadStubGraphView:
         return self.nodeGraph.nodes
 
     def _addPrimAsNode(self, prim, stage, addedNodeIds):
-        return GraphView._addPrimAsNode(self, prim, stage, addedNodeIds)
+        return EditorSession._addPrimAsNode(self, prim, stage, addedNodeIds)
 
     def _populateNodeLinksFromPrim(self, node, prim):
-        return GraphView._populateNodeLinksFromPrim(self, node, prim)
+        return EditorSession._populateNodeLinksFromPrim(self, node, prim)
 
     def _nodeHasAuthoredPosition(self, node):
-        return GraphView._nodeHasAuthoredPosition(self, node)
+        return EditorSession._nodeHasAuthoredPosition(self, node)
 
     def _reloadCurrentGraph(self):
-        return GraphView._reloadCurrentGraph(self)
+        return EditorSession._reloadCurrentGraph(self)
 
 
 @unittest.skipUnless(_has_graph_view, "graphView module not available")

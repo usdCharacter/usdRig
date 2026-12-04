@@ -353,7 +353,7 @@ def _submit_node_icons(frame, resources, mirror, transforms):
 
 
 def paintNodes(view):
-    if not view.nodes or not view.shaderLibrary or not view.fontAtlas:
+    if not view.session.nodes or not view.shaderLibrary or not view.fontAtlas:
         return
 
     try:
@@ -366,14 +366,14 @@ def paintNodes(view):
         # graffi highlight quad), so a selection-set change must regenerate.
         # Detecting it here covers every selection path (click, marquee,
         # selectAll, clearSelection, prim-tree sync) without flagging each.
-        current_selection = frozenset(view._selectedNodes)
+        current_selection = frozenset(view.session._selectedNodes)
         if current_selection != getattr(
             view, "_lastNodeQuadSelection", frozenset()
         ):
             view._nodeRenderManager.markNodeQuadDirty(True)
         view._lastNodeQuadSelection = current_selection
 
-        content_changed = view.textChanged
+        content_changed = view.session.textChanged
         needs_rebuild = (
             content_changed or view._nodeRenderManager.needsNodeRebuild()
         )
@@ -394,12 +394,12 @@ def paintNodes(view):
                 if view.textRenderer
                 else lambda t, s: s * 5
             )
-            for node in view.nodes.values():
+            for node in view.session.nodes.values():
                 # Force the lazy pin getters so an invalidated node reloads
                 # its raw content before we lay it out from that content.
                 _ = node.inputPins
                 _ = node.outputPins
-                view.nodeGraph._calculateNodeSize(node, calcWidth, view.fontAtlas)
+                view.session.nodeGraph._calculateNodeSize(node, calcWidth, view.fontAtlas)
 
         # The mirror's nodes are the authoritative render snapshot; re-sync
         # from the Python models only when geometry will be regenerated, then
@@ -415,7 +415,7 @@ def paintNodes(view):
             view.fontAtlas,
             projList,
             config.nodeCornerRadius,
-            view._cachedNodeSelectedStrokeColor,
+            view.session._cachedNodeSelectedStrokeColor,
             content_changed,
         )
 
@@ -547,17 +547,17 @@ def _renderPortHighlightsCpp(view):
     # idempotent); the C++ producer reads these instead of the Python caches.
     # These writes intentionally persist after useCppPortHighlights is toggled
     # off: the fields have no other consumers, so leaving them set is harmless.
-    config.nodePortRingThickness = view._cachedPortRingThickness
-    config.portConnectedFillColor = list(view._cachedPortConnectedFillColor)
-    config.portConnectedRingColor = list(view._cachedPortConnectedRingColor)
-    config.portDisconnectedFillColor = list(view._cachedPortDisconnectedFillColor)
-    config.portDisconnectedRingColor = list(view._cachedPortDisconnectedRingColor)
-    config.portHoverColor = list(view._cachedPortHoverColor)
+    config.nodePortRingThickness = view.session._cachedPortRingThickness
+    config.portConnectedFillColor = list(view.session._cachedPortConnectedFillColor)
+    config.portConnectedRingColor = list(view.session._cachedPortConnectedRingColor)
+    config.portDisconnectedFillColor = list(view.session._cachedPortDisconnectedFillColor)
+    config.portDisconnectedRingColor = list(view.session._cachedPortDisconnectedRingColor)
+    config.portHoverColor = list(view.session._cachedPortHoverColor)
 
     projList = list(view._worldSpaceProjectionMatrix().data())
     cornerRadius = config.nodePortWidth * 0.5
 
-    hovered = view._hoveredPort
+    hovered = view.session._hoveredPort
     # Rebuild the highlight geometry only when something it depends on
     # changed: an in-place connection change (_portHighlightsDirty), a
     # content / color / relayout / move change (textChanged is still set this
@@ -568,10 +568,10 @@ def _renderPortHighlightsCpp(view):
     # pan / zoom changes none of these, so the C++ side skips the O(ports)
     # build + hash and just redraws the cached geometry.
     port_geometry_changed = bool(
-        view._portHighlightsDirty
-        or view.textChanged
-        or view.draggingNodes
-        or view._draggingLink
+        view.session._portHighlightsDirty
+        or view.session.textChanged
+        or view.session.draggingNodes
+        or view.session._draggingLink
     )
     view._nodeRenderManager.renderPortHighlightsFromGraph(
         graph,
@@ -582,22 +582,22 @@ def _renderPortHighlightsCpp(view):
         hovered[0] if hovered else "",
         hovered[1] if hovered else "",
         bool(hovered[2]) if hovered else False,
-        bool(view._draggingLink),
-        view._dragLinkSourceNode or "",
-        view._dragLinkSourcePort or "",
-        bool(view._dragLinkSourceIsOutput),
+        bool(view.session._draggingLink),
+        view.session._dragLinkSourceNode or "",
+        view.session._dragLinkSourcePort or "",
+        bool(view.session._dragLinkSourceIsOutput),
         port_geometry_changed,
     )
-    view._portHighlightsDirty = False
+    view.session._portHighlightsDirty = False
 
 
 def paintGroupStickers(view):
-    if not view.groupStickers or not view.shaderLibrary:
+    if not view.session.groupStickers or not view.shaderLibrary:
         return
 
     try:
         projection = view._worldSpaceProjectionMatrix()
-        view._groupStickerRenderer.renderStickers(view.groupStickers, projection)
+        view._groupStickerRenderer.renderStickers(view.session.groupStickers, projection)
 
     except Exception as e:
         Tf.Warn(f"Error rendering group stickers: {e}")
@@ -611,7 +611,7 @@ def _relationshipLinkColor(view, link, hoveredColor, selectedColor):
         return tuple(hoveredColor)
     if getattr(link, "selected", False):
         return tuple(selectedColor)
-    c = view._cachedLinkRelationshipBaseColor
+    c = view.session._cachedLinkRelationshipBaseColor
     return (c[0], c[1], c[2], 1.0)
 
 

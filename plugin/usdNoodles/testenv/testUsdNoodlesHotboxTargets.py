@@ -26,7 +26,8 @@ from pxr import Sdf, Usd, UsdGeom
 
 try:
     from UsdNoodles.apiSchemas import API_SCHEMA_KIND
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
+    from UsdNoodles.view import GraphCanvas
     from UsdNoodles.graphview.stage_adapter import _makeStageSync
     from UsdNoodles.model import intents
     from UsdNoodles.host.usdview import UsdviewSelection
@@ -68,16 +69,16 @@ class _StubGraphView:
 
     # Bind the real implementations under test onto the stub.
     def _resolveSelectedPrims(self):
-        return GraphView._resolveSelectedPrims(self)
+        return EditorSession._resolveSelectedPrims(self)
 
     def _resolveSelectedParentPrim(self):
-        return GraphView._resolveSelectedParentPrim(self)
+        return EditorSession._resolveSelectedParentPrim(self)
 
     def _resolveParentPath(self, stage):
-        return GraphView._resolveParentPath(self, stage)
+        return EditorSession._resolveParentPath(self, stage)
 
     def _showApiSchemaResult(self, identifier, applied, alreadyPresent, skipped):
-        return GraphView._showApiSchemaResult(
+        return EditorSession._showApiSchemaResult(
             self, identifier, applied, alreadyPresent, skipped
         )
 
@@ -160,14 +161,14 @@ class ResolveParentPathTest(unittest.TestCase):
     def test_selected_prim_becomes_the_parent(self) -> None:
         view = _StubGraphView(self.stage, livePrims=[self.alpha])
 
-        self.assertEqual(GraphView._resolveParentPath(view, self.stage), Sdf.Path("/Alpha"))
+        self.assertEqual(EditorSession._resolveParentPath(view, self.stage), Sdf.Path("/Alpha"))
 
     def test_focus_prim_wins_over_the_rest_of_the_selection(self) -> None:
         view = _StubGraphView(
             self.stage, livePrims=[self.alpha, self.beta], focusPrim=self.alpha
         )
 
-        self.assertEqual(GraphView._resolveParentPath(view, self.stage), Sdf.Path("/Alpha"))
+        self.assertEqual(EditorSession._resolveParentPath(view, self.stage), Sdf.Path("/Alpha"))
 
     def test_last_selected_prim_is_used_without_a_usable_focus(self) -> None:
         """usdview reports the pseudo-root as focus after a canvas click."""
@@ -177,12 +178,12 @@ class ResolveParentPathTest(unittest.TestCase):
             focusPrim=self.stage.GetPseudoRoot(),
         )
 
-        self.assertEqual(GraphView._resolveParentPath(view, self.stage), Sdf.Path("/Beta"))
+        self.assertEqual(EditorSession._resolveParentPath(view, self.stage), Sdf.Path("/Beta"))
 
     def test_falls_back_to_the_stage_when_nothing_is_selected_or_displayed(self) -> None:
         view = _StubGraphView(self.stage, livePrims=[])
 
-        self.assertEqual(GraphView._resolveParentPath(view, self.stage), Sdf.Path("/"))
+        self.assertEqual(EditorSession._resolveParentPath(view, self.stage), Sdf.Path("/"))
 
 
 @unittest.skipUnless(_has_graph_view, "graphView module not available")
@@ -200,7 +201,7 @@ class ApplyApiSchemaFromHotboxTest(unittest.TestCase):
         with patch(
             "UsdNoodles.graphview.editing._push_undo_command"
         ) as pushUndoCommand:
-            GraphView._applyApiSchemaFromHotbox(view, identifier)
+            EditorSession._applyApiSchemaFromHotbox(view, identifier)
         return pushUndoCommand
 
     def test_applies_to_every_selected_prim(self) -> None:
@@ -368,7 +369,7 @@ class HotboxDispatchTest(unittest.TestCase):
         view._applyApiSchemaFromHotbox = MagicMock()
         view._resolveParentPath = MagicMock()
 
-        GraphView._createNodeFromHotbox(
+        EditorSession._createNodeFromHotbox(
             view,
             {"identifier": "MotionAPI", "library": None, "kind": API_SCHEMA_KIND},
             (0, 0),
@@ -389,7 +390,7 @@ class HotboxDispatchTest(unittest.TestCase):
         view.panX = 0.0
         view.panY = 0.0
 
-        GraphView._createNodeFromHotbox(
+        EditorSession._createNodeFromHotbox(
             view,
             {"identifier": "Cube", "library": library, "kind": "prim"},
             (0, 0),
@@ -410,7 +411,7 @@ class ApiSchemaHotboxEntryTest(unittest.TestCase):
     """The entries the catalog contributes to the hotbox list."""
 
     def setUp(self) -> None:
-        self.entries = GraphView._apiSchemaHotboxItems()
+        self.entries = GraphCanvas._apiSchemaHotboxItems()
 
     def test_every_entry_is_marked_with_the_api_suffix(self) -> None:
         """The marker is what tells a schema to apply from a prim to create."""

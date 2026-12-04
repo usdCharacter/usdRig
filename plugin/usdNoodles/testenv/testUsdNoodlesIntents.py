@@ -52,7 +52,7 @@ class TestCommandRegistry(unittest.TestCase):
             payload.direction = "backward"
 
     def testGraphViewRegistryUsesItsViewHandlers(self):
-        from UsdNoodles.graphview.view import GraphView
+        from UsdNoodles.api import EditorSession
 
         cases = (
             (intents.SelectAll(), "selectAll"),
@@ -69,12 +69,12 @@ class TestCommandRegistry(unittest.TestCase):
         for intent, method in cases:
             with self.subTest(intent=intent):
                 view = SimpleNamespace()
-                registry = GraphView._makeCommandRegistry(view)
+                registry = EditorSession._makeCommandRegistry(view)
                 setattr(view, method, lambda: method)
                 self.assertEqual(registry.dispatch(intent), method)
 
     def testLinkIntentsPreserveEndpointMetadata(self):
-        from UsdNoodles.graphview.view import GraphView
+        from UsdNoodles.api import EditorSession
         from UsdNoodles.graphview import editing
         from UsdNoodles.model import Editor
 
@@ -83,7 +83,7 @@ class TestCommandRegistry(unittest.TestCase):
         view = SimpleNamespace()
         for intent in (intents.Connect(ends), intents.Disconnect(ends)):
             with self.subTest(intent=intent), patch.object(Editor, "_edit_connections") as edit:
-                registry = GraphView._makeCommandRegistry(view)
+                registry = EditorSession._makeCommandRegistry(view)
                 editor = editing.editor_for_view(view, registry)
                 editor.execute(intent)
                 edit.assert_called_once_with(intent)
@@ -91,7 +91,7 @@ class TestCommandRegistry(unittest.TestCase):
 
 class TestLinkRecords(unittest.TestCase):
     def testSerializedRecordMatchesAcrossLayerChange(self):
-        from UsdNoodles.graphview.view import GraphView
+        from UsdNoodles.api import EditorSession
 
         stage = Usd.Stage.CreateInMemory()
         stage.DefinePrim("/Source")
@@ -109,12 +109,12 @@ class TestLinkRecords(unittest.TestCase):
         self.assertEqual(link_records._deserializeLinkRecord(tuple(expected.values())), expected)
 
         original = SimpleNamespace(**expected, layer=stage.GetEditTarget().GetLayer().identifier)
-        self.assertTrue(GraphView._linkMatchesRecord(original, record))
+        self.assertTrue(EditorSession._linkMatchesRecord(original, record))
         layer = Sdf.Layer.CreateAnonymous("other.usda")
         stage.GetRootLayer().subLayerPaths.append(layer.identifier)
         stage.SetEditTarget(layer)
         moved = SimpleNamespace(**expected, layer=layer.identifier)
         self.assertNotEqual(original.layer, moved.layer)
-        self.assertTrue(GraphView._linkMatchesRecord(moved, record))
+        self.assertTrue(EditorSession._linkMatchesRecord(moved, record))
         moved.targetPropertyName = "inputs:other"
-        self.assertFalse(GraphView._linkMatchesRecord(moved, record))
+        self.assertFalse(EditorSession._linkMatchesRecord(moved, record))

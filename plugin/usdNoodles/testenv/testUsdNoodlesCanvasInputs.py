@@ -53,6 +53,7 @@ class CanvasInputsTest(unittest.TestCase):
                 is_visible=True, rect=(1.0, 2.0, 3.0, 4.0)
             ),
         )
+        view.session = view
         viewport = canvas_inputs.viewport_from_view(view)
         self.assertEqual(
             (viewport.pan_x, viewport.pan_y, viewport.zoom),
@@ -80,6 +81,7 @@ class CanvasInputsTest(unittest.TestCase):
         self.assertEqual(state.overlay.flash.node_id, "A")
         self.assertTrue(state.hotbox.visible)
         legacy = SimpleNamespace(_valueFlash=("A", "p", 999.0, "commit"))
+        legacy.session = legacy
         adapted = canvas_inputs.interaction_state_from_view(legacy)
         self.assertEqual(
             (adapted.overlay.flash.component, adapted.overlay.flash.kind),
@@ -98,6 +100,7 @@ class CanvasInputsTest(unittest.TestCase):
             _updatePanAnimation=lambda: calls.append("pan"),
             panX=1.0, panY=2.0, zoom=3.0, width=lambda: 30, height=lambda: 20,
         )
+        widget.session = widget
         canvas = canvas_inputs.WidgetCanvas(widget)
         self.assertIs(canvas.graph(), graph)
         self.assertEqual(canvas.time_code(), 24.0)

@@ -7,7 +7,7 @@
 
 """The widget's side of the view model's canvas port.
 
-``WidgetCanvas`` is what ``GraphView`` hands ``GraphEditorViewModel`` as
+``WidgetCanvas`` is what ``GraphCanvas`` hands ``GraphEditorViewModel`` as
 its canvas: the live graph, the time code value rows read at, the
 default renderer port widths fall back to, the animator step, the canvas
 size and the widget-only overlay state (popups, hotbox, value editor,
@@ -38,16 +38,16 @@ from ..pinUtils import is_relationship_pin
 
 
 class WidgetCanvas:
-    """The canvas port over a live ``GraphView`` (see ``FrameBuilder``)."""
+    """The canvas port over a live ``GraphCanvas`` (see ``FrameBuilder``)."""
 
     def __init__(self, widget):
         self._widget = widget
 
     def graph(self):
-        return getattr(self._widget, "nodeGraph", None)
+        return getattr(self._widget.session, "nodeGraph", None)
 
     def time_code(self):
-        return getattr(self._widget, "_currentTimeCode", None)
+        return getattr(self._widget.session, "_currentTimeCode", None)
 
     def default_renderer(self):
         return getattr(self._widget, "defaultRenderer", None)
@@ -157,9 +157,9 @@ def _widget_size(view, name):
 def viewport_from_view(view):
     """Detach a :class:`Viewport` from a live (or stub) view."""
     return Viewport(
-        pan_x=_float(getattr(view, "panX", 0.0)),
-        pan_y=_float(getattr(view, "panY", 0.0)),
-        zoom=_float(getattr(view, "zoom", 1.0), 1.0),
+        pan_x=_float(getattr(view.session, "panX", 0.0)),
+        pan_y=_float(getattr(view.session, "panY", 0.0)),
+        zoom=_float(getattr(view.session, "zoom", 1.0), 1.0),
         width=_widget_size(view, "width"),
         height=_widget_size(view, "height"),
     )
@@ -226,9 +226,9 @@ def _flash_from(value):
 
 def _mung_target_from(view):
     """The ``(node_id, property_name)`` mung drag target, or None."""
-    if not bool(getattr(view, "_mungActive", False)):
+    if not bool(getattr(view.session, "_mungActive", False)):
         return None
-    state = getattr(view, "_mungState", None)
+    state = getattr(view.session, "_mungState", None)
     if not isinstance(state, dict):
         return None
     node_id = _str(state.get("nodeId", ""))
@@ -240,7 +240,7 @@ def _mung_target_from(view):
 
 def _value_editor_from(view):
     """Detach the inline value editor state, or None when idle."""
-    target = getattr(view, "_valueEditTarget", None)
+    target = getattr(view.session, "_valueEditTarget", None)
     if target is None:
         return None
     try:
@@ -267,17 +267,17 @@ def _value_editor_from(view):
         component=int(comp or 0),
         text=text,
         rect=_rect(getattr(view, "_valueEditRect", None)),
-        has_error=bool(getattr(view, "_valueEditError", False)),
+        has_error=bool(getattr(view.session, "_valueEditError", False)),
     )
 
 
 def _marquee_from(view):
     """Normalized world-space marquee rect, or None when idle."""
-    if not bool(getattr(view, "marqueeActive", False)):
+    if not bool(getattr(view.session, "marqueeActive", False)):
         return None
     try:
-        x0, y0 = _pair(getattr(view, "marqueeStart", None))
-        x1, y1 = _pair(getattr(view, "marqueeCurrent", None))
+        x0, y0 = _pair(getattr(view.session, "marqueeStart", None))
+        x1, y1 = _pair(getattr(view.session, "marqueeCurrent", None))
     except Exception:
         return None
     if abs(x1 - x0) < 1.0 or abs(y1 - y0) < 1.0:
@@ -313,53 +313,53 @@ def _hotbox_from(view):
 
 
 def _temporary_link_from(view, hovered):
-    link = getattr(view, "_dragLinkTempLink", None)
-    if link is None or not getattr(view, "_draggingLink", False):
+    link = getattr(view.session, "_dragLinkTempLink", None)
+    if link is None or not getattr(view.session, "_draggingLink", False):
         return None
     record = build_link_record(link, -1, generation=0)
-    valid = bool(view._dragLinkValidTarget)
-    free_at_end = bool(view._dragLinkSourceIsOutput)
+    valid = bool(view.session._dragLinkValidTarget)
+    free_at_end = bool(view.session._dragLinkSourceIsOutput)
     if valid:
         color = (0.0, 1.0, 0.0)
     elif hovered and hovered[2] == free_at_end:
         color = (1.0, 0.0, 0.0)
-    elif is_relationship_pin(str(view._dragLinkSourcePort)):
-        color = tuple(view._cachedLinkRelationshipBaseColor[:3])
+    elif is_relationship_pin(str(view.session._dragLinkSourcePort)):
+        color = tuple(view.session._cachedLinkRelationshipBaseColor[:3])
     else:
-        color = tuple(view._cachedLinkActiveColor[:3])
+        color = tuple(view.session._cachedLinkActiveColor[:3])
     renderer = getattr(view, "defaultRenderer", None)
     return TemporaryLinkRecord(
         record, free_at_end, valid and record.is_relationship, color,
-        renderer.getPortWidth() if renderer else 8.0, view._cachedPortRingThickness,
+        renderer.getPortWidth() if renderer else 8.0, view.session._cachedPortRingThickness,
     )
 
 
 def _pan_from(view):
     """Detach the pan animation state."""
-    anim_x = getattr(view, "_panXAnim", None)
-    anim_y = getattr(view, "_panYAnim", None)
+    anim_x = getattr(view.session, "_panXAnim", None)
+    anim_y = getattr(view.session, "_panYAnim", None)
     speed = _float(getattr(anim_x, "speed", 18.0), 18.0)
     return PanAnim(
         current_x=_float(
-            getattr(anim_x, "current", getattr(view, "panX", 0.0))
+            getattr(anim_x, "current", getattr(view.session, "panX", 0.0))
         ),
         current_y=_float(
-            getattr(anim_y, "current", getattr(view, "panY", 0.0))
+            getattr(anim_y, "current", getattr(view.session, "panY", 0.0))
         ),
         target_x=_float(
-            getattr(anim_x, "target", getattr(view, "panX", 0.0))
+            getattr(anim_x, "target", getattr(view.session, "panX", 0.0))
         ),
         target_y=_float(
-            getattr(anim_y, "target", getattr(view, "panY", 0.0))
+            getattr(anim_y, "target", getattr(view.session, "panY", 0.0))
         ),
         speed=speed,
-        animating=bool(getattr(view, "_panAnimating", False)),
+        animating=bool(getattr(view.session, "_panAnimating", False)),
     )
 
 
 def _port_hit_radius_from(view):
     """Port pick radius: drawn glyph width times the cached multiplier."""
-    multiplier = getattr(view, "_cachedPortHitRadiusMultiplier", None)
+    multiplier = getattr(view.session, "_cachedPortHitRadiusMultiplier", None)
     if multiplier is None:
         multiplier = getattr(view, "_portHitRadiusMultiplierDefault", 1.5)
     renderer = getattr(view, "defaultRenderer", None)
@@ -376,7 +376,7 @@ def _port_hit_radius_from(view):
 
 def _detached_time_code(view):
     """Best-effort float annotation of the view's live time code."""
-    code = getattr(view, "_currentTimeCode", None)
+    code = getattr(view.session, "_currentTimeCode", None)
     if code is None:
         return None
     get_value = getattr(code, "GetValue", None)
@@ -408,7 +408,7 @@ def interaction_state_from_view(view):
     via explicit :class:`InteractionState` fields, never re-measured
     here.
     """
-    selection = getattr(view, "_selection", None)
+    selection = getattr(view.session, "_selection", None)
     try:
         node_ids = tuple(
             sorted(_str(n) for n in (selection.node_ids or ()))
@@ -424,14 +424,14 @@ def interaction_state_from_view(view):
         )
     except Exception:
         link_keys = ()
-    hovered = getattr(view, "_hoveredPort", None)
+    hovered = getattr(view.session, "_hoveredPort", None)
     if hovered is not None:
         try:
             node_id, pin, is_output = tuple(hovered)
             hovered = (_str(node_id), _str(pin), bool(is_output))
         except Exception:
             hovered = None
-    value_hover = getattr(view, "_valueHover", None)
+    value_hover = getattr(view.session, "_valueHover", None)
     if value_hover is not None:
         try:
             node_id, prop, comp = tuple(value_hover)
@@ -439,11 +439,11 @@ def interaction_state_from_view(view):
         except Exception:
             value_hover = None
     try:
-        link_under = int(getattr(view, "_linkUnderCursor", -1))
+        link_under = int(getattr(view.session, "_linkUnderCursor", -1))
     except Exception:
         link_under = -1
     font_size = 12.0
-    font_fn = getattr(view, "_valueFontSize", None)
+    font_fn = getattr(view.session, "_valueFontSize", None)
     if callable(font_fn):
         try:
             font_size = float(font_fn())
@@ -459,16 +459,16 @@ def interaction_state_from_view(view):
         ),
     )
     overlay = OverlayState(
-        status_node_id=_str(getattr(view, "nodeIdUnderCursor", "")),
+        status_node_id=_str(getattr(view.session, "nodeIdUnderCursor", "")),
         marquee_rect=_marquee_from(view),
         hotkey_popup=_popup_from(getattr(view, "hotkeyPopup", None)),
         navigation_popup=_popup_from(
             getattr(view, "navigationHotkeyPopup", None)
         ),
-        rename_node_id=_str(getattr(view, "_renamingNodeId", "")),
+        rename_node_id=_str(getattr(view.session, "_renamingNodeId", "")),
         value_editor=_value_editor_from(view),
         token_popup=token_record,
-        mung_visible=bool(getattr(view, "_mungActive", False)),
+        mung_visible=bool(getattr(view.session, "_mungActive", False)),
         mung_rect=_rect(getattr(view, "_mungRect", None)),
         mung_target=_mung_target_from(view),
         flash=_flash_from(getattr(view, "_valueFlash", None)),
@@ -480,30 +480,30 @@ def interaction_state_from_view(view):
     return InteractionState(
         selected_nodes=node_ids,
         selected_links=link_keys,
-        node_under_cursor=_str(getattr(view, "nodeIdUnderCursor", "")),
+        node_under_cursor=_str(getattr(view.session, "nodeIdUnderCursor", "")),
         link_under_cursor=link_under,
         hovered_port=hovered,
         value_hover=value_hover,
         port_hit_radius=_port_hit_radius_from(view),
         link_line_width=_float(
-            getattr(view, "_cachedLinkLineWidth", 12.0), 12.0
+            getattr(view.session, "_cachedLinkLineWidth", 12.0), 12.0
         ),
-        show_values=bool(getattr(view, "_cachedShowAttributeValues", True)),
+        show_values=bool(getattr(view.session, "_cachedShowAttributeValues", True)),
         value_min_pixel_height=_float(
-            getattr(view, "_cachedValueMinPixelHeight", 0.0)
+            getattr(view.session, "_cachedValueMinPixelHeight", 0.0)
         ),
-        content_changed=bool(getattr(view, "textChanged", False)),
+        content_changed=bool(getattr(view.session, "textChanged", False)),
         font_size=font_size,
         time_code=_detached_time_code(view),
         transform_inputs=TransformFrameInputs(generation=generation),
         pan=_pan_from(view),
         link_dimming=_float(
-            getattr(getattr(view, "linkDimming", None), "current", 1.0), 1.0
+            getattr(getattr(view.session, "linkDimming", None), "current", 1.0), 1.0
         ),
         overlay=overlay,
         hotbox=_hotbox_from(view),
         temporary_link=_temporary_link_from(view, hovered),
-        draw_links=bool(getattr(view, "drawLinks", True)),
+        draw_links=bool(getattr(view.session, "drawLinks", True)),
         dangling_hover=int(getattr(view, "_danglingIndicatorUnderCursor", -1)),
         link_colors=tuple(tuple(getattr(view, "_cachedLink" + name + "Color", default))
                           for name, default in zip(

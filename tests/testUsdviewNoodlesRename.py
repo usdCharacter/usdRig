@@ -56,11 +56,12 @@ def testUsdviewInputFunction(appController):
     command.run()
     _pump(app, 50)
 
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.api import EditorSession
     from UsdNoodles.render import NodeRenderManager
 
-    views = [w for w in app.allWidgets() if isinstance(w, GraphView)]
-    assert views, "no GraphView after opening the Noodles Editor"
+    views = [w for w in app.allWidgets()
+             if isinstance(getattr(w, "session", None), EditorSession)]
+    assert views, "no editor canvas after opening the Noodles Editor"
     view = views[0]
     _pump(app, 50)
 
@@ -74,16 +75,17 @@ def testUsdviewInputFunction(appController):
     selection.clearPrims()
     selection.addPrim(stage.GetPrimAtPath(Sdf.Path(nodeId)))
     _pump(app, 10)
-    view.addNodesFromPrimTreeSelection()
+    view.session.addNodesFromPrimTreeSelection()
     _pump(app, 40)
-    assert nodeId in view.nodes, sorted(view.nodes)
+    assert nodeId in view.session.nodes, sorted(view.session.nodes)
 
     # Aim at the title: the top of the node, horizontally centred.
-    node = view.nodes[nodeId]
+    node = view.session.nodes[nodeId]
     worldX = float(node.position[0]) + float(node.size[0]) * 0.5
     worldY = float(node.position[1]) + 8.0
     point = QtCore.QPointF(
-        (worldX - view.panX) * view.zoom, (worldY - view.panY) * view.zoom)
+        (worldX - view.session.panX) * view.session.zoom,
+        (worldY - view.session.panY) * view.session.zoom)
 
     def mouse(kind):
         buttons = (QtCore.Qt.NoButton if kind == QtCore.QEvent.MouseButtonRelease
@@ -103,8 +105,8 @@ def testUsdviewInputFunction(appController):
     mouse(QtCore.QEvent.MouseButtonRelease)
     mouse(QtCore.QEvent.MouseButtonDblClick)
     mouse(QtCore.QEvent.MouseButtonRelease)
-    assert view._renamingNodeId == nodeId, (
-        "double-click did not open the editor (renaming %r)" % view._renamingNodeId)
+    assert view.session._renamingNodeId == nodeId, (
+        "double-click did not open the editor (renaming %r)" % view.session._renamingNodeId)
     assert view._renameInput.text == "World", view._renameInput.text
 
     shot = os.environ.get("RIGEXEC_NOODLES_SHOT")
@@ -120,10 +122,10 @@ def testUsdviewInputFunction(appController):
     key(QtCore.Qt.Key_Return)
     _pump(app, 40)
 
-    assert view._renamingNodeId == "", "the editor is still open"
+    assert view.session._renamingNodeId == "", "the editor is still open"
     assert stage.GetPrimAtPath("/Stage/Box"), "the prim was not renamed"
     assert not stage.GetPrimAtPath("/World"), "the old prim is still there"
-    assert "/Stage" in view.nodes, sorted(view.nodes)
+    assert "/Stage" in view.session.nodes, sorted(view.session.nodes)
 
     selected = [str(p) for p in appController._dataModel.selection.getPrimPaths()]
     assert selected == ["/Stage"], selected
@@ -159,8 +161,8 @@ def testUsdviewInputFunction(appController):
 
     view._nodeRenderManager = RenderManagerProbe()
     try:
-        view._onStageReplaced()
-        assert view.nodeGraph.getStage() is stage, "reload did not bind the host stage"
+        view.session._onStageReplaced()
+        assert view.session.nodeGraph.getStage() is stage, "reload did not bind the host stage"
         assert not view.updatesEnabled(), "reload did not disable updates"
         assert view._renderCacheClearPending, "reload did not defer the cache clear"
         assert not reloadClears and not otherClears, "reload cleared the cache inline"

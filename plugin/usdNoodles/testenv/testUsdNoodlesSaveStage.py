@@ -31,13 +31,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from pxr import Gf, Usd
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import EditorSession
 from UsdNoodles.model import authoring
 
 
-_persist_node_positions = GraphView._persistNodePositions
-_save_layer_as_spelled = GraphView._saveLayerAsSpelled
-_save_stage = GraphView._saveStage
+_persist_node_positions = EditorSession._persistNodePositions
+_save_layer_as_spelled = EditorSession._saveLayerAsSpelled
+_save_stage = EditorSession._saveStage
 
 _POSITION = "ui:nodegraph:node:pos"
 
@@ -84,7 +84,7 @@ def _make_view(stage=None, has_node_graph=True, nodes=None):
     view._showPopupMessage = MagicMock()
     view.nodes = nodes if nodes is not None else {}
     view._persistNodePositions = MagicMock()
-    view._saveLayerAsSpelled = GraphView._saveLayerAsSpelled
+    view._saveLayerAsSpelled = EditorSession._saveLayerAsSpelled
     return view
 
 

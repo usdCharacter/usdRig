@@ -43,7 +43,7 @@ from unittest.mock import MagicMock
 
 try:
     from pxr import Gf
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
     from UsdNoodles.models import _cpp_position, NodeModel
 
     _has_pxr = True
@@ -71,8 +71,8 @@ def _grid_node(node_id, position=(0.0, 0.0), size=(100.0, 50.0)):
 def _grid_view(nodes_by_id):
     return SimpleNamespace(
         nodes=dict(nodes_by_id),
-        _AUTO_GRID_COLUMNS=GraphView._AUTO_GRID_COLUMNS,
-        _AUTO_GRID_GAP=GraphView._AUTO_GRID_GAP,
+        _AUTO_GRID_COLUMNS=EditorSession._AUTO_GRID_COLUMNS,
+        _AUTO_GRID_GAP=EditorSession._AUTO_GRID_GAP,
         # Semantically-correct mock: nodes at (0, 0) are "unauthored" (placeable),
         # nodes at any other position are "authored" (already placed). The landed
         # graphView.py:2356-2373 classifies by `position == (0,0)` directly and
@@ -95,12 +95,12 @@ class TestGridPlaceMultiRow(unittest.TestCase):
         """With more than _AUTO_GRID_COLUMNS placeable nodes, the (COLS+1)th
         node must land on the second row at column 0 (x back to anchorX),
         not at column COLS on the first row. Guards the row-wrap arithmetic."""
-        cols = GraphView._AUTO_GRID_COLUMNS
+        cols = EditorSession._AUTO_GRID_COLUMNS
         # cols+1 nodes so exactly one wraps to row 2.
         nodes = [_grid_node(f"/N{i}") for i in range(cols + 1)]
         view = _grid_view({n.id: n for n in nodes})
 
-        placed = GraphView._gridPlaceNodes(view, nodes)
+        placed = EditorSession._gridPlaceNodes(view, nodes)
 
         self.assertEqual(len(placed), cols + 1)
         # First node sits at the world-origin anchor.
@@ -111,7 +111,7 @@ class TestGridPlaceMultiRow(unittest.TestCase):
         wrap_arg = nodes[cols].setDisplayPosition.call_args[0][0]
         self.assertEqual(wrap_arg[0], 0.0)
         # First row is 50 tall (all nodes 50), plus one _AUTO_GRID_GAP.
-        self.assertEqual(wrap_arg[1], 50.0 + GraphView._AUTO_GRID_GAP)
+        self.assertEqual(wrap_arg[1], 50.0 + EditorSession._AUTO_GRID_GAP)
 
     def test_uniform_column_width_uses_widest_node_in_batch(self):
         """Column stride is (widest node in batch) + gap, applied to EVERY
@@ -123,13 +123,13 @@ class TestGridPlaceMultiRow(unittest.TestCase):
         wide = _grid_node("/Wide", size=(300.0, 50.0))
         view = _grid_view({"/Narrow": narrow, "/Wide": wide})
 
-        GraphView._gridPlaceNodes(view, [narrow, wide])
+        EditorSession._gridPlaceNodes(view, [narrow, wide])
 
         narrow_x = narrow.setDisplayPosition.call_args[0][0][0]
         wide_x = wide.setDisplayPosition.call_args[0][0][0]
         # Column stride = max(width) + _AUTO_GRID_GAP.
         self.assertEqual(narrow_x, 0.0)
-        self.assertEqual(wide_x, 300.0 + GraphView._AUTO_GRID_GAP)
+        self.assertEqual(wide_x, 300.0 + EditorSession._AUTO_GRID_GAP)
 
     def test_per_row_height_uses_tallest_node_in_that_row_only(self):
         """A tall node in row 2 must NOT retroactively push row 2's own y
@@ -142,7 +142,7 @@ class TestGridPlaceMultiRow(unittest.TestCase):
         where the y-step uses the batch-wide max instead of the previous
         row's.
         """
-        cols = GraphView._AUTO_GRID_COLUMNS
+        cols = EditorSession._AUTO_GRID_COLUMNS
         # Row 1: cols short (50) nodes.
         row1 = [_grid_node(f"/R1S{i}", size=(100.0, 50.0)) for i in range(cols)]
         # Row 2 col 0: one tall (500) node; the rest short.
@@ -150,12 +150,12 @@ class TestGridPlaceMultiRow(unittest.TestCase):
         batch = [*row1, row2_tall]
         view = _grid_view({n.id: n for n in batch})
 
-        GraphView._gridPlaceNodes(view, batch)
+        EditorSession._gridPlaceNodes(view, batch)
 
         row2_tall_y = row2_tall.setDisplayPosition.call_args[0][0][1]
         # y = max(row1)+_AUTO_GRID_GAP. If per-row height sizing broke to
         # batch-wide max instead, this would be 500+_AUTO_GRID_GAP.
-        self.assertEqual(row2_tall_y, 50.0 + GraphView._AUTO_GRID_GAP)
+        self.assertEqual(row2_tall_y, 50.0 + EditorSession._AUTO_GRID_GAP)
 
     def test_anchors_below_existing_placed_nodes(self):
         """When the graph already has non-origin nodes, the new batch anchors
@@ -166,12 +166,12 @@ class TestGridPlaceMultiRow(unittest.TestCase):
         new_node = _grid_node("/New")  # at (0, 0), placeable
         view = _grid_view({existing.id: existing, new_node.id: new_node})
 
-        GraphView._gridPlaceNodes(view, [new_node])
+        EditorSession._gridPlaceNodes(view, [new_node])
 
         anchor = new_node.setDisplayPosition.call_args[0][0]
         # anchorX = min of existing.x = 10; anchorY = max(y+h) + _AUTO_GRID_GAP.
         self.assertEqual(anchor[0], 10.0)
-        self.assertEqual(anchor[1], 230.0 + GraphView._AUTO_GRID_GAP)
+        self.assertEqual(anchor[1], 230.0 + EditorSession._AUTO_GRID_GAP)
 
     def test_empty_placeable_returns_early_without_placement(self):
         """If no node in the batch is at (0, 0), _gridPlaceNodes returns [] and
@@ -180,7 +180,7 @@ class TestGridPlaceMultiRow(unittest.TestCase):
         authored = _grid_node("/Authored", position=(50.0, 60.0))
         view = _grid_view({authored.id: authored})
 
-        placed = GraphView._gridPlaceNodes(view, [authored])
+        placed = EditorSession._gridPlaceNodes(view, [authored])
 
         self.assertEqual(placed, [])
         authored.setDisplayPosition.assert_not_called()
@@ -293,8 +293,8 @@ class TestPositionInViewportOverlapLoopScales(unittest.TestCase):
             # Defensive: the follow-up geometry cap for _positionNodeInViewport
             # reads self._AUTO_GRID_COLUMNS. Python evaluates both min() args,
             # so the mock must expose it even for landed-state tests.
-            _AUTO_GRID_COLUMNS=GraphView._AUTO_GRID_COLUMNS,
-            _AUTO_GRID_GAP=GraphView._AUTO_GRID_GAP,
+            _AUTO_GRID_COLUMNS=EditorSession._AUTO_GRID_COLUMNS,
+            _AUTO_GRID_GAP=EditorSession._AUTO_GRID_GAP,
         )
         return view
 
@@ -307,7 +307,7 @@ class TestPositionInViewportOverlapLoopScales(unittest.TestCase):
         view = self._make_view_with_row_of_nodes(n_existing)
         new_node = SimpleNamespace(size=(100.0, 50.0), position=(0.0, 0.0))
 
-        GraphView._positionNodeInViewport(view, new_node)
+        EditorSession._positionNodeInViewport(view, new_node)
 
         # After clearing, new_node.x must be to the right of the last
         # existing node. Last existing x = 350 + (n-1)*130.
@@ -361,12 +361,12 @@ class TestPositionInViewportOverlapLoopScales(unittest.TestCase):
             _nodeHasAuthoredPosition=MagicMock(return_value=False),
             # Defensive: follow-up geometry cap reads _AUTO_GRID_COLUMNS
             # eagerly via min(); expose it for the single-node case.
-            _AUTO_GRID_COLUMNS=GraphView._AUTO_GRID_COLUMNS,
-            _AUTO_GRID_GAP=GraphView._AUTO_GRID_GAP,
+            _AUTO_GRID_COLUMNS=EditorSession._AUTO_GRID_COLUMNS,
+            _AUTO_GRID_GAP=EditorSession._AUTO_GRID_GAP,
         )
         new_node = SimpleNamespace(size=(100.0, 50.0), position=(0.0, 0.0))
 
-        GraphView._positionNodeInViewport(view, new_node)
+        EditorSession._positionNodeInViewport(view, new_node)
 
         # (800/2 - 50, 600/2 - 25) = (350, 275) — the far-away existing
         # node does not overlap so the drop point is unchanged.
@@ -387,9 +387,9 @@ class TestPositionInViewportOverlapLoopScales(unittest.TestCase):
 def _anchored_grid_view(nodes_by_id):
     """A ``_grid_view`` that can also run the caller-anchored branch."""
     view = _grid_view(nodes_by_id)
-    view._batchExtents = lambda placeable: GraphView._batchExtents(view, placeable)
+    view._batchExtents = lambda placeable: EditorSession._batchExtents(view, placeable)
     view._pushBelowOccupied = lambda ax, ay, placeable, placed: (
-        GraphView._pushBelowOccupied(view, ax, ay, placeable, placed)
+        EditorSession._pushBelowOccupied(view, ax, ay, placeable, placed)
     )
     return view
 
@@ -408,7 +408,7 @@ class TestGridPlaceAtACallerAnchor(unittest.TestCase):
         node = _grid_node("/N")
         view = _anchored_grid_view({"/N": node})
 
-        GraphView._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
+        EditorSession._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
 
         self.assertEqual(node.position, (700.0, 400.0))
 
@@ -419,7 +419,7 @@ class TestGridPlaceAtACallerAnchor(unittest.TestCase):
         node = _grid_node("/N")
         view = _anchored_grid_view({"/Far": far, "/N": node})
 
-        GraphView._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
+        EditorSession._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
 
         self.assertEqual(node.position, (700.0, 400.0))
 
@@ -429,10 +429,10 @@ class TestGridPlaceAtACallerAnchor(unittest.TestCase):
         node = _grid_node("/N")
         view = _anchored_grid_view({"/Existing": existing, "/N": node})
 
-        GraphView._gridPlaceNodes(view, [node])
+        EditorSession._gridPlaceNodes(view, [node])
 
         self.assertEqual(node.position[0], 10.0)
-        self.assertEqual(node.position[1], 200.0 + 50.0 + GraphView._AUTO_GRID_GAP)
+        self.assertEqual(node.position[1], 200.0 + 50.0 + EditorSession._AUTO_GRID_GAP)
 
     def test_the_batch_is_pushed_clear_of_what_it_would_land_on(self):
         """An anchor says where the user is looking, not where there is room."""
@@ -440,10 +440,10 @@ class TestGridPlaceAtACallerAnchor(unittest.TestCase):
         node = _grid_node("/N")
         view = _anchored_grid_view({"/Occupant": occupant, "/N": node})
 
-        GraphView._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
+        EditorSession._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
 
         self.assertEqual(node.position[0], 700.0)
-        self.assertEqual(node.position[1], 400.0 + 50.0 + GraphView._AUTO_GRID_GAP)
+        self.assertEqual(node.position[1], 400.0 + 50.0 + EditorSession._AUTO_GRID_GAP)
 
     def test_a_clear_anchor_is_left_alone(self):
         """Nodes elsewhere must not push the batch around for no reason."""
@@ -451,7 +451,7 @@ class TestGridPlaceAtACallerAnchor(unittest.TestCase):
         node = _grid_node("/N")
         view = _anchored_grid_view({"/Elsewhere": elsewhere, "/N": node})
 
-        GraphView._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
+        EditorSession._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
 
         self.assertEqual(node.position, (700.0, 400.0))
 
@@ -463,8 +463,8 @@ class TestGridPlaceAtACallerAnchor(unittest.TestCase):
         never have reached, and each collision pushes the anchor further down
         until the batch lands nowhere near the viewport it was aimed at.
         """
-        cols = GraphView._AUTO_GRID_COLUMNS
-        gap = GraphView._AUTO_GRID_GAP
+        cols = EditorSession._AUTO_GRID_COLUMNS
+        gap = EditorSession._AUTO_GRID_GAP
         # Two full rows of 50-tall nodes: the batch occupies 2 * (50 + gap).
         batch = [_grid_node(f"/N{i}") for i in range(cols * 2)]
         # An occupant just below that true height -- inside the over-estimated
@@ -475,7 +475,7 @@ class TestGridPlaceAtACallerAnchor(unittest.TestCase):
         nodes["/Occupant"] = occupant
         view = _anchored_grid_view(nodes)
 
-        GraphView._gridPlaceNodes(view, batch, anchor=(700.0, 400.0))
+        EditorSession._gridPlaceNodes(view, batch, anchor=(700.0, 400.0))
 
         self.assertEqual(batch[0].position, (700.0, 400.0))
 
@@ -490,7 +490,7 @@ class TestGridPlaceAtACallerAnchor(unittest.TestCase):
         occupants["/N"] = node
         view = _anchored_grid_view(occupants)
 
-        GraphView._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
+        EditorSession._gridPlaceNodes(view, [node], anchor=(700.0, 400.0))
 
         lowest = max(o.position[1] + o.size[1] for o in occupants.values() if o is not node)
         self.assertGreaterEqual(node.position[1], lowest)
@@ -508,23 +508,23 @@ class TestViewportAnchor(unittest.TestCase):
             width=MagicMock(return_value=800),
             height=MagicMock(return_value=600),
         )
-        view._visibleWorldBounds = lambda: GraphView._visibleWorldBounds(view)
+        view._visibleWorldBounds = lambda: EditorSession._visibleWorldBounds(view)
         return view
 
     def test_it_is_the_top_left_inset_by_a_fraction_of_the_view(self):
-        anchor = GraphView._viewportAnchor(self._view(1000.0, 2000.0, 1.0))
+        anchor = EditorSession._viewportAnchor(self._view(1000.0, 2000.0, 1.0))
 
         self.assertEqual(anchor, (1000.0 + 40.0, 2000.0 + 30.0))
 
     def test_the_inset_scales_with_zoom_so_it_looks_the_same(self):
         """At half zoom twice as much world fits on screen, so the same
         on-screen margin is twice the world distance."""
-        anchor = GraphView._viewportAnchor(self._view(0.0, 0.0, 0.5))
+        anchor = EditorSession._viewportAnchor(self._view(0.0, 0.0, 0.5))
 
         self.assertEqual(anchor, (80.0, 60.0))
 
     def test_a_zero_zoom_does_not_divide_by_zero(self):
-        anchor = GraphView._viewportAnchor(self._view(5.0, 6.0, 0.0))
+        anchor = EditorSession._viewportAnchor(self._view(5.0, 6.0, 0.0))
 
         self.assertEqual(anchor, (5.0 + 40.0, 6.0 + 30.0))
 
@@ -547,34 +547,34 @@ class TestIsVisible(unittest.TestCase):
             width=MagicMock(return_value=800),
             height=MagicMock(return_value=600),
         )
-        view._visibleWorldBounds = lambda: GraphView._visibleWorldBounds(view)
+        view._visibleWorldBounds = lambda: EditorSession._visibleWorldBounds(view)
         return view
 
     def _rect(self, x, y, w=100.0, h=50.0):
         return Gf.Range2d(Gf.Vec2d(x, y), Gf.Vec2d(x + w, y + h))
 
     def test_a_rect_in_the_middle_of_the_view_is_visible(self):
-        self.assertTrue(GraphView._isVisible(self._view(), self._rect(300.0, 200.0)))
+        self.assertTrue(EditorSession._isVisible(self._view(), self._rect(300.0, 200.0)))
 
     def test_a_rect_far_away_is_not_visible(self):
         self.assertFalse(
-            GraphView._isVisible(self._view(), self._rect(40000.0, 40000.0))
+            EditorSession._isVisible(self._view(), self._rect(40000.0, 40000.0))
         )
 
     def test_a_rect_straddling_the_edge_is_visible(self):
-        self.assertTrue(GraphView._isVisible(self._view(), self._rect(-50.0, 200.0)))
+        self.assertTrue(EditorSession._isVisible(self._view(), self._rect(-50.0, 200.0)))
 
     def test_the_pan_is_honored(self):
         rect = self._rect(5000.0, 5000.0)
-        self.assertFalse(GraphView._isVisible(self._view(), rect))
+        self.assertFalse(EditorSession._isVisible(self._view(), rect))
         self.assertTrue(
-            GraphView._isVisible(self._view(panX=4900.0, panY=4900.0), rect)
+            EditorSession._isVisible(self._view(panX=4900.0, panY=4900.0), rect)
         )
 
     def test_zooming_out_brings_more_into_view(self):
         rect = self._rect(3000.0, 2000.0)
-        self.assertFalse(GraphView._isVisible(self._view(zoom=1.0), rect))
-        self.assertTrue(GraphView._isVisible(self._view(zoom=0.1), rect))
+        self.assertFalse(EditorSession._isVisible(self._view(zoom=1.0), rect))
+        self.assertTrue(EditorSession._isVisible(self._view(zoom=0.1), rect))
 
     def test_an_empty_rect_is_not_visible(self):
-        self.assertFalse(GraphView._isVisible(self._view(), Gf.Range2d()))
+        self.assertFalse(EditorSession._isVisible(self._view(), Gf.Range2d()))

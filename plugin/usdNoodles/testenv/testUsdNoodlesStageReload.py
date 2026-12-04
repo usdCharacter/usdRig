@@ -19,13 +19,13 @@ from pxr import Gf, Sdf, Tf, Usd
 from pxr.Usdviewq.qt import QtCore, QtWidgets
 from UsdNoodles.undoHistory import history_for_stage
 from UsdNoodles.usdNoticeHandler import UsdNoticeHandler
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import EditorSession, open_editor
 from UsdNoodles.graphview.stage_sync import FinishReload
 from UsdNoodles.nodeGraphStage import NodeGraphStage
 from UsdNoodles._qt_editor import NoodlesEditorManager, _makeStageViewCurrent
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-_is_stage_view_mid_teardown = GraphView._isStageViewMidTeardown
+_is_stage_view_mid_teardown = EditorSession._isStageViewMidTeardown
 _make_stage_view_current = _makeStageViewCurrent
 _install_close_stage_guard = NoodlesEditorManager._installCloseStageGuard
 
@@ -33,7 +33,7 @@ _install_close_stage_guard = NoodlesEditorManager._installCloseStageGuard
 class TestReloadLifecycle(unittest.TestCase):
     def setUp(self):
         self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-        self.view = GraphView()
+        self.view = open_editor()
         self.addCleanup(self.view.close)
         self.view._nodeRenderManager = MagicMock()
         self.view.makeCurrent = MagicMock()
@@ -45,20 +45,20 @@ class TestReloadLifecycle(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.stage = Usd.Stage.CreateInMemory()
-        self.view._usdviewApi = SimpleNamespace(stage=self.stage)
+        self.view.session._usdviewApi = SimpleNamespace(stage=self.stage)
 
     def assertUnbound(self):
         view = self.view
-        self.assertIsNone(view.nodeGraph.getStage())
-        self.assertIsNone(view._stageSync.boundStage())
-        self.assertIsNone(view._undoHistory)
-        self.assertFalse(view.nodes)
+        self.assertIsNone(view.session.nodeGraph.getStage())
+        self.assertIsNone(view.session._stageSync.boundStage())
+        self.assertIsNone(view.session._undoHistory)
+        self.assertFalse(view.session.nodes)
 
     def test_null_stage_drops_graph_and_recovers_paint(self):
-        self.view.loadStage(self.stage)
+        self.view.session.loadStage(self.stage)
         self.assertFalse(self.posts)
-        self.view._usdviewApi.stage = None
-        self.view._onStageReplaced()
+        self.view.session._usdviewApi.stage = None
+        self.view.session._onStageReplaced()
         self.assertUnbound()
         self.assertFalse(self.view.updatesEnabled())
         self.assertEqual(len(self.posts), 1)
@@ -68,21 +68,21 @@ class TestReloadLifecycle(unittest.TestCase):
     def test_replacement_rebinds_the_stage_graph(self):
         stage = Usd.Stage.CreateInMemory()
         replacement = Usd.Stage.CreateInMemory()
-        self.view.loadStage(stage)
+        self.view.session.loadStage(stage)
         self.assertFalse(self.posts)
-        self.view._usdviewApi.stage = replacement
-        self.view._onStageReplaced()
-        self.assertIsInstance(self.view.nodeGraph, NodeGraphStage)
-        self.assertIs(self.view.nodeGraph.getStage(), replacement)
-        self.assertIs(self.view._stageSync.boundStage(), replacement)
+        self.view.session._usdviewApi.stage = replacement
+        self.view.session._onStageReplaced()
+        self.assertIsInstance(self.view.session.nodeGraph, NodeGraphStage)
+        self.assertIs(self.view.session.nodeGraph.getStage(), replacement)
+        self.assertIs(self.view.session._stageSync.boundStage(), replacement)
         self.posts.pop()()
 
     def test_failed_replacement_warns_and_finishes_pending_cache_clear(self):
         view = self.view
-        view.loadStage(Usd.Stage.CreateInMemory())
+        view.session.loadStage(Usd.Stage.CreateInMemory())
         with (patch.object(view, '_seedNodeZOrders', side_effect=RuntimeError('stage broken')),
               patch('pxr.Tf.Warn') as warn):
-            view._onStageReplaced()
+            view.session._onStageReplaced()
         self.assertIn('stage broken', warn.call_args.args[0])
         self.assertUnbound()
         self.assertFalse(view.initialized)
@@ -94,8 +94,8 @@ class TestReloadLifecycle(unittest.TestCase):
         self.posts.pop()()
         self.assertTrue(view.initialized)
         self.assertTrue(view.updatesEnabled())
-        self.assertTrue(view.linksChanged)
-        self.assertTrue(view.textChanged)
+        self.assertTrue(view.session.linksChanged)
+        self.assertTrue(view.session.textChanged)
         self.assertTrue(view._renderCacheClearPending)
         view._clearPendingRenderCache()
         view.makeCurrent.assert_not_called()
@@ -111,8 +111,8 @@ class TestReloadLifecycle(unittest.TestCase):
 
     def test_reload_clears_with_current_context_before_enabling_updates(self):
         view = self.view
-        view.loadStage(self.stage)
-        view._onStageReplaced()
+        view.session.loadStage(self.stage)
+        view.session._onStageReplaced()
         view._nodeRenderManager.clearCache.assert_not_called()
         view.makeCurrent.reset_mock()
         view.doneCurrent.reset_mock()
@@ -132,8 +132,8 @@ class TestReloadLifecycle(unittest.TestCase):
 
     def test_posted_finish_resumes_after_cache_clear_failure_without_retry(self):
         view = self.view
-        view.loadStage(self.stage)
-        view._onStageReplaced()
+        view.session.loadStage(self.stage)
+        view.session._onStageReplaced()
         self.assertFalse(view.updatesEnabled())
         self.assertTrue(view._renderCacheClearPending)
         view.doneCurrent.reset_mock()
@@ -169,17 +169,17 @@ class TestReloadLifecycle(unittest.TestCase):
             if isinstance(delta, FinishReload):
                 self.effects.finish(delta)
 
-        self.enterContext(patch.object(view._stageSync, '_sink', record))
-        view.loadStage(Usd.Stage.CreateInMemory())
+        self.enterContext(patch.object(view.session._stageSync, '_sink', record))
+        view.session.loadStage(Usd.Stage.CreateInMemory())
         self.assertFalse(self.posts)
-        view._onStageReplaced()
+        view.session._onStageReplaced()
         self.assertEqual(len(self.posts), 1)
-        self.assertIs(view._stageSync.boundStage(), self.stage)
-        return view._stageSync.epoch()
+        self.assertIs(view.session._stageSync.boundStage(), self.stage)
+        return view.session._stageSync.epoch()
 
     def _takePendingFinishes(self, replacedEpoch):
         view = self.view
-        self.assertEqual(view._stageSync.epoch(), replacedEpoch + 1)
+        self.assertEqual(view.session._stageSync.epoch(), replacedEpoch + 1)
         self.assertEqual(len(self.posts), 2)
         self.assertFalse(view.updatesEnabled())
         self.assertFalse(view.initialized)
@@ -218,9 +218,9 @@ class TestReloadLifecycle(unittest.TestCase):
     def test_pending_finish_moves_to_different_stage(self):
         replacedEpoch = self._queueReplacement()
         directStage = Usd.Stage.CreateInMemory()
-        self.view.loadStage(directStage)
-        self.assertIs(self.view.nodeGraph.getStage(), directStage)
-        self.assertIs(self.view._stageSync.boundStage(), directStage)
+        self.view.session.loadStage(directStage)
+        self.assertIs(self.view.session.nodeGraph.getStage(), directStage)
+        self.assertIs(self.view.session._stageSync.boundStage(), directStage)
         self._assertOnlySurvivingFinishPaints(replacedEpoch)
 
     def test_pending_finish_moves_to_same_stage(self):
@@ -232,10 +232,10 @@ class TestReloadLifecycle(unittest.TestCase):
             clearRenderCache()
 
         with patch.object(self.view, '_clearRenderCache', side_effect=clearWhileDeferred):
-            self.view.loadStage(self.stage)
-        self.assertIsInstance(self.view.nodeGraph, NodeGraphStage)
-        self.assertIs(self.view.nodeGraph.getStage(), self.stage)
-        self.assertIs(self.view._stageSync.boundStage(), self.stage)
+            self.view.session.loadStage(self.stage)
+        self.assertIsInstance(self.view.session.nodeGraph, NodeGraphStage)
+        self.assertIs(self.view.session.nodeGraph.getStage(), self.stage)
+        self.assertIs(self.view.session._stageSync.boundStage(), self.stage)
         self._assertOnlySurvivingFinishPaints(replacedEpoch)
 
     def test_failed_direct_load_takes_over_pending_finish(self):
@@ -243,26 +243,26 @@ class TestReloadLifecycle(unittest.TestCase):
         with (patch.object(self.view, '_seedNodeZOrders',
                            side_effect=RuntimeError('load failed')),
               self.assertRaisesRegex(RuntimeError, 'load failed')):
-            self.view.loadStage(self.stage)
+            self.view.session.loadStage(self.stage)
         self.assertUnbound()
         self._assertOnlySurvivingFinishPaints(replacedEpoch)
 
     def test_direct_null_load_takes_over_pending_finish(self):
         replacedEpoch = self._queueReplacement()
-        self.view.loadStage(None)
+        self.view.session.loadStage(None)
         self.assertUnbound()
         self._assertOnlySurvivingFinishPaints(replacedEpoch)
 
     def test_close_cancels_both_pending_finishes(self):
         replacedEpoch = self._queueReplacement()
         directStage = Usd.Stage.CreateInMemory()
-        self.view.loadStage(directStage)
-        self.assertIs(self.view._stageSync.boundStage(), directStage)
+        self.view.session.loadStage(directStage)
+        self.assertIs(self.view.session._stageSync.boundStage(), directStage)
         callbacks = self._takePendingFinishes(replacedEpoch)
         self.view.close()
-        self.assertTrue(self.view._stageSync.isClosed())
-        self.assertIsNone(self.view._stageSync.boundStage())
-        self.assertEqual(self.view._stageSync.epoch(), replacedEpoch + 2)
+        self.assertTrue(self.view.session._stageSync.isClosed())
+        self.assertIsNone(self.view.session._stageSync.boundStage())
+        self.assertEqual(self.view.session._stageSync.epoch(), replacedEpoch + 2)
         self.effects.reset_mock()
         for callback in callbacks:
             callback()
@@ -277,39 +277,39 @@ class TestReloadLifecycle(unittest.TestCase):
         seen = []
 
         def replaced():
-            stage = view.nodeGraph.getStage()
-            self.assertIs(view._stageSync.boundStage(), stage)
-            self.assertIs(view._undoHistory, history_for_stage(stage))
+            stage = view.session.nodeGraph.getStage()
+            self.assertIs(view.session._stageSync.boundStage(), stage)
+            self.assertIs(view.session._undoHistory, history_for_stage(stage))
             seen.append(stage)
             if stage is other:
-                view.loadStage(self.stage)
+                view.session.loadStage(self.stage)
 
         # Qt swallows exceptions from Python slots; check each observation outside.
         view.nodeGraphReplaced.connect(replaced)
-        view.loadStage(other)
+        view.session.loadStage(other)
         self.assertEqual(seen, [other, self.stage])
         other.DefinePrim('/Retired', 'Xform')
-        self.assertNotIn('/Retired', view.nodes)
+        self.assertNotIn('/Retired', view.session.nodes)
         self.stage.DefinePrim('/Live', 'Xform')
-        self.assertIn('/Live', view.nodes)
+        self.assertIn('/Live', view.session.nodes)
 
     def test_interrupted_load_failure_does_not_reset_newer_graph(self):
         view = self.view
-        populate = view._populateStage
+        populate = view.session._populateStage
         other = Usd.Stage.CreateInMemory()
 
         def interrupt(stage):
             if stage is other:
-                view.loadStage(self.stage)
+                view.session.loadStage(self.stage)
                 raise RuntimeError('interrupted')
             populate(stage)
 
-        with patch.object(view, '_populateStage', side_effect=interrupt):
+        with patch.object(view.session, '_populateStage', side_effect=interrupt):
             with self.assertRaisesRegex(RuntimeError, 'interrupted'):
-                view.loadStage(other)
-        self.assertIs(view.nodeGraph.getStage(), self.stage)
-        self.assertIs(view._stageSync.boundStage(), self.stage)
-        self.assertIs(view._undoHistory, history_for_stage(self.stage))
+                view.session.loadStage(other)
+        self.assertIs(view.session.nodeGraph.getStage(), self.stage)
+        self.assertIs(view.session._stageSync.boundStage(), self.stage)
+        self.assertIs(view.session._undoHistory, history_for_stage(self.stage))
 
     def test_stale_startup_retry_cannot_reinstall_replaced_stage(self):
         view = self.view
@@ -322,12 +322,12 @@ class TestReloadLifecycle(unittest.TestCase):
         self.posts.pop(0)()
         retry = self.posts.pop(0)
         manager._usdviewApi.stage = self.stage
-        view._onStageReplaced()
+        view.session._onStageReplaced()
         self.posts.pop(0)()
         self.assertTrue(view.initialized)
         retry()
-        self.assertIs(view.nodeGraph.getStage(), self.stage)
-        self.assertIs(view._stageSync.boundStage(), self.stage)
+        self.assertIs(view.session.nodeGraph.getStage(), self.stage)
+        self.assertIs(view.session._stageSync.boundStage(), self.stage)
         window._updateWindowTitle.assert_not_called()
         self.assertFalse(self.posts)
 
@@ -350,8 +350,8 @@ class TestReloadLifecycle(unittest.TestCase):
     def test_final_gesture_release_delivers_info_and_resync(self):
         self.stage.DefinePrim('/Old', 'Xform').CreateAttribute(
             'testValue', Sdf.ValueTypeNames.Float).Set(1.0)
-        self.view.loadStage(self.stage)
-        sync = self.view._stageSync
+        self.view.session.loadStage(self.stage)
+        sync = self.view.session._stageSync
         outer = sync.acquireSuppression()
         gesture = sync.acquireSuppression(reconcile=True)
         with patch('UsdNoodles.graphview.stage_adapter.applyUsdChanges') as reconcile:
@@ -368,7 +368,7 @@ class TestReloadLifecycle(unittest.TestCase):
     def test_worker_notice_selected_during_gesture_acquisition(self):
         attr = self.stage.DefinePrim('/Value').CreateAttribute(
             'number', Sdf.ValueTypeNames.Float)
-        sync = self.view._stageSync
+        sync = self.view.session._stageSync
         sync.bind(self.stage)
         owner = get_ident()
         acquiring, written = Event(), Event()
@@ -414,12 +414,12 @@ class TestReloadLifecycle(unittest.TestCase):
     def test_worker_notice_selected_before_release(self):
         for action in ('deliver', 'rebind', 'replace', 'close', 'scoped'):
             with self.subTest(action=action):
-                view = GraphView()
+                view = open_editor()
                 self.addCleanup(view.close)
                 stage = Usd.Stage.CreateInMemory()
                 attr = stage.DefinePrim('/Value').CreateAttribute(
                     'number', Sdf.ValueTypeNames.Float)
-                sync = view._stageSync
+                sync = view.session._stageSync
                 sync.bind(stage)
                 token = sync.acquireSuppression(reconcile=action != 'scoped')
                 selected, resume = Event(), Event()
@@ -475,26 +475,26 @@ class TestReloadLifecycle(unittest.TestCase):
     def test_final_release_follows_parent_move_then_child_reparent(self):
         stage, view = self.stage, self.view
         prim = stage.DefinePrim('/A/Child', 'Xform')
-        view.loadStage(stage)
-        self.assertTrue(view._addPrimAsNode(prim, stage, []))
-        node = view.nodes['/A/Child']
+        view.session.loadStage(stage)
+        self.assertTrue(view.session._addPrimAsNode(prim, stage, []))
+        node = view.session.nodes['/A/Child']
         node.setDisplayPosition(Gf.Vec2d(500, 300))
-        view._selection.update("replace", {'/A/Child'}, ())
-        token = view._stageSync.acquireSuppression(reconcile=True)
+        view.session._selection.update("replace", {'/A/Child'}, ())
+        token = view.session._stageSync.acquireSuppression(reconcile=True)
         self.addCleanup(token.release)
         editor = Usd.NamespaceEditor(stage)
         for source, destination in (('/A', '/B'), ('/B/Child', '/D')):
             self.assertTrue(editor.MovePrimAtPath(source, destination))
             self.assertTrue(editor.ApplyEdits())
-        self.assertIs(view.nodes['/A/Child'], node)
+        self.assertIs(view.session.nodes['/A/Child'], node)
         token.release()
-        rebuilt = view.nodes['/D']
+        rebuilt = view.session.nodes['/D']
         self.assertIsNot(rebuilt, node)
         self.assertEqual(rebuilt.getUsdPrim(), stage.GetPrimAtPath('/D'))
-        self.assertEqual(view._selectedNodes, {'/D'})
+        self.assertEqual(view.session._selectedNodes, {'/D'})
         self.assertEqual(tuple(rebuilt.position), (500.0, 300.0))
-        self.assertNotIn('/A/Child', view.nodes)
-        self.assertNotIn('/B/Child', view.nodes)
+        self.assertNotIn('/A/Child', view.session.nodes)
+        self.assertNotIn('/B/Child', view.session.nodes)
 
     def test_first_preview_can_be_canceled_by_synchronous_notice(self):
         for action in ('switch', 'close'):
@@ -507,15 +507,15 @@ class TestReloadLifecycle(unittest.TestCase):
                 replacement_attr = replacement.DefinePrim('/Value').CreateAttribute(
                     'number', Sdf.ValueTypeNames.Float)
                 replacement_attr.Set(9.0)
-                view.loadStage(stage)
-                history = view._undoHistory
+                view.session.loadStage(stage)
+                history = view.session._undoHistory
                 hit = SimpleNamespace(
                     row=SimpleNamespace(editable=True, kind='numeric', mungable=True,
                                         components=(2.5,), type_name='float'),
                     comp=0, nodeId='/Value', primPath='/Value', propertyName='number',
                 )
                 view._onValueCellPressed(hit, SimpleNamespace(position=lambda: QtCore.QPointF()))
-                gesture = view._mungState
+                gesture = view.session._mungState
                 observed = []
 
                 def during_write(notice, sender):
@@ -524,22 +524,24 @@ class TestReloadLifecycle(unittest.TestCase):
                     observed.append(attr.Get())
                     key.Revoke()
                     if action == 'switch':
-                        view.loadStage(replacement)
+                        view.session.loadStage(replacement)
                     else:
                         view.close()
 
                 key = Tf.Notice.Register(Usd.Notice.ObjectsChanged, during_write, stage)
                 self.addCleanup(key.Revoke)
-                view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(100, 0),
-                                                modifiers=lambda: QtCore.Qt.NoModifier))
+                view.session._updateMung(SimpleNamespace(
+                    position=lambda: QtCore.QPointF(100, 0),
+                    modifiers=lambda: QtCore.Qt.NoModifier))
                 self.assertEqual(observed, [3.5])
                 self.assertEqual(stage.GetRootLayer().GetAttributeAtPath(attr.GetPath()).default, 2.5)
                 self.assertEqual(gesture['current'], (2.5,))
                 self.assertFalse(history.canUndo())
                 self.assertEqual(replacement_attr.Get(), 9.0)
-                self.assertIsNone(view._mungState)
-                self.assertIsNone(view._mungSuppression)
-                self.assertIs(view._stageSync.boundStage(), replacement if action == 'switch' else None)
+                self.assertIsNone(view.session._mungState)
+                self.assertIsNone(view.session._mungSuppression)
+                self.assertIs(view.session._stageSync.boundStage(),
+                              replacement if action == 'switch' else None)
 
     def test_preview_end_preserves_a_later_external_opinion(self):
         for action, during_notice in (
@@ -547,17 +549,17 @@ class TestReloadLifecycle(unittest.TestCase):
             ('switch', True), ('close', True), ('release', True),
         ):
             with self.subTest(action=action, during_notice=during_notice):
-                view = GraphView()
+                view = open_editor()
                 self.addCleanup(view.close)
                 view._nodeRenderManager = MagicMock()
                 stage = Usd.Stage.CreateInMemory()
                 attr = stage.DefinePrim('/Value').CreateAttribute('number', Sdf.ValueTypeNames.Float)
                 time = Usd.TimeCode(10)
                 self.assertTrue(attr.Set(2, time))
-                view.loadStage(stage)
-                view._currentTimeCode = time
-                view._cachedValueWriteMode = 'animation'
-                history = view._undoHistory
+                view.session.loadStage(stage)
+                view.session._currentTimeCode = time
+                view.session._cachedValueWriteMode = 'animation'
+                history = view.session._undoHistory
                 hit = SimpleNamespace(
                     row=SimpleNamespace(editable=True, kind='numeric', mungable=True,
                                         components=(2,), type_name='float'),
@@ -579,25 +581,26 @@ class TestReloadLifecycle(unittest.TestCase):
 
                     key = Tf.Notice.Register(Usd.Notice.ObjectsChanged, on_preview, stage)
                     self.addCleanup(key.Revoke)
-                view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(100, 0),
-                                                modifiers=lambda: QtCore.Qt.NoModifier))
+                view.session._updateMung(SimpleNamespace(
+                    position=lambda: QtCore.QPointF(100, 0),
+                    modifiers=lambda: QtCore.Qt.NoModifier))
                 if not during_notice:
                     external_write()
                 self.assertEqual(observed, [3])
 
                 with patch.object(view, '_startValueFlash') as flash:
                     if action == 'switch':
-                        view.loadStage(Usd.Stage.CreateInMemory())
+                        view.session.loadStage(Usd.Stage.CreateInMemory())
                     elif action == 'close':
                         view.close()
                     else:
-                        view._finishMung()
+                        view.session._finishMung()
                     flash.assert_not_called()
                 self.assertEqual(layer.QueryTimeSample(attr.GetPath(), 10), 4)
                 self.assertEqual(attr.Get(time), 4)
                 self.assertFalse(history.canUndo())
                 self.assertFalse(history.canRedo())
-                self.assertIsNone(view._mungSuppression)
+                self.assertIsNone(view.session._mungSuppression)
 
     def test_second_drag_update_preserves_intervening_sample(self):
         for action in ('cancel', 'release_then_undo'):
@@ -607,44 +610,46 @@ class TestReloadLifecycle(unittest.TestCase):
                 attr = stage.DefinePrim('/Value').CreateAttribute('number', Sdf.ValueTypeNames.Float)
                 time = Usd.TimeCode(10)
                 self.assertTrue(attr.Set(2, time))
-                view.loadStage(stage)
-                view._currentTimeCode = time
-                view._cachedValueWriteMode = 'animation'
-                history = view._undoHistory
+                view.session.loadStage(stage)
+                view.session._currentTimeCode = time
+                view.session._cachedValueWriteMode = 'animation'
+                history = view.session._undoHistory
                 hit = SimpleNamespace(
                     row=SimpleNamespace(editable=True, kind='numeric', mungable=True,
                                         components=(2,), type_name='float'),
                     comp=0, nodeId='/Value', primPath='/Value', propertyName='number',
                 )
                 view._onValueCellPressed(hit, SimpleNamespace(position=lambda: QtCore.QPointF()))
-                view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(100, 0),
-                                                 modifiers=lambda: QtCore.Qt.NoModifier))
+                view.session._updateMung(SimpleNamespace(
+                    position=lambda: QtCore.QPointF(100, 0),
+                    modifiers=lambda: QtCore.Qt.NoModifier))
                 layer = stage.GetRootLayer()
                 self.assertEqual(layer.QueryTimeSample(attr.GetPath(), 10), 3)
-                self.assertFalse(view._stageSync._handler.isEnabled())
+                self.assertFalse(view.session._stageSync._handler.isEnabled())
                 self.assertTrue(attr.Set(8, time))
-                view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(200, 0),
-                                                 modifiers=lambda: QtCore.Qt.NoModifier))
+                view.session._updateMung(SimpleNamespace(
+                    position=lambda: QtCore.QPointF(200, 0),
+                    modifiers=lambda: QtCore.Qt.NoModifier))
 
                 if action == 'cancel':
-                    view._cancelMung()
+                    view.session._cancelMung()
                 else:
-                    view._finishMung()
-                    history.undo(view)
+                    view.session._finishMung()
+                    history.undo(view.session)
 
                 self.assertEqual(layer.QueryTimeSample(attr.GetPath(), 10), 8)
                 self.assertEqual(attr.Get(time), 8)
                 self.assertFalse(history.canUndo())
                 self.assertFalse(history.canRedo())
-                self.assertIsNone(view._mungState)
-                self.assertIsNone(view._mungSuppression)
-                self.assertTrue(view._stageSync._handler.isEnabled())
+                self.assertIsNone(view.session._mungState)
+                self.assertIsNone(view.session._mungSuppression)
+                self.assertTrue(view.session._stageSync._handler.isEnabled())
 
     def test_refused_first_preview_does_not_record_undo_or_flash(self):
         stage, view = self.stage, self.view
         attr = stage.DefinePrim('/Value').CreateAttribute('number', Sdf.ValueTypeNames.Float)
         attr.Set(2.5)
-        view.loadStage(stage)
+        view.session.loadStage(stage)
         hit = SimpleNamespace(
             row=SimpleNamespace(editable=True, kind='numeric', mungable=True,
                                 components=(2.5,), type_name='float'),
@@ -656,16 +661,17 @@ class TestReloadLifecycle(unittest.TestCase):
         self.addCleanup(layer.SetPermissionToEdit, True)
         with patch.object(view, '_showWarningPopup') as warning, \
                 patch.object(view, '_startValueFlash') as flash:
-            view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(100, 0),
-                                            modifiers=lambda: QtCore.Qt.NoModifier))
+            view.session._updateMung(SimpleNamespace(
+                position=lambda: QtCore.QPointF(100, 0),
+                modifiers=lambda: QtCore.Qt.NoModifier))
             warning.assert_called_once_with('number: edit target is locked')
-            self.assertIsNone(view._mungState.get('opinion'))
-            self.assertEqual(view._mungState['current'], (2.5,))
-            view._finishMung()
+            self.assertIsNone(view.session._mungState.get('opinion'))
+            self.assertEqual(view.session._mungState['current'], (2.5,))
+            view.session._finishMung()
             flash.assert_not_called()
         self.assertEqual(attr.Get(), 2.5)
-        self.assertFalse(view._undoHistory.canUndo())
-        self.assertIsNone(view._mungSuppression)
+        self.assertFalse(view.session._undoHistory.canUndo())
+        self.assertIsNone(view.session._mungSuppression)
 
     def test_canceled_preview_restores_original_mapped_sample(self):
         stage, view = self.stage, self.view
@@ -677,27 +683,28 @@ class TestReloadLifecycle(unittest.TestCase):
         attr = stage.DefinePrim('/Value').CreateAttribute('number', Sdf.ValueTypeNames.Float)
         time = Usd.TimeCode(20)
         self.assertTrue(attr.Set(2.5, time))
-        view.loadStage(stage)
-        history = view._undoHistory
-        view._currentTimeCode = time
-        view._cachedValueWriteMode = 'animation'
+        view.session.loadStage(stage)
+        history = view.session._undoHistory
+        view.session._currentTimeCode = time
+        view.session._cachedValueWriteMode = 'animation'
         hit = SimpleNamespace(
             row=SimpleNamespace(editable=True, kind='numeric', mungable=True,
                                 components=(2.5,), type_name='float'),
             comp=0, nodeId='/Value', primPath='/Value', propertyName='number',
         )
         view._onValueCellPressed(hit, SimpleNamespace(position=lambda: QtCore.QPointF()))
-        view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(100, 0),
-                                        modifiers=lambda: QtCore.Qt.NoModifier))
+        view.session._updateMung(SimpleNamespace(
+            position=lambda: QtCore.QPointF(100, 0),
+            modifiers=lambda: QtCore.Qt.NoModifier))
         self.assertAlmostEqual(layer.QueryTimeSample(attr.GetPath(), 5), 3.5)
         stage.SetEditTarget(root)
         replacement = Usd.Stage.CreateInMemory()
-        view.loadStage(replacement)
+        view.session.loadStage(replacement)
         self.assertEqual(layer.QueryTimeSample(attr.GetPath(), 5), 2.5)
         self.assertEqual(layer.ListTimeSamplesForPath(attr.GetPath()), [5.0])
         self.assertFalse(history.canUndo())
-        self.assertIsNone(view._mungSuppression)
-        self.assertIs(view._stageSync.boundStage(), replacement)
+        self.assertIsNone(view.session._mungSuppression)
+        self.assertIs(view.session._stageSync.boundStage(), replacement)
 
     def test_layered_drag_removes_preview_specs_and_redoes_at_mapped_site(self):
         for action in ('cancel', 'undo', 'undo_two_drags', 'replace_property_then_undo',
@@ -717,11 +724,11 @@ class TestReloadLifecycle(unittest.TestCase):
                 attr = prim.CreateAttribute('number', Sdf.ValueTypeNames.Float)
                 time = Usd.TimeCode(20)
                 self.assertTrue(attr.Set(2.5, time))
-                view.loadStage(stage)
-                view._currentTimeCode = time
-                view._cachedValueWriteMode = 'animation'
+                view.session.loadStage(stage)
+                view.session._currentTimeCode = time
+                view.session._cachedValueWriteMode = 'animation'
                 stage.SetEditTarget(stage.GetEditTargetForLocalLayer(layer))
-                history = view._undoHistory
+                history = view.session._undoHistory
                 path = attr.GetPath()
                 existing_declaration = action == 'undo_with_existing_declaration'
                 existing_parent = action == 'cancel_with_existing_parent'
@@ -740,8 +747,9 @@ class TestReloadLifecycle(unittest.TestCase):
                     propertyName='number',
                 )
                 view._onValueCellPressed(hit, SimpleNamespace(position=lambda: QtCore.QPointF()))
-                view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(100, 0),
-                                                 modifiers=lambda: QtCore.Qt.NoModifier))
+                view.session._updateMung(SimpleNamespace(
+                    position=lambda: QtCore.QPointF(100, 0),
+                    modifiers=lambda: QtCore.Qt.NoModifier))
                 self.assertEqual(layer.QueryTimeSample(path, 5), 3.5)
                 for ancestor in ('/Group', '/Group/Value'):
                     self.assertEqual(layer.GetPrimAtPath(ancestor).specifier, Sdf.SpecifierOver)
@@ -753,25 +761,26 @@ class TestReloadLifecycle(unittest.TestCase):
                 if parent_edit:
                     self.assertTrue(stage.GetPrimAtPath('/Group').SetDocumentation('keep me'))
                 if action == 'undo_two_drags':
-                    view._finishMung()
+                    view.session._finishMung()
                     after_first = layer.ExportToString()
                     hit.row.components = (3.5,)
                     view._onValueCellPressed(hit, SimpleNamespace(position=lambda: QtCore.QPointF()))
-                    view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(200, 0),
-                                                     modifiers=lambda: QtCore.Qt.NoModifier))
-                    view._finishMung()
+                    view.session._updateMung(SimpleNamespace(
+                        position=lambda: QtCore.QPointF(200, 0),
+                        modifiers=lambda: QtCore.Qt.NoModifier))
+                    view.session._finishMung()
                     self.assertEqual(layer.QueryTimeSample(path, 5), 5.5)
                     stage.SetEditTarget(root)
                     active_target = stage.GetEditTarget()
-                    history.undo(view)
+                    history.undo(view.session)
                     self.assertEqual(layer.QueryTimeSample(path, 5), 3.5)
                     self.assertEqual(layer.ExportToString(), after_first)
                     self.assertEqual(stage.GetEditTarget(), active_target)
-                    history.undo(view)
+                    history.undo(view.session)
                     self.assertEqual(layer.ExportToString(), before)
                     self.assertEqual(stage.GetEditTarget(), active_target)
                     for expected in (3.5, 5.5):
-                        history.redo(view)
+                        history.redo(view.session)
                         self.assertTrue(layer.GetAttributeAtPath(path))
                         self.assertEqual(layer.ListTimeSamplesForPath(path), [5.0])
                         self.assertEqual(layer.QueryTimeSample(path, 5), expected)
@@ -780,7 +789,7 @@ class TestReloadLifecycle(unittest.TestCase):
                         self.assertFalse(root.GetAttributeAtPath(path))
                     continue
                 if action == 'replace_property_then_undo':
-                    view._finishMung()
+                    view.session._finishMung()
                     self.assertTrue(history.canUndo())
                     stage.SetEditTarget(root)
                     original_spec = layer.GetAttributeAtPath(path)
@@ -793,7 +802,7 @@ class TestReloadLifecycle(unittest.TestCase):
                         layer.SetTimeSample(spec.path, 5, 3.5)
                     replacement_layer = layer.ExportToString()
                     active_target = stage.GetEditTarget()
-                    history.undo(view)
+                    history.undo(view.session)
                     self.assertEqual(stage.GetEditTarget(), active_target)
                     self.assertEqual(layer.ExportToString(), replacement_layer)
                     self.assertEqual(layer.ListTimeSamplesForPath(path), [5.0])
@@ -805,7 +814,7 @@ class TestReloadLifecycle(unittest.TestCase):
                 commit = action.startswith('undo')
                 group_path, prim_path = '/Group', '/Group/Value'
                 if commit:
-                    view._finishMung()
+                    view.session._finishMung()
                     self.assertTrue(history.canUndo())
                     if action == 'undo_after_rename':
                         editor = Usd.NamespaceEditor(stage)
@@ -814,9 +823,9 @@ class TestReloadLifecycle(unittest.TestCase):
                         group_path, prim_path = '/Renamed', '/Renamed/Value'
                         path = Sdf.Path(prim_path).AppendProperty('number')
                         attr = stage.GetAttributeAtPath(path)
-                    history.undo(view)
+                    history.undo(view.session)
                 else:
-                    view._cancelMung()
+                    view.session._cancelMung()
                     self.assertFalse(history.canUndo())
                 if with_edits:
                     self.assertEqual(layer.ListTimeSamplesForPath(path), [7.0])
@@ -850,7 +859,7 @@ class TestReloadLifecycle(unittest.TestCase):
                 if action == 'undo_then_replace_property_in_batch':
                     original_spec = weaker.GetAttributeAtPath(path)
                     owner = original_spec.owner
-                    with view._stageSync.suppressed(), Sdf.ChangeBlock():
+                    with view.session._stageSync.suppressed(), Sdf.ChangeBlock():
                         owner.RemoveProperty(original_spec)
                         self.assertFalse(weaker.GetAttributeAtPath(path))
                         spec = Sdf.AttributeSpec(owner, 'number', Sdf.ValueTypeNames.Float,
@@ -871,7 +880,7 @@ class TestReloadLifecycle(unittest.TestCase):
                     self.assertEqual(weaker.QueryTimeSample(path, 20), 8)
                 if commit:
                     active_target = stage.GetEditTarget()
-                    history.redo(view)
+                    history.redo(view.session)
                     self.assertEqual(stage.GetEditTarget(), active_target)
                     if replaced:
                         self.assertEqual(replacement.Get(time), 8)
@@ -887,7 +896,7 @@ class TestReloadLifecycle(unittest.TestCase):
                     self.assertEqual(attr.Get(time), 3.5)
                     self.assertEqual(stage.GetEditTarget().GetLayer(), root)
                     self.assertFalse(root.GetAttributeAtPath(path))
-                    history.undo(view)
+                    history.undo(view.session)
                     if not with_edits:
                         self.assertEqual(layer.ExportToString(), before)
 
@@ -895,8 +904,8 @@ class TestReloadLifecycle(unittest.TestCase):
         stage, view = self.stage, self.view
         attr = stage.DefinePrim('/Value').CreateAttribute('number', Sdf.ValueTypeNames.Float)
         self.assertTrue(attr.Set(2))
-        view.loadStage(stage)
-        history = view._undoHistory
+        view.session.loadStage(stage)
+        history = view.session._undoHistory
         hit = SimpleNamespace(
             row=SimpleNamespace(editable=True, kind='numeric', mungable=True,
                                 components=(2,), type_name='float'),
@@ -904,16 +913,17 @@ class TestReloadLifecycle(unittest.TestCase):
         )
         view._onValueCellPressed(hit, SimpleNamespace(position=lambda: QtCore.QPointF()))
         for dx, expected in ((100, 3), (200, 4)):
-            view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(dx, 0),
-                                            modifiers=lambda: QtCore.Qt.NoModifier))
+            view.session._updateMung(SimpleNamespace(
+                position=lambda: QtCore.QPointF(dx, 0),
+                modifiers=lambda: QtCore.Qt.NoModifier))
             self.assertEqual(attr.Get(), expected)
             self.assertFalse(history.canUndo())
-        view._finishMung()
+        view.session._finishMung()
         self.assertTrue(history.canUndo())
-        history.undo(view)
+        history.undo(view.session)
         self.assertEqual(attr.Get(), 2)
         self.assertFalse(history.canUndo())
-        history.redo(view)
+        history.redo(view.session)
         self.assertEqual(attr.Get(), 4)
 
     def test_cancel_preview_follows_renamed_property_spec(self):
@@ -927,44 +937,45 @@ class TestReloadLifecycle(unittest.TestCase):
         attr = prim.CreateAttribute('x', Sdf.ValueTypeNames.Float)
         time = Usd.TimeCode(20)
         self.assertTrue(attr.Set(2.5, time))
-        view.loadStage(stage)
-        self.assertTrue(view._addPrimAsNode(prim, stage, []))
-        node = view.nodes['/A']
-        history = view._undoHistory
-        view._currentTimeCode = time
-        view._cachedValueWriteMode = 'animation'
+        view.session.loadStage(stage)
+        self.assertTrue(view.session._addPrimAsNode(prim, stage, []))
+        node = view.session.nodes['/A']
+        history = view.session._undoHistory
+        view.session._currentTimeCode = time
+        view.session._cachedValueWriteMode = 'animation'
         hit = SimpleNamespace(
             row=SimpleNamespace(editable=True, kind="numeric", mungable=True,
                                 components=(2.5,), type_name='float'),
             comp=0, nodeId='/A', primPath='/A', propertyName='x',
         )
         view._onValueCellPressed(hit, SimpleNamespace(position=lambda: QtCore.QPointF()))
-        view._updateMung(SimpleNamespace(position=lambda: QtCore.QPointF(100, 0),
-                                        modifiers=lambda: QtCore.Qt.NoModifier))
+        view.session._updateMung(SimpleNamespace(
+            position=lambda: QtCore.QPointF(100, 0),
+            modifiers=lambda: QtCore.Qt.NoModifier))
         self.assertEqual(stage.GetAttributeAtPath('/A.x').Get(time), 3.5)
         self.assertEqual(layer.QueryTimeSample('/A.x', 5), 3.5)
-        self.assertIsNotNone(view._mungSuppression)
+        self.assertIsNotNone(view.session._mungSuppression)
 
         editor = Usd.NamespaceEditor(stage)
         self.assertTrue(editor.MovePrimAtPath('/A', '/B'))
         self.assertTrue(editor.ApplyEdits())
-        self.assertIs(view.nodes['/A'], node)
+        self.assertIs(view.session.nodes['/A'], node)
         self.assertEqual(layer.QueryTimeSample('/B.x', 5), 3.5)
         stage.SetEditTarget(root)
-        view._cancelMung()
+        view.session._cancelMung()
 
         self.assertFalse(stage.GetPrimAtPath('/A'))
-        rebuilt = view.nodes['/B']
+        rebuilt = view.session.nodes['/B']
         self.assertIsNot(rebuilt, node)
         self.assertEqual(rebuilt.getUsdPrim(), stage.GetPrimAtPath('/B'))
         self.assertEqual(stage.GetAttributeAtPath('/B.x').Get(time), 2.5)
         self.assertEqual(layer.QueryTimeSample('/B.x', 5), 2.5)
         self.assertEqual(layer.ListTimeSamplesForPath('/B.x'), [5.0])
         self.assertFalse(root.GetAttributeAtPath('/B.x'))
-        self.assertIs(view._undoHistory, history)
+        self.assertIs(view.session._undoHistory, history)
         self.assertFalse(history.canUndo())
         self.assertFalse(history.canRedo())
-        self.assertIsNone(view._mungSuppression)
+        self.assertIsNone(view.session._mungSuppression)
 
         with patch.object(rebuilt, 'invalidate_value_row', wraps=rebuilt.invalidate_value_row) as invalidate:
             self.assertTrue(stage.GetAttributeAtPath('/B.x').Set(7.0, time))
@@ -973,19 +984,19 @@ class TestReloadLifecycle(unittest.TestCase):
     def test_failed_tf_acquisition_leaves_no_graph_and_recovery_receives_notices(self):
         view = self.view
         previous = Usd.Stage.CreateInMemory()
-        view.loadStage(previous)
+        view.session.loadStage(previous)
         with patch.object(Tf.Notice, 'Register', side_effect=RuntimeError('Tf failed')):
             with self.assertRaisesRegex(RuntimeError, 'Tf failed'):
-                view.loadStage(self.stage)
+                view.session.loadStage(self.stage)
         self.assertUnbound()
         self.assertFalse(self.posts)
-        view.loadStage(self.stage)
+        view.session.loadStage(self.stage)
         previous.DefinePrim('/Former', 'Xform')
-        self.assertNotIn('/Former', view.nodes)
+        self.assertNotIn('/Former', view.session.nodes)
         self.stage.DefinePrim('/Current', 'Xform')
-        self.assertIn('/Current', view.nodes)
+        self.assertIn('/Current', view.session.nodes)
         self.assertEqual(
-            str(view.nodes['/Current'].getUsdPrim().GetPath()), '/Current'
+            str(view.session.nodes['/Current'].getUsdPrim().GetPath()), '/Current'
         )
 
 

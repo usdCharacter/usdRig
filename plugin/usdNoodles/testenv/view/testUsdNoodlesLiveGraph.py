@@ -90,7 +90,9 @@ def _view(graph=None, renderer=None):
     resources = (
         SimpleNamespace(frame_renderer=renderer) if renderer is not None else None
     )
-    return SimpleNamespace(nodeGraph=graph, _render_resources=resources)
+    stub = SimpleNamespace(nodeGraph=graph, _render_resources=resources)
+    stub.session = stub
+    return stub
 
 
 @unittest.skipUnless(_has_live_graph, "graphview package not importable")

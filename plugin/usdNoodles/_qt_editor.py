@@ -14,12 +14,12 @@
 import os
 import sys
 
+from UsdNoodles.api import open_editor
 from UsdNoodles.core import LinkSelectionMode
 from pxr import Tf
 from pxr.Usdviewq import plugin
 from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
-from .graphView import GraphView
 from .graphview import stage_adapter
 from .host.usdview import UsdviewSelection, UsdviewSettings
 from .noodlesConfig import NoodlesConfig
@@ -204,18 +204,18 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
             except Exception:
                 pass
 
-        # Create GraphView with usdview's settings behind the SettingsPort
+        # Open the editor with usdview's settings behind the SettingsPort
         settings = None
         if settingsObject:
             settings = UsdviewSettings(noodlesSettingsFor(settingsObject))
-        self._graphView = GraphView(self, settings=settings)
+        self._graphView = open_editor(self, settings=settings)
         if settingsObject:
             NoodlesConfig.initialize(
                 settings, uiState=noodlesUiStateFor(settingsObject, self._graphView)
             )
-        self._graphView.setUsdviewApi(usdviewApi)
+        self._graphView.session.setUsdviewApi(usdviewApi)
         # The prim tree the graph's selection mirrors (SelectionSink)
-        self._graphView._selectionSink = (
+        self._graphView.session._selectionSink = (
             UsdviewSelection(usdviewApi) if usdviewApi else None
         )
         self._graphView.setSizePolicy(
@@ -230,7 +230,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
 
         # Build library menu items dynamically
         libraryMenuItems = []
-        for library in gv._nodeLibraries:
+        for library in gv.session._nodeLibraries:
             # Skip libraries that failed discovery (e.g. missing plugins)
             if getattr(library, "_discovery_failed", False):
                 continue
@@ -248,8 +248,8 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
             (
                 "&Edit",
                 [
-                    (M.ACTION, "&Undo", "Ctrl+Z", gv._performUndo),
-                    (M.ACTION, "&Redo", "Ctrl+Shift+Z", gv._performRedo),
+                    (M.ACTION, "&Undo", "Ctrl+Z", gv.session._performUndo),
+                    (M.ACTION, "&Redo", "Ctrl+Shift+Z", gv.session._performRedo),
                     (M.SEPARATOR,),
                     (
                         M.SUBMENU,
@@ -273,7 +273,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
                         "Show &Links",
                         None,
                         self._toggleLinks,
-                        gv.drawLinks,
+                        gv.session.drawLinks,
                         "_showLinksAction",
                     ),
                     (
@@ -281,7 +281,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
                         "Show &Nodes",
                         None,
                         self._toggleNodes,
-                        gv.drawNodes,
+                        gv.session.drawNodes,
                         "_showNodesAction",
                     ),
                     (
@@ -289,7 +289,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
                         "Show &Text",
                         None,
                         self._toggleText,
-                        gv.drawText,
+                        gv.session.drawText,
                         "_showTextAction",
                     ),
                     (M.SEPARATOR,),
@@ -298,7 +298,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
                         "Link &Dimming",
                         None,
                         self._toggleLinkDimming,
-                        gv.linkDimming.target > 0.0,
+                        gv.session.linkDimming.target > 0.0,
                         "_linkDimmingAction",
                     ),
                 ],
@@ -306,20 +306,20 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
             (
                 "&Navigate",
                 [
-                    (M.ACTION, "Frame &All", None, gv.frameAll),
-                    (M.ACTION, "Frame &Selection", None, gv.frameScene),
+                    (M.ACTION, "Frame &All", None, gv.session.frameAll),
+                    (M.ACTION, "Frame &Selection", None, gv.session.frameScene),
                     (
                         M.ACTION,
                         "Frame Selection with &Connections",
                         None,
-                        gv.frameSelectionWithConnections,
+                        gv.session.frameSelectionWithConnections,
                     ),
                 ],
             ),
             (
                 "&Select",
                 [
-                    (M.ACTION, "Select &All", None, gv.selectAll),
+                    (M.ACTION, "Select &All", None, gv.session.selectAll),
                     (
                         M.ACTION,
                         "&Clear Selection",
@@ -365,7 +365,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
                         "Frame in &Prim Tree on Select",
                         None,
                         self._toggleFrameInPrimTree,
-                        gv._frameInPrimTreeOnSelect,
+                        gv.session._frameInPrimTreeOnSelect,
                         "_frameInPrimTreeAction",
                     ),
                 ],
@@ -380,37 +380,37 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
         builder.buildMenuBar(self._menuBar, menuConf)
 
     def _toggleLinks(self, checked):
-        self._graphView.drawLinks = checked
+        self._graphView.session.drawLinks = checked
         self._graphView.update()
 
     def _toggleNodes(self, checked):
-        self._graphView.drawNodes = checked
+        self._graphView.session.drawNodes = checked
         self._graphView.update()
 
     def _toggleText(self, checked):
-        self._graphView.drawText = checked
+        self._graphView.session.drawText = checked
         self._graphView.update()
 
     def _toggleLinkDimming(self, checked):
-        self._graphView.linkDimming.target = 1.0 if checked else 0.0
+        self._graphView.session.linkDimming.target = 1.0 if checked else 0.0
         self._graphView.update()
 
     def _clearSelection(self):
-        self._graphView.clearSelection()
-        self._graphView.clearLinkSelection()
-        self._graphView._syncSelectionToPrimtree()
+        self._graphView.session.clearSelection()
+        self._graphView.session.clearLinkSelection()
+        self._graphView.session._syncSelectionToPrimtree()
 
     def _onLinkSelectionModeChanged(self, action):
         mode = action.data()
         if mode is not None:
-            self._graphView.linkSelectionMode = mode
+            self._graphView.session.linkSelectionMode = mode
 
     def _openKeyBindingDialog(self):
         dialog = KeyBindingDialog(self, self._graphView)
         dialog.exec_()
 
     def _toggleFrameInPrimTree(self, checked):
-        self._graphView._frameInPrimTreeOnSelect = checked
+        self._graphView.session._frameInPrimTreeOnSelect = checked
 
     def _toggleLibrary(self, library, checked):
         library.enabled = checked
@@ -420,7 +420,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
         self._graphView._showPopupMessage(f"{library_name}: {status}")
 
         enabled_names = [
-            lib.get_name() for lib in self._graphView._nodeLibraries if lib.enabled
+            lib.get_name() for lib in self._graphView.session._nodeLibraries if lib.enabled
         ]
         NoodlesConfig.set("enabledLibraries", enabled_names)
         NoodlesConfig.save()
@@ -554,7 +554,7 @@ class NoodlesEditorWindow(QtWidgets.QDockWidget):
         # a queued reload finish or a live notice receiver left behind keeps
         # writing to an editor nobody is displaying. The closed stage service
         # is the guard, so the widget's own close later changes nothing.
-        stage_adapter.closeStageLifecycle(self.graphView)
+        stage_adapter.closeStageLifecycle(self.graphView.session)
         self.windowClosed.emit(self._windowId)
         super().closeEvent(event)
 
@@ -749,14 +749,14 @@ class NoodlesEditorManager:
 
         def load(graphView):
             if self._usdviewApi.stage is stage:
-                graphView.loadStage(stage)
+                graphView.session.loadStage(stage)
                 window._updateWindowTitle()
 
         self._whenGraphReady(window, load)
 
     def _whenGraphReady(self, window, load):
         graphView = window.graphView
-        sync = graphView._stageSync
+        sync = graphView.session._stageSync
         epoch = sync.epoch()
         request = window._graphReadyRequest = object()
 
@@ -868,7 +868,7 @@ class NoodlesLayerEditorWidget(QtWidgets.QWidget):
         window = self._activeNoodlesWindow()
         if window is None or window.graphView is None:
             return None
-        return window.graphView.nodeGraph
+        return window.graphView.session.nodeGraph
 
     def _activeStage(self):
         ng = self._activeNodeGraph()

@@ -21,7 +21,9 @@ from unittest.mock import MagicMock, patch
 
 from pxr import Gf
 
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import EditorSession
+
+from UsdNoodles.view import GraphCanvas
 from UsdNoodles.graphview import interaction, interaction_events
 from UsdNoodles.widgets import valueCell
 from pxr.Usdviewq.qt import QtCore
@@ -205,46 +207,51 @@ def _make_link(**overrides):
 class _HitView:
     """Duck view whose hit methods are the real moved functions."""
 
-    _getNodeIdAtWorldPos = GraphView._getNodeIdAtWorldPos
-    _getPropertyAtPoint = GraphView._getPropertyAtPoint
-    _findPropertyRowHover = GraphView._findPropertyRowHover
-    _findRelationshipRowHover = GraphView._findRelationshipRowHover
-    _relationshipDragRowHover = GraphView._relationshipDragRowHover
-    _getRowHitMetrics = GraphView._getRowHitMetrics
-    _valueCellAtPoint = GraphView._valueCellAtPoint
-    _findRowEdgeDragStart = GraphView._findRowEdgeDragStart
-    _rowEdgePinCandidates = GraphView._rowEdgePinCandidates
-    _pinAtRowEdge = GraphView._pinAtRowEdge
-    _findArrowheadUnderCursor = GraphView._findArrowheadUnderCursor
-    _findDanglingIndicatorUnderCursor = GraphView._findDanglingIndicatorUnderCursor
-    _findDanglingLinkAtPort = GraphView._findDanglingLinkAtPort
-    _updateHoveredPort = GraphView._updateHoveredPort
-    _setHoveredPort = GraphView._setHoveredPort
-    _updateNodeUnderCursor = GraphView._updateNodeUnderCursor
-    _updateValueHoverCursor = GraphView._updateValueHoverCursor
-    _showPropertyTooltip = GraphView._showPropertyTooltip
-    _updatePropertyTooltip = GraphView._updatePropertyTooltip
-    _clearPropertyTooltip = GraphView._clearPropertyTooltip
-    _centerOnNode = GraphView._centerOnNode
-    _setZoom = GraphView._setZoom
-    _zoomAroundPoint = GraphView._zoomAroundPoint
-    navigateBackward = GraphView.navigateBackward
-    navigateForward = GraphView.navigateForward
-    _jumpToSourceNode = GraphView._jumpToSourceNode
-    _jumpToTargetNode = GraphView._jumpToTargetNode
-    _jumpToSourceNodeInternal = GraphView._jumpToSourceNodeInternal
-    _jumpToTargetNodeInternal = GraphView._jumpToTargetNodeInternal
-    _navigateAlongRelationshipLink = GraphView._navigateAlongRelationshipLink
+    # Stands in for both halves: the canvas reaches the session as .session.
+    @property
+    def session(self):
+        return self
+
+    _getNodeIdAtWorldPos = EditorSession._getNodeIdAtWorldPos
+    _getPropertyAtPoint = EditorSession._getPropertyAtPoint
+    _findPropertyRowHover = EditorSession._findPropertyRowHover
+    _findRelationshipRowHover = EditorSession._findRelationshipRowHover
+    _relationshipDragRowHover = EditorSession._relationshipDragRowHover
+    _getRowHitMetrics = EditorSession._getRowHitMetrics
+    _valueCellAtPoint = EditorSession._valueCellAtPoint
+    _findRowEdgeDragStart = EditorSession._findRowEdgeDragStart
+    _rowEdgePinCandidates = EditorSession._rowEdgePinCandidates
+    _pinAtRowEdge = EditorSession._pinAtRowEdge
+    _findArrowheadUnderCursor = EditorSession._findArrowheadUnderCursor
+    _findDanglingIndicatorUnderCursor = EditorSession._findDanglingIndicatorUnderCursor
+    _findDanglingLinkAtPort = EditorSession._findDanglingLinkAtPort
+    _updateHoveredPort = EditorSession._updateHoveredPort
+    _setHoveredPort = EditorSession._setHoveredPort
+    _updateNodeUnderCursor = EditorSession._updateNodeUnderCursor
+    _updateValueHoverCursor = GraphCanvas._updateValueHoverCursor
+    _showPropertyTooltip = GraphCanvas._showPropertyTooltip
+    _updatePropertyTooltip = GraphCanvas._updatePropertyTooltip
+    _clearPropertyTooltip = GraphCanvas._clearPropertyTooltip
+    _centerOnNode = EditorSession._centerOnNode
+    _setZoom = EditorSession._setZoom
+    _zoomAroundPoint = EditorSession._zoomAroundPoint
+    navigateBackward = EditorSession.navigateBackward
+    navigateForward = EditorSession.navigateForward
+    _jumpToSourceNode = EditorSession._jumpToSourceNode
+    _jumpToTargetNode = EditorSession._jumpToTargetNode
+    _jumpToSourceNodeInternal = EditorSession._jumpToSourceNodeInternal
+    _jumpToTargetNodeInternal = EditorSession._jumpToTargetNodeInternal
+    _navigateAlongRelationshipLink = EditorSession._navigateAlongRelationshipLink
 
 
 class TestInteractionBindings(unittest.TestCase):
     def test_moved_functions_are_bound_by_explicit_assignment(self):
         for name in MOVED:
             with self.subTest(name=name):
-                self.assertIs(getattr(GraphView, name), getattr(interaction, name))
+                self.assertIs(getattr(EditorSession, name), getattr(interaction, name))
         for name in MOVED_TO_EVENTS:
             with self.subTest(name=name):
-                self.assertIs(getattr(GraphView, name),
+                self.assertIs(getattr(GraphCanvas, name),
                               getattr(interaction_events, name))
                 self.assertFalse(hasattr(interaction, name))
 
@@ -259,26 +266,26 @@ class TestPointInNode(unittest.TestCase):
     def test_inside_returns_id(self):
         view = self._view([_Node("/A")])
         self.assertEqual(
-            GraphView._getNodeIdAtWorldPos(view, Gf.Vec2d(10.0, 10.0)), "/A"
+            EditorSession._getNodeIdAtWorldPos(view, Gf.Vec2d(10.0, 10.0)), "/A"
         )
 
     def test_outside_returns_empty(self):
         view = self._view([_Node("/A")])
         self.assertEqual(
-            GraphView._getNodeIdAtWorldPos(view, Gf.Vec2d(200.0, 200.0)), ""
+            EditorSession._getNodeIdAtWorldPos(view, Gf.Vec2d(200.0, 200.0)), ""
         )
 
     def test_topmost_z_order_wins(self):
         view = self._view([_Node("/A", z_order=0), _Node("/B", z_order=1)])
         self.assertEqual(
-            GraphView._getNodeIdAtWorldPos(view, Gf.Vec2d(10.0, 10.0)), "/B"
+            EditorSession._getNodeIdAtWorldPos(view, Gf.Vec2d(10.0, 10.0)), "/B"
         )
 
     def test_margin_expands_bounds(self):
         view = self._view([_Node("/A")])
         outside = Gf.Vec2d(-5.0, 10.0)
-        self.assertEqual(GraphView._getNodeIdAtWorldPos(view, outside), "")
-        self.assertEqual(GraphView._getNodeIdAtWorldPos(view, outside, margin=10.0), "/A")
+        self.assertEqual(EditorSession._getNodeIdAtWorldPos(view, outside), "")
+        self.assertEqual(EditorSession._getNodeIdAtWorldPos(view, outside, margin=10.0), "/A")
 
     def test_unknown_spatial_id_is_ignored(self):
         view = self._view([_Node("/A")])
@@ -287,7 +294,7 @@ class TestPointInNode(unittest.TestCase):
             queryRegion=lambda _bounds: (["/Ghost"], []),
         )
         self.assertEqual(
-            GraphView._getNodeIdAtWorldPos(view, Gf.Vec2d(10.0, 10.0)), ""
+            EditorSession._getNodeIdAtWorldPos(view, Gf.Vec2d(10.0, 10.0)), ""
         )
 
 
@@ -312,7 +319,7 @@ class TestPointInPort(unittest.TestCase):
         view = self._view(
             {"found": True, "nodeId": "/A", "portName": "in", "isOutput": False}
         )
-        changed = GraphView._updateHoveredPort(view, QtCore.QPoint(60, 50))
+        changed = EditorSession._updateHoveredPort(view, QtCore.QPoint(60, 50))
         self.assertTrue(changed)
         self.assertEqual(view._hoveredPort, ("/A", "in", False))
         view._nodeRenderManager.portAtPoint.assert_called_once_with(
@@ -324,41 +331,41 @@ class TestPointInPort(unittest.TestCase):
             {"found": True, "nodeId": "/A", "portName": "in", "isOutput": False}
         )
         view._hoveredPort = ("/A", "in", False)
-        changed = GraphView._updateHoveredPort(view, QtCore.QPoint(60, 50))
+        changed = EditorSession._updateHoveredPort(view, QtCore.QPoint(60, 50))
         self.assertFalse(changed)
         self.assertEqual(view._hoveredPort, ("/A", "in", False))
 
     def test_miss_clears_hover(self):
         view = self._view(None)
         view._hoveredPort = ("/A", "in", False)
-        changed = GraphView._updateHoveredPort(view, QtCore.QPoint(60, 50))
+        changed = EditorSession._updateHoveredPort(view, QtCore.QPoint(60, 50))
         self.assertTrue(changed)
         self.assertIsNone(view._hoveredPort)
 
     def test_miss_without_hover_reports_no_change(self):
         view = self._view({"found": False})
-        changed = GraphView._updateHoveredPort(view, QtCore.QPoint(60, 50))
+        changed = EditorSession._updateHoveredPort(view, QtCore.QPoint(60, 50))
         self.assertFalse(changed)
         self.assertIsNone(view._hoveredPort)
 
     def test_set_hovered_port_reports_change(self):
         view = _HitView()
         view._hoveredPort = None
-        self.assertTrue(GraphView._setHoveredPort(view, ("/A", "x", True)))
+        self.assertTrue(EditorSession._setHoveredPort(view, ("/A", "x", True)))
         self.assertEqual(view._hoveredPort, ("/A", "x", True))
-        self.assertFalse(GraphView._setHoveredPort(view, ("/A", "x", True)))
+        self.assertFalse(EditorSession._setHoveredPort(view, ("/A", "x", True)))
 
 
 class TestRowHitMetrics(unittest.TestCase):
     def test_layout_is_the_single_source_of_truth(self):
         node = _Node(port_start_y=30.0, port_line_height=20.0)
         self.assertEqual(
-            GraphView._getRowHitMetrics(None, node, _Renderer()), (30.0, 20.0)
+            EditorSession._getRowHitMetrics(None, node, _Renderer()), (30.0, 20.0)
         )
 
     def test_missing_layout_degrades_to_port_width(self):
         node = _Node(port_line_height=0.0)
-        start, height = GraphView._getRowHitMetrics(None, node, _Renderer(12.0))
+        start, height = EditorSession._getRowHitMetrics(None, node, _Renderer(12.0))
         self.assertEqual(start, 30.0)
         self.assertEqual(height, 24.0)
 
@@ -367,14 +374,14 @@ class TestRowEdgePinCandidates(unittest.TestCase):
     def test_input_side_lists_input_pins(self):
         node = _Node(inputPins=["a", "b"], outputPins=["x"])
         self.assertEqual(
-            GraphView._rowEdgePinCandidates(None, node, False),
+            EditorSession._rowEdgePinCandidates(None, node, False),
             [("a", 0), ("b", 1)],
         )
 
     def test_output_side_lists_output_pins(self):
         node = _Node(inputPins=["a"], outputPins=["x", "y"])
         self.assertEqual(
-            GraphView._rowEdgePinCandidates(None, node, True),
+            EditorSession._rowEdgePinCandidates(None, node, True),
             [("x", 0), ("y", 1)],
         )
 
@@ -385,22 +392,22 @@ class TestRowEdgePinCandidates(unittest.TestCase):
             output_kinds=[2, 3],
         )
         self.assertEqual(
-            GraphView._rowEdgePinCandidates(None, node, True), [("grp:child", 1)]
+            EditorSession._rowEdgePinCandidates(None, node, True), [("grp:child", 1)]
         )
 
     def test_dual_pin_mirrors_without_double_count(self):
         lazy = _Node(inputPins=["dual"], outputPins=[], dual={"dual"})
         self.assertEqual(
-            GraphView._rowEdgePinCandidates(None, lazy, True), [("dual", 0)]
+            EditorSession._rowEdgePinCandidates(None, lazy, True), [("dual", 0)]
         )
         descriptor = _Node(inputPins=["rig1:space"], outputPins=["rig1:space"])
         self.assertEqual(
-            GraphView._rowEdgePinCandidates(None, descriptor, True),
+            EditorSession._rowEdgePinCandidates(None, descriptor, True),
             [("rig1:space", 0)],
         )
         plain = _Node(inputPins=["a"], outputPins=["x"], dual=set())
         self.assertEqual(
-            GraphView._rowEdgePinCandidates(None, plain, True), [("x", 0)]
+            EditorSession._rowEdgePinCandidates(None, plain, True), [("x", 0)]
         )
 
 
@@ -420,28 +427,28 @@ class TestPinAtRowEdge(unittest.TestCase):
         )
         node = self._node()
         self.assertEqual(
-            GraphView._pinAtRowEdge(view, node, (5.0, 40.0), False), "a"
+            EditorSession._pinAtRowEdge(view, node, (5.0, 40.0), False), "a"
         )
         self.assertEqual(
-            GraphView._pinAtRowEdge(view, node, (5.0, 60.0), False), "b"
+            EditorSession._pinAtRowEdge(view, node, (5.0, 60.0), False), "b"
         )
         self.assertEqual(
-            GraphView._pinAtRowEdge(view, node, (95.0, 40.0), True), "x"
+            EditorSession._pinAtRowEdge(view, node, (95.0, 40.0), True), "x"
         )
-        self.assertIsNone(GraphView._pinAtRowEdge(view, node, (5.0, 150.0), False))
+        self.assertIsNone(EditorSession._pinAtRowEdge(view, node, (5.0, 150.0), False))
 
     def test_missing_port_position_falls_back_to_band_center(self):
         view = self._view({})
         node = self._node()
         self.assertEqual(
-            GraphView._pinAtRowEdge(view, node, (5.0, 55.0), False), "b"
+            EditorSession._pinAtRowEdge(view, node, (5.0, 55.0), False), "b"
         )
 
     def test_no_renderer_returns_none(self):
         view = self._view({})
         view.defaultRenderer = None
         self.assertIsNone(
-            GraphView._pinAtRowEdge(view, self._node(), (5.0, 40.0), False)
+            EditorSession._pinAtRowEdge(view, self._node(), (5.0, 40.0), False)
         )
 
 
@@ -468,24 +475,24 @@ class TestFindRowEdgeDragStart(unittest.TestCase):
 
     def test_left_edge_starts_input_drag(self):
         self.assertEqual(
-            GraphView._findRowEdgeDragStart(self._view(), self._node(), (5.0, 40.0)),
+            EditorSession._findRowEdgeDragStart(self._view(), self._node(), (5.0, 40.0)),
             ("a", False),
         )
 
     def test_right_edge_starts_output_drag(self):
         self.assertEqual(
-            GraphView._findRowEdgeDragStart(self._view(), self._node(), (95.0, 40.0)),
+            EditorSession._findRowEdgeDragStart(self._view(), self._node(), (95.0, 40.0)),
             ("x", True),
         )
 
     def test_middle_of_row_is_a_node_drag(self):
         self.assertIsNone(
-            GraphView._findRowEdgeDragStart(self._view(), self._node(), (50.0, 40.0))
+            EditorSession._findRowEdgeDragStart(self._view(), self._node(), (50.0, 40.0))
         )
 
     def test_collapsed_node_starts_no_drag(self):
         self.assertIsNone(
-            GraphView._findRowEdgeDragStart(
+            EditorSession._findRowEdgeDragStart(
                 self._view(), self._node(title_collapsed=True), (5.0, 40.0)
             )
         )
@@ -519,24 +526,24 @@ class TestRelationshipDragRowHover(unittest.TestCase):
     def test_relationship_row_is_a_drop_target(self):
         view = self._view([self._node()])
         self.assertEqual(
-            GraphView._relationshipDragRowHover(view, (100.0, 40.0), 16.0),
+            EditorSession._relationshipDragRowHover(view, (100.0, 40.0), 16.0),
             ("/A", "rel", True),
         )
 
     def test_property_row_is_a_drop_target(self):
         view = self._view([self._node()])
         self.assertEqual(
-            GraphView._relationshipDragRowHover(view, (100.0, 60.0), 16.0),
+            EditorSession._relationshipDragRowHover(view, (100.0, 60.0), 16.0),
             ("/A", "attr", True),
         )
 
     def test_inactive_without_a_relationship_drag(self):
         view = self._view([self._node()])
         view._draggingLink = False
-        self.assertIsNone(GraphView._relationshipDragRowHover(view, (100.0, 40.0), 16.0))
+        self.assertIsNone(EditorSession._relationshipDragRowHover(view, (100.0, 40.0), 16.0))
         view._draggingLink = True
         view._dragLinkTempLink = SimpleNamespace(is_relationship_link=False)
-        self.assertIsNone(GraphView._relationshipDragRowHover(view, (100.0, 40.0), 16.0))
+        self.assertIsNone(EditorSession._relationshipDragRowHover(view, (100.0, 40.0), 16.0))
 
     def test_property_hover_prefers_the_cursor_half(self):
         node = _Node(
@@ -551,11 +558,11 @@ class TestRelationshipDragRowHover(unittest.TestCase):
         node.is_relationship_pin = lambda _pin, _out: False
         view = self._view([node])
         self.assertEqual(
-            GraphView._findPropertyRowHover(view, node, "/A", (150.0, 40.0)),
+            EditorSession._findPropertyRowHover(view, node, "/A", (150.0, 40.0)),
             ("/A", "q", True),
         )
         self.assertEqual(
-            GraphView._findPropertyRowHover(view, node, "/A", (50.0, 40.0)),
+            EditorSession._findPropertyRowHover(view, node, "/A", (50.0, 40.0)),
             ("/A", "p", False),
         )
 
@@ -582,9 +589,9 @@ class TestGetPropertyAtPoint(unittest.TestCase):
         )
         view = self._view([node])
         self.assertEqual(
-            GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 15)), ("/A", "in")
+            EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 15)), ("/A", "in")
         )
-        self.assertIsNone(GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 60)))
+        self.assertIsNone(EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 60)))
 
     def test_collapsed_node_is_skipped(self):
         node = _Node(
@@ -595,7 +602,7 @@ class TestGetPropertyAtPoint(unittest.TestCase):
             title_collapsed=True,
         )
         view = self._view([node])
-        self.assertIsNone(GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 40)))
+        self.assertIsNone(EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 40)))
 
 
 class TestArrowheadUnderCursor(unittest.TestCase):
@@ -611,7 +618,7 @@ class TestArrowheadUnderCursor(unittest.TestCase):
             _make_link(is_relationship_link=True, end=(104.0, 0.0)),
         ]
         view = self._view(links)
-        self.assertEqual(GraphView._findArrowheadUnderCursor(view, (103.0, 0.0)), 1)
+        self.assertEqual(EditorSession._findArrowheadUnderCursor(view, (103.0, 0.0)), 1)
 
     def test_dangling_and_plain_links_are_skipped(self):
         links = [
@@ -619,11 +626,11 @@ class TestArrowheadUnderCursor(unittest.TestCase):
             _make_link(is_relationship_link=False, end=(50.0, 0.0)),
         ]
         view = self._view(links)
-        self.assertEqual(GraphView._findArrowheadUnderCursor(view, (50.0, 0.0)), -1)
+        self.assertEqual(EditorSession._findArrowheadUnderCursor(view, (50.0, 0.0)), -1)
 
     def test_miss_returns_negative(self):
         view = self._view([_make_link(is_relationship_link=True, end=(100.0, 0.0))])
-        self.assertEqual(GraphView._findArrowheadUnderCursor(view, (0.0, 0.0)), -1)
+        self.assertEqual(EditorSession._findArrowheadUnderCursor(view, (0.0, 0.0)), -1)
 
 
 class TestDanglingIndicatorUnderCursor(unittest.TestCase):
@@ -634,18 +641,18 @@ class TestDanglingIndicatorUnderCursor(unittest.TestCase):
             _make_link(isDangling=True, end=(100.0, 50.0)),
         ]
         self.assertEqual(
-            GraphView._findDanglingIndicatorUnderCursor(view, (103.0, 52.0)), 1
+            EditorSession._findDanglingIndicatorUnderCursor(view, (103.0, 52.0)), 1
         )
 
     def test_miss_returns_negative(self):
         view = _HitView()
         view.links = [_make_link(isDangling=True, end=(100.0, 50.0))]
         self.assertEqual(
-            GraphView._findDanglingIndicatorUnderCursor(view, (0.0, 0.0)), -1
+            EditorSession._findDanglingIndicatorUnderCursor(view, (0.0, 0.0)), -1
         )
         view.links = [_make_link(end=(100.0, 50.0))]
         self.assertEqual(
-            GraphView._findDanglingIndicatorUnderCursor(view, (100.0, 50.0)), -1
+            EditorSession._findDanglingIndicatorUnderCursor(view, (100.0, 50.0)), -1
         )
 
 
@@ -673,7 +680,7 @@ class TestFindDanglingLinkAtPort(unittest.TestCase):
             ]
         )
         self.assertEqual(
-            GraphView._findDanglingLinkAtPort(view, Gf.Vec2d(101.0, 51.0)), 1
+            EditorSession._findDanglingLinkAtPort(view, Gf.Vec2d(101.0, 51.0)), 1
         )
 
     def test_miss_returns_negative(self):
@@ -681,7 +688,7 @@ class TestFindDanglingLinkAtPort(unittest.TestCase):
             [_make_link(isDangling=True, sourceNodeId="/A", sourcePort="out")]
         )
         self.assertEqual(
-            GraphView._findDanglingLinkAtPort(view, Gf.Vec2d(200.0, 200.0)), -1
+            EditorSession._findDanglingLinkAtPort(view, Gf.Vec2d(200.0, 200.0)), -1
         )
 
 
@@ -721,18 +728,18 @@ class TestHoverLeavesModelUntouched(unittest.TestCase):
         return view, nodes, links
 
     def _hit_battery(self, view):
-        GraphView._getNodeIdAtWorldPos(view, Gf.Vec2d(10.0, 10.0))
-        GraphView._updateHoveredPort(view, QtCore.QPoint(60, 50))
-        GraphView._updateNodeUnderCursor(view, QtCore.QPoint(10, 10))
-        GraphView._findArrowheadUnderCursor(view, (103.0, 10.0))
-        GraphView._findDanglingIndicatorUnderCursor(view, (103.0, 52.0))
-        GraphView._findDanglingLinkAtPort(view, Gf.Vec2d(101.0, 51.0))
+        EditorSession._getNodeIdAtWorldPos(view, Gf.Vec2d(10.0, 10.0))
+        EditorSession._updateHoveredPort(view, QtCore.QPoint(60, 50))
+        EditorSession._updateNodeUnderCursor(view, QtCore.QPoint(10, 10))
+        EditorSession._findArrowheadUnderCursor(view, (103.0, 10.0))
+        EditorSession._findDanglingIndicatorUnderCursor(view, (103.0, 52.0))
+        EditorSession._findDanglingLinkAtPort(view, Gf.Vec2d(101.0, 51.0))
         node = view.nodes["/A"]
-        GraphView._getRowHitMetrics(view, node, view.defaultRenderer)
-        GraphView._rowEdgePinCandidates(view, node, True)
-        GraphView._pinAtRowEdge(view, node, (95.0, 40.0), True)
-        GraphView._findRowEdgeDragStart(view, node, (95.0, 40.0))
-        GraphView._getPropertyAtPoint(view, QtCore.QPoint(50, 15))
+        EditorSession._getRowHitMetrics(view, node, view.defaultRenderer)
+        EditorSession._rowEdgePinCandidates(view, node, True)
+        EditorSession._pinAtRowEdge(view, node, (95.0, 40.0), True)
+        EditorSession._findRowEdgeDragStart(view, node, (95.0, 40.0))
+        EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 15))
 
     def test_link_fields_are_unchanged(self):
         view, _nodes, links = self._world()
@@ -753,7 +760,7 @@ class TestHoverLeavesModelUntouched(unittest.TestCase):
         view._nodeRenderManager.portAtPoint = MagicMock(
             return_value={"found": True, "nodeId": "/A", "portName": "x", "isOutput": True}
         )
-        GraphView._updateHoveredPort(view, QtCore.QPoint(95, 40))
+        EditorSession._updateHoveredPort(view, QtCore.QPoint(95, 40))
         self.assertEqual(view._hoveredPort, ("/A", "x", True))
         self.assertEqual([link.hovered for link in links], [False, False, False])
 
@@ -768,10 +775,10 @@ class TestUpdateNodeUnderCursor(unittest.TestCase):
         view._spatialIndex = _SpatialIndex(view.nodes)
         view._profiler = SimpleNamespace(recordTime=MagicMock())
         view.nodeIdUnderCursor = ""
-        GraphView._updateNodeUnderCursor(view, QtCore.QPoint(10, 10))
+        EditorSession._updateNodeUnderCursor(view, QtCore.QPoint(10, 10))
         self.assertEqual(view.nodeIdUnderCursor, "/A")
         view._profiler.recordTime.assert_called_once()
-        GraphView._updateNodeUnderCursor(view, QtCore.QPoint(500, 500))
+        EditorSession._updateNodeUnderCursor(view, QtCore.QPoint(500, 500))
         self.assertEqual(view.nodeIdUnderCursor, "")
 
 
@@ -791,7 +798,7 @@ class TestViewportJumps(unittest.TestCase):
 
     def test_zoom_clamps_to_node_scale(self):
         view = self._view()
-        GraphView._zoomAroundPoint(view, 5.0, (400.0, 300.0))
+        EditorSession._zoomAroundPoint(view, 5.0, (400.0, 300.0))
         # A typical node fills a fifth of an 800x600 screen at 1.2x.
         self.assertAlmostEqual(view.zoom, 1.2)
         self.assertAlmostEqual(view.panX, 400.0 * (1.0 - 1.0 / 1.2))
@@ -801,7 +808,7 @@ class TestViewportJumps(unittest.TestCase):
         view = self._view()
         calls = []
         view._zoomAroundPoint = lambda new_zoom, focus: calls.append((new_zoom, focus))
-        GraphView._setZoom(view, 2.0)
+        EditorSession._setZoom(view, 2.0)
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], 2.0)
         self.assertEqual(tuple(calls[0][1]), (400.0, 300.0))
@@ -811,7 +818,7 @@ class TestViewportJumps(unittest.TestCase):
         view = self._view()
         view._panAnimating = True
         node = _Node(position=(100.0, 100.0), size=(200.0, 100.0))
-        GraphView._centerOnNode(view, node, animate=False)
+        EditorSession._centerOnNode(view, node, animate=False)
         self.assertAlmostEqual(view.panX, 200.0 - 400.0)
         self.assertAlmostEqual(view.panY, 150.0 - 300.0)
         self.assertFalse(view._panAnimating)
@@ -823,7 +830,7 @@ class TestViewportJumps(unittest.TestCase):
         view._panXAnim = SimpleNamespace(current=0.0, target=0.0, speed=0.0)
         view._panYAnim = SimpleNamespace(current=0.0, target=0.0, speed=0.0)
         view._panAnimating = False
-        GraphView._centerOnNode(view, _Node(position=(100.0, 100.0), size=(200.0, 100.0)))
+        EditorSession._centerOnNode(view, _Node(position=(100.0, 100.0), size=(200.0, 100.0)))
         self.assertTrue(view._panAnimating)
         self.assertAlmostEqual(view._panXAnim.target, 200.0 - 400.0)
         self.assertAlmostEqual(view._panYAnim.target, 150.0 - 300.0)
@@ -842,20 +849,20 @@ class TestNavigateAlongRelationshipLink(unittest.TestCase):
     def test_jumps_to_the_farthest_end(self):
         view = self._view([_Node("/A"), _Node("/B")])
         link = _make_link(start=(0.0, 0.0), end=(100.0, 0.0))
-        self.assertTrue(GraphView._navigateAlongRelationshipLink(view, link, (10.0, 0.0)))
+        self.assertTrue(EditorSession._navigateAlongRelationshipLink(view, link, (10.0, 0.0)))
         view._jumpToTargetNodeInternal.assert_called_once_with(link, "/B")
         view._jumpToSourceNodeInternal.assert_not_called()
 
     def test_falls_back_to_the_reachable_end(self):
         view = self._view([_Node("/A")])
         link = _make_link(start=(0.0, 0.0), end=(100.0, 0.0))
-        self.assertTrue(GraphView._navigateAlongRelationshipLink(view, link, (10.0, 0.0)))
+        self.assertTrue(EditorSession._navigateAlongRelationshipLink(view, link, (10.0, 0.0)))
         view._jumpToSourceNodeInternal.assert_called_once_with(link, "/A")
 
     def test_no_reachable_end_reports_false(self):
         view = self._view([])
         link = _make_link(start=(0.0, 0.0), end=(100.0, 0.0))
-        self.assertFalse(GraphView._navigateAlongRelationshipLink(view, link, (10.0, 0.0)))
+        self.assertFalse(EditorSession._navigateAlongRelationshipLink(view, link, (10.0, 0.0)))
 
 
 class TestNavigateAndJump(unittest.TestCase):
@@ -872,7 +879,7 @@ class TestNavigateAndJump(unittest.TestCase):
         view = self._view()
         link = _make_link()
         view._getFirstSelectedLink = MagicMock(return_value=link)
-        GraphView.navigateBackward(view)
+        EditorSession.navigateBackward(view)
         view._jumpToSourceNode.assert_called_once_with(link)
         view._selectFirstLinkInDirection.assert_not_called()
 
@@ -880,7 +887,7 @@ class TestNavigateAndJump(unittest.TestCase):
         view = self._view()
         node = _Node("/A")
         view._getFirstSelectedNode = MagicMock(return_value=node)
-        GraphView.navigateForward(view)
+        EditorSession.navigateForward(view)
         view._selectFirstLinkInDirection.assert_called_once_with(node, "output")
 
     def test_jump_to_source_completes(self):
@@ -894,7 +901,7 @@ class TestNavigateAndJump(unittest.TestCase):
         view._addNodeFromDanglingLink = MagicMock()
         view._jumpToSourceNodeInternal = MagicMock()
         link = _make_link(isDangling=False, data_sourceNodeId="/A")
-        GraphView._jumpToSourceNode(view, link)
+        EditorSession._jumpToSourceNode(view, link)
         self.assertEqual(view._lastJumpDirection, "source")
         view._jumpToSourceNodeInternal.assert_called_once_with(link, "/A")
 
@@ -909,13 +916,13 @@ class TestNavigateAndJump(unittest.TestCase):
         view._danglingLinkFollowCount = 0
         view._addNodeFromDanglingLink = MagicMock(return_value=True)
         view._jumpToSourceNodeInternal = MagicMock()
-        GraphView._jumpToSourceNode(view, link)
+        EditorSession._jumpToSourceNode(view, link)
         view._showPopupMessage.assert_called_with("Follow again to add node")
         view._jumpToSourceNodeInternal.assert_not_called()
         view._addNodeFromDanglingLink.side_effect = (
             lambda _link: view.nodes.update({"/A": _Node("/A")}) or True
         )
-        GraphView._jumpToSourceNode(view, link)
+        EditorSession._jumpToSourceNode(view, link)
         view._jumpToSourceNodeInternal.assert_called_once_with(link, "/A")
 
     def test_jump_internal_reselects_and_recenters(self):
@@ -931,7 +938,7 @@ class TestNavigateAndJump(unittest.TestCase):
         view._syncSelectionToPrimtree = MagicMock()
         view._lastDanglingLinkIndex = 3
         view._danglingLinkFollowCount = 2
-        GraphView._jumpToSourceNodeInternal(view, link, "/A")
+        EditorSession._jumpToSourceNodeInternal(view, link, "/A")
         self.assertEqual(view._lastOutputLinkIndex, 0)
         self.assertEqual(view._selectedNodes, {"/A"})
         self.assertTrue(node.selected)
@@ -948,7 +955,7 @@ class TestTooltipThroughLegacyLookup(unittest.TestCase):
         view._tooltipTimer = MagicMock()
         view._tooltipProperty = ("/A", "in")
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._clearPropertyTooltip(view)
+            GraphCanvas._clearPropertyTooltip(view)
             mock_qt.QToolTip.hideText.assert_called_once_with()
         view._tooltipTimer.stop.assert_called_once_with()
         self.assertIsNone(view._tooltipProperty)
@@ -961,14 +968,14 @@ class TestTooltipThroughLegacyLookup(unittest.TestCase):
         view._getPropertyAtPoint = lambda _pos: ("/A", "in")
         view.mapToGlobal = lambda pos: ("global", pos)
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._updatePropertyTooltip(view, QtCore.QPoint(10, 20))
+            GraphCanvas._updatePropertyTooltip(view, QtCore.QPoint(10, 20))
             mock_qt.QToolTip.hideText.assert_called_once_with()
         view._tooltipTimer.start.assert_called_once_with()
         self.assertEqual(view._tooltipProperty, ("/A", "in"))
         node = SimpleNamespace(get_pin_documentation=lambda pin: f"doc-for-{pin}")
         view.nodes = {"/A": node}
         with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
-            GraphView._showPropertyTooltip(view)
+            GraphCanvas._showPropertyTooltip(view)
             mock_qt.QToolTip.showText.assert_called_once_with(
                 ("global", QtCore.QPoint(10, 20)), "doc-for-in", view
             )
@@ -996,7 +1003,7 @@ class TestValueHoverAndCell(unittest.TestCase):
         view._valueCellAtPoint = lambda _world: SimpleNamespace(
             nodeId="/A", propertyName="p", comp=0, row=row
         )
-        GraphView._updateValueHoverCursor(view, QtCore.QPoint(50, 15))
+        GraphCanvas._updateValueHoverCursor(view, QtCore.QPoint(50, 15))
         self.assertEqual(view._valueHover, ("/A", "p", 0))
         self.assertEqual(view._valueCursorSet, QtCore.Qt.SizeHorCursor)
         view.update.assert_called_once_with()
@@ -1006,7 +1013,7 @@ class TestValueHoverAndCell(unittest.TestCase):
         view = self._view()
         view.draggingNodes = True
         view._valueCellAtPoint = MagicMock()
-        GraphView._updateValueHoverCursor(view, QtCore.QPoint(50, 15))
+        GraphCanvas._updateValueHoverCursor(view, QtCore.QPoint(50, 15))
         view._valueCellAtPoint.assert_not_called()
         self.assertIsNone(view._valueHover)
         view.update.assert_not_called()
@@ -1015,7 +1022,7 @@ class TestValueHoverAndCell(unittest.TestCase):
     def test_cell_hidden_when_values_are_off(self):
         view = _HitView()
         view._cachedShowAttributeValues = False
-        self.assertIsNone(GraphView._valueCellAtPoint(view, (5.0, 5.0)))
+        self.assertIsNone(EditorSession._valueCellAtPoint(view, (5.0, 5.0)))
 
     def test_cell_resolves_to_nearest_component(self):
         view = _HitView()
@@ -1035,7 +1042,7 @@ class TestValueHoverAndCell(unittest.TestCase):
             valueCell.Rect(342.0, 30.0, 380.0, 50.0),
         ]
         view._valueRowGeometry = MagicMock(return_value=[(row, rect, subs, 20.0)])
-        hit = GraphView._valueCellAtPoint(view, (350.0, 40.0))
+        hit = EditorSession._valueCellAtPoint(view, (350.0, 40.0))
         self.assertEqual(hit.nodeId, "/A")
         self.assertEqual(hit.primPath, "/A")
         self.assertEqual(hit.propertyName, "p")

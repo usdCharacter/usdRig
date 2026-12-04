@@ -17,9 +17,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from UsdNoodles.graphview.view import GraphView
+from UsdNoodles.api import EditorSession
 
-
+from UsdNoodles.view import GraphCanvas
 # Lightweight fakes (plain objects, NOT MagicMock).
 #
 # MagicMock is unsafe here: getattr(mock, "_title_collapsed", False) returns a
@@ -114,8 +114,8 @@ class _View:
         self._dragLinkSourcePort = None
         self._dragLinkSourceIsOutput = None
 
-    _rowEdgePinCandidates = GraphView._rowEdgePinCandidates
-    _pinAtRowEdge = GraphView._pinAtRowEdge
+    _rowEdgePinCandidates = EditorSession._rowEdgePinCandidates
+    _pinAtRowEdge = EditorSession._pinAtRowEdge
 
     # Unchanged production helpers, stubbed deterministically.
     def _getRowHitMetrics(self, node, renderer):
@@ -126,17 +126,17 @@ class _View:
 
 
 def _row_edge_pin_candidates(node, is_output):
-    return GraphView._rowEdgePinCandidates(None, node, is_output)
+    return EditorSession._rowEdgePinCandidates(None, node, is_output)
 
 
-_pin_at_row_edge = GraphView._pinAtRowEdge
-_find_row_edge_drag_start = GraphView._findRowEdgeDragStart
-_find_arrowhead_under_cursor = GraphView._findArrowheadUnderCursor
+_pin_at_row_edge = EditorSession._pinAtRowEdge
+_find_row_edge_drag_start = EditorSession._findRowEdgeDragStart
+_find_arrowhead_under_cursor = EditorSession._findArrowheadUnderCursor
 
 
 class TestPortHighlightHandoff(unittest.TestCase):
     def _view(self):
-        return SimpleNamespace(
+        stub = SimpleNamespace(
             nodeGraph=object(),
             _renderConfig=lambda: SimpleNamespace(nodePortWidth=10),
             _cachedPortRingThickness=1,
@@ -156,20 +156,22 @@ class TestPortHighlightHandoff(unittest.TestCase):
             _dragLinkSourceIsOutput=False,
             _nodeRenderManager=MagicMock(),
         )
+        stub.session = stub
+        return stub
 
     def test_drag_endpoint_reaches_the_authoritative_renderer(self):
         view = self._view()
         view._draggingLink = True
         view._dragLinkSourceNode = "/A"
         view._dragLinkSourcePort = "in"
-        GraphView._renderPortHighlightsCpp(view)
+        GraphCanvas._renderPortHighlightsCpp(view)
         args = view._nodeRenderManager.renderPortHighlightsFromGraph.call_args.args
         self.assertEqual(args[8:12], (True, "/A", "in", False))
         self.assertTrue(args[12])
 
     def test_idle_frame_keeps_cached_geometry(self):
         view = self._view()
-        GraphView._renderPortHighlightsCpp(view)
+        GraphCanvas._renderPortHighlightsCpp(view)
         args = view._nodeRenderManager.renderPortHighlightsFromGraph.call_args.args
         self.assertFalse(args[8])
         self.assertFalse(args[12])
@@ -436,16 +438,16 @@ class TestCachedRowHitMetrics(unittest.TestCase):
     def test_uses_cached_layout_with_world_position(self):
         node = SimpleNamespace(position=(5, 7), layoutPortStartY=50,
                                layoutPortLineHeight=20)
-        self.assertEqual(GraphView._getRowHitMetrics(None, node, _Renderer()), (57, 20))
+        self.assertEqual(EditorSession._getRowHitMetrics(None, node, _Renderer()), (57, 20))
 
     def test_uncomputed_line_height_uses_port_width_floor(self):
         node = SimpleNamespace(position=(0, 7), layoutPortStartY=50,
                                layoutPortLineHeight=0)
-        self.assertEqual(GraphView._getRowHitMetrics(None, node, _Renderer(12)), (57, 24))
+        self.assertEqual(EditorSession._getRowHitMetrics(None, node, _Renderer(12)), (57, 24))
 
     def test_layout_updates_are_visible_to_hit_testing(self):
         node = SimpleNamespace(position=(0, 7), layoutPortStartY=50,
                                layoutPortLineHeight=20)
         node.layoutPortStartY = 80
         node.layoutPortLineHeight = 30
-        self.assertEqual(GraphView._getRowHitMetrics(None, node, _Renderer()), (87, 30))
+        self.assertEqual(EditorSession._getRowHitMetrics(None, node, _Renderer()), (87, 30))

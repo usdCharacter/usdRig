@@ -56,7 +56,8 @@ try:
         Renderer,
         transforms_for_viewport,
     )
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
+    from UsdNoodles.view import GraphCanvas
     from UsdNoodles.models import NodeModel
     from UsdNoodles.widgets import valueCell
     from pxr import Gf, Sdf, Usd, UsdGeom
@@ -283,7 +284,7 @@ class MovedBindingsTest(unittest.TestCase):
             "paintNavigationHotkeyPopup",
             "_paintHotkeyPopups",
         ):
-            bound = getattr(GraphView, name)
+            bound = getattr(GraphCanvas, name)
             self.assertIs(bound, getattr(module, name))
             self.assertEqual(bound.__module__, module.__name__)
 
@@ -518,7 +519,7 @@ class ValueStateColorTest(unittest.TestCase):
                             render_text_module.value_colors_for_state(
                                 state, editable, theme, hovered, active
                             ),
-                            GraphView._valueStateColors(
+                            EditorSession._valueStateColors(
                                 view, row, theme, hovered, active
                             ),
                             (state, editable, hovered, active),
@@ -552,8 +553,9 @@ class DrawHelperParityTest(unittest.TestCase):
                 _cachedValueFontScale=0.9,
                 _valueTextBandCache={},
             )
-            view._valueFontSize = GraphView._valueFontSize.__get__(view)
-            legacy = GraphView._valueTextBand(view, 24.0)
+            view.session = view
+            view._valueFontSize = EditorSession._valueFontSize.__get__(view)
+            legacy = GraphCanvas._valueTextBand(view, 24.0)
             mine = render_text_module.text_band_for(
                 24.0, view._valueFontSize(), atlas, 16.0 / 0.9, 26.0
             )
@@ -573,14 +575,15 @@ class DrawHelperParityTest(unittest.TestCase):
                 _valueDigitAdvanceCache={},
                 textRenderer=_FakeTextRenderer(None),
             )
+            legacy_view.session = legacy_view
             legacy_view._valueDigitAdvance = (
-                GraphView._valueDigitAdvance.__get__(legacy_view)
+                EditorSession._valueDigitAdvance.__get__(legacy_view)
             )
-            legacy_view._valueGlyph = GraphView._valueGlyph.__get__(
+            legacy_view._valueGlyph = GraphCanvas._valueGlyph.__get__(
                 legacy_view
             )
             out_legacy = []
-            width_legacy = GraphView._emitValueText(
+            width_legacy = GraphCanvas._emitValueText(
                 legacy_view,
                 "a1.",
                 100.0,

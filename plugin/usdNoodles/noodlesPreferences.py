@@ -380,8 +380,8 @@ class NoodlesPreferences(QtWidgets.QDialog):
 
         # Force GraphView to refresh (rebuild text, links, etc.)
         if self._graphView:
-            self._graphView.textChanged = True
-            self._graphView.linksChanged = True
+            self._graphView.session.textChanged = True
+            self._graphView.session.linksChanged = True
             self._graphView.update()
 
         self._muteUpdates = False

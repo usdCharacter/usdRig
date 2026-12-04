@@ -654,27 +654,27 @@ def paintGL(view):
 def _paintGLInner(view):
     _profile_section = _ProfileSection
     # Enable profiling based on cached config
-    view._profiler.enabled = view._cachedEnableRenderProfiling
+    view._profiler.enabled = view.session._cachedEnableRenderProfiling
     view._profiler.startFrame()
 
     with _profile_section(view._profiler, "Animator Update"):
-        view._updateAnimator()
+        view.session._updateAnimator()
 
     with _profile_section(view._profiler, "Pan Animation"):
-        view._updatePanAnimation()
+        view.session._updatePanAnimation()
 
     with _profile_section(view._profiler, "Keyboard State"):
-        view._updateKeyboardState()
+        view.session._updateKeyboardState()
 
     # Apply any node-position changes to the spatial index / links / port
     # highlights before rendering or hit-testing this frame. O(1) when
     # nothing moved.
     with _profile_section(view._profiler, "Reconcile Moves"):
-        view._reconcileMovedNodes()
+        view.session._reconcileMovedNodes()
 
     with _profile_section(view._profiler, "Rebuild Links"):
-        if view.linksChanged:
-            view._rebuildLinks()
+        if view.session.linksChanged:
+            view.session._rebuildLinks()
 
     with _profile_section(view._profiler, "GL Clear"):
         GL.glClearColor(0.25, 0.25, 0.25, 1.0)
@@ -684,7 +684,7 @@ def _paintGLInner(view):
     resources = view._render_resources
     # The view model builds the frame; the animator and pan already
     # advanced above, so the build does not step them again.
-    frame = view.viewModel.frame(advance=False)
+    frame = view.session.viewModel.frame(advance=False)
     resources.link_config = view._renderConfig()
     mirror = resources.frame_renderer._mirror_for_draw(frame)
     transforms = transforms_for_viewport(frame.viewport)
@@ -693,7 +693,7 @@ def _paintGLInner(view):
 
     with _profile_section(view._profiler, "Group Stickers"):
         # group stickers first (background layer, behind everything)
-        if view.drawNodes and view.groupStickers:
+        if view.session.drawNodes and view.session.groupStickers:
             view.paintGroupStickers()
 
     with _profile_section(view._profiler, "Links"):
@@ -701,16 +701,16 @@ def _paintGLInner(view):
 
     with _profile_section(view._profiler, "Nodes"):
         # nodes (on top of links)
-        if view.drawNodes:
+        if view.session.drawNodes:
             view.paintNodes()
 
     with _profile_section(view._profiler, "Port Highlights"):
-        if view.nodes:
+        if view.session.nodes:
             view._renderPortHighlightsCpp()
 
     with _profile_section(view._profiler, "Text"):
         # text (on top of nodes)
-        if view.drawText:
+        if view.session.drawText:
             view.paintText()
 
     with _profile_section(view._profiler, "Value Cells"):
@@ -718,7 +718,7 @@ def _paintGLInner(view):
         # text is generated and drawn entirely in C++ by the pinned
         # external noodles renderer -- there is no hook to add a string to
         # a row's layout. Same shape as the marquee and status overlay.
-        if view.drawText and view._cachedShowAttributeValues:
+        if view.session.drawText and view.session._cachedShowAttributeValues:
             view._paintValueCells()
 
     with _profile_section(view._profiler, "Status Overlay"):
@@ -727,7 +727,7 @@ def _paintGLInner(view):
 
     with _profile_section(view._profiler, "Minimap"):
         # minimap (screen space, upper right corner)
-        if view._cachedShowMinimap:
+        if view.session._cachedShowMinimap:
             view.minimap.paint(NodeVertex, MAX_RENDER_DEPTH)
 
     with _profile_section(view._profiler, "Hotkey Popups"):
@@ -741,15 +741,15 @@ def _paintGLInner(view):
         render_hotbox.draw(frame, resources, mirror, transforms)
 
     with _profile_section(view._profiler, "Node Rename"):
-        if view._renamingNodeId:
+        if view.session._renamingNodeId:
             view._paintNodeRename()
 
     with _profile_section(view._profiler, "Value Editor"):
-        if view._valueEditTarget:
+        if view.session._valueEditTarget:
             view._paintValueEditor()
         if view._tokenPopup:
             view._paintTokenPopup()
-        if view._mungActive:
+        if view.session._mungActive:
             view._paintMungLadder()
 
     view._profiler.endFrame()
@@ -781,25 +781,25 @@ def _seedNodeZOrders(view):
     front-to-back. _nextZOrder is left at the max so later add / bring-to-front
     actions stack on top.
     """
-    view._nextZOrder = 0
-    for node in view.nodes.values():
-        view._nextZOrder += 1
-        node.zOrder = view._nextZOrder
+    view.session._nextZOrder = 0
+    for node in view.session.nodes.values():
+        view.session._nextZOrder += 1
+        node.zOrder = view.session._nextZOrder
 
 
 def _worldSpaceProjectionMatrix(view):
     # Reuse the cached matrix unless the view (pan/zoom/size) changed since
     # it was built; the key comparison makes this self-invalidating.
-    key = (view.panX, view.panY, view.zoom, view.width(), view.height())
+    key = (view.session.panX, view.session.panY, view.session.zoom, view.width(), view.height())
     if key != view._worldProjCacheKey:
         projection = QtGui.QMatrix4x4()
-        scaledWidth = view.width() / view.zoom
-        scaledHeight = view.height() / view.zoom
+        scaledWidth = view.width() / view.session.zoom
+        scaledHeight = view.height() / view.session.zoom
         projection.ortho(
-            view.panX,
-            view.panX + scaledWidth,
-            view.panY + scaledHeight,
-            view.panY,
+            view.session.panX,
+            view.session.panX + scaledWidth,
+            view.session.panY + scaledHeight,
+            view.session.panY,
             -MAX_RENDER_DEPTH,
             MAX_RENDER_DEPTH,
         )
@@ -857,7 +857,7 @@ def _resetRenderCachesAfterBulkMove(view, rebuild_links=True):
     view._clearRenderCache()
     view._invalidateGraphGeometry()
     if rebuild_links:
-        view.linksChanged = True
+        view.session.linksChanged = True
 
 
 def _invalidateGraphGeometry(view):
@@ -867,4 +867,4 @@ def _invalidateGraphGeometry(view):
         view._cppIconRenderer.resetPositionCaches()
     view._nodeRenderManager.resetNodeQuadCaches()
     view._nodeTransformFrame.reset()
-    view.textChanged = True
+    view.session.textChanged = True

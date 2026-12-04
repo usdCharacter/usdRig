@@ -37,7 +37,7 @@ class LiveGraph:
         self._standby = None
 
     def _graph(self):
-        return getattr(self._view, "nodeGraph", None)
+        return getattr(self._view.session, "nodeGraph", None)
 
     def _renderer(self):
         resources = getattr(self._view, "_render_resources", None)

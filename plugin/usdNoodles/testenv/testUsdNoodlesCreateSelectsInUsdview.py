@@ -27,7 +27,7 @@ from unittest.mock import MagicMock
 from pxr import Usd, UsdGeom
 
 try:
-    from UsdNoodles.graphview.view import GraphView
+    from UsdNoodles.api import EditorSession
     from UsdNoodles.graphview import editing
     from UsdNoodles.host.usdview import UsdviewSelection
 
@@ -113,10 +113,10 @@ class _StubGraphView:
 
     # The real implementations under test.
     def clearSelection(self):
-        return GraphView.clearSelection(self)
+        return EditorSession.clearSelection(self)
 
     def _syncSelectionToPrimtree(self):
-        return GraphView._syncSelectionToPrimtree(self)
+        return EditorSession._syncSelectionToPrimtree(self)
 
     def _selectCreated(self, prim, stage, identifier):
         # What a Create edit's observer runs once the prim is authored.

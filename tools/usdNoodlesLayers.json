@@ -117,17 +117,11 @@
     "plugin/usdNoodles/core/__init__.py": [
       "native.core"
     ],
-    "plugin/usdNoodles/graphView.py": [
-      "deleted"
-    ],
     "plugin/usdNoodles/graphview/__init__.py": [
       "deleted"
     ],
     "plugin/usdNoodles/graphview/canvas_inputs.py": [
       "view"
-    ],
-    "plugin/usdNoodles/graphview/compat.py": [
-      "deleted"
     ],
     "plugin/usdNoodles/graphview/editing.py": [
       "viewmodel"
@@ -153,9 +147,6 @@
     ],
     "plugin/usdNoodles/graphview/stage_sync.py": [
       "model"
-    ],
-    "plugin/usdNoodles/graphview/view.py": [
-      "api"
     ],
     "plugin/usdNoodles/linkRenderer.py": [
       "view",
@@ -342,8 +333,7 @@
       "plugin/usdNoodles/view/internal/canvas.py"
     ],
     "plugin/usdNoodles/graphview/view_state.py": [
-      "plugin/usdNoodles/api/internal/session.py",
-      "plugin/usdNoodles/graphview/compat.py"
+      "plugin/usdNoodles/api/internal/session.py"
     ],
     "plugin/usdNoodles/graphview/compat.py#bind_compat": [
       "plugin/usdNoodles/api/internal/session.py",
