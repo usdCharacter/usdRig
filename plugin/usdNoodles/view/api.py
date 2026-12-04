@@ -16,9 +16,12 @@ and tools/check_graphview_layers.py fails when the two drift apart. The list
 grows as code moves in (see FORK.md and the restructuring plan).
 
 ``GraphCanvas`` is the Qt widget hosting one editor session: it maps Qt
-events onto the session and paints.
+events onto the session and paints. ``make_resources()`` makes the render
+resources (renderers, render managers, profiler) a canvas paints with;
+a host may make them and hand them to the canvas as ``resources``.
 """
 
 from .internal.canvas import GraphCanvas
+from .internal.resources import make_resources
 
-__all__ = ["GraphCanvas"]
+__all__ = ["GraphCanvas", "make_resources"]

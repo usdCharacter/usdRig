@@ -223,6 +223,9 @@ Restructured:
   own (`graphview/selection.py` `empty_selection`). The `Selection` tests
   moved to `testenv/viewmodel/testUsdNoodlesViewModelSelection.py`; the
   `PrimTreeAdapter` tests stay in `testUsdNoodlesSelection.py`.
+- `view.api` exports `make_resources()` (`view/internal/resources.py`):
+  the renderers, render managers and profiler a canvas paints with. The
+  canvas makes its own unless the composer hands it `resources`.
 
 ## native/
 

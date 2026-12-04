@@ -735,6 +735,10 @@
           "kind": "class",
           "params": [],
           "methods": {}
+        },
+        "make_resources": {
+          "kind": "function",
+          "params": []
         }
       }
     },

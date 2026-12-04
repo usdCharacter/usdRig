@@ -22,8 +22,6 @@ renderer, the animator step, the canvas size and the widget-only overlay
 state a frame pins.
 """
 
-from UsdNoodles.render import NodeRenderManager, NodeTransformFrame, RenderProfiler
-
 from ...graphview import interaction as _interaction
 from ...graphview import interaction_events as _events
 from ...graphview import render as _render
@@ -32,15 +30,10 @@ from ...graphview import render_text as _render_text
 from ...graphview import resources as _resources
 from ...graphview.canvas_inputs import WidgetCanvas
 from ...graphview.interaction_events import GraphWidgetBase
-from ...linkRenderer import LinkRenderer
-from ...nodeGraph import createNodeRenderer
-from ...textRenderer import TextRenderer
-from ...widgets import (
-    GroupStickerRenderer, HotkeyPopup, Minimap, NavigationHotkeyPopup,
-    NodeCreationHotbox, StatusOverlay,
-)
+from ...widgets import HotkeyPopup, Minimap, NavigationHotkeyPopup, NodeCreationHotbox
 from ...widgets.selectableList import SelectableList
 from ...widgets.textInputWidget import TextInputWidget
+from .resources import make_resources
 
 
 def _connect(connections, signal, callback):
@@ -54,7 +47,7 @@ def _disconnect(connections):
         signal.disconnect(callback)
 
 
-def __init__(view, parent=None, *, config, make_session):
+def __init__(view, parent=None, *, config, make_session, resources=None):
     GraphWidgetBase.__init__(view, parent)
     view._initOwnerCallbacks()
     view._connections = []
@@ -65,12 +58,14 @@ def __init__(view, parent=None, *, config, make_session):
     view.session = make_session(view)
     view.lastMousePos = view._widgetPoint()
 
+    if resources is None:
+        resources = make_resources()
     view.initialized = False
     view.shaderLibrary = None
-    view.linkRenderer = LinkRenderer()
-    view.textRenderer = TextRenderer()
-    view.statusOverlay = StatusOverlay()
-    view.defaultRenderer = createNodeRenderer("default")
+    view.linkRenderer = resources.link_renderer
+    view.textRenderer = resources.text_renderer
+    view.statusOverlay = resources.status_overlay
+    view.defaultRenderer = resources.default_renderer
     view.mousePosOnMouseDown = view._widgetPoint()
     view.marqueeStart = view._widgetPointF()
     view.marqueeCurrent = view._widgetPointF()
@@ -122,14 +117,14 @@ def __init__(view, parent=None, *, config, make_session):
 
     view.fontAtlas = None
 
-    view._profiler = RenderProfiler(60)
+    view._profiler = resources.profiler
     view._profiler.enabled = config().get("enableRenderProfiling", False)
     view._profilingFrameCount = 0
 
-    view._nodeRenderManager = NodeRenderManager()
-    view._nodeTransformFrame = NodeTransformFrame()
+    view._nodeRenderManager = resources.node_render_manager
+    view._nodeTransformFrame = resources.node_transform_frame
     view._cachedRenderConfig = None
-    view._groupStickerRenderer = GroupStickerRenderer()
+    view._groupStickerRenderer = resources.group_sticker_renderer
 
     view._deferRenderCacheClear = False
     view._renderCacheClearPending = False
@@ -196,7 +191,9 @@ class GraphCanvas(GraphWidgetBase):
     """The graph editor's Qt widget: maps events to its session, paints.
 
     ``make_session(canvas)`` returns the session this canvas hosts;
-    ``config()`` returns the settings object the canvas reads.
+    ``config()`` returns the settings object the canvas reads;
+    ``resources`` are the render resources it paints with
+    (``make_resources()`` when omitted).
     """
 
     __init__ = __init__

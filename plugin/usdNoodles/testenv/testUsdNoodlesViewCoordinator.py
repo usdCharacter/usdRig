@@ -15,6 +15,7 @@ from pxr.Usdviewq.qt import QtWidgets
 from UsdNoodles.graphView import GraphView
 from UsdNoodles.graphview import stage_adapter
 from UsdNoodles.nodeGraph import NodeGraph
+from UsdNoodles.view import make_resources
 
 
 class TestViewCoordinator(unittest.TestCase):
@@ -26,6 +27,23 @@ class TestViewCoordinator(unittest.TestCase):
         self.view = GraphView()
         self.addCleanup(self.view.deleteLater)
         self.addCleanup(stage_adapter.closeStageLifecycle, self.view)
+
+    def test_canvas_paints_with_fresh_render_resources(self):
+        first, second = make_resources(), make_resources()
+        view = self.view
+        for name, held in (
+            ("link_renderer", view.linkRenderer),
+            ("text_renderer", view.textRenderer),
+            ("status_overlay", view.statusOverlay),
+            ("default_renderer", view.defaultRenderer),
+            ("profiler", view._profiler),
+            ("node_render_manager", view._nodeRenderManager),
+            ("node_transform_frame", view._nodeTransformFrame),
+            ("group_sticker_renderer", view._groupStickerRenderer),
+        ):
+            with self.subTest(name=name):
+                self.assertIsNot(getattr(first, name), getattr(second, name))
+                self.assertIs(type(held), type(getattr(first, name)))
 
     def test_replacement_notifies_once_and_allows_resubscribe(self):
         old = self.view.nodeGraph
