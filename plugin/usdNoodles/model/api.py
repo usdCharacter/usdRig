@@ -22,6 +22,13 @@ every graph mutation enters through as a ``GraphDelta`` of ops, the
 ``ChangeSet`` it publishes per commit, and its read side, a
 ``GraphDocument`` of plain node, pin, link and group records. Population
 and reconciliation read a stage and return deltas for the caller to apply.
+
+Then the one write path (plan stage 4): ``intents`` (the payloads and the
+``CommandRegistry``), the ``Editor`` that turns each editing intent into a
+journaled, recorded USD edit, the ``EditObserver`` port a host implements
+to follow those edits on a canvas, and the ``Journal`` observers register
+inverses on. ``authoring`` holds the writes themselves; code outside the
+model that still calls it is counted by R13 and may only shrink.
 """
 
 from .internal.document import (
@@ -31,6 +38,9 @@ from .internal.document import (
     NodeRecord,
     PinRecord,
 )
+from .internal.edit import authoring, intents
+from .internal.edit.editor import EditObserver, Editor
+from .internal.edit.journal import Journal
 from .internal.keys import KIND_ATTRIBUTE, KIND_RELATIONSHIP, LinkKey, link_key_for
 from .internal.ports import EditTargetPort, HistoryPort, SelectionSink, SettingsPort
 from .internal.state import (
@@ -52,7 +62,9 @@ from .internal.usd.populate.stage import append_collected_links, populate_stage
 
 __all__ = [
     "ChangeSet",
+    "EditObserver",
     "EditTargetPort",
+    "Editor",
     "GraphDelta",
     "GraphDeltaError",
     "GraphDocument",
@@ -61,6 +73,7 @@ __all__ = [
     "HistoryPort",
     "InsertLink",
     "InsertNode",
+    "Journal",
     "KIND_ATTRIBUTE",
     "KIND_RELATIONSHIP",
     "LinkKey",
@@ -76,6 +89,8 @@ __all__ = [
     "UpdateLink",
     "UpdateNode",
     "append_collected_links",
+    "authoring",
+    "intents",
     "link_key_for",
     "populate_stage",
     "stale_nodes_delta",

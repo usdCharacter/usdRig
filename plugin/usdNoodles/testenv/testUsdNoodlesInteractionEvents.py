@@ -30,7 +30,8 @@ from headless.harness import _configure_offscreen_env
 from headless.helpers import GraphTestHelper
 from pxr import Usd
 from UsdNoodles.graphView import GraphView
-from UsdNoodles.graphview import interaction, interaction_events, intents
+from UsdNoodles.graphview import interaction, interaction_events
+from UsdNoodles.model import intents
 from UsdNoodles.graphview.interaction import GraphWidgetBase
 
 UNGUARDED = [

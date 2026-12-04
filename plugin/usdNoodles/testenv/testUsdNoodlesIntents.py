@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from pxr import Sdf, Usd
 
-from UsdNoodles.graphview import intents
+from UsdNoodles.graphview import intents as link_records
+from UsdNoodles.model import intents
 
 
 class TestCommandRegistry(unittest.TestCase):
@@ -75,16 +76,17 @@ class TestCommandRegistry(unittest.TestCase):
     def testLinkIntentsPreserveEndpointMetadata(self):
         from UsdNoodles.graphView import GraphView
         from UsdNoodles.graphview import editing
+        from UsdNoodles.model import Editor
 
         ends = intents.LinkEndpoints("/Source", "out", "/Target", "in",
                                      "outputs:out", "inputs:in")
         view = SimpleNamespace()
-        registry = GraphView._makeCommandRegistry(view)
-        editor = editing.editor_for_view(view, registry)
         for intent in (intents.Connect(ends), intents.Disconnect(ends)):
-            with self.subTest(intent=intent), patch.object(editing, "_edit_connections") as edit:
+            with self.subTest(intent=intent), patch.object(Editor, "_edit_connections") as edit:
+                registry = GraphView._makeCommandRegistry(view)
+                editor = editing.editor_for_view(view, registry)
                 editor.execute(intent)
-                edit.assert_called_once_with(view, intent)
+                edit.assert_called_once_with(intent)
 
 
 class TestLinkRecords(unittest.TestCase):
@@ -94,7 +96,7 @@ class TestLinkRecords(unittest.TestCase):
         stage = Usd.Stage.CreateInMemory()
         stage.DefinePrim("/Source")
         stage.DefinePrim("/Target")
-        record = intents._makeSerializedLinkRecord(
+        record = link_records._makeSerializedLinkRecord(
             "/Source", "out", "/Target", "in",
             sourcePropertyName="outputs:out", targetPropertyName="inputs:in",
         )
@@ -103,8 +105,8 @@ class TestLinkRecords(unittest.TestCase):
             "targetNodeId": "/Target", "targetPort": "in",
             "sourcePropertyName": "outputs:out", "targetPropertyName": "inputs:in",
         }
-        self.assertEqual(intents._deserializeLinkRecord(record), expected)
-        self.assertEqual(intents._deserializeLinkRecord(tuple(expected.values())), expected)
+        self.assertEqual(link_records._deserializeLinkRecord(record), expected)
+        self.assertEqual(link_records._deserializeLinkRecord(tuple(expected.values())), expected)
 
         original = SimpleNamespace(**expected, layer=stage.GetEditTarget().GetLayer().identifier)
         self.assertTrue(GraphView._linkMatchesRecord(original, record))

@@ -6,30 +6,28 @@
 #
 
 
-"""Authored prim operations and their stage-scoped history bridge."""
+"""The canvas side of authored edits, and the legacy GraphView edit paths.
+
+The ``Editor`` (``UsdNoodles.model``) makes every intent's USD edit; this
+module composes it for a view (``editor_for_view``), follows its edits on
+the canvas through ``ViewEditObserver`` and bridges its replays to the
+per-stage history.
+"""
 
 import os
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
-from threading import get_ident
-from weakref import ref
 
 from pxr import Gf, Sdf, Tf, Usd
 
-from .. import noodlesValues, primRename
+from .. import noodlesValues
 from ..pinUtils import usd_edge_exists
-from ..nodeActivation import (
-    capture_activation, capture_activation_at, prune_activation_ancestors,
-    replay_activation,
-)
-from ..primAuthoring import PrimAuthor
 from ..undoHistory import history_for_stage
-from . import intents
 from . import selection as _selection
 from .legacy import legacy_symbol
-from UsdNoodles.model import LinkKey
+from UsdNoodles.model import Editor, Journal, LinkKey, authoring, intents
 from . import model as _model
 from .stage_adapter import savedRenamePlacement
 from .stage_sync import _nodeIdPrimPath
@@ -51,323 +49,37 @@ class HistoryBridge:
         self.history.redo(view)
 
 
-@dataclass(frozen=True)
-class EditSite:
-    """Use the recorded mapping, never the invoking view's current target."""
-
-    stage_ref: object
-    layer_id: str
-    target: object
-    paths: tuple
-
-    @classmethod
-    def capture(cls, stage, target, paths):
-        layer = target.GetLayer()
-        if not layer:
-            raise RuntimeError("No authoring layer")
-        pairs = tuple((Sdf.Path(p), target.MapToSpecPath(Sdf.Path(p))) for p in paths)
-        site = cls(ref(stage), layer.identifier, target, pairs)
-        site.resolve(stage)
-        return site
-
-    def resolve(self, stage):
-        if not stage or self.stage_ref() != stage:
-            raise RuntimeError("Edit belongs to a different stage")
-        layer = _find_layer(stage, self.layer_id)
-        if layer != self.target.GetLayer():
-            raise RuntimeError(f"Authoring layer was replaced: {self.layer_id}")
-        for path, mapped in self.paths:
-            if not mapped or self.target.MapToSpecPath(path) != mapped:
-                raise RuntimeError(f"Cannot map {path} into {self.layer_id}")
-        return self.target
-
-
-def _find_layer(stage, identifier):
-    for layer in (*stage.GetLayerStack(), *stage.GetUsedLayers()):
-        if layer.identifier == identifier and not stage.IsLayerMuted(identifier):
-            if not layer.permissionToEdit:
-                raise RuntimeError(f"Authoring layer is not editable: {identifier}")
-            return layer
-    raise RuntimeError(f"Authoring layer is unavailable: {identifier}")
-
-
-class Journal:
-    """Register an inverse before every mutation, including the current step."""
-
-    def __init__(self):
-        self._restore = []
-        self._deferred = []
-
-    def before(self, restore):
-        self._restore.append(restore)
-
-    def defer(self, call):
-        """Visual-only work for after the commit, when new prims compose."""
-        self._deferred.append(call)
-
-    def run_deferred(self):
-        pending, self._deferred = self._deferred, []
-        for call in pending:
-            call()
-
-    def rollback(self):
-        errors = []
-        pending, self._restore = self._restore, []
-        self._deferred = []
-        with Sdf.ChangeBlock():
-            for restore in reversed(pending):
-                try:
-                    restore()
-                except Exception as error:
-                    errors.append(error)
-        if errors:
-            raise ExceptionGroup("Could not restore edit journal", errors)
-
-
 def _notice_enabled(notice):
     enabled = notice.isEnabled() if hasattr(notice, 'isEnabled') else True
     return enabled if isinstance(enabled, bool) else True
 
 
-@contextmanager
-def _edit_transaction(stage, target, view, *, batch=False):
-    sync = getattr(view, '_stageSync', None)
-    notice = getattr(view, '_noticeHandler', None) if sync is None else None
-    enabled = _notice_enabled(notice)
-    journal = Journal()
-    token = sync.acquireSuppression() if sync is not None else None
-    if notice is not None:
-        notice.setEnabled(False)
-    try:
-        if batch:
-            # Only prepared Sdf edits and model work independent of composition.
-            with _batched(journal), Usd.EditContext(stage, target):
-                yield journal
-        else:
-            with Usd.EditContext(stage, target):
-                try:
-                    yield journal
-                except BaseException:
-                    journal.rollback()
-                    raise
-        # Notices are released and the target restored; deferred visual work
-        # runs with the stage composed. SDF and history are already consistent.
-        journal.run_deferred()
-    finally:
-        if notice is not None:
-            notice.setEnabled(enabled)
-        if token is not None:
-            token.release()
-
-
 @dataclass(frozen=True)
 class _Replay:
+    """A history callback: ``operation(forward, adapt(view))``.
+
+    Editor replays take an ``EditObserver``, so ``adapt`` wraps the view
+    that invokes undo or redo; legacy replays take the view itself.
+    """
+
     operation: object
     forward: bool
+    adapt: object = None
     manages_edit_target = True
 
     def __call__(self, view):
-        return self.operation(self.forward, view)
+        return self.operation(self.forward, view if self.adapt is None else self.adapt(view))
 
 
-def _record(history, view, description, replay):
+def _record(history, view, description, replay, adapt=None):
     # No callbacks invoke this view: history supplies the replaying view.
-    do, undo = _Replay(replay, True), _Replay(replay, False)
+    do, undo = _Replay(replay, True, adapt), _Replay(replay, False, adapt)
     if 'UsdNoodles.graphView' in sys.modules:
         push = legacy_symbol('_push_undo_command')
         if push is not _push_undo_command:
             push(description, do, undo, view=view)
             return
     history.push(description, do, undo, view=view)
-
-
-def _activation_step(edit, value):
-    replay_activation((replace(edit, before=value),), restore=True)
-
-
-def _activate_replay(site, records, forward, view):
-    stage = view.nodeGraph.getStage()
-    target = site.resolve(stage)
-    with _edit_transaction(stage, target, view, batch=True) as journal:
-        for path, edit, after in records if forward else reversed(records):
-            current = capture_activation_at(target, path)
-            journal.before(partial(_activation_step, current, current.before))
-            _activation_step(edit, after if forward else edit.before)
-
-
-def _backup_layer(layer):
-    copy = Sdf.Layer.CreateAnonymous()
-    copy.TransferContent(layer)
-    return copy
-
-
-def _journal_layer(journal, layer):
-    backup = _backup_layer(layer)
-    journal.before(partial(layer.TransferContent, backup))
-    return backup
-
-
-def _spec_fields(layer):
-    return _subtree_fields(layer, Sdf.Path.absoluteRootPath)
-
-
-_ABSENT = object()
-_LIST_FIELDS = {'targetPaths': 'targetPathList', 'connectionPaths': 'connectionPathList'}
-
-
-def set_spec_field(spec, key, value):
-    """Restore a single authored field, including a full Sdf path list op."""
-    if isinstance(key, tuple) and key[0] == "timeSamples":
-        time = key[1]
-        if value is _ABSENT:
-            spec.layer.EraseTimeSample(spec.path, time)
-        else:
-            spec.layer.SetTimeSample(spec.path, time, value)
-    elif key in _LIST_FIELDS:
-        proxy = getattr(spec, _LIST_FIELDS[key])
-        proxy.ClearEdits()
-        if value is _ABSENT:
-            return
-        if value.isExplicit:
-            proxy.ClearEditsAndMakeExplicit()
-            proxy.explicitItems = value.explicitItems
-        else:
-            for bucket in ('addedItems', 'prependedItems', 'appendedItems',
-                           'deletedItems', 'orderedItems'):
-                setattr(proxy, bucket, getattr(value, bucket))
-    elif value is _ABSENT:
-        spec.ClearInfo(key)
-    else:
-        spec.SetInfo(key, value)
-
-
-def _rename_delta(layer, backup, old_path, new_path):
-    before, after = _spec_fields(backup), _spec_fields(layer)
-    moved = old_path in before and new_path in after and old_path not in after
-    changes = []
-    matched = set()
-    removed = set()
-    for path, fields in before.items():
-        new = path.ReplacePrefix(old_path, new_path) if moved else path
-        if new not in after:
-            removed.add(path)
-            continue
-        matched.add(new)
-        for key in sorted(fields.keys() | after[new].keys()):
-            old_value = fields.get(key, _ABSENT)
-            new_value = after[new].get(key, _ABSENT)
-            if key == 'timeSamples':
-                old_samples = {} if old_value is _ABSENT else old_value
-                new_samples = {} if new_value is _ABSENT else new_value
-                for time in sorted(old_samples.keys() | new_samples.keys()):
-                    previous = old_samples.get(time, _ABSENT)
-                    current = new_samples.get(time, _ABSENT)
-                    if previous != current:
-                        changes.append((path, new, (key, time), previous, current))
-            elif old_value != new_value:
-                changes.append((path, new, key, old_value, new_value))
-    created = after.keys() - matched
-    existence = []
-    for paths, source, added in ((removed, backup, False), (created, layer, True)):
-        snapshot = Sdf.Layer.CreateAnonymous() if paths else None
-        for path in sorted(paths):
-            if any(prefix in paths for prefix in path.GetPrefixes()[:-1]):
-                continue
-            _copy_spec(source, snapshot, path)
-            existence.append((path, snapshot, added))
-    return layer.identifier, moved, old_path, new_path, tuple(changes), tuple(existence)
-
-
-def _copy_spec(source, target, path):
-    parent = path.GetParentPath()
-    if parent != Sdf.Path.absoluteRootPath and not target.GetPrimAtPath(parent):
-        Sdf.CreatePrimInLayer(target, parent)
-    if not Sdf.CopySpec(source, path, target, path):
-        raise RuntimeError(f"Cannot copy spec {path}")
-
-
-def _remove_spec(layer, path):
-    if not layer.GetObjectAtPath(path):
-        return
-    batch = Sdf.BatchNamespaceEdit()
-    batch.Add(path, Sdf.Path.emptyPath)
-    if not layer.Apply(batch):
-        raise RuntimeError(f"Cannot remove spec {path}")
-
-
-def _subtree_fields(layer, root):
-    fields = {}
-
-    def visit(path):
-        if path.IsTargetPath():
-            return  # List proxies own these child specs.
-        spec = layer.GetObjectAtPath(path)
-        if spec:
-            fields[path] = {key: spec.GetInfo(key) for key in spec.ListInfoKeys()}
-
-    layer.Traverse(root, visit)
-    return fields
-
-
-@contextmanager
-def _batched(journal):
-    with Sdf.ChangeBlock():
-        try:
-            yield
-        except BaseException:
-            journal.rollback()
-            raise
-
-
-def _resolve_patches(stage, records, forward):
-    steps = []
-    for identifier, moved, old, new, fields, existence in records if forward else reversed(records):
-        layer = _find_layer(stage, identifier)
-        batch = None
-        if moved:
-            batch = Sdf.BatchNamespaceEdit()
-            batch.Add(old if forward else new, new if forward else old)
-            if not layer.CanApply(batch):
-                raise RuntimeError(f"Cannot replay namespace edit on {identifier}")
-        for before_path, after_path, _, _, _ in fields:
-            path = before_path if forward else after_path
-            if not layer.GetObjectAtPath(path):
-                raise RuntimeError(f"Cannot replay fixup for {path} on {identifier}")
-        steps.append((layer, batch, fields, existence))
-    return steps
-
-
-def _apply_patches(steps, forward, journal):
-    for layer, batch, fields, existence in steps:
-        if batch is not None:
-            _journal_layer(journal, layer)
-            if not layer.Apply(batch):
-                raise RuntimeError(f"Could not replay namespace edit on {layer.identifier}")
-        for old, new, key, before, after in fields:
-            path = new if forward else old
-            spec = layer.GetObjectAtPath(path)
-            current = (spec.GetInfo('timeSamples').get(key[1], _ABSENT)
-                       if isinstance(key, tuple) else
-                       spec.GetInfo(key) if spec.HasInfo(key) else _ABSENT)
-            journal.before(partial(_restore_field, layer, path, key, current))
-            set_spec_field(spec, key, after if forward else before)
-        for path, snapshot, added in existence:
-            spec = layer.GetObjectAtPath(path)
-            if forward == added:
-                if spec:
-                    raise RuntimeError(f"Cannot replace existing spec {path} on {layer.identifier}")
-            elif not spec or _subtree_fields(layer, path) != _subtree_fields(snapshot, path):
-                raise RuntimeError(f"Cannot remove modified or missing spec {path} on {layer.identifier}")
-            if forward == added:
-                journal.before(partial(_remove_spec, layer, path))
-                _copy_spec(snapshot, layer, path)
-            else:
-                journal.before(partial(_copy_spec, snapshot, layer, path))
-                _remove_spec(layer, path)
-
-
-def _restore_field(layer, path, key, value):
-    set_spec_field(layer.GetObjectAtPath(path), key, value)
 
 
 def _journal_remap(view, remap, journal):
@@ -409,194 +121,6 @@ def _finish_rename(view, old, new, placement):
         view.clearSelection()
         if node_id:
             _selection.select_node(view, node_id)
-
-
-def _rename_replay(site, records, path_map, forward, view):
-    stage = view.nodeGraph.getStage()
-    target = site.resolve(stage)
-    steps = _resolve_patches(stage, records, forward)
-    remap = dict(path_map) if forward else {new: old for old, new in path_map}
-    adopts = hasattr(view, '_adoptRenamedPrim')
-    placements = [(old, new, savedRenamePlacement(view.nodes, old))
-                  for old, new in remap.items()] if adopts else ()
-    with _edit_transaction(stage, target, view, batch=True) as journal:
-        if not adopts:
-            _journal_remap(view, remap, journal)
-        _apply_patches(steps, forward, journal)
-        if adopts:
-            for old, new, placement in placements:
-                journal.defer(partial(_finish_rename, view, old, new, placement))
-        else:
-            _remap_and_refresh(view, stage, journal, remap)
-        if hasattr(view, '_afterUsdviewRefresh'):
-            view._afterUsdviewRefresh(view._syncSelectionToPrimtree)
-    return True
-
-
-class Editor:
-    """Owner-thread dispatch; callbacks are used only during the initiating edit."""
-
-    def __init__(self, *, stage, view, edit_target=None, author=None, model=None,
-                 history=None, registry=None):
-        self.stage = stage
-        self.view = view
-        self.edit_target = edit_target or (lambda: self.stage().GetEditTarget())
-        self.author = author or PrimAuthor.create_node_prim
-        self.model = model
-        self.history = history
-        self.registry = registry if registry is not None else intents.CommandRegistry()
-        self._thread = get_ident()
-        for kind, handler in ((intents.Activate, self._activate),
-                              (intents.Create, self._create),
-                              (intents.Rename, self._rename),
-                              (intents.RemoveVisual, self._remove_visual),
-                              (intents.EditSticker, self._edit_sticker),
-                              (intents.SetValue, lambda i: _set_value(self.view(), i)),
-                              (intents.Schema, lambda i: _schema_command(self.view(), i)),
-                              *((kind, lambda i: _edit_connections(self.view(), i))
-                                for kind in (intents.Connect, intents.Disconnect,
-                                             intents.Replace, intents.Reconnect))):
-            self.registry.register(kind, handler)
-        if registry is None:
-            self.registry.register(intents.DeleteSelection, self._delete_selected)
-
-    def execute(self, intent):
-        if get_ident() != self._thread:
-            raise RuntimeError("Editor is confined to its owner thread")
-        return self.registry.dispatch(intent)
-
-    @contextmanager
-    def creation_author(self, author):
-        previous, self.author = self.author, author
-        try:
-            yield
-        finally:
-            self.author = previous
-
-    def _context(self, paths):
-        stage = self.stage()
-        if not stage:
-            raise RuntimeError("No stage to edit")
-        site = EditSite.capture(stage, self.edit_target(), paths)
-        return stage, site, self.view(), self.history or HistoryBridge(stage)
-
-    def _activate(self, intent):
-        paths = tuple(dict.fromkeys(intent.paths))
-        stage, site, view, history = self._context(paths)
-        target = site.resolve(stage)
-        records = tuple((path, capture_activation_at(target, path), intent.state)
-                        for path in paths)
-        if not records:
-            return
-        if any(not prim or prim.IsPseudoRoot() or prim.IsInstanceProxy()
-               for prim in (stage.GetPrimAtPath(path) for path in paths)):
-            raise RuntimeError("Cannot author activation for this prim")
-        with _edit_transaction(stage, target, view, batch=True) as journal:
-            for _, edit, value in records:
-                journal.before(partial(_activation_step, edit, edit.before))
-                _activation_step(edit, value)
-            if self.model:
-                self.model(view, intent, paths, journal)
-            _record(history, view, 'Activate Nodes' if intent.state else 'Delete Selected',
-                    partial(_activate_replay, site, records))
-
-    def _create(self, intent):
-        stage, site, view, history = self._context((intent.parent,))
-        target = site.resolve(stage)
-        with _edit_transaction(stage, target, view, batch=True) as journal:
-            backup = _journal_layer(journal, target.GetLayer())
-            path = self.author(stage, Sdf.Path(intent.parent), intent.type,
-                               Gf.Vec2d(*intent.position))
-            if not path:
-                raise RuntimeError(f"Failed to create {intent.type}")
-            path = Sdf.Path(path)
-            site = EditSite.capture(stage, target, (path,))
-            spec_path = target.MapToSpecPath(path)
-            if not spec_path or not target.GetLayer().GetPrimAtPath(spec_path):
-                raise RuntimeError("Failed to get created prim")
-            edit = capture_activation_at(target, path)
-            old = backup.GetPrimAtPath(edit.path)
-            prior = old.GetInfo("active") if old and old.HasInfo("active") else None
-            record = replace(edit, before=prior)
-            if self.model:
-                self.model(view, intent, path, journal)
-            _record(history, view, f'Create Node: {intent.type}', partial(
-                _create_replay, site, path, record))
-        return path
-
-    def _rename(self, intent):
-        old = Sdf.Path(intent.parent).AppendChild(intent.old)
-        stage, site, view, history = self._context((old,))
-        prim = stage.GetPrimAtPath(old)
-        status, message = primRename.validate_new_name(prim, intent.new)
-        if status != primRename.RENAMED:
-            return status, None, message
-        new = old.ReplaceName(intent.new)
-        target = site.resolve(stage)
-        site = EditSite.capture(stage, target, (old, new))
-        editor, message = primRename.prepare_rename(stage, prim, intent.new)
-        if editor is None:
-            return primRename.REFUSED, None, message
-        layers = tuple(editor.GetLayersToEdit())
-        for layer in layers:
-            _find_layer(stage, layer.identifier)
-        remap = ((str(old), str(new)),)
-        adopts = hasattr(view, '_adoptRenamedPrim')
-        placement = savedRenamePlacement(view.nodes, str(old)) if adopts else None
-        with _edit_transaction(stage, target, view, batch=True) as journal:
-            if not adopts:
-                _journal_remap(view, dict(remap), journal)
-            before = tuple(_journal_layer(journal, layer) for layer in layers)
-            if not editor.ApplyEdits():
-                raise RuntimeError("the rename could not be applied")
-            mapped_old, mapped_new = (spec_path for _, spec_path in site.paths)
-            records = tuple(_rename_delta(layer, backup,
-                                          mapped_old if backup.GetPrimAtPath(mapped_old) else old,
-                                          mapped_new if backup.GetPrimAtPath(mapped_old) else new)
-                            for layer, backup in zip(layers, before))
-            if adopts:
-                journal.defer(partial(_finish_rename, view, str(old), str(new), placement))
-                view._afterUsdviewRefresh(view._syncSelectionToPrimtree)
-            elif self.model:
-                self.model(view, intent, new, journal)
-            else:
-                _remap_and_refresh(view, stage, journal, dict(remap))
-            _record(history, view, f'Rename: {intent.old} -> {intent.new}',
-                    partial(_rename_replay, site, records, remap))
-        return primRename.RENAMED, new, ''
-
-    def _edit_sticker(self, intent):
-        path = Sdf.Path(intent.path)
-        stage, site, view, history = self._context((path,))
-        prim = stage.GetPrimAtPath(path)
-        if not prim or prim.IsInstanceProxy():
-            raise RuntimeError(f"Cannot edit backdrop {intent.path}")
-        target = site.resolve(stage)
-        legacy_symbol('warn_if_non_persistent_edit_target')(stage)
-        with _edit_transaction(stage, target, view) as journal:
-            layer = target.GetLayer()
-            backup = _journal_layer(journal, layer)
-            PrimAuthor.author_backdrop(prim, intent.name, intent.position, intent.size)
-            patches = _opinion_patches({layer: backup})
-            if any(record[-2] or record[-1] for record in patches):
-                # Replays reload the graph so the backdrop rereads its prim.
-                _record(history, view, 'Edit Backdrop', partial(
-                    _replay_opinions, (site,), patches, _reload_schema_graph))
-
-    def _delete_selected(self, _intent):
-        return _delete_selection(self.view())
-
-    def _remove_visual(self, intent):
-        stage, site, view, history = self._context(())
-        with _edit_transaction(stage, site.resolve(stage), view) as journal:
-            before = VisualState.capture(view)
-            journal.before(partial(before.restore, view))
-            _remove_visual(view, intent)
-            after = VisualState.capture(view)
-            if before.nodes != after.nodes or before.links != after.links:
-                _record(history, view, 'Remove Nodes', partial(
-                    _visual_replay, site, before, after))
-            return len(before.nodes) - len(after.nodes)
 
 
 @dataclass(frozen=True)
@@ -692,15 +216,6 @@ def _remove_visual(view, intent, *, rebuild=True):
     _refresh_visual_state(view)
 
 
-def _visual_replay(site, before, after, forward, view):
-    stage = view.nodeGraph.getStage()
-    target = site.resolve(stage)
-    source, result = (before, after) if forward else (after, before)
-    with _edit_transaction(stage, target, view) as journal:
-        _restore_visual_delta(view, source, result, journal)
-    return True
-
-
 def _restore_visual_delta(view, source, result, journal):
     current = VisualState.capture(view)
     journal.before(partial(current.restore, view))
@@ -738,29 +253,6 @@ def _merge_visual(current, source, result, key):
     return tuple(merged)
 
 
-def _create_replay(site, path, edit, forward, view):
-    stage = view.nodeGraph.getStage()
-    target = site.resolve(stage)
-    visual = hasattr(view, '_addNewNodeFast') and hasattr(view, 'links')
-    prim = stage.GetPrimAtPath(path) if visual and forward else None
-    with _edit_transaction(stage, target, view, batch=True) as journal:
-        current = capture_activation_at(target, path)
-        if not target.GetLayer().GetPrimAtPath(edit.path):
-            raise RuntimeError(f"Created spec is missing: {edit.path}")
-        journal.before(partial(_activation_step, current, current.before))
-        _activation_step(edit, forward)
-        if visual:
-            before = VisualState.capture(view)
-            journal.before(partial(before.restore, view))
-            if forward:
-                if str(path) not in view.nodes and not _select_created(
-                        view, prim, stage, path.name):
-                    raise RuntimeError(f'Failed to add {path.name} to graph')
-            else:
-                _remove_visual(view, intents.RemoveVisual((str(path),)))
-            return True
-
-
 def _finish_create_visual(view, stage, result, identifier):
     if not _select_created(view, stage.GetPrimAtPath(result), stage, identifier):
         raise RuntimeError(f'Failed to add {identifier} to graph')
@@ -787,9 +279,233 @@ def _apply_view_model(view, intent, result, journal):
             view._afterUsdviewRefresh(view._syncSelectionToPrimtree)
 
 
+def _restore_notices(sync, notice):
+    enabled = _notice_enabled(notice)
+    token = sync.acquireSuppression() if sync is not None else None
+    if notice is not None:
+        notice.setEnabled(False)
+
+    def restore():
+        if notice is not None:
+            notice.setEnabled(enabled)
+        if token is not None:
+            token.release()
+
+    return restore
+
+
+class ViewEditObserver:
+    """The ``EditObserver`` for one view: what the canvas does around an edit.
+
+    ``model`` is the initiating edit's model hook (``_apply_view_model`` for
+    a GraphView): it runs for ``Activate``, ``Create`` and ``Rename`` once
+    the USD edit is authored. Replays build an observer without one.
+    """
+
+    def __init__(self, view, model=None):
+        self.view = view
+        self.model = model
+
+    def stage(self):
+        return self.view.nodeGraph.getStage()
+
+    @contextmanager
+    def suppressed(self):
+        view = self.view
+        sync = getattr(view, '_stageSync', None)
+        restore = _restore_notices(
+            sync, getattr(view, '_noticeHandler', None) if sync is None else None)
+        try:
+            yield
+        finally:
+            restore()
+
+    def activated(self, intent, paths, journal):
+        if self.model:
+            self.model(self.view, intent, paths, journal)
+
+    def created(self, intent, path, journal):
+        if self.model:
+            self.model(self.view, intent, path, journal)
+
+    def create_replay(self, path, forward):
+        view = self.view
+        if not (hasattr(view, '_addNewNodeFast') and hasattr(view, 'links')):
+            return None
+        stage = self.stage()
+        prim = stage.GetPrimAtPath(path) if forward else None
+
+        def show(journal):
+            before = VisualState.capture(view)
+            journal.before(partial(before.restore, view))
+            if forward:
+                if str(path) not in view.nodes and not _select_created(
+                        view, prim, stage, path.name):
+                    raise RuntimeError(f'Failed to add {path.name} to graph')
+            else:
+                _remove_visual(view, intents.RemoveVisual((str(path),)))
+
+        return show
+
+    def rename(self, remap, intent=None, result=None):
+        return _RenameVisual(self, remap, intent, result)
+
+    def value_changed(self, path):
+        _refresh_value(path, self.view)
+
+    def reload(self):
+        _reload_schema_graph(self.view)
+
+    def link_order(self):
+        return tuple(map(LinkKey.from_link, self.view.links))
+
+    def connections_changed(self, order=()):
+        _refresh_connections(self.view, order)
+
+    def remove_visual(self, intent, journal):
+        view = self.view
+        before = VisualState.capture(view)
+        journal.before(partial(before.restore, view))
+        _remove_visual(view, intent)
+        after = VisualState.capture(view)
+        removed = len(before.nodes) - len(after.nodes)
+        if before.nodes != after.nodes or before.links != after.links:
+            return before, after, removed
+        return None, None, removed
+
+    def capture_visual(self, journal):
+        visual = VisualState.capture(self.view)
+        journal.before(partial(visual.restore, self.view))
+        return visual
+
+    def link_removed(self, record):
+        source_id, source_port, target_id, target_port, source_name, target_name = record
+        self.view._removeLinkFromGraph(
+            source_id, source_port, target_id, target_port,
+            sourcePropertyName=source_name, targetPropertyName=target_name)
+
+    def deleted(self, paths, changed, journal):
+        view = self.view
+        if paths:
+            _remove_visual(view, intents.RemoveVisual(paths), rebuild=False)
+        view.clearLinkSelection()
+        if not changed:
+            return None
+        view.linksChanged = True
+        view.textChanged = True
+        view._clearRenderCache()
+        view.update()
+        return VisualState.capture(view)
+
+    def replay_visual(self, source, result, journal):
+        _restore_visual_delta(self.view, source, result, journal)
+
+    def node_position(self, node_id):
+        node = self.view.nodes.get(node_id)
+        return None if node is None else tuple(node.position)
+
+    def positions_begin(self, starts, journal):
+        for key, pos in starts:
+            node = self.view.nodes[key]
+            journal.before(partial(_restore_drag_state, node, Gf.Vec2d(*pos),
+                                   node._dragging, node._dragPosition))
+
+    def positions_written(self, positions):
+        """Show authored positions: end the drag, or re-bake after a layout."""
+        view = self.view
+        for key, pos in positions:
+            node = view.nodes.get(key)
+            if node is not None:
+                node._dragging, node._dragPosition = False, None
+                node.setDisplayPosition(Gf.Vec2d(*pos))
+        for node in view.nodes.values():
+            if node.selected and getattr(node, '_dragging', False):
+                node._dragging, node._dragPosition = False, None
+        if hasattr(view, '_resetRenderCachesAfterBulkMove'):
+            view._resetRenderCachesAfterBulkMove(rebuild_links=False)
+        if hasattr(view, 'update'):
+            view.update()
+
+    def positions_replayed(self, positions, journal):
+        view = self.view
+        for node_id, pos in positions:
+            node = view.nodes.get(node_id)
+            if node is not None:
+                journal.before(partial(node.setDisplayPosition, Gf.Vec2d(node.position)))
+                node.setDisplayPosition(Gf.Vec2d(*pos))
+        view._resetRenderCachesAfterBulkMove(rebuild_links=False)
+        view.update()
+
+
+class _RenameVisual:
+    """The canvas half of one rename: journal the remap, then follow it.
+
+    A GraphView adopts the renamed prim (``_adoptRenamedPrim``) once the
+    edit composes; other views remap their nodes in place. The initiating
+    edit hands the result to the model hook instead, when there is one.
+    """
+
+    def __init__(self, observer, remap, intent, result):
+        view = observer.view
+        self.observer, self.remap, self.intent, self.result = observer, remap, intent, result
+        self.adopts = hasattr(view, '_adoptRenamedPrim')
+        self.placements = [(old, new, savedRenamePlacement(view.nodes, old))
+                           for old, new in remap.items()] if self.adopts else ()
+
+    def begin(self, journal):
+        if not self.adopts:
+            _journal_remap(self.observer.view, self.remap, journal)
+
+    def finish(self, journal):
+        view, stage = self.observer.view, self.observer.stage()
+        if self.adopts:
+            for old, new, placement in self.placements:
+                journal.defer(partial(_finish_rename, view, old, new, placement))
+        if self.intent is None:
+            if not self.adopts:
+                _remap_and_refresh(view, stage, journal, self.remap)
+            if hasattr(view, '_afterUsdviewRefresh'):
+                view._afterUsdviewRefresh(view._syncSelectionToPrimtree)
+        elif self.adopts:
+            view._afterUsdviewRefresh(view._syncSelectionToPrimtree)
+        elif self.observer.model:
+            self.observer.model(view, self.intent, self.result, journal)
+        else:
+            _remap_and_refresh(view, stage, journal, self.remap)
+
+
+def _warn_edit_target(stage):
+    legacy_symbol('warn_if_non_persistent_edit_target')(stage)
+
+
+def view_editor(view, *, stage=None, model=None, history=None, registry=None,
+                edit_target=None, author=None):
+    """Compose the model's ``Editor`` for *view* (a callable returning it).
+
+    History pushes go through ``_record`` (so the legacy
+    ``graphView._push_undo_command`` hook still sees them) and replays are
+    handed a ``ViewEditObserver`` of the view that undoes or redoes. Without
+    a shared *registry*, ``DeleteSelection`` is registered here too.
+    """
+    stage = stage or (lambda: view().nodeGraph.getStage())
+
+    def record(stage, description, replay):
+        _record(history or HistoryBridge(stage), view(), description, replay,
+                adapt=ViewEditObserver)
+
+    editor = Editor(stage=stage, observer=lambda: ViewEditObserver(view(), model),
+                    record=record,
+                    library_for=lambda prim: view()._findLibraryForPrim(prim),
+                    warn=_warn_edit_target, edit_target=edit_target, author=author,
+                    registry=registry)
+    if registry is None:
+        editor.registry.register(intents.DeleteSelection,
+                                 lambda _intent: _delete_selection(view()))
+    return editor
+
+
 def editor_for_view(view, registry):
-    return Editor(stage=lambda: view.nodeGraph.getStage(), view=lambda: view,
-                  model=_apply_view_model, registry=registry)
+    return view_editor(lambda: view, model=_apply_view_model, registry=registry)
 
 
 def _view_editor(view):
@@ -804,97 +520,21 @@ def _initUndoTracking(view, stage):
     view._undoHistory = HistoryBridge(stage).history
 
 
-_POSITION = 'ui:nodegraph:node:pos'
+def edit_node_positions(view, positions, description, apply, *, old_display=None,
+                        warn=False):
+    """Author ``{node_id: (x, y)}`` as one ``SetPositions`` edit.
 
-
-@dataclass(frozen=True)
-class PositionOpinion:
-    prim: object
-    path: object
-    existed: bool
-    fields: object
-
-    @classmethod
-    def capture(cls, target, scene_path):
-        prim = capture_activation_at(target, scene_path)
-        path = target.MapToSpecPath(Sdf.Path(scene_path).AppendProperty(_POSITION))
-        if not path or path.GetPrimPath() != prim.path:
-            raise RuntimeError(f"Cannot map position for {scene_path}")
-        spec = prim.layer.GetAttributeAtPath(path)
-        fields = tuple((key, spec.GetInfo(key)) for key in spec.ListInfoKeys()) if spec else ()
-        return cls(prim, path, bool(spec), fields)
-
-    def restore(self):
-        layer = self.prim.layer
-        spec = layer.GetAttributeAtPath(self.path)
-        if self.existed:
-            fields = dict(self.fields)
-            if spec:
-                spec.owner.RemoveProperty(spec)
-            owner = layer.GetPrimAtPath(self.prim.path)
-            if not owner:
-                owner = Sdf.CreatePrimInLayer(layer, self.prim.path)
-            spec = Sdf.AttributeSpec(
-                owner, _POSITION,
-                Sdf.ValueTypeNames.Find(fields.get('typeName', 'float2')))
-            for key, field_value in self.fields:
-                if key != 'typeName':
-                    set_spec_field(spec, key, field_value)
-        elif spec:
-            spec.ClearInfo('default')
-            if set(spec.ListInfoKeys()) <= {"custom", "typeName", "variability"}:
-                spec.owner.RemoveProperty(spec)
-            prune_activation_ancestors(self.prim)
-
-
-def _position_replay(site, records, forward, view):
-    stage = view.nodeGraph.getStage()
-    target = site.resolve(stage)
-    with _edit_transaction(stage, target, view, batch=True) as journal:
-        for node_id, old, new, _, _ in records if forward else reversed(records):
-            if old is not None:
-                current = PositionOpinion.capture(target, _nodeIdPrimPath(node_id))
-                journal.before(current.restore)
-                (new if forward else old).restore()
-        for node_id, _, _, before, after in records:
-            node = view.nodes.get(node_id)
-            if node is not None:
-                journal.before(partial(node.setDisplayPosition, Gf.Vec2d(node.position)))
-                node.setDisplayPosition(Gf.Vec2d(*(after if forward else before)))
-        view._resetRenderCachesAfterBulkMove(rebuild_links=False)
-        view.update()
-    return True
-
-
-def edit_node_positions(view, positions, description, apply, *, old_display=None):
+    *apply* runs only without a stage; the Editor authors the positions and
+    ``ViewEditObserver.positions_written`` shows them. *warn* gives the
+    per-node edit-target warning a drag's ``endDrag`` gave.
+    """
     stage = view.nodeGraph.getStage()
     if not stage:
         return apply()
-    target = stage.GetEditTarget()
-    entries = []
-    for key, pos in positions.items():
-        node = view.nodes.get(key)
-        if node is None:
-            continue
-        prim = stage.GetPrimAtPath(_nodeIdPrimPath(key))
-        path = prim.GetPath() if prim and not prim.IsPseudoRoot() and not prim.IsInstanceProxy() else None
-        entries.append((key, path, tuple((old_display or {}).get(key, node.position)), tuple(pos)))
-    site = EditSite.capture(stage, target, tuple(
-        path.AppendProperty(_POSITION) for _, path, _, _ in entries if path))
-    old = tuple(PositionOpinion.capture(target, path) if path else None
-                for _, path, _, _ in entries)
-    with _edit_transaction(stage, target, view, batch=True) as journal:
-        for (key, _, pos, _), opinion in zip(entries, old):
-            node = view.nodes[key]
-            journal.before(partial(_restore_drag_state, node, Gf.Vec2d(*pos),
-                                   node._dragging, node._dragPosition))
-            if opinion is not None:
-                journal.before(opinion.restore)
-        apply()
-        records = tuple((key, before, PositionOpinion.capture(target, path) if path else None,
-                         start, end) for (key, path, start, end), before in zip(entries, old))
-        if records and description:
-            _record(HistoryBridge(stage), view, description, partial(_position_replay, site, records))
+    starts = old_display or {}
+    _view_editor(view).execute(intents.SetPositions(
+        tuple((key, tuple(pos)) for key, pos in positions.items()), description,
+        tuple((key, tuple(pos)) for key, pos in starts.items()), warn))
 
 
 def _restore_drag_state(node, position, dragging, drag_position):
@@ -931,12 +571,10 @@ def _applyNodePositions(view, positions):
 
 def _restoreNodePositions(view, positions):
     """Replay positions even for nodes absent from the invoking canvas."""
-    from ..models import write_node_position
-
     stage = view.nodeGraph.getStage()
     with Sdf.ChangeBlock():
         for node_id, pos in positions.items():
-            write_node_position(stage.GetPrimAtPath(_nodeIdPrimPath(node_id)), pos)
+            authoring.write_node_position(stage.GetPrimAtPath(_nodeIdPrimPath(node_id)), pos)
             node = view.nodes.get(node_id)
             if node is not None:
                 node.setDisplayPosition(Gf.Vec2d(*pos))
@@ -1011,7 +649,7 @@ def _persistNodePositions(view, stage, layer):
         stage.SetEditTarget(layer)
         journal = Journal()
         if isinstance(layer, Sdf.Layer):
-            _journal_layer(journal, layer)
+            authoring.journal_layer(journal, layer)
         try:
             for node in view.nodes.values():
                 node._writePositionToUsdRaw(node.position)
@@ -1106,7 +744,12 @@ def _selected_node_pairs(view):
     return [(key, node) for key, node in view.nodes.items() if node.selected]
 
 
-def _prepare_link_removals(view, stage, links):
+_RECORD_FIELDS = ('sourceNodeId', 'sourcePort', 'targetNodeId', 'targetPort',
+                  'sourcePropertyName', 'targetPropertyName')
+
+
+def _link_removals(view, stage, links):
+    """The ``LinkRemoval`` for each serialized link record, matched to the canvas."""
     prepared = []
     matched = set()
     for data in links:
@@ -1118,41 +761,18 @@ def _prepare_link_removals(view, stage, links):
             matched.add(id(link))
             ends = _ends_from_link(link)
         else:
-            ends = intents.LinkEndpoints(*(record[field] for field in (
-                'sourceNodeId', 'sourcePort', 'targetNodeId', 'targetPort',
-                'sourcePropertyName', 'targetPropertyName')))
+            ends = intents.LinkEndpoints(*(record[field] for field in _RECORD_FIELDS))
         # Legacy records lack owner metadata; retain their layer routing.
-        link_target = None
+        layer_id = ''
         if not ends.owner_property:
             source = stage.GetPrimAtPath(_nodeIdPrimPath(ends.source_id))
             dest = stage.GetPrimAtPath(_nodeIdPrimPath(ends.target_id))
             if source and dest:
                 layer_id = view._findConnectionAuthoringLayer(
-                    dest, ends.target_port, source, ends.source_port)
-                if layer_id:
-                    target = stage.GetEditTarget()
-                    layer = _find_layer(stage, layer_id)
-                    link_target = target if layer == target.GetLayer() else stage.GetEditTargetForLocalLayer(layer)
-        prepared.append((record, _prepare_connection(view, stage, ends, False,
-                                                       removal_target=link_target)))
-    return prepared
-
-
-def _apply_link_removals(view, removals, journal):
-    layers = {}
-    for record, writes in removals:
-        for write in writes:
-            layer = write[0].target.GetLayer()
-            if layer.identifier not in layers:
-                layers[layer.identifier] = (layer, _journal_layer(journal, layer))
-            _write_connection(write)
-        view._removeLinkFromGraph(
-            record['sourceNodeId'], record['sourcePort'],
-            record['targetNodeId'], record['targetPort'],
-            sourcePropertyName=record['sourcePropertyName'],
-            targetPropertyName=record['targetPropertyName'])
-    empty = Sdf.Path.emptyPath
-    return tuple(_rename_delta(layer, backup, empty, empty) for layer, backup in layers.values())
+                    dest, ends.target_port, source, ends.source_port) or ''
+        prepared.append(intents.LinkRemoval(
+            ends, layer_id, tuple(record[field] for field in _RECORD_FIELDS)))
+    return tuple(prepared)
 
 
 def _delete_selection(view, *, links_only_when_incident=False):
@@ -1165,65 +785,20 @@ def _delete_selection(view, *, links_only_when_incident=False):
     stage = view.nodeGraph.getStage()
     if not stage:
         return 0, 0
-    target = stage.GetEditTarget()
     paths = tuple(str(prim.GetPath()) for _, node in selected
                   if (prim := node.getUsdPrim()) and prim.IsValid())
-    site = EditSite.capture(stage, target, paths)
-    if any(prim.IsPseudoRoot() or prim.IsInstanceProxy()
-           for prim in (stage.GetPrimAtPath(path) for path in paths)):
-        raise RuntimeError("Cannot author activation for this prim")
-    removals = _prepare_link_removals(view, stage, links)
-    sites = tuple(write[0] for _, writes in removals for write in writes)
-    link_count = len(removals)
-    with _edit_transaction(stage, target, view, batch=True) as journal:
-        visual = VisualState.capture(view)
-        journal.before(partial(visual.restore, view))
-        patches = _apply_link_removals(view, removals, journal)
-        edits = tuple((path, capture_activation_at(target, path), False) for path in paths)
-        for _, edit, value in edits:
-            journal.before(partial(_activation_step, edit, edit.before))
-            _activation_step(edit, value)
-        if edits:
-            _remove_visual(view, intents.RemoveVisual(paths), rebuild=False)
-        view.clearLinkSelection()
-        if edits or link_count:
-            view.linksChanged = True
-            view.textChanged = True
-            view._clearRenderCache()
-            view.update()
-            final = VisualState.capture(view)
-            _record(HistoryBridge(stage), view, 'Delete Selected', partial(
-                _delete_replay, site, sites, edits, patches, visual, final))
-    if not links_only_when_incident and (edits or link_count):
+    node_count, link_count = _view_editor(view).execute(
+        intents.Delete(paths, _link_removals(view, stage, links)))
+    if not links_only_when_incident and (node_count or link_count):
         parts = []
-        if edits:
-            parts.append(f"{len(edits)} node(s)")
+        if node_count:
+            parts.append(f"{node_count} node(s)")
         if link_count:
             parts.append(f"{link_count} connection(s)")
         msg = "Deleted " + " and ".join(parts)
         view._showPopupMessage(msg)
         Tf.Status(f"[DELETE] {msg}")
-    return len(edits), link_count
-
-
-def _delete_replay(site, link_sites, edits, patches, before, after, forward, view):
-    stage = view.nodeGraph.getStage()
-    target = site.resolve(stage)
-    for link_site in link_sites:
-        link_site.resolve(stage)
-    steps = _resolve_patches(stage, patches, forward)
-    with _edit_transaction(stage, target, view, batch=True) as journal:
-        if forward:
-            _apply_patches(steps, forward, journal)
-        for path, edit, value in edits if forward else reversed(edits):
-            current = capture_activation_at(target, path)
-            journal.before(partial(_activation_step, current, current.before))
-            _activation_step(edit, value if forward else edit.before)
-        if not forward:
-            _apply_patches(steps, forward, journal)
-        _restore_visual_delta(view, before if forward else after,
-                              after if forward else before, journal)
-    return True
+    return node_count, link_count
 
 
 def _deactivateNodesInUsd(view, selectedNodes):
@@ -1238,7 +813,7 @@ def _deactivateNodesInUsd(view, selectedNodes):
         if not prim or not prim.IsValid():
             continue
         try:
-            edit = capture_activation(prim)
+            edit = authoring.capture_activation(prim)
             if not prim.SetActive(False):
                 continue
             activation_edits.append(edit)
@@ -1292,7 +867,7 @@ def _applyRestoreDeleted(view, link_data, node_data):
     stage = view.nodeGraph.getStage()
     if not stage:
         return
-    replay_activation(node_data, restore=True)
+    authoring.replay_activation(node_data, restore=True)
     # Stage recomposition must finish before looking up reactivated prims.
     for layer_id, link_records in view._groupLinksByLayer(link_data).items():
         view._runLinkOperationOnLayer(
@@ -1309,7 +884,7 @@ def _applyDeleteSelected(view, link_data, node_data):
         view._runLinkOperationOnLayer(
             stage, layer_id, link_records, "delete_connection", "delete"
         )
-    replay_activation(node_data, restore=False)
+    authoring.replay_activation(node_data, restore=False)
 
 
 def deleteSelectedNodes(view):
@@ -1456,12 +1031,8 @@ def _commitRename(view):
     refusal from USD closes it, because no amount of retyping changes a
     composition arc.
     """
-    from ..primRename import (
-        INVALID_NAME,
-        NAME_TAKEN,
-        RENAMED,
-        UNCHANGED,
-    )
+    INVALID_NAME, NAME_TAKEN = authoring.INVALID_NAME, authoring.NAME_TAKEN
+    RENAMED, UNCHANGED = authoring.RENAMED, authoring.UNCHANGED
 
     nodeId = view._renamingNodeId
     newName = view._renameInput.text.strip()
@@ -1584,7 +1155,7 @@ def _make_rename_undo(parent_path, from_name, to_name):
     """
 
     def _fn(gv, _parent=parent_path, _from=from_name, _to=to_name):
-        from ..primRename import RENAMED, rename_prim
+        RENAMED, rename_prim = authoring.RENAMED, authoring.rename_prim
 
         stage = gv.nodeGraph.getStage()
         if not stage:
@@ -2520,70 +2091,10 @@ def _commitTokenPopup(view):
     view._startValueFlash(popup["nodeId"], popup["prop"], "commit")
     view.update()
 
-def _replay_opinions(sites, patches, refresh, forward, view):
-    stage = view.nodeGraph.getStage()
-    targets = [site.resolve(stage) for site in sites]
-    steps = _resolve_patches(stage, patches, forward)
-    with _edit_transaction(stage, targets[0], view, batch=True) as journal:
-        _apply_patches(steps, forward, journal)
-        journal.defer(partial(refresh, view))
-    return True
-
-
-def _opinion_patches(backups):
-    empty = Sdf.Path.emptyPath
-    return tuple(_rename_delta(layer, backup, empty, empty)
-                 for layer, backup in backups.items())
-
-
-def _record_opinions(view, stage, description, sites, patches, refresh):
-    if any(record[-2] or record[-1] for record in patches):
-        _record(HistoryBridge(stage), view, description,
-                partial(_replay_opinions, sites, patches, refresh))
-
-
 def _refresh_value(path, view):
     node = view.nodes.get(str(path.GetPrimPath()))
     if node is not None and hasattr(node, 'invalidate_value_row'):
         node.invalidate_value_row(path.name)
-
-
-def _set_value(view, intent, *, warn=True, preview=None):
-    stage = view.nodeGraph.getStage()
-    if not stage:
-        return False, 'no stage'
-    path = Sdf.Path(intent.property)
-    target = stage.GetEditTarget()
-    try:
-        site = EditSite.capture(stage, target, (path,))
-        if preview and (preview['site'].layer_id != site.layer_id or
-                        preview['site'].paths != site.paths or
-                        preview['site'].target != site.target):
-            return False, 'edit target changed during drag'
-        layer = target.GetLayer()
-        mode, time = intent.mode, intent.time
-        if time is not None and not isinstance(time, Usd.TimeCode):
-            time = Usd.TimeCode(time)
-        with _edit_transaction(stage, target, view) as journal:
-            backup = _journal_layer(journal, layer)
-            ok, reason = noodlesValues.write_value(
-                stage, stage.GetPrimAtPath(path.GetPrimPath()), path.name,
-                intent.components, time, mode=mode, warn=warn)
-            if not ok:
-                journal.rollback()
-                return False, reason
-            refresh = partial(_refresh_value, path)
-            if preview is not None:
-                if not preview:
-                    preview.update(site=site, backup=backup)
-                preview['patches'] = _opinion_patches({layer: preview['backup']})
-            else:
-                _record_opinions(view, stage, f'Set {path}', (site,),
-                                 _opinion_patches({layer: backup}), refresh)
-            journal.defer(partial(refresh, view))
-    except (RuntimeError, Tf.ErrorException) as error:
-        return False, str(error)
-    return True, ''
 
 
 def _refresh_connections(view, order=()):
@@ -2603,13 +2114,6 @@ def _refresh_connections(view, order=()):
     view.update()
 
 
-def _replay_connections(sites, patches, orders, forward, view):
-    def refresh(invoking_view):
-        _refresh_connections(invoking_view, orders[int(forward)])
-
-    return _replay_opinions(sites, patches, refresh, forward, view)
-
-
 def _ends_from_link(link):
     key = LinkKey.from_link(link)
     owner = getattr(link, 'propertyOwnerNodeId', '')
@@ -2617,192 +2121,6 @@ def _ends_from_link(link):
         key.source_id, link.sourcePort, key.target_id, link.targetPort,
         getattr(link, 'sourcePropertyName', ''), getattr(link, 'targetPropertyName', ''),
         key.owner_property if owner else '', key.kind == 'relationship')
-
-
-def _prepare_connection(view, stage, ends, create, *, removal_target=None):
-    source = stage.GetPrimAtPath(_nodeIdPrimPath(ends.source_id))
-    dest = stage.GetPrimAtPath(_nodeIdPrimPath(ends.target_id))
-    if ((create and (not source or not dest)) or
-            any(prim and prim.IsInstanceProxy() for prim in (source, dest))):
-        raise RuntimeError('Invalid USD connection endpoints')
-    target = stage.GetEditTarget()
-    source_path = Sdf.Path(_nodeIdPrimPath(ends.source_id))
-    dest_path = Sdf.Path(_nodeIdPrimPath(ends.target_id))
-    sp, tp = ends.source_port, ends.target_port
-    sn, tn = ends.source_property_name, ends.target_property_name
-    if not create and ends.owner_property:
-        owner = Sdf.Path(ends.owner_property)
-        prop = (stage.GetRelationshipAtPath(owner) if ends.relationship else
-                stage.GetAttributeAtPath(owner))
-        if not prop:
-            raise RuntimeError(f'Connection owner not found: {owner}')
-        other, name = ((source_path, sn) if owner.GetPrimPath() == dest_path else
-                       (dest_path, tn))
-        endpoint = other.AppendProperty(name) if name else other
-        paths = prop.GetTargets() if ends.relationship else prop.GetConnections()
-        changes = ((prop, (endpoint,)),) if endpoint in paths else ()
-    else:
-        library = view._findLibraryForPrim(dest if dest else source)
-        if not library:
-            raise RuntimeError('No library handles the connection endpoints')
-        if create:
-            for prim, name, other, port, prop, is_input in (
-                    (source, sn or sp, dest, tp, tn, True),
-                    (dest, tn or tp, source, sp, sn, False)):
-                rel = prim.GetRelationship(name) if name else None
-                if rel:
-                    path = library._resolve_endpoint_path(other, port, prop, is_input=is_input)
-                    changes = ((rel, (path,)),)
-                    break
-            else:
-                a = source.GetAttribute(sn) if sn else library._resolve_attr(source, sp, False)
-                b = dest.GetAttribute(tn) if tn else library._resolve_attr(dest, tp, True)
-                if not a or not b:
-                    raise RuntimeError('Failed to resolve connection attributes')
-                changes = ((b, (a.GetPath(),)),)
-        elif source and dest:
-            changes = library.prepare_connection_removal(
-                source, sp, dest, tp, source_property_name=sn, target_property_name=tn)
-        else:
-            changes = ()
-    if not changes:
-        raise RuntimeError('Connection not found in USD')
-    writes = []
-    for prop, paths in changes:
-        relationship = isinstance(prop, Usd.Relationship)
-        field = 'targetPaths' if relationship else 'connectionPaths'
-        for endpoint in paths:
-            if not relationship and not create:
-                owner_is_dest = prop.GetPrim() == dest
-                owner_name, other_name = (tn, sn) if owner_is_dest else (sn, tn)
-                if (owner_name and prop.GetName() != owner_name or
-                        other_name and endpoint.name != other_name):
-                    continue
-            path = prop.GetPath()
-            edit_target = removal_target or target
-            if not create and removal_target is None:
-                for spec in prop.GetPropertyStack():
-                    if not spec.HasInfo(field):
-                        continue
-                    candidate = (target if target.GetLayer() == spec.layer else
-                                 stage.GetEditTargetForLocalLayer(spec.layer)
-                                 if stage.HasLocalLayer(spec.layer) else None)
-                    if candidate is None or candidate.MapToSpecPath(path) != spec.path:
-                        continue
-                    mapped = candidate.MapToSpecPath(endpoint).StripAllVariantSelections()
-                    op = spec.GetInfo(field)
-                    if mapped in (*op.explicitItems, *op.addedItems,
-                                  *op.prependedItems, *op.appendedItems):
-                        edit_target = candidate
-                        break
-            site = EditSite.capture(stage, edit_target, (path, endpoint))
-            mapped_path, mapped_endpoint = (pair[1] for pair in site.paths)
-            layer = edit_target.GetLayer()
-            factory = (partial(Sdf.CreateRelationshipInLayer, layer, mapped_path,
-                               Sdf.VariabilityUniform, prop.IsCustom()) if relationship else
-                       partial(Sdf.CreatePrimAttributeInLayer, layer, mapped_path,
-                               prop.GetTypeName(), prop.GetVariability(), prop.IsCustom()))
-            writes.append((site, mapped_path, mapped_endpoint.StripAllVariantSelections(),
-                           field, factory, create))
-    if not writes:
-        raise RuntimeError('Connection not found at the specified properties')
-    return writes
-
-
-def _write_connection(write):
-    site, path, endpoint, field, factory, create = write
-    layer = site.target.GetLayer()
-    spec = layer.GetObjectAtPath(path) or factory()
-    if not spec:
-        raise RuntimeError(f'Cannot edit {path}')
-    proxy = getattr(spec, _LIST_FIELDS[field])
-    if not create:
-        proxy.Remove(endpoint)
-    elif proxy.isExplicit:
-        if endpoint not in proxy.explicitItems:
-            proxy.explicitItems = [*proxy.explicitItems, endpoint]
-    else:
-        if endpoint in proxy.deletedItems:
-            proxy.deletedItems = [p for p in proxy.deletedItems if p != endpoint]
-        if all(endpoint not in bucket for bucket in
-               (proxy.addedItems, proxy.prependedItems, proxy.appendedItems)):
-            proxy.prependedItems = [*proxy.prependedItems, endpoint]
-
-
-def _edit_connections(view, intent, *, description=None):
-    stage = view.nodeGraph.getStage()
-    if not stage:
-        raise RuntimeError('No stage to edit')
-    target = stage.GetEditTarget()
-    if isinstance(intent, intents.Connect):
-        old, new, label = (), intent.endpoints, 'Create Connection'
-    elif isinstance(intent, intents.Disconnect):
-        old, new, label = (intent.endpoints,), None, intent.description
-    else:
-        old, new = (intent.old, *getattr(intent, 'additional_old', ())), intent.new
-        label = 'Reconnect' if isinstance(intent, intents.Reconnect) else 'Create Connection'
-    legacy_symbol('warn_if_non_persistent_edit_target')(stage)
-    writes = [write for ends in dict.fromkeys(old) if ends != new
-              for write in _prepare_connection(view, stage, ends, False)]
-    if new is not None:
-        writes.extend(_prepare_connection(view, stage, new, True))
-    sites = tuple(write[0] for write in writes)
-    orders = [getattr(intent, "prior_order", ()) or tuple(map(LinkKey.from_link, view.links)), ()]
-
-    def refresh(view):
-        _refresh_connections(view)
-        orders[1] = tuple(map(LinkKey.from_link, view.links))
-
-    with _edit_transaction(stage, target, view, batch=True) as journal:
-        backups = {}
-        for site in sites:
-            layer = site.target.GetLayer()
-            if layer not in backups:
-                backups[layer] = _journal_layer(journal, layer)
-        for write in writes:
-            _write_connection(write)
-        patches = _opinion_patches(backups)
-        if any(record[-2] or record[-1] for record in patches):
-            _record(HistoryBridge(stage), view, description or label,
-                    partial(_replay_connections, sites, patches, orders))
-        journal.defer(partial(refresh, view))
-    return True
-
-
-def _schema_command(view, intent):
-    from ..apiSchemas import ALREADY_PRESENT, APPLIED, apply_to_prim, remove_from_prim
-
-    stage = view.nodeGraph.getStage()
-    paths = (intent.path,) if isinstance(intent.path, str) else intent.path
-    target = stage.GetEditTarget()
-    site = EditSite.capture(stage, target, paths)
-    applied, skipped, already = [], [], 0
-    with _edit_transaction(stage, target, view) as journal:
-        layer = target.GetLayer()
-        backup = _journal_layer(journal, layer)
-        for path in paths:
-            prim = stage.GetPrimAtPath(path)
-            if not prim or prim.IsInstanceProxy():
-                skipped.append((path, 'prim is not editable'))
-                continue
-            if intent.action == 'remove':
-                api, _, instance = intent.api.partition(':')
-                if remove_from_prim(prim, api, instance):
-                    applied.append((path, instance))
-                continue
-            status, instance, reason = apply_to_prim(prim, intent.api)
-            if status == APPLIED:
-                applied.append((path, instance))
-            elif status == ALREADY_PRESENT:
-                already += 1
-            else:
-                skipped.append((prim.GetName(), reason))
-        if applied:
-            refresh = _reload_schema_graph
-            _record_opinions(view, stage, f'{intent.action.title()} {intent.api}', (site,),
-                             _opinion_patches({layer: backup}), refresh)
-            journal.defer(partial(refresh, view))
-    return applied, already, skipped
 
 
 def _reload_schema_graph(view):

@@ -17,6 +17,7 @@ from ._schema_pin_names import (
 )
 from .nodeGraph import warn_if_non_persistent_edit_target
 from .pinUtils import split_direction_hint
+from UsdNoodles.model import authoring as _authoring
 
 # Grab the C++ def_readwrite descriptors from NodeData so we can write to
 # the underlying C++ struct fields even though NodeModel overrides them
@@ -69,19 +70,6 @@ def _sync_cpp_map(descriptor, instance, py_dict):
 
 def _sync_cpp_vector(descriptor, instance, py_list):
     descriptor.__set__(instance, list(py_list))
-
-
-def write_node_position(prim, value):
-    """Author display coordinates without requiring a node in any open view."""
-    if not prim or not prim.IsValid():
-        return
-    # The pseudo-root and instance proxies cannot receive authored attributes.
-    if not prim.GetPath().name or prim.IsInstanceProxy():
-        return
-    attr = prim.GetAttribute("ui:nodegraph:node:pos")
-    if not attr:
-        attr = prim.CreateAttribute("ui:nodegraph:node:pos", Sdf.ValueTypeNames.Float2)
-    attr.Set(Gf.Vec2f(value[0] / 1000.0, value[1] / 1000.0))
 
 
 class NodeModel(NodeData):
@@ -346,7 +334,7 @@ class NodeModel(NodeData):
 
     def _writePositionToUsdRaw(self, value):
         """Write display coordinates to the stage's current edit target."""
-        write_node_position(self._prim, value)
+        _authoring.write_node_position(self._prim, value)
 
     def _writePositionToUsd(self, value):
         """Write position to the stage's current edit target.

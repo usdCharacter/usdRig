@@ -18,8 +18,8 @@ The editor is split into the following modules in `plugin/usdNoodles/graphview/`
 | `stage_sync.py` | Binds the USD notice receiver, guards stage replacement with an epoch, and reconciles stage changes into the graph. |
 | `model.py` | Finds the `GraphModelState` for a view and holds the view-side model helpers (port positions, layout, value rows). |
 | `selection.py` | Owns selection by node ID and `LinkKey`, remapping, and prim-tree synchronization. Model selection flags are projections of that state. |
-| `intents.py` | Defines frozen requests and dispatches them by exact type through `CommandRegistry`. |
-| `editing.py` | Executes authored edits, journals local USD opinions, and bridges to the existing per-stage history. |
+| `intents.py` | Holds the legacy link-record helpers that `GraphView` still binds; the intents themselves live in the model. |
+| `editing.py` | Composes the model's `Editor` for a view, follows its edits on the canvas through `ViewEditObserver`, and bridges its replays to the existing per-stage history. |
 | `interaction.py`, `interaction_events.py` | Own the Qt widget boundary, picking and hover, gesture state, and the translation of events, shortcuts, and menus into commands. |
 | `frame.py` | Captures detached records and defines picking against a captured `Frame`. |
 | `resources.py` | Owns the GL managers, atlas, buffers, and shaders. Allocation and disposal require the owning context to be current. |
@@ -44,11 +44,14 @@ enforces the layout: every existing file has a target layer in
 names, and each package's `__all__` matches `tools/usdNoodlesApi.json`. Inside
 the new packages, imports follow the allowed direction, Qt, OpenGL and usdview
 stay in the layers that may use them, and only `view/` and `host/` take a
-parameter named `view`. Three
-counts are ratcheted against the baseline recorded in
+parameter named `view`. Usd and Sdf writes are spelled only in
+`model/internal/edit/` (rule R13): a layer package that writes fails the
+check. Counts are ratcheted against the baseline recorded in
 `tools/usdNoodlesLayers.json`: `view.*` attributes used outside the view
-layer, function-scope imports, and import cycles. Any count that rises fails
-the check; after a count falls, `--write-baseline` records the lower number.
+layer, function-scope imports, import cycles, surface allowlist entries, and
+Usd/Sdf writes (including uses of the model's `authoring` export) in files
+that have not moved yet. Any count that rises fails the check; after a count
+falls, `--write-baseline` records the lower number.
 
 The model's first sealed surface is its ports, the calls the editor makes on
 the application that hosts it: `SettingsPort` (`NoodlesConfig` delegates to
@@ -68,6 +71,10 @@ The model layer already holds the graph's state and its read side:
 | `document.py` | Defines the `GraphDocument`, a plain snapshot of node, pin, link and group records that `GraphModelState.document` answers per revision. |
 | `keys.py` | Defines `LinkKey`, the one link identity the model, selection, intents and editing share, with the graph-state (`link_key_for`) and selection/edit (`LinkKey.from_link`) derivations. |
 | `usd/populate/` | Reads a stage and returns `GraphDelta` lists: `populate_stage` for a load, `stale_nodes_delta` for prims that are gone or inactive. The caller applies them. |
+| `edit/intents.py` | Defines the frozen intents and dispatches them by exact type through `CommandRegistry`. |
+| `edit/editor.py` | The `Editor`: turns each editing intent (create, activate, rename, delete, positions, values, connections, API schemas, backdrops) into one journaled USD edit and a recorded replay. It takes the stage, its ports (`record`, `library_for`, `warn`) and the registry, and reaches the canvas only through the `EditObserver` port. |
+| `edit/journal.py` | `EditSite`, the rollback `Journal`, the `transaction` every edit runs in, and the layer patches replays apply. |
+| `edit/authoring/` | The writes themselves: activation, positions, prims and backdrops, rename, API schemas and connection list ops. Exported as `authoring` for the code that still writes outside an intent; R13 counts those uses. |
 
 All of these are imported from `UsdNoodles.model`, which imports no Qt,
 OpenGL or renderer code.
@@ -96,8 +103,9 @@ subscriptions; the new graph gets its own state.
 
 An authored command records an `EditSite`: a reference to the stage instance,
 the authoring layer identifier, and the edit-target mapping from scene paths to
-spec paths. Undo and redo callbacks receive the invoking view from history and
-resolve the recorded sites against that view's stage. A second view of the same
+spec paths. Undo and redo callbacks receive the invoking view from history,
+wrapped as an `EditObserver`, and resolve the recorded sites against that
+view's stage. A second view of the same
 stage can replay the command even if its current edit target is different. A
 new stage opened from the same file is not the same stage. A missing, muted,
 replaced, or non-editable layer, or a mapping that no longer resolves as recorded,

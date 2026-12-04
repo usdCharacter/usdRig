@@ -9,8 +9,7 @@
 
 from pxr import Gf, Tf
 
-from ..graphview.intents import EditSticker
-from ..primAuthoring import PrimAuthor
+from UsdNoodles.model import authoring, intents
 
 try:
     from pxr import UsdUI
@@ -30,7 +29,7 @@ class GroupSticker:
 
     # Scale factor between USD coordinate space and screen/display coordinates.
     # Matches the positionScale used in models.py for node positions.
-    _POSITION_SCALE = PrimAuthor.BACKDROP_POSITION_SCALE
+    _POSITION_SCALE = authoring.PrimAuthor.BACKDROP_POSITION_SCALE
 
     def __init__(
         self,
@@ -98,7 +97,7 @@ class GroupSticker:
 
     def _author(self, **fields):
         if self._prim and self.editor is not None:
-            self.editor.execute(EditSticker(str(self._prim.GetPath()), **fields))
+            self.editor.execute(intents.EditSticker(str(self._prim.GetPath()), **fields))
 
     # -- from_prim classmethod ---------------------------------------------
 

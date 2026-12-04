@@ -23,7 +23,8 @@ from unittest.mock import MagicMock, patch
 from pxr import Gf, Usd
 
 from UsdNoodles.graphView import GraphView, _makeStageSync
-from UsdNoodles.graphview import interaction, intents
+from UsdNoodles.graphview import interaction
+from UsdNoodles.model import intents
 from UsdNoodles.graphview.selection import Selection
 from pxr.Usdviewq.qt import QtCore
 

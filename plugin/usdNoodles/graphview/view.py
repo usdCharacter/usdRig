@@ -25,7 +25,8 @@ from ..widgets import (
 from ..widgets import valueCell
 from ..widgets.selectableList import SelectableList
 from ..widgets.textInputWidget import TextInputWidget
-from . import editing as _editing, intents as _intents, selection as _selection
+from UsdNoodles.model import intents as _intents
+from . import editing as _editing, selection as _selection
 from . import interaction as _interaction
 from .compat import bind_compat
 from .interaction import GraphWidgetBase

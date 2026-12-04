@@ -282,12 +282,12 @@ class UsdPrimLibrary(UsdTypedPrimLibraryBase):
     ) -> Sdf.Path | None:
         """Create a UsdShade.Shader prim with info:id from Sdr."""
         try:
-            from ..primAuthoring import PrimAuthor
+            from UsdNoodles.model import authoring
 
             shader_id = sdr_node.GetIdentifier()
             shader_name = sdr_node.GetName()
 
-            unique_name = PrimAuthor.generate_unique_prim_name(
+            unique_name = authoring.PrimAuthor.generate_unique_prim_name(
                 stage, parent_path, shader_name
             )
 

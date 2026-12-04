@@ -82,6 +82,35 @@ Restructured:
   mirror). The C++ layout, display-pin and node-renderer code reads those
   native bases directly, so each step needs the native build to check.
 
+### Stage 4: one write path (partial)
+
+- The intents, the `Editor`, its journal and the prim authoring code moved
+  into `model/internal/edit/` and are imported from `UsdNoodles.model`
+  (`intents`, `Editor`, `EditObserver`, `Journal`, `authoring`).
+  `nodeActivation.py`, `primAuthoring.py` and `primRename.py` became
+  `authoring/activation.py`, `prims.py` and `rename.py`. The schema writes
+  left `apiSchemas.py` for `authoring/schemas.py`, and `write_node_position`
+  left `models.py` for `authoring/positions.py`.
+- The `Editor` takes the stage, its ports (`record`, `library_for`, `warn`)
+  and a registry. It never receives a view. It reaches the canvas through the
+  `EditObserver` port, which `graphview/editing.py` implements as
+  `ViewEditObserver`. `editor_for_view` and `view_editor` compose it, and
+  replays get an observer for the view that undoes or redoes.
+- Deleting the selection (`Delete`) and moving nodes by drag or auto-layout
+  (`SetPositions`) are now intents, journaled and recorded like the rest.
+  Values, renames, backdrops, API schemas and connections already were.
+  Undo text, journal behaviour and edit-target warnings are unchanged.
+- R13 in `tools/check_graphview_layers.py` allows Usd/Sdf writes only in
+  `model/internal/edit/`. A layer package that writes fails the check. Files
+  that have not moved yet are ratcheted (`usd_writes_outside_edit`), and uses
+  of `authoring` count as writes.
+- Not done yet: the legacy `GraphView` write paths for views without an
+  `Editor` (activation undo, delete, rename undo, connection fallbacks,
+  position restore and the save-time position flush), the inline value drag
+  preview, `noodlesValues.write_value`, the `NodeModel` position, type and
+  expansion-state writes, and the node libraries' `create_node` and
+  connection methods. R13 counts each of these.
+
 ## native/
 
 The `noodles` C++ is vendored at `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314`

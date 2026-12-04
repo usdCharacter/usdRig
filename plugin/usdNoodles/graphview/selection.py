@@ -19,7 +19,7 @@ from UsdNoodles.core import LinkSelectionMode
 
 from ..pinUtils import direction_hint_candidate_names, split_direction_hint
 from ..schemaGraphHints import group_members, is_graph_group
-from .intents import RemoveVisual
+from UsdNoodles.model import intents as _intents
 from UsdNoodles.model import LinkKey
 from .legacy import legacy_symbol
 
@@ -865,7 +865,7 @@ def removeSelectedNodes(view):
         return
 
     if getattr(view, '_editor', None) is not None and view.nodeGraph.getStage():
-        count = view._editor.execute(RemoveVisual(tuple(view._selectedNodes)))
+        count = view._editor.execute(_intents.RemoveVisual(tuple(view._selectedNodes)))
         view._showPopupMessage(f"Removed {count} node(s)" if count else "No nodes removed")
         return
 

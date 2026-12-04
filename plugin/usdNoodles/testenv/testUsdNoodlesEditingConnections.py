@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 from pxr import Gf, Sdf, Usd, UsdUI
 from UsdNoodles import graphView
-from UsdNoodles.graphview import editing, intents
+from UsdNoodles.graphview import editing
+from UsdNoodles.model import authoring, intents
 from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
 from UsdNoodles.widgets.groupSticker import GroupSticker
 
@@ -211,7 +212,7 @@ class EditingConnectionsTest(unittest.TestCase):
         op.addedItems = [Sdf.Path('/Another.outputs:x')]
         op.deletedItems = [Sdf.Path('/Deleted.outputs:x')]
         op.orderedItems = [Sdf.Path('/D.outputs:x'), Sdf.Path('/A.outputs:x')]
-        editing.set_spec_field(spec, field, op)
+        authoring.set_spec_field(spec, field, op)
         self.stage.SetEditTarget(self.session)
         return old, new, prop, field
 
@@ -271,7 +272,7 @@ class EditingConnectionsTest(unittest.TestCase):
     def test_connect_and_disconnect_keep_exact_explicit_list(self):
         _, new, prop, field = self._connection_fixture(True)
         spec = Sdf.CreateRelationshipInLayer(self.session, prop.GetPath(), Sdf.VariabilityUniform, True)
-        editing.set_spec_field(spec, field, Sdf.PathListOp.CreateExplicit([]))
+        authoring.set_spec_field(spec, field, Sdf.PathListOp.CreateExplicit([]))
         before = self.session.ExportToString()
         self.execute(intents.Connect(new))
         connected = self.session.ExportToString()
@@ -286,14 +287,14 @@ class EditingConnectionsTest(unittest.TestCase):
     def test_second_write_failure_rolls_back_layers_and_history(self):
         old, new, _, _ = self._connection_fixture(True)
         before = self.root.ExportToString(), self.session.ExportToString()
-        write = editing._write_connection
+        write = authoring.write_connection
 
         def fail_after_add(operation):
             write(operation)
             if operation[-1]:
                 raise RuntimeError('injected add failure')
 
-        with patch.object(editing, '_write_connection', side_effect=fail_after_add):
+        with patch.object(authoring, 'write_connection', side_effect=fail_after_add):
             with self.assertRaisesRegex(RuntimeError, 'injected add failure'):
                 self.execute(intents.Replace(old, new))
         self.assertEqual((self.root.ExportToString(), self.session.ExportToString()), before)

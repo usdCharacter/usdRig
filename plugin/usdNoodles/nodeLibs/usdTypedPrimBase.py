@@ -126,10 +126,10 @@ class UsdTypedPrimLibraryBase(NodeLibrary):
     ) -> Sdf.Path | None:
         """Create a new USD typed prim node."""
         try:
-            from ..primAuthoring import PrimAuthor
+            from UsdNoodles.model import authoring
 
             parent_path_str = str(parent_path)
-            unique_name = PrimAuthor.generate_unique_prim_name(
+            unique_name = authoring.PrimAuthor.generate_unique_prim_name(
                 stage, parent_path_str, identifier
             )
 

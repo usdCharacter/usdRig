@@ -30,15 +30,12 @@ from unittest.mock import MagicMock
 from pxr import Gf, Sdf, Usd
 
 try:
-    from UsdNoodles.primRename import (
-        INVALID_NAME,
-        NAME_TAKEN,
-        REFUSED,
-        RENAMED,
-        UNCHANGED,
-        rename_prim,
-        validate_new_name,
-    )
+    from UsdNoodles.model import authoring
+
+    INVALID_NAME, NAME_TAKEN, REFUSED = (
+        authoring.INVALID_NAME, authoring.NAME_TAKEN, authoring.REFUSED)
+    RENAMED, UNCHANGED = authoring.RENAMED, authoring.UNCHANGED
+    rename_prim, validate_new_name = authoring.rename_prim, authoring.validate_new_name
 
     _has_prim_rename = True
 except ImportError:
@@ -100,7 +97,7 @@ def _wiredStage():
     return stage
 
 
-@unittest.skipUnless(_has_prim_rename, "primRename module not available")
+@unittest.skipUnless(_has_prim_rename, "rename authoring not available")
 class RenameReconcilesTest(unittest.TestCase):
     """Everything that named the old path has to name the new one."""
 
@@ -171,7 +168,7 @@ class RenameReconcilesTest(unittest.TestCase):
         self.assertNotIn("/World/Old", text)
 
 
-@unittest.skipUnless(_has_prim_rename, "primRename module not available")
+@unittest.skipUnless(_has_prim_rename, "rename authoring not available")
 class RenameRefusalsTest(unittest.TestCase):
     """A rejected rename authors nothing."""
 
@@ -215,7 +212,7 @@ class RenameRefusalsTest(unittest.TestCase):
             self.assertEqual(expected, actual, f"disagreed about {name!r}")
 
 
-@unittest.skipUnless(_has_prim_rename, "primRename module not available")
+@unittest.skipUnless(_has_prim_rename, "rename authoring not available")
 class RenameAcrossAReferenceTest(unittest.TestCase):
     """A prim that arrives across a reference is refused, not relocated."""
 

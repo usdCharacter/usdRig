@@ -7,7 +7,7 @@
 
 """Capture and replay node activation opinions at their authored sites."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pxr import Sdf
 
@@ -65,3 +65,8 @@ def prune_activation_ancestors(edit):
             del edit.layer.rootPrims[ancestor.name]
         else:
             del parent.nameChildren[ancestor.name]
+
+
+def activation_step(edit, value):
+    """Author *value* (or clear it, for None) at *edit*'s recorded site."""
+    replay_activation((replace(edit, before=value),), restore=True)

@@ -46,10 +46,10 @@ class GraphTestHelper:
         Returns:
             str: node ID (prim path string), or None on failure
         """
-        from UsdNoodles.primAuthoring import PrimAuthor
+        from UsdNoodles.model import authoring
 
         pos = Gf.Vec2d(position[0], position[1])
-        prim_path = PrimAuthor.create_node_prim(stage, parent_path, "Xform", pos)
+        prim_path = authoring.PrimAuthor.create_node_prim(stage, parent_path, "Xform", pos)
         if prim_path is None:
             return None
 

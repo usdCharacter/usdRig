@@ -9,12 +9,103 @@
           "params": [],
           "methods": {}
         },
+        "EditObserver": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "stage": [],
+            "suppressed": [],
+            "activated": [
+              "intent",
+              "paths",
+              "journal"
+            ],
+            "created": [
+              "intent",
+              "path",
+              "journal"
+            ],
+            "create_replay": [
+              "path",
+              "forward"
+            ],
+            "rename": [
+              "remap",
+              "intent",
+              "result"
+            ],
+            "value_changed": [
+              "path"
+            ],
+            "reload": [],
+            "link_order": [],
+            "connections_changed": [
+              "order"
+            ],
+            "remove_visual": [
+              "intent",
+              "journal"
+            ],
+            "capture_visual": [
+              "journal"
+            ],
+            "link_removed": [
+              "record"
+            ],
+            "deleted": [
+              "paths",
+              "changed",
+              "journal"
+            ],
+            "replay_visual": [
+              "source",
+              "result",
+              "journal"
+            ],
+            "node_position": [
+              "node_id"
+            ],
+            "positions_begin": [
+              "starts",
+              "journal"
+            ],
+            "positions_written": [
+              "positions"
+            ],
+            "positions_replayed": [
+              "positions",
+              "journal"
+            ]
+          }
+        },
         "EditTargetPort": {
           "kind": "class",
           "params": [],
           "methods": {
             "warn": [
               "message"
+            ]
+          }
+        },
+        "Editor": {
+          "kind": "class",
+          "params": [
+            "*",
+            "stage",
+            "observer",
+            "record",
+            "library_for",
+            "warn",
+            "edit_target",
+            "author",
+            "registry"
+          ],
+          "methods": {
+            "execute": [
+              "intent"
+            ],
+            "creation_author": [
+              "author"
             ]
           }
         },
@@ -128,6 +219,20 @@
           "params": [],
           "methods": {}
         },
+        "Journal": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "before": [
+              "restore"
+            ],
+            "defer": [
+              "call"
+            ],
+            "run_deferred": [],
+            "rollback": []
+          }
+        },
         "KIND_ATTRIBUTE": {
           "kind": "value"
         },
@@ -238,6 +343,12 @@
             "node",
             "prim"
           ]
+        },
+        "authoring": {
+          "kind": "module"
+        },
+        "intents": {
+          "kind": "module"
         },
         "link_key_for": {
           "kind": "function",

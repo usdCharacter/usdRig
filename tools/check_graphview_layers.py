@@ -407,7 +407,10 @@ def _write_inventory(root, inventory):
 # packages (R7 direction, R8 surface, R9 public surface and API manifest,
 # R10 toolkits, R11 no view parameter), plus R12: a file not yet moved imports
 # pxr.Usdviewq only when its target is the host, Qt shims (qt_shims)
-# excepted. tools/usdNoodlesLayers.json holds the
+# excepted, and R13: Usd/Sdf write calls only in model/internal/edit/ (the
+# Editor's write path); a layer package may not write, and every write in a
+# file not yet moved -- including a use of the model's ``authoring`` export --
+# is counted by a ratchet. tools/usdNoodlesLayers.json holds the
 # map, the layer rules and the ratchet baseline; tools/usdNoodlesApi.json
 # holds each sealed layer's exported names and parameter names.
 # ---------------------------------------------------------------------------
@@ -428,13 +431,36 @@ RATCHETS = (
     "function_scope_imports",
     "import_cycles",
     "surface_allowlist",
+    "usd_writes_outside_edit",
 )
 _RATCHET_LABELS = {
     "view_attributes_outside_view": "distinct view.* attributes outside the view layer",
     "function_scope_imports": "function-scope imports",
     "import_cycles": "import cycles",
     "surface_allowlist": "surface-rule allowlist entries",
+    "usd_writes_outside_edit": "Usd/Sdf writes outside model/internal/edit",
 }
+# R13: the one write path. EDIT_PACKAGE is the only place a Usd/Sdf write may
+# be spelled. A write is a call of a pxr authoring method (named exactly, or
+# by one of the prefixes, less the reads and session calls that share them)
+# or an assignment to an Sdf spec or list-op field; a use of the model's
+# ``authoring`` export outside the model is a write made at one remove.
+EDIT_PACKAGE = "plugin/usdNoodles/model/internal/edit/"
+_WRITE_CALLS = frozenset((
+    "Set", "Clear", "Block", "Define", "Remove", "Apply", "ApplyEdits", "CopySpec",
+    "TransferContent", "AddTarget", "AddConnection", "AddAppliedSchema",
+    "OverridePrim", "MakeVisible", "MakeInvisible",
+))
+_WRITE_PREFIXES = ("Set", "Clear", "Create", "Remove", "Erase", "Apply")
+_NOT_WRITES = frozenset((
+    "CreateAnonymous", "CreateInMemory", "CreateIdentifier", "SetEditTarget",
+    "SetInterpolationType", "SetLoadRules", "SetPopulationMask", "ClearEdits",
+))
+_WRITE_FIELDS = frozenset((
+    "explicitItems", "prependedItems", "appendedItems", "deletedItems", "addedItems",
+    "orderedItems", "active", "default", "documentation", "specifier", "typeName",
+    "customData", "instanceable",
+))
 _DYNAMIC_IMPORTERS = {"import_module", "__import__"}
 
 
@@ -643,11 +669,72 @@ def _measure(root, sources, targets, trees):
                     and node.value.id == "view"):
                 attributes.setdefault(node.attr, f"{rel}:{node.lineno}")
     cycles = [component for component in _tarjan(graph) if len(component) > 1]
+    writes = [f"{rel}:{line} {what}" for rel in sources if rel in trees
+              and _layer_of(rel) is None
+              for line, what in _usd_writes(trees[rel], rel)]
     return {
         "view_attributes_outside_view": len(attributes),
         "function_scope_imports": len(function_imports),
         "import_cycles": len(cycles),
-    }, {"cycles": cycles, "attributes": attributes, "imports": function_imports}
+        "usd_writes_outside_edit": len(writes),
+    }, {"cycles": cycles, "attributes": attributes, "imports": function_imports,
+        "writes": writes}
+
+
+def _model_export_names(tree, rel, export):
+    """Local names bound to the model's *export* (``authoring``, ``intents``)."""
+    names = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        module = _absolute(node, rel) if node.level else node.module
+        if module not in (f"{NOODLES_PACKAGE}.model", f"{NOODLES_PACKAGE}.model.api"):
+            continue
+        names.update(alias.asname or alias.name for alias in node.names
+                     if alias.name == export)
+    return names
+
+
+def _receiver(node):
+    """The name a call's receiver ends in (``Tf.Type`` -> ``Type``)."""
+    value = node.func.value
+    return value.attr if isinstance(value, ast.Attribute) else getattr(value, "id", None)
+
+
+def _usd_writes(tree, rel):
+    """R13: (line, what) for each Usd/Sdf write spelled in *tree*.
+
+    Nothing in EDIT_PACKAGE counts, and nothing in the model at all counts
+    as an ``authoring`` use, since the model owns that export.
+    """
+    if rel.startswith(EDIT_PACKAGE):
+        return []
+    hits = []
+    authoring = (set() if _layer_of(rel) == "model"
+                 else _model_export_names(tree, rel, "authoring"))
+    # Intent payloads (``intents.SetValue``) and Tf type registration
+    # (``Tf.Type.Define``) share the names but write nothing.
+    skip = {"Type", *_model_export_names(tree, rel, "intents")}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            name = node.func.attr
+            if _receiver(node) in skip:
+                continue
+            if name not in _NOT_WRITES and (name in _WRITE_CALLS or (
+                    name.startswith(_WRITE_PREFIXES) and name[len(
+                        next(p for p in _WRITE_PREFIXES if name.startswith(p))):][:1].isupper())):
+                hits.append((node.lineno, f"{name}()"))
+        elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if (isinstance(target, ast.Attribute) and target.attr in _WRITE_FIELDS
+                        and not (isinstance(target.value, ast.Name)
+                                 and target.value.id == "self")):
+                    hits.append((node.lineno, f".{target.attr} ="))
+        elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+              and node.value.id in authoring):
+            hits.append((node.lineno, f"authoring.{node.attr}"))
+    return sorted(hits)
 
 
 def _signature(arguments, *, method=False):
@@ -994,6 +1081,12 @@ def _check_noodles(root, config, manifest):
                         violations.append(
                             f"{rel}:{node.lineno}: R11 {name} takes a parameter named "
                             f"view in the {own} layer; only view/ and host/ may")
+        if own is not None and rel in trees:
+            for line, what in _usd_writes(trees[rel], rel):
+                violations.append(
+                    f"{rel}:{line}: R13 {what} writes USD in the {own} layer; "
+                    f"Usd/Sdf writes belong in {EDIT_PACKAGE} (dispatch an intent "
+                    "on the model's Editor)")
 
     for rel, keys in sorted(allowlist.items()):
         for key in keys:
@@ -1724,6 +1817,25 @@ _NOODLES_CASES = [
             qt_shims=["pxr.Usdviewq.qt"],
             targets={f"{_N}/old.py": ["model"], f"{_N}/oldView.py": ["view"],
                      f"{_N}/oldHost.py": ["host", "viewmodel"]})),
+    _noodles_case("USD writes only in the model's edit package", {
+        f"{_N}/model/internal/edit/w.py": "def f(attr, spec):\n    attr.Set(1)\n"
+        "    spec.default = 2\n",
+        f"{_N}/model/internal/x.py": "def f(prim):\n    prim.SetActive(False)\n"
+        "    prim.CreateAttribute('a', None)\n    layer = Sdf.Layer.CreateAnonymous()\n"
+        "    prim.GetStage().SetEditTarget(layer)\n",
+        f"{_N}/viewmodel/internal/y.py": "from UsdNoodles.model import authoring\n"
+        "def f(prim, proxy):\n    authoring.write_node_position(prim, (0, 0))\n"
+        "    proxy.explicitItems = []\n    self_check = prim.Settle()\n"
+        "from UsdNoodles.model import intents as i\nPAYLOAD = i.SetValue('/a.b', (1,), 'auto')\n"
+        "Tf.Type.Define(object)\n",
+        f"{_N}/old.py": "from UsdNoodles.model import authoring as a\n"
+        "def f(prim):\n    a.activation_step(prim, None)\n    prim.RemoveProperty('x')\n"
+        "    self.default = 1\n",
+    }, ["R13 SetActive() writes USD in the model layer",
+        "R13 CreateAttribute() writes USD in the model layer",
+        "R13 authoring.write_node_position writes USD in the viewmodel layer",
+        "R13 .explicitItems = writes USD in the viewmodel layer",
+        "R6 Usd/Sdf writes outside model/internal/edit rose from 0 to 2"]),
     _noodles_case("sealed layer without a package", {
         f"{_N}/host/__init__.py": None, f"{_N}/host/api.py": None,
         f"{_N}/host/internal/__init__.py": None,

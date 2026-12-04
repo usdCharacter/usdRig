@@ -26,14 +26,16 @@ try:
         API_SCHEMA_KIND,
         APPLIED,
         SKIPPED,
-        apply_named,
-        apply_to_prim,
         get_api_schemas,
         has_applied_schema,
         is_multiple_apply,
         make_instance_name,
-        remove_from_prim,
     )
+    from UsdNoodles.model import authoring
+
+    apply_named = authoring.apply_named
+    apply_to_prim = authoring.apply_to_prim
+    remove_from_prim = authoring.remove_from_prim
 
     _has_api_schemas = True
 except ImportError:

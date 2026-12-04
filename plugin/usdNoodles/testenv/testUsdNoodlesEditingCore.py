@@ -7,15 +7,17 @@ import unittest
 from types import SimpleNamespace
 
 from pxr import Sdf, Tf, Usd
-from UsdNoodles.graphview import editing, intents
+from UsdNoodles.graphview import editing
+from UsdNoodles.graphview import intents as link_records
+from UsdNoodles.model import Journal, authoring, intents
 
 
 class View:
     def __init__(self, stage):
         self.nodeGraph = SimpleNamespace(getStage=lambda: stage)
         self.history = editing.HistoryBridge(stage)
-        self.editor = editing.Editor(
-            stage=self.nodeGraph.getStage, view=lambda: self, history=self.history,
+        self.editor = editing.view_editor(
+            lambda: self, stage=self.nodeGraph.getStage, history=self.history,
         )
 
     def _remapMovedNodes(self, paths):
@@ -72,7 +74,7 @@ class EditingCoreTest(unittest.TestCase):
     def test_partial_second_write_is_rolled_back_and_not_recorded(self):
         from unittest.mock import patch
 
-        original = editing._activation_step
+        original = authoring.activation_step
 
         def fail_after_write(edit, value):
             original(edit, value)
@@ -80,7 +82,7 @@ class EditingCoreTest(unittest.TestCase):
                 raise RuntimeError('second write failed')
 
         before = self.session.ExportToString()
-        with patch.object(editing, '_activation_step', fail_after_write):
+        with patch.object(authoring, 'activation_step', fail_after_write):
             with self.assertRaisesRegex(RuntimeError, 'second write failed'):
                 self.view.editor.execute(intents.Activate(('/Parent/A', '/Parent/B'), False))
         self.assertEqual(self.session.ExportToString(), before)
@@ -93,7 +95,7 @@ class EditingCoreTest(unittest.TestCase):
         self.view.editor.execute(intents.Activate(('/Parent/A', '/Parent/B'), False))
         self.view.history.undo(self.view)
         before = self.session.ExportToString()
-        original = editing._activation_step
+        original = authoring.activation_step
 
         def fail_after_write(edit, value):
             original(edit, value)
@@ -101,7 +103,7 @@ class EditingCoreTest(unittest.TestCase):
                 raise RuntimeError('redo failed')
 
         self.stage.SetEditTarget(self.root)
-        with patch.object(editing, '_activation_step', fail_after_write):
+        with patch.object(authoring, 'activation_step', fail_after_write):
             with self.assertRaisesRegex(RuntimeError, 'redo failed'):
                 self.view.history.redo(self.view)
         self.assertEqual(self.session.ExportToString(), before)
@@ -113,7 +115,7 @@ class EditingCoreTest(unittest.TestCase):
         before = self.session.ExportToString()
 
         def failed_author(stage, parent, type_name, position):
-            editing.PrimAuthor.create_node_prim(stage, parent, type_name, position)
+            authoring.PrimAuthor.create_node_prim(stage, parent, type_name, position)
             return None
 
         with self.view.editor.creation_author(failed_author):
@@ -250,7 +252,7 @@ class EditingCoreTest(unittest.TestCase):
         view._deserializeLinkRecord = lambda data: data
         view._findLibraryForPrim = lambda _: UsdPrimLibrary()
         view._findConnectionAuthoringLayer = lambda *_: link_layer.identifier
-        view._buildConnectionKwargs = intents._buildConnectionKwargs
+        view._buildConnectionKwargs = link_records._buildConnectionKwargs
         view._removeLinkFromGraph = lambda *_, **__: view.links.clear()
         view.clearLinkSelection = view._clearRenderCache = view.update = lambda: None
         view._showPopupMessage = lambda _: None
@@ -370,7 +372,7 @@ class EditingCoreTest(unittest.TestCase):
             self.assertNotEqual(self.session.ExportToString(), before[1])
             raise RuntimeError('model update failed')
 
-        editor = editing.Editor(stage=self.view.nodeGraph.getStage, view=lambda: self.view,
+        editor = editing.view_editor(lambda: self.view, stage=self.view.nodeGraph.getStage,
                                 history=self.view.history, model=fail_after_authoring)
         with self.assertRaisesRegex(RuntimeError, 'model update failed'):
             editor.execute(intents.Create('/Parent', 'Xform', (1, 2)))
@@ -402,7 +404,7 @@ class EditingCoreTest(unittest.TestCase):
             view._selectedNodes.add('/Parent/C')
             raise RuntimeError('model update failed')
 
-        editor = editing.Editor(stage=self.view.nodeGraph.getStage, view=lambda: self.view,
+        editor = editing.view_editor(lambda: self.view, stage=self.view.nodeGraph.getStage,
                                 history=self.view.history, model=fail_after_authoring)
         with self.assertRaisesRegex(RuntimeError, 'model update failed'):
             editor.execute(intents.Rename('/Parent', 'A', 'C'))
@@ -427,7 +429,7 @@ class EditingCoreTest(unittest.TestCase):
         observation = Tf.Notice.Register(Usd.Notice.ObjectsChanged,
                                          lambda *_: observed.append(state()), self.stage)
         self.addCleanup(observation.Revoke)
-        original = editing._activation_step
+        original = authoring.activation_step
 
         def fail_after_write(edit, value):
             original(edit, value)
@@ -437,7 +439,7 @@ class EditingCoreTest(unittest.TestCase):
         from unittest.mock import patch
 
         self.stage.SetEditTarget(self.root)
-        with patch.object(editing, '_activation_step', fail_after_write):
+        with patch.object(authoring, 'activation_step', fail_after_write):
             with self.assertRaisesRegex(RuntimeError, 'redo failed'):
                 self.view.history.redo(self.view)
         self.assertTrue(all(snapshot == (before, False) for snapshot in observed), observed)
@@ -566,7 +568,7 @@ class EditingCoreTest(unittest.TestCase):
             return node.id
 
         view._addNewNodeFast = add_fast
-        editor = editing.Editor(stage=view.nodeGraph.getStage, view=lambda: view,
+        editor = editing.view_editor(lambda: view, stage=view.nodeGraph.getStage,
                                 history=view.history, model=editing._apply_view_model)
         path = editor.execute(intents.Create('/Parent', 'Xform', (1, 2)))
         self.assertEqual(str(path), '/Parent/Xform1')
@@ -588,7 +590,7 @@ class EditingCoreTest(unittest.TestCase):
                                _prim=self.stage.GetPrimAtPath('/Parent/A'))
         view = SimpleNamespace(nodes={'/Parent/C': node},
                                _remapMovedNodes=lambda remap: {'/Parent/A': '/Parent/C'})
-        journal = editing.Journal()
+        journal = Journal()
         applied = editing._remap_and_refresh(view, self.stage, journal,
                                              {'/Parent/A': '/Parent/C'})
         self.assertEqual(applied, {'/Parent/A': '/Parent/C'})

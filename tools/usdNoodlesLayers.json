@@ -127,14 +127,13 @@
       "deleted"
     ],
     "plugin/usdNoodles/graphview/editing.py": [
-      "model",
       "viewmodel"
     ],
     "plugin/usdNoodles/graphview/frame.py": [
       "viewmodel"
     ],
     "plugin/usdNoodles/graphview/intents.py": [
-      "model"
+      "viewmodel"
     ],
     "plugin/usdNoodles/graphview/interaction.py": [
       "viewmodel"
@@ -194,9 +193,6 @@
       "model",
       "view"
     ],
-    "plugin/usdNoodles/nodeActivation.py": [
-      "model"
-    ],
     "plugin/usdNoodles/nodeFactory.py": [
       "model"
     ],
@@ -243,12 +239,6 @@
       "model"
     ],
     "plugin/usdNoodles/pinUtils.py": [
-      "model"
-    ],
-    "plugin/usdNoodles/primAuthoring.py": [
-      "model"
-    ],
-    "plugin/usdNoodles/primRename.py": [
       "model"
     ],
     "plugin/usdNoodles/render/__init__.py": [
@@ -333,12 +323,37 @@
     ],
     "plugin/usdNoodles/graphview/stage_adapter.py#validateNodesAgainstStage": [
       "plugin/usdNoodles/model/internal/usd/populate/reconcile.py"
+    ],
+    "plugin/usdNoodles/nodeActivation.py": [
+      "plugin/usdNoodles/model/internal/edit/authoring/activation.py"
+    ],
+    "plugin/usdNoodles/primAuthoring.py": [
+      "plugin/usdNoodles/model/internal/edit/authoring/prims.py"
+    ],
+    "plugin/usdNoodles/primRename.py": [
+      "plugin/usdNoodles/model/internal/edit/authoring/rename.py"
+    ],
+    "plugin/usdNoodles/apiSchemas.py#apply_to_prim": [
+      "plugin/usdNoodles/model/internal/edit/authoring/schemas.py"
+    ],
+    "plugin/usdNoodles/models.py#write_node_position": [
+      "plugin/usdNoodles/model/internal/edit/authoring/positions.py"
+    ],
+    "plugin/usdNoodles/graphview/intents.py#CommandRegistry": [
+      "plugin/usdNoodles/model/internal/edit/intents.py"
+    ],
+    "plugin/usdNoodles/graphview/editing.py#Editor": [
+      "plugin/usdNoodles/model/internal/edit/editor.py",
+      "plugin/usdNoodles/model/internal/edit/journal.py",
+      "plugin/usdNoodles/model/internal/edit/authoring/positions.py",
+      "plugin/usdNoodles/model/internal/edit/authoring/connections.py"
     ]
   },
   "ratchet": {
     "view_attributes_outside_view": 372,
-    "function_scope_imports": 90,
+    "function_scope_imports": 86,
     "import_cycles": 3,
-    "surface_allowlist": 0
+    "surface_allowlist": 0,
+    "usd_writes_outside_edit": 46
   }
 }

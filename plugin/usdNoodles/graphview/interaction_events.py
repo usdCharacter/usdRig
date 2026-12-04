@@ -33,7 +33,7 @@ from .. import noodlesValues
 from ..noodlesPreferences import NoodlesPreferences
 from ..utils import M, MenuBuilder
 from ..widgets.selectableList import SelectableListItem
-from . import intents as _intents
+from UsdNoodles.model import intents as _intents
 from . import interaction as _gestures
 from . import stage_adapter
 from .legacy import legacy_symbol

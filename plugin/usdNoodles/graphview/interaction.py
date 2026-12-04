@@ -50,7 +50,7 @@ from .. import noodlesValues
 from ..widgets import valueCell
 from . import editing as _editing
 from . import interaction_events as _events
-from . import intents as _intents
+from UsdNoodles.model import intents as _intents
 from . import selection as _selection
 from .legacy import legacy_symbol
 from .stage_sync import _nodeIdPrimPath
@@ -1694,7 +1694,7 @@ def _finalizeNodeDrag(view):
 
     if new_positions and getattr(view, "_editor", None) is not None:
         _editing.edit_node_positions(view, new_positions, "Move Nodes", finish,
-                                     old_display=old_positions)
+                                     old_display=old_positions, warn=True)
         return
     with view._stageSync.suppressed():
         finish()
