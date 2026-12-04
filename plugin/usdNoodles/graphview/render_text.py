@@ -62,9 +62,9 @@ parameter is ``view``: ``paintText``, ``_paintValueCells``,
 ``_appendChevron``, ``_paintNodeRename``, ``_paintMungLadder``,
 ``_paintTokenPopup``, ``_activeValueFlash``, ``_startValueFlash``,
 ``paintHotkeyPopup``, ``paintNavigationHotkeyPopup`` and
-``_paintHotkeyPopups``. The suite-patched ``NodeVertex``,
-``NoodlesConfig`` and ``QtWidgets`` resolve at call time through
-``legacy_symbol``, never through an import-time copy.
+``_paintHotkeyPopups``. ``NodeVertex`` comes from the native render
+facade and the config is read from ``noodlesConfig`` per call; nothing
+reads the legacy ``graphView`` module.
 """
 
 from __future__ import annotations
@@ -74,13 +74,14 @@ from collections import defaultdict
 from types import SimpleNamespace
 
 from pxr import Gf, Tf
-from pxr.Usdviewq.qt import QtCore, QtGui
+from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
+from UsdNoodles.render import NodeVertex
 
+from .. import noodlesConfig as _noodlesConfig
 from .. import noodlesValues
 from ..constants import MAX_RENDER_DEPTH, node_content_depth
 from ..widgets import valueCell
 from . import render_nodes
-from .legacy import legacy_symbol
 from .live_graph import live_graph_for
 
 
@@ -526,18 +527,12 @@ def _caches_for(resources, atlas):
 
 
 def _config_value(key, default):
-    """The ``NoodlesConfig`` value for *key*, resolved at call time.
+    """The ``NoodlesConfig`` value for *key*, read per call.
 
-    Reads through the legacy module so a patched ``NoodlesConfig``
-    binding is honored; when the legacy module was never imported
-    (resource-less renderer draws), reads the config module directly.
-    Either way the lookup happens per call, never as an import-time
-    copy.
+    Reads ``noodlesConfig.NoodlesConfig`` at call time, never an
+    import-time copy, so a patched config binding is honored.
     """
-    try:
-        config = legacy_symbol("NoodlesConfig")
-    except (KeyError, AttributeError):
-        from ..noodlesConfig import NoodlesConfig as config
+    config = _noodlesConfig.NoodlesConfig
     get = getattr(config, "get", None)
     if get is None:
         return default
@@ -548,13 +543,8 @@ def _config_value(key, default):
 
 
 def _vertex_class():
-    """The ``NodeVertex`` binding, resolved at call time like the above."""
-    try:
-        return legacy_symbol("NodeVertex")
-    except (KeyError, AttributeError):
-        from ..render import NodeVertex
-
-        return NodeVertex
+    """The ``NodeVertex`` class the text and value quads are built from."""
+    return NodeVertex
 
 
 def _value_theme():
@@ -1135,7 +1125,7 @@ def _paintValueCells(view):
             if fill is not None:
                 valueCell.append_quad(
                     quadBatches[(radius, stroke)],
-                    legacy_symbol("NodeVertex"),
+                    NodeVertex,
                     rect,
                     depth,
                     fill,
@@ -1144,7 +1134,7 @@ def _paintValueCells(view):
             elif stroke is not None:
                 valueCell.append_quad(
                     quadBatches[(radius, stroke)],
-                    legacy_symbol("NodeVertex"),
+                    NodeVertex,
                     rect,
                     depth,
                     (0.0, 0.0, 0.0, 0.0),
@@ -1156,7 +1146,7 @@ def _paintValueCells(view):
             if row.state == noodlesValues.STATE_ANIMATED:
                 valueCell.append_quad(
                     quadBatches[(0.0, None)],
-                    legacy_symbol("NodeVertex"),
+                    NodeVertex,
                     valueCell.Rect(
                         rect.left, rect.top, rect.left + 0.05 * h, rect.bottom
                     ),
@@ -1167,7 +1157,7 @@ def _paintValueCells(view):
             if row.has_swatch and len(row.components) >= 3:
                 valueCell.append_quad(
                     quadBatches[(round(radius * 0.7, 3), theme.hairline)],
-                    legacy_symbol("NodeVertex"),
+                    NodeVertex,
                     valueCell.swatch_rect(rect, h),
                     depth,
                     (
@@ -1222,7 +1212,7 @@ def _paintValueCells(view):
                 if index > 0:
                     valueCell.append_quad(
                         quadBatches[(0.0, None)],
-                        legacy_symbol("NodeVertex"),
+                        NodeVertex,
                         valueCell.Rect(
                             sub.left - hairWidth * 0.5,
                             rect.top + 0.12 * (rect.bottom - rect.top),
@@ -1236,7 +1226,7 @@ def _paintValueCells(view):
                 if componentHovered and fill is not None and not rowActive:
                     valueCell.append_quad(
                         quadBatches[(radius, None)],
-                        legacy_symbol("NodeVertex"),
+                        NodeVertex,
                         sub,
                         depth,
                         theme.fillHover,
@@ -1379,7 +1369,7 @@ def _paintValueEditor(view):
     quads = []
     valueCell.append_quad(
         quads,
-        legacy_symbol("NodeVertex"),
+        NodeVertex,
         rect,
         depth,
         theme.fillError if error else theme.fillEdit,
@@ -1413,7 +1403,7 @@ def _paintValueEditor(view):
     if view._valueEditFresh and text:
         valueCell.append_quad(
             overlays,
-            legacy_symbol("NodeVertex"),
+            NodeVertex,
             valueCell.Rect(
                 textX - innerPad * 0.25,
                 rect.top + (rect.bottom - rect.top) * 0.14,
@@ -1431,7 +1421,7 @@ def _paintValueEditor(view):
         caretWidth = max(1.2 / max(view.zoom, 1e-3), 0.015 * rowHeight)
         valueCell.append_quad(
             overlays,
-            legacy_symbol("NodeVertex"),
+            NodeVertex,
             valueCell.Rect(
                 cursorX,
                 rect.top + (rect.bottom - rect.top) * 0.16,
@@ -1524,8 +1514,8 @@ def _valueTextBand(view, rowHeight):
                 valueCell.CELL_HEIGHT_RATIO * rowHeight)
     pinFont = float(view._cachedNodePinFontSize)
     typeFont = (
-        float(legacy_symbol("NoodlesConfig").get("nodePinTypeFontSize", 26.0))
-        if legacy_symbol("NoodlesConfig").get("showPinTypeLabels", True)
+        float(_noodlesConfig.NoodlesConfig.get("nodePinTypeFontSize", 26.0))
+        if _noodlesConfig.NoodlesConfig.get("showPinTypeLabels", True)
         else 0.0
     )
     size = view._valueFontSize()
@@ -1608,7 +1598,7 @@ def _appendBoolSwitch(view, quadBatches, sub, h, depth, row, theme, alpha):
     radius = round(side * 0.28, 3)
     valueCell.append_quad(
         quadBatches[(radius, theme.hairline)],
-        legacy_symbol("NodeVertex"),
+        NodeVertex,
         box,
         depth,
         theme.boolOn if on else theme.boolOff,
@@ -1618,7 +1608,7 @@ def _appendBoolSwitch(view, quadBatches, sub, h, depth, row, theme, alpha):
         inset = side * 0.28
         valueCell.append_quad(
             quadBatches[(round(radius * 0.6, 3), None)],
-            legacy_symbol("NodeVertex"),
+            NodeVertex,
             valueCell.Rect(
                 box.left + inset,
                 box.top + inset,
@@ -1665,7 +1655,7 @@ def _paintNodeRename(view):
         y,
         MAX_RENDER_DEPTH,
         width,
-        legacy_symbol("NodeVertex"),
+        NodeVertex,
         view._drawNodeVertices,
         projection,
     )
@@ -1683,7 +1673,7 @@ def _paintMungLadder(view):
         return
     if not view.textRenderer or not view.textRenderer.font_atlas:
         return
-    modifiers = legacy_symbol("QtWidgets").QApplication.keyboardModifiers()
+    modifiers = QtWidgets.QApplication.keyboardModifiers()
     multiplier = noodlesValues.mung_multiplier(
         bool(modifiers & QtCore.Qt.ShiftModifier),
         bool(modifiers & QtCore.Qt.ControlModifier),
@@ -1709,7 +1699,7 @@ def _paintMungLadder(view):
     quads = []
     valueCell.append_quad(
         quads,
-        legacy_symbol("NodeVertex"),
+        NodeVertex,
         valueCell.Rect(x, y, x + width, y + height),
         MAX_RENDER_DEPTH,
         theme.popupBg,
@@ -1765,7 +1755,7 @@ def _paintTokenPopup(view):
     background = []
     valueCell.append_quad(
         background,
-        legacy_symbol("NodeVertex"),
+        NodeVertex,
         valueCell.Rect(x, y, x + width, y + height),
         MAX_RENDER_DEPTH,
         theme.popupBg,
@@ -1779,7 +1769,7 @@ def _paintTokenPopup(view):
         y,
         MAX_RENDER_DEPTH,
         width,
-        legacy_symbol("NodeVertex"),
+        NodeVertex,
         view._drawNodeVertices,
         projection,
     )
@@ -1810,7 +1800,7 @@ def paintHotkeyPopup(view):
     projection = view._screenSpaceProjectionMatrix()
     view.hotkeyPopup.render(
         view.textRenderer,
-        legacy_symbol("NodeVertex"),
+        NodeVertex,
         view._drawNodeVertices,
         projection,
         view.width(),
@@ -1826,7 +1816,7 @@ def paintNavigationHotkeyPopup(view):
     projection = view._screenSpaceProjectionMatrix()
     view.navigationHotkeyPopup.render(
         view.textRenderer,
-        legacy_symbol("NodeVertex"),
+        NodeVertex,
         view._drawNodeVertices,
         projection,
         view.width(),

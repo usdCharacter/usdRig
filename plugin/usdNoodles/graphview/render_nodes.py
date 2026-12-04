@@ -46,8 +46,9 @@ Moved verbatim from ``GraphView`` as module-level functions whose
 first parameter is ``view``: ``paintNodes``, ``_drawNodeVertices``,
 ``_renderPortHighlightsCpp``, ``paintGroupStickers``,
 ``_relationshipLinkColor`` and ``_isPrimTargetRelationshipLink``.
-The suite-patched ``NodeVertex`` resolves at call time through
-``legacy_symbol``, never through an import-time copy.
+``NodeVertex`` comes from the native render facade, and the config is
+read from ``noodlesConfig`` per call; nothing reads the legacy
+``graphView`` module.
 """
 
 from __future__ import annotations
@@ -57,9 +58,9 @@ import ctypes
 from OpenGL import GL
 from OpenGL.error import GLError
 from pxr import Tf
-from UsdNoodles.render import NODE_VERTEX_ATTRIB_LAYOUT
+from UsdNoodles.render import NODE_VERTEX_ATTRIB_LAYOUT, NodeVertex
 
-from .legacy import legacy_symbol
+from .. import noodlesConfig as _noodlesConfig
 from .live_graph import live_graph_for
 
 
@@ -210,18 +211,12 @@ def _reconcile_transient_offsets(frame, resources):
 
 
 def _theme_value(key, default):
-    """The ``NoodlesConfig`` value for *key*, resolved at call time.
+    """The ``NoodlesConfig`` value for *key*, read per call.
 
-    Reads through the legacy module so a patched ``NoodlesConfig``
-    binding is honored; when the legacy module was never imported
-    (resource-less renderer draws), reads the config module directly.
-    Either way the lookup happens per call, never as an import-time
-    copy.
+    Reads ``noodlesConfig.NoodlesConfig`` at call time, never an
+    import-time copy, so a patched config binding is honored.
     """
-    try:
-        config = legacy_symbol("NoodlesConfig")
-    except (KeyError, AttributeError):
-        from ..noodlesConfig import NoodlesConfig as config
+    config = _noodlesConfig.NoodlesConfig
     get = getattr(config, "get", None)
     if get is None:
         return default
@@ -478,7 +473,7 @@ def _drawNodeVertices(
         )
 
         # Configure vertex attributes
-        stride = legacy_symbol("NodeVertex").size()
+        stride = NodeVertex.size()
         for (
             index,
             numComponents,

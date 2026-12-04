@@ -226,6 +226,11 @@ Restructured:
 - `view.api` exports `make_resources()` (`view/internal/resources.py`):
   the renderers, render managers and profiler a canvas paints with. The
   canvas makes its own unless the composer hands it `resources`.
+- `render.py`, `render_nodes.py` and `render_text.py` no longer read the
+  legacy `graphView` module: `NodeVertex` comes from `UsdNoodles.render`,
+  the config from `noodlesConfig` per call, `QtWidgets` from the Qt shim
+  and `_ProfileSection` from `render.py` itself. No test patched those
+  names on `graphView`.
 
 ## native/
 

@@ -50,9 +50,9 @@ revision/generation, and the hit data swap atomically on success only.
 Moved verbatim from ``GraphView`` as module-level functions whose first
 parameter is ``view``: ``paintGL``, ``_paintGLInner``, ``_renderConfig``,
 ``_seedNodeZOrders``, ``_worldSpaceProjectionMatrix`` and
-``_screenSpaceProjectionMatrix``. Names the suite patches at module scope
-(``NodeVertex``) and legacy-only helpers (``_ProfileSection``) resolve at
-call time through ``legacy_symbol``, never through an import-time copy.
+``_screenSpaceProjectionMatrix``. ``NodeVertex`` comes from the native
+render facade and ``_ProfileSection`` is this module's own; neither reads
+the legacy ``graphView`` module.
 """
 
 from __future__ import annotations
@@ -67,10 +67,10 @@ from OpenGL.error import GLError
 from pxr import Gf, Tf
 from pxr.Usdviewq.qt import QtGui
 from UsdNoodles.core import GraphModel, LinkData, NodeData
+from UsdNoodles.render import NodeVertex
 
 from ..constants import MAX_RENDER_DEPTH
 from ..pinUtils import is_relationship_input_pin, is_relationship_pin
-from .legacy import legacy_symbol
 from .live_graph import populate_link as _populate_link
 
 
@@ -667,8 +667,7 @@ def paintGL(view):
 
 
 def _paintGLInner(view):
-    # Resolved once per call, so a patch active during the call is honored.
-    _profile_section = legacy_symbol("_ProfileSection")
+    _profile_section = _ProfileSection
     # Enable profiling based on cached config
     view._profiler.enabled = view._cachedEnableRenderProfiling
     view._profiler.startFrame()
@@ -746,7 +745,7 @@ def _paintGLInner(view):
     with _profile_section(view._profiler, "Minimap"):
         # minimap (screen space, upper right corner)
         if view._cachedShowMinimap:
-            view.minimap.paint(legacy_symbol("NodeVertex"), MAX_RENDER_DEPTH)
+            view.minimap.paint(NodeVertex, MAX_RENDER_DEPTH)
 
     with _profile_section(view._profiler, "Hotkey Popups"):
         view._paintHotkeyPopups()

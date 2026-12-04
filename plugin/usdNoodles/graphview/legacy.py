@@ -9,7 +9,7 @@
 
 Every layer extracted from ``graphView.py`` resolves the names the suite
 patches at module scope (``collect_links_for_prim``, ``_push_undo_command``,
-``QtWidgets``, ``positionWriteGeneration``, ``layout_graph``, ``NodeVertex``,
+``QtWidgets``, ``positionWriteGeneration``, ``layout_graph``,
 ``NoodlesConfig``, ``warn_if_non_persistent_edit_target``) through
 :func:`legacy_symbol` at call time, never through an import-time copy: a
 ``patch("UsdNoodles.graphView.<name>")`` context replaces the binding the
