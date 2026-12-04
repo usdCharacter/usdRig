@@ -41,7 +41,7 @@ import types
 from pxr import Gf, Tf, Usd
 
 from UsdNoodles.model import intents as _intents
-from UsdNoodles.viewmodel import GraphEditorViewModel, ViewSettings
+from UsdNoodles.viewmodel import GraphEditorViewModel
 
 from ...nodeFactory import NodeFactory
 from ...nodeGraph import NodeGraph
@@ -143,7 +143,7 @@ VIEW_MODEL_FORWARDS = (
 ) + tuple(
     # The per-frame settings: _cachedLinkLineWidth -> settings.linkLineWidth.
     ("_cached" + key[0].upper() + key[1:], "settings", key)
-    for key in ViewSettings.__slots__
+    for key in GraphEditorViewModel.SETTING_KEYS
 )
 
 # Instance state the session owns besides the view model. Hosts and the
@@ -262,7 +262,7 @@ def _setNodeGraph(session, value):
     session._nodeGraph = value
     if hasattr(session, "_selection"):
         session._selection.update("replace", (), ())
-        session._marqueeBase = _selection.Selection()
+        session._marqueeBase = _selection.empty_selection(session)
         session.marqueeActive = False
     replaced = getattr(session, "nodeGraphReplaced", None)
     if replaced is not None:

@@ -217,6 +217,12 @@ Restructured:
   table moved to the session. The `view.*` attributes used outside the
   view layer fell from 312 to 4; session-side code reaches 47 canvas-port
   names.
+- `viewmodel.api` no longer exports `Selection` or `ViewSettings`. The
+  session takes the setting names from `GraphEditorViewModel.SETTING_KEYS`
+  and the graphview handlers make empty selections from the view model's
+  own (`graphview/selection.py` `empty_selection`). The `Selection` tests
+  moved to `testenv/viewmodel/testUsdNoodlesViewModelSelection.py`; the
+  `PrimTreeAdapter` tests stay in `testUsdNoodlesSelection.py`.
 
 ## native/
 

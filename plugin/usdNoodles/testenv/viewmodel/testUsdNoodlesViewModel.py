@@ -34,11 +34,11 @@ from UsdNoodles.viewmodel import (
     Keymap,
     Modifier,
     Region,
-    Selection,
     TextMetrics,
-    ViewSettings,
 )
 from UsdNoodles.viewmodel.internal.metrics import FixedTextMetrics
+from UsdNoodles.viewmodel.internal.selection import Selection
+from UsdNoodles.viewmodel.internal.settings import ViewSettings
 
 CTRL = frozenset({Modifier.CTRL})
 SHIFT = frozenset({Modifier.SHIFT})
@@ -413,6 +413,8 @@ class StateAndLifetimeTest(unittest.TestCase):
         defaults = ViewSettings()
         self.assertEqual(defaults.linkLineWidth, 12.0)
         self.assertEqual(defaults.valueWriteMode, "auto")
+        self.assertEqual(GraphEditorViewModel.SETTING_KEYS, ViewSettings.__slots__)
+        self.assertIn("linkLineWidth", GraphEditorViewModel.SETTING_KEYS)
         vm.reload_settings({"linkLineWidth": 6.0})
         self.assertEqual(vm.settings.linkLineWidth, 6.0)
 

@@ -630,31 +630,6 @@
             ]
           }
         },
-        "Selection": {
-          "kind": "class",
-          "params": [
-            "node_ids",
-            "link_keys"
-          ],
-          "methods": {
-            "copy": [],
-            "update": [
-              "mode",
-              "node_ids",
-              "link_keys"
-            ],
-            "marquee": [
-              "base",
-              "mode",
-              "node_ids",
-              "link_keys"
-            ],
-            "remap": [
-              "path_map",
-              "model"
-            ]
-          }
-        },
         "TemporaryLinkRecord": {
           "kind": "class",
           "params": [],
@@ -701,18 +676,6 @@
           "kind": "class",
           "params": [],
           "methods": {}
-        },
-        "ViewSettings": {
-          "kind": "class",
-          "params": [
-            "config"
-          ],
-          "methods": {
-            "reload": [
-              "config"
-            ],
-            "as_dict": []
-          }
         },
         "Viewport": {
           "kind": "class",

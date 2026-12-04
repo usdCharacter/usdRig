@@ -19,7 +19,6 @@ from ..pinUtils import direction_hint_candidate_names, split_direction_hint
 from ..schemaGraphHints import group_members, is_graph_group
 from UsdNoodles.model import intents as _intents
 from UsdNoodles.model import LinkKey
-from UsdNoodles.viewmodel import Selection
 from .legacy import legacy_symbol
 
 
@@ -143,10 +142,24 @@ def _write_tree_paths(session, paths, *, properties=False):
         sink.show_props([prop for prop in props if prop])
 
 
-def make_prim_tree_adapter(session, selection=None):
+def empty_selection(session):
+    """A new empty selection of the kind the session's view model keeps."""
+    selection = session._selection.copy()
+    selection.update('replace', (), ())
+    return selection
+
+
+def make_prim_tree_adapter(session, selection=None, *, detached=False):
+    """The session's prim-tree adapter, over its selection or ``selection``.
+
+    A ``detached`` adapter keeps no selection: it only writes the paths
+    each ``to_tree(paths=...)`` call is given.
+    """
+    if not detached and selection is None:
+        selection = session._selection
     return PrimTreeAdapter(
         lambda: _prim_paths(session), lambda paths: _write_tree_paths(session, paths),
-        session._selection if selection is None else selection,
+        selection,
         enabled=lambda: bool(session.nodeGraph and session.nodeGraph.syncSelectionToPrimTree
                              and _tree_available(session) and session._usdviewApi.stage),
     )
@@ -526,7 +539,7 @@ def _syncSelectionToPrimtree(session):
         if hasattr(session, '_primTreeAdapter'):
             session._primTreeAdapter.to_tree(paths=paths)
         elif not session._syncingSelection:
-            make_prim_tree_adapter(session, Selection()).to_tree(paths=paths)
+            make_prim_tree_adapter(session, detached=True).to_tree(paths=paths)
 
 
 def _frameInPrimTree(session, prim):

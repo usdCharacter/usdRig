@@ -1670,7 +1670,7 @@ def finish_marquee(session):
     """Commit the marquee selection and disarm the rectangle."""
     session._updateMarqueeSelection()
     session.marqueeActive = False
-    session._marqueeBase = _selection.Selection()
+    session._marqueeBase = _selection.empty_selection(session)
     if session._selectedLinks and not session._selectedNodes:
         session._syncLinkSelectionToPrimtree()
 

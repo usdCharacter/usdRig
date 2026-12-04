@@ -103,9 +103,9 @@ The view model holds the interaction state the widget used to keep on itself:
 | --- | --- |
 | `editor.py` | `GraphEditorViewModel`: the viewport, selection, marquee, gesture, display, edit and navigation state and the keymap. `handle(InputEvent)` applies an event and returns the intents it produced; model writes go to the injected editor's `execute`. |
 | `viewport.py` | `ViewportState`: zoom, pan and its animation, coordinate transforms, zoom limits and framing. |
-| `selection.py` | `Selection` by node ID and `LinkKey`, and the marquee state. |
+| `selection.py` | `Selection` by node ID and `LinkKey`, and the marquee state. Internal: callers use the view model's `selection`. |
 | `input.py` | `InputEvent`, its enums, and the `Keymap` built from the shortcut settings. |
-| `settings.py`, `metrics.py` | `ViewSettings`, the per-frame settings cache; the `TextMetrics` port and `Region`. |
+| `settings.py`, `metrics.py` | `ViewSettings`, the per-frame settings cache (internal: callers read the view model's `settings`, keyed by `GraphEditorViewModel.SETTING_KEYS`); the `TextMetrics` port and `Region`. |
 | `gestures/` | The headless gesture machines (pan, zoom, node drag, marquee) and the state records of the others. Internal. |
 | `frame/` | `FrameBuilder`, the frame records, `Frame` and picking. |
 

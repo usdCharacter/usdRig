@@ -16,7 +16,7 @@ and tools/check_graphview_layers.py fails when the two drift apart.
 
 The view model (plan stage 5): ``GraphEditorViewModel`` owns the camera,
 selection, gesture state, display toggles, per-frame settings
-(``ViewSettings``) and keymap, and builds frames. Input arrives as
+(``settings``, keyed by ``SETTING_KEYS``) and keymap, and builds frames. Input arrives as
 ``InputEvent``s (``EventKind``, ``Button``, ``Modifier``) mapped through a
 ``Keymap``; measuring goes through ``TextMetrics`` and ``Region``.
 
@@ -60,8 +60,6 @@ from .internal.frame.records import (
 )
 from .internal.input import Button, EventKind, InputEvent, Keymap, Modifier
 from .internal.metrics import Region, TextMetrics
-from .internal.selection import Selection
-from .internal.settings import ViewSettings
 
 __all__ = [
     "AnimationOutputs",
@@ -90,7 +88,6 @@ __all__ = [
     "PopupRecord",
     "PortRecord",
     "Region",
-    "Selection",
     "TemporaryLinkRecord",
     "TextMetrics",
     "TransformFrameInputs",
@@ -98,7 +95,6 @@ __all__ = [
     "ValueCellCandidate",
     "ValueEditorRecord",
     "ValueInput",
-    "ViewSettings",
     "Viewport",
     "build_link_record",
     "find_link",

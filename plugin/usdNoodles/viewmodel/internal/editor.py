@@ -88,6 +88,9 @@ class GraphEditorViewModel:
     native animator the pan and dimming values animate on.
     """
 
+    #: The config keys of the per-frame settings, in ``settings`` order.
+    SETTING_KEYS = ViewSettings.__slots__
+
     def __init__(self, document=None, editor=None, settings=None, metrics=None,
                  *, canvas=None, animator=None):
         self.settings = ViewSettings(settings)

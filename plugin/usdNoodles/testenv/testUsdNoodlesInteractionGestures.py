@@ -25,7 +25,7 @@ from pxr import Gf, Usd
 from UsdNoodles.graphView import GraphView, _makeStageSync
 from UsdNoodles.graphview import interaction
 from UsdNoodles.model import intents
-from UsdNoodles.graphview.selection import Selection
+from UsdNoodles.viewmodel import GraphEditorViewModel
 from pxr.Usdviewq.qt import QtCore
 
 
@@ -325,7 +325,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
     def test_registry_routes_begin_marquee(self):
         node = _Node("/A")
         view = _make_node_drag_view(node, None)
-        view._selection = Selection()
+        view._selection = GraphEditorViewModel().selection
         registry = GraphView._makeCommandRegistry(view)
         registry.dispatch(intents.BeginMarquee((1.0, 2.0), "replace"))
         self.assertTrue(view.marqueeActive)
@@ -352,6 +352,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
     def test_registry_routes_finish_marquee(self):
         node = _Node("/A")
         view = _make_node_drag_view(node, None)
+        view._selection = GraphEditorViewModel().selection
         view.marqueeActive = True
         view._updateMarqueeSelection = MagicMock()
         view._syncLinkSelectionToPrimtree = MagicMock()
