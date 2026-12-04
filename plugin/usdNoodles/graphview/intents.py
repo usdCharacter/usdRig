@@ -19,15 +19,15 @@ from pxr import Tf
 from ..pinUtils import direction_hint_candidate_names
 
 
-def _collectSelectedLinkData(view):
+def _collectSelectedLinkData(session):
     """Return serialized connection data for selected links."""
     result = []
-    if view._selectedLinks:
-        for linkIndex in sorted(view._selectedLinks, reverse=True):
-            if 0 <= linkIndex < len(view.links):
-                link = view.links[linkIndex]
+    if session._selectedLinks:
+        for linkIndex in sorted(session._selectedLinks, reverse=True):
+            if 0 <= linkIndex < len(session.links):
+                link = session.links[linkIndex]
                 result.append(
-                    view._makeSerializedLinkRecord(
+                    session._makeSerializedLinkRecord(
                         link.sourceNodeId,
                         link.sourcePort,
                         link.targetNodeId,
@@ -43,7 +43,7 @@ def _collectSelectedLinkData(view):
     return result
 
 
-def _collectIncidentLinkKeys(view, selectedNodeIds, existingLinkRecords=None):
+def _collectIncidentLinkKeys(session, selectedNodeIds, existingLinkRecords=None):
     """Collect deduplicated link-key tuples for links incident to selectedNodeIds.
 
     If existingLinkRecords is provided, those are deserialized and seeded
@@ -53,7 +53,7 @@ def _collectIncidentLinkKeys(view, selectedNodeIds, existingLinkRecords=None):
     if existingLinkRecords:
         for linkRecord in existingLinkRecords:
             try:
-                record = view._deserializeLinkRecord(linkRecord)
+                record = session._deserializeLinkRecord(linkRecord)
             except (KeyError, IndexError, TypeError):
                 continue
             seen.add(
@@ -67,7 +67,7 @@ def _collectIncidentLinkKeys(view, selectedNodeIds, existingLinkRecords=None):
                 )
             )
     result = []
-    for link in view.links:
+    for link in session.links:
         if (
             link.sourceNodeId in selectedNodeIds
             or link.targetNodeId in selectedNodeIds
@@ -129,8 +129,8 @@ def _deserializeLinkRecord(linkRecord):
     }
 
 
-def _linkMatchesRecord(view, link, linkRecord):
-    record = view._deserializeLinkRecord(linkRecord)
+def _linkMatchesRecord(session, link, linkRecord):
+    record = session._deserializeLinkRecord(linkRecord)
     return (
         link.sourceNodeId == record["sourceNodeId"]
         and link.sourcePort == record["sourcePort"]
@@ -184,13 +184,13 @@ def _buildRelSearchEntries(inputPath, outputPath, targetPort, srcPort):
     return entries
 
 
-def _layerAuthorsAttrConnection(view, layer, attrPaths):
+def _layerAuthorsAttrConnection(session, layer, attrPaths):
     """Return True if any attr path in this layer has a matching connection."""
     for propPath, otherPrimPath, portNames in attrPaths:
         attrSpec = layer.GetAttributeAtPath(propPath)
         if not attrSpec:
             continue
-        for conn_path in view._expandSdfListOpItems(attrSpec.connectionPathList):
+        for conn_path in session._expandSdfListOpItems(attrSpec.connectionPathList):
             if (
                 conn_path.GetPrimPath() == otherPrimPath
                 and conn_path.name in portNames
@@ -199,26 +199,26 @@ def _layerAuthorsAttrConnection(view, layer, attrPaths):
     return False
 
 
-def _layerAuthorsRelTarget(view, layer, relEntries):
+def _layerAuthorsRelTarget(session, layer, relEntries):
     """Return True if any relationship in this layer targets the other prim."""
     for relName, ownerPath, targetPrimPath in relEntries:
         propSpec = layer.GetPropertyAtPath(ownerPath.AppendProperty(relName))
         if not propSpec:
             continue
         targetList = getattr(propSpec, "targetPathList", None)
-        for target in view._expandSdfListOpItems(targetList):
+        for target in session._expandSdfListOpItems(targetList):
             if target == targetPrimPath or target.GetPrimPath() == targetPrimPath:
                 return True
     return False
 
 
-def _findConnectionAuthoringLayer(view, inputPrim, targetPort, outputPrim, srcPort):
+def _findConnectionAuthoringLayer(session, inputPrim, targetPort, outputPrim, srcPort):
     """Find which layer in the stack authors the connection.
 
     Checks both attribute connections and relationship targets.
     Returns the layer identifier (string) or None if not found.
     """
-    stage = view.nodeGraph.getStage()
+    stage = session.nodeGraph.getStage()
     if not stage:
         return None
     if not inputPrim or not inputPrim.IsValid():
@@ -228,27 +228,27 @@ def _findConnectionAuthoringLayer(view, inputPrim, targetPort, outputPrim, srcPo
 
     inputPath = inputPrim.GetPath()
     outputPath = outputPrim.GetPath()
-    attrPaths = view._buildAttrSearchPaths(
+    attrPaths = session._buildAttrSearchPaths(
         inputPath, outputPath, targetPort, srcPort
     )
-    relEntries = view._buildRelSearchEntries(
+    relEntries = session._buildRelSearchEntries(
         inputPath, outputPath, targetPort, srcPort
     )
 
     for layer in stage.GetLayerStack():
-        if view._layerAuthorsAttrConnection(layer, attrPaths):
+        if session._layerAuthorsAttrConnection(layer, attrPaths):
             return layer.identifier
-        if view._layerAuthorsRelTarget(layer, relEntries):
+        if session._layerAuthorsRelTarget(layer, relEntries):
             return layer.identifier
     return None
 
 
-def _findLibraryForPrim(view, prim):
+def _findLibraryForPrim(session, prim):
     """Find which node library can handle this prim type."""
     if __debug__:
         matches = [
             lib
-            for lib in view._nodeLibraries
+            for lib in session._nodeLibraries
             if lib.enabled and lib.can_handle_prim(prim)
         ]
         if len(matches) > 1:
@@ -256,7 +256,7 @@ def _findLibraryForPrim(view, prim):
                 f"Multiple libraries claim prim {prim.GetPath()}: "
                 f"{[m.get_name() for m in matches]}"
             )
-    for library in view._nodeLibraries:
+    for library in session._nodeLibraries:
         if library.enabled and library.can_handle_prim(prim):
             return library
     return None

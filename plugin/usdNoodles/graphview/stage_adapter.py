@@ -34,7 +34,7 @@ from .stage_sync import (
 )
 
 
-def graphScopeParentPath(view):
+def graphScopeParentPath(session):
     """The prim whose children this graph shows.
 
     NodeGraphStage walks the pseudo-root's children, so reconciliation
@@ -44,31 +44,31 @@ def graphScopeParentPath(view):
     return "/"
 
 
-def _dropNodeId(view, nodeId):
+def _dropNodeId(session, nodeId):
     """Forget one node id everywhere the view keys by it."""
-    state = model.state_for_view(view)
+    state = model.state_for_view(session)
     if state is not None:
         state.apply(GraphDelta(ops=(RemoveNode(nodeId),)))
     else:
-        view.nodes.pop(nodeId, None)
-    if hasattr(view, "_selection"):
-        selection.reconcile(view)
+        session.nodes.pop(nodeId, None)
+    if hasattr(session, "_selection"):
+        selection.reconcile(session)
     else:
-        view._selectedNodes.discard(nodeId)
-        view._marqueeBaseSelectedNodes.discard(nodeId)
-        view._marqueePrevSelectedNodes.discard(nodeId)
+        session._selectedNodes.discard(nodeId)
+        session._marqueeBaseSelectedNodes.discard(nodeId)
+        session._marqueePrevSelectedNodes.discard(nodeId)
     if state is not None:
         return
     # _rebuildLinks rebuilds the whole index, but that is deferred to
     # the next paint; drop it now so a click landing first cannot hit
     # a node that no longer exists.
     try:
-        view._spatialIndex.removeNode(nodeId)
+        session._spatialIndex.removeNode(nodeId)
     except Exception:
         pass
 
 
-def validateNodesAgainstStage(view):
+def validateNodesAgainstStage(session):
     """Drop every node whose prim is no longer on the stage.
 
     As far as USD notices are concerned a rename is a delete plus an add:
@@ -88,10 +88,10 @@ def validateNodesAgainstStage(view):
     """
     # The model says what goes; dropping is the view's, because selection
     # and the spatial index key by node id too.
-    stale = [op.node_id for op in stale_nodes_delta(view.nodes).ops]
+    stale = [op.node_id for op in stale_nodes_delta(session.nodes).ops]
 
     for nodeId in stale:
-        _dropNodeId(view, nodeId)
+        _dropNodeId(session, nodeId)
 
     if stale:
         Tf.Status("Graph validation dropped %d node(s) whose prims are "
@@ -99,25 +99,25 @@ def validateNodesAgainstStage(view):
     return stale
 
 
-def _addLivePrimNode(view, pathStr):
+def _addLivePrimNode(session, pathStr):
     """Build a fresh node from the live prim at *pathStr*, or None.
 
     A path already shown resolves to itself, so a notice that adopted the
     prim and the authoring site that follows it cannot double-add.
     """
-    if pathStr in view.nodes:
+    if pathStr in session.nodes:
         return pathStr
-    stage = view.nodeGraph.getStage()
+    stage = session.nodeGraph.getStage()
     if not stage:
         return None
     prim = stage.GetPrimAtPath(pathStr)
     if not prim or not prim.IsValid() or not prim.IsActive():
         return None
     try:
-        state = model.state_for_view(view)
+        state = model.state_for_view(session)
         if state is None:
-            return view._addNewNodeFast(prim, stage) or None
-        node = model.construct_node_for_insert(view, prim, stage)
+            return session._addNewNodeFast(prim, stage) or None
+        node = model.construct_node_for_insert(session, prim, stage)
         if node is not None:
             state.apply(GraphDelta(ops=(InsertNode(node.id, node),)))
             return node.id
@@ -127,7 +127,7 @@ def _addLivePrimNode(view, pathStr):
         return None
 
 
-def adoptPrimsNewToScope(view, resyncedPaths):
+def adoptPrimsNewToScope(session, resyncedPaths):
     """Add nodes for prims that appeared in this graph's scope.
 
     The other half of a rename: the new path resyncs with a real prim
@@ -145,8 +145,8 @@ def adoptPrimsNewToScope(view, resyncedPaths):
     Returns:
         list[str]: node ids added.
     """
-    stage = view.nodeGraph.getStage()
-    scope = view._graphScopeParentPath()
+    stage = session.nodeGraph.getStage()
+    scope = session._graphScopeParentPath()
     if not stage or scope is None:
         return []
 
@@ -164,11 +164,11 @@ def adoptPrimsNewToScope(view, resyncedPaths):
 
     added = []
     for pathStr in sorted(paths):
-        if "." in pathStr or pathStr in view.nodes:
+        if "." in pathStr or pathStr in session.nodes:
             continue
         if str(Sdf.Path(pathStr).GetParentPath()) != scope:
             continue
-        nodeId = _addLivePrimNode(view, pathStr)
+        nodeId = _addLivePrimNode(session, pathStr)
         if nodeId:
             added.append(nodeId)
     return added
@@ -219,7 +219,7 @@ def _movedDestinationForPath(pathStr, movedPaths):
         return None
 
 
-def capturedDisplayedMoves(view, movedPaths):
+def capturedDisplayedMoves(session, movedPaths):
     """The displayed nodes a namespace move must rebuild, and their state.
 
     A node id IS a prim path, so a displayed id at or under a classified
@@ -238,7 +238,7 @@ def capturedDisplayedMoves(view, movedPaths):
     """
     if not movedPaths:
         return {}
-    nodes = view.nodes
+    nodes = session.nodes
     captured = {}
     for nodeId in list(nodes):
         if "#" in nodeId:
@@ -251,7 +251,7 @@ def capturedDisplayedMoves(view, movedPaths):
     return captured
 
 
-def adoptMovedDisplayedPrims(view, captured):
+def adoptMovedDisplayedPrims(session, captured):
     """Rebuild captured moves from their live destinations.
 
     The fresh model is built from the prim at the destination path, so
@@ -266,11 +266,11 @@ def adoptMovedDisplayedPrims(view, captured):
     adopted = []
     for oldPath in sorted(captured):
         newPath, position, zOrder = captured[oldPath]
-        if newPath in view.nodes:
+        if newPath in session.nodes:
             continue
-        if _addLivePrimNode(view, newPath) is None:
+        if _addLivePrimNode(session, newPath) is None:
             continue
-        node = view.nodes[newPath]
+        node = session.nodes[newPath]
         if zOrder is not None:
             node.zOrder = zOrder
         if position is not None and not node.hasAuthoredPosition():
@@ -296,7 +296,7 @@ def savedRenamePlacement(nodes, oldNodeId):
 
 
 def adoptRenamedPrim(
-    view,
+    session,
     oldNodeId,
     newPathStr,
     displayPosition=None,
@@ -335,24 +335,24 @@ def adoptRenamedPrim(
         str | None: the adopted node id, or None when the new path holds
         no live prim -- the old node is dropped either way.
     """
-    validateNodesAgainstStage(view)
+    validateNodesAgainstStage(session)
 
-    nodeId = _addLivePrimNode(view, newPathStr)
+    nodeId = _addLivePrimNode(session, newPathStr)
     if nodeId is None:
-        view._invalidateBackReferenceLinkDataCache()
-        view._nodeRenderManager.invalidateAll()
-        view._resetRenderCachesAfterBulkMove()
+        session._invalidateBackReferenceLinkDataCache()
+        session._nodeRenderManager.invalidateAll()
+        session._resetRenderCachesAfterBulkMove()
         return None
 
     # Dict order is draw order: the adoption appended the fresh model, so
     # move it back to the slot the rename vacated.
     if oldIndex is not None:
-        nodeIds = list(view.nodes)
+        nodeIds = list(session.nodes)
         nodeIds.remove(nodeId)
         nodeIds.insert(min(oldIndex, len(nodeIds)), nodeId)
-        view.nodeGraph.nodes = {key: view.nodes[key] for key in nodeIds}
+        session.nodeGraph.nodes = {key: session.nodes[key] for key in nodeIds}
 
-    node = view.nodes[nodeId]
+    node = session.nodes[nodeId]
     if zOrder is not None:
         node.zOrder = zOrder
     if displayPosition is not None and not node.hasAuthoredPosition():
@@ -361,9 +361,9 @@ def adoptRenamedPrim(
     # The rename retargeted the connections and relationships that named the
     # old path; the rebuild this schedules re-derives every link from USD,
     # which also refills the spatial index.
-    view._invalidateBackReferenceLinkDataCache()
-    view._nodeRenderManager.invalidateAll()
-    view._resetRenderCachesAfterBulkMove()
+    session._invalidateBackReferenceLinkDataCache()
+    session._nodeRenderManager.invalidateAll()
+    session._resetRenderCachesAfterBulkMove()
 
     Tf.Status(
         "Graph adopted the renamed prim %s from the stage (was %s)"
@@ -372,7 +372,7 @@ def adoptRenamedPrim(
     return nodeId
 
 
-def remapMovedNodes(view, movedPaths):
+def remapMovedNodes(session, movedPaths):
     """Carry nodes across a namespace move instead of dropping them.
 
     A node id IS a prim path, so a rename or reparent changes the identity
@@ -403,14 +403,14 @@ def remapMovedNodes(view, movedPaths):
     if not movedPaths:
         return {}
 
-    stage = view.nodeGraph.getStage()
+    stage = session.nodeGraph.getStage()
 
     # A move of /A implies a move of everything under it, but USD reports
     # only the prim that actually moved -- descendants are not enumerated in
     # the notice. Walk the graph instead and rewrite every id that sits at
     # or under a moved path.
     remap = {}
-    for nodeId in view.nodes:
+    for nodeId in session.nodes:
         primPath = _nodeIdPrimPath(nodeId)
         for oldPath, newPath in movedPaths.items():
             if not _isPathRelated(primPath, oldPath) or len(primPath) < len(
@@ -425,7 +425,7 @@ def remapMovedNodes(view, movedPaths):
     if not remap:
         return {}
 
-    state = model.state_for_view(view)
+    state = model.state_for_view(session)
     if state is not None:
         # The model performs the node-object updates, the
         # order-preserving re-key, and the incident-link endpoint
@@ -438,7 +438,7 @@ def remapMovedNodes(view, movedPaths):
         )
     else:
         for oldId, newId in remap.items():
-            node = view.nodes[oldId]
+            node = session.nodes[oldId]
             node.id = newId
             # A synthesized ('#') node is not prim-backed: move the id and
             # leave the rest of the model alone.
@@ -457,15 +457,15 @@ def remapMovedNodes(view, movedPaths):
             # rebuild that refills it is deferred to the next paint -- drop the
             # dead key now so a click landing first cannot hit it.
             try:
-                view._spatialIndex.removeNode(oldId)
+                session._spatialIndex.removeNode(oldId)
             except Exception:
                 pass
 
         # Re-key the node dict in one pass, preserving insertion order: it is
         # the draw and iteration order, and a pop/re-insert would send every
         # renamed node to the back.
-        view.nodeGraph.nodes = {
-            remap.get(nodeId, nodeId): node for nodeId, node in view.nodes.items()
+        session.nodeGraph.nodes = {
+            remap.get(nodeId, nodeId): node for nodeId, node in session.nodes.items()
         }
 
     def _remapId(value):
@@ -478,46 +478,46 @@ def remapMovedNodes(view, movedPaths):
         asList[index] = _remapId(asList[index])
         return tuple(asList)
 
-    if hasattr(view, '_selection'):
+    if hasattr(session, '_selection'):
         # Link topology is re-derived from USD on the deferred rebuild.
-        view._selection._rewrite(movedPaths)
-        view._marqueeBase._rewrite(movedPaths)
+        session._selection._rewrite(movedPaths)
+        session._marqueeBase._rewrite(movedPaths)
     else:
-        view._selectedNodes = {_remapId(n) for n in view._selectedNodes}
-        view._marqueeBaseSelectedNodes = {
-            _remapId(n) for n in view._marqueeBaseSelectedNodes
+        session._selectedNodes = {_remapId(n) for n in session._selectedNodes}
+        session._marqueeBaseSelectedNodes = {
+            _remapId(n) for n in session._marqueeBaseSelectedNodes
         }
-        view._marqueePrevSelectedNodes = {
-            _remapId(n) for n in view._marqueePrevSelectedNodes
+        session._marqueePrevSelectedNodes = {
+            _remapId(n) for n in session._marqueePrevSelectedNodes
         }
-    view._reconciledPositionVersions = {
-        _remapId(n): v for n, v in view._reconciledPositionVersions.items()
+    session._reconciledPositionVersions = {
+        _remapId(n): v for n, v in session._reconciledPositionVersions.items()
     }
-    view.nodeIdUnderCursor = _remapId(view.nodeIdUnderCursor)
-    view._renamingNodeId = _remapId(view._renamingNodeId)
+    session.nodeIdUnderCursor = _remapId(session.nodeIdUnderCursor)
+    session._renamingNodeId = _remapId(session._renamingNodeId)
     # An open value editor / drag / popup follows the prim it is editing,
     # for the same reason the rename does: the node is still on screen and
     # still the one being typed into, only its id changed.
-    view._valueEditTarget = _remapIdInTuple(view._valueEditTarget)
-    for _state in (view._mungState, view._tokenPopup):
+    session._valueEditTarget = _remapIdInTuple(session._valueEditTarget)
+    for _state in (session._mungState, session._tokenPopup):
         if _state and _state.get("nodeId") in remap:
             _state["nodeId"] = remap[_state["nodeId"]]
             _state["primPath"] = _nodeIdPrimPath(_state["nodeId"])
-    view._hoveredPort = _remapIdInTuple(view._hoveredPort)
-    view._tooltipProperty = _remapIdInTuple(view._tooltipProperty)
-    view._dragLinkSourceNode = _remapId(view._dragLinkSourceNode)
-    view._dragLinkSyntheticTarget = _remapIdInTuple(view._dragLinkSyntheticTarget)
-    view._dragLinkResolvedTarget = _remapIdInTuple(view._dragLinkResolvedTarget)
-    view._reconnectOldSourceNodeId = _remapId(view._reconnectOldSourceNodeId)
-    view._reconnectOldTargetNodeId = _remapId(view._reconnectOldTargetNodeId)
+    session._hoveredPort = _remapIdInTuple(session._hoveredPort)
+    session._tooltipProperty = _remapIdInTuple(session._tooltipProperty)
+    session._dragLinkSourceNode = _remapId(session._dragLinkSourceNode)
+    session._dragLinkSyntheticTarget = _remapIdInTuple(session._dragLinkSyntheticTarget)
+    session._dragLinkResolvedTarget = _remapIdInTuple(session._dragLinkResolvedTarget)
+    session._reconnectOldSourceNodeId = _remapId(session._reconnectOldSourceNodeId)
+    session._reconnectOldTargetNodeId = _remapId(session._reconnectOldTargetNodeId)
 
     # Node ids are baked into the vertex, text and icon caches, so the old
     # id's geometry would linger while the new id drew nothing. Links are
     # re-derived from USD by the rebuild this schedules, which is also what
     # refills the spatial index.
-    view._invalidateBackReferenceLinkDataCache()
-    view._nodeRenderManager.invalidateAll()
-    view._resetRenderCachesAfterBulkMove()
+    session._invalidateBackReferenceLinkDataCache()
+    session._nodeRenderManager.invalidateAll()
+    session._resetRenderCachesAfterBulkMove()
 
     Tf.Status(
         "Graph followed %d node(s) across a namespace move: %s"
@@ -589,7 +589,7 @@ def _otherPropertyChange(node, propName):
     return (True, False, False)
 
 
-def _applyPropertyChange(view, node, propName):
+def _applyPropertyChange(session, node, propName):
     """Classify one property notice on an existing node.
 
     Returns ``(needsRepaint, needsLinkRebuild, needsTextUpdate)``.
@@ -601,22 +601,22 @@ def _applyPropertyChange(view, node, propName):
     # The feature flag gates the probe FIRST: with values hidden the row cache
     # is cold, and asking it would build every row (a full schema walk plus a
     # USD read per pin) only to throw them away.
-    if view._cachedShowAttributeValues and view._valueRowOnlyChange(
+    if session._cachedShowAttributeValues and session._valueRowOnlyChange(
         node, propName
     ):
         return _nodeValueRowChange(node, propName)
-    if view._isPinPropertyChange(propName):
+    if session._isPinPropertyChange(propName):
         return _nodePinChange(node)
     if "info:implementationSource" in propName:
         return _nodeTypeChange(node)
     return _otherPropertyChange(node, propName)
 
 
-def handleUsdChanges(view, resynced, info, movedPaths=None):
-    return applyUsdChanges(view, resynced, info, movedPaths=movedPaths)
+def handleUsdChanges(session, resynced, info, movedPaths=None):
+    return applyUsdChanges(session, resynced, info, movedPaths=movedPaths)
 
 
-def applyUsdChanges(view, resyncedPaths, infoChangedPaths, trace=None, movedPaths=None):
+def applyUsdChanges(session, resyncedPaths, infoChangedPaths, trace=None, movedPaths=None):
     """Handle USD changes detected via the Notice system.
 
     This is called by UsdNoticeHandler (through the service's receiver, and
@@ -640,14 +640,14 @@ def applyUsdChanges(view, resyncedPaths, infoChangedPaths, trace=None, movedPath
     """
     # Ignore changes if we're in the middle of syncing selection
     # (those are likely our own edits)
-    if view._syncingSelection:
+    if session._syncingSelection:
         return
 
-    with model.transaction_for(view):
-        _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPaths)
+    with model.transaction_for(session):
+        _applyUsdChangesPass(session, resyncedPaths, infoChangedPaths, trace, movedPaths)
 
 
-def _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPaths):
+def _applyUsdChangesPass(session, resyncedPaths, infoChangedPaths, trace, movedPaths):
     needsLinkRebuild = False
     needsRepaint = False
     needsTextUpdate = False
@@ -658,23 +658,23 @@ def _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPath
     # next _rebuildLinks. Info-only changes (positions, metadata) do not
     # affect what USD authored, so they leave the cache intact.
     if resyncedPaths:
-        view._invalidateBackReferenceLinkDataCache()
+        session._invalidateBackReferenceLinkDataCache()
 
     moved = movedPaths or {}
 
     # Process resynced paths (structural changes - more expensive)
     for pathStr in resyncedPaths:
         # Check if this is a node we have in our graph
-        if pathStr in view.nodes:
-            node = view.nodes[pathStr]
+        if pathStr in session.nodes:
+            node = session.nodes[pathStr]
             node.invalidateCache()
             needsLinkRebuild = True
             needsRepaint = True
             needsTextUpdate = True
         else:
-            for nodeId in view.nodes:
+            for nodeId in session.nodes:
                 if _isPathRelated(pathStr, nodeId):
-                    view.nodes[nodeId].invalidateCache()
+                    session.nodes[nodeId].invalidateCache()
                     needsLinkRebuild = True
                     needsRepaint = True
                     needsTextUpdate = True
@@ -689,9 +689,9 @@ def _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPath
             primPath = pathStr
             propName = ""
 
-        if primPath in view.nodes:
+        if primPath in session.nodes:
             repaint, rebuildLinks, updateText = _applyPropertyChange(
-                view, view.nodes[primPath], propName
+                session, session.nodes[primPath], propName
             )
             needsRepaint |= repaint
             needsLinkRebuild |= rebuildLinks
@@ -703,15 +703,15 @@ def _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPath
     if resyncedPaths:
         # Capture BEFORE validation drops the source ids: the adoption
         # below rebuilds them from their live destinations.
-        displayMoves = capturedDisplayedMoves(view, moved)
+        displayMoves = capturedDisplayedMoves(session, moved)
         selectedDestinations = {
-            displayMoves[nodeId][0] for nodeId in view._selectedNodes
+            displayMoves[nodeId][0] for nodeId in session._selectedNodes
             if nodeId in displayMoves
         }
-        removed = validateNodesAgainstStage(view)
-        adopted = adoptMovedDisplayedPrims(view, displayMoves)
-        view._selectedNodes.update(selectedDestinations.intersection(adopted))
-        adopted.extend(adoptPrimsNewToScope(view, resyncedPaths))
+        removed = validateNodesAgainstStage(session)
+        adopted = adoptMovedDisplayedPrims(session, displayMoves)
+        session._selectedNodes.update(selectedDestinations.intersection(adopted))
+        adopted.extend(adoptPrimsNewToScope(session, resyncedPaths))
         if removed or adopted:
             if trace is not None:
                 trace.remove(tuple(removed))
@@ -732,14 +732,14 @@ def _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPath
 
     # Apply the updates
     if needsLinkRebuild:
-        view.linksChanged = True
-        view._clearRenderCache()
+        session.linksChanged = True
+        session._clearRenderCache()
 
     if needsTextUpdate:
-        view.textChanged = True
+        session.textChanged = True
 
     if needsRepaint:
-        view.update()
+        session.update()
 
 
 # ---------------------------------------------------------------------------
@@ -747,105 +747,105 @@ def _applyUsdChangesPass(view, resyncedPaths, infoChangedPaths, trace, movedPath
 # ---------------------------------------------------------------------------
 
 
-def stageLoadMode(view):
+def stageLoadMode(session):
     """Which loader a reload of this view has to re-run: the stage loader."""
     return MODE_STAGE
 
 
-def readStageContext(view):
+def readStageContext(session):
     """Snapshot the old graph's IDs on the owner thread."""
-    return StageContext(node_ids=tuple(view.nodes))
+    return StageContext(node_ids=tuple(session.nodes))
 
 
-def readNoticeContext(view):
+def readNoticeContext(session):
     """One owner-thread read for a USD notice -- no whole-graph snapshot."""
-    return NoticeContext(syncing_selection=view._syncingSelection)
+    return NoticeContext(syncing_selection=session._syncingSelection)
 
 
-def prepareGraphSwitch(view):
-    view._clearValueInteractionState()
-    view._lastPrimTreeSelection = []
-    view._lastSelectedNode = None
-    if hasattr(view, "_selection"):
-        view._selection.update("replace", (), ())
-        view._marqueeBase.update("replace", (), ())
+def prepareGraphSwitch(session):
+    session._clearValueInteractionState()
+    session._lastPrimTreeSelection = []
+    session._lastSelectedNode = None
+    if hasattr(session, "_selection"):
+        session._selection.update("replace", (), ())
+        session._marqueeBase.update("replace", (), ())
     else:
-        view._selectedNodes.clear()
-        view._selectedLinks.clear()
-        view._marqueeBaseSelectedNodes.clear()
-        view._marqueeBaseSelectedLinks.clear()
-        view._marqueePrevSelectedNodes.clear()
-        view._marqueePrevSelectedLinks.clear()
-    view.marqueeActive = False
-    view.draggingNodes = False
-    view.nodeIdUnderCursor = ""
-    view._renamingNodeId = ""
-    view._renameInput.clear()
-    view._linkUnderCursor = -1
-    view._lastSyncedLinkHover = -1
-    view._hoveredPort = None
-    view._tooltipTimer.stop()
-    view._tooltipProperty = None
-    view._tooltipScreenPos = None
-    view._draggingLink = False
-    view._dragLinkSourceNode = None
-    view._dragLinkSourcePort = None
-    view._dragLinkSourceIsOutput = None
-    view._dragLinkCursorPos = None
-    view._dragLinkValidTarget = False
-    view._dragLinkSyntheticTarget = None
-    view._dragLinkResolvedTarget = None
-    view._clearReconnectState()
-    view._lastPinIndex = -1
-    view._lastLinkCycleIndex = 0
-    view._lastInputLinkIndex = -1
-    view._lastOutputLinkIndex = -1
-    view._lastDanglingLinkIndex = -1
-    view._reconcilePositionGen = 0
-    view._reconciledPositionVersions.clear()
-    view._spatialIndex.clear()
-    view._invalidateBackReferenceLinkDataCache()
-    view._linksNeedSync = True
-    view._portHighlightsDirty = True
+        session._selectedNodes.clear()
+        session._selectedLinks.clear()
+        session._marqueeBaseSelectedNodes.clear()
+        session._marqueeBaseSelectedLinks.clear()
+        session._marqueePrevSelectedNodes.clear()
+        session._marqueePrevSelectedLinks.clear()
+    session.marqueeActive = False
+    session.draggingNodes = False
+    session.nodeIdUnderCursor = ""
+    session._renamingNodeId = ""
+    session._renameInput.clear()
+    session._linkUnderCursor = -1
+    session._lastSyncedLinkHover = -1
+    session._hoveredPort = None
+    session._tooltipTimer.stop()
+    session._tooltipProperty = None
+    session._tooltipScreenPos = None
+    session._draggingLink = False
+    session._dragLinkSourceNode = None
+    session._dragLinkSourcePort = None
+    session._dragLinkSourceIsOutput = None
+    session._dragLinkCursorPos = None
+    session._dragLinkValidTarget = False
+    session._dragLinkSyntheticTarget = None
+    session._dragLinkResolvedTarget = None
+    session._clearReconnectState()
+    session._lastPinIndex = -1
+    session._lastLinkCycleIndex = 0
+    session._lastInputLinkIndex = -1
+    session._lastOutputLinkIndex = -1
+    session._lastDanglingLinkIndex = -1
+    session._reconcilePositionGen = 0
+    session._reconciledPositionVersions.clear()
+    session._spatialIndex.clear()
+    session._invalidateBackReferenceLinkDataCache()
+    session._linksNeedSync = True
+    session._portHighlightsDirty = True
 
 
-def resetUnboundGraph(view):
+def resetUnboundGraph(session):
     """Drop graph and history without touching USD or GL."""
-    view._undoHistory = None
-    view._nodeGraph = NodeGraph()
-    view._prepareGraphSwitch()
-    view._nextZOrder = 0
-    view._renderCacheClearPending = True
-    view._invalidateGraphGeometry()
-    view.update()
+    session._undoHistory = None
+    session._nodeGraph = NodeGraph()
+    session._prepareGraphSwitch()
+    session._nextZOrder = 0
+    session._renderCacheClearPending = True
+    session._invalidateGraphGeometry()
+    session.update()
 
 
-def deferReloadRendering(view, defer):
-    view._deferRenderCacheClear = defer
+def deferReloadRendering(session, defer):
+    session._deferRenderCacheClear = defer
     if not defer:
         # Only FinishReload can resume painting, even if a loader initialized GL.
-        view.initialized = False
+        session.initialized = False
 
 
-def _beginReloadOnView(view, frame):
+def _beginReloadOnView(session, frame):
     # Block paint events at the Qt level.  Python-level guards
     # (view.initialized) are insufficient because QGLWidget's internal event
     # handling still touches the GL surface before paintGL() runs, and on
     # NVIDIA Windows drivers this can crash if the stageView's context was
     # just destroyed/recreated on the same thread.
-    view.initialized = False
-    view._currentTimeCode = frame
-    view.setUpdatesEnabled(False)
+    session.initialized = False
+    session._currentTimeCode = frame
+    session.setUpdatesEnabled(False)
 
 
-def _loadOnView(view, delta):
-    old_state = model.attached_state(view)
-    old_graph = getattr(view, "nodeGraph", None)
-    view._populateStage(delta.stage)
-    model.note_graph_replaced(view, old_state, old_graph)
+def _loadOnView(session, delta):
+    old_state = model.attached_state(session)
+    old_graph = getattr(session, "nodeGraph", None)
+    session._populateStage(delta.stage)
+    model.note_graph_replaced(session, old_state, old_graph)
 
 
-def _finishReloadOnView(view, epoch):
+def _finishReloadOnView(session, epoch):
     # Do NOT set view.fontAtlas/view.shaderLibrary to None here.
     # CPython's refcounting would immediately call their C++
     # destructors (which call glDelete*) with no GL context
@@ -853,46 +853,46 @@ def _finishReloadOnView(view, epoch):
     # initializeGL() replace them while the context IS current --
     # the old destructors then run safely.
 
-    if view._renderCacheClearPending:
-        context = view.context()
+    if session._renderCacheClearPending:
+        context = session.context()
         if context is not None and context.isValid():
-            view.makeCurrent()
+            session.makeCurrent()
             try:
                 # Leave the clear pending for paintGL if makeCurrent failed.
-                view._clearPendingRenderCache()
+                session._clearPendingRenderCache()
             except Exception as error:
                 Tf.Warn(f"usdNoodles reload could not clear the render cache: {error}")
             finally:
-                if view._hasCurrentRenderContext():
-                    view.doneCurrent()
+                if session._hasCurrentRenderContext():
+                    session.doneCurrent()
 
-    if view._stageSync.isClosed() or view._stageSync.epoch() != epoch:
+    if session._stageSync.isClosed() or session._stageSync.epoch() != epoch:
         return
-    view.linksChanged = True
-    view.textChanged = True
-    view.initialized = True
-    view.setUpdatesEnabled(True)
-    if not view._stageSync.isClosed() and view._stageSync.epoch() == epoch:
-        view.update()
+    session.linksChanged = True
+    session.textChanged = True
+    session.initialized = True
+    session.setUpdatesEnabled(True)
+    if not session._stageSync.isClosed() and session._stageSync.epoch() == epoch:
+        session.update()
 
 
-def applyStageDelta(view, delta):
+def applyStageDelta(session, delta):
     """Perform one reload delta on *view*, synchronously, owner thread.
 
     Remove / Adopt / Invalidate are records of work reconciliation
     already did, so they carry nothing to apply here.
     """
     if isinstance(delta, BeginReload):
-        _beginReloadOnView(view, delta.frame)
+        _beginReloadOnView(session, delta.frame)
     elif isinstance(delta, Load):
-        _loadOnView(view, delta)
+        _loadOnView(session, delta)
     elif isinstance(delta, ClearHistory):
-        view._undoHistory = None
+        session._undoHistory = None
     elif isinstance(delta, FinishReload):
-        _finishReloadOnView(view, delta.epoch)
+        _finishReloadOnView(session, delta.epoch)
 
 
-def closeStageLifecycle(view):
+def closeStageLifecycle(session):
     """Close an editor's stage lifecycle, exactly once.
 
     Both Qt close paths call it: the widget's own closeEvent and the dock
@@ -901,38 +901,38 @@ def closeStageLifecycle(view):
     receiver that is already gone, because every queued delta and notice is
     dropped by comparing against that epoch.
     """
-    service = view._stageSync
+    service = session._stageSync
     if service.isClosed():
         return
     try:
-        view._clearValueInteractionState()
+        session._clearValueInteractionState()
     finally:
         service.close()
-        view._undoHistory = None
-        unsubscribe_edit_target_warning(view._showWarningPopup)
-    dispose = getattr(view, "_disposeView", None)
+        session._undoHistory = None
+        unsubscribe_edit_target_warning(session._showWarningPopup)
+    dispose = getattr(session, "_disposeView", None)
     if dispose is not None:
         dispose()
 
 
-def _onStageReplaced(view):
-    sync = getattr(view, "_stageSync", None)
+def _onStageReplaced(session):
+    sync = getattr(session, "_stageSync", None)
     if not isinstance(sync, StageSync):
         # Test doubles never ran __init__: same policy, transient service.
-        sync = _makeStageSync(view)
-        view._stageSync = sync
+        sync = _makeStageSync(session)
+        session._stageSync = sync
     if sync.isClosed():
         # usdview keeps this signal connected and a closed widget is not
         # a destroyed one: decide before the api or graph is read.
         return
     # The host's stage and time, through the view's StagePort.
-    port = view._stagePort
+    port = session._stagePort
     frame = _frameOf(port.frame())
     stage = port.stage()
-    sync.replace(stage, stageLoadMode(view), None, frame)
+    sync.replace(stage, stageLoadMode(session), None, frame)
 
 
-def loadStage(view, stage):
+def loadStage(session, stage):
     """Open an EMPTY graph on *stage*: no prims graphed at all.
 
     The canvas is the user's, not the loader's: prims arrive via 'A'
@@ -942,29 +942,29 @@ def loadStage(view, stage):
     root-children scan as the explicit loader primitive; the view
     simply does not invoke it here.
     """
-    view._stageSync.loadGraph(
+    session._stageSync.loadGraph(
         stage,
-        (lambda: view._populateStage(stage))
+        (lambda: session._populateStage(stage))
         if stage is not None
-        else view._resetUnboundGraph,
-        view._resetUnboundGraph,
+        else session._resetUnboundGraph,
+        session._resetUnboundGraph,
     )
 
 
-def populateStage(view, stage):
+def populateStage(session, stage):
     from ..nodeGraphStage import NodeGraphStage
 
-    epoch = view._stageSync.epoch()
+    epoch = session._stageSync.epoch()
     graph = NodeGraphStage()
     graph.setStage(stage)
     graph.syncSelectionToPrimTree = True
     graph.linksChanged = True
-    if view._stageSync.isClosed() or view._stageSync.epoch() != epoch:
+    if session._stageSync.isClosed() or session._stageSync.epoch() != epoch:
         return
-    view._nodeGraph = graph
-    view._initUndoTracking(stage)
-    view._seedNodeZOrders()
-    view._resetRenderCachesAfterBulkMove()
+    session._nodeGraph = graph
+    session._initUndoTracking(stage)
+    session._seedNodeZOrders()
+    session._resetRenderCachesAfterBulkMove()
 
 
 def _valueRowOnlyChange(node, propertyName):
@@ -1016,80 +1016,80 @@ def _isPinPropertyChange(propertyName):
     return not is_hidden_namespace_pin(propertyName, hide_ui=hide_ui)
 
 
-def _reloadLinksFromUSD(view):
+def _reloadLinksFromUSD(session):
     """Rebuild links from USD connections without reloading the graph."""
-    view._rebuildLinks()
-    view.update()
+    session._rebuildLinks()
+    session.update()
 
 
-def _reloadCurrentGraph(view):
+def _reloadCurrentGraph(session):
     """Rebuild after undo/redo, preserving curated membership and placement."""
     from ..nodeGraphStage import NodeGraphStage
 
-    stage = view.nodeGraph.getStage()
+    stage = session.nodeGraph.getStage()
     if not stage:
-        view.update()
+        session.update()
         return
 
     # Every node object is about to be rebuilt, so a value edit or drag
     # holding one is already talking about the previous graph.
-    view._clearValueInteractionState()
+    session._clearValueInteractionState()
 
-    savedZOrders = {nid: node.zOrder for nid, node in view.nodes.items()}
-    savedNodeIds = list(view.nodes.keys())
+    savedZOrders = {nid: node.zOrder for nid, node in session.nodes.items()}
+    savedNodeIds = list(session.nodes.keys())
     savedDisplayPositions = {
         nid: Gf.Vec2d(node.position)
-        for nid, node in view.nodes.items()
-        if not view._nodeHasAuthoredPosition(node)
+        for nid, node in session.nodes.items()
+        if not session._nodeHasAuthoredPosition(node)
     }
 
     # Disable notice handler during reload to avoid recursive processing
-    with view._stageSync.suppressed():
-        epoch = view._stageSync.epoch()
+    with session._stageSync.suppressed():
+        epoch = session._stageSync.epoch()
         graph = NodeGraphStage()
         graph.setStage(stage)
         graph.syncSelectionToPrimTree = True
-        if view._stageSync.isClosed() or view._stageSync.epoch() != epoch:
+        if session._stageSync.isClosed() or session._stageSync.epoch() != epoch:
             return
-        view._nodeGraph = graph
+        session._nodeGraph = graph
 
         for nodeId in savedNodeIds:
-            if nodeId in view.nodes or "#" in nodeId:
+            if nodeId in session.nodes or "#" in nodeId:
                 continue
             prim = stage.GetPrimAtPath(nodeId)
             if not prim or not prim.IsValid() or not prim.IsActive():
                 continue
             try:
-                view._addPrimAsNode(prim, stage, [])
+                session._addPrimAsNode(prim, stage, [])
             except Exception as error:
                 Tf.Warn("Graph reload could not re-add %s: %s" % (nodeId, error))
 
         for nodeId, position in savedDisplayPositions.items():
-            node = view.nodes.get(nodeId)
-            if node is not None and not view._nodeHasAuthoredPosition(node):
+            node = session.nodes.get(nodeId)
+            if node is not None and not session._nodeHasAuthoredPosition(node):
                 node.setDisplayPosition(position)
 
         maxSaved = max(savedZOrders.values()) if savedZOrders else 0
-        view._nextZOrder = maxSaved
-        for nid, node in view.nodes.items():
+        session._nextZOrder = maxSaved
+        for nid, node in session.nodes.items():
             if nid in savedZOrders:
                 node.zOrder = savedZOrders[nid]
             else:
-                view._nextZOrder += 1
-                node.zOrder = view._nextZOrder
+                session._nextZOrder += 1
+                node.zOrder = session._nextZOrder
 
-        view.textChanged = True
-        view.linksChanged = True
-        view._clearRenderCache()
-        view._nodeRenderManager.invalidateAll()
-        view.textRenderer.resetPositionCaches()
-        view._cppIconRenderer.resetPositionCaches()
-        view._nodeRenderManager.resetNodeQuadCaches()
-        view._nodeTransformFrame.reset()
-        view.update()
+        session.textChanged = True
+        session.linksChanged = True
+        session._clearRenderCache()
+        session._nodeRenderManager.invalidateAll()
+        session.textRenderer.resetPositionCaches()
+        session._cppIconRenderer.resetPositionCaches()
+        session._nodeRenderManager.resetNodeQuadCaches()
+        session._nodeTransformFrame.reset()
+        session.update()
 
-    if view._stageSync.epoch() == epoch:
-        view.nodeGraphReplaced.emit()
+    if session._stageSync.epoch() == epoch:
+        session.nodeGraphReplaced.emit()
 
 
 def _frameOf(value):
@@ -1107,7 +1107,7 @@ def _frameOf(value):
         return Usd.TimeCode.Default()
 
 
-def _makeStageSync(view):
+def _makeStageSync(session):
     """This editor's stage-lifecycle service, bound to *view*.
 
     Policy lives in graphview/stage_sync, which imports no Qt or GL; the
@@ -1115,19 +1115,19 @@ def _makeStageSync(view):
     at call time, so the StageReload patch points keep intercepting them.
     """
     return StageSync(
-        read=lambda: readStageContext(view),
-        notice=lambda: readNoticeContext(view),
-        apply=lambda delta: applyStageDelta(view, delta),
+        read=lambda: readStageContext(session),
+        notice=lambda: readNoticeContext(session),
+        apply=lambda delta: applyStageDelta(session, delta),
         post=lambda callback: legacy_symbol("QtCore").QTimer.singleShot(0, callback),
-        on_owner=getattr(type(view), "_isOwnerThread", None) and view._isOwnerThread,
-        post_notice=getattr(type(view), "_postOwnerCallback", None) and view._postOwnerCallback,
+        on_owner=getattr(type(session), "_isOwnerThread", None) and session._isOwnerThread,
+        post_notice=getattr(type(session), "_postOwnerCallback", None) and session._postOwnerCallback,
         listen=lambda receiver: UsdNoticeHandler(receiver),
         warn=lambda message: Tf.Warn(message),
-        prepare=lambda: view._prepareGraphSwitch(),
-        reset=lambda: view._resetUnboundGraph(),
-        defer=lambda value: deferReloadRendering(view, value),
+        prepare=lambda: session._prepareGraphSwitch(),
+        reset=lambda: session._resetUnboundGraph(),
+        defer=lambda value: deferReloadRendering(session, value),
         reconcile=lambda resynced, info, trace, moved: applyUsdChanges(
-            view, resynced, info, trace=trace, movedPaths=moved
+            session, resynced, info, trace=trace, movedPaths=moved
         ),
-        graphReplaced=getattr(getattr(view, "nodeGraphReplaced", None), "emit", None),
+        graphReplaced=getattr(getattr(session, "nodeGraphReplaced", None), "emit", None),
     )

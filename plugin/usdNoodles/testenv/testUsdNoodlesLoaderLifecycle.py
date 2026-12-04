@@ -104,10 +104,10 @@ class LoaderLifecycleTest(unittest.TestCase):
         self.assertTrue(stage.DefinePrim(path, 'Shader'))
         if delivered:
             self.reconcile.assert_called_once()
-            view, resynced, *_ = self.reconcile.call_args.args
-            self.assertIs(view, self.view)
+            session, resynced, *_ = self.reconcile.call_args.args
+            self.assertIs(session, self.view.session)
             self.assertEqual(resynced, {str(path)})
-            self.assertIs(view.nodeGraph.getStage(), stage)
+            self.assertIs(session.nodeGraph.getStage(), stage)
         else:
             self.reconcile.assert_not_called()
 

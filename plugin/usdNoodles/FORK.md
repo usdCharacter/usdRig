@@ -202,6 +202,21 @@ Restructured:
   `testUsdNoodlesGraphViewRelationships.py` to
   `testUsdNoodlesRenderLinks.py`, which drives `render_links.draw` with a
   frame. `paintNodes` and `paintText` still paint from the view.
+- `GraphView` is split in two. `api.EditorSession`
+  (`api/internal/session.py`) owns the graph, the view model, the
+  `Editor`, the command registry, the stage sync and the host ports, and
+  the graphview handlers (`interaction.py`, `editing.py`, `selection.py`,
+  `model.py`, `stage_adapter.py`, `intents.py`) take it instead of the
+  widget. `view.GraphCanvas` (`view/internal/canvas.py`) is the Qt widget:
+  it maps events, paints and owns the render resources, overlays and
+  text inputs. `graphview/view.py` composes the two as `GraphView`, and
+  `graphview/compat.py` forwards every session-owned name from the widget
+  to `view.session`. The session reaches the widget only through the 48
+  names in `CANVAS_PORT` (Qt calls, popups, render caches and the
+  text-input widgets). `graphview/view_state.py` is gone; its forwarding
+  table moved to the session. The `view.*` attributes used outside the
+  view layer fell from 312 to 4; session-side code reaches 47 canvas-port
+  names.
 
 ## native/
 

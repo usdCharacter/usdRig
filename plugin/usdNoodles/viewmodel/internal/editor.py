@@ -15,9 +15,9 @@ It imports no toolkit: input arrives as ``InputEvent``s, output leaves
 as frames (pull) and intents (returned from ``handle``; the model-writing
 ones also go to the ``editor`` when one is given).
 
-``GraphView`` creates one and keeps its old attribute names as
-forwarding properties onto it (``graphview/view_state.py``); the widget
-supplies a canvas port so frames see the live graph, the native
+The ``EditorSession`` (``api/internal/session.py``) creates one and
+keeps the old attribute names as forwarding properties onto it; the
+canvas widget supplies a canvas port so frames see the live graph, the native
 animator and the widget-only overlay state. Headless, with no canvas,
 the view model builds frames from its own state and a document.
 """

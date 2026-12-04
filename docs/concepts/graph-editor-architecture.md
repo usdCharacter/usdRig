@@ -14,8 +14,8 @@ The editor is split into the following modules in `plugin/usdNoodles/graphview/`
 
 | Module | Responsibility |
 | --- | --- |
-| `view.py` | Composes `GraphView` on `GraphWidgetBase`, creates its `GraphEditorViewModel`, wires the registry, settings and host callbacks, and delivers `nodeGraphReplaced`. |
-| `view_state.py` | Installs the properties that forward the widget's old interaction-state names (`zoom`, `draggingNodes`, `_cachedLinkLineWidth` and the rest) to `view.viewModel`. |
+| `view.py` | Composes `GraphView`: a `GraphCanvas` (`view/internal/canvas.py`, the Qt widget that maps events and paints) hosting an `EditorSession` (`api/internal/session.py`, which owns the graph, the `GraphEditorViewModel`, the `Editor`, the command registry and the host ports). |
+| `compat.py` | Forwards every name the session owns from the widget to `view.session`, so `view.<name>` and `GraphView.<name>` keep working. The session forwards the old interaction-state names (`zoom`, `draggingNodes`, `_cachedLinkLineWidth` and the rest) to its view model, and reaches the widget only through the names in `CANVAS_PORT`. |
 | `stage_sync.py` | Binds the USD notice receiver, guards stage replacement with an epoch, and reconciles stage changes into the graph. |
 | `model.py` | Finds the `GraphModelState` for a view and holds the view-side model helpers (port positions, layout, value rows). |
 | `selection.py` | Applies the view model's `Selection` (node IDs and `LinkKey`s) to the canvas: remapping, model selection flags and prim-tree synchronization. |

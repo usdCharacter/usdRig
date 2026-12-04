@@ -56,25 +56,25 @@ from .live_graph import live_graph_for
 from .stage_sync import _nodeIdPrimPath
 
 
-def _getNodeIdAtWorldPos(view, worldPos, margin=0.0):
+def _getNodeIdAtWorldPos(session, worldPos, margin=0.0):
     if margin > 0.0:
         queryBounds = Gf.Range2d(
             Gf.Vec2d(worldPos[0] - margin, worldPos[1] - margin),
             Gf.Vec2d(worldPos[0] + margin, worldPos[1] + margin),
         )
-        nodeIds, _ = view._spatialIndex.queryRegion(queryBounds)
+        nodeIds, _ = session._spatialIndex.queryRegion(queryBounds)
     else:
-        nodeIds, _ = view._spatialIndex.queryPoint(worldPos)
+        nodeIds, _ = session._spatialIndex.queryPoint(worldPos)
 
     sortedNodeIds = sorted(
-        (nid for nid in nodeIds if nid in view.nodes),
-        key=lambda nid: view.nodes[nid].zOrder,
+        (nid for nid in nodeIds if nid in session.nodes),
+        key=lambda nid: session.nodes[nid].zOrder,
         reverse=True,
     )
 
     margin_vec = Gf.Vec2d(float(margin), float(margin))
     for nodeId in sortedNodeIds:
-        node = view.nodes[nodeId]
+        node = session.nodes[nodeId]
         nodeBounds = Gf.Range2d(
             node.position - margin_vec,
             node.position + node.size + margin_vec,
@@ -84,20 +84,20 @@ def _getNodeIdAtWorldPos(view, worldPos, margin=0.0):
     return ""
 
 
-def _getPropertyAtPoint(view, screenPos):
+def _getPropertyAtPoint(session, screenPos):
     """Return (nodeId, pinName) for the property row under screenPos, or None."""
-    worldMousePos = (QtCore.QPointF(screenPos) / view.zoom) + QtCore.QPointF(
-        view.panX, view.panY
+    worldMousePos = (QtCore.QPointF(screenPos) / session.zoom) + QtCore.QPointF(
+        session.panX, session.panY
     )
     worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
 
-    renderer = view.defaultRenderer
+    renderer = session.defaultRenderer
     if not renderer:
         return None
 
     # Iterate topmost-first so overlapping nodes return the visible one.
     sortedNodes = sorted(
-        view.nodes.items(),
+        session.nodes.items(),
         key=lambda kv: getattr(kv[1], "zOrder", 0),
         reverse=True,
     )
@@ -132,15 +132,15 @@ def _getPropertyAtPoint(view, screenPos):
     return None
 
 
-def _findPropertyRowHover(view, node, nodeId, worldPos):
-    _temp_link = getattr(view, "_dragLinkTempLink", None)
-    if not view._draggingLink or not getattr(
+def _findPropertyRowHover(session, node, nodeId, worldPos):
+    _temp_link = getattr(session, "_dragLinkTempLink", None)
+    if not session._draggingLink or not getattr(
         _temp_link, "is_relationship_link", False
     ):
         return None
     if getattr(node, "_title_collapsed", False):
         return None
-    renderer = node.renderer if node.renderer else view.defaultRenderer
+    renderer = node.renderer if node.renderer else session.defaultRenderer
     if not renderer:
         return None
     if (
@@ -154,7 +154,7 @@ def _findPropertyRowHover(view, node, nodeId, worldPos):
         "is_relationship_pin",
         lambda _pin_name, _is_output: False,
     )
-    port_start_y, port_line_height = view._getRowHitMetrics(node, renderer)
+    port_start_y, port_line_height = session._getRowHitMetrics(node, renderer)
     center_x = node.position[0] + node.size[0] * 0.5
     prefer_output = worldPos[0] >= center_x
     output_spec = (
@@ -190,7 +190,7 @@ def _findPropertyRowHover(view, node, nodeId, worldPos):
             if worldPos[1] < row_y or worldPos[1] > row_y1:
                 continue
 
-            port_pos = view._getPortPosition(node, pin_name, is_output)
+            port_pos = session._getPortPosition(node, pin_name, is_output)
             row_center_y = (
                 float(port_pos[1])
                 if port_pos is not None
@@ -206,15 +206,15 @@ def _findPropertyRowHover(view, node, nodeId, worldPos):
     return closest_hover
 
 
-def _findRelationshipRowHover(view, node, nodeId, worldPos):
-    _temp_link = getattr(view, "_dragLinkTempLink", None)
-    if not view._draggingLink or not getattr(
+def _findRelationshipRowHover(session, node, nodeId, worldPos):
+    _temp_link = getattr(session, "_dragLinkTempLink", None)
+    if not session._draggingLink or not getattr(
         _temp_link, "is_relationship_link", False
     ):
         return None
     if getattr(node, "_title_collapsed", False):
         return None
-    renderer = node.renderer if node.renderer else view.defaultRenderer
+    renderer = node.renderer if node.renderer else session.defaultRenderer
     if not renderer:
         return None
     if (
@@ -230,7 +230,7 @@ def _findRelationshipRowHover(view, node, nodeId, worldPos):
     )
     output_row_kinds = list(node.outputRowKinds)
     output_row_slots = list(node.outputRowSlots)
-    port_start_y, port_line_height = view._getRowHitMetrics(node, renderer)
+    port_start_y, port_line_height = session._getRowHitMetrics(node, renderer)
 
     closest_hover = None
     closest_distance = None
@@ -244,7 +244,7 @@ def _findRelationshipRowHover(view, node, nodeId, worldPos):
         row_y1 = row_y + port_line_height
         if worldPos[1] < row_y or worldPos[1] > row_y1:
             continue
-        port_pos = view._getPortPosition(node, pinName, True)
+        port_pos = session._getPortPosition(node, pinName, True)
         row_center_y = (
             float(port_pos[1])
             if port_pos is not None
@@ -257,7 +257,7 @@ def _findRelationshipRowHover(view, node, nodeId, worldPos):
     return closest_hover
 
 
-def _relationshipDragRowHover(view, worldPos, portExtent):
+def _relationshipDragRowHover(session, worldPos, portExtent):
     """Whole-row relationship/property drop target during a relationship drag.
 
     Returns ``(nodeId, pinName, isOutput)`` for the relationship or property
@@ -265,37 +265,37 @@ def _relationshipDragRowHover(view, worldPos, portExtent):
     relationship link; the port glyphs themselves are hit by the C++
     ``portAtPoint`` pass in :meth:`_updateHoveredPort`.
     """
-    _temp_link = getattr(view, "_dragLinkTempLink", None)
-    if not view._draggingLink or not getattr(
+    _temp_link = getattr(session, "_dragLinkTempLink", None)
+    if not session._draggingLink or not getattr(
         _temp_link, "is_relationship_link", False
     ):
         return None
 
     candidateNodes = []
-    if view.nodeIdUnderCursor and view.nodeIdUnderCursor in view.nodes:
-        candidateNodes.append(view.nodeIdUnderCursor)
+    if session.nodeIdUnderCursor and session.nodeIdUnderCursor in session.nodes:
+        candidateNodes.append(session.nodeIdUnderCursor)
     queryBounds = Gf.Range2d(
         Gf.Vec2d(worldPos[0] - portExtent, worldPos[1] - portExtent),
         Gf.Vec2d(worldPos[0] + portExtent, worldPos[1] + portExtent),
     )
-    nearbyNodeIds, _ = view._spatialIndex.queryRegion(queryBounds)
+    nearbyNodeIds, _ = session._spatialIndex.queryRegion(queryBounds)
     for nodeId in nearbyNodeIds:
         if nodeId not in candidateNodes:
             candidateNodes.append(nodeId)
 
     for nodeId in candidateNodes:
-        node = view.nodes.get(nodeId)
+        node = session.nodes.get(nodeId)
         if node is None or not node.renderer:
             continue
-        rowHover = view._findRelationshipRowHover(node, nodeId, worldPos)
+        rowHover = session._findRelationshipRowHover(node, nodeId, worldPos)
         if rowHover is None:
-            rowHover = view._findPropertyRowHover(node, nodeId, worldPos)
+            rowHover = session._findPropertyRowHover(node, nodeId, worldPos)
         if rowHover is not None:
             return rowHover
     return None
 
 
-def _getRowHitMetrics(view, node, renderer):
+def _getRowHitMetrics(session, node, renderer):
     # Read from the cached layout (single source of truth) so hover row bands
     # match the rendered rows exactly. port_start_y is the band-area top (world);
     # row_slot * port_line_height gives each band top, [top, top+line_height].
@@ -306,27 +306,27 @@ def _getRowHitMetrics(view, node, renderer):
     return node.position[1] + node.layoutPortStartY, port_line_height
 
 
-def _valueCellAtPoint(view, worldPoint):
+def _valueCellAtPoint(session, worldPoint):
     """The value cell under a WORLD position, or None."""
-    if not view._cachedShowAttributeValues:
+    if not session._cachedShowAttributeValues:
         return None
-    x, y = view._asWorldXY(worldPoint)
-    nodeId = view.nodeIdUnderCursor
-    if not nodeId or nodeId not in view.nodes:
-        nodeId = view._getNodeIdAtWorldPos(Gf.Vec2d(x, y))
-    if not nodeId or nodeId not in view.nodes:
+    x, y = session._asWorldXY(worldPoint)
+    nodeId = session.nodeIdUnderCursor
+    if not nodeId or nodeId not in session.nodes:
+        nodeId = session._getNodeIdAtWorldPos(Gf.Vec2d(x, y))
+    if not nodeId or nodeId not in session.nodes:
         return None
-    node = view.nodes[nodeId]
+    node = session.nodes[nodeId]
     # The paint pass skips cells below _cachedValueMinPixelHeight; testing
     # what is not drawn would arm invisible cells, and costs a full
     # row-geometry walk per mouse-move for nothing.
     if (
-        float(node.layoutPortLineHeight) * view.zoom
-        < float(view._cachedValueMinPixelHeight)
+        float(node.layoutPortLineHeight) * session.zoom
+        < float(session._cachedValueMinPixelHeight)
     ):
         return None
     primPath = _nodeIdPrimPath(nodeId)
-    for row, rect, subs, _h in view._valueRowGeometry(node):
+    for row, rect, subs, _h in session._valueRowGeometry(node):
         if not (rect.top <= y <= rect.bottom):
             continue
         if not valueCell.rect_contains(rect, x, y):
@@ -346,7 +346,7 @@ def _valueCellAtPoint(view, worldPoint):
     return None
 
 
-def _findRowEdgeDragStart(view, node, worldPos):
+def _findRowEdgeDragStart(session, node, worldPos):
     """Resolve a press near a node's left/right edge to ``(pin, is_output)``
     for starting a new connection.
 
@@ -360,7 +360,7 @@ def _findRowEdgeDragStart(view, node, worldPos):
     """
     if getattr(node, "_title_collapsed", False):
         return None
-    renderer = node.renderer if node.renderer else view.defaultRenderer
+    renderer = node.renderer if node.renderer else session.defaultRenderer
     if not renderer:
         return None
     nx = float(node.position[0])
@@ -376,13 +376,13 @@ def _findRowEdgeDragStart(view, node, worldPos):
         is_output = False
     else:
         return None
-    pin_name = view._pinAtRowEdge(node, worldPos, is_output)
+    pin_name = session._pinAtRowEdge(node, worldPos, is_output)
     if pin_name is None:
         return None
     return (pin_name, is_output)
 
 
-def _rowEdgePinCandidates(view, node, is_output):
+def _rowEdgePinCandidates(session, node, is_output):
     """(pin_name, row_slot) pairs that own a port on the ``is_output`` side.
 
     Output candidates include real output pins plus dual pins (whose right
@@ -433,19 +433,19 @@ def _rowEdgePinCandidates(view, node, is_output):
     return candidates
 
 
-def _pinAtRowEdge(view, node, worldPos, is_output):
+def _pinAtRowEdge(session, node, worldPos, is_output):
     """Pin whose row band contains ``worldPos[1]`` on the ``is_output`` side."""
-    renderer = node.renderer if node.renderer else view.defaultRenderer
+    renderer = node.renderer if node.renderer else session.defaultRenderer
     if not renderer:
         return None
-    port_start_y, port_line_height = view._getRowHitMetrics(node, renderer)
+    port_start_y, port_line_height = session._getRowHitMetrics(node, renderer)
     best = None
     best_distance = None
-    for pin_name, row_slot in view._rowEdgePinCandidates(node, is_output):
+    for pin_name, row_slot in session._rowEdgePinCandidates(node, is_output):
         row_y = port_start_y + row_slot * port_line_height
         if worldPos[1] < row_y or worldPos[1] > row_y + port_line_height:
             continue
-        port_pos = view._getPortPosition(node, pin_name, is_output)
+        port_pos = session._getPortPosition(node, pin_name, is_output)
         row_center_y = (
             float(port_pos[1])
             if port_pos is not None
@@ -458,18 +458,18 @@ def _pinAtRowEdge(view, node, worldPos, is_output):
     return best
 
 
-def _findArrowheadUnderCursor(view, worldPos):
+def _findArrowheadUnderCursor(session, worldPos):
     """Index into self.links of the relationship link whose arrowhead is
     under worldPos, or -1. Grabbing the arrowhead (the link's target end)
     starts a reconnect; dropping it on empty space disconnects the link.
     """
-    arrow_length = max(10.0 / max(view.zoom, 1e-6), 2.0)
-    arrow_width = max(8.0 / max(view.zoom, 1e-6), 2.0)
+    arrow_length = max(10.0 / max(session.zoom, 1e-6), 2.0)
+    arrow_width = max(8.0 / max(session.zoom, 1e-6), 2.0)
     hit_radius = max(arrow_length, arrow_width)
     hitRadiusSq = hit_radius * hit_radius
     best = -1
     best_distance = None
-    for i, link in enumerate(view.links):
+    for i, link in enumerate(session.links):
         if not bool(getattr(link, "is_relationship_link", False)):
             continue
         if getattr(link, "isDangling", False):
@@ -485,7 +485,7 @@ def _findArrowheadUnderCursor(view, worldPos):
     return best
 
 
-def _findDanglingIndicatorUnderCursor(view, worldPos):
+def _findDanglingIndicatorUnderCursor(session, worldPos):
     """Find which dangling link's circle indicator is under the cursor.
 
     Returns the index into self.links of the dangling link whose indicator
@@ -495,7 +495,7 @@ def _findDanglingIndicatorUnderCursor(view, worldPos):
     HIT_RADIUS = INDICATOR_RADIUS + 4.0
     hitRadiusSq = HIT_RADIUS * HIT_RADIUS
 
-    for i, link in enumerate(view.links):
+    for i, link in enumerate(session.links):
         if not link.isDangling:
             continue
         cx, cy = link.end[0], link.end[1]
@@ -506,34 +506,34 @@ def _findDanglingIndicatorUnderCursor(view, worldPos):
     return -1
 
 
-def _findDanglingLinkAtPort(view, worldPos):
+def _findDanglingLinkAtPort(session, worldPos):
     """Find a dangling link whose present-node port is under worldPos.
 
     Returns the index into self.links, or -1 if none.
     """
-    for i, link in enumerate(view.links):
+    for i, link in enumerate(session.links):
         if not link.isDangling:
             continue
-        if link.sourceNodeId in view.nodes:
+        if link.sourceNodeId in session.nodes:
             nodeId = link.sourceNodeId
             portName = link.sourcePort
             isOutput = True
-        elif link.targetNodeId in view.nodes:
+        elif link.targetNodeId in session.nodes:
             nodeId = link.targetNodeId
             portName = link.targetPort
             isOutput = False
         else:
             continue
-        node = view.nodes.get(nodeId)
+        node = session.nodes.get(nodeId)
         if not node:
             continue
-        renderer = node.renderer if node.renderer else view.defaultRenderer
+        renderer = node.renderer if node.renderer else session.defaultRenderer
         if not renderer:
             continue
-        portPos = view._getPortPosition(node, portName, isOutput)
+        portPos = session._getPortPosition(node, portName, isOutput)
         if not portPos:
             continue
-        hitRadius = renderer.getPortWidth() * view._cachedPortHitRadiusMultiplier
+        hitRadius = renderer.getPortWidth() * session._cachedPortHitRadiusMultiplier
         dx = worldPos[0] - portPos[0]
         dy = worldPos[1] - portPos[1]
         if dx * dx + dy * dy <= hitRadius * hitRadius:
@@ -541,7 +541,7 @@ def _findDanglingLinkAtPort(view, worldPos):
     return -1
 
 
-def _updateHoveredPort(view, pos):
+def _updateHoveredPort(session, pos):
     """
     Update which port (if any) the cursor is hovering over.
 
@@ -551,68 +551,68 @@ def _updateHoveredPort(view, pos):
     Returns:
         bool: True if hover state changed, False otherwise
     """
-    worldMousePos = (QtCore.QPointF(pos) / view.zoom) + QtCore.QPointF(
-        view.panX, view.panY
+    worldMousePos = (QtCore.QPointF(pos) / session.zoom) + QtCore.QPointF(
+        session.panX, session.panY
     )
     worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
 
     # Hit radius = the drawn port circle (renderer.getPortWidth() ==
     # nodePortWidth / 2) scaled by the configured multiplier. One radius for
     # every port kind, matching what is drawn.
-    portWidth = view.defaultRenderer.getPortWidth() if view.defaultRenderer else 8.0
-    hitRadius = portWidth * view._cachedPortHitRadiusMultiplier
+    portWidth = session.defaultRenderer.getPortWidth() if session.defaultRenderer else 8.0
+    hitRadius = portWidth * session._cachedPortHitRadiusMultiplier
 
     # Single C++ hit-test over every node's ports (normal / folded-header /
     # dual / output-dual / synthetic relationship / collapsed aggregate),
     # spatially rejected to the cursor's neighbourhood inside portAtPoint.
-    hit = view._nodeRenderManager.portAtPoint(
-        live_graph_for(view),
+    hit = session._nodeRenderManager.portAtPoint(
+        live_graph_for(session),
         worldPos[0],
         worldPos[1],
         hitRadius,
     )
     if hit and hit["found"]:
-        return view._setHoveredPort(
+        return session._setHoveredPort(
             (hit["nodeId"], hit["portName"], hit["isOutput"])
         )
 
     # During a relationship-link drag an attribute can also land on a whole
     # relationship / property row (a wider target than the port glyph).
-    rowHover = view._relationshipDragRowHover(worldPos, portWidth * 2.0)
+    rowHover = session._relationshipDragRowHover(worldPos, portWidth * 2.0)
     if rowHover is not None:
-        return view._setHoveredPort(rowHover)
+        return session._setHoveredPort(rowHover)
 
     # No port found - clear hover if needed
-    if view._hoveredPort is not None:
-        view._hoveredPort = None
+    if session._hoveredPort is not None:
+        session._hoveredPort = None
         return True
 
     return False  # No change
 
 
-def _setHoveredPort(view, newHover):
+def _setHoveredPort(session, newHover):
     """Update _hoveredPort, returning True iff it actually changed."""
-    if view._hoveredPort != newHover:
-        view._hoveredPort = newHover
+    if session._hoveredPort != newHover:
+        session._hoveredPort = newHover
         return True
     return False
 
 
-def _updateNodeUnderCursor(view, pos):
-    with legacy_symbol("_ProfileSection")(view._profiler, "Update Node Under Cursor"):
-        worldMousePos = (QtCore.QPointF(pos) / view.zoom) + QtCore.QPointF(
-            view.panX, view.panY
+def _updateNodeUnderCursor(session, pos):
+    with legacy_symbol("_ProfileSection")(session._profiler, "Update Node Under Cursor"):
+        worldMousePos = (QtCore.QPointF(pos) / session.zoom) + QtCore.QPointF(
+            session.panX, session.panY
         )
         mousePoint = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
-        view.nodeIdUnderCursor = view._getNodeIdAtWorldPos(mousePoint)
+        session.nodeIdUnderCursor = session._getNodeIdAtWorldPos(mousePoint)
 
 
-def _centerOnNode(view, node, animate=True):
+def _centerOnNode(session, node, animate=True):
     nodeCenter = node.position + node.size * 0.5
 
     # Calculate the viewport size in world coordinates
-    vpWidth = view.width() / view.zoom
-    vpHeight = view.height() / view.zoom
+    vpWidth = session.width() / session.zoom
+    vpHeight = session.height() / session.zoom
 
     # Calculate target pan position
     targetPanX = nodeCenter[0] - vpWidth * 0.5
@@ -620,33 +620,33 @@ def _centerOnNode(view, node, animate=True):
 
     if animate:
         # Set up animated pan with cached speed
-        panSpeed = view._cachedPanAnimationSpeed
+        panSpeed = session._cachedPanAnimationSpeed
 
-        view._panXAnim.current = view.panX
-        view._panXAnim.target = targetPanX
-        view._panXAnim.speed = panSpeed
+        session._panXAnim.current = session.panX
+        session._panXAnim.target = targetPanX
+        session._panXAnim.speed = panSpeed
 
-        view._panYAnim.current = view.panY
-        view._panYAnim.target = targetPanY
-        view._panYAnim.speed = panSpeed
+        session._panYAnim.current = session.panY
+        session._panYAnim.target = targetPanY
+        session._panYAnim.speed = panSpeed
 
-        view._panAnimating = True
+        session._panAnimating = True
     else:
         # Immediate jump
-        view.panX = targetPanX
-        view.panY = targetPanY
-        view._panAnimating = False
+        session.panX = targetPanX
+        session.panY = targetPanY
+        session._panAnimating = False
 
-    view.update()
-
-
-def _setZoom(view, newZoom):
-    center = Gf.Vec2d(view.width() * 0.5, view.height() * 0.5)
-    view._zoomAroundPoint(newZoom, center)
-    view.update()
+    session.update()
 
 
-def _zoomAroundPoint(view, newZoom, focusPoint):
+def _setZoom(session, newZoom):
+    center = Gf.Vec2d(session.width() * 0.5, session.height() * 0.5)
+    session._zoomAroundPoint(newZoom, center)
+    session.update()
+
+
+def _zoomAroundPoint(session, newZoom, focusPoint):
     """Zoom the view around a specific point.
 
     Zoom limits:
@@ -656,15 +656,15 @@ def _zoomAroundPoint(view, newZoom, focusPoint):
     # Calculate min zoom so graph bounds occupy ~25% of screen
     # This means we can zoom out 4x beyond the "fit to screen" level
     minZoom = 0.001
-    graphBounds = view.minimap.getGraphBounds()
+    graphBounds = session.minimap.getGraphBounds()
     if not graphBounds.IsEmpty():
         graphSize = graphBounds.GetSize()
         if graphSize[0] > 0 and graphSize[1] > 0:
             # Calculate zoom where graph fills screen, then allow 4x more zoom out
             # (graph at 25% of screen = 4x zoom out from fill)
-            zoomForWidth = view.width() / graphSize[0] if graphSize[0] > 0 else 1.0
+            zoomForWidth = session.width() / graphSize[0] if graphSize[0] > 0 else 1.0
             zoomForHeight = (
-                view.height() / graphSize[1] if graphSize[1] > 0 else 1.0
+                session.height() / graphSize[1] if graphSize[1] > 0 else 1.0
             )
             fitZoom = min(zoomForWidth, zoomForHeight)
             minZoom = fitZoom * 0.25  # Allow zooming out to 25% of fit
@@ -676,10 +676,10 @@ def _zoomAroundPoint(view, newZoom, focusPoint):
     typicalNodeHeight = 100.0
     # Node should be ~1/5 of screen, so screen = 5 * node
     maxZoomForWidth = (
-        view.width() / (typicalNodeWidth * 5.0) if typicalNodeWidth > 0 else 100.0
+        session.width() / (typicalNodeWidth * 5.0) if typicalNodeWidth > 0 else 100.0
     )
     maxZoomForHeight = (
-        view.height() / (typicalNodeHeight * 5.0)
+        session.height() / (typicalNodeHeight * 5.0)
         if typicalNodeHeight > 0
         else 100.0
     )
@@ -690,13 +690,13 @@ def _zoomAroundPoint(view, newZoom, focusPoint):
 
     newZoom = max(minZoom, min(newZoom, maxZoom))
     focus = Gf.Vec2d(focusPoint[0], focusPoint[1])
-    delta = focus * (1.0 / view.zoom - 1.0 / newZoom)
-    view.panX += delta[0]
-    view.panY += delta[1]
-    view.zoom = newZoom
+    delta = focus * (1.0 / session.zoom - 1.0 / newZoom)
+    session.panX += delta[0]
+    session.panY += delta[1]
+    session.zoom = newZoom
 
 
-def navigateBackward(view):
+def navigateBackward(session):
     """Navigate backward (toward inputs/sources) using the [ key.
 
     Behavior:
@@ -704,16 +704,16 @@ def navigateBackward(view):
     - If a node is selected: select the first input link
     - If the node has no inputs: swap direction and select first output link
     """
-    link = view._getFirstSelectedLink()
-    node = view._getFirstSelectedNode()
+    link = session._getFirstSelectedLink()
+    node = session._getFirstSelectedNode()
 
     if link and not node:
-        view._jumpToSourceNode(link)
+        session._jumpToSourceNode(link)
     elif node:
-        view._selectFirstLinkInDirection(node, "input")
+        session._selectFirstLinkInDirection(node, "input")
 
 
-def navigateForward(view):
+def navigateForward(session):
     """Navigate forward (toward outputs/targets) using the ] key.
 
     Behavior:
@@ -721,160 +721,160 @@ def navigateForward(view):
     - If a node is selected: select the first output link
     - If the node has no outputs: swap direction and select first input link
     """
-    link = view._getFirstSelectedLink()
-    node = view._getFirstSelectedNode()
+    link = session._getFirstSelectedLink()
+    node = session._getFirstSelectedNode()
 
     if link and not node:
-        view._jumpToTargetNode(link)
+        session._jumpToTargetNode(link)
     elif node:
-        view._selectFirstLinkInDirection(node, "output")
+        session._selectFirstLinkInDirection(node, "output")
 
 
-def _jumpToSourceNode(view, link):
-    view._showHotkeyPopup("[", "left")
+def _jumpToSourceNode(session, link):
+    session._showHotkeyPopup("[", "left")
 
     # Track direction for subsequent pin selection
-    view._lastJumpDirection = "source"
+    session._lastJumpDirection = "source"
 
     # Get the data source node (the node providing data via its output)
     sourceNodeId = getattr(link, "data_sourceNodeId", None)
 
     # Check if this is a dangling link
-    if link.isDangling and sourceNodeId and sourceNodeId not in view.nodes:
+    if link.isDangling and sourceNodeId and sourceNodeId not in session.nodes:
         # Get the link index
         linkIndex = -1
-        for i, l in enumerate(view.links):
+        for i, l in enumerate(session.links):
             if l is link:
                 linkIndex = i
                 break
 
         # Check if this is the same dangling link we tried to follow before
-        if linkIndex == view._lastDanglingLinkIndex:
-            view._danglingLinkFollowCount += 1
-            if view._danglingLinkFollowCount >= 1:
+        if linkIndex == session._lastDanglingLinkIndex:
+            session._danglingLinkFollowCount += 1
+            if session._danglingLinkFollowCount >= 1:
                 # Second attempt - add the missing node
-                if view._addNodeFromDanglingLink(link):
-                    view._lastDanglingLinkIndex = -1
-                    view._danglingLinkFollowCount = 0
+                if session._addNodeFromDanglingLink(link):
+                    session._lastDanglingLinkIndex = -1
+                    session._danglingLinkFollowCount = 0
                     # Now jump to the newly added node
-                    if sourceNodeId in view.nodes:
-                        view._jumpToSourceNodeInternal(link, sourceNodeId)
+                    if sourceNodeId in session.nodes:
+                        session._jumpToSourceNodeInternal(link, sourceNodeId)
                 return
         else:
             # First time selecting this dangling link - just show it's selected
-            view._lastDanglingLinkIndex = linkIndex
-            view._danglingLinkFollowCount = 0
-            view._showPopupMessage("Follow again to add node")
+            session._lastDanglingLinkIndex = linkIndex
+            session._danglingLinkFollowCount = 0
+            session._showPopupMessage("Follow again to add node")
             return
 
-    if not sourceNodeId or sourceNodeId not in view.nodes:
+    if not sourceNodeId or sourceNodeId not in session.nodes:
         return
 
-    view._jumpToSourceNodeInternal(link, sourceNodeId)
+    session._jumpToSourceNodeInternal(link, sourceNodeId)
 
 
-def _jumpToTargetNode(view, link):
-    view._showHotkeyPopup("]", "right")
+def _jumpToTargetNode(session, link):
+    session._showHotkeyPopup("]", "right")
 
     # Track direction for subsequent pin selection
-    view._lastJumpDirection = "target"
+    session._lastJumpDirection = "target"
 
     # Get the data target node (the node receiving data via its input)
     targetNodeId = getattr(link, "data_targetNodeId", None)
 
     # Check if this is a dangling link
-    if link.isDangling and targetNodeId and targetNodeId not in view.nodes:
+    if link.isDangling and targetNodeId and targetNodeId not in session.nodes:
         # Get the link index
         linkIndex = -1
-        for i, l in enumerate(view.links):
+        for i, l in enumerate(session.links):
             if l is link:
                 linkIndex = i
                 break
 
         # Check if this is the same dangling link we tried to follow before
-        if linkIndex == view._lastDanglingLinkIndex:
-            view._danglingLinkFollowCount += 1
-            if view._danglingLinkFollowCount >= 1:
+        if linkIndex == session._lastDanglingLinkIndex:
+            session._danglingLinkFollowCount += 1
+            if session._danglingLinkFollowCount >= 1:
                 # Second attempt - add the missing node
-                if view._addNodeFromDanglingLink(link):
-                    view._lastDanglingLinkIndex = -1
-                    view._danglingLinkFollowCount = 0
+                if session._addNodeFromDanglingLink(link):
+                    session._lastDanglingLinkIndex = -1
+                    session._danglingLinkFollowCount = 0
                     # Now jump to the newly added node
-                    if targetNodeId in view.nodes:
-                        view._jumpToTargetNodeInternal(link, targetNodeId)
+                    if targetNodeId in session.nodes:
+                        session._jumpToTargetNodeInternal(link, targetNodeId)
                 return
         else:
             # First time selecting this dangling link - just show it's selected
-            view._lastDanglingLinkIndex = linkIndex
-            view._danglingLinkFollowCount = 0
-            view._showPopupMessage("Follow again to add node")
+            session._lastDanglingLinkIndex = linkIndex
+            session._danglingLinkFollowCount = 0
+            session._showPopupMessage("Follow again to add node")
             return
 
-    if not targetNodeId or targetNodeId not in view.nodes:
+    if not targetNodeId or targetNodeId not in session.nodes:
         return
 
-    view._jumpToTargetNodeInternal(link, targetNodeId)
+    session._jumpToTargetNodeInternal(link, targetNodeId)
 
 
-def _jumpToSourceNodeInternal(view, link, sourceNodeId):
+def _jumpToSourceNodeInternal(session, link, sourceNodeId):
     """Internal helper to complete the jump to source node."""
-    sourceNode = view.nodes[sourceNodeId]
+    sourceNode = session.nodes[sourceNodeId]
 
 
 
 
-    for i, l in enumerate(view.links):
+    for i, l in enumerate(session.links):
         if l is link:
-            view._lastOutputLinkIndex = i
+            session._lastOutputLinkIndex = i
             break
 
     # Clear current selection and select the source node
-    view.clearSelection()
-    view.clearLinkSelection()
-    _selection.select_node(view, sourceNode.id)
-    view._lastSelectedNode = sourceNode
+    session.clearSelection()
+    session.clearLinkSelection()
+    _selection.select_node(session, sourceNode.id)
+    session._lastSelectedNode = sourceNode
 
     # Reset dangling link tracking
-    view._lastDanglingLinkIndex = -1
-    view._danglingLinkFollowCount = 0
+    session._lastDanglingLinkIndex = -1
+    session._danglingLinkFollowCount = 0
 
     # Center on the node (maintains current zoom)
-    view._centerOnNode(sourceNode)
+    session._centerOnNode(sourceNode)
 
     # Sync selection to primtree
-    view._syncSelectionToPrimtree()
+    session._syncSelectionToPrimtree()
 
 
-def _jumpToTargetNodeInternal(view, link, targetNodeId):
+def _jumpToTargetNodeInternal(session, link, targetNodeId):
     """Internal helper to complete the jump to target node."""
-    targetNode = view.nodes[targetNodeId]
+    targetNode = session.nodes[targetNodeId]
 
 
 
 
-    for i, l in enumerate(view.links):
+    for i, l in enumerate(session.links):
         if l is link:
-            view._lastInputLinkIndex = i
+            session._lastInputLinkIndex = i
             break
 
     # Clear current selection and select the target node
-    view.clearSelection()
-    view.clearLinkSelection()
-    _selection.select_node(view, targetNode.id)
-    view._lastSelectedNode = targetNode
+    session.clearSelection()
+    session.clearLinkSelection()
+    _selection.select_node(session, targetNode.id)
+    session._lastSelectedNode = targetNode
 
     # Reset dangling link tracking
-    view._lastDanglingLinkIndex = -1
-    view._danglingLinkFollowCount = 0
+    session._lastDanglingLinkIndex = -1
+    session._danglingLinkFollowCount = 0
 
     # Center on the node (maintains current zoom)
-    view._centerOnNode(targetNode)
+    session._centerOnNode(targetNode)
 
     # Sync selection to primtree
-    view._syncSelectionToPrimtree()
+    session._syncSelectionToPrimtree()
 
 
-def _navigateAlongRelationshipLink(view, link, worldPos):
+def _navigateAlongRelationshipLink(session, link, worldPos):
     """Jump to the endpoint of ``link`` farthest from ``worldPos``.
 
     Returns True when navigation occurred. Used by the double-click
@@ -900,77 +900,77 @@ def _navigateAlongRelationshipLink(view, link, worldPos):
             dx_end * dx_end + dy_end * dy_end
         )
 
-    if prefer_target and targetNodeId and targetNodeId in view.nodes:
-        view._jumpToTargetNodeInternal(link, targetNodeId)
+    if prefer_target and targetNodeId and targetNodeId in session.nodes:
+        session._jumpToTargetNodeInternal(link, targetNodeId)
         return True
-    if not prefer_target and sourceNodeId and sourceNodeId in view.nodes:
-        view._jumpToSourceNodeInternal(link, sourceNodeId)
+    if not prefer_target and sourceNodeId and sourceNodeId in session.nodes:
+        session._jumpToSourceNodeInternal(link, sourceNodeId)
         return True
     # Fall back to whichever endpoint is reachable.
-    if targetNodeId and targetNodeId in view.nodes:
-        view._jumpToTargetNodeInternal(link, targetNodeId)
+    if targetNodeId and targetNodeId in session.nodes:
+        session._jumpToTargetNodeInternal(link, targetNodeId)
         return True
-    if sourceNodeId and sourceNodeId in view.nodes:
-        view._jumpToSourceNodeInternal(link, sourceNodeId)
+    if sourceNodeId and sourceNodeId in session.nodes:
+        session._jumpToSourceNodeInternal(link, sourceNodeId)
         return True
     return False
 
 
-def _clearValueInteractionState(view):
+def _clearValueInteractionState(session):
     """Cancel value interactions before detaching their graph."""
-    view._cancelMung()
-    view._valueHover = None
-    view._valueFlash = None
-    if view._valueCursorSet is not None:
-        view._valueCursorSet = None
-        view.setCursor(QtCore.Qt.ArrowCursor)
-    view._valueEditTarget = None
-    view._valueEditInput.clear()
-    view._valueEditFresh = True
-    view._valueEditError = False
-    view._tokenPopup = None
+    session._cancelMung()
+    session._valueHover = None
+    session._valueFlash = None
+    if session._valueCursorSet is not None:
+        session._valueCursorSet = None
+        session.setCursor(QtCore.Qt.ArrowCursor)
+    session._valueEditTarget = None
+    session._valueEditInput.clear()
+    session._valueEditFresh = True
+    session._valueEditError = False
+    session._tokenPopup = None
     # The fitted-text cache is keyed by node id, so a rebuilt graph must
     # not inherit it (stale entries would only miss on their component
     # keys, but clearing bounds the map's growth across reloads).
-    view._valueFitCache.clear()
+    session._valueFitCache.clear()
 
 
-def _updateAnimator(view):
+def _updateAnimator(session):
     """Advance the animator by the elapsed frame time."""
-    if not view.frameTimer.isValid():
-        view.frameTimer.start()
-        view.animator.update(0)
+    if not session.frameTimer.isValid():
+        session.frameTimer.start()
+        session.animator.update(0)
     else:
-        nsecsElapsed = view.frameTimer.nsecsElapsed()
-        view.frameTimer.restart()
+        nsecsElapsed = session.frameTimer.nsecsElapsed()
+        session.frameTimer.restart()
         dt = nsecsElapsed / 1e9
-        view.animator.update(dt)
+        session.animator.update(dt)
 
 
-def _updatePanAnimation(view):
+def _updatePanAnimation(session):
     """Update pan position from animation and check for completion."""
-    if not view._panAnimating:
+    if not session._panAnimating:
         return
-    view.panX = view._panXAnim.current
-    view.panY = view._panYAnim.current
+    session.panX = session._panXAnim.current
+    session.panY = session._panYAnim.current
 
-    panXDone = abs(view._panXAnim.current - view._panXAnim.target) < 0.5
-    panYDone = abs(view._panYAnim.current - view._panYAnim.target) < 0.5
+    panXDone = abs(session._panXAnim.current - session._panXAnim.target) < 0.5
+    panYDone = abs(session._panYAnim.current - session._panYAnim.target) < 0.5
     if panXDone and panYDone:
-        view.panX = view._panXAnim.target
-        view.panY = view._panYAnim.target
-        view._panAnimating = False
+        session.panX = session._panXAnim.target
+        session.panY = session._panYAnim.target
+        session._panAnimating = False
 
 
-def _updateKeyboardState(view):
+def _updateKeyboardState(session):
     """Poll keyboard modifiers and update animation state."""
-    if view.animator.isAnimating():
-        view.update()
+    if session.animator.isAnimating():
+        session.update()
     else:
-        view.frameTimer.invalidate()
+        session.frameTimer.invalidate()
 
 
-def _startLinkDrag(view, nodeId, portName, isOutput):
+def _startLinkDrag(session, nodeId, portName, isOutput):
     """
     Begin dragging a new link from a port.
 
@@ -979,66 +979,66 @@ def _startLinkDrag(view, nodeId, portName, isOutput):
         portName: Name of the source port
         isOutput: True if dragging from output port, False for input port
     """
-    view._draggingLink = True
-    view._dragLinkSourceNode = nodeId
-    view._dragLinkSourcePort = portName
-    view._dragLinkSourceIsOutput = isOutput
-    view._dragLinkSyntheticTarget = None
-    view._dragLinkResolvedTarget = None
-    _start_node = view.nodes.get(view._dragLinkSourceNode)
-    view._dragLinkTempLink.is_relationship_link = (
+    session._draggingLink = True
+    session._dragLinkSourceNode = nodeId
+    session._dragLinkSourcePort = portName
+    session._dragLinkSourceIsOutput = isOutput
+    session._dragLinkSyntheticTarget = None
+    session._dragLinkResolvedTarget = None
+    _start_node = session.nodes.get(session._dragLinkSourceNode)
+    session._dragLinkTempLink.is_relationship_link = (
         _start_node is not None
         and _start_node.is_relationship_pin(
-            str(portName), view._dragLinkSourceIsOutput
+            str(portName), session._dragLinkSourceIsOutput
         )
     )
-    view._dragLinkTempLink.sourcePropertyName = ""
-    view._dragLinkTempLink.targetPropertyName = ""
+    session._dragLinkTempLink.sourcePropertyName = ""
+    session._dragLinkTempLink.targetPropertyName = ""
 
     # Initialize temporary link
-    node = view.nodes[nodeId]
-    portPos = view._getPortPosition(node, portName, isOutput)
+    node = session.nodes[nodeId]
+    portPos = session._getPortPosition(node, portName, isOutput)
 
     # Link renderer expects start=output, end=input for correct bezier direction.
     # When dragging from an input port, the fixed port is the "end" (input side)
     # and the cursor will be the "start" (output side).
     if isOutput:
-        view._dragLinkTempLink.sourceNodeId = nodeId
-        view._dragLinkTempLink.sourcePort = portName
-        view._dragLinkTempLink.targetNodeId = ""
-        view._dragLinkTempLink.targetPort = ""
-        if view._dragLinkTempLink.is_relationship_link:
-            view._dragLinkTempLink.sourcePropertyName = str(portName)
-        view._dragLinkTempLink.start = portPos
-        view._dragLinkTempLink.end = portPos
+        session._dragLinkTempLink.sourceNodeId = nodeId
+        session._dragLinkTempLink.sourcePort = portName
+        session._dragLinkTempLink.targetNodeId = ""
+        session._dragLinkTempLink.targetPort = ""
+        if session._dragLinkTempLink.is_relationship_link:
+            session._dragLinkTempLink.sourcePropertyName = str(portName)
+        session._dragLinkTempLink.start = portPos
+        session._dragLinkTempLink.end = portPos
     else:
-        view._dragLinkTempLink.sourceNodeId = ""
-        view._dragLinkTempLink.sourcePort = ""
-        view._dragLinkTempLink.targetNodeId = nodeId
-        view._dragLinkTempLink.targetPort = portName
-        if view._dragLinkTempLink.is_relationship_link:
-            view._dragLinkTempLink.targetPropertyName = str(portName)
-        view._dragLinkTempLink.end = portPos
-        view._dragLinkTempLink.start = portPos
+        session._dragLinkTempLink.sourceNodeId = ""
+        session._dragLinkTempLink.sourcePort = ""
+        session._dragLinkTempLink.targetNodeId = nodeId
+        session._dragLinkTempLink.targetPort = portName
+        if session._dragLinkTempLink.is_relationship_link:
+            session._dragLinkTempLink.targetPropertyName = str(portName)
+        session._dragLinkTempLink.end = portPos
+        session._dragLinkTempLink.start = portPos
 
-    view._dragLinkValidTarget = False
+    session._dragLinkValidTarget = False
 
-    if not isOutput and not view._reconnectingLink:
-        existingLink = view._findLinkToInput(nodeId, portName)
+    if not isOutput and not session._reconnectingLink:
+        existingLink = session._findLinkToInput(nodeId, portName)
         if existingLink and not getattr(existingLink, "isDangling", False):
-            view._reconnectingLink = True
-            view._reconnectCapture = _editing._capture_reconnect(view, existingLink)
-            view._reconnectOldSourceNodeId = existingLink.sourceNodeId
-            view._reconnectOldSourcePort = existingLink.sourcePort
-            view._reconnectOldTargetNodeId = existingLink.targetNodeId
-            view._reconnectOldTargetPort = existingLink.targetPort
-            view._reconnectOldSourcePropertyName = str(
+            session._reconnectingLink = True
+            session._reconnectCapture = _editing._capture_reconnect(session, existingLink)
+            session._reconnectOldSourceNodeId = existingLink.sourceNodeId
+            session._reconnectOldSourcePort = existingLink.sourcePort
+            session._reconnectOldTargetNodeId = existingLink.targetNodeId
+            session._reconnectOldTargetPort = existingLink.targetPort
+            session._reconnectOldSourcePropertyName = str(
                 getattr(existingLink, "sourcePropertyName", "")
             )
-            view._reconnectOldTargetPropertyName = str(
+            session._reconnectOldTargetPropertyName = str(
                 getattr(existingLink, "targetPropertyName", "")
             )
-            view._removeLinkFromGraph(
+            session._removeLinkFromGraph(
                 existingLink.sourceNodeId,
                 existingLink.sourcePort,
                 existingLink.targetNodeId,
@@ -1052,104 +1052,104 @@ def _startLinkDrag(view, nodeId, portName, isOutput):
             )
 
 
-def _snapLinkDragToPort(view, nodeId, portName, isOutput, relationship_hover):
+def _snapLinkDragToPort(session, nodeId, portName, isOutput, relationship_hover):
     """Snap the temporary drag link to a hovered port and record the resolved target."""
-    targetNode = view.nodes[nodeId]
+    targetNode = session.nodes[nodeId]
     if relationship_hover:
         # Attribute → relationship pin: store a resolved target so
         # _completeLinkDrag uses it directly instead of falling back
         # to _hoveredPort, which would apply the output-swap logic
         # and incorrectly invert source/target routing.
-        targetPropertyName = view._resolvePortPropertyName(
+        targetPropertyName = session._resolvePortPropertyName(
             targetNode, portName, isOutput
         )
-        view._dragLinkResolvedTarget = (
+        session._dragLinkResolvedTarget = (
             nodeId,
             portName,
             isOutput,
             targetPropertyName,
         )
-        portPos = view._getPortPosition(targetNode, portName, isOutput)
-        view._dragLinkTempLink.targetNodeId = nodeId
-        view._dragLinkTempLink.targetPort = portName
-        view._dragLinkTempLink.end = portPos
+        portPos = session._getPortPosition(targetNode, portName, isOutput)
+        session._dragLinkTempLink.targetNodeId = nodeId
+        session._dragLinkTempLink.targetPort = portName
+        session._dragLinkTempLink.end = portPos
     else:
-        portPos = view._getPortPosition(targetNode, portName, isOutput)
+        portPos = session._getPortPosition(targetNode, portName, isOutput)
         if isOutput:
-            view._dragLinkTempLink.sourceNodeId = nodeId
-            view._dragLinkTempLink.sourcePort = portName
-            view._dragLinkTempLink.start = portPos
+            session._dragLinkTempLink.sourceNodeId = nodeId
+            session._dragLinkTempLink.sourcePort = portName
+            session._dragLinkTempLink.start = portPos
         else:
-            view._dragLinkTempLink.targetNodeId = nodeId
-            view._dragLinkTempLink.targetPort = portName
-            view._dragLinkTempLink.end = portPos
+            session._dragLinkTempLink.targetNodeId = nodeId
+            session._dragLinkTempLink.targetPort = portName
+            session._dragLinkTempLink.end = portPos
 
 
-def _updateLinkDrag(view, screenPos):
+def _updateLinkDrag(session, screenPos):
     """
     Update the temporary link being dragged.
 
     Args:
         screenPos: Screen position of cursor (QPoint)
     """
-    worldMousePos = (QtCore.QPointF(screenPos) / view.zoom) + QtCore.QPointF(
-        view.panX, view.panY
+    worldMousePos = (QtCore.QPointF(screenPos) / session.zoom) + QtCore.QPointF(
+        session.panX, session.panY
     )
     worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
-    view._dragLinkCursorPos = worldPos
+    session._dragLinkCursorPos = worldPos
 
     # Link renderer expects start=output, end=input for correct bezier direction.
     # When dragging from an output port, cursor moves the "end" (input side).
     # When dragging from an input port, cursor moves the "start" (output side).
-    if view._dragLinkSourceIsOutput:
-        view._dragLinkTempLink.targetNodeId = ""
-        view._dragLinkTempLink.targetPort = ""
-        view._dragLinkTempLink.targetPropertyName = ""
-        view._dragLinkTempLink.end = worldPos
+    if session._dragLinkSourceIsOutput:
+        session._dragLinkTempLink.targetNodeId = ""
+        session._dragLinkTempLink.targetPort = ""
+        session._dragLinkTempLink.targetPropertyName = ""
+        session._dragLinkTempLink.end = worldPos
     else:
-        view._dragLinkTempLink.sourceNodeId = ""
-        view._dragLinkTempLink.sourcePort = ""
-        view._dragLinkTempLink.sourcePropertyName = ""
-        view._dragLinkTempLink.start = worldPos
+        session._dragLinkTempLink.sourceNodeId = ""
+        session._dragLinkTempLink.sourcePort = ""
+        session._dragLinkTempLink.sourcePropertyName = ""
+        session._dragLinkTempLink.start = worldPos
 
     # Check if hovering over a valid target port
-    view._dragLinkValidTarget = False
-    view._dragLinkSyntheticTarget = None
-    view._dragLinkResolvedTarget = None
+    session._dragLinkValidTarget = False
+    session._dragLinkSyntheticTarget = None
+    session._dragLinkResolvedTarget = None
 
-    if view._hoveredPort:
-        nodeId, portName, isOutput = view._hoveredPort
+    if session._hoveredPort:
+        nodeId, portName, isOutput = session._hoveredPort
 
         # Validate: output can only connect to input (and vice versa)
         relationship_drag = getattr(
-            view._dragLinkTempLink, "is_relationship_link", False
+            session._dragLinkTempLink, "is_relationship_link", False
         )
-        _hover_node = view.nodes.get(nodeId)
+        _hover_node = session.nodes.get(nodeId)
         relationship_hover = _hover_node is not None and getattr(
             _hover_node, "is_relationship_pin", lambda *_: False
         )(str(portName), isOutput)
         if relationship_drag:
-            if nodeId in view.nodes and not (
-                nodeId == view._dragLinkSourceNode
-                and portName == view._dragLinkSourcePort
-                and isOutput == view._dragLinkSourceIsOutput
+            if nodeId in session.nodes and not (
+                nodeId == session._dragLinkSourceNode
+                and portName == session._dragLinkSourcePort
+                and isOutput == session._dragLinkSourceIsOutput
             ):
-                targetNode = view.nodes[nodeId]
-                targetPropertyName = view._resolvePortPropertyName(
+                targetNode = session.nodes[nodeId]
+                targetPropertyName = session._resolvePortPropertyName(
                     targetNode,
                     portName,
                     isOutput,
                 )
-                linkTargetIsOutput = not bool(view._dragLinkSourceIsOutput)
-                view._dragLinkResolvedTarget = (
+                linkTargetIsOutput = not bool(session._dragLinkSourceIsOutput)
+                session._dragLinkResolvedTarget = (
                     nodeId,
                     portName,
                     linkTargetIsOutput,
                     targetPropertyName,
                 )
-                view._dragLinkValidTarget = True
-                view._dragLinkTempLink.is_relationship_link = True
-                portPos = view._getLinkEndpointPosition(
+                session._dragLinkValidTarget = True
+                session._dragLinkTempLink.is_relationship_link = True
+                portPos = session._getLinkEndpointPosition(
                     targetNode,
                     portName,
                     linkTargetIsOutput,
@@ -1157,36 +1157,36 @@ def _updateLinkDrag(view, screenPos):
                     preferPropertySide=relationship_drag,
                 )
                 if linkTargetIsOutput:
-                    view._dragLinkTempLink.sourceNodeId = nodeId
-                    view._dragLinkTempLink.sourcePort = portName
-                    view._dragLinkTempLink.sourcePropertyName = targetPropertyName
-                    view._dragLinkTempLink.start = portPos
+                    session._dragLinkTempLink.sourceNodeId = nodeId
+                    session._dragLinkTempLink.sourcePort = portName
+                    session._dragLinkTempLink.sourcePropertyName = targetPropertyName
+                    session._dragLinkTempLink.start = portPos
                 else:
-                    view._dragLinkTempLink.targetNodeId = nodeId
-                    view._dragLinkTempLink.targetPort = portName
-                    view._dragLinkTempLink.targetPropertyName = targetPropertyName
-                    view._dragLinkTempLink.end = portPos
+                    session._dragLinkTempLink.targetNodeId = nodeId
+                    session._dragLinkTempLink.targetPort = portName
+                    session._dragLinkTempLink.targetPropertyName = targetPropertyName
+                    session._dragLinkTempLink.end = portPos
                 return
         elif (
-            isOutput != view._dragLinkSourceIsOutput or relationship_hover
+            isOutput != session._dragLinkSourceIsOutput or relationship_hover
         ) and not (
-            nodeId == view._dragLinkSourceNode
-            and portName == view._dragLinkSourcePort
+            nodeId == session._dragLinkSourceNode
+            and portName == session._dragLinkSourcePort
         ):
             # Valid direction: opposite port types, or attribute dragged onto a
             # relationship pin (USD relationships are directionless so the
             # output/input distinction is relaxed for relationship drop targets).
-            view._dragLinkValidTarget = True
-            view._snapLinkDragToPort(nodeId, portName, isOutput, relationship_hover)
+            session._dragLinkValidTarget = True
+            session._snapLinkDragToPort(nodeId, portName, isOutput, relationship_hover)
             return
 
-    if getattr(view._dragLinkTempLink, "is_relationship_link", False):
-        targetNodeId = view.nodeIdUnderCursor
+    if getattr(session._dragLinkTempLink, "is_relationship_link", False):
+        targetNodeId = session.nodeIdUnderCursor
         if not targetNodeId:
-            hover_margin = max(2.0, 4.0 / max(float(view.zoom), 1e-6))
-            targetNodeId = view._getNodeIdAtWorldPos(worldPos, margin=hover_margin)
-        if targetNodeId and targetNodeId in view.nodes:
-            targetNode = view.nodes[targetNodeId]
+            hover_margin = max(2.0, 4.0 / max(float(session.zoom), 1e-6))
+            targetNodeId = session._getNodeIdAtWorldPos(worldPos, margin=hover_margin)
+        if targetNodeId and targetNodeId in session.nodes:
+            targetNode = session.nodes[targetNodeId]
             # Restrict the prim-target drop zone to the title bar area at the top of
             # the node. Without this, dropping on a property row (especially when the
             # relationship pin is itself the first property) creates a prim-target
@@ -1194,39 +1194,39 @@ def _updateLinkDrag(view, screenPos):
             # port or to cancel the drag. Self-prim-targets remain allowed as long
             # as the drop lands inside the title bar.
             renderer = getattr(targetNode, "renderer", None) or getattr(
-                view, "defaultRenderer", None
+                session, "defaultRenderer", None
             )
             if renderer is not None:
-                get_metrics = getattr(view, "_getRowHitMetrics", None)
+                get_metrics = getattr(session, "_getRowHitMetrics", None)
                 if get_metrics is not None:
                     port_start_y, _ = get_metrics(targetNode, renderer)
                     if worldPos[1] >= port_start_y:
                         return
-            targetIsOutput = not bool(view._dragLinkSourceIsOutput)
-            portPos = view._getNodeTopCenterPosition(
+            targetIsOutput = not bool(session._dragLinkSourceIsOutput)
+            portPos = session._getNodeTopCenterPosition(
                 targetNode,
             )
-            view._dragLinkSyntheticTarget = (
+            session._dragLinkSyntheticTarget = (
                 targetNodeId,
                 "",
                 targetIsOutput,
                 "",
             )
-            view._dragLinkValidTarget = True
-            view._dragLinkTempLink.is_relationship_link = True
+            session._dragLinkValidTarget = True
+            session._dragLinkTempLink.is_relationship_link = True
             if targetIsOutput:
-                view._dragLinkTempLink.sourceNodeId = targetNodeId
-                view._dragLinkTempLink.sourcePort = ""
-                view._dragLinkTempLink.sourcePropertyName = ""
-                view._dragLinkTempLink.start = portPos
+                session._dragLinkTempLink.sourceNodeId = targetNodeId
+                session._dragLinkTempLink.sourcePort = ""
+                session._dragLinkTempLink.sourcePropertyName = ""
+                session._dragLinkTempLink.start = portPos
             else:
-                view._dragLinkTempLink.targetNodeId = targetNodeId
-                view._dragLinkTempLink.targetPort = ""
-                view._dragLinkTempLink.targetPropertyName = ""
-                view._dragLinkTempLink.end = portPos
+                session._dragLinkTempLink.targetNodeId = targetNodeId
+                session._dragLinkTempLink.targetPort = ""
+                session._dragLinkTempLink.targetPropertyName = ""
+                session._dragLinkTempLink.end = portPos
 
 
-def _completeLinkDrag(view):
+def _completeLinkDrag(session):
     """
     Complete link drag - create connection if valid target.
 
@@ -1236,30 +1236,30 @@ def _completeLinkDrag(view):
     context menu to let the user choose which pin to connect to.
     Otherwise (released on empty space), cancels the drag.
     """
-    targetData = view._dragLinkResolvedTarget or view._dragLinkSyntheticTarget
-    _temp_link = getattr(view, "_dragLinkTempLink", None)
+    targetData = session._dragLinkResolvedTarget or session._dragLinkSyntheticTarget
+    _temp_link = getattr(session, "_dragLinkTempLink", None)
     relationship_drag = getattr(_temp_link, "is_relationship_link", False)
-    if targetData is None and view._hoveredPort and not relationship_drag:
-        hoveredNodeId, hoveredPortName, hoveredIsOutput = view._hoveredPort
+    if targetData is None and session._hoveredPort and not relationship_drag:
+        hoveredNodeId, hoveredPortName, hoveredIsOutput = session._hoveredPort
         targetData = (hoveredNodeId, hoveredPortName, hoveredIsOutput, "")
-    if not view._dragLinkValidTarget or not targetData:
+    if not session._dragLinkValidTarget or not targetData:
         # Cancelled - released on empty space or invalid target
-        view._dragLinkSyntheticTarget = None
-        view._dragLinkResolvedTarget = None
-        if view._reconnectingLink:
-            view._finishReconnectDisconnect()
+        session._dragLinkSyntheticTarget = None
+        session._dragLinkResolvedTarget = None
+        if session._reconnectingLink:
+            session._finishReconnectDisconnect()
         return
 
     targetNodeId, targetPortName, targetIsOutput, targetPropertyName = targetData
-    usingSyntheticTarget = targetData == view._dragLinkSyntheticTarget
+    usingSyntheticTarget = targetData == session._dragLinkSyntheticTarget
 
     # Check if target node is title-collapsed with multiple pins on this side
     if (
         not relationship_drag
         and not usingSyntheticTarget
-        and targetNodeId in view.nodes
+        and targetNodeId in session.nodes
     ):
-        targetNode = view.nodes[targetNodeId]
+        targetNode = session.nodes[targetNodeId]
         if getattr(targetNode, "_title_collapsed", False):
             # Get the original pins for this side
             if targetIsOutput:
@@ -1274,7 +1274,7 @@ def _completeLinkDrag(view):
                 )
             if len(originalPins) > 1:
                 # Show context menu to choose pin
-                view._showPinSelectionMenu(
+                session._showPinSelectionMenu(
                     targetNodeId,
                     originalPins,
                     targetIsOutput,
@@ -1285,7 +1285,7 @@ def _completeLinkDrag(view):
                 targetPortName = originalPins[0]
 
     # Normalize so we know which is input and which is output
-    target_node_model = view.nodes.get(targetNodeId)
+    target_node_model = session.nodes.get(targetNodeId)
     target_is_relationship = (
         target_node_model is not None
         and target_node_model.is_relationship_pin(
@@ -1293,37 +1293,37 @@ def _completeLinkDrag(view):
         )
     )
     if relationship_drag:
-        if view._dragLinkSourceIsOutput:
+        if session._dragLinkSourceIsOutput:
             outputNodeId, outputPortName = (
-                view._dragLinkSourceNode,
-                view._dragLinkSourcePort,
+                session._dragLinkSourceNode,
+                session._dragLinkSourcePort,
             )
             inputNodeId, inputPortName = targetNodeId, targetPortName
-            outputPropertyName = str(view._dragLinkSourcePort)
+            outputPropertyName = str(session._dragLinkSourcePort)
             inputPropertyName = targetPropertyName
         else:
             outputNodeId, outputPortName = targetNodeId, targetPortName
             inputNodeId, inputPortName = (
-                view._dragLinkSourceNode,
-                view._dragLinkSourcePort,
+                session._dragLinkSourceNode,
+                session._dragLinkSourcePort,
             )
             outputPropertyName = targetPropertyName
-            inputPropertyName = str(view._dragLinkSourcePort)
+            inputPropertyName = str(session._dragLinkSourcePort)
     elif target_is_relationship:
         # Attribute → relationship pin: preserve the drag-source's original
         # direction so the relationship-owner ends up on the opposite endpoint
         # and create_connection can find it via GetRelationship(target_port).
-        if view._dragLinkSourceIsOutput:
+        if session._dragLinkSourceIsOutput:
             outputNodeId, outputPortName = (
-                view._dragLinkSourceNode,
-                view._dragLinkSourcePort,
+                session._dragLinkSourceNode,
+                session._dragLinkSourcePort,
             )
             inputNodeId, inputPortName = targetNodeId, targetPortName
         else:
             outputNodeId, outputPortName = targetNodeId, targetPortName
             inputNodeId, inputPortName = (
-                view._dragLinkSourceNode,
-                view._dragLinkSourcePort,
+                session._dragLinkSourceNode,
+                session._dragLinkSourcePort,
             )
         outputPropertyName = ""
         inputPropertyName = ""
@@ -1331,8 +1331,8 @@ def _completeLinkDrag(view):
         # Target is output, source must be input - swap them
         outputNodeId, outputPortName = targetNodeId, targetPortName
         inputNodeId, inputPortName = (
-            view._dragLinkSourceNode,
-            view._dragLinkSourcePort,
+            session._dragLinkSourceNode,
+            session._dragLinkSourcePort,
         )
         outputPropertyName = ""
         inputPropertyName = ""
@@ -1340,23 +1340,23 @@ def _completeLinkDrag(view):
         # Target is input, source must be output
         inputNodeId, inputPortName = targetNodeId, targetPortName
         outputNodeId, outputPortName = (
-            view._dragLinkSourceNode,
-            view._dragLinkSourcePort,
+            session._dragLinkSourceNode,
+            session._dragLinkSourcePort,
         )
         outputPropertyName = ""
         inputPropertyName = ""
 
-    if view._reconnectingLink and (
-        outputNodeId == view._reconnectOldSourceNodeId
-        and outputPortName == view._reconnectOldSourcePort
-        and inputNodeId == view._reconnectOldTargetNodeId
-        and inputPortName == view._reconnectOldTargetPort
+    if session._reconnectingLink and (
+        outputNodeId == session._reconnectOldSourceNodeId
+        and outputPortName == session._reconnectOldSourcePort
+        and inputNodeId == session._reconnectOldTargetNodeId
+        and inputPortName == session._reconnectOldTargetPort
     ):
-        view._cancelLinkReconnect()
+        session._cancelLinkReconnect()
         return
 
     # Reject exact duplicate connections
-    if view._hasExactLink(
+    if session._hasExactLink(
         outputNodeId,
         outputPortName,
         inputNodeId,
@@ -1364,42 +1364,42 @@ def _completeLinkDrag(view):
         outputPropertyName,
         inputPropertyName,
     ):
-        if view._reconnectingLink:
-            view._cancelLinkReconnect()
+        if session._reconnectingLink:
+            session._cancelLinkReconnect()
         return
 
     # Check if target input already has a connection
     oldLink = (
         None
         if relationship_drag or target_is_relationship
-        else view._findLinkToInput(inputNodeId, inputPortName)
+        else session._findLinkToInput(inputNodeId, inputPortName)
     )
     if oldLink:
         # Highlight old link in red for brief moment
         oldLink.highlighted = True
         oldLink.highlightColor = (1.0, 0.0, 0.0, 1.0)
-        view._linksNeedSync = True
-        view.update()
+        session._linksNeedSync = True
+        session.update()
 
         # Snapshot and consume reconnect state now so a new reconnect
         # started during the highlight delay cannot overwrite it.
         reconnect_state = None
-        if view._reconnectingLink:
-            reconnect_state = (_editing._reconnect_endpoints(view)
-                               if isinstance(view.nodeGraph.getStage(), Usd.Stage) else (
-                                   view._reconnectOldSourceNodeId, view._reconnectOldSourcePort,
-                                   view._reconnectOldTargetNodeId, view._reconnectOldTargetPort,
-                                   view._reconnectOldSourcePropertyName,
-                                   view._reconnectOldTargetPropertyName,
+        if session._reconnectingLink:
+            reconnect_state = (_editing._reconnect_endpoints(session)
+                               if isinstance(session.nodeGraph.getStage(), Usd.Stage) else (
+                                   session._reconnectOldSourceNodeId, session._reconnectOldSourcePort,
+                                   session._reconnectOldTargetNodeId, session._reconnectOldTargetPort,
+                                   session._reconnectOldSourcePropertyName,
+                                   session._reconnectOldTargetPropertyName,
                                ))
-            view._clearReconnectState()
+            session._clearReconnectState()
 
         # Use QTimer to remove highlight after 200ms, then create new connection
         from PySide6 import QtCore
 
         QtCore.QTimer.singleShot(
             200,
-            lambda: view._finishConnectionReplacement(
+            lambda: session._finishConnectionReplacement(
                 oldLink,
                 outputNodeId,
                 outputPortName,
@@ -1412,7 +1412,7 @@ def _completeLinkDrag(view):
         )
     else:
         # No existing connection, create directly
-        view._createConnection(
+        session._createConnection(
             outputNodeId,
             outputPortName,
             inputNodeId,
@@ -1420,18 +1420,18 @@ def _completeLinkDrag(view):
             sourcePropertyName=outputPropertyName,
             targetPropertyName=inputPropertyName,
         )
-    view._dragLinkSyntheticTarget = None
-    view._dragLinkResolvedTarget = None
+    session._dragLinkSyntheticTarget = None
+    session._dragLinkResolvedTarget = None
 
 
-def _startLinkReconnect(view, linkIndex, worldClickPos):
+def _startLinkReconnect(session, linkIndex, worldClickPos):
     """Disconnect a link from its nearest end and start dragging to reconnect.
 
     The link is removed visually (local graph only) while the user drags.
     USD is not modified until the drag completes, so cancelling restores
     the original connection and a successful reconnection is a single undo.
     """
-    link = view.links[linkIndex]
+    link = session.links[linkIndex]
 
     is_relationship_link = bool(getattr(link, "is_relationship_link", False))
 
@@ -1460,20 +1460,20 @@ def _startLinkReconnect(view, linkIndex, worldClickPos):
             anchorPort = link.sourcePort
             anchorIsOutput = True
 
-    view._reconnectingLink = True
-    view._reconnectCapture = _editing._capture_reconnect(view, link)
-    view._reconnectOldSourceNodeId = link.sourceNodeId
-    view._reconnectOldSourcePort = link.sourcePort
-    view._reconnectOldTargetNodeId = link.targetNodeId
-    view._reconnectOldTargetPort = link.targetPort
-    view._reconnectOldSourcePropertyName = str(
+    session._reconnectingLink = True
+    session._reconnectCapture = _editing._capture_reconnect(session, link)
+    session._reconnectOldSourceNodeId = link.sourceNodeId
+    session._reconnectOldSourcePort = link.sourcePort
+    session._reconnectOldTargetNodeId = link.targetNodeId
+    session._reconnectOldTargetPort = link.targetPort
+    session._reconnectOldSourcePropertyName = str(
         getattr(link, "sourcePropertyName", "")
     )
-    view._reconnectOldTargetPropertyName = str(
+    session._reconnectOldTargetPropertyName = str(
         getattr(link, "targetPropertyName", "")
     )
 
-    view._removeLinkFromGraph(
+    session._removeLinkFromGraph(
         link.sourceNodeId,
         link.sourcePort,
         link.targetNodeId,
@@ -1482,48 +1482,48 @@ def _startLinkReconnect(view, linkIndex, worldClickPos):
         targetPropertyName=str(getattr(link, "targetPropertyName", "")),
     )
 
-    if anchorNodeId not in view.nodes:
-        view._cancelLinkReconnect()
+    if anchorNodeId not in session.nodes:
+        session._cancelLinkReconnect()
         return
 
-    view._startLinkDrag(anchorNodeId, anchorPort, anchorIsOutput)
+    session._startLinkDrag(anchorNodeId, anchorPort, anchorIsOutput)
 
     if anchorIsOutput:
-        view._dragLinkTempLink.end = worldClickPos
+        session._dragLinkTempLink.end = worldClickPos
     else:
-        view._dragLinkTempLink.start = worldClickPos
+        session._dragLinkTempLink.start = worldClickPos
 
 
-def _clearReconnectState(view):
+def _clearReconnectState(session):
     """Zero reconnect bookkeeping fields."""
-    view._reconnectingLink = False
-    view._reconnectOldSourceNodeId = None
-    view._reconnectOldSourcePort = None
-    view._reconnectOldTargetNodeId = None
-    view._reconnectOldTargetPort = None
-    view._reconnectOldSourcePropertyName = ""
-    view._reconnectOldTargetPropertyName = ""
-    view._reconnectCapture = None
+    session._reconnectingLink = False
+    session._reconnectOldSourceNodeId = None
+    session._reconnectOldSourcePort = None
+    session._reconnectOldTargetNodeId = None
+    session._reconnectOldTargetPort = None
+    session._reconnectOldSourcePropertyName = ""
+    session._reconnectOldTargetPropertyName = ""
+    session._reconnectCapture = None
 
 
-def _cancelLinkReconnect(view):
+def _cancelLinkReconnect(session):
     """Restore the original link when reconnection fails (error recovery)."""
-    srcId = view._reconnectOldSourceNodeId
-    srcPort = view._reconnectOldSourcePort
-    tgtId = view._reconnectOldTargetNodeId
-    tgtPort = view._reconnectOldTargetPort
-    srcPropName = view._reconnectOldSourcePropertyName
-    tgtPropName = view._reconnectOldTargetPropertyName
-    capture = getattr(view, "_reconnectCapture", None)
-    view._clearReconnectState()
+    srcId = session._reconnectOldSourceNodeId
+    srcPort = session._reconnectOldSourcePort
+    tgtId = session._reconnectOldTargetNodeId
+    tgtPort = session._reconnectOldTargetPort
+    srcPropName = session._reconnectOldSourcePropertyName
+    tgtPropName = session._reconnectOldTargetPropertyName
+    capture = getattr(session, "_reconnectCapture", None)
+    session._clearReconnectState()
     if isinstance(capture, _editing.ReconnectCapture):
-        _editing._refresh_connections(view, capture.order)
+        _editing._refresh_connections(session, capture.order)
         return
 
-    srcNode = view.nodes.get(srcId)
-    tgtNode = view.nodes.get(tgtId)
+    srcNode = session.nodes.get(srcId)
+    tgtNode = session.nodes.get(tgtId)
     if srcNode and tgtNode:
-        view._addLinkToGraph(
+        session._addLinkToGraph(
             srcId,
             srcPort,
             tgtId,
@@ -1535,24 +1535,24 @@ def _cancelLinkReconnect(view):
         )
 
 
-def _finishReconnectDisconnect(view):
+def _finishReconnectDisconnect(session):
     """Delete the original connection when dropped on empty space."""
-    if not isinstance(view.nodeGraph.getStage(), Usd.Stage):
-        view._cancelLinkReconnect()
+    if not isinstance(session.nodeGraph.getStage(), Usd.Stage):
+        session._cancelLinkReconnect()
         return None
-    capture = _editing._reconnect_endpoints(view)
-    view._clearReconnectState()
-    return _editing._dispatch_connection(view, _intents.Disconnect(
+    capture = _editing._reconnect_endpoints(session)
+    session._clearReconnectState()
+    return _editing._dispatch_connection(session, _intents.Disconnect(
         capture.endpoints, description="Disconnect", prior_order=capture.order))
 
 
-def _finalizeNodeDrag(view):
+def _finalizeNodeDrag(session):
     """Finalize a node drag: author the moved positions as one ``SetPositions``."""
     # Capture old positions (pre-drag) and new positions (post-drag)
     # before ending the drags.
     old_positions = {}
     new_positions = {}
-    for nid, node in view.nodes.items():
+    for nid, node in session.nodes.items():
         if node.selected and node._dragging:
             old_positions[nid] = (node._position[0], node._position[1])
             if node._dragPosition is not None:
@@ -1562,12 +1562,12 @@ def _finalizeNodeDrag(view):
                 )
 
     def finish():
-        for node in view.nodes.values():
+        for node in session.nodes.values():
             if node.selected:
                 node.endDrag()
 
     if new_positions:
-        _editing.edit_node_positions(view, new_positions, "Move Nodes", finish,
+        _editing.edit_node_positions(session, new_positions, "Move Nodes", finish,
                                      old_display=old_positions, warn=True)
         return
     finish()
@@ -1577,30 +1577,30 @@ def _finalizeNodeDrag(view):
     )
 
 
-def _dispatch_gesture(view, intent, fallback):
+def _dispatch_gesture(session, intent, fallback):
     """Dispatch a gesture intent, or run the fallback without a registry.
 
     Doubles that never ran ``__init__`` carry no command registry; they
     take the fallback, which is the same core the registered handler runs
     for a real view, so both paths stay behavior-identical.
     """
-    registry = getattr(view, "_commandRegistry", None)
+    registry = getattr(session, "_commandRegistry", None)
     if registry is None:
         return fallback()
     return registry.dispatch(intent)
 
 
-def begin_node_drag(view, node_id, toggle):
+def begin_node_drag(session, node_id, toggle):
     """Select the pressed node and begin dragging the selection."""
-    clickedNode = view.nodes[node_id]
+    clickedNode = session.nodes[node_id]
     if not toggle:
         if not clickedNode.selected:
-            view.clearSelection()
-            view.clearLinkSelection()
-        _selection.select_node(view, clickedNode.id)
+            session.clearSelection()
+            session.clearLinkSelection()
+        _selection.select_node(session, clickedNode.id)
     else:
-        _selection.select_node(view, clickedNode.id, toggle=True)
-    view.draggingNodes = True
+        _selection.select_node(session, clickedNode.id, toggle=True)
+    session.draggingNodes = True
 
     # Bring the clicked node to front. Node-background quads are
     # regenerated from node.zOrder every frame, so the box raises
@@ -1609,13 +1609,13 @@ def begin_node_drag(view, node_id, toggle):
     # self.textChanged here — that re-lays out every node's text and
     # cost ~2s for a dozen nodes due to the O(N^2) string-by-string
     # Python<->C++ vertex marshalling.
-    view._nextZOrder += 1
-    clickedNode.zOrder = view._nextZOrder
-    view.textRenderer.patchNodeTextDepth(clickedNode)
+    session._nextZOrder += 1
+    clickedNode.zOrder = session._nextZOrder
+    session.textRenderer.patchNodeTextDepth(clickedNode)
     # Node-quad depth is baked at generation; re-bumping z-order needs
     # a regen (the selection-set check above misses a re-click on an
     # already-selected node).
-    view._nodeRenderManager.markNodeQuadDirty(True)
+    session._nodeRenderManager.markNodeQuadDirty(True)
     # The title icon's depth is also baked at generation, but the icon
     # path only rebuilds on a content change (which selection skips for
     # perf). Without this, the icon stays at its old depth and the
@@ -1623,67 +1623,67 @@ def begin_node_drag(view, node_id, toggle):
     # select). markIconsDirty re-bakes it at the new zOrder next frame,
     # reading the snapshot the node-quad path re-syncs this same frame,
     # so the icon rides to front with the node.
-    view._cppIconRenderer.markIconsDirty()
+    session._cppIconRenderer.markIconsDirty()
 
     # Begin drag on all selected nodes for batched USD writes
-    for node in view.nodes.values():
+    for node in session.nodes.values():
         if node.selected:
             node.beginDrag()
 
     # Update link selection based on current mode
-    view._updateLinkSelectionFromNodes()
+    session._updateLinkSelectionFromNodes()
 
 
-def move_dragged_nodes(view, dx, dy):
+def move_dragged_nodes(session, dx, dy):
     """Move every selected node by a world-space delta."""
     movedNodeIds = set()
-    for node in view.nodes.values():
+    for node in session.nodes.values():
         if node.selected:
             node.position = node.position + Gf.Vec2d(dx, dy)
             movedNodeIds.add(node.id)
             # Cheap render-offset move (text + quad ride one frame).
-            view._nodeTransformFrame.translate(node.id, dx, dy)
+            session._nodeTransformFrame.translate(node.id, dx, dy)
 
     # Refresh derived state for the dragged nodes (the reconcile is
     # skipped while dragging). This does not advance the reconcile
     # watermark, so the release frame reconciles these nodes once more
     # from their final positions.
-    view._applyMovedNodeDerivedState(movedNodeIds)
+    session._applyMovedNodeDerivedState(movedNodeIds)
 
 
-def begin_marquee(view, origin, mode):
+def begin_marquee(session, origin, mode):
     """Arm a marquee selection from a world-space origin point."""
-    view._marqueeBase = view._selection.copy()
-    view._marqueeMode = mode
-    view.marqueeActive = True
-    view.marqueeStart = QtCore.QPointF(origin[0], origin[1])
-    view.marqueeCurrent = QtCore.QPointF(origin[0], origin[1])
+    session._marqueeBase = session._selection.copy()
+    session._marqueeMode = mode
+    session.marqueeActive = True
+    session.marqueeStart = QtCore.QPointF(origin[0], origin[1])
+    session.marqueeCurrent = QtCore.QPointF(origin[0], origin[1])
 
 
-def update_marquee(view, current):
+def update_marquee(session, current):
     """Extend the marquee rectangle and reselect from its base."""
-    view.marqueeCurrent = QtCore.QPointF(current[0], current[1])
-    view._updateMarqueeSelection()
+    session.marqueeCurrent = QtCore.QPointF(current[0], current[1])
+    session._updateMarqueeSelection()
 
 
-def finish_marquee(view):
+def finish_marquee(session):
     """Commit the marquee selection and disarm the rectangle."""
-    view._updateMarqueeSelection()
-    view.marqueeActive = False
-    view._marqueeBase = _selection.Selection()
-    if view._selectedLinks and not view._selectedNodes:
-        view._syncLinkSelectionToPrimtree()
+    session._updateMarqueeSelection()
+    session.marqueeActive = False
+    session._marqueeBase = _selection.Selection()
+    if session._selectedLinks and not session._selectedNodes:
+        session._syncLinkSelectionToPrimtree()
 
 
-def pan_viewport(view, dx, dy):
+def pan_viewport(session, dx, dy):
     """Pan the viewport by a screen-space pixel delta."""
-    view.panX -= dx / view.zoom
-    view.panY -= dy / view.zoom
+    session.panX -= dx / session.zoom
+    session.panY -= dy / session.zoom
 
 
-def zoom_viewport(view, focus, zoom):
+def zoom_viewport(session, focus, zoom):
     """Zoom the viewport around a screen-space focus point."""
-    view._zoomAroundPoint(zoom, focus)
+    session._zoomAroundPoint(zoom, focus)
 
 
 def guards_qt_boundary(handler):

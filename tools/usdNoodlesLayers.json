@@ -182,11 +182,7 @@
       "model"
     ],
     "plugin/usdNoodles/graphview/view.py": [
-      "api",
-      "view"
-    ],
-    "plugin/usdNoodles/graphview/view_state.py": [
-      "view"
+      "api"
     ],
     "plugin/usdNoodles/iconRenderer.py": [
       "view"
@@ -371,10 +367,24 @@
     ],
     "plugin/usdNoodles/graphview/interaction.py#GraphWidgetBase": [
       "plugin/usdNoodles/graphview/interaction_events.py"
+    ],
+    "plugin/usdNoodles/graphview/view.py#EditorSession": [
+      "plugin/usdNoodles/api/internal/session.py"
+    ],
+    "plugin/usdNoodles/graphview/view.py#GraphCanvas": [
+      "plugin/usdNoodles/view/internal/canvas.py"
+    ],
+    "plugin/usdNoodles/graphview/view_state.py": [
+      "plugin/usdNoodles/api/internal/session.py",
+      "plugin/usdNoodles/graphview/compat.py"
+    ],
+    "plugin/usdNoodles/graphview/compat.py#bind_compat": [
+      "plugin/usdNoodles/api/internal/session.py",
+      "plugin/usdNoodles/view/internal/canvas.py"
     ]
   },
   "ratchet": {
-    "view_attributes_outside_view": 312,
+    "view_attributes_outside_view": 4,
     "function_scope_imports": 73,
     "import_cycles": 0,
     "surface_allowlist": 0,

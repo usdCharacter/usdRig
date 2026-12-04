@@ -8,9 +8,9 @@
 """Gesture and display state the widget used to keep on itself.
 
 Each class is a plain bag of the attributes ``GraphView.__init__`` used
-to set, under the same initial values (plan stage 5). The widget reaches
-them through forwarding properties (``graphview/view_state.py``), so
-code that still says ``view.draggingNodes`` reads and writes the view
+to set, under the same initial values (plan stage 5). The editor session
+reaches them through forwarding properties (``api/internal/session.py``),
+so code that still says ``session.draggingNodes`` reads and writes the view
 model; new code reads ``viewModel.pointer.dragging_nodes`` directly.
 Values that are toolkit objects (Qt points, timers, text-input widgets,
 native link records) stay on the widget.

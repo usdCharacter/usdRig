@@ -250,14 +250,15 @@ def _check(root, inventory):
             canonical = root / VIEW_FILE
             owns_class = canonical.is_file() and any(
                 isinstance(node, ast.ClassDef) and node.name == CLASS_NAME
-                and any(isinstance(base, ast.Name) and base.id == "GraphWidgetBase"
+                and any(isinstance(base, ast.Name)
+                        and base.id in ("GraphWidgetBase", "GraphCanvas")
                         for base in node.bases)
                 for node in ast.parse(canonical.read_text(encoding="utf-8")).body
             )
             if class_line or not reexports or not owns_class:
                 violations.append(
                     f"{GRAPHVIEW_FILE}:1: R1 compatibility shim must re-export "
-                    f"{VIEW_FILE}'s {CLASS_NAME}(GraphWidgetBase) without defining it"
+                    f"{VIEW_FILE}'s {CLASS_NAME}(GraphCanvas) without defining it"
                 )
         violations.extend(_check_symbols(
             GRAPHVIEW_FILE, class_line, dict(names), (entry or {}).get("symbols", {}),

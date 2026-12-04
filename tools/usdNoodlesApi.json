@@ -767,10 +767,33 @@
       }
     },
     "view": {
-      "exports": {}
+      "exports": {
+        "GraphCanvas": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        }
+      }
     },
     "api": {
-      "exports": {}
+      "exports": {
+        "EditorSession": {
+          "kind": "class",
+          "params": [
+            "canvas",
+            "config",
+            "*",
+            "animator",
+            "spatial_index",
+            "temp_link",
+            "link_selection_mode"
+          ],
+          "methods": {
+            "owned_names": [],
+            "close": []
+          }
+        }
+      }
     },
     "host": {
       "exports": {}

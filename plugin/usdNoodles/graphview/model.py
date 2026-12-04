@@ -47,7 +47,7 @@ from .legacy import legacy_symbol
 _resolves_graph_pair = GraphModelState.can_wrap
 
 
-def state_for_view(view):
+def state_for_view(session):
     """The view's live ``GraphModelState``, attached lazily.
 
     Returns the attached state when it still wraps the view's current
@@ -57,14 +57,14 @@ def state_for_view(view):
     mutation path). Attaching never fails the caller.
     """
     try:
-        graph = view.nodeGraph
-        spatial = view._spatialIndex
+        graph = session.nodeGraph
+        spatial = session._spatialIndex
     except Exception:
         return None
     if not _resolves_graph_pair(graph, spatial):
         return None
     try:
-        attached = getattr(view, "_graphModelState", None)
+        attached = getattr(session, "_graphModelState", None)
     except Exception:
         attached = None
     if isinstance(attached, GraphModelState) and not attached.retired:
@@ -73,17 +73,17 @@ def state_for_view(view):
         attached._retire()
     state = GraphModelState(graph, spatial)
     try:
-        view._graphModelState = state
+        session._graphModelState = state
     except Exception:
         pass
     return state
 
 
-def attached_state(view):
+def attached_state(session):
     """The live state attached to ``view``, or ``None`` (never creates)."""
     try:
-        attached = getattr(view, "_graphModelState", None)
-        graph = view.nodeGraph
+        attached = getattr(session, "_graphModelState", None)
+        graph = session.nodeGraph
     except Exception:
         return None
     if (
@@ -95,20 +95,20 @@ def attached_state(view):
     return None
 
 
-def transaction_for(view):
+def transaction_for(session):
     """A coalescing transaction for ``view``, or a null context.
 
     The stage reconciliation pass runs inside this so a synchronous
     USD notice joins the initiating transaction and publishes once;
     stub views without a state get a no-op context instead.
     """
-    state = state_for_view(view)
+    state = state_for_view(session)
     if state is None:
         return nullcontext()
     return state.transaction()
 
 
-def note_graph_replaced(view, old_state, old_graph):
+def note_graph_replaced(session, old_state, old_graph):
     """Publish the reload replace and install the new graph's state.
 
     ``old_state`` / ``old_graph`` are the pre-load pair (see
@@ -118,8 +118,8 @@ def note_graph_replaced(view, old_state, old_graph):
     installed. Returns the view's current state, if it resolves.
     """
     try:
-        graph = view.nodeGraph
-        spatial = view._spatialIndex
+        graph = session.nodeGraph
+        spatial = session._spatialIndex
     except Exception:
         return None
     if not _resolves_graph_pair(graph, spatial):
@@ -133,10 +133,10 @@ def note_graph_replaced(view, old_state, old_graph):
         and graph is not old_graph
     ):
         old_state.replace(graph, spatial)
-    return state_for_view(view)
+    return state_for_view(session)
 
 
-def construct_node_for_insert(view, prim, stage):
+def construct_node_for_insert(session, prim, stage):
     """Build (but do not insert) the node adoption would add for ``prim``.
 
     The construct half of :func:`add_new_node_fast` -- factory,
@@ -145,15 +145,15 @@ def construct_node_for_insert(view, prim, stage):
     instead of mutating the collections directly. Returns ``None``
     when no library handles the prim type.
     """
-    node = view._nodeFactory.create_node_from_prim(prim, stage)
+    node = session._nodeFactory.create_node_from_prim(prim, stage)
     if not node:
         return None
-    if view.fontAtlas:
-        view.nodeGraph._calculateNodeSize(
-            node, view.textRenderer.calculateTextWidth, view.fontAtlas
+    if session.fontAtlas:
+        session.nodeGraph._calculateNodeSize(
+            node, session.textRenderer.calculateTextWidth, session.fontAtlas
         )
-    view._nextZOrder += 1
-    node.zOrder = view._nextZOrder
+    session._nextZOrder += 1
+    node.zOrder = session._nextZOrder
     return node
 
 
@@ -164,7 +164,7 @@ def construct_node_for_insert(view, prim, stage):
 # ---------------------------------------------------------------------------
 
 
-def add_back_reference_dangling_links(view):
+def add_back_reference_dangling_links(session):
     """Add dangling links for connections authored on prims NOT in the graph
     that reference prims IN the graph.
 
@@ -186,13 +186,13 @@ def add_back_reference_dangling_links(view):
     time, because graph membership changes (add/remove node from the
     editor) do not affect what USD authored.
     """
-    nodeGraph = getattr(view, "nodeGraph", None)
+    nodeGraph = getattr(session, "nodeGraph", None)
     stage = nodeGraph.getStage() if nodeGraph is not None else None
     if not stage:
         return
 
     # Build / reuse the per-prim USD link cache.
-    cache = getattr(view, "_backReferenceLinkDataCache", None)
+    cache = getattr(session, "_backReferenceLinkDataCache", None)
     if cache is None:
         cache = {}
         for prim in stage.Traverse():
@@ -203,12 +203,12 @@ def add_back_reference_dangling_links(view):
             if not link_dicts:
                 continue
             cache[str(prim.GetPath())] = link_dicts
-        view._backReferenceLinkDataCache = cache
+        session._backReferenceLinkDataCache = cache
 
     # Build a key set of links already added so we don't duplicate the
     # forward direction the per-node pass already produced.
     existing_keys = set()
-    for existing in view.links:
+    for existing in session.links:
         existing_keys.add(
             (
                 existing.sourceNodeId,
@@ -221,7 +221,7 @@ def add_back_reference_dangling_links(view):
         )
 
     for prim_path_str, link_dicts in cache.items():
-        if prim_path_str in view.nodes:
+        if prim_path_str in session.nodes:
             # Forward direction already handled by _processNodeLinks.
             continue
 
@@ -229,8 +229,8 @@ def add_back_reference_dangling_links(view):
             src_id = str(link_data.get("sourceNodeId", ""))
             tgt_id = str(link_data.get("targetNodeId", ""))
 
-            present_is_source = src_id in view.nodes
-            present_is_target = tgt_id in view.nodes
+            present_is_source = src_id in session.nodes
+            present_is_target = tgt_id in session.nodes
             if not present_is_source and not present_is_target:
                 continue
 
@@ -246,41 +246,41 @@ def add_back_reference_dangling_links(view):
                 continue
             existing_keys.add(key)
 
-            link = view._makeLinkFromUsdData(link_data)
+            link = session._makeLinkFromUsdData(link_data)
 
             if present_is_source:
-                present_node = view.nodes[src_id]
-                view._setupDanglingLinkEndpoint(
+                present_node = session.nodes[src_id]
+                session._setupDanglingLinkEndpoint(
                     link, present_node, link.sourcePort, isOutput=True
                 )
                 link.data_sourceNodeId = src_id
                 link.data_targetNodeId = tgt_id
                 link.is_input_link = False
             else:
-                present_node = view.nodes[tgt_id]
-                view._setupDanglingLinkEndpoint(
+                present_node = session.nodes[tgt_id]
+                session._setupDanglingLinkEndpoint(
                     link, present_node, link.targetPort, isOutput=False
                 )
                 link.data_sourceNodeId = src_id
                 link.data_targetNodeId = tgt_id
                 link.is_input_link = True
 
-            view.links.append(link)
+            session.links.append(link)
 
 
-def rebuild_links(view):
+def rebuild_links(session):
     """Rebuild all links by reading USD connections directly.
 
     This method reads connection data directly from USD prims,
     ensuring links always reflect the current USD state. This is
     important for responding to external USD edits.
     """
-    view.links.clear()
+    session.links.clear()
 
 
 
 
-    for node in view.nodes.values():
+    for node in session.nodes.values():
         # Virtual ('#') nodes have no USD prim; keep their cached
         # inputLinks/outputLinks as-is.
         if "#" in node.id:
@@ -288,29 +288,29 @@ def rebuild_links(view):
         # For USD-backed nodes, read connections fresh from the prim
         # (clears the cached links and rebuilds from USD).
         if node._prim and node._prim.IsValid():
-            view._populateNodeLinksFromPrim(node, node._prim)
+            session._populateNodeLinksFromPrim(node, node._prim)
 
 
 
 
 
-    view._surfaceConnectionEndpointPins()
+    session._surfaceConnectionEndpointPins()
 
 
-    for node in view.nodes.values():
-        view._processNodeLinks(node)
+    for node in session.nodes.values():
+        session._processNodeLinks(node)
 
     # Scan the stage for back-references: connections authored on absent
     # prims that target present prims. Without this, an authored connection
     # like B.inputs:x.connect = A.outputs:result is invisible from A when B
     # is not in the graph, leaving A's output pin appearing disconnected.
-    view._addBackReferenceDanglingLinks()
+    session._addBackReferenceDanglingLinks()
 
     # Deduplicate links (bare/dual-pin attributes can be discovered
     # from both endpoints, producing duplicate link entries).
     seen_links = set()
     deduped = []
-    for link in view.links:
+    for link in session.links:
         key = (
             link.sourceNodeId,
             link.sourcePort,
@@ -322,11 +322,11 @@ def rebuild_links(view):
         if key not in seen_links:
             seen_links.add(key)
             deduped.append(link)
-    if len(deduped) != len(view.links):
-        view.links.clear()
-        view.links.extend(deduped)
+    if len(deduped) != len(session.links):
+        session.links.clear()
+        session.links.extend(deduped)
 
-    _selection.reconcile(view)
+    _selection.reconcile(session)
 
     # The renderer's mirror takes its links, and builds its connection index
     # (isPortConnected / folded-header / synthetic-relationship endpoints,
@@ -334,29 +334,29 @@ def rebuild_links(view):
     # the rebuilt links reach it with the next frame. Flag the legacy link
     # snapshot stale and force hover to re-derive against the new link
     # indices on the next paint.
-    view._linksNeedSync = True
-    view._lastSyncedLinkHover = -1
+    session._linksNeedSync = True
+    session._lastSyncedLinkHover = -1
     # Connections were rebuilt, so per-port connected/disconnected colors may
     # have changed; force the port-highlight geometry to rebuild next paint.
-    view._portHighlightsDirty = True
+    session._portHighlightsDirty = True
 
     # Rebuild spatial index with updated nodes and links
-    with legacy_symbol("_ProfileSection")(view._profiler, "Rebuild Spatial Index"):
-        view._spatialIndex.clear()
-        for nodeId, node in view.nodes.items():
+    with legacy_symbol("_ProfileSection")(session._profiler, "Rebuild Spatial Index"):
+        session._spatialIndex.clear()
+        for nodeId, node in session.nodes.items():
             bounds = Gf.Range2d(
                 Gf.Vec2d(node.position),
                 Gf.Vec2d(node.position + node.size),
             )
-            view._spatialIndex.insertNode(nodeId, bounds)
-        for linkIndex, link in enumerate(view.links):
-            bounds = view._computeLinkBounds(link)
-            view._spatialIndex.insertLink(linkIndex, bounds)
+            session._spatialIndex.insertNode(nodeId, bounds)
+        for linkIndex, link in enumerate(session.links):
+            bounds = session._computeLinkBounds(link)
+            session._spatialIndex.insertLink(linkIndex, bounds)
 
-    view.linksChanged = False
+    session.linksChanged = False
 
 
-def process_node_links(view, node):
+def process_node_links(session, node):
     """Process a node's inputLinks and outputLinks into renderable links.
 
     Args:
@@ -366,11 +366,11 @@ def process_node_links(view, node):
     # For input links: sourceNodeId = connected node (provides output),
     #                   targetNodeId = this node (receives input)
     for link in node.inputLinks:
-        if link.sourceNodeId not in view.nodes:
+        if link.sourceNodeId not in session.nodes:
             # Source node is not in the graph - create dangling link.
             # Applies to both attribute and relationship links: the port
             # stays filled and double-click adds the missing prim back.
-            view._setupDanglingLinkEndpoint(
+            session._setupDanglingLinkEndpoint(
                 link, node, link.targetPort, isOutput=False
             )
             link.data_sourceNodeId = (
@@ -378,14 +378,14 @@ def process_node_links(view, node):
             )  # The missing node would be source
             link.data_targetNodeId = node.id  # This node receives data
             link.is_input_link = True
-            view.links.append(link)
+            session.links.append(link)
             continue
 
-        connectedNode = view.nodes[link.sourceNodeId]
+        connectedNode = session.nodes[link.sourceNodeId]
 
         # Setup link endpoints using renderer port positions
         # startNode = connectedNode (output side), endNode = this node (input side)
-        view._setupLinkEndpoints(
+        session._setupLinkEndpoints(
             link, connectedNode, node, link.sourcePort, link.targetPort
         )
 
@@ -399,15 +399,15 @@ def process_node_links(view, node):
         link.is_input_link = True
         link.isDangling = False
 
-        view.links.append(link)
+        session.links.append(link)
 
     # Process output links (connections on output attributes)
     for link in node.outputLinks:
-        if link.targetNodeId not in view.nodes:
+        if link.targetNodeId not in session.nodes:
             # Target node is not in the graph - create dangling link.
             # Applies to both attribute and relationship links: the port
             # stays filled and double-click adds the missing prim back.
-            view._setupDanglingLinkEndpoint(
+            session._setupDanglingLinkEndpoint(
                 link, node, link.sourcePort, isOutput=True
             )
             link.data_sourceNodeId = node.id  # This node provides data
@@ -415,13 +415,13 @@ def process_node_links(view, node):
                 link.targetNodeId
             )  # The missing node would receive
             link.is_input_link = False
-            view.links.append(link)
+            session.links.append(link)
             continue
 
-        connectedNode = view.nodes[link.targetNodeId]
+        connectedNode = session.nodes[link.targetNodeId]
 
         # Setup link endpoints using renderer port positions
-        view._setupLinkEndpoints(
+        session._setupLinkEndpoints(
             link, node, connectedNode, link.sourcePort, link.targetPort
         )
 
@@ -433,10 +433,10 @@ def process_node_links(view, node):
         link.is_input_link = False
         link.isDangling = False
 
-        view.links.append(link)
+        session.links.append(link)
 
 
-def add_node_from_dangling_link(view, link):
+def add_node_from_dangling_link(session, link):
     """Add the missing node referenced by a dangling link.
 
     Args:
@@ -446,44 +446,44 @@ def add_node_from_dangling_link(view, link):
         True if the node was successfully added, False otherwise
     """
     # The host's stage, through the view's StagePort.
-    stage = view._stagePort.stage()
+    stage = session._stagePort.stage()
     if not stage:
-        view._showPopupMessage("Cannot add node: no USD stage")
+        session._showPopupMessage("Cannot add node: no USD stage")
         return False
 
     # Determine which node is missing
     missingNodeId = None
     if link.isDangling:
         # Check which end of the link is missing
-        if link.data_sourceNodeId and link.data_sourceNodeId not in view.nodes:
+        if link.data_sourceNodeId and link.data_sourceNodeId not in session.nodes:
             missingNodeId = link.data_sourceNodeId
-        elif link.data_targetNodeId and link.data_targetNodeId not in view.nodes:
+        elif link.data_targetNodeId and link.data_targetNodeId not in session.nodes:
             missingNodeId = link.data_targetNodeId
 
     if not missingNodeId:
-        view._showPopupMessage("No missing node to add")
+        session._showPopupMessage("No missing node to add")
         return False
 
     # Get the prim from USD
     prim = stage.GetPrimAtPath(missingNodeId)
     if not prim or not prim.IsValid():
-        view._showPopupMessage(f"Prim not found: {missingNodeId}")
+        session._showPopupMessage(f"Prim not found: {missingNodeId}")
         return False
 
     # Use NodeFactory to create the node
-    node = view._nodeFactory.create_node_from_prim(prim, stage)
+    node = session._nodeFactory.create_node_from_prim(prim, stage)
     if not node:
-        view._showPopupMessage(
+        session._showPopupMessage(
             f"Cannot create node for prim type: {prim.GetTypeName()}"
         )
         return False
 
-    view._populateNodeLinksFromPrim(node, prim)
+    session._populateNodeLinksFromPrim(node, prim)
 
     # Calculate node size
-    if view.fontAtlas:
-        view.nodeGraph._calculateNodeSize(
-            node, view.textRenderer.calculateTextWidth, view.fontAtlas
+    if session.fontAtlas:
+        session.nodeGraph._calculateNodeSize(
+            node, session.textRenderer.calculateTextWidth, session.fontAtlas
         )
 
     # Register first, then place by connection exactly like the add-node
@@ -493,25 +493,25 @@ def add_node_from_dangling_link(view, link):
     # layout instead of dropping the node at the viewport center. The
     # placement doubles as the position setup the renderer needs to
     # compute pin positions before _rebuildLinks runs on the next paint.
-    view.nodes[node.id] = node
-    view._nextZOrder += 1
-    node.zOrder = view._nextZOrder
-    view._placeAddedNodes([node], fallback=view._viewportAnchor())
+    session.nodes[node.id] = node
+    session._nextZOrder += 1
+    node.zOrder = session._nextZOrder
+    session._placeAddedNodes([node], fallback=session._viewportAnchor())
 
     # Enable prim tree syncing since we now have nodes with valid USD paths
-    view.nodeGraph.syncSelectionToPrimTree = True
+    session.nodeGraph.syncSelectionToPrimTree = True
 
-    view.linksChanged = True
-    view.textChanged = True
-    view._clearRenderCache()
-    view.update()
+    session.linksChanged = True
+    session.textChanged = True
+    session._clearRenderCache()
+    session.update()
 
-    view._showPopupMessage(f"Added: {prim.GetName()}")
+    session._showPopupMessage(f"Added: {prim.GetName()}")
     return True
 
 
 def add_link_to_graph(
-    view,
+    session,
     outputNodeId,
     outputPort,
     inputNodeId,
@@ -550,7 +550,7 @@ def add_link_to_graph(
     # link, so the persistent prim-target arrowhead at the top of the
     # target prim would not draw until the next USD-driven rebuild.
     if not link.is_relationship_link:
-        view._classifyRelationshipLinkFromUsd(
+        session._classifyRelationshipLinkFromUsd(
             link,
             outputNode,
             inputNode,
@@ -560,29 +560,29 @@ def add_link_to_graph(
             targetPropertyName,
         )
 
-    view._setupLinkEndpoints(link, outputNode, inputNode, outputPort, inputPort)
+    session._setupLinkEndpoints(link, outputNode, inputNode, outputPort, inputPort)
 
     link.data_sourceNodeId = outputNodeId
     link.data_targetNodeId = inputNodeId
     link.is_input_link = False
     link.isDangling = False
 
-    view.links.append(link)
+    session.links.append(link)
 
-    linkIndex = len(view.links) - 1
-    view._spatialIndex.insertLink(linkIndex, view._computeLinkBounds(link))
+    linkIndex = len(session.links) - 1
+    session._spatialIndex.insertLink(linkIndex, session._computeLinkBounds(link))
 
     outputNode.outputLinks.append(link)
     inputNode.inputLinks.append(link)
 
 
 
-    view._linksNeedSync = True
-    view._portHighlightsDirty = True
+    session._linksNeedSync = True
+    session._portHighlightsDirty = True
 
 
 def remove_link_from_graph(
-    view,
+    session,
     outputNodeId,
     outputPort,
     inputNodeId,
@@ -592,7 +592,7 @@ def remove_link_from_graph(
     targetPropertyName="",
 ):
     """Remove a link from the local graph state (no USD mutation)."""
-    linkRecord = view._makeSerializedLinkRecord(
+    linkRecord = session._makeSerializedLinkRecord(
         outputNodeId,
         outputPort,
         inputNodeId,
@@ -601,39 +601,39 @@ def remove_link_from_graph(
         targetPropertyName=targetPropertyName,
     )
     linkToRemove = None
-    for link in view.links:
-        if view._linkMatchesRecord(link, linkRecord):
+    for link in session.links:
+        if session._linkMatchesRecord(link, linkRecord):
             linkToRemove = link
             break
 
     if not linkToRemove:
         return
 
-    linkIndex = view.links.index(linkToRemove)
+    linkIndex = session.links.index(linkToRemove)
 
-    outputNode = view.nodes.get(outputNodeId)
-    inputNode = view.nodes.get(inputNodeId)
+    outputNode = session.nodes.get(outputNodeId)
+    inputNode = session.nodes.get(inputNodeId)
     if outputNode and linkToRemove in outputNode.outputLinks:
         outputNode.outputLinks.remove(linkToRemove)
     if inputNode and linkToRemove in inputNode.inputLinks:
         inputNode.inputLinks.remove(linkToRemove)
 
-    view._spatialIndex.removeLink(linkIndex)
-    view.links.remove(linkToRemove)
+    session._spatialIndex.removeLink(linkIndex)
+    session.links.remove(linkToRemove)
 
     # Re-index remaining links in spatial index (indices shifted)
-    for i in range(linkIndex, len(view.links)):
-        view._spatialIndex.removeLink(i + 1)
-        view._spatialIndex.insertLink(i, view._computeLinkBounds(view.links[i]))
+    for i in range(linkIndex, len(session.links)):
+        session._spatialIndex.removeLink(i + 1)
+        session._spatialIndex.insertLink(i, session._computeLinkBounds(session.links[i]))
 
     # A link was removed in place (no full rebuild); re-mirror to C++ and
     # rebuild port highlights (the removed connection changes port colors).
-    view._linksNeedSync = True
-    view._portHighlightsDirty = True
-    view.update()
+    session._linksNeedSync = True
+    session._portHighlightsDirty = True
+    session.update()
 
 
-def surface_connection_endpoint_pins(view):
+def surface_connection_endpoint_pins(session):
     """Ensure every connection endpoint renders as a pin/row.
 
     A connection can reference a property that is not an authored or
@@ -650,11 +650,11 @@ def surface_connection_endpoint_pins(view):
     endpoint_outputs: dict[str, list[str]] = {}
 
     def _note(mapping, node_id, pin_name):
-        if not node_id or not pin_name or node_id not in view.nodes:
+        if not node_id or not pin_name or node_id not in session.nodes:
             return
         mapping.setdefault(node_id, []).append(pin_name)
 
-    for node in view.nodes.values():
+    for node in session.nodes.values():
         for link in list(node.inputLinks) + list(node.outputLinks):
             if getattr(link, "is_relationship_link", False):
                 continue
@@ -662,7 +662,7 @@ def surface_connection_endpoint_pins(view):
             _note(endpoint_inputs, link.targetNodeId, link.targetPort)
 
     for node_id in set(endpoint_inputs) | set(endpoint_outputs):
-        node = view.nodes.get(node_id)
+        node = session.nodes.get(node_id)
         if node is None or not hasattr(node, "add_connection_endpoint_pins"):
             continue
         added = node.add_connection_endpoint_pins(
@@ -671,15 +671,15 @@ def surface_connection_endpoint_pins(view):
         )
         # Added rows change the node's row count, so recompute its size for
         # correct hit-testing and spatial bounds.
-        if added and view.fontAtlas:
-            view.nodeGraph._calculateNodeSize(
+        if added and session.fontAtlas:
+            session.nodeGraph._calculateNodeSize(
                 node,
-                view.textRenderer.calculateTextWidth,
-                view.fontAtlas,
+                session.textRenderer.calculateTextWidth,
+                session.fontAtlas,
             )
 
 
-def add_new_node_fast(view, prim, stage):
+def add_new_node_fast(session, prim, stage):
     """Add a newly created node to the graph with minimal overhead.
 
     This is optimized for newly created nodes that have NO connections yet.
@@ -696,11 +696,11 @@ def add_new_node_fast(view, prim, stage):
     primPathStr = str(primPath)
 
     # Skip if already in graph
-    if primPathStr in view.nodes:
+    if primPathStr in session.nodes:
         return None
 
     # Use NodeFactory to create the node
-    node = view._nodeFactory.create_node_from_prim(prim, stage)
+    node = session._nodeFactory.create_node_from_prim(prim, stage)
     if not node:
         return None
 
@@ -708,18 +708,18 @@ def add_new_node_fast(view, prim, stage):
     # No need to process USD attributes for connections
 
     # Calculate node size
-    if view.fontAtlas:
-        view.nodeGraph._calculateNodeSize(
-            node, view.textRenderer.calculateTextWidth, view.fontAtlas
+    if session.fontAtlas:
+        session.nodeGraph._calculateNodeSize(
+            node, session.textRenderer.calculateTextWidth, session.fontAtlas
         )
 
     # Add to nodes dictionary
-    view.nodes[node.id] = node
-    view._nextZOrder += 1
-    node.zOrder = view._nextZOrder
+    session.nodes[node.id] = node
+    session._nextZOrder += 1
+    node.zOrder = session._nextZOrder
 
     # Index the new node for hit-testing (no links / highlights yet).
-    view._updateNodeSpatialBounds({node.id})
+    session._updateNodeSpatialBounds({node.id})
 
     return node.id
 
@@ -769,7 +769,7 @@ def classify_relationship_link_from_usd(
                 return
 
 
-def reconcile_moved_nodes(view):
+def reconcile_moved_nodes(session):
     """Refresh position-derived state for every node whose ``position``
     version advanced since the last call (see ``VersionedVec2d``). Movers only
     set the position; this pass updates everything that depends on it, so none
@@ -779,23 +779,23 @@ def reconcile_moved_nodes(view):
     e.g. a pan) at O(1). A drag refreshes its own derived state and is skipped
     here; the release frame reconciles the final positions.
     """
-    if view.draggingNodes:
+    if session.draggingNodes:
         return
     gen = legacy_symbol("positionWriteGeneration")()
-    if gen == view._reconcilePositionGen:
+    if gen == session._reconcilePositionGen:
         return
-    view._reconcilePositionGen = gen
-    seen = view._reconciledPositionVersions
+    session._reconcilePositionGen = gen
+    seen = session._reconciledPositionVersions
     moved = set()
-    for node_id, node in view.nodes.items():
+    for node_id, node in session.nodes.items():
         version = node.positionVersion
         if seen.get(node_id) != version:
             seen[node_id] = version
             moved.add(node_id)
-    view._applyMovedNodeDerivedState(moved)
+    session._applyMovedNodeDerivedState(moved)
 
 
-def update_links_for_moved_nodes(view, movedNodeIds):
+def update_links_for_moved_nodes(session, movedNodeIds):
     """Update all links that connect to any of the moved nodes.
 
     This finds links where EITHER end connects to a moved node and updates
@@ -804,21 +804,21 @@ def update_links_for_moved_nodes(view, movedNodeIds):
     Args:
         movedNodeIds: Set of node IDs that moved
     """
-    for linkIdx, link in enumerate(view.links):
+    for linkIdx, link in enumerate(session.links):
         # Check if either end of the link connects to a moved node
         sourceNodeId = getattr(link, "data_sourceNodeId", None)
         targetNodeId = getattr(link, "data_targetNodeId", None)
 
         if sourceNodeId in movedNodeIds or targetNodeId in movedNodeIds:
             # At least one end moved - need to update both endpoints
-            if sourceNodeId not in view.nodes or targetNodeId not in view.nodes:
+            if sourceNodeId not in session.nodes or targetNodeId not in session.nodes:
                 continue
 
-            sourceNode = view.nodes[sourceNodeId]
-            targetNode = view.nodes[targetNodeId]
+            sourceNode = session.nodes[sourceNodeId]
+            targetNode = session.nodes[targetNodeId]
 
             # Both input and output links: sourceNode provides output, targetNode receives input
-            view._setupLinkEndpoints(
+            session._setupLinkEndpoints(
                 link,
                 sourceNode,
                 targetNode,
@@ -830,13 +830,13 @@ def update_links_for_moved_nodes(view, movedNodeIds):
             # are stale. Re-insert (insertLink is an upsert) so the link
             # stays pickable during the drag instead of only after the next
             # full rebuild on linksChanged.
-            view._spatialIndex.insertLink(linkIdx, view._computeLinkBounds(link))
+            session._spatialIndex.insertLink(linkIdx, session._computeLinkBounds(link))
 
     # Endpoints moved on the link snapshot; re-mirror to C++ next paint.
-    view._linksNeedSync = True
+    session._linksNeedSync = True
 
 
-def collect_sibling_dangling_links(view, seed_link):
+def collect_sibling_dangling_links(session, seed_link):
     """Return every dangling link that shares ``seed_link``'s present-side port.
 
     A USD relationship with N targets produces N separate dangling
@@ -848,14 +848,14 @@ def collect_sibling_dangling_links(view, seed_link):
     if not getattr(seed_link, "isDangling", False):
         return [seed_link]
 
-    if seed_link.sourceNodeId in view.nodes:
+    if seed_link.sourceNodeId in session.nodes:
         present_id = seed_link.sourceNodeId
         present_port = seed_link.sourcePort
         present_property = str(getattr(seed_link, "sourcePropertyName", ""))
         present_attr = "sourceNodeId"
         present_port_attr = "sourcePort"
         present_property_attr = "sourcePropertyName"
-    elif seed_link.targetNodeId in view.nodes:
+    elif seed_link.targetNodeId in session.nodes:
         present_id = seed_link.targetNodeId
         present_port = seed_link.targetPort
         present_property = str(getattr(seed_link, "targetPropertyName", ""))
@@ -866,7 +866,7 @@ def collect_sibling_dangling_links(view, seed_link):
         return [seed_link]
 
     siblings = []
-    for link in view.links:
+    for link in session.links:
         if not getattr(link, "isDangling", False):
             continue
         if getattr(link, present_attr, "") != present_id:
@@ -879,7 +879,7 @@ def collect_sibling_dangling_links(view, seed_link):
     return siblings or [seed_link]
 
 
-def add_prim_as_node(view, prim, stage, addedNodeIds):
+def add_prim_as_node(session, prim, stage, addedNodeIds):
     """Helper to add a single prim as a node to the graph.
 
     Args:
@@ -894,33 +894,33 @@ def add_prim_as_node(view, prim, stage, addedNodeIds):
     primPathStr = str(primPath)
 
     # Skip if already in graph
-    if primPathStr in view.nodes:
+    if primPathStr in session.nodes:
         return False
 
     # Use NodeFactory to create the node
-    node = view._nodeFactory.create_node_from_prim(prim, stage)
+    node = session._nodeFactory.create_node_from_prim(prim, stage)
     if not node:
         # No library can handle this prim type
         return False
 
-    view._populateNodeLinksFromPrim(node, prim)
+    session._populateNodeLinksFromPrim(node, prim)
 
     # Calculate node size
-    if view.fontAtlas:
-        view.nodeGraph._calculateNodeSize(
-            node, view.textRenderer.calculateTextWidth, view.fontAtlas
+    if session.fontAtlas:
+        session.nodeGraph._calculateNodeSize(
+            node, session.textRenderer.calculateTextWidth, session.fontAtlas
         )
 
     # Placement is deferred to the caller, which grid-places the whole batch
     # at once (sized to the batch and anchored below existing content).
-    view.nodes[node.id] = node
-    view._nextZOrder += 1
-    node.zOrder = view._nextZOrder
+    session.nodes[node.id] = node
+    session._nextZOrder += 1
+    node.zOrder = session._nextZOrder
     addedNodeIds.append(node.id)
     return True
 
 
-def setup_dangling_link_endpoint(view, link, node, pinName, isOutput):
+def setup_dangling_link_endpoint(session, link, node, pinName, isOutput):
     """Set up a dangling link endpoint as a short straight line from the port.
 
     Args:
@@ -935,7 +935,7 @@ def setup_dangling_link_endpoint(view, link, node, pinName, isOutput):
         if isOutput
         else str(getattr(link, "targetPropertyName", ""))
     )
-    portPos = view._getLinkEndpointPosition(
+    portPos = session._getLinkEndpointPosition(
         node,
         pinName,
         isOutput,
@@ -959,17 +959,17 @@ def setup_dangling_link_endpoint(view, link, node, pinName, isOutput):
     link.danglingDirection = "output" if isOutput else "input"
 
 
-def get_links_for_node_direction(view, node, direction):
+def get_links_for_node_direction(session, node, direction):
     pinsToLinks = {}
 
-    for i, link in enumerate(view.links):
+    for i, link in enumerate(session.links):
         if direction == "output":
             # Links where this node is the data source (outputs)
             dataSource = getattr(link, "data_sourceNodeId", None)
             if dataSource == node.id:
                 # Find pin index for sorting
                 pinName = link.sourcePort
-                pinIdx = view._findPinIndex(node.outputPins, pinName)
+                pinIdx = session._findPinIndex(node.outputPins, pinName)
                 if pinIdx == -1:
                     pinIdx = 999  # Put unknown pins at end
                 if pinIdx not in pinsToLinks:
@@ -984,7 +984,7 @@ def get_links_for_node_direction(view, node, direction):
                     pinName = link.sourcePort
                 else:
                     pinName = link.targetPort
-                pinIdx = view._findPinIndex(node.inputPins, pinName)
+                pinIdx = session._findPinIndex(node.inputPins, pinName)
                 if pinIdx == -1:
                     pinIdx = 999
                 if pinIdx not in pinsToLinks:
@@ -999,7 +999,7 @@ def get_links_for_node_direction(view, node, direction):
 
 
 def get_link_endpoint_position(
-    view,
+    session,
     node,
     pinName,
     isOutput,
@@ -1007,37 +1007,37 @@ def get_link_endpoint_position(
     preferPropertySide=False,
 ):
     if not pinName and not propertyName:
-        return view._getNodeTopCenterPosition(node)
+        return session._getNodeTopCenterPosition(node)
 
-    resolved_pin = view._resolveLinkDisplayPinName(
+    resolved_pin = session._resolveLinkDisplayPinName(
         node,
         pinName,
         propertyName,
         isOutput,
     )
     if propertyName and is_relationship_pin(propertyName):
-        return view._getRelationshipRowEndpointPosition(
+        return session._getRelationshipRowEndpointPosition(
             node,
             resolved_pin,
             isOutput,
         )
 
-    property_side = view._getPropertyOutputSide(propertyName)
+    property_side = session._getPropertyOutputSide(propertyName)
 
     if property_side is None:
-        return view._getPortPosition(node, resolved_pin, isOutput)
+        return session._getPortPosition(node, resolved_pin, isOutput)
     if preferPropertySide:
-        return view._getPortPosition(node, resolved_pin, property_side)
+        return session._getPortPosition(node, resolved_pin, property_side)
     if property_side == isOutput:
-        return view._getPortPosition(node, resolved_pin, isOutput)
+        return session._getPortPosition(node, resolved_pin, isOutput)
 
-    opposite_pos = view._getPortPosition(node, resolved_pin, property_side)
+    opposite_pos = session._getPortPosition(node, resolved_pin, property_side)
     if opposite_pos is None:
-        return view._getPortPosition(node, resolved_pin, isOutput)
-    return view._mirrorPortPosition(node, opposite_pos)
+        return session._getPortPosition(node, resolved_pin, isOutput)
+    return session._mirrorPortPosition(node, opposite_pos)
 
 
-def update_node_link_endpoints(view, node):
+def update_node_link_endpoints(session, node):
     """Update link endpoints for all links connected to a specific node.
 
     This is much faster than rebuilding all links when only one node has moved.
@@ -1048,30 +1048,30 @@ def update_node_link_endpoints(view, node):
     # Update input links (where this node receives data)
     # For input links: sourceNodeId = connected node (output), targetNodeId = this node
     for link in node.inputLinks:
-        if link.sourceNodeId not in view.nodes:
+        if link.sourceNodeId not in session.nodes:
             continue
 
-        connectedNode = view.nodes[link.sourceNodeId]
+        connectedNode = session.nodes[link.sourceNodeId]
 
         # Update endpoints
-        view._setupLinkEndpoints(
+        session._setupLinkEndpoints(
             link, connectedNode, node, link.sourcePort, link.targetPort
         )
 
     # Update output links (where this node provides data)
     for link in node.outputLinks:
-        if link.targetNodeId not in view.nodes:
+        if link.targetNodeId not in session.nodes:
             continue
 
-        connectedNode = view.nodes[link.targetNodeId]
+        connectedNode = session.nodes[link.targetNodeId]
 
         # Update endpoints
-        view._setupLinkEndpoints(
+        session._setupLinkEndpoints(
             link, node, connectedNode, link.sourcePort, link.targetPort
         )
 
 
-def sync_links_if_needed(view, graph):
+def sync_links_if_needed(session, graph):
     """Mirror self.links into the held C++ GraphModel snapshot, but only when
     that snapshot is stale.
 
@@ -1088,18 +1088,18 @@ def sync_links_if_needed(view, graph):
     snapshot between frames, so there is no per-frame set/clear sweep.
     """
     if (
-        view._linkUnderCursor == view._lastSyncedLinkHover
-        and not view._linksNeedSync
+        session._linkUnderCursor == session._lastSyncedLinkHover
+        and not session._linksNeedSync
     ):
         return
-    for i, link in enumerate(view.links):
-        link.hovered = i == view._linkUnderCursor
-    view._lastSyncedLinkHover = view._linkUnderCursor
-    graph.syncLinksFromModels(view.links)
-    view._linksNeedSync = False
+    for i, link in enumerate(session.links):
+        link.hovered = i == session._linkUnderCursor
+    session._lastSyncedLinkHover = session._linkUnderCursor
+    graph.syncLinksFromModels(session.links)
+    session._linksNeedSync = False
 
 
-def setup_link_endpoints(view, link, startNode, endNode, startPinName, endPinName):
+def setup_link_endpoints(session, link, startNode, endNode, startPinName, endPinName):
     """Set up link endpoints using renderer-provided port positions.
 
     Args:
@@ -1110,14 +1110,14 @@ def setup_link_endpoints(view, link, startNode, endNode, startPinName, endPinNam
         endPinName: Name of the input port on endNode
     """
     # Get port positions from renderers (isOutput=True for start, False for end)
-    link.start = view._getLinkEndpointPosition(
+    link.start = session._getLinkEndpointPosition(
         startNode,
         startPinName,
         True,
         str(getattr(link, "sourcePropertyName", "")),
         preferPropertySide=bool(getattr(link, "is_relationship_link", False)),
     )
-    link.end = view._getLinkEndpointPosition(
+    link.end = session._getLinkEndpointPosition(
         endNode,
         endPinName,
         False,
@@ -1127,7 +1127,7 @@ def setup_link_endpoints(view, link, startNode, endNode, startPinName, endPinNam
 
 
 def has_exact_link(
-    view,
+    session,
     outputNodeId,
     outputPortName,
     inputNodeId,
@@ -1138,7 +1138,7 @@ def has_exact_link(
     """Return True if an identical link already exists."""
     out_prop = outputPropertyName or ""
     in_prop = inputPropertyName or ""
-    for existing in view.links:
+    for existing in session.links:
         if (
             existing.sourceNodeId == outputNodeId
             and existing.sourcePort == outputPortName
@@ -1151,7 +1151,7 @@ def has_exact_link(
     return False
 
 
-def resolve_link_display_pin_name(view, node, pinName, propertyName, isOutput):
+def resolve_link_display_pin_name(session, node, pinName, propertyName, isOutput):
     if propertyName and hasattr(node, "_prim") and node._prim:
         display_pin_name = get_display_pin_name_for_property_name(
             node._prim,
@@ -1165,7 +1165,7 @@ def resolve_link_display_pin_name(view, node, pinName, propertyName, isOutput):
         pinName = split_direction_hint(propertyName)[1]
 
     if hasattr(node, "resolve_pin_name"):
-        resolution_side = view._getPropertyOutputSide(propertyName)
+        resolution_side = session._getPropertyOutputSide(propertyName)
         if resolution_side is None:
             resolution_side = isOutput
         try:
@@ -1175,7 +1175,7 @@ def resolve_link_display_pin_name(view, node, pinName, propertyName, isOutput):
     return pinName
 
 
-def find_link_to_input(view, nodeId, portName):
+def find_link_to_input(session, nodeId, portName):
     """
     Find link connected to specified input port.
 
@@ -1188,7 +1188,7 @@ def find_link_to_input(view, nodeId, portName):
     """
     if is_multi_target_relationship_input_pin(portName):
         return None
-    for link in view.links:
+    for link in session.links:
         if link.targetNodeId == nodeId and link.targetPort == portName:
             return link
     return None
@@ -1209,7 +1209,7 @@ def make_link_from_usd_data(link_data):
     return link
 
 
-def add_nodes_from_dangling_link(view, seed_link):
+def add_nodes_from_dangling_link(session, seed_link):
     """Add every missing target for the dangling-link expansion ``seed_link``.
 
     Returns True when at least one node was added.  Wraps
@@ -1217,24 +1217,24 @@ def add_nodes_from_dangling_link(view, seed_link):
     targets is fully expanded in a single user gesture.
     """
     added_any = False
-    for link in view._collectSiblingDanglingLinks(seed_link):
-        if view._addNodeFromDanglingLink(link):
+    for link in session._collectSiblingDanglingLinks(seed_link):
+        if session._addNodeFromDanglingLink(link):
             added_any = True
     return added_any
 
 
-def populate_node_links_from_prim(view, node, prim):
+def populate_node_links_from_prim(session, node, prim):
     node.inputLinks = []
     node.outputLinks = []
     for link_data in legacy_symbol("collect_links_for_prim")(prim):
-        link = view._makeLinkFromUsdData(link_data)
+        link = session._makeLinkFromUsdData(link_data)
         if link.is_input_link:
             node.inputLinks.append(link)
         else:
             node.outputLinks.append(link)
 
 
-def invalidate_back_reference_link_data_cache(view):
+def invalidate_back_reference_link_data_cache(session):
     """Drop the cached per-prim USD link scan used for back-references.
 
     Called when stage composition changes (resync notice, stage replace)
@@ -1242,11 +1242,11 @@ def invalidate_back_reference_link_data_cache(view):
     stage. In steady state (no USD edits between paints) the cache is
     reused, avoiding the O(prim-count) traversal on every paint.
     """
-    view._backReferenceLinkDataCache = None
+    session._backReferenceLinkDataCache = None
 
 
-def get_links_for_node_flat(view, node, direction):
-    pinsToLinks = view._getLinksForNodeDirection(node, direction)
+def get_links_for_node_flat(session, node, direction):
+    pinsToLinks = session._getLinksForNodeDirection(node, direction)
 
     # Flatten to list sorted by pin index
     result = []
@@ -1256,7 +1256,7 @@ def get_links_for_node_flat(view, node, direction):
     return result
 
 
-def resolve_port_property_name(view, node, pinName, isOutput):
+def resolve_port_property_name(session, node, pinName, isOutput):
     if not hasattr(node, "_prim") or not node._prim:
         return pinName
     side = "output" if isOutput else "input"
@@ -1266,14 +1266,14 @@ def resolve_port_property_name(view, node, pinName, isOutput):
     return pinName
 
 
-def find_pin_index(view, pins, pinName):
+def find_pin_index(session, pins, pinName):
     for i, pin in enumerate(pins):
         if pin == pinName:
             return i
     return -1
 
 
-def compute_link_bounds(view, link):
+def compute_link_bounds(session, link):
     """Curve-inclusive Gf.Range2d for the spatial index.
 
     Uses the shaped-curve bounds (covering the backward S-bow) rather than
@@ -1296,7 +1296,7 @@ def node_rect(node):
     )
 
 
-def batch_extents(view, placeable):
+def batch_extents(session, placeable):
     """The (width, height) the grid below will actually occupy.
 
     Mirrors the layout loop exactly -- uniform columns sized to the widest
@@ -1305,17 +1305,17 @@ def batch_extents(view, placeable):
     never have reached, and each collision pushes the anchor further down,
     which is how a batch ends up nowhere near where it was asked to go.
     """
-    cellW = max(n.size[0] for n in placeable) + view._AUTO_GRID_GAP
-    cols = view._AUTO_GRID_COLUMNS
+    cellW = max(n.size[0] for n in placeable) + session._AUTO_GRID_GAP
+    cols = session._AUTO_GRID_COLUMNS
     width = cellW * min(len(placeable), cols)
     height = 0.0
     for rowStart in range(0, len(placeable), cols):
         rowNodes = placeable[rowStart : rowStart + cols]
-        height += max(n.size[1] for n in rowNodes) + view._AUTO_GRID_GAP
+        height += max(n.size[1] for n in rowNodes) + session._AUTO_GRID_GAP
     return width, height
 
 
-def push_below_occupied(view, anchorX, anchorY, placeable, placed):
+def push_below_occupied(session, anchorX, anchorY, placeable, placed):
     """Slide ``anchorY`` down until the batch clears the nodes already placed.
 
     A caller-chosen anchor says *where the user is looking*, not *where
@@ -1327,7 +1327,7 @@ def push_below_occupied(view, anchorX, anchorY, placeable, placed):
     if not placed:
         return anchorY
 
-    batchWidth, batchHeight = view._batchExtents(placeable)
+    batchWidth, batchHeight = session._batchExtents(placeable)
 
     for _ in range(len(placed)):
         collided = False
@@ -1340,7 +1340,7 @@ def push_below_occupied(view, anchorX, anchorY, placeable, placed):
                 and anchorY < ny + nh
                 and anchorY + batchHeight > ny
             ):
-                anchorY = ny + nh + view._AUTO_GRID_GAP
+                anchorY = ny + nh + session._AUTO_GRID_GAP
                 collided = True
                 break
         if not collided:
@@ -1348,7 +1348,7 @@ def push_below_occupied(view, anchorX, anchorY, placeable, placed):
     return anchorY
 
 
-def grid_place_nodes(view, nodes, anchor=None):
+def grid_place_nodes(session, nodes, anchor=None):
     """Lay out the (0, 0) nodes among ``nodes`` in a grid and return them.
 
     Only nodes still at the USD default (0, 0) are placed; nodes with their
@@ -1379,24 +1379,24 @@ def grid_place_nodes(view, nodes, anchor=None):
     anchorX, anchorY = 0.0, 0.0
     placed = [
         n
-        for n in view.nodes.values()
+        for n in session.nodes.values()
         if n.id not in placeableIds
         and (n.position[0] != 0.0 or n.position[1] != 0.0)
     ]
     if anchor is not None:
         anchorX, anchorY = float(anchor[0]), float(anchor[1])
-        anchorY = view._pushBelowOccupied(anchorX, anchorY, placeable, placed)
+        anchorY = session._pushBelowOccupied(anchorX, anchorY, placeable, placed)
     elif placed:
         anchorX = min(n.position[0] for n in placed)
         anchorY = (
-            max(n.position[1] + n.size[1] for n in placed) + view._AUTO_GRID_GAP
+            max(n.position[1] + n.size[1] for n in placed) + session._AUTO_GRID_GAP
         )
 
     # Uniform column width keeps columns aligned; each row's height is sized
     # to the tallest node IN THAT ROW (not the whole batch) so a single very
     # tall node doesn't inflate every row's vertical gap.
-    cellW = max(n.size[0] for n in placeable) + view._AUTO_GRID_GAP
-    cols = view._AUTO_GRID_COLUMNS
+    cellW = max(n.size[0] for n in placeable) + session._AUTO_GRID_GAP
+    cols = session._AUTO_GRID_COLUMNS
     y = anchorY
     for rowStart in range(0, len(placeable), cols):
         rowNodes = placeable[rowStart : rowStart + cols]
@@ -1404,11 +1404,11 @@ def grid_place_nodes(view, nodes, anchor=None):
             # Display-only (no USD authoring): never fails on a prim that can't
             # take ui:nodegraph:node:pos, and opening a stage doesn't dirty it.
             node.setDisplayPosition(Gf.Vec2d(anchorX + col * cellW, y))
-        y += max(n.size[1] for n in rowNodes) + view._AUTO_GRID_GAP
+        y += max(n.size[1] for n in rowNodes) + session._AUTO_GRID_GAP
     return placeable
 
 
-def place_added_nodes(view, nodes, fallback=None):
+def place_added_nodes(session, nodes, fallback=None):
     """Position freshly added nodes by connection; return the placed ones.
 
     Only nodes still at the USD default (0, 0) are placed; nodes with
@@ -1436,7 +1436,7 @@ def place_added_nodes(view, nodes, fallback=None):
     # touching the new node tells it where to stand.
     preds_of = {}
     succs_of = {}
-    for node in view.nodes.values():
+    for node in session.nodes.values():
         preds_of[node.id] = [
             link.sourceNodeId for link in getattr(node, "inputLinks", [])
         ]
@@ -1445,7 +1445,7 @@ def place_added_nodes(view, nodes, fallback=None):
         ]
     batch_ids = {n.id for n in placeable}
     positioned = {
-        nid: n for nid, n in view.nodes.items() if nid not in batch_ids
+        nid: n for nid, n in session.nodes.items() if nid not in batch_ids
     }
     placed = []
     for node in placeable:
@@ -1473,7 +1473,7 @@ def place_added_nodes(view, nodes, fallback=None):
     return placed
 
 
-def update_node_spatial_bounds(view, node_ids):
+def update_node_spatial_bounds(session, node_ids):
     """Refresh the spatial-index bounds for the given moved nodes.
 
     Hit-testing (click, marquee, hover) resolves nodes through the spatial
@@ -1483,17 +1483,17 @@ def update_node_spatial_bounds(view, node_ids):
     bounds inline.
     """
     for node_id in node_ids:
-        node = view.nodes.get(node_id)
+        node = session.nodes.get(node_id)
         if node is None:
             continue
         bounds = Gf.Range2d(
             Gf.Vec2d(node.position),
             Gf.Vec2d(node.position + node.size),
         )
-        view._spatialIndex.updateNode(node_id, bounds)
+        session._spatialIndex.updateNode(node_id, bounds)
 
 
-def apply_moved_node_derived_state(view, moved):
+def apply_moved_node_derived_state(session, moved):
     """Refresh the state derived from a node's position for ``moved``:
     spatial-index bounds (hit-testing), link endpoints, and port highlights.
 
@@ -1504,12 +1504,12 @@ def apply_moved_node_derived_state(view, moved):
     """
     if not moved:
         return
-    view._updateNodeSpatialBounds(moved)
-    view._updateLinksForMovedNodes(moved)
-    view._portHighlightsDirty = True
+    session._updateNodeSpatialBounds(moved)
+    session._updateLinksForMovedNodes(moved)
+    session._portHighlightsDirty = True
 
 
-def node_has_visible_port(view, node, pinName, isOutput):
+def node_has_visible_port(session, node, pinName, isOutput):
     if hasattr(node, "has_visible_port"):
         return node.has_visible_port(pinName, isOutput)
     pins = node.outputPins if isOutput else node.inputPins
@@ -1543,41 +1543,41 @@ def mirror_port_position(node, portPos):
     return type(portPos)(mirrored_x, portPos[1])
 
 
-def get_visible_port_position(view, node, pinName, isOutput):
-    renderer = node.renderer if node.renderer else view.defaultRenderer
+def get_visible_port_position(session, node, pinName, isOutput):
+    renderer = node.renderer if node.renderer else session.defaultRenderer
     if not renderer:
         return None
     if isOutput and pinName in getattr(node, "_dual_pin_names", set()):
-        inPos = renderer.getPortPosition(node, pinName, False, view.fontAtlas)
+        inPos = renderer.getPortPosition(node, pinName, False, session.fontAtlas)
         if inPos:
-            return view._mirrorPortPosition(node, inPos)
+            return session._mirrorPortPosition(node, inPos)
         return None
     if not isOutput and pinName in getattr(node, "_output_dual_pin_names", set()):
-        outPos = renderer.getPortPosition(node, pinName, True, view.fontAtlas)
+        outPos = renderer.getPortPosition(node, pinName, True, session.fontAtlas)
         if outPos:
-            return view._mirrorPortPosition(node, outPos)
+            return session._mirrorPortPosition(node, outPos)
         return None
-    if not view._nodeHasVisiblePort(node, pinName, isOutput):
+    if not session._nodeHasVisiblePort(node, pinName, isOutput):
         return None
-    return renderer.getPortPosition(node, pinName, isOutput, view.fontAtlas)
+    return renderer.getPortPosition(node, pinName, isOutput, session.fontAtlas)
 
 
-def get_relationship_row_endpoint_position(view, node, pinName, isOutput):
-    visiblePos = view._getVisiblePortPosition(node, pinName, isOutput)
+def get_relationship_row_endpoint_position(session, node, pinName, isOutput):
+    visiblePos = session._getVisiblePortPosition(node, pinName, isOutput)
     if visiblePos is not None:
         return visiblePos
 
-    oppositePos = view._getVisiblePortPosition(node, pinName, not isOutput)
+    oppositePos = session._getVisiblePortPosition(node, pinName, not isOutput)
     if oppositePos is not None:
-        return view._mirrorPortPosition(node, oppositePos)
+        return session._mirrorPortPosition(node, oppositePos)
 
-    fallbackPos = view._getPortPosition(node, pinName, isOutput)
+    fallbackPos = session._getPortPosition(node, pinName, isOutput)
     if fallbackPos is not None:
         return fallbackPos
-    return view._getNodeTopCenterPosition(node)
+    return session._getNodeTopCenterPosition(node)
 
 
-def get_port_position(view, node, pinName, isOutput):
+def get_port_position(session, node, pinName, isOutput):
     """Resolve a pin's port position via the C++ View Model.
 
     Thin shim over ``GraphNodeRenderer.resolvePortPosition``, the single
@@ -1585,17 +1585,17 @@ def get_port_position(view, node, pinName, isOutput):
     output-dual mirrors, and normal pins. Python no longer computes port
     geometry — it just reads the View Model.
     """
-    renderer = node.renderer if node.renderer else view.defaultRenderer
+    renderer = node.renderer if node.renderer else session.defaultRenderer
     if not renderer:
         return None
     return renderer.resolvePortPosition(node, pinName, isOutput)
 
 
-def get_connected_nodes(view, nodeId):
-    return view.nodeGraph.getConnectedNodeIds(nodeId)
+def get_connected_nodes(session, nodeId):
+    return session.nodeGraph.getConnectedNodeIds(nodeId)
 
 
-def append_triangle_vertices(view, vertices, points, depth, color):
+def append_triangle_vertices(session, vertices, points, depth, color):
     min_x = min(point[0] for point in points)
     max_x = max(point[0] for point in points)
     min_y = min(point[1] for point in points)
@@ -1630,7 +1630,7 @@ def append_triangle_vertices(view, vertices, points, depth, color):
         )
 
 
-def node_has_authored_position(view, node):
+def node_has_authored_position(session, node):
     """Return True if the node's prim already has an authored position.
 
     ``ui:nodegraph:node:pos`` is the editor's per-node placement metadata.
@@ -1646,7 +1646,7 @@ def node_has_authored_position(view, node):
     return bool(posAttr and posAttr.HasValue())
 
 
-def position_node_in_viewport(view, node):
+def position_node_in_viewport(session, node):
     """Position a node in the center of the current viewport, avoiding overlap.
 
     A node whose prim already has an authored ``ui:nodegraph:node:pos`` is
@@ -1655,7 +1655,7 @@ def position_node_in_viewport(view, node):
     position of their own are auto-placed (which also avoids leaving them
     stacked at the USD default of (0, 0)).
     """
-    if view._nodeHasAuthoredPosition(node):
+    if session._nodeHasAuthoredPosition(node):
         # Respect the authored position, but read it once so the cached and
         # C++-side positions sync from the authored USD value without
         # re-authoring it. The noodle renderer reads the C++
@@ -1665,10 +1665,10 @@ def position_node_in_viewport(view, node):
         # noodles draw to a stale (0, 0) endpoint.
         _ = node.position
         return
-    scaledW = view.width() / view.zoom
-    scaledH = view.height() / view.zoom
-    centerX = view.panX + scaledW * 0.5
-    centerY = view.panY + scaledH * 0.5
+    scaledW = session.width() / session.zoom
+    scaledH = session.height() / session.zoom
+    centerX = session.panX + scaledW * 0.5
+    centerY = session.panY + scaledH * 0.5
 
     nodeW = node.size[0] if node.size[0] > 0 else 200
     nodeH = node.size[1] if node.size[1] > 0 else 100
@@ -1681,9 +1681,9 @@ def position_node_in_viewport(view, node):
     # count so the search can always clear a full row instead of giving up
     # after a fixed number of steps and dropping the node onto others.
     padding = 30.0
-    for _ in range(len(view.nodes) + 1):
+    for _ in range(len(session.nodes) + 1):
         overlap = False
-        for existingNode in view.nodes.values():
+        for existingNode in session.nodes.values():
             ex, ey = existingNode.position[0], existingNode.position[1]
             ew = existingNode.size[0] if existingNode.size[0] > 0 else 200
             eh = existingNode.size[1] if existingNode.size[1] > 0 else 100
@@ -1704,7 +1704,7 @@ def position_node_in_viewport(view, node):
 
 
 # Inline value geometry and metrics
-def value_row_layout(view, node):
+def value_row_layout(session, node):
     """``(input_pins, in_slots, in_kinds, occupied)`` for the value rows.
 
     The C++ slot/kind vectors are copied out of the bindings ONCE per
@@ -1742,7 +1742,7 @@ def value_row_layout(view, node):
     return input_pins, in_slots, in_kinds, occupied
 
 
-def value_row_geometry(view, node):
+def value_row_geometry(session, node):
     """Yield ``(row, cellRect, subRects, H)`` for each value-bearing row.
 
     Row geometry comes from :meth:`_getRowHitMetrics` -- the same function
@@ -1762,17 +1762,17 @@ def value_row_geometry(view, node):
         right-aligned into exactly the space the cell wants;
       * a vector too narrow to read drops back to today's look.
     """
-    if not view._cachedShowAttributeValues:
+    if not session._cachedShowAttributeValues:
         return
     if getattr(node, "_title_collapsed", False):
         return
     rows_fn = getattr(node, "value_rows", None)
     if rows_fn is None:
         return
-    renderer = node.renderer if node.renderer else view.defaultRenderer
+    renderer = node.renderer if node.renderer else session.defaultRenderer
     if not renderer:
         return
-    rows = rows_fn(view._currentTimeCode)
+    rows = rows_fn(session._currentTimeCode)
     if not rows:
         return
     cell_w = float(getattr(node, "_value_cell_width", 0.0) or 0.0)
@@ -1786,10 +1786,10 @@ def value_row_geometry(view, node):
     nw = float(node.size[0])
     if not valueCell.node_is_wide_enough(nw, renderer.getPortWidth()):
         return
-    port_start_y, h = view._getRowHitMetrics(node, renderer)
-    band = view._valueTextBand(h)
+    port_start_y, h = session._getRowHitMetrics(node, renderer)
+    band = session._valueTextBand(h)
 
-    input_pins, in_slots, in_kinds, occupied = view._valueRowLayout(node)
+    input_pins, in_slots, in_kinds, occupied = session._valueRowLayout(node)
 
     for i, pin_name in enumerate(input_pins):
         row = rows.get((pin_name, False))
@@ -1820,13 +1820,13 @@ def value_row_geometry(view, node):
         yield row, rect, subs, h
 
 
-def value_cell_rect_for(view, node, propertyName, comp=0):
+def value_cell_rect_for(session, node, propertyName, comp=0):
     """World rect of one component's cell, or None when it has none.
 
     The paint pass, the hit test and the tests all ask through here, so
     there is one answer to "where is that cell".
     """
-    for row, rect, subs, _h in view._valueRowGeometry(node):
+    for row, rect, subs, _h in session._valueRowGeometry(node):
         if row.property_name != propertyName:
             continue
         if 0 <= comp < len(subs):
@@ -1841,43 +1841,43 @@ def as_world_xy(point):
     return float(point[0]), float(point[1])
 
 
-def value_font_size(view):
+def value_font_size(session):
     """Value text size: a little smaller than the row label, never its own.
 
     Derived from nodePinFontSize so a user who scales the node fonts
     scales the values with them.
     """
-    return float(view._cachedNodePinFontSize) * float(
-        view._cachedValueFontScale
+    return float(session._cachedNodePinFontSize) * float(
+        session._cachedValueFontScale
     )
 
 
-def value_digit_advance(view, size):
+def value_digit_advance(session, size):
     """The widest digit at *size*: the cell every digit is set in."""
-    cached = view._valueDigitAdvanceCache.get(size)
+    cached = session._valueDigitAdvanceCache.get(size)
     if cached is None:
         cached = max(
-            view.textRenderer.calculateTextWidth(d, size)
+            session.textRenderer.calculateTextWidth(d, size)
             for d in "0123456789"
         )
-        view._valueDigitAdvanceCache[size] = cached
+        session._valueDigitAdvanceCache[size] = cached
     return cached
 
 
-def value_text_width(view, text, size, tabular):
+def value_text_width(session, text, size, tabular):
     if not tabular:
-        return view.textRenderer.calculateTextWidth(text, size)
-    advance = view._valueDigitAdvance(size)
+        return session.textRenderer.calculateTextWidth(text, size)
+    advance = session._valueDigitAdvance(size)
     total = 0.0
     for ch in text:
         if ch.isdigit():
             total += advance
         else:
-            total += view._valueGlyph(ch, size)[1]
+            total += session._valueGlyph(ch, size)[1]
     return total
 
 
-def value_state_colors(view, row, theme, hovered, active):
+def value_state_colors(session, row, theme, hovered, active):
     """(fill, stroke, textColor, italicShear) for one row's pill.
 
     Fill is None where the state asks for no pill at all: a schema
@@ -1910,29 +1910,29 @@ def value_state_colors(view, row, theme, hovered, active):
     return fill, stroke, text, italic
 
 
-def find_value_row(view, nodeId, propertyName):
-    node = view.nodes.get(nodeId)
+def find_value_row(session, nodeId, propertyName):
+    node = session.nodes.get(nodeId)
     if node is None:
         return None
     lookup = getattr(node, "value_row_for_property", None)
     if lookup is not None:
-        return lookup(propertyName, view._currentTimeCode)
+        return lookup(propertyName, session._currentTimeCode)
     rows_fn = getattr(node, "value_rows", None)
     if rows_fn is None:
         return None
-    for row in rows_fn(view._currentTimeCode).values():
+    for row in rows_fn(session._currentTimeCode).values():
         if row.property_name == propertyName:
             return row
     return None
 
 
-def editable_value_cells(view, nodeId):
+def editable_value_cells(session, nodeId):
     """Every ``(propertyName, component)`` Tab can reach, in row order."""
     cells = []
-    node = view.nodes.get(nodeId)
+    node = session.nodes.get(nodeId)
     if node is None:
         return cells
-    for row, _rect, subs, _h in view._valueRowGeometry(node):
+    for row, _rect, subs, _h in session._valueRowGeometry(node):
         if not row.editable or row.kind == noodlesValues.KIND_BOOL:
             continue
         for index in range(len(subs)):
@@ -1940,21 +1940,21 @@ def editable_value_cells(view, nodeId):
     return cells
 
 
-def value_axis_width(view, label, size):
+def value_axis_width(session, label, size):
     """Width of one axis hint (``x``/``y``/``z``/``r``/...) at *size*.
 
     A handful of constant single characters measured once each instead
     of once per vector row per frame.
     """
     key = (label, size)
-    width = view._valueAxisWidthCache.get(key)
+    width = session._valueAxisWidthCache.get(key)
     if width is None:
-        width = view.textRenderer.calculateTextWidth(label, size)
-        view._valueAxisWidthCache[key] = width
+        width = session.textRenderer.calculateTextWidth(label, size)
+        session._valueAxisWidthCache[key] = width
     return width
 
 
-def value_fitted_texts(view, nodeId, row, slotWidth, fontSize, rowMeasure):
+def value_fitted_texts(session, nodeId, row, slotWidth, fontSize, rowMeasure):
     """Display texts for one row's components, fitted once per value.
 
     The fit is pure arithmetic over (components, width, font): refitting
@@ -1967,11 +1967,11 @@ def value_fitted_texts(view, nodeId, row, slotWidth, fontSize, rowMeasure):
         row.type_name,
         fontSize,
     )
-    entry = view._valueFitCache.get((nodeId, row.property_name))
+    entry = session._valueFitCache.get((nodeId, row.property_name))
     if entry is not None and entry[0] == key:
         return entry[1]
     texts = noodlesValues.fit_components(
         row.components, row.type_name, max(slotWidth, 1.0), rowMeasure
     )
-    view._valueFitCache[(nodeId, row.property_name)] = (key, texts)
+    session._valueFitCache[(nodeId, row.property_name)] = (key, texts)
     return texts

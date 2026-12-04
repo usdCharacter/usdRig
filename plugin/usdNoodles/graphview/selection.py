@@ -67,96 +67,96 @@ class PrimTreeAdapter:
             self._depth -= 1
 
 
-def selected_node_ids(view):
-    return view._selection.node_ids
+def selected_node_ids(session):
+    return session._selection.node_ids
 
 
-def syncing_selection(view):
-    return view._primTreeAdapter.syncing
+def syncing_selection(session):
+    return session._primTreeAdapter.syncing
 
 
-def selected_link_indices(view):
-    keys = view._selection.link_keys
-    return {i for i, link in enumerate(view.links) if LinkKey.from_link(link) in keys} if keys else set()
+def selected_link_indices(session):
+    keys = session._selection.link_keys
+    return {i for i, link in enumerate(session.links) if LinkKey.from_link(link) in keys} if keys else set()
 
 
-def project_nodes(view):
-    for node_id, node in view.nodes.items():
-        node.selected = node_id in view._selectedNodes
+def project_nodes(session):
+    for node_id, node in session.nodes.items():
+        node.selected = node_id in session._selectedNodes
 
 
-def project_links(view):
-    indices = view._selectedLinks
-    for i, link in enumerate(view.links):
+def project_links(session):
+    indices = session._selectedLinks
+    for i, link in enumerate(session.links):
         link.selected = i in indices
-    view._linksNeedSync = True
+    session._linksNeedSync = True
 
 
-def select_node(view, node_id, *, toggle=False):
-    selected = view._selectedNodes  # Also supports legacy duck-typed views.
+def select_node(session, node_id, *, toggle=False):
+    selected = session._selectedNodes  # Also supports legacy duck-typed views.
     if toggle and node_id in selected:
         selected.discard(node_id)
     else:
         selected.add(node_id)
-    view.nodes[node_id].selected = node_id in selected
+    session.nodes[node_id].selected = node_id in selected
 
 
-def reconcile(view):
-    if hasattr(view, '_selection'):
-        view._selection.remap({}, view)
-        view._marqueeBase.remap({}, view)
-        project_nodes(view)
-        project_links(view)
-        view._updateLinkSelectionFromNodes()
+def reconcile(session):
+    if hasattr(session, '_selection'):
+        session._selection.remap({}, session)
+        session._marqueeBase.remap({}, session)
+        project_nodes(session)
+        project_links(session)
+        session._updateLinkSelectionFromNodes()
 
 
-def selection_sink(view):
+def selection_sink(session):
     """The SelectionSink the host installed on *view*, or None."""
-    return getattr(view, "_selectionSink", None)
+    return getattr(session, "_selectionSink", None)
 
 
-def _tree_available(view):
-    sink = selection_sink(view)
+def _tree_available(session):
+    sink = selection_sink(session)
     return sink is not None and sink.available()
 
 
-def _prim_paths(view):
-    return {str(prim.GetPath()) for prim in selection_sink(view).prims()} - {'/'}
+def _prim_paths(session):
+    return {str(prim.GetPath()) for prim in selection_sink(session).prims()} - {'/'}
 
 
-def _prop_paths(view):
-    return {str(prop.GetPath()) for prop in selection_sink(view).props()}
+def _prop_paths(session):
+    return {str(prop.GetPath()) for prop in selection_sink(session).props()}
 
 
-def _write_tree_paths(view, paths, *, properties=False):
-    stage = view._usdviewApi.stage
-    sink = selection_sink(view)
+def _write_tree_paths(session, paths, *, properties=False):
+    stage = session._usdviewApi.stage
+    sink = selection_sink(session)
     prim_paths = {path for path in paths if '.' not in path}
     prop_paths = paths - prim_paths
-    if prim_paths != _prim_paths(view):
+    if prim_paths != _prim_paths(session):
         prims = [stage.GetPrimAtPath(path) for path in sorted(prim_paths)]
         sink.show_prims([prim for prim in prims if prim])
-        if prims and prims[0] and view._frameInPrimTreeOnSelect:
+        if prims and prims[0] and session._frameInPrimTreeOnSelect:
             sink.reveal(prims[0])
-    if properties and prop_paths != _prop_paths(view):
+    if properties and prop_paths != _prop_paths(session):
         props = [stage.GetPropertyAtPath(path) for path in sorted(prop_paths)]
         sink.show_props([prop for prop in props if prop])
 
 
-def make_prim_tree_adapter(view, selection=None):
+def make_prim_tree_adapter(session, selection=None):
     return PrimTreeAdapter(
-        lambda: _prim_paths(view), lambda paths: _write_tree_paths(view, paths),
-        view._selection if selection is None else selection,
-        enabled=lambda: bool(view.nodeGraph and view.nodeGraph.syncSelectionToPrimTree
-                             and _tree_available(view) and view._usdviewApi.stage),
+        lambda: _prim_paths(session), lambda paths: _write_tree_paths(session, paths),
+        session._selection if selection is None else selection,
+        enabled=lambda: bool(session.nodeGraph and session.nodeGraph.syncSelectionToPrimTree
+                             and _tree_available(session) and session._usdviewApi.stage),
     )
 
 
-def _link_tree_paths(view):
-    stage = view._usdviewApi.stage
+def _link_tree_paths(session):
+    stage = session._usdviewApi.stage
     paths = set()
-    for i in view._selectedLinks:
-        link = view.links[i]
+    for i in session._selectedLinks:
+        link = session.links[i]
         key = LinkKey.from_link(link)
         owner, _, name = key.owner_property.partition('.')
         owner = owner or str(getattr(link, 'propertyOwnerNodeId', '') or
@@ -180,51 +180,51 @@ def _link_tree_paths(view):
     return paths
 
 
-def _change_link_selection(view, mode, index):
-    if hasattr(view, '_selection'):
-        keys = {LinkKey.from_link(view.links[index])}
-        nodes = view._selection.node_ids if mode == 'replace' else ()
-        view._selection.update(mode, nodes, keys)
+def _change_link_selection(session, mode, index):
+    if hasattr(session, '_selection'):
+        keys = {LinkKey.from_link(session.links[index])}
+        nodes = session._selection.node_ids if mode == 'replace' else ()
+        session._selection.update(mode, nodes, keys)
     elif mode == 'replace':
-        view._selectedLinks.clear()
-        view._selectedLinks.add(index)
+        session._selectedLinks.clear()
+        session._selectedLinks.add(index)
     elif mode == 'toggle':
-        view._selectedLinks.symmetric_difference_update({index})
+        session._selectedLinks.symmetric_difference_update({index})
     else:
-        view._selectedLinks.add(index)
-    project_links(view)
-    view._syncLinkSelectionToPrimtree()
-    view.update()
+        session._selectedLinks.add(index)
+    project_links(session)
+    session._syncLinkSelectionToPrimtree()
+    session.update()
 
 
-def get_link_selection_mode(view):
-    return view._linkSelectionMode
+def get_link_selection_mode(session):
+    return session._linkSelectionMode
 
 
-def set_link_selection_mode(view, mode):
-    view._linkSelectionMode = mode
-    view._updateLinkSelectionFromNodes()
-    view.update()
+def set_link_selection_mode(session, mode):
+    session._linkSelectionMode = mode
+    session._updateLinkSelectionFromNodes()
+    session.update()
 
 
-def _updateLinkSelectionFromNodes(view):
-    with legacy_symbol("_ProfileSection")(view._profiler, "Update Link Selection"):
-        for link in view.links:
+def _updateLinkSelectionFromNodes(session):
+    with legacy_symbol("_ProfileSection")(session._profiler, "Update Link Selection"):
+        for link in session.links:
             link.highlighted = False
         # Highlight flags changed on the link snapshot; re-mirror to C++.
-        view._linksNeedSync = True
+        session._linksNeedSync = True
 
-        if view._linkSelectionMode == LinkSelectionMode.NODES_ONLY:
+        if session._linkSelectionMode == LinkSelectionMode.NODES_ONLY:
             return
 
         selectedNodeIds = {
-            nodeId for nodeId, node in view.nodes.items() if node.selected
+            nodeId for nodeId, node in session.nodes.items() if node.selected
         }
 
         if not selectedNodeIds:
             return
 
-        for _i, link in enumerate(view.links):
+        for _i, link in enumerate(session.links):
             dataSource = getattr(link, "data_sourceNodeId", None)
             dataTarget = getattr(link, "data_targetNodeId", None)
 
@@ -232,56 +232,56 @@ def _updateLinkSelectionFromNodes(view):
             targetSelected = dataTarget in selectedNodeIds if dataTarget else False
 
             shouldHighlight = False
-            if view._linkSelectionMode == LinkSelectionMode.WITH_ALL_LINKS:
+            if session._linkSelectionMode == LinkSelectionMode.WITH_ALL_LINKS:
                 shouldHighlight = sourceSelected or targetSelected
-            elif view._linkSelectionMode == LinkSelectionMode.WITH_INPUTS:
+            elif session._linkSelectionMode == LinkSelectionMode.WITH_INPUTS:
                 shouldHighlight = targetSelected
-            elif view._linkSelectionMode == LinkSelectionMode.WITH_OUTPUTS:
+            elif session._linkSelectionMode == LinkSelectionMode.WITH_OUTPUTS:
                 shouldHighlight = sourceSelected
 
             if shouldHighlight:
                 link.highlighted = True
 
 
-def _selectLink(view, linkIndex, addToSelection=False):
-    if 0 <= linkIndex < len(view.links):
-        _change_link_selection(view, 'union' if addToSelection else 'replace', linkIndex)
+def _selectLink(session, linkIndex, addToSelection=False):
+    if 0 <= linkIndex < len(session.links):
+        _change_link_selection(session, 'union' if addToSelection else 'replace', linkIndex)
 
 
-def _toggleLinkSelection(view, linkIndex):
-    if 0 <= linkIndex < len(view.links):
-        _change_link_selection(view, 'toggle', linkIndex)
+def _toggleLinkSelection(session, linkIndex):
+    if 0 <= linkIndex < len(session.links):
+        _change_link_selection(session, 'toggle', linkIndex)
 
 
-def _syncLinkSelectionToPrimtree(view):
-    if view._selectedLinks:
-        view._primTreeAdapter.to_tree(
-            read=lambda: _prim_paths(view) | _prop_paths(view),
-            paths=lambda: _link_tree_paths(view) or (_prim_paths(view) | _prop_paths(view)),
-            write=lambda paths: _write_tree_paths(view, paths, properties=True),
+def _syncLinkSelectionToPrimtree(session):
+    if session._selectedLinks:
+        session._primTreeAdapter.to_tree(
+            read=lambda: _prim_paths(session) | _prop_paths(session),
+            paths=lambda: _link_tree_paths(session) or (_prim_paths(session) | _prop_paths(session)),
+            write=lambda paths: _write_tree_paths(session, paths, properties=True),
         )
 
 
-def clearLinkSelection(view):
-    if hasattr(view, '_selection'):
-        view._selection.link_keys.clear()
+def clearLinkSelection(session):
+    if hasattr(session, '_selection'):
+        session._selection.link_keys.clear()
     else:
-        view._selectedLinks.clear()
-    project_links(view)
+        session._selectedLinks.clear()
+    project_links(session)
 
 
-def _getFirstSelectedLink(view):
-    if not view._selectedLinks:
+def _getFirstSelectedLink(session):
+    if not session._selectedLinks:
         return None
 
     # Get the first selected link index
-    firstIndex = min(view._selectedLinks)
-    if firstIndex < len(view.links):
-        return view.links[firstIndex]
+    firstIndex = min(session._selectedLinks)
+    if firstIndex < len(session.links):
+        return session.links[firstIndex]
     return None
 
 
-def _selectFirstLinkInDirection(view, node, direction):
+def _selectFirstLinkInDirection(session, node, direction):
     """Select the first link in the given direction from a node.
 
     Args:
@@ -296,53 +296,53 @@ def _selectFirstLinkInDirection(view, node, direction):
     """
     # Check if we have a history link to return to
     historyLinkIndex = -1
-    if direction == "input" and view._lastInputLinkIndex >= 0:
+    if direction == "input" and session._lastInputLinkIndex >= 0:
         # Check if this link still connects to the current node
-        if view._lastInputLinkIndex < len(view.links):
-            historyLink = view.links[view._lastInputLinkIndex]
+        if session._lastInputLinkIndex < len(session.links):
+            historyLink = session.links[session._lastInputLinkIndex]
             historyTarget = getattr(historyLink, "data_targetNodeId", None)
             if historyTarget == node.id:
-                historyLinkIndex = view._lastInputLinkIndex
-    elif direction == "output" and view._lastOutputLinkIndex >= 0:
+                historyLinkIndex = session._lastInputLinkIndex
+    elif direction == "output" and session._lastOutputLinkIndex >= 0:
         # Check if this link still connects to the current node
-        if view._lastOutputLinkIndex < len(view.links):
-            historyLink = view.links[view._lastOutputLinkIndex]
+        if session._lastOutputLinkIndex < len(session.links):
+            historyLink = session.links[session._lastOutputLinkIndex]
             historySource = getattr(historyLink, "data_sourceNodeId", None)
             if historySource == node.id:
-                historyLinkIndex = view._lastOutputLinkIndex
+                historyLinkIndex = session._lastOutputLinkIndex
 
     # If we have a valid history link, use it
     if historyLinkIndex >= 0:
         # Show popup with direction indicator
         popupKey = "[" if direction == "input" else "]"
         popupDirection = "left" if direction == "input" else "right"
-        view._showHotkeyPopup(popupKey, popupDirection)
+        session._showHotkeyPopup(popupKey, popupDirection)
 
         # Update tracking
-        view._lastJumpDirection = "source" if direction == "input" else "target"
-        view._lastSelectedNode = node
+        session._lastJumpDirection = "source" if direction == "input" else "target"
+        session._lastSelectedNode = node
 
         # Clear the history since we're using it now
         if direction == "input":
-            view._lastInputLinkIndex = -1
+            session._lastInputLinkIndex = -1
         else:
-            view._lastOutputLinkIndex = -1
+            session._lastOutputLinkIndex = -1
 
         # Clear node selection and select the link
-        view.clearSelection()
-        view.clearLinkSelection()
-        view._selectLink(historyLinkIndex, addToSelection=False)
+        session.clearSelection()
+        session.clearLinkSelection()
+        session._selectLink(historyLinkIndex, addToSelection=False)
 
-        view.update()
+        session.update()
         return
 
     # No history link - try the requested direction first
-    links = view._getLinksForNodeFlat(node, direction)
+    links = session._getLinksForNodeFlat(node, direction)
 
     # If no links in requested direction, swap to opposite
     if not links:
         oppositeDirection = "output" if direction == "input" else "input"
-        links = view._getLinksForNodeFlat(node, oppositeDirection)
+        links = session._getLinksForNodeFlat(node, oppositeDirection)
         if links:
             direction = oppositeDirection  # Update for popup display
 
@@ -355,30 +355,30 @@ def _selectFirstLinkInDirection(view, node, direction):
     # Show popup with direction indicator
     popupKey = "[" if direction == "input" else "]"
     popupDirection = "left" if direction == "input" else "right"
-    view._showHotkeyPopup(popupKey, popupDirection)
+    session._showHotkeyPopup(popupKey, popupDirection)
 
     # Update tracking for 1,2,3 key navigation
-    view._lastJumpDirection = "source" if direction == "input" else "target"
-    view._lastSelectedNode = node
-    view._lastPinIndex = 0
-    view._lastLinkCycleIndex = 0
+    session._lastJumpDirection = "source" if direction == "input" else "target"
+    session._lastSelectedNode = node
+    session._lastPinIndex = 0
+    session._lastLinkCycleIndex = 0
 
     # Clear node selection and select the link
-    view.clearSelection()
-    view.clearLinkSelection()
-    view._selectLink(linkIndex, addToSelection=False)
+    session.clearSelection()
+    session.clearLinkSelection()
+    session._selectLink(linkIndex, addToSelection=False)
 
-    view.update()
+    session.update()
 
 
-def _getFirstSelectedNode(view):
-    for node in view.nodes.values():
+def _getFirstSelectedNode(session):
+    for node in session.nodes.values():
         if node.selected:
             return node
     return None
 
 
-def selectLinkByPinIndex(view, pinIndex, reverseDirection=False):
+def selectLinkByPinIndex(session, pinIndex, reverseDirection=False):
     """Select a link connected to the nth input or output of a node.
 
     Enhanced navigation features:
@@ -392,21 +392,21 @@ def selectLinkByPinIndex(view, pinIndex, reverseDirection=False):
         reverseDirection: If True, use opposite direction from _lastJumpDirection
     """
     # Get the node to work with - either currently selected or last selected
-    node = view._getFirstSelectedNode()
+    node = session._getFirstSelectedNode()
 
-    if node is None and view._lastSelectedNode is not None:
+    if node is None and session._lastSelectedNode is not None:
         # No node selected, but we have a last selected node
         # This allows pressing 1,2,3 to switch links from the same node
-        node = view._lastSelectedNode
+        node = session._lastSelectedNode
     elif node is not None:
         # A node is selected - remember it for future use
-        view._lastSelectedNode = node
+        session._lastSelectedNode = node
 
     if not node:
         return
 
     # Determine primary direction based on last jump and reverse flag
-    if view._lastJumpDirection == "target":
+    if session._lastJumpDirection == "target":
         primaryDirection = "output"
         fallbackDirection = "input"
     else:
@@ -418,11 +418,11 @@ def selectLinkByPinIndex(view, pinIndex, reverseDirection=False):
         primaryDirection, fallbackDirection = fallbackDirection, primaryDirection
 
     # Get links for primary direction
-    pinsToLinks = view._getLinksForNodeDirection(node, primaryDirection)
+    pinsToLinks = session._getLinksForNodeDirection(node, primaryDirection)
 
     # If no links in primary direction, try fallback
     if not pinsToLinks:
-        pinsToLinks = view._getLinksForNodeDirection(node, fallbackDirection)
+        pinsToLinks = session._getLinksForNodeDirection(node, fallbackDirection)
 
     if not pinsToLinks:
         return  # No links at all
@@ -441,36 +441,36 @@ def selectLinkByPinIndex(view, pinIndex, reverseDirection=False):
         return
 
     # Determine which link to select (cycling through multiple links on same pin)
-    if pinIndex == view._lastPinIndex and len(linksForPin) > 1:
+    if pinIndex == session._lastPinIndex and len(linksForPin) > 1:
         # Same pin pressed again - cycle to next link
-        view._lastLinkCycleIndex = (view._lastLinkCycleIndex + 1) % len(linksForPin)
+        session._lastLinkCycleIndex = (session._lastLinkCycleIndex + 1) % len(linksForPin)
     else:
         # Different pin - reset cycle
-        view._lastPinIndex = pinIndex
-        view._lastLinkCycleIndex = 0
+        session._lastPinIndex = pinIndex
+        session._lastLinkCycleIndex = 0
 
-    linkIndex, _link = linksForPin[view._lastLinkCycleIndex]
+    linkIndex, _link = linksForPin[session._lastLinkCycleIndex]
 
     # Determine popup direction and key text
     # If primaryDirection is "output", we're selecting outputs (arrow right)
     # If primaryDirection is "input", we're selecting inputs (arrow left)
     popupDirection = "right" if primaryDirection == "output" else "left"
     keyText = str(pinIndex + 1)  # Just show the number, arrow indicates direction
-    view._showHotkeyPopup(keyText, popupDirection)
+    session._showHotkeyPopup(keyText, popupDirection)
 
     # Clear node selection and select the link
-    view.clearSelection()
-    view.clearLinkSelection()
-    view._selectLink(linkIndex, addToSelection=False)
+    session.clearSelection()
+    session.clearLinkSelection()
+    session._selectLink(linkIndex, addToSelection=False)
 
-    view.update()
+    session.update()
 
 
-def _onPropSelectionChanged(view):
+def _onPropSelectionChanged(session):
     def read_matches():
-        paths = _prop_paths(view)
+        paths = _prop_paths(session)
         matches = set()
-        for link in view.links:
+        for link in session.links:
             key = LinkKey.from_link(link)
             if key.owner_property in paths:
                 matches.add(key)
@@ -487,90 +487,90 @@ def _onPropSelectionChanged(view):
                     matches.add(key)
                     break
         # Unrelated properties do not replace the graph's link selection.
-        return matches or view._selection.link_keys
+        return matches or session._selection.link_keys
 
     def apply(keys):
-        view._selection.update('replace', view._selection.node_ids, keys)
-        project_links(view)
-        view.update()
+        session._selection.update('replace', session._selection.node_ids, keys)
+        project_links(session)
+        session.update()
 
-    view._primTreeAdapter.from_tree(read=read_matches,
-                                   current=lambda: view._selection.link_keys, apply=apply)
+    session._primTreeAdapter.from_tree(read=read_matches,
+                                   current=lambda: session._selection.link_keys, apply=apply)
 
 
-def _onPrimSelectionChanged(view):
+def _onPrimSelectionChanged(session):
     def read_nodes():
-        prims = [p for p in selection_sink(view).prims() if str(p.GetPath()) != '/']
+        prims = [p for p in selection_sink(session).prims() if str(p.GetPath()) != '/']
         if prims:
-            view._lastPrimTreeSelection = prims
-        return {str(p.GetPath()) for p in prims}.intersection(view.nodes)
+            session._lastPrimTreeSelection = prims
+        return {str(p.GetPath()) for p in prims}.intersection(session.nodes)
 
     def apply(nodes):
-        view._selection.update('replace', nodes, view._selection.link_keys)
-        project_nodes(view)
-        view._updateLinkSelectionFromNodes()
-        view.update()
+        session._selection.update('replace', nodes, session._selection.link_keys)
+        project_nodes(session)
+        session._updateLinkSelectionFromNodes()
+        session.update()
 
-    view._primTreeAdapter.from_tree(read=read_nodes, apply=apply)
+    session._primTreeAdapter.from_tree(read=read_nodes, apply=apply)
 
 
-def _syncSelectionToPrimtree(view):
-    with legacy_symbol("_ProfileSection")(view._profiler, "Sync Selection to Primtree"):
+def _syncSelectionToPrimtree(session):
+    with legacy_symbol("_ProfileSection")(session._profiler, "Sync Selection to Primtree"):
         def paths():
-            stage = view._usdviewApi.stage
-            valid = {path for path in view._selectedNodes
+            stage = session._usdviewApi.stage
+            valid = {path for path in session._selectedNodes
                      if '#' not in path and stage.GetPrimAtPath(path)}
             # A selection consisting only of synthetic pins has no tree equivalent.
-            return valid if valid or not view._selectedNodes else _prim_paths(view)
+            return valid if valid or not session._selectedNodes else _prim_paths(session)
 
-        if hasattr(view, '_primTreeAdapter'):
-            view._primTreeAdapter.to_tree(paths=paths)
-        elif not view._syncingSelection:
-            make_prim_tree_adapter(view, Selection()).to_tree(paths=paths)
+        if hasattr(session, '_primTreeAdapter'):
+            session._primTreeAdapter.to_tree(paths=paths)
+        elif not session._syncingSelection:
+            make_prim_tree_adapter(session, Selection()).to_tree(paths=paths)
 
 
-def _frameInPrimTree(view, prim):
+def _frameInPrimTree(session, prim):
     """Scroll the host's tree to *prim* (SelectionSink.reveal)."""
-    sink = selection_sink(view)
+    sink = selection_sink(session)
     if sink is not None and prim:
         sink.reveal(prim)
 
 
-def _setLinkSelectionMode(view, mode):
-    view.linkSelectionMode = mode
+def _setLinkSelectionMode(session, mode):
+    session.linkSelectionMode = mode
 
 
-def _toggleFrameInPrimTree(view, checked):
-    view._frameInPrimTreeOnSelect = checked
+def _toggleFrameInPrimTree(session, checked):
+    session._frameInPrimTreeOnSelect = checked
 
 
-def _clearSelectionAndSync(view):
-    view.clearSelection()
-    view._syncSelectionToPrimtree()
+def _clearSelectionAndSync(session):
+    session.clearSelection()
+    session._syncSelectionToPrimtree()
 
 
-def _selectNodesInMarquee(view, nodeIds, marqueeBounds):
+def _selectNodesInMarquee(session, nodeIds, marqueeBounds):
     newlySelected = set()
     for nodeId in nodeIds:
-        if nodeId in view.nodes:
-            node = view.nodes[nodeId]
+        if nodeId in session.nodes:
+            node = session.nodes[nodeId]
             nodeBounds = Gf.Range2d(node.position, node.position + node.size)
             if not Gf.Range2d.GetIntersection(marqueeBounds, nodeBounds).IsEmpty():
                 newlySelected.add(node.id)
     return newlySelected
 
 
-def _selectLinksInMarquee(view, linkIndices, marqueeBounds):
+def _selectLinksInMarquee(session, linkIndices, marqueeBounds):
     candidateLinks = []
     candidateIndices = []
     for linkIndex in linkIndices:
-        if linkIndex < len(view.links):
-            candidateLinks.append(view.links[linkIndex])
+        if linkIndex < len(session.links):
+            candidateLinks.append(session.links[linkIndex])
             candidateIndices.append(linkIndex)
 
     newlySelected = set()
     if candidateLinks:
-        hitPositions = view.linkRenderer.findLinksInBounds(
+        hitPositions = session.linkRenderer.findLinksInBounds(
             candidateLinks, marqueeBounds
         )
         for hitPos in hitPositions:
@@ -579,52 +579,52 @@ def _selectLinksInMarquee(view, linkIndices, marqueeBounds):
     return newlySelected
 
 
-def _updateMarqueeSelection(view):
+def _updateMarqueeSelection(session):
     """Project hits against the immutable gesture-start snapshot."""
-    if not view.marqueeActive:
+    if not session.marqueeActive:
         return
 
-    dx = abs(view.marqueeCurrent.x() - view.marqueeStart.x())
-    dy = abs(view.marqueeCurrent.y() - view.marqueeStart.y())
+    dx = abs(session.marqueeCurrent.x() - session.marqueeStart.x())
+    dy = abs(session.marqueeCurrent.y() - session.marqueeStart.y())
     nodes, indices = set(), set()
-    if max(dx, dy) >= 2.0 / view.zoom:
+    if max(dx, dy) >= 2.0 / session.zoom:
         bounds = Gf.Range2d(
-            Gf.Vec2d(min(view.marqueeStart.x(), view.marqueeCurrent.x()),
-                     min(view.marqueeStart.y(), view.marqueeCurrent.y())),
-            Gf.Vec2d(max(view.marqueeStart.x(), view.marqueeCurrent.x()),
-                     max(view.marqueeStart.y(), view.marqueeCurrent.y())),
+            Gf.Vec2d(min(session.marqueeStart.x(), session.marqueeCurrent.x()),
+                     min(session.marqueeStart.y(), session.marqueeCurrent.y())),
+            Gf.Vec2d(max(session.marqueeStart.x(), session.marqueeCurrent.x()),
+                     max(session.marqueeStart.y(), session.marqueeCurrent.y())),
         )
-        node_ids, link_indices = view._spatialIndex.queryRegion(bounds)
-        nodes = view._selectNodesInMarquee(node_ids, bounds)
-        indices = view._selectLinksInMarquee(link_indices, bounds)
+        node_ids, link_indices = session._spatialIndex.queryRegion(bounds)
+        nodes = session._selectNodesInMarquee(node_ids, bounds)
+        indices = session._selectLinksInMarquee(link_indices, bounds)
 
-    if hasattr(view, '_selection'):
-        view._selection.marquee(view._marqueeBase, view._marqueeMode, nodes,
-                                {LinkKey.from_link(view.links[i]) for i in indices})
+    if hasattr(session, '_selection'):
+        session._selection.marquee(session._marqueeBase, session._marqueeMode, nodes,
+                                {LinkKey.from_link(session.links[i]) for i in indices})
     else:
         # Legacy unbound callers supply a gesture snapshot in row coordinates.
-        view._selectedNodes = view._marqueeBaseSelectedNodes | nodes
-        view._selectedLinks = view._marqueeBaseSelectedLinks | indices
-        view._marqueePrevSelectedNodes = set(view._selectedNodes)
-        view._marqueePrevSelectedLinks = set(view._selectedLinks)
-    project_nodes(view)
-    project_links(view)
+        session._selectedNodes = session._marqueeBaseSelectedNodes | nodes
+        session._selectedLinks = session._marqueeBaseSelectedLinks | indices
+        session._marqueePrevSelectedNodes = set(session._selectedNodes)
+        session._marqueePrevSelectedLinks = set(session._selectedLinks)
+    project_nodes(session)
+    project_links(session)
 
 
-def selectAll(view):
-    view._selectedNodes.update(view.nodes)
-    project_nodes(view)
-    view.update()
-    view._syncSelectionToPrimtree()
+def selectAll(session):
+    session._selectedNodes.update(session.nodes)
+    project_nodes(session)
+    session.update()
+    session._syncSelectionToPrimtree()
 
 
-def clearSelection(view):
-    view._selectedNodes.clear()
-    project_nodes(view)
-    view.update()
+def clearSelection(session):
+    session._selectedNodes.clear()
+    project_nodes(session)
+    session.update()
 
 
-def addNodesFromPrimTreeSelection(view):
+def addNodesFromPrimTreeSelection(session):
     """Add nodes from the USD prim tree selection to the editor.
 
     When the user presses 'A', this method:
@@ -636,19 +636,19 @@ def addNodesFromPrimTreeSelection(view):
     5. Links to nodes not in the graph become dangling links
     6. If the graph was empty, frames the view to show the added nodes
     """
-    if not view._usdviewApi:
+    if not session._usdviewApi:
         Tf.Warn("Cannot add nodes: usdviewApi not available")
         return
 
     try:
-        if not _tree_available(view):
+        if not _tree_available(session):
             return
 
-        stage = view._usdviewApi.stage
+        stage = session._usdviewApi.stage
         if not stage:
             return
 
-        livePrims = list(selection_sink(view).prims())
+        livePrims = list(selection_sink(session).prims())
         # If only the root prim is selected (happens when canvas click resets selection),
         # fall back to the last meaningful prim tree selection. Also fall back when
         # the cached selection contains MORE non-root prims than the live API — this
@@ -659,7 +659,7 @@ def addNodesFromPrimTreeSelection(view):
         ]
         cachedNonRoot = [
             p
-            for p in view._lastPrimTreeSelection
+            for p in session._lastPrimTreeSelection
             if p.IsValid() and p.GetPath().pathString != "/"
         ]
         if len(cachedNonRoot) > len(liveNonRoot):
@@ -669,7 +669,7 @@ def addNodesFromPrimTreeSelection(view):
         elif cachedNonRoot:
             selectedPrims = cachedNonRoot
         else:
-            view._showPopupMessage("No prims selected")
+            session._showPopupMessage("No prims selected")
             return
 
         # Deduplicate by path — getPrims() can list a prim multiple times
@@ -684,13 +684,13 @@ def addNodesFromPrimTreeSelection(view):
             uniquePrims.append(p)
         selectedPrims = uniquePrims
         if not selectedPrims:
-            view._showPopupMessage("No valid node prims selected")
+            session._showPopupMessage("No valid node prims selected")
             return
 
         # Whether this add is populating an empty canvas or landing in a
         # graph the user has already arranged decides both where the batch
         # goes and whether the camera is allowed to move (see below).
-        graphWasEmpty = not view.nodes
+        graphWasEmpty = not session.nodes
 
         addedCount = 0
         selectedExistingCount = 0
@@ -703,18 +703,18 @@ def addNodesFromPrimTreeSelection(view):
             if is_graph_group(prim):
                 for memberPrim in group_members(prim):
                     memberPathStr = str(memberPrim.GetPath())
-                    if memberPathStr in view.nodes:
-                        select_node(view, memberPathStr)
+                    if memberPathStr in session.nodes:
+                        select_node(session, memberPathStr)
                         selectedExistingCount += 1
-                    elif view._addPrimAsNode(memberPrim, stage, addedNodeIds):
+                    elif session._addPrimAsNode(memberPrim, stage, addedNodeIds):
                         addedCount += 1
             else:
                 primPathStr = str(prim.GetPath())
-                if primPathStr in view.nodes:
+                if primPathStr in session.nodes:
                     # Node already in graph — select it so the user can see it
-                    select_node(view, primPathStr)
+                    select_node(session, primPathStr)
                     selectedExistingCount += 1
-                elif view._addPrimAsNode(prim, stage, addedNodeIds):
+                elif session._addPrimAsNode(prim, stage, addedNodeIds):
                     addedCount += 1
 
         if addedCount > 0 or selectedExistingCount > 0:
@@ -727,20 +727,20 @@ def addNodesFromPrimTreeSelection(view):
                 # because the camera is about to stay exactly where
                 # they left it and a node placed below far-off content
                 # would simply never be seen.
-                view._placeAddedNodes(
-                    [view.nodes[nid] for nid in addedNodeIds if nid in view.nodes],
-                    fallback=None if graphWasEmpty else view._viewportAnchor(),
+                session._placeAddedNodes(
+                    [session.nodes[nid] for nid in addedNodeIds if nid in session.nodes],
+                    fallback=None if graphWasEmpty else session._viewportAnchor(),
                 )
-                view.linksChanged = True
-                view.textChanged = True
-                view._clearRenderCache()
-                view.textRenderer.resetPositionCaches()
-                view._cppIconRenderer.resetPositionCaches()
-                view._nodeRenderManager.resetNodeQuadCaches()
-                view._nodeTransformFrame.reset()
+                session.linksChanged = True
+                session.textChanged = True
+                session._clearRenderCache()
+                session.textRenderer.resetPositionCaches()
+                session._cppIconRenderer.resetPositionCaches()
+                session._nodeRenderManager.resetNodeQuadCaches()
+                session._nodeTransformFrame.reset()
 
             # Enable prim tree syncing since we now have nodes with valid USD paths
-            view.nodeGraph.syncSelectionToPrimTree = True
+            session.nodeGraph.syncSelectionToPrimTree = True
 
             # Move the camera only when the batch cannot be seen from where
             # it already is.
@@ -758,32 +758,32 @@ def addNodesFromPrimTreeSelection(view):
                 # Calculate bounds of added nodes
                 addedBounds = Gf.Range2d()
                 for nodeId in addedNodeIds:
-                    if nodeId in view.nodes:
-                        node = view.nodes[nodeId]
+                    if nodeId in session.nodes:
+                        node = session.nodes[nodeId]
                         nodeBounds = Gf.Range2d(
                             node.position, node.position + node.size
                         )
                         addedBounds = Gf.Range2d.GetUnion(addedBounds, nodeBounds)
 
                 if not addedBounds.IsEmpty() and (
-                    graphWasEmpty or not view._isVisible(addedBounds)
+                    graphWasEmpty or not session._isVisible(addedBounds)
                 ):
                     # Frame with 1.4 margin (40% extra space around nodes)
-                    view._frameNodeBounds(addedBounds, margin=1.4)
+                    session._frameNodeBounds(addedBounds, margin=1.4)
 
-            view.update()
+            session.update()
             if addedCount > 0 and selectedExistingCount > 0:
-                view._showPopupMessage(
+                session._showPopupMessage(
                     f"Added {addedCount} node(s), selected {selectedExistingCount} existing"
                 )
             elif addedCount > 0:
-                view._showPopupMessage(f"Added {addedCount} node(s)")
+                session._showPopupMessage(f"Added {addedCount} node(s)")
             else:
-                view._showPopupMessage(
+                session._showPopupMessage(
                     f"Selected {selectedExistingCount} existing node(s)"
                 )
         else:
-            view._showPopupMessage("No valid nodes to add")
+            session._showPopupMessage("No valid nodes to add")
 
     except Exception as e:
         Tf.Warn(f"Error adding nodes from selection: {e}")
@@ -792,7 +792,7 @@ def addNodesFromPrimTreeSelection(view):
         traceback.print_exc()
 
 
-def removeSelectedNodes(view):
+def removeSelectedNodes(session):
     """Remove selected nodes from the editor view.
 
     When the user presses 'D', this method:
@@ -800,42 +800,42 @@ def removeSelectedNodes(view):
     2. Removes them from the graph (visual only, not from USD)
     3. Updates links - any links to removed nodes become dangling
     """
-    if not view._selectedNodes:
-        view._showPopupMessage("No nodes selected")
+    if not session._selectedNodes:
+        session._showPopupMessage("No nodes selected")
         return
 
-    if getattr(view, '_editor', None) is not None and view.nodeGraph.getStage():
-        count = view._editor.execute(_intents.RemoveVisual(tuple(view._selectedNodes)))
-        view._showPopupMessage(f"Removed {count} node(s)" if count else "No nodes removed")
+    if getattr(session, '_editor', None) is not None and session.nodeGraph.getStage():
+        count = session._editor.execute(_intents.RemoveVisual(tuple(session._selectedNodes)))
+        session._showPopupMessage(f"Removed {count} node(s)" if count else "No nodes removed")
         return
 
     removedCount = 0
-    nodesToRemove = list(view._selectedNodes)
+    nodesToRemove = list(session._selectedNodes)
 
     for nodeId in nodesToRemove:
-        if nodeId in view.nodes:
-            del view.nodes[nodeId]
-            view._selectedNodes.discard(nodeId)
-            view._spatialIndex.removeNode(nodeId)
+        if nodeId in session.nodes:
+            del session.nodes[nodeId]
+            session._selectedNodes.discard(nodeId)
+            session._spatialIndex.removeNode(nodeId)
             removedCount += 1
 
     if removedCount > 0:
-        view.linksChanged = True
-        view.textChanged = True
-        view._clearRenderCache()
+        session.linksChanged = True
+        session.textChanged = True
+        session._clearRenderCache()
         # Rebuild links immediately so surviving prims' connections to the
         # removed prim become dangling links right away. Without this, the
         # rebuild is deferred to the next paint, and any user input that
         # fires before that paint (e.g. a double-click on a now-stale
         # port) sees inconsistent state.
-        view._rebuildLinks()
-        view.update()
-        view._showPopupMessage(f"Removed {removedCount} node(s)")
+        session._rebuildLinks()
+        session.update()
+        session._showPopupMessage(f"Removed {removedCount} node(s)")
     else:
-        view._showPopupMessage("No nodes removed")
+        session._showPopupMessage("No nodes removed")
 
 
-def _resolveSelectedPrims(view):
+def _resolveSelectedPrims(session):
     """Return the prims the user means by "the selection" in usdview.
 
     Clicking the Noodles canvas resets usdview's selection to the pseudo-
@@ -848,17 +848,17 @@ def _resolveSelectedPrims(view):
     Returns:
         List[Usd.Prim]: Selected prims, empty if nothing is selected.
     """
-    if not view._usdviewApi or not _tree_available(view):
+    if not session._usdviewApi or not _tree_available(session):
         return []
 
     liveNonRoot = [
         prim
-        for prim in selection_sink(view).prims()
+        for prim in selection_sink(session).prims()
         if prim and prim.IsValid() and prim.GetPath().pathString != "/"
     ]
     cachedNonRoot = [
         prim
-        for prim in view._lastPrimTreeSelection
+        for prim in session._lastPrimTreeSelection
         if prim and prim.IsValid() and prim.GetPath().pathString != "/"
     ]
     if len(cachedNonRoot) > len(liveNonRoot):
@@ -877,7 +877,7 @@ def _resolveSelectedPrims(view):
     return uniquePrims
 
 
-def _resolveSelectedParentPrim(view):
+def _resolveSelectedParentPrim(session):
     """Return the prim new prims should be created under, or None.
 
     Prefers usdview's focus prim - the last one clicked, which its own UI
@@ -885,11 +885,11 @@ def _resolveSelectedParentPrim(view):
     selection when the focus prim is unusable, which is what usdview
     reports after a click on the Noodles canvas.
     """
-    selectedPrims = view._resolveSelectedPrims()
+    selectedPrims = session._resolveSelectedPrims()
     if not selectedPrims:
         return None
 
-    sink = selection_sink(view)
+    sink = selection_sink(session)
     focusPrim = sink.focus_prim() if sink is not None else None
     if focusPrim and focusPrim.IsValid():
         focusPath = str(focusPrim.GetPath())
