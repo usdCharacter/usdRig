@@ -34,7 +34,8 @@ if [ ${#TESTS[@]} -eq 0 ]; then
            test_picker_scene test_picker_hover_model test_marking_menu_model test_marking_menu_ui test_pip_picker test_picker_layout
            test_imaging_handle test_session_state test_env_build_dir
            test_editor_extension test_timeline_model test_playblast_model
-           test_assistant test_assistant_panel_undo)
+           test_assistant test_assistant_panel_undo
+           test_anim_layer_math test_anim_layer_model)
 fi
 
 # Only the tests listed here read argv[1], to Plug-register the generated
