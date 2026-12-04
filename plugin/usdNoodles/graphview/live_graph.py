@@ -21,6 +21,8 @@ holds an empty native graph of its own, so a hit-test finds nothing instead
 of failing.
 """
 
+from pxr import Gf
+
 try:
     from UsdNoodles.native.core import GraphModel
 except ImportError:  # the native core is not built; nothing draws then
@@ -92,3 +94,27 @@ def live_graph_for(view):
         except Exception:
             pass
     return graph
+
+
+def populate_link(copy, record):
+    """Populate every mirrored native field of the native link *copy* from
+    the frame link *record*.
+
+    The renderer's mirror build and the temporary link the link pass draws
+    both copy records this way; it lives here, below both, so neither
+    render module imports the other.
+    """
+    link_id = record.link_id
+    copy.sourceNodeId = str(link_id.source_id)
+    copy.sourcePort = str(link_id.source_pin)
+    copy.targetNodeId = str(link_id.target_id)
+    copy.targetPort = str(link_id.target_pin)
+    copy.start = Gf.Vec2d(record.start[0], record.start[1])
+    copy.end = Gf.Vec2d(record.end[0], record.end[1])
+    copy.selected = bool(record.selected)
+    copy.hovered = bool(record.hovered)
+    copy.highlighted = bool(record.highlighted)
+    copy.targetPropertyName = record.target_property
+    copy.isDangling = bool(record.is_dangling)
+    copy.danglingDirection = str(record.dangling_direction)
+    copy.is_relationship_link = bool(record.is_relationship)

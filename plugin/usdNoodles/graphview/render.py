@@ -71,6 +71,7 @@ from UsdNoodles.core import GraphModel, LinkData, NodeData
 from ..constants import MAX_RENDER_DEPTH
 from ..pinUtils import is_relationship_input_pin, is_relationship_pin
 from .legacy import legacy_symbol
+from .live_graph import populate_link as _populate_link
 
 
 class MirrorBuildError(ValueError):
@@ -231,26 +232,6 @@ def _populate_node(copy, record):
     for pin, pin_type in record.output_pin_types:
         copy.outputPinTypes[pin] = pin_type
     copy.titleIconPath = record.title_icon_path
-
-
-def _populate_link(copy, record):
-    """Populate every mirrored native field of *copy* from *record*.
-
-    """
-    link_id = record.link_id
-    copy.sourceNodeId = str(link_id.source_id)
-    copy.sourcePort = str(link_id.source_pin)
-    copy.targetNodeId = str(link_id.target_id)
-    copy.targetPort = str(link_id.target_pin)
-    copy.start = Gf.Vec2d(record.start[0], record.start[1])
-    copy.end = Gf.Vec2d(record.end[0], record.end[1])
-    copy.selected = bool(record.selected)
-    copy.hovered = bool(record.hovered)
-    copy.highlighted = bool(record.highlighted)
-    copy.targetPropertyName = record.target_property
-    copy.isDangling = bool(record.is_dangling)
-    copy.danglingDirection = str(record.dangling_direction)
-    copy.is_relationship_link = bool(record.is_relationship)
 
 
 def _validate_records(frame):

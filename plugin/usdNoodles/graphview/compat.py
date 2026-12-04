@@ -120,7 +120,7 @@ def bind_compat(cls):
     cls._updateNodeLinkEndpoints = _graphview_model.update_node_link_endpoints
     cls._appendTriangleVertices = _graphview_model.append_triangle_vertices
     cls._applyMovedNodeDerivedState = _graphview_model.apply_moved_node_derived_state
-    cls._autoLayoutNodes = _graphview_model.auto_layout_nodes
+    cls._autoLayoutNodes = _editing.auto_layout_nodes
     cls._batchExtents = _graphview_model.batch_extents
     cls._getNodeTopCenterPosition = staticmethod(
         _graphview_model.get_node_top_center_position

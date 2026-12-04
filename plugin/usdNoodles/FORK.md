@@ -179,6 +179,15 @@ Restructured:
   the widget, through the forwarding properties, and the link-drag,
   reconnect, value-edit and navigation gestures still run in the widget.
 
+### Stage 6: the thin view (partial)
+
+- No import cycles are left. `auto_layout_nodes` moved from
+  `graphview/model.py` to `graphview/editing.py`, since it sends a
+  `SetPositions` edit, which broke `editing` -> `model` -> `stage_adapter`.
+  The record-to-native link copy the mirror build and the temporary link
+  share moved from `graphview/render.py` to `graphview/live_graph.py`
+  (`populate_link`), which broke `render` <-> `render_links`.
+
 ## native/
 
 The `noodles` C++ is vendored at `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314`

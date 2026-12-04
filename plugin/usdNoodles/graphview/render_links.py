@@ -17,7 +17,7 @@ from pxr import Tf
 from ..linkRenderer import sampleLinkCurve
 from ..pinUtils import arrowhead_points, is_relationship_pin
 from . import render_nodes
-from .live_graph import live_graph_for
+from .live_graph import live_graph_for, populate_link
 from .render_text import _Projection
 
 
@@ -456,14 +456,13 @@ def draw(frame, resources, mirror, transforms):
     if renderer is not None:
         from dataclasses import replace
         from UsdNoodles.core import LinkData
-        from .render import _populate_link
 
         wire = link
         if temp.snapped:
             inset = (end[0], end[1] - length)
             wire = replace(link, end=inset) if temp.free_at_end else replace(link, start=inset)
         native = LinkData()
-        _populate_link(native, wire)
+        populate_link(native, wire)
         renderer.renderLinks([native], *args, baseColor=list(temp.color),
                              hoveredColor=list(hovered), selectedColor=list(selected), cacheKey=2)
     if manager is None:

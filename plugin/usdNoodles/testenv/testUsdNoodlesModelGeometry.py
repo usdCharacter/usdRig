@@ -86,7 +86,7 @@ class TestModelGeometry(unittest.TestCase):
             patch("UsdNoodles.graphView.layout_graph", wraps=layout_graph) as layout,
             patch.object(editing, "edit_node_positions") as edit,
         ):
-            model.auto_layout_nodes(view)
+            editing.auto_layout_nodes(view)
         edges = [("A", "B", 30.0, 70.0)]
         expected = {key: tuple(pos) for key, pos in layout_graph(sizes, edges).items()}
         layout.assert_called_once_with(sizes, edges)
@@ -100,7 +100,7 @@ class TestModelGeometry(unittest.TestCase):
         show()
         self.assertEqual(sorted(shown), sorted(expected.items()))
         self.assertEqual(refreshes, [False])
-        self.assertIs(GraphView._autoLayoutNodes, model.auto_layout_nodes)
+        self.assertIs(GraphView._autoLayoutNodes, editing.auto_layout_nodes)
 
     def test_dual_port_and_value_rect_use_node_geometry(self):
         row = SimpleNamespace(property_name="p", count=1, has_swatch=False)

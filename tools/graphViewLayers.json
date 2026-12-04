@@ -158,7 +158,7 @@
         "_applyApiSchemaFromHotbox": "editing",
         "_applyMovedNodeDerivedState": "model",
         "_asWorldXY": "model",
-        "_autoLayoutNodes": "model",
+        "_autoLayoutNodes": "editing",
         "_batchExtents": "model",
         "_beginRename": "editing",
         "_beginValueEdit": "editing",
