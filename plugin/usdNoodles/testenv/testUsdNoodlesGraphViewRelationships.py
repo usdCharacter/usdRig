@@ -1702,7 +1702,7 @@ class NodeGraphRelationshipHelpersTest(unittest.TestCase):
         records = [collect_record("/Constraint", "sources", "/Driver", "")]
 
         with patched_module_collect_links(
-            "UsdNoodles.nodeGraphStage", return_value=records
+            "UsdNoodles.model.internal.usd.populate.stage", return_value=records
         ):
             append_stage_collected_links(node, MagicMock())
 

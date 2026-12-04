@@ -445,16 +445,18 @@ class TestAutoLayoutAction(unittest.TestCase):
         self.assertLess(applied["A"][0], applied["B"][0])
 
     def test_l_key_triggers_auto_layout(self):
-        view = SimpleNamespace(
-            nodeCreationHotbox=SimpleNamespace(is_showing=False),
+        session = SimpleNamespace(
             _autoLayoutNodes=MagicMock(),
-
             _renamingNodeId="",
-            # Nor a value drag / editor / token popup, each of which is asked
-            # about before the single-letter shortcuts get a turn.
+            # Nor a value drag or editor, each of which is asked about
+            # before the single-letter shortcuts get a turn.
             _mungState=None,
-            _tokenPopup=None,
             _valueEditTarget=None,
+        )
+        view = SimpleNamespace(
+            session=session,
+            nodeCreationHotbox=SimpleNamespace(is_showing=False),
+            _tokenPopup=None,
         )
         event = SimpleNamespace(
             key=MagicMock(return_value=QtCore.Qt.Key_L),
@@ -462,7 +464,7 @@ class TestAutoLayoutAction(unittest.TestCase):
             accept=MagicMock(),
         )
         GraphCanvas.keyPressEvent(view, event)
-        view._autoLayoutNodes.assert_called_once()
+        session._autoLayoutNodes.assert_called_once()
         event.accept.assert_called_once()
 
 

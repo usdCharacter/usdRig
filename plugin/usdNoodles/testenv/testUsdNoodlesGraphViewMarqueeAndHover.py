@@ -111,6 +111,7 @@ class MarqueeSelectionTest(unittest.TestCase):
         for key, value in overrides.items():
             setattr(view, key, value)
         view._updateMarqueeSelection = lambda: EditorSession._updateMarqueeSelection(view)
+        view.session = view
         return view
 
     def test_marquee_grow_shrink_threshold_additive_sequence(self):
@@ -194,7 +195,7 @@ class HoverGatingDuringDragTest(unittest.TestCase):
         return event
 
     def _make_view(self, *, dragging_nodes=False, dragging_link=False):
-        return SimpleNamespace(
+        view = SimpleNamespace(
             nodeCreationHotbox=SimpleNamespace(is_visible=False),
             minimap=SimpleNamespace(
                 updateHoverState=MagicMock(),
@@ -231,6 +232,8 @@ class HoverGatingDuringDragTest(unittest.TestCase):
             # The hover path now passes the spatial index to the link picker.
             _spatialIndex=MagicMock(),
         )
+        view.session = view
+        return view
 
     def test_hover_suppressed_during_node_drag(self):
         view = self._make_view(dragging_nodes=True)

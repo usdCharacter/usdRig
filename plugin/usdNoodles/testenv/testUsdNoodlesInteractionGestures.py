@@ -204,6 +204,7 @@ def _make_node_drag_view(node, registry):
     view.clearSelection = lambda: EditorSession.clearSelection(view)
     view.clearLinkSelection = lambda: EditorSession.clearLinkSelection(view)
     view._finalizeNodeDrag = lambda: EditorSession._finalizeNodeDrag(view)
+    view.session = view
     return view
 
 

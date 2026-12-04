@@ -182,7 +182,9 @@ class TestGuardCatchesHandlerException(unittest.TestCase):
 
     def test_paint_during_teardown_returns_true(self):
         view = SimpleNamespace(
-            _isStageViewMidTeardown=MagicMock(return_value=True)
+            session=SimpleNamespace(
+                _isStageViewMidTeardown=MagicMock(return_value=True)
+            )
         )
         event = MagicMock()
         event.type.return_value = QtCore.QEvent.Paint

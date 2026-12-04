@@ -639,7 +639,7 @@ def make_link_click_view(link):
     (these are data links), so the click falls through to the regular
     link-dispatch path.
     """
-    return SimpleNamespace(
+    view = SimpleNamespace(
         setFocus=MagicMock(),
         lastMousePos=None,
         ctrlPressedOnMouseDown=False,
@@ -689,6 +689,8 @@ def make_link_click_view(link):
         textChanged=False,
         linksChanged=False,
     )
+    view.session = view
+    return view
 
 
 def make_link_click_link(*, isDangling):
