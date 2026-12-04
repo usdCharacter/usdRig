@@ -195,10 +195,10 @@ def bind_compat(cls):
     cls._updateHoveredPort = _interaction._updateHoveredPort
     cls._setHoveredPort = _interaction._setHoveredPort
     cls._updateNodeUnderCursor = _interaction._updateNodeUnderCursor
-    cls._updateValueHoverCursor = _interaction._updateValueHoverCursor
-    cls._showPropertyTooltip = _interaction._showPropertyTooltip
-    cls._updatePropertyTooltip = _interaction._updatePropertyTooltip
-    cls._clearPropertyTooltip = _interaction._clearPropertyTooltip
+    cls._updateValueHoverCursor = interaction_events._updateValueHoverCursor
+    cls._showPropertyTooltip = interaction_events._showPropertyTooltip
+    cls._updatePropertyTooltip = interaction_events._updatePropertyTooltip
+    cls._clearPropertyTooltip = interaction_events._clearPropertyTooltip
     cls._centerOnNode = _interaction._centerOnNode
     cls._setZoom = _interaction._setZoom
     cls._zoomAroundPoint = _interaction._zoomAroundPoint

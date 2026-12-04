@@ -29,6 +29,7 @@ from UsdNoodles.model import intents as _intents
 from . import editing as _editing, selection as _selection
 from . import interaction as _interaction
 from .compat import bind_compat
+from . import interaction_events as _events
 from .interaction_events import GraphWidgetBase
 from .legacy import legacy_symbol
 from .stage_adapter import _frameOf, _makeStageSync
@@ -628,7 +629,7 @@ def _frameNodeBounds(view, bounds, margin=1.0):
 
 def _afterUsdviewRefresh(view, callback):
     """Run after usdview has rebuilt the prim browser for a namespace edit."""
-    _interaction.start_refresh_timer(view, callback)
+    _events.start_refresh_timer(view, callback)
 
 
 def _makeCommandRegistry(view):

@@ -187,6 +187,12 @@ Restructured:
   The record-to-native link copy the mirror build and the temporary link
   share moved from `graphview/render.py` to `graphview/live_graph.py`
   (`populate_link`), which broke `render` <-> `render_links`.
+- The Qt mapping gathers in `graphview/interaction_events.py`: the mouse
+  handlers' per-event phases (`press_*`, `move_*`, `release_*`,
+  `double_click_gesture`), the value-cell cursor and property-tooltip
+  helpers and `start_refresh_timer` moved there from `interaction.py`,
+  which keeps the picking queries and the gesture cores. The `view.*`
+  attributes used outside the view layer fell from 342 to 312.
 
 ## native/
 

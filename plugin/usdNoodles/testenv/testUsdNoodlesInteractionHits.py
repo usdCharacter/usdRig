@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 from pxr import Gf
 
 from UsdNoodles.graphView import GraphView
-from UsdNoodles.graphview import interaction
+from UsdNoodles.graphview import interaction, interaction_events
 from UsdNoodles.widgets import valueCell
 from pxr.Usdviewq.qt import QtCore
 
@@ -44,10 +44,6 @@ MOVED = [
     "_updateHoveredPort",
     "_setHoveredPort",
     "_updateNodeUnderCursor",
-    "_updateValueHoverCursor",
-    "_showPropertyTooltip",
-    "_updatePropertyTooltip",
-    "_clearPropertyTooltip",
     "_centerOnNode",
     "_setZoom",
     "_zoomAroundPoint",
@@ -58,6 +54,15 @@ MOVED = [
     "_jumpToSourceNodeInternal",
     "_jumpToTargetNodeInternal",
     "_navigateAlongRelationshipLink",
+]
+
+# The cursor and tooltip helpers drive the widget (setCursor, QToolTip), so
+# they moved to the Qt mapping module with the mouse handlers.
+MOVED_TO_EVENTS = [
+    "_updateValueHoverCursor",
+    "_showPropertyTooltip",
+    "_updatePropertyTooltip",
+    "_clearPropertyTooltip",
 ]
 
 
@@ -237,6 +242,11 @@ class TestInteractionBindings(unittest.TestCase):
         for name in MOVED:
             with self.subTest(name=name):
                 self.assertIs(getattr(GraphView, name), getattr(interaction, name))
+        for name in MOVED_TO_EVENTS:
+            with self.subTest(name=name):
+                self.assertIs(getattr(GraphView, name),
+                              getattr(interaction_events, name))
+                self.assertFalse(hasattr(interaction, name))
 
 
 class TestPointInNode(unittest.TestCase):

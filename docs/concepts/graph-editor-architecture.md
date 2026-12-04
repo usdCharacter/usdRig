@@ -21,7 +21,7 @@ The editor is split into the following modules in `plugin/usdNoodles/graphview/`
 | `selection.py` | Applies the view model's `Selection` (node IDs and `LinkKey`s) to the canvas: remapping, model selection flags and prim-tree synchronization. |
 | `intents.py` | Holds the legacy link-record helpers that `GraphView` still binds; the intents themselves live in the model. |
 | `editing.py` | Composes the model's `Editor` for a view, follows its edits on the canvas through `ViewEditObserver`, and bridges its replays to the existing per-stage history. |
-| `interaction.py`, `interaction_events.py` | Own picking and hover over live helpers, the gesture handlers, and the translation of Qt events, shortcuts, and menus into commands; `interaction_events.py` also defines `GraphWidgetBase`, the Qt widget boundary. |
+| `interaction.py`, `interaction_events.py` | `interaction.py` owns picking and hover over live helpers and the gesture cores the command registry dispatches. `interaction_events.py` is the Qt mapping: the mouse, key and wheel handlers and their per-event phases, the cursor and tooltip helpers, shortcuts, menus and popups, and `GraphWidgetBase`, the Qt widget boundary. |
 | `canvas_inputs.py` | `WidgetCanvas`, the widget's side of the view model's canvas port, and the adapters that detach the viewport and interaction state from the widget. |
 | `resources.py` | Owns the GL managers, atlas, buffers, and shaders. Allocation and disposal require the owning context to be current. |
 | `render.py` | Orchestrates paint and owns the renderer's native graph mirror, the one native copy of the graph. |
