@@ -92,8 +92,8 @@ def AnimatedWrites(attr, value, time, adopt=True, route=True):
     reading them all. `adopt` False skips copying a weaker layer's
     samples (the caller already copies them).
 
-    With an animation layer stack on the stage (animLayerModel), a key
-    goes to a layer and the stack's mix instead, and a key the stack
+    With an animation layer stack on the rig (animLayerModel), a key on a
+    control avar goes to a layer's mover instead, and a key the stack
     refuses is reported with Tf.Warn. `route` False skips that, for a
     caller that already asked the stack.
     """

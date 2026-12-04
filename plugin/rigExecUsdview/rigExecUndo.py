@@ -474,11 +474,13 @@ class UndoStack(object):
 
 
 # Callables (stage, attrPaths) -> [(layer, specPath)] naming more specs a
-# write to attrPaths may land in, beyond the edit target. An editor
-# extension that routes writes away from the edit target registers one
-# (animLayerModel routes keys into animation layers and their mix), so
-# every EditRecorder snapshots those specs too and the routed write is
-# one undoable edit like any other.
+# write to attrPaths may land in, beyond the attributes themselves. An
+# editor extension that routes writes elsewhere registers one
+# (animLayerModel routes keys onto animation layer movers), so every
+# EditRecorder snapshots those specs too and the routed write is one
+# undoable edit like any other. An entry may carry a third item, the
+# snapshot class (SpecSnapshot for a prim the write may create);
+# AttributeSnapshot is the default.
 _SPEC_TRACKERS = []
 
 
@@ -518,16 +520,17 @@ class EditRecorder(object):
                 self._before[key] = AttributeSnapshot.Capture(
                     layer, specPath)
         for tracker in _SPEC_TRACKERS:
-            for other, specPath in tracker(self._stage, self._paths):
+            for entry in tracker(self._stage, self._paths):
+                other, specPath = entry[0], entry[1]
+                snapshot = entry[2] if len(entry) > 2 else AttributeSnapshot
                 key = (other.identifier, specPath)
                 if key not in self._before:
-                    self._before[key] = AttributeSnapshot.Capture(
-                        other, specPath)
+                    self._before[key] = snapshot.Capture(other, specPath)
 
     def Commit(self, label):
         entries = []
         for before in self._before.values():
-            after = AttributeSnapshot.Capture(before.layer, before.specPath)
+            after = type(before).Capture(before.layer, before.specPath)
             if after != before:
                 entries.append(
                     EditEntry(before.layer, before.specPath, before, after))

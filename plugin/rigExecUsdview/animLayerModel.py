@@ -1,49 +1,73 @@
 #
-# RigExec usdview animation layers: the layer stack on a USD stage, with
-# no Qt.
+# RigExec usdview animation layers: a rig's layer stack, with no Qt.
 #
-# USD does not blend layers: for each attribute the strongest layer with
-# an opinion wins outright. Animation layers need a MIX -- a base pass
-# under a correction under an exaggeration, each with its own influence
-# -- so the mix is computed here and written back as plain USD:
+# A stack lives under the rig root, in a Scope named AnimLayers. Each of
+# its children is a RigExecAnimLayer prim -- one layer, with its blend,
+# influence, mute, solo, lock and color -- and each layer's children are
+# RigExecFloatMathMover prims, one per control avar the layer animates:
 #
-#   * Every animation layer is its own Sdf layer, holding keys (splines or
-#     time samples) for the channels it animates, at their stage paths.
-#     These layers are NOT in the stage's layer stack, so USD never
-#     composes them directly.
-#   * One MIX layer is. It holds the stack's manifest (layer order, names,
-#     colours, blend modes, influence, mute, solo, lock, the active layer)
-#     in its customLayerData, and the mixed value of every animated
-#     channel as time samples. It sits in the session layer's sublayers,
-#     so it is stronger than the shot's own layers, and RigExec, Hydra and
-#     every other reader see the mixed animation as ordinary samples.
-#   * Any change to a layer -- a key, a blend mode, a mute -- rewrites the
-#     mix samples of the channels it touches. The mix is a bake: per frame
-#     of the stage range, plus every key time.
+#   def RigExecRoot "Rig"
+#       def Scope "AnimLayers"
+#           def RigExecAnimLayer "Fix"            <- top of the stack
+#               def RigExecFloatMathMover "Controls_Arm__tx"
+#                   rigExec:moves        -> /Rig/Controls/Arm.avars:tx
+#                   inputs:value         the layer's curve for tx
+#                   inputs:defaultWeight connected to Fix.rigExec:influence
+#                   inputs:enabled       off while Fix is muted or silenced
+#           def RigExecAnimLayer "Base"           <- bottom of the stack
 #
-# Nothing here changes RigExec, its schemas or the .rigexec format: the
-# stack is a tooling-side convention, and what reaches the engine is
-# time samples on the channels the rig already reads. The blend rules
-# live in animLayerMath, which imports neither pxr nor Qt.
+# RigExec blends the layers itself, every frame. Math movers on one
+# property form a stack whose base is the property's authored value and
+# whose bottom sibling revises it first, so the layer listed last is the
+# bottom of the stack. A replace layer's movers use the blend operation
+# (the envelope mixes toward the layer's value); a combine layer's use
+# add, or multiply on a scale avar. The envelope is the layer's
+# influence, through a connection, so an influence keyed over time
+# weights the layer frame by frame. Nothing is baked: the shot's own
+# animation of an avar is the base every layer works over.
 #
-# Tested headlessly by tests/python/test_anim_layer_model.py.
+# This module authors that structure in the stage's edit target, keys
+# layers so the blended result is what the artist set (animLayerMath
+# solves it, and its rules are the movers' rules), and gives the usdview
+# readers the blended value of a layered avar, since the stage itself
+# only holds the base.
 #
-import bisect
+# Tested headlessly by tests/python/test_anim_layer_model.py, and against
+# the evaluator by tests/python/test_anim_layer_engine.py.
+#
 import math
-import os
 import re
-import weakref
 
-from pxr import Sdf, Tf, Usd
+from pxr import Gf, Sdf, Tf, Usd
 
 import animLayerMath as alm
 import rigExecUndo
 
-MANIFEST_KEY = "usdRigAnimLayers"
-MANIFEST_VERSION = 1
-MIX_TAG = "animLayerMix.usda"
-LAYER_TAG = "animLayer.usda"
+SCOPE_NAME = "AnimLayers"
+LAYER_TYPE = "RigExecAnimLayer"
+MOVER_TYPE = "RigExecFloatMathMover"
+MOVER_API = "RigExecMoverAPI"
+ROOT_TYPE = "RigExecRoot"
+CONTROL_TYPE = "RigExecControl"
 BASE_NAME = "Base"
+
+# The scope's customData: which layer is active, and the "key the layer
+# already animating a channel" choice. Tool state, not schema.
+ACTIVE_KEY = "usdRigAnimLayers:active"
+KEY_ANIMATING_KEY = "usdRigAnimLayers:keyAnimatingLayer"
+
+BLEND = "rigExec:blend"
+COLOR = "rigExec:color"
+INFLUENCE = "rigExec:influence"
+LOCK = "rigExec:lock"
+MUTE = "rigExec:mute"
+SOLO = "rigExec:solo"
+
+OPERATION = "rigExec:operation"
+MOVES = "rigExec:moves"
+VALUE = "inputs:value"
+WEIGHT = "inputs:defaultWeight"
+ENABLED = "inputs:enabled"
 
 # Layer colours a new layer cycles through, as "#rrggbb".
 COLORS = ("#5b8def", "#e8a33d", "#58b368", "#d95f6a", "#9b6fd6",
@@ -52,7 +76,7 @@ COLORS = ("#5b8def", "#e8a33d", "#58b368", "#d95f6a", "#9b6fd6",
 _SETTINGS = ("name", "color", "blend", "influence", "mute", "solo", "lock")
 _SCALE_AVARS = frozenset(("avars:sx", "avars:sy", "avars:sz"))
 _STEP_AVARS = frozenset(("avars:rotationOrder", "avars:unitScaleFactor"))
-_NUMERIC = frozenset(("double", "float", "GfHalf", "pxr_half::half"))
+_SCALARS = frozenset(("double", "float"))
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -61,322 +85,229 @@ _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 def ChannelKind(name, typeName):
     """
     How a channel blends (an animLayerMath KIND_*), from its attribute
-    name and Sdf.ValueTypeName.
-
-    Quaternions compose; scales (xformOp:scale*, avars:s?) multiply;
-    every other floating-point scalar or vector adds, Euler rotations
-    included; everything else -- bools, tokens, ints, matrices, arrays --
-    is a step channel that switches rather than blends.
+    name and Sdf.ValueTypeName. Scale avars multiply, every other scalar
+    avar adds (Euler rotations included), and anything else is a step
+    channel that a layer cannot take.
     """
-    if typeName.isArray:
+    if typeName.isArray or str(typeName) not in _SCALARS or \
+            name in _STEP_AVARS:
         return alm.KIND_STEP
-    cpp = typeName.type.typeName
-    if cpp.startswith("GfQuat"):
-        return alm.KIND_QUAT
-    floating = cpp in _NUMERIC or (
-        cpp.startswith("GfVec") and cpp[-1] in "dfh")
-    if not floating or name in _STEP_AVARS:
-        return alm.KIND_STEP
-    base = name.split(":", 1)[1] if name.startswith("xformOp:") else None
-    if name in _SCALE_AVARS or (base is not None and
-                                base.startswith("scale")):
+    if name in _SCALE_AVARS:
         return alm.KIND_MULTIPLY
     return alm.KIND_ADD
 
 
-def ToMath(value):
-    """A USD value as animLayerMath takes it: a float, a tuple of floats
-    ((real, i, j, k) for a quaternion), or the value itself for a step
-    channel."""
-    if value is None or isinstance(value, (bool, str)):
-        return value
-    if hasattr(value, "GetReal") and hasattr(value, "GetImaginary"):
-        im = value.GetImaginary()
-        return (float(value.GetReal()), float(im[0]), float(im[1]),
-                float(im[2]))
-    if isinstance(value, (int, float)):
-        return value
+def Operation(blend, kind):
+    """The float math mover operation that blends a layer of `blend`
+    over a channel of `kind`."""
+    if blend == alm.BLEND_REPLACE:
+        return "blend"
+    return "multiply" if kind == alm.KIND_MULTIPLY else "add"
+
+
+def RigRootOf(prim):
+    """The RigExecRoot at or above `prim`, or None."""
+    while prim and not prim.IsPseudoRoot():
+        if prim.GetTypeName() == ROOT_TYPE:
+            return prim
+        prim = prim.GetParent()
+    return None
+
+
+def Layerable(attr):
+    """
+    Whether a layer can take `attr`: a varying, unconnected, scalar
+    double or float avar of a control under a rig root. The movers a
+    layer is made of revise exactly such a property.
+    """
+    if not attr or not attr.GetName().startswith("avars:"):
+        return False
+    if attr.GetVariability() == Sdf.VariabilityUniform:
+        return False
+    if ChannelKind(attr.GetName(), attr.GetTypeName()) == alm.KIND_STEP:
+        return False
+    if attr.HasAuthoredConnections():
+        return False
+    prim = attr.GetPrim()
+    return prim.GetTypeName() == CONTROL_TYPE and RigRootOf(prim) is not None
+
+
+def _Float(value):
+    return None if value is None else float(value)
+
+
+def _Hex(color):
+    return "#%02x%02x%02x" % tuple(
+        max(0, min(255, int(round(float(c) * 255.0)))) for c in color)
+
+
+def _Color(text):
+    return Gf.Vec3f(*(int(text[i:i + 2], 16) / 255.0 for i in (1, 3, 5)))
+
+
+def _Times(attr):
+    """The times `attr` is keyed at: its knots, or its time samples."""
+    if not attr:
+        return []
     try:
-        return tuple(float(part) for part in value)
-    except (TypeError, ValueError):
-        return value
-
-
-def FromMath(value, typeName):
-    """ToMath's inverse, for an attribute of Sdf.ValueTypeName
-    `typeName`."""
-    if value is None:
-        return None
-    pyClass = typeName.type.pythonClass
-    if pyClass is None or isinstance(value, (bool, str)):
-        return value
-    if isinstance(value, tuple):
-        return pyClass(*value)
-    return pyClass(value)
-
-
-def _Zero(kind, typeName):
-    """The natural rest of a channel with no default: 0, 1 or identity."""
-    if kind == alm.KIND_STEP:
-        return None
-    if kind == alm.KIND_QUAT:
-        return (1.0, 0.0, 0.0, 0.0)
-    fill = 1.0 if kind == alm.KIND_MULTIPLY else 0.0
-    pyClass = typeName.type.pythonClass
-    try:
-        size = len(pyClass())
-    except TypeError:
-        return fill
-    return tuple(fill for _ in range(size))
-
-
-# Reading one layer
-
-def _Spline(spec):
-    try:
-        if spec.HasSpline():
-            spline = spec.GetSpline()
-            if len(spline.GetKnots()):
-                return spline
+        if attr.HasSpline():
+            return sorted(knot.GetTime()
+                          for knot in attr.GetSpline().GetKnots().values())
     except AttributeError:          # a USD without splines
         pass
-    return None
+    return list(attr.GetTimeSamples())
 
 
-def Animates(layer, path):
-    """True when `layer` has a value for the attribute at `path`."""
-    spec = layer.GetAttributeAtPath(path) if layer is not None else None
-    if spec is None:
-        return False
-    return (_Spline(spec) is not None or
-            bool(layer.ListTimeSamplesForPath(path)) or
-            spec.HasDefaultValue())
+def _Animated(attr):
+    return bool(_Times(attr))
 
 
-def KeyTimes(layer, path):
-    """The times `layer` keys the attribute at `path`, sorted."""
-    spec = layer.GetAttributeAtPath(path)
-    if spec is None:
-        return []
-    spline = _Spline(spec)
-    if spline is not None:
-        return sorted(knot.GetTime() for knot in spline.GetKnots().values())
-    return sorted(layer.ListTimeSamplesForPath(path))
+def _Key(attr, time, value):
+    """Key `value` on `attr` at `time` the way every usdRig editor keys:
+    a spline knot, or a time sample on a sampled channel."""
+    import gizmoTargets
+    for write in gizmoTargets.AnimatedWrites(
+            attr, value, Usd.TimeCode(time), adopt=False, route=False):
+        write()
 
 
-def LayerValue(layer, path, time, kind):
-    """
-    The attribute's value in `layer` alone at `time`, as ToMath gives it,
-    or None when the layer does not animate it. A spline is evaluated;
-    time samples are interpolated the way USD would (held at the ends);
-    a lone default is constant.
-    """
-    spec = layer.GetAttributeAtPath(path)
-    if spec is None:
+def _Weight(value):
+    """A mover envelope as the evaluator takes it: one outside [0, 1], or
+    not finite, passes the incoming value through (None here)."""
+    if value is None:
+        return 1.0
+    value = float(value)
+    if not math.isfinite(value) or value < 0.0 or value > 1.0:
         return None
-    spline = _Spline(spec)
-    if spline is not None:
-        return ToMath(spline.Eval(float(time)))
-    times = sorted(layer.ListTimeSamplesForPath(path))
-    if times:
-        i = bisect.bisect_left(times, time)
-        if i < len(times) and times[i] == time:
-            return ToMath(layer.QueryTimeSample(path, times[i]))
-        if i == 0:
-            return ToMath(layer.QueryTimeSample(path, times[0]))
-        if i == len(times):
-            return ToMath(layer.QueryTimeSample(path, times[-1]))
-        lo, hi = times[i - 1], times[i]
-        return alm.Interpolate(kind,
-                               ToMath(layer.QueryTimeSample(path, lo)),
-                               ToMath(layer.QueryTimeSample(path, hi)),
-                               (time - lo) / float(hi - lo))
-    if spec.HasDefaultValue():
-        return ToMath(spec.default)
-    return None
+    return value
 
 
-def AnimatedPaths(layer):
-    """Every attribute path `layer` holds a value for, sorted."""
-    paths = []
-
-    def visit(path):
-        if path.IsPropertyPath() and Animates(layer, path):
-            paths.append(path)
-    layer.Traverse(Sdf.Path.absoluteRootPath, visit)
-    return sorted(paths)
-
-
-def _EnsureSpec(layer, path, typeName):
-    spec = layer.GetAttributeAtPath(path)
-    if spec is not None:
-        return spec
-    primSpec = Sdf.CreatePrimInLayer(layer, path.GetPrimPath())
-    return Sdf.AttributeSpec(primSpec, path.name, typeName)
-
-
-def _RemoveSpec(layer, path):
-    spec = layer.GetAttributeAtPath(path)
-    if spec is not None:
-        spec.owner.RemoveProperty(spec)
-
-
-def AuthorKey(layer, path, typeName, time, value):
-    """
-    Key `value` at `time` on `layer`. A channel the layer already keys
-    with time samples stays sampled; otherwise a float channel gets a
-    spline knot (graphModel.AuthorKnot, so it shapes like every other key
-    in usdRig) and anything else a time sample.
-    """
-    from pxr import Ts
-    spec = _EnsureSpec(layer, path, typeName)
-    sampled = bool(layer.ListTimeSamplesForPath(path))
-    splineable = (not sampled and not isinstance(value, (bool, str)) and
-                  Ts.Spline.IsSupportedValueType(typeName.type))
-    if not splineable:
-        layer.SetTimeSample(path, time, value)
-        return
-    # Imported here: graphModel imports gizmoTargets, which imports this
-    # module to route keys, so a top-level import would be a cycle.
-    import graphModel
-    existing = _Spline(spec)
-    spline = Ts.Spline(existing) if existing is not None else \
-        Ts.Spline(typeName.type.typeName)
-    graphModel.AuthorKnot(spline, time, value)
-    spec.SetSpline(spline)
+def MoverName(rigRoot, attrPath):
+    """The name a layer gives the mover for `attrPath`: the control's path
+    under the rig root and the avar, as one identifier."""
+    attrPath = Sdf.Path(attrPath)
+    rel = attrPath.GetPrimPath().MakeRelativePath(rigRoot.GetPath())
+    avar = attrPath.name.split(":", 1)[-1]
+    return Tf.MakeValidIdentifier(
+        "%s__%s" % (str(rel).replace("/", "_"), avar))
 
 
 # The stack
 
 class AnimLayer(object):
-    """One layer of the stack, as the manifest describes it."""
+    """One layer of a stack: a RigExecAnimLayer prim, read once."""
 
-    def __init__(self, key, layer, settings):
-        self.key = key
-        self.layer = layer
-        self.name = settings.get("name", key)
-        self.color = settings.get("color", COLORS[0])
-        self.blend = settings.get("blend", alm.BLEND_REPLACE)
-        self.influence = float(settings.get("influence", 1.0))
-        self.mute = bool(settings.get("mute", False))
-        self.solo = bool(settings.get("solo", False))
-        self.lock = bool(settings.get("lock", False))
-        self.asset = settings.get("asset", "")
+    def __init__(self, prim):
+        self.prim = prim
+        self.key = prim.GetName()
+        self.name = prim.GetDisplayName() or self.key
+        color = prim.GetAttribute(COLOR).Get()
+        self.color = _Hex(color) if color is not None else COLORS[0]
+        self.blend = prim.GetAttribute(BLEND).Get() or alm.BLEND_COMBINE
+        self.mute = bool(prim.GetAttribute(MUTE).Get())
+        self.solo = bool(prim.GetAttribute(SOLO).Get())
+        self.lock = bool(prim.GetAttribute(LOCK).Get())
 
     @property
-    def missing(self):
-        return self.layer is None
+    def path(self):
+        return self.prim.GetPath()
+
+    def InfluenceAttr(self):
+        return self.prim.GetAttribute(INFLUENCE)
+
+    def Influence(self, time=None):
+        """The layer's influence at `time` (default: its default value)."""
+        attr = self.InfluenceAttr()
+        value = attr.Get(Usd.TimeCode.Default() if time is None
+                         else Usd.TimeCode(time)) if attr else None
+        return 1.0 if value is None else float(value)
+
+    @property
+    def influence(self):
+        return self.Influence()
+
+    def InfluenceAnimated(self):
+        return _Animated(self.InfluenceAttr())
+
+    def Movers(self):
+        """{avar path: mover prim} for every channel the layer animates."""
+        movers = {}
+        for child in self.prim.GetChildren():
+            if child.GetTypeName() != MOVER_TYPE:
+                continue
+            rel = child.GetRelationship(MOVES)
+            targets = rel.GetTargets() if rel else []
+            if len(targets) == 1:
+                movers[targets[0]] = child
+        return movers
 
     def __repr__(self):
-        return "AnimLayer(%r, %r)" % (self.key, self.name)
+        return "AnimLayer(%r)" % self.key
 
 
-# Mix layer identifier -> AnimLayerStack, the stack Find last made.
-_LIVE = {}
-
-# Mix layer identifier -> {identifier: Sdf.Layer}: the mix and every
-# animation layer it has opened. An anonymous layer lives only while
-# something holds it, and nothing else holds an animation layer (it is
-# not in any layer stack), so this does, for the life of the process --
-# also across a stack Find rebuilds, which would otherwise drop them.
-_HELD = {}
+def RigRoots(stage):
+    """Every rig root on the stage, in traversal order."""
+    return [prim for prim in stage.Traverse()
+            if prim.GetTypeName() == ROOT_TYPE]
 
 
-def Find(stage):
-    """The stage's animation layer stack, or None.
-
-    The stack is wherever a layer in the stage's layer stack (session
-    layers included) carries the manifest: the anonymous mix this session
-    made, or a saved mix sublayered into the shot.
+def Find(stage, path=None):
+    """
+    The stack of the rig that holds `path`, or, with no path, of the
+    first rig on the stage that has one. None when there is none.
     """
     if stage is None:
         return None
-    for layer in stage.GetLayerStack(includeSessionLayers=True):
-        if MANIFEST_KEY not in layer.customLayerData:
-            continue
-        stack = _LIVE.get(layer.identifier)
-        if stack is None or stack.stage is None or stack.stage != stage:
-            stack = AnimLayerStack(stage, layer)
-            _LIVE[layer.identifier] = stack
-        return stack
+    if path is not None:
+        root = RigRootOf(stage.GetPrimAtPath(Sdf.Path(path).GetPrimPath()))
+        if root is None or not root.GetChild(SCOPE_NAME):
+            return None
+        return AnimLayerStack(stage, root.GetPath())
+    for root in RigRoots(stage):
+        if root.GetChild(SCOPE_NAME):
+            return AnimLayerStack(stage, root.GetPath())
     return None
 
 
-def Create(stage, restructure=None):
+def Create(stage, rigPath):
     """
-    Give the stage an animation layer stack and return it: an anonymous
-    mix layer, inserted as the strongest sublayer of the session layer,
-    with one empty "Base" layer that is active.
-
-    `restructure(change)` runs `change(stage)`; the RigExec container's
-    MuteLayers releases the rig's evaluation around a sublayer edit, which
-    resyncs the whole stage. With none, the change runs directly.
+    Give the rig at `rigPath` a layer stack, authored in the edit target,
+    and return it: one replace layer, "Base", which is active.
     """
-    existing = Find(stage)
-    if existing is not None:
+    existing = Find(stage, rigPath)
+    if existing is not None and existing.Layers():
         return existing
-    mix = Sdf.Layer.CreateAnonymous(MIX_TAG)
-    stack = AnimLayerStack(stage, mix)
-    stack._WriteManifest(dict(version=MANIFEST_VERSION, active="",
-                              keyAnimatingLayer=False, layers={}))
+    root = stage.GetPrimAtPath(rigPath)
+    if not root or root.GetTypeName() != ROOT_TYPE:
+        raise ValueError("%s is not a rig root" % rigPath)
+    stage.DefinePrim(root.GetPath().AppendChild(SCOPE_NAME), "Scope")
+    stack = AnimLayerStack(stage, root.GetPath())
     stack.AddLayer(BASE_NAME)
-    _LIVE[mix.identifier] = stack
-
-    def insert(s):
-        s.GetSessionLayer().subLayerPaths.insert(0, mix.identifier)
-    (restructure or (lambda change: change(stage)))(insert)
     return stack
 
 
 class AnimLayerStack(object):
 
-    def __init__(self, stage, mixLayer):
-        self._stage = weakref.ref(stage) if _Weakable(stage) else \
-            (lambda s=stage: s)
-        self.mix = mixLayer
-        self._held = _HELD.setdefault(mixLayer.identifier, {})
-        self._held[mixLayer.identifier] = mixLayer
+    def __init__(self, stage, rigPath):
+        self.stage = stage
+        self.rigPath = Sdf.Path(rigPath)
+        self.scopePath = self.rigPath.AppendChild(SCOPE_NAME)
 
-    @property
-    def stage(self):
-        return self._stage()
+    def Scope(self):
+        return self.stage.GetPrimAtPath(self.scopePath)
 
-    # -- manifest ------------------------------------------------------
+    def RigRoot(self):
+        return self.stage.GetPrimAtPath(self.rigPath)
 
-    def _Manifest(self):
-        data = dict(self.mix.customLayerData.get(MANIFEST_KEY, {}))
-        data["layers"] = {k: dict(v) for k, v in
-                          dict(data.get("layers", {})).items()}
-        return data
-
-    def _WriteManifest(self, manifest):
-        custom = dict(self.mix.customLayerData)
-        custom[MANIFEST_KEY] = manifest
-        self.mix.customLayerData = custom
-
-    def _Open(self, asset):
-        if not asset:
-            return None
-        layer = self._held.get(asset)
-        if layer is not None:
-            return layer
-        layer = Sdf.Layer.Find(asset)
-        if layer is None and not Sdf.Layer.IsAnonymousLayerIdentifier(asset):
-            path = asset
-            if not self.mix.anonymous:
-                path = Sdf.ComputeAssetPathRelativeToLayer(self.mix, asset)
-            layer = Sdf.Layer.FindOrOpen(path)
-        if layer is not None:
-            self._held[asset] = layer
-        return layer
+    # -- layers --------------------------------------------------------
 
     def Layers(self):
         """The stack's layers, bottom first."""
-        entries = sorted(self._Manifest()["layers"].items(),
-                         key=lambda item: (int(item[1].get("index", 0)),
-                                           item[0]))
-        return [AnimLayer(key, self._Open(settings.get("asset", "")),
-                          settings) for key, settings in entries]
+        scope = self.Scope()
+        if not scope:
+            return []
+        return [AnimLayer(child) for child in reversed(scope.GetChildren())
+                if child.GetTypeName() == LAYER_TYPE]
 
     def Layer(self, key):
         for layer in self.Layers():
@@ -386,10 +317,12 @@ class AnimLayerStack(object):
 
     def ActiveKey(self):
         layers = self.Layers()
-        active = self._Manifest().get("active", "")
+        if not layers:
+            return ""
+        active = self.Scope().GetCustomDataByKey(ACTIVE_KEY)
         if any(l.key == active for l in layers):
             return active
-        return layers[-1].key if layers else ""
+        return layers[-1].key
 
     def ActiveIndex(self):
         active = self.ActiveKey()
@@ -400,105 +333,129 @@ class AnimLayerStack(object):
 
     def SetActive(self, key):
         self.Layer(key)
-        manifest = self._Manifest()
-        manifest["active"] = key
-        self._WriteManifest(manifest)
+        self.Scope().SetCustomDataByKey(ACTIVE_KEY, key)
 
     def KeyAnimatingLayer(self):
-        return bool(self._Manifest().get("keyAnimatingLayer", False))
+        return bool(self.Scope().GetCustomDataByKey(KEY_ANIMATING_KEY))
 
     def SetKeyAnimatingLayer(self, on):
-        manifest = self._Manifest()
-        manifest["keyAnimatingLayer"] = bool(on)
-        self._WriteManifest(manifest)
+        self.Scope().SetCustomDataByKey(KEY_ANIMATING_KEY, bool(on))
 
-    def _Reindex(self, manifest, order):
-        for index, key in enumerate(order):
-            manifest["layers"][key]["index"] = index
+    def _Order(self):
+        """Layer keys, top first."""
+        return [l.key for l in reversed(self.Layers())]
 
-    def _Order(self, manifest):
-        return [key for key, _ in sorted(
-            manifest["layers"].items(),
-            key=lambda item: (int(item[1].get("index", 0)), item[0]))]
+    def _SetOrder(self, keys):
+        """Author the layer order, top first, as the scope's child order."""
+        scope = self.Scope()
+        others = [c.GetName() for c in scope.GetChildren()
+                  if c.GetName() not in keys]
+        scope.SetChildrenReorder(list(keys) + others)
 
-    def _NewKey(self, manifest):
-        n = len(manifest["layers"]) + 1
-        while "layer%d" % n in manifest["layers"]:
+    def _NewKey(self, name):
+        base = Tf.MakeValidIdentifier(name or "Layer") or "Layer"
+        scope = self.Scope()
+        key, n = base, 2
+        while scope.GetChild(key) or \
+                self.stage.GetPrimAtPath(self.scopePath.AppendChild(key)):
+            key = "%s%d" % (base, n)
             n += 1
-        return "layer%d" % n
+        return key
 
     # -- structure -----------------------------------------------------
 
-    def AddLayer(self, name=None, above=None, layer=None, settings=None):
+    def AddLayer(self, name=None, above=None, settings=None):
         """
         A new empty layer, above `above` (a key) or on top, made active.
-        Returns its key.
+        The first layer replaces, later ones combine. Returns its key.
         """
-        manifest = self._Manifest()
-        key = self._NewKey(manifest)
-        if layer is None:
-            layer = Sdf.Layer.CreateAnonymous(LAYER_TAG)
-        self._held[layer.identifier] = layer
-        order = self._Order(manifest)
-        entry = dict(name=name or "Layer %d" % (len(order) + 1),
-                     color=COLORS[len(order) % len(COLORS)],
+        order = self._Order()
+        name = name or "Layer %d" % (len(order) + 1)
+        entry = dict(name=name, color=COLORS[len(order) % len(COLORS)],
                      blend=alm.BLEND_REPLACE if not order
                      else alm.BLEND_COMBINE,
                      influence=1.0, mute=False, solo=False, lock=False)
         entry.update(settings or {})
-        entry["asset"] = layer.identifier
-        manifest["layers"][key] = entry
-        at = order.index(above) + 1 if above in order else len(order)
+        key = self._NewKey(name)
+        prim = self.stage.DefinePrim(self.scopePath.AppendChild(key),
+                                     LAYER_TYPE)
+        prim.CreateAttribute(BLEND, Sdf.ValueTypeNames.Token, False,
+                             Sdf.VariabilityUniform)
+        prim.CreateAttribute(COLOR, Sdf.ValueTypeNames.Color3f, False,
+                             Sdf.VariabilityUniform)
+        prim.CreateAttribute(INFLUENCE, Sdf.ValueTypeNames.Float, False)
+        for flag in (MUTE, SOLO, LOCK):
+            prim.CreateAttribute(flag, Sdf.ValueTypeNames.Bool, False,
+                                 Sdf.VariabilityUniform)
+        self._WriteSettings(prim, entry)
+        at = order.index(above) if above in order else 0
         order.insert(at, key)
-        self._Reindex(manifest, order)
-        manifest["active"] = key
-        self._WriteManifest(manifest)
-        self.Rebuild(AnimatedPaths(layer))
+        self._SetOrder(order)
+        self.SetActive(key)
+        self._Refresh()
         return key
+
+    def _WriteSettings(self, prim, settings):
+        if "name" in settings:
+            prim.SetDisplayName(str(settings["name"]))
+        if "color" in settings:
+            prim.GetAttribute(COLOR).Set(_Color(settings["color"]))
+        if "blend" in settings:
+            prim.GetAttribute(BLEND).Set(settings["blend"])
+        if "influence" in settings:
+            prim.GetAttribute(INFLUENCE).Set(float(settings["influence"]))
+        for name, attr in (("mute", MUTE), ("solo", SOLO), ("lock", LOCK)):
+            if name in settings:
+                prim.GetAttribute(attr).Set(bool(settings[name]))
 
     def DuplicateLayer(self, key):
         """A copy of layer `key` directly above it, made active."""
         source = self.Layer(key)
-        copy = Sdf.Layer.CreateAnonymous(LAYER_TAG)
-        if source.layer is not None:
-            copy.TransferContent(source.layer)
-        settings = {name: getattr(source, name) for name in _SETTINGS}
+        settings = {name: getattr(source, name) for name in _SETTINGS
+                    if name != "influence"}
         settings["name"] = "%s copy" % source.name
         settings["solo"] = False
-        return self.AddLayer(above=key, layer=copy, settings=settings)
+        copy = self.AddLayer(settings["name"], above=key, settings=settings)
+        target = self.Layer(copy)
+        _CopyValue(source.InfluenceAttr(), target.InfluenceAttr())
+        for path, mover in sorted(source.Movers().items()):
+            made = self._EnsureMover(target, path)
+            _CopyValue(mover.GetAttribute(VALUE), made.GetAttribute(VALUE))
+        self._Refresh()
+        return copy
 
     def RemoveLayer(self, key):
         """Drop layer `key` from the stack. The last layer stays."""
-        manifest = self._Manifest()
-        if key not in manifest["layers"]:
-            raise KeyError(key)
-        if len(manifest["layers"]) == 1:
+        layers = self.Layers()
+        self.Layer(key)
+        if len(layers) == 1:
             raise ValueError("the stack keeps at least one layer")
-        layer = self._Open(manifest["layers"][key].get("asset", ""))
-        order = [k for k in self._Order(manifest) if k != key]
-        del manifest["layers"][key]
-        self._Reindex(manifest, order)
-        if manifest.get("active") == key:
-            manifest["active"] = order[-1]
-        self._WriteManifest(manifest)
-        self.Rebuild(AnimatedPaths(layer) if layer is not None else None)
+        wasActive = self.ActiveKey() == key
+        order = [k for k in self._Order() if k != key]
+        path = self.scopePath.AppendChild(key)
+        self.stage.RemovePrim(path)
+        prim = self.stage.GetPrimAtPath(path)
+        if prim:
+            # Defined in a weaker layer too: deactivating is how the edit
+            # target says it is gone.
+            prim.SetActive(False)
+        if wasActive:
+            self.SetActive(order[0])
+        self._Refresh()
 
     def MoveLayer(self, key, delta):
         """Move layer `key` up (+) or down (-) the stack."""
-        manifest = self._Manifest()
-        order = self._Order(manifest)
+        order = self._Order()
         i = order.index(key)
-        j = max(0, min(len(order) - 1, i + delta))
+        j = max(0, min(len(order) - 1, i - delta))
         if i == j:
             return
         order.insert(j, order.pop(i))
-        self._Reindex(manifest, order)
-        self._WriteManifest(manifest)
-        self.Rebuild(self._PathsOf([key]))
+        self._SetOrder(order)
 
     def SetLayerSettings(self, key, **settings):
-        """Change a layer's name, color, blend, influence, mute, solo or
-        lock, and remix what it touches."""
+        """Change a layer's name, color, blend, influence (its default),
+        mute, solo or lock."""
         unknown = set(settings) - set(_SETTINGS)
         if unknown:
             raise ValueError("unknown layer settings: %s"
@@ -509,170 +466,192 @@ class AnimLayerStack(object):
         if "color" in settings and not _COLOR.match(settings["color"]):
             raise ValueError("color must be #rrggbb")
         if "influence" in settings:
-            settings["influence"] = max(0.0, min(1.0,
-                                                 float(settings["influence"])))
-        for flag in ("mute", "solo", "lock"):
-            if flag in settings:
-                settings[flag] = bool(settings[flag])
-        manifest = self._Manifest()
-        if key not in manifest["layers"]:
-            raise KeyError(key)
-        manifest["layers"][key].update(settings)
-        self._WriteManifest(manifest)
-        if set(settings) & {"blend", "influence", "mute", "solo"}:
-            # A solo changes what every other layer contributes.
-            self.Rebuild(None if "solo" in settings or "mute" in settings
-                         else self._PathsOf([key]))
+            settings["influence"] = max(
+                0.0, min(1.0, float(settings["influence"])))
+        layer = self.Layer(key)
+        self._WriteSettings(layer.prim, settings)
+        if set(settings) & {"blend", "mute", "solo"}:
+            self._Refresh()
 
-    def _PathsOf(self, keys):
-        paths = set()
-        for layer in self.Layers():
-            if layer.key in keys and layer.layer is not None:
-                paths.update(AnimatedPaths(layer.layer))
-        return sorted(paths)
+    def SetInfluence(self, key, value, time=None):
+        """
+        Set layer `key`'s influence. With no `time`, its default value,
+        refused when the influence is keyed (the keys would hide it).
+        With a `time`, a key there: the influence is then animated.
+        """
+        layer = self.Layer(key)
+        value = max(0.0, min(1.0, float(value)))
+        if time is None or (hasattr(time, "IsDefault") and time.IsDefault()):
+            if layer.InfluenceAnimated():
+                raise ValueError("layer %r's influence is keyed; key it at "
+                                 "a frame" % layer.name)
+            layer.InfluenceAttr().Set(value)
+            return
+        t = time.GetValue() if hasattr(time, "GetValue") else float(time)
+        _Key(layer.InfluenceAttr(), t, value)
+
+    def ClearInfluenceKeys(self, key, time=None):
+        """Drop layer `key`'s influence keys; its default becomes the value
+        the keys gave at `time` (default: the default it had)."""
+        attr = self.Layer(key).InfluenceAttr()
+        value = attr.Get(Usd.TimeCode.Default() if time is None
+                         else Usd.TimeCode(time))
+        attr.Clear()
+        attr.Set(1.0 if value is None else float(value))
+
+    # -- movers --------------------------------------------------------
+
+    def MoverPath(self, layer, attrPath):
+        """The mover layer `layer` has, or would make, for `attrPath`."""
+        attrPath = Sdf.Path(attrPath)
+        mover = layer.Movers().get(attrPath)
+        if mover is not None:
+            return mover.GetPath()
+        base = MoverName(self.RigRoot(), attrPath)
+        name, n = base, 2
+        while layer.prim.GetChild(name):
+            name = "%s_%d" % (base, n)
+            n += 1
+        return layer.path.AppendChild(name)
+
+    def _EnsureMover(self, layer, attrPath, audible=None):
+        attrPath = Sdf.Path(attrPath)
+        mover = layer.Movers().get(attrPath)
+        if mover is not None:
+            return mover
+        avar = self.stage.GetAttributeAtPath(attrPath)
+        kind = ChannelKind(attrPath.name, avar.GetTypeName()) if avar \
+            else alm.KIND_ADD
+        if audible is None:
+            layers = self.Layers()
+            audible = alm.Audible(layers)[
+                [l.key for l in layers].index(layer.key)]
+        mover = self.stage.DefinePrim(self.MoverPath(layer, attrPath),
+                                      MOVER_TYPE)
+        mover.AddAppliedSchema(MOVER_API)
+        mover.CreateAttribute(OPERATION, Sdf.ValueTypeNames.Token, False,
+                              Sdf.VariabilityUniform).Set(
+            Operation(layer.blend, kind))
+        mover.CreateAttribute(VALUE, Sdf.ValueTypeNames.Float, False)
+        mover.CreateAttribute(WEIGHT, Sdf.ValueTypeNames.Float,
+                              False).SetConnections(
+            [layer.path.AppendProperty(INFLUENCE)])
+        mover.CreateAttribute(ENABLED, Sdf.ValueTypeNames.Bool,
+                              False).Set(bool(audible))
+        mover.CreateRelationship(MOVES, False).SetTargets([attrPath])
+        return mover
+
+    def _Refresh(self):
+        """Re-author what each mover derives from its layer: its operation
+        (from the blend) and whether it is enabled (from mute and solo)."""
+        layers = self.Layers()
+        for layer, on in zip(layers, alm.Audible(layers)):
+            for path, mover in layer.Movers().items():
+                avar = self.stage.GetAttributeAtPath(path)
+                kind = ChannelKind(path.name, avar.GetTypeName()) \
+                    if avar else alm.KIND_ADD
+                op = Operation(layer.blend, kind)
+                if mover.GetAttribute(OPERATION).Get() != op:
+                    mover.GetAttribute(OPERATION).Set(op)
+                if mover.GetAttribute(ENABLED).Get() != bool(on):
+                    mover.GetAttribute(ENABLED).Set(bool(on))
 
     # -- evaluation ----------------------------------------------------
 
     def Channels(self):
-        """Every attribute path a layer animates, or the mix holds."""
-        paths = set(AnimatedPaths(self.mix))
+        """Every avar path a layer animates, sorted."""
+        paths = set()
         for layer in self.Layers():
-            if layer.layer is not None:
-                paths.update(AnimatedPaths(layer.layer))
+            paths.update(layer.Movers())
         return sorted(paths)
 
-    def _TypeName(self, path):
-        attr = self.stage.GetAttributeAtPath(path)
-        if attr:
-            return attr.GetTypeName()
-        for layer in [self.mix] + [l.layer for l in self.Layers()]:
-            spec = layer.GetAttributeAtPath(path) if layer else None
-            if spec is not None:
-                return spec.typeName
-        return None
+    def _Contributions(self, layers, audible, path, time, skip=None):
+        contributions = []
+        for i, layer in enumerate(layers):
+            mover = layer.Movers().get(path) \
+                if audible[i] and i != skip else None
+            value = _Float(mover.GetAttribute(VALUE).Get(time)) \
+                if mover is not None else None
+            weight = _Weight(layer.Influence(time))
+            if weight is None:
+                value = None
+            contributions.append(alm.Contribution(
+                value, layer.blend, 0.0 if weight is None else weight))
+        return contributions
 
-    def _Default(self, path, kind, typeName):
-        """What the bottom layer blends with: the channel's authored
-        default (the rig's rest), its schema fallback, or 0/1/identity."""
-        attr = self.stage.GetAttributeAtPath(path)
-        if attr:
-            value = attr.Get(Usd.TimeCode.Default())
-            if value is None:
-                definition = attr.GetPrim().GetPrimDefinition()
-                if definition is not None:
-                    try:
-                        value = definition.GetAttributeFallbackValue(
-                            attr.GetName())
-                    except Exception:
-                        value = None
-            if value is not None:
-                return ToMath(value)
-        return _Zero(kind, typeName)
-
-    def _Contributions(self, layers, audible, path, time, kind, skip=None):
-        return [alm.Contribution(
-            LayerValue(l.layer, path, time, kind)
-            if audible[i] and i != skip and l.layer is not None else None,
-            l.blend, l.influence) for i, l in enumerate(layers)]
-
-    def Evaluate(self, path, time):
-        """The mixed value of the channel at `path` at `time`, as a USD
-        value, or None when no audible layer animates it."""
+    def Base(self, path, time):
+        """The avar's own value at `time`: what the stack blends over."""
         path = Sdf.Path(path)
-        typeName = self._TypeName(path)
-        if typeName is None:
-            return None
-        kind = ChannelKind(path.name, typeName)
-        layers = self.Layers()
-        contributions = self._Contributions(
-            layers, alm.Audible(layers), path, time, kind)
-        if not alm.Animated(contributions):
-            return None
-        return FromMath(alm.Evaluate(
-            kind, self._Default(path, kind, typeName), contributions),
-            typeName)
+        attr = self.stage.GetAttributeAtPath(path)
+        value = attr.Get(time) if attr else None
+        if value is None:
+            value = 1.0 if path.name in _SCALE_AVARS else 0.0
+        return float(value)
 
-    def Frames(self, path):
-        """The times the mix samples a channel at: every frame of the
-        stage range, plus every key time on any layer."""
+    def Evaluate(self, path, time, base=None):
+        """The blended value of the avar at `path` at `time`, as RigExec
+        computes it; `base` stands in for the avar's own value."""
+        path = Sdf.Path(path)
+        attr = self.stage.GetAttributeAtPath(path)
+        if not attr:
+            return None
+        time = Usd.TimeCode(time)
+        if base is None:
+            base = self.Base(path, time)
+        kind = ChannelKind(path.name, attr.GetTypeName())
+        if kind == alm.KIND_STEP:
+            return float(base)
+        layers = self.Layers()
+        contributions = self._Contributions(layers, alm.Audible(layers),
+                                            path, time)
+        return float(alm.Evaluate(kind, float(base), contributions))
+
+    def Frames(self, paths, layers=None):
+        """Every whole frame of the stage's range, plus every time an avar
+        in `paths`, a mover for one, or an influence of `layers` (default:
+        all) is keyed at."""
+        layers = self.Layers() if layers is None else layers
         frames = set()
-        for layer in self.Layers():
-            if layer.layer is not None:
-                frames.update(KeyTimes(layer.layer, path))
-        stage = self.stage
-        if stage.HasAuthoredTimeCodeRange():
-            lo, hi = stage.GetStartTimeCode(), stage.GetEndTimeCode()
-        elif frames:
-            lo, hi = min(frames), max(frames)
-        else:
-            return []
-        frames.update(range(int(math.floor(lo)), int(math.ceil(hi)) + 1))
-        return sorted(float(t) for t in frames)
-
-    def Rebuild(self, paths=None):
-        """
-        Rewrite the mix for `paths` (default: every channel). A channel no
-        audible layer animates leaves the mix, so the shot's own value
-        shows through, as if the stack were not there.
-        """
-        paths = self.Channels() if paths is None else \
-            sorted(set(Sdf.Path(p) for p in paths))
-        layers = self.Layers()
-        audible = alm.Audible(layers)
-        with Sdf.ChangeBlock():
+        for path in paths:
+            frames.update(_Times(self.stage.GetAttributeAtPath(path)))
+        for layer in layers:
+            frames.update(_Times(layer.InfluenceAttr()))
+            movers = layer.Movers()
             for path in paths:
-                self._RebuildOne(path, layers, audible)
-
-    def _RebuildOne(self, path, layers, audible):
-        typeName = self._TypeName(path)
-        if typeName is None:
-            _RemoveSpec(self.mix, path)
-            return
-        kind = ChannelKind(path.name, typeName)
-        default = self._Default(path, kind, typeName)
-        samples = []
-        for time in self.Frames(path):
-            contributions = self._Contributions(
-                layers, audible, path, time, kind)
-            if not alm.Animated(contributions):
-                continue
-            value = FromMath(alm.Evaluate(kind, default, contributions),
-                             typeName)
-            if value is not None:
-                samples.append((time, value))
-        if not samples:
-            _RemoveSpec(self.mix, path)
-            return
-        spec = _EnsureSpec(self.mix, path, typeName)
-        if spec.HasDefaultValue():
-            spec.ClearDefaultValue()
-        for time in list(self.mix.ListTimeSamplesForPath(path)):
-            self.mix.EraseTimeSample(path, time)
-        for time, value in samples:
-            self.mix.SetTimeSample(path, time, value)
+                mover = movers.get(path)
+                if mover is not None:
+                    frames.update(_Times(mover.GetAttribute(VALUE)))
+        if self.stage.HasAuthoredTimeCodeRange():
+            lo = self.stage.GetStartTimeCode()
+            hi = self.stage.GetEndTimeCode()
+            frames.update(range(int(math.floor(lo)), int(math.ceil(hi)) + 1))
+        return sorted(float(t) for t in frames)
 
     # -- keying --------------------------------------------------------
 
     def Key(self, attr, value, time):
         """
-        Key `value` on `attr` at `time` (a Usd.TimeCode or a number) so
-        that the MIX shows `value`, and return the key of the layer that
-        took it.
+        Key `value` on avar `attr` at `time` (a Usd.TimeCode or a number)
+        so that the blended result is `value`, and return the key of the
+        layer that took it.
 
         The layer is chosen by animLayerMath.ChooseKeyLayer, and the value
-        stored on it is solved so the layers above and below still mix to
-        what the artist set. A channel the shot animates outside the stack
-        is first adopted into the bottom layer, so the first key does not
-        flatten the rest of its curve. Raises animLayerMath.LayerLocked or
-        KeyBlocked when the key cannot be made; nothing is written then.
+        stored on it is solved so that, with the layers above and below,
+        the stack blends to what the artist set. A replace layer's first
+        key on a channel first takes in what the channel shows at every
+        time it is keyed below the layer, so one key does not flatten
+        the curve. Raises animLayerMath.LayerLocked or KeyBlocked when the
+        key cannot be made; nothing is written then.
         """
         t = time.GetValue() if hasattr(time, "GetValue") else float(time)
         path = attr.GetPath()
-        typeName = attr.GetTypeName()
-        kind = ChannelKind(path.name, typeName)
+        if not Layerable(attr):
+            raise alm.KeyBlocked("%s cannot be layered" % path)
+        kind = ChannelKind(path.name, attr.GetTypeName())
         layers = self.Layers()
-        animating = [i for i, l in enumerate(layers)
-                     if l.layer is not None and Animates(l.layer, path)]
+        if not layers:
+            raise alm.KeyBlocked("the rig has no animation layers")
+        animating = [i for i, l in enumerate(layers) if path in l.Movers()]
         index = alm.ChooseKeyLayer(layers, self.ActiveIndex(), animating,
                                    self.KeyAnimatingLayer())
         audible = alm.Audible(layers)
@@ -680,90 +659,69 @@ class AnimLayerStack(object):
         if not audible[index]:
             raise alm.KeyBlocked("layer %r is muted, or silenced by a solo"
                                  % own.name)
-        if own.layer is None:
-            raise alm.KeyBlocked("layer %r's file is missing" % own.name)
-        adoption = [] if animating else self._AdoptionWrites(
-            attr, layers, kind, typeName)
-        default = self._Default(path, kind, typeName)
-        contributions = self._Contributions(layers, audible, path, t, kind)
-        if adoption:
-            # The bottom layer will hold the shot's curve once adopted.
-            contributions[0] = alm.Contribution(
-                self._Adopted(attr, layers[0], t, kind, default),
-                layers[0].blend, layers[0].influence)
-        solved = alm.SolveKey(kind, ToMath(attr.Get(t))
-                              if value is None else ToMath(value),
-                              default, contributions, index, own.blend,
-                              own.influence)
-        with Sdf.ChangeBlock():
-            for write in adoption:
-                write()
-            AuthorKey(own.layer, path, typeName, t,
-                      FromMath(solved, typeName))
-            self._RebuildOne(path, self.Layers(), alm.Audible(self.Layers()))
+        weight = _Weight(own.Influence(t))
+        if not weight:
+            raise alm.KeyBlocked("layer %r has no influence at frame %g"
+                                 % (own.name, t))
+        adoption = []
+        if index not in animating and own.blend == alm.BLEND_REPLACE:
+            adoption = self._Adoption(attr, layers, index, t)
+        when = Usd.TimeCode(t)
+        contributions = self._Contributions(layers, audible, path, when,
+                                            skip=index)
+        solved = alm.SolveKey(kind, float(value), self.Base(path, when),
+                              contributions, index, own.blend, weight)
+        mover = self._EnsureMover(own, path, audible[index])
+        valueAttr = mover.GetAttribute(VALUE)
+        for at, adopted in adoption:
+            _Key(valueAttr, at, adopted)
+        _Key(valueAttr, t, float(solved))
         return own.key
 
-    def _Adopted(self, attr, bottom, t, kind, default):
-        """The bottom layer's value at `t` once the shot's curve is
-        adopted into it."""
-        composed = ToMath(attr.Get(t))
-        if bottom.blend == alm.BLEND_REPLACE and bottom.influence >= 1.0:
-            return composed
-        return alm.SolveKey(kind, composed, default,
-                            [alm.Contribution(None)], 0, bottom.blend,
-                            bottom.influence)
-
-    def _AdoptionWrites(self, attr, layers, kind, typeName):
+    def _Adoption(self, attr, layers, index, t):
         """
-        Writes copying the shot's own animation of `attr` into the bottom
-        layer, or [] when the channel is not animated outside the stack.
-
-        A full-influence replace bottom layer takes the curve as it is,
-        spline tangents and all. Any other bottom layer takes, at each key
-        time, the value that reproduces the shot's curve through that
-        layer's own blend.
+        (time, value) keys that make a new replace mover on layer `index`
+        reproduce what the channel shows now, at every time it is keyed
+        below the layer (on the avar itself or on a lower layer), except
+        `t`, which the new key takes.
         """
-        try:
-            hasSpline = attr.HasSpline()
-        except AttributeError:
-            hasSpline = False
-        if not hasSpline and not attr.GetNumTimeSamples():
-            return []
-        bottom = layers[0]
-        if bottom.layer is None or bottom.lock:
-            return []
         path = attr.GetPath()
-        if hasSpline and bottom.blend == alm.BLEND_REPLACE and \
-                bottom.influence >= 1.0:
-            from pxr import Ts
-            spline = Ts.Spline(attr.GetSpline())
-
-            def copySpline():
-                _EnsureSpec(bottom.layer, path, typeName).SetSpline(spline)
-            return [copySpline]
-        if hasSpline:
-            spline = attr.GetSpline()
-            times = sorted(k.GetTime() for k in spline.GetKnots().values())
-        else:
-            times = list(attr.GetTimeSamples())
-        default = self._Default(path, kind, typeName)
-        values = [(t, FromMath(self._Adopted(attr, bottom, t, kind, default),
-                               typeName)) for t in times]
-
-        def copySamples():
-            _EnsureSpec(bottom.layer, path, typeName)
-            for t, value in values:
-                bottom.layer.SetTimeSample(path, t, value)
-        return [copySamples]
+        kind = ChannelKind(path.name, attr.GetTypeName())
+        times = set(_Times(attr))
+        for layer in layers[:index]:
+            mover = layer.Movers().get(path)
+            if mover is not None:
+                times.update(_Times(mover.GetAttribute(VALUE)))
+        own = layers[index]
+        audible = alm.Audible(layers)
+        keys = []
+        for at in sorted(times):
+            if at == t:
+                continue
+            when = Usd.TimeCode(at)
+            weight = _Weight(own.Influence(at))
+            if not weight:
+                continue
+            base = self.Base(path, when)
+            contributions = self._Contributions(layers, audible, path,
+                                                when, skip=index)
+            shown = alm.Evaluate(kind, base, contributions)
+            try:
+                keys.append((at, float(alm.SolveKey(
+                    kind, shown, base, contributions, index, own.blend,
+                    weight))))
+            except alm.KeyBlocked:
+                continue
+        return keys
 
     # -- merging -------------------------------------------------------
 
     def MergeDown(self, key):
         """
-        Bake layer `key` into the layer below it, as Blender's first cut
-        does: per frame, the two layers' mix (with everything under them)
-        becomes the lower layer's value, the lower layer becomes a
-        full-influence replace layer, and `key` leaves the stack.
+        Bake layer `key` into the layer below it: per frame, what the two
+        layers blend to (with everything under them) becomes the lower
+        layer's value, the lower layer becomes a full-influence replace
+        layer, and `key` leaves the stack. Returns the lower layer's key.
         """
         layers = self.Layers()
         index = [l.key for l in layers].index(key)
@@ -774,196 +732,111 @@ class AnimLayerStack(object):
             raise ValueError("unmute both layers before merging them")
         if lower.lock:
             raise alm.LayerLocked("layer %r is locked" % lower.name)
-        if upper.layer is None or lower.layer is None:
-            raise ValueError("a layer's file is missing")
         below = layers[:index + 1]
         live = [not l.mute for l in below]
-        paths = sorted(set(AnimatedPaths(upper.layer)) |
-                       set(AnimatedPaths(lower.layer)))
+        paths = sorted(set(upper.Movers()) | set(lower.Movers()))
         baked = {}
         for path in paths:
-            typeName = self._TypeName(path)
-            if typeName is None:
+            attr = self.stage.GetAttributeAtPath(path)
+            if not attr:
                 continue
-            kind = ChannelKind(path.name, typeName)
-            default = self._Default(path, kind, typeName)
-            times = sorted(set(KeyTimes(upper.layer, path)) |
-                           set(KeyTimes(lower.layer, path)) |
-                           set(self.Frames(path)))
-            baked[path] = (typeName, [
-                (t, FromMath(alm.Evaluate(kind, default, self._Contributions(
-                    below, live, path, t, kind)), typeName)) for t in times])
-        with Sdf.ChangeBlock():
-            for path, (typeName, samples) in baked.items():
-                _RemoveSpec(lower.layer, path)
-                _EnsureSpec(lower.layer, path, typeName)
-                for t, value in samples:
-                    if value is not None:
-                        lower.layer.SetTimeSample(path, t, value)
-            manifest = self._Manifest()
-            manifest["layers"][lower.key].update(
-                blend=alm.BLEND_REPLACE, influence=1.0)
-            self._WriteManifest(manifest)
-            self.RemoveLayer(upper.key)
-            self.SetActive(lower.key)
-            # The lower layer now replaces at full influence, which
-            # changes the mix of channels only it animates too.
-            self.Rebuild(paths)
+            kind = ChannelKind(path.name, attr.GetTypeName())
+            samples = []
+            for t in self.Frames([path], [upper, lower]):
+                when = Usd.TimeCode(t)
+                contributions = self._Contributions(below, live, path, when)
+                samples.append((t, float(alm.Evaluate(
+                    kind, self.Base(path, when), contributions))))
+            baked[path] = samples
+        self._WriteSettings(lower.prim, dict(blend=alm.BLEND_REPLACE))
+        influence = lower.InfluenceAttr()
+        influence.Clear()
+        influence.Set(1.0)
+        lower = self.Layer(lower.key)
+        for path, samples in baked.items():
+            valueAttr = self._EnsureMover(lower, path).GetAttribute(VALUE)
+            valueAttr.Clear()
+            for t, value in samples:
+                valueAttr.Set(value, Usd.TimeCode(t))
+        self.RemoveLayer(upper.key)
+        self.SetActive(lower.key)
+        self._Refresh()
         return lower.key
-
-    # -- adopting ------------------------------------------------------
-
-    def AdoptAnimation(self, attrs):
-        """Copy the shot's own animation of `attrs` into the bottom layer,
-        for the channels the stack does not animate yet. Returns how many
-        channels were adopted."""
-        layers = self.Layers()
-        count = 0
-        with Sdf.ChangeBlock():
-            for attr in attrs:
-                path = attr.GetPath()
-                if any(l.layer is not None and Animates(l.layer, path)
-                       for l in layers):
-                    continue
-                typeName = attr.GetTypeName()
-                writes = self._AdoptionWrites(
-                    attr, layers, ChannelKind(path.name, typeName), typeName)
-                for write in writes:
-                    write()
-                if writes:
-                    count += 1
-                    self._RebuildOne(path, layers, alm.Audible(layers))
-        return count
 
     # -- saving --------------------------------------------------------
 
-    def Export(self, directory, stem):
+    def SpecPath(self):
+        """Where the edit target keeps the stack's scope."""
+        return self.stage.GetEditTarget().MapToSpecPath(self.scopePath)
+
+    def Export(self, filePath):
         """
-        Write the stack to `directory`: one `<stem>_<layer>.usda` per
-        layer and `<stem>_mix.usda`, whose manifest names the layer files
-        relative to itself. Sublayer the mix file into a shot to bring the
-        stack back. The live session keeps its in-memory layers. Returns
-        the mix file's path.
+        Write the stack, as the edit target holds it, to `filePath`: the
+        AnimLayers scope under overs of the rig's ancestors. Sublayer the
+        file into a shot to bring the stack back. Returns the path.
         """
-        manifest = self._Manifest()
-        used = set()
-        for key in self._Order(manifest):
-            entry = manifest["layers"][key]
-            layer = self._Open(entry.get("asset", ""))
-            if layer is None:
-                continue
-            base = re.sub(r"[^A-Za-z0-9_]+", "_", entry.get("name", key))
-            name = "%s_%s.usda" % (stem, base.strip("_") or key)
-            while name in used:
-                name = "%s_%s_%s.usda" % (stem, base, key)
-            used.add(name)
-            layer.Export(os.path.join(directory, name))
-            entry["asset"] = "./" + name
-        mixPath = os.path.join(directory, "%s_mix.usda" % stem)
-        out = Sdf.Layer.CreateAnonymous(MIX_TAG)
-        out.TransferContent(self.mix)
-        custom = dict(out.customLayerData)
-        custom[MANIFEST_KEY] = manifest
-        out.customLayerData = custom
-        out.Export(mixPath)
-        return mixPath
-
-    # -- undo ----------------------------------------------------------
-
-    def AllLayers(self):
-        """The mix and every animation layer that is open."""
-        return [self.mix] + [l.layer for l in self.Layers()
-                             if l.layer is not None]
+        layer = self.stage.GetEditTarget().GetLayer()
+        specPath = self.SpecPath()
+        if layer.GetPrimAtPath(specPath) is None:
+            raise ValueError("the edit target holds no animation layers")
+        out = Sdf.Layer.CreateAnonymous("animLayers.usda")
+        Sdf.CreatePrimInLayer(out, specPath.GetParentPath())
+        Sdf.CopySpec(layer, specPath, out, specPath)
+        out.Export(filePath)
+        return filePath
 
 
-def _Weakable(obj):
+def _CopyValue(source, target):
+    """Copy `source`'s default, spline and samples onto `target`."""
+    if not source or not target:
+        return
+    target.Clear()
+    value = source.Get(Usd.TimeCode.Default())
+    if value is not None:
+        target.Set(value)
     try:
-        weakref.ref(obj)
-        return True
-    except TypeError:
-        return False
-
-
-class StackEdit(object):
-    """
-    One undoable edit to the stack: the whole content of the mix and of
-    every animation layer, before and after. A structural edit (add,
-    remove, reorder, merge, settings) touches the manifest and many
-    channels at once, so the layers are copied whole; they are small.
-    """
-
-    def __init__(self, label, before, after, restructure=None):
-        self.label = label
-        self._before = before
-        self._after = after
-        # Replacing a layer's whole content resyncs the stage that uses
-        # it, which OpenExec's listener does not take; the RigExec
-        # container's MuteLayers releases the rig's evaluation around it.
-        self._restructure = restructure
-
-    @staticmethod
-    def Capture(layers):
-        copies = []
-        for layer in layers:
-            copy = Sdf.Layer.CreateAnonymous("animLayerUndo.usda")
-            copy.TransferContent(layer)
-            copies.append((layer, copy))
-        return copies
-
-    @staticmethod
-    def _Restore(copies):
-        with Sdf.ChangeBlock():
-            for layer, copy in copies:
-                layer.TransferContent(copy)
-
-    def _Replay(self, copies):
-        if self._restructure is None:
-            self._Restore(copies)
-        else:
-            self._restructure(lambda stage: self._Restore(copies))
-
-    def Undo(self):
-        self._Replay(self._before)
-
-    def Redo(self):
-        self._Replay(self._after)
+        if source.HasSpline():
+            target.SetSpline(source.GetSpline())
+            return
+    except AttributeError:
+        pass
+    for t in source.GetTimeSamples():
+        target.Set(source.Get(t), t)
 
 
 class Recording(object):
     """
     `with Recording(stack, undoStack, "Label"):` around a stack edit.
-    Pushes one StackEdit on exit; an exception puts the layers back.
-    `restructure` is passed to the StackEdit (see there).
+    Pushes one undoable edit on exit -- the edit target's whole AnimLayers
+    scope, before and after; an exception puts it back. `stage` and
+    `rigPath` stand in for a stack that does not exist yet (Create).
     """
 
-    def __init__(self, stack, undoStack, label, restructure=None):
-        self._stack = stack
+    def __init__(self, stack, undoStack, label, stage=None, rigPath=None):
+        if stack is not None:
+            stage, rigPath = stack.stage, stack.rigPath
+        self._stage = stage
+        self._path = Sdf.Path(rigPath).AppendChild(SCOPE_NAME)
         self._undo = undoStack
         self._label = label
-        self._restructure = restructure
-        self._before = None
 
     def __enter__(self):
-        self._before = StackEdit.Capture(self._stack.AllLayers())
+        target = self._stage.GetEditTarget()
+        self._layer = target.GetLayer()
+        self._specPath = target.MapToSpecPath(self._path)
+        self._before = rigExecUndo.SpecSnapshot.Capture(self._layer,
+                                                        self._specPath)
         return self
 
     def __exit__(self, excType, exc, tb):
         if excType is not None:
-            StackEdit(self._label, self._before, None,
-                      self._restructure).Undo()
+            self._before.Restore()
             return False
-        # Layers added inside the edit had no "before": an undo empties
-        # them, which is what "never existed" means for an unlisted layer.
-        known = set(id(layer) for layer, _ in self._before)
-        before = list(self._before)
-        for layer in self._stack.AllLayers():
-            if id(layer) not in known:
-                before.append((layer, Sdf.Layer.CreateAnonymous(
-                    "animLayerUndo.usda")))
-        after = StackEdit.Capture([layer for layer, _ in before])
-        if self._undo is not None:
-            self._undo.Push(StackEdit(self._label, before, after,
-                                      self._restructure))
+        after = rigExecUndo.SpecSnapshot.Capture(self._layer, self._specPath)
+        if after != self._before and self._undo is not None:
+            self._undo.Push(rigExecUndo.Edit(self._label, [
+                rigExecUndo.EditEntry(self._layer, self._specPath,
+                                      self._before, after)]))
         return False
 
 
@@ -971,21 +844,20 @@ class Recording(object):
 
 def RoutedWrites(attr, value, time):
     """
-    The writes that key `attr` through the stage's animation layer stack,
-    as (writes, warning), or None when the stage has no stack (or the key
-    is not one a stack takes: a default, or a uniform attribute) and the
-    caller should author as it always has.
+    The writes that key avar `attr` through its rig's layer stack, as
+    (writes, warning), or None when the key is not one a stack takes (no
+    stack on the rig, a default, or an attribute no layer can hold) and
+    the caller should author as it always has.
 
     `warning` is a callable read after the writes: None, or why the key
-    could not be made (a locked layer, a replace layer above). The writes
-    are then empty.
+    could not be made (a locked or muted layer, a replace layer above).
     """
     if time is None or (hasattr(time, "IsDefault") and time.IsDefault()):
         return None
-    if attr.GetVariability() == Sdf.VariabilityUniform:
+    if not Layerable(attr):
         return None
-    stack = Find(attr.GetStage())
-    if stack is None:
+    stack = Find(attr.GetStage(), attr.GetPath())
+    if stack is None or not stack.Layers():
         return None
     outcome = {}
 
@@ -995,55 +867,130 @@ def RoutedWrites(attr, value, time):
         except (alm.KeyBlocked, alm.LayerLocked) as error:
             outcome["error"] = "%s: not keyed on an animation layer: %s" % (
                 attr.GetPath(), error)
-            return
-        if ClearHidingOpinion(attr, stack):
-            stack.Rebuild([attr.GetPath()])
 
     return [write], lambda: outcome.get("error")
 
 
-def ClearHidingOpinion(attr, stack):
+def _TrackedSpecs(stage, paths):
     """
-    Remove the edit target's own value for `attr` when the edit target is
-    stronger than the mix -- usdview's session layer is, since the mix is
-    one of its sublayers. USD resolves the strongest opinion of any kind,
-    so a session default, spline or sample would hide the mixed
-    animation on every frame. Key() has adopted that animation into the
-    bottom layer by then, so nothing is lost; the caller's undo snapshots
-    the edit target's spec. Returns whether anything was cleared.
+    rigExecUndo tracker: every mover a routed key on `paths` may make or
+    write, one per layer, as a whole prim spec in the edit target, so an
+    undo also removes a mover the key made.
     """
-    stage = attr.GetStage()
     target = stage.GetEditTarget()
     layer = target.GetLayer()
-    if layer != stage.GetSessionLayer() or layer == stack.mix:
-        return False
-    spec = layer.GetAttributeAtPath(target.MapToSpecPath(attr.GetPath()))
-    if spec is None:
-        return False
-    cleared = False
-    with Sdf.ChangeBlock():
-        if spec.HasDefaultValue():
-            spec.ClearDefaultValue()
-            cleared = True
-        if _Spline(spec) is not None:
-            spec.ClearSpline()
-            cleared = True
-        for t in list(layer.ListTimeSamplesForPath(spec.path)):
-            layer.EraseTimeSample(spec.path, t)
-            cleared = True
-    return cleared
-
-
-def _TrackedSpecs(stage, paths):
-    """rigExecUndo tracker: the specs a routed key may write."""
-    stack = Find(stage)
-    if stack is None:
-        return []
-    return [(layer, Sdf.Path(path)) for layer in stack.AllLayers()
-            for path in paths]
+    tracked = []
+    for path in paths:
+        path = Sdf.Path(path)
+        if not path.IsPropertyPath():
+            continue
+        attr = stage.GetAttributeAtPath(path)
+        if not Layerable(attr):
+            continue
+        stack = Find(stage, path)
+        if stack is None:
+            continue
+        for animLayer in stack.Layers():
+            tracked.append((layer, target.MapToSpecPath(
+                stack.MoverPath(animLayer, path)),
+                rigExecUndo.SpecSnapshot))
+    return tracked
 
 
 rigExecUndo.AddSpecTracker(_TrackedSpecs)
+
+
+# What the usdview readers show
+
+# Stage -> {avar path: rig root path} for every avar a layer animates.
+# The gizmo and the Avar Editor ask for every avar they draw, so the
+# stage is walked once and the answer kept until the structure changes.
+_INDEX = {}
+_LISTENER = []
+
+
+def _StageKey(stage):
+    return (stage.GetRootLayer().identifier,
+            stage.GetSessionLayer().identifier if stage.GetSessionLayer()
+            else "")
+
+
+def _OnObjectsChanged(notice, stage):
+    if not _INDEX:
+        return
+    if notice.GetResyncedPaths() or any(
+            path.name in (MOVES, "active")
+            for path in notice.GetChangedInfoOnlyPaths()):
+        _INDEX.pop(_StageKey(stage), None)
+
+
+def _Index(stage):
+    if not _LISTENER:
+        _LISTENER.append(Tf.Notice.RegisterGlobally(
+            Usd.Notice.ObjectsChanged, _OnObjectsChanged))
+    key = _StageKey(stage)
+    index = _INDEX.get(key)
+    if index is None:
+        index = {}
+        for root in RigRoots(stage):
+            if not root.GetChild(SCOPE_NAME):
+                continue
+            for layer in AnimLayerStack(stage, root.GetPath()).Layers():
+                for path in layer.Movers():
+                    index[path] = root.GetPath()
+        _INDEX[key] = index
+    return index
+
+
+def _LayeredStack(attr):
+    """The stack whose layers animate avar `attr`, or None."""
+    if not attr or not attr.GetName().startswith("avars:"):
+        return None
+    stage = attr.GetStage()
+    rigPath = _Index(stage).get(attr.GetPath())
+    if rigPath is None or not Layerable(attr):
+        return None
+    return AnimLayerStack(stage, rigPath)
+
+
+def LayeredValue(attr, time):
+    """
+    The blended value of avar `attr` at `time` when a layer animates it,
+    else None. The stage holds the avar's own value, which is the base the
+    layers blend over; the viewport shows what RigExec computes, so the
+    gizmo and the Avar Editor read this.
+    """
+    if time is None or (hasattr(time, "IsDefault") and time.IsDefault()):
+        return None
+    stack = _LayeredStack(attr)
+    if stack is None:
+        return None
+    return stack.Evaluate(attr.GetPath(), time)
+
+
+def PreviewOverrides(pending, stage):
+    """
+    Extra preview values for a drag: {mover inputs:defaultWeight path: 0}
+    for every layer mover on a dragged avar. A drag previews the value it
+    is setting as the avar's own value; with the movers on that avar held
+    at zero weight the viewport shows exactly that value, which is what
+    the release keys the layers to produce.
+    """
+    extra = {}
+    if stage is None:
+        return extra
+    for path in pending:
+        path = Sdf.Path(path)
+        if not path.IsPropertyPath():
+            continue
+        stack = _LayeredStack(stage.GetAttributeAtPath(path))
+        if stack is None:
+            continue
+        for layer in stack.Layers():
+            mover = layer.Movers().get(path)
+            if mover is not None:
+                extra[mover.GetPath().AppendProperty(WEIGHT)] = 0.0
+    return extra
 
 
 def Warn(message):
