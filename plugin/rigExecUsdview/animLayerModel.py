@@ -195,6 +195,13 @@ def _Reset(attr):
     return fresh
 
 
+def _Enabled(mover, time):
+    """Whether RigExec runs `mover` at `time` (inputs:enabled)."""
+    attr = mover.GetAttribute(ENABLED)
+    value = attr.Get(time) if attr else None
+    return value is None or bool(value)
+
+
 def _Weight(value):
     """A mover envelope as the evaluator takes it: one outside [0, 1], or
     not finite, passes the incoming value through (None here)."""
@@ -618,6 +625,9 @@ class AnimLayerStack(object):
         for i, layer in enumerate(layers):
             mover = layer.Movers().get(path) \
                 if audible[i] and i != skip else None
+            if mover is not None and not _Enabled(mover, time):
+                # A mover switched off on its own, as RigExec skips it.
+                mover = None
             value = _Float(mover.GetAttribute(VALUE).Get(time)) \
                 if mover is not None else None
             weight = _Weight(layer.Influence(time))
