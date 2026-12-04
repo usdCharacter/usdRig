@@ -1239,7 +1239,7 @@ def _writeValueComponents(session, state, components, warn=True):
             path, tuple(components), session._cachedValueWriteMode, state.get('time')))
     ok, reason, preview = _view_editor(session).execute(intents.PreviewValue(
         path, tuple(components), session._cachedValueWriteMode, state.get('time'),
-        state.get('opinion')))
+        state.get('opinion'), started=lambda handle: state.__setitem__('opinion', handle)))
     if ok:
         node = session.nodeGraph.nodes.get(state["nodeId"])
         if node is not None and hasattr(node, "invalidate_value_row"):

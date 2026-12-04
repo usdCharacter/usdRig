@@ -14,7 +14,7 @@ registers the rest (selection, marquee, viewport, drag gestures) on the
 same ``CommandRegistry``. Imported as ``UsdNoodles.model.intents``.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from ..keys import LinkKey
@@ -317,7 +317,9 @@ class PreviewValue:
     ``preview`` is the handle the previous step answered (None on the
     first); the handler answers ``(ok, reason, preview)``, and a handle
     of ``STALE_PREVIEW`` when the edit target or the previewed opinion
-    moved under the drag, so the gesture has to be cancelled.
+    moved under the drag, so the gesture has to be cancelled. On the first
+    step ``started`` receives the new handle before the write, so a cancel
+    that lands during the write can restore it.
     """
 
     property: str
@@ -325,6 +327,7 @@ class PreviewValue:
     mode: Literal["auto", "default", "animation"]
     time: float | None = None
     preview: object = None
+    started: object = field(default=None, compare=False)
 
 
 # The ``PreviewValue`` answer for a drag whose opinion moved under it.
