@@ -7,10 +7,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pxr import Gf, Sdf, Usd
+from pxr import Gf, Sdf, Usd, UsdUI
 from UsdNoodles import graphView
 from UsdNoodles.graphview import editing, intents
 from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
+from UsdNoodles.widgets.groupSticker import GroupSticker
 
 
 class View:
@@ -158,6 +159,36 @@ class EditingConnectionsTest(unittest.TestCase):
         self.execute(intents.Schema('/A', 'PhysicsRigidBodyAPI', 'remove'))
         self.view.history.undo(self.view)
         self.assertEqual(self.session.ExportToString(), after)
+
+    def test_sticker_edits_go_through_the_editor_and_undo(self):
+        backdrop = UsdUI.Backdrop.Define(self.stage, '/Backdrop')
+        backdrop.CreateDescriptionAttr().Set('Old')
+        self.stage.SetEditTarget(self.session)
+        sticker = GroupSticker.from_prim(backdrop.GetPrim(), editor=self.view.editor)
+        sticker.name = 'New'
+        sticker.position = Gf.Vec2d(1500, 2000)
+        sticker.size = (500, 250)
+        api = UsdUI.NodeGraphNodeAPI(backdrop.GetPrim())
+        self.assertEqual(backdrop.GetDescriptionAttr().Get(), 'New')
+        for actual, expected in zip(api.GetPosAttr().Get(), (1.5, 2.0)):
+            self.assertAlmostEqual(actual, expected, places=5)
+        for actual, expected in zip(api.GetSizeAttr().Get(), (0.5, 0.25)):
+            self.assertAlmostEqual(actual, expected, places=5)
+        self.assertTrue(self.session.GetPrimAtPath('/Backdrop'))
+        reloads = self.view.reloads
+        for _ in range(3):
+            self.view.history.undo(self.view)
+        self.assertEqual(backdrop.GetDescriptionAttr().Get(), 'Old')
+        self.assertFalse(self.session.GetPrimAtPath('/Backdrop'))
+        self.assertGreater(self.view.reloads, reloads)
+
+    def test_sticker_without_an_editor_writes_nothing(self):
+        backdrop = UsdUI.Backdrop.Define(self.stage, '/Backdrop')
+        before = self.root.ExportToString()
+        sticker = GroupSticker.from_prim(backdrop.GetPrim())
+        sticker.name = 'Memory only'
+        self.assertEqual(sticker.name, 'Memory only')
+        self.assertEqual(self.root.ExportToString(), before)
 
     def _connection_fixture(self, relationship):
         for prim in (self.a, self.c, self.d):

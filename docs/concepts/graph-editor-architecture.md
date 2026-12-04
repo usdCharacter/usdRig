@@ -17,6 +17,7 @@ The editor is split into the following modules in `plugin/usdNoodles/graphview/`
 | `view.py` | Composes `GraphView` on `GraphWidgetBase`, wires the registry, settings and host callbacks, and delivers `nodeGraphReplaced`. |
 | `stage_sync.py` | Binds the USD notice receiver, guards stage replacement with an epoch, and reconciles stage changes into the graph. |
 | `model.py` | Owns graph deltas, revisions, and subscriptions through `GraphModelState`, over the existing graph collections and spatial index. |
+| `keys.py` | Defines `LinkKey`, the one link identity the model, selection, intents and editing share, with the graph-state (`link_key_for`) and selection/edit (`LinkKey.from_link`) derivations. |
 | `selection.py` | Owns selection by node ID and `LinkKey`, remapping, and prim-tree synchronization. Model selection flags are projections of that state. |
 | `intents.py` | Defines frozen requests and dispatches them by exact type through `CommandRegistry`. |
 | `editing.py` | Executes authored edits, journals local USD opinions, and bridges to the existing per-stage history. |

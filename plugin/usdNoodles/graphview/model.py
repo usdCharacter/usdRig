@@ -30,10 +30,11 @@ record, then are disconnected -- and the replacement graph gets a fresh
 state; a subscription installed on the replaced graph sees the new graph
 only. The state is confined to the thread that created it.
 
-Link identity is ``LinkKey``: canonical endpoint ids/pins plus the
-property identity (``propertyName``, "" for plain attribute links) and,
-for unresolved ends, the explicit dangling id. Later layers import this
-definition rather than redefining it.
+Link identity is ``LinkKey`` from ``keys.py``, derived here with
+``link_key_for``: canonical endpoint ids/pins plus the property identity
+(``propertyName``, "" for plain attribute links) and, for unresolved ends,
+the explicit dangling id. Selection, intents and editing use the same
+class; nothing redefines it.
 
 ``MoveNodes`` re-keys simultaneously (namespace-move chains stay correct)
 and carries incident link endpoints with the nodes; ``RemoveNode``
@@ -74,13 +75,16 @@ from ..pinUtils import (
 )
 from ..spatial import SpatialIndex
 from UsdNoodles.graphview import selection as _selection
+from . import keys as _keys
+from .keys import LinkKey, link_key_for
 from .legacy import legacy_symbol
 
 
 _MISSING = object()
 
-KIND_ATTRIBUTE = "attribute"
-KIND_RELATIONSHIP = "relationship"
+# Link identity lives in keys.py; these names stay importable from here.
+KIND_ATTRIBUTE = _keys.KIND_ATTRIBUTE
+KIND_RELATIONSHIP = _keys.KIND_RELATIONSHIP
 
 
 class GraphDeltaError(ValueError):
@@ -91,48 +95,6 @@ class GraphDeltaError(ValueError):
     malformed replace requests, and use of a retired state or an
     aborted transaction.
     """
-
-
-@dataclass(frozen=True, slots=True)
-class LinkKey:
-    """Canonical identity of one link, without row/index or address.
-
-    ``kind`` is ``KIND_ATTRIBUTE`` or ``KIND_RELATIONSHIP``;
-    ``owner_property`` is the owning ``propertyName`` ("" for plain
-    attribute links); ``dangling_id`` is the unresolved end's node id
-    for dangling links and "" for complete ones.
-    """
-
-    kind: str
-    owner_property: str
-    source_id: str
-    source_pin: str
-    target_id: str
-    target_pin: str
-    dangling_id: str = ""
-
-
-def link_key_for(link):
-    """Derive the canonical :class:`LinkKey` for a link object."""
-    if getattr(link, "is_relationship_link", False):
-        kind = KIND_RELATIONSHIP
-    else:
-        kind = KIND_ATTRIBUTE
-    dangling_id = ""
-    if getattr(link, "isDangling", False):
-        if getattr(link, "danglingDirection", "") == "output":
-            dangling_id = str(link.targetNodeId)
-        else:
-            dangling_id = str(link.sourceNodeId)
-    return LinkKey(
-        kind=kind,
-        owner_property=str(getattr(link, "propertyName", "") or ""),
-        source_id=str(link.sourceNodeId),
-        source_pin=str(link.sourcePort),
-        target_id=str(link.targetNodeId),
-        target_pin=str(link.targetPort),
-        dangling_id=dangling_id,
-    )
 
 
 @dataclass(frozen=True, slots=True)

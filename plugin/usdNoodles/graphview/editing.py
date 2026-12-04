@@ -29,7 +29,7 @@ from ..undoHistory import history_for_stage
 from . import intents
 from . import selection as _selection
 from .legacy import legacy_symbol
-from .selection import LinkKey
+from .keys import LinkKey
 from . import model as _model
 from .stage_adapter import savedRenamePlacement
 from .stage_sync import _nodeIdPrimPath
@@ -450,6 +450,7 @@ class Editor:
                               (intents.Create, self._create),
                               (intents.Rename, self._rename),
                               (intents.RemoveVisual, self._remove_visual),
+                              (intents.EditSticker, self._edit_sticker),
                               (intents.SetValue, lambda i: _set_value(self.view(), i)),
                               (intents.Schema, lambda i: _schema_command(self.view(), i)),
                               *((kind, lambda i: _edit_connections(self.view(), i))
@@ -563,6 +564,24 @@ class Editor:
             _record(history, view, f'Rename: {intent.old} -> {intent.new}',
                     partial(_rename_replay, site, records, remap))
         return primRename.RENAMED, new, ''
+
+    def _edit_sticker(self, intent):
+        path = Sdf.Path(intent.path)
+        stage, site, view, history = self._context((path,))
+        prim = stage.GetPrimAtPath(path)
+        if not prim or prim.IsInstanceProxy():
+            raise RuntimeError(f"Cannot edit backdrop {intent.path}")
+        target = site.resolve(stage)
+        legacy_symbol('warn_if_non_persistent_edit_target')(stage)
+        with _edit_transaction(stage, target, view) as journal:
+            layer = target.GetLayer()
+            backup = _journal_layer(journal, layer)
+            PrimAuthor.author_backdrop(prim, intent.name, intent.position, intent.size)
+            patches = _opinion_patches({layer: backup})
+            if any(record[-2] or record[-1] for record in patches):
+                # Replays reload the graph so the backdrop rereads its prim.
+                _record(history, view, 'Edit Backdrop', partial(
+                    _replay_opinions, (site,), patches, _reload_schema_graph))
 
     def _delete_selected(self, _intent):
         return _delete_selection(self.view())
@@ -1329,6 +1348,15 @@ def deleteSelectedNodes(view):
         Tf.Status("[DELETE] No nodes were deleted")
 
 
+def screen_to_world(screen_pos, zoom, pan):
+    """Graph-space ``(x, y)`` for a screen ``(x, y)``: ``screen / zoom + pan``.
+
+    Plain floats, so the edit layer needs no Qt point type.
+    """
+    return (float(screen_pos[0]) / zoom + float(pan[0]),
+            float(screen_pos[1]) / zoom + float(pan[1]))
+
+
 def _createNodeFromHotbox(view, node_data, screen_pos):
     """Create a new node using the appropriate library.
 
@@ -1350,8 +1378,6 @@ def _createNodeFromHotbox(view, node_data, screen_pos):
         view._showPopupMessage("Cannot create node: no USD stage")
         return
 
-    from pxr import Gf
-
     stage = view._usdviewApi.stage
     if not stage:
         view._showPopupMessage("Cannot create node: no USD stage")
@@ -1360,9 +1386,7 @@ def _createNodeFromHotbox(view, node_data, screen_pos):
     library = node_data["library"]
     identifier = node_data["identifier"]
 
-    world_pos = (
-        legacy_symbol("QtCore").QPointF(screen_pos[0], screen_pos[1]) / view.zoom
-    ) + legacy_symbol("QtCore").QPointF(view.panX, view.panY)
+    world_pos = screen_to_world(screen_pos, view.zoom, (view.panX, view.panY))
 
     parent_path = view._resolveParentPath(stage)
     if not parent_path:
@@ -1375,7 +1399,7 @@ def _createNodeFromHotbox(view, node_data, screen_pos):
         # common prim/position fields. Keep its strategy out of the payload.
         with editor.creation_author(library.create_node):
             prim_path = editor.execute(intents.Create(
-                str(parent_path), identifier, (world_pos.x(), world_pos.y())))
+                str(parent_path), identifier, world_pos))
     except RuntimeError as error:
         view._showPopupMessage(str(error))
         return

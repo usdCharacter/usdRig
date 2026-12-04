@@ -7,52 +7,16 @@
 
 """Canonical graph selection and the usdview prim-tree bridge."""
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from pxr import Gf, Tf
 from UsdNoodles.core import LinkSelectionMode
 
 from ..pinUtils import direction_hint_candidate_names, split_direction_hint
 from ..schemaGraphHints import group_members, is_graph_group
+from .intents import RemoveVisual
+from .keys import LinkKey
 from .legacy import legacy_symbol
-
-
-@dataclass(frozen=True)
-class LinkKey:
-    kind: str
-    owner_property: str
-    source_id: str
-    source_pin: str
-    target_id: str
-    target_pin: str
-    dangling_id: str
-
-    @classmethod
-    def from_link(cls, link):
-        source = str(getattr(link, 'data_sourceNodeId', '') or link.sourceNodeId)
-        target = str(getattr(link, 'data_targetNodeId', '') or link.targetNodeId)
-        is_input = getattr(link, 'is_input_link', False)
-        relationship = getattr(link, 'is_relationship_link', False)
-        owner = str(getattr(link, 'propertyOwnerNodeId', '') or
-                    (target if is_input else source))
-        name = str(getattr(link, 'propertyName', ''))
-        if not name:
-            endpoint = 'target' if is_input else 'source'
-            name = str(getattr(link, endpoint + 'PropertyName', ''))
-        if not name:
-            port = str(link.targetPort if is_input else link.sourcePort)
-            name = direction_hint_candidate_names(port, is_input=is_input)[0] if port else ''
-        dangling = ''
-        if getattr(link, 'isDangling', False):
-            missing_source = getattr(link, 'danglingDirection', '') == 'input'
-            dangling = (source if missing_source else target) or (
-                'source' if missing_source else 'target'
-            )
-        return cls('relationship' if relationship else 'attribute',
-                   f'{owner}.{name}' if owner and name else '',
-                   source, str(getattr(link, 'sourcePropertyName', '') or link.sourcePort),
-                   target, str(getattr(link, 'targetPropertyName', '') or link.targetPort),
-                   dangling)
 
 
 def _path_rewriter(path_map):
@@ -920,8 +884,6 @@ def removeSelectedNodes(view):
         return
 
     if getattr(view, '_editor', None) is not None and view.nodeGraph.getStage():
-        from .intents import RemoveVisual
-
         count = view._editor.execute(RemoveVisual(tuple(view._selectedNodes)))
         view._showPopupMessage(f"Removed {count} node(s)" if count else "No nodes removed")
         return

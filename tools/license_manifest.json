@@ -417,7 +417,7 @@
       "holder_status": "established; NOTICE forbids replacing the Meta attribution with a different owner",
       "provenance": [
         "THIRD_PARTY_NOTICES.md: locally modified version of the node editor from OpenUSD PR 4156; files carry Meta Platforms copyright notices and retain TOST-1.0",
-        "NOTICE: the Python editor, Boost.Python bindings, UsdPrimRegistry and their tests are not copies of the noodles repository; they were localized from OpenUSD and retain Meta copyright notices; upstream PR #4156 at 4b753359d308d7d0416dcee464e1c7d130bc39dc confirms the Meta attribution",
+        "NOTICE: the Python editor, Boost.Python bindings and their tests are not copies of the noodles repository; they were localized from OpenUSD and retain Meta copyright notices; upstream PR #4156 at 4b753359d308d7d0416dcee464e1c7d130bc39dc confirms the Meta attribution (NOTICE still also names UsdPrimRegistry, which is no longer in the tree, until NOTICE and its docs/examples/usdview_rolling_ball.zip mirror are next refreshed)",
         "pin recorded in plugin/usdNoodles/CMakeLists.txt with its SHA256"
       ],
       "required_texts": [

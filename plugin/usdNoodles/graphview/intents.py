@@ -15,7 +15,7 @@ from typing import Literal
 from pxr import Sdf, Tf
 
 from ..pinUtils import direction_hint_candidate_names
-from .selection import LinkKey
+from .keys import LinkKey
 
 
 # Payloads carry path strings and detached values. Handlers resolve live state.
@@ -191,6 +191,19 @@ class Reconnect:
     prior_order: tuple[LinkKey, ...] = ()
 
 
+@dataclass(frozen=True)
+class EditSticker:
+    """Author a backdrop's label, position or size; ``None`` leaves a field.
+
+    Position and size are graph-space values; the handler scales them to
+    the UsdUI attribute space.
+    """
+    path: str
+    name: str | None = None
+    position: tuple[float, float] | None = None
+    size: tuple[float, float] | None = None
+
+
 _INTENT_TYPES = frozenset((
     Select, SelectAll, ClearSelection, BeginMarquee, UpdateMarquee,
     FinishMarquee, Navigate, Pan, Zoom, BeginNodeDrag, UpdateNodeDrag,
@@ -198,6 +211,7 @@ _INTENT_TYPES = frozenset((
     SaveStage, Undo, Redo, Create, Activate, RemoveVisual,
     DeleteSelection,
     Rename, SetValue, Schema, Connect, Disconnect, Replace, Reconnect,
+    EditSticker,
 ))
 
 

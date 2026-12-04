@@ -147,6 +147,42 @@ class PrimAuthor:
             traceback.print_exc()
             return None
 
+    BACKDROP_POSITION_SCALE = 1000.0
+
+    @staticmethod
+    def author_backdrop(prim, name=None, position=None, size=None):
+        """Author a backdrop's label, position and size at the edit target.
+
+        Fields left as ``None`` are not touched. ``position`` and ``size``
+        are graph-space values, scaled down by ``BACKDROP_POSITION_SCALE``
+        like ``create_backdrop_prim``. Call it through the editor's
+        ``EditSticker`` intent so the write is journaled and undoable.
+        """
+        if UsdUI is None:
+            return
+        if name is not None:
+            backdrop = UsdUI.Backdrop(prim)
+            descAttr = backdrop.GetDescriptionAttr()
+            if not descAttr:
+                descAttr = backdrop.CreateDescriptionAttr()
+            if descAttr:
+                descAttr.Set(name)
+        scale = 1.0 / PrimAuthor.BACKDROP_POSITION_SCALE
+        if position is not None:
+            api = UsdUI.NodeGraphNodeAPI(prim)
+            posAttr = api.GetPosAttr()
+            if not posAttr:
+                posAttr = api.CreatePosAttr()
+            if posAttr:
+                posAttr.Set(Gf.Vec2f(position[0] * scale, position[1] * scale))
+        if size is not None:
+            api = UsdUI.NodeGraphNodeAPI(prim)
+            sizeAttr = api.GetSizeAttr()
+            if not sizeAttr:
+                sizeAttr = api.CreateSizeAttr()
+            if sizeAttr:
+                sizeAttr.Set(Gf.Vec2f(size[0] * scale, size[1] * scale))
+
     @staticmethod
     def create_backdrop_prim(
         stage,
