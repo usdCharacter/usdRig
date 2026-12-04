@@ -21,6 +21,8 @@ PXR_NAMESPACE_USING_DIRECTIVE
 using namespace pxr_boost::python;
 using namespace noodles;
 
+#include "../nativeHandles.h"
+
 namespace {
 
 void _ShaderLibrary_initialize(ShaderLibrary& self, const std::string& path) {
@@ -77,16 +79,18 @@ void _NodeRenderManager_renderNodes(
 // background quads from the authoritative GraphModel::nodes snapshot (populated
 // by GraphModel::syncNodesFromModels on change). renderNodesFromGraph self-gates
 // regeneration on contentChanged / needsNodeRebuild(); moves are applied via the
-// transform texture. graph is the live NodeGraph upcast to its GraphModel base.
+// transform texture. graph is the renderer's mirror GraphModel, or an object
+// holding it as ``native`` (nativeHandles.h).
 void _NodeRenderManager_renderNodesFromGraph(
     NodeRenderManager& self,
-    GraphModel& graph,
+    object pyGraph,
     const RenderConfig& config,
     FontAtlas& fontAtlas,
     const list& pyProjection,
     float cornerRadius,
     const list& pyInnerStrokeColor,
     bool contentChanged) {
+  GraphModel& graph = _RequireNativeHandle<GraphModel>(pyGraph, "GraphModel");
   if (len(pyProjection) < 16 || len(pyInnerStrokeColor) < 4) {
     return;
   }
@@ -108,11 +112,11 @@ void _NodeRenderManager_renderNodesFromGraph(
 // Live entry point for the C++-owned port-highlight path: build + draw the port
 // circles and relationship triangles from the authoritative GraphModel snapshot.
 // Hover / drag interaction state is passed as scalars (constructed into a
-// PortHighlightState here) so no struct needs binding. graph is the live
-// NodeGraph upcast to its GraphModel base.
+// PortHighlightState here) so no struct needs binding. graph is the renderer's
+// mirror GraphModel, or an object holding it as ``native`` (nativeHandles.h).
 void _NodeRenderManager_renderPortHighlightsFromGraph(
     NodeRenderManager& self,
-    GraphModel& graph,
+    object pyGraph,
     const RenderConfig& config,
     const list& pyProjection,
     float cornerRadius,
@@ -125,6 +129,7 @@ void _NodeRenderManager_renderPortHighlightsFromGraph(
     const std::string& dragSourcePort,
     bool dragSourceIsOutput,
     bool geometryChanged) {
+  GraphModel& graph = _RequireNativeHandle<GraphModel>(pyGraph, "GraphModel");
   if (len(pyProjection) < 16) {
     return;
   }
@@ -152,10 +157,11 @@ void _NodeRenderManager_renderPortHighlightsFromGraph(
 // (the Python hover loop no longer iterates candidate nodes itself).
 dict _NodeRenderManager_portAtPoint(
     NodeRenderManager& self,
-    GraphModel& graph,
+    object pyGraph,
     double worldX,
     double worldY,
     double hitRadius) {
+  GraphModel& graph = _RequireNativeHandle<GraphModel>(pyGraph, "GraphModel");
   NodeRenderManager::PortHit hit =
       self.portAtPointFromGraph(graph, Vec2d(worldX, worldY), hitRadius);
   dict result;
@@ -331,10 +337,11 @@ void _LinkRenderManager_renderLinks(
 }
 
 // Render links from the held GraphModel.links snapshot (no Python list
-// marshalling — graph is the live NodeGraph upcast to its GraphModel base).
+// marshalling -- graph is the renderer's mirror GraphModel, or an object holding
+// it as ``native``).
 void _LinkRenderManager_renderLinksFromGraph(
     LinkRenderManager& self,
-    GraphModel& graph,
+    object pyGraph,
     const list& pyProjection,
     const RenderConfig& config,
     float zoom,
@@ -350,6 +357,7 @@ void _LinkRenderManager_renderLinksFromGraph(
     const list& pyHoveredColor,
     const list& pyHighlightedColor,
     int cacheKey) {
+  GraphModel& graph = _RequireNativeHandle<GraphModel>(pyGraph, "GraphModel");
   if (len(pyProjection) < 16) {
     return;
   }
@@ -507,10 +515,11 @@ void _TextRenderManager_renderNodeText(
 // NodeData snapshot held in GraphModel::nodes (populated by
 // GraphModel::syncNodesFromModels on change). No per-frame marshalling here;
 // renderNodeTextFull self-gates the actual re-layout on textChanged /
-// nodeTextNeedsRebuild_. graph is the live NodeGraph upcast to its GraphModel base.
+// nodeTextNeedsRebuild_. graph is the renderer's mirror GraphModel, or an
+// object holding it as ``native`` (nativeHandles.h).
 bool _TextRenderManager_renderNodeTextFromGraph(
     TextRenderManager& self,
-    GraphModel& graph,
+    object pyGraph,
     const list& pyProjection,
     float zoom,
     bool textChanged,
@@ -520,6 +529,7 @@ bool _TextRenderManager_renderNodeTextFromGraph(
     double viewportWidth,
     double viewportHeight,
     bool cullOffscreen) {
+  GraphModel& graph = _RequireNativeHandle<GraphModel>(pyGraph, "GraphModel");
   if (len(pyProjection) < 16) {
     return false;
   }
@@ -550,11 +560,11 @@ void _IconRenderManager_initialize(
 // Live entry point for the C++-owned icon path: draw the title + row icons from
 // the authoritative NodeData snapshot held in GraphModel::nodes. No per-frame
 // marshalling here; renderIconsFromGraph self-gates the rebuild on contentChanged
-// / markIconsDirty. graph is the live NodeGraph upcast to its GraphModel base.
-// Nothing in Python calls this yet (the cutover is the next diff, behind a flag).
+// / markIconsDirty. graph is the renderer's mirror GraphModel, or an object
+// holding it as ``native`` (nativeHandles.h).
 bool _IconRenderManager_renderIconsFromGraph(
     IconRenderManager& self,
-    GraphModel& graph,
+    object pyGraph,
     const list& pyProjection,
     float zoom,
     bool contentChanged,
@@ -564,6 +574,7 @@ bool _IconRenderManager_renderIconsFromGraph(
     double viewportWidth,
     double viewportHeight,
     bool cullOffscreen) {
+  GraphModel& graph = _RequireNativeHandle<GraphModel>(pyGraph, "GraphModel");
   if (len(pyProjection) < 16) {
     return false;
   }

@@ -18,6 +18,8 @@ PXR_NAMESPACE_USING_DIRECTIVE
 using namespace pxr_boost::python;
 using namespace noodles;
 
+#include "../nativeHandles.h"
+
 namespace {
 
 // only support usd24 and above
@@ -106,11 +108,14 @@ list _GenerateDefaultNodeVertices(
   return pyResult;
 }
 
+// Each node argument below is a bound NodeData or an object holding one as
+// ``native`` (a NodeModel; see nativeHandles.h).
 list _GraphNodeRenderer_generateVertices(
     GraphNodeRenderer& self,
-    NodeData& node,
+    object pyNode,
     float depth,
     const FontAtlas& fontAtlas) {
+  NodeData& node = _RequireNativeHandle<NodeData>(pyNode, "NodeData");
   auto vertices = self.generateVertices(node, depth, fontAtlas);
   list result;
   for (const auto& v : vertices) {
@@ -129,10 +134,11 @@ dict _PortHitResult_to_dict(const GraphNodeRenderer::PortHitResult& result) {
 
 dict _GraphNodeRenderer_getPortAtPoint(
     const GraphNodeRenderer& self,
-    const NodeData& node,
+    object pyNode,
     const GfVec2d& worldPos,
     const FontAtlas& fontAtlas,
     double hitRadiusMultiplier) {
+  const NodeData& node = _RequireNativeHandle<NodeData>(pyNode, "NodeData");
   auto result =
       self.getPortAtPoint(node, _GfToNoodlesVec2d(worldPos), fontAtlas, hitRadiusMultiplier);
   return _PortHitResult_to_dict(result);
@@ -140,9 +146,10 @@ dict _GraphNodeRenderer_getPortAtPoint(
 
 dict _GraphNodeRenderer_getGroupHeaderAtPoint(
     const GraphNodeRenderer& self,
-    const NodeData& node,
+    object pyNode,
     const GfVec2d& worldPos,
     const FontAtlas& fontAtlas) {
+  const NodeData& node = _RequireNativeHandle<NodeData>(pyNode, "NodeData");
   auto result = self.getGroupHeaderAtPoint(node, _GfToNoodlesVec2d(worldPos), fontAtlas);
   return _PortHitResult_to_dict(result);
 }
@@ -156,18 +163,20 @@ void _PortInfo_setPosition(PortInfo& p, const GfVec2d& v) {
 
 GfVec2d _GraphNodeRenderer_getPortPosition(
     const GraphNodeRenderer& self,
-    const NodeData& node,
+    object pyNode,
     const std::string& portName,
     bool isOutput,
     const FontAtlas& fontAtlas) {
+  const NodeData& node = _RequireNativeHandle<NodeData>(pyNode, "NodeData");
   return _NoodlesToGfVec2d(self.getPortPosition(node, portName, isOutput, fontAtlas));
 }
 
 GfVec2d _GraphNodeRenderer_resolvePortPosition(
     const GraphNodeRenderer& self,
-    const NodeData& node,
+    object pyNode,
     const std::string& portName,
     bool isOutput) {
+  const NodeData& node = _RequireNativeHandle<NodeData>(pyNode, "NodeData");
   return _NoodlesToGfVec2d(self.resolvePortPosition(node, portName, isOutput));
 }
 

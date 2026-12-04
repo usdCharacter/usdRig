@@ -158,3 +158,15 @@ under `native/noodles/` (stage 8).
 - Bound names with no Python caller are no longer bound.
 - `CMakeLists.txt` no longer fetches `noodles`. GLEW, stb and RapidJSON are
   still taken from the system or, failing that, downloaded.
+- Native handle protocol (stage 3, `native/nativeHandles.h`): Python model
+  objects no longer derive from the bound `NodeData` and `GraphModel`. Every
+  binding that takes a `NodeData` or a `GraphModel` (`GraphModel.layoutNode`,
+  `calculateNodeSize`, `syncNodesFromModels`, `layoutGraphPositions`,
+  `buildDisplayPins`, `assignRowSlots`, the `GraphNodeRenderer` node methods
+  and the six `*FromGraph` render-manager entry points) accepts the bound
+  object or any object whose `native` attribute is one. Only our binding
+  sources changed; no upstream file under `native/noodles/` did.
+- New bindings: the free `layoutNode(node, calculateTextWidth, fontMetrics,
+  config)`, since `GraphModel::layoutNode` reads no graph state, and
+  `GraphModel.copyNodesFrom(other)`, which the renderer's mirror uses to carry
+  its node snapshot over to a rebuilt candidate.

@@ -12,6 +12,7 @@ from UsdNoodles.native.core import (  # noqa: F401
     Glyph,
     GraphModel,
     layoutGraphPositions,
+    layoutNode,
     LayoutParams,
     LinkData,
     LinkSelectionMode,

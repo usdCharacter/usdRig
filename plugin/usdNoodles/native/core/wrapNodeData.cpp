@@ -23,6 +23,8 @@ PXR_NAMESPACE_USING_DIRECTIVE
 using namespace pxr_boost::python;
 using namespace noodles;
 
+#include "../nativeHandles.h"
+
 namespace {
 
 GfVec2d _NoodlesToGfVec2d(const Vec2d& v) {
@@ -436,12 +438,13 @@ list _GetConnectedNodeIds(const GraphModel& model, const std::string& nodeId) {
   return result;
 }
 
-// Populate the C++ GraphModel::nodes render snapshot from the Python NodeModel
-// dict. NodeModel IS-A NodeData, so extract<NodeData&> yields the embedded
-// struct. Build a local map then move-assign, so a malformed-entry skip can
-// never leave nodes half-populated. The unordered_map type is never exposed to
-// Python (no container converter registered — avoids the _tf double-registration
-// hazard noted below); Python only hands in a dict.
+// Populate the C++ GraphModel::nodes render snapshot from a dict of nodes. A
+// value is a bound NodeData or an object holding one as ``native`` (a
+// NodeModel; see nativeHandles.h), and the map stores a copy. Build a local
+// map then move-assign, so a malformed-entry skip can never leave nodes
+// half-populated. The unordered_map type is never exposed to Python (no
+// container converter registered -- avoids the _tf double-registration hazard
+// noted below); Python only hands in a dict.
 void _GraphModel_syncNodesFromModels(GraphModel& self, const dict& pyNodes) {
   std::unordered_map<std::string, NodeData> nodes;
   list items = pyNodes.items();
@@ -450,13 +453,23 @@ void _GraphModel_syncNodesFromModels(GraphModel& self, const dict& pyNodes) {
   for (int i = 0; i < n; ++i) {
     object kv = items[i];
     extract<std::string> keyExtract(kv[0]);
-    extract<NodeData&> nodeExtract(kv[1]);
-    if (!keyExtract.check() || !nodeExtract.check()) {
+    NodeData* node = _NativeHandle<NodeData>(kv[1]);
+    if (!keyExtract.check() || node == nullptr) {
       continue;
     }
-    nodes.emplace(keyExtract(), nodeExtract());
+    nodes.emplace(keyExtract(), *node);
   }
   self.nodes = std::move(nodes);
+}
+
+// Replace this graph's nodes with copies of *other*'s. The renderer's mirror
+// carries its laid-out nodes over to a freshly built candidate this way, so a
+// candidate built for new link records keeps the node snapshot the live node
+// passes last synced. Node membership feeds the adjacency cache, so it is
+// marked for a lazy rebuild.
+void _GraphModel_copyNodesFrom(GraphModel& self, const GraphModel& other) {
+  self.nodes = other.nodes;
+  self.markLinksChanged();
 }
 
 // Populate the C++ GraphModel::links render snapshot from the Python self.links
@@ -481,10 +494,11 @@ void _GraphModel_syncLinksFromModels(GraphModel& self, const list& pyLinks) {
 
 void _CalculateNodeSize(
     GraphModel& self,
-    NodeData& node,
+    object pyNode,
     object pyCalcTextWidth,
     const FontMetrics& fontMetrics,
     const RenderConfig& config) {
+  NodeData& node = _RequireNativeHandle<NodeData>(pyNode, "NodeData");
   TextWidthCallback cb = [&pyCalcTextWidth](const std::string& text, double fontSize) -> double {
     return extract<double>(pyCalcTextWidth(text, fontSize));
   };
@@ -493,14 +507,35 @@ void _CalculateNodeSize(
 
 void _LayoutNode(
     GraphModel& self,
-    NodeData& node,
+    object pyNode,
     object pyCalcTextWidth,
     const FontMetrics& fontMetrics,
     const RenderConfig& config) {
+  NodeData& node = _RequireNativeHandle<NodeData>(pyNode, "NodeData");
   TextWidthCallback cb = [&pyCalcTextWidth](const std::string& text, double fontSize) -> double {
     return extract<double>(pyCalcTextWidth(text, fontSize));
   };
   self.layoutNode(node, cb, fontMetrics, &config);
+}
+
+// The node layout producer as a free function. GraphModel::layoutNode reads
+// nothing of the graph it is called on, so the model runs it without holding
+// a native graph of its own; a scratch GraphModel stands in for the receiver.
+void _LayoutNodeFree(
+    object pyNode,
+    object pyCalcTextWidth,
+    const FontMetrics& fontMetrics,
+    const RenderConfig& config) {
+  GraphModel producer;
+  _LayoutNode(producer, pyNode, pyCalcTextWidth, fontMetrics, config);
+}
+
+void _BuildDisplayPins(object pyNode) {
+  buildDisplayPins(_RequireNativeHandle<NodeData>(pyNode, "NodeData"));
+}
+
+void _AssignRowSlots(object pyNode) {
+  assignRowSlots(_RequireNativeHandle<NodeData>(pyNode, "NodeData"));
 }
 
 AnimatableProperty* _Animator_addProperty(Animator& self) {
@@ -711,14 +746,19 @@ void wrapNodeData() {
           &_LayoutNode,
           (arg("node"), arg("calculateTextWidth"), arg("fontMetrics"), arg("config")))
       .def("syncNodesFromModels", &_GraphModel_syncNodesFromModels, (arg("nodes")))
+      .def("copyNodesFrom", &_GraphModel_copyNodesFrom, (arg("other")))
       .def("syncLinksFromModels", &_GraphModel_syncLinksFromModels, (arg("links")))
       .def("clear", &GraphModel::clear);
 
   // Free-function layout passes (text-metric agnostic): the Python data source
   // calls these to (re)derive the display pins + row slots in C++ synchronously
   // when pins/fold change, without needing a font atlas. The full layoutNode
-  // (with sizing) runs at the render chokepoint.
-  def("buildDisplayPins", &buildDisplayPins, (arg("node")));
-  def("assignRowSlots", &assignRowSlots, (arg("node")));
+  // (with sizing) runs at the render chokepoint. Each takes a NodeData or an
+  // object holding one as ``native`` (nativeHandles.h).
+  def("buildDisplayPins", &_BuildDisplayPins, (arg("node")));
+  def("assignRowSlots", &_AssignRowSlots, (arg("node")));
+  def("layoutNode",
+      &_LayoutNodeFree,
+      (arg("node"), arg("calculateTextWidth"), arg("fontMetrics"), arg("config")));
   def("positionWriteGeneration", &_positionWriteGeneration);
 }

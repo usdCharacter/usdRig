@@ -16,18 +16,19 @@ PXR_NAMESPACE_USING_DIRECTIVE
 using namespace pxr_boost::python;
 using namespace noodles;
 
+#include "../nativeHandles.h"
+
 namespace {
 
-// Build a GraphModel from the Python NodeModel dict + LinkData list, run the
-// Sugiyama layout, and return {nodeId: GfVec2d} of the new positions. The caller
-// (graphView.py) applies these through the NodeModel position setter, so this
-// binding stays decoupled from persistence (display-only vs USD-authoring).
-// We return positions instead of mutating in place because the C++ GraphModel
-// holds COPIES of each NodeData (NodeModel IS-A NodeData; extract<NodeData&>
-// yields the embedded base, then emplace copies it) and GraphModel::nodes is
-// never exposed back to Python -- mirrors _GraphModel_syncNodesFromModels in
-// wrapNodeData.cpp. The copies carry the cached size + per-pin centers that the
-// layout reads.
+// Build a GraphModel from a dict of nodes + LinkData list, run the Sugiyama
+// layout, and return {nodeId: GfVec2d} of the new positions. The caller applies
+// these as an edit (or as display positions), so this binding stays decoupled
+// from persistence. A node value is a bound NodeData or an object holding one
+// as ``native`` (a NodeModel; see nativeHandles.h). We return positions instead
+// of mutating in place because the scratch GraphModel holds COPIES of each
+// NodeData and GraphModel::nodes is never exposed back to Python -- mirrors
+// _GraphModel_syncNodesFromModels in wrapNodeData.cpp. The copies carry the
+// cached size + per-pin centers that the layout reads.
 dict _layoutGraphPositions(const dict& pyNodes, const list& pyLinks, const LayoutParams& params) {
   GraphModel graph;
 
@@ -38,11 +39,11 @@ dict _layoutGraphPositions(const dict& pyNodes, const list& pyLinks, const Layou
   for (Py_ssize_t i = 0; i < nodeCount; ++i) {
     object kv = nodeItems[i];
     extract<std::string> keyExtract(kv[0]);
-    extract<NodeData&> nodeExtract(kv[1]);
-    if (!keyExtract.check() || !nodeExtract.check()) {
+    NodeData* node = _NativeHandle<NodeData>(kv[1]);
+    if (!keyExtract.check() || node == nullptr) {
       continue;
     }
-    nodes.emplace(keyExtract(), nodeExtract());
+    nodes.emplace(keyExtract(), *node);
   }
   graph.nodes = std::move(nodes);
 
