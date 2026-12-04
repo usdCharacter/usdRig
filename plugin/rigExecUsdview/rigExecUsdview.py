@@ -360,7 +360,7 @@ class RigExecUsdviewContainer(PluginContainer):
         AddToRigExecMenu(plugUIBuilder, "Animation Editors",
                          self._graphEditor, 10)
         AddToRigExecMenu(plugUIBuilder, "Animation Editors",
-                         self._animLayers, 20)
+                         self._animLayers, 15)
         AddToRigExecMenu(plugUIBuilder, "Animation Editors",
                          self._picker, 30)
         AddToRigExecMenu(plugUIBuilder, "Animation Editors",
