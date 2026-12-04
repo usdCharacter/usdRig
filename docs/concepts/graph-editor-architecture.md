@@ -26,8 +26,8 @@ The editor is split into the following modules in `plugin/usdNoodles/graphview/`
 | `resources.py` | Owns the GL managers, atlas, buffers, and shaders. Allocation and disposal require the owning context to be current. |
 | `render.py` | Orchestrates paint and owns the renderer's native graph mirror, the one native copy of the graph. |
 | `live_graph.py` | `LiveGraph`, the graph as the live node, port, text and icon passes and the port hit-test hand it to the bindings: the Python graph's nodes and links, with the renderer's mirror as its native graph. |
-| `render_nodes.py`, `render_links.py` | Draw node bodies, ports, icons, and stickers; and complete, dangling, and temporary links, respectively. |
-| `render_text.py`, `render_overlays.py`, `render_hotbox.py` | Draw text and inline values/editors, status and marquee overlays, and the node creation hotbox, respectively. |
+| `render_nodes.py`, `render_links.py` | Draw node bodies, ports, icons, and stickers; and complete, dangling, and temporary links, respectively. `render_links.draw` paints from a frame only. |
+| `render_text.py`, `render_overlays.py`, `render_hotbox.py` | Draw text and inline values/editors, status and marquee overlays, and the node creation hotbox, respectively. The overlay and hotbox passes paint from a frame only. |
 
 The legacy `plugin/usdNoodles/graphView.py` shim exports the same `GraphView`
 class as `graphview/view.py`, not a subclass or a second implementation.

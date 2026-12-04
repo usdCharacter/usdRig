@@ -29,17 +29,7 @@ from unittest.mock import MagicMock, patch
 from pxr import Gf
 from UsdNoodles.graphView import GraphView, _makeStageSync
 from UsdNoodles.host.usdview import UsdviewSelection
-from UsdNoodles.pinUtils import RELATIONSHIP_LINK_BASE_COLOR
 from pxr.Usdviewq.qt import QtCore
-
-
-class Projection:
-    def data(self):
-        return [1.0] * 16
-
-
-def fake_node_vertex(*args):
-    return SimpleNamespace(x=args[0], y=args[1], z=args[2], raw=args)
 
 
 def make_relationship_link():
@@ -180,92 +170,6 @@ def make_back_ref_view(stage, nodes, links=None):
     return view
 
 
-def make_temp_link_render_view(temp_link, valid_target):
-    """Fake self for _renderTemporaryLink; captures the noodle's free end
-    as it is passed to renderLinks so the prim-target inset is observable."""
-    captured = {}
-
-    def _capture_render(links, *args, **kwargs):
-        captured["free_end"] = (float(links[0].end[0]), float(links[0].end[1]))
-
-    return (
-        SimpleNamespace(
-            _dragLinkValidTarget=valid_target,
-            _hoveredPort=None,
-            _dragLinkSourceIsOutput=True,
-            _dragLinkSourcePort="myRel",
-            _dragLinkTempLink=temp_link,
-            _cachedLinkRelationshipBaseColor=[1.0, 0.5, 0.5, 1.0],
-            _cachedLinkActiveColor=[0.0, 0.0, 1.0, 1.0],
-            _cachedLinkHoveredColor=[1.0, 1.0, 0.0],
-            _cachedLinkSelectedColor=[1.0, 1.0, 0.3],
-            _cachedPortRingThickness=1.0,
-            zoom=1.0,
-            panX=0.0,
-            panY=0.0,
-            width=MagicMock(return_value=800),
-            height=MagicMock(return_value=600),
-            _worldSpaceProjectionMatrix=MagicMock(
-                return_value=SimpleNamespace(
-                    data=MagicMock(return_value=[0.0] * 16)
-                )
-            ),
-            _renderConfig=MagicMock(return_value=MagicMock()),
-            linkRenderer=SimpleNamespace(
-                renderLinks=MagicMock(side_effect=_capture_render)
-            ),
-            _nodeRenderManager=SimpleNamespace(
-                renderEndpointTriangle=MagicMock(),
-                renderEndpointCircle=MagicMock(),
-            ),
-            defaultRenderer=SimpleNamespace(
-                getPortWidth=MagicMock(return_value=8.0)
-            ),
-        ),
-        captured,
-    )
-
-
-def make_temp_link_triangle_view(*, end_pos, start_pos, valid_target):
-    """Build a minimal view mock for _renderTemporaryLink triangle path."""
-    temp_link = SimpleNamespace(
-        start=start_pos,
-        end=end_pos,
-        is_relationship_link=True,
-    )
-    render_triangle = MagicMock()
-    return (
-        SimpleNamespace(
-            _dragLinkValidTarget=valid_target,
-            _hoveredPort=None,
-            _dragLinkSourceIsOutput=True,
-            _dragLinkSourcePort="affects",
-            _dragLinkTempLink=temp_link,
-            _cachedLinkHoveredColor=(1.0, 1.0, 0.0, 1.0),
-            _cachedLinkSelectedColor=(1.0, 1.0, 0.3, 1.0),
-            _cachedLinkActiveColor=(0.5, 0.5, 0.5, 1.0),
-            _cachedLinkRelationshipBaseColor=(1.0, 0.5, 0.5, 1.0),
-            linkRenderer=SimpleNamespace(renderLinks=MagicMock()),
-            nodes={},
-            zoom=1.0,
-            panX=0.0,
-            panY=0.0,
-            width=lambda: 100,
-            height=lambda: 80,
-            _worldSpaceProjectionMatrix=lambda: Projection(),
-            _nodeRenderManager=SimpleNamespace(
-                renderEndpointTriangle=render_triangle
-            ),
-            defaultRenderer=SimpleNamespace(
-                getPortWidth=MagicMock(return_value=8.0)
-            ),
-            _cachedPortRingThickness=2.0,
-            _renderConfig=lambda: None,
-        ),
-        render_triangle,
-    )
-
-
 def make_connection_view(stage):
     """View shaped for _createConnection / _deleteConnection on *stage*.
 
@@ -292,67 +196,6 @@ def make_connection_view(stage):
     )
     view._editor = editing.editor_for_view(view, intents.CommandRegistry())
     return view
-
-
-def make_arrowhead_view(link):
-    """View shaped for _renderRelationshipArrowheads over one relationship link."""
-    view = SimpleNamespace(
-        zoom=1.0,
-        links=[link],
-        _cachedLinkRelationshipBaseColor=RELATIONSHIP_LINK_BASE_COLOR + (1.0,),
-        _appendTriangleVertices=lambda v, pts, d, c: (
-            GraphView._appendTriangleVertices(None, v, pts, d, c)
-        ),
-        _drawNodeVertices=MagicMock(),
-    )
-    view._relationshipLinkColor = lambda rel_link, hovered, selected: (
-        GraphView._relationshipLinkColor(view, rel_link, hovered, selected)
-    )
-    return view
-
-
-def make_paint_links_view(links, *, width=100, height=80):
-    """View shaped for paintLinks through the held-vector render path."""
-    render_from_graph = MagicMock()
-    view = SimpleNamespace(
-        linkRenderer=SimpleNamespace(renderLinksFromGraph=render_from_graph),
-        liveGraph=SimpleNamespace(syncLinksFromModels=MagicMock()),
-        links=links,
-        _linkUnderCursor=-1,
-        _lastSyncedLinkHover=-1,
-        _linksNeedSync=True,
-        _worldSpaceProjectionMatrix=lambda: Projection(),
-        _cachedLinkHoveredColor=(1.0, 1.0, 0.0, 1.0),
-        _cachedLinkSelectedColor=(1.0, 1.0, 0.3, 1.0),
-        _cachedLinkAttributeBaseColor=(0.5, 0.5, 0.5, 1.0),
-        _cachedLinkRelationshipBaseColor=RELATIONSHIP_LINK_BASE_COLOR + (1.0,),
-        _cachedLinkHighlightedColor=(1.0, 1.0, 1.0, 1.0),
-        zoom=1.0,
-        panX=0.0,
-        panY=0.0,
-        width=lambda: width,
-        height=lambda: height,
-        _renderRelationshipArrowheads=MagicMock(),
-        _renderConfig=lambda: None,
-    )
-    view._syncLinksIfNeeded = lambda graph: GraphView._syncLinksIfNeeded(view, graph)
-    return view, render_from_graph
-
-
-def make_regular_link():
-    """A plain attribute link, the foil a relationship test contrasts against."""
-    return SimpleNamespace(
-        sourceNodeId="/A",
-        sourcePort="out",
-        targetNodeId="/B",
-        targetPort="in",
-        start=Gf.Vec2d(0.0, 0.0),
-        end=Gf.Vec2d(10.0, 10.0),
-        hovered=False,
-        selected=False,
-        is_relationship_link=False,
-        isDangling=False,
-    )
 
 
 def make_dangling_link(

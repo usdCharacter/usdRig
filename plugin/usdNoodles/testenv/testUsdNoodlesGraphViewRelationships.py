@@ -19,16 +19,12 @@ try:
     from UsdNoodles.nodeGraphStage import (
         _append_collected_links as append_stage_collected_links,
     )
-    from UsdNoodles.pinUtils import RELATIONSHIP_LINK_BASE_COLOR
     from pxr.Usdviewq.qt import QtCore
     from _relationshipFixtures import (
-        Projection,
         back_ref_link_data,
         back_ref_stage,
         collect_record,
-        fake_node_vertex,
         graph_link,
-        make_arrowhead_view,
         make_back_ref_view,
         make_box_node,
         make_complete_drag_view,
@@ -46,10 +42,8 @@ try:
         make_mouse_press_event,
         make_node_expansion_view,
         make_node_prim,
-        make_paint_links_view,
         make_pinnable_node,
         make_prim_tree_view,
-        make_regular_link,
         make_relationship_link,
         make_row_hover_node,
         make_row_hover_view,
@@ -59,8 +53,6 @@ try:
         make_sdf_prim,
         make_stage_at_path,
         make_surface_view,
-        make_temp_link_render_view,
-        make_temp_link_triangle_view,
         make_typed_row_node,
         patched_collect_links,
         patched_graph_symbol,
@@ -932,44 +924,6 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         self.assertEqual(view._dragLinkSyntheticTarget, ("driver", "", False, ""))
         self.assertEqual(temp_link.end, Gf.Vec2d(25.0, 12.0))
 
-    def test_render_temporary_link_insets_prim_target_noodle_to_arrow_base(self):
-        """A snapped whole-prim relationship drag draws the preview noodle to the
-        arrowhead base (node_top.y - arrow_length), not the tip, then restores the
-        true node top so the arrowhead/hit geometry stay anchored to it. The
-        committed path gets this inset from the shader (isPrimTarget); the per-call
-        renderLinks path used for the preview does not, so it is applied here."""
-        node_top = Gf.Vec2d(25.0, 100.0)
-        temp_link = SimpleNamespace(
-            start=Gf.Vec2d(0.0, 0.0),
-            end=Gf.Vec2d(node_top[0], node_top[1]),
-            is_relationship_link=True,
-        )
-        view, captured = make_temp_link_render_view(temp_link, valid_target=True)
-
-        GraphView._renderTemporaryLink(view)
-
-        arrow_length = max(12.0 / max(view.zoom, 1e-6), 4.0)
-        self.assertEqual(
-            captured["free_end"], (node_top[0], node_top[1] - arrow_length)
-        )
-        self.assertEqual((temp_link.end[0], temp_link.end[1]), (25.0, 100.0))
-
-    def test_render_temporary_link_does_not_inset_when_unsnapped(self):
-        """With no valid target the preview noodle follows the cursor to its full
-        end (the arrowhead faces sideways, not down)."""
-        cursor = Gf.Vec2d(40.0, 70.0)
-        temp_link = SimpleNamespace(
-            start=Gf.Vec2d(0.0, 0.0),
-            end=Gf.Vec2d(cursor[0], cursor[1]),
-            is_relationship_link=True,
-        )
-        view, captured = make_temp_link_render_view(temp_link, valid_target=False)
-
-        GraphView._renderTemporaryLink(view)
-
-        self.assertEqual(captured["free_end"], (40.0, 70.0))
-        self.assertEqual((temp_link.end[0], temp_link.end[1]), (40.0, 70.0))
-
     def test_update_link_drag_allows_self_prim_target_for_relationship_pin(self):
         temp_link = SimpleNamespace(start=None, end=None, is_relationship_link=True)
         view = make_link_drag_view(
@@ -1496,21 +1450,6 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         self.assertIsNone(GraphView._findLinkToInput(view, "/Node", "sources"))
         self.assertIs(GraphView._findLinkToInput(view, "/Node", "weight"), regular_link)
 
-    def test_render_relationship_arrowheads_draws_triangle_vertices(self):
-        link = make_relationship_link()
-        view = make_arrowhead_view(link)
-
-        with patched_graph_symbol("NodeVertex", side_effect=fake_node_vertex):
-            GraphView._renderRelationshipArrowheads(
-                view,
-                Projection(),
-                (1.0, 1.0, 0.0, 1.0),
-                (1.0, 1.0, 0.3, 1.0),
-            )
-
-        drawn_vertices = view._drawNodeVertices.call_args.args[0]
-        self.assertEqual(len(drawn_vertices), 3)
-
     def test_navigate_along_relationship_link_jumps_to_target_when_near_source(self):
         link = make_relationship_link()
         # Source-side click — should navigate to the (off-screen) target.
@@ -1576,46 +1515,6 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
         view._jumpToTargetNodeInternal.assert_not_called()
         view._jumpToSourceNodeInternal.assert_not_called()
 
-    def test_render_relationship_arrowheads_skips_dangling_links(self):
-        """Dangling relationship links should NOT draw an arrowhead.
-
-        When the prim on the other end of a relationship is absent from the
-        graph, the link is marked dangling. Only the circle indicator should
-        be drawn; the noodle body and the arrowhead must both be suppressed
-        so the user sees a stub instead of a connection.
-        """
-        link = make_relationship_link()
-        link.isDangling = True
-        view = make_arrowhead_view(link)
-
-        with patched_graph_symbol("NodeVertex", side_effect=fake_node_vertex):
-            GraphView._renderRelationshipArrowheads(
-                view,
-                Projection(),
-                (1.0, 1.0, 0.0, 1.0),
-                (1.0, 1.0, 0.3, 1.0),
-            )
-
-        view._drawNodeVertices.assert_not_called()
-
-    def test_relationship_arrowhead_points_down_for_prim_target(self):
-        link = make_relationship_link()
-        link.targetPort = ""
-        link.targetPropertyName = ""
-        link.end = Gf.Vec2d(30.0, 18.0)
-
-        tip, base_a, base_b = GraphView._relationshipArrowheadPoints(
-            link,
-            10.0,
-            8.0,
-        )
-
-        self.assertEqual(tip, (30.0, 18.0))
-        self.assertLess(base_a[1], tip[1])
-        self.assertLess(base_b[1], tip[1])
-        self.assertLess(base_a[0], tip[0])
-        self.assertGreater(base_b[0], tip[0])
-
     def test_prim_target_relationship_link_detected_for_shader_inset(self):
 
 
@@ -1628,49 +1527,6 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
 
         link.targetPort = "in"
         self.assertFalse(GraphView._isPrimTargetRelationshipLink(link))
-
-    def test_paint_links_leaves_prim_target_end_unmutated(self):
-        # The prim-target end inset moved into the vertex shader, so paintLinks no
-        # longer mutates link.end (the old Python prim_target_tips hack). Verify
-        # the end is left untouched and rendering goes through the held-vector path
-        # (syncLinksFromModels + renderLinksFromGraph), not the per-call renderLinks.
-        relationship_link = make_relationship_link()
-        relationship_link.targetPort = ""
-        relationship_link.targetPropertyName = ""
-        relationship_link.end = Gf.Vec2d(30.0, 18.0)
-
-        view, render_from_graph = make_paint_links_view([relationship_link])
-
-        GraphView.paintLinks(view)
-
-        # The wire ribbon's inset is now shader-side; link.end stays the node top.
-        self.assertEqual(relationship_link.end, Gf.Vec2d(30.0, 18.0))
-        view.liveGraph.syncLinksFromModels.assert_called_once_with([relationship_link])
-        self.assertTrue(render_from_graph.called)
-
-    def test_paint_links_batches_relationship_links_with_red_base_color(self):
-        relationship_link = make_relationship_link()
-        regular_link = make_regular_link()
-        view, render_from_graph = make_paint_links_view(
-            [regular_link, relationship_link], height=60
-        )
-
-        GraphView.paintLinks(view)
-
-        # The C++ side partitions the held vector; the relationship pass is keyed
-        # by relationshipOnly=True with the relationship base color, once per
-        # drawSelected pass.
-        relationship_calls = [
-            call
-            for call in render_from_graph.call_args_list
-            if call.kwargs.get("relationshipOnly") is True
-            and call.kwargs.get("baseColor") == list(RELATIONSHIP_LINK_BASE_COLOR)
-        ]
-        self.assertEqual(len(relationship_calls), 2)
-        view.liveGraph.syncLinksFromModels.assert_called_once_with(
-            [regular_link, relationship_link]
-        )
-        view._renderRelationshipArrowheads.assert_called_once()
 
     def test_has_exact_link_returns_true_for_duplicate(self):
         existing = SimpleNamespace(
@@ -1805,70 +1661,6 @@ class GraphViewRelationshipHelpersTest(unittest.TestCase):
 
         self.assertEqual(view._reconnectOldSourcePropertyName, "affects")
         self.assertEqual(view._reconnectOldTargetPropertyName, "")
-
-    def test_render_temporary_link_triangle_faces_down_when_valid(self):
-        view, render_tri = make_temp_link_triangle_view(
-            end_pos=Gf.Vec2d(50.0, 30.0),
-            start_pos=Gf.Vec2d(10.0, 10.0),
-            valid_target=True,
-        )
-        GraphView._renderTemporaryLink(view)
-        render_tri.assert_called_once()
-        args = render_tri.call_args[0]
-        tip_y = args[1]
-        base1_y = args[3]
-        base2_y = args[5]
-        self.assertGreater(tip_y, base1_y)
-        self.assertGreater(tip_y, base2_y)
-
-    def test_render_temporary_link_triangle_tip_sits_on_prim_top_edge(self):
-
-
-
-
-
-
-        view, render_tri = make_temp_link_triangle_view(
-            end_pos=Gf.Vec2d(50.0, 30.0),
-            start_pos=Gf.Vec2d(10.0, 10.0),
-            valid_target=True,
-        )
-        GraphView._renderTemporaryLink(view)
-        args = render_tri.call_args[0]
-        tip_x = args[0]
-        tip_y = args[1]
-        self.assertEqual(tip_x, 50.0)
-        self.assertEqual(tip_y, 30.0)
-
-    def test_render_temporary_link_triangle_faces_right_when_dx_positive(self):
-        view, render_tri = make_temp_link_triangle_view(
-            end_pos=Gf.Vec2d(50.0, 30.0),
-            start_pos=Gf.Vec2d(10.0, 30.0),
-            valid_target=False,
-        )
-        GraphView._renderTemporaryLink(view)
-        render_tri.assert_called_once()
-        args = render_tri.call_args[0]
-        tip_x = args[0]
-        base1_x = args[2]
-        base2_x = args[4]
-        self.assertGreater(tip_x, base1_x)
-        self.assertGreater(tip_x, base2_x)
-
-    def test_render_temporary_link_triangle_faces_left_when_dx_negative(self):
-        view, render_tri = make_temp_link_triangle_view(
-            end_pos=Gf.Vec2d(10.0, 30.0),
-            start_pos=Gf.Vec2d(50.0, 30.0),
-            valid_target=False,
-        )
-        GraphView._renderTemporaryLink(view)
-        render_tri.assert_called_once()
-        args = render_tri.call_args[0]
-        tip_x = args[0]
-        base1_x = args[2]
-        base2_x = args[4]
-        self.assertLess(tip_x, base1_x)
-        self.assertLess(tip_x, base2_x)
 
     def test_find_connection_authoring_layer_returns_first_match_when_two_layers_author(
         self,

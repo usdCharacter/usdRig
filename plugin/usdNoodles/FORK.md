@@ -193,6 +193,15 @@ Restructured:
   helpers and `start_refresh_timer` moved there from `interaction.py`,
   which keeps the picking queries and the gesture cores. The `view.*`
   attributes used outside the view layer fell from 342 to 312.
+- The view-based paint adapters that the frame passes had replaced are
+  gone: `paintLinks`, `_renderRelationshipArrowheads`,
+  `_renderDanglingIndicators`, `_renderTemporaryLink` and
+  `_relationshipArrowheadPoints` (`render_links.py`), `paintStatusOverlay`
+  and `paintMarquee` (`render_overlays.py`) and `_paintNodeCreationHotbox`
+  (`render_hotbox.py`). Their tests moved from
+  `testUsdNoodlesGraphViewRelationships.py` to
+  `testUsdNoodlesRenderLinks.py`, which drives `render_links.draw` with a
+  frame. `paintNodes` and `paintText` still paint from the view.
 
 ## native/
 

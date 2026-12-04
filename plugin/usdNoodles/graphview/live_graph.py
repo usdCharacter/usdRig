@@ -80,7 +80,7 @@ class LiveGraph:
         self.native.syncNodesFromModels(nodes)
 
     def syncLinksFromModels(self, links):
-        """Copy *links* into the native graph, in place (legacy paintLinks)."""
+        """Copy *links* into the native graph, in place."""
         self.native.syncLinksFromModels(links)
 
 

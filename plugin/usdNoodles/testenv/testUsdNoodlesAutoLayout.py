@@ -542,7 +542,7 @@ class TestLinkSnapshotSyncGating(unittest.TestCase):
         self.assertTrue(view._linksNeedSync)
 
     def test_update_links_for_moved_nodes_flags_resync(self):
-        # A pure endpoint move (drag / auto-layout) flags a re-sync so paintLinks
+        # A pure endpoint move (drag / auto-layout) flags a re-sync so the link mirror
         # mirrors the moved endpoints without a full rebuild.
         view = SimpleNamespace(links=[], _linksNeedSync=False)
         GraphView._updateLinksForMovedNodes(view, {"A"})

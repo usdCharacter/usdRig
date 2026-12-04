@@ -6,15 +6,12 @@
 #
 """Explicit bindings for the legacy GraphView method surface."""
 
-import functools
-
 from ..pinUtils import arrowhead_points
 from . import editing as _editing, intents as _intents, selection as _selection
 from . import interaction as _interaction, interaction_events, stage_adapter
 from . import model as _graphview_model, resources as _resources
-from . import render, render as _render, render_hotbox as _render_hotbox
-from . import render_links as _render_links, render_nodes as _render_nodes
-from . import render_overlays as _render_overlays, render_text as _render_text
+from . import render, render as _render, render_nodes as _render_nodes
+from . import render_text as _render_text
 
 
 def bind_compat(cls):
@@ -225,16 +222,6 @@ def bind_compat(cls):
     cls.initializeGL = _resources.initializeGL
     cls._reinitializeGL = _resources._reinitializeGL
     cls.resizeGL = _resources.resizeGL
-    cls.paintLinks = _render_links.paintLinks
-    cls._relationshipArrowheadPoints = staticmethod(functools.partial(
-        _render_links._relationshipArrowheadPoints, None
-    ))
-    cls._renderRelationshipArrowheads = _render_links._renderRelationshipArrowheads
-    cls._renderDanglingIndicators = _render_links._renderDanglingIndicators
-    cls._renderTemporaryLink = _render_links._renderTemporaryLink
-    cls.paintStatusOverlay = _render_overlays.paintStatusOverlay
-    cls.paintMarquee = _render_overlays.paintMarquee
-    cls._paintNodeCreationHotbox = _render_hotbox._paintNodeCreationHotbox
     cls.paintGL = _render.paintGL
     cls._paintGLInner = _render._paintGLInner
     cls._renderConfig = _render._renderConfig

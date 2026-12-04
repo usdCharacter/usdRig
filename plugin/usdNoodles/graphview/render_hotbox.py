@@ -5,27 +5,16 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-"""GraphView hotbox primitives and legacy adapters."""
+"""The node-creation hotbox pass, drawn from a ``Frame``.
+
+The view-based ``_paintNodeCreationHotbox`` retired in plan stage 6.
+"""
 
 from OpenGL import GL
 
 from ..constants import MAX_RENDER_DEPTH
 from ..widgets.valueCell import Rect, append_quad
 from .render_text import _Projection, _submit_quads, _vertex_class
-
-
-def _paintNodeCreationHotbox(view):
-    """Render the node creation hotbox overlay."""
-    projection = view._screenSpaceProjectionMatrix()
-    view.nodeCreationHotbox.render(
-        view.textRenderer,
-        _vertex_class(),
-        view._drawNodeVertices,
-        projection,
-        view.width(),
-        view.height(),
-        MAX_RENDER_DEPTH,
-    )
 
 
 def draw(frame, resources, mirror, transforms):
