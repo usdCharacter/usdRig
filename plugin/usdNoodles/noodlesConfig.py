@@ -10,7 +10,7 @@ NoodlesConfig - Unified configuration access layer for the usdNoodles editor.
 
 NoodlesConfig is the editor's one entry point for settings. It delegates to
 an injected SettingsPort (UsdNoodles.model): the host builds the port and
-hands it to GraphView, and tests inject a fake. With no port, every lookup
+hands it to open_editor(), and tests inject a fake. With no port, every lookup
 answers the caller's default and set() warns, as before initialization.
 
 The usdview host's port (host/usdview UsdviewSettings) reads and writes the
@@ -18,7 +18,7 @@ noodles StateSource in ~/.usdview/state.json, whose defaults are in
 NoodlesSettingsDataModel.
 
 Usage:
-    # The host injects its port (GraphView(settings=port) does this)
+    # The host injects its port (open_editor(settings=port) does this)
     NoodlesConfig.initialize(port)
 
     # Access config values anywhere

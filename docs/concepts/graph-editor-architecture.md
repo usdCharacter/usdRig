@@ -10,36 +10,54 @@ not the usdNoodles command registry or replay contract.
 
 ## Layer owners
 
-The editor is split into the following modules in `plugin/usdNoodles/graphview/`:
+`UsdNoodles.api.open_editor(parent, settings)` builds the editor: a
+`GraphCanvas` (`view/internal/canvas.py`, the Qt widget that maps events and
+paints with the render resources `view.make_resources()` makes) hosting an
+`EditorSession` (`api/internal/session.py`, which owns the graph, the
+`GraphEditorViewModel`, the `Editor`, the command registry and the host
+ports). Code holding the canvas reaches session-owned state as
+`canvas.session.<name>`; the session reaches the widget only through the
+names in `CANVAS_PORT`, and forwards the old interaction-state names
+(`zoom`, `draggingNodes`, `_cachedLinkLineWidth` and the rest) to its view
+model. The native helpers a session runs on (animator, spatial index, drag
+link) come from `viewmodel.session_natives()`.
+
+The session's remaining helpers are in `plugin/usdNoodles/graphview/`:
 
 | Module | Responsibility |
 | --- | --- |
-| `view.py` | Composes `GraphView`: a `GraphCanvas` (`view/internal/canvas.py`, the Qt widget that maps events and paints with the render resources `view.make_resources()` makes) hosting an `EditorSession` (`api/internal/session.py`, which owns the graph, the `GraphEditorViewModel`, the `Editor`, the command registry and the host ports). |
-| `compat.py` | Forwards every name the session owns from the widget to `view.session`, so `view.<name>` and `GraphView.<name>` keep working. The session forwards the old interaction-state names (`zoom`, `draggingNodes`, `_cachedLinkLineWidth` and the rest) to its view model, and reaches the widget only through the names in `CANVAS_PORT`. |
-| `stage_sync.py` | Binds the USD notice receiver, guards stage replacement with an epoch, and reconciles stage changes into the graph. |
-| `model.py` | Finds the `GraphModelState` for a view and holds the view-side model helpers (port positions, layout, value rows). |
-| `selection.py` | Applies the view model's `Selection` (node IDs and `LinkKey`s) to the canvas: remapping, model selection flags and prim-tree synchronization. |
-| `intents.py` | Holds the legacy link-record helpers that `GraphView` still binds; the intents themselves live in the model. |
-| `editing.py` | Composes the model's `Editor` for a view, follows its edits on the canvas through `ViewEditObserver`, and bridges its replays to the existing per-stage history. |
-| `interaction.py`, `interaction_events.py` | `interaction.py` owns picking and hover over live helpers and the gesture cores the command registry dispatches. `interaction_events.py` is the Qt mapping: the mouse, key and wheel handlers and their per-event phases, the cursor and tooltip helpers, shortcuts, menus and popups, and `GraphWidgetBase`, the Qt widget boundary. |
+| `stage_sync.py`, `stage_adapter.py` | Bind the USD notice receiver, guard stage replacement with an epoch, and reconcile stage changes into the graph; the adapter wires a session to its stage service. |
+| `model.py` | Finds the `GraphModelState` for a session and holds the session-side model helpers (port positions, layout, value rows). |
+| `selection.py` | Applies the view model's `Selection` (node IDs and `LinkKey`s) to the session: remapping, model selection flags and prim-tree synchronization. |
+| `intents.py` | Holds the legacy link-record helpers the session calls; the intents themselves live in the model. |
+| `editing.py` | Composes the model's `Editor` for a session, follows its edits through `ViewEditObserver`, and bridges its replays to the existing per-stage history. |
+| `interaction.py`, `interaction_events.py` | `interaction.py` owns picking and hover over live helpers and the gesture cores the command registry dispatches. `interaction_events.py` is the Qt mapping: the mouse, key and wheel handlers and their per-event phases, the cursor and tooltip helpers, shortcuts, menus and popups, and `GraphWidgetBase`, the base of `GraphCanvas`. |
 | `canvas_inputs.py` | `WidgetCanvas`, the widget's side of the view model's canvas port, and the adapters that detach the viewport and interaction state from the widget. |
-| `resources.py` | Owns the GL managers, atlas, buffers, and shaders. Allocation and disposal require the owning context to be current. |
-| `render.py` | Orchestrates paint and owns the renderer's native graph mirror, the one native copy of the graph. |
-| `live_graph.py` | `LiveGraph`, the graph as the live node, port, text and icon passes and the port hit-test hand it to the bindings: the Python graph's nodes and links, with the renderer's mirror as its native graph. |
-| `render_nodes.py`, `render_links.py` | Draw node bodies, ports, icons, and stickers; and complete, dangling, and temporary links, respectively. `render_links.draw` paints from a frame only. |
-| `render_text.py`, `render_overlays.py`, `render_hotbox.py` | Draw text and inline values/editors, status and marquee overlays, and the node creation hotbox, respectively. The overlay and hotbox passes paint from a frame only. |
 
-The legacy `plugin/usdNoodles/graphView.py` shim exports the same `GraphView`
-class as `graphview/view.py`, not a subclass or a second implementation.
-`compat.py` binds existing method names to their owners; `legacy.py` resolves
-patchable shim symbols at call time. Existing callers such as `_qt_editor.py`
-can keep the legacy import and signal connections.
+The render passes live in `view/internal/render/`:
+
+| Module | Responsibility |
+| --- | --- |
+| `resources.py` | Owns the GL managers, atlas, buffers, and shaders. Allocation and disposal require the owning context to be current. |
+| `renderer.py` | Orchestrates paint and owns the renderer's native graph mirror, the one native copy of the graph. |
+| `live_graph.py` | `LiveGraph`, the graph as the live node, port, text and icon passes and the port hit-test hand it to the bindings: the Python graph's nodes and links, with the renderer's mirror as its native graph. |
+| `nodes.py`, `links.py` | Draw node bodies, ports, icons, and stickers; and complete, dangling, and temporary links, respectively. `links.draw` paints from a frame only. |
+| `text.py`, `overlays.py`, `hotbox.py` | Draw text and inline values/editors, status and marquee overlays, and the node creation hotbox, respectively. The overlay and hotbox passes paint from a frame only. |
+
+The usdview plugin is the host adapter in `host/usdview/`: `register()`
+(`internal/plugin.py`) defines the plugin container the package's
+`plugInfo.json` declares as `UsdNoodles.NoodlesPluginContainer`, and
+`internal/editor.py` holds the Noodles Editor and Layer Editor docks, which
+embed the canvas `open_editor()` builds. The package `__init__.py` only runs
+`register()`. The former `graphView.py`, `graphview/view.py`,
+`graphview/compat.py`, `graphview/legacy.py`, `_qt_editor.py` and
+`_usdNoodles.py` are gone; the native extensions are imported through
+`UsdNoodles.native.core` and `UsdNoodles.native.render`.
 
 ## Target layers
 
 The editor is moving into sealed packages under `plugin/usdNoodles/`:
-`model/`, `viewmodel/`, `view/`, `api/` and `host/`, plus C++ under `native/`
-later. Each package's `__init__.py` re-exports exactly `api.__all__`, and
+`model/`, `viewmodel/`, `view/`, `api/` and `host/`, beside the C++ in `native/`. Each package's `__init__.py` re-exports exactly `api.__all__`, and
 everything else lives under its `internal/`. `tools/check_graphview_layers.py`
 enforces the layout: every existing file has a target layer in
 `tools/usdNoodlesLayers.json`, other code imports only a package's public

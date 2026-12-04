@@ -232,6 +232,32 @@ Restructured:
   and `_ProfileSection` from `render.py` itself. No test patched those
   names on `graphView`.
 
+### Stage 7: the api and the usdview adapter
+
+- `UsdNoodles.api.open_editor(parent, settings)` (`api/internal/compose.py`)
+  builds the editor: a `GraphCanvas` whose `EditorSession` is made with the
+  native helpers from `viewmodel.session_natives()`. `graphView.py`,
+  `graphview/view.py`, `graphview/compat.py` and `graphview/legacy.py` are
+  gone, and nothing binds session names onto the canvas: the canvas,
+  renderers, minimap, settings dialogs and the usdview windows reach
+  session-owned state as `canvas.session.<name>`, and the graphview
+  helpers take the session. The extracted modules import what they use
+  directly instead of resolving it through the old `graphView` module.
+  `CANVAS_PORT` has 50 names.
+- The usdview plugin is the host adapter `host/usdview/`: `_qt_editor.py`
+  became `internal/editor.py`, and the container registration and the
+  installed-copy supersession left the package `__init__.py` for
+  `internal/plugin.py` (`register()`). The plugInfo.json type
+  `UsdNoodles.NoodlesPluginContainer` and the package's editor names are
+  unchanged. The editor reads `LinkSelectionMode` through
+  `viewmodel.link_selection_modes()`.
+- `_usdNoodles.py` and the package's `Tf.PreparePythonModule()` are gone;
+  callers import `UsdNoodles.native.core` and `UsdNoodles.native.render`.
+- Tests address `EditorSession` and `GraphCanvas` directly. The
+  editor-window tests moved to `testenv/host/`, and the usdview suites
+  (`tests/testUsdviewNoodles*.py`) find the canvas through
+  `api.EditorSession`.
+
 ## native/
 
 The `noodles` C++ is vendored at `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314`
@@ -248,7 +274,8 @@ under `native/noodles/` (stage 8).
   calls, so it builds into `noodles_render`.
 - The single `_usdNoodles` extension is split into `_noodlesCore` and
   `_noodlesRender`; `native/core.py` and `native/render.py` are the only
-  Python importers, and `_usdNoodles.py` re-exports both until stage 7.
+  Python importers. `_usdNoodles.py`, which re-exported both, went in
+  stage 7.
 - Bound names with no Python caller are no longer bound.
 - `CMakeLists.txt` no longer fetches `noodles`. GLEW, stb and RapidJSON are
   still taken from the system or, failing that, downloaded.

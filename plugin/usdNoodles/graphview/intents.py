@@ -5,7 +5,7 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-"""Legacy link-record helpers bound onto ``GraphView``.
+"""Legacy link-record helpers the editor session calls.
 
 The intent payloads and their ``CommandRegistry`` live in the model
 (``UsdNoodles.model.intents``); what is left here serializes and matches

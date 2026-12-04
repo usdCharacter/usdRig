@@ -218,7 +218,13 @@ starting its workflow, and keep this list current when adding or changing skills
   ([spec](docs/specs/editor-extensions.md)).
   `plugin/rigExecUsdview/usdRigAssistant` is the AI Assistant panel and its
   local MCP server ([guide](docs/tools/ai-assistant.md)).
-- `plugin/usdNoodles`: bundled third-party node editor; preserve its license.
+- `plugin/usdNoodles`: our fork of a third-party node editor (no longer
+  synced upstream; [fork record](plugin/usdNoodles/FORK.md)); preserve its
+  license. Embedders use `UsdNoodles.api` (`open_editor`, `EditorSession`);
+  the usdview plugin is `host/usdview/`, and the sealed layer packages and
+  their import rules are in
+  [the architecture notes](docs/concepts/graph-editor-architecture.md),
+  enforced by `tools/check_graphview_layers.py`.
 - `tools`: the `rigExecPose`, `rigExecBake`, and `rigExecReplayInputs`
   command-line programs, and the test selector behind `bin/test_changed.sh`.
 - `examples`: sample stages and procedural generators. The biped's eye
@@ -389,7 +395,7 @@ committing; it replaces rereading this file's mechanical rules. It covers:
   authoring-scope literals, tracked build/site/assistant files and local
   paths (`tools/check_agent_rules.py`);
 - hidden locks, `rigExec/internal` includes, test links, bare `new`, dropped
-  OpenUSD libraries, GraphView layers and the license manifest, including
+  OpenUSD libraries, usdNoodles layers and the license manifest, including
   source headers that contradict their family (no Pixar header on owned
   code) (`tools/check_*.py`);
 - generated node pages against their sources (`docs/build_pages.py --check`);
