@@ -1,0 +1,327 @@
+{
+  "version": 1,
+  "description": "usdNoodles target layers. targets maps every file not yet in a layer package to the layer(s) it moves to, primary first (plan section 8); ratchet holds counts that may only fall (run tools/check_graphview_layers.py --write-baseline after a drop); allowlist lists the surface-rule reach-ins old files still make, and may only shrink.",
+  "public": "{layer}/api.py",
+  "sealed": "{layer}/internal/",
+  "sealed_layers": [
+    "model",
+    "viewmodel",
+    "view",
+    "api",
+    "host"
+  ],
+  "layers": {
+    "native": {
+      "may_import": []
+    },
+    "model": {
+      "may_import": [
+        "native.core"
+      ]
+    },
+    "viewmodel": {
+      "may_import": [
+        "model",
+        "native.core"
+      ]
+    },
+    "view": {
+      "may_import": [
+        "viewmodel",
+        "native.render"
+      ]
+    },
+    "api": {
+      "may_import": [
+        "model",
+        "viewmodel",
+        "view"
+      ]
+    },
+    "host": {
+      "may_import": [
+        "api",
+        "model",
+        "viewmodel",
+        "view"
+      ]
+    }
+  },
+  "toolkits": {
+    "pxr.Usdviewq": [
+      "host"
+    ],
+    "PySide6": [
+      "view",
+      "host"
+    ],
+    "OpenGL": [
+      "view"
+    ]
+  },
+  "toolkit_roots": {
+    "pxr.Usdviewq": [
+      "pxr.Usdviewq"
+    ],
+    "PySide6": [
+      "PySide6",
+      "PySide2",
+      "shiboken6",
+      "shiboken2",
+      "QtCore",
+      "QtGui",
+      "QtWidgets",
+      "QtOpenGL",
+      "QtOpenGLWidgets"
+    ],
+    "OpenGL": [
+      "OpenGL"
+    ]
+  },
+  "outside_consumers": {
+    "tests/testUsdviewNoodles*.py": [
+      "api"
+    ],
+    "packaging/": [
+      "api"
+    ]
+  },
+  "allowlist": {},
+  "dynamic_imports": [],
+  "targets": {
+    "plugin/usdNoodles/__init__.py": [
+      "host"
+    ],
+    "plugin/usdNoodles/_qt_editor.py": [
+      "host",
+      "api"
+    ],
+    "plugin/usdNoodles/_schema_pin_names.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/apiSchemas.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/assets/__init__.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/constants.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/core/__init__.py": [
+      "native.core"
+    ],
+    "plugin/usdNoodles/graphView.py": [
+      "deleted"
+    ],
+    "plugin/usdNoodles/graphview/__init__.py": [
+      "deleted"
+    ],
+    "plugin/usdNoodles/graphview/compat.py": [
+      "deleted"
+    ],
+    "plugin/usdNoodles/graphview/editing.py": [
+      "model",
+      "viewmodel"
+    ],
+    "plugin/usdNoodles/graphview/frame.py": [
+      "viewmodel"
+    ],
+    "plugin/usdNoodles/graphview/intents.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/graphview/interaction.py": [
+      "viewmodel"
+    ],
+    "plugin/usdNoodles/graphview/interaction_events.py": [
+      "view",
+      "viewmodel"
+    ],
+    "plugin/usdNoodles/graphview/keys.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/graphview/legacy.py": [
+      "deleted"
+    ],
+    "plugin/usdNoodles/graphview/model.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/graphview/render.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/graphview/render_hotbox.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/graphview/render_links.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/graphview/render_nodes.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/graphview/render_overlays.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/graphview/render_text.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/graphview/resources.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/graphview/selection.py": [
+      "viewmodel"
+    ],
+    "plugin/usdNoodles/graphview/stage_adapter.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/graphview/stage_sync.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/graphview/view.py": [
+      "api",
+      "view"
+    ],
+    "plugin/usdNoodles/iconRenderer.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/linkRenderer.py": [
+      "view",
+      "viewmodel"
+    ],
+    "plugin/usdNoodles/models.py": [
+      "model",
+      "view"
+    ],
+    "plugin/usdNoodles/nodeActivation.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/nodeFactory.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/nodeGraph.py": [
+      "model",
+      "view"
+    ],
+    "plugin/usdNoodles/nodeGraphStage.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/nodeLayout.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/nodeLibraries.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/nodeLibs/__init__.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/nodeLibs/registry.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/nodeLibs/usdPrimLibrary.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/nodeLibs/usdTypedPrimBase.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/noodlesConfig.py": [
+      "viewmodel",
+      "host"
+    ],
+    "plugin/usdNoodles/noodlesPreferences.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/noodlesSettings.py": [
+      "viewmodel",
+      "host"
+    ],
+    "plugin/usdNoodles/noodlesValues.py": [
+      "model",
+      "viewmodel"
+    ],
+    "plugin/usdNoodles/pinNames.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/pinUtils.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/primAuthoring.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/primRename.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/render/__init__.py": [
+      "native.render"
+    ],
+    "plugin/usdNoodles/schemaGraphHints.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/spatial/__init__.py": [
+      "native.core"
+    ],
+    "plugin/usdNoodles/textRenderer.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/undoHistory.py": [
+      "model",
+      "host"
+    ],
+    "plugin/usdNoodles/usdNoticeHandler.py": [
+      "model"
+    ],
+    "plugin/usdNoodles/utils.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/__init__.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/groupSticker.py": [
+      "viewmodel",
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/hotkeyPopup.py": [
+      "viewmodel",
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/keyBindingDialog.py": [
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/libraryToggleMenu.py": [
+      "viewmodel",
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/minimap.py": [
+      "viewmodel",
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/nodeCreationHotbox.py": [
+      "viewmodel",
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/selectableList.py": [
+      "viewmodel",
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/statusOverlay.py": [
+      "viewmodel",
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/textInputWidget.py": [
+      "viewmodel",
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/valueCell.py": [
+      "viewmodel",
+      "view"
+    ],
+    "plugin/usdNoodles/widgets/widgetBase.py": [
+      "viewmodel",
+      "view"
+    ]
+  },
+  "ratchet": {
+    "view_attributes_outside_view": 372,
+    "function_scope_imports": 90,
+    "import_cycles": 3,
+    "surface_allowlist": 0
+  }
+}

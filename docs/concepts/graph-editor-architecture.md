@@ -34,6 +34,24 @@ class as `graphview/view.py`, not a subclass or a second implementation.
 patchable shim symbols at call time. Existing callers such as `_qt_editor.py`
 can keep the legacy import and signal connections.
 
+## Target layers
+
+The editor is moving into sealed packages under `plugin/usdNoodles/`:
+`model/`, `viewmodel/`, `view/`, `api/` and `host/`, plus C++ under `native/`
+later. Each package's `__init__.py` re-exports exactly `api.__all__`, and
+everything else lives under its `internal/`. `tools/check_graphview_layers.py`
+enforces the layout: every existing file has a target layer in
+`tools/usdNoodlesLayers.json`, other code imports only a package's public
+names, and each package's `__all__` matches `tools/usdNoodlesApi.json`. Inside
+the new packages, imports follow the allowed direction, Qt, OpenGL and usdview
+stay in the layers that may use them, and only `view/` and `host/` take a
+parameter named `view`. Three
+counts are ratcheted against the baseline recorded in
+`tools/usdNoodlesLayers.json`: `view.*` attributes used outside the view
+layer, function-scope imports, and import cycles. Any count that rises fails
+the check; after a count falls, `--write-baseline` records the lower number.
+`plugin/usdNoodles/FORK.md` records the upstream bases and what has diverged.
+
 ## From a USD notice to one change set
 
 `StageSync` checks the receiver's epoch before reconciling: a queued callback

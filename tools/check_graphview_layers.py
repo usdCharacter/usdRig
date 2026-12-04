@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import ast
+import fnmatch
 import json
 import pathlib
 import subprocess
@@ -399,6 +400,616 @@ def _write_inventory(root, inventory):
             json.dumps(inventory, indent=2) + "\n", encoding="utf-8", newline="\n"
         )
     return added
+
+
+# ---------------------------------------------------------------------------
+# usdNoodles target layers: R5 target map, R6 ratchets, and the sealed layer
+# packages (R7 direction, R8 surface, R9 public surface and API manifest,
+# R10 toolkits, R11 no view parameter). tools/usdNoodlesLayers.json holds the
+# map, the layer rules and the ratchet baseline; tools/usdNoodlesApi.json
+# holds each sealed layer's exported names and parameter names.
+# ---------------------------------------------------------------------------
+
+NOODLES_ROOT = "plugin/usdNoodles"
+NOODLES_PACKAGE = "UsdNoodles"
+NOODLES_LAYERS = "tools/usdNoodlesLayers.json"
+NOODLES_API = "tools/usdNoodlesApi.json"
+# Layer packages directly under plugin/usdNoodles/. native/ has its own shape
+# (facades over the extensions) and is not one of the sealed api/internal
+# packages; the direction, toolkit and view-parameter rules still apply to it.
+LAYER_PACKAGES = ("model", "viewmodel", "view", "api", "host", "native")
+NATIVE_PARTS = ("core", "render")
+TARGETS = ("model", "viewmodel", "view", "api", "host", "native.core",
+           "native.render", "deleted")
+RATCHETS = (
+    "view_attributes_outside_view",
+    "function_scope_imports",
+    "import_cycles",
+    "surface_allowlist",
+)
+_RATCHET_LABELS = {
+    "view_attributes_outside_view": "distinct view.* attributes outside the view layer",
+    "function_scope_imports": "function-scope imports",
+    "import_cycles": "import cycles",
+    "surface_allowlist": "surface-rule allowlist entries",
+}
+_DYNAMIC_IMPORTERS = {"import_module", "__import__"}
+
+
+def _noodles_module(rel):
+    """Dotted module name for a file under plugin/usdNoodles/."""
+    parts = list(pathlib.PurePosixPath(rel).with_suffix("").parts[2:])
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    return ".".join([NOODLES_PACKAGE, *parts])
+
+
+def _noodles_sources(root):
+    """Non-test usdNoodles Python files, tracked or untracked-not-ignored."""
+    return [rel for rel in _plugin_files(root)
+            if rel.startswith(f"{NOODLES_ROOT}/")
+            and pathlib.PurePosixPath(rel).parts[2] != "testenv"]
+
+
+def _noodles_tests(root):
+    """Test files the surface rule covers: testenv/ and the usdview suites."""
+    tests = [rel for rel in _plugin_files(root)
+             if rel.startswith(f"{NOODLES_ROOT}/testenv/")]
+    extra = sorted(path.relative_to(root).as_posix()
+                   for pattern in ("tests/testUsdviewNoodles*.py", "packaging/**/*.py")
+                   for path in root.glob(pattern) if path.is_file())
+    return tests + extra
+
+
+def _layer_of(rel):
+    """Layer of a file inside a layer package, or None for an old file."""
+    parts = pathlib.PurePosixPath(rel).parts
+    if len(parts) < 4 or parts[2] not in LAYER_PACKAGES:
+        return None
+    if parts[2] != "native":
+        return parts[2]
+    part = pathlib.PurePosixPath(parts[3]).stem
+    return f"native.{part}" if part in NATIVE_PARTS else "native"
+
+
+def _family(layer):
+    return layer.split(".")[0]
+
+
+def _absolute(node, rel):
+    """The absolute module an import statement names, or None past the top."""
+    if isinstance(node, ast.Import) or not node.level:
+        return node.module if isinstance(node, ast.ImportFrom) else None
+    package = _noodles_module(rel).split(".")
+    if not rel.endswith("/__init__.py"):
+        package = package[:-1]
+    if node.level - 1 >= len(package):
+        return None
+    base = package[:len(package) - (node.level - 1)]
+    return ".".join([*base, *([node.module] if node.module else [])])
+
+
+def _import_records(tree, rel):
+    """(line, dotted names, alias names, in function, dynamic) per import.
+
+    Dotted names are absolute. A from-import yields the module and, for
+    each alias, module.alias, so the caller can tell a submodule from a
+    name. importlib.import_module and __import__ calls are imports too:
+    a literal argument is resolved, anything else yields no names.
+    """
+    records = []
+
+    def visit(node, in_function):
+        for child in ast.iter_child_nodes(node):
+            scoped = in_function or isinstance(
+                node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+            if isinstance(child, ast.Import):
+                records.append((child.lineno, [alias.name for alias in child.names],
+                                [], scoped, False))
+            elif isinstance(child, ast.ImportFrom):
+                module = _absolute(child, rel)
+                if module is not None:
+                    names = [alias.name for alias in child.names]
+                    records.append((child.lineno, [module], names, scoped, False))
+            elif isinstance(child, ast.Call):
+                func = child.func
+                name = func.attr if isinstance(func, ast.Attribute) else (
+                    func.id if isinstance(func, ast.Name) else "")
+                if name in _DYNAMIC_IMPORTERS:
+                    arg = child.args[0] if child.args else None
+                    literal = (isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                               and not arg.value.startswith("."))
+                    records.append((child.lineno, [arg.value] if literal else [], [],
+                                    scoped, True))
+            visit(child, scoped)
+
+    visit(tree, False)
+    return records
+
+
+def _parse(root, rel, violations, tag):
+    try:
+        return ast.parse((root / rel).read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError as error:
+        violations.append(f"{rel}:{error.lineno or 1}: {tag} cannot parse {rel}")
+        return None
+
+
+def _resolve(dotted, names, index, importer):
+    """Files an import explicitly loads: named submodules, else the module.
+
+    A package that contains the importer is already being imported, so an
+    import that only reaches such an ancestor (``from . import _ext``) adds
+    no edge; neither does a name the index does not know (an extension).
+    """
+    hits = [index[f"{dotted}.{name}"] for name in names if f"{dotted}.{name}" in index]
+    if hits:
+        return hits
+    module = _noodles_module(importer)
+    if dotted in index and not (module == dotted or module.startswith(f"{dotted}.")):
+        return [index[dotted]]
+    return []
+
+
+def _layer_reference(dotted, names):
+    """(layer, deeper parts, imported names) when an import names a layer package."""
+    parts = dotted.split(".")
+    if parts[0] != NOODLES_PACKAGE:
+        return []
+    if len(parts) == 1:
+        return [(name, [], []) for name in names if name in LAYER_PACKAGES]
+    if parts[1] not in LAYER_PACKAGES:
+        return []
+    return [(parts[1], parts[2:], names)]
+
+
+def _reference_layer(layer, deeper, names):
+    """Native sublayer a reference resolves to; other layers are themselves."""
+    if layer != "native":
+        return [layer]
+    if deeper:
+        part = deeper[0]
+        return [f"native.{part}" if part in NATIVE_PARTS else "native"]
+    return [f"native.{name}" if name in NATIVE_PARTS else "native"
+            for name in names] or ["native"]
+
+
+def _allowed(own, target, may_import):
+    if _family(own) == _family(target):
+        return True
+    return target in may_import or _family(target) in may_import
+
+
+def _tarjan(graph):
+    index, low, stack, on_stack, components = {}, {}, [], set(), []
+    counter = [0]
+
+    def strong(node):
+        index[node] = low[node] = counter[0]
+        counter[0] += 1
+        stack.append(node)
+        on_stack.add(node)
+        for succ in sorted(graph.get(node, ())):
+            if succ not in index:
+                strong(succ)
+                low[node] = min(low[node], low[succ])
+            elif succ in on_stack:
+                low[node] = min(low[node], index[succ])
+        if low[node] == index[node]:
+            component = []
+            while True:
+                member = stack.pop()
+                on_stack.discard(member)
+                component.append(member)
+                if member == node:
+                    break
+            components.append(sorted(component))
+
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(max(limit, 10000))
+    try:
+        for node in sorted(graph):
+            if node not in index:
+                strong(node)
+    finally:
+        sys.setrecursionlimit(limit)
+    return components
+
+
+def _measure(root, sources, targets, trees):
+    """The three ratcheted counts plus per-item detail for the report."""
+    index = {_noodles_module(rel): rel for rel in sources}
+    graph = {rel: set() for rel in sources}
+    attributes = {}
+    function_imports = []
+    for rel in sources:
+        tree = trees.get(rel)
+        if tree is None:
+            continue
+        for line, dotted_names, names, scoped, dynamic in _import_records(tree, rel):
+            if scoped and not dynamic:
+                function_imports.append(f"{rel}:{line}")
+            for dotted in dotted_names:
+                for hit in _resolve(dotted, names, index, rel):
+                    if hit != rel:
+                        graph[rel].add(hit)
+        layer = _layer_of(rel) or (targets.get(rel) or ["?"])[0]
+        if layer == "view":
+            continue
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                    and node.value.id == "view"):
+                attributes.setdefault(node.attr, f"{rel}:{node.lineno}")
+    cycles = [component for component in _tarjan(graph) if len(component) > 1]
+    return {
+        "view_attributes_outside_view": len(attributes),
+        "function_scope_imports": len(function_imports),
+        "import_cycles": len(cycles),
+    }, {"cycles": cycles, "attributes": attributes, "imports": function_imports}
+
+
+def _signature(arguments, *, method=False):
+    params = []
+    positional = [*arguments.posonlyargs, *arguments.args]
+    for position, arg in enumerate(positional):
+        if method and position == 0:
+            continue
+        params.append(arg.arg)
+        if arguments.posonlyargs and arg is arguments.posonlyargs[-1]:
+            params.append("/")
+    if arguments.vararg:
+        params.append(f"*{arguments.vararg.arg}")
+    elif arguments.kwonlyargs:
+        params.append("*")
+    params.extend(arg.arg for arg in arguments.kwonlyargs)
+    if arguments.kwarg:
+        params.append(f"**{arguments.kwarg.arg}")
+    return params
+
+
+def _describe(node):
+    """Manifest record for a definition node."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return {"kind": "function", "params": _signature(node.args)}
+    if isinstance(node, ast.ClassDef):
+        record = {"kind": "class", "params": [], "methods": {}}
+        for child in node.body:
+            if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            static = any(isinstance(d, ast.Name) and d.id == "staticmethod"
+                         for d in child.decorator_list)
+            params = _signature(child.args, method=not static)
+            if child.name == "__init__":
+                record["params"] = params
+            elif not child.name.startswith("_"):
+                record["methods"][child.name] = params
+        return record
+    return {"kind": "value"}
+
+
+def _definition(root, rel, name, depth=0):
+    """Follow a name from rel through relative re-exports to its definition."""
+    path = root / rel
+    if depth > 4 or not path.is_file():
+        return {"kind": "value"}
+    tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) \
+                and node.name == name:
+            return _describe(node)
+        if not isinstance(node, ast.ImportFrom) or not node.level:
+            continue
+        for alias in node.names:
+            if (alias.asname or alias.name) != name:
+                continue
+            module = _absolute(node, rel)
+            if module is None:
+                return {"kind": "value"}
+            base = pathlib.PurePosixPath(NOODLES_ROOT, *module.split(".")[1:])
+            if (root / base.with_suffix(".py")).is_file():
+                return _definition(root, base.with_suffix(".py").as_posix(),
+                                   alias.name, depth + 1)
+            if (root / base / f"{alias.name}.py").is_file() or \
+                    (root / base / alias.name / "__init__.py").is_file():
+                return {"kind": "module"}
+            if (root / base / "__init__.py").is_file():
+                return _definition(root, (base / "__init__.py").as_posix(),
+                                   alias.name, depth + 1)
+            return {"kind": "value"}
+    return {"kind": "value"}
+
+
+def _literal_all(tree):
+    """(__all__ names, line) from one literal module-level assignment."""
+    found = None
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else (
+            [node.target] if isinstance(node, (ast.AnnAssign, ast.AugAssign)) else [])
+        if any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
+            if found is not None or not isinstance(node, ast.Assign) or not isinstance(
+                    node.value, (ast.List, ast.Tuple)) or not all(
+                    isinstance(e, ast.Constant) and isinstance(e.value, str)
+                    for e in node.value.elts):
+                return None, node.lineno
+            found = ([e.value for e in node.value.elts], node.lineno)
+    return found or (None, 1)
+
+
+def _is_reexport_init(tree):
+    """True when the module is exactly `from .api import *` and `__all__`."""
+    body = list(tree.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+            and isinstance(body[0].value.value, str):
+        body = body[1:]
+    shapes = sorted(
+        (node.level, node.module, tuple(alias.name for alias in node.names),
+         tuple(alias.asname for alias in node.names))
+        for node in body if isinstance(node, ast.ImportFrom))
+    return len(body) == 2 and shapes == [
+        (1, "api", ("*",), (None,)), (1, "api", ("__all__",), (None,))]
+
+
+def _check_sealed(root, layer, files, manifest, violations):
+    """R9: the layer package re-exports api.__all__; the rest is internal/.
+
+    host may also hold adapter packages (host/usdview/): each is sealed the
+    same way, with its own __init__.py over an internal/ tree.
+    """
+    package = f"{NOODLES_ROOT}/{layer}"
+    present = {rel for rel in files if rel.startswith(f"{package}/")}
+    adapters = set()
+    for rel in sorted(present):
+        inner = pathlib.PurePosixPath(rel).relative_to(package).parts
+        if layer == "host" and len(inner) > 1 and inner[0] != "internal":
+            owner = f"{package}/{inner[0]}"
+            adapters.add(owner)
+            inner = inner[1:]
+            allowed = inner == ("__init__.py",) or inner[0] == "internal"
+        else:
+            owner = package
+            allowed = inner in (("__init__.py",), ("api.py",)) or (
+                len(inner) > 1 and inner[0] == "internal")
+        if not allowed:
+            violations.append(
+                f"{rel}:1: R9 {rel} sits outside the public module and internal/ "
+                f"of {owner}; a sealed layer keeps private modules in internal/")
+    for adapter in sorted(adapters):
+        if f"{adapter}/__init__.py" not in present:
+            violations.append(f"{adapter}/__init__.py:0: R9 {adapter} has no __init__.py")
+    init = f"{package}/__init__.py"
+    if init not in present:
+        violations.append(f"{init}:0: R9 {package} has no __init__.py")
+    else:
+        tree = _parse(root, init, violations, "R9")
+        if tree is not None and not _is_reexport_init(tree):
+            violations.append(
+                f"{init}:1: R9 {init} must only re-export the public surface: "
+                "`from .api import *` and `from .api import __all__`")
+    api = f"{package}/api.py"
+    record = (manifest.get("layers") or {}).get(layer)
+    if api not in present:
+        violations.append(f"{api}:0: R9 {layer} has no api.py")
+        return
+    if record is None:
+        violations.append(f"{api}:1: R9 {NOODLES_API} has no entry for the {layer} layer")
+        return
+    tree = _parse(root, api, violations, "R9")
+    if tree is None:
+        return
+    exported, line = _literal_all(tree)
+    if exported is None:
+        violations.append(f"{api}:{line}: R9 {api} must assign __all__ once, "
+                          "to a literal list of names")
+        return
+    expected = record.get("exports") or {}
+    for name in sorted(set(exported) - set(expected)):
+        violations.append(f"{api}:{line}: R9 {layer} exports {name!r}, which "
+                          f"{NOODLES_API} does not list; widening a layer is a manifest edit")
+    for name in sorted(set(expected) - set(exported)):
+        violations.append(f"{api}:{line}: R9 {NOODLES_API} lists {name!r}, which "
+                          f"{layer}.api.__all__ no longer exports")
+    for name in sorted(set(exported) & set(expected)):
+        actual = _definition(root, api, name)
+        if name.startswith("_"):
+            violations.append(f"{api}:{line}: R9 {layer} exports the private name {name!r}")
+        if actual != expected[name]:
+            violations.append(
+                f"{api}:{line}: R9 {layer}.{name} signature {actual} differs from "
+                f"{NOODLES_API} {expected[name]}")
+
+
+def _consumer_layers(rel, consumers):
+    """Layers an outside consumer (a usdview suite, packaging) may import."""
+    for pattern, allowed in consumers.items():
+        if (pattern.endswith("/") and rel.startswith(pattern)) or fnmatch.fnmatch(rel, pattern):
+            return allowed
+    return None
+
+
+def _reach_ins(layer, deeper, imported):
+    """Names past a layer's package that an import reaches, as dotted keys.
+
+    The package itself is the surface; native.core and native.render are
+    native's, and host/<adapter> is the host's (host.usdview).
+    """
+    shown = ".".join([NOODLES_PACKAGE, layer, *deeper])
+    keys = []
+    surface = (not deeper
+               or (layer == "native" and len(deeper) == 1 and deeper[0] in NATIVE_PARTS)
+               or (layer == "host" and len(deeper) == 1
+                   and deeper[0] not in ("internal", "api") and not deeper[0].startswith("_")))
+    if not surface:
+        keys.append(shown)
+    keys.extend(f"{shown}.{name}" for name in imported
+                if name.startswith("_") or name in ("internal", "api"))
+    return keys
+
+
+def _toolkits_named(dotted, names, toolkit_roots):
+    """Toolkits (first matching root wins) an import names."""
+    found = []
+    for candidate in [dotted, *(f"{dotted}.{name}" for name in names)]:
+        for toolkit, roots in toolkit_roots.items():
+            if any(candidate == r or candidate.startswith(f"{r}.") for r in roots):
+                if toolkit not in found:
+                    found.append(toolkit)
+                break
+    return found
+
+
+def _check_noodles(root, config, manifest):
+    """Violations and the measured ratchet counts for the usdNoodles layers."""
+    violations = []
+    sources = _noodles_sources(root)
+    layers = config.get("layers") or {}
+    targets = config.get("targets") or {}
+    sealed = [layer for layer in config.get("sealed_layers") or () if layer in LAYER_PACKAGES]
+    toolkits = config.get("toolkits") or {}
+    toolkit_roots = config.get("toolkit_roots") or {}
+    allowlist = config.get("allowlist") or {}
+    dynamic_ok = set(config.get("dynamic_imports") or ())
+
+    # R5: every old file has a target layer; no stale or unknown entries.
+    old = [rel for rel in sources if _layer_of(rel) is None]
+    for rel in old:
+        entry = targets.get(rel)
+        if not entry:
+            violations.append(
+                f'{rel}:1: R5 no target layer in {NOODLES_LAYERS}; add "{rel}": '
+                f'["<layer>", ...] to the targets map (one of {", ".join(TARGETS)})')
+        elif not isinstance(entry, list) or any(t not in TARGETS for t in entry):
+            violations.append(f"{rel}:1: R5 target {entry!r} is not a list drawn from "
+                              f"{', '.join(TARGETS)}")
+    for rel in sorted(set(targets) - set(old)):
+        violations.append(f"{rel}:0: R5 {NOODLES_LAYERS} maps a file that is gone or "
+                          "already lives in its layer package; remove the entry")
+
+    trees = {}
+    for rel in sources:
+        tree = _parse(root, rel, violations, "R5")
+        if tree is not None:
+            trees[rel] = tree
+    counts, detail = _measure(root, sources, targets, trees)
+
+    # R7, R10, R11 for files in layer packages; R8 for every importer.
+    index = {_noodles_module(rel): rel for rel in sources}
+    consumers = config.get("outside_consumers") or {}
+    used_allowlist = set()
+    for rel in [*sources, *_noodles_tests(root)]:
+        tree = trees.get(rel) or _parse(root, rel, violations, "R8")
+        if tree is None:
+            continue
+        own = _layer_of(rel)
+        parts = pathlib.PurePosixPath(rel).parts
+        test_layer = parts[3] if (len(parts) > 4 and parts[2] == "testenv"
+                                  and parts[3] in LAYER_PACKAGES) else None
+        consumer = _consumer_layers(rel, consumers)
+        may_import = (layers.get(_family(own)) or {}).get("may_import") or [] if own else []
+        for line, dotted_names, names, _, dynamic in _import_records(tree, rel):
+            if own is not None and dynamic and not dotted_names and rel not in dynamic_ok:
+                violations.append(
+                    f"{rel}:{line}: R7 dynamic import with a computed name in the "
+                    f"{own} layer; only the catalog plugin loader may do that "
+                    f"(dynamic_imports in {NOODLES_LAYERS})")
+            for dotted in dotted_names:
+                references = _layer_reference(dotted, names)
+                for layer, deeper, imported in references:
+                    if (own is not None and _family(own) == layer) or test_layer == layer:
+                        continue
+                    if consumer is not None and layer not in consumer:
+                        violations.append(
+                            f"{rel}:{line}: R8 {rel} may import only "
+                            f"{', '.join(consumer)} of the layer packages, not {layer}")
+                    for key in _reach_ins(layer, deeper, imported):
+                        if key in (allowlist.get(rel) or ()):
+                            used_allowlist.add((rel, key))
+                        else:
+                            violations.append(
+                                f"{rel}:{line}: R8 {key} reaches past the {layer} "
+                                f"package; import public names from "
+                                f"{NOODLES_PACKAGE}.{layer}")
+                if own is None:
+                    continue
+                hits = [hit for layer, deeper, imported in references
+                        for hit in _reference_layer(layer, deeper, imported)]
+                shown = dotted
+                if not references:
+                    resolved = _resolve(dotted, names, index, rel)
+                    shown = ", ".join(_noodles_module(hit) for hit in resolved) or dotted
+                    for hit in resolved:
+                        hits.extend([_layer_of(hit)] if _layer_of(hit) else
+                                    (targets.get(hit) or ["unmapped"]))
+                if hits and not any(_allowed(own, hit, may_import) for hit in hits):
+                    violations.append(
+                        f"{rel}:{line}: R7 the {own} layer imports {shown} "
+                        f"({'/'.join(hits)}); {_family(own)} may import "
+                        f"{', '.join(may_import) or 'no other layer'}")
+                for toolkit in _toolkits_named(dotted, names, toolkit_roots):
+                    allowed_layers = toolkits.get(toolkit) or []
+                    if _family(own) not in allowed_layers:
+                        violations.append(
+                            f"{rel}:{line}: R10 {dotted} ({toolkit}) imported by the "
+                            f"{own} layer; {toolkit} belongs to "
+                            f"{', '.join(allowed_layers) or 'no layer'}")
+        if own is not None and _family(own) not in ("view", "host"):
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                    args = node.args
+                    every = [*args.posonlyargs, *args.args, *args.kwonlyargs,
+                             *(a for a in (args.vararg, args.kwarg) if a)]
+                    if any(arg.arg == "view" for arg in every):
+                        name = getattr(node, "name", "lambda")
+                        violations.append(
+                            f"{rel}:{node.lineno}: R11 {name} takes a parameter named "
+                            f"view in the {own} layer; only view/ and host/ may")
+
+    for rel, keys in sorted(allowlist.items()):
+        for key in keys:
+            if (rel, key) not in used_allowlist:
+                violations.append(
+                    f"{rel}:0: R8 allowlist entry {key} is no longer needed; remove it "
+                    f"from {NOODLES_LAYERS} (the allowlist only shrinks)")
+    counts["surface_allowlist"] = sum(len(keys) for keys in allowlist.values())
+
+    # R9 sealed packages and the API manifest.
+    for layer in sealed:
+        if (root / NOODLES_ROOT / layer).is_dir():
+            _check_sealed(root, layer, sources, manifest, violations)
+        else:
+            violations.append(f"{NOODLES_ROOT}/{layer}:0: R9 sealed layer {layer} "
+                              "has no package")
+    for layer in sorted(set((manifest.get("layers") or {})) - set(sealed)):
+        violations.append(f"{NOODLES_API}:0: R9 {NOODLES_API} lists {layer}, "
+                          "which is not a sealed layer")
+
+    # R6 ratchets: a count may fall, never rise.
+    baseline = config.get("ratchet") or {}
+    for name in RATCHETS:
+        recorded = baseline.get(name)
+        if type(recorded) is not int or recorded < 0:
+            violations.append(f"{NOODLES_LAYERS}:0: R6 ratchet {name} has no recorded "
+                              "baseline; run with --write-baseline")
+        elif counts[name] > recorded:
+            violations.append(
+                f"{NOODLES_LAYERS}:0: R6 {_RATCHET_LABELS[name]} rose from "
+                f"{recorded} to {counts[name]}; the count may only go down")
+    return violations, counts, detail
+
+
+def _write_baseline(root, config):
+    """Record missing ratchet counts and lower recorded ones; never raise."""
+    _, counts, _ = _check_noodles(root, config, {})
+    ratchet = config.setdefault("ratchet", {})
+    changed = []
+    for name in RATCHETS:
+        recorded = ratchet.get(name)
+        if type(recorded) is not int or counts[name] < recorded:
+            ratchet[name] = counts[name]
+            changed.append(f"{name}={counts[name]}")
+    if changed:
+        (root / NOODLES_LAYERS).write_text(
+            json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return changed
 
 
 _SELF_CASES = [
@@ -904,16 +1515,193 @@ _SELF_CASES += [
 ]
 
 
+# usdNoodles target-layer cases: a five-layer fixture with one old module.
+_N = NOODLES_ROOT
+_REEXPORT = "from .api import *\nfrom .api import __all__\n"
+
+
+def _noodles_config(**overrides):
+    config = {
+        "sealed_layers": ["model", "viewmodel", "view", "api", "host"],
+        "layers": {
+            "native": {"may_import": []},
+            "model": {"may_import": ["native.core"]},
+            "viewmodel": {"may_import": ["model", "native.core"]},
+            "view": {"may_import": ["viewmodel", "native.render"]},
+            "api": {"may_import": ["model", "viewmodel", "view"]},
+            "host": {"may_import": ["api", "model", "viewmodel", "view"]},
+        },
+        "toolkits": {"pxr.Usdviewq": ["host"], "PySide6": ["view", "host"],
+                     "OpenGL": ["view"]},
+        "toolkit_roots": {"pxr.Usdviewq": ["pxr.Usdviewq"],
+                          "PySide6": ["PySide6", "PySide2", "QtCore"],
+                          "OpenGL": ["OpenGL"]},
+        "outside_consumers": {"tests/testUsdviewNoodles*.py": ["api"]},
+        "allowlist": {},
+        "dynamic_imports": [],
+        "targets": {f"{_N}/old.py": ["model"], f"{_N}/oldView.py": ["view"]},
+        "ratchet": {name: 0 for name in RATCHETS},
+    }
+    config.update(overrides)
+    return config
+
+
+def _noodles_fixture():
+    files = {f"{_N}/old.py": "VALUE = 1\n", f"{_N}/oldView.py": "VALUE = 2\n"}
+    for layer in ("model", "viewmodel", "view", "api", "host"):
+        files[f"{_N}/{layer}/__init__.py"] = _REEXPORT
+        files[f"{_N}/{layer}/api.py"] = "__all__ = []\n"
+        files[f"{_N}/{layer}/internal/__init__.py"] = ""
+    return files
+
+
+def _noodles_case(label, overrides, expected, config=None, manifest=None):
+    files = {**_noodles_fixture(), **overrides}
+    files = {rel: text for rel, text in files.items() if text is not None}
+    files[NOODLES_LAYERS] = json.dumps(config or _noodles_config())
+    files[NOODLES_API] = json.dumps(manifest or {"layers": {
+        layer: {"exports": {}} for layer in ("model", "viewmodel", "view", "api", "host")}})
+    return label, files, expected
+
+
+_EDITOR = "class Editor:\n    def __init__(self, stage, *, history=None):\n        pass\n\n" \
+          "    def execute(self, intent):\n        pass\n"
+_EDITOR_RECORD = {"kind": "class", "params": ["stage", "*", "history"],
+                  "methods": {"execute": ["intent"]}}
+
+
+def _manifest(**exports):
+    layers = {layer: {"exports": {}} for layer in ("model", "viewmodel", "view", "api", "host")}
+    for layer, names in exports.items():
+        layers[layer]["exports"] = names
+    return {"layers": layers}
+
+
+_NOODLES_CASES = [
+    _noodles_case("clean five-layer fixture", {}, []),
+    _noodles_case("view model imports the view", {
+        f"{_N}/viewmodel/internal/x.py": "from UsdNoodles.view import GraphCanvas\n",
+    }, ["R7 the viewmodel layer imports UsdNoodles.view (view)"]),
+    _noodles_case("function-scope upward import counts and ratchets", {
+        f"{_N}/model/internal/x.py": "def f():\n    from UsdNoodles import viewmodel\n",
+    }, ["R7 the model layer imports UsdNoodles", "R6 function-scope imports rose from 0 to 1"]),
+    _noodles_case("importlib upward and computed imports", {
+        f"{_N}/model/internal/x.py": "import importlib\nNAME = 'x'\n"
+        "importlib.import_module('UsdNoodles.view')\nimportlib.import_module(NAME)\n",
+    }, ["R7 the model layer imports UsdNoodles.view", "R7 dynamic import with a computed name"]),
+    _noodles_case("reach into another layer's internal", {
+        f"{_N}/view/internal/x.py": "from UsdNoodles.viewmodel.internal.frame import Frame\n",
+    }, ["R8 UsdNoodles.viewmodel.internal.frame reaches past the viewmodel package"]),
+    _noodles_case("relative reach and underscore names", {
+        f"{_N}/api/internal/x.py": "from ...model import _secret\n"
+        "from ...view.api import GraphCanvas\n",
+    }, ["R8 UsdNoodles.model._secret reaches past", "R8 UsdNoodles.view.api reaches past"]),
+    _noodles_case("old file reach-in fails", {
+        f"{_N}/old.py": "from UsdNoodles.model.internal import state\n",
+    }, ["R8 UsdNoodles.model.internal reaches past the model package"]),
+    _noodles_case("allowlisted old reach-in passes", {
+        f"{_N}/old.py": "from UsdNoodles.model.internal import state\n",
+    }, [], config=_noodles_config(
+        allowlist={f"{_N}/old.py": ["UsdNoodles.model.internal"]},
+        ratchet={**{name: 0 for name in RATCHETS}, "surface_allowlist": 1})),
+    _noodles_case("allowlist only shrinks", {}, [
+        "R8 allowlist entry UsdNoodles.model.internal is no longer needed",
+        "R6 surface-rule allowlist entries rose from 0 to 1"],
+        config=_noodles_config(allowlist={f"{_N}/old.py": ["UsdNoodles.model.internal"]})),
+    _noodles_case("tests reach only their own layer; usdview suites only api", {
+        f"{_N}/testenv/model/testState.py": "from UsdNoodles.model.internal.state import S\n",
+        f"{_N}/testenv/testOld.py": "from UsdNoodles.view.internal.canvas import C\n",
+        "tests/testUsdviewNoodlesX.py": "from UsdNoodles.model import Editor\n"
+        "from UsdNoodles.api import open_editor\n",
+    }, ["R8 UsdNoodles.view.internal.canvas reaches past",
+        "R8 tests/testUsdviewNoodlesX.py may import only api of the layer packages, not model"]),
+    _noodles_case("export missing from the manifest", {
+        f"{_N}/model/api.py": _EDITOR + "\n__all__ = ['Editor']\n",
+    }, ["R9 model exports 'Editor', which tools/usdNoodlesApi.json does not list"]),
+    _noodles_case("manifest export that is gone", {}, [
+        "R9 tools/usdNoodlesApi.json lists 'Editor', which model.api.__all__ no longer exports"],
+        manifest=_manifest(model={"Editor": _EDITOR_RECORD})),
+    _noodles_case("signature drift", {
+        f"{_N}/model/api.py": _EDITOR.replace("history=None", "journal=None")
+        + "\n__all__ = ['Editor']\n",
+    }, ["R9 model.Editor signature"], manifest=_manifest(model={"Editor": _EDITOR_RECORD})),
+    _noodles_case("re-export through internal matches the manifest", {
+        f"{_N}/model/internal/editor.py": _EDITOR,
+        f"{_N}/model/api.py": "from .internal.editor import Editor\n\n__all__ = ['Editor']\n",
+        f"{_N}/viewmodel/internal/x.py": "from UsdNoodles.model import Editor\n",
+    }, [], manifest=_manifest(model={"Editor": _EDITOR_RECORD})),
+    _noodles_case("__all__ must be a literal", {
+        f"{_N}/view/api.py": "__all__ = list(globals())\n",
+    }, ["R9 plugin/usdNoodles/view/api.py must assign __all__ once"]),
+    _noodles_case("package __init__ only re-exports", {
+        f"{_N}/model/__init__.py": _REEXPORT + "from .internal import state\n",
+        f"{_N}/model/stray.py": "",
+    }, ["R9 plugin/usdNoodles/model/__init__.py must only re-export",
+        "R9 plugin/usdNoodles/model/stray.py sits outside"]),
+    _noodles_case("host adapter package is sealed too", {
+        f"{_N}/host/usdview/__init__.py": "from .internal.plugin import register\n",
+        f"{_N}/host/usdview/internal/plugin.py": "from pxr import Usdviewq\n"
+        "from UsdNoodles.api import open_editor\n",
+        f"{_N}/host/usdview/stray.py": "",
+        f"{_N}/old.py": "from UsdNoodles.host.usdview import register\n",
+    }, ["R9 plugin/usdNoodles/host/usdview/stray.py sits outside"]),
+    _noodles_case("toolkits by layer", {
+        f"{_N}/model/internal/qt.py": "from PySide6 import QtCore\n",
+        f"{_N}/viewmodel/internal/gl.py": "from OpenGL import GL\n",
+        f"{_N}/view/internal/shim.py": "from pxr.Usdviewq.qt import QtCore\n",
+        f"{_N}/view/internal/ok.py": "from PySide6 import QtWidgets\nfrom OpenGL import GL\n",
+        f"{_N}/host/internal/ok.py": "from pxr import Usdviewq\nimport PySide6.QtCore\n",
+    }, ["R10 PySide6 (PySide6) imported by the model layer",
+        "R10 OpenGL (OpenGL) imported by the viewmodel layer",
+        "R10 pxr.Usdviewq.qt (pxr.Usdviewq) imported by the view layer"]),
+    _noodles_case("no view parameter below the view", {
+        f"{_N}/model/internal/x.py": "def paint(view):\n    pass\n",
+        f"{_N}/viewmodel/internal/x.py": "handler = lambda *, view: None\n",
+        f"{_N}/view/internal/x.py": "def paint(view):\n    pass\n",
+    }, ["R11 paint takes a parameter named view in the model layer",
+        "R11 lambda takes a parameter named view in the viewmodel layer"]),
+    _noodles_case("native facades and old targets", {
+        f"{_N}/model/internal/a.py": "from UsdNoodles.native import core\n"
+        "from UsdNoodles.native.render import Renderer\nfrom UsdNoodles import oldView\n"
+        "from UsdNoodles.old import VALUE\n",
+        f"{_N}/api/internal/b.py": "from UsdNoodles.host import usdview\n",
+    }, ["R7 the model layer imports UsdNoodles.native.render (native.render)",
+        "R7 the model layer imports UsdNoodles.oldView (view)",
+        "R7 the api layer imports UsdNoodles.host (host)"]),
+    _noodles_case("target map: missing, stale and unknown", {
+        f"{_N}/newOld.py": "",
+        f"{_N}/oldView.py": None,
+    }, ["R5 no target layer", "R5 tools/usdNoodlesLayers.json maps a file that is gone",
+        "R5 target ['graphics']"],
+        config=_noodles_config(targets={f"{_N}/old.py": ["graphics"],
+                                        f"{_N}/oldView.py": ["view"]})),
+    _noodles_case("view attributes and cycles ratchet", {
+        f"{_N}/old.py": "from . import oldView\n\ndef f(view):\n    return view.nodes\n",
+        f"{_N}/oldView.py": "def g(view):\n    from . import old\n    return view.zoom\n",
+    }, ["R6 distinct view.* attributes outside the view layer rose from 0 to 1",
+        "R6 function-scope imports rose from 0 to 1",
+        "R6 import cycles rose from 0 to 1"]),
+    _noodles_case("sealed layer without a package", {
+        f"{_N}/host/__init__.py": None, f"{_N}/host/api.py": None,
+        f"{_N}/host/internal/__init__.py": None,
+    }, ["R9 sealed layer host has no package"]),
+]
+
+
 def _self_test():
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
-        for label, source_files, expected in _SELF_CASES:
+        for label, source_files, expected in [*_SELF_CASES, *_NOODLES_CASES]:
             root = pathlib.Path(tmp) / f"case{label.replace(' ', '_')}"
             for rel, text in source_files.items():
                 path = root / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8", newline="\n")
-            hits = _check(root, _read_json(root / INVENTORY))
+            if INVENTORY in source_files:
+                hits = _check(root, _read_json(root / INVENTORY))
+            else:
+                hits = _check_noodles(root, _read_json(root / NOODLES_LAYERS),
+                                      _read_json(root / NOODLES_API))[0]
             if len(hits) != len(expected):
                 failures.append(
                     f"{label}: got {len(hits)} violation(s) {hits}, expected "
@@ -929,7 +1717,7 @@ def _self_test():
         return 1
     print(
         f"ok: graphview layer checker self-test passed ({len(_SELF_CASES)} "
-        f"cases)"
+        f"inventory cases, {len(_NOODLES_CASES)} usdNoodles layer cases)"
     )
     return 0
 
@@ -953,6 +1741,12 @@ def main(argv=None):
         "--self-test",
         action="store_true",
         help="run the rules over synthetic sources and print a verdict",
+    )
+    parser.add_argument(
+        "--write-baseline",
+        action="store_true",
+        help=f"record missing usdNoodles ratchet counts in {NOODLES_LAYERS} and "
+        "lower recorded ones that fell; never raises a count",
     )
     args = parser.parse_args(argv)
 
@@ -979,6 +1773,37 @@ def main(argv=None):
             )
 
     violations = _check(root, inventory)
+
+    loaded = {}
+    for name in (NOODLES_LAYERS, NOODLES_API):
+        try:
+            loaded[name] = _read_json(root / name)
+        except FileNotFoundError:
+            violations.append(f"{name}:0: {name} is missing")
+        except (json.JSONDecodeError, ValueError) as error:
+            violations.append(f"{name}:0: {name} is not readable JSON: {error}")
+    counts = None
+    if len(loaded) == 2:
+        config, manifest = loaded[NOODLES_LAYERS], loaded[NOODLES_API]
+        if args.write_baseline:
+            changed = _write_baseline(root, config)
+            print(f"{NOODLES_LAYERS}: baseline "
+                  f"{'recorded ' + ', '.join(changed) if changed else 'unchanged'}")
+        noodles, counts, detail = _check_noodles(root, config, manifest)
+        violations.extend(noodles)
+        baseline = config.get("ratchet") or {}
+        print("usdNoodles ratchets (measured / recorded baseline; a count may only fall):")
+        for name in RATCHETS:
+            print(f"  {_RATCHET_LABELS[name]}: {counts[name]} / {baseline.get(name, 'none')}")
+        for cycle in detail["cycles"]:
+            print("  cycle: " + " -> ".join(
+                rel[len(NOODLES_ROOT) + 1:] for rel in cycle))
+        lowered = [name for name in RATCHETS
+                   if type(baseline.get(name)) is int and counts[name] < baseline[name]]
+        if lowered:
+            print(f"  note: {', '.join(lowered)} fell below the baseline; lock the gain "
+                  "in with --write-baseline")
+
     if violations:
         for violation in violations:
             print(violation)
@@ -1002,6 +1827,8 @@ def main(argv=None):
     for rel, ceiling in sorted(inventory.get("line_ceilings", {}).items()):
         print(f"ok: {rel}: {_physical_lines(root / rel)} physical lines "
               f"within the {ceiling}-line ceiling")
+    print(f"ok: every usdNoodles file has a target layer; the sealed layers "
+          f"match {NOODLES_API}; no ratchet rose")
     return 0
 
 
