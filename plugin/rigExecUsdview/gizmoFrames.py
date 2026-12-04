@@ -770,10 +770,27 @@ def _ScalarAvarValue(prim, name, time):
         previewed = _Previewed(attr)
         if previewed is not None:
             return float(previewed)
-        value = attr.Get(time)
+        value = _LayeredValue(attr, time)
+        if value is None:
+            value = attr.Get(time)
         if value is not None:
             return float(value)
     return None
+
+
+def _LayeredValue(attr, time):
+    """
+    What RigExec computes for a control avar that animation layers
+    revise (animLayerModel), else None. The stage holds the avar's own
+    value; the layers' movers blend over it inside the evaluator, so the
+    handles follow the blended value as the rig does.
+    """
+    if not attr.GetName().startswith("avars:"):
+        return None
+    # Imported here: animLayerModel reaches gizmoTargets, which imports
+    # this module.
+    import animLayerModel
+    return animLayerModel.LayeredValue(attr, time)
 
 
 def ScalarAvar(prim, name, time, fallback, _ctx=None):

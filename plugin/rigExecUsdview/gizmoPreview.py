@@ -103,6 +103,7 @@ class PreviewChannel(object):
         _Notify(pending)
         if self._sink is None:
             return False
+        pending = _WithLayerOverrides(pending, stage)
         keys = tuple(_Declaration(path, value)
                      for path, value in pending.items())
         values = []
@@ -283,6 +284,26 @@ def Flatten(value):
                 return None
         return out
     return None
+
+
+def _WithLayerOverrides(pending, stage):
+    """
+    `pending` plus, for each dragged avar that animation layers revise,
+    a zero weight on each of its layer movers (animLayerModel). The drag
+    previews the avar's own value as the value being set; without the
+    layers on top, the viewport shows exactly that value, which is what
+    the release keys the layers to produce. Only for the sink: the
+    gizmo's own preview map keeps just the dragged values.
+    """
+    if stage is None:
+        return pending
+    import animLayerModel
+    extra = animLayerModel.PreviewOverrides(pending, stage)
+    if not extra:
+        return pending
+    merged = dict(pending)
+    merged.update(extra)
+    return merged
 
 
 def Push(pending, session=None, stage=None):
