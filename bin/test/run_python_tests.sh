@@ -35,13 +35,13 @@ if [ ${#TESTS[@]} -eq 0 ]; then
            test_imaging_handle test_session_state test_env_build_dir
            test_editor_extension test_timeline_model test_playblast_model
            test_assistant test_assistant_panel_undo
-           test_anim_layer_math test_anim_layer_model)
+           test_anim_layer_math test_anim_layer_model test_anim_layer_engine)
 fi
 
 # Only the tests listed here read argv[1], to Plug-register the generated
 # schema. The rest never touch sys.argv -- they need neither a schema nor
 # a build -- so handing them $SCHEMA would tell a reader otherwise.
-SCHEMA_TESTS=" test_rigexec_undo test_gizmo_math test_gizmo_frames test_gizmo_targets test_volume_weight_model test_rigexec_stage_edits test_graph_model test_picker_scene test_pip_picker test_picker_layout "
+SCHEMA_TESTS=" test_rigexec_undo test_gizmo_math test_gizmo_frames test_gizmo_targets test_volume_weight_model test_rigexec_stage_edits test_graph_model test_picker_scene test_pip_picker test_picker_layout test_anim_layer_model test_anim_layer_engine "
 for t in "${TESTS[@]}"; do
     echo "== $t"
     case "$SCHEMA_TESTS" in

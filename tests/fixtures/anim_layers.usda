@@ -1,0 +1,147 @@
+#usda 1.0
+(
+    """
+    Animation layers as the usdview Animation Layers panel authors them
+    (plugin/rigExecUsdview/animLayerModel.py): a RigExecAnimLayer per
+    layer under <rig>/AnimLayers, top layer first, and under each layer a
+    RigExecFloatMathMover per avar it animates, its envelope connected to
+    the layer's influence.
+
+    Base (bottom, replace, influence 0.5) holds avars:tx at 4.
+    Fix (top, combine, influence keyed 0 at frame 1 to 1 at frame 10) adds
+    2 to avars:tx, scales avars:sx by 2 and adds 3 to avars:ty, the last
+    with inputs:enabled false, as a muted layer's mover is.
+
+    The control's own avars:tx runs 0 to 9 over frames 1 to 10: the base
+    the layers blend over. Expected, with w = (t - 1) / 9:
+      avars:tx = lerp(t - 1, 4, 0.5) + 2 w
+      avars:sx = 1 + w
+      avars:ty = 0
+    Read by testRigExecAnimLayers and tests/python/test_anim_layer_engine.py.
+    """
+    endTimeCode = 10
+    startTimeCode = 1
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+def Xform "LayerAsset"
+{
+    def RigExecRoot "Rig"
+    {
+        def Scope "Controls"
+        {
+            def RigExecControl "Ctrl" (
+                prepend apiSchemas = ["RigExecControlAPI"]
+            )
+            {
+                double avars:sx = 1
+                double avars:tx = 0
+                double avars:tx.timeSamples = {
+                    1: 0,
+                    10: 9,
+                }
+                double avars:ty = 0
+                matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+            }
+        }
+
+        def Scope "Solvers"
+        {
+            def RigExecFkChain "Chain"
+            {
+                rel rigExec:controls = </LayerAsset/Rig/Controls/Ctrl>
+                rel rigExec:joints = </LayerAsset/Rig/Joints/Root>
+            }
+        }
+
+        def Scope "Joints"
+        {
+            def RigExecJoint "Root"
+            {
+                matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+            }
+        }
+
+        def Scope "AnimLayers" (
+            customData = {
+                dictionary usdRigAnimLayers = {
+                    string active = "Fix"
+                }
+            }
+        )
+        {
+            def RigExecAnimLayer "Fix" (
+                displayName = "Fix"
+            )
+            {
+                uniform token rigExec:blend = "combine"
+                uniform color3f rigExec:color = (0.91, 0.64, 0.24)
+                float rigExec:influence = 1
+                float rigExec:influence.timeSamples = {
+                    1: 0,
+                    10: 1,
+                }
+                uniform bool rigExec:lock = 0
+                uniform bool rigExec:mute = 0
+                uniform bool rigExec:solo = 0
+
+                def RigExecFloatMathMover "Controls_Ctrl__tx" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    uniform token rigExec:operation = "add"
+                    float inputs:value = 2
+                    float inputs:defaultWeight.connect = </LayerAsset/Rig/AnimLayers/Fix.rigExec:influence>
+                    bool inputs:enabled = 1
+                    rel rigExec:moves = </LayerAsset/Rig/Controls/Ctrl.avars:tx>
+                }
+
+                def RigExecFloatMathMover "Controls_Ctrl__sx" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    uniform token rigExec:operation = "multiply"
+                    float inputs:value = 2
+                    float inputs:defaultWeight.connect = </LayerAsset/Rig/AnimLayers/Fix.rigExec:influence>
+                    bool inputs:enabled = 1
+                    rel rigExec:moves = </LayerAsset/Rig/Controls/Ctrl.avars:sx>
+                }
+
+                def RigExecFloatMathMover "Controls_Ctrl__ty" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    uniform token rigExec:operation = "add"
+                    float inputs:value = 3
+                    float inputs:defaultWeight.connect = </LayerAsset/Rig/AnimLayers/Fix.rigExec:influence>
+                    bool inputs:enabled = 0
+                    rel rigExec:moves = </LayerAsset/Rig/Controls/Ctrl.avars:ty>
+                }
+            }
+
+            def RigExecAnimLayer "Base" (
+                displayName = "Base"
+            )
+            {
+                uniform token rigExec:blend = "replace"
+                uniform color3f rigExec:color = (0.36, 0.55, 0.94)
+                float rigExec:influence = 0.5
+                uniform bool rigExec:lock = 0
+                uniform bool rigExec:mute = 0
+                uniform bool rigExec:solo = 0
+
+                def RigExecFloatMathMover "Controls_Ctrl__tx" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    uniform token rigExec:operation = "blend"
+                    float inputs:value = 4
+                    float inputs:defaultWeight.connect = </LayerAsset/Rig/AnimLayers/Base.rigExec:influence>
+                    bool inputs:enabled = 1
+                    rel rigExec:moves = </LayerAsset/Rig/Controls/Ctrl.avars:tx>
+                }
+            }
+        }
+    }
+}
