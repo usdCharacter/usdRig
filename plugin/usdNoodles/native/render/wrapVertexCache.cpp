@@ -34,15 +34,6 @@ void _Update(
   cache.update(nodeId, vertices, _GfToNoodlesVec2d(position), _GfToNoodlesVec2d(size), selected);
 }
 
-list _GetVertices(const NodeVertexCache& cache, const std::string& nodeId) {
-  const auto& vertices = cache.getVertices(nodeId);
-  list result;
-  for (const auto& v : vertices) {
-    result.append(v);
-  }
-  return result;
-}
-
 bool _IsDirty(
     const NodeVertexCache& cache,
     const std::string& nodeId,
@@ -79,34 +70,6 @@ void wrapVertexCache() {
           "    position (Gf.Vec2d): Node position snapshot\n"
           "    size (Gf.Vec2d): Node size snapshot\n"
           "    selected (bool): Node selection state")
-
-      .def(
-          "getVertices",
-          &_GetVertices,
-          (arg("nodeId")),
-          "Get cached vertices.\n\n"
-          "Returns:\n"
-          "    list: Cached NodeVertex objects (empty if not cached)")
-
-      .def(
-          "getGeneration",
-          &NodeVertexCache::getGeneration,
-          (arg("nodeId")),
-          "Get per-node generation counter.")
-
-      .def(
-          "updateSelectedFlag",
-          &NodeVertexCache::updateSelectedFlag,
-          (arg("nodeId"), arg("selected"), arg("innerStrokeValue")),
-          "Fast path: flip selected flag without full regeneration.\n\n"
-          "Returns:\n"
-          "    bool: True if the flag was actually changed")
-
-      .def(
-          "invalidateNode",
-          &NodeVertexCache::invalidateNode,
-          (arg("nodeId")),
-          "Mark a specific node for regeneration.")
 
       .def("invalidateAll", &NodeVertexCache::invalidateAll, "Mark all nodes for regeneration.")
 

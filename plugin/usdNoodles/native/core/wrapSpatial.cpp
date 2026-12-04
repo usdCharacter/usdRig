@@ -131,10 +131,6 @@ void _UpdateNode(SpatialIndex& index, const std::string& nodeId, const GfRange2d
 } // anonymous namespace
 
 void wrapSpatial() {
-  enum_<SpatialItemType>("SpatialItemType")
-      .value("Node", SpatialItemType::Node)
-      .value("Link", SpatialItemType::Link);
-
   class_<SpatialIndex, noncopyable>(
       "SpatialIndex", "Quadtree for managing nodes and links in a node graph.\n\n", no_init)
       .def("__init__", make_constructor(&_MakeSpatialIndexDefault))

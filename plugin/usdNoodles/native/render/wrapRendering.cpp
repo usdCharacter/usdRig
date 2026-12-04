@@ -8,7 +8,6 @@
 #include "pxr/pxr.h"
 
 #include "pxr/base/gf/vec2d.h"
-#include "pxr/base/gf/vec4f.h"
 #include "pxr/base/tf/pyContainerConversions.h"
 #include "pxr/base/tf/pyResultConversions.h"
 
@@ -107,71 +106,6 @@ list _GenerateDefaultNodeVertices(
   return pyResult;
 }
 
-list _GenerateGraffiNodeVertices(
-    const GfVec2d& nodePos,
-    const GfVec2d& nodeSize,
-    float depth,
-    float titleHeight,
-    int bodyR,
-    int bodyG,
-    int bodyB,
-    int bodyAlpha,
-    int headerR,
-    int headerG,
-    int headerB,
-    int headerAlpha,
-    int selectedBodyR,
-    int selectedBodyG,
-    int selectedBodyB,
-    int selectedHeaderR,
-    int selectedHeaderG,
-    int selectedHeaderB,
-    const list& pyInputPorts,
-    const list& pyOutputPorts,
-    float portRadius,
-    float bodyStroke,
-    float selectedFlag) {
-  std::vector<PortInfo> inputPorts;
-  stl_input_iterator<PortInfo> iBegin(pyInputPorts), iEnd;
-  inputPorts.assign(iBegin, iEnd);
-
-  std::vector<PortInfo> outputPorts;
-  stl_input_iterator<PortInfo> oBegin(pyOutputPorts), oEnd;
-  outputPorts.assign(oBegin, oEnd);
-
-  auto result = VertexGenerator::generateGraffiNodeVertices(
-      _GfToNoodlesVec2d(nodePos),
-      _GfToNoodlesVec2d(nodeSize),
-      depth,
-      titleHeight,
-      GraffiNodeColors{
-          bodyR,
-          bodyG,
-          bodyB,
-          bodyAlpha,
-          headerR,
-          headerG,
-          headerB,
-          headerAlpha,
-          selectedBodyR,
-          selectedBodyG,
-          selectedBodyB,
-          selectedHeaderR,
-          selectedHeaderG,
-          selectedHeaderB},
-      inputPorts,
-      outputPorts,
-      portRadius,
-      bodyStroke,
-      selectedFlag);
-
-  list pyResult;
-  for (const auto& v : result) {
-    pyResult.append(v);
-  }
-  return pyResult;
-}
-
 list _GraphNodeRenderer_generateVertices(
     GraphNodeRenderer& self,
     NodeData& node,
@@ -181,15 +115,6 @@ list _GraphNodeRenderer_generateVertices(
   list result;
   for (const auto& v : vertices) {
     result.append(v);
-  }
-  return result;
-}
-
-list _GraphNodeRenderer_getStrokeColor(const GraphNodeRenderer& self, const NodeData& node) {
-  auto sc = self.getStrokeColor(node);
-  list result;
-  for (int i = 0; i < 4; ++i) {
-    result.append(sc[i]);
   }
   return result;
 }
@@ -220,11 +145,6 @@ dict _GraphNodeRenderer_getGroupHeaderAtPoint(
     const FontAtlas& fontAtlas) {
   auto result = self.getGroupHeaderAtPoint(node, _GfToNoodlesVec2d(worldPos), fontAtlas);
   return _PortHitResult_to_dict(result);
-}
-
-GfVec4f _HsvToRgb(float h, float s, float v, float a) {
-  auto result = VertexGenerator::hsvToRgb(h, s, v, a);
-  return GfVec4f(result[0], result[1], result[2], result[3]);
 }
 
 GfVec2d _PortInfo_getPosition(const PortInfo& p) {
@@ -299,11 +219,7 @@ void wrapRendering() {
 
   class_<VertexGenerator>("VertexGenerator")
       .def("generateDefaultNodeVertices", &_GenerateDefaultNodeVertices)
-      .staticmethod("generateDefaultNodeVertices")
-      .def("generateGraffiNodeVertices", &_GenerateGraffiNodeVertices)
-      .staticmethod("generateGraffiNodeVertices")
-      .def("hsvToRgb", &_HsvToRgb, (arg("h"), arg("s"), arg("v"), arg("a") = 1.0f))
-      .staticmethod("hsvToRgb");
+      .staticmethod("generateDefaultNodeVertices");
 
   class_<PortInfo>("PortInfo", init<>())
       .add_property("position", &_PortInfo_getPosition, &_PortInfo_setPosition)
@@ -314,9 +230,6 @@ void wrapRendering() {
 
   class_<GraphNodeRenderer, noncopyable>(
       "GraphNodeRenderer", "Base class for node renderers.", no_init)
-      .def("getCornerRadius", &GraphNodeRenderer::getCornerRadius, (arg("node")))
-      .def("getSelectedStrokeWidth", &GraphNodeRenderer::getSelectedStrokeWidth)
-      .def("getUnselectedStrokeWidth", &GraphNodeRenderer::getUnselectedStrokeWidth)
       .def("getPortFontSize", &GraphNodeRenderer::getPortFontSize)
       .def("getPortMarginH", &GraphNodeRenderer::getPortMarginH)
       .def("getPortMarginV", &GraphNodeRenderer::getPortMarginV)
@@ -324,12 +237,10 @@ void wrapRendering() {
       .def("getPortWidth", &GraphNodeRenderer::getPortWidth)
       .def("getTitleFontSize", &GraphNodeRenderer::getTitleFontSize)
       .def("getPortTypeFontSize", &GraphNodeRenderer::getPortTypeFontSize)
-      .def("isGraffiStyle", &GraphNodeRenderer::isGraffiStyle)
       .def(
           "generateVertices",
           &_GraphNodeRenderer_generateVertices,
           (arg("node"), arg("depth"), arg("fontAtlas")))
-      .def("getStrokeColor", &_GraphNodeRenderer_getStrokeColor, (arg("node")))
       .def(
           "getPortAtPoint",
           &_GraphNodeRenderer_getPortAtPoint,
@@ -356,13 +267,6 @@ void wrapRendering() {
       .def(init<const RenderConfig&>());
 
   // Profiler
-  class_<ProfileStats>("ProfileStats", "Profile timing statistics.", init<>())
-      .def_readwrite("total", &ProfileStats::total)
-      .def_readwrite("count", &ProfileStats::count)
-      .def_readwrite("minVal", &ProfileStats::minVal)
-      .def_readwrite("maxVal", &ProfileStats::maxVal)
-      .def("average", &ProfileStats::average);
-
   class_<DummyContext>("DummyContext", "No-op profiling context.", init<>());
 
   class_<RenderProfiler>("RenderProfiler", "Render performance profiler.", init<>())
@@ -370,7 +274,6 @@ void wrapRendering() {
       .def("startFrame", &RenderProfiler::startFrame)
       .def("endFrame", &RenderProfiler::endFrame)
       .def("recordTime", &RenderProfiler::recordTime, (arg("name"), arg("elapsedMs")))
-      .def("getStats", &RenderProfiler::getStats)
       .def("printStats", &RenderProfiler::printStats)
       .def("reset", &RenderProfiler::reset)
       .def_readwrite("enabled", &RenderProfiler::enabled);

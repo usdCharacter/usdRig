@@ -436,15 +436,6 @@ list _GetConnectedNodeIds(const GraphModel& model, const std::string& nodeId) {
   return result;
 }
 
-// (port, isOutput) tuples; std::vector<std::pair<...>> has no auto converter.
-list _SyntheticRelationshipPortsForNode(const GraphModel& model, const std::string& nodeId) {
-  list result;
-  for (const auto& [port, isOutput] : model.syntheticRelationshipPortsForNode(nodeId)) {
-    result.append(make_tuple(port, isOutput));
-  }
-  return result;
-}
-
 // Populate the C++ GraphModel::nodes render snapshot from the Python NodeModel
 // dict. NodeModel IS-A NodeData, so extract<NodeData&> yields the embedded
 // struct. Build a local map then move-assign, so a malformed-entry skip can
@@ -596,9 +587,6 @@ void wrapNodeData() {
       .def_readonly("layoutTitleHeight", &NodeData::layoutTitleHeight)
       .def_readonly("layoutPortStartY", &NodeData::layoutPortStartY)
       .def_readonly("layoutPortLineHeight", &NodeData::layoutPortLineHeight)
-      .def_readonly("layoutPortNameHeight", &NodeData::layoutPortNameHeight)
-      .def_readonly("layoutPortTypeHeight", &NodeData::layoutPortTypeHeight)
-      .def_readonly("layoutRowCount", &NodeData::layoutRowCount)
       .add_property("layoutInputCenterY", &_NodeData_getLayoutInputCenterY)
       .add_property("layoutOutputCenterY", &_NodeData_getLayoutOutputCenterY);
 
@@ -616,7 +604,6 @@ void wrapNodeData() {
       .add_property("color", &_LinkData_getColor, &_LinkData_setColor)
       .def_readwrite("highlighted", &LinkData::highlighted)
       .add_property("highlightColor", &_LinkData_getHighlightColor, &_LinkData_setHighlightColor)
-      .def_readwrite("hasColor", &LinkData::hasColor)
       .def_readwrite("is_relationship_link", &LinkData::isRelationship)
       .def_readwrite("targetPropertyName", &LinkData::targetPropertyName)
       .def_readonly("DANGLING_LINK_LENGTH", &LinkData::DANGLING_LINK_LENGTH);
@@ -644,55 +631,50 @@ void wrapNodeData() {
       .add_property("planeBounds", &_Glyph_getPlaneBounds, &_Glyph_setPlaneBounds)
       .add_property("atlasBounds", &_Glyph_getAtlasBounds, &_Glyph_setAtlasBounds);
 
-  auto renderConfigClass =
-      class_<RenderConfig>("RenderConfig", "Rendering configuration.", init<>())
-          .def_readwrite("nodeTitleFontSize", &RenderConfig::nodeTitleFontSize)
-          .def_readwrite("nodePinFontSize", &RenderConfig::nodePinFontSize)
-          .def_readwrite("nodePinTypeFontSize", &RenderConfig::nodePinTypeFontSize)
-          .def_readwrite("nodeMarginH", &RenderConfig::nodeMarginH)
-          .def_readwrite("nodeMarginV", &RenderConfig::nodeMarginV)
-          .def_readwrite("nodePortSpacing", &RenderConfig::nodePortSpacing)
-          .def_readwrite("nodePortWidth", &RenderConfig::nodePortWidth)
-          .def_readwrite("nodeCornerRadius", &RenderConfig::nodeCornerRadius)
-          .def_readwrite("selectedNodeStrokeWidth", &RenderConfig::selectedNodeStrokeWidth)
-          .def_readwrite("nodeBgHigh", &RenderConfig::nodeBgHigh)
-          .def_readwrite("nodeBgLow", &RenderConfig::nodeBgLow)
-          .def_readwrite("nodeBgAlpha", &RenderConfig::nodeBgAlpha)
-          .def_readwrite("nodeShadowFactor", &RenderConfig::nodeShadowFactor)
-          .def_readwrite("nodeTypeSaturation", &RenderConfig::nodeTypeSaturation)
-          .def_readwrite("nodeTypeBrightness", &RenderConfig::nodeTypeBrightness)
-          .def_readwrite("nodePortRadius", &RenderConfig::nodePortRadius)
-          .def_readwrite("nodeFontSize", &RenderConfig::nodeFontSize)
-          .def_readwrite("nodeRendererType", &RenderConfig::nodeRendererType)
-          .def_readwrite("isGraffiStyle", &RenderConfig::isGraffiStyle)
-          .def_readwrite("showPinTypeLabels", &RenderConfig::showPinTypeLabels)
-          .def_readwrite("linkLineWidth", &RenderConfig::linkLineWidth)
-          .def_readwrite("linkSampleRate", &RenderConfig::linkSampleRate)
-          .def_readwrite("linkEdgeDimmingStart", &RenderConfig::linkEdgeDimmingStart)
-          .def_readwrite("linkEdgeDimmingEnd", &RenderConfig::linkEdgeDimmingEnd)
-          .def_readwrite("linkCutoffAlpha", &RenderConfig::linkCutoffAlpha)
-          .def_readwrite("nodePortRingThickness", &RenderConfig::nodePortRingThickness)
-          .add_property(
-              "portConnectedFillColor",
-              &_RenderConfig_getPortConnectedFill,
-              &_RenderConfig_setPortConnectedFill)
-          .add_property(
-              "portConnectedRingColor",
-              &_RenderConfig_getPortConnectedRing,
-              &_RenderConfig_setPortConnectedRing)
-          .add_property(
-              "portDisconnectedFillColor",
-              &_RenderConfig_getPortDisconnectedFill,
-              &_RenderConfig_setPortDisconnectedFill)
-          .add_property(
-              "portDisconnectedRingColor",
-              &_RenderConfig_getPortDisconnectedRing,
-              &_RenderConfig_setPortDisconnectedRing)
-          .add_property("portHoverColor", &_RenderConfig_getPortHover, &_RenderConfig_setPortHover)
-          .def("get", &RenderConfig::get, (arg("key"), arg("defaultValue")))
-          .def("getInt", &RenderConfig::getInt, (arg("key"), arg("defaultValue")))
-          .def("getString", &RenderConfig::getString, (arg("key"), arg("defaultValue")));
-  renderConfigClass.attr("kSchemaTypeFontRatio") = RenderConfig::kSchemaTypeFontRatio;
+  class_<RenderConfig>("RenderConfig", "Rendering configuration.", init<>())
+      .def_readwrite("nodeTitleFontSize", &RenderConfig::nodeTitleFontSize)
+      .def_readwrite("nodePinFontSize", &RenderConfig::nodePinFontSize)
+      .def_readwrite("nodePinTypeFontSize", &RenderConfig::nodePinTypeFontSize)
+      .def_readwrite("nodeMarginH", &RenderConfig::nodeMarginH)
+      .def_readwrite("nodeMarginV", &RenderConfig::nodeMarginV)
+      .def_readwrite("nodePortSpacing", &RenderConfig::nodePortSpacing)
+      .def_readwrite("nodePortWidth", &RenderConfig::nodePortWidth)
+      .def_readwrite("nodeCornerRadius", &RenderConfig::nodeCornerRadius)
+      .def_readwrite("selectedNodeStrokeWidth", &RenderConfig::selectedNodeStrokeWidth)
+      .def_readwrite("nodeBgHigh", &RenderConfig::nodeBgHigh)
+      .def_readwrite("nodeBgLow", &RenderConfig::nodeBgLow)
+      .def_readwrite("nodeBgAlpha", &RenderConfig::nodeBgAlpha)
+      .def_readwrite("nodeShadowFactor", &RenderConfig::nodeShadowFactor)
+      .def_readwrite("nodeTypeSaturation", &RenderConfig::nodeTypeSaturation)
+      .def_readwrite("nodeTypeBrightness", &RenderConfig::nodeTypeBrightness)
+      .def_readwrite("nodePortRadius", &RenderConfig::nodePortRadius)
+      .def_readwrite("nodeFontSize", &RenderConfig::nodeFontSize)
+      .def_readwrite("nodeRendererType", &RenderConfig::nodeRendererType)
+      .def_readwrite("showPinTypeLabels", &RenderConfig::showPinTypeLabels)
+      .def_readwrite("linkLineWidth", &RenderConfig::linkLineWidth)
+      .def_readwrite("linkSampleRate", &RenderConfig::linkSampleRate)
+      .def_readwrite("linkEdgeDimmingStart", &RenderConfig::linkEdgeDimmingStart)
+      .def_readwrite("linkEdgeDimmingEnd", &RenderConfig::linkEdgeDimmingEnd)
+      .def_readwrite("linkCutoffAlpha", &RenderConfig::linkCutoffAlpha)
+      .def_readwrite("nodePortRingThickness", &RenderConfig::nodePortRingThickness)
+      .add_property(
+          "portConnectedFillColor",
+          &_RenderConfig_getPortConnectedFill,
+          &_RenderConfig_setPortConnectedFill)
+      .add_property(
+          "portConnectedRingColor",
+          &_RenderConfig_getPortConnectedRing,
+          &_RenderConfig_setPortConnectedRing)
+      .add_property(
+          "portDisconnectedFillColor",
+          &_RenderConfig_getPortDisconnectedFill,
+          &_RenderConfig_setPortDisconnectedFill)
+      .add_property(
+          "portDisconnectedRingColor",
+          &_RenderConfig_getPortDisconnectedRing,
+          &_RenderConfig_setPortDisconnectedRing)
+      .add_property("portHoverColor", &_RenderConfig_getPortHover, &_RenderConfig_setPortHover)
+      .def("get", &RenderConfig::get, (arg("key"), arg("defaultValue")));
 
   enum_<LinkSelectionMode>("LinkSelectionMode")
       .value("NODES_ONLY", LinkSelectionMode::NODES_ONLY)
@@ -720,12 +702,6 @@ void wrapNodeData() {
           "isPortConnected",
           &GraphModel::isPortConnected,
           (arg("nodeId"), arg("port"), arg("isOutput")))
-      .def(
-          "isFoldedHeaderConnected",
-          &GraphModel::isFoldedHeaderConnected,
-          (arg("nodeId"), arg("headerPin"), arg("isOutput")))
-      .def(
-          "syntheticRelationshipPortsForNode", &_SyntheticRelationshipPortsForNode, (arg("nodeId")))
       .def(
           "calculateNodeSize",
           &_CalculateNodeSize,

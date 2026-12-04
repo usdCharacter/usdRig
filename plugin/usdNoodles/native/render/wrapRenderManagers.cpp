@@ -34,16 +34,6 @@ void _FontAtlas_initialize(
   self.initialize(atlasPath, jsonPath);
 }
 
-dict _FontAtlas_glyphs(const FontAtlas& self) {
-  dict result;
-  for (const auto& pair : self.glyphs()) {
-    const Glyph& g = pair.second;
-    object pyGlyph = object(g);
-    result[pair.first] = pyGlyph;
-  }
-  return result;
-}
-
 unsigned int _FontAtlas_textureId(const FontAtlas& self) {
   return static_cast<unsigned int>(self.textureId());
 }
@@ -654,15 +644,11 @@ void wrapRenderManagers() {
 
   class_<FontAtlas, noncopyable>("FontAtlas", "MSDF font atlas for text rendering.", init<>())
       .def("initialize", &_FontAtlas_initialize, (arg("atlasPath"), arg("jsonPath")))
-      .def("bindTexture", &FontAtlas::bindTexture, (arg("textureUnit") = 0))
-      .def("unbindTexture", &FontAtlas::unbindTexture)
       .def("cleanup", &FontAtlas::cleanup)
-      .add_property("pxRange", &FontAtlas::pxRange)
       .add_property("lineHeight", &FontAtlas::lineHeight)
       .add_property("ascender", &FontAtlas::ascender)
       .add_property("descender", &FontAtlas::descender)
-      .add_property("texture", &_FontAtlas_textureId)
-      .def("getGlyphs", &_FontAtlas_glyphs);
+      .add_property("texture", &_FontAtlas_textureId);
 
   class_<NodeRenderManager, noncopyable>(
       "NodeRenderManager", "Manages node VBO batching and rendering.", init<>())
@@ -747,7 +733,6 @@ void wrapRenderManagers() {
           "markNodeQuadDirty", &NodeRenderManager::markNodeQuadDirty, (arg("needsRebuild") = false))
       .def("needsNodeRebuild", &NodeRenderManager::needsNodeRebuild)
       .def("invalidateAll", &NodeRenderManager::invalidateAll)
-      .def("invalidateNode", &NodeRenderManager::invalidateNode, (arg("nodeId")))
       .def("clearCache", &NodeRenderManager::clearCache)
       .def("cleanup", &NodeRenderManager::cleanup);
 
@@ -791,9 +776,7 @@ void wrapRenderManagers() {
            arg("hoveredColor") = list(),
            arg("highlightedColor") = list(),
            arg("cacheKey") = 0))
-      .def("cleanup", &LinkRenderManager::cleanup)
-      .def("getCacheHits", &LinkRenderManager::getCacheHits)
-      .def("getCacheMisses", &LinkRenderManager::getCacheMisses);
+      .def("cleanup", &LinkRenderManager::cleanup);
 
   class_<TextRenderManager, noncopyable>(
       "TextRenderManager", "Manages MSDF text rendering.", init<>())
@@ -873,6 +856,5 @@ void wrapRenderManagers() {
           "renderStickers",
           &_StickerRenderer_renderStickers,
           (arg("vertices"), arg("projection"), arg("cornerRadius"), arg("strokeColor")))
-      .def("markDirty", &StickerRenderer::markDirty)
       .def("cleanup", &StickerRenderer::cleanup);
 }

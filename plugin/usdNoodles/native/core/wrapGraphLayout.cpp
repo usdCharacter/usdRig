@@ -71,16 +71,6 @@ dict _layoutGraphPositions(const dict& pyNodes, const list& pyLinks, const Layou
 
 void wrapGraphLayout() {
   class_<LayoutParams>("LayoutParams", "Tunable parameters for graph auto-layout.", init<>())
-      .def_readwrite("columnGap", &LayoutParams::columnGap)
-      .def_readwrite("intraClusterGap", &LayoutParams::intraClusterGap)
-      .def_readwrite("interClusterGap", &LayoutParams::interClusterGap)
-      .def_readwrite("componentGap", &LayoutParams::componentGap)
-      .def_readwrite("tightClusterMinSpacing", &LayoutParams::tightClusterMinSpacing)
-      .def_readwrite("tightClusterGap", &LayoutParams::tightClusterGap)
-      .def_readwrite("inputWeight", &LayoutParams::inputWeight)
-      .def_readwrite("outputWeight", &LayoutParams::outputWeight)
-      .def_readwrite("centerBias", &LayoutParams::centerBias)
-      .def_readwrite("linearCenterBias", &LayoutParams::linearCenterBias)
       .def_readwrite("jitterFractionX", &LayoutParams::jitterFractionX)
       .def_readwrite("jitterFractionY", &LayoutParams::jitterFractionY);
 

@@ -106,38 +106,6 @@ tuple _GenerateTextVertices(
   return make_tuple(pyVertexData, result.cursorX, result.charCount);
 }
 
-tuple _GenerateTextVerticesAppend(
-    const std::string& text,
-    double cursorX,
-    double cursorY,
-    double depth,
-    double scale,
-    const dict& pyGlyphMap,
-    double ascender,
-    double nodeIndex,
-    list& pyVertexData) {
-  std::unordered_map<int, GlyphMetrics> glyphMap = _ConvertGlyphMap(pyGlyphMap);
-
-  std::vector<float> vertexData;
-
-  // Pre-populate with existing data
-  vertexData.reserve(len(pyVertexData));
-  for (int i = 0; i < len(pyVertexData); ++i) {
-    vertexData.push_back(extract<float>(pyVertexData[i]));
-  }
-
-  TextVertexResult result = TextLayout::GenerateTextVertices(
-      text, cursorX, cursorY, depth, scale, glyphMap, ascender, nodeIndex, vertexData);
-
-  // Append new vertices to Python list
-  size_t startIdx = len(pyVertexData);
-  for (size_t i = startIdx; i < vertexData.size(); ++i) {
-    pyVertexData.append(vertexData[i]);
-  }
-
-  return make_tuple(result.cursorX, result.charCount);
-}
-
 list _CalculateTextWidthBatch(const list& pyTexts, double fontSize, const dict& pyGlyphMap) {
   std::unordered_map<int, GlyphMetrics> glyphMap = _ConvertGlyphMap(pyGlyphMap);
 
@@ -263,34 +231,6 @@ void wrapTextLayout() {
           "Returns:\n"
           "    tuple: (vertexData, cursorX, charCount)")
       .staticmethod("generateTextVertices")
-
-      .def(
-          "generateTextVerticesAppend",
-          &_GenerateTextVerticesAppend,
-          (arg("text"),
-           arg("cursorX"),
-           arg("cursorY"),
-           arg("depth"),
-           arg("scale"),
-           arg("glyphMap"),
-           arg("ascender"),
-           arg("nodeIndex"),
-           arg("vertexData")),
-          "Generate text vertices and append to existing list.\n\n"
-          "Same as generateTextVertices but appends to an existing vertex data list.\n\n"
-          "Args:\n"
-          "    text (str): The text string to render\n"
-          "    cursorX (float): Starting X position\n"
-          "    cursorY (float): Starting Y position (baseline)\n"
-          "    depth (float): Z-depth for rendering order\n"
-          "    scale (float): Font scale (font size)\n"
-          "    glyphMap (dict): Dict of unicode -> glyph objects\n"
-          "    ascender (float): Font ascender value\n"
-          "    nodeIndex (float): Node index for GPU transform lookup\n"
-          "    vertexData (list): List to append vertex data to\n\n"
-          "Returns:\n"
-          "    tuple: (cursorX, charCount)")
-      .staticmethod("generateTextVerticesAppend")
 
       .def(
           "calculateTextWidthBatch",
