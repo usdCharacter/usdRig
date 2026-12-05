@@ -49,7 +49,6 @@ try:
         make_row_hover_node,
         make_row_hover_view,
         make_row_metrics_renderer,
-        make_row_metrics_view,
         make_row_renderer,
         make_sdf_prim,
         make_stage_at_path,
@@ -1749,13 +1748,12 @@ class RowHitMetricsSchemaTypeTest(unittest.TestCase):
     """
 
     def test_schema_type_shifts_first_row_band_down(self):
-        view = make_row_metrics_view()
         renderer = make_row_metrics_renderer()
         typed_start, typed_h = EditorSession._getRowHitMetrics(
-            view, make_typed_row_node("IrFkController"), renderer
+            make_typed_row_node("IrFkController"), renderer
         )
         bare_start, bare_h = EditorSession._getRowHitMetrics(
-            view, make_typed_row_node(""), renderer
+            make_typed_row_node(""), renderer
         )
         # Bare baseline: pos.y + (titleFont*(asc-desc) + marginV*2) + marginV
         #             = 0 + (14*1.0 + 8) + 4 = 26.0

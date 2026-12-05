@@ -1261,7 +1261,8 @@ def _updateMung(session, event, shift=False, ctrl=False):
     if state is None or not state["mungable"]:
         return
     dx = float(event.position().x()) - state["baseScreenX"]
-    if not session._mungActive and abs(dx) < float(session._cachedMungDragThresholdPx):
+    if not session._mungActive and abs(dx) < float(
+        session.viewModel.settings.mungDragThresholdPx):
         return
     try:
         if not session._mungActive:

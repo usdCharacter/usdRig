@@ -502,7 +502,6 @@ class ValueStateColorTest(unittest.TestCase):
 
     def test_matches_view_side_state_table(self):
         theme = _theme()
-        view = SimpleNamespace()
         for state in (
             "authored",
             "fallback",
@@ -521,7 +520,7 @@ class ValueStateColorTest(unittest.TestCase):
                                 state, editable, theme, hovered, active
                             ),
                             EditorSession._valueStateColors(
-                                view, row, theme, hovered, active
+                                row, theme, hovered, active
                             ),
                             (state, editable, hovered, active),
                         )

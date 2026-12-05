@@ -67,9 +67,8 @@ class TestValueRowLayoutCache(unittest.TestCase):
         )
 
     def test_snapshot_reused_within_epoch(self):
-        view = SimpleNamespace()
         node = self._node()
-        first = EditorSession._valueRowLayout(view, node)
+        first = EditorSession._valueRowLayout(node)
         self.assertEqual(first[0], ["a", "b"])
         self.assertEqual(first[1], [0, 1])
         self.assertEqual(first[3], {0})
@@ -77,25 +76,23 @@ class TestValueRowLayoutCache(unittest.TestCase):
         # Mutated vectors without a layout bump are invisible: the epoch
         # says nothing changed.
         node.inputRowSlots = [5, 6]
-        second = EditorSession._valueRowLayout(view, node)
+        second = EditorSession._valueRowLayout(node)
         self.assertEqual(second[1], [0, 1])
 
     def test_layout_bump_rebuilds_snapshot(self):
-        view = SimpleNamespace()
         node = self._node()
-        EditorSession._valueRowLayout(view, node)
+        EditorSession._valueRowLayout(node)
         node.inputRowSlots = [5, 6]
         node._row_layout_version = 4
-        _pins, slots, _kinds, _occupied = EditorSession._valueRowLayout(view, node)
+        _pins, slots, _kinds, _occupied = EditorSession._valueRowLayout(node)
         self.assertEqual(slots, [5, 6])
 
     def test_dropped_cache_rebuilds(self):
-        view = SimpleNamespace()
         node = self._node()
-        EditorSession._valueRowLayout(view, node)
+        EditorSession._valueRowLayout(node)
         node.inputRowSlots = [5, 6]
         node._value_row_layout = None  # what invalidateCache does
-        _pins, slots, _kinds, _occupied = EditorSession._valueRowLayout(view, node)
+        _pins, slots, _kinds, _occupied = EditorSession._valueRowLayout(node)
         self.assertEqual(slots, [5, 6])
 
 

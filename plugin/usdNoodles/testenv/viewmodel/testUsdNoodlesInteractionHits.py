@@ -217,10 +217,10 @@ class _HitView:
     _findPropertyRowHover = EditorSession._findPropertyRowHover
     _findRelationshipRowHover = EditorSession._findRelationshipRowHover
     _relationshipDragRowHover = EditorSession._relationshipDragRowHover
-    _getRowHitMetrics = EditorSession._getRowHitMetrics
+    _getRowHitMetrics = staticmethod(EditorSession._getRowHitMetrics)
     _valueCellAtPoint = EditorSession._valueCellAtPoint
     _findRowEdgeDragStart = EditorSession._findRowEdgeDragStart
-    _rowEdgePinCandidates = EditorSession._rowEdgePinCandidates
+    _rowEdgePinCandidates = staticmethod(EditorSession._rowEdgePinCandidates)
     _pinAtRowEdge = EditorSession._pinAtRowEdge
     _findArrowheadUnderCursor = EditorSession._findArrowheadUnderCursor
     _findDanglingIndicatorUnderCursor = EditorSession._findDanglingIndicatorUnderCursor
@@ -377,12 +377,12 @@ class TestRowHitMetrics(unittest.TestCase):
     def test_layout_is_the_single_source_of_truth(self):
         node = _Node(port_start_y=30.0, port_line_height=20.0)
         self.assertEqual(
-            EditorSession._getRowHitMetrics(None, node, _Renderer()), (30.0, 20.0)
+            EditorSession._getRowHitMetrics(node, _Renderer()), (30.0, 20.0)
         )
 
     def test_missing_layout_degrades_to_port_width(self):
         node = _Node(port_line_height=0.0)
-        start, height = EditorSession._getRowHitMetrics(None, node, _Renderer(12.0))
+        start, height = EditorSession._getRowHitMetrics(node, _Renderer(12.0))
         self.assertEqual(start, 30.0)
         self.assertEqual(height, 24.0)
 
@@ -391,14 +391,14 @@ class TestRowEdgePinCandidates(unittest.TestCase):
     def test_input_side_lists_input_pins(self):
         node = _Node(inputPins=["a", "b"], outputPins=["x"])
         self.assertEqual(
-            EditorSession._rowEdgePinCandidates(None, node, False),
+            EditorSession._rowEdgePinCandidates(node, False),
             [("a", 0), ("b", 1)],
         )
 
     def test_output_side_lists_output_pins(self):
         node = _Node(inputPins=["a"], outputPins=["x", "y"])
         self.assertEqual(
-            EditorSession._rowEdgePinCandidates(None, node, True),
+            EditorSession._rowEdgePinCandidates(node, True),
             [("x", 0), ("y", 1)],
         )
 
@@ -409,22 +409,22 @@ class TestRowEdgePinCandidates(unittest.TestCase):
             output_kinds=[2, 3],
         )
         self.assertEqual(
-            EditorSession._rowEdgePinCandidates(None, node, True), [("grp:child", 1)]
+            EditorSession._rowEdgePinCandidates(node, True), [("grp:child", 1)]
         )
 
     def test_dual_pin_mirrors_without_double_count(self):
         lazy = _Node(inputPins=["dual"], outputPins=[], dual={"dual"})
         self.assertEqual(
-            EditorSession._rowEdgePinCandidates(None, lazy, True), [("dual", 0)]
+            EditorSession._rowEdgePinCandidates(lazy, True), [("dual", 0)]
         )
         descriptor = _Node(inputPins=["rig1:space"], outputPins=["rig1:space"])
         self.assertEqual(
-            EditorSession._rowEdgePinCandidates(None, descriptor, True),
+            EditorSession._rowEdgePinCandidates(descriptor, True),
             [("rig1:space", 0)],
         )
         plain = _Node(inputPins=["a"], outputPins=["x"], dual=set())
         self.assertEqual(
-            EditorSession._rowEdgePinCandidates(None, plain, True), [("x", 0)]
+            EditorSession._rowEdgePinCandidates(plain, True), [("x", 0)]
         )
 
 
@@ -752,8 +752,8 @@ class TestHoverLeavesModelUntouched(unittest.TestCase):
         EditorSession._findDanglingIndicatorUnderCursor(view, (103.0, 52.0))
         EditorSession._findDanglingLinkAtPort(view, Gf.Vec2d(101.0, 51.0))
         node = view.nodes["/A"]
-        EditorSession._getRowHitMetrics(view, node, view.defaultRenderer)
-        EditorSession._rowEdgePinCandidates(view, node, True)
+        EditorSession._getRowHitMetrics(node, view.defaultRenderer)
+        EditorSession._rowEdgePinCandidates(node, True)
         EditorSession._pinAtRowEdge(view, node, (95.0, 40.0), True)
         EditorSession._findRowEdgeDragStart(view, node, (95.0, 40.0))
         EditorSession._getPropertyAtPoint(view, QtCore.QPoint(50, 15))

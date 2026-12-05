@@ -25,10 +25,10 @@ class _GeometryView:
     _AUTO_GRID_GAP = 10.0
     _batchExtents = model.batch_extents
     _pushBelowOccupied = model.push_below_occupied
-    _nodeHasVisiblePort = model.node_has_visible_port
+    _nodeHasVisiblePort = staticmethod(model.node_has_visible_port)
     _mirrorPortPosition = staticmethod(model.mirror_port_position)
-    _getRowHitMetrics = EditorSession._getRowHitMetrics
-    _valueRowLayout = model.value_row_layout
+    _getRowHitMetrics = staticmethod(EditorSession._getRowHitMetrics)
+    _valueRowLayout = staticmethod(model.value_row_layout)
     _valueRowGeometry = model.value_row_geometry
 
     def _valueTextBand(self, height):

@@ -59,7 +59,7 @@ def _make_view(stage, paths, selected=()):
     )
     # The real scope rule, not a reimplementation of it: a stub that guessed
     # would pass while the shipped rule was wrong.
-    view._graphScopeParentPath = lambda: EditorSession._graphScopeParentPath(view)
+    view._graphScopeParentPath = EditorSession._graphScopeParentPath
     return view
 
 

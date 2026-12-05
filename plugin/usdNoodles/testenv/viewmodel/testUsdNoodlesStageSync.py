@@ -208,7 +208,7 @@ class _StubView:
         return self.nodeGraph.nodes
 
     def _graphScopeParentPath(self):
-        return stage_adapter.graphScopeParentPath(self)
+        return stage_adapter.graphScopeParentPath()
 
     def _postDeferred(self, callback):
         # The canvas's zero-delay post, so the QTimer patch still intercepts.
@@ -345,9 +345,7 @@ class GraphScopeParentPathTest(unittest.TestCase):
     """The scope rule the reconciliation measures adoption against."""
 
     def test_a_plain_graph_scopes_to_the_pseudo_root(self):
-        stage = Usd.Stage.CreateInMemory()
-        view = _StubView(stage)
-        self.assertEqual(stage_adapter.graphScopeParentPath(view), "/")
+        self.assertEqual(stage_adapter.graphScopeParentPath(), "/")
 
 
 @unittest.skipUnless(_has_stage_sync, "stage_sync module not available")

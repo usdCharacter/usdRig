@@ -391,7 +391,7 @@ class _StubGraphView:
         return EditorSession._adoptPrimsNewToScope(self, resyncedPaths)
 
     def _graphScopeParentPath(self):
-        return EditorSession._graphScopeParentPath(self)
+        return EditorSession._graphScopeParentPath()
 
     def _isPinPropertyChange(self, propName):
         return EditorSession._isPinPropertyChange(self, propName)
@@ -1334,7 +1334,7 @@ class _ReloadStubGraphView:
         return EditorSession._populateNodeLinksFromPrim(self, node, prim)
 
     def _nodeHasAuthoredPosition(self, node):
-        return EditorSession._nodeHasAuthoredPosition(self, node)
+        return EditorSession._nodeHasAuthoredPosition(node)
 
     def _reloadCurrentGraph(self):
         return EditorSession._reloadCurrentGraph(self)

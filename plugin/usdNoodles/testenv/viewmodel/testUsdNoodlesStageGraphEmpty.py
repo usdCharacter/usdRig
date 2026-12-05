@@ -154,7 +154,7 @@ class _ReloadStubView(_OpenStubView):
         return EditorSession._populateNodeLinksFromPrim(self, node, prim)
 
     def _nodeHasAuthoredPosition(self, node):
-        return EditorSession._nodeHasAuthoredPosition(self, node)
+        return EditorSession._nodeHasAuthoredPosition(node)
 
     def _reloadCurrentGraph(self):
         return EditorSession._reloadCurrentGraph(self)

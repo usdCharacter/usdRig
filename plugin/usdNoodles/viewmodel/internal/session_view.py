@@ -310,8 +310,8 @@ class SessionView:
 
     # State, caches and callbacks: read and written on the session.
     auto_layout_nodes = _forward("_autoLayoutNodes")
-    cached_enable_render_profiling = _forward("_cachedEnableRenderProfiling")
-    cached_link_active_color = _forward("_cachedLinkActiveColor")
+    cached_enable_render_profiling = _view_model("settings", "enableRenderProfiling")
+    cached_link_active_color = _view_model("settings", "linkActiveColor")
     cached_link_line_width = _forward("_cachedLinkLineWidth")
     cached_link_relationship_base_color = _forward("_cachedLinkRelationshipBaseColor")
     cached_node_pin_font_size = _forward("_cachedNodePinFontSize")

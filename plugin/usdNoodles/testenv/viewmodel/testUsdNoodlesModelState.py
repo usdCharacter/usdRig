@@ -191,7 +191,7 @@ class _ModelView:
         return _make_node(stage, str(prim.GetPath()))
 
     def _graphScopeParentPath(self):
-        return EditorSession._graphScopeParentPath(self)
+        return EditorSession._graphScopeParentPath()
 
 
 @unittest.skipUnless(_has_usd and _has_native, "model layer not available")

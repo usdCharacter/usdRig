@@ -112,7 +112,7 @@ class _View:
         self._dragLinkSourcePort = None
         self._dragLinkSourceIsOutput = None
 
-    _rowEdgePinCandidates = EditorSession._rowEdgePinCandidates
+    _rowEdgePinCandidates = staticmethod(EditorSession._rowEdgePinCandidates)
     _pinAtRowEdge = EditorSession._pinAtRowEdge
 
     # Unchanged production helpers, stubbed deterministically.
@@ -124,7 +124,7 @@ class _View:
 
 
 def _row_edge_pin_candidates(node, is_output):
-    return EditorSession._rowEdgePinCandidates(None, node, is_output)
+    return EditorSession._rowEdgePinCandidates(node, is_output)
 
 
 _pin_at_row_edge = EditorSession._pinAtRowEdge
@@ -400,16 +400,16 @@ class TestCachedRowHitMetrics(unittest.TestCase):
     def test_uses_cached_layout_with_world_position(self):
         node = SimpleNamespace(position=(5, 7), layoutPortStartY=50,
                                layoutPortLineHeight=20)
-        self.assertEqual(EditorSession._getRowHitMetrics(None, node, _Renderer()), (57, 20))
+        self.assertEqual(EditorSession._getRowHitMetrics(node, _Renderer()), (57, 20))
 
     def test_uncomputed_line_height_uses_port_width_floor(self):
         node = SimpleNamespace(position=(0, 7), layoutPortStartY=50,
                                layoutPortLineHeight=0)
-        self.assertEqual(EditorSession._getRowHitMetrics(None, node, _Renderer(12)), (57, 24))
+        self.assertEqual(EditorSession._getRowHitMetrics(node, _Renderer(12)), (57, 24))
 
     def test_layout_updates_are_visible_to_hit_testing(self):
         node = SimpleNamespace(position=(0, 7), layoutPortStartY=50,
                                layoutPortLineHeight=20)
         node.layoutPortStartY = 80
         node.layoutPortLineHeight = 30
-        self.assertEqual(EditorSession._getRowHitMetrics(None, node, _Renderer()), (87, 30))
+        self.assertEqual(EditorSession._getRowHitMetrics(node, _Renderer()), (87, 30))

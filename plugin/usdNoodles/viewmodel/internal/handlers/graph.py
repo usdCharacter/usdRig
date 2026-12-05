@@ -1254,7 +1254,7 @@ def get_links_for_node_flat(session, node, direction):
     return result
 
 
-def resolve_port_property_name(session, node, pinName, isOutput):
+def resolve_port_property_name(node, pinName, isOutput):
     if not hasattr(node, "_prim") or not node._prim:
         return pinName
     side = "output" if isOutput else "input"
@@ -1264,14 +1264,14 @@ def resolve_port_property_name(session, node, pinName, isOutput):
     return pinName
 
 
-def find_pin_index(session, pins, pinName):
+def find_pin_index(pins, pinName):
     for i, pin in enumerate(pins):
         if pin == pinName:
             return i
     return -1
 
 
-def compute_link_bounds(session, link):
+def compute_link_bounds(link):
     """Curve-inclusive Gf.Range2d for the spatial index.
 
     Uses the shaped-curve bounds (covering the backward S-bow) rather than
@@ -1507,7 +1507,7 @@ def apply_moved_node_derived_state(session, moved):
     session._portHighlightsDirty = True
 
 
-def node_has_visible_port(session, node, pinName, isOutput):
+def node_has_visible_port(node, pinName, isOutput):
     if hasattr(node, "has_visible_port"):
         return node.has_visible_port(pinName, isOutput)
     pins = node.outputPins if isOutput else node.inputPins
@@ -1593,7 +1593,7 @@ def get_connected_nodes(session, nodeId):
     return session.nodeGraph.getConnectedNodeIds(nodeId)
 
 
-def node_has_authored_position(session, node):
+def node_has_authored_position(node):
     """Return True if the node's prim already has an authored position.
 
     ``ui:nodegraph:node:pos`` is the editor's per-node placement metadata.
@@ -1667,7 +1667,7 @@ def position_node_in_viewport(session, node):
 
 
 # Inline value geometry and metrics
-def value_row_layout(session, node):
+def value_row_layout(node):
     """``(input_pins, in_slots, in_kinds, occupied)`` for the value rows.
 
     The C++ slot/kind vectors are copied out of the bindings ONCE per
@@ -1840,7 +1840,7 @@ def value_text_width(session, text, size, tabular):
     return total
 
 
-def value_state_colors(session, row, theme, hovered, active):
+def value_state_colors(row, theme, hovered, active):
     """(fill, stroke, textColor, italicShear) for one row's pill.
 
     Fill is None where the state asks for no pill at all: a schema

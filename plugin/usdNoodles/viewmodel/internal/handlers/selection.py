@@ -67,17 +67,8 @@ class PrimTreeAdapter:
             self._depth -= 1
 
 
-def selected_node_ids(session):
-    return session._selection.node_ids
-
-
 def syncing_selection(session):
     return session._primTreeAdapter.syncing
-
-
-def selected_link_indices(session):
-    keys = session._selection.link_keys
-    return {i for i, link in enumerate(session.links) if LinkKey.from_link(link) in keys} if keys else set()
 
 
 def project_nodes(session):

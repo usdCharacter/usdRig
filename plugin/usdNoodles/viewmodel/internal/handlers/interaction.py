@@ -319,7 +319,7 @@ def _relationshipDragRowHover(session, worldPos, portExtent):
     return None
 
 
-def _getRowHitMetrics(session, node, renderer):
+def _getRowHitMetrics(node, renderer):
     # Read from the cached layout (single source of truth) so hover row bands
     # match the rendered rows exactly. port_start_y is the band-area top (world);
     # row_slot * port_line_height gives each band top, [top, top+line_height].
@@ -406,7 +406,7 @@ def _findRowEdgeDragStart(session, node, worldPos):
     return (pin_name, is_output)
 
 
-def _rowEdgePinCandidates(session, node, is_output):
+def _rowEdgePinCandidates(node, is_output):
     """(pin_name, row_slot) pairs that own a port on the ``is_output`` side.
 
     Output candidates include real output pins plus dual pins (whose right

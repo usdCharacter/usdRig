@@ -482,7 +482,7 @@ def make_endpoint_view(node, *, display_pin, port_position=None):
         )
     )
     view._nodeHasVisiblePort = lambda node_arg, pin_name, is_output: (
-        EditorSession._nodeHasVisiblePort(view, node_arg, pin_name, is_output)
+        EditorSession._nodeHasVisiblePort(node_arg, pin_name, is_output)
     )
     return view
 
@@ -571,7 +571,7 @@ def make_row_hover_view(node, *, relationship_row_hover=True,
         ),
         nodeGraph=SimpleNamespace(),
         liveGraph=SimpleNamespace(),
-        _getRowHitMetrics=lambda n, r: EditorSession._getRowHitMetrics(view, n, r),
+        _getRowHitMetrics=EditorSession._getRowHitMetrics,
         _getPortPosition=MagicMock() if port_position is None else port_position,
     )
     view._setHoveredPort = lambda new_hover: EditorSession._setHoveredPort(
@@ -734,12 +734,6 @@ def make_row_metrics_renderer():
     )
 
 
-def make_row_metrics_view():
-    return SimpleNamespace(
-        fontAtlas=SimpleNamespace(ascender=0.8, descender=-0.2, lineHeight=1.2),
-    )
-
-
 def make_typed_row_node(schemaTypeName):
     """The cached layout _getRowHitMetrics reads (layoutPortStartY /
     layoutPortLineHeight) instead of computing from the renderer. layoutNode
@@ -809,8 +803,8 @@ def make_edge_drag_view():
         fontAtlas=SimpleNamespace(ascender=0.8, descender=-0.2, lineHeight=1.2),
         defaultRenderer=make_row_metrics_renderer(),
     )
-    view._getRowHitMetrics = EditorSession._getRowHitMetrics.__get__(view)
-    view._rowEdgePinCandidates = EditorSession._rowEdgePinCandidates.__get__(view)
+    view._getRowHitMetrics = EditorSession._getRowHitMetrics
+    view._rowEdgePinCandidates = EditorSession._rowEdgePinCandidates
     view._pinAtRowEdge = EditorSession._pinAtRowEdge.__get__(view)
     view._findRowEdgeDragStart = EditorSession._findRowEdgeDragStart.__get__(view)
     # No glyph is drawn (REQ 3), so there is no port position to snap to; this

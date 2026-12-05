@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import time
 
-from UsdNoodles.model import KIND_RELATIONSHIP, intents
+from UsdNoodles.model import KIND_RELATIONSHIP, LinkKey, intents
 
 from .frame.builder import FrameBuilder
 from .frame.records import (
@@ -243,6 +243,16 @@ class GraphEditorViewModel:
     def clear_flash(self):
         """Drop the running flash (the graph it pointed into went away)."""
         self.flash = None
+
+    def selected_node_ids(self):
+        """The selected node ids (the selection's own set, not a copy)."""
+        return self.selection.node_ids
+
+    def selected_link_indices(self, links):
+        """The indices into *links* whose keys are selected."""
+        keys = self.selection.link_keys
+        return {i for i, link in enumerate(links)
+                if LinkKey.from_link(link) in keys} if keys else set()
 
     def link_colors(self):
         """The configured link colours a frame carries (``link_colors``)."""

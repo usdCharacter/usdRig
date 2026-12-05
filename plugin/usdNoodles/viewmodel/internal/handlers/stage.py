@@ -25,7 +25,7 @@ from UsdNoodles.model import stage_source as _stage_source
 from UsdNoodles.model import node_ops as _node_ops
 
 
-def graphScopeParentPath(session):
+def graphScopeParentPath():
     """The prim whose children this graph shows.
 
     NodeGraphStage walks the pseudo-root's children, so reconciliation
@@ -680,7 +680,7 @@ def _applyUsdChangesPass(session, resyncedPaths, infoChangedPaths, trace, movedP
 # ---------------------------------------------------------------------------
 
 
-def stageLoadMode(session):
+def stageLoadMode():
     """Which loader a reload of this view has to re-run: the stage loader."""
     return _stage_source.MODE_STAGE
 
@@ -863,7 +863,7 @@ def _onStageReplaced(session):
     port = session._stagePort
     frame = _frameOf(port.frame())
     stage = port.stage()
-    sync.replace(stage, stageLoadMode(session), None, frame)
+    sync.replace(stage, stageLoadMode(), None, frame)
 
 
 def loadStage(session, stage):

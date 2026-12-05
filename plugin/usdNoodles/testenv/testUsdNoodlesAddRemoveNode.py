@@ -225,7 +225,7 @@ class TestRespectAuthoredNodePosition(unittest.TestCase):
     def test_has_authored_position_true(self):
         """A prim with an authored, valued position attr is detected."""
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=_make_prim()))
-        self.assertTrue(EditorSession._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertTrue(EditorSession._nodeHasAuthoredPosition(node))
         node.getUsdPrim.return_value.GetAttribute.assert_called_once_with(
             "ui:nodegraph:node:pos"
         )
@@ -234,24 +234,24 @@ class TestRespectAuthoredNodePosition(unittest.TestCase):
         """An attr that exists but holds no value is not an authored position."""
         prim = _make_prim(has_value=False)
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=prim))
-        self.assertFalse(EditorSession._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertFalse(EditorSession._nodeHasAuthoredPosition(node))
 
     def test_has_authored_position_false_when_attr_missing(self):
         """A prim with no position attr at all has no authored position."""
         prim = _make_prim(has_attr=False)
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=prim))
-        self.assertFalse(EditorSession._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertFalse(EditorSession._nodeHasAuthoredPosition(node))
 
     def test_has_authored_position_false_when_no_prim(self):
         """A non-USD-backed node (no prim) has no authored position."""
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=None))
-        self.assertFalse(EditorSession._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertFalse(EditorSession._nodeHasAuthoredPosition(node))
 
     def test_has_authored_position_false_when_prim_invalid(self):
         """An invalid prim short-circuits before touching attributes."""
         prim = _make_prim(valid=False)
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=prim))
-        self.assertFalse(EditorSession._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertFalse(EditorSession._nodeHasAuthoredPosition(node))
         prim.GetAttribute.assert_not_called()
 
     def test_position_in_viewport_respects_authored_position(self):

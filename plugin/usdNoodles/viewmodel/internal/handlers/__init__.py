@@ -7,8 +7,12 @@
 
 """The graph handlers and the table that binds them to a session.
 
-Each handler module holds functions that take the editor session as their
-first argument: ``stage`` (stage lifecycle, population and reconcile),
+Each handler module holds functions that, for the most part, take the
+editor session as their first argument (the layer checker's R17 counts
+them and the private session names they reach, and both counts may only
+fall; a helper that needs no session, such as a pure geometry or
+row-layout function, takes only what it reads and is bound as a
+``staticmethod``): ``stage`` (stage lifecycle, population and reconcile),
 ``editing`` (undo, save, delete, create, rename, connections, values),
 ``selection`` (node and link selection, the prim-tree mirror), ``graph``
 (links, placement, value-row layout), ``link_records`` (serialised
@@ -137,16 +141,22 @@ class SessionHandlers:
 
     _frameOf = staticmethod(_stage._frameOf)
 
-    # Selection, read through the view model.
-    _selectedNodes = property(_selection.selected_node_ids)
-    _selectedLinks = property(_selection.selected_link_indices)
+    # Selection, read through the view model (GraphEditorViewModel).
+    @property
+    def _selectedNodes(self):
+        return self.viewModel.selected_node_ids()
+
+    @property
+    def _selectedLinks(self):
+        return self.viewModel.selected_link_indices(self.links)
+
     _syncingSelection = property(_selection.syncing_selection)
 
     # Stage lifecycle, population and reconcile (stage.py).
     _onStageReplaced = _stage._onStageReplaced
     _prepareGraphSwitch = _stage.prepareGraphSwitch
     _resetUnboundGraph = _stage.resetUnboundGraph
-    _graphScopeParentPath = _stage.graphScopeParentPath
+    _graphScopeParentPath = staticmethod(_stage.graphScopeParentPath)
     _validateNodesAgainstStage = _stage.validateNodesAgainstStage
     _adoptPrimsNewToScope = _stage.adoptPrimsNewToScope
     _adoptRenamedPrim = _stage.adoptRenamedPrim
@@ -231,9 +241,9 @@ class SessionHandlers:
     _addPrimAsNode = _graph.add_prim_as_node
     _classifyRelationshipLinkFromUsd = staticmethod(_graph.classify_relationship_link_from_usd)
     _collectSiblingDanglingLinks = _graph.collect_sibling_dangling_links
-    _computeLinkBounds = _graph.compute_link_bounds
+    _computeLinkBounds = staticmethod(_graph.compute_link_bounds)
     _findLinkToInput = _graph.find_link_to_input
-    _findPinIndex = _graph.find_pin_index
+    _findPinIndex = staticmethod(_graph.find_pin_index)
     _getLinkEndpointPosition = _graph.get_link_endpoint_position
     _getLinksForNodeDirection = _graph.get_links_for_node_direction
     _getLinksForNodeFlat = _graph.get_links_for_node_flat
@@ -246,7 +256,7 @@ class SessionHandlers:
     _reconcileMovedNodes = _graph.reconcile_moved_nodes
     _removeLinkFromGraph = _graph.remove_link_from_graph
     _resolveLinkDisplayPinName = _graph.resolve_link_display_pin_name
-    _resolvePortPropertyName = _graph.resolve_port_property_name
+    _resolvePortPropertyName = staticmethod(_graph.resolve_port_property_name)
     _setupDanglingLinkEndpoint = _graph.setup_dangling_link_endpoint
     _setupLinkEndpoints = _graph.setup_link_endpoints
     _surfaceConnectionEndpointPins = _graph.surface_connection_endpoint_pins
@@ -266,8 +276,8 @@ class SessionHandlers:
     _getVisiblePortPosition = _graph.get_visible_port_position
     _gridPlaceNodes = _graph.grid_place_nodes
     _mirrorPortPosition = staticmethod(_graph.mirror_port_position)
-    _nodeHasAuthoredPosition = _graph.node_has_authored_position
-    _nodeHasVisiblePort = _graph.node_has_visible_port
+    _nodeHasAuthoredPosition = staticmethod(_graph.node_has_authored_position)
+    _nodeHasVisiblePort = staticmethod(_graph.node_has_visible_port)
     _placeAddedNodes = _graph.place_added_nodes
     _positionNodeInViewport = _graph.position_node_in_viewport
     _pushBelowOccupied = _graph.push_below_occupied
@@ -282,8 +292,8 @@ class SessionHandlers:
     _valueFittedTexts = _graph.value_fitted_texts
     _valueFontSize = _graph.value_font_size
     _valueRowGeometry = _graph.value_row_geometry
-    _valueRowLayout = _graph.value_row_layout
-    _valueStateColors = _graph.value_state_colors
+    _valueRowLayout = staticmethod(_graph.value_row_layout)
+    _valueStateColors = staticmethod(_graph.value_state_colors)
     _valueTextWidth = _graph.value_text_width
 
     # Connection records and authoring-layer lookup (handlers/link_records.py).
@@ -291,14 +301,15 @@ class SessionHandlers:
     _collectIncidentLinkKeys = _link_records._collectIncidentLinkKeys
     _makeSerializedLinkRecord = staticmethod(_link_records._makeSerializedLinkRecord)
     _deserializeLinkRecord = staticmethod(_link_records._deserializeLinkRecord)
-    _linkMatchesRecord = classmethod(_link_records._linkMatchesRecord)
+    _linkMatchesRecord = staticmethod(_link_records._linkMatchesRecord)
     _expandSdfListOpItems = staticmethod(_link_records._expandSdfListOpItems)
     _buildAttrSearchPaths = staticmethod(_link_records._buildAttrSearchPaths)
     _buildRelSearchEntries = staticmethod(_link_records._buildRelSearchEntries)
-    _layerAuthorsAttrConnection = classmethod(_link_records._layerAuthorsAttrConnection)
-    _layerAuthorsRelTarget = classmethod(_link_records._layerAuthorsRelTarget)
+    _layerAuthorsAttrConnection = staticmethod(_link_records._layerAuthorsAttrConnection)
+    _layerAuthorsRelTarget = staticmethod(_link_records._layerAuthorsRelTarget)
     _findConnectionAuthoringLayer = _link_records._findConnectionAuthoringLayer
-    _findLibraryForPrim = _link_records._findLibraryForPrim
+    def _findLibraryForPrim(self, prim):
+        return _link_records.find_library_for_prim(self._nodeLibraries, prim)
 
     # Picking, gestures, navigation and animation (handlers/interaction.py).
     _getNodeIdAtWorldPos = _interaction._getNodeIdAtWorldPos
@@ -306,10 +317,10 @@ class SessionHandlers:
     _findPropertyRowHover = _interaction._findPropertyRowHover
     _findRelationshipRowHover = _interaction._findRelationshipRowHover
     _relationshipDragRowHover = _interaction._relationshipDragRowHover
-    _getRowHitMetrics = _interaction._getRowHitMetrics
+    _getRowHitMetrics = staticmethod(_interaction._getRowHitMetrics)
     _valueCellAtPoint = _interaction._valueCellAtPoint
     _findRowEdgeDragStart = _interaction._findRowEdgeDragStart
-    _rowEdgePinCandidates = _interaction._rowEdgePinCandidates
+    _rowEdgePinCandidates = staticmethod(_interaction._rowEdgePinCandidates)
     _pinAtRowEdge = _interaction._pinAtRowEdge
     _findArrowheadUnderCursor = _interaction._findArrowheadUnderCursor
     _findDanglingIndicatorUnderCursor = _interaction._findDanglingIndicatorUnderCursor

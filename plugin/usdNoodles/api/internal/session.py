@@ -83,13 +83,13 @@ CANVAS_PORT = (
 # The per-frame setting keys (GraphEditorViewModel.SETTING_KEYS) still
 # spelled ``_cached<Key>`` somewhere; each forwards to viewModel.settings.
 SETTING_FORWARDS = (
-    "linkActiveColor", "linkRelationshipBaseColor", "nodeSelectedStrokeColor",
+    "linkRelationshipBaseColor", "nodeSelectedStrokeColor",
     "panAnimationSpeed", "linkLineWidth", "portHitRadiusMultiplier",
-    "enableRenderProfiling", "nodePinFontSize",
+    "nodePinFontSize",
     "portRingThickness", "portConnectedFillColor", "portConnectedRingColor",
     "portDisconnectedFillColor", "portDisconnectedRingColor",
     "portHoverColor", "showMinimap", "showAttributeValues",
-    "valueMinPixelHeight", "mungDragThresholdPx", "valueWriteMode",
+    "valueMinPixelHeight", "valueWriteMode",
     "valueFontScale",
 )
 

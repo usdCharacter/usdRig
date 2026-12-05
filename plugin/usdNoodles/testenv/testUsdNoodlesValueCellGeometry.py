@@ -96,9 +96,9 @@ def _rows_for(node):
         _cachedShowAttributeValues=True,
         _currentTimeCode=None,
         defaultRenderer=renderer,
-        _getRowHitMetrics=lambda n, r: EditorSession._getRowHitMetrics(None, n, r),
+        _getRowHitMetrics=EditorSession._getRowHitMetrics,
         _valueTextBand=lambda h: (0.0, h),
-        _valueRowLayout=lambda n: EditorSession._valueRowLayout(None, n),
+        _valueRowLayout=EditorSession._valueRowLayout,
     )
     slots = dict(zip(node.inputPins, node.inputRowSlots))
     return [(row.pin_name, slots[row.pin_name], rect)

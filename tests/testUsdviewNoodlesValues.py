@@ -285,7 +285,7 @@ def testUsdviewInputFunction(appController):
     _Check(view.session._mungState is not None, "press did not arm the float drag")
     probeDelivery(valuesPrim, valuesNode, delivered=True, phase="press")
     for fraction in (0.25, 0.5):
-        underThreshold = offset(point, view.session._cachedMungDragThresholdPx * fraction)
+        underThreshold = offset(point, view.session.viewModel.settings.mungDragThresholdPx * fraction)
         move(underThreshold)
         probeDelivery(valuesPrim, valuesNode, delivered=True, phase="below threshold")
     release(underThreshold)

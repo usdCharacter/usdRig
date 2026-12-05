@@ -129,8 +129,8 @@ def _deserializeLinkRecord(linkRecord):
     }
 
 
-def _linkMatchesRecord(session, link, linkRecord):
-    record = session._deserializeLinkRecord(linkRecord)
+def _linkMatchesRecord(link, linkRecord):
+    record = _deserializeLinkRecord(linkRecord)
     return (
         link.sourceNodeId == record["sourceNodeId"]
         and link.sourcePort == record["sourcePort"]
@@ -184,13 +184,13 @@ def _buildRelSearchEntries(inputPath, outputPath, targetPort, srcPort):
     return entries
 
 
-def _layerAuthorsAttrConnection(session, layer, attrPaths):
+def _layerAuthorsAttrConnection(layer, attrPaths):
     """Return True if any attr path in this layer has a matching connection."""
     for propPath, otherPrimPath, portNames in attrPaths:
         attrSpec = layer.GetAttributeAtPath(propPath)
         if not attrSpec:
             continue
-        for conn_path in session._expandSdfListOpItems(attrSpec.connectionPathList):
+        for conn_path in _expandSdfListOpItems(attrSpec.connectionPathList):
             if (
                 conn_path.GetPrimPath() == otherPrimPath
                 and conn_path.name in portNames
@@ -199,14 +199,14 @@ def _layerAuthorsAttrConnection(session, layer, attrPaths):
     return False
 
 
-def _layerAuthorsRelTarget(session, layer, relEntries):
+def _layerAuthorsRelTarget(layer, relEntries):
     """Return True if any relationship in this layer targets the other prim."""
     for relName, ownerPath, targetPrimPath in relEntries:
         propSpec = layer.GetPropertyAtPath(ownerPath.AppendProperty(relName))
         if not propSpec:
             continue
         targetList = getattr(propSpec, "targetPathList", None)
-        for target in session._expandSdfListOpItems(targetList):
+        for target in _expandSdfListOpItems(targetList):
             if target == targetPrimPath or target.GetPrimPath() == targetPrimPath:
                 return True
     return False
@@ -243,12 +243,13 @@ def _findConnectionAuthoringLayer(session, inputPrim, targetPort, outputPrim, sr
     return None
 
 
-def _findLibraryForPrim(session, prim):
-    """Find which node library can handle this prim type."""
+def find_library_for_prim(libraries, prim):
+    """Find which of *libraries* (the session's node libraries, in order)
+    can handle this prim type."""
     if __debug__:
         matches = [
             lib
-            for lib in session._nodeLibraries
+            for lib in libraries
             if lib.enabled and lib.can_handle_prim(prim)
         ]
         if len(matches) > 1:
@@ -256,7 +257,7 @@ def _findLibraryForPrim(session, prim):
                 f"Multiple libraries claim prim {prim.GetPath()}: "
                 f"{[m.get_name() for m in matches]}"
             )
-    for library in session._nodeLibraries:
+    for library in libraries:
         if library.enabled and library.can_handle_prim(prim):
             return library
     return None

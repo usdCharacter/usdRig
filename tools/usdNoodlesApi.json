@@ -491,6 +491,10 @@
               "now"
             ],
             "clear_flash": [],
+            "selected_node_ids": [],
+            "selected_link_indices": [
+              "links"
+            ],
             "link_colors": [],
             "viewport_record": [],
             "frame": [
