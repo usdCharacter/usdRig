@@ -727,6 +727,10 @@
               "*args",
               "**kwargs"
             ],
+            "find_value_row": [
+              "*args",
+              "**kwargs"
+            ],
             "finish_mung": [
               "*args",
               "**kwargs"
@@ -748,6 +752,10 @@
               "**kwargs"
             ],
             "is_stage_view_mid_teardown": [
+              "*args",
+              "**kwargs"
+            ],
+            "is_visible": [
               "*args",
               "**kwargs"
             ],
@@ -835,7 +843,35 @@
               "*args",
               "**kwargs"
             ],
+            "value_axis_width": [
+              "*args",
+              "**kwargs"
+            ],
             "value_cell_at_point": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_cell_rect_for": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_digit_advance": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_fitted_texts": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_row_geometry": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_state_colors": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_text_width": [
               "*args",
               "**kwargs"
             ],

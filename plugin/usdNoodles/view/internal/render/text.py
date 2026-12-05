@@ -88,6 +88,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from UsdNoodles.render import NodeVertex
 
 from UsdNoodles.viewmodel import value_cell as valueCell
+from UsdNoodles.viewmodel import SessionView
 
 from .... import noodlesConfig as _noodlesConfig
 from .... import noodlesValues
@@ -1016,14 +1017,14 @@ def _paintValueCells(view):
         return
 
     projection = view._worldSpaceProjectionMatrix()
-    fontSize = view.session._valueFontSize()
+    fontSize = SessionView(view.session).value_font_size()
     if fontSize <= 0.0:
         return
-    theme = view.session._cachedValueTheme
-    minPixelHeight = float(view.session._cachedValueMinPixelHeight)
-    editing = view.session._valueEditTarget
-    munging = view.session._mungState if view.session._mungActive else None
-    hover = view.session._valueHover
+    theme = SessionView(view.session).cached_value_theme
+    minPixelHeight = float(SessionView(view.session).cached_value_min_pixel_height)
+    editing = SessionView(view.session).value_edit_target
+    munging = SessionView(view.session).mung_state if SessionView(view.session).mung_active else None
+    hover = SessionView(view.session).value_hover
     flash = view._activeValueFlash()
 
     quadBatches = defaultdict(list)  # (radius, strokeColor) -> vertices
@@ -1053,14 +1054,14 @@ def _paintValueCells(view):
             bounds = Gf.Range2d(position, position + Gf.Vec2d(node.size))
         except Exception:
             continue
-        if not view.session._isVisible(bounds):
+        if not SessionView(view.session).is_visible(bounds):
             continue
 
         # Cells ride the node's own z-order band, exactly as its text and
         # icons do, so they raise together when a node is brought forward.
         depth = node_content_depth(node.zOrder)
         radius = None
-        for row, rect, subs, h in view.session._valueRowGeometry(node):
+        for row, rect, subs, h in SessionView(view.session).value_row_geometry(node):
             if radius is None:
                 radius = round(valueCell.corner_radius(h), 3)
             innerPad = valueCell.INNER_PAD_RATIO * h
@@ -1076,7 +1077,7 @@ def _paintValueCells(view):
                 and munging["nodeId"] == nodeId
                 and munging["prop"] == row.property_name
             )
-            fill, stroke, textColor, italic = view.session._valueStateColors(
+            fill, stroke, textColor, italic = SessionView(view.session).value_state_colors(
                 row, theme, rowHovered, rowActive
             )
             if flash is not None and flash[0] == nodeId and (
@@ -1142,7 +1143,7 @@ def _paintValueCells(view):
             # glyphs will actually be set at.
             if tabular:
                 def rowMeasure(text, _size=fontSize):
-                    return view.session._valueTextWidth(text, _size, True)
+                    return SessionView(view.session).value_text_width(text, _size, True)
             else:
                 rowMeasure = measure
             axisLabels = (
@@ -1160,10 +1161,10 @@ def _paintValueCells(view):
                 slotWidth -= 0.20 * h * 2.2
             if row.count > 1:
                 slotWidth -= max(
-                    view.session._valueAxisWidth(label, fontSize * 0.8)
+                    SessionView(view.session).value_axis_width(label, fontSize * 0.8)
                     for label in axisLabels[: row.count]
                 ) + innerPad * 0.5
-            texts = view.session._valueFittedTexts(
+            texts = SessionView(view.session).value_fitted_texts(
                 nodeId, row, slotWidth, fontSize, rowMeasure
             )
 
@@ -1209,7 +1210,7 @@ def _paintValueCells(view):
                 axisWidth = 0.0
                 if row.count > 1:
                     axisWidth = (
-                        view.session._valueAxisWidth(
+                        SessionView(view.session).value_axis_width(
                             axisLabels[min(index, 3)], fontSize * 0.8
                         )
                         + innerPad * 0.5
@@ -1250,7 +1251,7 @@ def _paintValueCells(view):
                     textX = (
                         sub.right
                         - innerPad
-                        - view.session._valueTextWidth(text, fontSize, tabular)
+                        - SessionView(view.session).value_text_width(text, fontSize, tabular)
                     )
                 key = (textColor[0], textColor[1], textColor[2],
                        textColor[3] * lodAlpha)
@@ -1307,25 +1308,25 @@ def _paintValueEditor(view):
     selection accent as its outline -- so entering and leaving edit mode
     moves nothing.
     """
-    target = view.session._valueEditTarget
+    target = SessionView(view.session).value_edit_target
     if target is None:
         return
     node = view.session.nodes.get(target[0])
     if node is None:
         return
-    rect = view.session._valueCellRectFor(node, target[1], target[2])
+    rect = SessionView(view.session).value_cell_rect_for(node, target[1], target[2])
     if rect is None:
         return
     if not view.textRenderer or not view.textRenderer.font_atlas:
         return
 
-    row = view.session._findValueRow(target[0], target[1])
-    theme = view.session._cachedValueTheme
+    row = SessionView(view.session).find_value_row(target[0], target[1])
+    theme = SessionView(view.session).cached_value_theme
     projection = view._worldSpaceProjectionMatrix()
     depth = node_content_depth(node.zOrder) + 0.0002
     rowHeight = float(node.layoutPortLineHeight) or 1.0
     innerPad = valueCell.INNER_PAD_RATIO * rowHeight
-    fontSize = view.session._valueFontSize()
+    fontSize = SessionView(view.session).value_font_size()
     radius = round(valueCell.corner_radius(rowHeight), 3)
     error = view.session.viewModel.edit.value_error
 
@@ -1354,7 +1355,7 @@ def _paintValueEditor(view):
         noodlesValues.KIND_TEXT,
         noodlesValues.KIND_TOKEN_ENUM,
     )
-    width = view.session._valueTextWidth(text, fontSize, tabular)
+    width = SessionView(view.session).value_text_width(text, fontSize, tabular)
     if leftAligned:
         textX = rect.left + innerPad
     else:
@@ -1363,7 +1364,7 @@ def _paintValueEditor(view):
 
     # Select-all on entry, shown the way a text field shows it.
     overlays = []
-    if view.session._valueEditFresh and text:
+    if SessionView(view.session).value_edit_fresh and text:
         valueCell.append_quad(
             overlays,
             NodeVertex,
@@ -1378,7 +1379,7 @@ def _paintValueEditor(view):
         )
 
     cursorText = text[: view._valueEditInput.cursor_position]
-    cursorX = textX + view.session._valueTextWidth(cursorText, fontSize, tabular)
+    cursorX = textX + SessionView(view.session).value_text_width(cursorText, fontSize, tabular)
     view._valueEditInput._update_cursor_blink()
     if view._valueEditInput._cursor_visible:
         caretWidth = max(1.2 / max(view.session.zoom, 1e-3), 0.015 * rowHeight)
@@ -1430,7 +1431,7 @@ def _emitValueText(view, text, x, baselineY, depth, size, out,
         )
         return renderer.calculateTextWidth(text, size)
 
-    advance = view.session._valueDigitAdvance(size) if tabular else 0.0
+    advance = SessionView(view.session).value_digit_advance(size) if tabular else 0.0
     cursor = x
     for ch in text:
         verts, natural = view._valueGlyph(ch, size)
@@ -1475,13 +1476,13 @@ def _valueTextBand(view, rowHeight):
     if atlas is None:
         return (valueCell.CELL_TOP_RATIO * rowHeight,
                 valueCell.CELL_HEIGHT_RATIO * rowHeight)
-    pinFont = float(view.session._cachedNodePinFontSize)
+    pinFont = float(SessionView(view.session).cached_node_pin_font_size)
     typeFont = (
         float(_noodlesConfig.NoodlesConfig.get("nodePinTypeFontSize", 26.0))
         if _noodlesConfig.NoodlesConfig.get("showPinTypeLabels", True)
         else 0.0
     )
-    size = view.session._valueFontSize()
+    size = SessionView(view.session).value_font_size()
     # Pure function of (row height, fonts, atlas metrics): one entry per
     # distinct row height, recomputed only when a dependency changes.
     key = (
@@ -1493,7 +1494,7 @@ def _valueTextBand(view, rowHeight):
         float(atlas.ascender),
         float(atlas.descender),
     )
-    band = view.session._valueTextBandCache.get(key)
+    band = SessionView(view.session).value_text_band_cache.get(key)
     if band is not None:
         return band
     lineHeight = float(atlas.lineHeight)
@@ -1510,7 +1511,7 @@ def _valueTextBand(view, rowHeight):
     if top + height > rowHeight:
         top = max(0.0, rowHeight - height)
     band = (top, height)
-    view.session._valueTextBandCache[key] = band
+    SessionView(view.session).value_text_band_cache[key] = band
     return band
 
 
@@ -1524,7 +1525,7 @@ def _valueGlyph(view, ch, size):
     paint caches when the atlas is regenerated.
     """
     key = (ch, size)
-    cached = view.session._valueGlyphCache.get(key)
+    cached = SessionView(view.session).value_glyph_cache.get(key)
     if cached is None:
         renderer = view.textRenderer
         glyph = []
@@ -1532,14 +1533,14 @@ def _valueGlyph(view, ch, size):
             ch, 0.0, 0.0, 0.0, size, glyph, node_index=-1.0
         )
         cached = (tuple(glyph), renderer.calculateTextWidth(ch, size))
-        view.session._valueGlyphCache[key] = cached
+        SessionView(view.session).value_glyph_cache[key] = cached
     return cached
 
 
 def _valueBaselineY(view, rect):
     """Text baseline inside a value pill."""
     atlas = view.textRenderer.font_atlas
-    size = view.session._valueFontSize()
+    size = SessionView(view.session).value_font_size()
     blockHeight = (float(atlas.ascender) - float(atlas.descender)) * size
     top = rect.top + ((rect.bottom - rect.top) - blockHeight) * 0.5
     return top + float(atlas.ascender) * size
@@ -1601,7 +1602,7 @@ def _appendChevron(view, out, cx, cy, size, depth, color, alpha):
 
 def _paintNodeRename(view):
     """Draw the inline editor over the node being renamed."""
-    node = view.session.nodes.get(view.session._renamingNodeId)
+    node = view.session.nodes.get(SessionView(view.session).renaming_node_id)
     if node is None:
         return
 
@@ -1632,8 +1633,8 @@ def _paintMungLadder(view):
     a user needs while dragging, and it belongs next to the cursor rather
     than in a status bar on the other side of the window.
     """
-    state = view.session._mungState
-    if state is None or not view.session._mungActive or not state["mungable"]:
+    state = SessionView(view.session).mung_state
+    if state is None or not SessionView(view.session).mung_active or not state["mungable"]:
         return
     if not view.textRenderer or not view.textRenderer.font_atlas:
         return
@@ -1645,7 +1646,7 @@ def _paintMungLadder(view):
     step = state["step"] * multiplier
     label = "x%g /px" % step
 
-    theme = view.session._cachedValueTheme
+    theme = SessionView(view.session).cached_value_theme
     projection = view._screenSpaceProjectionMatrix()
     atlas = view.textRenderer.font_atlas
     fontSize = 15.0
@@ -1694,13 +1695,13 @@ def _paintTokenPopup(view):
     if not view.textRenderer or not view.textRenderer.font_atlas:
         return
 
-    theme = view.session._cachedValueTheme
+    theme = SessionView(view.session).cached_value_theme
     projection = view._screenSpaceProjectionMatrix()
     rect = popup["rect"]
     # The list is set in the SAME on-screen size as the cell it dropped
     # out of, so the token you are choosing looks like the token you are
     # replacing rather than like an operating-system menu.
-    onScreenFont = view.session._valueFontSize() * view.session.zoom
+    onScreenFont = SessionView(view.session).value_font_size() * view.session.zoom
     view._tokenPopupList.font_size = max(11.0, min(onScreenFont, 30.0))
     view._tokenPopupList.item_height = (
         view._tokenPopupList.font_size * 1.55

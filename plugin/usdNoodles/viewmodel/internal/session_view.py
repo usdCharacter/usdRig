@@ -20,9 +20,9 @@ default)`` falls back as ``getattr(s, "_name", default)`` did.
 ``SessionView(session)`` is cheap (one slot), so callers make one where
 they read. The members are generated from what the view used when it
 was introduced; the layer checker counts any private session name the
-view still spells (R15) and the count may only fall, and the API
-manifest records the methods, so widening this surface is a reviewed
-diff. ``world_point``, ``warn`` and ``status`` are the pxr helpers the
+view still spells (R15; none is left) and the count may only fall, and
+the API manifest records the methods, so widening this surface is a
+reviewed diff. ``world_point``, ``warn`` and ``status`` are the pxr helpers the
 event code needs (``Gf.Vec2d``, ``Tf.Warn``, ``Tf.Status``), so the view
 imports no pxr of its own; each is read from pxr when used, so a warning
 still reports its caller's line and a patched ``pxr.Tf.Warn`` is seen.
@@ -92,7 +92,6 @@ class SessionView:
     status = _Late(Tf, "Status")
 
     # Operations: each calls the session's handler of the same meaning.
-
     def add_nodes_from_dangling_link(self, *args, **kwargs):
         """``session._addNodesFromDanglingLink``."""
         return self._session._addNodesFromDanglingLink(*args, **kwargs)
@@ -157,6 +156,10 @@ class SessionView:
         """``session._findRowEdgeDragStart``."""
         return self._session._findRowEdgeDragStart(*args, **kwargs)
 
+    def find_value_row(self, *args, **kwargs):
+        """``session._findValueRow``."""
+        return self._session._findValueRow(*args, **kwargs)
+
     def finish_mung(self, *args, **kwargs):
         """``session._finishMung``."""
         return self._session._finishMung(*args, **kwargs)
@@ -180,6 +183,10 @@ class SessionView:
     def is_stage_view_mid_teardown(self, *args, **kwargs):
         """``session._isStageViewMidTeardown``."""
         return self._session._isStageViewMidTeardown(*args, **kwargs)
+
+    def is_visible(self, *args, **kwargs):
+        """``session._isVisible``."""
+        return self._session._isVisible(*args, **kwargs)
 
     def navigate_along_relationship_link(self, *args, **kwargs):
         """``session._navigateAlongRelationshipLink``."""
@@ -265,9 +272,37 @@ class SessionView:
         """``session._updatePanAnimation``."""
         return self._session._updatePanAnimation(*args, **kwargs)
 
+    def value_axis_width(self, *args, **kwargs):
+        """``session._valueAxisWidth``."""
+        return self._session._valueAxisWidth(*args, **kwargs)
+
     def value_cell_at_point(self, *args, **kwargs):
         """``session._valueCellAtPoint``."""
         return self._session._valueCellAtPoint(*args, **kwargs)
+
+    def value_cell_rect_for(self, *args, **kwargs):
+        """``session._valueCellRectFor``."""
+        return self._session._valueCellRectFor(*args, **kwargs)
+
+    def value_digit_advance(self, *args, **kwargs):
+        """``session._valueDigitAdvance``."""
+        return self._session._valueDigitAdvance(*args, **kwargs)
+
+    def value_fitted_texts(self, *args, **kwargs):
+        """``session._valueFittedTexts``."""
+        return self._session._valueFittedTexts(*args, **kwargs)
+
+    def value_row_geometry(self, *args, **kwargs):
+        """``session._valueRowGeometry``."""
+        return self._session._valueRowGeometry(*args, **kwargs)
+
+    def value_state_colors(self, *args, **kwargs):
+        """``session._valueStateColors``."""
+        return self._session._valueStateColors(*args, **kwargs)
+
+    def value_text_width(self, *args, **kwargs):
+        """``session._valueTextWidth``."""
+        return self._session._valueTextWidth(*args, **kwargs)
 
     def zoom_around_point(self, *args, **kwargs):
         """``session._zoomAroundPoint``."""
@@ -279,8 +314,14 @@ class SessionView:
     cached_link_active_color = _forward("_cachedLinkActiveColor")
     cached_link_line_width = _forward("_cachedLinkLineWidth")
     cached_link_relationship_base_color = _forward("_cachedLinkRelationshipBaseColor")
+    cached_node_pin_font_size = _forward("_cachedNodePinFontSize")
     cached_node_selected_stroke_color = _forward("_cachedNodeSelectedStrokeColor")
+    cached_port_connected_fill_color = _forward("_cachedPortConnectedFillColor")
+    cached_port_connected_ring_color = _forward("_cachedPortConnectedRingColor")
+    cached_port_disconnected_fill_color = _forward("_cachedPortDisconnectedFillColor")
+    cached_port_disconnected_ring_color = _forward("_cachedPortDisconnectedRingColor")
     cached_port_hit_radius_multiplier = _forward("_cachedPortHitRadiusMultiplier")
+    cached_port_hover_color = _forward("_cachedPortHoverColor")
     cached_port_ring_thickness = _forward("_cachedPortRingThickness")
     cached_show_attribute_values = _forward("_cachedShowAttributeValues")
     cached_show_minimap = _forward("_cachedShowMinimap")
@@ -298,6 +339,9 @@ class SessionView:
     drag_link_temp_link = _forward("_dragLinkTempLink")
     drag_link_valid_target = _forward("_dragLinkValidTarget")
     dragging_link = _forward("_draggingLink")
+    draw_links = _view_model("display", "draw_links")
+    draw_nodes = _view_model("display", "draw_nodes")
+    draw_text = _view_model("display", "draw_text")
     frame_in_prim_tree_on_select = _forward("_frameInPrimTreeOnSelect")
     host_connections = _forward("_hostConnections")
     hovered_port = _forward("_hoveredPort")
@@ -323,9 +367,6 @@ class SessionView:
     selection = _forward("_selection")
     selection_sink = _forward("_selectionSink")
     spatial_index = _forward("_spatialIndex")
-    draw_links = _view_model("display", "draw_links")
-    draw_nodes = _view_model("display", "draw_nodes")
-    draw_text = _view_model("display", "draw_text")
     toggle_draw_links = _forward("_toggleDrawLinks")
     toggle_draw_nodes = _forward("_toggleDrawNodes")
     toggle_draw_text = _forward("_toggleDrawText")

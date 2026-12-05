@@ -75,6 +75,7 @@ from UsdNoodles.render import NODE_VERTEX_ATTRIB_LAYOUT, NodeVertex
 
 from .... import noodlesConfig as _noodlesConfig
 from .live_graph import live_graph_for
+from UsdNoodles.viewmodel import SessionView
 
 
 _CACHE_ATTR = "_render_nodes_seen"
@@ -566,17 +567,17 @@ def _renderPortHighlightsCpp(view):
     # idempotent); the C++ producer reads these instead of the Python caches.
     # These writes intentionally persist after useCppPortHighlights is toggled
     # off: the fields have no other consumers, so leaving them set is harmless.
-    config.nodePortRingThickness = view.session._cachedPortRingThickness
-    config.portConnectedFillColor = list(view.session._cachedPortConnectedFillColor)
-    config.portConnectedRingColor = list(view.session._cachedPortConnectedRingColor)
-    config.portDisconnectedFillColor = list(view.session._cachedPortDisconnectedFillColor)
-    config.portDisconnectedRingColor = list(view.session._cachedPortDisconnectedRingColor)
-    config.portHoverColor = list(view.session._cachedPortHoverColor)
+    config.nodePortRingThickness = SessionView(view.session).cached_port_ring_thickness
+    config.portConnectedFillColor = list(SessionView(view.session).cached_port_connected_fill_color)
+    config.portConnectedRingColor = list(SessionView(view.session).cached_port_connected_ring_color)
+    config.portDisconnectedFillColor = list(SessionView(view.session).cached_port_disconnected_fill_color)
+    config.portDisconnectedRingColor = list(SessionView(view.session).cached_port_disconnected_ring_color)
+    config.portHoverColor = list(SessionView(view.session).cached_port_hover_color)
 
     projList = list(view._worldSpaceProjectionMatrix().data())
     cornerRadius = config.nodePortWidth * 0.5
 
-    hovered = view.session._hoveredPort
+    hovered = SessionView(view.session).hovered_port
     # Rebuild the highlight geometry only when something it depends on
     # changed: an in-place connection change (_portHighlightsDirty), a
     # content / color / relayout / move change (textChanged is still set this
@@ -587,10 +588,10 @@ def _renderPortHighlightsCpp(view):
     # pan / zoom changes none of these, so the C++ side skips the O(ports)
     # build + hash and just redraws the cached geometry.
     port_geometry_changed = bool(
-        view.session._portHighlightsDirty
+        SessionView(view.session).port_highlights_dirty
         or view.session.textChanged
         or view.session.draggingNodes
-        or view.session._draggingLink
+        or SessionView(view.session).dragging_link
     )
     view._nodeRenderManager.renderPortHighlightsFromGraph(
         graph,
@@ -601,13 +602,13 @@ def _renderPortHighlightsCpp(view):
         hovered[0] if hovered else "",
         hovered[1] if hovered else "",
         bool(hovered[2]) if hovered else False,
-        bool(view.session._draggingLink),
-        view.session._dragLinkSourceNode or "",
-        view.session._dragLinkSourcePort or "",
-        bool(view.session._dragLinkSourceIsOutput),
+        bool(SessionView(view.session).dragging_link),
+        SessionView(view.session).drag_link_source_node or "",
+        SessionView(view.session).drag_link_source_port or "",
+        bool(SessionView(view.session).drag_link_source_is_output),
         port_geometry_changed,
     )
-    view.session._portHighlightsDirty = False
+    SessionView(view.session).port_highlights_dirty = False
 
 
 def paintGroupStickers(view):
@@ -630,7 +631,7 @@ def _relationshipLinkColor(view, link, hoveredColor, selectedColor):
         return tuple(hoveredColor)
     if getattr(link, "selected", False):
         return tuple(selectedColor)
-    c = view.session._cachedLinkRelationshipBaseColor
+    c = SessionView(view.session).cached_link_relationship_base_color
     return (c[0], c[1], c[2], 1.0)
 
 
