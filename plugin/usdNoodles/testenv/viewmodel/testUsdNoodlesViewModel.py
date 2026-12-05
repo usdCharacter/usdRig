@@ -322,6 +322,70 @@ class MarqueeTest(unittest.TestCase):
         (link_id,) = vm.interaction_state().selected_links
         self.assertEqual((link_id.source_id, link_id.target_id), ("/A", "/B"))
 
+    def test_marquee_grows_shrinks_and_drops_below_the_threshold(self):
+        # The view-model form of the widget's grow / shrink-past-base /
+        # shrink-below-threshold sequence: selection tracks the rectangle
+        # on every move, and a rectangle under the drag threshold selects
+        # only its base.
+        vm = _vm()
+        _press(vm, -20.0, -20.0)
+        _move(vm, 600.0, 120.0)
+        self.assertEqual(vm.selection.node_ids, {"/A", "/B"})
+        _move(vm, 300.0, 120.0)
+        self.assertEqual(vm.selection.node_ids, {"/A"})
+        _move(vm, -19.0, -19.0)
+        self.assertEqual(vm.selection.node_ids, set())
+        self.assertEqual(vm.selection.link_keys, set())
+        self.assertEqual([n.selected for n in vm.frame().nodes], [False, False])
+
+    def test_tiny_ctrl_marquee_keeps_its_base(self):
+        vm = _vm()
+        vm.selection.update("replace", {"/A"}, ())
+        _press(vm, 380.0, -20.0, modifiers=CTRL)
+        _move(vm, 600.0, 120.0, modifiers=CTRL)
+        self.assertEqual(vm.selection.node_ids, {"/A", "/B"})
+        _move(vm, 381.0, -19.0, modifiers=CTRL)
+        self.assertEqual(vm.selection.node_ids, {"/A"})
+
+class HoverGatingTest(unittest.TestCase):
+    """Hover is picked only while no gesture owns the pointer (the
+    view-model form of the widget's hover gating during drags and pans)."""
+
+    def _hover_after(self, vm, x, y, button):
+        before = (vm.hover.node_id, vm.hover.port, vm.hover.link_index)
+        _move(vm, x, y, button)
+        return before, (vm.hover.node_id, vm.hover.port, vm.hover.link_index)
+
+    def test_hover_suppressed_during_node_drag(self):
+        vm = _vm()
+        _press(vm, 60.0, 10.0)
+        before, after = self._hover_after(vm, 460.0, 10.0, Button.LEFT)
+        self.assertTrue(vm.pointer.dragging_nodes)
+        self.assertEqual(after, before)
+        self.assertNotEqual(vm.hover.node_id, "/B")
+
+    def test_hover_suppressed_during_middle_button_pan(self):
+        vm = _vm()
+        _press(vm, 260.0, 300.0, Button.MIDDLE)
+        before, after = self._hover_after(vm, 460.0, 10.0, Button.MIDDLE)
+        self.assertEqual(after, before)
+
+    def test_hover_suppressed_during_space_left_pan(self):
+        vm = _vm()
+        _key(vm, "Space")
+        _press(vm, 260.0, 300.0)
+        before, after = self._hover_after(vm, 460.0, 10.0, Button.LEFT)
+        self.assertEqual(after, before)
+
+    def test_hover_resumes_after_the_gesture(self):
+        vm = _vm()
+        _press(vm, 260.0, 300.0, Button.MIDDLE)
+        _move(vm, 270.0, 300.0, Button.MIDDLE)
+        _release(vm, 270.0, 300.0, Button.MIDDLE)
+        # The pan moved the view by (10, 0): B's screen box starts at 410.
+        _move(vm, 470.0, 10.0, Button.NONE)
+        self.assertEqual(vm.hover.node_id, "/B")
+
 
 class KeymapTest(unittest.TestCase):
     def test_default_bindings(self):
