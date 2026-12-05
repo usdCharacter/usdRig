@@ -51,6 +51,8 @@ from UsdNoodles.render import (
     ShaderLibrary,
 )
 
+from UsdNoodles.viewmodel import SessionView
+
 from ....linkRenderer import LinkRenderer
 from .text_renderer import TextRenderer
 from ....widgets import GroupStickerRenderer
@@ -482,11 +484,11 @@ def _reinitializeGL(view):
     # The atlas was regenerated, so every cached glyph vertex and every
     # width-derived fit is suspect. Dropping them only costs one warmup
     # frame; keeping them risks wrong UVs.
-    view.session._valueGlyphCache.clear()
-    view.session._valueFitCache.clear()
-    view.session._valueAxisWidthCache.clear()
-    view.session._valueTextBandCache.clear()
-    view.session._valueDigitAdvanceCache.clear()
+    SessionView(view.session).value_glyph_cache.clear()
+    SessionView(view.session).value_fit_cache.clear()
+    SessionView(view.session).value_axis_width_cache.clear()
+    SessionView(view.session).value_text_band_cache.clear()
+    SessionView(view.session).value_digit_advance_cache.clear()
 
 
 def initializeGL(view):

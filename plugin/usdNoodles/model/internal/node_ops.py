@@ -73,6 +73,11 @@ def translate(node, dx, dy):
     node.position = node.position + Gf.Vec2d(dx, dy)
 
 
+def position_of(node):
+    """A copy of *node*'s graph position (a ``Gf.Vec2d``)."""
+    return Gf.Vec2d(node.position)
+
+
 def drop_cached_position(node):
     """An authored position moved: forget the cached one."""
     node._position = None

@@ -11,7 +11,7 @@ Reconciliation reads USD without authoring opinions and updates the graph
 through the view's state and hooks.
 """
 
-from pxr import Gf, Tf
+from pxr import Tf
 
 from UsdNoodles.model import GraphDelta, InsertNode, MoveNodes, RemoveNode, stale_nodes_delta
 from UsdNoodles.nodeGraph import NodeGraph, unsubscribe_edit_target_warning
@@ -972,7 +972,7 @@ def _reloadCurrentGraph(session):
     savedZOrders = {nid: node.zOrder for nid, node in session.nodes.items()}
     savedNodeIds = list(session.nodes.keys())
     savedDisplayPositions = {
-        nid: Gf.Vec2d(node.position)
+        nid: _node_ops.position_of(node)
         for nid, node in session.nodes.items()
         if not session._nodeHasAuthoredPosition(node)
     }

@@ -73,6 +73,7 @@ from pxr import Gf, Tf
 from PySide6 import QtGui
 from UsdNoodles.render import GraphModel, LinkData, NodeData, NodeVertex
 from UsdNoodles.viewmodel import ProfileSection as _ProfileSection
+from UsdNoodles.viewmodel import SessionView
 
 from ....constants import MAX_RENDER_DEPTH
 from . import (
@@ -661,27 +662,27 @@ def paintGL(view):
 def _paintGLInner(view):
     _profile_section = _ProfileSection
     # Enable profiling based on cached config
-    view._profiler.enabled = view.session._cachedEnableRenderProfiling
+    view._profiler.enabled = SessionView(view.session).cached_enable_render_profiling
     view._profiler.startFrame()
 
     with _profile_section(view._profiler, "Animator Update"):
-        view.session._updateAnimator()
+        SessionView(view.session).update_animator()
 
     with _profile_section(view._profiler, "Pan Animation"):
-        view.session._updatePanAnimation()
+        SessionView(view.session).update_pan_animation()
 
     with _profile_section(view._profiler, "Keyboard State"):
-        view.session._updateKeyboardState()
+        SessionView(view.session).update_keyboard_state()
 
     # Apply any node-position changes to the spatial index / links / port
     # highlights before rendering or hit-testing this frame. O(1) when
     # nothing moved.
     with _profile_section(view._profiler, "Reconcile Moves"):
-        view.session._reconcileMovedNodes()
+        SessionView(view.session).reconcile_moved_nodes()
 
     with _profile_section(view._profiler, "Rebuild Links"):
         if view.session.linksChanged:
-            view.session._rebuildLinks()
+            SessionView(view.session).rebuild_links()
 
     with _profile_section(view._profiler, "GL Clear"):
         GL.glClearColor(0.25, 0.25, 0.25, 1.0)
@@ -729,7 +730,7 @@ def _paintGLInner(view):
         # text is generated and drawn entirely in C++ by the pinned
         # external noodles renderer -- there is no hook to add a string to
         # a row's layout. Same shape as the marquee and status overlay.
-        if view.session.drawText and view.session._cachedShowAttributeValues:
+        if view.session.drawText and SessionView(view.session).cached_show_attribute_values:
             view._paintValueCells()
 
     with _profile_section(view._profiler, "Status Overlay"):
@@ -738,7 +739,7 @@ def _paintGLInner(view):
 
     with _profile_section(view._profiler, "Minimap"):
         # minimap (screen space, upper right corner)
-        if view.session._cachedShowMinimap:
+        if SessionView(view.session).cached_show_minimap:
             view.minimap.paint(NodeVertex, MAX_RENDER_DEPTH)
 
     with _profile_section(view._profiler, "Hotkey Popups"):
@@ -752,15 +753,15 @@ def _paintGLInner(view):
         render_hotbox.draw(frame, resources, mirror, transforms)
 
     with _profile_section(view._profiler, "Node Rename"):
-        if view.session._renamingNodeId:
+        if SessionView(view.session).renaming_node_id:
             view._paintNodeRename()
 
     with _profile_section(view._profiler, "Value Editor"):
-        if view.session._valueEditTarget:
+        if SessionView(view.session).value_edit_target:
             view._paintValueEditor()
         if view._tokenPopup:
             view._paintTokenPopup()
-        if view.session._mungActive:
+        if SessionView(view.session).mung_active:
             view._paintMungLadder()
 
     view._profiler.endFrame()
@@ -786,7 +787,7 @@ def _drawFrameNodes(view, frame, resources, graph, transforms):
             graph,
             transforms,
             config=view._renderConfig(),
-            selected_stroke_color=view.session._cachedNodeSelectedStrokeColor,
+            selected_stroke_color=SessionView(view.session).cached_node_selected_stroke_color,
         )
     except Exception as e:
         Tf.Warn(f"Error rendering nodes: {e}")
@@ -840,10 +841,10 @@ def _seedNodeZOrders(view):
     front-to-back. _nextZOrder is left at the max so later add / bring-to-front
     actions stack on top.
     """
-    view.session._nextZOrder = 0
+    SessionView(view.session).next_z_order = 0
     for node in view.session.nodes.values():
-        view.session._nextZOrder += 1
-        node.zOrder = view.session._nextZOrder
+        SessionView(view.session).next_z_order += 1
+        node.zOrder = SessionView(view.session).next_z_order
 
 
 def _worldSpaceProjectionMatrix(view):

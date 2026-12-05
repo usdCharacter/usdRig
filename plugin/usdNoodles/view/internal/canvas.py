@@ -35,6 +35,7 @@ from ...widgets import HotkeyPopup, Minimap, NavigationHotkeyPopup, NodeCreation
 from ...widgets.selectableList import SelectableList
 from ...widgets.textInputWidget import TextInputWidget
 from .resources import make_resources
+from UsdNoodles.viewmodel import SessionView
 
 
 def _connect(connections, signal, callback):
@@ -80,7 +81,7 @@ def __init__(view, parent=None, *, config, make_session, resources=None):
     view.nodeCreationHotbox = NodeCreationHotbox(view.session.animator)
     view.nodeCreationHotbox.set_parent_widget(view)
     view._updateNodeCreationHotbox()  # Configure from libraries
-    view.nodeCreationHotbox.on_create = view.session._createNodeFromHotbox
+    view.nodeCreationHotbox.on_create = SessionView(view.session).create_node_from_hotbox
     view._configureWidgetInput()
 
     view._previousActiveWindow = None
@@ -110,7 +111,7 @@ def __init__(view, parent=None, *, config, make_session, resources=None):
 
     view._preferencesDlg = None
 
-    view.session._initCachedSettings()
+    SessionView(view.session).init_cached_settings()
 
     settings = config().settings()
     if settings:
@@ -135,10 +136,10 @@ def __init__(view, parent=None, *, config, make_session, resources=None):
 
 
 def _disposeView(view):
-    _disconnect(view.session._hostConnections)
+    _disconnect(SessionView(view.session).host_connections)
     _disconnect(view._connections)
-    view.session._usdviewApi = None
-    view.session._selectionSink = None
+    SessionView(view.session).usdview_api = None
+    SessionView(view.session).selection_sink = None
     view._disposeOwnerCallbacks()
     view.session.viewModel.close()
 
@@ -151,7 +152,7 @@ def view_model_port(view):
 def _onSettingsChanged(view):
     """Called when settings change via preferences dialog.
     Updates cached values so we don't read from config every frame."""
-    view.session._initCachedSettings()
+    SessionView(view.session).init_cached_settings()
     view.updateShortcuts()
     settings = view.session.viewModel.settings
     view._profiler.enabled = settings.enableRenderProfiling

@@ -38,12 +38,12 @@ import functools
 from threading import get_ident
 import traceback
 
-from pxr import Gf, Tf
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtGui import QSurfaceFormat as QGLFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget as QGLWidget
 
 from UsdNoodles import viewmodel as _viewmodel
+from UsdNoodles.viewmodel import SessionView
 
 from ... import noodlesValues
 from ...noodlesConfig import NoodlesConfig
@@ -69,7 +69,7 @@ def _updateNodeCreationHotbox(view):
     # Collect all node types with library references from enabled libraries
     node_items = []
 
-    for library in view.session._nodeLibraries:
+    for library in SessionView(view.session).node_libraries:
         if not library.enabled:
             continue
 
@@ -165,13 +165,13 @@ def leaveEvent(view, event):
     if view._valueCursorSet is not None:
         view.setCursor(QtCore.Qt.ArrowCursor)
         view._valueCursorSet = None
-    view.session._valueHover = None
+    SessionView(view.session).value_hover = None
     # A drag whose button release happened outside the widget would
     # otherwise leave _mungState live and the notice handler disabled.
-    if view.session._mungState is not None and not (
+    if SessionView(view.session).mung_state is not None and not (
         QtWidgets.QApplication.mouseButtons() & QtCore.Qt.LeftButton
     ):
-        view.session._cancelMung()
+        SessionView(view.session).cancel_mung()
 
     QGLWidget.leaveEvent(view, event)
 
@@ -226,7 +226,7 @@ def _resolveShortcutConflicts(view, shortcuts):
             # otherwise we would loop the same conflict on the next launch.
             if defaultNormalized == normalized:
                 continue
-            Tf.Status(
+            SessionView.status(
                 f"Resetting shortcut {configKey!r} from {normalized!r} to "
                 f"default {defaultStr!r} (conflicts with {seen[normalized]!r})"
             )
@@ -244,28 +244,28 @@ def _setupShortcuts(view):
             "shortcutToggleLinks",
             True,
             lambda: view.session.drawLinks,
-            view.session._toggleDrawLinks,
+            SessionView(view.session).toggle_draw_links,
         ),
         (
             "Toggle Nodes",
             "shortcutToggleNodes",
             True,
             lambda: view.session.drawNodes,
-            view.session._toggleDrawNodes,
+            SessionView(view.session).toggle_draw_nodes,
         ),
         (
             "Toggle Text",
             "shortcutToggleText",
             True,
             lambda: view.session.drawText,
-            view.session._toggleDrawText,
+            SessionView(view.session).toggle_draw_text,
         ),
         (
             "Toggle Link Dimming",
             "shortcutToggleLinkDimming",
             True,
             lambda: view.session.linkDimming.target > 0.0,
-            view.session._toggleLinkDimming,
+            SessionView(view.session).toggle_link_dimming,
         ),
         ("Select All", "shortcutSelectAll", False, None, view.session.selectAll),
         (
@@ -343,7 +343,7 @@ def _setupShortcuts(view):
     view._saveAction = QtGui.QAction("Save Stage", view)
     view._saveAction.setShortcut(QtGui.QKeySequence.Save)
     view._saveAction.setShortcutContext(QtCore.Qt.WidgetWithChildrenShortcut)
-    view._saveAction.triggered.connect(view.session._saveStage)
+    view._saveAction.triggered.connect(SessionView(view.session).save_stage)
     view.addAction(view._saveAction)
 
 
@@ -372,30 +372,30 @@ def _getContextMenuConf(view):
                     M.CHECK,
                     "Show Links",
                     None,
-                    view.session._toggleDrawLinks,
+                    SessionView(view.session).toggle_draw_links,
                     view.session.drawLinks,
                 ),
                 (
                     M.CHECK,
                     "Show Nodes",
                     None,
-                    view.session._toggleDrawNodes,
+                    SessionView(view.session).toggle_draw_nodes,
                     view.session.drawNodes,
                 ),
-                (M.CHECK, "Show Text", None, view.session._toggleDrawText, view.session.drawText),
+                (M.CHECK, "Show Text", None, SessionView(view.session).toggle_draw_text, view.session.drawText),
                 (
                     M.CHECK,
                     "Show Attribute Values",
                     None,
-                    view.session._toggleShowAttributeValues,
-                    view.session._cachedShowAttributeValues,
+                    SessionView(view.session).toggle_show_attribute_values,
+                    SessionView(view.session).cached_show_attribute_values,
                 ),
                 (M.SEPARATOR,),
                 (
                     M.CHECK,
                     "Link Dimming",
                     None,
-                    view.session._toggleLinkDimming,
+                    SessionView(view.session).toggle_link_dimming,
                     view.session.linkDimming.target > 0.0,
                 ),
             ],
@@ -408,22 +408,22 @@ def _getContextMenuConf(view):
                     M.CHECK,
                     "Auto (key only if already animated)",
                     None,
-                    lambda: view.session._setValueWriteMode("auto"),
-                    view.session._cachedValueWriteMode == "auto",
+                    lambda: SessionView(view.session).set_value_write_mode("auto"),
+                    SessionView(view.session).cached_value_write_mode == "auto",
                 ),
                 (
                     M.CHECK,
                     "Default (the rest value)",
                     None,
-                    lambda: view.session._setValueWriteMode("default"),
-                    view.session._cachedValueWriteMode == "default",
+                    lambda: SessionView(view.session).set_value_write_mode("default"),
+                    SessionView(view.session).cached_value_write_mode == "default",
                 ),
                 (
                     M.CHECK,
                     "Animation (key at current frame)",
                     None,
-                    lambda: view.session._setValueWriteMode("animation"),
-                    view.session._cachedValueWriteMode == "animation",
+                    lambda: SessionView(view.session).set_value_write_mode("animation"),
+                    SessionView(view.session).cached_value_write_mode == "animation",
                 ),
             ],
         ),
@@ -431,16 +431,16 @@ def _getContextMenuConf(view):
             M.SUBMENU,
             "Zoom",
             [
-                (M.ACTION, "100%", None, lambda: view.session._setZoom(1.0)),
-                (M.ACTION, "50%", None, lambda: view.session._setZoom(0.5)),
-                (M.ACTION, "25%", None, lambda: view.session._setZoom(0.25)),
+                (M.ACTION, "100%", None, lambda: SessionView(view.session).set_zoom(1.0)),
+                (M.ACTION, "50%", None, lambda: SessionView(view.session).set_zoom(0.5)),
+                (M.ACTION, "25%", None, lambda: SessionView(view.session).set_zoom(0.25)),
                 (M.SEPARATOR,),
-                (M.ACTION, "Zoom In", None, lambda: view.session._setZoom(view.session.zoom * 1.5)),
+                (M.ACTION, "Zoom In", None, lambda: SessionView(view.session).set_zoom(view.session.zoom * 1.5)),
                 (
                     M.ACTION,
                     "Zoom Out",
                     None,
-                    lambda: view.session._setZoom(view.session.zoom / 1.5),
+                    lambda: SessionView(view.session).set_zoom(view.session.zoom / 1.5),
                 ),
             ],
         ),
@@ -453,10 +453,10 @@ def _getContextMenuConf(view):
             None,
             view.session.frameSelectionWithConnections,
         ),
-        (M.ACTION, "Auto Layout (L)", None, view.session._autoLayoutNodes),
+        (M.ACTION, "Auto Layout (L)", None, SessionView(view.session).auto_layout_nodes),
         (M.SEPARATOR,),
         (M.ACTION, "Select All (Ctrl+A)", None, view.session.selectAll),
-        (M.ACTION, "Clear Selection", None, view.session._clearSelectionAndSync),
+        (M.ACTION, "Clear Selection", None, SessionView(view.session).clear_selection_and_sync),
         (
             M.ACTION,
             "Delete Selected Nodes (Delete)",
@@ -472,37 +472,37 @@ def _getContextMenuConf(view):
                     M.CHECK,
                     "Nodes Only",
                     None,
-                    lambda: view.session._setLinkSelectionMode(
+                    lambda: SessionView(view.session).set_link_selection_mode(
                         LinkSelectionMode.NODES_ONLY
                     ),
-                    view.session._linkSelectionMode == LinkSelectionMode.NODES_ONLY,
+                    SessionView(view.session).link_selection_mode == LinkSelectionMode.NODES_ONLY,
                 ),
                 (
                     M.CHECK,
                     "With All Links",
                     None,
-                    lambda: view.session._setLinkSelectionMode(
+                    lambda: SessionView(view.session).set_link_selection_mode(
                         LinkSelectionMode.WITH_ALL_LINKS
                     ),
-                    view.session._linkSelectionMode == LinkSelectionMode.WITH_ALL_LINKS,
+                    SessionView(view.session).link_selection_mode == LinkSelectionMode.WITH_ALL_LINKS,
                 ),
                 (
                     M.CHECK,
                     "With Input Links",
                     None,
-                    lambda: view.session._setLinkSelectionMode(
+                    lambda: SessionView(view.session).set_link_selection_mode(
                         LinkSelectionMode.WITH_INPUTS
                     ),
-                    view.session._linkSelectionMode == LinkSelectionMode.WITH_INPUTS,
+                    SessionView(view.session).link_selection_mode == LinkSelectionMode.WITH_INPUTS,
                 ),
                 (
                     M.CHECK,
                     "With Output Links",
                     None,
-                    lambda: view.session._setLinkSelectionMode(
+                    lambda: SessionView(view.session).set_link_selection_mode(
                         LinkSelectionMode.WITH_OUTPUTS
                     ),
-                    view.session._linkSelectionMode == LinkSelectionMode.WITH_OUTPUTS,
+                    SessionView(view.session).link_selection_mode == LinkSelectionMode.WITH_OUTPUTS,
                 ),
             ],
         ),
@@ -514,8 +514,8 @@ def _getContextMenuConf(view):
             M.CHECK,
             "Frame in Prim Tree on Select",
             None,
-            view.session._toggleFrameInPrimTree,
-            view.session._frameInPrimTreeOnSelect,
+            SessionView(view.session).toggle_frame_in_prim_tree,
+            SessionView(view.session).frame_in_prim_tree_on_select,
         ),
     ]
 
@@ -537,21 +537,21 @@ def _initContextMenu(view):
 def _updateContextMenuState(view):
     actions = view._contextMenuActions
 
-    hasSelection = len(view.session._selectedNodes) > 0
-    hasLinkSelection = len(view.session._selectedLinks) > 0
+    hasSelection = len(SessionView(view.session).selected_nodes) > 0
+    hasLinkSelection = len(SessionView(view.session).selected_links) > 0
 
     actions["Show Links"].setChecked(view.session.drawLinks)
     actions["Show Nodes"].setChecked(view.session.drawNodes)
     actions["Show Text"].setChecked(view.session.drawText)
-    actions["Show Attribute Values"].setChecked(view.session._cachedShowAttributeValues)
+    actions["Show Attribute Values"].setChecked(SessionView(view.session).cached_show_attribute_values)
     actions["Auto (key only if already animated)"].setChecked(
-        view.session._cachedValueWriteMode == "auto"
+        SessionView(view.session).cached_value_write_mode == "auto"
     )
     actions["Default (the rest value)"].setChecked(
-        view.session._cachedValueWriteMode == "default"
+        SessionView(view.session).cached_value_write_mode == "default"
     )
     actions["Animation (key at current frame)"].setChecked(
-        view.session._cachedValueWriteMode == "animation"
+        SessionView(view.session).cached_value_write_mode == "animation"
     )
     actions["Link Dimming"].setChecked(view.session.linkDimming.target > 0.0)
 
@@ -560,16 +560,16 @@ def _updateContextMenuState(view):
     actions["Clear Selection"].setEnabled(hasSelection or hasLinkSelection)
 
     actions["Nodes Only"].setChecked(
-        view.session._linkSelectionMode == LinkSelectionMode.NODES_ONLY
+        SessionView(view.session).link_selection_mode == LinkSelectionMode.NODES_ONLY
     )
     actions["With All Links"].setChecked(
-        view.session._linkSelectionMode == LinkSelectionMode.WITH_ALL_LINKS
+        SessionView(view.session).link_selection_mode == LinkSelectionMode.WITH_ALL_LINKS
     )
     actions["With Input Links"].setChecked(
-        view.session._linkSelectionMode == LinkSelectionMode.WITH_INPUTS
+        SessionView(view.session).link_selection_mode == LinkSelectionMode.WITH_INPUTS
     )
     actions["With Output Links"].setChecked(
-        view.session._linkSelectionMode == LinkSelectionMode.WITH_OUTPUTS
+        SessionView(view.session).link_selection_mode == LinkSelectionMode.WITH_OUTPUTS
     )
 
     hasLinkOrNodeSelection = hasLinkSelection or hasSelection
@@ -577,7 +577,7 @@ def _updateContextMenuState(view):
     actions["Navigate Forward (])"].setEnabled(hasLinkOrNodeSelection)
 
     actions["Frame in Prim Tree on Select"].setChecked(
-        view.session._frameInPrimTreeOnSelect
+        SessionView(view.session).frame_in_prim_tree_on_select
     )
 
 
@@ -637,7 +637,7 @@ def wheelEvent(view, event):
     zoomFactor = 1.15  # 15% zoom per wheel notch
     steps = delta / 120.0  # Normalize to wheel notches
     newZoom = view.session.zoom * pow(zoomFactor, steps)
-    view.session._zoomAroundPoint(newZoom, (mousePos.x(), mousePos.y()))
+    SessionView(view.session).zoom_around_point(newZoom, (mousePos.x(), mousePos.y()))
     view.update()
 
 
@@ -650,16 +650,16 @@ def keyPressEvent(view, event):
     #
     # Esc during a value drag restores the value the drag started from and
     # leaves the undo stack exactly as if the drag had never happened.
-    if view.session._mungState is not None:
+    if SessionView(view.session).mung_state is not None:
         if event.key() == QtCore.Qt.Key_Escape:
-            view.session._cancelMung()
+            SessionView(view.session).cancel_mung()
             view.update()
             return
 
     # The token popup owns the keyboard while it is open.
     if view._tokenPopup:
         if event.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
-            view.session._commitTokenPopup()
+            SessionView(view.session).commit_token_popup()
         elif event.key() == QtCore.Qt.Key_Escape:
             view._closeTokenPopup()
         elif event.key() == QtCore.Qt.Key_Up:
@@ -672,26 +672,26 @@ def keyPressEvent(view, event):
     # A value editor owns ALL of the keyboard, for the same reason the
     # rename below does: the shortcuts further down are single letters,
     # and typing 0.5 into a cell must not toggle link dimming.
-    if view.session._valueEditTarget:
+    if SessionView(view.session).value_edit_target:
         key = event.key()
         if key in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
-            view.session._commitValueEdit()
+            SessionView(view.session).commit_value_edit()
         elif key == QtCore.Qt.Key_Escape:
-            view.session._cancelValueEdit()
+            SessionView(view.session).cancel_value_edit()
         elif key in (QtCore.Qt.Key_Tab, QtCore.Qt.Key_Backtab):
             backwards = key == QtCore.Qt.Key_Backtab or bool(
                 event.modifiers() & QtCore.Qt.ShiftModifier
             )
-            view.session._advanceValueEdit(backwards)
+            SessionView(view.session).advance_value_edit(backwards)
         else:
             if (
-                view.session._valueEditFresh
+                SessionView(view.session).value_edit_fresh
                 and event.text()
                 and event.text().isprintable()
             ):
                 # Emulates the select-all a real line edit does on focus.
                 view._valueEditInput.clear()
-            view.session._valueEditFresh = False
+            SessionView(view.session).value_edit_fresh = False
             view._valueEditInput.handle_key(event)
         view.update()
         return
@@ -714,11 +714,11 @@ def keyPressEvent(view, event):
     # A rename in progress owns the keyboard, and owns ALL of it: the
     # shortcuts below are single letters, so letting an unhandled key fall
     # through would make typing a name called Z undo the graph.
-    if view.session._renamingNodeId:
+    if SessionView(view.session).renaming_node_id:
         if event.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
-            view.session._commitRename()
+            SessionView(view.session).commit_rename()
         elif event.key() == QtCore.Qt.Key_Escape:
-            view.session._cancelRename()
+            SessionView(view.session).cancel_rename()
         else:
             view._renameInput.handle_key(event)
         view.update()
@@ -731,13 +731,13 @@ def keyPressEvent(view, event):
         modifiers = event.modifiers()
         if modifiers & QtCore.Qt.ControlModifier:
             if modifiers & QtCore.Qt.ShiftModifier:
-                view.session._performRedo()
+                SessionView(view.session).perform_redo()
             else:
-                view.session._performUndo()
+                SessionView(view.session).perform_undo()
             return
     elif event.key() == QtCore.Qt.Key_Y:
         if event.modifiers() & QtCore.Qt.ControlModifier:
-            view.session._performRedo()
+            SessionView(view.session).perform_redo()
             return
     # 1-9 for selecting links by pin index
     # Shift+number reverses the direction (inputs instead of outputs, or vice versa)
@@ -748,8 +748,8 @@ def keyPressEvent(view, event):
 
     # Delete or Backspace: Delete all selected items at once
     elif event.key() in (QtCore.Qt.Key_Delete, QtCore.Qt.Key_Backspace):
-        hasLinks = bool(view.session._selectedLinks)
-        hasNodes = bool(view.session._selectedNodes)
+        hasLinks = bool(SessionView(view.session).selected_links)
+        hasNodes = bool(SessionView(view.session).selected_nodes)
         if hasLinks or hasNodes:
             _viewmodel.delete_selection(view.session)
         return
@@ -763,7 +763,7 @@ def keyPressEvent(view, event):
             | QtCore.Qt.MetaModifier
         )
     ):
-        view.session._autoLayoutNodes()
+        SessionView(view.session).auto_layout_nodes()
         event.accept()
         return
 
@@ -791,7 +791,7 @@ def keyPressEvent(view, event):
 
 
 def keyReleaseEvent(view, event):
-    if view.session._renamingNodeId:
+    if SessionView(view.session).renaming_node_id:
         return
     if event.key() == QtCore.Qt.Key_Space:
         view.session.spacePressed = False
@@ -822,9 +822,9 @@ def _shouldInterceptShortcut(view, event):
     # printable-key branch below cannot cover these: none of them
     # produce text.
     if (
-        view.session._renamingNodeId
-        or view.session._valueEditTarget
-        or view.session._mungState is not None
+        SessionView(view.session).renaming_node_id
+        or SessionView(view.session).value_edit_target
+        or SessionView(view.session).mung_state is not None
         or view._tokenPopup
     ):
         if event.key() in (
@@ -877,7 +877,7 @@ def _shouldInterceptShortcut(view, event):
 
 def event(view, event):
     if event.type() == QtCore.QEvent.Paint:
-        if view.session._isStageViewMidTeardown():
+        if SessionView(view.session).is_stage_view_mid_teardown():
             return True
     if event.type() == QtCore.QEvent.ShortcutOverride:
         if view._shouldInterceptShortcut(event):
@@ -885,14 +885,14 @@ def event(view, event):
             return True
     if event.type() == QtCore.QEvent.HoverMove:
         view.lastMousePos = event.position().toPoint()
-        view.session._updateNodeUnderCursor(view.lastMousePos)
+        SessionView(view.session).update_node_under_cursor(view.lastMousePos)
         if not view.hasFocus():
             view.setFocus()
         view.update()
     try:
         return QGLWidget.event(view, event)
     except RuntimeError as e:
-        Tf.Warn(f"RuntimeError in event handling: {e}")
+        SessionView.warn(f"RuntimeError in event handling: {e}")
         return False
 
 
@@ -909,37 +909,37 @@ def _showPinSelectionMenu(view, targetNodeId, pins, targetIsOutput):
         if targetIsOutput:
             outputNodeId, outputPortName = targetNodeId, selectedPin
             inputNodeId, inputPortName = (
-                view.session._dragLinkSourceNode,
-                view.session._dragLinkSourcePort,
+                SessionView(view.session).drag_link_source_node,
+                SessionView(view.session).drag_link_source_port,
             )
         else:
             inputNodeId, inputPortName = targetNodeId, selectedPin
             outputNodeId, outputPortName = (
-                view.session._dragLinkSourceNode,
-                view.session._dragLinkSourcePort,
+                SessionView(view.session).drag_link_source_node,
+                SessionView(view.session).drag_link_source_port,
             )
-        if view.session._reconnectingLink and (
-            outputNodeId == view.session._reconnectOldSourceNodeId
-            and outputPortName == view.session._reconnectOldSourcePort
-            and inputNodeId == view.session._reconnectOldTargetNodeId
-            and inputPortName == view.session._reconnectOldTargetPort
+        if SessionView(view.session).reconnecting_link and (
+            outputNodeId == SessionView(view.session).reconnect_old_source_node_id
+            and outputPortName == SessionView(view.session).reconnect_old_source_port
+            and inputNodeId == SessionView(view.session).reconnect_old_target_node_id
+            and inputPortName == SessionView(view.session).reconnect_old_target_port
         ):
-            view.session._cancelLinkReconnect()
+            SessionView(view.session).cancel_link_reconnect()
             return
-        view.session._createConnection(
+        SessionView(view.session).create_connection(
             outputNodeId, outputPortName, inputNodeId, inputPortName
         )
 
     menu.triggered.connect(onPinSelected)
-    if view.session._reconnectingLink:
+    if SessionView(view.session).reconnecting_link:
         from PySide6 import QtCore
 
         menu.aboutToHide.connect(
             lambda: QtCore.QTimer.singleShot(
                 0,
                 lambda: (
-                    view.session._finishReconnectDisconnect()
-                    if view.session._reconnectingLink
+                    SessionView(view.session).finish_reconnect_disconnect()
+                    if SessionView(view.session).reconnecting_link
                     else None
                 ),
             )
@@ -956,7 +956,7 @@ def _onValueCellPressed(view, hit, event):
         view._showPopupMessage("%s: %s" % (row.property_name, row.reason))
         return
     if row.kind == noodlesValues.KIND_BOOL:
-        view.session._toggleBoolValue(hit)
+        SessionView(view.session).toggle_bool_value(hit)
         return
     if row.kind == noodlesValues.KIND_TOKEN_ENUM:
         view._openTokenPopup(hit)
@@ -966,7 +966,7 @@ def _onValueCellPressed(view, hit, event):
     # whether this was a drag (mung) or a click (keyboard editor).
     mungable = bool(row.mungable)
     base = row.components[hit.comp] if mungable else 0.0
-    view.session._mungState = {
+    SessionView(view.session).mung_state = {
         "nodeId": hit.nodeId,
         "primPath": hit.primPath,
         "prop": hit.propertyName,
@@ -979,22 +979,22 @@ def _onValueCellPressed(view, hit, event):
             noodlesValues.ladder_step(base, row.type_name) if mungable else 0.0
         ),
         "typeName": row.type_name,
-        "time": view.session._currentTimeCode,
+        "time": SessionView(view.session).current_time_code,
         "mungable": mungable,
     }
-    view.session._mungActive = False
+    SessionView(view.session).mung_active = False
 
 
 def _openTokenPopup(view, hit):
     """A token with ``allowedTokens``: pick from exactly those, nothing else."""
     tokens = list(hit.row.tokens)
     if not tokens:
-        view.session._beginValueEdit(hit.nodeId, hit.propertyName, 0)
+        SessionView(view.session).begin_value_edit(hit.nodeId, hit.propertyName, 0)
         return
     # The popup wears the node's clothes: same fill, same accent for the
     # current value, same text colours. A native menu here would be the
     # one part of the interaction that did not belong to the graph.
-    theme = view.session._cachedValueTheme
+    theme = SessionView(view.session).cached_value_theme
     view._tokenPopupList.font_size = 15.0
     view._tokenPopupList.background_color = theme.popupBg
     view._tokenPopupList.item_color = theme.textNormal
@@ -1013,7 +1013,7 @@ def _openTokenPopup(view, hit):
         "prop": hit.propertyName,
         "tokens": tuple(tokens),
         "rect": hit.rect,
-        "time": view.session._currentTimeCode,
+        "time": SessionView(view.session).current_time_code,
         "original": tuple(hit.row.components),
     }
     view.update()
@@ -1033,7 +1033,7 @@ def _handleTokenPopupPress(view, screenPos):
             index = view._tokenPopupList.item_index_at_pixel(screenPos.y() - y)
             if index is not None:
                 view._tokenPopupList.selected_index = index
-                view.session._commitTokenPopup()
+                SessionView(view.session).commit_token_popup()
                 return
     view._closeTokenPopup()
 
@@ -1046,11 +1046,11 @@ def focusNextPrevChild(view, nextChild):
 def _updateValueHoverCursor(view, screenPos):
     """Track the hovered cell: its fill lifts and the cursor changes."""
     hit = None
-    if not (view.session.draggingNodes or view.session._draggingLink or view.session.spacePressed):
+    if not (view.session.draggingNodes or SessionView(view.session).dragging_link or view.session.spacePressed):
         world = (QtCore.QPointF(screenPos) / view.session.zoom) + QtCore.QPointF(
             view.session.panX, view.session.panY
         )
-        hit = view.session._valueCellAtPoint(world)
+        hit = SessionView(view.session).value_cell_at_point(world)
 
     hover = None
     cursor = None
@@ -1058,8 +1058,8 @@ def _updateValueHoverCursor(view, screenPos):
         hover = (hit.nodeId, hit.propertyName, hit.comp)
         if hit.row.editable:
             cursor = view._VALUE_CURSORS.get(hit.row.kind)
-    if hover != view.session._valueHover:
-        view.session._valueHover = hover
+    if hover != SessionView(view.session).value_hover:
+        SessionView(view.session).value_hover = hover
         view.update()
     if cursor != view._valueCursorSet:
         view.setCursor(cursor if cursor is not None else QtCore.Qt.ArrowCursor)
@@ -1068,9 +1068,9 @@ def _updateValueHoverCursor(view, screenPos):
 
 def _showPropertyTooltip(view):
     """Show the tooltip for the currently hovered property."""
-    if view.session._tooltipProperty is None or view._tooltipScreenPos is None:
+    if SessionView(view.session).tooltip_property is None or view._tooltipScreenPos is None:
         return
-    nodeId, pinName = view.session._tooltipProperty
+    nodeId, pinName = SessionView(view.session).tooltip_property
     node = view.session.nodes.get(nodeId)
     if node is None:
         return
@@ -1084,11 +1084,11 @@ def _showPropertyTooltip(view):
 
 def _updatePropertyTooltip(view, screenPos):
     """Update tooltip state based on which property row the cursor is over."""
-    prop = view.session._getPropertyAtPoint(screenPos)
-    if prop != view.session._tooltipProperty:
+    prop = SessionView(view.session).get_property_at_point(screenPos)
+    if prop != SessionView(view.session).tooltip_property:
         view._tooltipTimer.stop()
         QtWidgets.QToolTip.hideText()
-        view.session._tooltipProperty = prop
+        SessionView(view.session).tooltip_property = prop
         if prop is not None:
             view._tooltipTimer.start()
     if prop is not None:
@@ -1099,7 +1099,7 @@ def _updatePropertyTooltip(view, screenPos):
 
 def _clearPropertyTooltip(view):
     view._tooltipTimer.stop()
-    view.session._tooltipProperty = None
+    SessionView(view.session).tooltip_property = None
     QtWidgets.QToolTip.hideText()
 
 
@@ -1129,14 +1129,14 @@ def double_click_gesture(view, event):
     worldMousePos = (
         QtCore.QPointF(event.position().toPoint()) / view.session.zoom
     ) + QtCore.QPointF(view.session.panX, view.session.panY)
-    worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
+    worldPos = SessionView.world_point(worldMousePos.x(), worldMousePos.y())
 
     # Check if we clicked on a connected port that has a dangling link.
     # _findDanglingLinkAtPort by construction only returns indices of
     # links with isDangling=True, so we don't re-check the flag here.
-    portDanglingIdx = view.session._findDanglingLinkAtPort(worldPos)
+    portDanglingIdx = SessionView(view.session).find_dangling_link_at_port(worldPos)
     if portDanglingIdx >= 0 and portDanglingIdx < len(view.session.links):
-        view.session._addNodesFromDanglingLink(view.session.links[portDanglingIdx])
+        SessionView(view.session).add_nodes_from_dangling_link(view.session.links[portDanglingIdx])
         return True
 
     # Also check via curve hit-test for backward compatibility
@@ -1144,27 +1144,27 @@ def double_click_gesture(view, event):
         worldPos,
         view.session.links,
         view.session.zoom,
-        view.session._cachedLinkLineWidth,
-        spatialIndex=view.session._spatialIndex,
+        SessionView(view.session).cached_link_line_width,
+        spatialIndex=SessionView(view.session).spatial_index,
         debug=False,
     )
 
     if clickedLinkIndex >= 0 and clickedLinkIndex < len(view.session.links):
         link = view.session.links[clickedLinkIndex]
         if link.isDangling:
-            view.session._addNodesFromDanglingLink(link)
+            SessionView(view.session).add_nodes_from_dangling_link(link)
             return True
         if getattr(link, "is_relationship_link", False):
-            if view.session._navigateAlongRelationshipLink(link, worldPos):
+            if SessionView(view.session).navigate_along_relationship_link(link, worldPos):
                 return True
 
     # A node under the cursor: rename it. Last, so the link and port cases
     # above keep the meaning they already had -- they hit-test geometry
     # that sits on top of a node, and stealing their double-click would
     # cost the only way to follow a dangling link.
-    nodeId = view.session._getNodeIdAtWorldPos(worldPos)
+    nodeId = SessionView(view.session).get_node_id_at_world_pos(worldPos)
     if nodeId:
-        view.session._beginRename(nodeId)
+        SessionView(view.session).begin_rename(nodeId)
         return True
 
     return False
@@ -1177,8 +1177,8 @@ def press_intercept_overlays(view, event):
     # does. Committing before the click is dispatched matters: the click
     # may land on another node, and that node's selection should follow
     # the rename rather than race it.
-    if view.session._renamingNodeId:
-        view.session._commitRename()
+    if SessionView(view.session).renaming_node_id:
+        SessionView(view.session).commit_rename()
     # An open token popup owns the click: inside it picks, outside closes.
     # Either way the press stops here, so a pick cannot also select a node.
     if view._tokenPopup:
@@ -1187,15 +1187,15 @@ def press_intercept_overlays(view, event):
         return True
     # A value editor commits on click-away, the same as the rename above
     # and as every text field everywhere else.
-    if view.session._valueEditTarget:
-        view.session._commitValueEdit()
+    if SessionView(view.session).value_edit_target:
+        SessionView(view.session).commit_value_edit()
     view.lastMousePos = event.position().toPoint()
     view.session.ctrlPressedOnMouseDown = event.modifiers() & QtCore.Qt.ControlModifier
     view.mousePosOnMouseDown = event.position().toPoint()
     # Resolve any unpainted position change before hit-testing what is under
     # the cursor (e.g. a programmatic move then an immediate click). O(1) when
     # nothing moved.
-    view.session._reconcileMovedNodes()
+    SessionView(view.session).reconcile_moved_nodes()
 
     # If hotbox is visible, check if click is within hotbox
     if view.nodeCreationHotbox.is_visible:
@@ -1203,11 +1203,11 @@ def press_intercept_overlays(view, event):
             view.update()
             return True
 
-    if event.buttons() & QtCore.Qt.LeftButton and view.session._cachedShowMinimap:
+    if event.buttons() & QtCore.Qt.LeftButton and SessionView(view.session).cached_show_minimap:
         if view.minimap.handleMousePress(event.position().toPoint()):
             return True
 
-    view.session._updateNodeUnderCursor(event.position().toPoint())
+    SessionView(view.session).update_node_under_cursor(event.position().toPoint())
     return False
 
 
@@ -1219,7 +1219,7 @@ def press_title_caret_toggle(view, event):
             worldMousePos = (
                 QtCore.QPointF(event.position().toPoint()) / view.session.zoom
             ) + QtCore.QPointF(view.session.panX, view.session.panY)
-            worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
+            worldPos = SessionView.world_point(worldMousePos.x(), worldMousePos.y())
             renderer = clickedNodeForTitle.renderer
             nodeMarginH = renderer.getPortMarginH()
             titleFontSize = renderer.getTitleFontSize()
@@ -1261,7 +1261,7 @@ def press_group_fold_toggle(view, event):
             worldMousePos = (
                 QtCore.QPointF(event.position().toPoint()) / view.session.zoom
             ) + QtCore.QPointF(view.session.panX, view.session.panY)
-            worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
+            worldPos = SessionView.world_point(worldMousePos.x(), worldMousePos.y())
             headerResult = clickedNodeForFold.renderer.getGroupHeaderAtPoint(
                 clickedNodeForFold, worldPos, view.fontAtlas
             )
@@ -1294,7 +1294,7 @@ def press_value_cell(view, event):
     # contain one point. Returning here is what guarantees a press on
     # a value never degenerates into a connection drag even if a future
     # layout change broke that inequality.
-    valueHit = view.session._valueCellAtPoint(
+    valueHit = SessionView(view.session).value_cell_at_point(
         (
             QtCore.QPointF(event.position().toPoint()) / view.session.zoom
         )
@@ -1310,10 +1310,10 @@ def press_value_cell(view, event):
 def press_hovered_port_link_start(view, event):
     """Start a link drag from the hovered port; True stops the press."""
     # Check if clicking on a port to start link creation
-    if view.session._hoveredPort:
-        nodeId, portName, isOutput = view.session._hoveredPort
+    if SessionView(view.session).hovered_port:
+        nodeId, portName, isOutput = SessionView(view.session).hovered_port
         # Start link drag
-        view.session._startLinkDrag(nodeId, portName, isOutput)
+        SessionView(view.session).start_link_drag(nodeId, portName, isOutput)
         view.update()
         return True
     return False
@@ -1324,18 +1324,18 @@ def press_arrowhead_reconnect(view, event):
     worldMousePosForLink = (
         QtCore.QPointF(event.position().toPoint()) / view.session.zoom
     ) + QtCore.QPointF(view.session.panX, view.session.panY)
-    worldPosForLink = Gf.Vec2d(
+    worldPosForLink = SessionView.world_point(
         worldMousePosForLink.x(), worldMousePosForLink.y()
     )
 
     # Grab a relationship arrowhead to reconnect it (or drop on empty to
     # disconnect). Checked before node selection so an arrowhead that
     # overlaps its target node is still grabbable.
-    arrowheadLinkIndex = view.session._findArrowheadUnderCursor(worldPosForLink)
+    arrowheadLinkIndex = SessionView(view.session).find_arrowhead_under_cursor(worldPosForLink)
     if arrowheadLinkIndex >= 0:
         view.session.clearSelection()
         view.session.clearLinkSelection()
-        view.session._startLinkReconnect(arrowheadLinkIndex, worldPosForLink)
+        SessionView(view.session).start_link_reconnect(arrowheadLinkIndex, worldPosForLink)
         view.update()
         return True
     return False
@@ -1351,13 +1351,13 @@ def press_row_edge_link_start(view, event):
         worldMousePosForLink = (
             QtCore.QPointF(event.position().toPoint()) / view.session.zoom
         ) + QtCore.QPointF(view.session.panX, view.session.panY)
-        worldPosForLink = Gf.Vec2d(
+        worldPosForLink = SessionView.world_point(
             worldMousePosForLink.x(), worldMousePosForLink.y()
         )
         edgeNode = view.session.nodes[view.session.nodeIdUnderCursor]
-        edgeHit = view.session._findRowEdgeDragStart(edgeNode, worldPosForLink)
+        edgeHit = SessionView(view.session).find_row_edge_drag_start(edgeNode, worldPosForLink)
         if edgeHit:
-            view.session._startLinkDrag(view.session.nodeIdUnderCursor, edgeHit[0], edgeHit[1])
+            SessionView(view.session).start_link_drag(view.session.nodeIdUnderCursor, edgeHit[0], edgeHit[1])
             view.update()
             return True
     return False
@@ -1376,31 +1376,31 @@ def press_node_or_empty(view, event):
         worldMousePos = (
             QtCore.QPointF(event.position().toPoint()) / view.session.zoom
         ) + QtCore.QPointF(view.session.panX, view.session.panY)
-        worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
+        worldPos = SessionView.world_point(worldMousePos.x(), worldMousePos.y())
 
         clickedLinkIndex = view.linkRenderer.findLinkUnderCursor(
             worldPos,
             view.session.links,
             view.session.zoom,
-            view.session._cachedLinkLineWidth,
-            spatialIndex=view.session._spatialIndex,
+            SessionView(view.session).cached_link_line_width,
+            spatialIndex=SessionView(view.session).spatial_index,
             debug=False,
         )
 
         if clickedLinkIndex >= 0:
             if view.session.ctrlPressedOnMouseDown:
-                view.session._toggleLinkSelection(clickedLinkIndex)
+                SessionView(view.session).toggle_link_selection(clickedLinkIndex)
             else:
                 clickedLink = view.session.links[clickedLinkIndex]
                 # Dangling links are selectable on click
                 # Regular and relationship links start reconnect on click
                 if clickedLink.isDangling:
                     view.session.clearSelection()
-                    view.session._selectLink(clickedLinkIndex, addToSelection=False)
+                    SessionView(view.session).select_link(clickedLinkIndex, addToSelection=False)
                 else:
                     view.session.clearSelection()
                     view.session.clearLinkSelection()
-                    view.session._startLinkReconnect(clickedLinkIndex, worldPos)
+                    SessionView(view.session).start_link_reconnect(clickedLinkIndex, worldPos)
         else:
             if not view.session.ctrlPressedOnMouseDown:
                 view.session.clearSelection()
@@ -1420,7 +1420,7 @@ def move_intercept_overlays(view, event):
             view.update()
             return True
 
-    if view.session._cachedShowMinimap:
+    if SessionView(view.session).cached_show_minimap:
         view.minimap.updateHoverState(event.position().toPoint())
 
         if view.minimap.handleMouseMove(event.position().toPoint()):
@@ -1434,9 +1434,9 @@ def move_value_drag(view, event):
     """Feed a move to the in-progress value drag; True stops the move."""
     # A value drag owns the pointer: no hover work, no node drag, no link
     # drag. Checked first so none of the scans below run per sample.
-    if view.session._mungState is not None and (event.buttons() & QtCore.Qt.LeftButton):
+    if SessionView(view.session).mung_state is not None and (event.buttons() & QtCore.Qt.LeftButton):
         mods = event.modifiers()
-        view.session._updateMung(
+        SessionView(view.session).update_mung(
             event,
             bool(mods & QtCore.Qt.ShiftModifier),
             bool(mods & QtCore.Qt.ControlModifier),
@@ -1450,14 +1450,14 @@ def move_value_drag(view, event):
 def move_update_hover(view, event, is_viewport_drag):
     """Refresh hover state unless a viewport drag bypasses it."""
     if not is_viewport_drag:
-        view.session._updateNodeUnderCursor(event.position().toPoint())
+        SessionView(view.session).update_node_under_cursor(event.position().toPoint())
         view._updateValueHoverCursor(event.position().toPoint())
 
         if not view.session.draggingNodes:
-            if view.session._updateHoveredPort(event.position().toPoint()):
+            if SessionView(view.session).update_hovered_port(event.position().toPoint()):
                 view.update()
 
-        if not view.session.draggingNodes and not view.session._draggingLink:
+        if not view.session.draggingNodes and not SessionView(view.session).dragging_link:
             # Update property tooltip on hover
             view._updatePropertyTooltip(event.position().toPoint())
 
@@ -1465,25 +1465,25 @@ def move_update_hover(view, event, is_viewport_drag):
             worldMousePos = (
                 QtCore.QPointF(event.position().toPoint()) / view.session.zoom
             ) + QtCore.QPointF(view.session.panX, view.session.panY)
-            worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
+            worldPos = SessionView.world_point(worldMousePos.x(), worldMousePos.y())
 
             newLinkUnderCursor = view.linkRenderer.findLinkUnderCursor(
                 worldPos,
                 view.session.links,
                 view.session.zoom,
-                view.session._cachedLinkLineWidth,
-                spatialIndex=view.session._spatialIndex,
+                SessionView(view.session).cached_link_line_width,
+                spatialIndex=SessionView(view.session).spatial_index,
             )
-            if newLinkUnderCursor != view.session._linkUnderCursor:
-                view.session._linkUnderCursor = newLinkUnderCursor
+            if newLinkUnderCursor != SessionView(view.session).link_under_cursor:
+                SessionView(view.session).link_under_cursor = newLinkUnderCursor
                 view.update()
 
 
 def move_link_drag(view, event):
     """Advance the in-progress link drag; True stops the move."""
     # Handle link dragging
-    if view.session._draggingLink:
-        view.session._updateLinkDrag(event.position().toPoint())
+    if SessionView(view.session).dragging_link:
+        SessionView(view.session).update_link_drag(event.position().toPoint())
         view.update()
         return True
     return False
@@ -1550,8 +1550,8 @@ def release_intercept_overlays(view, event):
     # Finish a value press: a drag commits as ONE undo entry, a click with
     # no motion opens the keyboard editor instead. Before the link-drag
     # branch because a value press never started one.
-    if view.session._mungState is not None:
-        view.session._finishMung()
+    if SessionView(view.session).mung_state is not None:
+        SessionView(view.session).finish_mung()
         view.update()
         return True
     return False
@@ -1560,7 +1560,7 @@ def release_intercept_overlays(view, event):
 def release_link_drag(view, event):
     """Complete the in-progress link drag; True stops the release."""
     # Handle link drag completion
-    if view.session._draggingLink:
+    if SessionView(view.session).dragging_link:
         # Refresh hover state at the release position so that
         # _completeLinkDrag sees the actual cursor location.  On Windows,
         # Qt may not emit a final mouseMoveEvent before the release,
@@ -1568,12 +1568,12 @@ def release_link_drag(view, event):
         # previous frame — which prevents _finishReconnectDisconnect
         # from running and skips the "Disconnect" undo entry.
         releasePos = event.position().toPoint()
-        view.session._updateHoveredPort(releasePos)
-        view.session._updateLinkDrag(releasePos)
-        view.session._completeLinkDrag()
-        view.session._draggingLink = False
-        view.session._dragLinkSyntheticTarget = None
-        view.session._dragLinkResolvedTarget = None
+        SessionView(view.session).update_hovered_port(releasePos)
+        SessionView(view.session).update_link_drag(releasePos)
+        SessionView(view.session).complete_link_drag()
+        SessionView(view.session).dragging_link = False
+        SessionView(view.session).drag_link_synthetic_target = None
+        SessionView(view.session).drag_link_resolved_target = None
         view.update()
         return True
     return False
@@ -1599,7 +1599,7 @@ def release_node_drag_and_marquee(view, event):
         # Final node positions were just baked into the snapshot; rebuild the
         # port highlights once so the circles match (the drag itself kept them
         # live via the geometryChanged signal while draggingNodes was True).
-        view.session._portHighlightsDirty = True
+        SessionView(view.session).port_highlights_dirty = True
 
     view.session.draggingNodes = False
 
@@ -1610,7 +1610,7 @@ def release_node_drag_and_marquee(view, event):
     hasSelectedNodes = any(node.selected for node in view.session.nodes.values())
 
     if hasSelectedNodes:
-        view.session._syncSelectionToPrimtree()
+        SessionView(view.session).sync_selection_to_primtree()
 
 
 def mouseDoubleClickEvent(self, event):
@@ -1717,7 +1717,7 @@ def guards_qt_boundary(handler):
         try:
             return handler(self, event)
         except Exception:
-            Tf.Warn("%s.%s raised; the event was dropped. This is a bug -- "
+            SessionView.warn("%s.%s raised; the event was dropped. This is a bug -- "
                     "please report the traceback:\n%s"
                     % (type(self).__name__, handler.__name__,
                        traceback.format_exc()))

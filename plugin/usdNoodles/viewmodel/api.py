@@ -42,6 +42,12 @@ creation hotbox's schema rows from ``api_schema_hotbox_items``;
 ``is_relationship_pin`` tells a relationship port's name apart.
 ``value_cell`` re-exports the model's value-cell geometry and theme module
 for the view's passes.
+
+``SessionView(session)`` is the view's whole surface onto its session:
+the canvas and its event and paint code reach every private session
+name through it (the layer checker counts any they still spell), and it
+carries the pxr helpers the event code needs (``world_point``,
+``warn``, ``status``) so the view imports no pxr.
 """
 
 from .internal.editor import GraphEditorViewModel
@@ -79,6 +85,7 @@ from .internal.input import Button, EventKind, InputEvent, Keymap, Modifier
 from .internal.metrics import Region, TextMetrics
 from .internal.natives import link_selection_modes, session_natives
 from .internal.profiling import ProfileSection
+from .internal.session_view import SessionView
 from UsdNoodles.model import value_cell
 from .internal.handlers import (
     SessionHandlers,
@@ -126,6 +133,7 @@ __all__ = [
     "ProfileSection",
     "Region",
     "SessionHandlers",
+    "SessionView",
     "TemporaryLinkRecord",
     "TextMetrics",
     "TransformFrameInputs",

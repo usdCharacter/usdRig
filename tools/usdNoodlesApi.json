@@ -656,6 +656,195 @@
           "params": [],
           "methods": {}
         },
+        "SessionView": {
+          "kind": "class",
+          "params": [
+            "session"
+          ],
+          "methods": {
+            "session": [],
+            "add_nodes_from_dangling_link": [
+              "*args",
+              "**kwargs"
+            ],
+            "advance_value_edit": [
+              "*args",
+              "**kwargs"
+            ],
+            "begin_rename": [
+              "*args",
+              "**kwargs"
+            ],
+            "begin_value_edit": [
+              "*args",
+              "**kwargs"
+            ],
+            "cancel_link_reconnect": [
+              "*args",
+              "**kwargs"
+            ],
+            "cancel_mung": [
+              "*args",
+              "**kwargs"
+            ],
+            "cancel_rename": [
+              "*args",
+              "**kwargs"
+            ],
+            "cancel_value_edit": [
+              "*args",
+              "**kwargs"
+            ],
+            "commit_rename": [
+              "*args",
+              "**kwargs"
+            ],
+            "commit_token_popup": [
+              "*args",
+              "**kwargs"
+            ],
+            "commit_value_edit": [
+              "*args",
+              "**kwargs"
+            ],
+            "complete_link_drag": [
+              "*args",
+              "**kwargs"
+            ],
+            "create_connection": [
+              "*args",
+              "**kwargs"
+            ],
+            "find_arrowhead_under_cursor": [
+              "*args",
+              "**kwargs"
+            ],
+            "find_dangling_link_at_port": [
+              "*args",
+              "**kwargs"
+            ],
+            "find_row_edge_drag_start": [
+              "*args",
+              "**kwargs"
+            ],
+            "finish_mung": [
+              "*args",
+              "**kwargs"
+            ],
+            "finish_reconnect_disconnect": [
+              "*args",
+              "**kwargs"
+            ],
+            "get_node_id_at_world_pos": [
+              "*args",
+              "**kwargs"
+            ],
+            "get_property_at_point": [
+              "*args",
+              "**kwargs"
+            ],
+            "init_cached_settings": [
+              "*args",
+              "**kwargs"
+            ],
+            "is_stage_view_mid_teardown": [
+              "*args",
+              "**kwargs"
+            ],
+            "navigate_along_relationship_link": [
+              "*args",
+              "**kwargs"
+            ],
+            "perform_redo": [
+              "*args",
+              "**kwargs"
+            ],
+            "perform_undo": [
+              "*args",
+              "**kwargs"
+            ],
+            "rebuild_links": [
+              "*args",
+              "**kwargs"
+            ],
+            "reconcile_moved_nodes": [
+              "*args",
+              "**kwargs"
+            ],
+            "select_link": [
+              "*args",
+              "**kwargs"
+            ],
+            "set_link_selection_mode": [
+              "*args",
+              "**kwargs"
+            ],
+            "set_value_write_mode": [
+              "*args",
+              "**kwargs"
+            ],
+            "set_zoom": [
+              "*args",
+              "**kwargs"
+            ],
+            "start_link_drag": [
+              "*args",
+              "**kwargs"
+            ],
+            "start_link_reconnect": [
+              "*args",
+              "**kwargs"
+            ],
+            "sync_selection_to_primtree": [
+              "*args",
+              "**kwargs"
+            ],
+            "toggle_bool_value": [
+              "*args",
+              "**kwargs"
+            ],
+            "toggle_link_selection": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_animator": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_hovered_port": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_keyboard_state": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_link_drag": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_mung": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_node_under_cursor": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_pan_animation": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_cell_at_point": [
+              "*args",
+              "**kwargs"
+            ],
+            "zoom_around_point": [
+              "*args",
+              "**kwargs"
+            ]
+          }
+        },
         "TemporaryLinkRecord": {
           "kind": "class",
           "params": [],
