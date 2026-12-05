@@ -385,6 +385,8 @@
     "viewmodel_node_writes": 0,
     "view_session_private": 0,
     "canvas_port_names": 41,
-    "view_model_forwards": 67
+    "view_model_forwards": 67,
+    "handler_session_functions": 252,
+    "handler_session_private": 964
   }
 }

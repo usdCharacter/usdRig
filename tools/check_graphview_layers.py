@@ -453,6 +453,8 @@ RATCHETS = (
     "view_session_private",
     "canvas_port_names",
     "view_model_forwards",
+    "handler_session_functions",
+    "handler_session_private",
 )
 _RATCHET_LABELS = {
     "view_attributes_outside_view": "distinct view.* attributes outside the view layer",
@@ -465,6 +467,8 @@ _RATCHET_LABELS = {
     "view_session_private": "session._* (private session name) uses under view/",
     "canvas_port_names": "CANVAS_PORT names in api/internal/session.py",
     "view_model_forwards": "VIEW_MODEL_FORWARDS names in api/internal/session.py",
+    "handler_session_functions": "handler functions taking the whole session first",
+    "handler_session_private": "session._* (private session name) uses under the handlers",
 }
 # R14 (counted, ratcheted): the view model reads no USD stage types of its
 # own (pxr.Usd, pxr.Sdf; and pxr.Gf, its geometry, until it has its own) and
@@ -479,6 +483,14 @@ _NODE_NAME = re.compile(r"(?:^n|N)ode$")
 _SESSION_PRIVATE_CALLS = frozenset(("getattr", "setattr", "hasattr", "delattr"))
 # R16 (counted, ratcheted): the session's compatibility names.
 SESSION_FILE = "plugin/usdNoodles/api/internal/session.py"
+# R17 (counted, ratcheted): how much of the whole session the graph handlers
+# still take. A handler function is a function defined at module level under
+# HANDLERS_PACKAGE; it counts when its first parameter is ``session`` (the
+# whole EditorSession, or a stand-in holding the same names). A use counts
+# as under R15: ``session._x`` / ``x.session._x`` or getattr/setattr/hasattr/
+# delattr of a constant private name on either. A handler that takes only
+# what it needs (a port, the view model, plain values) counts in neither.
+HANDLERS_PACKAGE = "plugin/usdNoodles/viewmodel/internal/handlers/"
 # R13: the one write path. EDIT_PACKAGE is the only place a Usd/Sdf write may
 # be spelled. A write is a call of a pxr authoring method (named exactly, or
 # by one of the prefixes, less the reads and session calls that share them)
@@ -728,6 +740,20 @@ def _measure(root, sources, targets, trees):
                 if name:
                     session_private.append(f"{rel}:{node.lineno} {name}")
     port, forwards = _session_compat_counts(trees.get(SESSION_FILE))
+    handler_functions, handler_private = [], []
+    for rel in sources:
+        tree = trees.get(rel)
+        if tree is None or not rel.startswith(HANDLERS_PACKAGE):
+            continue
+        for node in tree.body:
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and (node.args.posonlyargs or node.args.args)
+                    and (node.args.posonlyargs or node.args.args)[0].arg == "session"):
+                handler_functions.append(f"{rel}:{node.lineno} {node.name}")
+        for node in ast.walk(tree):
+            name = _session_private(node)
+            if name:
+                handler_private.append(f"{rel}:{node.lineno} {name}")
     return {
         "view_attributes_outside_view": len(attributes),
         "function_scope_imports": len(function_imports),
@@ -738,9 +764,12 @@ def _measure(root, sources, targets, trees):
         "view_session_private": len(session_private),
         "canvas_port_names": port,
         "view_model_forwards": forwards,
+        "handler_session_functions": len(handler_functions),
+        "handler_session_private": len(handler_private),
     }, {"cycles": cycles, "attributes": attributes, "imports": function_imports,
         "writes": writes, "pxr_imports": pxr_imports, "node_writes": node_writes,
-        "session_private": session_private}
+        "session_private": session_private,
+        "handler_functions": handler_functions, "handler_private": handler_private}
 
 
 def _viewmodel_pxr(node):
@@ -2033,6 +2062,15 @@ _NOODLES_CASES = [
     }, ["R6 session._* (private session name) uses under view/ rose from 0 to 3",
         "R6 CANVAS_PORT names in api/internal/session.py rose from 0 to 2",
         "R6 VIEW_MODEL_FORWARDS names in api/internal/session.py rose from 0 to 3"]),
+    _noodles_case("handlers taking the whole session count", {
+        f"{_N}/viewmodel/internal/handlers/x.py": "def f(session, a):\n"
+        "    session._x()\n    session.public()\n    getattr(session, '_y', None)\n\n"
+        "def g(port, a):\n    return port._z\n\n"
+        "def h(*, session):\n    session._w = 1\n\n"
+        "class C:\n    def m(session):\n        pass\n",
+        f"{_N}/viewmodel/internal/y.py": "def f(session):\n    session._x()\n",
+    }, ["R6 handler functions taking the whole session first rose from 0 to 1",
+        "R6 session._* (private session name) uses under the handlers rose from 0 to 3"]),
     _noodles_case("compat names the checker cannot count fail", {
         f"{_N}/api/internal/session.py": "CANVAS_PORT = tuple(make())\n",
     }, ["R6 CANVAS_PORT names in api/internal/session.py rose from 0 to 10000"]),
