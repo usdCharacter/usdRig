@@ -27,6 +27,7 @@ from UsdNoodles.nodeFactory import NodeFactory
 from pxr import Tf, Usd, UsdUI
 
 try:
+    from UsdNoodles.model import Editor, intents
     from UsdNoodles.models import NodeModel
 
     _has_node_model = True
@@ -67,7 +68,7 @@ class TestExpansionState(unittest.TestCase):
 class TestExpansionStateWrite(unittest.TestCase):
     """Folding a title must never drop the click that folded it.
 
-    _write_expansion_state_to_usd used to author straight through to the
+    Writing the expansion state used to author straight through to the
     stage, so any prim the stage refused to edit raised out of
     toggle_title_fold, up through GraphView.mousePressEvent, and the whole
     event was discarded. The node stayed unfolded and the user saw nothing
@@ -76,10 +77,34 @@ class TestExpansionStateWrite(unittest.TestCase):
     An attribute carrying an empty property name is the sharpest version of
     it: such an attribute throws from its own truth test as readily as from
     Set(), so guarding it needs the checks inside the try, not in front.
+
+    The node only folds its display; the fold reaches USD as a
+    ``SetExpansion`` intent on the ``Editor``, as a title click sends it.
     """
 
     def _node_on(self, stage, path):
-        return NodeModel(stage=stage, primPath=path)
+        node = NodeModel(stage=stage, primPath=path)
+        editor = Editor(stage=lambda: stage, observer=lambda: None,
+                        record=lambda *args: None)
+
+        def fold():
+            collapsed = node.toggle_title_fold()
+            editor.execute(intents.SetExpansion(path, collapsed))
+
+        node.fold = fold
+        return node
+
+    def test_folding_the_node_alone_writes_nothing(self):
+        stage = Usd.Stage.CreateInMemory()
+        stage.DefinePrim("/Node", "Scope")
+        node = NodeModel(stage=stage, primPath="/Node")
+
+        self.assertTrue(node.toggle_title_fold())
+        self.assertTrue(node.is_title_collapsed)
+        attr = stage.GetPrimAtPath("/Node").GetAttribute(
+            _EXPANSION_STATE_ATTR_NAME
+        )
+        self.assertFalse(attr.IsValid() and attr.HasAuthoredValue())
 
     def test_writes_state_on_a_plain_prim(self):
         """The ordinary path still round-trips, API schema unapplied."""
@@ -87,14 +112,14 @@ class TestExpansionStateWrite(unittest.TestCase):
         stage.DefinePrim("/Node", "Scope")
         node = self._node_on(stage, "/Node")
 
-        node.toggle_title_fold()
+        node.fold()
         attr = stage.GetPrimAtPath("/Node").GetAttribute(
             _EXPANSION_STATE_ATTR_NAME
         )
         self.assertTrue(attr.IsValid())
         self.assertEqual(str(attr.Get()), "closed")
 
-        node.toggle_title_fold()
+        node.fold()
         self.assertEqual(str(attr.Get()), "open")
 
     def test_instance_proxy_is_skipped_without_raising(self):
@@ -108,7 +133,7 @@ class TestExpansionStateWrite(unittest.TestCase):
         self.assertTrue(proxy.IsInstanceProxy())
 
         node = self._node_on(stage, "/Inst/Child")
-        node.toggle_title_fold()  # must not raise
+        node.fold()  # must not raise
         self.assertTrue(node.is_title_collapsed)
 
     def test_invalid_prim_is_skipped_without_raising(self):
@@ -118,7 +143,7 @@ class TestExpansionStateWrite(unittest.TestCase):
         node = self._node_on(stage, "/Gone")
         stage.RemovePrim("/Gone")
 
-        node.toggle_title_fold()  # must not raise
+        node.fold()  # must not raise
         self.assertTrue(node.is_title_collapsed)
 
     def test_empty_named_attribute_does_not_escape(self):
@@ -145,7 +170,7 @@ class TestExpansionStateWrite(unittest.TestCase):
         with patch.object(
             UsdUI, "NodeGraphNodeAPI", return_value=fake_api
         ):
-            node.toggle_title_fold()  # must not raise
+            node.fold()  # must not raise
         self.assertTrue(node.is_title_collapsed)
 
     def test_set_raising_does_not_escape(self):
@@ -163,7 +188,7 @@ class TestExpansionStateWrite(unittest.TestCase):
         with patch.object(
             UsdUI, "NodeGraphNodeAPI", return_value=fake_api
         ):
-            node.toggle_title_fold()  # must not raise
+            node.fold()  # must not raise
         attr.Set.assert_called_once()
 
 

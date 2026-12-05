@@ -9,7 +9,7 @@
 
 from pxr import Gf, Tf
 
-from ..nodeGraph import warn_if_non_persistent_edit_target
+from UsdNoodles.model import intents
 
 try:
     from pxr import UsdUI
@@ -29,7 +29,7 @@ class GroupSticker:
 
     # Scale factor between USD coordinate space and screen/display coordinates.
     # Matches the positionScale used in models.py for node positions.
-    _POSITION_SCALE = 1000.0
+    _POSITION_SCALE = intents.BACKDROP_POSITION_SCALE
 
     def __init__(
         self,
@@ -42,8 +42,10 @@ class GroupSticker:
         alpha=None,
         strokeColor=None,
         prim=None,
+        editor=None,
     ):
         self._prim = prim
+        self.editor = editor
         self._name = name
         self._position = position if position is not None else Gf.Vec2d(0, 0)
         self._size = size if size is not None else Gf.Vec2d(100, 100)
@@ -59,7 +61,12 @@ class GroupSticker:
             strokeColor if strokeColor is not None else DEFAULT_STROKE_COLOR
         )
 
-    # -- USD-backed property: name -----------------------------------------
+    # -- USD-backed properties ---------------------------------------------
+    #
+    # Setting name, position or size on a sticker backed by a prim authors
+    # the change through ``editor`` (an ``Editor`` from graphview.editing) as
+    # an ``EditSticker`` intent, so the write is journaled and undoable like
+    # every other edit. Without an editor the change stays in memory.
 
     @property
     def name(self):
@@ -68,23 +75,7 @@ class GroupSticker:
     @name.setter
     def name(self, value):
         self._name = value
-        if self._prim and UsdUI is not None:
-            self._writeNameToUsd(value)
-
-    def _writeNameToUsd(self, value):
-        """Write name/description to the stage's current edit target."""
-        stage = self._prim.GetStage()
-        if not stage:
-            return
-        warn_if_non_persistent_edit_target(stage)
-        backdrop = UsdUI.Backdrop(self._prim)
-        descAttr = backdrop.GetDescriptionAttr()
-        if not descAttr:
-            descAttr = backdrop.CreateDescriptionAttr()
-        if descAttr:
-            descAttr.Set(value)
-
-    # -- USD-backed property: position -------------------------------------
+        self._author(name=value)
 
     @property
     def position(self):
@@ -93,24 +84,7 @@ class GroupSticker:
     @position.setter
     def position(self, value):
         self._position = value
-        if self._prim and UsdUI is not None:
-            self._writePositionToUsd(value)
-
-    def _writePositionToUsd(self, value):
-        """Write position to the stage's current edit target."""
-        stage = self._prim.GetStage()
-        if not stage:
-            return
-        warn_if_non_persistent_edit_target(stage)
-        api = UsdUI.NodeGraphNodeAPI(self._prim)
-        posAttr = api.GetPosAttr()
-        if not posAttr:
-            posAttr = api.CreatePosAttr()
-        if posAttr:
-            scale = 1.0 / self._POSITION_SCALE
-            posAttr.Set(Gf.Vec2f(value[0] * scale, value[1] * scale))
-
-    # -- USD-backed property: size -----------------------------------------
+        self._author(position=(value[0], value[1]))
 
     @property
     def size(self):
@@ -119,31 +93,21 @@ class GroupSticker:
     @size.setter
     def size(self, value):
         self._size = value
-        if self._prim and UsdUI is not None:
-            self._writeSizeToUsd(value)
+        self._author(size=(value[0], value[1]))
 
-    def _writeSizeToUsd(self, value):
-        """Write size to the stage's current edit target."""
-        stage = self._prim.GetStage()
-        if not stage:
-            return
-        warn_if_non_persistent_edit_target(stage)
-        api = UsdUI.NodeGraphNodeAPI(self._prim)
-        sizeAttr = api.GetSizeAttr()
-        if not sizeAttr:
-            sizeAttr = api.CreateSizeAttr()
-        if sizeAttr:
-            scale = 1.0 / self._POSITION_SCALE
-            sizeAttr.Set(Gf.Vec2f(value[0] * scale, value[1] * scale))
+    def _author(self, **fields):
+        if self._prim and self.editor is not None:
+            self.editor.execute(intents.EditSticker(str(self._prim.GetPath()), **fields))
 
     # -- from_prim classmethod ---------------------------------------------
 
     @classmethod
-    def from_prim(cls, prim):
+    def from_prim(cls, prim, editor=None):
         """Create a GroupSticker from a UsdUI.Backdrop prim.
 
         Reads position, size, label, color and non-standard properties
         (cornerRadius, alpha, strokeColor, innerStroke) from the prim.
+        ``editor`` is the Editor later property edits are authored through.
         """
         scale = cls._POSITION_SCALE
 
@@ -205,6 +169,7 @@ class GroupSticker:
             alpha=alpha,
             strokeColor=strokeColor,
             prim=prim,
+            editor=editor,
         )
 
     def getColorRGB(self):

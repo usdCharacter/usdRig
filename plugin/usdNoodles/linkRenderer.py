@@ -5,7 +5,7 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-from UsdNoodles import _usdNoodles as _noodles
+from UsdNoodles.native import core as _noodles
 from UsdNoodles.render import LinkRenderManager
 from pxr import Gf
 
@@ -179,7 +179,8 @@ class LinkRenderer:
         cacheKey=0,
     ):
         """Render links from the held C++ GraphModel.links snapshot (no per-frame
-        Python->C++ marshalling). ``graph`` is the NodeGraph (a GraphModel)."""
+        Python->C++ marshalling). ``graph`` is a native GraphModel or holds one
+        as ``native`` (the view's ``LiveGraph``)."""
         if not self._initialized:
             return
 

@@ -10,8 +10,8 @@
 """
 Tests for the generic UsdPrimLibrary node library.
 
-Covers connection authoring/deletion (inherited from UsdTypedPrimLibraryBase)
-and link collection. The per-schema libraries (AssetData, GraphComposition,
+Covers connection resolution (inherited from UsdTypedPrimLibraryBase) as the
+``Editor`` authors and removes connections with it, and link collection. The per-schema libraries (AssetData, GraphComposition,
 were removed in favor of this single generic catch-all, so all prim
 types are now handled by UsdPrimLibrary.
 """
@@ -20,7 +20,9 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 try:
+    from pxr import Sdf, Usd
     from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
+    from _connectionEditing import connect, disconnect
 
     _has_libs = True
 except ImportError:
@@ -39,426 +41,184 @@ def _mock_prim(type_name: str) -> MagicMock:
 class UsdPrimLibraryConnectionTest(unittest.TestCase):
     """Connection authoring/deletion behavior.
 
-    These methods are inherited from UsdTypedPrimLibraryBase. Now the
-    generic UsdPrimLibrary owns every prim type, so the suite targets it
-    directly.
+    The library (UsdTypedPrimLibraryBase, which the generic UsdPrimLibrary
+    inherits) resolves the endpoints; the model's ``Editor`` authors them as
+    ``Connect`` / ``Disconnect`` edits, here on a real stage.
     """
 
     def setUp(self) -> None:
         self.lib = UsdPrimLibrary()
+        self.stage = Usd.Stage.CreateInMemory()
+
+    def _prim(self, path):
+        return self.stage.GetPrimAtPath(path) or self.stage.DefinePrim(path)
+
+    def _rel(self, path, targets=()):
+        prim_path, name = path.split(".")
+        rel = self._prim(prim_path).CreateRelationship(name)
+        if targets:
+            rel.SetTargets([Sdf.Path(target) for target in targets])
+        return rel
+
+    def _attr(self, path):
+        prim_path, name = path.split(".")
+        return self._prim(prim_path).CreateAttribute(name, Sdf.ValueTypeNames.Float)
+
+    def _connect(self, *args, **kwargs):
+        return connect(self.stage, self.lib, *args, **kwargs)
+
+    def _disconnect(self, *args, **kwargs):
+        return disconnect(self.stage, self.lib, *args, **kwargs)
+
+    def _paths(self, *paths):
+        return [Sdf.Path(path) for path in paths]
 
     def test_create_connection_authors_sources_relationship(self) -> None:
-        stage = MagicMock()
-        source_prim = MagicMock()
-        source_prim.GetPath.return_value = "/Driver"
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        source_prim.GetAttribute.return_value = invalid_attr
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        source_prim.GetRelationship.return_value = invalid_relationship
-        target_relationship = MagicMock()
-        target_relationship.IsValid.return_value = True
-        target_relationship.GetPath.return_value = "/Constraint.sources"
-        target_relationship.GetTargets.return_value = []
-        target_prim = MagicMock()
-        target_prim.GetRelationship.return_value = target_relationship
+        self._prim("/Driver")
+        rel = self._rel("/Constraint.sources")
 
-        result = self.lib.create_connection(
-            stage,
-            source_prim,
-            "",
-            target_prim,
-            "sources",
-        )
+        self.assertTrue(self._connect("/Driver", "", "/Constraint", "sources"))
 
-        self.assertTrue(result)
-        target_relationship.SetTargets.assert_called_once_with(["/Driver"])
-        source_prim.GetAttribute.assert_not_called()
-        source_prim.GetRelationship.assert_not_called()
+        self.assertEqual(rel.GetTargets(), self._paths("/Driver"))
+        self.assertEqual(self._prim("/Driver").GetAuthoredProperties(), [])
 
     def test_create_connection_authors_affects_relationship(self) -> None:
-        stage = MagicMock()
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetPath.return_value = "/Constraint.affects"
-        source_prim = MagicMock()
-        source_prim.GetRelationship.return_value = source_relationship
-        target_prim = MagicMock()
-        target_prim.GetPath.return_value = "/Driven"
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        target_prim.GetAttribute.return_value = invalid_attr
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        target_prim.GetRelationship.return_value = invalid_relationship
+        rel = self._rel("/Constraint.affects")
+        self._prim("/Driven")
 
-        result = self.lib.create_connection(
-            stage,
-            source_prim,
-            "affects",
-            target_prim,
-            "",
-        )
+        self.assertTrue(self._connect("/Constraint", "affects", "/Driven", ""))
 
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with(["/Driven"])
-        target_prim.GetAttribute.assert_not_called()
-        target_prim.GetRelationship.assert_not_called()
+        self.assertEqual(rel.GetTargets(), self._paths("/Driven"))
+        self.assertEqual(self._prim("/Driven").GetAuthoredProperties(), [])
 
     def test_create_connection_authors_sources_relationship_from_source_pin(
         self,
     ) -> None:
-        stage = MagicMock()
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetPath.return_value = "/Constraint.sources"
-        source_relationship.GetTargets.return_value = []
-        source_prim = MagicMock()
-        source_prim.GetRelationship.return_value = source_relationship
-        target_prim = MagicMock()
-        target_prim.GetPath.return_value = "/Driver"
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        target_prim.GetAttribute.return_value = invalid_attr
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        target_prim.GetRelationship.return_value = invalid_relationship
+        rel = self._rel("/Constraint.sources")
+        self._prim("/Driver")
 
-        result = self.lib.create_connection(
-            stage,
-            source_prim,
-            "sources",
-            target_prim,
-            "",
+        self.assertTrue(self._connect(
+            "/Constraint", "sources", "/Driver", "",
             source_property_name="sources",
-        )
+        ))
 
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with(["/Driver"])
+        self.assertEqual(rel.GetTargets(), self._paths("/Driver"))
 
     def test_create_connection_authors_relationship_to_property(self) -> None:
-        stage = MagicMock()
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetPath.return_value = "/Constraint.affects"
-        source_relationship.GetTargets.return_value = []
-        source_prim = MagicMock()
-        source_prim.GetRelationship.return_value = source_relationship
-        target_attr = MagicMock()
-        target_attr.IsValid.return_value = True
-        target_attr.GetPath.return_value = "/Driven.inputs:translate"
-        target_prim = MagicMock()
-        target_prim.GetAttribute.return_value = target_attr
-        target_prim.GetRelationship.return_value = MagicMock(
-            IsValid=MagicMock(return_value=False)
-        )
+        rel = self._rel("/Constraint.affects")
+        self._attr("/Driven.inputs:translate")
 
-        result = self.lib.create_connection(
-            stage,
-            source_prim,
-            "affects",
-            target_prim,
-            "translate",
+        self.assertTrue(self._connect(
+            "/Constraint", "affects", "/Driven", "translate",
             target_property_name="inputs:translate",
-        )
+        ))
 
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with(
-            ["/Driven.inputs:translate"]
-        )
+        self.assertEqual(rel.GetTargets(), self._paths("/Driven.inputs:translate"))
 
     def test_create_connection_authors_affects_relationship_to_prim(self) -> None:
-        stage = MagicMock()
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetPath.return_value = "/Constraint.affects"
-        source_relationship.GetTargets.return_value = []
-        source_prim = MagicMock()
-        source_prim.GetRelationship.return_value = source_relationship
-        target_prim = MagicMock()
-        target_prim.GetPath.return_value = "/Driven"
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        target_prim.GetAttribute.return_value = invalid_attr
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        target_prim.GetRelationship.return_value = invalid_relationship
+        rel = self._rel("/Constraint.affects")
+        self._prim("/Driven")
 
-        result = self.lib.create_connection(
-            stage,
-            source_prim,
-            "affects",
-            target_prim,
-            "",
+        self.assertTrue(self._connect(
+            "/Constraint", "affects", "/Driven", "",
             source_property_name="affects",
-        )
+        ))
 
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with(["/Driven"])
+        self.assertEqual(rel.GetTargets(), self._paths("/Driven"))
 
     def test_create_connection_authors_relationship_to_relationship(self) -> None:
-        stage = MagicMock()
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetPath.return_value = "/ConstraintA.sources"
-        source_relationship.GetTargets.return_value = []
-        source_prim = MagicMock()
-        source_prim.GetRelationship.return_value = source_relationship
-        target_relationship = MagicMock()
-        target_relationship.IsValid.return_value = True
-        target_relationship.GetPath.return_value = "/ConstraintB.affects"
-        target_prim = MagicMock()
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        target_prim.GetAttribute.return_value = invalid_attr
-        target_prim.GetRelationship.return_value = target_relationship
+        rel = self._rel("/ConstraintA.sources")
+        self._rel("/ConstraintB.affects")
 
-        result = self.lib.create_connection(
-            stage,
-            source_prim,
-            "sources",
-            target_prim,
-            "affects",
+        self.assertTrue(self._connect(
+            "/ConstraintA", "sources", "/ConstraintB", "affects",
             source_property_name="sources",
             target_property_name="affects",
-        )
+        ))
 
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with(["/ConstraintB.affects"])
+        self.assertEqual(rel.GetTargets(), self._paths("/ConstraintB.affects"))
 
     def test_create_connection_accumulates_attribute_connections(self) -> None:
-        stage = MagicMock()
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        source_attr = MagicMock()
-        source_attr.IsValid.return_value = True
-        source_attr.GetPath.return_value = "/NodeA.outputs:result"
-        source_prim = MagicMock()
-        source_prim.GetAttribute.return_value = source_attr
-        source_prim.GetRelationship.return_value = invalid_relationship
-        target_attr = MagicMock()
-        target_attr.IsValid.return_value = True
-        target_attr.GetPath.return_value = "/NodeB.inputs:x"
-        target_prim = MagicMock()
-        target_prim.GetAttribute.return_value = target_attr
-        target_prim.GetRelationship.return_value = invalid_relationship
+        self._attr("/NodeA.outputs:result")
+        self._attr("/NodeC.outputs:result")
+        target = self._attr("/NodeB.inputs:x")
+        target.AddConnection(Sdf.Path("/NodeC.outputs:result"))
 
-        result = self.lib.create_connection(
-            stage,
-            source_prim,
-            "result",
-            target_prim,
-            "x",
+        self.assertTrue(self._connect("/NodeA", "result", "/NodeB", "x"))
+
+        self.assertCountEqual(
+            target.GetConnections(),
+            self._paths("/NodeC.outputs:result", "/NodeA.outputs:result"),
         )
-
-        self.assertTrue(result)
-        target_attr.AddConnection.assert_called_once_with("/NodeA.outputs:result")
-        target_attr.ClearConnections.assert_not_called()
 
     def test_create_connection_appends_to_existing_sources_targets(self) -> None:
-        stage = MagicMock()
-        source_prim = MagicMock()
-        source_prim.GetPath.return_value = "/NewDriver"
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        source_prim.GetAttribute.return_value = invalid_attr
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        source_prim.GetRelationship.return_value = invalid_relationship
-        target_relationship = MagicMock()
-        target_relationship.IsValid.return_value = True
-        target_relationship.GetPath.return_value = "/Constraint.sources"
-        target_relationship.GetTargets.return_value = ["/ExistingDriver"]
-        target_prim = MagicMock()
-        target_prim.GetRelationship.return_value = target_relationship
+        self._prim("/NewDriver")
+        rel = self._rel("/Constraint.sources", ["/ExistingDriver"])
 
-        result = self.lib.create_connection(
-            stage,
-            source_prim,
-            "",
-            target_prim,
-            "sources",
-        )
+        self.assertTrue(self._connect("/NewDriver", "", "/Constraint", "sources"))
 
-        self.assertTrue(result)
-        target_relationship.SetTargets.assert_called_once_with(
-            ["/ExistingDriver", "/NewDriver"]
-        )
+        self.assertCountEqual(
+            rel.GetTargets(), self._paths("/ExistingDriver", "/NewDriver"))
 
     def test_create_connection_appends_to_existing_affects_targets(self) -> None:
-        stage = MagicMock()
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetPath.return_value = "/Constraint.affects"
-        source_relationship.GetTargets.return_value = ["/ExistingDriven"]
-        source_prim = MagicMock()
-        source_prim.GetRelationship.return_value = source_relationship
-        target_prim = MagicMock()
-        target_prim.GetPath.return_value = "/NewDriven"
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        target_prim.GetAttribute.return_value = invalid_attr
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        target_prim.GetRelationship.return_value = invalid_relationship
+        rel = self._rel("/Constraint.affects", ["/ExistingDriven"])
+        self._prim("/NewDriven")
 
-        result = self.lib.create_connection(
-            stage,
-            source_prim,
-            "affects",
-            target_prim,
-            "",
-        )
+        self.assertTrue(self._connect("/Constraint", "affects", "/NewDriven", ""))
 
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with(
-            ["/ExistingDriven", "/NewDriven"]
-        )
+        self.assertCountEqual(
+            rel.GetTargets(), self._paths("/ExistingDriven", "/NewDriven"))
 
     def test_delete_connection_removes_relationship_target(self) -> None:
-        stage = MagicMock()
-        source_prim = MagicMock()
-        source_prim.GetPath.return_value = "/Driver"
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        source_prim.GetAttribute.return_value = invalid_attr
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        source_prim.GetRelationship.return_value = invalid_relationship
-        target_relationship = MagicMock()
-        target_relationship.IsValid.return_value = True
-        target_relationship.GetPath.return_value = "/Constraint.sources"
-        target_relationship.GetTargets.return_value = ["/Driver"]
-        target_prim = MagicMock()
-        target_prim.GetRelationship.return_value = target_relationship
+        self._prim("/Driver")
+        rel = self._rel("/Constraint.sources", ["/Driver"])
 
-        result = self.lib.delete_connection(
-            stage,
-            source_prim,
-            "",
-            target_prim,
-            "sources",
-        )
+        self.assertTrue(self._disconnect("/Driver", "", "/Constraint", "sources"))
 
-        self.assertTrue(result)
-        target_relationship.SetTargets.assert_called_once_with([])
-        source_prim.GetAttribute.assert_not_called()
-        source_prim.GetRelationship.assert_not_called()
+        self.assertEqual(rel.GetTargets(), [])
+        self.assertEqual(self._prim("/Driver").GetAuthoredProperties(), [])
 
     def test_delete_connection_removes_relationship_property_target(self) -> None:
-        stage = MagicMock()
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetPath.return_value = "/Constraint.affects"
-        source_relationship.GetTargets.return_value = ["/Driven.inputs:translate"]
-        source_prim = MagicMock()
-        source_prim.GetRelationship.return_value = source_relationship
-        target_attr = MagicMock()
-        target_attr.IsValid.return_value = True
-        target_attr.GetPath.return_value = "/Driven.inputs:translate"
-        target_prim = MagicMock()
-        target_prim.GetAttribute.return_value = target_attr
-        target_prim.GetRelationship.return_value = MagicMock(
-            IsValid=MagicMock(return_value=False)
-        )
+        rel = self._rel("/Constraint.affects", ["/Driven.inputs:translate"])
+        self._attr("/Driven.inputs:translate")
 
-        result = self.lib.delete_connection(
-            stage,
-            source_prim,
-            "affects",
-            target_prim,
-            "translate",
+        self.assertTrue(self._disconnect(
+            "/Constraint", "affects", "/Driven", "translate",
             target_property_name="inputs:translate",
-        )
+        ))
 
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with([])
+        self.assertEqual(rel.GetTargets(), [])
 
     def test_delete_connection_removes_sources_relationship_target_from_source_pin(
         self,
     ) -> None:
-        stage = MagicMock()
-        source_relationship = MagicMock()
-        source_relationship.IsValid.return_value = True
-        source_relationship.GetPath.return_value = "/Constraint.sources"
-        source_relationship.GetTargets.return_value = ["/Driver"]
-        source_prim = MagicMock()
-        source_prim.GetRelationship.return_value = source_relationship
-        target_prim = MagicMock()
-        target_prim.GetPath.return_value = "/Driver"
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
-        target_prim.GetAttribute.return_value = invalid_attr
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        target_prim.GetRelationship.return_value = invalid_relationship
+        rel = self._rel("/Constraint.sources", ["/Driver"])
+        self._prim("/Driver")
 
-        result = self.lib.delete_connection(
-            stage,
-            source_prim,
-            "sources",
-            target_prim,
-            "",
+        self.assertTrue(self._disconnect(
+            "/Constraint", "sources", "/Driver", "",
             source_property_name="sources",
-        )
+        ))
 
-        self.assertTrue(result)
-        source_relationship.SetTargets.assert_called_once_with([])
+        self.assertEqual(rel.GetTargets(), [])
 
     def test_delete_connection_removes_attribute_connection(self) -> None:
-        """Attribute-connection deletion exercises _delete_attribute_connection
-        and _remove_matching_connections, including matching a connection that
-        used an ``out:`` direction-hint spelling on the source attribute."""
-        stage = MagicMock()
-        invalid_relationship = MagicMock()
-        invalid_relationship.IsValid.return_value = False
-        invalid_attr = MagicMock()
-        invalid_attr.IsValid.return_value = False
+        """Attribute-connection deletion matches a connection that used an
+        ``out:`` direction-hint spelling on the source attribute, and only
+        that one."""
+        self._prim("/NodeA")
+        target = self._attr("/NodeB.inputs:x")
+        # A connection pointing at a different prim entirely, one on the
+        # right prim but an unrelated property name, and the match.
+        target.SetConnections(self._paths(
+            "/Other.out:result", "/NodeA.outputs:other", "/NodeA.out:result"))
 
-        # Connection targeting the source prim with an out: hint spelling.
-        conn_match = MagicMock()
-        conn_match.GetPrimPath.return_value = "/NodeA"
-        conn_match.name = "out:result"
-        # Connection on the right prim but an unrelated property name.
-        conn_wrong_name = MagicMock()
-        conn_wrong_name.GetPrimPath.return_value = "/NodeA"
-        conn_wrong_name.name = "outputs:other"
-        # Connection pointing at a different prim entirely.
-        conn_other_prim = MagicMock()
-        conn_other_prim.GetPrimPath.return_value = "/Other"
-        conn_other_prim.name = "out:result"
+        self.assertTrue(self._disconnect("/NodeA", "result", "/NodeB", "x"))
 
-        target_attr = MagicMock()
-        target_attr.IsValid.return_value = True
-        target_attr.GetConnections.return_value = [
-            conn_other_prim,
-            conn_wrong_name,
-            conn_match,
-        ]
-
-        source_prim = MagicMock()
-        source_prim.GetPath.return_value = "/NodeA"
-        source_prim.GetRelationship.return_value = invalid_relationship
-        source_prim.GetAttribute.return_value = invalid_attr
-
-        target_prim = MagicMock()
-        target_prim.GetPath.return_value = "/NodeB"
-        target_prim.GetRelationship.return_value = invalid_relationship
-        target_prim.GetAttribute.side_effect = (
-            lambda name: target_attr if name == "inputs:x" else invalid_attr
+        self.assertEqual(
+            target.GetConnections(),
+            self._paths("/Other.out:result", "/NodeA.outputs:other"),
         )
-
-        result = self.lib.delete_connection(
-            stage,
-            source_prim,
-            "result",
-            target_prim,
-            "x",
-        )
-
-        self.assertTrue(result)
-        target_attr.RemoveConnection.assert_called_once_with(conn_match)
 
     def test_resolve_endpoint_path_returns_prim_path_for_empty_endpoint(self) -> None:
         prim = MagicMock()

@@ -40,6 +40,7 @@ try:
         populate_descriptor_pins,
         SchemaAwarePinProperty,
     )
+    from UsdNoodles.model import authoring
     from UsdNoodles.models import NodeModel
     from UsdNoodles.nodeFactory import NodeFactory
     from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
@@ -730,7 +731,8 @@ class NamespacedPinGroupingTest(_StageTestCase):
     _can_create_stage, "UsdNoodles not available or real USD stages crash"
 )
 class UsdPrimLibraryCreateNodeTest(_StageTestCase):
-    """Verify ``UsdPrimLibrary.create_node`` creates the correct prim type.
+    """Verify ``UsdPrimLibrary.node_spec`` describes the correct prim type,
+    authored as the Editor authors it (``PrimAuthor.create_from_spec``).
 
     Guards against regression of the Sdr-vs-schema precedence bug: UsdLux
     light types are registered both in Sdr and as concrete schemas in
@@ -742,12 +744,16 @@ class UsdPrimLibraryCreateNodeTest(_StageTestCase):
         self.stage = Usd.Stage.CreateInMemory()
         self.lib = UsdPrimLibrary()
 
+    def _create(self, parent, identifier):
+        spec = self.lib.node_spec(self.stage, identifier)
+        return authoring.PrimAuthor.create_from_spec(
+            self.stage, parent, spec, Gf.Vec2d(0, 0)
+        )
+
     def test_geometry_light_identifier_creates_typed_prim_not_shader(self) -> None:
         parent = Sdf.Path("/")
-        prim_path = self.lib.create_node(
-            self.stage, parent, "GeometryLight", Gf.Vec2d(0, 0)
-        )
-        self.assertIsNotNone(prim_path, "create_node returned None")
+        prim_path = self._create(parent, "GeometryLight")
+        self.assertIsNotNone(prim_path, "create_from_spec returned None")
         prim = self.stage.GetPrimAtPath(prim_path)
         self.assertTrue(prim.IsValid())
         self.assertEqual(
@@ -760,9 +766,7 @@ class UsdPrimLibraryCreateNodeTest(_StageTestCase):
     def test_unknown_identifier_returns_none_or_generic(self) -> None:
         parent = Sdf.Path("/")
         # Unknown identifier — not in schema registry, not in Sdr.
-        prim_path = self.lib.create_node(
-            self.stage, parent, "NonExistentMadeUpType", Gf.Vec2d(0, 0)
-        )
+        prim_path = self._create(parent, "NonExistentMadeUpType")
         # Acceptable outcomes: None (create failed gracefully) or a prim
         # whose typeName matches the (unknown) identifier. Either is OK;
         # what MUST NOT happen is creating a Shader with info:id.
@@ -771,7 +775,7 @@ class UsdPrimLibraryCreateNodeTest(_StageTestCase):
             self.assertNotEqual(
                 prim.GetTypeName(),
                 "Shader",
-                "create_node created a Shader for an unknown identifier "
+                "node_spec described a Shader for an unknown identifier "
                 "(should fall through to typed-prim attempt)",
             )
 
@@ -1223,17 +1227,22 @@ class SchemaGroupAliasMapTest(_StageTestCase):
 
 
 @unittest.skipUnless(_has_module, "UsdNoodles not available")
-class ApplyAutoApiSchemasImportErrorTest(unittest.TestCase):
-    """Verifies that ``_apply_auto_api_schemas`` returns gracefully when the
-    optional ``pxr.UsdLux`` module is unavailable (ImportError guard at
-    usdPrimLibrary.py lines 224-227).
+class CompanionApiSchemasImportErrorTest(unittest.TestCase):
+    """Verifies that ``_with_companion_schemas`` leaves the spec alone when
+    the optional ``pxr.UsdLux`` module is unavailable (its ImportError guard).
     """
 
-    def test_returns_silently_when_usdlux_import_fails(self) -> None:
-        # Simulate a prim that has LightAPI applied so we get past the early
-        # return on line 222 and reach the ``from pxr import UsdLux`` import.
-        mock_prim = MagicMock()
-        mock_prim.GetAppliedSchemas.return_value = ["LightAPI"]
+    def _spec(self) -> object:
+        from UsdNoodles.model import intents
+
+        return intents.NodeSpec(type_name="SphereLight", base_name="SphereLight")
+
+    def test_returns_spec_unchanged_when_usdlux_import_fails(self) -> None:
+        # A definition that has LightAPI applied gets past the early return
+        # and reaches the ``from pxr import UsdLux`` import.
+        definition = MagicMock()
+        definition.GetAppliedAPISchemas.return_value = ["LightAPI"]
+        spec = self._spec()
 
         real_import = builtins.__import__
 
@@ -1249,23 +1258,24 @@ class ApplyAutoApiSchemasImportErrorTest(unittest.TestCase):
             return real_import(name, globals_, locals_, fromlist, level)
 
         with patch("builtins.__import__", side_effect=fake_import):
-            # Must not raise — the guard should swallow the ImportError.
-            result = UsdPrimLibrary._apply_auto_api_schemas(mock_prim)
+            # Must not raise -- the guard should swallow the ImportError.
+            result = UsdPrimLibrary._with_companion_schemas(spec, definition)
 
-        self.assertIsNone(result)
-        # Schemas should NOT have been applied because UsdLux was unavailable.
-        mock_prim.ApplyAPI.assert_not_called()
+        # No companion schemas without UsdLux.
+        self.assertIs(result, spec)
+        self.assertEqual(result.api_schemas, ())
 
-    def test_returns_silently_when_no_light_api_applied(self) -> None:
-        # Sanity check: prims without LightAPI bail out before the import,
-        # so an ImportError patch should never be triggered.
-        mock_prim = MagicMock()
-        mock_prim.GetAppliedSchemas.return_value = ["MaterialBindingAPI"]
+    def test_returns_spec_unchanged_when_no_light_api_applied(self) -> None:
+        # Sanity check: definitions without LightAPI bail out before the
+        # import, so an ImportError patch should never be triggered.
+        definition = MagicMock()
+        definition.GetAppliedAPISchemas.return_value = ["MaterialBindingAPI"]
+        spec = self._spec()
 
-        result = UsdPrimLibrary._apply_auto_api_schemas(mock_prim)
+        result = UsdPrimLibrary._with_companion_schemas(spec, definition)
 
-        self.assertIsNone(result)
-        mock_prim.ApplyAPI.assert_not_called()
+        self.assertIs(result, spec)
+        self.assertEqual(result.api_schemas, ())
 
 
 @unittest.skipUnless(

@@ -1,0 +1,1126 @@
+{
+  "version": 1,
+  "description": "Public surface of each sealed usdNoodles layer: the names in <layer>/api.py __all__, with parameter names (classes: __init__ params and public methods). tools/check_graphview_layers.py fails when __all__ or a signature drifts from this file, so widening a layer is a reviewed diff here.",
+  "layers": {
+    "model": {
+      "exports": {
+        "ChangeSet": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "EditObserver": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "stage": [],
+            "suppressed": [],
+            "activated": [
+              "intent",
+              "paths",
+              "journal"
+            ],
+            "created": [
+              "intent",
+              "path",
+              "journal"
+            ],
+            "create_replay": [
+              "path",
+              "forward"
+            ],
+            "rename": [
+              "remap",
+              "intent",
+              "result"
+            ],
+            "value_changed": [
+              "path"
+            ],
+            "reload": [],
+            "link_order": [],
+            "connections_changed": [
+              "order"
+            ],
+            "remove_visual": [
+              "intent",
+              "journal"
+            ],
+            "capture_visual": [
+              "journal"
+            ],
+            "link_removed": [
+              "record"
+            ],
+            "deleted": [
+              "paths",
+              "changed",
+              "journal"
+            ],
+            "replay_visual": [
+              "source",
+              "result",
+              "journal"
+            ],
+            "node_position": [
+              "node_id"
+            ],
+            "positions_begin": [
+              "starts",
+              "journal"
+            ],
+            "positions_written": [
+              "positions"
+            ],
+            "positions_replayed": [
+              "positions",
+              "journal"
+            ]
+          }
+        },
+        "EditTargetPort": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "warn": [
+              "message"
+            ]
+          }
+        },
+        "Editor": {
+          "kind": "class",
+          "params": [
+            "*",
+            "stage",
+            "observer",
+            "record",
+            "library_for",
+            "warn",
+            "edit_target",
+            "author",
+            "registry"
+          ],
+          "methods": {
+            "execute": [
+              "intent"
+            ],
+            "creation_author": [
+              "author"
+            ],
+            "creation_library": [
+              "library"
+            ]
+          }
+        },
+        "GraphDelta": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "GraphDeltaError": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "GraphDocument": {
+          "kind": "class",
+          "params": [
+            "revision",
+            "nodes",
+            "links",
+            "groups",
+            "*",
+            "topology_revision",
+            "subscribe"
+          ],
+          "methods": {
+            "revision": [],
+            "topology_revision": [],
+            "node": [
+              "node_id"
+            ],
+            "get": [
+              "node_id"
+            ],
+            "node_ids": [],
+            "nodes": [],
+            "links": [],
+            "links_of": [
+              "node_id"
+            ],
+            "groups": [],
+            "subscribe": [
+              "fn"
+            ]
+          }
+        },
+        "GraphModelState": {
+          "kind": "class",
+          "params": [
+            "node_graph",
+            "spatial_index"
+          ],
+          "methods": {
+            "can_wrap": [
+              "node_graph",
+              "spatial_index"
+            ],
+            "graph": [],
+            "document": [],
+            "spatial_index": [],
+            "revision": [],
+            "topology_revision": [],
+            "retired": [],
+            "subscribe": [
+              "callback"
+            ],
+            "transaction": [],
+            "apply": [
+              "delta"
+            ],
+            "replace": [
+              "node_graph",
+              "spatial_index"
+            ]
+          }
+        },
+        "GroupRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "HistoryPort": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "Push": [
+              "description",
+              "do_func",
+              "undo_func",
+              "edit_target",
+              "view_ref"
+            ],
+            "Undo": [],
+            "Redo": [],
+            "CanUndo": [],
+            "CanRedo": [],
+            "UndoText": [],
+            "RedoText": [],
+            "AddReloadListener": [
+              "fn"
+            ],
+            "IsReplaying": []
+          }
+        },
+        "InsertLink": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "InsertNode": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Journal": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "before": [
+              "restore"
+            ],
+            "defer": [
+              "call"
+            ],
+            "run_deferred": [],
+            "rollback": []
+          }
+        },
+        "KIND_ATTRIBUTE": {
+          "kind": "value"
+        },
+        "KIND_RELATIONSHIP": {
+          "kind": "value"
+        },
+        "LinkKey": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "from_link": [
+              "link"
+            ]
+          }
+        },
+        "LinkRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "touches": [
+              "node_id"
+            ]
+          }
+        },
+        "MoveNodes": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "NodeRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "pin": [
+              "name",
+              "is_output"
+            ]
+          }
+        },
+        "PinRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "RemoveLink": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "RemoveNode": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Replace": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "SelectionSink": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "available": [],
+            "prims": [],
+            "props": [],
+            "focus_prim": [],
+            "show_prims": [
+              "prims"
+            ],
+            "show_props": [
+              "props"
+            ],
+            "reveal": [
+              "prim"
+            ]
+          }
+        },
+        "SettingsPort": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "get": [
+              "key",
+              "default"
+            ],
+            "set": [
+              "key",
+              "value"
+            ],
+            "save": [],
+            "source": []
+          }
+        },
+        "StagePort": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "stage": [],
+            "frame": []
+          }
+        },
+        "UpdateLink": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "UpdateNode": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "append_collected_links": {
+          "kind": "function",
+          "params": [
+            "node",
+            "prim"
+          ]
+        },
+        "authoring": {
+          "kind": "module"
+        },
+        "intents": {
+          "kind": "module"
+        },
+        "link_key_for": {
+          "kind": "function",
+          "params": [
+            "link"
+          ]
+        },
+        "node_ops": {
+          "kind": "module"
+        },
+        "populate_stage": {
+          "kind": "function",
+          "params": [
+            "stage",
+            "make_node",
+            "size_node",
+            "shown"
+          ]
+        },
+        "stage_source": {
+          "kind": "module"
+        },
+        "stale_nodes_delta": {
+          "kind": "function",
+          "params": [
+            "nodes"
+          ]
+        },
+        "value_cell": {
+          "kind": "module"
+        }
+      }
+    },
+    "viewmodel": {
+      "exports": {
+        "AnimationOutputs": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Button": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "EventKind": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "FlashRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Frame": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "hit": [
+              "point"
+            ]
+          }
+        },
+        "FrameBuilder": {
+          "kind": "class",
+          "params": [
+            "model_state",
+            "*",
+            "canvas",
+            "graph"
+          ],
+          "methods": {
+            "latest": [],
+            "revision": [],
+            "identity_generation": [],
+            "attach": [
+              "model_state"
+            ],
+            "detach": [],
+            "close": [],
+            "build": [
+              "viewport",
+              "interaction_state",
+              "time",
+              "*",
+              "advance"
+            ],
+            "hit": [
+              "point"
+            ]
+          }
+        },
+        "GlyphInputs": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "GraphEditorViewModel": {
+          "kind": "class",
+          "params": [
+            "document",
+            "editor",
+            "settings",
+            "metrics",
+            "*",
+            "canvas",
+            "animator"
+          ],
+          "methods": {
+            "reload_settings": [
+              "config"
+            ],
+            "graph": [],
+            "live_links": [],
+            "on_invalidate": [
+              "callback"
+            ],
+            "invalidate": [],
+            "interaction_state": [],
+            "viewport_record": [],
+            "frame": [
+              "time",
+              "*",
+              "advance"
+            ],
+            "latest": [],
+            "hit": [
+              "point"
+            ],
+            "update_hover": [
+              "point"
+            ],
+            "handle": [
+              "event"
+            ],
+            "apply": [
+              "intent"
+            ],
+            "connect": [
+              "endpoints"
+            ],
+            "delete_selection": [],
+            "frame_all": [],
+            "frame_selection": [],
+            "close": []
+          }
+        },
+        "Hit": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "HitCandidates": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "HitParams": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "HotboxRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "contains": [
+              "x",
+              "y"
+            ],
+            "item_at": [
+              "x",
+              "y"
+            ]
+          }
+        },
+        "InputEvent": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "ctrl": [],
+            "shift": []
+          }
+        },
+        "InteractionState": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Keymap": {
+          "kind": "class",
+          "params": [
+            "bindings"
+          ],
+          "methods": {
+            "defaults": [],
+            "from_settings": [
+              "config"
+            ],
+            "bind": [
+              "action",
+              "sequence"
+            ],
+            "action_for": [
+              "key",
+              "modifiers"
+            ],
+            "bindings": []
+          }
+        },
+        "LinkHitCandidate": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "LinkId": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "sources_flip": []
+          }
+        },
+        "LinkRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Modifier": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "NodeHitCandidate": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "NodeRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "relationship_input_pins": [],
+            "relationship_output_pins": [],
+            "bounds": []
+          }
+        },
+        "OverlayState": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "PanAnim": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "PopupRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "PortRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "ProfileSection": {
+          "kind": "class",
+          "params": [
+            "profiler",
+            "name"
+          ],
+          "methods": {}
+        },
+        "Region": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "from_bounds": [
+              "bounds"
+            ],
+            "bounds": [],
+            "contains": [
+              "point"
+            ],
+            "intersects": [
+              "other"
+            ]
+          }
+        },
+        "SessionHandlers": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "SessionView": {
+          "kind": "class",
+          "params": [
+            "session"
+          ],
+          "methods": {
+            "session": [],
+            "add_nodes_from_dangling_link": [
+              "*args",
+              "**kwargs"
+            ],
+            "advance_value_edit": [
+              "*args",
+              "**kwargs"
+            ],
+            "begin_rename": [
+              "*args",
+              "**kwargs"
+            ],
+            "begin_value_edit": [
+              "*args",
+              "**kwargs"
+            ],
+            "cancel_link_reconnect": [
+              "*args",
+              "**kwargs"
+            ],
+            "cancel_mung": [
+              "*args",
+              "**kwargs"
+            ],
+            "cancel_rename": [
+              "*args",
+              "**kwargs"
+            ],
+            "cancel_value_edit": [
+              "*args",
+              "**kwargs"
+            ],
+            "commit_rename": [
+              "*args",
+              "**kwargs"
+            ],
+            "commit_token_popup": [
+              "*args",
+              "**kwargs"
+            ],
+            "commit_value_edit": [
+              "*args",
+              "**kwargs"
+            ],
+            "complete_link_drag": [
+              "*args",
+              "**kwargs"
+            ],
+            "create_connection": [
+              "*args",
+              "**kwargs"
+            ],
+            "find_arrowhead_under_cursor": [
+              "*args",
+              "**kwargs"
+            ],
+            "find_dangling_link_at_port": [
+              "*args",
+              "**kwargs"
+            ],
+            "find_row_edge_drag_start": [
+              "*args",
+              "**kwargs"
+            ],
+            "find_value_row": [
+              "*args",
+              "**kwargs"
+            ],
+            "finish_mung": [
+              "*args",
+              "**kwargs"
+            ],
+            "finish_reconnect_disconnect": [
+              "*args",
+              "**kwargs"
+            ],
+            "get_node_id_at_world_pos": [
+              "*args",
+              "**kwargs"
+            ],
+            "get_property_at_point": [
+              "*args",
+              "**kwargs"
+            ],
+            "init_cached_settings": [
+              "*args",
+              "**kwargs"
+            ],
+            "is_stage_view_mid_teardown": [
+              "*args",
+              "**kwargs"
+            ],
+            "is_visible": [
+              "*args",
+              "**kwargs"
+            ],
+            "navigate_along_relationship_link": [
+              "*args",
+              "**kwargs"
+            ],
+            "perform_redo": [
+              "*args",
+              "**kwargs"
+            ],
+            "perform_undo": [
+              "*args",
+              "**kwargs"
+            ],
+            "rebuild_links": [
+              "*args",
+              "**kwargs"
+            ],
+            "reconcile_moved_nodes": [
+              "*args",
+              "**kwargs"
+            ],
+            "select_link": [
+              "*args",
+              "**kwargs"
+            ],
+            "set_link_selection_mode": [
+              "*args",
+              "**kwargs"
+            ],
+            "set_value_write_mode": [
+              "*args",
+              "**kwargs"
+            ],
+            "set_zoom": [
+              "*args",
+              "**kwargs"
+            ],
+            "start_link_drag": [
+              "*args",
+              "**kwargs"
+            ],
+            "start_link_reconnect": [
+              "*args",
+              "**kwargs"
+            ],
+            "sync_selection_to_primtree": [
+              "*args",
+              "**kwargs"
+            ],
+            "toggle_bool_value": [
+              "*args",
+              "**kwargs"
+            ],
+            "toggle_link_selection": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_animator": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_hovered_port": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_keyboard_state": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_link_drag": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_mung": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_node_under_cursor": [
+              "*args",
+              "**kwargs"
+            ],
+            "update_pan_animation": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_axis_width": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_cell_at_point": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_cell_rect_for": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_digit_advance": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_fitted_texts": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_row_geometry": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_state_colors": [
+              "*args",
+              "**kwargs"
+            ],
+            "value_text_width": [
+              "*args",
+              "**kwargs"
+            ],
+            "zoom_around_point": [
+              "*args",
+              "**kwargs"
+            ]
+          }
+        },
+        "TemporaryLinkRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "TextMetrics": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "text_width": [
+              "text",
+              "size"
+            ],
+            "line_height": [
+              "size"
+            ]
+          }
+        },
+        "TransformFrameInputs": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "offset_for": [
+              "node_id"
+            ]
+          }
+        },
+        "TransformOffset": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "ValueCellCandidate": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "ValueEditorRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "ValueInput": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "Viewport": {
+          "kind": "class",
+          "params": [],
+          "methods": {
+            "world_bounds": [],
+            "screen_to_world": [
+              "point"
+            ],
+            "world_to_screen": [
+              "point"
+            ]
+          }
+        },
+        "api_schema_hotbox_items": {
+          "kind": "function",
+          "params": []
+        },
+        "build_link_record": {
+          "kind": "function",
+          "params": [
+            "link",
+            "index",
+            "*",
+            "generation",
+            "selected",
+            "hovered"
+          ]
+        },
+        "close_stage_lifecycle": {
+          "kind": "function",
+          "params": [
+            "session"
+          ]
+        },
+        "delete_selection": {
+          "kind": "function",
+          "params": [
+            "session"
+          ]
+        },
+        "find_link": {
+          "kind": "function",
+          "params": [
+            "frame",
+            "link_id"
+          ]
+        },
+        "find_node": {
+          "kind": "function",
+          "params": [
+            "frame",
+            "node_id"
+          ]
+        },
+        "gesture_begin_marquee": {
+          "kind": "function",
+          "params": [
+            "session",
+            "origin",
+            "mode"
+          ]
+        },
+        "gesture_begin_node_drag": {
+          "kind": "function",
+          "params": [
+            "session",
+            "node_id",
+            "toggle"
+          ]
+        },
+        "gesture_finish_marquee": {
+          "kind": "function",
+          "params": [
+            "session"
+          ]
+        },
+        "gesture_finish_node_drag": {
+          "kind": "function",
+          "params": [
+            "session"
+          ]
+        },
+        "gesture_pan": {
+          "kind": "function",
+          "params": [
+            "session",
+            "dx",
+            "dy"
+          ]
+        },
+        "gesture_update_marquee": {
+          "kind": "function",
+          "params": [
+            "session",
+            "current"
+          ]
+        },
+        "gesture_update_node_drag": {
+          "kind": "function",
+          "params": [
+            "session",
+            "dx",
+            "dy"
+          ]
+        },
+        "gesture_zoom": {
+          "kind": "function",
+          "params": [
+            "session",
+            "focus",
+            "zoom"
+          ]
+        },
+        "is_relationship_pin": {
+          "kind": "function",
+          "params": [
+            "pin_name"
+          ]
+        },
+        "link_id_for": {
+          "kind": "function",
+          "params": [
+            "link"
+          ]
+        },
+        "link_id_from_key": {
+          "kind": "function",
+          "params": [
+            "key"
+          ]
+        },
+        "link_selection_modes": {
+          "kind": "function",
+          "params": []
+        },
+        "persist_title_fold": {
+          "kind": "function",
+          "params": [
+            "session",
+            "node"
+          ]
+        },
+        "session_natives": {
+          "kind": "function",
+          "params": []
+        },
+        "value_cell": {
+          "kind": "value"
+        }
+      }
+    },
+    "view": {
+      "exports": {
+        "GraphCanvas": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "make_resources": {
+          "kind": "function",
+          "params": []
+        }
+      }
+    },
+    "api": {
+      "exports": {
+        "EditorSession": {
+          "kind": "class",
+          "params": [
+            "canvas",
+            "config",
+            "*",
+            "animator",
+            "spatial_index",
+            "temp_link",
+            "link_selection_mode"
+          ],
+          "methods": {
+            "owned_names": [],
+            "close": []
+          }
+        },
+        "open_editor": {
+          "kind": "function",
+          "params": [
+            "parent",
+            "settings"
+          ]
+        }
+      }
+    },
+    "host": {
+      "exports": {}
+    }
+  }
+}

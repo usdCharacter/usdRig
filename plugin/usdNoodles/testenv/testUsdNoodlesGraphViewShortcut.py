@@ -17,11 +17,11 @@ Production methods run against lightweight view and settings doubles.
 """
 
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from pxr.Usdviewq.qt import QtCore
-from UsdNoodles.graphView import GraphView
-
+from _fakePorts import injected_settings
+from UsdNoodles.view import GraphCanvas
 _KEY_TAB = QtCore.Qt.Key_Tab
 _KEY_A = QtCore.Qt.Key_A
 _KEY_J = QtCore.Qt.Key_J
@@ -38,7 +38,7 @@ _CTRL_MODIFIER = QtCore.Qt.ControlModifier
 _ALT_MODIFIER = QtCore.Qt.AltModifier
 _KEYPAD_MODIFIER = QtCore.Qt.KeypadModifier
 
-_should_intercept_shortcut = GraphView._shouldInterceptShortcut
+_should_intercept_shortcut = GraphCanvas._shouldInterceptShortcut
 
 
 def _make_event(key, modifiers=_NO_MODIFIER, text=""):
@@ -53,6 +53,7 @@ def _make_event(key, modifiers=_NO_MODIFIER, text=""):
 def _make_view(hotbox_showing=False):
     """Create a minimal mock standing in for GraphView."""
     view = MagicMock(spec=[])
+    view.session = view
     view.nodeCreationHotbox = MagicMock()
     view.nodeCreationHotbox.is_showing = hotbox_showing
     view._renamingNodeId = ""
@@ -158,16 +159,12 @@ class TestShouldInterceptShortcut(unittest.TestCase):
 
 def _resolve_shortcut_conflicts(shortcuts, settings):
     entries = [(name, key, False, None, None) for name, key in shortcuts]
-    with patch("UsdNoodles.graphView.NoodlesConfig") as config:
-        config.settings.return_value = settings
-        if settings is not None:
-            config.get.side_effect = settings.get
-            config.set.side_effect = settings.set
-        GraphView._resolveShortcutConflicts(_make_view(), entries)
+    with injected_settings(settings):
+        GraphCanvas._resolveShortcutConflicts(_make_view(), entries)
 
 
 class _FakeSettings:
-    """Minimal fake of NoodlesConfig that records set() calls."""
+    """Minimal fake SettingsPort (and its source) that records set() calls."""
 
     def __init__(self, values, defaults):
         self._values = dict(values)
@@ -180,6 +177,13 @@ class _FakeSettings:
     def set(self, key, value):
         self._values[key] = value
         self.set_calls.append((key, value))
+        return True
+
+    def save(self):
+        pass
+
+    def source(self):
+        return self
 
     def getSettingInfo(self, key):
         if key not in self._defaults:

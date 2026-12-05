@@ -96,7 +96,7 @@ class TestHeadlessGraphLoading(NoodlesHeadlessTestCase):
 
         self.harness.load_stage_with_nodes(stage)
         self.assertGreater(
-            len(self.harness.graph_view.nodes),
+            len(self.harness.graph_view.session.nodes),
             0,
             "No nodes graphed from the stage",
         )

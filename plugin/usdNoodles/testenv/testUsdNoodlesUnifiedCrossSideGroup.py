@@ -32,7 +32,7 @@ with the same skip guard as testUsdNoodlesRowDrift.
 import unittest
 
 try:
-    from UsdNoodles import _usdNoodles as _noodles
+    from UsdNoodles.native import core as _noodles
 
     _has_core = True
 except ImportError as e:  # pragma: no cover - import guard

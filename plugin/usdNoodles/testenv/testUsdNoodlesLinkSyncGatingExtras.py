@@ -50,8 +50,7 @@ from unittest.mock import MagicMock
 
 try:
     from UsdNoodles.core import LinkSelectionMode
-    from UsdNoodles.graphView import GraphView
-
+    from UsdNoodles.api import EditorSession
     _has_graph = True
 except ImportError as e:  # pragma: no cover - import guard
     print(f"GraphView import failed: {e}")
@@ -86,7 +85,7 @@ class TestUpdateLinkSelectionFromNodesFlagsResync(unittest.TestCase):
             _linkSelectionMode=LinkSelectionMode.NODES_ONLY,
             nodes={},
         )
-        GraphView._updateLinkSelectionFromNodes(view)
+        EditorSession._updateLinkSelectionFromNodes(view)
         self.assertFalse(link.highlighted)  # cleared by the sweep
         self.assertTrue(view._linksNeedSync)  # flag set despite early return
 
@@ -108,7 +107,7 @@ class TestUpdateLinkSelectionFromNodesFlagsResync(unittest.TestCase):
             _linkSelectionMode=LinkSelectionMode.WITH_OUTPUTS,
             nodes={"A": selected_node, "B": unselected_node},
         )
-        GraphView._updateLinkSelectionFromNodes(view)
+        EditorSession._updateLinkSelectionFromNodes(view)
         self.assertTrue(link.highlighted)  # source-selected under WITH_OUTPUTS
         self.assertTrue(view._linksNeedSync)
 
@@ -132,7 +131,7 @@ class TestFinishConnectionReplacementFlagsResync(unittest.TestCase):
             _rebuildLinks=MagicMock(),
             linksChanged=False,
         )
-        GraphView._finishConnectionReplacement(
+        EditorSession._finishConnectionReplacement(
             view,
             old_link,
             outputNodeId="out",
@@ -162,7 +161,6 @@ class TestAddLinkToGraphFlagsResync(unittest.TestCase):
             _linksNeedSync=False,
             _spatialIndex=SimpleNamespace(insertLink=MagicMock()),
             _computeLinkBounds=lambda link: None,
-            _rebuildConnectionCache=MagicMock(),
             _setupLinkEndpoints=MagicMock(),
             _classifyRelationshipLinkFromUsd=lambda *a, **kw: None,
         )
@@ -172,7 +170,7 @@ class TestAddLinkToGraphFlagsResync(unittest.TestCase):
         # existing TestLinkSnapshotSyncGating exercises the same import
         # chain). If the underlying imports fail, the class-level skip
         # decorator will skip this test entirely.
-        GraphView._addLinkToGraph(
+        EditorSession._addLinkToGraph(
             view,
             outputNodeId="src",
             outputPort="out",
@@ -207,12 +205,11 @@ class TestRemoveLinkFromGraphFlagsResync(unittest.TestCase):
                 insertLink=MagicMock(),
             ),
             _computeLinkBounds=lambda link: None,
-            _rebuildConnectionCache=MagicMock(),
             _makeSerializedLinkRecord=lambda *a, **kw: "record-key",
             _linkMatchesRecord=lambda link, record: True,
             update=MagicMock(),
         )
-        GraphView._removeLinkFromGraph(
+        EditorSession._removeLinkFromGraph(
             view,
             outputNodeId="src",
             outputPort="out",
@@ -236,7 +233,7 @@ class TestRemoveLinkFromGraphFlagsResync(unittest.TestCase):
             _makeSerializedLinkRecord=lambda *a, **kw: "record-key",
             _linkMatchesRecord=lambda link, record: False,
         )
-        GraphView._removeLinkFromGraph(
+        EditorSession._removeLinkFromGraph(
             view,
             outputNodeId="src",
             outputPort="out",
@@ -277,7 +274,7 @@ class TestUpdateMarqueeSelectionFlagsResync(unittest.TestCase):
             _marqueeBaseSelectedLinks=set(),
             _linksNeedSync=False,
         )
-        GraphView._updateMarqueeSelection(view)
+        EditorSession._updateMarqueeSelection(view)
         self.assertFalse(link.selected)  # sweep cleared it
         self.assertTrue(view._linksNeedSync)  # flag set despite early return
 
@@ -290,5 +287,5 @@ class TestUpdateMarqueeSelectionFlagsResync(unittest.TestCase):
             marqueeActive=False,
             _linksNeedSync=False,
         )
-        GraphView._updateMarqueeSelection(view)
+        EditorSession._updateMarqueeSelection(view)
         self.assertFalse(view._linksNeedSync)

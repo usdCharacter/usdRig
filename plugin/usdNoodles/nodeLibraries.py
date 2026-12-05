@@ -52,7 +52,10 @@ class NodeLibrary(ABC):
     - A name for display in the UI
     - A list of families (categories) for organizing nodes
     - Node types within each family
-    - Logic to create nodes of its types
+    - A description of each node type it creates (``node_spec``)
+
+    Connections are authored by the model's ``Editor`` from the endpoints
+    a link names, so a library no longer writes them.
 
     Attributes:
         enabled: Whether this library is currently active and should contribute
@@ -108,7 +111,23 @@ class NodeLibrary(ABC):
         """
         pass
 
-    @abstractmethod
+    def node_spec(self, stage: Usd.Stage, identifier: str):
+        """
+        Describe the prim a node of type *identifier* is, for the Editor to author.
+
+        The ``Create`` intent authors what this returns (an
+        ``intents.NodeSpec``) inside its journaled transaction. Return None
+        to author the node yourself in ``create_node`` instead.
+
+        Args:
+            stage: The USD stage (read only)
+            identifier: Node type identifier (from get_node_types)
+
+        Returns:
+            intents.NodeSpec or None
+        """
+        return None
+
     def create_node(
         self,
         stage: Usd.Stage,
@@ -117,7 +136,12 @@ class NodeLibrary(ABC):
         position: Gf.Vec2d,
     ) -> Optional[Sdf.Path]:
         """
-        Create a new node prim of the specified type.
+        Author a new node prim of the specified type yourself.
+
+        Called only when ``node_spec`` returns None, inside the ``Create``
+        intent's transaction (the stage's edit target, journaled), so an
+        external library can author what a ``NodeSpec`` cannot describe.
+        The built-in libraries describe their nodes and author nothing.
 
         Args:
             stage: The USD stage
@@ -128,7 +152,7 @@ class NodeLibrary(ABC):
         Returns:
             Sdf.Path: Path to the created prim, or None on failure
         """
-        pass
+        return None
 
     @abstractmethod
     def can_handle_prim(self, prim: Usd.Prim) -> bool:
@@ -192,67 +216,6 @@ class NodeLibrary(ABC):
         Returns:
             str: UI style identifier (e.g., "default", "graffi")
             None if no specific style or prim cannot be handled
-        """
-        pass
-
-    @abstractmethod
-    def create_connection(
-        self,
-        stage: Usd.Stage,
-        source_prim: Usd.Prim,
-        source_port: str,
-        target_prim: Usd.Prim,
-        target_port: str,
-        *,
-        source_property_name: str = "",
-        target_property_name: str = "",
-    ) -> bool:
-        """
-        Create a connection in USD between two ports.
-
-        This method handles the USD-specific authoring for creating connections.
-        Different node types (typed prims, Shaders) have different connection conventions.
-
-        Args:
-            stage: USD stage
-            source_prim: Source node prim (output side)
-            source_port: Source port/pin name (output)
-            target_prim: Target node prim (input side)
-            target_port: Target port/pin name (input)
-            source_property_name: Exact USD property name for the source endpoint
-            target_property_name: Exact USD property name for the target endpoint
-
-        Returns:
-            bool: True if connection was created successfully
-        """
-        pass
-
-    @abstractmethod
-    def delete_connection(
-        self,
-        stage: Usd.Stage,
-        source_prim: Usd.Prim,
-        source_port: str,
-        target_prim: Usd.Prim,
-        target_port: str,
-        *,
-        source_property_name: str = "",
-        target_property_name: str = "",
-    ) -> bool:
-        """
-        Delete a connection in USD between two ports.
-
-        Args:
-            stage: USD stage
-            source_prim: Source node prim (output side)
-            source_port: Source port/pin name (output)
-            target_prim: Target node prim (input side)
-            target_port: Target port/pin name (input)
-            source_property_name: Exact USD property name for the source endpoint
-            target_property_name: Exact USD property name for the target endpoint
-
-        Returns:
-            bool: True if connection was deleted successfully
         """
         pass
 

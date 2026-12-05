@@ -19,6 +19,11 @@ libraries happen to be loaded already (5 of 51 in a freshly imported process),
 while ``Plug.Registry.GetAllDerivedTypes`` forces plugin discovery without
 dlopen'ing the libraries. That is the same path UsdSchemaRegistry itself takes
 internally, so it also covers codeless schemas, which have no Python class.
+
+Applying and removing a schema author USD, so they live with the rest of the
+authoring code in the model's edit package (``authoring.apply_to_prim``,
+``apply_named`` and ``remove_from_prim``) and run through the ``Schema``
+intent; this module only reads.
 """
 
 from pxr import Plug, Tf, Usd
@@ -205,86 +210,3 @@ def has_applied_schema(prim, identifier, instanceName=""):
 
     token = f"{identifier}:{instanceName}" if instanceName else identifier
     return token in {str(schema) for schema in prim.GetAppliedSchemas()}
-
-
-def apply_named(prim, identifier, instanceName=""):
-    """Apply *identifier* to *prim* using an already chosen instance name.
-
-    Used for redo, where reusing the original instance name matters. Callers
-    authoring a schema for the first time should use apply_to_prim instead.
-
-    Args:
-        prim: Target prim.
-        identifier: Schema identifier.
-        instanceName: Instance name for multiple-apply schemas, "" otherwise.
-
-    Returns:
-        (str, str): One of APPLIED / ALREADY_PRESENT / SKIPPED, and the reason
-        when the prim was skipped.
-    """
-    if not prim or not prim.IsValid():
-        return SKIPPED, "invalid prim"
-
-    if has_applied_schema(prim, identifier, instanceName):
-        return ALREADY_PRESENT, ""
-
-    try:
-        # CanApplyAPI has to be consulted explicitly: ApplyAPI itself does not
-        # enforce canOnlyApplyTo and will happily author a schema onto a prim
-        # type the schema forbids.
-        if instanceName:
-            allowed = prim.CanApplyAPI(identifier, instanceName)
-        else:
-            allowed = prim.CanApplyAPI(identifier)
-        if not allowed:
-            return SKIPPED, allowed.whyNot or "not applicable to this prim"
-
-        if instanceName:
-            applied = prim.ApplyAPI(identifier, instanceName)
-        else:
-            applied = prim.ApplyAPI(identifier)
-    except Tf.ErrorException as e:
-        return SKIPPED, _terse(e)
-
-    if not applied:
-        return SKIPPED, "ApplyAPI failed"
-    return APPLIED, ""
-
-
-def apply_to_prim(prim, identifier):
-    """Apply *identifier* to *prim*, choosing an instance name if one is needed.
-
-    Args:
-        prim: Target prim.
-        identifier: Schema identifier.
-
-    Returns:
-        (str, str, str): One of APPLIED / ALREADY_PRESENT / SKIPPED, the
-        instance name used ("" for single-apply schemas), and the reason when
-        the prim was skipped.
-    """
-    if not prim or not prim.IsValid():
-        return SKIPPED, "", "invalid prim"
-
-    instanceName = ""
-    if is_multiple_apply(identifier):
-        instanceName = make_instance_name(prim, identifier)
-        if not instanceName:
-            return SKIPPED, "", "no unused instance name available"
-
-    status, reason = apply_named(prim, identifier, instanceName)
-    return status, instanceName, reason
-
-
-def remove_from_prim(prim, identifier, instanceName=""):
-    """Remove a previously applied API schema. Used to undo apply_to_prim."""
-    if not prim or not prim.IsValid():
-        return False
-
-    try:
-        if instanceName:
-            return bool(prim.RemoveAPI(identifier, instanceName))
-        return bool(prim.RemoveAPI(identifier))
-    except Tf.ErrorException as e:
-        Tf.Warn(f"Failed to remove {identifier} from {prim.GetPath()}: {e}")
-        return False

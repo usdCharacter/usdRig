@@ -790,18 +790,3 @@ class TestRelationshipGeometry(unittest.TestCase):
         inner_max_x = max(point[0] for point in inner)
         self.assertGreater(inner_min_x, outer_min_x)
         self.assertLess(inner_max_x, outer_max_x)
-
-    def test_arrowhead_points_point_toward_tip(self):
-        from UsdNoodles.pinUtils import arrowhead_points
-
-        tip, base_a, base_b = arrowhead_points(
-            10.0,
-            5.0,
-            2.0,
-            5.0,
-            length=4.0,
-            width=6.0,
-        )
-
-        self.assertGreater(tip[0], base_a[0])
-        self.assertGreater(tip[0], base_b[0])

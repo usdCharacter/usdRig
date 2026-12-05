@@ -13,9 +13,9 @@ testUsdNoodlesGraphViewRelationships drives GraphView methods unbound against
 duck-typed SimpleNamespace views. Everything here is the construction those
 scenarios repeat around themselves -- link and node stubs, view scaffolding,
 and the patch scaffolding around the USD link collectors -- never a scenario
-body or an assertion. Each patch target stays a module-attribute string, so it
-resolves through UsdNoodles.graphView when the patch is entered rather than
-through an import-time copy of the symbol.
+body or an assertion. Each patch target stays a module-attribute string on
+the module that owns and reads the symbol, so the patch replaces the binding
+the editor code uses rather than an import-time copy of it.
 
 The leading underscore keeps this module out of ``-p "test*.py"`` discovery;
 testenv/sitecustomize.py keeps the directory importable.
@@ -27,18 +27,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from pxr import Gf
-from UsdNoodles.graphView import GraphView, _makeStageSync
-from UsdNoodles.pinUtils import RELATIONSHIP_LINK_BASE_COLOR
+from UsdNoodles.api import EditorSession
+from UsdNoodles.host.usdview import UsdviewSelection
 from pxr.Usdviewq.qt import QtCore
-
-
-class Projection:
-    def data(self):
-        return [1.0] * 16
-
-
-def fake_node_vertex(*args):
-    return SimpleNamespace(x=args[0], y=args[1], z=args[2], raw=args)
 
 
 def make_relationship_link():
@@ -58,13 +49,20 @@ def make_relationship_link():
     )
 
 
+# The module that owns (and reads) each patchable editor global.
+_GRAPH_SYMBOL_OWNERS = {
+    "collect_links_for_prim": "UsdNoodles.viewmodel.internal.handlers.graph",
+    "_push_undo_command": "UsdNoodles.viewmodel.internal.handlers.editing",
+}
+
+
 def patched_graph_symbol(name, **kwargs):
-    """Patch a UsdNoodles.graphView module global for the block's duration."""
-    return patch("UsdNoodles.graphView.%s" % name, **kwargs)
+    """Patch an editor module global, on its owning module, for the block."""
+    return patch("%s.%s" % (_GRAPH_SYMBOL_OWNERS[name], name), **kwargs)
 
 
 def patched_collect_links(**kwargs):
-    """Patch UsdNoodles.graphView.collect_links_for_prim for the block."""
+    """Patch the graph handlers' collect_links_for_prim for the block."""
     return patched_graph_symbol("collect_links_for_prim", **kwargs)
 
 
@@ -174,204 +172,36 @@ def make_back_ref_view(stage, nodes, links=None):
         ),
     )
     view._invalidateBackReferenceLinkDataCache = (
-        lambda: GraphView._invalidateBackReferenceLinkDataCache(view)
+        lambda: EditorSession._invalidateBackReferenceLinkDataCache(view)
     )
     return view
 
 
-def make_temp_link_render_view(temp_link, valid_target):
-    """Fake self for _renderTemporaryLink; captures the noodle's free end
-    as it is passed to renderLinks so the prim-target inset is observable."""
-    captured = {}
+def make_connection_view(stage):
+    """View shaped for _createConnection / _deleteConnection on *stage*.
 
-    def _capture_render(links, *args, **kwargs):
-        captured["free_end"] = (float(links[0].end[0]), float(links[0].end[1]))
-
-    return (
-        SimpleNamespace(
-            _dragLinkValidTarget=valid_target,
-            _hoveredPort=None,
-            _dragLinkSourceIsOutput=True,
-            _dragLinkSourcePort="myRel",
-            _dragLinkTempLink=temp_link,
-            _cachedLinkRelationshipBaseColor=[1.0, 0.5, 0.5, 1.0],
-            _cachedLinkActiveColor=[0.0, 0.0, 1.0, 1.0],
-            _cachedLinkHoveredColor=[1.0, 1.0, 0.0],
-            _cachedLinkSelectedColor=[1.0, 1.0, 0.3],
-            _cachedPortRingThickness=1.0,
-            zoom=1.0,
-            panX=0.0,
-            panY=0.0,
-            width=MagicMock(return_value=800),
-            height=MagicMock(return_value=600),
-            _worldSpaceProjectionMatrix=MagicMock(
-                return_value=SimpleNamespace(
-                    data=MagicMock(return_value=[0.0] * 16)
-                )
-            ),
-            _renderConfig=MagicMock(return_value=MagicMock()),
-            linkRenderer=SimpleNamespace(
-                renderLinks=MagicMock(side_effect=_capture_render)
-            ),
-            _nodeRenderManager=SimpleNamespace(
-                renderEndpointTriangle=MagicMock(),
-                renderEndpointCircle=MagicMock(),
-            ),
-            defaultRenderer=SimpleNamespace(
-                getPortWidth=MagicMock(return_value=8.0)
-            ),
-        ),
-        captured,
-    )
-
-
-def make_temp_link_triangle_view(*, end_pos, start_pos, valid_target):
-    """Build a minimal view mock for _renderTemporaryLink triangle path."""
-    temp_link = SimpleNamespace(
-        start=start_pos,
-        end=end_pos,
-        is_relationship_link=True,
-    )
-    render_triangle = MagicMock()
-    return (
-        SimpleNamespace(
-            _dragLinkValidTarget=valid_target,
-            _hoveredPort=None,
-            _dragLinkSourceIsOutput=True,
-            _dragLinkSourcePort="affects",
-            _dragLinkTempLink=temp_link,
-            _cachedLinkHoveredColor=(1.0, 1.0, 0.0, 1.0),
-            _cachedLinkSelectedColor=(1.0, 1.0, 0.3, 1.0),
-            _cachedLinkActiveColor=(0.5, 0.5, 0.5, 1.0),
-            _cachedLinkRelationshipBaseColor=(1.0, 0.5, 0.5, 1.0),
-            linkRenderer=SimpleNamespace(renderLinks=MagicMock()),
-            nodes={},
-            zoom=1.0,
-            panX=0.0,
-            panY=0.0,
-            width=lambda: 100,
-            height=lambda: 80,
-            _worldSpaceProjectionMatrix=lambda: Projection(),
-            _nodeRenderManager=SimpleNamespace(
-                renderEndpointTriangle=render_triangle
-            ),
-            defaultRenderer=SimpleNamespace(
-                getPortWidth=MagicMock(return_value=8.0)
-            ),
-            _cachedPortRingThickness=2.0,
-            _renderConfig=lambda: None,
-        ),
-        render_triangle,
-    )
-
-
-def make_connection_view(*, delete_old_returns=True, show_popup=True):
-    """View shaped for _createConnection with an authoring library standing in
-    for the USD write path. Returns (view, library, output_node, input_node).
+    Connection edits are ``Connect``, ``Reconnect`` and ``Disconnect``
+    intents on the view's ``Editor``; its observer re-reads the links
+    through ``_rebuildLinks`` and drops the back-reference cache.
     """
-    stage = MagicMock()
-    root_layer = MagicMock()
-    edit_target = MagicMock()
-    edit_target.GetLayer.return_value = root_layer
-    stage.GetEditTarget.return_value = edit_target
-    stage.GetRootLayer.return_value = root_layer
-    library = MagicMock()
-    library.create_connection.return_value = True
-    output_node = SimpleNamespace(outputLinks=[])
-    input_node = SimpleNamespace(inputLinks=[])
-    fields = dict(
-        _resolveConnectionEndpoints=MagicMock(
-            return_value=(
-                output_node,
-                input_node,
-                MagicMock(),
-                MagicMock(),
-                library,
-            )
-        ),
-        nodeGraph=SimpleNamespace(getStage=MagicMock(return_value=stage)),
-        _stageSync=_makeStageSync(None),
-        _abortConnection=MagicMock(),
-        _deleteOldConnection=MagicMock(return_value=delete_old_returns),
-        _addLinkToGraph=MagicMock(),
+    from UsdNoodles.model import intents
+    from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
+
+    view = SimpleNamespace(
+        nodeGraph=SimpleNamespace(getStage=lambda: stage),
+        nodes={},
+        links=[],
+        linksChanged=False,
+        _stageSync=EditorSession._makeStageSync(None),
+        _findLibraryForPrim=lambda prim: UsdPrimLibrary(),
+        _rebuildLinks=MagicMock(),
         _clearReconnectState=MagicMock(),
         _invalidateBackReferenceLinkDataCache=MagicMock(),
         _reconnectingLink=False,
-        _reconnectOldSourceNodeId=None,
-        _reconnectOldSourcePort=None,
-        _reconnectOldTargetNodeId=None,
-        _reconnectOldTargetPort=None,
         update=MagicMock(),
     )
-    if show_popup:
-        fields["_showPopupMessage"] = MagicMock()
-    return (
-        SimpleNamespace(**fields),
-        library,
-        output_node,
-        input_node,
-    )
-
-
-def make_arrowhead_view(link):
-    """View shaped for _renderRelationshipArrowheads over one relationship link."""
-    view = SimpleNamespace(
-        zoom=1.0,
-        links=[link],
-        _cachedLinkRelationshipBaseColor=RELATIONSHIP_LINK_BASE_COLOR + (1.0,),
-        _appendTriangleVertices=lambda v, pts, d, c: (
-            GraphView._appendTriangleVertices(None, v, pts, d, c)
-        ),
-        _drawNodeVertices=MagicMock(),
-    )
-    view._relationshipLinkColor = lambda rel_link, hovered, selected: (
-        GraphView._relationshipLinkColor(view, rel_link, hovered, selected)
-    )
+    view._editor = EditorSession._makeEditor(view, intents.CommandRegistry())
     return view
-
-
-def make_paint_links_view(links, *, width=100, height=80):
-    """View shaped for paintLinks through the held-vector render path."""
-    render_from_graph = MagicMock()
-    view = SimpleNamespace(
-        linkRenderer=SimpleNamespace(renderLinksFromGraph=render_from_graph),
-        nodeGraph=SimpleNamespace(syncLinksFromModels=MagicMock()),
-        links=links,
-        _linkUnderCursor=-1,
-        _lastSyncedLinkHover=-1,
-        _linksNeedSync=True,
-        _worldSpaceProjectionMatrix=lambda: Projection(),
-        _cachedLinkHoveredColor=(1.0, 1.0, 0.0, 1.0),
-        _cachedLinkSelectedColor=(1.0, 1.0, 0.3, 1.0),
-        _cachedLinkAttributeBaseColor=(0.5, 0.5, 0.5, 1.0),
-        _cachedLinkRelationshipBaseColor=RELATIONSHIP_LINK_BASE_COLOR + (1.0,),
-        _cachedLinkHighlightedColor=(1.0, 1.0, 1.0, 1.0),
-        zoom=1.0,
-        panX=0.0,
-        panY=0.0,
-        width=lambda: width,
-        height=lambda: height,
-        _renderRelationshipArrowheads=MagicMock(),
-        _renderConfig=lambda: None,
-    )
-    view._syncLinksIfNeeded = lambda graph: GraphView._syncLinksIfNeeded(view, graph)
-    return view, render_from_graph
-
-
-def make_regular_link():
-    """A plain attribute link, the foil a relationship test contrasts against."""
-    return SimpleNamespace(
-        sourceNodeId="/A",
-        sourcePort="out",
-        targetNodeId="/B",
-        targetPort="in",
-        start=Gf.Vec2d(0.0, 0.0),
-        end=Gf.Vec2d(10.0, 10.0),
-        hovered=False,
-        selected=False,
-        is_relationship_link=False,
-        isDangling=False,
-    )
 
 
 def make_dangling_link(
@@ -422,6 +252,7 @@ def make_node_expansion_view(
     """
     view = SimpleNamespace(
         _usdviewApi=SimpleNamespace(stage=stage),
+        _stagePort=SimpleNamespace(stage=lambda: stage),
         _showPopupMessage=MagicMock(),
         _nodeFactory=SimpleNamespace(
             create_node_from_prim=create_node_from_prim,
@@ -445,7 +276,7 @@ def make_node_expansion_view(
         view.links = links
     if real_placement:
         view._placeAddedNodes = lambda added, fallback=None: (
-            GraphView._placeAddedNodes(view, added, fallback=fallback)
+            EditorSession._placeAddedNodes(view, added, fallback=fallback)
         )
     else:
         view._placeAddedNodes = MagicMock(return_value=[])
@@ -525,6 +356,8 @@ def make_prim_tree_view(
         return True
 
     view._addPrimAsNode = MagicMock(side_effect=fake_add)
+    # The prim tree reaches the editor through the SelectionSink port.
+    view._selectionSink = UsdviewSelection(view._usdviewApi)
     return view, added_paths
 
 
@@ -630,10 +463,10 @@ def make_endpoint_view(node, *, display_pin, port_position=None):
     view = SimpleNamespace(
         defaultRenderer=None,
         fontAtlas=None,
-        _getNodeTopCenterPosition=GraphView._getNodeTopCenterPosition,
+        _getNodeTopCenterPosition=EditorSession._getNodeTopCenterPosition,
         _resolveLinkDisplayPinName=MagicMock(return_value=display_pin),
-        _getPropertyOutputSide=GraphView._getPropertyOutputSide,
-        _mirrorPortPosition=GraphView._mirrorPortPosition,
+        _getPropertyOutputSide=EditorSession._getPropertyOutputSide,
+        _mirrorPortPosition=EditorSession._mirrorPortPosition,
         _getPortPosition=(
             MagicMock()
             if port_position is None
@@ -641,15 +474,15 @@ def make_endpoint_view(node, *, display_pin, port_position=None):
         ),
     )
     view._getVisiblePortPosition = lambda node_arg, pin_name, is_output: (
-        GraphView._getVisiblePortPosition(view, node_arg, pin_name, is_output)
+        EditorSession._getVisiblePortPosition(view, node_arg, pin_name, is_output)
     )
     view._getRelationshipRowEndpointPosition = lambda node_arg, pin_name, is_output: (
-        GraphView._getRelationshipRowEndpointPosition(
+        EditorSession._getRelationshipRowEndpointPosition(
             view, node_arg, pin_name, is_output
         )
     )
     view._nodeHasVisiblePort = lambda node_arg, pin_name, is_output: (
-        GraphView._nodeHasVisiblePort(view, node_arg, pin_name, is_output)
+        EditorSession._nodeHasVisiblePort(view, node_arg, pin_name, is_output)
     )
     return view
 
@@ -737,19 +570,20 @@ def make_row_hover_view(node, *, relationship_row_hover=True,
             portAtPoint=MagicMock(return_value={"found": False})
         ),
         nodeGraph=SimpleNamespace(),
-        _getRowHitMetrics=lambda n, r: GraphView._getRowHitMetrics(view, n, r),
+        liveGraph=SimpleNamespace(),
+        _getRowHitMetrics=lambda n, r: EditorSession._getRowHitMetrics(view, n, r),
         _getPortPosition=MagicMock() if port_position is None else port_position,
     )
-    view._setHoveredPort = lambda new_hover: GraphView._setHoveredPort(
+    view._setHoveredPort = lambda new_hover: EditorSession._setHoveredPort(
         view, new_hover
     )
     view._relationshipDragRowHover = lambda world_pos_arg, port_extent_arg: (
-        GraphView._relationshipDragRowHover(view, world_pos_arg, port_extent_arg)
+        EditorSession._relationshipDragRowHover(view, world_pos_arg, port_extent_arg)
     )
     if relationship_row_hover is True:
         view._findRelationshipRowHover = (
             lambda node_arg, node_id_arg, world_pos_arg: (
-                GraphView._findRelationshipRowHover(
+                EditorSession._findRelationshipRowHover(
                     view, node_arg, node_id_arg, world_pos_arg
                 )
             )
@@ -759,7 +593,7 @@ def make_row_hover_view(node, *, relationship_row_hover=True,
     if property_row_hover is True:
         view._findPropertyRowHover = (
             lambda node_arg, node_id_arg, world_pos_arg: (
-                GraphView._findPropertyRowHover(
+                EditorSession._findPropertyRowHover(
                     view, node_arg, node_id_arg, world_pos_arg
                 )
             )
@@ -803,7 +637,7 @@ def make_link_click_view(link):
     (these are data links), so the click falls through to the regular
     link-dispatch path.
     """
-    return SimpleNamespace(
+    view = SimpleNamespace(
         setFocus=MagicMock(),
         lastMousePos=None,
         ctrlPressedOnMouseDown=False,
@@ -853,6 +687,8 @@ def make_link_click_view(link):
         textChanged=False,
         linksChanged=False,
     )
+    view.session = view
+    return view
 
 
 def make_link_click_link(*, isDangling):
@@ -973,25 +809,14 @@ def make_edge_drag_view():
         fontAtlas=SimpleNamespace(ascender=0.8, descender=-0.2, lineHeight=1.2),
         defaultRenderer=make_row_metrics_renderer(),
     )
-    view._getRowHitMetrics = GraphView._getRowHitMetrics.__get__(view)
-    view._rowEdgePinCandidates = GraphView._rowEdgePinCandidates.__get__(view)
-    view._pinAtRowEdge = GraphView._pinAtRowEdge.__get__(view)
-    view._findRowEdgeDragStart = GraphView._findRowEdgeDragStart.__get__(view)
+    view._getRowHitMetrics = EditorSession._getRowHitMetrics.__get__(view)
+    view._rowEdgePinCandidates = EditorSession._rowEdgePinCandidates.__get__(view)
+    view._pinAtRowEdge = EditorSession._pinAtRowEdge.__get__(view)
+    view._findRowEdgeDragStart = EditorSession._findRowEdgeDragStart.__get__(view)
     # No glyph is drawn (REQ 3), so there is no port position to snap to; this
     # exercises the band-center fallback inside _pinAtRowEdge.
     view._getPortPosition = lambda node, pin, is_output: None
     return view
-
-
-def make_change_block_view():
-    """View shaped for the layer-grouped delete/restore batching methods."""
-    return SimpleNamespace(
-        nodeGraph=SimpleNamespace(getStage=MagicMock(return_value=MagicMock())),
-        _groupNodesByLayer=MagicMock(return_value={}),
-        _groupLinksByLayer=MagicMock(return_value={}),
-        _setNodesActiveOnLayer=MagicMock(),
-        _runLinkOperationOnLayer=MagicMock(),
-    )
 
 
 def make_endpoint_pin_link(source_id, source_port, target_id, target_port,

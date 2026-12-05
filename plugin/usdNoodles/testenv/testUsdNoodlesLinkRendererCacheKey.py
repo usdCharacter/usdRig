@@ -69,9 +69,9 @@ class LinkRendererCacheKeyForwardingTest(unittest.TestCase):
 
     Covers both Python wrappers that forward cacheKey to the binding:
 
-    - `renderLinks` — drag-temp link path (graphView paintLinks cacheKey=2)
-    - `renderLinksFromGraph` — production paintLinks-regular (cacheKey=0)
-      and paintLinks-relationship (cacheKey=1) paths
+    - `renderLinks` — drag-temp link path (render_links.draw cacheKey=2)
+    - `renderLinksFromGraph` — production regular pass (cacheKey=0)
+      and relationship pass (cacheKey=1)
 
     The dirty-gate optimization in LinkRenderManager keys its instance VBOs
     by cacheKey to disambiguate independent call sites that share the
@@ -177,7 +177,7 @@ class LinkRendererCacheKeyForwardingTest(unittest.TestCase):
             expected_relationshipOnly,
         )
 
-    # --- renderLinks: drag-temp wrapper (graphView paintLinks cacheKey=2) ---
+    # --- renderLinks: drag-temp wrapper (render_links.draw cacheKey=2) ---
 
     def test_renderLinks_cacheKey_default_is_zero(self):
         renderer = self._make_renderer()
@@ -288,7 +288,7 @@ class LinkRendererCacheKeyForwardingTest(unittest.TestCase):
 
         self._mock_instance.renderLinks.assert_not_called()
 
-    # --- renderLinksFromGraph: production paintLinks-regular/relationship paths ---
+    # --- renderLinksFromGraph: production regular/relationship passes ---
 
     def test_renderLinksFromGraph_cacheKey_default_is_zero(self):
         renderer = self._make_renderer()
@@ -315,9 +315,9 @@ class LinkRendererCacheKeyForwardingTest(unittest.TestCase):
         )
 
     def test_renderLinksFromGraph_paintLinks_call_shape_round_trips(self):
-        # Models the production paintLinks call shape:
-        #   paintLinks-regular:      relationshipOnly=False, cacheKey=0
-        #   paintLinks-relationship: relationshipOnly=True,  cacheKey=1
+        # Models the production render_links.draw call shape:
+        #   regular pass:      relationshipOnly=False, cacheKey=0
+        #   relationship pass: relationshipOnly=True,  cacheKey=1
         # Each must round-trip distinctly to keep the dirty-gate buckets
         # independent. A refactor that collapsed cacheKey forwarding here
         # would silently overwrite one bucket from the other on every frame.

@@ -35,7 +35,9 @@ class TestUsdNoodlesImport(unittest.TestCase):
 
     @unittest.skipUnless(_has_pxr, "UsdNoodles not available")
     def test_import_usd_noodles_extension(self):
-        from UsdNoodles import _usdNoodles as _noodles  # noqa: F401
+        from UsdNoodles.native import core, render
+
+        self.assertTrue(core.__all__ and render.__all__)
 
 
 if __name__ == "__main__":
