@@ -2094,6 +2094,16 @@ endforeach()
 # The stack's binary round trip; see the parity entry above for why the
 rigexec_add_verify_binary_test(NAME biped_Biped_stack_anim
     RIG biped/Biped_stack_anim.usda FRAMES 1,50,100,150,200 CLASS inputs)
+# The pull-request example sample (tests/rigExecExampleSample.h) keeps one
+# biped round trip, verify_binary_biped_Biped_anim; while RIGEXEC_EXAMPLE_SAMPLE
+# is set the other biped entries skip, and nightly and main runs keep them.
+foreach(_sampled_out IN ITEMS biped_Biped biped_Biped_body biped_Biped_stack
+        biped_Biped_stack_anim)
+    set_property(TEST verify_binary_${_sampled_out} APPEND PROPERTY
+        ENVIRONMENT "RIGEXEC_SAMPLE_OUT=1")
+    set_property(TEST verify_binary_${_sampled_out} PROPERTY
+        SKIP_REGULAR_EXPRESSION "example sample: skipping")
+endforeach()
 
 # The results the runtime computes rather than replays (constraint
 # envelopes, current-phase weight fields), which no example exercises:

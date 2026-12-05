@@ -29,6 +29,7 @@
 // a write that moves no keyed field; and a sampler that skips static
 // provider inputs plays what one reading every input plays, and follows a
 // Default edit or new keys after NoteStageChanged.
+#include "rigExecExampleSample.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/rigEvaluatorHostInputs.h"
 #include "rigExecBake/bake.h"
@@ -1811,6 +1812,9 @@ _TestExampleArrays(const std::string &examples)
 static void
 _TestSparseSlotLeaves(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda", "_TestSparseSlotLeaves")) {
+        return;
+    }
     const UsdStageRefPtr stage = _Open(examples + "/biped/Biped_anim.usda");
     if (!stage)
         return;
@@ -1939,6 +1943,9 @@ _TestSparseSlotLeaves(const std::string &examples)
 static void
 _TestSparseSourceMemos(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda", "_TestSparseSourceMemos")) {
+        return;
+    }
     const UsdStageRefPtr stage = _Open(examples + "/biped/Biped_anim.usda");
     if (!stage)
         return;
@@ -2397,6 +2404,10 @@ struct _PruneKnob {
 static void
 _TestAPrunedBakeKeepsABlockedAnimatedAvar(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "_TestAPrunedBakeKeepsABlockedAnimatedAvar")) {
+        return;
+    }
     const UsdStageRefPtr stage = _Open(examples + "/biped/Biped_anim.usda");
     if (!stage) {
         return;
@@ -2522,6 +2533,10 @@ _TestAPrunedBakeKeepsABlockedAnimatedAvar(const std::string &examples)
 static void
 _TestHostInputsFeedBothEvaluators(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "_TestHostInputsFeedBothEvaluators")) {
+        return;
+    }
     const UsdStageRefPtr stage = _Open(examples + "/biped/Biped_anim.usda");
     if (!stage) {
         return;
@@ -2974,7 +2989,9 @@ main(int argc, char **argv)
     _TestSparseSourceMemos(examples);
     // Written slots and static provider inputs, over one bake.
     if (const UsdStageRefPtr stage =
-            _Open(examples + "/biped/Biped_anim.usda")) {
+            RigExecSampledOut("biped/Biped_anim.usda", "static inputs")
+                ? UsdStageRefPtr()
+                : _Open(examples + "/biped/Biped_anim.usda")) {
         std::vector<uint8_t> bytes;
         if (_BakeArrays("static inputs", stage, _FindRig(stage), 1.0, &bytes)) {
             _TestARepeatedSetWritesNothing(bytes);

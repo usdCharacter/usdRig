@@ -104,6 +104,7 @@
 // tests set RIGEXEC_FRAME_CACHE in-process and also pass under the
 // validation plan's outer combos (cache off, parallel eval off, verify on)
 // by reading the live switches and expecting the combo's own counts.
+#include "rigExecExampleSample.h"
 #include "rigExecSchema/schemaTokens.h"
 #include "rigExecImaging/bridge.h"
 #include "rigExecImaging/registry.h"
@@ -3322,6 +3323,10 @@ TestWarmRangeProgress()
 void
 TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped_stack_anim.usda",
+                          "TestStackFullRangeCursorWarmsEveryFrame")) {
+        return;
+    }
     std::printf("progress: TestStackFullRangeCursorWarmsEveryFrame\n");
     std::fflush(stdout);
     SetEnv("RIGEXEC_FRAME_CACHE", "on");

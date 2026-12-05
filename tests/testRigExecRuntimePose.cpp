@@ -5,6 +5,7 @@
 // the stage's animated inputs at each frame, and a drag is an input set to
 // an authored value, held to the evaluator with the same value authored in
 // the session layer.
+#include "rigExecExampleSample.h"
 #include "rigExecBake/bake.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/api/rigEvaluator.h"
@@ -6784,6 +6785,10 @@ def Xform "Asset"
 static void
 TestAnimatedAutoClavicle(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped_stack.usda",
+                          "TestAnimatedAutoClavicle")) {
+        return;
+    }
     const auto stage = UsdStage::Open(examplesDir + "/biped/Biped_stack.usda");
     CHECK(stage);
     if (!stage)
@@ -6875,6 +6880,9 @@ main(int argc, char **argv)
     bool sawBaking = false;
     for (const RigExecExampleFixture &fixture : kRigExecExampleFixtures) {
         if (!fixture.bakesToday) {
+            continue;
+        }
+        if (RigExecSampledOut(fixture.stage)) {
             continue;
         }
         sawBaking = true;

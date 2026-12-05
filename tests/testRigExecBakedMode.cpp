@@ -1,5 +1,6 @@
 // Native evaluator cache/history, independent scalar references, literal
 // provider arithmetic and exact pose comparator coverage.
+#include "rigExecExampleSample.h"
 #include "rigExecFrameRecordCheck.h"
 #include "rigExecPoseCompare.h"
 #include "rigExecFrameRead.h"
@@ -97,6 +98,10 @@ FirstControlWithAvar(const UsdStageRefPtr &stage, const SdfPath &rigPath,
 static void
 TestAnEditAfterTheBakeIsFollowed(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped.usda",
+                          "TestAnEditAfterTheBakeIsFollowed")) {
+        return;
+    }
     UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/biped/Biped.usda");
     CHECK(stage);
     if (!stage)
@@ -175,6 +180,11 @@ static void
 TestASolverInputEditIsRoutedAfterADeferredCompile(
     const std::string &examplesDir)
 {
+    if (RigExecSampledOut(
+            "biped/Biped.usda",
+            "TestASolverInputEditIsRoutedAfterADeferredCompile")) {
+        return;
+    }
     const SdfPath knee("/Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_l_def/"
                        "thigh_l_def/knee_l_def");
     const SdfPath ankle = knee.AppendChild(TfToken("ankle_l_def"));
@@ -247,6 +257,10 @@ TestASolverInputEditIsRoutedAfterADeferredCompile(
 static void
 TestAnInteractiveOverrideAfterTheBakeIsFollowed(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped.usda",
+                          "TestAnInteractiveOverrideAfterTheBakeIsFollowed")) {
+        return;
+    }
     UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/biped/Biped.usda");
     CHECK(stage);
     if (!stage)
@@ -353,6 +367,9 @@ TestEditAfterTheBake(const std::string &examplesDir, const char *stageName,
                      const char *what, const _Edit &edit, bool expectRebuild,
                      bool expectMoved = true)
 {
+    if (RigExecSampledOut(stageName, "TestEditAfterTheBake")) {
+        return;
+    }
     const std::string stagePath = examplesDir + "/" + std::string(stageName);
     const std::string where = std::string(what) + " on " + stageName;
     UsdStageRefPtr stage = UsdStage::Open(stagePath);
@@ -467,6 +484,9 @@ static void
 TestEditBeforeTheBake(const std::string &examplesDir, const char *stageName,
                       const char *what, const _Edit &edit)
 {
+    if (RigExecSampledOut(stageName, "TestEditBeforeTheBake")) {
+        return;
+    }
     const std::string stagePath = examplesDir + "/" + std::string(stageName);
     const std::string where = std::string(what) + " on " + stageName;
     UsdStageRefPtr bakedStage = UsdStage::Open(stagePath);
@@ -644,6 +664,10 @@ EditAKeyedAvarValue(const UsdStageRefPtr &stage, const SdfPath &rigPath)
 static void
 TestAnUnrelatedEditLeavesTheProgramStanding(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped.usda",
+                          "TestAnUnrelatedEditLeavesTheProgramStanding")) {
+        return;
+    }
     UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/biped/Biped.usda");
     CHECK(stage);
     if (!stage)
@@ -688,6 +712,10 @@ TestAnUnrelatedEditLeavesTheProgramStanding(const std::string &examplesDir)
 static void
 TestAnOverrideOnAConstraintWeightIsFollowed(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped.usda",
+                          "TestAnOverrideOnAConstraintWeightIsFollowed")) {
+        return;
+    }
     const std::string stagePath = examplesDir + "/biped/Biped.usda";
     UsdStageRefPtr stage = UsdStage::Open(stagePath);
     CHECK(stage);
@@ -908,6 +936,10 @@ ShareOneEnvelopeAcrossConstraints(const UsdStageRefPtr &stage,
 static void
 TestAnOverrideOnAConnectionSourceIsFollowed(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "TestAnOverrideOnAConnectionSourceIsFollowed")) {
+        return;
+    }
     const std::string stagePath = examplesDir + "/biped/Biped_anim.usda";
     UsdStageRefPtr stage = UsdStage::Open(stagePath);
     UsdStageRefPtr referenceStage = UsdStage::Open(stagePath);
@@ -1223,6 +1255,9 @@ TestPoseComparatorFindsWhatIsThere()
 static void
 TestPoseComparatorIsExact(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped.usda", "TestPoseComparatorIsExact")) {
+        return;
+    }
     UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/biped/Biped.usda");
     CHECK(stage);
     if (!stage)
@@ -1269,6 +1304,10 @@ TestPoseComparatorIsExact(const std::string &examplesDir)
 static void
 TestDirtyCompiledRigStillEvaluates(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped.usda",
+                          "TestDirtyCompiledRigStillEvaluates")) {
+        return;
+    }
     const auto stage = UsdStage::Open(examplesDir + "/biped/Biped.usda");
     CHECK(stage);
     if (!stage)
@@ -1599,6 +1638,8 @@ TestEveryExampleStage(const std::string &examplesDir)
     std::sort(stages.begin(), stages.end());
     size_t evaluated = 0, referenceChecked = 0;
     for (const auto &path : stages) {
+        if (RigExecSampledOut(path, "TestEveryExampleStage"))
+            continue;
         const auto stage = UsdStage::Open(path);
         if (!stage)
             continue;

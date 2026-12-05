@@ -1,5 +1,6 @@
 // SurfaceProjector frames remain target-local under static asset placement.
 // Exercise the shared graph without authoring during evaluation.
+#include "rigExecExampleSample.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecTestTol.h"
 
@@ -394,6 +395,9 @@ TestOutputSemantics()
 void
 TestBiped(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_stack.usda", "TestBiped")) {
+        return;
+    }
     const SdfPath rigPath("/Biped/Rig");
     const SdfPath left("/Biped/Geom/l_eye_geo.primvars:eyeProjector");
     const SdfPath right("/Biped/Geom/r_eye_geo.primvars:eyeProjector");

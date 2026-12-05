@@ -6,6 +6,7 @@
 // producers, while allowing descriptor enumeration across domain boundaries.
 // Cone verification compares incremental work with a forced common-graph run.
 // argv[1] = path to the examples directory.
+#include "rigExecExampleSample.h"
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedOpValues.h"
 #include "rigExec/internal/bakedProgramImpl.h"
@@ -276,7 +277,9 @@ TestTheRestTablesMatchFreshCompiledRigs(const std::string &examples)
             }
         }
     }
-    files.push_back(examples + "/biped/Biped_anim.usda");
+    if (!RigExecSampledOut("biped/Biped_anim.usda")) {
+        files.push_back(examples + "/biped/Biped_anim.usda");
+    }
     std::sort(files.begin(), files.end());
     size_t rigs = 0, compared = 0;
     for (const std::string &file : files) {
@@ -395,6 +398,9 @@ TestEveryRestReaderDeclaresIt(const std::string &examples)
     };
     std::map<std::string, size_t> counts;
     for (const std::string &file : files) {
+        if (RigExecSampledOut(file)) {
+            continue;
+        }
         UsdStageRefPtr stage = UsdStage::Open(file);
         if (!stage) {
             continue;

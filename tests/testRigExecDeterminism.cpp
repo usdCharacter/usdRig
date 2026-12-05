@@ -1,4 +1,5 @@
 
+#include "rigExecExampleSample.h"
 #include "rigExecRuntimeDrive.h"
 
 #include "rigExec/api/rigEvaluator.h"
@@ -316,7 +317,8 @@ main(int argc, char **argv)
         TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
 #endif
     for (int i = 1; i < argc; ++i)
-        Check(argv[i]);
+        if (!RigExecSampledOut(argv[i]))
+            Check(argv[i]);
     if (gFailures) {
         std::fprintf(stderr, "testRigExecDeterminism: %d failure(s)\n",
                      gFailures);

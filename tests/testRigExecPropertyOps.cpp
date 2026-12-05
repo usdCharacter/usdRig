@@ -3,6 +3,7 @@
 // generations and frozen jobs check cache freshness and publication, including
 // input/target/checkpoint drags, malformed inputs and source capture failure.
 // argv[1] = path to the examples directory.
+#include "rigExecExampleSample.h"
 #include "rigExec/internal/inputReplay.h"
 #include "rigExec/api/cancellation.h"
 #include "rigExec/api/bakedProgram.h"
@@ -356,6 +357,9 @@ void
 TestPropertyOpsEqualTheEvaluatorChains(const std::string &examples)
 {
     for (const Fixture &f : Fixtures(examples)) {
+        if (RigExecSampledOut(f.stage)) {
+            continue;
+        }
         UsdStageRefPtr stage = UsdStage::Open(f.stage);
         CHECK(stage);
         if (!stage) {
@@ -2358,6 +2362,9 @@ TestReaderWalksDeclareTheirVersions(const std::string &examples)
     };
     for (const char *name : {"computed_chains", "biped"}) {
         const Fixture &f = FixtureNamed(fixtures, name);
+        if (RigExecSampledOut(f.stage)) {
+            continue;
+        }
         rigs.push_back({name, UsdStage::Open(f.stage), f.rig});
     }
     size_t declaring = 0;
@@ -2438,6 +2445,10 @@ TestReaderWalksDeclareTheirVersions(const std::string &examples)
 void
 TestAChainDragIsNoLongerAWholeRigCost(const std::string &examples)
 {
+    if (RigExecSampledOut("biped/Biped_anim.usda",
+                          "TestAChainDragIsNoLongerAWholeRigCost")) {
+        return;
+    }
     const std::vector<Fixture> fixtures = Fixtures(examples);
     const Fixture &f = FixtureNamed(fixtures, "biped");
     UsdStageRefPtr stage = UsdStage::Open(f.stage);

@@ -14,6 +14,7 @@
 // A .rigexec playback session of a bake made with no upstream value admits
 // the same keys, reports the same drops and publishes live's outputs.
 // argv[1] = path to the examples directory.
+#include "rigExecExampleSample.h"
 #include "rigExec/internal/inputReplay.h"
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
@@ -611,6 +612,9 @@ TestARestChannel()
 void
 TestASkinMoverDefaultWeight()
 {
+    if (RigExecSampledOut("biped/Biped.usda", "TestASkinMoverDefaultWeight")) {
+        return;
+    }
     const SdfPath weight("/Biped/Rig/Movers/skin_body_geo/body_geo_skin."
                          "inputs:defaultWeight");
     RunCase("skin mover inputs:defaultWeight", Example("biped/Biped.usda"),
@@ -776,6 +780,9 @@ TestALiftReachesAnOlderSnapshot()
          1, 4},
     };
     for (const Lift &lift : lifts) {
+        if (RigExecSampledOut(lift.stagePath, "a lift")) {
+            continue;
+        }
         const std::string what = "lift " + lift.name;
         const UsdStageRefPtr stage = UsdStage::Open(lift.stagePath);
         auto evaluator = Make(stage, lift.rig);
@@ -859,7 +866,9 @@ TestABurstCarriesUpstream()
          1},
     };
     for (const Burst &burst : bursts) {
-        CheckBurst(burst);
+        if (!RigExecSampledOut(burst.stagePath, "a burst")) {
+            CheckBurst(burst);
+        }
     }
 }
 
@@ -2032,12 +2041,14 @@ TestPlaybackParity()
     CheckPlaybackParity(
         "rest:tx", Example("01_FkChainTail.usda"), kTailRig, 1012,
         {Up(SdfPath("/TailAsset/Rig/Joints/Seg1/Seg2.rest:tx"), VtValue(0.5))});
-    CheckPlaybackParity(
-        "skin mover inputs:defaultWeight", Example("biped/Biped.usda"),
-        SdfPath("/Biped/Rig"), 1,
-        {Up(SdfPath("/Biped/Rig/Movers/skin_body_geo/body_geo_skin."
-                    "inputs:defaultWeight"),
-            VtValue(0.5f))});
+    if (!RigExecSampledOut("biped/Biped.usda", "playback parity")) {
+        CheckPlaybackParity(
+            "skin mover inputs:defaultWeight", Example("biped/Biped.usda"),
+            SdfPath("/Biped/Rig"), 1,
+            {Up(SdfPath("/Biped/Rig/Movers/skin_body_geo/body_geo_skin."
+                        "inputs:defaultWeight"),
+                VtValue(0.5f))});
+    }
     // The oracle-read scalar (the runtime's oracle reads it as an input on
     // every call) and a connected listed hop.
     CheckPlaybackParity(
@@ -2729,13 +2740,19 @@ TestEveryAdmissiblePathIsAnInput()
         if (fields.size() < 7 || fields[6] != "YES") {
             continue;
         }
+        if (RigExecSampledOut(fields[0], "the exporter sets")) {
+            continue;
+        }
         const std::vector<std::string> frames = TfStringSplit(fields[1], ",");
         CheckSetsAgainstTheExporter(
             Example(fields[0]), frames.empty() ? 1.0 : std::stod(frames[0]));
         ++examples;
     }
     CHECK(examples > 0);
-    CheckSetsAgainstTheExporter(Example("biped/Biped_stack_anim.usda"), 1);
+    if (!RigExecSampledOut("biped/Biped_stack_anim.usda",
+                           "the exporter sets")) {
+        CheckSetsAgainstTheExporter(Example("biped/Biped_stack_anim.usda"), 1);
+    }
     for (const char *name :
          {"computed_weights.usda", "computed_chains.usda",
           "computed_ik_space.usda", "upstream_inputs.usda"}) {

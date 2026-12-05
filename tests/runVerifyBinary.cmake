@@ -17,6 +17,18 @@
 # first of FRAMES by default), CLASS (inputs or static; inputs by default),
 # DRAGS (comma-separated <prim>.<attr> list), ROOT (the RigExecRoot's path
 # when the stage holds more than one; the first one by default).
+# The pull-request example sample (tests/rigExecExampleSample.h): an entry
+# CMake marks RIGEXEC_SAMPLE_OUT (the biped stages but Biped_anim) is skipped
+# while RIGEXEC_EXAMPLE_SAMPLE is set; ctest reports it as skipped. Every
+# entry that runs checks its whole stage, so its children never sample.
+if (NOT "$ENV{RIGEXEC_SAMPLE_OUT}" STREQUAL "" AND
+        NOT "$ENV{RIGEXEC_EXAMPLE_SAMPLE}" STREQUAL "" AND
+        NOT "$ENV{RIGEXEC_EXAMPLE_SAMPLE}" STREQUAL "0")
+    message("example sample: skipping ${STAGE} (the full sweep runs nightly "
+            "and on main)")
+    return()
+endif()
+set(ENV{RIGEXEC_EXAMPLE_SAMPLE} "")
 if (NOT DEFINED BAKE OR NOT DEFINED CONFORMANCE OR NOT DEFINED POSE OR NOT DEFINED STAGE
         OR NOT DEFINED FRAMES OR NOT DEFINED OUT)
     message(FATAL_ERROR "runVerifyBinary.cmake: BAKE, CONFORMANCE, POSE, STAGE, FRAMES "

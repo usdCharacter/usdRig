@@ -1,3 +1,4 @@
+#include "rigExecExampleSample.h"
 #include "rigExecSchema/schemaTokens.h"
 // RigExec frozen contexts, Stream B: the sampled input vector, the
 // compiled rig context, the UI-thread sampler, and the fail-closed frozen
@@ -2772,6 +2773,9 @@ TestFrozenConstraintOpsMatchLive(const std::string &examplesDir)
           "15_TransformMatrixMover.usda", "aimtest.usda", "aimtest_points.usda",
           "14_VolumeConstrainedSweep.usda", "19_HarmonicsChain.usda",
           "biped/Biped_stack_anim.usda"}) {
+        if (RigExecSampledOut(name)) {
+            continue;
+        }
         UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/" + name);
         CHECK(stage);
         if (!stage)
@@ -2895,6 +2899,7 @@ TestFrozenSolverOpsMatchLive(const std::string &examplesDir)
     for (const char *name :
          {"03_IkFkBlendClamp.usda", "05_TwistRibbonSpine.usda", "ArmRig.usda",
           "../tests/fixtures/skeleton2d/nested_chain.usda",
+          // Kept in the pull-request example sample: the only spline IK.
           "biped/Biped.usda"}) {
         UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/" + name);
         CHECK(stage);
@@ -4401,6 +4406,10 @@ FirstSampleNamed(const RigExecFrameInputs &inputs, const SdfPath &path)
 void
 TestTheSamplerServesSourceBackedReads(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped.usda",
+                          "TestTheSamplerServesSourceBackedReads")) {
+        return;
+    }
     UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/biped/Biped.usda");
     CHECK(stage);
     if (!stage) {
@@ -5401,6 +5410,9 @@ TestBipedWarmsBitIdentical(const std::string &examplesDir,
                            const std::string &stageFile = "Biped_anim.usda",
                            size_t expectChains = 38)
 {
+    if (RigExecSampledOut("biped/" + stageFile, "TestBipedWarmsBitIdentical")) {
+        return;
+    }
     const std::string stagePath = examplesDir + "/biped/" + stageFile;
     UsdStageRefPtr stage = UsdStage::Open(stagePath);
     CHECK(stage);
@@ -5492,6 +5504,10 @@ TestBipedWarmsBitIdentical(const std::string &examplesDir,
 void
 TestKeyedOperatorInputsWarmBitIdentical(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped_stack.usda",
+                          "TestKeyedOperatorInputsWarmBitIdentical")) {
+        return;
+    }
     UsdStageRefPtr stage =
         UsdStage::Open(examplesDir + "/biped/Biped_stack.usda");
     CHECK(stage);
@@ -6711,6 +6727,7 @@ TestFrozenAssemblesFromLeaves(const std::string &examplesDir)
           examplesDir + "/2d/bust/bust_anim.usda",
           fixtures + "projector_spaces.usda",
           fixtures + "computed_path_reads.usda",
+          // Kept in the pull-request example sample: the only wire.
           examplesDir + "/biped/Biped_stack_anim.usda"}) {
         UsdStageRefPtr stage = UsdStage::Open(stagePath);
         CHECK(stage);
@@ -8988,6 +9005,10 @@ TestBipedWarmsBitIdenticalAtSweepDistance(
     const std::string &examplesDir,
     const std::string &stageFile = "Biped_anim.usda")
 {
+    if (RigExecSampledOut("biped/" + stageFile,
+                          "TestBipedWarmsBitIdenticalAtSweepDistance")) {
+        return;
+    }
     const std::string stagePath = examplesDir + "/biped/" + stageFile;
     UsdStageRefPtr stage = UsdStage::Open(stagePath);
     CHECK(stage);
@@ -10521,6 +10542,10 @@ struct _CloneKeysJudgeScope {
 void
 TestAFreezeSharesTheConeTable(const std::string &examplesDir)
 {
+    if (RigExecSampledOut("biped/Biped.usda",
+                          "TestAFreezeSharesTheConeTable")) {
+        return;
+    }
     UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/biped/Biped.usda");
     CHECK(stage);
     if (!stage) {
