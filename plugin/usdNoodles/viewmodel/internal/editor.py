@@ -24,11 +24,16 @@ the view model builds frames from its own state and a document.
 
 from __future__ import annotations
 
+import time
+
 from UsdNoodles.model import KIND_RELATIONSHIP, intents
 
 from .frame.builder import FrameBuilder
 from .frame.records import (
+    FlashRecord,
     InteractionState,
+    OverlayState,
+    PortHighlightRecord,
     TransformFrameInputs,
     TransformOffset,
     link_id_from_key,
@@ -110,6 +115,8 @@ class GraphEditorViewModel:
         self.transform_offsets = {}
         self.transform_generation = 0
         self.content_changed = False
+        # The running value-cell flash (a FlashRecord), or None.
+        self.flash = None
         self.editor = editor
         self._canvas = canvas
         stateful = callable(getattr(document, "subscribe", None))
@@ -194,7 +201,48 @@ class GraphEditorViewModel:
             link_dimming=float(self.display.link_dimming.current),
             draw_links=self.display.draw_links,
             link_colors=self.link_colors(),
+            overlay=OverlayState(flash=self.flash),
+            draw_nodes=self.display.draw_nodes,
+            draw_text=self.display.draw_text,
+            show_minimap=bool(settings.showMinimap),
+            port_highlights=PortHighlightRecord(
+                hovered_port=self.hover.port,
+                dragging_link=bool(self.link_drag.active),
+                source_node=str(self.link_drag.source_node or ""),
+                source_port=str(self.link_drag.source_port or ""),
+                source_is_output=bool(self.link_drag.source_is_output),
+                ring_thickness=float(settings.portRingThickness),
+                connected_fill=tuple(settings.portConnectedFillColor),
+                connected_ring=tuple(settings.portConnectedRingColor),
+                disconnected_fill=tuple(settings.portDisconnectedFillColor),
+                disconnected_ring=tuple(settings.portDisconnectedRingColor),
+                hover_color=tuple(settings.portHoverColor),
+            ),
         )
+
+    # Value-cell flash ------------------------------------------------------
+
+    #: How long a flash shows, by kind (seconds); an error lingers.
+    FLASH_SECONDS = {"commit": 0.12, "error": 0.6}
+
+    def start_flash(self, node_id, property_name, kind="commit", now=None):
+        """Start the short tint on the cell that just committed (or was
+        rejected) and return its :class:`FlashRecord`. The canvas asks
+        for a repaint; each frame carries the flash until it ends."""
+        start = time.time() if now is None else float(now)
+        duration = self.FLASH_SECONDS["commit" if kind == "commit" else "error"]
+        self.flash = FlashRecord(
+            node_id=str(node_id),
+            property_name=str(property_name),
+            end_time=start + duration,
+            kind=kind,
+            start_time=start,
+        )
+        return self.flash
+
+    def clear_flash(self):
+        """Drop the running flash (the graph it pointed into went away)."""
+        self.flash = None
 
     def link_colors(self):
         """The configured link colours a frame carries (``link_colors``)."""

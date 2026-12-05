@@ -940,7 +940,7 @@ def _clearValueInteractionState(session):
     """Cancel value interactions before detaching their graph."""
     session._cancelMung()
     session._valueHover = None
-    session._valueFlash = None
+    session.viewModel.clear_flash()
     if session._valueCursorSet is not None:
         session._valueCursorSet = None
         session.canvas._resetCursor()

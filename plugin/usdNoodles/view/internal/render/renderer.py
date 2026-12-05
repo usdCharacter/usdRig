@@ -705,24 +705,26 @@ def _paintGLInner(view):
 
     with _profile_section(view._profiler, "Group Stickers"):
         # group stickers first (background layer, behind everything)
-        if SessionView(view.session).draw_nodes and view.session.groupStickers:
-            view.paintGroupStickers()
+        if frame.draw_nodes and frame.stickers:
+            render_nodes.submit_group_stickers(
+                frame, resources, view._worldSpaceProjectionMatrix
+            )
 
     with _profile_section(view._profiler, "Links"):
         render_links.draw(frame, resources, mirror, transforms)
 
     with _profile_section(view._profiler, "Nodes"):
         # nodes (on top of links)
-        if SessionView(view.session).draw_nodes:
+        if frame.draw_nodes:
             _drawFrameNodes(view, frame, resources, graph, transforms)
 
     with _profile_section(view._profiler, "Port Highlights"):
-        if view.session.nodes:
-            view._renderPortHighlightsCpp()
+        if frame.nodes:
+            _drawFramePortHighlights(view, frame, resources, graph)
 
     with _profile_section(view._profiler, "Text"):
         # text (on top of nodes)
-        if SessionView(view.session).draw_text:
+        if frame.draw_text:
             _drawFrameText(view, frame, resources, graph, transforms)
 
     with _profile_section(view._profiler, "Value Cells"):
@@ -730,8 +732,8 @@ def _paintGLInner(view):
         # text is generated and drawn entirely in C++ by the pinned
         # external noodles renderer -- there is no hook to add a string to
         # a row's layout. Same shape as the marquee and status overlay.
-        if SessionView(view.session).draw_text and SessionView(view.session).cached_show_attribute_values:
-            view._paintValueCells()
+        if frame.draw_text and frame.hit_params.show_values:
+            view._paintValueCells(frame)
 
     with _profile_section(view._profiler, "Status Overlay"):
         # status overlay (screen space, on top of everything)
@@ -739,11 +741,11 @@ def _paintGLInner(view):
 
     with _profile_section(view._profiler, "Minimap"):
         # minimap (screen space, upper right corner)
-        if SessionView(view.session).cached_show_minimap:
+        if frame.show_minimap:
             view.minimap.paint(NodeVertex, MAX_RENDER_DEPTH)
 
     with _profile_section(view._profiler, "Hotkey Popups"):
-        view._paintHotkeyPopups()
+        view._paintHotkeyPopups(frame)
 
     with _profile_section(view._profiler, "Marquee"):
         # marquee selection (on top of everything else)
@@ -752,16 +754,18 @@ def _paintGLInner(view):
     with _profile_section(view._profiler, "Node Creation Hotbox"):
         render_hotbox.draw(frame, resources, mirror, transforms)
 
+    # The popups and text inputs show when the frame's records say so;
+    # each is a view-owned widget that draws its own content.
     with _profile_section(view._profiler, "Node Rename"):
-        if SessionView(view.session).renaming_node_id:
+        if frame.overlay.rename_node_id:
             view._paintNodeRename()
 
     with _profile_section(view._profiler, "Value Editor"):
-        if SessionView(view.session).value_edit_target:
-            view._paintValueEditor()
-        if view._tokenPopup:
+        if frame.overlay.value_editor is not None:
+            view._paintValueEditor(frame)
+        if frame.overlay.token_popup.visible:
             view._paintTokenPopup()
-        if SessionView(view.session).mung_active:
+        if frame.overlay.mung_visible:
             view._paintMungLadder()
 
     view._profiler.endFrame()
@@ -780,7 +784,7 @@ def _drawFrameNodes(view, frame, resources, graph, transforms):
         return
     try:
         render_nodes.mark_selection_dirty(frame, resources)
-        render_nodes.sync_live_layout(view, graph, frame.content_changed)
+        render_nodes.sync_live_layout(graph, resources, frame.content_changed)
         render_nodes.submit_node_quads(
             frame,
             resources,
@@ -792,6 +796,23 @@ def _drawFrameNodes(view, frame, resources, graph, transforms):
     except Exception as e:
         Tf.Warn(f"Error rendering nodes: {e}")
         traceback.print_exc()
+
+
+def _drawFramePortHighlights(view, frame, resources, graph):
+    """The port highlights for *frame*, as ``_renderPortHighlightsCpp`` drew them.
+
+    Submits the frame's ``port_highlights`` record with the canvas's cached
+    render config and world projection, then marks the in-place connection
+    change it carried as drawn (the session's ``_portHighlightsDirty``).
+    """
+    render_nodes.submit_port_highlights(
+        frame,
+        resources,
+        graph,
+        view._renderConfig(),
+        list(view._worldSpaceProjectionMatrix().data()),
+    )
+    SessionView(view.session).port_highlights_dirty = False
 
 
 def _drawFrameText(view, frame, resources, graph, transforms):

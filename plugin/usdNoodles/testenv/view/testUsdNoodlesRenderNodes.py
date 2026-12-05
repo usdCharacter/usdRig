@@ -40,7 +40,9 @@ from _fakePorts import FakeSettings, injected_settings
 from UsdNoodles.viewmodel import (
     Frame,
     NodeRecord,
+    PortHighlightRecord,
     PortRecord,
+    StickerRecord,
     TransformFrameInputs,
     TransformOffset,
     Viewport,
@@ -207,8 +209,6 @@ class NodeSelectionColorTest(unittest.TestCase):
         module = render_nodes_module
         for name in (
             "_drawNodeVertices",
-            "_renderPortHighlightsCpp",
-            "paintGroupStickers",
             "_relationshipLinkColor",
             "_isPrimTargetRelationshipLink",
         ):
@@ -583,7 +583,7 @@ class PaintPathNodesTest(unittest.TestCase):
         node = MagicMock()
         view, resources, graph, _config = self._view({"A": node})
         order = []
-        view.session.nodeGraph._calculateNodeSize.side_effect = (
+        graph.layout_node.side_effect = (
             lambda *args: order.append("layout")
         )
         graph.syncNodesFromModels.side_effect = (
@@ -596,10 +596,10 @@ class PaintPathNodesTest(unittest.TestCase):
         frame = _frame([_record("A")], content_changed=True)
         self._draw(view, resources, graph, frame)
         self.assertEqual(order, ["layout", "sync", "submit"])
-        args = view.session.nodeGraph._calculateNodeSize.call_args.args
+        args = graph.layout_node.call_args.args
         self.assertIs(args[0], node)
-        self.assertIs(args[1], view.textRenderer.calculateTextWidth)
-        self.assertIs(args[2], view.fontAtlas)
+        self.assertIs(args[1], resources.text_renderer.calculateTextWidth)
+        self.assertIs(args[2], resources.font_atlas)
         graph.syncNodesFromModels.assert_called_once_with(graph.nodes)
         self.assertEqual(manager.renderNodesFromGraph.call_args.args[6], True)
 
@@ -612,7 +612,7 @@ class PaintPathNodesTest(unittest.TestCase):
         frame = _frame([_record("A", selected=True)])
         self._draw(view, resources, graph, frame)
         manager.markNodeQuadDirty.assert_called_once_with(True)
-        view.session.nodeGraph._calculateNodeSize.assert_not_called()
+        graph.layout_node.assert_not_called()
         graph.syncNodesFromModels.assert_called_once_with(graph.nodes)
         manager.renderNodesFromGraph.assert_called_once()
 
@@ -621,7 +621,7 @@ class PaintPathNodesTest(unittest.TestCase):
         frame = _frame([_record("A")])
         self._draw(view, resources, graph, frame)
         resources.node_render_manager.markNodeQuadDirty.assert_not_called()
-        view.session.nodeGraph._calculateNodeSize.assert_not_called()
+        graph.layout_node.assert_not_called()
         graph.syncNodesFromModels.assert_not_called()
         resources.node_render_manager.renderNodesFromGraph.assert_called_once()
 
@@ -630,7 +630,7 @@ class PaintPathNodesTest(unittest.TestCase):
             {"A": MagicMock()}, needs_rebuild=True
         )
         self._draw(view, resources, graph, _frame([_record("A")]))
-        view.session.nodeGraph._calculateNodeSize.assert_not_called()
+        graph.layout_node.assert_not_called()
         graph.syncNodesFromModels.assert_called_once_with(graph.nodes)
 
     def test_selection_marks_once_per_change(self):
@@ -653,7 +653,7 @@ class PaintPathNodesTest(unittest.TestCase):
             self._draw(view, resources, graph, frame)
             manager = resources.node_render_manager
             manager.renderNodesFromGraph.assert_not_called()
-            view.session.nodeGraph._calculateNodeSize.assert_not_called()
+            graph.layout_node.assert_not_called()
             graph.syncNodesFromModels.assert_not_called()
 
     def test_error_warns_instead_of_raising(self):
@@ -685,6 +685,92 @@ class PaintPathNodesTest(unittest.TestCase):
                 frame, resources, graph, transforms_for_viewport(frame.viewport)
             )
         )
+
+
+@unittest.skipUnless(_has_native, "render natives not available")
+class PaintPathPortHighlightsTest(unittest.TestCase):
+    """The paint path draws the port highlights from the frame's
+    ``port_highlights`` record (``renderer._drawFramePortHighlights``,
+    which replaced ``GraphCanvas._renderPortHighlightsCpp``; the handoff
+    cases moved here from testUsdNoodlesPinDragInteractions)."""
+
+    def _draw(self, record):
+        config = SimpleNamespace(nodePortWidth=10)
+        session = SimpleNamespace(_portHighlightsDirty=True)
+        view = SimpleNamespace(
+            session=session,
+            _renderConfig=lambda: config,
+            _worldSpaceProjectionMatrix=lambda: SimpleNamespace(data=lambda: [0.0] * 16),
+        )
+        resources = SimpleNamespace(node_render_manager=MagicMock())
+        graph = MagicMock()
+        frame = _frame([_record("A")], port_highlights=record)
+        renderer_module._drawFramePortHighlights(view, frame, resources, graph)
+        call = resources.node_render_manager.renderPortHighlightsFromGraph.call_args
+        return call.args, config, session, graph
+
+    def test_drag_endpoint_reaches_the_authoritative_renderer(self):
+        args, _config, _session, graph = self._draw(PortHighlightRecord(
+            dragging_link=True, source_node="/A", source_port="in",
+            geometry_changed=True))
+        self.assertIs(args[0], graph)
+        self.assertEqual(args[2], [0.0] * 16)
+        self.assertEqual(args[3], 5.0)
+        self.assertEqual(args[8:12], (True, "/A", "in", False))
+        self.assertTrue(args[12])
+
+    def test_idle_frame_keeps_cached_geometry(self):
+        args, _config, session, _graph = self._draw(PortHighlightRecord())
+        self.assertEqual(args[4:8], (False, "", "", False))
+        self.assertFalse(args[8])
+        self.assertFalse(args[12])
+        # The in-place connection change the frame carried is marked drawn.
+        self.assertFalse(session._portHighlightsDirty)
+
+    def test_hover_and_appearance_reach_the_config(self):
+        args, config, _session, _graph = self._draw(PortHighlightRecord(
+            hovered_port=("/A", "out", True), ring_thickness=3.0,
+            connected_fill=(1, 0, 0, 1), hover_color=(0, 1, 0, 1)))
+        self.assertEqual(args[4:8], (True, "/A", "out", True))
+        self.assertEqual(config.nodePortRingThickness, 3.0)
+        self.assertEqual(config.portConnectedFillColor, [1, 0, 0, 1])
+        self.assertEqual(config.portHoverColor, [0, 1, 0, 1])
+
+
+@unittest.skipUnless(_has_native, "render natives not available")
+class PaintPathStickersTest(unittest.TestCase):
+    """The group stickers draw from the frame's ``stickers`` records."""
+
+    def test_stickers_reach_the_sticker_renderer(self):
+        renderer = MagicMock()
+        resources = SimpleNamespace(shader_library=object(),
+                                    group_sticker_renderer=renderer)
+        stickers = (StickerRecord(name="Arm", size=(10.0, 10.0)),)
+        projection = object()
+        render_nodes_module.submit_group_stickers(
+            _frame([], stickers=stickers), resources, lambda: projection)
+        renderer.renderStickers.assert_called_once_with(stickers, projection)
+
+    def test_no_stickers_or_shaders_draws_nothing(self):
+        renderer = MagicMock()
+        for frame, shaders in ((_frame([]), object()),
+                               (_frame([], stickers=(StickerRecord(),)), None)):
+            render_nodes_module.submit_group_stickers(
+                frame, SimpleNamespace(shader_library=shaders,
+                                       group_sticker_renderer=renderer),
+                lambda: None)
+        renderer.renderStickers.assert_not_called()
+
+    def test_a_failed_draw_warns(self):
+        renderer = MagicMock()
+        renderer.renderStickers.side_effect = RuntimeError("boom")
+        with patch("pxr.Tf.Warn") as warn, patch("traceback.print_exc"):
+            render_nodes_module.submit_group_stickers(
+                _frame([], stickers=(StickerRecord(),)),
+                SimpleNamespace(shader_library=object(),
+                                group_sticker_renderer=renderer),
+                lambda: None)
+        warn.assert_called_once_with("Error rendering group stickers: boom")
 
 
 @unittest.skipUnless(_has_native, "render natives not available")

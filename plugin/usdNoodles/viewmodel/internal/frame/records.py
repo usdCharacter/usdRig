@@ -416,13 +416,77 @@ class ValueEditorRecord:
 
 @dataclass(frozen=True, slots=True)
 class FlashRecord:
-    """A post-commit value flash: target plus its absolute end time."""
+    """A post-commit value flash: target plus its absolute start and end
+    times (wall-clock seconds). The view model starts one
+    (``GraphEditorViewModel.start_flash``); a frame carries it while
+    ``time < end_time``, and the value-cell pass tints the cell and keeps
+    asking for repaints until then."""
 
     node_id: str = ""
     property_name: str = ""
     component: int = 0
     end_time: float = 0.0
     kind: str = "commit"
+    start_time: float = 0.0
+
+    def running(self, now):
+        """Whether the flash still shows at wall-clock ``now``."""
+        return now < float(self.end_time)
+
+
+@dataclass(frozen=True, slots=True)
+class PortHighlightRecord:
+    """What the port-highlight pass draws from.
+
+    The hovered port and the link drag's source (the native producer
+    compares these itself), whether the port geometry must be rebuilt
+    this paint (``geometry_changed``: an in-place connection change, a
+    content change, or a node or link drag in progress, all as of the
+    frame's capture), and the port appearance from the settings.
+    """
+
+    hovered_port: tuple | None = None
+    dragging_link: bool = False
+    source_node: str = ""
+    source_port: str = ""
+    source_is_output: bool = False
+    geometry_changed: bool = False
+    ring_thickness: float = 2.0
+    connected_fill: tuple = (0.7, 0.8, 0.0, 1.0)
+    connected_ring: tuple = (1.0, 1.0, 1.0, 0.0)
+    disconnected_fill: tuple = (0.235, 0.235, 0.235, 1.0)
+    disconnected_ring: tuple = (0.7, 0.8, 0.0, 1.0)
+    hover_color: tuple = (0.4, 0.7, 1.0, 1.0)
+
+    def __post_init__(self):
+        if self.hovered_port is not None:
+            try:
+                node_id, pin, is_output = tuple(self.hovered_port)
+                hovered = (_str(node_id), _str(pin), bool(is_output))
+            except Exception:
+                hovered = None
+            object.__setattr__(self, "hovered_port", hovered)
+        for name in ("connected_fill", "connected_ring", "disconnected_fill",
+                     "disconnected_ring", "hover_color"):
+            object.__setattr__(self, name, tuple(getattr(self, name)))
+
+
+@dataclass(frozen=True, slots=True)
+class StickerRecord:
+    """One group sticker (a backdrop behind nodes), detached."""
+
+    name: str = ""
+    position: tuple = (0.0, 0.0)
+    size: tuple = (0.0, 0.0)
+    color: tuple = (0.5, 0.5, 0.5)
+    corner_radius: float = 0.0
+    stroke_color: tuple = (0.0, 0.0, 0.0, 0.0)
+
+    def __post_init__(self):
+        object.__setattr__(self, "position", _pair(self.position))
+        object.__setattr__(self, "size", _pair(self.size))
+        object.__setattr__(self, "color", tuple(self.color))
+        object.__setattr__(self, "stroke_color", tuple(self.stroke_color))
 
 
 @dataclass(frozen=True, slots=True)
@@ -670,11 +734,20 @@ class InteractionState:
                           (0.31, 0.55, 0.86, 1.0), (0.78, 0.24, 0.24, 1.0),
                           (0.31, 0.78, 0.47, 1.0))
     value_cells: tuple = ()
+    # The canvas passes' display toggles and inputs (plan stage 6).
+    draw_nodes: bool = True
+    draw_text: bool = True
+    show_minimap: bool = True
+    stickers: tuple = ()
+    port_highlights: PortHighlightRecord = field(
+        default_factory=PortHighlightRecord
+    )
 
     def __post_init__(self):
         object.__setattr__(
             self, "selected_nodes", tuple(_str(n) for n in self.selected_nodes)
         )
+        object.__setattr__(self, "stickers", tuple(self.stickers))
         object.__setattr__(
             self, "selected_links", tuple(self.selected_links)
         )

@@ -71,6 +71,12 @@ class LiveGraph:
             self._standby = GraphModel()
         return self._standby
 
+    def layout_node(self, node, calc_width, atlas):
+        """Lay *node* out with the Python graph's single layout producer
+        (``NodeGraph._calculateNodeSize``): the paint path's pre-pass
+        calls this for each live node on a content change."""
+        self._graph()._calculateNodeSize(node, calc_width, atlas)
+
     def syncNodesFromModels(self, nodes):
         """Copy *nodes* (laid out) into the native graph, in place."""
         renderer = self._renderer()

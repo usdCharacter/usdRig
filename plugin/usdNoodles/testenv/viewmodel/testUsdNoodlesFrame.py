@@ -766,6 +766,7 @@ class FrameContractTest(unittest.TestCase):
                 "PanAnim", "AnimationOutputs", "NodeHitCandidate",
                 "LinkHitCandidate", "HitCandidates", "HitParams",
                 "ValueCellCandidate", "InteractionState", "Frame", "Hit",
+                "PortHighlightRecord", "StickerRecord",
             )
         }
         allowed_scalars = (str, float, int, bool, type(None))

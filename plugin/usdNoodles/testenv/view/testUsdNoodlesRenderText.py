@@ -280,7 +280,6 @@ class MovedBindingsTest(unittest.TestCase):
             "_paintNodeRename",
             "_paintMungLadder",
             "_paintTokenPopup",
-            "_activeValueFlash",
             "_startValueFlash",
             "paintHotkeyPopup",
             "paintNavigationHotkeyPopup",
@@ -967,6 +966,44 @@ class PaintPathTextTest(unittest.TestCase):
             self._draw(view, resources, graph, _frame([_record()]))
         warn.assert_called_once_with("Error rendering text: boom")
         self.assertTrue(view.session.textChanged)
+
+
+@unittest.skipUnless(_has_native, "render natives not available")
+class PaintPathValueFlashTest(unittest.TestCase):
+    """The value-cell flash is the view model's and reaches the cells in
+    the frame; the pass rechecks its end time when it draws."""
+
+    def _frame(self, flash):
+        from UsdNoodles.viewmodel import Frame, OverlayState
+
+        return Frame(overlay=OverlayState(flash=flash))
+
+    def test_a_running_flash_is_drawn_and_an_ended_one_is_not(self):
+        from UsdNoodles.viewmodel import GraphEditorViewModel
+
+        view_model = GraphEditorViewModel()
+        flash = view_model.start_flash("/A", "radius", "error", now=100.0)
+        self.assertEqual(flash.end_time, 100.6)
+        with patch.object(render_text_module.time, "time", return_value=100.5):
+            self.assertIs(render_text_module._frameValueFlash(self._frame(flash)), flash)
+        with patch.object(render_text_module.time, "time", return_value=100.6):
+            self.assertIsNone(render_text_module._frameValueFlash(self._frame(flash)))
+        self.assertIsNone(render_text_module._frameValueFlash(self._frame(None)))
+
+    def test_start_value_flash_starts_the_view_model_flash_and_repaints(self):
+        from UsdNoodles.viewmodel import GraphEditorViewModel
+
+        view_model = GraphEditorViewModel()
+        view = SimpleNamespace(session=SimpleNamespace(viewModel=view_model),
+                               update=MagicMock())
+        with patch("time.time", return_value=50.0):
+            render_text_module._startValueFlash(view, "/A", "radius")
+        self.assertEqual(
+            (view_model.flash.node_id, view_model.flash.property_name,
+             view_model.flash.start_time, view_model.flash.end_time,
+             view_model.flash.kind),
+            ("/A", "radius", 50.0, 50.12, "commit"))
+        view.update.assert_called_once_with()
 
 
 @unittest.skipUnless(_has_native, "render natives not available")

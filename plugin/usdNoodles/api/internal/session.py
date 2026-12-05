@@ -77,7 +77,7 @@ CANVAS_PORT = (
     "_valueGlyph", "_valueTextBand", "liveGraph",
     # Text-input, token-popup, tooltip and value-cursor widget state.
     "_renameInput", "_valueEditInput", "_tokenPopup", "_tokenPopupList",
-    "_tooltipTimer", "_tooltipScreenPos", "_valueCursorSet", "_valueFlash",
+    "_tooltipTimer", "_tooltipScreenPos", "_valueCursorSet",
 )
 
 # The per-frame setting keys (GraphEditorViewModel.SETTING_KEYS) still

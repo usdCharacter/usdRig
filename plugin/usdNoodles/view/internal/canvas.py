@@ -94,7 +94,6 @@ def __init__(view, parent=None, *, config, make_session, resources=None):
     view._tokenPopup = None
     view._tokenPopupList = SelectableList(max_visible_items=8)
     view._valueCursorSet = None
-    view._valueFlash = None
 
     view._portHitRadiusMultiplierDefault = 1.5
 
@@ -244,11 +243,9 @@ class GraphCanvas(GraphWidgetBase):
     _invalidateGraphGeometry = _render._invalidateGraphGeometry
     _resetRenderCachesAfterBulkMove = _render._resetRenderCachesAfterBulkMove
 
-    # Node-side canvas passes (render/nodes.py); the node quads paint from
-    # the frame in _paintGLInner.
+    # Node-side canvas helpers (render/nodes.py); the stickers, node quads
+    # and port highlights paint from the frame in _paintGLInner.
     _drawNodeVertices = _render_nodes._drawNodeVertices
-    _renderPortHighlightsCpp = _render_nodes._renderPortHighlightsCpp
-    paintGroupStickers = _render_nodes.paintGroupStickers
     _relationshipLinkColor = _render_nodes._relationshipLinkColor
     _isPrimTargetRelationshipLink = staticmethod(
         _render_nodes._isPrimTargetRelationshipLink
@@ -267,7 +264,6 @@ class GraphCanvas(GraphWidgetBase):
     _paintNodeRename = _render_text._paintNodeRename
     _paintMungLadder = _render_text._paintMungLadder
     _paintTokenPopup = _render_text._paintTokenPopup
-    _activeValueFlash = _render_text._activeValueFlash
     _startValueFlash = _render_text._startValueFlash
     paintHotkeyPopup = _render_text.paintHotkeyPopup
     paintNavigationHotkeyPopup = _render_text.paintNavigationHotkeyPopup

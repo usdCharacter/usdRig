@@ -31,10 +31,16 @@ through ``submit_node_text`` with the frame it built, right after the
 node primitive's ``submit_node_icons``, as ``paintText`` did, handing it
 the renderer's mirror through the ``LiveGraph``; when it returns True the
 paint path clears the session's ``textChanged`` itself. The value cells
-on that path still paint through ``_paintValueCells(view)``: the frame
-pass above drops the legacy pass's paint-time writes (flash expiry and
-the ``update()`` pumps that animate it), so switching would change what
-the flash does on screen.
+on that path paint through ``_paintValueCells(view, frame)``: the
+interaction state they reflect (the hovered value, the value editor's
+and the mung drag's targets, the running flash with its start and end
+times, the minimum pixel height, the zoom and the value font size) comes
+from the frame, and the pass still asks for a repaint while the flash
+runs, so the flash animates as before. The row geometry, state colours
+and fitted texts stay the session's (``SessionView``): they read the
+live nodes after the paint path's layout pre-pass, which the frame's node
+records were captured before. The frame-record twin below
+(``_submit_value_cells``) is what ``Renderer.draw`` uses.
 
 Value cells are a Python pass by necessity (as the moved ``_paintValueCells``
 docstring explains, node text is generated entirely in C++ with no hook
@@ -59,20 +65,25 @@ paint-time model writes: no flash-expiry clearing, no ``update()`` pumps.
 
 The screen-space editor widgets -- the rename input, the token popup
 list, the mung readout and the hotkey popups -- still paint through the
-moved legacy methods on the view. The frame pins their rects and entries,
-but their renderers (``SelectableList``, ``TextInputWidget``) are
-view-owned; like ``render_nodes`` with group stickers, ``draw`` covers
-what the frame fully describes and documents the rest instead of
-redesigning it mid-move.
+moved legacy methods on the view. The paint path shows each only when
+the frame's popup records say so (``overlay.rename_node_id``,
+``value_editor``, ``token_popup``, ``mung_visible``, ``hotkey_popup``,
+``navigation_popup``), and the value editor takes its target and error
+state from the frame; their renderers (``SelectableList``,
+``TextInputWidget``, ``HotkeyPopup``) are view-owned widgets that keep
+their own text, caret and list state, and ``draw`` covers only what the
+frame fully describes.
 
 Moved verbatim from ``GraphView`` as module-level functions whose first
 parameter is ``view`` (``paintText`` was retired for ``submit_node_text``):
 ``_paintValueCells``, ``_paintValueEditor``, ``_emitValueText``,
 ``_valueTextBand``, ``_valueGlyph``, ``_valueBaselineY``,
 ``_appendBoolSwitch``, ``_appendChevron``, ``_paintNodeRename``,
-``_paintMungLadder``, ``_paintTokenPopup``, ``_activeValueFlash``,
-``_startValueFlash``, ``paintHotkeyPopup``, ``paintNavigationHotkeyPopup``
-and ``_paintHotkeyPopups``. ``NodeVertex`` comes from the native render
+``_paintMungLadder``, ``_paintTokenPopup``, ``_startValueFlash`` (which
+now starts the view model's flash), ``paintHotkeyPopup``,
+``paintNavigationHotkeyPopup`` and ``_paintHotkeyPopups``; the value
+cells, value editor and hotkey popups take the frame as well.
+``_activeValueFlash`` is gone: the flash is the view model's. ``NodeVertex`` comes from the native render
 facade and the config is read from ``noodlesConfig`` per call; nothing
 reads the legacy ``graphView`` module.
 """
@@ -997,7 +1008,7 @@ def _submit_quads(resources, vertices, projection, radius, stroke):
 # -- moved GraphView methods (first parameter ``view``) -------------------------
 
 
-def _paintValueCells(view):
+def _paintValueCells(view, frame):
     """Draw every visible value cell in the node's own visual language.
 
     A Python pass by necessity: node text is generated and drawn entirely
@@ -1017,15 +1028,19 @@ def _paintValueCells(view):
         return
 
     projection = view._worldSpaceProjectionMatrix()
-    fontSize = SessionView(view.session).value_font_size()
+    fontSize = frame.value_font_size
     if fontSize <= 0.0:
         return
     theme = SessionView(view.session).cached_value_theme
-    minPixelHeight = float(SessionView(view.session).cached_value_min_pixel_height)
-    editing = SessionView(view.session).value_edit_target
-    munging = SessionView(view.session).mung_state if SessionView(view.session).mung_active else None
-    hover = SessionView(view.session).value_hover
-    flash = view._activeValueFlash()
+    minPixelHeight = float(frame.hit_params.value_min_pixel_height)
+    zoom = frame.viewport.zoom
+    # The interaction state the cells reflect comes from the frame: the
+    # value editor's target, the mung drag's target, the hovered value
+    # and the running flash.
+    editing = frame.overlay.value_editor
+    munging = frame.overlay.mung_target
+    hover = frame.value_hover
+    flash = _frameValueFlash(frame)
 
     quadBatches = defaultdict(list)  # (radius, strokeColor) -> vertices
     textBatches = defaultdict(list)  # rgba -> glyph floats
@@ -1042,7 +1057,7 @@ def _paintValueCells(view):
         # and the next would read as a bug.
         if rowHeight <= 0.0:
             continue
-        pixels = rowHeight * view.session.zoom
+        pixels = rowHeight * zoom
         if pixels < minPixelHeight:
             continue
         lodAlpha = min(1.0, (pixels - minPixelHeight) / max(1e-6, minPixelHeight))
@@ -1070,21 +1085,21 @@ def _paintValueCells(view):
             )
             rowActive = (
                 editing is not None
-                and editing[0] == nodeId
-                and editing[1] == row.property_name
+                and editing.node_id == nodeId
+                and editing.property_name == row.property_name
             ) or (
                 munging is not None
-                and munging["nodeId"] == nodeId
-                and munging["prop"] == row.property_name
+                and munging[0] == nodeId
+                and munging[1] == row.property_name
             )
             fill, stroke, textColor, italic = SessionView(view.session).value_state_colors(
                 row, theme, rowHovered, rowActive
             )
-            if flash is not None and flash[0] == nodeId and (
-                flash[1] == row.property_name
+            if flash is not None and flash.node_id == nodeId and (
+                flash.property_name == row.property_name
             ):
-                fill = theme.fillError if flash[3] == "error" else theme.fillAccent
-                stroke = theme.error if flash[3] == "error" else theme.accent
+                fill = theme.fillError if flash.kind == "error" else theme.fillAccent
+                stroke = theme.error if flash.kind == "error" else theme.accent
 
             if fill is not None:
                 valueCell.append_quad(
@@ -1151,7 +1166,7 @@ def _paintValueCells(view):
                 if row.has_swatch
                 else valueCell.AXIS_LABELS
             )
-            hairWidth = max(0.6 / max(view.session.zoom, 1e-3), 0.012 * h)
+            hairWidth = max(0.6 / max(zoom, 1e-3), 0.012 * h)
 
             # Fit ONCE for the whole value, so every component of a
             # vector is shown to the same number of decimals -- and once
@@ -1220,9 +1235,9 @@ def _paintValueCells(view):
                     continue
                 if (
                     editing is not None
-                    and editing[0] == nodeId
-                    and editing[1] == row.property_name
-                    and editing[2] == index
+                    and editing.node_id == nodeId
+                    and editing.property_name == row.property_name
+                    and editing.component == index
                 ):
                     continue  # the editor is drawing this one
 
@@ -1297,7 +1312,7 @@ def _paintValueCells(view):
         view.update()
 
 
-def _paintValueEditor(view):
+def _paintValueEditor(view, frame):
     """Draw the keyboard editor INSIDE the cell it is editing.
 
     Not the screen-space TextInputWidget the rename uses: an editor that
@@ -1308,27 +1323,29 @@ def _paintValueEditor(view):
     selection accent as its outline -- so entering and leaving edit mode
     moves nothing.
     """
-    target = SessionView(view.session).value_edit_target
-    if target is None:
+    editor = frame.overlay.value_editor
+    if editor is None:
         return
-    node = view.session.nodes.get(target[0])
+    node = view.session.nodes.get(editor.node_id)
     if node is None:
         return
-    rect = SessionView(view.session).value_cell_rect_for(node, target[1], target[2])
+    rect = SessionView(view.session).value_cell_rect_for(
+        node, editor.property_name, editor.component
+    )
     if rect is None:
         return
     if not view.textRenderer or not view.textRenderer.font_atlas:
         return
 
-    row = SessionView(view.session).find_value_row(target[0], target[1])
+    row = SessionView(view.session).find_value_row(editor.node_id, editor.property_name)
     theme = SessionView(view.session).cached_value_theme
     projection = view._worldSpaceProjectionMatrix()
     depth = node_content_depth(node.zOrder) + 0.0002
     rowHeight = float(node.layoutPortLineHeight) or 1.0
     innerPad = valueCell.INNER_PAD_RATIO * rowHeight
-    fontSize = SessionView(view.session).value_font_size()
+    fontSize = frame.value_font_size
     radius = round(valueCell.corner_radius(rowHeight), 3)
-    error = view.session.viewModel.edit.value_error
+    error = editor.has_error
 
     quads = []
     valueCell.append_quad(
@@ -1740,21 +1757,26 @@ def _paintTokenPopup(view):
     )
 
 
-def _activeValueFlash(view):
-    """The running commit/error flash, or None once it has expired."""
-    flash = view._valueFlash
-    if flash is None:
-        return None
-    if time.time() >= flash[2]:
-        view._valueFlash = None
+def _frameValueFlash(frame):
+    """The frame's value-cell flash while it is still running, else None.
+
+    The frame carries the flash while it ran at the frame's capture; the
+    pass checks the clock again when it draws, as it always has, so the
+    tint and the repaints it asks for stop at the flash's end time.
+    """
+    flash = frame.overlay.flash
+    if flash is None or time.time() >= flash.end_time:
         return None
     return flash
 
 
 def _startValueFlash(view, nodeId, propertyName, kind="commit"):
-    """A short tint on the cell that just committed (or was rejected)."""
-    duration = 0.12 if kind == "commit" else 0.6
-    view._valueFlash = (nodeId, propertyName, time.time() + duration, kind)
+    """A short tint on the cell that just committed (or was rejected).
+
+    The view model keeps the flash (``start_flash``); the canvas asks for
+    the repaint that shows it.
+    """
+    view.session.viewModel.start_flash(nodeId, propertyName, kind)
     view.update()
 
 
@@ -1790,9 +1812,13 @@ def paintNavigationHotkeyPopup(view):
     )
 
 
-def _paintHotkeyPopups(view):
-    """Render hotkey popup overlays."""
-    if view.hotkeyPopup.is_visible:
+def _paintHotkeyPopups(view, frame):
+    """Render the hotkey popup overlays the frame shows as visible.
+
+    The popups are the canvas's own widgets and draw their own content;
+    whether each shows comes from the frame's popup records.
+    """
+    if frame.overlay.hotkey_popup.visible:
         view.paintHotkeyPopup()
-    if view.navigationHotkeyPopup.is_visible:
+    if frame.overlay.navigation_popup.visible:
         view.paintNavigationHotkeyPopup()

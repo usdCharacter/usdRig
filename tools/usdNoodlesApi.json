@@ -413,7 +413,11 @@
         "FlashRecord": {
           "kind": "class",
           "params": [],
-          "methods": {}
+          "methods": {
+            "running": [
+              "now"
+            ]
+          }
         },
         "Frame": {
           "kind": "class",
@@ -480,6 +484,13 @@
             ],
             "invalidate": [],
             "interaction_state": [],
+            "start_flash": [
+              "node_id",
+              "property_name",
+              "kind",
+              "now"
+            ],
+            "clear_flash": [],
             "link_colors": [],
             "viewport_record": [],
             "frame": [
@@ -619,6 +630,11 @@
           "methods": {}
         },
         "PopupRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
+        "PortHighlightRecord": {
           "kind": "class",
           "params": [],
           "methods": {}
@@ -881,6 +897,11 @@
               "**kwargs"
             ]
           }
+        },
+        "StickerRecord": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
         },
         "TemporaryLinkRecord": {
           "kind": "class",

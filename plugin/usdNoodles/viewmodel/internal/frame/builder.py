@@ -942,6 +942,12 @@ class FrameBuilder:
             hovered_port=interaction_state.hovered_port,
             value_hover=interaction_state.value_hover,
             value_cells=interaction_state.value_cells,
+            draw_nodes=bool(interaction_state.draw_nodes),
+            draw_text=bool(interaction_state.draw_text),
+            show_minimap=bool(interaction_state.show_minimap),
+            value_font_size=float(interaction_state.font_size),
+            stickers=interaction_state.stickers,
+            port_highlights=interaction_state.port_highlights,
         )
         self._latest = frame
         return frame

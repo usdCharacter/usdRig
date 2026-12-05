@@ -576,3 +576,62 @@ class LayerContractTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CanvasPassRecordsTest(unittest.TestCase):
+    """What the canvas passes read travels in the frame (plan stage 6):
+    the display toggles, the value font size, the value-cell flash with
+    its start and end times, the group stickers and the port-highlight
+    inputs."""
+
+    def test_display_toggles_and_settings_reach_the_frame(self):
+        vm = GraphEditorViewModel(_graph(), settings={
+            "showMinimap": False, "portRingThickness": 3.0,
+            "portHoverColor": [0.0, 1.0, 0.0, 1.0]})
+        vm.display.draw_nodes = False
+        frame = vm.frame(time=1.0)
+        self.assertFalse(frame.draw_nodes)
+        self.assertTrue(frame.draw_text)
+        self.assertFalse(frame.show_minimap)
+        self.assertEqual(frame.stickers, ())
+        self.assertEqual(frame.port_highlights.ring_thickness, 3.0)
+        self.assertEqual(frame.port_highlights.hover_color, (0.0, 1.0, 0.0, 1.0))
+
+    def test_hover_and_link_drag_reach_the_port_highlights(self):
+        vm = GraphEditorViewModel(_graph())
+        vm.hover.port = ("/A", "out", True)
+        vm.link_drag.active = True
+        vm.link_drag.source_node = "/A"
+        vm.link_drag.source_port = "out"
+        vm.link_drag.source_is_output = True
+        record = vm.frame(time=1.0).port_highlights
+        self.assertEqual(record.hovered_port, ("/A", "out", True))
+        self.assertEqual(
+            (record.dragging_link, record.source_node, record.source_port,
+             record.source_is_output), (True, "/A", "out", True))
+
+    def test_the_flash_runs_until_its_end_time(self):
+        vm = GraphEditorViewModel(_graph())
+        flash = vm.start_flash("/A", "radius", now=10.0)
+        self.assertEqual((flash.start_time, flash.end_time, flash.kind),
+                         (10.0, 10.0 + 0.12, "commit"))
+        self.assertIs(vm.frame(time=10.05).overlay.flash, flash)
+        self.assertIs(vm.frame(time=10.05).animations.flash, flash)
+        self.assertIsNone(vm.frame(time=10.12).overlay.flash)
+        self.assertTrue(flash.running(10.11))
+        self.assertFalse(flash.running(10.12))
+        error = vm.start_flash("/A", "radius", "error", now=20.0)
+        self.assertEqual(error.end_time, 20.0 + 0.6)
+        vm.clear_flash()
+        self.assertIsNone(vm.frame(time=20.1).overlay.flash)
+
+    def test_frame_records_are_plain(self):
+        from UsdNoodles.viewmodel import PortHighlightRecord, StickerRecord
+
+        record = PortHighlightRecord(hovered_port=["/A", 3, 0],
+                                     connected_fill=[1, 0, 0, 1])
+        self.assertEqual(record.hovered_port, ("/A", "3", False))
+        self.assertEqual(record.connected_fill, (1, 0, 0, 1))
+        sticker = StickerRecord(position=[1, 2], size=[3, 4], color=[0.1, 0.2, 0.3])
+        self.assertEqual((sticker.position, sticker.size, sticker.color),
+                         ((1.0, 2.0), (3.0, 4.0), (0.1, 0.2, 0.3)))

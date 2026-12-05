@@ -47,18 +47,20 @@ the same point the retired ``paintNodes`` did. ``draw`` (the
 ``Renderer.draw`` entry) runs no such pass and submits the mirror's
 synced snapshot as it stands.
 
-Group stickers move here as ``paintGroupStickers(view)`` for the
-legacy paint path; ``draw`` does not paint them yet because the frame
-carries no sticker records. The port highlights also still paint
-through ``_renderPortHighlightsCpp(view)`` on the paint path: they need
-the link-drag source and the canvas's port-geometry dirty flags, which
-the frame does not carry.
+The paint path's group stickers (``submit_group_stickers``) and port
+highlights (``submit_port_highlights``) draw from the frame too: its
+``stickers`` records and its ``port_highlights`` record (the hovered
+port, the link drag's source, whether the port geometry must be rebuilt
+and the port appearance). The live layout pre-pass reads only the live
+graph and the canvas's render resources. ``draw`` paints neither
+stickers nor the paint path's port-highlight inputs; it submits its own
+hover-only port highlights from the themed config.
 
 Moved verbatim from ``GraphView`` as module-level functions whose
 first parameter is ``view``: ``_drawNodeVertices``,
-``_renderPortHighlightsCpp``, ``paintGroupStickers``,
 ``_relationshipLinkColor`` and ``_isPrimTargetRelationshipLink``
-(``paintNodes`` was retired for the frame passes above).
+(``paintNodes``, ``_renderPortHighlightsCpp`` and ``paintGroupStickers``
+were retired for the frame passes above).
 ``NodeVertex`` comes from the native render facade, and the config is
 read from ``noodlesConfig`` per call; nothing reads the legacy
 ``graphView`` module.
@@ -74,7 +76,6 @@ from pxr import Tf
 from UsdNoodles.render import NODE_VERTEX_ATTRIB_LAYOUT, NodeVertex
 
 from .... import noodlesConfig as _noodlesConfig
-from .live_graph import live_graph_for
 from UsdNoodles.viewmodel import SessionView
 
 
@@ -397,10 +398,10 @@ def submit_node_icons(frame, resources, mirror, transforms):
     )
 
 
-# -- the paint path's live layout pre-pass (first parameter ``view``) ---------
+# -- the paint path's frame passes and live layout pre-pass ---------------------
 
 
-def sync_live_layout(view, graph, content_changed):
+def sync_live_layout(graph, resources, content_changed):
     """The live layout pre-pass the paint path runs before the node quads.
 
     The renderer's mirror is in layout mode: its nodes are the live
@@ -421,26 +422,103 @@ def sync_live_layout(view, graph, content_changed):
     geometry will be regenerated (a content change or a pending node
     rebuild); keep the sync and the quad submit adjacent, the freshness
     invariant depends on no frame boundary between them.
+
+    It reads only the live graph (*graph*, the paint path's ``LiveGraph``:
+    its ``nodes``, ``layout_node`` and ``syncNodesFromModels``) and the
+    canvas's render *resources* (the node manager, font atlas and text
+    renderer); it never reads the canvas or the session.
     """
-    needs_rebuild = (
-        content_changed or view._nodeRenderManager.needsNodeRebuild()
-    )
-    if content_changed and view.fontAtlas:
+    manager = resources.node_render_manager
+    atlas = resources.font_atlas
+    text_renderer = resources.text_renderer
+    needs_rebuild = content_changed or manager.needsNodeRebuild()
+    if content_changed and atlas:
         calcWidth = (
-            view.textRenderer.calculateTextWidth
-            if view.textRenderer
+            text_renderer.calculateTextWidth
+            if text_renderer
             else lambda t, s: s * 5
         )
-        for node in view.session.nodes.values():
+        for node in graph.nodes.values():
             # Force the lazy pin getters so an invalidated node reloads
             # its raw content before we lay it out from that content.
             _ = node.inputPins
             _ = node.outputPins
-            view.session.nodeGraph._calculateNodeSize(
-                node, calcWidth, view.fontAtlas
-            )
+            graph.layout_node(node, calcWidth, atlas)
     if needs_rebuild:
         graph.syncNodesFromModels(graph.nodes)
+
+
+def submit_group_stickers(frame, resources, world_projection):
+    """The group stickers (background layer, behind everything) of *frame*.
+
+    Draws the frame's ``stickers`` records with the canvas's sticker
+    renderer; *world_projection* returns the world projection matrix. An
+    error warns and the paint goes on, as the retired
+    ``paintGroupStickers`` did.
+    """
+    if not frame.stickers or not getattr(resources, "shader_library", None):
+        return
+
+    try:
+        projection = world_projection()
+        resources.group_sticker_renderer.renderStickers(frame.stickers, projection)
+
+    except Exception as e:
+        Tf.Warn(f"Error rendering group stickers: {e}")
+        import traceback
+
+        traceback.print_exc()
+
+
+def submit_port_highlights(frame, resources, graph, config, projection):
+    """The port highlights of *frame* (the C++-owned port-highlight pass).
+
+    Delegates the entire port-circle / relationship-triangle assembly to
+    NodeRenderManager.renderPortHighlightsFromGraph, which reads the
+    authoritative snapshot in the renderer's mirror (nodes synced by the
+    paint path's ``sync_live_layout``, links and the C++ connection index
+    built with each mirror candidate) through *graph*, the paint path's
+    ``LiveGraph``. Everything else comes from the frame's
+    ``port_highlights`` record: the hovered port, the link drag's source,
+    whether the geometry must be rebuilt, and the port appearance, which
+    is pushed onto *config*, the canvas's cached render config (cheap and
+    idempotent; the C++ producer reads these instead of the Python
+    caches, and the fields have no other consumers). *projection* is the
+    world projection as a 16-float list.
+
+    The geometry is rebuilt only when something it depends on changed (an
+    in-place connection change, a content / color / relayout / move change,
+    or an in-progress node or link drag, since the circles bake the live
+    drag offset); hover and link-drag-state changes are detected C++-side
+    by comparing PortHighlightState. A plain pan / zoom changes none of
+    these, so the C++ side skips the O(ports) build + hash and just redraws
+    the cached geometry.
+    """
+    record = frame.port_highlights
+    config.nodePortRingThickness = record.ring_thickness
+    config.portConnectedFillColor = list(record.connected_fill)
+    config.portConnectedRingColor = list(record.connected_ring)
+    config.portDisconnectedFillColor = list(record.disconnected_fill)
+    config.portDisconnectedRingColor = list(record.disconnected_ring)
+    config.portHoverColor = list(record.hover_color)
+
+    cornerRadius = config.nodePortWidth * 0.5
+    hovered = record.hovered_port
+    resources.node_render_manager.renderPortHighlightsFromGraph(
+        graph,
+        config,
+        projection,
+        cornerRadius,
+        hovered is not None,
+        hovered[0] if hovered else "",
+        hovered[1] if hovered else "",
+        bool(hovered[2]) if hovered else False,
+        bool(record.dragging_link),
+        record.source_node,
+        record.source_port,
+        bool(record.source_is_output),
+        record.geometry_changed,
+    )
 
 
 # -- moved GraphView methods (first parameter ``view``) -------------------------
@@ -550,80 +628,6 @@ def _drawNodeVertices(
             GL.glDeleteBuffers(1, [vbo])
         if vao is not None:
             GL.glDeleteVertexArrays(1, [vao])
-
-
-def _renderPortHighlightsCpp(view):
-    """C++-owned port-highlight pass.
-
-    Delegates the entire port-circle / relationship-triangle assembly to
-    NodeRenderManager.renderPortHighlightsFromGraph, which reads the
-    authoritative snapshot in the renderer's mirror (nodes synced by the
-    paint path's ``sync_live_layout``, links and the C++ connection index
-    built with each mirror candidate). This is the sole port-highlight render path.
-    """
-    graph = live_graph_for(view)
-    config = view._renderConfig()
-    # Push the cached port appearance onto the shared render config (cheap and
-    # idempotent); the C++ producer reads these instead of the Python caches.
-    # These writes intentionally persist after useCppPortHighlights is toggled
-    # off: the fields have no other consumers, so leaving them set is harmless.
-    config.nodePortRingThickness = SessionView(view.session).cached_port_ring_thickness
-    config.portConnectedFillColor = list(SessionView(view.session).cached_port_connected_fill_color)
-    config.portConnectedRingColor = list(SessionView(view.session).cached_port_connected_ring_color)
-    config.portDisconnectedFillColor = list(SessionView(view.session).cached_port_disconnected_fill_color)
-    config.portDisconnectedRingColor = list(SessionView(view.session).cached_port_disconnected_ring_color)
-    config.portHoverColor = list(SessionView(view.session).cached_port_hover_color)
-
-    projList = list(view._worldSpaceProjectionMatrix().data())
-    cornerRadius = config.nodePortWidth * 0.5
-
-    hovered = SessionView(view.session).hovered_port
-    # Rebuild the highlight geometry only when something it depends on
-    # changed: an in-place connection change (_portHighlightsDirty), a
-    # content / color / relayout / move change (textChanged is still set this
-    # frame -- the text pass clears it later), or an in-progress node / link drag
-    # (the circles bake the live drag offset, so they must rebuild each drag
-    # frame). Hover and link-drag-state changes are detected C++-side by
-    # comparing PortHighlightState, so they need not be flagged here. A plain
-    # pan / zoom changes none of these, so the C++ side skips the O(ports)
-    # build + hash and just redraws the cached geometry.
-    port_geometry_changed = bool(
-        SessionView(view.session).port_highlights_dirty
-        or view.session.textChanged
-        or view.session.draggingNodes
-        or SessionView(view.session).dragging_link
-    )
-    view._nodeRenderManager.renderPortHighlightsFromGraph(
-        graph,
-        config,
-        projList,
-        cornerRadius,
-        hovered is not None,
-        hovered[0] if hovered else "",
-        hovered[1] if hovered else "",
-        bool(hovered[2]) if hovered else False,
-        bool(SessionView(view.session).dragging_link),
-        SessionView(view.session).drag_link_source_node or "",
-        SessionView(view.session).drag_link_source_port or "",
-        bool(SessionView(view.session).drag_link_source_is_output),
-        port_geometry_changed,
-    )
-    SessionView(view.session).port_highlights_dirty = False
-
-
-def paintGroupStickers(view):
-    if not view.session.groupStickers or not view.shaderLibrary:
-        return
-
-    try:
-        projection = view._worldSpaceProjectionMatrix()
-        view._groupStickerRenderer.renderStickers(view.session.groupStickers, projection)
-
-    except Exception as e:
-        Tf.Warn(f"Error rendering group stickers: {e}")
-        import traceback
-
-        traceback.print_exc()
 
 
 def _relationshipLinkColor(view, link, hoveredColor, selectedColor):

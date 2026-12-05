@@ -30,6 +30,7 @@ from .records import (
     HitParams,
     HotboxRecord,
     OverlayState,
+    PortHighlightRecord,
     TemporaryLinkRecord,
     TransformFrameInputs,
     Viewport,
@@ -144,9 +145,21 @@ class Frame:
     hovered_port: tuple | None = None
     value_hover: tuple | None = None
     value_cells: tuple = ()
+    # What the canvas passes read besides the records above (plan stage
+    # 6): the display toggles, the value-cell font size, the group
+    # stickers and the port-highlight inputs.
+    draw_nodes: bool = True
+    draw_text: bool = True
+    show_minimap: bool = True
+    value_font_size: float = 12.0
+    stickers: tuple = ()
+    port_highlights: PortHighlightRecord = field(
+        default_factory=PortHighlightRecord
+    )
 
     def __post_init__(self):
         object.__setattr__(self, "nodes", tuple(self.nodes))
+        object.__setattr__(self, "stickers", tuple(self.stickers))
         object.__setattr__(self, "links", tuple(self.links))
         object.__setattr__(
             self, "dangling_links", tuple(self.dangling_links)

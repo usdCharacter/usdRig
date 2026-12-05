@@ -27,7 +27,9 @@ from UsdNoodles.viewmodel import (
     OverlayState,
     PanAnim,
     PopupRecord,
+    PortHighlightRecord,
     SessionView,
+    StickerRecord,
     TemporaryLinkRecord,
     TransformFrameInputs,
     ValueEditorRecord,
@@ -230,6 +232,81 @@ def _flash_from(value):
         )
     except Exception:
         return None
+
+
+def _flash_from_view_model(view):
+    """The view model's running value-cell flash (a FlashRecord), or None.
+
+    A stand-in view without a view model may still hold the legacy flash
+    tuple as ``_valueFlash``.
+    """
+    view_model = getattr(getattr(view, "session", None), "viewModel", None)
+    if view_model is not None and hasattr(view_model, "flash"):
+        flash = view_model.flash
+        return flash if isinstance(flash, FlashRecord) else _flash_from(flash)
+    return _flash_from(getattr(view, "_valueFlash", None))
+
+
+def _stickers_from(view):
+    """Detach the session's group stickers as :class:`StickerRecord`s."""
+    try:
+        stickers = tuple(getattr(view.session, "groupStickers", None) or ())
+    except Exception:
+        stickers = ()
+    records = []
+    for sticker in stickers:
+        try:
+            color = sticker.getColorRGB()
+        except Exception:
+            color = (0.5, 0.5, 0.5)
+        try:
+            records.append(StickerRecord(
+                name=_str(getattr(sticker, "name", "")),
+                position=getattr(sticker, "position", (0.0, 0.0)),
+                size=getattr(sticker, "size", (0.0, 0.0)),
+                color=tuple(float(c) for c in color),
+                corner_radius=_float(getattr(sticker, "cornerRadius", 0.0)),
+                stroke_color=tuple(
+                    float(c) for c in getattr(sticker, "strokeColor", (0.0,) * 4)
+                ),
+            ))
+        except Exception:
+            continue
+    return tuple(records)
+
+
+def _port_highlights_from(view, hovered):
+    """Detach the port-highlight pass inputs (see :class:`PortHighlightRecord`).
+
+    ``geometry_changed`` is the condition the pass used to read at draw
+    time: an in-place connection change (``_portHighlightsDirty``), a
+    content change (``textChanged``, which the text pass clears later in
+    the paint), or a node or link drag in progress. Nothing between the
+    frame's capture and the port pass changes any of them.
+    """
+    surface = SessionView(view.session)
+    dragging_link = bool(getattr(surface, "dragging_link", False))
+    return PortHighlightRecord(
+        hovered_port=hovered,
+        dragging_link=dragging_link,
+        source_node=getattr(surface, "drag_link_source_node", None) or "",
+        source_port=getattr(surface, "drag_link_source_port", None) or "",
+        source_is_output=bool(getattr(surface, "drag_link_source_is_output", False)),
+        geometry_changed=bool(
+            getattr(surface, "port_highlights_dirty", False)
+            or getattr(view.session, "textChanged", False)
+            or getattr(view.session, "draggingNodes", False)
+            or dragging_link
+        ),
+        ring_thickness=getattr(surface, "cached_port_ring_thickness", 2.0),
+        connected_fill=getattr(surface, "cached_port_connected_fill_color", (0.7, 0.8, 0.0, 1.0)),
+        connected_ring=getattr(surface, "cached_port_connected_ring_color", (1.0, 1.0, 1.0, 0.0)),
+        disconnected_fill=getattr(
+            surface, "cached_port_disconnected_fill_color", (0.235, 0.235, 0.235, 1.0)),
+        disconnected_ring=getattr(
+            surface, "cached_port_disconnected_ring_color", (0.7, 0.8, 0.0, 1.0)),
+        hover_color=getattr(surface, "cached_port_hover_color", (0.4, 0.7, 1.0, 1.0)),
+    )
 
 
 def _mung_target_from(view):
@@ -494,7 +571,7 @@ def interaction_state_from_view(view):
         mung_visible=bool(getattr(SessionView(view.session), "mung_active", False)),
         mung_rect=_rect(getattr(view, "_mungRect", None)),
         mung_target=_mung_target_from(view),
-        flash=_flash_from(getattr(view, "_valueFlash", None)),
+        flash=_flash_from_view_model(view),
     )
     try:
         generation = int(getattr(view, "_transformGeneration", 0))
@@ -530,4 +607,9 @@ def interaction_state_from_view(view):
         dangling_hover=int(getattr(view, "_danglingIndicatorUnderCursor", -1)),
         link_colors=_link_colors_from(view),
         value_cells=(),
+        draw_nodes=bool(getattr(SessionView(view.session), "draw_nodes", True)),
+        draw_text=bool(getattr(SessionView(view.session), "draw_text", True)),
+        show_minimap=bool(getattr(SessionView(view.session), "cached_show_minimap", True)),
+        stickers=_stickers_from(view),
+        port_highlights=_port_highlights_from(view, hovered),
     )
