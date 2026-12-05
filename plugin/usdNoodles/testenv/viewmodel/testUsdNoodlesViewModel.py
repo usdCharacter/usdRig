@@ -574,9 +574,6 @@ class LayerContractTest(unittest.TestCase):
         self.assertIsInstance(event.modifiers, frozenset)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class CanvasPassRecordsTest(unittest.TestCase):
     """What the canvas passes read travels in the frame (plan stage 6):
@@ -635,3 +632,32 @@ class CanvasPassRecordsTest(unittest.TestCase):
         sticker = StickerRecord(position=[1, 2], size=[3, 4], color=[0.1, 0.2, 0.3])
         self.assertEqual((sticker.position, sticker.size, sticker.color),
                          ((1.0, 2.0), (3.0, 4.0), (0.1, 0.2, 0.3)))
+
+
+class SelectionReadsTest(unittest.TestCase):
+    """The session's _selectedNodes / _selectedLinks read these."""
+
+    @staticmethod
+    def _link(source, target):
+        return SimpleNamespace(
+            sourceNodeId=source, targetNodeId=target, sourcePort="out",
+            targetPort="in", propertyName="inputs:in", is_input_link=True,
+        )
+
+    def test_selected_node_ids_is_the_selection_set(self):
+        vm = GraphEditorViewModel()
+        vm.selection.update("replace", ("/A", "/B"), ())
+        self.assertIs(vm.selected_node_ids(), vm.selection.node_ids)
+        self.assertEqual(vm.selected_node_ids(), {"/A", "/B"})
+
+    def test_selected_link_indices_follow_the_link_keys(self):
+        vm = GraphEditorViewModel()
+        links = [self._link("/A", "/B"), self._link("/B", "/C"), self._link("/C", "/D")]
+        self.assertEqual(vm.selected_link_indices(links), set())
+        vm.selection.update("replace", (), (LinkKey.from_link(links[1]),))
+        self.assertEqual(vm.selected_link_indices(links), {1})
+        self.assertEqual(vm.selected_link_indices(links[:1]), set())
+
+
+if __name__ == "__main__":
+    unittest.main()
