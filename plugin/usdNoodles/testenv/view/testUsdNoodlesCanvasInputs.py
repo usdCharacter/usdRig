@@ -10,7 +10,8 @@
 and interaction state from a (stub) GraphView, and ``WidgetCanvas``.
 
 The adapters moved from graphview/frame.py to graphview/canvas_inputs.py
-with plan stage 5; their case moved here from testUsdNoodlesFrame.py.
+with plan stage 5, and to view/internal/canvas_inputs.py with plan stage 6;
+their case moved here from testUsdNoodlesFrame.py.
 Runs without Qt, OpenGL or the native extension.
 """
 

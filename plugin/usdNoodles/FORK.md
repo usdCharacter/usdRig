@@ -152,7 +152,7 @@ Restructured:
   as a write. The count (`usd_writes_outside_edit`) is 0, and no file is
   allowlisted to reach into `model/internal/`.
 
-### Stage 5: the view model (partial)
+### Stage 5: the view model
 
 - `viewmodel/` holds `GraphEditorViewModel`: the viewport (zoom, pan and its
   animation), the selection and marquee, the pointer, hover, link-drag,
@@ -173,11 +173,12 @@ Restructured:
   the view model, so the widget and its handlers behave as before.
 - `GraphWidgetBase` moved from `interaction.py` to `interaction_events.py`,
   which breaks the `interaction` / `interaction_events` import cycle.
-- Not done yet: `view.*` attributes used outside the view layer fell from
-  372 to 352, not below 40. The graphview handlers (`interaction.py`,
-  `editing.py`, `model.py`, `stage_adapter.py`, `selection.py`) still read
-  the widget, through the forwarding properties, and the link-drag,
-  reconnect, value-edit and navigation gestures still run in the widget.
+- In this stage `view.*` attributes used outside the view layer fell only
+  from 372 to 352, and the handlers still read the widget through the
+  forwarding properties. Stages 6 and 7 finished the job: the handlers take
+  the `EditorSession`, which owns the view model and reaches the widget only
+  through `CANVAS_PORT`, and the count is now 3, all in `undoHistory.py`,
+  whose replay hooks still name the session `view`.
 
 ### Stage 6: the thin view (partial)
 
@@ -202,7 +203,9 @@ Restructured:
   `testUsdNoodlesGraphViewRelationships.py` to
   `testUsdNoodlesRenderLinks.py`, which drives `render_links.draw` with a
   frame. `paintNodes` and `paintText` still paint from the view.
-- `GraphView` is split in two. `api.EditorSession`
+- `GraphView` is split in two (the names below are where they stood
+  before the handlers moved out of `graphview/`; see the last bullets).
+  `api.EditorSession`
   (`api/internal/session.py`) owns the graph, the view model, the
   `Editor`, the command registry, the stage sync and the host ports, and
   the graphview handlers (`interaction.py`, `editing.py`, `selection.py`,
@@ -231,6 +234,40 @@ Restructured:
   the config from `noodlesConfig` per call, `QtWidgets` from the Qt shim
   and `_ProfileSection` from `render.py` itself. No test patched those
   names on `graphView`.
+- `graphview/` is gone. Its handlers moved to `viewmodel/internal/handlers/`
+  (`stage.py` from `stage_adapter.py`, whose stage service had already
+  moved to the model as `stage_source.py`, `graph.py` from
+  `model.py`, `link_records.py` from `intents.py`, and `editing.py`,
+  `selection.py` and `interaction.py`), and the binding table that made
+  them session methods is `SessionHandlers` there, which `EditorSession`
+  derives from. The handlers import no Qt: `interaction.py` maps screen
+  points to a `WorldPoint`, posts its delayed hover refresh through the
+  canvas (`_postDeferred`) and resets the cursor through it
+  (`_resetCursor`). The canvas calls them through the view model's
+  `gesture_*` functions, `delete_selection`, `persist_title_fold`,
+  `close_stage_lifecycle` and `api_schema_hotbox_items`, so the view never
+  imports `UsdNoodles.model`. `interaction_events.py` became
+  `view/internal/events.py` and `canvas_inputs.py` became
+  `view/internal/canvas_inputs.py`. `widgets/valueCell.py` moved to the
+  model as `value_cell` (it breaks a `nodeGraph` -> handlers -> `nodeGraph`
+  cycle there), and the view model re-exports it. The reload's GL cache
+  clear is one canvas call (`_clearRenderCacheInContext`), so
+  `CANVAS_PORT` fell from 50 names to 46.
+- The handler tests moved to `testenv/viewmodel/` (17 suites) and the
+  event and canvas-input tests to `testenv/view/`; their patch strings name
+  the new modules. One test's subject is gone: the import-identity check
+  that `UsdNoodles.graphview` is the `graphview/` directory is now a check
+  that the retired spelling binds nothing.
+- Not done in stage 6: `paintNodes` and `paintText` still paint from the
+  canvas, as do the value cells, port highlights, minimap, hotkey popups,
+  group stickers, the text inputs (rename, value editor, token popup) and
+  the mung ladder; the `widgets/` overlays are not frame passes yet. The frame's node pass draws the same quads but does not
+  re-run the text-change relayout or `syncNodesFromModels`, reads the
+  theme per call instead of the canvas's cached render config, and lets
+  errors through where the canvas pass warns, so switching needs a GL
+  comparison this branch could not run. The view also still imports two
+  flat files that the layer map gives a second target: `nodeGraph.py`
+  (model and view) and `noodlesValues.py` (model and view model).
 
 ### Stage 7: the api and the usdview adapter
 
@@ -241,9 +278,10 @@ Restructured:
   gone, and nothing binds session names onto the canvas: the canvas,
   renderers, minimap, settings dialogs and the usdview windows reach
   session-owned state as `canvas.session.<name>`, and the graphview
-  helpers take the session. The extracted modules import what they use
+  handlers take the session. The extracted modules import what they use
   directly instead of resolving it through the old `graphView` module.
-  `CANVAS_PORT` has 50 names.
+  `CANVAS_PORT` had 50 names at the end of this stage (46 after the
+  reload cache clear moved into the canvas).
 - The usdview plugin is the host adapter `host/usdview/`: `_qt_editor.py`
   became `internal/editor.py`, and the container registration and the
   installed-copy supersession left the package `__init__.py` for

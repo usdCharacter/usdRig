@@ -47,8 +47,8 @@ transient between the mutation and that re-derive: the committed state
 agrees everywhere (collections, per-node link lists, native adjacency,
 spatial index) immediately.
 
-Moved from ``graphview/model.py`` (plan stage 3); that module re-exports
-these names from ``UsdNoodles.model``.
+Moved from ``graphview/model.py`` (plan stage 3); ``graphview/`` is gone
+(plan stage 6), so import these names from ``UsdNoodles.model``.
 """
 
 import threading
