@@ -19,18 +19,23 @@ ports). Code holding the canvas reaches session-owned state as
 `canvas.session.<name>`, and the view (`view/internal/`) reaches anything
 private on it only through `viewmodel.SessionView`, a surface of named
 operations and state that forwards to the session at the moment of use. The
-session reaches the widget only through the names in `CANVAS_PORT` (42), or
+session reaches the widget only through the names in `CANVAS_PORT` (41), or
 as `session.canvas` in code that only runs on a real session, and forwards
-67 old interaction-state names (`zoom`, `draggingNodes`,
+64 old interaction-state names (`zoom`, `draggingNodes`,
 `_cachedLinkLineWidth` and the rest) to its view model. Both tables are
 compatibility names for handlers that still spell the old names; a name no
 caller spells is dropped, and its state is reached on `session.viewModel`. The native helpers a session runs on (animator, spatial index, drag
 link) come from `viewmodel.session_natives()`.
 
-The session's handlers are in `viewmodel/internal/handlers/`. They take the
-session as their first argument and import no Qt; `EditorSession` derives
+The session's handlers are in `viewmodel/internal/handlers/`. Most take the
+session as their first argument, and none imports Qt; `EditorSession` derives
 from `SessionHandlers` (the package's `__init__.py`), the table that binds
-them to it:
+them to it. A helper that needs no session (a pure geometry, row-layout or
+connection-record function) takes only its inputs and is bound as a
+`staticmethod`, and selection reads go to `GraphEditorViewModel`
+(`selected_node_ids()`, `selected_link_indices(links)`). The checker counts
+the handler functions that still take the whole session and the private
+session names the handler modules reach (R17), and both may only fall:
 
 | Module | Responsibility |
 | --- | --- |
@@ -103,8 +108,10 @@ attributes used outside the view layer, function-scope imports, import
 cycles, surface allowlist entries, Usd/Sdf writes outside the edit
 package (now 0), `pxr.Usd`/`Sdf`/`Gf` imports under `viewmodel/` (R14; 6,
 all `Gf` vector math), node attribute assignments under `viewmodel/` (R14;
-0), private session names the view spells (R15; 0), and the session's
-`CANVAS_PORT` (42) and `VIEW_MODEL_FORWARDS` (67) entries (R16). Any count
+0), private session names the view spells (R15; 0), the session's
+`CANVAS_PORT` (41) and `VIEW_MODEL_FORWARDS` (64) entries (R16), and the
+handler functions that take the whole session first (R17; 235) and the
+private session names under `viewmodel/internal/handlers/` (R17; 956). Any count
 that rises fails the check; after a count falls,
 `--write-baseline` records the lower number.
 
@@ -222,19 +229,29 @@ handles or mutable native model objects.
 geometry and coordinate transforms. For example, the hotbox is tested in screen
 space, while picking a port uses the frame viewport to convert the pointer to
 world space. `GraphEditorViewModel.hit` builds a frame on demand if there is no frame yet.
-The widget paint callback captures one frame and draws the links, node quads,
-title-bar icons, node text, status, marquee and hotbox from it. Before the node
-quads it runs the live layout pre-pass (`render_nodes.sync_live_layout`): on a
-content change it lays the live nodes out, and when geometry will be
-regenerated it copies them into the renderer's mirror, which the node, icon and
-text bindings read through the `LiveGraph`. The quads take the canvas's cached
-render config and selected-stroke colour; a failed node or text pass warns and
-the paint goes on. The group stickers, port highlights, value cells, minimap,
-popups and the text-input widgets still paint from the canvas (reading the
-session through `SessionView`), because the frame does not yet carry what they
-read: sticker records, the link-drag source and port-geometry dirty flags, the
-popups' widget state and the value-cell flash expiry. Some Qt event handlers
-still pick through the live helpers in
+The widget paint callback captures one frame and draws the links (in the
+configured link colours, which the frame carries), node quads, title-bar
+icons, node text, status, marquee and hotbox from it. Before the node quads it
+runs the live layout pre-pass (`render_nodes.sync_live_layout`), which reads
+only the live graph and the render resources: on a content change it lays the
+live nodes out, and when geometry will be regenerated it copies them into the
+renderer's mirror, which the node, icon and text bindings read through the
+`LiveGraph`. The quads take the canvas's cached render config and
+selected-stroke colour; a failed pass warns and the paint goes on. The group
+stickers (`StickerRecord`) and port highlights (`PortHighlightRecord`: the
+hovered port, the link drag's source, whether port geometry must be rebuilt,
+and the port appearance) draw from the frame and the render resources. The
+frame's draw toggles, minimap toggle and overlay records decide whether the
+nodes, text, value cells, minimap, popups, text inputs and mung ladder draw.
+The value-cell flash is the view model's (`start_flash`), and the value cells
+take their targets, hover, flash, zoom, minimum height and font size from the
+frame, pumping repaints while a flash runs. Some passes still read the session
+(through `SessionView`) or the widget when they draw: the value cells' row
+geometry, state colours and fitted texts and the minimap's body read the live
+nodes after the layout pre-pass (the frame's node records are captured before
+it, so they would lag one frame after a content change), the popups' and text
+inputs' bodies are widget state, and the mung ladder reads the keyboard
+modifiers. Some Qt event handlers still pick through the live helpers in
 `viewmodel/internal/handlers/interaction.py`.
 
 `Renderer.draw(frame)` builds or reuses a native `GraphModel` from the captured

@@ -180,7 +180,7 @@ Restructured:
   through `CANVAS_PORT`, and the count is now 3, all in `undoHistory.py`,
   whose replay hooks still name the session `view`.
 
-### Stage 6: the thin view (partial: the node and text passes draw from the frame)
+### Stage 6: the thin view (every canvas pass is gated or fed by the frame; see the second review follow-up for what still reads the session)
 
 - No import cycles are left. `auto_layout_nodes` moved from
   `graphview/model.py` to `graphview/editing.py`, since it sends a
@@ -283,19 +283,13 @@ Restructured:
   function-scope import ratchet fell from 65 to 63. The binding tests no
   longer list `paintNodes` and `paintText`; `PaintPathNodesTest` and
   `PaintPathTextTest` cover the new path.
-- Not done in stage 6: the group stickers, port highlights, value
-  cells, minimap, hotkey popups, the text inputs (rename, value editor,
-  token popup) and the mung ladder still paint from the canvas, and the
-  `widgets/` overlays are not passes over panel records. The frame does
-  not carry what they read: sticker records, the link-drag source and
-  the port-geometry dirty flags, the popups' and text inputs' own
-  widget state, and the minimap, a widget that reads the live nodes and
-  the session's pan and zoom itself. The frame's value-cell
-  pass exists but drops the canvas pass's flash expiry and the
-  `update()` pumps that animate the flash, so switching would change the
-  screen. The view also still imports two flat files that the layer map
-  gives a second target: `nodeGraph.py` (model and view) and
-  `noodlesValues.py` (model and view model).
+- Not done when this stage first landed: the group stickers, port
+  highlights, value cells, minimap, popups, text inputs and mung ladder
+  still painted from the canvas. The second review follow-up below moved
+  what the frame can carry; what it left is listed there. The view also
+  still imports two flat files that the layer map gives a second target:
+  `nodeGraph.py` (model and view) and `noodlesValues.py` (model and view
+  model).
 
 ### Stage 7: the api and the usdview adapter
 
@@ -362,12 +356,76 @@ Restructured:
 - View-model tests cover the marquee grow, shrink and threshold
   sequence and hover gating during drags and pans by dispatching
   `InputEvent`s; the widget tests that mock session methods stay.
-- Still not done: the stage 6 paint leftovers listed above (stickers,
+- Still not done at this point: the stage 6 paint leftovers (stickers,
   port highlights, value cells and their flash, minimap, popups, text
-  inputs, mung ladder, the live layout pre-pass). The frame link colours
-  always fall back to their defaults (`canvas_inputs` reads
-  `_cachedLink...Color` on the canvas, which has none), so the link colour
-  settings do not reach `render/links.py`; this was left as it is.
+  inputs, mung ladder, the live layout pre-pass), and the link colour
+  settings never reached `render/links.py`. The second follow-up below
+  takes both up.
+
+### Second review follow-up: the rest of stage 6, two fixes, narrower handlers
+
+- Two fixes, each with headless tests (they change what usdview shows):
+  - The link colour settings reach the frame. `canvas_inputs` read
+    `_cachedLink...Color` on the canvas, which has none, so every frame
+    used the default colours. `GraphEditorViewModel.link_colors()` reads
+    the five link colours from the view model's settings
+    (`settings.link_colors`, falling back per key) and the canvas inputs
+    and the headless interaction state pass them on. The relationship
+    arrowhead takes the relationship colour at full opacity, as the old
+    `_relationshipLinkColor` did.
+  - `WidgetCanvas.advance_animations` asked the widget for
+    `_updateAnimator` / `_updatePanAnimation`, which the widget does not
+    have, so the frame built before the first paint never stepped the
+    animator or the pan. It now steps the session's, through
+    `SessionView`.
+- The rest of stage 6. The frame now carries `StickerRecord`s,
+  a `PortHighlightRecord` (the hovered port, the link drag's source,
+  whether the port geometry must be rebuilt, and the port appearance),
+  the draw toggles, the minimap toggle, the value font size and the
+  value-cell flash with its start and end times. The flash belongs to the
+  view model (`start_flash`, `clear_flash`; 0.12 s for a commit, 0.6 s for
+  an error), so the canvas's `_valueFlash` and `_activeValueFlash` are gone
+  and `CANVAS_PORT` fell from 42 names to 41. The stickers
+  (`render_nodes.submit_group_stickers`) and port highlights
+  (`submit_port_highlights`) read only the frame and the render
+  resources, as does the live layout pre-pass (`sync_live_layout`, over
+  `LiveGraph.layout_node`). The value cells take their targets, hover,
+  flash, zoom, minimum height and font size from the frame and still
+  pump `update()` while a flash runs; the value editor takes its target
+  and error state from the frame; the rename input, token popup, mung
+  readout, hotkey popups and minimap draw when the frame's records say
+  so.
+- What still reads the session or the widget at paint time, and why: the
+  value cells' row geometry, state colours and fitted texts and the
+  minimap's body read the live nodes after the layout pre-pass, which the
+  frame's node records (captured before it) would show one frame late
+  after a content change; the popups' and text inputs' bodies are widget
+  state; and the mung ladder reads the keyboard modifiers when it draws.
+  `GroupStickerRenderer` has no `renderStickers` and no code builds
+  `GroupSticker`s from prims, so the sticker list is always empty and the
+  pass would warn if it ever ran; this was not changed.
+- The handlers start taking less than the whole session. The checker's
+  R17 counts handler functions whose first parameter is `session` and the
+  private session names the handler modules reach; both may only fall.
+  Pure helpers that never used the session (the link-bounds, pin-index,
+  port-name, visible-port, authored-position, row-layout, row-metrics and
+  row-edge helpers, the value state colours, the scope path and the load
+  mode) take only their inputs and are bound as staticmethods; the
+  connection-record helpers call their own module; the library lookup
+  takes the libraries; and `_selectedNodes` / `_selectedLinks` read
+  `GraphEditorViewModel.selected_node_ids()` / `selected_link_indices()`.
+  R17 fell from 252 functions and 964 private names to 235 and 956.
+  `VIEW_MODEL_FORWARDS` fell from 67 to 64 (render profiling, the active
+  link colour and the mung drag threshold are read from
+  `viewModel.settings`).
+- Still not done: most handlers still take the session, because the test
+  doubles that drive them (`SimpleNamespace` views, duck classes that copy
+  `EditorSession` methods, `MagicMock` sessions) supply private session
+  names directly, often without a view model, and most of those suites
+  need Qt or the native core to run; narrowing further means rewriting
+  those doubles with the code. `CANVAS_PORT` stays at 41: every remaining
+  name has handler callers, and stand-in sessions in those suites supply
+  the names themselves rather than a `canvas`.
 
 ## native/
 
