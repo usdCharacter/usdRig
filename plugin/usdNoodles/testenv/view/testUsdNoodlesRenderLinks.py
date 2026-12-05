@@ -130,6 +130,29 @@ class TestLinkPasses(unittest.TestCase):
                             for call in relationship))
         renderer.renderLinks.assert_not_called()
 
+    def test_configured_colours_reach_the_ribbons_and_arrowheads(self):
+        renderer = Mock()
+        manager = Mock()
+        colors = ((0.1, 0.2, 0.3, 1.0), (0.2, 0.3, 0.4, 1.0), (0.3, 0.4, 0.5),
+                  (0.4, 0.5, 0.6), (0.5, 0.6, 0.7, 1.0))
+        frame = Frame(links=(LinkRecord(start=(0, 0), end=(10, 10)),
+                             _relationship_to_prim()),
+                      link_colors=colors)
+        render_links.draw(frame, SimpleNamespace(link_renderer=renderer,
+                                                 node_render_manager=manager,
+                                                 link_config=Mock()),
+                          Mock(), transforms_for_viewport(frame.viewport))
+        for call in renderer.renderLinksFromGraph.call_args_list:
+            self.assertEqual(call.kwargs["hoveredColor"], [0.1, 0.2, 0.3, 1.0])
+            self.assertEqual(call.kwargs["selectedColor"], [0.2, 0.3, 0.4, 1.0])
+            self.assertEqual(call.kwargs["highlightedColor"], [0.5, 0.6, 0.7])
+            self.assertEqual(call.kwargs["baseColor"],
+                             [0.4, 0.5, 0.6] if call.kwargs["relationshipOnly"]
+                             else [0.3, 0.4, 0.5])
+        # An RGB relationship colour still draws an opaque base arrowhead.
+        self.assertEqual(manager.renderEndpointTriangle.call_args.args[-1],
+                         [0.4, 0.5, 0.6, 1.0])
+
 
 class TestTemporaryLink(unittest.TestCase):
     """Ported from the retired view-based ``_renderTemporaryLink`` cases."""

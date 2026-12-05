@@ -480,6 +480,7 @@
             ],
             "invalidate": [],
             "interaction_state": [],
+            "link_colors": [],
             "viewport_record": [],
             "frame": [
               "time",

@@ -54,12 +54,19 @@ class WidgetCanvas:
         return getattr(self._widget, "defaultRenderer", None)
 
     def advance_animations(self):
-        """Step the animator, then settle the pan (input before paint)."""
-        widget = self._widget
-        for name in ("_updateAnimator", "_updatePanAnimation"):
-            hook = getattr(widget, name, None)
-            if callable(hook):
-                hook()
+        """Step the animator, then settle the pan (input before paint).
+
+        The steps are the session's (``_updateAnimator`` and
+        ``_updatePanAnimation``), the same two the paint callback runs
+        before it builds its frame with ``advance=False``; a frame built
+        on input before the first paint steps them here.
+        """
+        session = getattr(self._widget, "session", None)
+        if session is None:
+            return
+        surface = SessionView(session)
+        surface.update_animator()
+        surface.update_pan_animation()
 
     def graph_bounds(self):
         minimap = getattr(self._widget, "minimap", None)
@@ -399,6 +406,21 @@ def _detached_time_code(view):
     return value
 
 
+def _link_colors_from(view):
+    """The configured link colours, as the link pass reads them.
+
+    The session's view model answers them from its settings (reloaded from
+    the config), the values the pre-split paint read as
+    ``_cachedLink<Name>Color``; without a view model the frame keeps its
+    defaults.
+    """
+    view_model = getattr(getattr(view, "session", None), "viewModel", None)
+    colors_fn = getattr(view_model, "link_colors", None)
+    if callable(colors_fn):
+        return colors_fn()
+    return InteractionState.__dataclass_fields__["link_colors"].default
+
+
 def interaction_state_from_view(view):
     """Detach an :class:`InteractionState` from a live (or stub) view.
 
@@ -506,9 +528,6 @@ def interaction_state_from_view(view):
         temporary_link=_temporary_link_from(view, hovered),
         draw_links=bool(getattr(SessionView(view.session), "draw_links", True)),
         dangling_hover=int(getattr(view, "_danglingIndicatorUnderCursor", -1)),
-        link_colors=tuple(tuple(getattr(view, "_cachedLink" + name + "Color", default))
-                          for name, default in zip(
-                              ("Hovered", "Selected", "AttributeBase", "RelationshipBase", "Highlighted"),
-                              InteractionState.__dataclass_fields__["link_colors"].default)),
+        link_colors=_link_colors_from(view),
         value_cells=(),
     )

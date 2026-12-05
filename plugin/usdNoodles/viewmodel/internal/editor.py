@@ -47,7 +47,7 @@ from .gestures.state import (
 from .input import EventKind, Keymap
 from .metrics import FixedTextMetrics
 from .selection import MarqueeState, Selection
-from .settings import ViewSettings
+from .settings import ViewSettings, link_colors
 from .viewport import ViewportState
 
 ZOOM_STEP = 1.15
@@ -193,6 +193,14 @@ class GraphEditorViewModel:
             pan=self.viewport.pan_record(),
             link_dimming=float(self.display.link_dimming.current),
             draw_links=self.display.draw_links,
+            link_colors=self.link_colors(),
+        )
+
+    def link_colors(self):
+        """The configured link colours a frame carries (``link_colors``)."""
+        return link_colors(
+            self.settings,
+            InteractionState.__dataclass_fields__["link_colors"].default,
         )
 
     def viewport_record(self):

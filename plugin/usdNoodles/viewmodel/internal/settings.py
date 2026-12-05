@@ -53,6 +53,32 @@ SETTINGS = (
 
 KEYS = tuple(key for key, _ in SETTINGS)
 
+# The link colours a frame carries, in ``InteractionState.link_colors``
+# order (hovered, selected, attribute base, relationship base, highlighted).
+LINK_COLOR_KEYS = (
+    "linkHoveredColor",
+    "linkSelectedColor",
+    "linkAttributeBaseColor",
+    "linkRelationshipBaseColor",
+    "linkHighlightedColor",
+)
+
+
+def link_colors(settings, defaults):
+    """The configured link colours as float tuples, in frame order.
+
+    A key ``settings`` lacks, or a value that is not a sequence of
+    numbers, keeps its entry from ``defaults``.
+    """
+    colors = []
+    for key, default in zip(LINK_COLOR_KEYS, defaults):
+        value = getattr(settings, key, None) if settings is not None else None
+        try:
+            colors.append(tuple(float(c) for c in value))
+        except Exception:
+            colors.append(tuple(default))
+    return tuple(colors)
+
 
 def cached_name(key):
     """The widget attribute a key used to be cached under."""

@@ -102,7 +102,10 @@ def draw(frame, resources, mirror, transforms):
                 width = max(8.0 / max(viewport.zoom, 1e-6), 2.0)
                 points = _arrow_points(link.start, link.end, not link.link_id.target_pin and not link.target_property,
                                        length, width)
-                color = hovered if link.hovered else selected if link.selected else relationship
+                # The base arrowhead is opaque whatever alpha (or none) the
+                # configured relationship colour has, as the ribbon's is.
+                color = (hovered if link.hovered else selected if link.selected
+                         else (*relationship[:3], 1.0))
                 _triangle(manager, projection, points, color)
             for link in frame.dangling_links:
                 color = ((0.85, 0.90, 0.95, 1.0)
