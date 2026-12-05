@@ -832,6 +832,26 @@ def _clearPendingRenderCache(view):
         view._nodeRenderManager.clearCache()
 
 
+def _clearRenderCacheInContext(view):
+    """Clear a pending render cache with this canvas's GL context current.
+
+    The reload finish calls this (through the session's canvas port) before
+    painting resumes; when the context is not valid the clear stays pending
+    for ``paintGL``. A failed clear warns and still releases the context.
+    """
+    context = view.context()
+    if context is not None and context.isValid():
+        view.makeCurrent()
+        try:
+            # Leave the clear pending for paintGL if makeCurrent failed.
+            view._clearPendingRenderCache()
+        except Exception as error:
+            Tf.Warn(f"usdNoodles reload could not clear the render cache: {error}")
+        finally:
+            if view._hasCurrentRenderContext():
+                view.doneCurrent()
+
+
 def _clearRenderCache(view):
     if not view._deferRenderCacheClear and view.initialized and not view._renderCacheClearPending:
         view.makeCurrent()

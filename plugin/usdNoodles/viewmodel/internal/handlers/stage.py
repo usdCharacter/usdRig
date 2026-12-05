@@ -844,17 +844,8 @@ def _finishReloadOnView(session, epoch):
     # the old destructors then run safely.
 
     if session._renderCacheClearPending:
-        context = session.context()
-        if context is not None and context.isValid():
-            session.makeCurrent()
-            try:
-                # Leave the clear pending for paintGL if makeCurrent failed.
-                session._clearPendingRenderCache()
-            except Exception as error:
-                Tf.Warn(f"usdNoodles reload could not clear the render cache: {error}")
-            finally:
-                if session._hasCurrentRenderContext():
-                    session.doneCurrent()
+        # The canvas makes its GL context current, clears and releases it.
+        session._clearRenderCacheInContext()
 
     if session._stageSync.isClosed() or session._stageSync.epoch() != epoch:
         return

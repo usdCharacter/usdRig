@@ -239,6 +239,7 @@ class GraphCanvas(GraphWidgetBase):
     _clearRenderCache = _render._clearRenderCache
     _hasCurrentRenderContext = _render._hasCurrentRenderContext
     _clearPendingRenderCache = _render._clearPendingRenderCache
+    _clearRenderCacheInContext = _render._clearRenderCacheInContext
     _invalidateGraphGeometry = _render._invalidateGraphGeometry
     _resetRenderCachesAfterBulkMove = _render._resetRenderCachesAfterBulkMove
 

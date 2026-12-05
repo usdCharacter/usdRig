@@ -18,9 +18,10 @@ take the session as their first argument; ``SessionHandlers`` binds them
 and the session derives from it.
 
 What only a canvas can do (repaint, measure its size, the render caches,
-popups, the text-input and token widgets, GL context calls) is reached
-through ``canvas``, the object hosting the session. ``CANVAS_PORT`` lists
-every name the handlers reach on it; each is a ``_CanvasAttribute`` that
+popups, the text-input and token widgets, clearing the render cache in
+its GL context) is reached through ``canvas``, the object hosting the
+session. ``CANVAS_PORT`` lists every name the handlers reach on it (46
+since plan stage 6); each is a ``_CanvasAttribute`` that
 reads, writes or deletes that name on the canvas at call time, so a
 canvas that replaces one (a test's ``patch.object``) is seen at once.
 Nothing else on the canvas is reachable from the session.
@@ -53,9 +54,8 @@ from ...nodeLibs.registry import NodeLibraryRegistry
 # EditorSession as a _CanvasAttribute: reading, writing or deleting it
 # acts on the canvas object at that moment.
 CANVAS_PORT = (
-    # Qt widget calls: repaint, size, cursor, GL context.
+    # Qt widget calls: repaint, size, cursor, paint gating.
     "update", "width", "height", "_resetCursor", "setUpdatesEnabled",
-    "context", "makeCurrent", "doneCurrent",
     # The graph-replaced signal and the owner-thread posting service.
     "nodeGraphReplaced", "_isOwnerThread", "_postOwnerCallback", "_postDeferred",
     # Messages and popups the canvas shows.
@@ -65,8 +65,8 @@ CANVAS_PORT = (
     "initialized", "fontAtlas", "textRenderer", "linkRenderer",
     "defaultRenderer", "_cppIconRenderer", "_nodeRenderManager",
     "_nodeTransformFrame", "_profiler", "frameTimer", "minimap",
-    "_cachedRenderConfig", "_clearRenderCache", "_clearPendingRenderCache",
-    "_hasCurrentRenderContext", "_invalidateGraphGeometry",
+    "_cachedRenderConfig", "_clearRenderCache", "_clearRenderCacheInContext",
+    "_invalidateGraphGeometry",
     "_resetRenderCachesAfterBulkMove", "_seedNodeZOrders",
     "_deferRenderCacheClear", "_renderCacheClearPending",
     "_valueGlyph", "_valueTextBand", "liveGraph",
