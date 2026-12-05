@@ -50,13 +50,20 @@ revision/generation, and the hit data swap atomically on success only.
 Moved verbatim from ``GraphView`` as module-level functions whose first
 parameter is ``view``: ``paintGL``, ``_paintGLInner``, ``_renderConfig``,
 ``_seedNodeZOrders``, ``_worldSpaceProjectionMatrix`` and
-``_screenSpaceProjectionMatrix``. ``NodeVertex`` comes from the native
-render facade and ``_ProfileSection`` is the view model's
-``ProfileSection``; neither reads the legacy ``graphView`` module.
+``_screenSpaceProjectionMatrix``. The canvas paint (``_paintGLInner``)
+builds one frame through the view model and draws the links, nodes,
+icons, text, status, marquee and hotbox from it: ``_drawFrameNodes`` and
+``_drawFrameText`` replaced the canvas's ``paintNodes`` and ``paintText``.
+Group stickers, port highlights, value cells, the minimap, the hotkey
+popups and the text-input widgets still paint through canvas methods.
+``NodeVertex`` comes from the native render facade and
+``_ProfileSection`` is the view model's ``ProfileSection``; neither reads
+the legacy ``graphView`` module.
 """
 
 from __future__ import annotations
 
+import traceback
 import weakref
 from dataclasses import dataclass, field
 
@@ -75,7 +82,7 @@ from . import (
     overlays as render_overlays,
     text as render_text,
 )
-from .live_graph import populate_link as _populate_link
+from .live_graph import live_graph_for, populate_link as _populate_link
 
 
 class MirrorBuildError(ValueError):
@@ -688,6 +695,10 @@ def _paintGLInner(view):
     resources.link_config = view._renderConfig()
     mirror = resources.frame_renderer._mirror_for_draw(frame)
     transforms = transforms_for_viewport(frame.viewport)
+    # The node, icon and text passes read the renderer's mirror through
+    # the live graph: its ``native`` is that mirror, and its ``nodes`` are
+    # the live nodes the bindings re-sync the mirror from when they rebuild.
+    graph = live_graph_for(view)
 
     # Rendering:
 
@@ -702,7 +713,7 @@ def _paintGLInner(view):
     with _profile_section(view._profiler, "Nodes"):
         # nodes (on top of links)
         if view.session.drawNodes:
-            view.paintNodes()
+            _drawFrameNodes(view, frame, resources, graph, transforms)
 
     with _profile_section(view._profiler, "Port Highlights"):
         if view.session.nodes:
@@ -711,7 +722,7 @@ def _paintGLInner(view):
     with _profile_section(view._profiler, "Text"):
         # text (on top of nodes)
         if view.session.drawText:
-            view.paintText()
+            _drawFrameText(view, frame, resources, graph, transforms)
 
     with _profile_section(view._profiler, "Value Cells"):
         # Inline attribute values. A separate Python pass, because node
@@ -754,6 +765,54 @@ def _paintGLInner(view):
 
     view._profiler.endFrame()
     view._printProfilingStatsIfNeeded()
+
+
+def _drawFrameNodes(view, frame, resources, graph, transforms):
+    """The node quads for *frame*, as the retired ``paintNodes`` drew them.
+
+    Marks the quads dirty on a selection change, runs the live layout
+    pre-pass (``render_nodes.sync_live_layout``), then submits the quads
+    with the canvas's cached render config and selected-stroke color. An
+    error warns and the paint goes on, as it did.
+    """
+    if not frame.nodes or not resources.shader_library or not resources.font_atlas:
+        return
+    try:
+        render_nodes.mark_selection_dirty(frame, resources)
+        render_nodes.sync_live_layout(view, graph, frame.content_changed)
+        render_nodes.submit_node_quads(
+            frame,
+            resources,
+            graph,
+            transforms,
+            config=view._renderConfig(),
+            selected_stroke_color=view.session._cachedNodeSelectedStrokeColor,
+        )
+    except Exception as e:
+        Tf.Warn(f"Error rendering nodes: {e}")
+        traceback.print_exc()
+
+
+def _drawFrameText(view, frame, resources, graph, transforms):
+    """The title-bar icons and node text for *frame*, as ``paintText`` drew them.
+
+    Icons first, then text; when the text pass succeeds the session's
+    ``textChanged`` is cleared, so the next paint redraws the retained
+    glyph ranges. An error warns and the paint goes on, as it did.
+    """
+    if not frame.nodes or not resources.shader_library or not resources.font_atlas:
+        return
+    try:
+        render_nodes.submit_node_icons(frame, resources, graph, transforms)
+        success = render_text.submit_node_text(
+            frame, resources, graph, transforms
+        )
+        # Only clear textChanged if rendering succeeded
+        if success and view.session.textChanged:
+            view.session.textChanged = False
+    except Exception as e:
+        Tf.Warn(f"Error rendering text: {e}")
+        traceback.print_exc()
 
 
 def _renderConfig(view):

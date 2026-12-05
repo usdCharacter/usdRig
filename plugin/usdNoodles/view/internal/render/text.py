@@ -22,9 +22,19 @@ Node text goes through the existing ``TextRenderer`` against the mirror:
 text manager retains its glyph ranges across draws and rewrites them on a
 model or value change -- draw invalidates by passing that flag through,
 never by re-measuring per paint, and it never clears a live
-``textChanged`` flag the way the legacy paint path does. Title-bar icons
-stay with ``render_nodes``: the legacy ``paintText`` drew them first, but
-in a draw they are the node primitive's submit, not this one.
+``textChanged`` flag. Title-bar icons stay with ``render_nodes``: the
+retired ``paintText`` drew them first, but in a draw they are the node
+primitive's submit, not this one.
+
+The canvas paint path (``renderer._paintGLInner``) draws node text
+through ``submit_node_text`` with the frame it built, right after the
+node primitive's ``submit_node_icons``, as ``paintText`` did, handing it
+the renderer's mirror through the ``LiveGraph``; when it returns True the
+paint path clears the session's ``textChanged`` itself. The value cells
+on that path still paint through ``_paintValueCells(view)``: the frame
+pass above drops the legacy pass's paint-time writes (flash expiry and
+the ``update()`` pumps that animate it), so switching would change what
+the flash does on screen.
 
 Value cells are a Python pass by necessity (as the moved ``_paintValueCells``
 docstring explains, node text is generated entirely in C++ with no hook
@@ -56,13 +66,13 @@ what the frame fully describes and documents the rest instead of
 redesigning it mid-move.
 
 Moved verbatim from ``GraphView`` as module-level functions whose first
-parameter is ``view``: ``paintText``, ``_paintValueCells``,
-``_paintValueEditor``, ``_emitValueText``, ``_valueTextBand``,
-``_valueGlyph``, ``_valueBaselineY``, ``_appendBoolSwitch``,
-``_appendChevron``, ``_paintNodeRename``, ``_paintMungLadder``,
-``_paintTokenPopup``, ``_activeValueFlash``, ``_startValueFlash``,
-``paintHotkeyPopup``, ``paintNavigationHotkeyPopup`` and
-``_paintHotkeyPopups``. ``NodeVertex`` comes from the native render
+parameter is ``view`` (``paintText`` was retired for ``submit_node_text``):
+``_paintValueCells``, ``_paintValueEditor``, ``_emitValueText``,
+``_valueTextBand``, ``_valueGlyph``, ``_valueBaselineY``,
+``_appendBoolSwitch``, ``_appendChevron``, ``_paintNodeRename``,
+``_paintMungLadder``, ``_paintTokenPopup``, ``_activeValueFlash``,
+``_startValueFlash``, ``paintHotkeyPopup``, ``paintNavigationHotkeyPopup``
+and ``_paintHotkeyPopups``. ``NodeVertex`` comes from the native render
 facade and the config is read from ``noodlesConfig`` per call; nothing
 reads the legacy ``graphView`` module.
 """
@@ -73,7 +83,7 @@ import time
 from collections import defaultdict
 from types import SimpleNamespace
 
-from pxr import Gf, Tf
+from pxr import Gf
 from PySide6 import QtCore, QtGui, QtWidgets
 from UsdNoodles.render import NodeVertex
 
@@ -83,7 +93,6 @@ from .... import noodlesConfig as _noodlesConfig
 from .... import noodlesValues
 from ....constants import MAX_RENDER_DEPTH, node_content_depth
 from . import nodes as render_nodes
-from .live_graph import live_graph_for
 
 
 _CACHES_ATTR = "_render_text_caches"
@@ -116,30 +125,34 @@ def draw(frame, resources, mirror, transforms):
     failure propagates to ``Renderer.draw`` after the (already coherent)
     mirror swap, exactly as the renderer documents.
     """
-    _submit_node_text(frame, resources, mirror, transforms)
+    submit_node_text(frame, resources, mirror, transforms)
     _submit_value_cells(frame, resources, mirror, transforms)
 
 
-def _submit_node_text(frame, resources, mirror, transforms):
+def submit_node_text(frame, resources, mirror, transforms):
     """Submit node text for the mirror; the native manager retains ranges.
 
     ``content_changed`` is the only invalidation: set, the native pass
     rewrites its glyph ranges; clear, it redraws the retained ones. No
-    live ``textChanged`` flag is touched -- the next capture re-reads it.
+    live ``textChanged`` flag is touched -- the next capture re-reads it,
+    and the canvas paint path clears it itself when this returns True.
+    Returns what the text renderer returns (False when skipped). *mirror*
+    is the renderer's mirror, or an object holding it as ``native`` (the
+    paint path's ``LiveGraph``).
     """
     text_renderer = None
     if resources is not None:
         text_renderer = getattr(resources, "text_renderer", None)
     if text_renderer is None or mirror is None:
-        return
+        return False
     if not getattr(frame, "nodes", ()):
-        return
+        return False
     if getattr(resources, "font_atlas", None) is None:
-        return
+        return False
     if getattr(text_renderer, "font_atlas", None) is None:
-        return
+        return False
     viewport = frame.viewport
-    text_renderer.renderNodeText(
+    return text_renderer.renderNodeText(
         mirror,
         _Projection(transforms.world),
         viewport.zoom,
@@ -981,57 +994,6 @@ def _submit_quads(resources, vertices, projection, radius, stroke):
 
 
 # -- moved GraphView methods (first parameter ``view``) -------------------------
-
-
-def paintText(view):
-    if not view.session.nodes or not view.shaderLibrary or not view.fontAtlas:
-        return
-
-    try:
-        projection = view._worldSpaceProjectionMatrix()
-
-        # Render node icons in title bars. The icons are generated + drawn
-        # entirely in C++ from the renderer's mirror snapshot (no
-        # per-frame quad walk across the language boundary, and they ride
-        # node drags via the shared transform frame). The C++ cull of
-        # off-screen icons is always-on, matching the glyph cull below.
-        if (
-            hasattr(view, "_cppIconRenderer")
-            and view._cppIconRenderer.isInitialized
-        ):
-            view._cppIconRenderer.renderNodeIcons(
-                live_graph_for(view),
-                projection,
-                view.session.zoom,
-                view.session.textChanged,
-                view.session.panX,
-                view.session.panY,
-                float(view.width()),
-                float(view.height()),
-                True,
-            )
-
-        success = view.textRenderer.renderNodeText(
-            live_graph_for(view),
-            projection,
-            view.session.zoom,
-            view.session.textChanged,
-            view.session.panX,
-            view.session.panY,
-            float(view.width()),
-            float(view.height()),
-            True,
-        )
-
-        # Only clear textChanged flag if rendering succeeded
-        if success and view.session.textChanged:
-            view.session.textChanged = False
-
-    except Exception as e:
-        Tf.Warn(f"Error rendering text: {e}")
-        import traceback
-
-        traceback.print_exc()
 
 
 def _paintValueCells(view):

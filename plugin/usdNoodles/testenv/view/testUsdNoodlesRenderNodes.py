@@ -18,7 +18,10 @@ node at a known transform. Selection tests pin the themed stroke
 color, the quad-dirty marking on selection change, and the moved
 link-color helpers. Offset tests pin the identity rule: a replaced
 record with the same ID discards its transient offsets while an
-unchanged identity keeps them.
+unchanged identity keeps them. Paint-path tests pin how the canvas
+draws the node quads from its frame (``renderer._drawFrameNodes``,
+which replaced ``paintNodes``): the live layout pre-pass, the cached
+config and stroke, and warn-not-raise.
 
 Everything but the final class runs without a GL context, against
 recording fakes and the real native mirror (CPU-only). The final
@@ -31,7 +34,7 @@ from __future__ import annotations
 import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock, call, patch
 
 from _fakePorts import FakeSettings, injected_settings
 from UsdNoodles.viewmodel import (
@@ -45,6 +48,7 @@ from UsdNoodles.viewmodel import (
 
 try:
     from UsdNoodles.view.internal.render import nodes as render_nodes_module
+    from UsdNoodles.view.internal.render import renderer as renderer_module
     from UsdNoodles.view.internal.render.renderer import (
         Renderer,
         transforms_for_viewport,
@@ -202,7 +206,6 @@ class NodeSelectionColorTest(unittest.TestCase):
     def test_moved_bindings_are_explicit_assignments(self):
         module = render_nodes_module
         for name in (
-            "paintNodes",
             "_drawNodeVertices",
             "_renderPortHighlightsCpp",
             "paintGroupStickers",
@@ -502,6 +505,186 @@ class RenderNodesDrawTest(unittest.TestCase):
         resources.node_render_manager.renderNodesFromGraph.assert_not_called()
         resources.node_render_manager.renderPortHighlightsFromGraph.assert_not_called()
         resources.icon_renderer.renderNodeIcons.assert_not_called()
+
+
+@unittest.skipUnless(_has_native, "render natives not available")
+class PaintPathNodesTest(unittest.TestCase):
+    """The canvas paint path draws the node quads from its frame.
+
+    ``renderer._drawFrameNodes`` replaced ``GraphCanvas.paintNodes``: it
+    marks the quads dirty on a selection change, runs the live layout
+    pre-pass (``sync_live_layout``), then submits with the canvas's
+    cached render config and selected-stroke color, and an error warns
+    instead of raising.
+    """
+
+    def _view(self, nodes=None, needs_rebuild=False):
+        manager = MagicMock()
+        manager.needsNodeRebuild.return_value = needs_rebuild
+        atlas = MagicMock()
+        text = MagicMock()
+        resources = SimpleNamespace(
+            node_render_manager=manager,
+            font_atlas=atlas,
+            shader_library=object(),
+            text_renderer=text,
+            icon_renderer=MagicMock(isInitialized=True),
+        )
+        node_graph = MagicMock()
+        node_graph.nodes = dict(nodes or {})
+        session = SimpleNamespace(
+            nodes=node_graph.nodes,
+            nodeGraph=node_graph,
+            _cachedNodeSelectedStrokeColor=[0.1, 0.2, 0.3, 1.0],
+            textChanged=False,
+        )
+        config = SimpleNamespace(nodeCornerRadius=6.0)
+        view = SimpleNamespace(
+            session=session,
+            _render_resources=resources,
+            _nodeRenderManager=manager,
+            fontAtlas=atlas,
+            textRenderer=text,
+            _renderConfig=lambda: config,
+        )
+        graph = MagicMock()
+        graph.nodes = node_graph.nodes
+        return view, resources, graph, config
+
+    def _draw(self, view, resources, graph, frame):
+        transforms = transforms_for_viewport(frame.viewport)
+        renderer_module._drawFrameNodes(
+            view, frame, resources, graph, transforms
+        )
+        return transforms
+
+    def test_canvas_no_longer_binds_paint_nodes(self):
+        self.assertFalse(
+            any("paintNodes" in vars(klass) for klass in GraphCanvas.__mro__)
+        )
+        self.assertFalse(hasattr(render_nodes_module, "paintNodes"))
+
+    def test_submits_with_cached_config_and_stroke(self):
+        view, resources, graph, config = self._view({"A": MagicMock()})
+        frame = _frame([_record("A")])
+        transforms = self._draw(view, resources, graph, frame)
+        manager = resources.node_render_manager
+        manager.renderNodesFromGraph.assert_called_once()
+        args = manager.renderNodesFromGraph.call_args.args
+        self.assertIs(args[0], graph)
+        self.assertIs(args[1], config)
+        self.assertIs(args[2], resources.font_atlas)
+        self.assertEqual(args[3], list(transforms.world))
+        self.assertEqual(args[4], 6.0)
+        self.assertIs(args[5], view.session._cachedNodeSelectedStrokeColor)
+        self.assertEqual(args[6], False)
+
+    def test_content_change_relayouts_then_syncs_then_submits(self):
+        node = MagicMock()
+        view, resources, graph, _config = self._view({"A": node})
+        order = []
+        view.session.nodeGraph._calculateNodeSize.side_effect = (
+            lambda *args: order.append("layout")
+        )
+        graph.syncNodesFromModels.side_effect = (
+            lambda *args: order.append("sync")
+        )
+        manager = resources.node_render_manager
+        manager.renderNodesFromGraph.side_effect = (
+            lambda *args: order.append("submit")
+        )
+        frame = _frame([_record("A")], content_changed=True)
+        self._draw(view, resources, graph, frame)
+        self.assertEqual(order, ["layout", "sync", "submit"])
+        args = view.session.nodeGraph._calculateNodeSize.call_args.args
+        self.assertIs(args[0], node)
+        self.assertIs(args[1], view.textRenderer.calculateTextWidth)
+        self.assertIs(args[2], view.fontAtlas)
+        graph.syncNodesFromModels.assert_called_once_with(graph.nodes)
+        self.assertEqual(manager.renderNodesFromGraph.call_args.args[6], True)
+
+    def test_selection_change_syncs_without_relayout(self):
+        view, resources, graph, _config = self._view({"A": MagicMock()})
+        manager = resources.node_render_manager
+        manager.needsNodeRebuild.side_effect = (
+            lambda: manager.markNodeQuadDirty.called
+        )
+        frame = _frame([_record("A", selected=True)])
+        self._draw(view, resources, graph, frame)
+        manager.markNodeQuadDirty.assert_called_once_with(True)
+        view.session.nodeGraph._calculateNodeSize.assert_not_called()
+        graph.syncNodesFromModels.assert_called_once_with(graph.nodes)
+        manager.renderNodesFromGraph.assert_called_once()
+
+    def test_clean_frame_neither_relayouts_nor_syncs(self):
+        view, resources, graph, _config = self._view({"A": MagicMock()})
+        frame = _frame([_record("A")])
+        self._draw(view, resources, graph, frame)
+        resources.node_render_manager.markNodeQuadDirty.assert_not_called()
+        view.session.nodeGraph._calculateNodeSize.assert_not_called()
+        graph.syncNodesFromModels.assert_not_called()
+        resources.node_render_manager.renderNodesFromGraph.assert_called_once()
+
+    def test_pending_rebuild_syncs_without_relayout(self):
+        view, resources, graph, _config = self._view(
+            {"A": MagicMock()}, needs_rebuild=True
+        )
+        self._draw(view, resources, graph, _frame([_record("A")]))
+        view.session.nodeGraph._calculateNodeSize.assert_not_called()
+        graph.syncNodesFromModels.assert_called_once_with(graph.nodes)
+
+    def test_selection_marks_once_per_change(self):
+        view, resources, graph, _config = self._view({"A": MagicMock()})
+        frame = _frame([_record("A", selected=True)])
+        self._draw(view, resources, graph, frame)
+        self._draw(view, resources, graph, frame)
+        resources.node_render_manager.markNodeQuadDirty.assert_called_once_with(
+            True
+        )
+
+    def test_skips_without_nodes_or_gl_set(self):
+        for missing in ("nodes", "shader_library", "font_atlas"):
+            view, resources, graph, _config = self._view({"A": MagicMock()})
+            frame = _frame([_record("A")], content_changed=True)
+            if missing == "nodes":
+                frame = _frame([], content_changed=True)
+            else:
+                setattr(resources, missing, None)
+            self._draw(view, resources, graph, frame)
+            manager = resources.node_render_manager
+            manager.renderNodesFromGraph.assert_not_called()
+            view.session.nodeGraph._calculateNodeSize.assert_not_called()
+            graph.syncNodesFromModels.assert_not_called()
+
+    def test_error_warns_instead_of_raising(self):
+        view, resources, graph, _config = self._view({"A": MagicMock()})
+        manager = resources.node_render_manager
+        manager.renderNodesFromGraph.side_effect = RuntimeError("boom")
+        with patch("pxr.Tf.Warn") as warn, patch.object(
+            renderer_module.traceback, "print_exc"
+        ):
+            self._draw(view, resources, graph, _frame([_record("A")]))
+        warn.assert_called_once_with("Error rendering nodes: boom")
+
+    def test_icons_submit_returns_renderer_result(self):
+        frame = _frame([_record("A")])
+        resources = _full_resources()
+        resources.icon_renderer.renderNodeIcons.return_value = True
+        graph = MagicMock()
+        self.assertTrue(
+            render_nodes_module.submit_node_icons(
+                frame, resources, graph, transforms_for_viewport(frame.viewport)
+            )
+        )
+        self.assertIs(
+            resources.icon_renderer.renderNodeIcons.call_args.args[0], graph
+        )
+        resources.icon_renderer.isInitialized = False
+        self.assertFalse(
+            render_nodes_module.submit_node_icons(
+                frame, resources, graph, transforms_for_viewport(frame.viewport)
+            )
+        )
 
 
 @unittest.skipUnless(_has_native, "render natives not available")

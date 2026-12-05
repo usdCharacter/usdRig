@@ -57,8 +57,8 @@ The render passes live in `view/internal/render/`:
 | `resources.py` | Owns the GL managers, atlas, buffers, and shaders. Allocation and disposal require the owning context to be current. |
 | `renderer.py` | Orchestrates paint and owns the renderer's native graph mirror, the one native copy of the graph. |
 | `live_graph.py` | `LiveGraph`, the graph as the live node, port, text and icon passes and the port hit-test hand it to the bindings: the Python graph's nodes and links, with the renderer's mirror as its native graph. |
-| `nodes.py`, `links.py` | Draw node bodies, ports, icons, and stickers; and complete, dangling, and temporary links, respectively. `links.draw` paints from a frame only. |
-| `text.py`, `overlays.py`, `hotbox.py` | Draw text and inline values/editors, status and marquee overlays, and the node creation hotbox, respectively. The overlay and hotbox passes paint from a frame only. |
+| `nodes.py`, `links.py` | Draw node bodies, ports, icons, and stickers; and complete, dangling, and temporary links, respectively. The node quads and icons and `links.draw` paint from a frame; `nodes.py` also holds the paint path's live layout pre-pass. |
+| `text.py`, `overlays.py`, `hotbox.py` | Draw text and inline values/editors, status and marquee overlays, and the node creation hotbox, respectively. Node text and the overlay and hotbox passes paint from a frame. |
 
 The usdview plugin is the host adapter in `host/usdview/`: `register()`
 (`internal/plugin.py`) defines the plugin container the package's
@@ -204,10 +204,16 @@ handles or mutable native model objects.
 geometry and coordinate transforms. For example, the hotbox is tested in screen
 space, while picking a port uses the frame viewport to convert the pointer to
 world space. `GraphEditorViewModel.hit` builds a frame on demand if there is no frame yet.
-The widget paint callback captures a frame for links, status, marquee, and the
-hotbox. The node and text passes (`paintNodes`, `paintText`), the value cells,
-port highlights, minimap, popups and the text-input widgets still paint from
-the canvas, and some Qt event handlers still pick through the live helpers in
+The widget paint callback captures one frame and draws the links, node quads,
+title-bar icons, node text, status, marquee and hotbox from it. Before the node
+quads it runs the live layout pre-pass (`render_nodes.sync_live_layout`): on a
+content change it lays the live nodes out, and when geometry will be
+regenerated it copies them into the renderer's mirror, which the node, icon and
+text bindings read through the `LiveGraph`. The quads take the canvas's cached
+render config and selected-stroke colour; a failed node or text pass warns and
+the paint goes on. The group stickers, port highlights, value cells, minimap,
+popups and the text-input widgets still paint from the canvas, and some Qt
+event handlers still pick through the live helpers in
 `viewmodel/internal/handlers/interaction.py`.
 
 `Renderer.draw(frame)` builds or reuses a native `GraphModel` from the captured

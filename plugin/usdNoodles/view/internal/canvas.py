@@ -243,8 +243,8 @@ class GraphCanvas(GraphWidgetBase):
     _invalidateGraphGeometry = _render._invalidateGraphGeometry
     _resetRenderCachesAfterBulkMove = _render._resetRenderCachesAfterBulkMove
 
-    # Node and sticker passes (render/nodes.py).
-    paintNodes = _render_nodes.paintNodes
+    # Node-side canvas passes (render/nodes.py); the node quads paint from
+    # the frame in _paintGLInner.
     _drawNodeVertices = _render_nodes._drawNodeVertices
     _renderPortHighlightsCpp = _render_nodes._renderPortHighlightsCpp
     paintGroupStickers = _render_nodes.paintGroupStickers
@@ -253,9 +253,8 @@ class GraphCanvas(GraphWidgetBase):
         _render_nodes._isPrimTargetRelationshipLink
     )
 
-    # Text, value cells, rename, mung, token popup and hotkey popups
-    # (render/text.py).
-    paintText = _render_text.paintText
+    # Value cells, rename, mung, token popup and hotkey popups
+    # (render/text.py); node text paints from the frame in _paintGLInner.
     _paintValueCells = _render_text._paintValueCells
     _paintValueEditor = _render_text._paintValueEditor
     _emitValueText = _render_text._emitValueText

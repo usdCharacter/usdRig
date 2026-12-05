@@ -17,7 +17,9 @@ Placement tests pin the emitted text and glyph runs for a known row.
 Color tests pin the pill colors for every value state. Cache tests pin
 invalidation on a value change versus a retained range when nothing
 changed. The live-model test pins that a draw mutates neither position
-versions nor text fields.
+versions nor text fields. Paint-path tests pin how the canvas draws the
+icons and node text from its frame (``renderer._drawFrameText``, which
+replaced ``paintText``).
 
 Everything but the final class runs without a GL context, against a
 recording fake text renderer and a stubbed quad submitter. The final
@@ -51,6 +53,7 @@ from UsdNoodles.viewmodel import (
 try:
     from UsdNoodles import noodlesValues as nv
     from UsdNoodles.view.internal.render import text as render_text_module
+    from UsdNoodles.view.internal.render import renderer as renderer_module
     from UsdNoodles.viewmodel import FrameBuilder, InteractionState
     from UsdNoodles.view.internal.render.renderer import (
         Renderer,
@@ -266,7 +269,6 @@ class MovedBindingsTest(unittest.TestCase):
     def test_bindings_are_explicit_assignments(self):
         module = render_text_module
         for name in (
-            "paintText",
             "_paintValueCells",
             "_paintValueEditor",
             "_emitValueText",
@@ -871,6 +873,100 @@ class RenderTextDrawTest(unittest.TestCase):
         )
         self.assertFalse(live_link.hovered)
         self.assertFalse(live_link.selected)
+
+
+@unittest.skipUnless(_has_native, "render natives not available")
+class PaintPathTextTest(unittest.TestCase):
+    """The canvas paint path draws icons and node text from its frame.
+
+    ``renderer._drawFrameText`` replaced ``GraphCanvas.paintText``: icons
+    first, then text, both with the frame's viewport and content flag;
+    the session's ``textChanged`` clears only when the text pass
+    succeeds, and an error warns instead of raising.
+    """
+
+    def _setup(self, text_ok=True, changed=True):
+        atlas = _atlas()
+        order = []
+        text = MagicMock(font_atlas=atlas)
+        text.renderNodeText.side_effect = (
+            lambda *args: order.append("text") or text_ok
+        )
+        icons = MagicMock(isInitialized=True)
+        icons.renderNodeIcons.side_effect = (
+            lambda *args: order.append("icons") or True
+        )
+        resources = SimpleNamespace(
+            text_renderer=text,
+            icon_renderer=icons,
+            font_atlas=atlas,
+            shader_library=object(),
+        )
+        view = SimpleNamespace(session=SimpleNamespace(textChanged=changed))
+        return view, resources, MagicMock(), order
+
+    def _draw(self, view, resources, graph, frame):
+        transforms = transforms_for_viewport(frame.viewport)
+        renderer_module._drawFrameText(
+            view, frame, resources, graph, transforms
+        )
+
+    def test_canvas_no_longer_binds_paint_text(self):
+        self.assertFalse(
+            any("paintText" in vars(klass) for klass in GraphCanvas.__mro__)
+        )
+        self.assertFalse(hasattr(render_text_module, "paintText"))
+
+    def test_icons_then_text_from_the_frame(self):
+        view, resources, graph, order = self._setup()
+        frame = _frame([_record()], content_changed=True)
+        self._draw(view, resources, graph, frame)
+        self.assertEqual(order, ["icons", "text"])
+        for method in (
+            resources.icon_renderer.renderNodeIcons,
+            resources.text_renderer.renderNodeText,
+        ):
+            args = method.call_args.args
+            self.assertIs(args[0], graph)
+            self.assertEqual(
+                args[1].data(),
+                list(transforms_for_viewport(frame.viewport).world),
+            )
+            self.assertEqual(args[2:9], (1.0, True, 0.0, 0.0, 800.0, 600.0, True))
+
+    def test_success_clears_text_changed(self):
+        view, resources, graph, _order = self._setup(text_ok=True)
+        self._draw(view, resources, graph, _frame([_record()]))
+        self.assertFalse(view.session.textChanged)
+
+    def test_failure_keeps_text_changed(self):
+        view, resources, graph, _order = self._setup(text_ok=False)
+        self._draw(view, resources, graph, _frame([_record()]))
+        self.assertTrue(view.session.textChanged)
+
+    def test_skips_without_nodes_or_gl_set(self):
+        for missing in ("nodes", "shader_library", "font_atlas"):
+            view, resources, graph, order = self._setup()
+            frame = _frame([_record()])
+            if missing == "nodes":
+                frame = _frame([])
+            else:
+                setattr(resources, missing, None)
+            self._draw(view, resources, graph, frame)
+            self.assertEqual(order, [])
+            self.assertTrue(view.session.textChanged)
+
+    def test_error_warns_instead_of_raising(self):
+        view, resources, graph, _order = self._setup()
+        resources.text_renderer.renderNodeText.side_effect = RuntimeError(
+            "boom"
+        )
+        with patch("pxr.Tf.Warn") as warn, patch.object(
+            renderer_module.traceback, "print_exc"
+        ):
+            self._draw(view, resources, graph, _frame([_record()]))
+        warn.assert_called_once_with("Error rendering text: boom")
+        self.assertTrue(view.session.textChanged)
 
 
 @unittest.skipUnless(_has_native, "render natives not available")

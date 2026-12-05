@@ -180,7 +180,7 @@ Restructured:
   through `CANVAS_PORT`, and the count is now 3, all in `undoHistory.py`,
   whose replay hooks still name the session `view`.
 
-### Stage 6: the thin view (partial)
+### Stage 6: the thin view (partial: the node and text passes draw from the frame)
 
 - No import cycles are left. `auto_layout_nodes` moved from
   `graphview/model.py` to `graphview/editing.py`, since it sends a
@@ -202,7 +202,8 @@ Restructured:
   (`render_hotbox.py`). Their tests moved from
   `testUsdNoodlesGraphViewRelationships.py` to
   `testUsdNoodlesRenderLinks.py`, which drives `render_links.draw` with a
-  frame. `paintNodes` and `paintText` still paint from the view.
+  frame. `paintNodes` and `paintText` went later in this stage (see the
+  last bullets).
 - `GraphView` is split in two (the names below are where they stood
   before the handlers moved out of `graphview/`; see the last bullets).
   `api.EditorSession`
@@ -258,16 +259,43 @@ Restructured:
   the new modules. One test's subject is gone: the import-identity check
   that `UsdNoodles.graphview` is the `graphview/` directory is now a check
   that the retired spelling binds nothing.
-- Not done in stage 6: `paintNodes` and `paintText` still paint from the
-  canvas, as do the value cells, port highlights, minimap, hotkey popups,
-  group stickers, the text inputs (rename, value editor, token popup) and
-  the mung ladder; the `widgets/` overlays are not frame passes yet. The frame's node pass draws the same quads but does not
-  re-run the text-change relayout or `syncNodesFromModels`, reads the
-  theme per call instead of the canvas's cached render config, and lets
-  errors through where the canvas pass warns, so switching needs a GL
-  comparison this branch could not run. The view also still imports two
-  flat files that the layer map gives a second target: `nodeGraph.py`
-  (model and view) and `noodlesValues.py` (model and view model).
+- The node and text passes draw from the frame. `_paintGLInner` builds
+  one frame through the view model and hands it to `_drawFrameNodes` and
+  `_drawFrameText` (`view/internal/render/renderer.py`), which replaced
+  `GraphCanvas.paintNodes` and `paintText`; both are gone. The quads,
+  title-bar icons and node text take the viewport, the projection
+  (`transforms_for_viewport`), the content-changed flag and the selection
+  from the frame, through `render_nodes.submit_node_quads`,
+  `submit_node_icons` and `render_text.submit_node_text`, the submits
+  `Renderer.draw` already used. The gaps the earlier note named are closed
+  on the paint path: the text-change relayout and `syncNodesFromModels`
+  run as an explicit pre-pass (`render_nodes.sync_live_layout`) right
+  before the quads, after `mark_selection_dirty`, as `paintNodes` ran
+  them; the quads take the canvas's cached `RenderConfig` and
+  selected-stroke colour instead of reading the theme; the bindings read
+  the renderer's mirror through the `LiveGraph`, so the icon and text
+  passes still re-sync it from the live nodes when they rebuild; the
+  selection change still marks the quads dirty, now remembered on the
+  render resources; a failed pass warns (`Error rendering nodes`,
+  `Error rendering text`) and the paint goes on; and a successful text
+  pass clears the session's `textChanged`. `Renderer.draw` keeps its own
+  defaults (a config built per call, the themed stroke, no relayout). The
+  function-scope import ratchet fell from 65 to 63. The binding tests no
+  longer list `paintNodes` and `paintText`; `PaintPathNodesTest` and
+  `PaintPathTextTest` cover the new path.
+- Not done in stage 6: the group stickers, port highlights, value
+  cells, minimap, hotkey popups, the text inputs (rename, value editor,
+  token popup) and the mung ladder still paint from the canvas, and the
+  `widgets/` overlays are not passes over panel records. The frame does
+  not carry what they read: sticker records, the link-drag source and
+  the port-geometry dirty flags, the popups' and text inputs' own
+  widget state, and the minimap, a widget that reads the live nodes and
+  the session's pan and zoom itself. The frame's value-cell
+  pass exists but drops the canvas pass's flash expiry and the
+  `update()` pumps that animate the flash, so switching would change the
+  screen. The view also still imports two flat files that the layer map
+  gives a second target: `nodeGraph.py` (model and view) and
+  `noodlesValues.py` (model and view model).
 
 ### Stage 7: the api and the usdview adapter
 

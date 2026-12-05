@@ -377,7 +377,7 @@
   },
   "ratchet": {
     "view_attributes_outside_view": 3,
-    "function_scope_imports": 65,
+    "function_scope_imports": 63,
     "import_cycles": 0,
     "surface_allowlist": 0,
     "usd_writes_outside_edit": 0

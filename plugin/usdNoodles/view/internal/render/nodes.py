@@ -30,22 +30,35 @@ already applied the live-generation offsets; the reconcile touches
 the frame only when identity filtering drops something it applied.
 
 Selection colors come from the frame's ``selected`` flags (carried
-into the mirror by the renderer) plus the themed stroke color, which
-is resolved from ``NoodlesConfig`` at call time. A selection-set
-change marks the node quads dirty, exactly as the legacy paint path
-does.
+into the mirror by the renderer) plus the selected-node stroke color:
+the canvas's cached one on the paint path, the themed one resolved from
+``NoodlesConfig`` at call time otherwise. A selection-set change marks
+the node quads dirty (``mark_selection_dirty``).
+
+The canvas paint path (``renderer._paintGLInner``) draws the node quads
+and the title-bar icons through ``submit_node_quads`` and
+``submit_node_icons`` with the frame it built, handing them the
+renderer's mirror through the ``LiveGraph`` (whose ``native`` is that
+mirror), its cached render config and stroke color. Before the quads
+it runs ``sync_live_layout``, the live layout pre-pass: the mirror is
+in layout mode, so a content change lays the live nodes out and the
+mirror is re-synced from them when geometry will be regenerated, at
+the same point the retired ``paintNodes`` did. ``draw`` (the
+``Renderer.draw`` entry) runs no such pass and submits the mirror's
+synced snapshot as it stands.
 
 Group stickers move here as ``paintGroupStickers(view)`` for the
 legacy paint path; ``draw`` does not paint them yet because the frame
-carries no sticker records. Likewise ``draw`` submits the mirror's
-synced snapshot fields (pins, row slots, sizes) without the legacy
-Python layout pass, which reads live ``NodeModel`` objects: drawing
-nothing from the live model is the point.
+carries no sticker records. The port highlights also still paint
+through ``_renderPortHighlightsCpp(view)`` on the paint path: they need
+the link-drag source and the canvas's port-geometry dirty flags, which
+the frame does not carry.
 
 Moved verbatim from ``GraphView`` as module-level functions whose
-first parameter is ``view``: ``paintNodes``, ``_drawNodeVertices``,
+first parameter is ``view``: ``_drawNodeVertices``,
 ``_renderPortHighlightsCpp``, ``paintGroupStickers``,
-``_relationshipLinkColor`` and ``_isPrimTargetRelationshipLink``.
+``_relationshipLinkColor`` and ``_isPrimTargetRelationshipLink``
+(``paintNodes`` was retired for the frame passes above).
 ``NodeVertex`` comes from the native render facade, and the config is
 read from ``noodlesConfig`` per call; nothing reads the legacy
 ``graphView`` module.
@@ -167,9 +180,9 @@ def draw(frame, resources, mirror, transforms):
     (already coherent) mirror swap, exactly as the renderer documents.
     """
     _reconcile_transient_offsets(frame, resources)
-    _submit_node_quads(frame, resources, mirror, transforms)
+    submit_node_quads(frame, resources, mirror, transforms)
     _submit_port_highlights(frame, resources, mirror, transforms)
-    _submit_node_icons(frame, resources, mirror, transforms)
+    submit_node_icons(frame, resources, mirror, transforms)
 
 
 def _reconcile_transient_offsets(frame, resources):
@@ -231,8 +244,39 @@ def _selected_stroke_color():
     return list(_theme_value("nodeSelectedStrokeColor", [1.0, 1.0, 0.3, 1.0]))
 
 
-def _submit_node_quads(frame, resources, mirror, transforms):
-    """Submit node quads for the mirror; mark quads dirty on change."""
+def mark_selection_dirty(frame, resources):
+    """Mark the node quads dirty when the frame's selection set changed.
+
+    Node-quad appearance depends on selection (colors, stroke and the
+    graffi highlight quad), so a change in the set of selected records
+    must regenerate. The previous set is remembered on the render-owned
+    *resources* bundle; calling this twice for one frame marks at most
+    once. Skipped without a node manager.
+    """
+    manager = None
+    if resources is not None:
+        manager = getattr(resources, "node_render_manager", None)
+    if manager is None:
+        return
+    current = selected_node_ids(frame)
+    if current != getattr(resources, _SELECTION_ATTR, frozenset()):
+        manager.markNodeQuadDirty(True)
+    setattr(resources, _SELECTION_ATTR, current)
+
+
+def submit_node_quads(
+    frame, resources, mirror, transforms, config=None,
+    selected_stroke_color=None,
+):
+    """Submit node quads for the mirror; mark quads dirty on change.
+
+    *config* is the native ``RenderConfig`` and *selected_stroke_color*
+    the selected-node stroke; the canvas paint path passes its cached
+    ones, and a draw without them (``Renderer.draw``) builds the config
+    and reads the themed stroke per call. *mirror* is the native graph
+    the bindings read: the renderer's mirror, or an object holding it as
+    ``native`` (the paint path's ``LiveGraph``).
+    """
     manager = None
     if resources is not None:
         manager = getattr(resources, "node_render_manager", None)
@@ -243,13 +287,13 @@ def _submit_node_quads(frame, resources, mirror, transforms):
     atlas = getattr(resources, "font_atlas", None)
     if atlas is None:
         return
-    from ....nodeGraph import build_render_config
+    if config is None:
+        from ....nodeGraph import build_render_config
 
-    config = build_render_config()
-    current = selected_node_ids(frame)
-    if current != getattr(resources, _SELECTION_ATTR, frozenset()):
-        manager.markNodeQuadDirty(True)
-    setattr(resources, _SELECTION_ATTR, current)
+        config = build_render_config()
+    if selected_stroke_color is None:
+        selected_stroke_color = _selected_stroke_color()
+    mark_selection_dirty(frame, resources)
     content_changed = bool(getattr(frame, "content_changed", False))
     manager.renderNodesFromGraph(
         mirror,
@@ -257,7 +301,7 @@ def _submit_node_quads(frame, resources, mirror, transforms):
         atlas,
         list(transforms.world),
         config.nodeCornerRadius,
-        _selected_stroke_color(),
+        selected_stroke_color,
         content_changed,
     )
 
@@ -323,20 +367,23 @@ class _TupleProjection:
         return list(self._values)
 
 
-def _submit_node_icons(frame, resources, mirror, transforms):
-    """Submit title-bar icons for the mirror from frame records."""
+def submit_node_icons(frame, resources, mirror, transforms):
+    """Submit title-bar icons for the mirror from frame records.
+
+    Returns what the icon renderer returns (False when skipped).
+    """
     icons = None
     if resources is not None:
         icons = getattr(resources, "icon_renderer", None)
     if icons is None or mirror is None:
-        return
+        return False
     if not getattr(frame, "nodes", ()):
-        return
+        return False
     if not getattr(icons, "isInitialized", False):
-        return
+        return False
     viewport = frame.viewport
     content_changed = bool(getattr(frame, "content_changed", False))
-    icons.renderNodeIcons(
+    return icons.renderNodeIcons(
         mirror,
         _TupleProjection(transforms.world),
         viewport.zoom,
@@ -349,81 +396,53 @@ def _submit_node_icons(frame, resources, mirror, transforms):
     )
 
 
-# -- moved GraphView methods (first parameter ``view``) -------------------------
+# -- the paint path's live layout pre-pass (first parameter ``view``) ---------
 
 
-def paintNodes(view):
-    if not view.session.nodes or not view.shaderLibrary or not view.fontAtlas:
-        return
+def sync_live_layout(view, graph, content_changed):
+    """The live layout pre-pass the paint path runs before the node quads.
 
-    try:
-        projection = view._worldSpaceProjectionMatrix()
-        projList = list(projection.data())
-        # The live graph: these nodes, drawn from the renderer's mirror.
-        graph = live_graph_for(view)
+    The renderer's mirror is in layout mode: its nodes are the live
+    ``NodeModel`` objects as last laid out, so before the quads are drawn
+    from it the live nodes are laid out and copied in, exactly where the
+    retired ``paintNodes`` did it. Run ``mark_selection_dirty`` first, so
+    a selection change counts as a pending rebuild here.
 
-        # Node-quad appearance depends on selection (colors, stroke, and the
-        # graffi highlight quad), so a selection-set change must regenerate.
-        # Detecting it here covers every selection path (click, marquee,
-        # selectAll, clearSelection, prim-tree sync) without flagging each.
-        current_selection = frozenset(view.session._selectedNodes)
-        if current_selection != getattr(
-            view, "_lastNodeQuadSelection", frozenset()
-        ):
-            view._nodeRenderManager.markNodeQuadDirty(True)
-        view._lastNodeQuadSelection = current_selection
-
-        content_changed = view.session.textChanged
-        needs_rebuild = (
-            content_changed or view._nodeRenderManager.needsNodeRebuild()
+    A content change (*content_changed*, the frame's flag) can move a
+    node's rows (pins added or removed, fold toggled, font sizing), so it
+    runs the single C++ layout producer for every node, right before the
+    authoritative snapshot: each node's display pins, row slots, size and
+    per-pin centers are recomputed together from the current content.
+    That closes the stale-cache window for every mutation path (creation,
+    fold, USD notice or ``invalidateCache``, font change) and keeps text,
+    pins and stripes from drifting apart. Selection-only rebuilds skip
+    the relayout. The mirror is re-synced from the live models only when
+    geometry will be regenerated (a content change or a pending node
+    rebuild); keep the sync and the quad submit adjacent, the freshness
+    invariant depends on no frame boundary between them.
+    """
+    needs_rebuild = (
+        content_changed or view._nodeRenderManager.needsNodeRebuild()
+    )
+    if content_changed and view.fontAtlas:
+        calcWidth = (
+            view.textRenderer.calculateTextWidth
+            if view.textRenderer
+            else lambda t, s: s * 5
         )
-
-        # A content change can move a node's rows (pins added/removed, fold
-        # toggled, font sizing). Run the single C++ layout producer for every
-        # node here — the one chokepoint right before the authoritative
-        # snapshot — so each node's display pins, row slots, size, and per-pin
-        # centers are recomputed together in one pass from the current
-        # content. This closes the stale-cache window for every mutation path
-        # (creation, fold, USD-notice/invalidateCache, font change) and is
-        # what makes the text/pin/stripe vertical drift structurally
-        # impossible. Gated on content_changed so selection-only rebuilds stay
-        # cheap (no relayout).
-        if content_changed and view.fontAtlas:
-            calcWidth = (
-                view.textRenderer.calculateTextWidth
-                if view.textRenderer
-                else lambda t, s: s * 5
+        for node in view.session.nodes.values():
+            # Force the lazy pin getters so an invalidated node reloads
+            # its raw content before we lay it out from that content.
+            _ = node.inputPins
+            _ = node.outputPins
+            view.session.nodeGraph._calculateNodeSize(
+                node, calcWidth, view.fontAtlas
             )
-            for node in view.session.nodes.values():
-                # Force the lazy pin getters so an invalidated node reloads
-                # its raw content before we lay it out from that content.
-                _ = node.inputPins
-                _ = node.outputPins
-                view.session.nodeGraph._calculateNodeSize(node, calcWidth, view.fontAtlas)
+    if needs_rebuild:
+        graph.syncNodesFromModels(graph.nodes)
 
-        # The mirror's nodes are the authoritative render snapshot; re-sync
-        # from the Python models only when geometry will be regenerated, then
-        # render from it. Keep sync and render adjacent — the freshness
-        # invariant depends on no frame boundary between them.
-        if needs_rebuild:
-            graph.syncNodesFromModels(graph.nodes)
 
-        config = view._renderConfig()
-        view._nodeRenderManager.renderNodesFromGraph(
-            graph,
-            config,
-            view.fontAtlas,
-            projList,
-            config.nodeCornerRadius,
-            view.session._cachedNodeSelectedStrokeColor,
-            content_changed,
-        )
-
-    except Exception as e:
-        Tf.Warn(f"Error rendering nodes: {e}")
-        import traceback
-
-        traceback.print_exc()
+# -- moved GraphView methods (first parameter ``view``) -------------------------
 
 
 def _drawNodeVertices(
@@ -537,9 +556,9 @@ def _renderPortHighlightsCpp(view):
 
     Delegates the entire port-circle / relationship-triangle assembly to
     NodeRenderManager.renderPortHighlightsFromGraph, which reads the
-    authoritative snapshot in the renderer's mirror (nodes synced in
-    paintNodes, links and the C++ connection index built with each mirror
-    candidate). This is the sole port-highlight render path.
+    authoritative snapshot in the renderer's mirror (nodes synced by the
+    paint path's ``sync_live_layout``, links and the C++ connection index
+    built with each mirror candidate). This is the sole port-highlight render path.
     """
     graph = live_graph_for(view)
     config = view._renderConfig()
@@ -561,7 +580,7 @@ def _renderPortHighlightsCpp(view):
     # Rebuild the highlight geometry only when something it depends on
     # changed: an in-place connection change (_portHighlightsDirty), a
     # content / color / relayout / move change (textChanged is still set this
-    # frame -- paintText clears it later), or an in-progress node / link drag
+    # frame -- the text pass clears it later), or an in-progress node / link drag
     # (the circles bake the live drag offset, so they must rebuild each drag
     # frame). Hover and link-drag-state changes are detected C++-side by
     # comparing PortHighlightState, so they need not be flagged here. A plain
