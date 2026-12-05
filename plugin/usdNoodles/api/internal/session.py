@@ -43,7 +43,7 @@ import types
 from pxr import Gf, Tf, Usd
 
 from UsdNoodles.model import value_cell
-from UsdNoodles.viewmodel import GraphEditorViewModel, SessionHandlers
+from UsdNoodles.viewmodel import GraphEditorViewModel, SessionHandlers, close_stage_lifecycle
 
 from ...nodeFactory import NodeFactory
 from ...nodeGraph import NodeGraph
@@ -700,7 +700,21 @@ class EditorSession(SessionHandlers):
             name for name in (*members, *SESSION_STATE) if name not in _OWN_ONLY))
 
     def close(self):
-        """Disconnect from the host and close the view model."""
+        """Close the session: stage lifecycle, host and view model, once.
+
+        Delegates to the stage lifecycle close, which clears any live
+        value gesture, closes the stage service (dropping every queued
+        finish and notice), drops the undo history and disposes the
+        canvas (host disconnect and view-model close). The lifecycle
+        close is guarded by the service, so a second close -- the
+        canvas close path ran first -- changes nothing. Test doubles
+        that never ran ``__init__`` have no stage service and take the
+        host disconnect alone.
+        """
+        sync = getattr(self, "_stageSync", None)
+        if sync is not None and hasattr(sync, "isClosed"):
+            close_stage_lifecycle(self)
+            return
         _disconnect(self._hostConnections)
         self._usdviewApi = None
         self._selectionSink = None

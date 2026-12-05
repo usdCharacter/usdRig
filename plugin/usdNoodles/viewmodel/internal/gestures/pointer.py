@@ -70,6 +70,12 @@ class PointerGestures:
     def _press(self, event):
         vm = self._vm
         pointer = vm.pointer
+        # One gesture at a time: a second press while a pan, zoom, node
+        # drag or marquee is live is ignored, so its release cannot
+        # strand the first gesture's state.
+        if (pointer.panning or pointer.zooming or pointer.dragging_nodes
+                or vm.marquee.active):
+            return ()
         pointer.press_position = event.position
         pointer.last_position = event.position
         pointer.ctrl_on_press = event.ctrl

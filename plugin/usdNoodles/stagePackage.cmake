@@ -26,9 +26,6 @@ endforeach()
 
 file(GLOB_RECURSE _staged RELATIVE "${PACKAGE_DIR}" "${PACKAGE_DIR}/*")
 foreach(_file IN LISTS _staged)
-    if (_file MATCHES "(^|/)__pycache__/")
-        continue()
-    endif()
     set(_keep FALSE)
     foreach(_prefix IN LISTS KEEP)
         if (_file MATCHES "^${_prefix}\\.")
@@ -38,8 +35,28 @@ foreach(_file IN LISTS _staged)
     if (_keep)
         continue()
     endif()
-    if (NOT EXISTS "${SOURCE_DIR}/${_file}")
+    # Bytecode of a live module survives (its source exists); bytecode
+    # whose module was deleted or renamed is pruned with it, so a
+    # retired package cannot linger as an importable namespace. The
+    # staged .pyc name never matches the source .py name, so map it
+    # back before the existence check.
+    set(_source_file "${_file}")
+    if (_file MATCHES "__pycache__")
+        string(REGEX REPLACE "^(.*)/__pycache__/([^.]+)\\..*\\.pyc$" "\\1/\\2.py" _source_file "${_file}")
+        string(REGEX REPLACE "^__pycache__/([^.]+)\\..*\\.pyc$" "\\1.py" _source_file "${_source_file}")
+    endif()
+    if (NOT EXISTS "${SOURCE_DIR}/${_source_file}")
         file(REMOVE "${PACKAGE_DIR}/${_file}")
+    endif()
+endforeach()
+
+# Directories whose source counterpart is gone (a retired package such
+# as graphview/) go too: an empty directory still binds as a namespace
+# package, which is exactly the stale import the mirror exists to deny.
+file(GLOB_RECURSE _staged_dirs LIST_DIRECTORIES true RELATIVE "${PACKAGE_DIR}" "${PACKAGE_DIR}/*")
+foreach(_dir IN LISTS _staged_dirs)
+    if (IS_DIRECTORY "${PACKAGE_DIR}/${_dir}" AND NOT EXISTS "${SOURCE_DIR}/${_dir}")
+        file(REMOVE_RECURSE "${PACKAGE_DIR}/${_dir}")
     endif()
 endforeach()
 

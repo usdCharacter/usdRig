@@ -1882,7 +1882,11 @@ def _self_test():
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         for label, source_files, expected in [*_SELF_CASES, *_NOODLES_CASES]:
-            root = pathlib.Path(tmp) / f"case{label.replace(' ', '_')}"
+            # Labels carry ':' and ',' (rule names), which Windows
+            # forbids in a directory name; keep only portable chars.
+            safe = "".join(
+                ch if ch.isalnum() or ch in "_.-" else "_" for ch in label)
+            root = pathlib.Path(tmp) / f"case{safe}"
             for rel, text in source_files.items():
                 path = root / rel
                 path.parent.mkdir(parents=True, exist_ok=True)

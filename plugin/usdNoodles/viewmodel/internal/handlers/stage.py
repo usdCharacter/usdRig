@@ -793,6 +793,16 @@ def prepareGraphSwitch(session):
     session._lastDanglingLinkIndex = -1
     session._reconcilePositionGen = 0
     session._reconciledPositionVersions.clear()
+    # The headless gesture machine's own flags: a pan, zoom or node drag
+    # live across the switch would otherwise finish against the new
+    # graph, and a pan animation would snap the camera to a target the
+    # old graph chose.
+    view_model = getattr(session, "viewModel", None)
+    if view_model is not None:
+        view_model.pointer.panning = False
+        view_model.pointer.zooming = False
+        view_model.viewport.pan_animating = False
+        view_model.transform_offsets = {}
     session._spatialIndex.clear()
     session._invalidateBackReferenceLinkDataCache()
     session._linksNeedSync = True

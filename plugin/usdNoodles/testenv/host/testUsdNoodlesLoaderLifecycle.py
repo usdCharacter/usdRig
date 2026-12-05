@@ -18,6 +18,18 @@ from pxr import Sdf, Tf, Usd
 from pxr.Usdviewq.qt import QtCore, QtWidgets
 from UsdNoodles.host.usdview.internal.editor import NoodlesLayerEditorWidget
 from UsdNoodles.core import FontMetrics
+
+if not hasattr(unittest.TestCase, "enterContext"):  # Python < 3.11
+    from contextlib import ExitStack as _ExitStack
+
+    def _enter_context(self, cm):
+        stack = getattr(self, "_exit_stack", None)
+        if stack is None:
+            stack = self._exit_stack = _ExitStack()
+            self.addCleanup(stack.close)
+        return stack.enter_context(cm)
+
+    unittest.TestCase.enterContext = _enter_context
 from UsdNoodles.api import open_editor
 from UsdNoodles.nodeGraph import NodeGraph
 from UsdNoodles.nodeGraphStage import NodeGraphStage

@@ -233,6 +233,8 @@ class GraphEditorViewModel:
 
     def handle(self, event):
         """Apply one :class:`InputEvent`; return the intents it produced."""
+        if self._closed:
+            return ()
         if event.kind == EventKind.RESIZE:
             self.viewport.resize(*event.delta)
             produced = ()

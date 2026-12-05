@@ -254,6 +254,20 @@ class NodeDragTest(unittest.TestCase):
                          (intents.BeginNodeDrag("/B", True),))
         self.assertEqual(vm.selection.node_ids, {"/A"})
 
+    def test_second_press_is_ignored_while_dragging(self):
+        vm = _vm()
+        _press(vm, 60.0, 10.0)
+        self.assertTrue(vm.pointer.dragging_nodes)
+        # A second press must not re-arm on another node or clear the
+        # selection out from under the live drag.
+        self.assertEqual(_press(vm, 460.0, 10.0), ())
+        self.assertEqual(vm.selection.node_ids, {"/A"})
+        self.assertTrue(vm.pointer.dragging_nodes)
+        _move(vm, 160.0, 10.0)
+        produced = _release(vm, 160.0, 10.0)
+        self.assertEqual(produced[1].positions, (("/A", (100.0, 0.0)),))
+        self.assertFalse(vm.pointer.dragging_nodes)
+
     def test_drag_offsets_are_stale_after_release(self):
         vm = _vm()
         _press(vm, 60.0, 10.0)
@@ -403,6 +417,17 @@ class StateAndLifetimeTest(unittest.TestCase):
         self.assertEqual(state.subscribers, [])
         # A closed view model still answers from its retained frame.
         self.assertEqual(second.hit((440.0, 10.0)).node_id, "/B")
+
+    def test_handle_after_close_is_a_noop(self):
+        vm = _vm()
+        _press(vm, 60.0, 10.0)
+        vm.close()
+        # Input after close changes nothing and produces nothing; the
+        # retained frame above is the only thing still answered.
+        self.assertEqual(_press(vm, 460.0, 10.0), ())
+        self.assertEqual(vm.selection.node_ids, {"/A"})
+        self.assertEqual(_move(vm, 100.0, 100.0, Button.NONE), ())
+        self.assertEqual(vm.hover.node_id, "")
 
     def test_settings_come_from_the_config(self):
         vm = GraphEditorViewModel(_graph(), settings={"linkLineWidth": 4.0,

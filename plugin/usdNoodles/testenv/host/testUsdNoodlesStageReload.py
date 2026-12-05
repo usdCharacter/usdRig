@@ -24,6 +24,18 @@ from UsdNoodles.model import stage_source
 from UsdNoodles.nodeGraphStage import NodeGraphStage
 from UsdNoodles.host.usdview.internal.editor import NoodlesEditorManager, _makeStageViewCurrent
 
+if not hasattr(unittest.TestCase, "enterContext"):  # Python < 3.11
+    from contextlib import ExitStack as _ExitStack
+
+    def _enter_context(self, cm):
+        stack = getattr(self, "_exit_stack", None)
+        if stack is None:
+            stack = self._exit_stack = _ExitStack()
+            self.addCleanup(stack.close)
+        return stack.enter_context(cm)
+
+    unittest.TestCase.enterContext = _enter_context
+
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 _is_stage_view_mid_teardown = EditorSession._isStageViewMidTeardown
 _make_stage_view_current = _makeStageViewCurrent
@@ -252,6 +264,33 @@ class TestReloadLifecycle(unittest.TestCase):
         self.view.session.loadStage(None)
         self.assertUnbound()
         self._assertOnlySurvivingFinishPaints(replacedEpoch)
+
+    def test_session_close_completes_the_lifecycle_once(self):
+        view = self.view
+        view.session.loadStage(self.stage)
+        self.assertFalse(view.session._stageSync.isClosed())
+        view.session.close()
+        self.assertTrue(view.session._stageSync.isClosed())
+        self.assertIsNone(view.session._stageSync.boundStage())
+        self.assertIsNone(view.session._undoHistory)
+        # The widget close that follows (addCleanup) changes nothing:
+        # the lifecycle guard has already fired exactly once.
+        epoch = view.session._stageSync.epoch()
+        view.close()
+        self.assertEqual(view.session._stageSync.epoch(), epoch)
+
+    def test_prepare_graph_switch_clears_headless_gestures(self):
+        view = self.view
+        view_model = view.session.viewModel
+        view_model.pointer.panning = True
+        view_model.pointer.zooming = True
+        view_model.viewport.pan_animating = True
+        view_model.transform_offsets = {"/A": (5.0, 5.0)}
+        view.session._prepareGraphSwitch()
+        self.assertFalse(view_model.pointer.panning)
+        self.assertFalse(view_model.pointer.zooming)
+        self.assertFalse(view_model.viewport.pan_animating)
+        self.assertEqual(view_model.transform_offsets, {})
 
     def test_close_cancels_both_pending_finishes(self):
         replacedEpoch = self._queueReplacement()
