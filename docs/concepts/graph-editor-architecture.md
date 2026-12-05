@@ -16,10 +16,15 @@ paints with the render resources `view.make_resources()` makes) hosting an
 `EditorSession` (`api/internal/session.py`, which owns the graph, the
 `GraphEditorViewModel`, the `Editor`, the command registry and the host
 ports). Code holding the canvas reaches session-owned state as
-`canvas.session.<name>`; the session reaches the widget only through the
-names in `CANVAS_PORT`, and forwards the old interaction-state names
-(`zoom`, `draggingNodes`, `_cachedLinkLineWidth` and the rest) to its view
-model. The native helpers a session runs on (animator, spatial index, drag
+`canvas.session.<name>`, and the view (`view/internal/`) reaches anything
+private on it only through `viewmodel.SessionView`, a surface of named
+operations and state that forwards to the session at the moment of use. The
+session reaches the widget only through the names in `CANVAS_PORT` (42), or
+as `session.canvas` in code that only runs on a real session, and forwards
+67 old interaction-state names (`zoom`, `draggingNodes`,
+`_cachedLinkLineWidth` and the rest) to its view model. Both tables are
+compatibility names for handlers that still spell the old names; a name no
+caller spells is dropped, and its state is reached on `session.viewModel`. The native helpers a session runs on (animator, spatial index, drag
 link) come from `viewmodel.session_natives()`.
 
 The session's handlers are in `viewmodel/internal/handlers/`. They take the
@@ -31,6 +36,15 @@ them to it:
 | --- | --- |
 | `stage.py` | Binds a session to its stage service: population, the reconcile pass the USD notice receiver runs on the owner thread, reload and close (`close_stage_lifecycle`). |
 | `graph.py` | Finds the `GraphModelState` for a session and holds the session-side model helpers (port positions, layout, value rows). |
+
+The handlers change a live node only through the model's `node_ops`
+(position, selection flag, draw order, drag state, title fold, cached
+fields, re-keying after a namespace move) and ask `stage_source` for paths,
+stage tests, time codes and moved destinations, so no handler imports
+`pxr.Usd` or `pxr.Sdf` or assigns a node field. A delete has one dispatch
+point: `delete_selection` sends `DeleteSelection` through the session's
+command registry, which runs the session's own expansion (the headless view
+model has its own, `GraphEditorViewModel.delete_selection`).
 | `selection.py` | Applies the view model's `Selection` (node IDs and `LinkKey`s) to the session: remapping, model selection flags and prim-tree synchronization. |
 | `link_records.py` | Holds the legacy link-record helpers the session calls; the intents themselves live in the model. |
 | `editing.py` | Composes the model's `Editor` for a session, follows its edits through `ViewEditObserver`, and bridges its replays to the existing per-stage history. |
@@ -86,8 +100,12 @@ export outside the model counts as a write; there are none left, and no
 file is allowlisted to reach into `model/internal/`. Counts are ratcheted
 against the baseline recorded in `tools/usdNoodlesLayers.json`: `view.*`
 attributes used outside the view layer, function-scope imports, import
-cycles, surface allowlist entries, and Usd/Sdf writes outside the edit
-package (now 0). Any count that rises fails the check; after a count falls,
+cycles, surface allowlist entries, Usd/Sdf writes outside the edit
+package (now 0), `pxr.Usd`/`Sdf`/`Gf` imports under `viewmodel/` (R14; 6,
+all `Gf` vector math), node attribute assignments under `viewmodel/` (R14;
+0), private session names the view spells (R15; 0), and the session's
+`CANVAS_PORT` (42) and `VIEW_MODEL_FORWARDS` (67) entries (R16). Any count
+that rises fails the check; after a count falls,
 `--write-baseline` records the lower number.
 
 The model's first sealed surface is its ports, the calls the editor makes on
@@ -212,8 +230,11 @@ regenerated it copies them into the renderer's mirror, which the node, icon and
 text bindings read through the `LiveGraph`. The quads take the canvas's cached
 render config and selected-stroke colour; a failed node or text pass warns and
 the paint goes on. The group stickers, port highlights, value cells, minimap,
-popups and the text-input widgets still paint from the canvas, and some Qt
-event handlers still pick through the live helpers in
+popups and the text-input widgets still paint from the canvas (reading the
+session through `SessionView`), because the frame does not yet carry what they
+read: sticker records, the link-drag source and port-geometry dirty flags, the
+popups' widget state and the value-cell flash expiry. Some Qt event handlers
+still pick through the live helpers in
 `viewmodel/internal/handlers/interaction.py`.
 
 `Renderer.draw(frame)` builds or reuses a native `GraphModel` from the captured

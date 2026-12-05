@@ -324,6 +324,51 @@ Restructured:
   (`tests/testUsdviewNoodles*.py`) find the canvas through
   `api.EditorSession`.
 
+### Review follow-up: model writes, the view's session surface, fewer compatibility names
+
+- A delete has one dispatch point. `delete_selection` sends
+  `DeleteSelection` through the session's command registry and no longer
+  falls back to `_deleteAllSelected`; a registry is always made with the
+  session, and without a shared one the `DeleteSelection` command
+  registers to the same expansion, `_delete_selection`. The headless view
+  model keeps its own expansion (`GraphEditorViewModel.delete_selection`):
+  the session never routes its delete through `vm.apply`, and the two
+  differ in incident links, layer routing and popups, so they were not
+  merged. The value-preview cancel on a synchronous notice was checked:
+  the preview handle is stored before the first write and the lifecycle
+  close clears the value interaction before it closes the stage service.
+- The handlers no longer assign node fields or import `pxr.Usd`/`Sdf`.
+  Node changes go through the model's `node_ops` (exported from
+  `model.api`), and path, stage-type, time-code and moved-destination
+  questions through new `stage_source` helpers; `MoveNodes` in
+  `GraphModelState` re-keys with `node_ops.rekey`. The checker counts
+  `pxr.Usd`/`Sdf`/`Gf` imports under `viewmodel/` (R14; 6, all `Gf`)
+  and node attribute assignments there (R14; 0).
+- The view reaches the session through `viewmodel.SessionView`: every
+  private session name the view spelled (264) became a named member that
+  forwards to the session when used, so test doubles and `patch.object`
+  still work. `events.py` imports no pxr (`SessionView.world_point`,
+  `warn`, `status`). The checker counts private session names under
+  `view/` (R15; 0).
+- `CANVAS_PORT` fell from 46 names to 42 (`_resetCursor`,
+  `_cachedRenderConfig`, `_clearRenderCacheInContext` and `_disposeView`
+  are reached as `session.canvas`) and `VIEW_MODEL_FORWARDS` from 80 to
+  67 (seven setting forwards nothing read, the draw toggles, the
+  value-edit error flag and the pin-cycle indices are reached on
+  `session.viewModel`). The checker counts both (R16). The remaining
+  names are the handlers' and tests' spellings of canvas calls, popups,
+  render caches, text-input widgets and the view model's interaction
+  state.
+- View-model tests cover the marquee grow, shrink and threshold
+  sequence and hover gating during drags and pans by dispatching
+  `InputEvent`s; the widget tests that mock session methods stay.
+- Still not done: the stage 6 paint leftovers listed above (stickers,
+  port highlights, value cells and their flash, minimap, popups, text
+  inputs, mung ladder, the live layout pre-pass). The frame link colours
+  always fall back to their defaults (`canvas_inputs` reads
+  `_cachedLink...Color` on the canvas, which has none), so the link colour
+  settings do not reach `render/links.py`; this was left as it is.
+
 ## native/
 
 The `noodles` C++ is vendored at `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314`
