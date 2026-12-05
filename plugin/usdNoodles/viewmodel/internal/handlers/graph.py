@@ -23,6 +23,7 @@ from pxr import Gf
 
 from UsdNoodles.core import LinkData, positionWriteGeneration
 from UsdNoodles.model import GraphModelState
+from UsdNoodles.model import node_ops as _node_ops
 from ..profiling import ProfileSection
 
 from .... import noodlesValues
@@ -152,7 +153,7 @@ def construct_node_for_insert(session, prim, stage):
             node, session.textRenderer.calculateTextWidth, session.fontAtlas
         )
     session._nextZOrder += 1
-    node.zOrder = session._nextZOrder
+    _node_ops.set_z_order(node, session._nextZOrder)
     return node
 
 
@@ -493,7 +494,7 @@ def add_node_from_dangling_link(session, link):
     # compute pin positions before _rebuildLinks runs on the next paint.
     session.nodes[node.id] = node
     session._nextZOrder += 1
-    node.zOrder = session._nextZOrder
+    _node_ops.set_z_order(node, session._nextZOrder)
     session._placeAddedNodes([node], fallback=session._viewportAnchor())
 
     # Enable prim tree syncing since we now have nodes with valid USD paths
@@ -714,7 +715,7 @@ def add_new_node_fast(session, prim, stage):
     # Add to nodes dictionary
     session.nodes[node.id] = node
     session._nextZOrder += 1
-    node.zOrder = session._nextZOrder
+    _node_ops.set_z_order(node, session._nextZOrder)
 
     # Index the new node for hit-testing (no links / highlights yet).
     session._updateNodeSpatialBounds({node.id})
@@ -913,7 +914,7 @@ def add_prim_as_node(session, prim, stage, addedNodeIds):
     # at once (sized to the batch and anchored below existing content).
     session.nodes[node.id] = node
     session._nextZOrder += 1
-    node.zOrder = session._nextZOrder
+    _node_ops.set_z_order(node, session._nextZOrder)
     addedNodeIds.append(node.id)
     return True
 
@@ -1222,8 +1223,7 @@ def add_nodes_from_dangling_link(session, seed_link):
 
 
 def populate_node_links_from_prim(session, node, prim):
-    node.inputLinks = []
-    node.outputLinks = []
+    _node_ops.clear_links(node)
     for link_data in collect_links_for_prim(prim):
         link = session._makeLinkFromUsdData(link_data)
         if link.is_input_link:
@@ -1663,7 +1663,7 @@ def position_node_in_viewport(session, node):
         if not overlap:
             break
 
-    node.position = Gf.Vec2d(x, y)
+    _node_ops.place(node, x, y)
 
 
 # Inline value geometry and metrics
@@ -1693,13 +1693,13 @@ def value_row_layout(session, node):
     )
     if version is not None:
         try:
-            node._value_row_layout = (
+            _node_ops.cache_value_row_layout(node, (
                 version,
                 input_pins,
                 in_slots,
                 in_kinds,
                 occupied,
-            )
+            ))
         except AttributeError:
             pass
     return input_pins, in_slots, in_kinds, occupied

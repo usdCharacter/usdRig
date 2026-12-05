@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
 
-from pxr import Gf, Sdf, Tf, Usd
+from pxr import Gf, Tf
 
 from .... import noodlesValues
 from ....nodeGraph import warn_if_non_persistent_edit_target
@@ -28,6 +28,7 @@ from ....nodeLayout import layout_graph
 from ....undoHistory import history_for_stage
 from . import selection as _selection
 from UsdNoodles.model import Editor, LinkKey, intents
+from UsdNoodles.model import node_ops as _node_ops
 from . import graph as _model
 from .stage import savedRenamePlacement
 from UsdNoodles.model import stage_source as _stage_source
@@ -104,7 +105,7 @@ def _refresh_prim_handles(session, stage, new_ids):
     for new_id in new_ids:
         node = nodes.get(new_id)
         if node is not None and getattr(node, '_prim', None) is not None:
-            node._prim = stage.GetPrimAtPath(new_id)
+            _node_ops.rebind_prim(node, stage, new_id)
 
 
 def _remap_and_refresh(session, stage, journal, remap):
@@ -168,7 +169,7 @@ def _restore_selection(session, nodes, links):
         session._selectedNodes.clear()
         session._selectedNodes.update(nodes)
     for key, node in session.nodes.items():
-        node.selected = key in nodes
+        _node_ops.set_selected(node, key in nodes)
     for link in getattr(session, "links", ()):
         link.selected = LinkKey.from_link(link) in links
     if hasattr(session, "_linksNeedSync"):
@@ -269,7 +270,7 @@ def _apply_view_model(session, intent, result, journal):
             raise RuntimeError(f'Failed to add {intent.type} to graph')
         journal.defer(partial(_finish_create_visual, session, stage, result, intent.type))
     elif isinstance(intent, intents.Rename):
-        old = str(Sdf.Path(intent.parent).AppendChild(intent.old))
+        old = _stage_source.child_path(intent.parent, intent.old)
         new = str(result)
         _remap_and_refresh(session, stage, journal, {old: new})
         session.clearSelection()
@@ -419,7 +420,7 @@ class ViewEditObserver:
                 node.setDisplayPosition(Gf.Vec2d(*pos))
         for node in session.nodes.values():
             if node.selected and getattr(node, '_dragging', False):
-                node._dragging, node._dragPosition = False, None
+                _node_ops.set_drag_state(node, False, None)
         if hasattr(session, '_resetRenderCachesAfterBulkMove'):
             session._resetRenderCachesAfterBulkMove(rebuild_links=False)
         if hasattr(session, 'update'):
@@ -484,7 +485,9 @@ def view_editor(session, *, stage=None, model=None, history=None, registry=None,
     History pushes go through ``_record`` (so a test that patches this
     module's ``_push_undo_command`` still sees them) and replays are
     handed a ``ViewEditObserver`` of the view that undoes or redoes. Without
-    a shared *registry*, ``DeleteSelection`` is registered here too.
+    a shared *registry* (an editor composed alone), ``DeleteSelection`` is
+    registered here to the same expansion the session's registry reaches
+    through ``_deleteAllSelected``: ``_delete_selection``.
     """
     stage = stage or (lambda: session().nodeGraph.getStage())
 
@@ -623,7 +626,7 @@ def auto_layout_nodes(session):
 
 def _restore_drag_state(node, position, dragging, drag_position):
     node.setDisplayPosition(position)
-    node._dragging, node._dragPosition = dragging, drag_position
+    _node_ops.set_drag_state(node, dragging, drag_position)
 
 
 def show_node_positions(session, positions):
@@ -951,7 +954,7 @@ def _resolveParentPath(session, stage):
     selectedParent = session._resolveSelectedParentPrim()
     if selectedParent is not None:
         return selectedParent.GetPath()
-    return Sdf.Path.absoluteRootPath
+    return _stage_source.root_path()
 
 
 def _beginRename(session, nodeId):
@@ -1098,7 +1101,7 @@ def _finishConnectionReplacement(
     oldLink.highlightColor = None
     session._linksNeedSync = True
 
-    if isinstance(session.nodeGraph.getStage(), Usd.Stage):
+    if _stage_source.is_stage(session.nodeGraph.getStage()):
         new = intents.LinkEndpoints(outputNodeId, outputPortName, inputNodeId,
                                     inputPortName, outputPropertyName, inputPropertyName)
         old = _ends_from_link(oldLink)
@@ -1135,7 +1138,7 @@ def _createConnection(
 ):
     """Create a connection in USD: one ``Connect``, or ``Reconnect`` when
     a reconnect drag is in progress."""
-    if not isinstance(session.nodeGraph.getStage(), Usd.Stage):
+    if not _stage_source.is_stage(session.nodeGraph.getStage()):
         Tf.Warn("Cannot create connection: no stage")
         return None
     new = intents.LinkEndpoints(outputNodeId, outputPort, inputNodeId, inputPort,
@@ -1158,7 +1161,7 @@ def _deleteConnection(
     targetPropertyName="",
 ):
     """Delete a connection in USD as one ``Disconnect`` intent."""
-    if not isinstance(session.nodeGraph.getStage(), Usd.Stage):
+    if not _stage_source.is_stage(session.nodeGraph.getStage()):
         return None
     return _dispatch_connection(session, intents.Disconnect(intents.LinkEndpoints(
         outputNodeId, outputPort, inputNodeId, inputPort,
@@ -1234,7 +1237,7 @@ def _writeValueComponents(session, state, components, warn=True):
     (``STALE_PREVIEW`` when the drag must be cancelled), and refreshes
     just that node's cells.
     """
-    path = str(Sdf.Path(state['primPath']).AppendProperty(state['prop']))
+    path = _stage_source.property_path(state['primPath'], state['prop'])
     if warn:
         return _view_editor(session).execute(intents.SetValue(
             path, tuple(components), session._cachedValueWriteMode, state.get('time')))
@@ -1531,7 +1534,7 @@ class ReconnectCapture:
 
 def _capture_reconnect(session, link):
     graph = getattr(session, 'nodeGraph', None)
-    if graph is not None and isinstance(graph.getStage(), Usd.Stage):
+    if graph is not None and _stage_source.is_stage(graph.getStage()):
         return ReconnectCapture(_ends_from_link(link), tuple(map(LinkKey.from_link, session.links)))
     return None
 

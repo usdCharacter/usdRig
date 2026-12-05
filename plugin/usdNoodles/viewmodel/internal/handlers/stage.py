@@ -11,7 +11,7 @@ Reconciliation reads USD without authoring opinions and updates the graph
 through the view's state and hooks.
 """
 
-from pxr import Gf, Sdf, Tf, Usd
+from pxr import Gf, Tf
 
 from UsdNoodles.model import GraphDelta, InsertNode, MoveNodes, RemoveNode, stale_nodes_delta
 from UsdNoodles.nodeGraph import NodeGraph, unsubscribe_edit_target_warning
@@ -22,6 +22,7 @@ from ....usdNoticeHandler import UsdNoticeHandler
 from . import graph as model
 from . import selection
 from UsdNoodles.model import stage_source as _stage_source
+from UsdNoodles.model import node_ops as _node_ops
 
 
 def graphScopeParentPath(session):
@@ -156,7 +157,7 @@ def adoptPrimsNewToScope(session, resyncedPaths):
     for pathStr in sorted(paths):
         if "." in pathStr or pathStr in session.nodes:
             continue
-        if str(Sdf.Path(pathStr).GetParentPath()) != scope:
+        if _stage_source.parent_path(pathStr) != scope:
             continue
         nodeId = _addLivePrimNode(session, pathStr)
         if nodeId:
@@ -164,49 +165,7 @@ def adoptPrimsNewToScope(session, resyncedPaths):
     return added
 
 
-def _movedDestinationForPath(pathStr, movedPaths):
-    """The destination of *pathStr* through USD-classified move pairs.
-
-    USD reports only the prim that actually moved; a displayed descendant
-    resolves by path-component prefix replacement against the most
-    specific source. No stage walk: callers pass displayed ids only, so
-    an undisplayed sibling is never admitted by the move alone.
-    """
-    if not movedPaths:
-        return None
-    if not isinstance(movedPaths, dict):
-        destination = pathStr
-        for moves in movedPaths:
-            destination = _movedDestinationForPath(destination, moves) or destination
-        return destination if destination != pathStr else None
-    try:
-        candidate = Sdf.Path(pathStr)
-    except Exception:
-        return None
-    bestOld = None
-    bestNew = None
-    bestLen = -1
-    for oldPath, newPath in movedPaths.items():
-        try:
-            old = Sdf.Path(oldPath)
-            new = Sdf.Path(newPath)
-        except Exception:
-            continue
-        try:
-            if not candidate.HasPrefix(old):
-                continue
-        except Exception:
-            continue
-        if len(oldPath) > bestLen:
-            bestLen = len(oldPath)
-            bestOld = old
-            bestNew = new
-    if bestOld is None:
-        return None
-    try:
-        return str(candidate.ReplacePrefix(bestOld, bestNew))
-    except Exception:
-        return None
+_movedDestinationForPath = _stage_source.moved_destination
 
 
 def capturedDisplayedMoves(session, movedPaths):
@@ -262,7 +221,7 @@ def adoptMovedDisplayedPrims(session, captured):
             continue
         node = session.nodes[newPath]
         if zOrder is not None:
-            node.zOrder = zOrder
+            _node_ops.set_z_order(node, zOrder)
         if position is not None and not node.hasAuthoredPosition():
             node.setDisplayPosition(position)
         adopted.append(newPath)
@@ -344,7 +303,7 @@ def adoptRenamedPrim(
 
     node = session.nodes[nodeId]
     if zOrder is not None:
-        node.zOrder = zOrder
+        _node_ops.set_z_order(node, zOrder)
     if displayPosition is not None and not node.hasAuthoredPosition():
         node.setDisplayPosition(displayPosition)
 
@@ -427,36 +386,22 @@ def remapMovedNodes(session, movedPaths):
             )
         )
     else:
-        for oldId, newId in remap.items():
-            node = session.nodes[oldId]
-            node.id = newId
-            # A synthesized ('#') node is not prim-backed: move the id and
-            # leave the rest of the model alone.
-            if "#" not in newId:
-                # Repoint the model at the prim's new home. The Usd.Prim
-                # captured at construction expired the moment the namespace edit
-                # landed -- left in place it reads as "this node's prim is
-                # gone", and the next resync would have
-                # validateNodesAgainstStage drop the node we just rescued.
-                node._primPath = Sdf.Path(newId)
-                if stage is not None:
-                    node._prim = stage.GetPrimAtPath(newId)
-                # The title is the prim's name, and the name changed.
-                node.name = Sdf.Path(newId).name
+        # The direct path for a graph no model state wraps: the model
+        # re-keys each node (a prim-backed one is repointed at the prim's
+        # new home, since the Usd.Prim captured at construction expired
+        # with the namespace edit, and its title -- the prim's name -- is
+        # renamed) and the node dict, preserving the draw order.
+
+        def _dropSpatialKey(oldId):
             # Hit-testing resolves through the spatial index, and the link
-            # rebuild that refills it is deferred to the next paint -- drop the
-            # dead key now so a click landing first cannot hit it.
+            # rebuild that refills it is deferred to the next paint -- drop
+            # the dead key now so a click landing first cannot hit it.
             try:
                 session._spatialIndex.removeNode(oldId)
             except Exception:
                 pass
 
-        # Re-key the node dict in one pass, preserving insertion order: it is
-        # the draw and iteration order, and a pop/re-insert would send every
-        # renamed node to the back.
-        session.nodeGraph.nodes = {
-            remap.get(nodeId, nodeId): node for nodeId, node in session.nodes.items()
-        }
+        _node_ops.rekey_nodes(session.nodeGraph, remap, stage, _dropSpatialKey)
 
     def _remapId(value):
         return remap.get(value, value)
@@ -518,7 +463,7 @@ def remapMovedNodes(session, movedPaths):
 
 def _nodePositionChange(node):
     """An authored position moved: only the cached position is stale."""
-    node._position = None
+    _node_ops.drop_cached_position(node)
     return (True, False, False)
 
 
@@ -534,9 +479,7 @@ def _nodeExpansionChange(node):
             collapsed = state in ("closed", "minimized")
         else:
             collapsed = False
-        if node._title_collapsed != collapsed:
-            node._title_collapsed = collapsed
-            node.titleCollapsed = collapsed
+        if _node_ops.set_title_collapsed(node, collapsed):
             return (True, True, True)
     except Exception:
         pass
@@ -559,7 +502,7 @@ def _nodePinChange(node):
 
 def _nodeTypeChange(node):
     """Node type changed."""
-    node._cachedType = None
+    _node_ops.drop_cached_type(node)
     return (True, False, True)
 
 
@@ -1064,10 +1007,10 @@ def _reloadCurrentGraph(session):
         session._nextZOrder = maxSaved
         for nid, node in session.nodes.items():
             if nid in savedZOrders:
-                node.zOrder = savedZOrders[nid]
+                _node_ops.set_z_order(node, savedZOrders[nid])
             else:
                 session._nextZOrder += 1
-                node.zOrder = session._nextZOrder
+                _node_ops.set_z_order(node, session._nextZOrder)
 
         session.textChanged = True
         session.linksChanged = True
@@ -1083,19 +1026,7 @@ def _reloadCurrentGraph(session):
         session.nodeGraphReplaced.emit()
 
 
-def _frameOf(value):
-    """A ``Usd.TimeCode`` from whatever usdview handed us.
-
-    usdview's ``frame`` is a TimeCode on some paths and a bare float on
-    others; both have to end up as one thing here. Copied from
-    ``rigExecUsdview/avarEditorUI.py:_FrameOf`` so the two agree.
-    """
-    if isinstance(value, Usd.TimeCode):
-        return value
-    try:
-        return Usd.TimeCode(float(value))
-    except (TypeError, ValueError):
-        return Usd.TimeCode.Default()
+_frameOf = _stage_source.time_code_of
 
 
 def _makeStageSync(session):

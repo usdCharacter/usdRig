@@ -416,12 +416,18 @@ def gesture_zoom(session, focus, zoom):
 
 
 def delete_selection(session):
-    """Delete the selected nodes and links through the command registry."""
-    registry = getattr(session, "_commandRegistry", None)
-    if registry is None:
-        session._deleteAllSelected()
-    else:
-        registry.dispatch(_intents.DeleteSelection())
+    """Delete the selected nodes and links through the command registry.
+
+    The one dispatch point for a session's delete: ``DeleteSelection`` is
+    registered (``_makeCommandRegistry``) to ``_deleteAllSelected``, which
+    expands it into one ``Delete`` (``editing._delete_selection``: the
+    selected nodes, the selected links and the links incident to the
+    nodes) and runs it on the session's ``Editor``. The Editor runs its own
+    intents without the shared registry, so the ``Delete`` is never
+    re-dispatched. A session always has its registry (``__init__`` makes
+    it), so there is no second, registry-less path.
+    """
+    session._commandRegistry.dispatch(_intents.DeleteSelection())
 
 
 def persist_title_fold(session, node):

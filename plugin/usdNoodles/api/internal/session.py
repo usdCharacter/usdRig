@@ -77,6 +77,22 @@ CANVAS_PORT = (
     "_disposeView",
 )
 
+# The per-frame setting keys (GraphEditorViewModel.SETTING_KEYS) still
+# spelled ``_cached<Key>`` somewhere; each forwards to viewModel.settings.
+SETTING_FORWARDS = (
+    "linkHoveredColor", "linkSelectedColor", "linkActiveColor",
+    "linkHighlightedColor", "linkAttributeBaseColor",
+    "linkRelationshipBaseColor", "nodeSelectedStrokeColor",
+    "panAnimationSpeed", "linkLineWidth", "portHitRadiusMultiplier",
+    "frameInPrimTreeOnSelect", "enableRenderProfiling",
+    "profilingPrintInterval", "nodeMarginV", "nodePinFontSize",
+    "portRingThickness", "portConnectedFillColor", "portConnectedRingColor",
+    "portDisconnectedFillColor", "portDisconnectedRingColor",
+    "portHoverColor", "showMinimap", "showAttributeValues",
+    "valueMinPixelHeight", "mungDragThresholdPx", "valueWriteMode",
+    "valueFontScale",
+)
+
 # (old flat name, view-model part, attribute of that part); a part of
 # None means the view model's own attribute. The handlers still spell the
 # view-model state by these names; each forwards to ``viewModel``.
@@ -137,7 +153,7 @@ VIEW_MODEL_FORWARDS = (
 ) + tuple(
     # The per-frame settings: _cachedLinkLineWidth -> settings.linkLineWidth.
     ("_cached" + key[0].upper() + key[1:], "settings", key)
-    for key in GraphEditorViewModel.SETTING_KEYS
+    for key in SETTING_FORWARDS
 )
 
 # Instance state the session owns besides the view model. Hosts and the

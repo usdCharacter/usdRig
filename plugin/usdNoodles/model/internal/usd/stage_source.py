@@ -13,6 +13,10 @@ warning and synchronous reconciliation are supplied by the caller.
 Moved from ``graphview/stage_sync.py`` (plan stage 6). Exported as the
 module ``UsdNoodles.model.stage_source``; ``node_id_prim_path`` and
 ``is_path_related`` are the public names of the two path helpers.
+``parent_path``, ``child_path``, ``property_path``, ``root_path``,
+``moved_destination``, ``is_stage`` and ``time_code_of`` answer the path,
+stage and time questions the view model asks, so it imports no ``Usd``
+or ``Sdf`` of its own.
 """
 
 from contextlib import contextmanager
@@ -20,7 +24,7 @@ from dataclasses import dataclass
 from threading import get_ident
 from weakref import WeakSet
 
-from pxr import Sdf
+from pxr import Sdf, Usd
 
 
 # ---------------------------------------------------------------------------
@@ -151,6 +155,91 @@ def _isPathRelated(pathA, pathB):
 # The public names other layers use for the two path helpers.
 node_id_prim_path = _nodeIdPrimPath
 is_path_related = _isPathRelated
+
+
+def parent_path(path):
+    """The parent of the prim path *path*, as a string."""
+    return str(Sdf.Path(path).GetParentPath())
+
+
+def child_path(parent, name):
+    """The path of child *name* under the prim path *parent*, as a string."""
+    return str(Sdf.Path(parent).AppendChild(name))
+
+
+def property_path(prim_path, name):
+    """The path of property *name* on the prim at *prim_path*, as a string."""
+    return str(Sdf.Path(prim_path).AppendProperty(name))
+
+
+def root_path():
+    """The absolute root path (an ``Sdf.Path``)."""
+    return Sdf.Path.absoluteRootPath
+
+
+def is_stage(value):
+    """Whether *value* is a ``Usd.Stage`` (not a test's stand-in)."""
+    return isinstance(value, Usd.Stage)
+
+
+def time_code_of(value):
+    """A ``Usd.TimeCode`` from whatever usdview handed us.
+
+    usdview's ``frame`` is a TimeCode on some paths and a bare float on
+    others; both have to end up as one thing here. Copied from
+    ``rigExecUsdview/avarEditorUI.py:_FrameOf`` so the two agree.
+    """
+    if isinstance(value, Usd.TimeCode):
+        return value
+    try:
+        return Usd.TimeCode(float(value))
+    except (TypeError, ValueError):
+        return Usd.TimeCode.Default()
+
+
+def moved_destination(pathStr, movedPaths):
+    """The destination of *pathStr* through USD-classified move pairs.
+
+    USD reports only the prim that actually moved; a displayed descendant
+    resolves by path-component prefix replacement against the most
+    specific source. No stage walk: callers pass displayed ids only, so
+    an undisplayed sibling is never admitted by the move alone.
+    """
+    if not movedPaths:
+        return None
+    if not isinstance(movedPaths, dict):
+        destination = pathStr
+        for moves in movedPaths:
+            destination = moved_destination(destination, moves) or destination
+        return destination if destination != pathStr else None
+    try:
+        candidate = Sdf.Path(pathStr)
+    except Exception:
+        return None
+    bestOld = None
+    bestNew = None
+    bestLen = -1
+    for oldPath, newPath in movedPaths.items():
+        try:
+            old = Sdf.Path(oldPath)
+            new = Sdf.Path(newPath)
+        except Exception:
+            continue
+        try:
+            if not candidate.HasPrefix(old):
+                continue
+        except Exception:
+            continue
+        if len(oldPath) > bestLen:
+            bestLen = len(oldPath)
+            bestOld = old
+            bestNew = new
+    if bestOld is None:
+        return None
+    try:
+        return str(candidate.ReplacePrefix(bestOld, bestNew))
+    except Exception:
+        return None
 
 
 class _ReconcileTrace:

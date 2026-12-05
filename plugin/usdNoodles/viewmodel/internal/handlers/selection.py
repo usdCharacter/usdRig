@@ -19,6 +19,7 @@ from ....pinUtils import direction_hint_candidate_names, split_direction_hint
 from ....schemaGraphHints import group_members, is_graph_group
 from UsdNoodles.model import intents as _intents
 from UsdNoodles.model import LinkKey
+from UsdNoodles.model import node_ops as _node_ops
 from ..profiling import ProfileSection
 
 
@@ -81,7 +82,7 @@ def selected_link_indices(session):
 
 def project_nodes(session):
     for node_id, node in session.nodes.items():
-        node.selected = node_id in session._selectedNodes
+        _node_ops.set_selected(node, node_id in session._selectedNodes)
 
 
 def project_links(session):

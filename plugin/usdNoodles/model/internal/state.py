@@ -55,9 +55,7 @@ import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from pxr import Sdf
-
-from . import native_core
+from . import native_core, node_ops
 from .document import document_from_graph
 from .geometry import LINK_BOUNDS_MARGIN, link_curve_bounds, node_bounds
 from .keys import LinkKey, link_key_for
@@ -675,14 +673,9 @@ class GraphModelState:
                         node.name,
                     )
                 )
-                node.id = new
-                node._primPath = Sdf.Path(new)
-                if stage is not None:
-                    node._prim = stage.GetPrimAtPath(new)
-                node.name = Sdf.Path(new).name
             else:
                 node_olds.append((node, old, False, None, None, None))
-                node.id = new
+            node_ops.rekey(node, new, stage)
         link_olds = []
         for link in self._graph.links:
             old_src = link.sourceNodeId

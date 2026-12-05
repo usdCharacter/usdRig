@@ -4,6 +4,7 @@ import ast
 import fnmatch
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -447,6 +448,11 @@ RATCHETS = (
     "import_cycles",
     "surface_allowlist",
     "usd_writes_outside_edit",
+    "viewmodel_pxr_imports",
+    "viewmodel_node_writes",
+    "view_session_private",
+    "canvas_port_names",
+    "view_model_forwards",
 )
 _RATCHET_LABELS = {
     "view_attributes_outside_view": "distinct view.* attributes outside the view layer",
@@ -454,7 +460,25 @@ _RATCHET_LABELS = {
     "import_cycles": "import cycles",
     "surface_allowlist": "surface-rule allowlist entries",
     "usd_writes_outside_edit": "Usd/Sdf writes outside model/internal/edit",
+    "viewmodel_pxr_imports": "pxr.Usd/Sdf/Gf imports under viewmodel/",
+    "viewmodel_node_writes": "model-node attribute assignments under viewmodel/",
+    "view_session_private": "session._* (private session name) uses under view/",
+    "canvas_port_names": "CANVAS_PORT names in api/internal/session.py",
+    "view_model_forwards": "VIEW_MODEL_FORWARDS names in api/internal/session.py",
 }
+# R14 (counted, ratcheted): the view model reads no USD stage types of its
+# own (pxr.Usd, pxr.Sdf; and pxr.Gf, its geometry, until it has its own) and
+# assigns no field of a model node -- it asks the model's ``node_ops``. A
+# node is a name ending in "node"/"Node" (``node``, ``clickedNode``), the
+# spelling every handler uses for a graph node object.
+_VIEWMODEL_PXR = frozenset(("Usd", "Sdf", "Gf"))
+_NODE_NAME = re.compile(r"(?:^n|N)ode$")
+# R15 (counted, ratcheted): the view reaches the session's private names
+# only through the view model's ``SessionView``; ``session._x``,
+# ``view.session._x`` and ``getattr(session, "_x")`` under view/ count.
+_SESSION_PRIVATE_CALLS = frozenset(("getattr", "setattr", "hasattr", "delattr"))
+# R16 (counted, ratcheted): the session's compatibility names.
+SESSION_FILE = "plugin/usdNoodles/api/internal/session.py"
 # R13: the one write path. EDIT_PACKAGE is the only place a Usd/Sdf write may
 # be spelled. A write is a call of a pxr authoring method (named exactly, or
 # by one of the prefixes, less the reads and session calls that share them)
@@ -687,13 +711,131 @@ def _measure(root, sources, targets, trees):
     writes = [f"{rel}:{line} {what}" for rel in sources if rel in trees
               and _layer_of(rel) is None
               for line, what in _usd_writes(trees[rel], rel)]
+    pxr_imports, node_writes, session_private = [], [], []
+    for rel in sources:
+        tree = trees.get(rel)
+        layer = _layer_of(rel)
+        if tree is None or layer not in ("viewmodel", "view"):
+            continue
+        for node in ast.walk(tree):
+            if layer == "viewmodel":
+                pxr_imports.extend(f"{rel}:{node.lineno} {name}"
+                                   for name in _viewmodel_pxr(node))
+                node_writes.extend(f"{rel}:{node.lineno} {name}"
+                                   for name in _node_writes(node))
+            else:
+                name = _session_private(node)
+                if name:
+                    session_private.append(f"{rel}:{node.lineno} {name}")
+    port, forwards = _session_compat_counts(trees.get(SESSION_FILE))
     return {
         "view_attributes_outside_view": len(attributes),
         "function_scope_imports": len(function_imports),
         "import_cycles": len(cycles),
         "usd_writes_outside_edit": len(writes),
+        "viewmodel_pxr_imports": len(pxr_imports),
+        "viewmodel_node_writes": len(node_writes),
+        "view_session_private": len(session_private),
+        "canvas_port_names": port,
+        "view_model_forwards": forwards,
     }, {"cycles": cycles, "attributes": attributes, "imports": function_imports,
-        "writes": writes}
+        "writes": writes, "pxr_imports": pxr_imports, "node_writes": node_writes,
+        "session_private": session_private}
+
+
+def _viewmodel_pxr(node):
+    """R14: the pxr.Usd/Sdf/Gf modules *node* imports."""
+    if isinstance(node, ast.ImportFrom) and not node.level and node.module:
+        if node.module == "pxr":
+            return [alias.name for alias in node.names if alias.name in _VIEWMODEL_PXR]
+        parts = node.module.split(".")
+        return [parts[1]] if parts[0] == "pxr" and parts[1] in _VIEWMODEL_PXR else []
+    if isinstance(node, ast.Import):
+        return [parts[1] for parts in (alias.name.split(".") for alias in node.names)
+                if parts[0] == "pxr" and len(parts) > 1 and parts[1] in _VIEWMODEL_PXR]
+    return []
+
+
+def _is_node_name(value):
+    return isinstance(value, ast.Name) and bool(_NODE_NAME.search(value.id))
+
+
+def _node_writes(node):
+    """R14: the ``node.<field>`` assignments (and setattr calls) in *node*."""
+    if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        flat = [elt for target in targets
+                for elt in (target.elts if isinstance(target, ast.Tuple) else [target])]
+        return [f"{target.value.id}.{target.attr}" for target in flat
+                if isinstance(target, ast.Attribute) and _is_node_name(target.value)]
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in ("setattr", "delattr") and node.args
+            and _is_node_name(node.args[0])):
+        return [f"{node.func.id}({node.args[0].id}, ...)"]
+    return []
+
+
+def _is_session(value):
+    return ((isinstance(value, ast.Name) and value.id == "session")
+            or (isinstance(value, ast.Attribute) and value.attr == "session"))
+
+
+def _private(name):
+    return name.startswith("_") and not name.startswith("__")
+
+
+def _session_private(node):
+    """R15: the private session name *node* reaches, or None."""
+    if isinstance(node, ast.Attribute) and _is_session(node.value) and _private(node.attr):
+        return node.attr
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in _SESSION_PRIVATE_CALLS and len(node.args) >= 2
+            and _is_session(node.args[0]) and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str) and _private(node.args[1].value)):
+        return node.args[1].value
+    return None
+
+
+def _literal_names(tree, name):
+    """The string items of the module-level tuple *name* in *tree*, or None."""
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name):
+            return _count_entries(tree, node.value)
+    return None
+
+
+def _count_entries(tree, value):
+    """Entries of a tuple expression: literal items, concatenated parts and
+    ``tuple(... for x in NAME)`` over another module-level literal tuple."""
+    if isinstance(value, ast.Tuple):
+        return len(value.elts)
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Add):
+        left, right = _count_entries(tree, value.left), _count_entries(tree, value.right)
+        return None if left is None or right is None else left + right
+    if (isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+            and value.func.id == "tuple" and len(value.args) == 1
+            and isinstance(value.args[0], ast.GeneratorExp)
+            and len(value.args[0].generators) == 1
+            and not value.args[0].generators[0].ifs
+            and isinstance(value.args[0].generators[0].iter, ast.Name)):
+        return _literal_names(tree, value.args[0].generators[0].iter.id)
+    return None
+
+
+def _session_compat_counts(tree):
+    """R16: (CANVAS_PORT names, VIEW_MODEL_FORWARDS names); an entry the
+    checker cannot count statically counts as 10000 so it fails loudly."""
+    if tree is None:
+        return 0, 0
+    counts = []
+    for name in ("CANVAS_PORT", "VIEW_MODEL_FORWARDS"):
+        count = _literal_names(tree, name)
+        counts.append(0 if count is None and not any(
+            isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == name for t in node.targets)
+            for node in tree.body) else (10000 if count is None else count))
+    return tuple(counts)
 
 
 def _model_export_names(tree, rel, export):
@@ -1871,6 +2013,29 @@ _NOODLES_CASES = [
         "R13 authoring.write_node_position writes USD in the viewmodel layer",
         "R13 .explicitItems = writes USD in the viewmodel layer",
         "R6 Usd/Sdf writes outside model/internal/edit rose from 0 to 2"]),
+    _noodles_case("view model imports USD types and writes model nodes", {
+        f"{_N}/viewmodel/internal/x.py": "from pxr import Usd, Gf, Tf\nimport pxr.Sdf\n"
+        "def f(node, clickedNode, nodes):\n    from pxr.Usd import Stage\n"
+        "    node.position = 1\n    clickedNode.zOrder, nodes.x = 2, 3\n"
+        "    setattr(node, 'a', 1)\n    nodes.y = node.z\n",
+        f"{_N}/model/internal/y.py": "from pxr import Usd\n\ndef f(node):\n    node.position = 1\n",
+    }, ["R6 pxr.Usd/Sdf/Gf imports under viewmodel/ rose from 0 to 4",
+        "R6 model-node attribute assignments under viewmodel/ rose from 0 to 3",
+        "R6 function-scope imports rose from 0 to 1"]),
+    _noodles_case("view reaches private session names; compat names count", {
+        f"{_N}/view/internal/x.py": "def f(view, session):\n    view.session._x()\n"
+        "    session._y = 1\n    getattr(view.session, '_z', None)\n"
+        "    view.session.public()\n    view._own = session.__class__\n",
+        f"{_N}/viewmodel/internal/y.py": "def f(session):\n    session._x()\n",
+        f"{_N}/api/internal/session.py": "CANVAS_PORT = ('update', 'width')\n"
+        "KEYS = ('a', 'b')\nVIEW_MODEL_FORWARDS = (('zoom', 'viewport', 'zoom'),) + "
+        "tuple(('_c' + k, 'settings', k) for k in KEYS)\n",
+    }, ["R6 session._* (private session name) uses under view/ rose from 0 to 3",
+        "R6 CANVAS_PORT names in api/internal/session.py rose from 0 to 2",
+        "R6 VIEW_MODEL_FORWARDS names in api/internal/session.py rose from 0 to 3"]),
+    _noodles_case("compat names the checker cannot count fail", {
+        f"{_N}/api/internal/session.py": "CANVAS_PORT = tuple(make())\n",
+    }, ["R6 CANVAS_PORT names in api/internal/session.py rose from 0 to 10000"]),
     _noodles_case("sealed layer without a package", {
         f"{_N}/host/__init__.py": None, f"{_N}/host/api.py": None,
         f"{_N}/host/internal/__init__.py": None,

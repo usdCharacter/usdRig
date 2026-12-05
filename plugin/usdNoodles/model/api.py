@@ -35,6 +35,11 @@ model that still calls it is counted by R13 and may only shrink.
 and the records (``BeginReload``, ``Load``, ``Remove``, ...) it publishes.
 ``value_cell`` (plan stage 6) is the inline value cells' geometry: pure
 numbers that node sizing, picking and drawing share.
+``node_ops`` holds every in-place change to a live graph node (re-key
+after a namespace move, position, draw order, selected flag, drag and
+fold state, cached reads): the view model asks the model for these
+instead of assigning node fields, and the layer checker counts any
+assignment left under ``viewmodel/``.
 """
 
 from .internal.document import (
@@ -72,7 +77,7 @@ from .internal.state import (
 from .internal.usd.populate.reconcile import stale_nodes_delta
 from .internal.usd.populate.stage import append_collected_links, populate_stage
 from .internal.usd import stage_source
-from .internal import value_cell
+from .internal import node_ops, value_cell
 
 __all__ = [
     "ChangeSet",
@@ -107,6 +112,7 @@ __all__ = [
     "authoring",
     "intents",
     "link_key_for",
+    "node_ops",
     "populate_stage",
     "stage_source",
     "stale_nodes_delta",

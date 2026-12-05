@@ -35,11 +35,12 @@ from ``graphview/interaction.py`` in plan stage 6.)
 
 from collections import namedtuple
 
-from pxr import Gf, Tf, Usd
+from pxr import Gf, Tf
 
 from UsdNoodles.model import value_cell as valueCell
 from . import editing as _editing
 from UsdNoodles.model import intents as _intents
+from UsdNoodles.model import node_ops as _node_ops
 from ..profiling import ProfileSection
 from . import selection as _selection
 from UsdNoodles.model import stage_source as _stage_source
@@ -1403,7 +1404,7 @@ def _completeLinkDrag(session):
         reconnect_state = None
         if session._reconnectingLink:
             reconnect_state = (_editing._reconnect_endpoints(session)
-                               if isinstance(session.nodeGraph.getStage(), Usd.Stage) else (
+                               if _stage_source.is_stage(session.nodeGraph.getStage()) else (
                                    session._reconnectOldSourceNodeId, session._reconnectOldSourcePort,
                                    session._reconnectOldTargetNodeId, session._reconnectOldTargetPort,
                                    session._reconnectOldSourcePropertyName,
@@ -1553,7 +1554,7 @@ def _cancelLinkReconnect(session):
 
 def _finishReconnectDisconnect(session):
     """Delete the original connection when dropped on empty space."""
-    if not isinstance(session.nodeGraph.getStage(), Usd.Stage):
+    if not _stage_source.is_stage(session.nodeGraph.getStage()):
         session._cancelLinkReconnect()
         return None
     capture = _editing._reconnect_endpoints(session)
@@ -1626,7 +1627,7 @@ def begin_node_drag(session, node_id, toggle):
     # cost ~2s for a dozen nodes due to the O(N^2) string-by-string
     # Python<->C++ vertex marshalling.
     session._nextZOrder += 1
-    clickedNode.zOrder = session._nextZOrder
+    _node_ops.set_z_order(clickedNode, session._nextZOrder)
     session.textRenderer.patchNodeTextDepth(clickedNode)
     # Node-quad depth is baked at generation; re-bumping z-order needs
     # a regen (the selection-set check above misses a re-click on an
@@ -1655,7 +1656,7 @@ def move_dragged_nodes(session, dx, dy):
     movedNodeIds = set()
     for node in session.nodes.values():
         if node.selected:
-            node.position = node.position + Gf.Vec2d(dx, dy)
+            _node_ops.translate(node, dx, dy)
             movedNodeIds.add(node.id)
             # Cheap render-offset move (text + quad ride one frame).
             session._nodeTransformFrame.translate(node.id, dx, dy)

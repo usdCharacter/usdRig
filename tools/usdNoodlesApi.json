@@ -367,6 +367,9 @@
             "link"
           ]
         },
+        "node_ops": {
+          "kind": "module"
+        },
         "populate_stage": {
           "kind": "function",
           "params": [
