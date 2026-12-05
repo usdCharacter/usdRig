@@ -59,7 +59,7 @@ try:
     from UsdNoodles.api import EditorSession
     from UsdNoodles.view import GraphCanvas
     from UsdNoodles.models import NodeModel
-    from UsdNoodles.widgets import valueCell
+    from UsdNoodles.model import value_cell as valueCell
     from pxr import Gf, Sdf, Usd, UsdGeom
 
     _has_native = True

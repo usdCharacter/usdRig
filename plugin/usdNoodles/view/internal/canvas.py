@@ -23,14 +23,13 @@ renderer, the animator step, the canvas size and the widget-only overlay
 state a frame pins.
 """
 
-from ...graphview import interaction as _interaction
-from ...graphview import interaction_events as _events
+from . import events as _events
 from .render import renderer as _render
 from .render import nodes as _render_nodes
 from .render import text as _render_text
 from .render import resources as _resources
-from ...graphview.canvas_inputs import WidgetCanvas
-from ...graphview.interaction_events import GraphWidgetBase
+from .canvas_inputs import WidgetCanvas
+from .events import GraphWidgetBase
 from .render.live_graph import LiveGraph
 from ...widgets import HotkeyPopup, Minimap, NavigationHotkeyPopup, NodeCreationHotbox
 from ...widgets.selectableList import SelectableList
@@ -216,10 +215,10 @@ class GraphCanvas(GraphWidgetBase):
     _WARNING_POPUP_DURATION_MS = 1400
 
     # Mouse events, guarded at the Qt boundary.
-    mouseDoubleClickEvent = _interaction.guards_qt_boundary(_events.mouseDoubleClickEvent)
-    mousePressEvent = _interaction.guards_qt_boundary(_events.mousePressEvent)
-    mouseMoveEvent = _interaction.guards_qt_boundary(_events.mouseMoveEvent)
-    mouseReleaseEvent = _interaction.guards_qt_boundary(_events.mouseReleaseEvent)
+    mouseDoubleClickEvent = _events.guards_qt_boundary(_events.mouseDoubleClickEvent)
+    mousePressEvent = _events.guards_qt_boundary(_events.mousePressEvent)
+    mouseMoveEvent = _events.guards_qt_boundary(_events.mouseMoveEvent)
+    mouseReleaseEvent = _events.guards_qt_boundary(_events.mouseReleaseEvent)
 
     # Value-cell cursor and the property tooltip.
     _updateValueHoverCursor = _events._updateValueHoverCursor

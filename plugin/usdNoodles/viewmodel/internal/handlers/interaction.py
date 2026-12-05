@@ -22,33 +22,63 @@ Connect/Reconnect/Disconnect dispatch; cancel paths dispatch nothing and
 restore the pre-gesture state.
 
 Moved verbatim from ``GraphView`` as module-level functions whose first
-parameter is ``view``; every name they use is imported directly.
+parameter is the editor session; every name they use is imported directly.
 
-``guards_qt_boundary`` below is the wrapper the guarded Qt overrides keep.
-``GraphWidgetBase``, the Qt base the composing view derives, moved to
-``interaction_events.py`` next to the event functions it binds (plan stage
-5), which broke the import cycle between the two modules. The per-event
-phases of the mouse handlers (``press_*``, ``move_*``, ``release_*``,
-``double_click_gesture``), the value-cell cursor and property-tooltip
-helpers and ``start_refresh_timer`` followed them there in plan stage 6:
-they read Qt events and drive the widget, which is the Qt mapping's job.
-What stays here are the picking queries and the gesture cores the
-registry dispatches.
+The Qt half (``GraphWidgetBase``, the mouse handlers' per-event phases,
+the value-cell cursor and tooltip helpers, ``start_refresh_timer`` and the
+``guards_qt_boundary`` wrapper) lives in ``view/internal/events.py``; what
+stays here are the picking queries and the gesture cores the registry
+dispatches. They import no toolkit: screen points arrive as anything with
+``x()``/``y()`` and world points are ``Gf.Vec2d`` or ``WorldPoint``. (Moved
+from ``graphview/interaction.py`` in plan stage 6.)
 """
 
-import functools
 from collections import namedtuple
-import traceback
 
 from pxr import Gf, Tf, Usd
-from pxr.Usdviewq.qt import QtCore
 
-from ..widgets import valueCell
+from UsdNoodles.model import value_cell as valueCell
 from . import editing as _editing
 from UsdNoodles.model import intents as _intents
-from UsdNoodles.viewmodel import ProfileSection
+from ..profiling import ProfileSection
 from . import selection as _selection
 from UsdNoodles.model import stage_source as _stage_source
+
+
+
+class WorldPoint:
+    """A world-space point read as ``x()``/``y()``, like the ``QPointF``
+    the canvas hands in, so marquee corners need no toolkit type."""
+
+    __slots__ = ("_x", "_y")
+
+    def __init__(self, x, y):
+        self._x = float(x)
+        self._y = float(y)
+
+    def x(self):
+        return self._x
+
+    def y(self):
+        return self._y
+
+    def __eq__(self, other):
+        try:
+            return (self._x, self._y) == (other.x(), other.y())
+        except AttributeError:
+            return NotImplemented
+
+    __hash__ = None
+
+    def __repr__(self):
+        return f"WorldPoint({self._x!r}, {self._y!r})"
+
+
+def _screen_to_world(session, point):
+    """The world point under the screen point *point* (anything with
+    ``x()``/``y()``): divide by the zoom, then add the pan, in that order."""
+    return WorldPoint(point.x() / session.zoom + session.panX,
+                      point.y() / session.zoom + session.panY)
 
 
 def _getNodeIdAtWorldPos(session, worldPos, margin=0.0):
@@ -81,9 +111,7 @@ def _getNodeIdAtWorldPos(session, worldPos, margin=0.0):
 
 def _getPropertyAtPoint(session, screenPos):
     """Return (nodeId, pinName) for the property row under screenPos, or None."""
-    worldMousePos = (QtCore.QPointF(screenPos) / session.zoom) + QtCore.QPointF(
-        session.panX, session.panY
-    )
+    worldMousePos = _screen_to_world(session, screenPos)
     worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
 
     renderer = session.defaultRenderer
@@ -546,9 +574,7 @@ def _updateHoveredPort(session, pos):
     Returns:
         bool: True if hover state changed, False otherwise
     """
-    worldMousePos = (QtCore.QPointF(pos) / session.zoom) + QtCore.QPointF(
-        session.panX, session.panY
-    )
+    worldMousePos = _screen_to_world(session, pos)
     worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
 
     # Hit radius = the drawn port circle (renderer.getPortWidth() ==
@@ -595,9 +621,7 @@ def _setHoveredPort(session, newHover):
 
 def _updateNodeUnderCursor(session, pos):
     with ProfileSection(session._profiler, "Update Node Under Cursor"):
-        worldMousePos = (QtCore.QPointF(pos) / session.zoom) + QtCore.QPointF(
-            session.panX, session.panY
-        )
+        worldMousePos = _screen_to_world(session, pos)
         mousePoint = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
         session.nodeIdUnderCursor = session._getNodeIdAtWorldPos(mousePoint)
 
@@ -918,7 +942,7 @@ def _clearValueInteractionState(session):
     session._valueFlash = None
     if session._valueCursorSet is not None:
         session._valueCursorSet = None
-        session.setCursor(QtCore.Qt.ArrowCursor)
+        session._resetCursor()
     session._valueEditTarget = None
     session._valueEditInput.clear()
     session._valueEditFresh = True
@@ -1087,9 +1111,7 @@ def _updateLinkDrag(session, screenPos):
     Args:
         screenPos: Screen position of cursor (QPoint)
     """
-    worldMousePos = (QtCore.QPointF(screenPos) / session.zoom) + QtCore.QPointF(
-        session.panX, session.panY
-    )
+    worldMousePos = _screen_to_world(session, screenPos)
     worldPos = Gf.Vec2d(worldMousePos.x(), worldMousePos.y())
     session._dragLinkCursorPos = worldPos
 
@@ -1389,11 +1411,9 @@ def _completeLinkDrag(session):
                                ))
             session._clearReconnectState()
 
-        # Use QTimer to remove highlight after 200ms, then create new connection
-        from PySide6 import QtCore
-
-        QtCore.QTimer.singleShot(
-            200,
+        # Remove the highlight after 200ms (a canvas timer), then create the
+        # new connection.
+        session._postDeferred(
             lambda: session._finishConnectionReplacement(
                 oldLink,
                 outputNodeId,
@@ -1404,6 +1424,7 @@ def _completeLinkDrag(session):
                 outputPropertyName,
                 inputPropertyName,
             ),
+            200,
         )
     else:
         # No existing connection, create directly
@@ -1651,13 +1672,13 @@ def begin_marquee(session, origin, mode):
     session._marqueeBase = session._selection.copy()
     session._marqueeMode = mode
     session.marqueeActive = True
-    session.marqueeStart = QtCore.QPointF(origin[0], origin[1])
-    session.marqueeCurrent = QtCore.QPointF(origin[0], origin[1])
+    session.marqueeStart = WorldPoint(origin[0], origin[1])
+    session.marqueeCurrent = WorldPoint(origin[0], origin[1])
 
 
 def update_marquee(session, current):
     """Extend the marquee rectangle and reselect from its base."""
-    session.marqueeCurrent = QtCore.QPointF(current[0], current[1])
+    session.marqueeCurrent = WorldPoint(current[0], current[1])
     session._updateMarqueeSelection()
 
 
@@ -1679,39 +1700,6 @@ def pan_viewport(session, dx, dy):
 def zoom_viewport(session, focus, zoom):
     """Zoom the viewport around a screen-space focus point."""
     session._zoomAroundPoint(zoom, focus)
-
-
-def guards_qt_boundary(handler):
-    """Stop a Python exception escaping into Qt's virtual dispatch.
-
-    These handlers override C++ virtuals, so an exception raised inside one has
-    to be carried back out through shiboken. That path is not robust in this
-    PySide build: a mouse release whose handler raised took the process down
-    with SIGSEGV inside PepException_GetArgs, reading 0xffffffffffffffff, with
-    no traceback -- so the Python bug that started it was invisible, which is
-    the worst part.
-
-    event()'s own `except RuntimeError` cannot cover this. It wraps
-    super().event(), and super().event() is where the boundary crash happens,
-    so it only ever sees the failures shiboken survived long enough to report.
-    Catching here, before the exception is handed back to C++, is what keeps
-    the process alive AND produces a traceback to act on.
-
-    The event is dropped, which for a mouse or key handler means one lost
-    interaction rather than a lost session.
-    """
-    @functools.wraps(handler)
-    def guarded(self, event):
-        try:
-            return handler(self, event)
-        except Exception:
-            Tf.Warn("%s.%s raised; the event was dropped. This is a bug -- "
-                    "please report the traceback:\n%s"
-                    % (type(self).__name__, handler.__name__,
-                       traceback.format_exc()))
-            return None
-
-    return guarded
 
 
 # One value cell under the cursor. ``rect`` is the SUB-cell (one component of

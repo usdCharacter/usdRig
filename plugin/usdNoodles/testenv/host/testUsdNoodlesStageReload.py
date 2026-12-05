@@ -40,7 +40,7 @@ class TestReloadLifecycle(unittest.TestCase):
         self.view.doneCurrent = MagicMock()
         self.view.update = MagicMock()
         self.posts = []
-        patcher = patch('pxr.Usdviewq.qt.QtCore.QTimer.singleShot',
+        patcher = patch('PySide6.QtCore.QTimer.singleShot',
                         side_effect=lambda delay, callback: self.posts.append(callback))
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -143,7 +143,7 @@ class TestReloadLifecycle(unittest.TestCase):
 
         with (patch.object(view, 'context', return_value=Mock(isValid=lambda: True)),
               patch.object(view, '_hasCurrentRenderContext', return_value=True),
-              patch('UsdNoodles.graphview.stage_adapter.Tf.Warn') as warn):
+              patch('UsdNoodles.viewmodel.internal.handlers.stage.Tf.Warn') as warn):
             self.posts.pop()()
             warn.assert_called_once()
             self.assertIn('native cache deletion failed', warn.call_args.args[0])
@@ -354,7 +354,7 @@ class TestReloadLifecycle(unittest.TestCase):
         sync = self.view.session._stageSync
         outer = sync.acquireSuppression()
         gesture = sync.acquireSuppression(reconcile=True)
-        with patch('UsdNoodles.graphview.stage_adapter.applyUsdChanges') as reconcile:
+        with patch('UsdNoodles.viewmodel.internal.handlers.stage.applyUsdChanges') as reconcile:
             self.stage.GetAttributeAtPath('/Old.testValue').Set(2.0)
             self.stage.DefinePrim('/New', 'Xform')
             gesture.release()
@@ -393,7 +393,7 @@ class TestReloadLifecycle(unittest.TestCase):
             reconciliations.append((get_ident(), resync, info))
 
         with patch.object(sync._handler, 'setEnabled', side_effect=pauseAcquisition), \
-             patch('UsdNoodles.graphview.stage_adapter.applyUsdChanges',
+             patch('UsdNoodles.viewmodel.internal.handlers.stage.applyUsdChanges',
                    side_effect=reconcile):
             worker = Thread(target=write, daemon=True)
             worker.start()
@@ -439,7 +439,7 @@ class TestReloadLifecycle(unittest.TestCase):
                     reconciliations.append((get_ident(), resync, info))
 
                 with patch.object(UsdNoticeHandler, '_movedPaths', staticmethod(readMoves)), \
-                     patch('UsdNoodles.graphview.stage_adapter.applyUsdChanges',
+                     patch('UsdNoodles.viewmodel.internal.handlers.stage.applyUsdChanges',
                            side_effect=reconcile):
                     worker = Thread(target=write, daemon=True)
                     worker.start()

@@ -22,14 +22,14 @@ from functools import partial
 
 from pxr import Gf, Sdf, Tf, Usd
 
-from .. import noodlesValues
-from ..nodeGraph import warn_if_non_persistent_edit_target
-from ..nodeLayout import layout_graph
-from ..undoHistory import history_for_stage
+from .... import noodlesValues
+from ....nodeGraph import warn_if_non_persistent_edit_target
+from ....nodeLayout import layout_graph
+from ....undoHistory import history_for_stage
 from . import selection as _selection
 from UsdNoodles.model import Editor, LinkKey, intents
-from . import model as _model
-from .stage_adapter import savedRenamePlacement
+from . import graph as _model
+from .stage import savedRenamePlacement
 from UsdNoodles.model import stage_source as _stage_source
 
 
@@ -39,8 +39,8 @@ class HistoryBridge:
     def __init__(self, stage):
         self.history = history_for_stage(stage)
 
-    def push(self, description, do_func, undo_func, *, view):
-        self.history.push(description, do_func, undo_func, view=view)
+    def push(self, description, do_func, undo_func, *, session):
+        self.history.push(description, do_func, undo_func, view=session)
 
     def undo(self, session):
         self.history.undo(session)
@@ -76,9 +76,9 @@ def _record(history, session, description, replay, adapt=None):
     do, undo = _Replay(replay, True, adapt), _Replay(replay, False, adapt)
     if _push_undo_command is not _REAL_PUSH_UNDO_COMMAND:
         # A test replaced this module's _push_undo_command: route through it.
-        _push_undo_command(description, do, undo, view=session)
+        _push_undo_command(description, do, undo, session=session)
         return
-    history.push(description, do, undo, view=session)
+    history.push(description, do, undo, session=session)
 
 
 def _journal_remap(session, remap, journal):
@@ -177,7 +177,7 @@ def _restore_selection(session, nodes, links):
 
 
 def _refresh_visual_state(session, *, repaint=True):
-    from .model import state_for_view
+    from .graph import state_for_view
 
     state = state_for_view(session)
     if state is not None:
@@ -901,7 +901,7 @@ def _createNodeFromHotbox(session, node_data, screen_pos):
             the hotbox
         screen_pos: Screen position tuple (x, y) where hotbox was opened
     """
-    from ..apiSchemas import API_SCHEMA_KIND
+    from ....apiSchemas import API_SCHEMA_KIND
 
     if node_data.get("kind") == API_SCHEMA_KIND:
         session._applyApiSchemaFromHotbox(node_data["identifier"])
@@ -1057,13 +1057,14 @@ def _select_created(session, prim, stage, identifier):
     return True
 
 
-def _push_undo_command(description, do_func, undo_func, *, view):
-    """Record an already applied edit in the view's stage history.
+def _push_undo_command(description, do_func, undo_func, *, session):
+    """Record an already applied edit in the session's stage history.
 
-    Callbacks accept the view invoking undo/redo and capture edit data only.
+    Callbacks accept the session invoking undo/redo and capture edit data only.
     """
-    if view._undoHistory is not None:
-        HistoryBridge(view.nodeGraph.getStage()).push(description, do_func, undo_func, view=view)
+    if session._undoHistory is not None:
+        HistoryBridge(session.nodeGraph.getStage()).push(
+            description, do_func, undo_func, session=session)
 
 
 _REAL_PUSH_UNDO_COMMAND = _push_undo_command

@@ -8,5 +8,5 @@
 """Population and reconciliation: a stage in, ``GraphDelta`` lists out.
 
 Nothing here mutates a graph or a view; the caller applies the deltas
-(``NodeGraphStage.load``, ``graphview/stage_adapter.py``).
+(``NodeGraphStage.load``, the view model's stage handlers).
 """

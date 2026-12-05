@@ -15,8 +15,7 @@ from types import SimpleNamespace
 
 from ....constants import MAX_RENDER_DEPTH
 from ....widgets.statusOverlay import StatusOverlay
-from ....widgets.valueCell import Rect, append_quad
-from UsdNoodles.viewmodel import find_node
+from UsdNoodles.viewmodel import find_node, value_cell
 from .text import _Projection, _submit_quads, _vertex_class
 
 
@@ -45,7 +44,7 @@ def draw_marquee(frame, resources, transforms):
     if rect is None or rect[2] - rect[0] < 1.0 or rect[3] - rect[1] < 1.0:
         return
     vertices = []
-    append_quad(vertices, _vertex_class(), Rect(*rect), MAX_RENDER_DEPTH - 1.0,
+    value_cell.append_quad(vertices, _vertex_class(), value_cell.Rect(*rect), MAX_RENDER_DEPTH - 1.0,
                 (100 / 255, 150 / 255, 1.0, 80 / 255))
     _submit_quads(resources, vertices, _Projection(transforms.world), 0.0,
                   (150 / 255, 200 / 255, 1.0, 180 / 255))

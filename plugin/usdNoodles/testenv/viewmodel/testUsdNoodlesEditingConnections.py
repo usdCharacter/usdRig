@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from pxr import Gf, Sdf, Usd, UsdUI
 from UsdNoodles.api import EditorSession
-from UsdNoodles.graphview import editing
+from UsdNoodles.viewmodel.internal.handlers import editing
 from UsdNoodles.model import authoring, intents
 from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
 from UsdNoodles.widgets.groupSticker import GroupSticker

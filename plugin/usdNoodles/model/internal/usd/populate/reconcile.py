@@ -7,8 +7,8 @@
 
 """Reconciliation: what a graph must drop to agree with its stage again.
 
-Returns deltas; ``graphview/stage_adapter.py`` applies them, together with
-the selection and spatial-index bookkeeping only the view has.
+Returns deltas; the view model's stage handlers apply them, together with
+the selection and spatial-index bookkeeping only the session has.
 """
 
 from ...state import GraphDelta, RemoveNode

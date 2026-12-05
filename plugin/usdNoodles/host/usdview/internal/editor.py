@@ -22,7 +22,7 @@ from pxr.Usdviewq import plugin
 from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
 from UsdNoodles.api import open_editor
-from UsdNoodles.graphview import stage_adapter
+from UsdNoodles.viewmodel import close_stage_lifecycle
 from UsdNoodles.noodlesConfig import NoodlesConfig
 from UsdNoodles.noodlesSettings import noodlesSettingsFor, noodlesUiStateFor
 from UsdNoodles.utils import M, MenuBuilder
@@ -563,7 +563,7 @@ class NoodlesEditorWindow(QtWidgets.QDockWidget):
         # a queued reload finish or a live notice receiver left behind keeps
         # writing to an editor nobody is displaying. The closed stage service
         # is the guard, so the widget's own close later changes nothing.
-        stage_adapter.closeStageLifecycle(self.graphView.session)
+        close_stage_lifecycle(self.graphView.session)
         self.windowClosed.emit(self._windowId)
         super().closeEvent(event)
 

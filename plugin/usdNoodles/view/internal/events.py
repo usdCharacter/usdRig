@@ -22,8 +22,9 @@ here from ``interaction.py`` in plan stage 5.) The mouse handlers' per-event
 phases (``press_*``, ``move_*``, ``release_*``, ``double_click_gesture``),
 the value-cell cursor and property-tooltip helpers and
 ``start_refresh_timer`` moved here from ``interaction.py`` in plan stage 6;
-they call that module's picking queries and gesture cores through
-``_gestures`` at call time.
+they reach that module's picking queries through the session and its
+gesture cores through the view model's ``gesture_*`` functions. (The
+package moved from ``graphview/interaction_events.py`` in plan stage 6.)
 
 Moved verbatim from ``GraphView`` as module-level functions whose first
 parameter is ``view``, the canvas: what the editor session owns they reach
@@ -33,22 +34,24 @@ test patches ``QtWidgets`` or ``NoodlesConfig`` on this module. ``super()`` chai
 base in the view's MRO, exactly what the original ``super()`` reached).
 """
 
+import functools
 from threading import get_ident
+import traceback
 
 from pxr import Gf, Tf
-from pxr.Usdviewq.qt import QGLFormat, QGLWidget, QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtGui import QSurfaceFormat as QGLFormat
+from PySide6.QtOpenGLWidgets import QOpenGLWidget as QGLWidget
 
-from UsdNoodles.core import LinkSelectionMode
+from UsdNoodles import viewmodel as _viewmodel
 
-from .. import noodlesValues
-from ..noodlesConfig import NoodlesConfig
-from ..noodlesPreferences import NoodlesPreferences
-from ..utils import M, MenuBuilder
-from ..widgets.selectableList import SelectableListItem
-from UsdNoodles.model import intents as _intents
-from . import editing as _editing
-from . import interaction as _gestures
-from . import stage_adapter
+from ... import noodlesValues
+from ...noodlesConfig import NoodlesConfig
+from ...noodlesPreferences import NoodlesPreferences
+from ...utils import M, MenuBuilder
+from ...widgets.selectableList import SelectableListItem
+
+LinkSelectionMode = _viewmodel.link_selection_modes()
 
 
 def _updateNodeCreationHotbox(view):
@@ -98,31 +101,13 @@ def _updateNodeCreationHotbox(view):
 
 
 def _apiSchemaHotboxItems():
-    """Build hotbox entries for every applied API schema in this build.
+    """Hotbox entries for every applied API schema in this build.
 
-    Each entry is suffixed "*api" and grouped under the plugin that
-    defines it, so the list reads as schemas to apply rather than prims to
-    create. The marker doubles as a filter term: the list filters on a
-    plain substring of the display name, and no prim type contains "*", so
-    typing it narrows the hotbox to schemas alone. It stays out of the
-    "identifier" field, which is what ApplyAPI receives.
-
-    get_api_schemas() returns them sorted by plugin, which the list widget
-    requires: it emits a group header whenever the group changes, so a
-    non-contiguous group would repeat its header.
+    Suffixed "*api" and grouped under the plugin that defines each, so the
+    list reads as schemas to apply rather than prims to create; the view
+    model builds them (``api_schema_hotbox_items``).
     """
-    from ..apiSchemas import API_SCHEMA_KIND, get_api_schemas
-
-    return [
-        {
-            "name": f"{schema.identifier} *api",
-            "family": f"API Schemas: {schema.plugin}",
-            "identifier": schema.identifier,
-            "library": None,
-            "kind": API_SCHEMA_KIND,
-        }
-        for schema in get_api_schemas()
-    ]
+    return _viewmodel.api_schema_hotbox_items()
 
 
 def _showHotkeyPopup(view, keyText, direction):
@@ -152,7 +137,7 @@ def timerEvent(view, event):
 
 
 def closeEvent(view, event):
-    stage_adapter.closeStageLifecycle(view.session)
+    _viewmodel.close_stage_lifecycle(view.session)
     QGLWidget.closeEvent(view, event)
 
 
@@ -766,11 +751,7 @@ def keyPressEvent(view, event):
         hasLinks = bool(view.session._selectedLinks)
         hasNodes = bool(view.session._selectedNodes)
         if hasLinks or hasNodes:
-            registry = getattr(view.session, "_commandRegistry", None)
-            if registry is None:
-                view.session._deleteAllSelected()
-            else:
-                registry.dispatch(_intents.DeleteSelection())
+            _viewmodel.delete_selection(view.session)
         return
 
     # L: auto-layout the whole graph (plain key, no Ctrl/Alt/Meta).
@@ -1257,7 +1238,7 @@ def press_title_caret_toggle(view, event):
                 and caret_y_top <= worldPos[1] <= caret_y_bot
             ):
                 clickedNodeForTitle.toggle_title_fold()
-                _editing.persist_title_fold(view.session, clickedNodeForTitle)
+                _viewmodel.persist_title_fold(view.session, clickedNodeForTitle)
                 if view.fontAtlas:
                     view.session.nodeGraph._calculateNodeSize(
                         clickedNodeForTitle,
@@ -1309,7 +1290,7 @@ def press_value_cell(view, event):
     # It is checked ahead of the hovered-port branch and well ahead of
     # _findRowEdgeDragStart, but the ordering is belt and braces: the
     # cell rect stops a full PAD short of the connection gutter
-    # (widgets/valueCell.cell_rect), so the two regions cannot both
+    # (the model's value_cell.cell_rect), so the two regions cannot both
     # contain one point. Returning here is what guarantees a press on
     # a value never degenerates into a connection drag even if a future
     # layout change broke that inequality.
@@ -1390,11 +1371,7 @@ def press_node_or_empty(view, event):
 
     if clickedNode:
         toggle = bool(view.session.ctrlPressedOnMouseDown)
-        _gestures._dispatch_gesture(
-            view.session,
-            _intents.BeginNodeDrag(clickedNode.id, toggle),
-            lambda: _gestures.begin_node_drag(view.session, clickedNode.id, toggle),
-        )
+        _viewmodel.gesture_begin_node_drag(view.session, clickedNode.id, toggle)
     else:
         worldMousePos = (
             QtCore.QPointF(event.position().toPoint()) / view.session.zoom
@@ -1432,11 +1409,7 @@ def press_node_or_empty(view, event):
                 # may press A next to add the still-selected prim(s).
             origin = (worldMousePos.x(), worldMousePos.y())
             mode = "union" if view.session.ctrlPressedOnMouseDown else "replace"
-            _gestures._dispatch_gesture(
-                view.session,
-                _intents.BeginMarquee(origin, mode),
-                lambda: _gestures.begin_marquee(view.session, origin, mode),
-            )
+            _viewmodel.gesture_begin_marquee(view.session, origin, mode)
 
 
 def move_intercept_overlays(view, event):
@@ -1527,19 +1500,11 @@ def move_viewport_drag(view, event):
                 + (event.position().toPoint().x() - view.lastMousePos.x()) / 120.0
             )
             focus = (view.mousePosOnMouseDown.x(), view.mousePosOnMouseDown.y())
-            _gestures._dispatch_gesture(
-                view.session,
-                _intents.Zoom(focus, newZoom),
-                lambda: _gestures.zoom_viewport(view.session, focus, newZoom),
-            )
+            _viewmodel.gesture_zoom(view.session, focus, newZoom)
         else:
             dx = event.position().toPoint().x() - view.lastMousePos.x()
             dy = event.position().toPoint().y() - view.lastMousePos.y()
-            _gestures._dispatch_gesture(
-                view.session,
-                _intents.Pan(dx, dy),
-                lambda: _gestures.pan_viewport(view.session, dx, dy),
-            )
+            _viewmodel.gesture_pan(view.session, dx, dy)
         view.update()
         view.lastMousePos = event.position().toPoint()
         return True
@@ -1554,11 +1519,7 @@ def move_left_drag(view, event):
                 QtCore.QPointF(event.position().toPoint()) / view.session.zoom
             ) + QtCore.QPointF(view.session.panX, view.session.panY)
             current = (worldMousePos.x(), worldMousePos.y())
-            _gestures._dispatch_gesture(
-                view.session,
-                _intents.UpdateMarquee(current),
-                lambda: _gestures.update_marquee(view.session, current),
-            )
+            _viewmodel.gesture_update_marquee(view.session, current)
             view.update()
             return True
 
@@ -1570,11 +1531,7 @@ def move_left_drag(view, event):
                 event.position().toPoint().y() - view.lastMousePos.y()
             ) / view.session.zoom
 
-            _gestures._dispatch_gesture(
-                view.session,
-                _intents.UpdateNodeDrag(dx, dy),
-                lambda: _gestures.move_dragged_nodes(view.session, dx, dy),
-            )
+            _viewmodel.gesture_update_node_drag(view.session, dx, dy)
 
     return False
 
@@ -1638,9 +1595,7 @@ def release_node_drag_and_marquee(view, event):
     """Commit a node drag and a marquee, then sync the selection."""
     # End drag on all selected nodes - writes final positions to USD session layer
     if view.session.draggingNodes:
-        _gestures._dispatch_gesture(
-            view.session, _intents.FinishNodeDrag(), lambda: view.session._finalizeNodeDrag()
-        )
+        _viewmodel.gesture_finish_node_drag(view.session)
         # Final node positions were just baked into the snapshot; rebuild the
         # port highlights once so the circles match (the drag itself kept them
         # live via the geometryChanged signal while draggingNodes was True).
@@ -1649,9 +1604,7 @@ def release_node_drag_and_marquee(view, event):
     view.session.draggingNodes = False
 
     if view.session.marqueeActive:
-        _gestures._dispatch_gesture(
-            view.session, _intents.FinishMarquee(), lambda: _gestures.finish_marquee(view.session)
-        )
+        _viewmodel.gesture_finish_marquee(view.session)
         view.update()
 
     hasSelectedNodes = any(node.selected for node in view.session.nodes.values())
@@ -1740,6 +1693,39 @@ def mouseReleaseEvent(self, event):
     release_node_drag_and_marquee(self, event)
 
 
+def guards_qt_boundary(handler):
+    """Stop a Python exception escaping into Qt's virtual dispatch.
+
+    These handlers override C++ virtuals, so an exception raised inside one has
+    to be carried back out through shiboken. That path is not robust in this
+    PySide build: a mouse release whose handler raised took the process down
+    with SIGSEGV inside PepException_GetArgs, reading 0xffffffffffffffff, with
+    no traceback -- so the Python bug that started it was invisible, which is
+    the worst part.
+
+    event()'s own `except RuntimeError` cannot cover this. It wraps
+    super().event(), and super().event() is where the boundary crash happens,
+    so it only ever sees the failures shiboken survived long enough to report.
+    Catching here, before the exception is handed back to C++, is what keeps
+    the process alive AND produces a traceback to act on.
+
+    The event is dropped, which for a mouse or key handler means one lost
+    interaction rather than a lost session.
+    """
+    @functools.wraps(handler)
+    def guarded(self, event):
+        try:
+            return handler(self, event)
+        except Exception:
+            Tf.Warn("%s.%s raised; the event was dropped. This is a bug -- "
+                    "please report the traceback:\n%s"
+                    % (type(self).__name__, handler.__name__,
+                       traceback.format_exc()))
+            return None
+
+    return guarded
+
+
 class GraphWidgetBase(QGLWidget):
     """Qt base for the noodle graph view: signals, guards, event overrides.
 
@@ -1802,9 +1788,13 @@ class GraphWidgetBase(QGLWidget):
     def _isOwnerThread(self):
         return self._ownerThread == get_ident()
 
-    def _postDeferred(self, callback):
-        """Run *callback* once from the event loop (a zero-delay timer)."""
-        QtCore.QTimer.singleShot(0, callback)
+    def _postDeferred(self, callback, delay_ms=0):
+        """Run *callback* once from the event loop, after *delay_ms*."""
+        QtCore.QTimer.singleShot(delay_ms, callback)
+
+    def _resetCursor(self):
+        """Put the arrow cursor back (a value-cell drag cursor ends)."""
+        self.setCursor(QtCore.Qt.ArrowCursor)
 
     def _postOwnerCallback(self, callback):
         if not self._callbacksClosed:
@@ -1826,9 +1816,9 @@ class GraphWidgetBase(QGLWidget):
 
     # Raw Qt event dispatch and the keyboard/mouse-wheel overrides.
     event = event
-    keyPressEvent = _gestures.guards_qt_boundary(keyPressEvent)
-    keyReleaseEvent = _gestures.guards_qt_boundary(keyReleaseEvent)
-    wheelEvent = _gestures.guards_qt_boundary(wheelEvent)
+    keyPressEvent = guards_qt_boundary(keyPressEvent)
+    keyReleaseEvent = guards_qt_boundary(keyReleaseEvent)
+    wheelEvent = guards_qt_boundary(wheelEvent)
     enterEvent = enterEvent
     leaveEvent = leaveEvent
     contextMenuEvent = contextMenuEvent

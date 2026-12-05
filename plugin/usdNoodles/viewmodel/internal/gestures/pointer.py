@@ -8,11 +8,12 @@
 """The pointer gestures: pan, zoom, marquee and node drag, headless.
 
 ``PointerGestures`` turns ``InputEvent``s into view-model state changes
-and intents with the widget's own rules (``graphview/interaction.py``'s
-press/move/release chain), minus everything that needs a toolkit or the
-native renderer: links are picked from the frame's sampled curves, and
-a node drag moves frame transform offsets and ends in one
-``SetPositions`` instead of writing the live nodes.
+and intents with the widget's own rules (the press/move/release chain
+of ``view/internal/events.py`` and the gesture handlers), minus
+everything that needs a toolkit or the native renderer: links are
+picked from the frame's sampled curves, and a node drag moves frame
+transform offsets and ends in one ``SetPositions`` instead of writing the
+live nodes.
 
 - Wheel: zoom by ``1.15 ** (delta / 120)`` around the cursor.
 - Middle drag, or left drag with space held: pan by the screen delta;

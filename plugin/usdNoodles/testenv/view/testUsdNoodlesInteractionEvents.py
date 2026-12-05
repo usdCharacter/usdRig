@@ -30,9 +30,9 @@ from headless.helpers import GraphTestHelper
 from pxr import Usd
 from UsdNoodles.api import open_editor
 from UsdNoodles.view import GraphCanvas
-from UsdNoodles.graphview import interaction_events
+from UsdNoodles.view.internal import events as interaction_events
 from UsdNoodles.model import intents
-from UsdNoodles.graphview.interaction_events import GraphWidgetBase
+from UsdNoodles.view.internal.events import GraphWidgetBase
 
 UNGUARDED = [
     "event",
@@ -92,18 +92,25 @@ class TestWidgetBaseBindings(unittest.TestCase):
         self.assertIsInstance(slot, staticmethod)
         self.assertIs(slot.__func__, interaction_events._apiSchemaHotboxItems)
 
+    def test_canvas_binds_cursor_and_tooltip_helpers(self):
+        # Moved from interaction.py with the mouse handlers' phases (plan
+        # stage 6); the viewmodel suite checks they left the handlers.
+        for name in (
+            "_updateValueHoverCursor",
+            "_showPropertyTooltip",
+            "_updatePropertyTooltip",
+            "_clearPropertyTooltip",
+        ):
+            with self.subTest(name=name):
+                self.assertIs(getattr(GraphCanvas, name), getattr(interaction_events, name))
+
     def test_owning_modules_keep_patch_surface(self):
-        # Each name the suite patches lives on the module that reads it.
-        from UsdNoodles.graphview import editing, model
+        # Each name the suite patches lives on the module that reads it (the
+        # graph handlers' names are checked in testenv/viewmodel/
+        # testUsdNoodlesInteractionHits.py).
         for module, name in (
             (interaction_events, "QtWidgets"),
             (interaction_events, "NoodlesConfig"),
-            (editing, "_push_undo_command"),
-            (editing, "layout_graph"),
-            (editing, "warn_if_non_persistent_edit_target"),
-            (model, "collect_links_for_prim"),
-            (model, "positionWriteGeneration"),
-            (model, "NodeVertex"),
         ):
             with self.subTest(name=name):
                 self.assertTrue(hasattr(module, name))
@@ -209,7 +216,7 @@ def _make_pin_menu_view(**overrides):
 
 class TestPinSelectionMenu(unittest.TestCase):
     def _trigger(self, view, pin):
-        with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
+        with patch("UsdNoodles.view.internal.events.QtWidgets") as mock_qt:
             GraphCanvas._showPinSelectionMenu(view, "nodeA", ["p1", "p2"], False)
         menu = mock_qt.QMenu.return_value
         mock_qt.QMenu.assert_called_once_with(view)
@@ -523,7 +530,7 @@ class LiveEventDeliveryTests:
         view = self._reset_input_state()
         view._preferencesDlg = None
         with patch(
-            "UsdNoodles.graphview.interaction_events.NoodlesPreferences"
+            "UsdNoodles.view.internal.events.NoodlesPreferences"
         ) as dialog_cls:
             view._openPreferences()
             view._openPreferences()
@@ -546,7 +553,7 @@ class LiveEventDeliveryTests:
         self.addCleanup(extra.deleteLater)
         event = QtGui.QCloseEvent()
         with patch(
-            "UsdNoodles.graphview.stage_adapter.closeStageLifecycle"
+            "UsdNoodles.viewmodel.internal.handlers.stage.closeStageLifecycle"
         ) as closed:
             extra.closeEvent(event)
         closed.assert_called_once_with(extra.session)

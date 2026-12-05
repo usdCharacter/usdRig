@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from pxr import Sdf, Usd
 
-from UsdNoodles.graphview import intents as link_records
+from UsdNoodles.viewmodel.internal.handlers import link_records
 from UsdNoodles.model import intents
 
 
@@ -75,7 +75,7 @@ class TestCommandRegistry(unittest.TestCase):
 
     def testLinkIntentsPreserveEndpointMetadata(self):
         from UsdNoodles.api import EditorSession
-        from UsdNoodles.graphview import editing
+        from UsdNoodles.viewmodel.internal.handlers import editing
         from UsdNoodles.model import Editor
 
         ends = intents.LinkEndpoints("/Source", "out", "/Target", "in",

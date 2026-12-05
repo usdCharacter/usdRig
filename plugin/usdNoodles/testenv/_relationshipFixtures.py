@@ -28,7 +28,6 @@ from unittest.mock import MagicMock, patch
 
 from pxr import Gf
 from UsdNoodles.api import EditorSession
-from UsdNoodles.graphview.stage_adapter import _makeStageSync
 from UsdNoodles.host.usdview import UsdviewSelection
 from pxr.Usdviewq.qt import QtCore
 
@@ -52,8 +51,8 @@ def make_relationship_link():
 
 # The module that owns (and reads) each patchable editor global.
 _GRAPH_SYMBOL_OWNERS = {
-    "collect_links_for_prim": "UsdNoodles.graphview.model",
-    "_push_undo_command": "UsdNoodles.graphview.editing",
+    "collect_links_for_prim": "UsdNoodles.viewmodel.internal.handlers.graph",
+    "_push_undo_command": "UsdNoodles.viewmodel.internal.handlers.editing",
 }
 
 
@@ -63,7 +62,7 @@ def patched_graph_symbol(name, **kwargs):
 
 
 def patched_collect_links(**kwargs):
-    """Patch graphview.model's collect_links_for_prim for the block."""
+    """Patch the graph handlers' collect_links_for_prim for the block."""
     return patched_graph_symbol("collect_links_for_prim", **kwargs)
 
 
@@ -185,7 +184,6 @@ def make_connection_view(stage):
     intents on the view's ``Editor``; its observer re-reads the links
     through ``_rebuildLinks`` and drops the back-reference cache.
     """
-    from UsdNoodles.graphview import editing
     from UsdNoodles.model import intents
     from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
 
@@ -194,7 +192,7 @@ def make_connection_view(stage):
         nodes={},
         links=[],
         linksChanged=False,
-        _stageSync=_makeStageSync(None),
+        _stageSync=EditorSession._makeStageSync(None),
         _findLibraryForPrim=lambda prim: UsdPrimLibrary(),
         _rebuildLinks=MagicMock(),
         _clearReconnectState=MagicMock(),
@@ -202,7 +200,7 @@ def make_connection_view(stage):
         _reconnectingLink=False,
         update=MagicMock(),
     )
-    view._editor = editing.editor_for_view(view, intents.CommandRegistry())
+    view._editor = EditorSession._makeEditor(view, intents.CommandRegistry())
     return view
 
 

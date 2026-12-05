@@ -384,6 +384,9 @@
           "params": [
             "nodes"
           ]
+        },
+        "value_cell": {
+          "kind": "module"
         }
       }
     },
@@ -645,6 +648,11 @@
             ]
           }
         },
+        "SessionHandlers": {
+          "kind": "class",
+          "params": [],
+          "methods": {}
+        },
         "TemporaryLinkRecord": {
           "kind": "class",
           "params": [],
@@ -705,6 +713,10 @@
             ]
           }
         },
+        "api_schema_hotbox_items": {
+          "kind": "function",
+          "params": []
+        },
         "build_link_record": {
           "kind": "function",
           "params": [
@@ -714,6 +726,18 @@
             "generation",
             "selected",
             "hovered"
+          ]
+        },
+        "close_stage_lifecycle": {
+          "kind": "function",
+          "params": [
+            "session"
+          ]
+        },
+        "delete_selection": {
+          "kind": "function",
+          "params": [
+            "session"
           ]
         },
         "find_link": {
@@ -728,6 +752,71 @@
           "params": [
             "frame",
             "node_id"
+          ]
+        },
+        "gesture_begin_marquee": {
+          "kind": "function",
+          "params": [
+            "session",
+            "origin",
+            "mode"
+          ]
+        },
+        "gesture_begin_node_drag": {
+          "kind": "function",
+          "params": [
+            "session",
+            "node_id",
+            "toggle"
+          ]
+        },
+        "gesture_finish_marquee": {
+          "kind": "function",
+          "params": [
+            "session"
+          ]
+        },
+        "gesture_finish_node_drag": {
+          "kind": "function",
+          "params": [
+            "session"
+          ]
+        },
+        "gesture_pan": {
+          "kind": "function",
+          "params": [
+            "session",
+            "dx",
+            "dy"
+          ]
+        },
+        "gesture_update_marquee": {
+          "kind": "function",
+          "params": [
+            "session",
+            "current"
+          ]
+        },
+        "gesture_update_node_drag": {
+          "kind": "function",
+          "params": [
+            "session",
+            "dx",
+            "dy"
+          ]
+        },
+        "gesture_zoom": {
+          "kind": "function",
+          "params": [
+            "session",
+            "focus",
+            "zoom"
+          ]
+        },
+        "is_relationship_pin": {
+          "kind": "function",
+          "params": [
+            "pin_name"
           ]
         },
         "link_id_for": {
@@ -746,9 +835,19 @@
           "kind": "function",
           "params": []
         },
+        "persist_title_fold": {
+          "kind": "function",
+          "params": [
+            "session",
+            "node"
+          ]
+        },
         "session_natives": {
           "kind": "function",
           "params": []
+        },
+        "value_cell": {
+          "kind": "value"
         }
       }
     },

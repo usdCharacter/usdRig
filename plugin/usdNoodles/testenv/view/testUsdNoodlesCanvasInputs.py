@@ -17,7 +17,7 @@ Runs without Qt, OpenGL or the native extension.
 import unittest
 from types import SimpleNamespace
 
-from UsdNoodles.graphview import canvas_inputs
+from UsdNoodles.view.internal import canvas_inputs
 
 
 class CanvasInputsTest(unittest.TestCase):

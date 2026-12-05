@@ -229,7 +229,7 @@ def value_cell_reserve(node, calculateTextWidth, config):
     every frame would both cost more and drift.
     """
     from .noodlesConfig import NoodlesConfig
-    from .widgets import valueCell
+    from UsdNoodles.model import value_cell as valueCell
 
     if not NoodlesConfig.get("showAttributeValues", True):
         node._value_cell_width = 0.0
@@ -476,7 +476,9 @@ class NodeGraph:
         # width alone would let the gutter grow into the space just reserved.
         reserve = value_cell_reserve(node, calculateTextWidth, config)
         if reserve > 0.0:
-            from .widgets.valueCell import widened_node_width
+            from UsdNoodles.model import value_cell
+
+            widened_node_width = value_cell.widened_node_width
 
             size = node.size
             node.size = Gf.Vec2d(

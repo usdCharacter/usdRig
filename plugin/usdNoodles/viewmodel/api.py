@@ -29,6 +29,19 @@ bags stay internal. ``ProfileSection`` times a named section into a profiler
 ``session_natives()`` makes the native helpers (animator, spatial index,
 drag link, link selection mode) the api layer composes a session with;
 ``link_selection_modes()`` is the selection-mode enum a host's menu offers.
+
+The graph handlers (plan stage 6): ``SessionHandlers`` binds the handler
+functions (stage lifecycle and reconcile, editing, selection, graph and
+value-row layout, connection records, picking and gestures) under the
+session's method names; the api layer's ``EditorSession`` derives from it.
+The canvas drives the gesture cores through ``gesture_*`` (each dispatches
+its intent through the session's command registry), deletes through
+``delete_selection``, persists a title fold with ``persist_title_fold``,
+closes the stage lifecycle with ``close_stage_lifecycle`` and fills the
+creation hotbox's schema rows from ``api_schema_hotbox_items``;
+``is_relationship_pin`` tells a relationship port's name apart.
+``value_cell`` re-exports the model's value-cell geometry and theme module
+for the view's passes.
 """
 
 from .internal.editor import GraphEditorViewModel
@@ -66,6 +79,23 @@ from .internal.input import Button, EventKind, InputEvent, Keymap, Modifier
 from .internal.metrics import Region, TextMetrics
 from .internal.natives import link_selection_modes, session_natives
 from .internal.profiling import ProfileSection
+from UsdNoodles.model import value_cell
+from .internal.handlers import (
+    SessionHandlers,
+    api_schema_hotbox_items,
+    close_stage_lifecycle,
+    delete_selection,
+    gesture_begin_marquee,
+    gesture_begin_node_drag,
+    gesture_finish_marquee,
+    gesture_finish_node_drag,
+    gesture_pan,
+    gesture_update_marquee,
+    gesture_update_node_drag,
+    gesture_zoom,
+    is_relationship_pin,
+    persist_title_fold,
+)
 
 __all__ = [
     "AnimationOutputs",
@@ -95,6 +125,7 @@ __all__ = [
     "PortRecord",
     "ProfileSection",
     "Region",
+    "SessionHandlers",
     "TemporaryLinkRecord",
     "TextMetrics",
     "TransformFrameInputs",
@@ -103,11 +134,25 @@ __all__ = [
     "ValueEditorRecord",
     "ValueInput",
     "Viewport",
+    "api_schema_hotbox_items",
     "build_link_record",
+    "close_stage_lifecycle",
+    "delete_selection",
     "find_link",
     "find_node",
+    "gesture_begin_marquee",
+    "gesture_begin_node_drag",
+    "gesture_finish_marquee",
+    "gesture_finish_node_drag",
+    "gesture_pan",
+    "gesture_update_marquee",
+    "gesture_update_node_drag",
+    "gesture_zoom",
+    "is_relationship_pin",
     "link_id_for",
     "link_id_from_key",
     "link_selection_modes",
+    "persist_title_fold",
     "session_natives",
+    "value_cell",
 ]

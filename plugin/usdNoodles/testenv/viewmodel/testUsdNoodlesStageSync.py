@@ -8,7 +8,9 @@
 
 
 """
-Direct tests for the graphview stage policy and adapter.
+Direct tests for the stage policy (the model's ``stage_source``) and the
+stage handlers (``viewmodel/internal/handlers/stage.py``, moved from
+``graphview/stage_adapter.py`` in plan stage 6).
 
 The adapter functions run against real in-memory Usd.Stages with a recording
 stub standing in for the view side -- the same split the reconciliation code
@@ -18,13 +20,13 @@ editor makes (rebuild links vs repaint only, drop vs follow across a move).
 Reconciliation must never author a USD opinion; each case compares the root
 layer's export before and after to prove it.
 
-The import-identity case guards the spelling-sensitive module name:
-UsdNoodles.graphview (the package directory) must bind its own files on
-every platform, and the removed UsdNoodles.graphView spelling must bind
-nothing.
+The import-identity case guards the retired spelling-sensitive names: the
+graphview package was deleted in plan stage 6 and the graphView module
+before it, so neither UsdNoodles.graphview nor UsdNoodles.graphView may
+bind anything (a stale copy left in a staged package would).
 
 Only OpenUSD is treated as an optional dependency here. The modules under
-test -- the graphview package and the notice handler -- are product code: an
+test -- the stage handlers and the notice handler -- are product code: an
 ImportError from one of them is a broken staged package, so it fails the run
 instead of skipping the coverage. (The dock window's close case moved to
 host/testUsdNoodlesDockWindowClose.py with the editor.)
@@ -47,9 +49,9 @@ except ImportError as error:  # pragma: no cover - OpenUSD not installed
     _has_usd = False
 
 if _has_usd:
-    from UsdNoodles.graphview import stage_adapter
+    from UsdNoodles.viewmodel.internal.handlers import stage as stage_adapter
     from UsdNoodles.model import stage_source as stage_sync
-    from UsdNoodles.graphview.stage_adapter import _makeStageSync
+    from UsdNoodles.viewmodel.internal.handlers.stage import _makeStageSync
     from UsdNoodles.api import EditorSession
     from UsdNoodles.usdNoticeHandler import UsdNoticeHandler
 
@@ -1453,24 +1455,23 @@ class DeltaRecordsTest(unittest.TestCase):
 
 @unittest.skipUnless(_has_stage_sync, "stage_sync module not available")
 class ImportIdentityTest(unittest.TestCase):
-    """The spelling-sensitive package name must keep binding its own files.
+    """The retired spelling-sensitive names must bind nothing.
 
-    ``graphview/`` (the package) and the removed ``graphView.py`` module
-    differ only in case. CPython's FileFinder matches names case-sensitively
-    even on case-insensitive platforms -- but a platform or a
-    PYTHONCASEOK-style deviation that bound the old spelling to the package
-    must fail HERE, loudly, not silently half-import the editor.
+    ``graphview/`` (the package, deleted in plan stage 6) and the removed
+    ``graphView.py`` module differ only in case. A staged package that kept
+    a stale copy of either, or a PYTHONCASEOK-style lookup that bound one
+    spelling to some other file, must fail HERE, loudly, not silently
+    half-import the editor.
     """
 
-    def test_the_package_binds_the_graphview_directory(self) -> None:
-        package = sys.modules.get("UsdNoodles.graphview")
-        self.assertIsNotNone(package, "importing stage_sync binds the package")
-        self.assertTrue(
-            package.__file__.replace("\\", "/").endswith(
-                "graphview/__init__.py"
-            ),
-            "UsdNoodles.graphview bound %s" % package.__file__,
-        )
+    def test_the_retired_package_spelling_binds_nothing(self) -> None:
+        # Was test_the_package_binds_the_graphview_directory: the package
+        # it asserted on was deleted when its handlers moved into the view
+        # model (plan stage 6), so the guard now asserts it stays gone.
+        import importlib.util
+
+        self.assertNotIn("UsdNoodles.graphview", sys.modules)
+        self.assertIsNone(importlib.util.find_spec("UsdNoodles.graphview"))
 
     def test_the_removed_module_spelling_binds_nothing(self) -> None:
         # graphView.py is gone; its spelling must not resolve to the

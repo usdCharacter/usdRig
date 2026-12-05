@@ -29,9 +29,6 @@ except ImportError as error:  # pragma: no cover - OpenUSD not installed
     print("OpenUSD imports failed: %s" % error)
     _has_usd = False
 
-if _has_usd:
-    from UsdNoodles.graphview import stage_adapter
-
 # The Qt bridge is the only optional piece here; the editor module that uses
 # it is product code, so its import is not guarded -- a broken staged package
 # fails the run instead of quietly skipping the dock coverage.
@@ -186,9 +183,8 @@ class DockWindowCloseTest(unittest.TestCase):
             # Drain what the reload left behind through the body an open
             # editor would have run, so an unwired finish is visible rather
             # than silent.
-            with patch.object(
-                stage_adapter,
-                "_finishReloadOnView",
+            with patch(
+                "UsdNoodles.viewmodel.internal.handlers.stage._finishReloadOnView",
                 lambda view, epoch: ran.append("finish"),
             ):
                 for callback in queued:

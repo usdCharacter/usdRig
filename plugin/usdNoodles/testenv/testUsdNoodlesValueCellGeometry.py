@@ -32,11 +32,11 @@ from types import SimpleNamespace
 
 from UsdNoodles.api import EditorSession
 try:
-    from UsdNoodles.widgets import valueCell as vc
+    from UsdNoodles.model import value_cell as vc
 
     _HAS_CELL = True
 except ImportError as e:  # pragma: no cover - import guard
-    print(f"UsdNoodles.widgets.valueCell import failed: {e}")
+    print(f"UsdNoodles.model.value_cell import failed: {e}")
     _HAS_CELL = False
 
 
@@ -105,7 +105,7 @@ def _rows_for(node):
             for row, rect, _subs, _height in EditorSession._valueRowGeometry(view, node)]
 
 
-@unittest.skipUnless(_HAS_CELL, "UsdNoodles.widgets.valueCell unavailable")
+@unittest.skipUnless(_HAS_CELL, "UsdNoodles.model.value_cell unavailable")
 class TestDisjointness(unittest.TestCase):
     """The invariant. Everything else in the feature depends on it."""
 
@@ -161,7 +161,7 @@ class TestDisjointness(unittest.TestCase):
             self.assertFalse(vc.rect_contains(rect, x, h * 0.5), x)
 
 
-@unittest.skipUnless(_HAS_CELL, "UsdNoodles.widgets.valueCell unavailable")
+@unittest.skipUnless(_HAS_CELL, "UsdNoodles.model.value_cell unavailable")
 class TestSubCells(unittest.TestCase):
     def test_partition_sums_back_to_the_cell_width(self):
         for count in (2, 3, 4):
@@ -211,7 +211,7 @@ class TestSubCells(unittest.TestCase):
         )
 
 
-@unittest.skipUnless(_HAS_CELL, "UsdNoodles.widgets.valueCell unavailable")
+@unittest.skipUnless(_HAS_CELL, "UsdNoodles.model.value_cell unavailable")
 class TestWidening(unittest.TestCase):
     def test_the_widened_node_still_fits_gutter_padding_and_cell(self):
         for nw0 in NODE_WIDTHS:
@@ -268,7 +268,7 @@ class TestWidening(unittest.TestCase):
         self.assertTrue(vc.node_is_wide_enough(600.0, 20.0))
 
 
-@unittest.skipUnless(_HAS_CELL, "UsdNoodles.widgets.valueCell unavailable")
+@unittest.skipUnless(_HAS_CELL, "UsdNoodles.model.value_cell unavailable")
 class TestRowSuppression(unittest.TestCase):
     def test_a_plain_node_shows_every_input_row(self):
         node = _Node(input_pins=["a", "b", "c"])
@@ -320,7 +320,7 @@ class TestRowSuppression(unittest.TestCase):
         self.assertAlmostEqual(moved_rect.top - base_rect.top, 2000.0)
 
 
-@unittest.skipUnless(_HAS_CELL, "UsdNoodles.widgets.valueCell unavailable")
+@unittest.skipUnless(_HAS_CELL, "UsdNoodles.model.value_cell unavailable")
 class TestTheme(unittest.TestCase):
     """Every cell colour is DERIVED from the node theme, never fixed."""
 

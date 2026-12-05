@@ -12,8 +12,9 @@ its canvas: the live graph, the time code value rows read at, the
 default renderer port widths fall back to, the animator step, the canvas
 size and the widget-only overlay state (popups, hotbox, value editor,
 mung, the temporary link) a frame pins. The two adapters below detach
-that from the widget; they moved here from ``graphview/frame.py`` (plan
-stage 5) because they read the widget, which is the view layer's job.
+that from the widget; they moved to ``graphview/canvas_inputs.py`` from
+``graphview/frame.py`` (plan stage 5) because they read the widget, which
+is the view layer's job, and into the view package in plan stage 6.
 Most of what they read now forwards to the view model.
 """
 
@@ -31,10 +32,9 @@ from UsdNoodles.viewmodel import (
     ValueEditorRecord,
     Viewport,
     build_link_record,
+    is_relationship_pin,
     link_id_from_key,
 )
-
-from ..pinUtils import is_relationship_pin
 
 
 class WidgetCanvas:

@@ -30,7 +30,7 @@ Value cells are a Python pass by necessity (as the moved ``_paintValueCells``
 docstring explains, node text is generated entirely in C++ with no hook
 for a value string), rebuilt here from frame records: each record's
 ``value_inputs`` plus its pinned layout (row slots/kinds, port geometry,
-cell width) through the same ``widgets/valueCell.py`` geometry the legacy
+cell width) through the same ``model/internal/value_cell.py`` geometry the legacy
 pass uses. State colors resolve from the record's ``state``/``editable``
 (``value_colors_for_state``), fitted display texts from its
 ``type_name``/``components``, and glyph metrics from its ``glyph_inputs``:
@@ -77,10 +77,11 @@ from pxr import Gf, Tf
 from PySide6 import QtCore, QtGui, QtWidgets
 from UsdNoodles.render import NodeVertex
 
+from UsdNoodles.viewmodel import value_cell as valueCell
+
 from .... import noodlesConfig as _noodlesConfig
 from .... import noodlesValues
 from ....constants import MAX_RENDER_DEPTH, node_content_depth
-from ....widgets import valueCell
 from . import nodes as render_nodes
 from .live_graph import live_graph_for
 
@@ -1623,8 +1624,9 @@ def _appendBoolSwitch(view, quadBatches, sub, h, depth, row, theme, alpha):
 
 def _appendChevron(view, out, cx, cy, size, depth, color, alpha):
     """The small downward chevron that says "this opens a list"."""
-    view.session._appendTriangleVertices(
+    _append_triangle(
         out,
+        NodeVertex,
         [
             (cx - size * 0.55, cy - size * 0.28),
             (cx + size * 0.55, cy - size * 0.28),

@@ -24,7 +24,7 @@ from pxr import Usd
 try:
     from UsdNoodles.native import core as _noodles
     from UsdNoodles.api import EditorSession
-    from UsdNoodles.graphview.stage_adapter import _makeStageSync
+    from UsdNoodles.viewmodel.internal.handlers.stage import _makeStageSync
     from UsdNoodles.nodeFactory import NodeFactory
     from UsdNoodles.nodeGraphStage import NodeGraphStage
     from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary

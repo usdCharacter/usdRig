@@ -16,8 +16,8 @@ import weakref
 from pxr import Gf, Sdf, Usd
 from UsdNoodles.api import EditorSession
 from UsdNoodles.view import GraphCanvas
-from UsdNoodles.graphview.stage_adapter import _makeStageSync
-from UsdNoodles.graphview.editing import _push_undo_command
+from UsdNoodles.viewmodel.internal.handlers.stage import _makeStageSync
+from UsdNoodles.viewmodel.internal.handlers.editing import _push_undo_command
 from UsdNoodles.model import authoring
 from UsdNoodles.undoHistory import history_for_stage, set_history_backend
 
@@ -100,7 +100,7 @@ class _View:
         old = _value(stage)
         stage.GetAttributeAtPath("/Value.amount").Set(value)
         _push_undo_command("Set /Value.amount", _set_value(value), _set_value(old),
-                           view=self)
+                           session=self)
 
     def _reloadCurrentGraph(self):
         self.reloads += 1
@@ -110,7 +110,7 @@ class UndoHistoryTest(unittest.TestCase):
     def test_graph_without_a_stage_does_not_record_commands(self):
         view = _View(None)
         _push_undo_command("No stage", lambda _view: None, lambda _view: None,
-                           view=view)
+                           session=view)
         self.assertIsNone(view._undoHistory)
 
     def test_opening_another_stage_preserves_and_routes_history(self):
@@ -208,7 +208,7 @@ class UndoHistoryTest(unittest.TestCase):
             "Move",
             _restore_positions({"/Value": (2000, 3000)}),
             _restore_positions({"/Value": (0, 0)}),
-            view=origin,
+            session=origin,
         )
         origin.bind(_stage())
         EditorSession._performUndo(peer)

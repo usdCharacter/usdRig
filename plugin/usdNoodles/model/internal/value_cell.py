@@ -18,6 +18,12 @@ outer tenth of the node width on each side, for the full height of the row
 band -- and they are what starts a connection drag.  Nothing in this module
 is allowed to touch them: the cell stops a further ``PAD`` short of the
 right gutter, and drops itself entirely rather than overlap.
+
+Moved from ``widgets/valueCell.py`` (plan stage 6) into the model, which
+owns node sizing: ``nodeGraph``'s layout bridge reserves the cell width
+with it, the view model's picking and value-row layout read the same
+rects, and the view's passes draw them (through the view model's
+re-export). Standard library only.
 """
 
 from collections import namedtuple

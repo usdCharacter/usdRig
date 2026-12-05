@@ -6,7 +6,7 @@
 
 import unittest
 
-from UsdNoodles.graphview.selection import PrimTreeAdapter
+from UsdNoodles.viewmodel.internal.handlers.selection import PrimTreeAdapter
 from UsdNoodles.viewmodel import GraphEditorViewModel
 
 

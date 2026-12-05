@@ -25,8 +25,8 @@ from pxr import Gf, Usd
 from UsdNoodles.api import EditorSession
 
 from UsdNoodles.view import GraphCanvas
-from UsdNoodles.graphview.stage_adapter import _makeStageSync
-from UsdNoodles.graphview import interaction
+from UsdNoodles.viewmodel.internal.handlers.stage import _makeStageSync
+from UsdNoodles.viewmodel.internal.handlers import interaction
 from UsdNoodles.model import intents
 from UsdNoodles.viewmodel import GraphEditorViewModel
 from pxr.Usdviewq.qt import QtCore
@@ -254,7 +254,7 @@ class TestNodeDragIntentSequence(unittest.TestCase):
         _register_recording_cores(registry, view)
         pushes = []
         with patch(
-            "UsdNoodles.graphview.editing._push_undo_command",
+            "UsdNoodles.viewmodel.internal.handlers.editing._push_undo_command",
             side_effect=lambda *args, **kwargs: pushes.append((args, kwargs)),
         ):
             GraphCanvas.mousePressEvent(view, _make_press(10, 10))
@@ -298,7 +298,7 @@ class TestNodeDragIntentSequence(unittest.TestCase):
         view = _make_node_drag_view(node, None)
         pushes = []
         with patch(
-            "UsdNoodles.graphview.editing._push_undo_command",
+            "UsdNoodles.viewmodel.internal.handlers.editing._push_undo_command",
             side_effect=lambda *args, **kwargs: pushes.append((args, kwargs)),
         ):
             GraphCanvas.mousePressEvent(view, _make_press(10, 10))
@@ -390,7 +390,7 @@ class TestProductionRegistryWiring(unittest.TestCase):
         view._zoomAroundPoint.assert_called_once_with(2.0, (50.0, 60.0))
 
     def test_registry_coexists_with_editor_registrations(self):
-        from UsdNoodles.graphview import editing
+        from UsdNoodles.viewmodel.internal.handlers import editing
 
         view = SimpleNamespace(nodeGraph=SimpleNamespace(getStage=lambda: None))
         registry = EditorSession._makeCommandRegistry(view)
@@ -434,7 +434,7 @@ class TestReconnectDisconnectIntent(unittest.TestCase):
         view._clearReconnectState = lambda: EditorSession._clearReconnectState(view)
         calls = []
         with patch(
-            "UsdNoodles.graphview.editing._dispatch_connection",
+            "UsdNoodles.viewmodel.internal.handlers.editing._dispatch_connection",
             side_effect=lambda v, i, r=None: calls.append(i) or True,
         ):
             GraphCanvas.mouseReleaseEvent(view, MagicMock())

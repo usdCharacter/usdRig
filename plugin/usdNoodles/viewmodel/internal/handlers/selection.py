@@ -15,11 +15,11 @@ UsdviewSelection); none is installed when no host is attached.
 from pxr import Gf, Tf
 from UsdNoodles.core import LinkSelectionMode
 
-from ..pinUtils import direction_hint_candidate_names, split_direction_hint
-from ..schemaGraphHints import group_members, is_graph_group
+from ....pinUtils import direction_hint_candidate_names, split_direction_hint
+from ....schemaGraphHints import group_members, is_graph_group
 from UsdNoodles.model import intents as _intents
 from UsdNoodles.model import LinkKey
-from UsdNoodles.viewmodel import ProfileSection
+from ..profiling import ProfileSection
 
 
 class PrimTreeAdapter:

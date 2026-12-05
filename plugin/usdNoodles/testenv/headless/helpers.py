@@ -82,7 +82,7 @@ class GraphTestHelper:
         new_pos = Gf.Vec2d(new_position[0], new_position[1])
 
         if with_undo:
-            from UsdNoodles.graphview.editing import _push_undo_command
+            from UsdNoodles.undoHistory import history_for_stage
 
             # Write position to USD session layer
             if not hasattr(self.gv.session, "nodeGraph") or self.gv.session.nodeGraph is None:
@@ -109,7 +109,11 @@ class GraphTestHelper:
                         pos_attr.Set(scaled)
 
             do_move(self.gv)
-            _push_undo_command("Move node", do_move, undo_move, view=self.gv.session)
+            # What the graph handlers' _push_undo_command does: record the
+            # applied move in the stage's history once the session tracks it.
+            if self.gv.session._undoHistory is not None:
+                history_for_stage(stage).push(
+                    "Move node", do_move, undo_move, view=self.gv.session)
         else:
             # Setting a node's position only moves its display; the USD
             # write goes through the model's authoring code.

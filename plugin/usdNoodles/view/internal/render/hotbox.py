@@ -12,8 +12,9 @@ The view-based ``_paintNodeCreationHotbox`` retired in plan stage 6.
 
 from OpenGL import GL
 
+from UsdNoodles.viewmodel import value_cell
+
 from ....constants import MAX_RENDER_DEPTH
-from ....widgets.valueCell import Rect, append_quad
 from .text import _Projection, _submit_quads, _vertex_class
 
 
@@ -28,7 +29,7 @@ def draw(frame, resources, mirror, transforms):
 
     def quad(rect, color, radius=0.0, stroke=(0.0, 0.0, 0.0, 0.0)):
         vertices = []
-        append_quad(vertices, _vertex_class(), Rect(*rect), depth, color, box.alpha)
+        value_cell.append_quad(vertices, _vertex_class(), value_cell.Rect(*rect), depth, color, box.alpha)
         _submit_quads(resources, vertices, projection, radius, stroke)
 
     def label(spec):

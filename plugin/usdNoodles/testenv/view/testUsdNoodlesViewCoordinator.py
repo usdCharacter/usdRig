@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pxr import Usd
 from pxr.Usdviewq.qt import QtWidgets
 from UsdNoodles.api import open_editor
-from UsdNoodles.graphview import stage_adapter
+from UsdNoodles.viewmodel import close_stage_lifecycle
 from UsdNoodles.nodeGraph import NodeGraph
 from UsdNoodles.view import make_resources
 
@@ -26,7 +26,7 @@ class TestViewCoordinator(unittest.TestCase):
     def setUp(self):
         self.view = open_editor()
         self.addCleanup(self.view.deleteLater)
-        self.addCleanup(stage_adapter.closeStageLifecycle, self.view.session)
+        self.addCleanup(close_stage_lifecycle, self.view.session)
 
     def test_canvas_paints_with_fresh_render_resources(self):
         first, second = make_resources(), make_resources()
@@ -72,8 +72,8 @@ class TestViewCoordinator(unittest.TestCase):
         self.view.session._stageSync.bind(stage)
         self.view._afterUsdviewRefresh(lambda: seen.append('timer'))
         self.view._tooltipTimer.start()
-        stage_adapter.closeStageLifecycle(self.view.session)
-        stage_adapter.closeStageLifecycle(self.view.session)
+        close_stage_lifecycle(self.view.session)
+        close_stage_lifecycle(self.view.session)
         self.app.processEvents()
         self.assertEqual(seen, [])
         self.assertFalse(self.view._tooltipTimer.isActive())
@@ -89,14 +89,14 @@ class TestViewCoordinator(unittest.TestCase):
             worker.start()
             worker.join()
 
-        with patch.object(stage_adapter, 'applyUsdChanges',
+        with patch('UsdNoodles.viewmodel.internal.handlers.stage.applyUsdChanges',
                           side_effect=lambda *_a, **_kw: seen.append(threading.get_ident())):
             send('/First')
             self.assertEqual(seen, [])
             self.app.processEvents()
             self.assertEqual(seen, [threading.get_ident()])
             send('/Second')
-            stage_adapter.closeStageLifecycle(self.view.session)
+            close_stage_lifecycle(self.view.session)
             self.app.processEvents()
             self.assertEqual(seen, [threading.get_ident()])
 

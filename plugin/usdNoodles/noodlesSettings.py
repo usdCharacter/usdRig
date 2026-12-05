@@ -421,7 +421,7 @@ class NoodlesSettingsDataModel(StateSource, QtCore.QObject):
                 lambda v: len(v) == 4,
                 "Node inner stroke color when selected (RGBA 0-1)",
             ),
-            # Inline attribute value cells (see noodlesValues / widgets.valueCell).
+            # Inline attribute value cells (see noodlesValues / model value_cell).
             (
                 "valueFontScale",
                 0.85,

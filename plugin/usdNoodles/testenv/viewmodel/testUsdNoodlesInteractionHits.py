@@ -24,8 +24,8 @@ from pxr import Gf
 from UsdNoodles.api import EditorSession
 
 from UsdNoodles.view import GraphCanvas
-from UsdNoodles.graphview import interaction, interaction_events
-from UsdNoodles.widgets import valueCell
+from UsdNoodles.viewmodel.internal.handlers import interaction
+from UsdNoodles.model import value_cell as valueCell
 from pxr.Usdviewq.qt import QtCore
 
 
@@ -251,9 +251,26 @@ class TestInteractionBindings(unittest.TestCase):
                 self.assertIs(getattr(EditorSession, name), getattr(interaction, name))
         for name in MOVED_TO_EVENTS:
             with self.subTest(name=name):
-                self.assertIs(getattr(GraphCanvas, name),
-                              getattr(interaction_events, name))
+                # testenv/view/testUsdNoodlesInteractionEvents.py checks the
+                # canvas binds these to view/internal/events.py.
+                self.assertTrue(hasattr(GraphCanvas, name))
                 self.assertFalse(hasattr(interaction, name))
+
+    def test_owning_modules_keep_patch_surface(self):
+        # Each handler name the suite patches lives on the module that reads
+        # it (moved from testUsdNoodlesInteractionEvents.py, which keeps the
+        # canvas-side names). The graph handlers no longer import NodeVertex:
+        # the chevron's triangle builder moved to view/internal/render/text.py.
+        from UsdNoodles.viewmodel.internal.handlers import editing, graph
+        for module, name in (
+            (editing, "_push_undo_command"),
+            (editing, "layout_graph"),
+            (editing, "warn_if_non_persistent_edit_target"),
+            (graph, "collect_links_for_prim"),
+            (graph, "positionWriteGeneration"),
+        ):
+            with self.subTest(name=name):
+                self.assertTrue(hasattr(module, name))
 
 
 class TestPointInNode(unittest.TestCase):
@@ -954,7 +971,7 @@ class TestTooltipThroughLegacyLookup(unittest.TestCase):
         view = _HitView()
         view._tooltipTimer = MagicMock()
         view._tooltipProperty = ("/A", "in")
-        with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
+        with patch("UsdNoodles.view.internal.events.QtWidgets") as mock_qt:
             GraphCanvas._clearPropertyTooltip(view)
             mock_qt.QToolTip.hideText.assert_called_once_with()
         view._tooltipTimer.stop.assert_called_once_with()
@@ -967,14 +984,14 @@ class TestTooltipThroughLegacyLookup(unittest.TestCase):
         view._tooltipScreenPos = None
         view._getPropertyAtPoint = lambda _pos: ("/A", "in")
         view.mapToGlobal = lambda pos: ("global", pos)
-        with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
+        with patch("UsdNoodles.view.internal.events.QtWidgets") as mock_qt:
             GraphCanvas._updatePropertyTooltip(view, QtCore.QPoint(10, 20))
             mock_qt.QToolTip.hideText.assert_called_once_with()
         view._tooltipTimer.start.assert_called_once_with()
         self.assertEqual(view._tooltipProperty, ("/A", "in"))
         node = SimpleNamespace(get_pin_documentation=lambda pin: f"doc-for-{pin}")
         view.nodes = {"/A": node}
-        with patch("UsdNoodles.graphview.interaction_events.QtWidgets") as mock_qt:
+        with patch("UsdNoodles.view.internal.events.QtWidgets") as mock_qt:
             GraphCanvas._showPropertyTooltip(view)
             mock_qt.QToolTip.showText.assert_called_once_with(
                 ("global", QtCore.QPoint(10, 20)), "doc-for-in", view

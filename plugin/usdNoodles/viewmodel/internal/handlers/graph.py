@@ -23,17 +23,16 @@ from pxr import Gf
 
 from UsdNoodles.core import LinkData, positionWriteGeneration
 from UsdNoodles.model import GraphModelState
-from UsdNoodles.render import NodeVertex
-from UsdNoodles.viewmodel import ProfileSection
+from ..profiling import ProfileSection
 
-from .. import noodlesValues
-from .._schema_pin_names import (
+from .... import noodlesValues
+from ...._schema_pin_names import (
     get_display_pin_name_for_property_name,
     resolve_property_name_for_display_pin,
 )
-from ..linkRenderer import computeLinkCurveBounds
-from ..nodeLayout import place_node
-from ..pinUtils import (
+from ....linkRenderer import computeLinkCurveBounds
+from ....nodeLayout import place_node
+from ....pinUtils import (
     collect_links_for_prim,
     get_relationship_link_metadata,
     is_multi_target_relationship_input_pin,
@@ -41,7 +40,7 @@ from ..pinUtils import (
     is_relationship_pin,
     split_direction_hint,
 )
-from UsdNoodles.graphview import selection as _selection
+from . import selection as _selection
 
 
 _resolves_graph_pair = GraphModelState.can_wrap
@@ -1594,41 +1593,6 @@ def get_connected_nodes(session, nodeId):
     return session.nodeGraph.getConnectedNodeIds(nodeId)
 
 
-def append_triangle_vertices(session, vertices, points, depth, color):
-    min_x = min(point[0] for point in points)
-    max_x = max(point[0] for point in points)
-    min_y = min(point[1] for point in points)
-    max_y = max(point[1] for point in points)
-    width = max(max_x - min_x, 1.0)
-    height = max(max_y - min_y, 1.0)
-    r = int(color[0] * 255)
-    g = int(color[1] * 255)
-    b = int(color[2] * 255)
-    a = int(color[3] * 255)
-    for point_x, point_y in points:
-        vertices.append(
-            NodeVertex(
-                float(point_x),
-                float(point_y),
-                depth,
-                float(point_x - min_x),
-                float(point_y - min_y),
-                float(width),
-                float(height),
-                r,
-                g,
-                b,
-                a,
-                0.0,
-                0,
-                0,
-                0,
-                255,
-                0.0,
-            )
-        )
-
-
 def node_has_authored_position(session, node):
     """Return True if the node's prim already has an authored position.
 
@@ -1779,7 +1743,7 @@ def value_row_geometry(session, node):
         return
 
     # Import on demand: the widgets package initializer loads the UI.
-    from ..widgets import valueCell
+    from UsdNoodles.model import value_cell as valueCell
 
     nx = float(node.position[0])
     nw = float(node.size[0])

@@ -8,7 +8,7 @@ import unittest.mock
 from types import SimpleNamespace
 
 from pxr import Sdf, Tf, Usd
-from UsdNoodles.graphview import editing
+from UsdNoodles.viewmodel.internal.handlers import editing
 from UsdNoodles.model import Journal, authoring, intents
 
 
@@ -136,7 +136,7 @@ class EditingCoreTest(unittest.TestCase):
         self.assertTrue(other.GetPrimAtPath('/Parent/A').IsActive())
 
     def test_remove_visual_preserves_usd_and_order(self):
-        from UsdNoodles.graphview.selection import LinkKey
+        from UsdNoodles.model import LinkKey
 
         a, b, c = '/Parent/A', '/Parent/B', '/Parent/C'
         link = SimpleNamespace(sourceNodeId=a, targetNodeId=b, sourcePort='out',

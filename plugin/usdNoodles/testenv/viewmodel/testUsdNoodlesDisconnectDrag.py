@@ -30,8 +30,8 @@ from unittest.mock import MagicMock, patch
 
 from pxr import Sdf, Tf, Usd
 from UsdNoodles.api import EditorSession
-from UsdNoodles.graphview.stage_adapter import _makeStageSync
-from UsdNoodles.graphview import editing
+from UsdNoodles.viewmodel.internal.handlers.stage import _makeStageSync
+from UsdNoodles.viewmodel.internal.handlers import editing
 from UsdNoodles.model import intents
 from UsdNoodles.nodeLibs.usdPrimLibrary import UsdPrimLibrary
 
@@ -42,11 +42,11 @@ _cancel_link_reconnect = EditorSession._cancelLinkReconnect
 
 
 def _finish_reconnect_disconnect(view, push_undo_fn):
-    def push(description, redo, undo, *, view):
-        push_undo_fn(description, lambda: redo(view), lambda: undo(view))
+    def push(description, redo, undo, *, session):
+        push_undo_fn(description, lambda: redo(session), lambda: undo(session))
 
-    with (patch("UsdNoodles.graphview.editing._push_undo_command", side_effect=push),
-          patch("UsdNoodles.graphview.editing.warn_if_non_persistent_edit_target")):
+    with (patch("UsdNoodles.viewmodel.internal.handlers.editing._push_undo_command", side_effect=push),
+          patch("UsdNoodles.viewmodel.internal.handlers.editing.warn_if_non_persistent_edit_target")):
         EditorSession._finishReconnectDisconnect(view)
 
 
@@ -319,7 +319,7 @@ class TestCancelLinkReconnect(unittest.TestCase):
 
 
 class TestFinishReconnectDisconnect(unittest.TestCase):
-    """Tests for _finishReconnectDisconnect (graphview/interaction.py).
+    """Tests for _finishReconnectDisconnect (viewmodel/internal/handlers/interaction.py).
 
     Branch map:
       1. No Usd.Stage             → cancel (restore link), no edit
@@ -640,11 +640,11 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
         view._dragLinkSyntheticTarget = None
         view._hoveredPort = None
 
-        def record(description, redo, undo, *, view):
-            push(description, lambda: redo(view), lambda: undo(view))
+        def record(description, redo, undo, *, session):
+            push(description, lambda: redo(session), lambda: undo(session))
 
-        with (patch("UsdNoodles.graphview.editing._push_undo_command", side_effect=record),
-              patch("UsdNoodles.graphview.editing.warn_if_non_persistent_edit_target")):
+        with (patch("UsdNoodles.viewmodel.internal.handlers.editing._push_undo_command", side_effect=record),
+              patch("UsdNoodles.viewmodel.internal.handlers.editing.warn_if_non_persistent_edit_target")):
             EditorSession._completeLinkDrag(view)
 
     # Scenario 1: drag input → release on empty → delete
@@ -720,7 +720,7 @@ class TestConnectedInputLiftIntegration(unittest.TestCase):
         view._dragLinkSyntheticTarget = None
         view._hoveredPort = None
         view._dragLinkValidTarget = False
-        with patch("UsdNoodles.graphview.editing._push_undo_command") as push:
+        with patch("UsdNoodles.viewmodel.internal.handlers.editing._push_undo_command") as push:
             EditorSession._completeLinkDrag(view)
         push.assert_not_called()
         self.assertEqual(_connections(stage), ["/A.outputs:out"])

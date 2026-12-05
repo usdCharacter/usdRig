@@ -110,34 +110,6 @@
     "plugin/usdNoodles/core/__init__.py": [
       "native.core"
     ],
-    "plugin/usdNoodles/graphview/__init__.py": [
-      "deleted"
-    ],
-    "plugin/usdNoodles/graphview/canvas_inputs.py": [
-      "view"
-    ],
-    "plugin/usdNoodles/graphview/editing.py": [
-      "viewmodel"
-    ],
-    "plugin/usdNoodles/graphview/intents.py": [
-      "viewmodel"
-    ],
-    "plugin/usdNoodles/graphview/interaction.py": [
-      "viewmodel"
-    ],
-    "plugin/usdNoodles/graphview/interaction_events.py": [
-      "view",
-      "viewmodel"
-    ],
-    "plugin/usdNoodles/graphview/model.py": [
-      "model"
-    ],
-    "plugin/usdNoodles/graphview/selection.py": [
-      "viewmodel"
-    ],
-    "plugin/usdNoodles/graphview/stage_adapter.py": [
-      "model"
-    ],
     "plugin/usdNoodles/linkRenderer.py": [
       "view",
       "viewmodel"
@@ -248,10 +220,6 @@
       "view"
     ],
     "plugin/usdNoodles/widgets/textInputWidget.py": [
-      "viewmodel",
-      "view"
-    ],
-    "plugin/usdNoodles/widgets/valueCell.py": [
       "viewmodel",
       "view"
     ],
@@ -372,6 +340,39 @@
     ],
     "plugin/usdNoodles/graphview/stage_sync.py": [
       "plugin/usdNoodles/model/internal/usd/stage_source.py"
+    ],
+    "plugin/usdNoodles/graphview/editing.py": [
+      "plugin/usdNoodles/viewmodel/internal/handlers/editing.py"
+    ],
+    "plugin/usdNoodles/graphview/intents.py": [
+      "plugin/usdNoodles/viewmodel/internal/handlers/link_records.py"
+    ],
+    "plugin/usdNoodles/graphview/interaction.py": [
+      "plugin/usdNoodles/viewmodel/internal/handlers/interaction.py",
+      "plugin/usdNoodles/view/internal/events.py"
+    ],
+    "plugin/usdNoodles/graphview/model.py": [
+      "plugin/usdNoodles/viewmodel/internal/handlers/graph.py",
+      "plugin/usdNoodles/view/internal/render/text.py"
+    ],
+    "plugin/usdNoodles/graphview/selection.py": [
+      "plugin/usdNoodles/viewmodel/internal/handlers/selection.py"
+    ],
+    "plugin/usdNoodles/graphview/stage_adapter.py": [
+      "plugin/usdNoodles/viewmodel/internal/handlers/stage.py"
+    ],
+    "plugin/usdNoodles/graphview/canvas_inputs.py": [
+      "plugin/usdNoodles/view/internal/canvas_inputs.py"
+    ],
+    "plugin/usdNoodles/graphview/interaction_events.py": [
+      "plugin/usdNoodles/view/internal/events.py",
+      "plugin/usdNoodles/viewmodel/internal/handlers/__init__.py"
+    ],
+    "plugin/usdNoodles/widgets/valueCell.py": [
+      "plugin/usdNoodles/model/internal/value_cell.py"
+    ],
+    "plugin/usdNoodles/graphview/__init__.py": [
+      "plugin/usdNoodles/viewmodel/internal/handlers/__init__.py"
     ]
   },
   "ratchet": {

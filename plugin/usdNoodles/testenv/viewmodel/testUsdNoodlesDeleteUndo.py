@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 
 from pxr import Sdf, Usd
-from UsdNoodles.graphview import editing
+from UsdNoodles.viewmodel.internal.handlers import editing
 from UsdNoodles.model import authoring, intents
 
 

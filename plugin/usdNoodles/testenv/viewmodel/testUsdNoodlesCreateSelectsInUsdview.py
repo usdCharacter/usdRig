@@ -28,7 +28,7 @@ from pxr import Usd, UsdGeom
 
 try:
     from UsdNoodles.api import EditorSession
-    from UsdNoodles.graphview import editing
+    from UsdNoodles.viewmodel.internal.handlers import editing
     from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_graph_view = True

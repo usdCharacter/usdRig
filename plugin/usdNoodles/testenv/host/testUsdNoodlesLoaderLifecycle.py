@@ -19,7 +19,6 @@ from pxr.Usdviewq.qt import QtCore, QtWidgets
 from UsdNoodles.host.usdview.internal.editor import NoodlesLayerEditorWidget
 from UsdNoodles.core import FontMetrics
 from UsdNoodles.api import open_editor
-from UsdNoodles.graphview import stage_adapter
 from UsdNoodles.nodeGraph import NodeGraph
 from UsdNoodles.nodeGraphStage import NodeGraphStage
 from UsdNoodles.undoHistory import history_for_stage
@@ -66,8 +65,11 @@ class LoaderLifecycleTest(unittest.TestCase):
                                        return_value=active_window))
         self.layers = NoodlesLayerEditorWidget(self.host)
         self.addCleanup(self.layers.close)
-        self.reconcile = self.enterContext(patch.object(
-            stage_adapter, 'applyUsdChanges', wraps=stage_adapter.applyUsdChanges
+        # Spy on the graph handlers' reconcile entry (a patch target, so
+        # the test names the module without importing past the view model).
+        reconcile = patch('UsdNoodles.viewmodel.internal.handlers.stage.applyUsdChanges')
+        self.reconcile = self.enterContext(patch(
+            'UsdNoodles.viewmodel.internal.handlers.stage.applyUsdChanges', wraps=reconcile.get_original()[0]
         ))
         self.posts = []
         self.enterContext(patch.object(
@@ -79,7 +81,7 @@ class LoaderLifecycleTest(unittest.TestCase):
         self.assertIs(type(view.session.nodeGraph), graph_type)
         self.assertIs(view.session.nodeGraph.getStage(), model_stage)
         self.assertIs(view.session._stageSync.boundStage(), bound_stage)
-        self.assertEqual(stage_adapter.graphScopeParentPath(view.session), '/')
+        self.assertEqual(view.session._graphScopeParentPath(), '/')
         expected_history = history_for_stage(model_stage)
         self.assertIs(view.session._undoHistory, expected_history)
         self.assertFalse(view.session._selectedNodes)

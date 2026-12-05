@@ -16,7 +16,7 @@ handles a prim.
 
 from pxr import Tf
 
-from ..pinUtils import direction_hint_candidate_names
+from ....pinUtils import direction_hint_candidate_names
 
 
 def _collectSelectedLinkData(session):

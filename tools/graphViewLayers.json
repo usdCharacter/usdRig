@@ -1,75 +1,6 @@
 {
   "version": 1,
   "files": {
-    "plugin/usdNoodles/graphview/__init__.py": {
-      "layer": "coordinator"
-    },
-    "plugin/usdNoodles/graphview/stage_adapter.py": {
-      "layer": "stage_sync"
-    },
-    "plugin/usdNoodles/graphview/model.py": {
-      "layer": "model"
-    },
-    "plugin/usdNoodles/graphview/selection.py": {
-      "layer": "selection"
-    },
-    "plugin/usdNoodles/graphview/intents.py": {
-      "layer": "intents"
-    },
-    "plugin/usdNoodles/graphview/editing.py": {
-      "layer": "editing"
-    },
-    "plugin/usdNoodles/graphview/interaction.py": {
-      "layer": "interaction"
-    },
-    "plugin/usdNoodles/graphview/interaction_events.py": {
-      "layer": "interaction",
-      "symbols": {
-        "_apiSchemaHotboxItems": "interaction",
-        "_closeTokenPopup": "interaction",
-        "_configureWidgetFormat": "interaction",
-        "_configureWidgetInput": "interaction",
-        "_createTooltipTimer": "interaction",
-        "_disposeOwnerCallbacks": "interaction",
-        "_getContextMenuConf": "interaction",
-        "_handleTokenPopupPress": "interaction",
-        "_initContextMenu": "interaction",
-        "_initOwnerCallbacks": "interaction",
-        "_isOwnerThread": "interaction",
-        "_onPreferencesClosed": "interaction",
-        "_onValueCellPressed": "interaction",
-        "_openPreferences": "interaction",
-        "_openTokenPopup": "interaction",
-        "_ownerCallback": "interaction",
-        "_postDeferred": "interaction",
-        "_postOwnerCallback": "interaction",
-        "_resolveShortcutConflicts": "interaction",
-        "_runOwnerCallback": "interaction",
-        "_setupShortcuts": "interaction",
-        "_shouldInterceptShortcut": "interaction",
-        "_showHotkeyPopup": "interaction",
-        "_showPinSelectionMenu": "interaction",
-        "_showPopupMessage": "interaction",
-        "_showWarningPopup": "interaction",
-        "_updateContextMenuState": "interaction",
-        "_updateNodeCreationHotbox": "interaction",
-        "_widgetElapsedTimer": "interaction",
-        "_widgetPoint": "interaction",
-        "_widgetPointF": "interaction",
-        "closeEvent": "interaction",
-        "contextMenuEvent": "interaction",
-        "enterEvent": "interaction",
-        "event": "interaction",
-        "focusNextPrevChild": "interaction",
-        "keyPressEvent": "interaction",
-        "keyReleaseEvent": "interaction",
-        "leaveEvent": "interaction",
-        "nodeGraphReplaced": "interaction",
-        "timerEvent": "interaction",
-        "updateShortcuts": "interaction",
-        "wheelEvent": "interaction"
-      }
-    },
     "plugin/rigExecUsdview/gizmoFrames.py": {
       "layer": "model"
     },
@@ -93,9 +24,6 @@
     },
     "plugin/rigExecUsdview/volumeWeightModel.py": {
       "layer": "model"
-    },
-    "plugin/usdNoodles/graphview/canvas_inputs.py": {
-      "layer": "render"
     }
   },
   "line_ceilings": {}

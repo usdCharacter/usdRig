@@ -8,7 +8,8 @@
 
 
 """
-Direct tests for the graphview/model layer.
+Direct tests for the graph handlers (viewmodel/internal/handlers/graph.py,
+was graphview/model.py) and the model state they keep.
 
 ``GraphModelState`` wraps a real ``NodeGraph`` and ``SpatialIndex`` and
 every mutation enters through ``apply``: notification counts,
@@ -45,8 +46,8 @@ except ImportError as error:  # pragma: no cover - OpenUSD not installed
 
 if _has_usd:
     from UsdNoodles import model
-    from UsdNoodles.graphview import model as graphview_model
-    from UsdNoodles.graphview import stage_adapter
+    from UsdNoodles.viewmodel.internal.handlers import graph as graphview_model
+    from UsdNoodles.viewmodel.internal.handlers import stage as stage_adapter
     from UsdNoodles.model import stage_source as stage_sync
 
 try:

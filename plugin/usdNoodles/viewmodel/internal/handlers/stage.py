@@ -16,10 +16,11 @@ from pxr import Gf, Sdf, Tf, Usd
 from UsdNoodles.model import GraphDelta, InsertNode, MoveNodes, RemoveNode, stale_nodes_delta
 from UsdNoodles.nodeGraph import NodeGraph, unsubscribe_edit_target_warning
 
-from ..noodlesConfig import NoodlesConfig
-from ..pinUtils import is_hidden_namespace_pin, is_relationship_pin, split_direction_hint
-from ..usdNoticeHandler import UsdNoticeHandler
-from . import model, selection
+from ....noodlesConfig import NoodlesConfig
+from ....pinUtils import is_hidden_namespace_pin, is_relationship_pin, split_direction_hint
+from ....usdNoticeHandler import UsdNoticeHandler
+from . import graph as model
+from . import selection
 from UsdNoodles.model import stage_source as _stage_source
 
 
@@ -941,7 +942,7 @@ def loadStage(session, stage):
 
 
 def populateStage(session, stage):
-    from ..nodeGraphStage import NodeGraphStage
+    from ....nodeGraphStage import NodeGraphStage
 
     epoch = session._stageSync.epoch()
     graph = NodeGraphStage()
@@ -1013,7 +1014,7 @@ def _reloadLinksFromUSD(session):
 
 def _reloadCurrentGraph(session):
     """Rebuild after undo/redo, preserving curated membership and placement."""
-    from ..nodeGraphStage import NodeGraphStage
+    from ....nodeGraphStage import NodeGraphStage
 
     stage = session.nodeGraph.getStage()
     if not stage:
@@ -1097,9 +1098,9 @@ def _frameOf(value):
 
 
 def _makeStageSync(session):
-    """This editor's stage-lifecycle service, bound to *view*.
+    """This editor's stage-lifecycle service, bound to *session*.
 
-    Policy lives in graphview/stage_sync, which imports no Qt or GL; the
+    Policy lives in the model's ``stage_source``, which imports no Qt or GL; the
     deferred post is the canvas's ``_postDeferred`` (a zero-delay Qt timer)
     and the warning is ``Tf.Warn``, both resolved at call time.
     """

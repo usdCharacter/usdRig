@@ -44,7 +44,7 @@ except ImportError:
 try:
     from UsdNoodles.api import EditorSession
     from UsdNoodles.view import GraphCanvas
-    from UsdNoodles.graphview.stage_adapter import _makeStageSync
+    from UsdNoodles.viewmodel.internal.handlers.stage import _makeStageSync
 
     _has_graph_view = True
 except ImportError:
@@ -990,7 +990,7 @@ class RenameUndoTest(unittest.TestCase):
     def setUp(self):
         from types import SimpleNamespace
 
-        from UsdNoodles.graphview import editing
+        from UsdNoodles.viewmodel.internal.handlers import editing
 
         self.stage = _wiredStage()
         stage = self.stage
@@ -1072,7 +1072,7 @@ class RenameUndoKeepsTheGraphTest(unittest.TestCase):
 
     def _undo(self, fromName, toName):
         """Undo the rename (back to *toName*) or redo it (forward again)."""
-        from UsdNoodles.graphview import editing
+        from UsdNoodles.viewmodel.internal.handlers import editing
 
         history = editing.HistoryBridge(self.stage).history
         if toName == "Node":

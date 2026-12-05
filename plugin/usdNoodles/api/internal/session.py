@@ -13,8 +13,9 @@ and its derived indexes, the ``Editor`` and the command registry, the
 undo history binding, the stage lifecycle service, the node libraries
 and factory, and the host ports (the usdview api, the selection sink and
 the ``StagePort``). The graph handlers (population and reconcile, links,
-selection, editing, gestures and picking) are bound here and take the
-session as their first argument.
+selection, editing, gestures and picking) live in the view model and
+take the session as their first argument; ``SessionHandlers`` binds them
+and the session derives from it.
 
 What only a canvas can do (repaint, measure its size, the render caches,
 popups, the text-input and token widgets, GL context calls) is reached
@@ -40,19 +41,12 @@ import types
 
 from pxr import Gf, Tf, Usd
 
-from UsdNoodles.model import intents as _intents
-from UsdNoodles.viewmodel import GraphEditorViewModel
+from UsdNoodles.model import value_cell
+from UsdNoodles.viewmodel import GraphEditorViewModel, SessionHandlers
 
 from ...nodeFactory import NodeFactory
 from ...nodeGraph import NodeGraph
 from ...nodeLibs.registry import NodeLibraryRegistry
-from ...widgets import valueCell
-from ...graphview import editing as _editing
-from ...graphview import interaction as _interaction
-from ...graphview import intents as _graphview_intents
-from ...graphview import model as _graphview_model
-from ...graphview import selection as _selection
-from ...graphview import stage_adapter
 
 
 # Names the session reaches on its canvas. Each is installed on
@@ -60,14 +54,14 @@ from ...graphview import stage_adapter
 # acts on the canvas object at that moment.
 CANVAS_PORT = (
     # Qt widget calls: repaint, size, cursor, GL context.
-    "update", "width", "height", "setCursor", "setUpdatesEnabled",
+    "update", "width", "height", "_resetCursor", "setUpdatesEnabled",
     "context", "makeCurrent", "doneCurrent",
     # The graph-replaced signal and the owner-thread posting service.
     "nodeGraphReplaced", "_isOwnerThread", "_postOwnerCallback", "_postDeferred",
     # Messages and popups the canvas shows.
     "_showPopupMessage", "_showWarningPopup", "_showHotkeyPopup",
     "_showPinSelectionMenu", "_startValueFlash", "_afterUsdviewRefresh",
-    # Render resources and caches (graphview/render*.py, resources.py).
+    # Render resources and caches (view/internal/render/, resources.py).
     "initialized", "fontAtlas", "textRenderer", "linkRenderer",
     "defaultRenderer", "_cppIconRenderer", "_nodeRenderManager",
     "_nodeTransformFrame", "_profiler", "frameTimer", "minimap",
@@ -262,7 +256,7 @@ def _setNodeGraph(session, value):
     session._nodeGraph = value
     if hasattr(session, "_selection"):
         session._selection.update("replace", (), ())
-        session._marqueeBase = _selection.empty_selection(session)
+        session._marqueeBase = session._emptySelection()
         session.marqueeActive = False
     replaced = getattr(session, "nodeGraphReplaced", None)
     if replaced is not None:
@@ -311,7 +305,7 @@ def setUsdviewApi(session, usdviewApi):
         if signal is not None:
             _connect(session._hostConnections, signal, callback)
 
-    session._currentTimeCode = stage_adapter._frameOf(
+    session._currentTimeCode = session._frameOf(
         getattr(usdviewApi, "frame", Usd.TimeCode.Default())
     )
 
@@ -329,7 +323,7 @@ def _onFrameChanged(session, frame):
     shiboken path @_guardsQtBoundary exists to keep us off.
     """
     try:
-        newTime = stage_adapter._frameOf(frame)
+        newTime = session._frameOf(frame)
         if newTime == session._currentTimeCode:
             return
         session._currentTimeCode = newTime
@@ -359,7 +353,7 @@ def _initCachedSettings(session):
     # Every value-cell colour is derived from the node theme, so a change
     # to the node background or the selection accent carries through to
     # the cells without anyone maintaining a second palette.
-    session._cachedValueTheme = valueCell.build_theme(
+    session._cachedValueTheme = value_cell.build_theme(
         config.get("nodeBgHigh", 90),
         config.get("nodeBgLow", 86),
         config.get("selectedNodeStrokeColor", [1.0, 1.0, 0.117, 1.0]),
@@ -500,7 +494,7 @@ def frameScene(session):
     if not session.nodes:
         return
 
-    sink = _selection.selection_sink(session)
+    sink = session._selectionSinkPort()
     if sink is not None:
         try:
             if sink.available():
@@ -515,7 +509,7 @@ def frameScene(session):
                     if matchedNodes:
                         session.clearSelection()
                         for node in matchedNodes:
-                            _selection.select_node(session, node.id)
+                            session._selectNodeId(node.id)
         except Exception:
             pass
 
@@ -625,67 +619,7 @@ def _frameNodeBounds(session, bounds, margin=1.0):
     session.panY = bounds.GetMin()[1] - offset[1]
 
 
-def _makeCommandRegistry(session):
-    registry = _intents.CommandRegistry()
-    for intent_type, method in (
-        (_intents.SelectAll, "selectAll"),
-        (_intents.ClearSelection, "_clearSelectionAndSync"),
-        (_intents.FinishNodeDrag, "_finalizeNodeDrag"),
-        (_intents.AutoLayout, "_autoLayoutNodes"),
-        (_intents.SaveStage, "_saveStage"),
-        (_intents.Undo, "_performUndo"),
-        (_intents.Redo, "_performRedo"),
-        (_intents.DeleteSelection, "_deleteAllSelected"),
-    ):
-        registry.register(intent_type, lambda _, method=method: getattr(session, method)())
-    registry.register(
-        _intents.Navigate,
-        lambda request: getattr(session, {
-            "backward": "navigateBackward",
-            "forward": "navigateForward",
-        }[request.direction])(),
-    )
-    registry.register(
-        _intents.BeginNodeDrag,
-        lambda request: _interaction.begin_node_drag(
-            session, request.node_id, request.toggle
-        ),
-    )
-    registry.register(
-        _intents.UpdateNodeDrag,
-        lambda request: _interaction.move_dragged_nodes(
-            session, request.dx, request.dy
-        ),
-    )
-    registry.register(
-        _intents.BeginMarquee,
-        lambda request: _interaction.begin_marquee(
-            session, request.origin, request.mode
-        ),
-    )
-    registry.register(
-        _intents.UpdateMarquee,
-        lambda request: _interaction.update_marquee(session, request.current),
-    )
-    registry.register(
-        _intents.FinishMarquee,
-        lambda request: _interaction.finish_marquee(session),
-    )
-    registry.register(
-        _intents.Pan,
-        lambda request: _interaction.pan_viewport(session, request.dx, request.dy),
-    )
-    registry.register(
-        _intents.Zoom,
-        lambda request: _interaction.zoom_viewport(
-            session, request.focus, request.zoom
-        ),
-    )
-
-    return registry
-
-
-class EditorSession:
+class EditorSession(SessionHandlers):
     """One graph editor's state and operations, apart from any toolkit.
 
     ``canvas`` hosts the session (the Qt ``GraphCanvas``, or None headless);
@@ -708,7 +642,7 @@ class EditorSession:
         self._nodeGraph = None
         self._undoHistory = None
         self._commandRegistry = self._makeCommandRegistry()
-        self._editor = _editing.editor_for_view(self, self._commandRegistry)
+        self._editor = self._makeEditor(self._commandRegistry)
         settings = config() if config is not None else None
         # Camera, selection, gesture, display and per-frame settings state
         # live on the view model; VIEW_MODEL_FORWARDS maps the old names.
@@ -733,7 +667,7 @@ class EditorSession:
 
         self._lastPrimTreeSelection = []
         self._linkSelectionMode = link_selection_mode
-        self._primTreeAdapter = _selection.make_prim_tree_adapter(self)
+        self._primTreeAdapter = self._makePrimTreeAdapter()
         self._mungSuppression = None
         self._currentTimeCode = Usd.TimeCode.Default()
 
@@ -751,13 +685,14 @@ class EditorSession:
 
         self._spatialIndex = spatial_index
         self._nextZOrder = 0
-        self._stageSync = stage_adapter._makeStageSync(self)
+        self._stageSync = self._makeStageSync()
 
     @classmethod
     def owned_names(cls):
         """Every name the session owns: its members, its view-model
         forwards and its instance state (a host forwards these)."""
-        members = (name for name, value in vars(cls).items()
+        members = (name for klass in reversed(cls.__mro__[:-1])
+                   for name, value in vars(klass).items()
                    if not (name.startswith("__") and name.endswith("__"))
                    and not isinstance(value, _CanvasAttribute)
                    and name not in _OWN_ONLY)
@@ -777,9 +712,6 @@ class EditorSession:
     links = property(links)
     groupStickers = property(groupStickers)
     linksChanged = property(_getLinksChanged, _setLinksChanged)
-    _selectedNodes = property(_selection.selected_node_ids)
-    _selectedLinks = property(_selection.selected_link_indices)
-    _syncingSelection = property(_selection.syncing_selection)
 
     # Host, camera framing, display toggles, settings.
     setUsdviewApi = setUsdviewApi
@@ -799,216 +731,19 @@ class EditorSession:
     frameScene = frameScene
     frameSelectionWithConnections = frameSelectionWithConnections
     _frameNodeBounds = _frameNodeBounds
-    _makeCommandRegistry = _makeCommandRegistry
 
-    # Stage lifecycle, population and reconcile (graphview/stage_adapter.py).
-    _onStageReplaced = stage_adapter._onStageReplaced
-    _prepareGraphSwitch = stage_adapter.prepareGraphSwitch
-    _resetUnboundGraph = stage_adapter.resetUnboundGraph
-    _graphScopeParentPath = stage_adapter.graphScopeParentPath
-    _validateNodesAgainstStage = stage_adapter.validateNodesAgainstStage
-    _adoptPrimsNewToScope = stage_adapter.adoptPrimsNewToScope
-    _adoptRenamedPrim = stage_adapter.adoptRenamedPrim
-    _remapMovedNodes = stage_adapter.remapMovedNodes
-    _handleUsdChanges = stage_adapter.handleUsdChanges
-    loadStage = stage_adapter.loadStage
-    _populateStage = stage_adapter.populateStage
-    _valueRowOnlyChange = staticmethod(stage_adapter._valueRowOnlyChange)
-    _isPinPropertyChange = staticmethod(stage_adapter._isPinPropertyChange)
-    _reloadLinksFromUSD = stage_adapter._reloadLinksFromUSD
-    _reloadCurrentGraph = stage_adapter._reloadCurrentGraph
 
-    # Editing: undo, save, delete, create, rename, connections, values
-    # (graphview/editing.py).
-    _initUndoTracking = _editing._initUndoTracking
-    _performUndo = _editing._performUndo
-    _performRedo = _editing._performRedo
-    _persistNodePositions = _editing._persistNodePositions
-    _saveLayerAsSpelled = staticmethod(_editing._saveLayerAsSpelled)
-    _saveStage = _editing._saveStage
-    _deleteAllSelected = _editing._deleteAllSelected
-    deleteSelectedNodes = _editing.deleteSelectedNodes
-    _createNodeFromHotbox = _editing._createNodeFromHotbox
-    _resolveParentPath = _editing._resolveParentPath
-    _beginRename = _editing._beginRename
-    _cancelRename = _editing._cancelRename
-    _commitRename = _editing._commitRename
-    _autoLayoutNodes = _editing.auto_layout_nodes
-    _finishConnectionReplacement = _editing._finishConnectionReplacement
-    _createConnection = _editing._createConnection
-    _deleteConnection = _editing._deleteConnection
-    _applyApiSchemaFromHotbox = _editing._applyApiSchemaFromHotbox
-    _showApiSchemaResult = _editing._showApiSchemaResult
-    _writeValueComponents = _editing._writeValueComponents
-    _updateMung = _editing._updateMung
-    _finishMung = _editing._finishMung
-    _cancelMung = _editing._cancelMung
-    _toggleBoolValue = _editing._toggleBoolValue
-    _beginValueEdit = _editing._beginValueEdit
-    _cancelValueEdit = _editing._cancelValueEdit
-    _commitValueEdit = _editing._commitValueEdit
-    _advanceValueEdit = _editing._advanceValueEdit
-    _commitTokenPopup = _editing._commitTokenPopup
-
-    # Selection, link selection and the prim-tree mirror
-    # (graphview/selection.py).
-    linkSelectionMode = property(
-        _selection.get_link_selection_mode, _selection.set_link_selection_mode
-    )
-    _updateLinkSelectionFromNodes = _selection._updateLinkSelectionFromNodes
-    _selectLink = _selection._selectLink
-    _toggleLinkSelection = _selection._toggleLinkSelection
-    _syncLinkSelectionToPrimtree = _selection._syncLinkSelectionToPrimtree
-    clearLinkSelection = _selection.clearLinkSelection
-    _getFirstSelectedLink = _selection._getFirstSelectedLink
-    _selectFirstLinkInDirection = _selection._selectFirstLinkInDirection
-    _getFirstSelectedNode = _selection._getFirstSelectedNode
-    selectLinkByPinIndex = _selection.selectLinkByPinIndex
-    _onPropSelectionChanged = _selection._onPropSelectionChanged
-    _onPrimSelectionChanged = _selection._onPrimSelectionChanged
-    _syncSelectionToPrimtree = _selection._syncSelectionToPrimtree
-    _frameInPrimTree = _selection._frameInPrimTree
-    _setLinkSelectionMode = _selection._setLinkSelectionMode
-    _toggleFrameInPrimTree = _selection._toggleFrameInPrimTree
-    _clearSelectionAndSync = _selection._clearSelectionAndSync
-    _selectNodesInMarquee = _selection._selectNodesInMarquee
-    _selectLinksInMarquee = _selection._selectLinksInMarquee
-    _updateMarqueeSelection = _selection._updateMarqueeSelection
-    selectAll = _selection.selectAll
-    clearSelection = _selection.clearSelection
-    addNodesFromPrimTreeSelection = _selection.addNodesFromPrimTreeSelection
-    removeSelectedNodes = _selection.removeSelectedNodes
-    _resolveSelectedPrims = _selection._resolveSelectedPrims
-    _resolveSelectedParentPrim = _selection._resolveSelectedParentPrim
-
-    # Graph, links, placement and value-row layout (graphview/model.py).
-    _addBackReferenceDanglingLinks = _graphview_model.add_back_reference_dangling_links
-    _addLinkToGraph = _graphview_model.add_link_to_graph
-    _addNewNodeFast = _graphview_model.add_new_node_fast
-    _addNodeFromDanglingLink = _graphview_model.add_node_from_dangling_link
-    _addNodesFromDanglingLink = _graphview_model.add_nodes_from_dangling_link
-    _addPrimAsNode = _graphview_model.add_prim_as_node
-    _classifyRelationshipLinkFromUsd = staticmethod(_graphview_model.classify_relationship_link_from_usd)
-    _collectSiblingDanglingLinks = _graphview_model.collect_sibling_dangling_links
-    _computeLinkBounds = _graphview_model.compute_link_bounds
-    _findLinkToInput = _graphview_model.find_link_to_input
-    _findPinIndex = _graphview_model.find_pin_index
-    _getLinkEndpointPosition = _graphview_model.get_link_endpoint_position
-    _getLinksForNodeDirection = _graphview_model.get_links_for_node_direction
-    _getLinksForNodeFlat = _graphview_model.get_links_for_node_flat
-    _hasExactLink = _graphview_model.has_exact_link
-    _invalidateBackReferenceLinkDataCache = _graphview_model.invalidate_back_reference_link_data_cache
-    _makeLinkFromUsdData = staticmethod(_graphview_model.make_link_from_usd_data)
-    _populateNodeLinksFromPrim = _graphview_model.populate_node_links_from_prim
-    _processNodeLinks = _graphview_model.process_node_links
-    _rebuildLinks = _graphview_model.rebuild_links
-    _reconcileMovedNodes = _graphview_model.reconcile_moved_nodes
-    _removeLinkFromGraph = _graphview_model.remove_link_from_graph
-    _resolveLinkDisplayPinName = _graphview_model.resolve_link_display_pin_name
-    _resolvePortPropertyName = _graphview_model.resolve_port_property_name
-    _setupDanglingLinkEndpoint = _graphview_model.setup_dangling_link_endpoint
-    _setupLinkEndpoints = _graphview_model.setup_link_endpoints
-    _surfaceConnectionEndpointPins = _graphview_model.surface_connection_endpoint_pins
-    _syncLinksIfNeeded = _graphview_model.sync_links_if_needed
-    _updateLinksForMovedNodes = _graphview_model.update_links_for_moved_nodes
-    _updateNodeLinkEndpoints = _graphview_model.update_node_link_endpoints
-    _appendTriangleVertices = _graphview_model.append_triangle_vertices
-    _applyMovedNodeDerivedState = _graphview_model.apply_moved_node_derived_state
-    _batchExtents = _graphview_model.batch_extents
-    _getNodeTopCenterPosition = staticmethod(
-        _graphview_model.get_node_top_center_position
-    )
-    _getPortPosition = _graphview_model.get_port_position
-    _getPropertyOutputSide = staticmethod(_graphview_model.get_property_output_side)
-    _getRelationshipRowEndpointPosition = (
-        _graphview_model.get_relationship_row_endpoint_position
-    )
-    _getVisiblePortPosition = _graphview_model.get_visible_port_position
-    _gridPlaceNodes = _graphview_model.grid_place_nodes
-    _mirrorPortPosition = staticmethod(_graphview_model.mirror_port_position)
-    _nodeHasAuthoredPosition = _graphview_model.node_has_authored_position
-    _nodeHasVisiblePort = _graphview_model.node_has_visible_port
-    _placeAddedNodes = _graphview_model.place_added_nodes
-    _positionNodeInViewport = _graphview_model.position_node_in_viewport
-    _pushBelowOccupied = _graphview_model.push_below_occupied
-    _updateNodeSpatialBounds = _graphview_model.update_node_spatial_bounds
-    getConnectedNodes = _graphview_model.get_connected_nodes
-    _asWorldXY = staticmethod(_graphview_model.as_world_xy)
-    _editableValueCells = _graphview_model.editable_value_cells
-    _findValueRow = _graphview_model.find_value_row
-    _valueAxisWidth = _graphview_model.value_axis_width
-    _valueCellRectFor = _graphview_model.value_cell_rect_for
-    _valueDigitAdvance = _graphview_model.value_digit_advance
-    _valueFittedTexts = _graphview_model.value_fitted_texts
-    _valueFontSize = _graphview_model.value_font_size
-    _valueRowGeometry = _graphview_model.value_row_geometry
-    _valueRowLayout = _graphview_model.value_row_layout
-    _valueStateColors = _graphview_model.value_state_colors
-    _valueTextWidth = _graphview_model.value_text_width
-
-    # Connection records and authoring-layer lookup (graphview/intents.py).
-    _collectSelectedLinkData = _graphview_intents._collectSelectedLinkData
-    _collectIncidentLinkKeys = _graphview_intents._collectIncidentLinkKeys
-    _makeSerializedLinkRecord = staticmethod(_graphview_intents._makeSerializedLinkRecord)
-    _deserializeLinkRecord = staticmethod(_graphview_intents._deserializeLinkRecord)
-    _linkMatchesRecord = classmethod(_graphview_intents._linkMatchesRecord)
-    _expandSdfListOpItems = staticmethod(_graphview_intents._expandSdfListOpItems)
-    _buildAttrSearchPaths = staticmethod(_graphview_intents._buildAttrSearchPaths)
-    _buildRelSearchEntries = staticmethod(_graphview_intents._buildRelSearchEntries)
-    _layerAuthorsAttrConnection = classmethod(_graphview_intents._layerAuthorsAttrConnection)
-    _layerAuthorsRelTarget = classmethod(_graphview_intents._layerAuthorsRelTarget)
-    _findConnectionAuthoringLayer = _graphview_intents._findConnectionAuthoringLayer
-    _findLibraryForPrim = _graphview_intents._findLibraryForPrim
-
-    # Picking, gestures, navigation and animation (graphview/interaction.py).
-    _getNodeIdAtWorldPos = _interaction._getNodeIdAtWorldPos
-    _getPropertyAtPoint = _interaction._getPropertyAtPoint
-    _findPropertyRowHover = _interaction._findPropertyRowHover
-    _findRelationshipRowHover = _interaction._findRelationshipRowHover
-    _relationshipDragRowHover = _interaction._relationshipDragRowHover
-    _getRowHitMetrics = _interaction._getRowHitMetrics
-    _valueCellAtPoint = _interaction._valueCellAtPoint
-    _findRowEdgeDragStart = _interaction._findRowEdgeDragStart
-    _rowEdgePinCandidates = _interaction._rowEdgePinCandidates
-    _pinAtRowEdge = _interaction._pinAtRowEdge
-    _findArrowheadUnderCursor = _interaction._findArrowheadUnderCursor
-    _findDanglingIndicatorUnderCursor = _interaction._findDanglingIndicatorUnderCursor
-    _findDanglingLinkAtPort = _interaction._findDanglingLinkAtPort
-    _updateHoveredPort = _interaction._updateHoveredPort
-    _setHoveredPort = _interaction._setHoveredPort
-    _updateNodeUnderCursor = _interaction._updateNodeUnderCursor
-    _centerOnNode = _interaction._centerOnNode
-    _setZoom = _interaction._setZoom
-    _zoomAroundPoint = _interaction._zoomAroundPoint
-    navigateBackward = _interaction.navigateBackward
-    navigateForward = _interaction.navigateForward
-    _jumpToSourceNode = _interaction._jumpToSourceNode
-    _jumpToTargetNode = _interaction._jumpToTargetNode
-    _jumpToSourceNodeInternal = _interaction._jumpToSourceNodeInternal
-    _jumpToTargetNodeInternal = _interaction._jumpToTargetNodeInternal
-    _navigateAlongRelationshipLink = _interaction._navigateAlongRelationshipLink
-    _clearValueInteractionState = _interaction._clearValueInteractionState
-    _updateAnimator = _interaction._updateAnimator
-    _updatePanAnimation = _interaction._updatePanAnimation
-    _updateKeyboardState = _interaction._updateKeyboardState
-    _finalizeNodeDrag = _interaction._finalizeNodeDrag
-    _startLinkDrag = _interaction._startLinkDrag
-    _snapLinkDragToPort = _interaction._snapLinkDragToPort
-    _updateLinkDrag = _interaction._updateLinkDrag
-    _completeLinkDrag = _interaction._completeLinkDrag
-    _startLinkReconnect = _interaction._startLinkReconnect
-    _clearReconnectState = _interaction._clearReconnectState
-    _cancelLinkReconnect = _interaction._cancelLinkReconnect
-    _finishReconnectDisconnect = _interaction._finishReconnectDisconnect
+def _defined(name):
+    return any(name in vars(klass) for klass in EditorSession.__mro__[:-1])
 
 
 for _name in CANVAS_PORT:
-    if _name in vars(EditorSession):
+    if _defined(_name):
         raise TypeError(f"EditorSession.{_name} is a canvas name; it may not "
                         "also be a session member")
     setattr(EditorSession, _name, _CanvasAttribute(_name))
 for _attribute, _part, _target in VIEW_MODEL_FORWARDS:
-    if _attribute in vars(EditorSession):
+    if _defined(_attribute):
         raise TypeError(f"EditorSession.{_attribute} already exists; a "
                         "forwarded name may not shadow a member")
     setattr(EditorSession, _attribute, _view_model_forward(_part, _target))
