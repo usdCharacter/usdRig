@@ -1374,7 +1374,7 @@ def _beginValueEdit(session, nodeId, propertyName, comp):
     session._valueEditInput.text = text
     session._valueEditInput.cursor_position = len(text)
     session._valueEditFresh = True
-    session._valueEditError = False
+    session.viewModel.edit.value_error = False
     session.update()
 
 
@@ -1383,7 +1383,7 @@ def _cancelValueEdit(session):
     session._valueEditTarget = None
     session._valueEditInput.clear()
     session._valueEditFresh = True
-    session._valueEditError = False
+    session.viewModel.edit.value_error = False
     session.update()
 
 
@@ -1408,14 +1408,14 @@ def _commitValueEdit(session):
     if not ok:
         # The editor stays open with the error tint on its outline: the
         # typo is fixable, and closing it would throw away what was typed.
-        session._valueEditError = True
+        session.viewModel.edit.value_error = True
         session._showWarningPopup(
             "%r is not a %s" % (text.strip(), row.type_name)
         )
         return False
     if row.kind == noodlesValues.KIND_TOKEN_ENUM and row.tokens:
         if value not in row.tokens:
-            session._valueEditError = True
+            session.viewModel.edit.value_error = True
             session._showWarningPopup(
                 "%s is not one of: %s" % (value, ", ".join(row.tokens))
             )
@@ -1426,7 +1426,7 @@ def _commitValueEdit(session):
     session._valueEditTarget = None
     session._valueEditInput.clear()
     session._valueEditFresh = True
-    session._valueEditError = False
+    session.viewModel.edit.value_error = False
     if new == old:
         session.update()
         return True

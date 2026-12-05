@@ -20,8 +20,10 @@ and the session derives from it.
 What only a canvas can do (repaint, measure its size, the render caches,
 popups, the text-input and token widgets, clearing the render cache in
 its GL context) is reached through ``canvas``, the object hosting the
-session. ``CANVAS_PORT`` lists every name the handlers reach on it (46
-since plan stage 6); each is a ``_CanvasAttribute`` that
+session. ``CANVAS_PORT`` lists every name the handlers reach on it by
+its old flat spelling (42 names; the session's own code and the few
+handlers that only ever run on a real session spell ``session.canvas``
+instead); each is a ``_CanvasAttribute`` that
 reads, writes or deletes that name on the canvas at call time, so a
 canvas that replaces one (a test's ``patch.object``) is seen at once.
 Nothing else on the canvas is reachable from the session.
@@ -29,7 +31,10 @@ Nothing else on the canvas is reachable from the session.
 ``VIEW_MODEL_FORWARDS`` keeps the old flat names of the view-model state
 (``zoom``, ``draggingNodes``, ``_cachedLinkLineWidth``, ...) readable and
 writable on the session, each forwarding to one attribute of
-``viewModel``, while the handlers still spell them that way.
+``viewModel``, while the handlers still spell them that way. A name no
+caller spells any more is dropped (the layer checker counts both
+tables and the counts may only fall); its state is reached as
+``session.viewModel.<part>.<name>`` (``SessionView`` for the view).
 
 The session imports no toolkit and no host: the composer injects the
 config provider, the native animator, spatial index and temporary link.
@@ -55,7 +60,7 @@ from ...nodeLibs.registry import NodeLibraryRegistry
 # acts on the canvas object at that moment.
 CANVAS_PORT = (
     # Qt widget calls: repaint, size, cursor, paint gating.
-    "update", "width", "height", "_resetCursor", "setUpdatesEnabled",
+    "update", "width", "height", "setUpdatesEnabled",
     # The graph-replaced signal and the owner-thread posting service.
     "nodeGraphReplaced", "_isOwnerThread", "_postOwnerCallback", "_postDeferred",
     # Messages and popups the canvas shows.
@@ -65,7 +70,7 @@ CANVAS_PORT = (
     "initialized", "fontAtlas", "textRenderer", "linkRenderer",
     "defaultRenderer", "_cppIconRenderer", "_nodeRenderManager",
     "_nodeTransformFrame", "_profiler", "frameTimer", "minimap",
-    "_cachedRenderConfig", "_clearRenderCache", "_clearRenderCacheInContext",
+    "_clearRenderCache",
     "_invalidateGraphGeometry",
     "_resetRenderCachesAfterBulkMove", "_seedNodeZOrders",
     "_deferRenderCacheClear", "_renderCacheClearPending",
@@ -73,19 +78,14 @@ CANVAS_PORT = (
     # Text-input, token-popup, tooltip and value-cursor widget state.
     "_renameInput", "_valueEditInput", "_tokenPopup", "_tokenPopupList",
     "_tooltipTimer", "_tooltipScreenPos", "_valueCursorSet", "_valueFlash",
-    # The canvas' own teardown, which also closes this session.
-    "_disposeView",
 )
 
 # The per-frame setting keys (GraphEditorViewModel.SETTING_KEYS) still
 # spelled ``_cached<Key>`` somewhere; each forwards to viewModel.settings.
 SETTING_FORWARDS = (
-    "linkHoveredColor", "linkSelectedColor", "linkActiveColor",
-    "linkHighlightedColor", "linkAttributeBaseColor",
-    "linkRelationshipBaseColor", "nodeSelectedStrokeColor",
+    "linkActiveColor", "linkRelationshipBaseColor", "nodeSelectedStrokeColor",
     "panAnimationSpeed", "linkLineWidth", "portHitRadiusMultiplier",
-    "frameInPrimTreeOnSelect", "enableRenderProfiling",
-    "profilingPrintInterval", "nodeMarginV", "nodePinFontSize",
+    "enableRenderProfiling", "nodePinFontSize",
     "portRingThickness", "portConnectedFillColor", "portConnectedRingColor",
     "portDisconnectedFillColor", "portDisconnectedRingColor",
     "portHoverColor", "showMinimap", "showAttributeValues",
@@ -103,9 +103,6 @@ VIEW_MODEL_FORWARDS = (
     ("_panXAnim", "viewport", "pan_x_anim"),
     ("_panYAnim", "viewport", "pan_y_anim"),
     ("_panAnimating", "viewport", "pan_animating"),
-    ("drawLinks", "display", "draw_links"),
-    ("drawNodes", "display", "draw_nodes"),
-    ("drawText", "display", "draw_text"),
     ("linkDimming", "display", "link_dimming"),
     ("_selection", None, "selection"),
     ("_marqueeBase", "marquee", "base"),
@@ -138,14 +135,11 @@ VIEW_MODEL_FORWARDS = (
     ("_renamingNodeId", "edit", "renaming_node"),
     ("_valueEditTarget", "edit", "value_target"),
     ("_valueEditFresh", "edit", "value_fresh"),
-    ("_valueEditError", "edit", "value_error"),
     ("_mungState", "edit", "mung"),
     ("_mungActive", "edit", "mung_active"),
     ("_currentTimeCode", "edit", "time_code"),
     ("_lastJumpDirection", "navigation", "last_jump_direction"),
     ("_lastSelectedNode", "navigation", "last_selected_node"),
-    ("_lastPinIndex", "navigation", "last_pin_index"),
-    ("_lastLinkCycleIndex", "navigation", "last_link_cycle_index"),
     ("_lastInputLinkIndex", "navigation", "last_input_link_index"),
     ("_lastOutputLinkIndex", "navigation", "last_output_link_index"),
     ("_lastDanglingLinkIndex", "navigation", "last_dangling_link_index"),
@@ -362,7 +356,7 @@ def _initCachedSettings(session):
     config = session._config()
     # Drop the cached RenderConfig so the next paint rebuilds it from the new
     # settings.
-    session._cachedRenderConfig = None
+    session.canvas._cachedRenderConfig = None
     # The plain per-frame values (_cached<Key>) and the keymap live on the
     # view model.
     session.viewModel.reload_settings(config)

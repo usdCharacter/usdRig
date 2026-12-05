@@ -943,11 +943,11 @@ def _clearValueInteractionState(session):
     session._valueFlash = None
     if session._valueCursorSet is not None:
         session._valueCursorSet = None
-        session._resetCursor()
+        session.canvas._resetCursor()
     session._valueEditTarget = None
     session._valueEditInput.clear()
     session._valueEditFresh = True
-    session._valueEditError = False
+    session.viewModel.edit.value_error = False
     session._tokenPopup = None
     # The fitted-text cache is keyed by node id, so a rebuilt graph must
     # not inherit it (stale entries would only miss on their component

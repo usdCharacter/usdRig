@@ -1327,7 +1327,7 @@ def _paintValueEditor(view):
     innerPad = valueCell.INNER_PAD_RATIO * rowHeight
     fontSize = view.session._valueFontSize()
     radius = round(valueCell.corner_radius(rowHeight), 3)
-    error = view.session._valueEditError
+    error = view.session.viewModel.edit.value_error
 
     quads = []
     valueCell.append_quad(

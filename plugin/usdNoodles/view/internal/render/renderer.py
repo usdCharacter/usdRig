@@ -705,7 +705,7 @@ def _paintGLInner(view):
 
     with _profile_section(view._profiler, "Group Stickers"):
         # group stickers first (background layer, behind everything)
-        if view.session.drawNodes and view.session.groupStickers:
+        if SessionView(view.session).draw_nodes and view.session.groupStickers:
             view.paintGroupStickers()
 
     with _profile_section(view._profiler, "Links"):
@@ -713,7 +713,7 @@ def _paintGLInner(view):
 
     with _profile_section(view._profiler, "Nodes"):
         # nodes (on top of links)
-        if view.session.drawNodes:
+        if SessionView(view.session).draw_nodes:
             _drawFrameNodes(view, frame, resources, graph, transforms)
 
     with _profile_section(view._profiler, "Port Highlights"):
@@ -722,7 +722,7 @@ def _paintGLInner(view):
 
     with _profile_section(view._profiler, "Text"):
         # text (on top of nodes)
-        if view.session.drawText:
+        if SessionView(view.session).draw_text:
             _drawFrameText(view, frame, resources, graph, transforms)
 
     with _profile_section(view._profiler, "Value Cells"):
@@ -730,7 +730,7 @@ def _paintGLInner(view):
         # text is generated and drawn entirely in C++ by the pinned
         # external noodles renderer -- there is no hook to add a string to
         # a row's layout. Same shape as the marquee and status overlay.
-        if view.session.drawText and SessionView(view.session).cached_show_attribute_values:
+        if SessionView(view.session).draw_text and SessionView(view.session).cached_show_attribute_values:
             view._paintValueCells()
 
     with _profile_section(view._profiler, "Status Overlay"):

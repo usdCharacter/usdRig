@@ -64,6 +64,19 @@ class SessionViewTest(unittest.TestCase):
         session._autoLayoutNodes = lambda: "laid out"
         self.assertEqual(SessionView(session).auto_layout_nodes(), "laid out")
 
+    def test_view_model_state_reads_and_writes_the_view_model(self):
+        session = SimpleNamespace(viewModel=SimpleNamespace(
+            display=SimpleNamespace(draw_links=True, draw_nodes=True, draw_text=True),
+            edit=SimpleNamespace(value_error=False)))
+        surface = SessionView(session)
+        surface.draw_links = False
+        self.assertFalse(session.viewModel.display.draw_links)
+        session.viewModel.edit.value_error = True
+        self.assertTrue(surface.value_edit_error)
+        self.assertTrue(surface.draw_text)
+        # A stand-in without a view model falls back under getattr.
+        self.assertTrue(getattr(SessionView(SimpleNamespace()), "draw_links", True))
+
     def test_pxr_helpers_are_read_when_used(self):
         self.assertEqual(SessionView.world_point(1, 2), Gf.Vec2d(1, 2))
         with patch("pxr.Tf.Warn") as warn, patch("pxr.Tf.Status") as status:

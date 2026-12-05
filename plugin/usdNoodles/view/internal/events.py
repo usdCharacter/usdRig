@@ -243,21 +243,21 @@ def _setupShortcuts(view):
             "Toggle Links",
             "shortcutToggleLinks",
             True,
-            lambda: view.session.drawLinks,
+            lambda: SessionView(view.session).draw_links,
             SessionView(view.session).toggle_draw_links,
         ),
         (
             "Toggle Nodes",
             "shortcutToggleNodes",
             True,
-            lambda: view.session.drawNodes,
+            lambda: SessionView(view.session).draw_nodes,
             SessionView(view.session).toggle_draw_nodes,
         ),
         (
             "Toggle Text",
             "shortcutToggleText",
             True,
-            lambda: view.session.drawText,
+            lambda: SessionView(view.session).draw_text,
             SessionView(view.session).toggle_draw_text,
         ),
         (
@@ -373,16 +373,16 @@ def _getContextMenuConf(view):
                     "Show Links",
                     None,
                     SessionView(view.session).toggle_draw_links,
-                    view.session.drawLinks,
+                    SessionView(view.session).draw_links,
                 ),
                 (
                     M.CHECK,
                     "Show Nodes",
                     None,
                     SessionView(view.session).toggle_draw_nodes,
-                    view.session.drawNodes,
+                    SessionView(view.session).draw_nodes,
                 ),
-                (M.CHECK, "Show Text", None, SessionView(view.session).toggle_draw_text, view.session.drawText),
+                (M.CHECK, "Show Text", None, SessionView(view.session).toggle_draw_text, SessionView(view.session).draw_text),
                 (
                     M.CHECK,
                     "Show Attribute Values",
@@ -540,9 +540,9 @@ def _updateContextMenuState(view):
     hasSelection = len(SessionView(view.session).selected_nodes) > 0
     hasLinkSelection = len(SessionView(view.session).selected_links) > 0
 
-    actions["Show Links"].setChecked(view.session.drawLinks)
-    actions["Show Nodes"].setChecked(view.session.drawNodes)
-    actions["Show Text"].setChecked(view.session.drawText)
+    actions["Show Links"].setChecked(SessionView(view.session).draw_links)
+    actions["Show Nodes"].setChecked(SessionView(view.session).draw_nodes)
+    actions["Show Text"].setChecked(SessionView(view.session).draw_text)
     actions["Show Attribute Values"].setChecked(SessionView(view.session).cached_show_attribute_values)
     actions["Auto (key only if already animated)"].setChecked(
         SessionView(view.session).cached_value_write_mode == "auto"

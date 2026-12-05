@@ -374,8 +374,9 @@ def _selectFirstLinkInDirection(session, node, direction):
     # Update tracking for 1,2,3 key navigation
     session._lastJumpDirection = "source" if direction == "input" else "target"
     session._lastSelectedNode = node
-    session._lastPinIndex = 0
-    session._lastLinkCycleIndex = 0
+    navigation = session.viewModel.navigation
+    navigation.last_pin_index = 0
+    navigation.last_link_cycle_index = 0
 
     # Clear node selection and select the link
     session.clearSelection()
@@ -455,15 +456,16 @@ def selectLinkByPinIndex(session, pinIndex, reverseDirection=False):
         return
 
     # Determine which link to select (cycling through multiple links on same pin)
-    if pinIndex == session._lastPinIndex and len(linksForPin) > 1:
+    navigation = session.viewModel.navigation
+    if pinIndex == navigation.last_pin_index and len(linksForPin) > 1:
         # Same pin pressed again - cycle to next link
-        session._lastLinkCycleIndex = (session._lastLinkCycleIndex + 1) % len(linksForPin)
+        navigation.last_link_cycle_index = (navigation.last_link_cycle_index + 1) % len(linksForPin)
     else:
         # Different pin - reset cycle
-        session._lastPinIndex = pinIndex
-        session._lastLinkCycleIndex = 0
+        navigation.last_pin_index = pinIndex
+        navigation.last_link_cycle_index = 0
 
-    linkIndex, _link = linksForPin[session._lastLinkCycleIndex]
+    linkIndex, _link = linksForPin[navigation.last_link_cycle_index]
 
     # Determine popup direction and key text
     # If primaryDirection is "output", we're selecting outputs (arrow right)

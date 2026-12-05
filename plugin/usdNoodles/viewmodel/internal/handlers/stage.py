@@ -729,8 +729,8 @@ def prepareGraphSwitch(session):
     session._dragLinkSyntheticTarget = None
     session._dragLinkResolvedTarget = None
     session._clearReconnectState()
-    session._lastPinIndex = -1
-    session._lastLinkCycleIndex = 0
+    session.viewModel.navigation.last_pin_index = -1
+    session.viewModel.navigation.last_link_cycle_index = 0
     session._lastInputLinkIndex = -1
     session._lastOutputLinkIndex = -1
     session._lastDanglingLinkIndex = -1
@@ -798,7 +798,7 @@ def _finishReloadOnView(session, epoch):
 
     if session._renderCacheClearPending:
         # The canvas makes its GL context current, clears and releases it.
-        session._clearRenderCacheInContext()
+        session.canvas._clearRenderCacheInContext()
 
     if session._stageSync.isClosed() or session._stageSync.epoch() != epoch:
         return
@@ -844,7 +844,7 @@ def closeStageLifecycle(session):
         service.close()
         session._undoHistory = None
         unsubscribe_edit_target_warning(session._showWarningPopup)
-    dispose = getattr(session, "_disposeView", None)
+    dispose = getattr(getattr(session, "canvas", None), "_disposeView", None)
     if dispose is not None:
         dispose()
 

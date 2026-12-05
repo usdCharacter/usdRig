@@ -26,6 +26,9 @@ diff. ``world_point``, ``warn`` and ``status`` are the pxr helpers the
 event code needs (``Gf.Vec2d``, ``Tf.Warn``, ``Tf.Status``), so the view
 imports no pxr of its own; each is read from pxr when used, so a warning
 still reports its caller's line and a patched ``pxr.Tf.Warn`` is seen.
+State the session keeps only on its view model (``draw_links``,
+``draw_nodes``, ``draw_text``, ``value_edit_error``) is read from
+``session.viewModel`` the same late way.
 """
 
 from pxr import Gf, Tf
@@ -57,6 +60,17 @@ def _forward(name):
         setattr(surface._session, name, value)
 
     return property(get, put, doc=f"The session's ``{name}``.")
+
+
+def _view_model(part, name):
+    """State the session keeps only on its view model (no flat name)."""
+    def get(surface):
+        return getattr(getattr(surface._session.viewModel, part), name)
+
+    def put(surface, value):
+        setattr(getattr(surface._session.viewModel, part), name, value)
+
+    return property(get, put, doc=f"The session's ``viewModel.{part}.{name}``.")
 
 
 class SessionView:
@@ -309,6 +323,9 @@ class SessionView:
     selection = _forward("_selection")
     selection_sink = _forward("_selectionSink")
     spatial_index = _forward("_spatialIndex")
+    draw_links = _view_model("display", "draw_links")
+    draw_nodes = _view_model("display", "draw_nodes")
+    draw_text = _view_model("display", "draw_text")
     toggle_draw_links = _forward("_toggleDrawLinks")
     toggle_draw_nodes = _forward("_toggleDrawNodes")
     toggle_draw_text = _forward("_toggleDrawText")
@@ -319,7 +336,7 @@ class SessionView:
     usdview_api = _forward("_usdviewApi")
     value_axis_width_cache = _forward("_valueAxisWidthCache")
     value_digit_advance_cache = _forward("_valueDigitAdvanceCache")
-    value_edit_error = _forward("_valueEditError")
+    value_edit_error = _view_model("edit", "value_error")
     value_edit_fresh = _forward("_valueEditFresh")
     value_edit_target = _forward("_valueEditTarget")
     value_fit_cache = _forward("_valueFitCache")

@@ -282,7 +282,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
                         "Show &Links",
                         None,
                         self._toggleLinks,
-                        gv.session.drawLinks,
+                        gv.session.viewModel.display.draw_links,
                         "_showLinksAction",
                     ),
                     (
@@ -290,7 +290,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
                         "Show &Nodes",
                         None,
                         self._toggleNodes,
-                        gv.session.drawNodes,
+                        gv.session.viewModel.display.draw_nodes,
                         "_showNodesAction",
                     ),
                     (
@@ -298,7 +298,7 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
                         "Show &Text",
                         None,
                         self._toggleText,
-                        gv.session.drawText,
+                        gv.session.viewModel.display.draw_text,
                         "_showTextAction",
                     ),
                     (M.SEPARATOR,),
@@ -389,15 +389,15 @@ class NoodlesEditorWidget(QtWidgets.QWidget):
         builder.buildMenuBar(self._menuBar, menuConf)
 
     def _toggleLinks(self, checked):
-        self._graphView.session.drawLinks = checked
+        self._graphView.session.viewModel.display.draw_links = checked
         self._graphView.update()
 
     def _toggleNodes(self, checked):
-        self._graphView.session.drawNodes = checked
+        self._graphView.session.viewModel.display.draw_nodes = checked
         self._graphView.update()
 
     def _toggleText(self, checked):
-        self._graphView.session.drawText = checked
+        self._graphView.session.viewModel.display.draw_text = checked
         self._graphView.update()
 
     def _toggleLinkDimming(self, checked):

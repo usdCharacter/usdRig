@@ -504,7 +504,7 @@ def interaction_state_from_view(view):
         overlay=overlay,
         hotbox=_hotbox_from(view),
         temporary_link=_temporary_link_from(view, hovered),
-        draw_links=bool(getattr(view.session, "drawLinks", True)),
+        draw_links=bool(getattr(SessionView(view.session), "draw_links", True)),
         dangling_hover=int(getattr(view, "_danglingIndicatorUnderCursor", -1)),
         link_colors=tuple(tuple(getattr(view, "_cachedLink" + name + "Color", default))
                           for name, default in zip(

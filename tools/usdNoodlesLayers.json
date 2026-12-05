@@ -383,8 +383,8 @@
     "usd_writes_outside_edit": 0,
     "viewmodel_pxr_imports": 6,
     "viewmodel_node_writes": 0,
-    "view_session_private": 53,
-    "canvas_port_names": 46,
-    "view_model_forwards": 80
+    "view_session_private": 52,
+    "canvas_port_names": 42,
+    "view_model_forwards": 67
   }
 }
