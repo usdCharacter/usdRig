@@ -75,7 +75,10 @@ def write_if_changed(path, text):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8", newline="\n")
+        # newline="\n" => no translation; portable across py3.9+ (write_text's
+        # newline= kwarg is 3.10+). Matches CI's intended LF-only output.
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
 
 
 def _default_lines(attributes, emitted=None):
