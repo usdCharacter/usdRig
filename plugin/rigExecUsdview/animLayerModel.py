@@ -901,6 +901,8 @@ class Recording(object):
         self._path = Sdf.Path(rigPath).AppendChild(SCOPE_NAME)
         self._undo = undoStack
         self._label = label
+        # Whether the edit changed the scope; set on a clean exit.
+        self.changed = False
 
     def __enter__(self):
         target = self._stage.GetEditTarget()
@@ -915,7 +917,8 @@ class Recording(object):
             self._before.Restore()
             return False
         after = rigExecUndo.SpecSnapshot.Capture(self._layer, self._specPath)
-        if after != self._before and self._undo is not None:
+        self.changed = after != self._before
+        if self.changed and self._undo is not None:
             self._undo.Push(rigExecUndo.Edit(self._label, [
                 rigExecUndo.EditEntry(self._layer, self._specPath,
                                       self._before, after)]))
@@ -1070,6 +1073,21 @@ def PreviewOverrides(pending, stage):
             if mover is not None:
                 extra[mover.GetPath().AppendProperty(WEIGHT)] = 0.0
     return extra
+
+
+def InfluencePreview(stack, key, value):
+    """
+    Preview values for layer `key` of `stack` at influence `value`:
+    {mover inputs:defaultWeight path: value} for every mover the layer
+    has. Each mover's weight is connected to the layer's influence, and an
+    evaluator override on the weight outranks the connection, so the
+    viewport shows the layer at `value` with nothing authored. A muted or
+    silenced layer's movers are disabled and stay so: the preview shows
+    what committing `value` would, which for them is no change.
+    """
+    value = max(0.0, min(1.0, float(value)))
+    return {mover.GetPath().AppendProperty(WEIGHT): value
+            for mover in stack.Layer(key).Movers().values()}
 
 
 # The graph editor

@@ -51,6 +51,21 @@ goes back to one value, the one at the current frame.
 At influence 0, or muted, a layer has no effect. Muting also stops keys
 from landing on it.
 
+Scrubbing the influence (holding the arrows, the wheel, typing values in a
+row) previews in the viewport without touching the stage: the layer's
+movers' weights are overridden in the evaluator, the same way a gizmo drag
+previews. The stage gets one edit, the last value, once the changes stop
+for a quarter of a second, the spin box loses focus, or anything else needs
+the committed state (another edit in the panel, a drag in another editor,
+undo or redo). The whole scrub is one undo step. If the commit is refused,
+for example because the influence was keyed in the meantime, nothing is
+written, the authored pose comes back and the panel says why. The commit
+runs on the main thread on a later event-loop turn, like every deferred
+commit in the plugin. Every other panel edit (mute, solo, lock, blend,
+rename, colour, add, delete, key influence) is a single edit queued to the
+next event-loop turn; mute and solo have no preview, because the preview
+channel carries numbers only.
+
 **Add** puts a new combine layer above the active one, **Duplicate** copies
 the active layer above itself, **Up** and **Down** reorder, and **Delete**
 removes the active layer. The stack always keeps one layer.
