@@ -3,7 +3,8 @@
 # timeline's frame range fields and the playblast
 # (tests/testUsdviewTimeline.py) on examples/ArmShotAnim.usda.
 #
-# Types into the start and end fields and checks usdview's slider, range
+# Selects a keyed control, checks its key marks and middle-drags a key to
+# another frame through undo. Types into the start and end fields and checks usdview's slider, range
 # fields and current frame through undo and outside edits; playblasts
 # offscreen, on screen and (with ffmpeg) to movies. Prints
 # RIGEXEC_TIMELINE_OK.

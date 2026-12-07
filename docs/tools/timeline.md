@@ -1,11 +1,30 @@
 ---
-title: Frame range and playblast
+title: Keys, frame range and playblast
 ---
 
-# Frame range and playblast
+# Keys, frame range and playblast
 
-RigExec adds two things to usdview's timeline: start and end fields for the
-stage's frame range, and a **Playblast** button beside **Play**.
+RigExec adds three things to usdview's timeline: marks for the selection's
+keys, start and end fields for the stage's frame range, and a **Playblast**
+button beside **Play**.
+
+## Keys
+
+Select a control and the time slider shows a red mark on every frame where
+one of its avars has a key. The marks cover the same curves the
+[graph editor](../specs/graph-editor.md) lists for the selection: every animated
+attribute of the selected prims, or only the attributes selected in the
+property browser. On a rig with animation layers they are the active layer's
+keys. Time samples count as keys.
+
+Drag a mark with the middle mouse button to move that frame's keys, as in
+Maya. A yellow mark follows the mouse, snapped to the slider's frames, and
+the keys land where you release. Every marked curve with a key on that frame
+moves, each key keeps its value and tangents, and the whole move is one undo
+step in the edit target. The current frame stays where it was. A key can
+pass other keys, but dropping it on a frame where one of those curves
+already has a key moves nothing and says so in the status bar. A middle drag
+that does not start on a mark scrubs the slider as before.
 
 ## Frame range
 
