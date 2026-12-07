@@ -13,9 +13,13 @@
 # The rules live in animLayerModel and animLayerMath, which import no Qt.
 # Every edit here is one step on the shared undo stack.
 #
-# Scrubbing a layer's influence previews in Hydra and commits once, later
-# (animLayerScrub); every other edit here is a single change, queued for
-# the next event-loop turn.
+# A layer's influence is munged like a number in the node graph: press
+# in the field and drag left or right, on the same mung ladder
+# (mungLadder). The drag previews in Hydra and commits once, on release,
+# as one undo step; Escape drops it (animLayerScrub). Typing a value,
+# the wheel and the arrow keys go through the same preview and commit.
+# Every other edit here is a single change, queued for the next
+# event-loop turn.
 #
 from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
@@ -23,6 +27,7 @@ import animLayerMath as alm
 import animLayerModel as model
 import animLayerScrub
 import gizmoPreview
+import mungLadder
 
 
 _KEY_ROLE = QtCore.Qt.UserRole + 1
@@ -30,6 +35,192 @@ _COL_NAME, _COL_MUTE, _COL_SOLO, _COL_LOCK, _COL_BLEND, _COL_INFLUENCE = \
     range(6)
 _BLEND_LABELS = ((alm.BLEND_REPLACE, "Replace"), (alm.BLEND_COMBINE,
                                                   "Combine"))
+
+
+def _EventX(event):
+    """A mouse event's widget-local x (Qt6 `position()`, PySide2 `pos()`)."""
+    try:
+        return event.position().x()
+    except AttributeError:                            # PySide2
+        return event.pos().x()
+
+
+def _EventGlobal(event):
+    try:
+        return event.globalPosition().toPoint()
+    except AttributeError:                            # PySide2
+        return event.globalPos()
+
+
+def _Modifiers(event):
+    modifiers = event.modifiers()
+    return (bool(modifiers & QtCore.Qt.ShiftModifier),
+            bool(modifiers & QtCore.Qt.ControlModifier))
+
+
+class InfluenceField(QtWidgets.QLineEdit):
+    """
+    A layer's influence, 0 to 1: typed, or munged on the mung ladder.
+
+    A press arms a drag; past mungLadder.THRESHOLD_PX it becomes a mung,
+    `mungStarted` fires, then `munged(value)` for every sample and
+    `mungFinished` on release, or `mungCancelled` on Escape (the field
+    shows the value the drag started from again). Below the threshold the
+    press is a click, which edits the text. `typed(value)` fires when a
+    typed value is entered; the wheel and the arrow keys nudge by one
+    ladder step and fire `munged`. Shift is x10, Ctrl x0.1, as in the
+    node graph. The field never touches the stage itself.
+    """
+
+    mungStarted = QtCore.Signal()
+    munged = QtCore.Signal(float)
+    mungFinished = QtCore.Signal()
+    mungCancelled = QtCore.Signal()
+    typed = QtCore.Signal(float)
+
+    PREFIX_KEYED = "\u25c6 "
+
+    def __init__(self, value, keyed=False, parent=None):
+        super(InfluenceField, self).__init__(parent)
+        self._prefix = self.PREFIX_KEYED if keyed else ""
+        self._value = self._Clamp(value)
+        self._mung = None
+        self._origin = None
+        self.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        self.setCursor(QtCore.Qt.SizeHorCursor)
+        self.setToolTip(
+            "Drag left or right to change (Shift x10, Ctrl x0.1), or "
+            "click to type." + ("\nKeyed: a change keys the current frame."
+                                if keyed else ""))
+        self.editingFinished.connect(self._OnEditingFinished)
+        self._Show(self._value)
+
+    @staticmethod
+    def _Clamp(value):
+        return max(0.0, min(1.0, float(value)))
+
+    def Value(self):
+        return self._value
+
+    def IsMunging(self):
+        return self._mung is not None and self._mung.active
+
+    def Text(self, value):
+        return "%s%.3f" % (self._prefix, value)
+
+    def Parse(self, text):
+        """The value `text` holds, clamped to 0..1, or None."""
+        text = text.strip()
+        if self._prefix and text.startswith(self._prefix.strip()):
+            text = text[len(self._prefix.strip()):].strip()
+        try:
+            value = float(text)
+        except ValueError:
+            return None
+        if value != value:                            # NaN
+            return None
+        return self._Clamp(value)
+
+    def _Show(self, value):
+        self._value = value
+        blocked = self.blockSignals(True)
+        self.setText(self.Text(value))
+        self.blockSignals(blocked)
+
+    # -- munging -----------------------------------------------------
+
+    def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.LeftButton and not self.isReadOnly():
+            # Armed, not started: the press still places the caret.
+            self._origin = _EventX(event)
+            self._mung = mungLadder.Mung(self._value, lo=0.0, hi=1.0)
+        super(InfluenceField, self).mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        mung = self._mung
+        if mung is None or not (event.buttons() & QtCore.Qt.LeftButton):
+            super(InfluenceField, self).mouseMoveEvent(event)
+            return
+        shift, ctrl = _Modifiers(event)
+        starting = not mung.active
+        value = mung.Move(_EventX(event) - self._origin, shift, ctrl)
+        if value is None:
+            super(InfluenceField, self).mouseMoveEvent(event)
+            return
+        if starting:
+            # A mung, not a text drag: drop the selection the press made.
+            self.deselect()
+            self.mungStarted.emit()
+            if self._mung is not mung:                # the start ended it
+                return
+        QtWidgets.QToolTip.showText(_EventGlobal(event),
+                                    mung.Readout(shift, ctrl), self)
+        if value != self._value:
+            self._Show(value)
+            self.munged.emit(value)
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        mung, self._mung = self._mung, None
+        if mung is not None and mung.active:
+            QtWidgets.QToolTip.hideText()
+            self.mungFinished.emit()
+            event.accept()
+            return
+        super(InfluenceField, self).mouseReleaseEvent(event)
+
+    def _CancelMung(self):
+        mung, self._mung = self._mung, None
+        QtWidgets.QToolTip.hideText()
+        self._Show(mung.base)
+        self.mungCancelled.emit()
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key == QtCore.Qt.Key_Escape and self.IsMunging():
+            self._CancelMung()
+            event.accept()
+            return
+        if key == QtCore.Qt.Key_Escape:
+            # Put the value back and hand focus away, so Escape cannot
+            # leave half-typed text looking live.
+            self._Show(self._value)
+            self.clearFocus()
+            event.accept()
+            return
+        if key in (QtCore.Qt.Key_Up, QtCore.Qt.Key_Down):
+            self._Nudge(1 if key == QtCore.Qt.Key_Up else -1,
+                        *_Modifiers(event))
+            event.accept()
+            return
+        super(InfluenceField, self).keyPressEvent(event)
+
+    def wheelEvent(self, event):
+        steps = event.angleDelta().y()
+        if not steps or self.isReadOnly() or self.IsMunging():
+            super(InfluenceField, self).wheelEvent(event)
+            return
+        self._Nudge(1 if steps > 0 else -1, *_Modifiers(event))
+        event.accept()
+
+    def _Nudge(self, direction, shift=False, ctrl=False):
+        """One ladder step up or down, previewed like a mung sample."""
+        if self.isReadOnly():
+            return
+        step = mungLadder.Step(self._value) * mungLadder.Multiplier(
+            shift, ctrl)
+        value = self._Clamp(self._value + direction * step)
+        if value != self._value:
+            self._Show(value)
+            self.munged.emit(value)
+
+    def _OnEditingFinished(self):
+        value = self.Parse(self.text())
+        if value is None or value == self._value:
+            self._Show(self._value)
+            return
+        self._Show(value)
+        self.typed.emit(value)
 
 
 class AnimLayersPanel(QtWidgets.QDialog):
@@ -57,6 +248,7 @@ class AnimLayersPanel(QtWidgets.QDialog):
         self._flushingUndo = set()
         self._rebuilding = False
         self._rebuildQueued = False
+        self._rebuildAfterMung = False
         self._scrub = animLayerScrub.InfluenceScrub(
             push=lambda pending, stage: gizmoPreview.Push(
                 pending, session=self._api, stage=stage),
@@ -242,9 +434,26 @@ class AnimLayersPanel(QtWidgets.QDialog):
 
     # -- build -------------------------------------------------------
 
+    def _Munging(self):
+        for row in range(self._table.rowCount()):
+            field = self._table.cellWidget(row, _COL_INFLUENCE)
+            if isinstance(field, InfluenceField) and field.IsMunging():
+                return True
+        return False
+
+    def _OnMungEnded(self):
+        if self._rebuildAfterMung:
+            self._rebuildAfterMung = False
+            self._QueueRebuild()
+
     def Rebuild(self, *args):
-        # A rebuild replaces the spin box being scrubbed, and follows a
-        # frame, selection or stage change: the scrub is over.
+        # A rebuild replaces the field under the mouse, so it waits for a
+        # mung to end rather than cut it off.
+        if self._Munging():
+            self._rebuildAfterMung = True
+            return
+        # Otherwise it follows a frame, selection or stage change: a
+        # pending influence change is over.
         self.FlushPendingCommit()
         stack = self._Stack()
         self._rebuilding = True
@@ -315,23 +524,24 @@ class AnimLayersPanel(QtWidgets.QDialog):
                     key, blend=combo.currentData())))
         self._table.setCellWidget(row, _COL_BLEND, blend)
 
-        influence = QtWidgets.QDoubleSpinBox()
-        influence.setRange(0.0, 1.0)
-        influence.setSingleStep(0.05)
-        influence.setDecimals(3)
         keyed = layer.InfluenceAnimated()
         time = self._Time()
-        influence.setValue(layer.Influence(time if keyed else None))
-        influence.setKeyboardTracking(False)
-        if keyed:
-            # A keyed influence is edited at the current frame, as a key.
-            influence.setToolTip("Keyed: a change keys the current frame.")
-            influence.setPrefix("\u25c6 ")
-        # Each change previews in the viewport; the stage gets the last
-        # one when the changes stop, or when the box loses focus.
-        influence.valueChanged.connect(
-            lambda value, key=layer.key, keyed=keyed: self._OnInfluence(
-                key, value, keyed))
+        # A keyed influence is edited at the current frame, as a key. A
+        # mung previews in the viewport and commits on release; typed
+        # values, the wheel and the arrow keys preview and commit when
+        # they stop or the field loses focus.
+        influence = InfluenceField(layer.Influence(time if keyed else None),
+                                   keyed)
+        onChange = (lambda value, key=layer.key, keyed=keyed:
+                    self._OnInfluence(key, value, keyed))
+        # A drag starts from committed state, so Escape drops only it.
+        influence.mungStarted.connect(self.FlushPendingCommit)
+        influence.munged.connect(onChange)
+        influence.mungFinished.connect(self.FlushPendingCommit)
+        influence.mungFinished.connect(self._OnMungEnded)
+        influence.mungCancelled.connect(self._scrub.Cancel)
+        influence.mungCancelled.connect(self._OnMungEnded)
+        influence.typed.connect(onChange)
         influence.editingFinished.connect(self.FlushPendingCommit)
         self._table.setCellWidget(row, _COL_INFLUENCE, influence)
 

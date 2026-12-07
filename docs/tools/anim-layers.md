@@ -41,7 +41,7 @@ active.
 | Solo | Hear only the soloed layers. Several can be soloed; mute wins over solo. |
 | Lock | Refuse keys on this layer. |
 | Blend | **Replace** fades from what is below to this layer's value. **Combine** multiplies a scale and adds every other avar, rotation angles included. |
-| Influence | How much of the layer goes into the mix, from 0 to 1. |
+| Influence | How much of the layer goes into the mix, from 0 to 1. Drag in the field to change it. |
 
 Influence can be keyed. With the influence animated, the spin box shows
 ◆ and editing it keys the influence at the current frame. **Key Influence**
@@ -51,20 +51,29 @@ goes back to one value, the one at the current frame.
 At influence 0, or muted, a layer has no effect. Muting also stops keys
 from landing on it.
 
-Scrubbing the influence (holding the arrows, the wheel, typing values in a
-row) previews in the viewport without touching the stage: the layer's
-movers' weights are overridden in the evaluator, the same way a gizmo drag
-previews. The stage gets one edit, the last value, once the changes stop
-for a quarter of a second, the spin box loses focus, or anything else needs
-the committed state (another edit in the panel, a drag in another editor,
-undo or redo). The whole scrub is one undo step. If the commit is refused,
-for example because the influence was keyed in the meantime, nothing is
-written, the authored pose comes back and the panel says why. The commit
-runs on the main thread on a later event-loop turn, like every deferred
-commit in the plugin. Every other panel edit (mute, solo, lock, blend,
-rename, colour, add, delete, key influence) is a single edit queued to the
-next event-loop turn; mute and solo have no preview, because the preview
-channel carries numbers only.
+The influence is munged like a number in the node graph: press in the
+field and drag left or right. It uses the node graph's mung ladder: past a
+3-pixel threshold one pixel is worth a step that follows the size of the
+value (0.01 per pixel near 1, 0.001 per pixel between 0.1 and 1), Shift
+makes it ten times faster and Ctrl ten times slower, and a readout next to
+the cursor shows the step. A click without a drag edits the text; the
+wheel and the up and down arrow keys move one step.
+
+While you drag, the viewport previews the influence without touching the
+stage: the layer's movers' weights are overridden in the evaluator, the
+same way a gizmo drag previews. Releasing writes the last value to the
+stage once, as one undo step; Escape during the drag puts the value back
+and writes nothing. A typed value is written when you press Enter or leave
+the field, and wheel or arrow-key changes once they stop for a quarter of
+a second; anything else that needs the stage (another edit in the panel, a
+drag in another editor, undo or redo) writes a pending change first. If
+the write is refused, for example because the influence was keyed in the
+meantime, nothing is written, the authored pose comes back and the panel
+says why. Writes run on the main thread on a later event-loop turn, like
+every deferred commit in the plugin. Every other panel edit (mute, solo,
+lock, blend, rename, colour, add, delete, key influence) is a single edit
+queued to the next event-loop turn; mute and solo have no preview, because
+the preview channel carries numbers only.
 
 **Add** puts a new combine layer above the active one, **Duplicate** copies
 the active layer above itself, **Up** and **Down** reorder, and **Delete**
