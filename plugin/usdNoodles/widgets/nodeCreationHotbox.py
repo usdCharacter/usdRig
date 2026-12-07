@@ -16,6 +16,7 @@ input filter with a selectable list of prim types.
 
 from OpenGL import GL
 from pxr import Tf
+from UsdNoodles.viewmodel import HotboxRecord
 
 from .selectableList import SelectableList, SelectableListItem
 from .textInputWidget import TextInputWidget
@@ -186,8 +187,6 @@ class NodeCreationHotbox(OverlayWidget):
         return self._selectable_list.row_height()
 
     def capture_layout(self, text_renderer, width, height):
-        from ..graphview.frame import HotboxRecord
-
         alpha = self.alpha
         if not self.is_visible and alpha < 0.01:
             return HotboxRecord()

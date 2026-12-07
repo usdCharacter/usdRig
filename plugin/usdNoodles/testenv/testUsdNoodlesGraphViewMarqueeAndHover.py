@@ -15,7 +15,8 @@ from unittest.mock import MagicMock
 
 try:
     from pxr import Gf
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.api import EditorSession
+    from UsdNoodles.view import GraphCanvas
     from pxr.Usdviewq.qt import QtCore
 
     _has_graph = True
@@ -109,7 +110,8 @@ class MarqueeSelectionTest(unittest.TestCase):
         )
         for key, value in overrides.items():
             setattr(view, key, value)
-        view._updateMarqueeSelection = lambda: GraphView._updateMarqueeSelection(view)
+        view._updateMarqueeSelection = lambda: EditorSession._updateMarqueeSelection(view)
+        view.session = view
         return view
 
     def test_marquee_grow_shrink_threshold_additive_sequence(self):
@@ -125,7 +127,7 @@ class MarqueeSelectionTest(unittest.TestCase):
 
         # Step 1: Grow — marquee captures A and B
         view._spatialIndex.queryRegion.return_value = (["/A", "/B"], [])
-        GraphView.mouseMoveEvent(view, self._make_event(50, 50))
+        GraphCanvas.mouseMoveEvent(view, self._make_event(50, 50))
         self.assertEqual(view._selectedNodes, {"/A", "/B"})
         self.assertTrue(node_a.selected)
         self.assertTrue(node_b.selected)
@@ -133,13 +135,13 @@ class MarqueeSelectionTest(unittest.TestCase):
 
         # Step 2: Shrink past base — B leaves the marquee
         view._spatialIndex.queryRegion.return_value = (["/A"], [])
-        GraphView.mouseMoveEvent(view, self._make_event(20, 20))
+        GraphCanvas.mouseMoveEvent(view, self._make_event(20, 20))
         self.assertEqual(view._selectedNodes, {"/A"})
         self.assertTrue(node_a.selected)
         self.assertFalse(node_b.selected)
 
         # Step 3: Shrink below min threshold (dx=1, dy=1 < 2.0/zoom)
-        GraphView.mouseMoveEvent(view, self._make_event(1, 1))
+        GraphCanvas.mouseMoveEvent(view, self._make_event(1, 1))
         self.assertEqual(view._selectedNodes, set())
         self.assertFalse(node_a.selected)
         self.assertEqual(view._marqueePrevSelectedNodes, set())
@@ -151,14 +153,14 @@ class MarqueeSelectionTest(unittest.TestCase):
         view._selectedNodes = {"/A"}
         view.marqueeStart = QtCore.QPointF(0.0, 0.0)
         view._spatialIndex.queryRegion.return_value = (["/C"], [])
-        GraphView.mouseMoveEvent(view, self._make_event(80, 80))
+        GraphCanvas.mouseMoveEvent(view, self._make_event(80, 80))
         self.assertEqual(view._selectedNodes, {"/A", "/C"})
         self.assertTrue(node_c.selected)
 
     def test_marquee_inactive_is_noop(self):
         view = self._make_view({}, marqueeActive=False)
 
-        GraphView.mouseMoveEvent(view, self._make_event(50, 50))
+        GraphCanvas.mouseMoveEvent(view, self._make_event(50, 50))
 
         view._spatialIndex.queryRegion.assert_not_called()
 
@@ -175,7 +177,7 @@ class MarqueeSelectionTest(unittest.TestCase):
         )
 
         # Event at (101, 101) → marqueeCurrent = (101, 101), dx=1 < 2.0/zoom
-        GraphView.mouseMoveEvent(view, self._make_event(101, 101))
+        GraphCanvas.mouseMoveEvent(view, self._make_event(101, 101))
 
         self.assertFalse(link_1.selected)
         self.assertEqual(view._selectedLinks, {0})
@@ -193,7 +195,7 @@ class HoverGatingDuringDragTest(unittest.TestCase):
         return event
 
     def _make_view(self, *, dragging_nodes=False, dragging_link=False):
-        return SimpleNamespace(
+        view = SimpleNamespace(
             nodeCreationHotbox=SimpleNamespace(is_visible=False),
             minimap=SimpleNamespace(
                 updateHoverState=MagicMock(),
@@ -230,11 +232,13 @@ class HoverGatingDuringDragTest(unittest.TestCase):
             # The hover path now passes the spatial index to the link picker.
             _spatialIndex=MagicMock(),
         )
+        view.session = view
+        return view
 
     def test_hover_suppressed_during_node_drag(self):
         view = self._make_view(dragging_nodes=True)
 
-        GraphView.mouseMoveEvent(view, self._make_event())
+        GraphCanvas.mouseMoveEvent(view, self._make_event())
 
         view._updateHoveredPort.assert_not_called()
         view.linkRenderer.findLinkUnderCursor.assert_not_called()
@@ -242,7 +246,7 @@ class HoverGatingDuringDragTest(unittest.TestCase):
     def test_port_hover_active_during_link_drag(self):
         view = self._make_view(dragging_link=True)
 
-        GraphView.mouseMoveEvent(view, self._make_event())
+        GraphCanvas.mouseMoveEvent(view, self._make_event())
 
         view._updateHoveredPort.assert_called_once()
         view.linkRenderer.findLinkUnderCursor.assert_not_called()
@@ -250,7 +254,7 @@ class HoverGatingDuringDragTest(unittest.TestCase):
     def test_both_hovers_active_when_not_dragging(self):
         view = self._make_view()
 
-        GraphView.mouseMoveEvent(view, self._make_event())
+        GraphCanvas.mouseMoveEvent(view, self._make_event())
 
         view._updateNodeUnderCursor.assert_called_once()
         view._updateHoveredPort.assert_called_once()
@@ -262,7 +266,7 @@ class HoverGatingDuringDragTest(unittest.TestCase):
         # The pan path reads lastMousePos.x()/.y(); give it a real point.
         view.lastMousePos = QtCore.QPoint(0, 0)
 
-        GraphView.mouseMoveEvent(view, self._make_event(QtCore.Qt.MiddleButton))
+        GraphCanvas.mouseMoveEvent(view, self._make_event(QtCore.Qt.MiddleButton))
 
         view._updateNodeUnderCursor.assert_not_called()
         view._updateHoveredPort.assert_not_called()
@@ -274,7 +278,7 @@ class HoverGatingDuringDragTest(unittest.TestCase):
         view.spacePressed = True
         view.lastMousePos = QtCore.QPoint(0, 0)
 
-        GraphView.mouseMoveEvent(view, self._make_event(QtCore.Qt.LeftButton))
+        GraphCanvas.mouseMoveEvent(view, self._make_event(QtCore.Qt.LeftButton))
 
         view._updateNodeUnderCursor.assert_not_called()
         view._updateHoveredPort.assert_not_called()
@@ -307,7 +311,7 @@ class NodeDragLinkReindexTest(unittest.TestCase):
             _spatialIndex=SimpleNamespace(insertLink=MagicMock()),
         )
 
-        GraphView._updateLinksForMovedNodes(view, {"A"})
+        EditorSession._updateLinksForMovedNodes(view, {"A"})
 
         # Only the link touching the moved node "A" is re-indexed (index 0); the
         # unrelated link is left untouched.

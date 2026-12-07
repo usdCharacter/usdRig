@@ -14,70 +14,44 @@ Centralizes the logic for determining whether a USD attribute should appear as
 an input pin, output pin, or both (dual pin for non-namespaced attributes).
 """
 
-import math
 from typing import Any, cast
+
+from .pinNames import (
+    direction_hint_candidate_names,
+    is_hidden_namespace_pin,
+    is_multi_target_relationship_input_pin,
+    is_relationship_input_pin,
+    is_relationship_output_pin,
+    is_relationship_pin,
+    split_direction_hint,
+)
+from ._schema_pin_names import get_display_pin_name_for_property_name
+
+# The pin-name rules live in pinNames; they stay importable from here.
+__all__ = [
+    "RELATIONSHIP_LINK_BASE_COLOR",
+    "classify_attribute",
+    "classify_relationship",
+    "collect_links_for_prim",
+    "deduplicate_links",
+    "direction_hint_candidate_names",
+    "get_relationship_link_metadata",
+    "infer_bare_link_direction",
+    "inset_triangle_points",
+    "is_hidden_namespace_pin",
+    "is_multi_target_relationship_input_pin",
+    "is_relationship_input_pin",
+    "is_relationship_output_pin",
+    "is_relationship_pin",
+    "make_link_for_connection",
+    "make_link_for_relationship",
+    "split_direction_hint",
+    "triangle_points",
+    "usd_edge_exists",
+]
 
 
 RELATIONSHIP_LINK_BASE_COLOR: tuple[float, float, float] = (1.0, 0.5, 0.5)
-_RELATIONSHIP_INPUT_PINS: frozenset[str] = frozenset({"sources"})
-# Relationship properties are displayed as outgoing authoring pins in the UI.
-# Keep `sources` in the input set for backwards-compatible target-side edits.
-_RELATIONSHIP_OUTPUT_PINS: frozenset[str] = frozenset({"sources", "affects"})
-# Relationship authoring should preserve all authored targets for both
-# constraint source/affect lists when users add links interactively.
-_RELATIONSHIP_MULTI_TARGET_INPUT_PINS: frozenset[str] = frozenset(
-    {"sources", "affects"}
-)
-
-# Direction-hint namespaces. The trailing ':' makes each prefix an exact
-# namespace-token match: "internal:foo".startswith("in:") is False because the
-# character after "in" is "t", not ":". The three spellings per side are
-# mutually unambiguous for the same reason, so tuple order is irrelevant.
-_INPUT_HINT_PREFIXES: tuple[str, ...] = ("inputs:", "input:", "in:")
-_OUTPUT_HINT_PREFIXES: tuple[str, ...] = ("outputs:", "output:", "out:")
-
-
-
-
-_HIDDEN_PIN_NAMESPACES: tuple[str, ...] = ("ui:",)
-
-
-def split_direction_hint(name: str) -> tuple[str | None, str]:
-    """Split a property name into its direction hint and the remaining name.
-
-    Returns ``("input" | "output" | None, stripped_name)``.  ``None`` means the
-    name carries no direction hint (it is bare or uses some other namespace), in
-    which case ``stripped_name`` is the original name unchanged.
-    """
-    for prefix in _INPUT_HINT_PREFIXES:
-        if name.startswith(prefix):
-            return ("input", name[len(prefix) :])
-    for prefix in _OUTPUT_HINT_PREFIXES:
-        if name.startswith(prefix):
-            return ("output", name[len(prefix) :])
-    return (None, name)
-
-
-def is_hidden_namespace_pin(name: str, *, hide_ui: bool) -> bool:
-    """True when ``name`` is in a namespace hidden from pins (when ``hide_ui``)."""
-    return hide_ui and name.startswith(_HIDDEN_PIN_NAMESPACES)
-
-
-def direction_hint_candidate_names(port_name: str, *, is_input: bool) -> list[str]:
-    """Ordered USD attribute-name candidates for a pin's ``port_name`` on a side.
-
-    Each direction-hint prefix for the side is applied (``inputs:``/``input:``/
-    ``in:`` for inputs, ``outputs:``/``output:``/``out:`` for outputs), followed
-    by the bare ``port_name`` itself. The bare form also resolves namespaced
-    pins whose full name was kept (e.g. ``rig1:space``); for those the prefixed
-    forms are skipped, since ``inputs:rig1:space`` is never a real attribute.
-    """
-    prefixes = _INPUT_HINT_PREFIXES if is_input else _OUTPUT_HINT_PREFIXES
-    candidates: list[str] = []
-    if ":" not in port_name:
-        candidates.extend(f"{prefix}{port_name}" for prefix in prefixes)
-    candidates.append(port_name)
-    return candidates
 
 
 def classify_attribute(
@@ -134,34 +108,18 @@ def classify_relationship(rel: Any) -> tuple[str, bool, bool] | None:
     """Classify a USD relationship for pin enumeration.
 
     USD relationships are outgoing references by default; the
-    ``_RELATIONSHIP_INPUT_PINS`` set declares the small back-compat
+    relationship input set in ``pinNames`` declares the small back-compat
     exception list of relationship names that author as input-side pins.
     """
     rel_name: str = rel.GetName()
 
-    if rel_name in _RELATIONSHIP_OUTPUT_PINS:
+    if is_relationship_output_pin(rel_name):
         return (rel_name, False, True)
 
-    if rel_name in _RELATIONSHIP_INPUT_PINS:
+    if is_relationship_input_pin(rel_name):
         return (rel_name, True, False)
 
     return (rel_name, False, True)
-
-
-def is_relationship_input_pin(pin_name: str) -> bool:
-    return pin_name in _RELATIONSHIP_INPUT_PINS
-
-
-def is_relationship_output_pin(pin_name: str) -> bool:
-    return pin_name in _RELATIONSHIP_OUTPUT_PINS
-
-
-def is_relationship_pin(pin_name: str) -> bool:
-    return is_relationship_input_pin(pin_name) or is_relationship_output_pin(pin_name)
-
-
-def is_multi_target_relationship_input_pin(pin_name: str) -> bool:
-    return pin_name in _RELATIONSHIP_MULTI_TARGET_INPUT_PINS
 
 
 def deduplicate_links(links: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -320,8 +278,6 @@ def make_link_for_relationship(
         target_prim_path = str(target_path.GetPrimPath())
         target_property_name = _get_path_property_name(target_path)
         try:
-            from ._schema_pin_names import get_display_pin_name_for_property_name
-
             target_prim = prim.GetStage().GetPrimAtPath(target_path.GetPrimPath())
             if target_prim and target_prim.IsValid():
                 display_pin_name = get_display_pin_name_for_property_name(
@@ -503,38 +459,6 @@ def inset_triangle_points(
     return cast(
         tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
         tuple(inset_points),
-    )
-
-
-def arrowhead_points(
-    tip_x: float,
-    tip_y: float,
-    prev_x: float,
-    prev_y: float,
-    *,
-    length: float,
-    width: float,
-) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float]]:
-    """Return a filled arrowhead triangle pointing from ``prev`` to ``tip``."""
-    dir_x = tip_x - prev_x
-    dir_y = tip_y - prev_y
-    magnitude = math.hypot(dir_x, dir_y)
-    if magnitude <= 1e-6:
-        unit_x, unit_y = 1.0, 0.0
-    else:
-        unit_x = dir_x / magnitude
-        unit_y = dir_y / magnitude
-
-    perp_x = -unit_y
-    perp_y = unit_x
-    base_center_x = tip_x - unit_x * length
-    base_center_y = tip_y - unit_y * length
-    half_width = width * 0.5
-
-    return (
-        (tip_x, tip_y),
-        (base_center_x + perp_x * half_width, base_center_y + perp_y * half_width),
-        (base_center_x - perp_x * half_width, base_center_y - perp_y * half_width),
     )
 
 

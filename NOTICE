@@ -15,8 +15,9 @@ The usdview node-graph editor under plugin/usdNoodles was localized from
 OpenUSD PR #4156 (pxr/usdImaging/usdNoodles). A copy of the TOST text is
 checked in at plugin/usdNoodles/LICENSE.txt.
 
-plugin/usdNoodles/moduleDeps.cpp is the OpenUSD pxr_library script-module
-dependency table (Copyright 2024 Pixar). Its header still points at
+plugin/usdNoodles/native/moduleDeps.cpp is the OpenUSD pxr_library
+script-module dependency table (Copyright 2024 Pixar), adapted so both
+noodles extension modules can compile it. Its header still points at
 https://openusd.org/license.
 
 libs/rigExecRuntime/runtimeMath.h is partly derived from OpenUSD Gf math.
@@ -53,9 +54,11 @@ Pinned commit: ff5d473f10e8c37ceaf0da11ea7cb80805bc8314
 License text:
 https://github.com/facebookexperimental/noodles/blob/ff5d473f10e8c37ceaf0da11ea7cb80805bc8314/LICENSE.txt
 
-The pin and its SHA256 are also recorded in plugin/usdNoodles/CMakeLists.txt.
-The noodles C++ library is fetched at build time. It is not vendored as
-source. These files in plugin/usdNoodles/assets are copies of that commit:
+The noodles C++ sources (core/, render/ and spatial/) are vendored from
+that commit under plugin/usdNoodles/native/noodles as this project's fork
+of the library, with the upstream LICENSE.txt and THIRD_PARTY_LICENSES.txt
+beside them. Local changes to those sources keep the Meta MIT terms.
+These files in plugin/usdNoodles/assets are also copies of that commit:
 
   assets/shaders/*.glsl
     GLSL sources. Byte-identical to the upstream shaders once the upstream
@@ -83,7 +86,7 @@ sources). They were localized from OpenUSD and retain their existing Meta copyri
 notices and Tomorrow Open Source Technology License terms. Upstream
 PR #4156 at 4b753359d308d7d0416dcee464e1c7d130bc39dc confirms that
 Meta attribution; it must not be replaced by a different copyright owner.
-The noodles shader sources keep the Meta MIT header. The Poppins atlases
+The noodles C++ and shader sources keep the Meta MIT header. The Poppins atlases
 stay under the SIL Open Font License. None of that third-party code is
 relicensed under the project MIT license.
 

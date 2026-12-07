@@ -5,9 +5,8 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-from UsdNoodles import _usdNoodles as _noodles
-from UsdNoodles.core import NodeData
-from pxr import Gf, Sdf
+from pxr import Gf
+from UsdNoodles.native.core import NodeData, assignRowSlots, buildDisplayPins
 
 from ._schema_pin_names import (
     get_api_schema_pin_groups,
@@ -15,42 +14,135 @@ from ._schema_pin_names import (
     get_schema_aware_pin_entries,
     get_schema_aware_pin_properties,
 )
-from .nodeGraph import warn_if_non_persistent_edit_target
 from .pinUtils import split_direction_hint
 
-# Grab the C++ def_readwrite descriptors from NodeData so we can write to
-# the underlying C++ struct fields even though NodeModel overrides them
-# with Python @property.  This keeps C++ methods (generateVertices,
-# calculateNodeSize, etc.) in sync with the Python-level values.
-_cpp_position = NodeData.__dict__["position"]
-_cpp_name = NodeData.__dict__["name"]
-_cpp_type = NodeData.__dict__["type"]
-_cpp_schemaTypeName = NodeData.__dict__["schemaTypeName"]
-_cpp_selected = NodeData.__dict__["selected"]
-_cpp_inputPins = NodeData.__dict__["inputPins"]
-_cpp_outputPins = NodeData.__dict__["outputPins"]
-_cpp_inputPinTypes = NodeData.__dict__["inputPinTypes"]
-_cpp_outputPinTypes = NodeData.__dict__["outputPinTypes"]
-_cpp_inputRowKinds = NodeData.__dict__["inputRowKinds"]
-_cpp_outputRowKinds = NodeData.__dict__["outputRowKinds"]
-_cpp_inputRowSlots = NodeData.__dict__["inputRowSlots"]
-_cpp_outputRowSlots = NodeData.__dict__["outputRowSlots"]
-_cpp_displayRowKinds = NodeData.__dict__["displayRowKinds"]
-_cpp_relationshipInputPins = NodeData.__dict__["relationshipInputPins"]
-_cpp_relationshipOutputPins = NodeData.__dict__["relationshipOutputPins"]
+
+class _NativeField:
+    """One field of a node's native ``NodeData`` record, by name.
+
+    ``NodeModel`` no longer derives from ``NodeData``: it holds one as its
+    ``native`` record. A ``_NativeField`` reads and writes that record's
+    field, so the module-level ``_cpp_*`` handles below keep the
+    ``__get__(node)`` / ``__set__(node, value)`` shape the descriptor table
+    of the former base class had. ``NodeModel`` also installs one per bound
+    field it does not define itself (see ``_install_native_fields``), so
+    ``node.size``, ``node.selected`` and the layout read-backs still read as
+    attributes of the node.
+    """
+
+    __slots__ = ("name", "readonly")
+
+    def __init__(self, name, readonly=False):
+        self.name = name
+        self.readonly = readonly
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            return self
+        return getattr(instance._native, self.name)
+
+    def __set__(self, instance, value):
+        if self.readonly:
+            raise AttributeError(
+                "NodeData.%s is read-only" % self.name
+            )
+        setattr(instance._native, self.name, value)
+
+
+# Handles on the native record's fields, for writing them even where
+# NodeModel defines a Python property of the same name. This keeps the C++
+# layout and render passes in sync with the Python-level values.
+_cpp_position = _NativeField("position")
+_cpp_name = _NativeField("name")
+_cpp_type = _NativeField("type")
+_cpp_schemaTypeName = _NativeField("schemaTypeName")
+_cpp_selected = _NativeField("selected")
+_cpp_inputPins = _NativeField("inputPins")
+_cpp_outputPins = _NativeField("outputPins")
+_cpp_inputPinTypes = _NativeField("inputPinTypes")
+_cpp_outputPinTypes = _NativeField("outputPinTypes")
+_cpp_inputRowKinds = _NativeField("inputRowKinds")
+_cpp_outputRowKinds = _NativeField("outputRowKinds")
+_cpp_inputRowSlots = _NativeField("inputRowSlots")
+_cpp_outputRowSlots = _NativeField("outputRowSlots")
+_cpp_displayRowKinds = _NativeField("displayRowKinds")
+_cpp_relationshipInputPins = _NativeField("relationshipInputPins")
+_cpp_relationshipOutputPins = _NativeField("relationshipOutputPins")
 # Raw USD-derived CONTENT mirrored to C++ so the C++ layout producer can derive
 # display pins / slots / size from it (see _sync_content_to_cpp).
-_cpp_originalInputPins = NodeData.__dict__["originalInputPins"]
-_cpp_originalOutputPins = NodeData.__dict__["originalOutputPins"]
-_cpp_originalInputPinTypes = NodeData.__dict__["originalInputPinTypes"]
-_cpp_originalOutputPinTypes = NodeData.__dict__["originalOutputPinTypes"]
-_cpp_foldState = NodeData.__dict__["foldState"]
-_cpp_orderedPinEntries = NodeData.__dict__["orderedPinEntries"]
-_cpp_inputDirectionGroupPins = NodeData.__dict__["inputDirectionGroupPins"]
-_cpp_outputDirectionGroupPins = NodeData.__dict__["outputDirectionGroupPins"]
-_cpp_dualPinNames = NodeData.__dict__["dualPinNames"]
-_cpp_outputDualPinNames = NodeData.__dict__["outputDualPinNames"]
-_cpp_titleIconPath = NodeData.__dict__["titleIconPath"]
+_cpp_originalInputPins = _NativeField("originalInputPins")
+_cpp_originalOutputPins = _NativeField("originalOutputPins")
+_cpp_originalInputPinTypes = _NativeField("originalInputPinTypes")
+_cpp_originalOutputPinTypes = _NativeField("originalOutputPinTypes")
+_cpp_foldState = _NativeField("foldState")
+_cpp_orderedPinEntries = _NativeField("orderedPinEntries")
+_cpp_inputDirectionGroupPins = _NativeField("inputDirectionGroupPins")
+_cpp_outputDirectionGroupPins = _NativeField("outputDirectionGroupPins")
+_cpp_dualPinNames = _NativeField("dualPinNames")
+_cpp_outputDualPinNames = _NativeField("outputDualPinNames")
+_cpp_titleIconPath = _NativeField("titleIconPath")
+
+# Every field the NodeData binding exposes, as (name, read-only). NodeModel
+# forwards each one it does not define itself to its native record.
+_NATIVE_FIELDS = (
+    ("id", False),
+    ("name", False),
+    ("type", False),
+    ("schemaTypeName", False),
+    ("position", False),
+    ("positionVersion", True),
+    ("size", False),
+    ("inputPins", False),
+    ("outputPins", False),
+    ("inputPinTypes", False),
+    ("outputPinTypes", False),
+    ("inputLinks", False),
+    ("outputLinks", False),
+    ("inputRowKinds", False),
+    ("outputRowKinds", False),
+    ("inputRowSlots", False),
+    ("outputRowSlots", False),
+    ("displayRowKinds", False),
+    ("relationshipInputPins", False),
+    ("relationshipOutputPins", False),
+    ("originalInputPins", False),
+    ("originalOutputPins", False),
+    ("originalInputPinTypes", False),
+    ("originalOutputPinTypes", False),
+    ("foldState", False),
+    ("orderedPinEntries", False),
+    ("inputDirectionGroupPins", False),
+    ("outputDirectionGroupPins", False),
+    ("dualPinNames", False),
+    ("outputDualPinNames", False),
+    ("displayInputPins", True),
+    ("displayOutputPins", True),
+    ("foldedInputPinMap", False),
+    ("foldedOutputPinMap", False),
+    ("selected", False),
+    ("titleCollapsed", False),
+    ("uiStyle", False),
+    ("titleIconPath", False),
+    ("textStartIndex", False),
+    ("textNumChars", False),
+    ("zOrder", False),
+    ("displayColorR", False),
+    ("displayColorG", False),
+    ("displayColorB", False),
+    ("layoutTitleHeight", True),
+    ("layoutPortStartY", True),
+    ("layoutPortLineHeight", True),
+    ("layoutInputCenterY", True),
+    ("layoutOutputCenterY", True),
+)
+
+
+def _install_native_fields(cls):
+    """Forward every native field *cls* does not define to ``_native``."""
+    for name, readonly in _NATIVE_FIELDS:
+        if not any(name in klass.__dict__ for klass in cls.__mro__):
+            setattr(cls, name, _NativeField(name, readonly))
+    return cls
 
 
 def _sync_cpp_map(descriptor, instance, py_dict):
@@ -71,32 +163,22 @@ def _sync_cpp_vector(descriptor, instance, py_list):
     descriptor.__set__(instance, list(py_list))
 
 
-def write_node_position(prim, value):
-    """Author display coordinates without requiring a node in any open view."""
-    if not prim or not prim.IsValid():
-        return
-    # The pseudo-root and instance proxies cannot receive authored attributes.
-    if not prim.GetPath().name or prim.IsInstanceProxy():
-        return
-    attr = prim.GetAttribute("ui:nodegraph:node:pos")
-    if not attr:
-        attr = prim.CreateAttribute("ui:nodegraph:node:pos", Sdf.ValueTypeNames.Float2)
-    attr.Set(Gf.Vec2f(value[0] / 1000.0, value[1] / 1000.0))
-
-
-class NodeModel(NodeData):
+@_install_native_fields
+class NodeModel:
     """
     USD-aware data model for a node in the graph.
 
-    Inherits pure data fields from NodeData and adds USD prim-backed
+    A facade over a native ``NodeData`` record (``native``), which the C++
+    layout producer and the render passes read, plus USD prim-backed
     property accessors. Position edits are written to the session layer
     by default. During drag operations, position is cached locally
     and only written to USD on drag completion.
     """
 
     def __init__(self, stage=None, primPath=None, renderer=None, uiStyle=None):
-        # NodeData C++ class takes no arguments in __init__
-        super().__init__()
+        # The native layout record the C++ producer and the render passes
+        # read. Created first: every field write below lands on it.
+        self._native = NodeData()
         # Set id attribute after construction
         self.id = str(primPath) if primPath else ""
 
@@ -202,6 +284,16 @@ class NodeModel(NodeData):
             self.renderer = renderer
 
     @property
+    def native(self):
+        """The node's native ``NodeData`` record.
+
+        The C++ layout producer and the render passes read it; the bindings
+        accept a NodeModel wherever they take a NodeData and use this
+        record. The same object for the node's whole life.
+        """
+        return self._native
+
+    @property
     def _icon_path(self):
         """Title-bar icon path, stored ON the C++ ``NodeData.titleIconPath``.
 
@@ -257,17 +349,9 @@ class NodeModel(NodeData):
 
     @type.setter
     def type(self, value):
-        """Set node type (writes to USD if available)."""
+        """Set the cached node type (display only; the stage is not touched)."""
         self._type = value
         _cpp_type.__set__(self, value)
-        if self._prim:
-            implSourceAttr = self._prim.GetAttribute("info:implementationSource")
-            if not implSourceAttr:
-                implSourceAttr = self._prim.CreateAttribute(
-                    "info:implementationSource", Sdf.ValueTypeNames.String
-                )
-            if implSourceAttr:
-                implSourceAttr.Set(value)
 
     @property
     def schemaTypeName(self):
@@ -319,108 +403,48 @@ class NodeModel(NodeData):
 
     @position.setter
     def position(self, value):
-        """Set node position.
+        """Set the node's displayed position.
 
-        During drag operations, only updates the cached drag position.
-        Otherwise writes to the stage's current edit target immediately.
+        During a drag only the cached drag position moves. Nothing is
+        authored: positions reach the stage through the ``SetPositions``
+        intent (a drag's release, auto-layout, undo).
         """
         _cpp_position.__set__(self, value)
         if self._dragging:
             # During drag, just update the cached drag position
             self._dragPosition = value
         else:
-            self._writePositionToUsd(value)
             self._position = value
 
     def setDisplayPosition(self, value):
-        """Set the node's position for rendering only, without authoring USD.
+        """Set the node's position for rendering only.
 
-        Updates just the cached position and the embedded C++ ``NodeData`` base
-        that the render snapshot reads; unlike the ``position`` setter it does not
-        write ``ui:nodegraph:node:pos``. Used by auto-layout so placement can
-        never fail on a prim that won't accept the attribute (and opening a stage
-        never dirties it). A later drag still authors through the normal setter.
+        Updates just the cached position and the native ``NodeData`` record
+        the render snapshot reads, without ending a drag. Used by
+        auto-layout and by the ``SetPositions`` observer once the Editor
+        has authored ``ui:nodegraph:node:pos``.
         """
         _cpp_position.__set__(self, value)
         self._position = value
-
-    def _writePositionToUsdRaw(self, value):
-        """Write display coordinates to the stage's current edit target."""
-        write_node_position(self._prim, value)
-
-    def _writePositionToUsd(self, value):
-        """Write position to the stage's current edit target.
-
-        Args:
-            value: Gf.Vec2d position in display coordinates.
-        """
-        if self._prim and self._prim.IsValid():
-            warn_if_non_persistent_edit_target(self._prim.GetStage())
-        self._writePositionToUsdRaw(value)
-
-    def _write_expansion_state_to_usd(self):
-        """Write expansion state to the stage's current edit target.
-
-        Never raises. Folding a title is a UI gesture, and the click that
-        triggered it must not be dropped because the stage refused the edit:
-        the node has already folded in the view by the time we get here, so a
-        refused write costs the persisted state, not the interaction.
-        """
-        if not self._prim or not self._prim.IsValid():
-            return
-        from pxr import Tf, UsdUI
-
-        # Authoring to an instance proxy raises outright, and bulk authoring
-        # (auto-layout, save) must not abort on instanced nodes -- the same
-        # reason _writePositionToUsdRaw skips them.
-        if self._prim.IsInstanceProxy():
-            return
-
-        path = self._prim.GetPath()
-        warn_if_non_persistent_edit_target(self._prim.GetStage())
-        state = "closed" if self._title_collapsed else "open"
-        try:
-            api = UsdUI.NodeGraphNodeAPI(self._prim)
-            attr = api.GetExpansionStateAttr()
-            if not attr or not attr.IsValid():
-                attr = api.CreateExpansionStateAttr()
-            # An attribute carrying an empty property name throws from its
-            # own truth test as readily as from Set(), so every check here
-            # has to stay inside the guard rather than in front of it.
-            if not attr or not attr.IsValid() or not attr.GetName():
-                Tf.Warn(
-                    "usdNoodles: could not author "
-                    "ui:nodegraph:node:expansionState on %s; the fold is "
-                    "not persisted" % path
-                )
-                return
-            attr.Set(state)
-        except (Tf.ErrorException, RuntimeError) as e:
-            Tf.Warn(
-                "usdNoodles: authoring ui:nodegraph:node:expansionState on "
-                "%s failed, so the fold is not persisted: %s" % (path, e)
-            )
 
     def beginDrag(self):
         """Begin a drag operation - cache position for performance.
 
         Call this when starting to drag the node. Position updates during
-        the drag will be cached locally and only written to USD on endDrag().
+        the drag are cached locally; the release authors them.
         """
         self._dragging = True
         # Cache current position as the starting drag position
         self._dragPosition = self.position
 
     def endDrag(self):
-        """End a drag operation - write final position to USD.
+        """End a drag operation: the drag position becomes the position.
 
-        Call this when the drag is complete. The final position is written
-        to the stage's current edit target.
+        Display only. The release authors the dragged positions as one
+        ``SetPositions`` intent, whose observer ends the drag the same way.
         """
         if self._dragging and self._dragPosition is not None:
             self._dragging = False
-            # Write the final drag position to USD
-            self._writePositionToUsd(self._dragPosition)
             # Update cache with final position
             self._position = self._dragPosition
             self._dragPosition = None
@@ -972,8 +996,8 @@ class NodeModel(NodeData):
         if self._original_input_pins is None and self._original_output_pins is None:
             return
         self._sync_content_to_cpp()
-        _noodles.buildDisplayPins(self)
-        _noodles.assignRowSlots(self)
+        buildDisplayPins(self._native)
+        assignRowSlots(self._native)
         self._read_layout_back_from_cpp()
         # Row-geometry epoch: the C++ passes above rewrote the slots/kinds
         # (and the readback may have replaced the pin lists), so any cached
@@ -1038,10 +1062,14 @@ class NodeModel(NodeData):
         self._rebuild_display_pins(is_output=is_output)
 
     def toggle_title_fold(self):
-        """Toggle title-level collapse: hides/shows all property rows."""
+        """Toggle title-level collapse: hides/shows all property rows.
+
+        Display only; answers the new state. The canvas persists it with
+        the ``SetExpansion`` intent.
+        """
         self._title_collapsed = not self._title_collapsed
         self.titleCollapsed = self._title_collapsed
-        self._write_expansion_state_to_usd()
+        return self._title_collapsed
 
     @property
     def is_title_collapsed(self):

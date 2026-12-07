@@ -35,7 +35,7 @@ mutations that used to cause drift. It needs no GL, so it runs anywhere.
 import unittest
 
 try:
-    from UsdNoodles import _usdNoodles as _noodles
+    from UsdNoodles.native import core as _noodles
     from UsdNoodles.core import FontMetrics, RenderConfig
 
     _has_core = True

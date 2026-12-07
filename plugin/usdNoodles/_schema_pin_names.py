@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 from pxr import Tf, Usd
 
-from .pinUtils import (
+from .pinNames import (
     is_hidden_namespace_pin,
     is_relationship_input_pin,
     is_relationship_output_pin,

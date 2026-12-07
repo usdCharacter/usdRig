@@ -5,7 +5,7 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-from UsdNoodles.core import FontMetrics, GraphModel, RenderConfig
+from UsdNoodles.core import FontMetrics, layoutNode, RenderConfig
 from pxr import Gf, Tf
 
 
@@ -147,21 +147,48 @@ def describeNonPersistentEditTarget(layer, stage=None):
     return None
 
 
-# Process-wide subscribers for non-persistent edit target warnings.
-# The UI layer (GraphView) subscribes its _showPopupMessage at construction
-# so any authoring site can call warn_if_non_persistent_edit_target() without
-# needing a back-reference to the UI.
+# Process-wide EditTargetPorts (UsdNoodles.model) that hear non-persistent
+# edit target warnings. The UI layer (GraphView) subscribes its
+# _showWarningPopup at construction so any authoring site can call
+# warn_if_non_persistent_edit_target() without needing a back-reference to
+# the UI.
 _EDIT_TARGET_WARNING_SUBSCRIBERS = []
+
+
+class _WarningCallback:
+    """An EditTargetPort over a plain ``callback(message)``."""
+
+    __slots__ = ("callback",)
+
+    def __init__(self, callback):
+        self.callback = callback
+
+    def warn(self, message):
+        self.callback(message)
+
+    def __eq__(self, other):
+        return isinstance(other, _WarningCallback) and other.callback == self.callback
+
+    __hash__ = None
+
+
+def add_edit_target_port(port):
+    """Register an EditTargetPort to hear non-persistent edit target warnings."""
+    _EDIT_TARGET_WARNING_SUBSCRIBERS.append(port)
+
+
+def remove_edit_target_port(port):
+    if port in _EDIT_TARGET_WARNING_SUBSCRIBERS:
+        _EDIT_TARGET_WARNING_SUBSCRIBERS.remove(port)
 
 
 def subscribe_edit_target_warning(callback):
     """Register ``callback(message)`` to receive non-persistent edit target warnings."""
-    _EDIT_TARGET_WARNING_SUBSCRIBERS.append(callback)
+    add_edit_target_port(_WarningCallback(callback))
 
 
 def unsubscribe_edit_target_warning(callback):
-    if callback in _EDIT_TARGET_WARNING_SUBSCRIBERS:
-        _EDIT_TARGET_WARNING_SUBSCRIBERS.remove(callback)
+    remove_edit_target_port(_WarningCallback(callback))
 
 
 def warn_if_non_persistent_edit_target(stage):
@@ -178,9 +205,9 @@ def warn_if_non_persistent_edit_target(stage):
     if not message:
         return None
     if _EDIT_TARGET_WARNING_SUBSCRIBERS:
-        for cb in list(_EDIT_TARGET_WARNING_SUBSCRIBERS):
+        for port in list(_EDIT_TARGET_WARNING_SUBSCRIBERS):
             try:
-                cb(message)
+                port.warn(message)
             except Exception as e:
                 Tf.Warn(f"edit target warning subscriber failed: {e}")
     else:
@@ -202,7 +229,7 @@ def value_cell_reserve(node, calculateTextWidth, config):
     every frame would both cost more and drift.
     """
     from .noodlesConfig import NoodlesConfig
-    from .widgets import valueCell
+    from UsdNoodles.model import value_cell as valueCell
 
     if not NoodlesConfig.get("showAttributeValues", True):
         node._value_cell_width = 0.0
@@ -254,7 +281,7 @@ def build_render_config():
     overrides + disk prefs + defaults) to the C++ ``RenderConfig``, and it is
     shared by every part of the render path so they never desync:
 
-    - node *sizing* (``_calculateNodeSize`` -> ``GraphModel.calculateNodeSize``),
+    - node *sizing* (``_calculateNodeSize`` -> the native ``layoutNode``),
     - the node *renderer* (``createNodeRenderer`` -> ports, stripes, backgrounds,
       selection stroke, collapse hit-test),
     - the C++ *text* layout (``TextRenderManager.renderNodeTextFromGraph``).
@@ -314,18 +341,19 @@ def build_render_config():
     return config
 
 
-class NodeGraph(GraphModel):
-    """USD-aware graph that extends the generic GraphModel."""
+class NodeGraph:
+    """The USD-backed node graph: its nodes, links and backdrops.
+
+    A plain Python object. It holds no native graph: the renderer owns the
+    one native ``GraphModel`` (its mirror), which the live render passes
+    fill from these nodes, and node layout runs the native producer
+    through the free ``layoutNode``.
+    """
 
     def __init__(self):
-        super().__init__()
         self.syncSelectionToPrimTree = False
         self._stage = None
-        # Intentionally shadow the C++ GraphModel members: self.nodes is the
-        # interaction / hit-test model (a dict of NodeModel). The C++
-        # GraphModel.nodes render snapshot is populated separately via
-        # syncNodesFromModels (a NodeModel can't be stored in the C++ map — it
-        # would slice to NodeData).
+        # The interaction / hit-test model: a dict of NodeModel by node id.
         self.nodes = {}
         self.links = []
         self.stickers = []
@@ -397,8 +425,26 @@ class NodeGraph(GraphModel):
         if callback in self._editTargetChangedCallbacks:
             self._editTargetChangedCallbacks.remove(callback)
 
+    def getConnectedNodeIds(self, nodeId):
+        """The ids of the nodes linked to *nodeId*, in no order.
+
+        The adjacency rule of the native ``GraphModel`` connection cache:
+        nothing for a node that is not in the graph; otherwise the other end
+        of every link that starts or ends at it (the node itself for a link
+        from it to itself).
+        """
+        if nodeId not in self.nodes:
+            return []
+        connected = set()
+        for link in self.links:
+            if link.sourceNodeId == nodeId:
+                connected.add(link.targetNodeId)
+            if link.targetNodeId == nodeId:
+                connected.add(link.sourceNodeId)
+        return list(connected)
+
     def _calculateNodeSize(self, node, calculateTextWidth, fontMetrics):
-        """Bridge to the single C++ layout producer (GraphModel.layoutNode).
+        """Bridge to the single C++ layout producer (``layoutNode``).
 
         Runs the whole node view-model in one atomic pass — display pins + row
         slots + displayRowKinds + size + per-pin centers — from the raw content
@@ -414,7 +460,7 @@ class NodeGraph(GraphModel):
             fm.descender = fontMetrics.descender
             fm.lineHeight = fontMetrics.lineHeight
             fontMetrics = fm
-        self.layoutNode(node, calculateTextWidth, fontMetrics, config)
+        layoutNode(node, calculateTextWidth, fontMetrics, config)
         # Layout epoch for the value-row geometry cache (see
         # NodeModel._row_layout_version): slots and kinds are fresh as of
         # this call. getattr-guarded for duck-typed nodes in headless tests.
@@ -430,7 +476,9 @@ class NodeGraph(GraphModel):
         # width alone would let the gutter grow into the space just reserved.
         reserve = value_cell_reserve(node, calculateTextWidth, config)
         if reserve > 0.0:
-            from .widgets.valueCell import widened_node_width
+            from UsdNoodles.model import value_cell
+
+            widened_node_width = value_cell.widened_node_width
 
             size = node.size
             node.size = Gf.Vec2d(

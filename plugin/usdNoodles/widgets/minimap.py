@@ -82,17 +82,17 @@ class Minimap:
 
     def _getGraphBounds(self):
         bounds = Gf.Range2d()
-        for node in self._graphView.nodes.values():
+        for node in self._graphView.session.nodes.values():
             nodeBounds = Gf.Range2d(node.position, node.position + node.size)
             bounds = Gf.Range2d.GetUnion(bounds, nodeBounds)
         return bounds
 
     def _getViewportBounds(self):
         gv = self._graphView
-        scaledWidth = gv.width() / gv.zoom
-        scaledHeight = gv.height() / gv.zoom
-        minPt = Gf.Vec2d(gv.panX, gv.panY)
-        maxPt = Gf.Vec2d(gv.panX + scaledWidth, gv.panY + scaledHeight)
+        scaledWidth = gv.width() / gv.session.zoom
+        scaledHeight = gv.height() / gv.session.zoom
+        minPt = Gf.Vec2d(gv.session.panX, gv.session.panY)
+        maxPt = Gf.Vec2d(gv.session.panX + scaledWidth, gv.session.panY + scaledHeight)
         viewportBounds = Gf.Range2d(minPt, maxPt)
 
         return viewportBounds
@@ -173,8 +173,8 @@ class Minimap:
             return True
 
         # Calculate viewport size in world coords
-        vpWidth = gv.width() / gv.zoom
-        vpHeight = gv.height() / gv.zoom
+        vpWidth = gv.width() / gv.session.zoom
+        vpHeight = gv.height() / gv.session.zoom
 
         # Set new pan to center the viewport on the world position
         newPanX = worldPos[0] - vpWidth * 0.5
@@ -195,11 +195,11 @@ class Minimap:
             minPanY = graphMin[1] - padding[1]
             maxPanY = graphMax[1] + padding[1] - vpHeight
 
-            gv.panX = max(minPanX, min(newPanX, maxPanX))
-            gv.panY = max(minPanY, min(newPanY, maxPanY))
+            gv.session.panX = max(minPanX, min(newPanX, maxPanX))
+            gv.session.panY = max(minPanY, min(newPanY, maxPanY))
         else:
-            gv.panX = newPanX
-            gv.panY = newPanY
+            gv.session.panX = newPanX
+            gv.session.panY = newPanY
 
         gv.update()
         return True
@@ -214,7 +214,7 @@ class Minimap:
 
     def paint(self, NodeVertex, MAX_DEPTH):
         gv = self._graphView
-        if not gv.nodes or not gv.shaderLibrary:
+        if not gv.session.nodes or not gv.shaderLibrary:
             return
 
         # Get config values

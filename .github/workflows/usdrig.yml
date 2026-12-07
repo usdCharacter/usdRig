@@ -749,12 +749,15 @@ jobs:
       # xkbcommon libraries, so the xcb platform plugin is unloadable -- and
       # every driver aborts before usdview starts -- without this set. They are
       # what `ldd` reports unresolved for that plugin on this image.
+      # GLEW, stb and RapidJSON come from apt so the vendored noodles build
+      # makes no network fetch (plugin/usdNoodles/native/CMakeLists.txt).
       - name: Install build and test dependencies
         timeout-minutes: 10
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             ninja-build ccache libgl1-mesa-dev xorg-dev python3-dev xvfb \
+            libglew-dev libstb-dev rapidjson-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
             libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 libglib2.0-0t64 \
             libdbus-1-3
@@ -826,7 +829,7 @@ jobs:
       - name: Build the staged editor
         run: |
           cmake --build build -j"$(nproc)" \
-            --target _usdNoodles usdNoodles_python_package rigExecImaging
+            --target _noodlesCore _noodlesRender usdNoodles_python_package rigExecImaging
 
       - name: Run the scenario suite
         run: |

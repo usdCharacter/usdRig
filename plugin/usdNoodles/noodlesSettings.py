@@ -12,9 +12,15 @@ This module provides a StateSource-based settings system that integrates with
 usdviewq's configuration framework. Settings are organized into logical categories
 and automatically persisted to disk.
 
+It is the usdview half of the editor's settings: only the usdview host
+imports it (noodlesSettingsFor / noodlesUiStateFor), wraps the data model in
+its SettingsPort (host/usdview UsdviewSettings) and injects that into
+NoodlesConfig, which the rest of the editor reads. The schema moves to the
+view model when this file splits (restructuring plan, section 8).
+
 Usage:
-    # Initialize (typically done in GraphView.__init__)
-    settings = NoodlesSettingsDataModel(parentStateSource)
+    # Attach (the usdview host does this before building GraphView)
+    settings = noodlesSettingsFor(parentStateSource)
 
     # Access settings
     fontSize = settings.nodeTitleFontSize
@@ -415,7 +421,7 @@ class NoodlesSettingsDataModel(StateSource, QtCore.QObject):
                 lambda v: len(v) == 4,
                 "Node inner stroke color when selected (RGBA 0-1)",
             ),
-            # Inline attribute value cells (see noodlesValues / widgets.valueCell).
+            # Inline attribute value cells (see noodlesValues / model value_cell).
             (
                 "valueFontScale",
                 0.85,
@@ -878,9 +884,9 @@ class NoodlesUIState(StateSource):
             state: Dictionary to populate with current UI state
         """
         # Capture current state from GraphView
-        state["zoom"] = self._graphView.zoom
-        state["panX"] = self._graphView.panX
-        state["panY"] = self._graphView.panY
+        state["zoom"] = self._graphView.session.zoom
+        state["panX"] = self._graphView.session.panX
+        state["panY"] = self._graphView.session.panY
         state["showMinimap"] = self._showMinimap
         state["showStatusOverlay"] = self._showStatusOverlay
         state["showGrid"] = self._showGrid
@@ -892,9 +898,9 @@ class NoodlesUIState(StateSource):
         This should be called after loading settings to restore the
         previous session's view state.
         """
-        self._graphView.zoom = self._zoom
-        self._graphView.panX = self._panX
-        self._graphView.panY = self._panY
+        self._graphView.session.zoom = self._zoom
+        self._graphView.session.panX = self._panX
+        self._graphView.session.panY = self._panY
         # Visibility flags can be queried by GraphView as needed
 
     @property
@@ -923,3 +929,25 @@ class NoodlesUIState(StateSource):
     @showGrid.setter
     def showGrid(self, value):
         self._showGrid = value
+
+
+def noodlesSettingsFor(settingsObject):
+    """The noodles settings in usdview's *settingsObject*, made on first use.
+
+    A second editor window attaches to the StateSource the first one made.
+    The host wraps the result in its SettingsPort (host/usdview
+    UsdviewSettings) and injects that into NoodlesConfig.
+    """
+    noodlesSettings = settingsObject.GetChildStateSource("noodles")
+    if noodlesSettings is None:
+        return NoodlesSettingsDataModel(settingsObject)
+    return noodlesSettings
+
+
+def noodlesUiStateFor(settingsObject, graphView):
+    """The UI layout state in usdview's *settingsObject*, tracking *graphView*
+    when this call makes it."""
+    uiState = settingsObject.GetChildStateSource("ui")
+    if uiState is None:
+        return NoodlesUIState(graphView, settingsObject)
+    return uiState

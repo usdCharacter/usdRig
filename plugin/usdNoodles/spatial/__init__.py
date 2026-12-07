@@ -5,4 +5,4 @@
 # in plugin/usdNoodles/ in this repository.
 #
 
-from UsdNoodles._usdNoodles import SpatialIndex  # noqa: F401
+from UsdNoodles.native.core import SpatialIndex  # noqa: F401

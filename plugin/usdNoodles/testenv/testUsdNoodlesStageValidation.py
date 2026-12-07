@@ -30,8 +30,7 @@ from unittest.mock import MagicMock
 
 try:
     from pxr import Sdf, Usd, UsdGeom
-    from UsdNoodles.graphView import GraphView
-
+    from UsdNoodles.api import EditorSession
     _has_graph = True
 except ImportError as error:  # pragma: no cover - import probe
     print("stage validation imports failed: %s" % error)
@@ -60,7 +59,7 @@ def _make_view(stage, paths, selected=()):
     )
     # The real scope rule, not a reimplementation of it: a stub that guessed
     # would pass while the shipped rule was wrong.
-    view._graphScopeParentPath = lambda: GraphView._graphScopeParentPath(view)
+    view._graphScopeParentPath = EditorSession._graphScopeParentPath
     return view
 
 
@@ -79,7 +78,7 @@ class ValidateNodesAgainstStageTest(unittest.TestCase):
         edit.Add("/Alpha", "/Renamed")
         self.assertTrue(self.stage.GetEditTarget().GetLayer().Apply(edit))
 
-        removed = GraphView._validateNodesAgainstStage(view)
+        removed = EditorSession._validateNodesAgainstStage(view)
 
         self.assertEqual(removed, ["/Alpha"])
         self.assertNotIn("/Alpha", view.nodes)
@@ -89,7 +88,7 @@ class ValidateNodesAgainstStageTest(unittest.TestCase):
         view = _make_view(self.stage, ["/Alpha", "/Keeper"])
         self.stage.RemovePrim("/Alpha")
 
-        self.assertEqual(GraphView._validateNodesAgainstStage(view), ["/Alpha"])
+        self.assertEqual(EditorSession._validateNodesAgainstStage(view), ["/Alpha"])
         self.assertEqual(sorted(view.nodes), ["/Keeper"])
 
     def test_deactivated_prim_leaves_no_node_behind(self) -> None:
@@ -97,12 +96,12 @@ class ValidateNodesAgainstStageTest(unittest.TestCase):
         view = _make_view(self.stage, ["/Alpha", "/Keeper"])
         self.stage.GetPrimAtPath("/Alpha").SetActive(False)
 
-        self.assertEqual(GraphView._validateNodesAgainstStage(view), ["/Alpha"])
+        self.assertEqual(EditorSession._validateNodesAgainstStage(view), ["/Alpha"])
         self.assertEqual(sorted(view.nodes), ["/Keeper"])
 
     def test_a_healthy_graph_is_left_alone(self) -> None:
         view = _make_view(self.stage, ["/Alpha", "/Keeper"])
-        self.assertEqual(GraphView._validateNodesAgainstStage(view), [])
+        self.assertEqual(EditorSession._validateNodesAgainstStage(view), [])
         self.assertEqual(sorted(view.nodes), ["/Alpha", "/Keeper"])
 
     def test_removal_clears_selection_and_the_spatial_index(self) -> None:
@@ -112,7 +111,7 @@ class ValidateNodesAgainstStageTest(unittest.TestCase):
         view._marqueePrevSelectedNodes.add("/Alpha")
         self.stage.RemovePrim("/Alpha")
 
-        GraphView._validateNodesAgainstStage(view)
+        EditorSession._validateNodesAgainstStage(view)
 
         self.assertNotIn("/Alpha", view._selectedNodes)
         self.assertNotIn("/Alpha", view._marqueeBaseSelectedNodes)
@@ -125,7 +124,7 @@ class ValidateNodesAgainstStageTest(unittest.TestCase):
         view.nodes["/Bp#input"] = SimpleNamespace(
             id="/Bp#input", selected=False, getUsdPrim=lambda: None)
 
-        self.assertEqual(GraphView._validateNodesAgainstStage(view), [])
+        self.assertEqual(EditorSession._validateNodesAgainstStage(view), [])
         self.assertIn("/Bp#input", view.nodes)
 
 
@@ -141,13 +140,13 @@ class AdoptPrimsNewToScopeTest(unittest.TestCase):
         UsdGeom.Sphere.Define(self.stage, "/Renamed")
         view = _make_view(self.stage, ["/Keeper"])
 
-        added = GraphView._adoptPrimsNewToScope(view, {"/Renamed"})
+        added = EditorSession._adoptPrimsNewToScope(view, {"/Renamed"})
 
         self.assertEqual(added, ["/Renamed"])
 
     def test_prim_already_shown_is_not_added_twice(self) -> None:
         view = _make_view(self.stage, ["/Keeper"])
-        self.assertEqual(GraphView._adoptPrimsNewToScope(view, {"/Keeper"}), [])
+        self.assertEqual(EditorSession._adoptPrimsNewToScope(view, {"/Keeper"}), [])
         view._addNewNodeFast.assert_not_called()
 
     def test_prim_outside_the_scope_is_ignored(self) -> None:
@@ -155,12 +154,12 @@ class AdoptPrimsNewToScopeTest(unittest.TestCase):
         UsdGeom.Sphere.Define(self.stage, "/Keeper/Child")
         view = _make_view(self.stage, ["/Keeper"])
 
-        self.assertEqual(GraphView._adoptPrimsNewToScope(view, {"/Keeper/Child"}), [])
+        self.assertEqual(EditorSession._adoptPrimsNewToScope(view, {"/Keeper/Child"}), [])
 
     def test_removed_and_property_paths_are_ignored(self) -> None:
         view = _make_view(self.stage, ["/Keeper"])
         self.assertEqual(
-            GraphView._adoptPrimsNewToScope(
+            EditorSession._adoptPrimsNewToScope(
                 view, {"/Gone", "/Keeper.radius"}),
             [])
 
@@ -169,7 +168,7 @@ class AdoptPrimsNewToScopeTest(unittest.TestCase):
         self.stage.GetPrimAtPath("/Hidden").SetActive(False)
         view = _make_view(self.stage, ["/Keeper"])
 
-        self.assertEqual(GraphView._adoptPrimsNewToScope(view, {"/Hidden"}), [])
+        self.assertEqual(EditorSession._adoptPrimsNewToScope(view, {"/Hidden"}), [])
 
 
 
@@ -185,7 +184,9 @@ class PathRelationTest(unittest.TestCase):
     """
 
     def _related(self, a, b):
-        from UsdNoodles.graphView import _isPathRelated
+        from UsdNoodles.model import stage_source
+
+        _isPathRelated = stage_source.is_path_related
 
         # Symmetric by construction; assert that rather than assuming it.
         forward = _isPathRelated(a, b)
@@ -223,9 +224,9 @@ class NodeIdPrimPathTest(unittest.TestCase):
     """``_nodeIdPrimPath``: node ids are prim paths, except when they are not."""
 
     def _primPath(self, nodeId):
-        from UsdNoodles.graphView import _nodeIdPrimPath
+        from UsdNoodles.model import stage_source
 
-        return _nodeIdPrimPath(nodeId)
+        return stage_source.node_id_prim_path(nodeId)
 
     def test_a_plain_node_id_is_already_a_prim_path(self):
         self.assertEqual(self._primPath("/World/Cube"), "/World/Cube")

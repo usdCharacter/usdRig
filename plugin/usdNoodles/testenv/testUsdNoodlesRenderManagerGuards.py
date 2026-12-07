@@ -10,7 +10,7 @@
 import unittest
 
 try:
-    from UsdNoodles import _usdNoodles as _noodles
+    from UsdNoodles.native import render as _noodles
 
     _has_render_manager = hasattr(_noodles, "NodeRenderManager")
 except ImportError:

@@ -78,7 +78,7 @@ def testUsdviewInputFunction(appController):
     command.run()
     _pump(app, 50)
 
-    from UsdNoodles._qt_editor import GetEditorManager, GetLayerEditorManager
+    from UsdNoodles import GetEditorManager, GetLayerEditorManager
 
     editor = GetEditorManager().getActiveWindow()
     layerEditor = GetLayerEditorManager().getWindow()
@@ -110,10 +110,11 @@ def testUsdviewInputFunction(appController):
     for window in (editor, layerEditor):
         checkOnScreen(window)
 
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.api import EditorSession
 
     view = editor.graphView
-    _Check(isinstance(view, GraphView), "no GraphView in the Noodles Editor")
+    _Check(isinstance(getattr(view, "session", None), EditorSession),
+           "no editor canvas in the Noodles Editor")
     _pump(app, 30)
 
     stage = appController._dataModel.stage
@@ -128,21 +129,21 @@ def testUsdviewInputFunction(appController):
         if prim and prim.IsValid():
             selection.addPrim(prim)
     _pump(app, 10)
-    view.addNodesFromPrimTreeSelection()
+    view.session.addNodesFromPrimTreeSelection()
     _pump(app, 40)
     view.repaint()
     _pump(app, 20)
 
-    _Check(VALUES in view.nodes,
-           "%s did not become a node: %s" % (VALUES, sorted(view.nodes)))
-    valuesNode = view.nodes[VALUES]
+    _Check(VALUES in view.session.nodes,
+           "%s did not become a node: %s" % (VALUES, sorted(view.session.nodes)))
+    valuesNode = view.session.nodes[VALUES]
 
-    undo = view._undoHistory
+    undo = view.session._undoHistory
 
     # --- helpers ---------------------------------------------------------
     def screenPoint(worldX, worldY):
-        return QtCore.QPointF((worldX - view.panX) * view.zoom,
-                              (worldY - view.panY) * view.zoom)
+        return QtCore.QPointF((worldX - view.session.panX) * view.session.zoom,
+                              (worldY - view.session.panY) * view.session.zoom)
 
     def cellPoint(node, prop, comp=0):
         """The middle of one value cell, in widget coordinates.
@@ -151,7 +152,7 @@ def testUsdviewInputFunction(appController):
         the node width depends on the font metrics of whatever machine this
         runs on.
         """
-        rect = view._valueCellRectFor(node, prop, comp)
+        rect = view.session._valueCellRectFor(node, prop, comp)
         _Check(rect is not None, "%s has no value cell" % prop)
         return screenPoint((rect.left + rect.right) * 0.5,
                            (rect.top + rect.bottom) * 0.5)
@@ -221,7 +222,7 @@ def testUsdviewInputFunction(appController):
         attr = prim.GetAttribute("count")
 
         def shown():
-            return node.value_row_for_property("count", view._currentTimeCode).components[0]
+            return node.value_row_for_property("count", view.session._currentTimeCode).components[0]
 
         cached = shown()
         new = attr.Get() + 1
@@ -242,26 +243,26 @@ def testUsdviewInputFunction(appController):
             listener.Revoke()
 
     def checkMungCleared(phase):
-        _Check(view._mungState is None and not view._mungActive
-               and view._mungSuppression is None,
+        _Check(view.session._mungState is None and not view.session._mungActive
+               and view.session._mungSuppression is None,
                "%s: drag state or suppression survived" % phase)
 
     # --- the cells exist, and only for the simple types ------------------
     for prop in ("plain", "dbl", "count", "flag", "vec", "tint", "label",
                  "driven", "animated"):
-        _Check(view._valueCellRectFor(valuesNode, prop, 0) is not None,
+        _Check(view.session._valueCellRectFor(valuesNode, prop, 0) is not None,
                "%s should have a value cell" % prop)
     for prop in ("xf", "arr", "tex", "q"):
-        _Check(view._valueCellRectFor(valuesNode, prop, 0) is None,
+        _Check(view.session._valueCellRectFor(valuesNode, prop, 0) is None,
                "%s must have NO value cell -- it is not a simple type" % prop)
     for comp in range(3):
-        _Check(view._valueCellRectFor(valuesNode, "vec", comp) is not None,
+        _Check(view.session._valueCellRectFor(valuesNode, "vec", comp) is not None,
                "float3 component %d has no cell" % comp)
 
     # --- the cell is disjoint from the connection gutter -----------------
     nx = float(valuesNode.position[0])
     nw = float(valuesNode.size[0])
-    rect = view._valueCellRectFor(valuesNode, "plain", 0)
+    rect = view.session._valueCellRectFor(valuesNode, "plain", 0)
     _Check(rect.right < nx + nw * 0.9,
            "the value cell (right=%.1f) reaches into the right connection "
            "gutter (starts at %.1f)" % (rect.right, nx + nw * 0.9))
@@ -281,22 +282,22 @@ def testUsdviewInputFunction(appController):
     settle()
     point = cellPoint(valuesNode, "plain")
     press(point)
-    _Check(view._mungState is not None, "press did not arm the float drag")
+    _Check(view.session._mungState is not None, "press did not arm the float drag")
     probeDelivery(valuesPrim, valuesNode, delivered=True, phase="press")
     for fraction in (0.25, 0.5):
-        underThreshold = offset(point, view._cachedMungDragThresholdPx * fraction)
+        underThreshold = offset(point, view.session.viewModel.settings.mungDragThresholdPx * fraction)
         move(underThreshold)
         probeDelivery(valuesPrim, valuesNode, delivered=True, phase="below threshold")
     release(underThreshold)
-    _Check(view._valueEditTarget == (VALUES, "plain", 0),
-           "a click did not open the editor (target=%r)" % (view._valueEditTarget,))
-    _Check(view._mungState is None, "a click left a drag in progress")
+    _Check(view.session._valueEditTarget == (VALUES, "plain", 0),
+           "a click did not open the editor (target=%r)" % (view.session._valueEditTarget,))
+    _Check(view.session._mungState is None, "a click left a drag in progress")
     clearEditor()
     typeText("2.5")
     key(QtCore.Qt.Key_Return)
     _pump(app, 20)
 
-    _Check(view._valueEditTarget is None, "the editor is still open")
+    _Check(view.session._valueEditTarget is None, "the editor is still open")
     _Check(abs(valuesPrim.GetAttribute("plain").Get() - 2.5) < 1e-5,
            "plain is %r, expected 2.5" % valuesPrim.GetAttribute("plain").Get())
     _Check(valuesPrim.GetAttribute("plain").GetNumTimeSamples() == 0,
@@ -307,12 +308,12 @@ def testUsdviewInputFunction(appController):
 
     # An interaction in progress must claim the non-printable keys it uses,
     # or Qt hands Escape to the enclosing dock and "Esc cancels" does nothing.
-    view._beginValueEdit(VALUES, "plain", 0)
+    view.session._beginValueEdit(VALUES, "plain", 0)
     override = QtGui.QKeyEvent(QtCore.QEvent.ShortcutOverride,
                                QtCore.Qt.Key_Escape, QtCore.Qt.NoModifier, "")
     _Check(view._shouldInterceptShortcut(override),
            "an open value editor does not claim Escape")
-    view._cancelValueEdit()
+    view.session._cancelValueEdit()
     _pump(app, 5)
 
     # --- 2. drag the same cell -------------------------------------------
@@ -321,12 +322,12 @@ def testUsdviewInputFunction(appController):
     _Check(not undo.canUndo(), "the undo stack did not clear")
     point = cellPoint(valuesNode, "plain")
     press(point)
-    _Check(view._mungState is not None,
+    _Check(view.session._mungState is not None,
            "pressing a float cell did not arm a value drag")
     plainAttr = valuesPrim.GetAttribute("plain")
     for dx in (30.0, 70.0, 100.0):
         move(offset(point, dx))
-        _Check(view._mungActive, "drag not active at %g px" % dx)
+        _Check(view.session._mungActive, "drag not active at %g px" % dx)
         _Check(abs(plainAttr.Get() - (2.5 + dx * 0.01)) < 1e-4,
                "move at %g px did not preview the expected value" % dx)
         _Check(not undo.canUndo(), "a preview pushed undo before release")
@@ -335,10 +336,10 @@ def testUsdviewInputFunction(appController):
     _pump(app, 20)
 
     checkMungCleared("release")
-    _Check(valuesNode.value_row_for_property("count", view._currentTimeCode).components[0]
+    _Check(valuesNode.value_row_for_property("count", view.session._currentTimeCode).components[0]
            == valuesPrim.GetAttribute("count").Get(),
            "release did not reconcile the count edit made during the drag")
-    _Check(view._valueEditTarget is None, "a drag opened the keyboard editor")
+    _Check(view.session._valueEditTarget is None, "a drag opened the keyboard editor")
     # 2.5 -> ladder_step(2.5) == 0.01 -> 100 px adds exactly 1.0
     got = valuesPrim.GetAttribute("plain").Get()
     _Check(abs(got - 3.5) < 1e-4,
@@ -346,7 +347,7 @@ def testUsdviewInputFunction(appController):
     _Check(undo.canUndo(), "the drag pushed no undo entry")
     _Check(undo.undoDescription().startswith("Set "),
            "undo says %r" % undo.undoDescription())
-    undo.undo(view)
+    undo.undo(view.session)
     _pump(app, 10)
     got = valuesPrim.GetAttribute("plain").Get()
     _Check(abs(got - 2.5) < 1e-4,
@@ -356,15 +357,15 @@ def testUsdviewInputFunction(appController):
            "the drag pushed more than one undo entry (%r still there)"
            % undo.undoDescription())
 
-    undo.redo(view)
+    undo.redo(view.session)
     _Check(abs(plainAttr.Get() - 3.5) < 1e-4, "redo did not restore the committed drag")
-    undo.undo(view)
+    undo.undo(view.session)
 
     # --- A drag ending under an outer suppression -----------------------
     undo.clear()
     settle()
     point = cellPoint(valuesNode, "plain")
-    outer = view._stageSync.acquireSuppression()
+    outer = view.session._stageSync.acquireSuppression()
     try:
         press(point)
         move(offset(point, 100.0))
@@ -375,12 +376,12 @@ def testUsdviewInputFunction(appController):
         probeDelivery(valuesPrim, valuesNode, delivered=False, phase="nested release")
     finally:
         outer.release()
-    _Check(valuesNode.value_row_for_property("count", view._currentTimeCode).components[0]
+    _Check(valuesNode.value_row_for_property("count", view.session._currentTimeCode).components[0]
            == valuesPrim.GetAttribute("count").Get(),
            "last release did not reconcile the pending count edit")
     _Check(undo.canUndo() and abs(plainAttr.Get() - 3.5) < 1e-4,
            "nested release did not commit the preview")
-    undo.undo(view)
+    undo.undo(view.session)
     _Check(not undo.canUndo() and abs(plainAttr.Get() - 2.5) < 1e-4,
            "nested release did not create exactly one undo")
 
@@ -390,11 +391,11 @@ def testUsdviewInputFunction(appController):
     point = cellPoint(valuesNode, "count")
     before = valuesPrim.GetAttribute("count").Get()
     press(point)
-    _Check(view._mungState is not None,
+    _Check(view.session._mungState is not None,
            "pressing an int cell did not arm a value drag")
     move(QtCore.QPointF(point.x() + 10.0, point.y()),
          modifiers=QtCore.Qt.ShiftModifier)
-    _Check(view._mungActive, "10 px past a 3 px threshold did not start a drag")
+    _Check(view.session._mungActive, "10 px past a 3 px threshold did not start a drag")
     release(QtCore.QPointF(point.x() + 10.0, point.y()),
             modifiers=QtCore.Qt.ShiftModifier)
     _pump(app, 10)
@@ -404,7 +405,7 @@ def testUsdviewInputFunction(appController):
            % (got, before + 100))
 
     # --- 4. the token popup lists EXACTLY the allowed tokens -------------
-    chainNode = view.nodes.get(CHAIN)
+    chainNode = view.session.nodes.get(CHAIN)
     chainPrim = stage.GetPrimAtPath(Sdf.Path(CHAIN))
     hasChain = (chainNode is not None and chainPrim and chainPrim.IsValid()
                 and bool(chainPrim.GetAttribute("rigExec:controlSpace")))
@@ -419,7 +420,7 @@ def testUsdviewInputFunction(appController):
         _Check(list(view._tokenPopup["tokens"]) == ["world", "parentRelative"],
                "the popup lists %r, expected exactly "
                "['world', 'parentRelative']" % (view._tokenPopup["tokens"],))
-        _Check(view._valueEditTarget is None,
+        _Check(view.session._valueEditTarget is None,
                "an enum token opened the free-text editor as well")
         if shot:
             view.repaint()
@@ -447,16 +448,16 @@ def testUsdviewInputFunction(appController):
            "the fixture's driven attribute has no connection")
     point = cellPoint(valuesNode, "driven")
     press(point)
-    _Check(view._mungState is None,
+    _Check(view.session._mungState is None,
            "a connected attribute started a value drag")
-    _Check(not view._draggingLink,
+    _Check(not view.session._draggingLink,
            "a press on a read-only value cell started a CONNECTION drag")
     move(QtCore.QPointF(point.x() + 100.0, point.y()))
     release(QtCore.QPointF(point.x() + 100.0, point.y()))
     _pump(app, 10)
-    _Check(view._valueEditTarget is None,
+    _Check(view.session._valueEditTarget is None,
            "a connected attribute opened the editor")
-    _Check(not view._draggingLink,
+    _Check(not view.session._draggingLink,
            "dragging a read-only value cell started a connection drag")
     _Check(not undo.canUndo(),
            "a read-only cell pushed an undo entry: %r" % undo.undoDescription())
@@ -464,29 +465,29 @@ def testUsdviewInputFunction(appController):
            "the connection was clobbered")
 
     # --- 6. the pin gutter still starts a connection ---------------------
-    view.clearSelection()
-    rect = view._valueCellRectFor(valuesNode, "plain", 0)
+    view.session.clearSelection()
+    rect = view.session._valueCellRectFor(valuesNode, "plain", 0)
     rowY = (rect.top + rect.bottom) * 0.5
     for fraction, expectOutput in ((0.95, True), (0.05, False)):
         undo.clear()
         point = screenPoint(nx + nw * fraction, rowY)
         press(point)
-        _Check(view._draggingLink,
+        _Check(view.session._draggingLink,
                "a press at %.0f%% of the node width did not start a "
                "connection drag" % (fraction * 100.0))
-        _Check(bool(view._dragLinkSourceIsOutput) == expectOutput,
+        _Check(bool(view.session._dragLinkSourceIsOutput) == expectOutput,
                "the gutter drag went the wrong way (isOutput=%r, expected %r)"
-               % (view._dragLinkSourceIsOutput, expectOutput))
-        _Check(view._mungState is None,
+               % (view.session._dragLinkSourceIsOutput, expectOutput))
+        _Check(view.session._mungState is None,
                "a gutter press also started a value drag")
-        _Check(view._valueEditTarget is None,
+        _Check(view.session._valueEditTarget is None,
                "a gutter press also opened the value editor")
         # Drop on empty canvas to clean up.
         empty = screenPoint(nx - 4000.0, rowY)
         move(empty)
         release(empty)
         _pump(app, 10)
-        _Check(not view._draggingLink, "the connection drag did not finish")
+        _Check(not view.session._draggingLink, "the connection drag did not finish")
 
 
     undo.clear()
@@ -496,19 +497,19 @@ def testUsdviewInputFunction(appController):
     point = cellPoint(valuesNode, "dbl")
     press(point)
     release(point)
-    _Check(view._valueEditTarget is not None, "the editor did not open on dbl")
+    _Check(view.session._valueEditTarget is not None, "the editor did not open on dbl")
     clearEditor()
     typeText("9")
     key(QtCore.Qt.Key_Escape)
     _pump(app, 10)
-    _Check(view._valueEditTarget is None, "Esc left the editor open")
+    _Check(view.session._valueEditTarget is None, "Esc left the editor open")
     _Check(abs(dblAttr.Get() - 2.5) < 1e-9,
            "Esc in the editor still authored: dbl is %r" % dblAttr.Get())
     _Check(not undo.canUndo(),
            "Esc in the editor pushed an undo entry: %r" % undo.undoDescription())
 
     for withOuter in (False, True):
-        outer = view._stageSync.acquireSuppression() if withOuter else None
+        outer = view.session._stageSync.acquireSuppression() if withOuter else None
         try:
             point = cellPoint(valuesNode, "dbl")
             press(point)
@@ -524,7 +525,7 @@ def testUsdviewInputFunction(appController):
             release(offset(point, 175.0))
             _Check(abs(dblAttr.Get() - 2.5) < 1e-6,
                    "cancelled drag left dbl at %r, expected 2.5" % dblAttr.Get())
-            _Check(view._valueEditTarget is None, "release after Esc opened the editor")
+            _Check(view.session._valueEditTarget is None, "release after Esc opened the editor")
             _Check(not undo.canUndo() and not undo.canRedo(),
                    "a cancelled drag changed undo history")
         finally:
@@ -535,10 +536,10 @@ def testUsdviewInputFunction(appController):
 
     # --- 8. a row with no cell falls through to a node drag --------------
     undo.clear()
-    view.clearSelection()
+    view.session.clearSelection()
     # Aim at the middle of the node, on the row that xf (matrix4d) occupies:
     # the same X a cell would use, on a row that has none.
-    rect = view._valueCellRectFor(valuesNode, "plain", 0)
+    rect = view.session._valueCellRectFor(valuesNode, "plain", 0)
     cellX = (rect.left + rect.right) * 0.5
     port_start_y = float(valuesNode.position[1]) + valuesNode.layoutPortStartY
     lineHeight = valuesNode.layoutPortLineHeight
@@ -551,13 +552,13 @@ def testUsdviewInputFunction(appController):
     if xfSlot is not None:
         point = screenPoint(cellX, port_start_y + (xfSlot + 0.5) * lineHeight)
         press(point)
-        _Check(view.draggingNodes,
+        _Check(view.session.draggingNodes,
                "a press where a matrix4d's cell would be did not fall "
                "through to a node drag")
-        _Check(view._mungState is None, "a matrix4d row started a value drag")
+        _Check(view.session._mungState is None, "a matrix4d row started a value drag")
         release(point)
         _pump(app, 10)
-        view.clearSelection()
+        view.session.clearSelection()
 
     # --- 9. a time-sampled attribute keys at the current frame -----------
     undo.clear()
@@ -565,8 +566,8 @@ def testUsdviewInputFunction(appController):
     _Check(animatedAttr.GetNumTimeSamples() == 2,
            "the fixture's animated attribute has %d samples"
            % animatedAttr.GetNumTimeSamples())
-    view._currentTimeCode = Usd.TimeCode(12.0)
-    for node in view.nodes.values():
+    view.session._currentTimeCode = Usd.TimeCode(12.0)
+    for node in view.session.nodes.values():
         node.invalidate_value_row()
     view.repaint()
     _pump(app, 10)
@@ -574,7 +575,7 @@ def testUsdviewInputFunction(appController):
     beforeAt12 = animatedAttr.Get(Usd.TimeCode(12.0))
     point = cellPoint(valuesNode, "animated")
     press(point)
-    _Check(view._mungState is not None,
+    _Check(view.session._mungState is not None,
            "pressing a time-sampled cell did not arm a value drag")
     move(QtCore.QPointF(point.x() + 120.0, point.y()))
     release(QtCore.QPointF(point.x() + 120.0, point.y()))
@@ -600,8 +601,8 @@ def testUsdviewInputFunction(appController):
     _pump(app, 10)
     _Check(bool(flagAttr.Get()) is (not before),
            "clicking the checkbox did not toggle flag")
-    _Check(view._valueEditTarget is None, "a bool opened the text editor")
-    _Check(view._mungState is None, "a bool started a drag")
+    _Check(view.session._valueEditTarget is None, "a bool opened the text editor")
+    _Check(view.session._mungState is None, "a bool started a drag")
     _Check(undo.canUndo(), "the checkbox pushed no undo entry")
 
     # --- 11. a vector edits one component and leaves the rest alone ------
@@ -610,8 +611,8 @@ def testUsdviewInputFunction(appController):
     point = cellPoint(valuesNode, "vec", 1)
     press(point)
     release(point)
-    _Check(view._valueEditTarget == (VALUES, "vec", 1),
-           "clicking the middle component opened %r" % (view._valueEditTarget,))
+    _Check(view.session._valueEditTarget == (VALUES, "vec", 1),
+           "clicking the middle component opened %r" % (view.session._valueEditTarget,))
     clearEditor()
     typeText("9")
     key(QtCore.Qt.Key_Return)
@@ -635,6 +636,8 @@ def testUsdviewInputFunction(appController):
     key(QtCore.Qt.Key_Tab)
 
     # --- A live write raises inside the real move handler ---------------
+    # The model's value writer packs the cell's components first, before it
+    # authors anything; failing there raises out of the live write.
     from UsdNoodles import noodlesValues
 
     undo.clear()
@@ -642,7 +645,7 @@ def testUsdviewInputFunction(appController):
     point = cellPoint(valuesNode, "plain")
     before = plainAttr.Get()
     press(point)
-    with patch.object(noodlesValues, "write_value",
+    with patch.object(noodlesValues, "pack_components",
                       side_effect=RuntimeError("injected live-write failure")) as write:
         move(offset(point, 100.0))
         _Check(write.call_count == 1, "the move did not reach the failing writer")
@@ -652,7 +655,7 @@ def testUsdviewInputFunction(appController):
     release(offset(point, 125.0))
     _Check(plainAttr.Get() == before and not undo.canUndo() and not undo.canRedo(),
            "failed drag left a stale author or an undo entry")
-    _Check(view._valueEditTarget is None, "release after failed write opened an editor")
+    _Check(view.session._valueEditTarget is None, "release after failed write opened an editor")
     print("RIGEXEC_NOODLES_VALUES: live-write failure cleanup verified")
 
     point = cellPoint(valuesNode, "plain")
@@ -676,7 +679,7 @@ def testUsdviewInputFunction(appController):
         before = attr.Get()
         press(point)
         move(offset(point, 100.0))
-        _Check(view._mungActive and attr.Get() != before,
+        _Check(view.session._mungActive and attr.Get() != before,
                "%s: drag did not preview" % phase)
         probeDelivery(valuesPrim, valuesNode, delivered=False, phase=phase)
         return point, before
@@ -695,10 +698,10 @@ def testUsdviewInputFunction(appController):
     point, original = startAbandonedDrag(switchAttr, "before switch")
     _Check(session.GetAttributeAtPath(switchAttr.GetPath()),
            "preview did not author a session-layer spec")
-    view.loadStage(replacement)
+    view.session.loadStage(replacement)
     checkMungCleared("switch")
-    replacementUndo = view._undoHistory
-    _Check(view.nodeGraph.getStage() == replacement and replacementUndo is not undo,
+    replacementUndo = view.session._undoHistory
+    _Check(view.session.nodeGraph.getStage() == replacement and replacementUndo is not undo,
            "switch did not install a new stage and history")
     move(offset(point, 150.0))
     _Check(switchAttr.Get() == original and replacementAttr.Get() == replacementValue,
@@ -710,17 +713,17 @@ def testUsdviewInputFunction(appController):
     stage.SetEditTarget(originalTarget)
     probeDelivery(valuesPrim, valuesNode, delivered=False, phase="old sender after switch")
 
-    view.loadStage(stage)
+    view.session.loadStage(stage)
     selection.clearPrims()
     selection.addPrim(valuesPrim)
-    view.addNodesFromPrimTreeSelection()
+    view.session.addNodesFromPrimTreeSelection()
     settle()
-    valuesNode = view.nodes[VALUES]
+    valuesNode = view.session.nodes[VALUES]
     probeDelivery(valuesPrim, valuesNode, delivered=True, phase="after switching back")
     point = cellPoint(valuesNode, "tint")
     press(point)
     release(point)
-    _Check(view._valueEditTarget == (VALUES, "tint", 0),
+    _Check(view.session._valueEditTarget == (VALUES, "tint", 0),
            "first click on the reloaded graph did not open a fresh editor")
     key(QtCore.Qt.Key_Escape)
     _Check(switchAttr.Get() == original and not undo.canUndo(),
@@ -731,7 +734,7 @@ def testUsdviewInputFunction(appController):
     editor.close()
     _pump(app, 10)
     checkMungCleared("dock close")
-    _Check(view._undoHistory is None, "dock close did not detach history")
+    _Check(view.session._undoHistory is None, "dock close did not detach history")
     probeDelivery(valuesPrim, valuesNode, delivered=False, phase="closed dock")
     move(offset(point, 150.0))
     _Check(plainAttr.Get() == original and not undo.canUndo() and not undo.canRedo(),

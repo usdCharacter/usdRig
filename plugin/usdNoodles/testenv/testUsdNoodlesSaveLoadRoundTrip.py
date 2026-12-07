@@ -20,7 +20,7 @@ in headless CI. They verify the USD-level contract Noodles depends on:
 
   1. Prim types (e.g. ``Xform``, ``Scope``) round-trip
   2. The ``ui:nodegraph:node:pos`` attribute (Noodles' node-position
-     convention, authored by ``primAuthoring.PrimAuthor.create_node_prim``)
+     convention, authored by ``authoring.PrimAuthor.create_node_prim`` (``UsdNoodles.model``))
      round-trips
   3. Attribute connections between nodes (authored via
      ``Sdf.AttributeSpec.connectionPathList``) round-trip
@@ -116,7 +116,7 @@ class SaveLoadRoundTripTest(unittest.TestCase):
         """Node positions (`ui:nodegraph:node:pos`) survive save+reload.
 
         This is the direct USD contract exercised by
-        ``primAuthoring.PrimAuthor.create_node_prim``.
+        ``authoring.PrimAuthor.create_node_prim`` (``UsdNoodles.model``).
         """
         with tempfile.TemporaryDirectory() as td:
             path = os.path.join(td, "positions.usda")

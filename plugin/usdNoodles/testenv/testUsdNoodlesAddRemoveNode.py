@@ -24,7 +24,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 try:
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.api import EditorSession
+    from UsdNoodles.host.usdview import UsdviewSelection
 
     _has_pxr = True
 except ImportError:
@@ -86,6 +87,8 @@ def _make_view(nodes=None, added_count_from_add_prim=1):
         return False
 
     view._addPrimAsNode = _fake_add_prim
+    # The prim tree reaches the editor through the SelectionSink port.
+    view._selectionSink = UsdviewSelection(api)
     return view
 
 
@@ -96,13 +99,13 @@ class TestAddNodePositionCacheReset(unittest.TestCase):
     def test_reset_position_caches_called_after_add(self):
         """Adding a node must reset text position cache to prevent label offset."""
         view = _make_view()
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
         view.textRenderer.resetPositionCaches.assert_called_once()
 
     def test_clear_render_cache_and_reset_called_together(self):
         """Both _clearRenderCache and resetPositionCaches must fire on add."""
         view = _make_view()
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
         view._clearRenderCache.assert_called_once()
         view.textRenderer.resetPositionCaches.assert_called_once()
 
@@ -112,7 +115,7 @@ class TestAddNodePositionCacheReset(unittest.TestCase):
             id="/Node", position=MagicMock(), size=MagicMock(), selected=False
         )
         view = _make_view(nodes={"/Node": existing_node}, added_count_from_add_prim=0)
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
         view.textRenderer.resetPositionCaches.assert_not_called()
 
     def test_remove_then_readd_calls_reset(self):
@@ -120,14 +123,14 @@ class TestAddNodePositionCacheReset(unittest.TestCase):
         view = _make_view()
 
         # First add
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
         self.assertEqual(view.textRenderer.resetPositionCaches.call_count, 1)
 
         # Simulate remove (like removeSelectedNodes)
         view.nodes.clear()
 
         # Re-add same prim
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
         self.assertEqual(view.textRenderer.resetPositionCaches.call_count, 2)
 
     def test_node_transform_frame_reset_called_on_add(self):
@@ -141,7 +144,7 @@ class TestAddNodePositionCacheReset(unittest.TestCase):
         introduced NodeTransformFrame; this test pins the actual call.
         """
         view = _make_view()
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
         view._nodeTransformFrame.reset.assert_called_once()
 
     def test_node_transform_frame_reset_not_called_when_no_nodes_added(self):
@@ -152,7 +155,7 @@ class TestAddNodePositionCacheReset(unittest.TestCase):
             id="/Node", position=MagicMock(), size=MagicMock(), selected=False
         )
         view = _make_view(nodes={"/Node": existing_node}, added_count_from_add_prim=0)
-        GraphView.addNodesFromPrimTreeSelection(view)
+        EditorSession.addNodesFromPrimTreeSelection(view)
         view._nodeTransformFrame.reset.assert_not_called()
 
 
@@ -222,7 +225,7 @@ class TestRespectAuthoredNodePosition(unittest.TestCase):
     def test_has_authored_position_true(self):
         """A prim with an authored, valued position attr is detected."""
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=_make_prim()))
-        self.assertTrue(GraphView._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertTrue(EditorSession._nodeHasAuthoredPosition(node))
         node.getUsdPrim.return_value.GetAttribute.assert_called_once_with(
             "ui:nodegraph:node:pos"
         )
@@ -231,24 +234,24 @@ class TestRespectAuthoredNodePosition(unittest.TestCase):
         """An attr that exists but holds no value is not an authored position."""
         prim = _make_prim(has_value=False)
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=prim))
-        self.assertFalse(GraphView._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertFalse(EditorSession._nodeHasAuthoredPosition(node))
 
     def test_has_authored_position_false_when_attr_missing(self):
         """A prim with no position attr at all has no authored position."""
         prim = _make_prim(has_attr=False)
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=prim))
-        self.assertFalse(GraphView._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertFalse(EditorSession._nodeHasAuthoredPosition(node))
 
     def test_has_authored_position_false_when_no_prim(self):
         """A non-USD-backed node (no prim) has no authored position."""
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=None))
-        self.assertFalse(GraphView._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertFalse(EditorSession._nodeHasAuthoredPosition(node))
 
     def test_has_authored_position_false_when_prim_invalid(self):
         """An invalid prim short-circuits before touching attributes."""
         prim = _make_prim(valid=False)
         node = SimpleNamespace(getUsdPrim=MagicMock(return_value=prim))
-        self.assertFalse(GraphView._nodeHasAuthoredPosition(SimpleNamespace(), node))
+        self.assertFalse(EditorSession._nodeHasAuthoredPosition(node))
         prim.GetAttribute.assert_not_called()
 
     def test_position_in_viewport_respects_authored_position(self):
@@ -258,7 +261,7 @@ class TestRespectAuthoredNodePosition(unittest.TestCase):
         writes = []
         node = _RecordingNode(_make_prim(), writes)
         view = _make_position_view(node_has_authored_position=True)
-        GraphView._positionNodeInViewport(view, node)
+        EditorSession._positionNodeInViewport(view, node)
         view._nodeHasAuthoredPosition.assert_called_once_with(node)
         # Early return: viewport geometry is never consulted (no auto-placement).
         view.width.assert_not_called()
@@ -271,7 +274,7 @@ class TestRespectAuthoredNodePosition(unittest.TestCase):
         """With no authored position, the node is centered in the viewport."""
         node = SimpleNamespace(size=(100.0, 50.0))
         view = _make_position_view(node_has_authored_position=False)
-        GraphView._positionNodeInViewport(view, node)
+        EditorSession._positionNodeInViewport(view, node)
         # center (400, 300) minus half node size (50, 25)
         self.assertEqual(node.position[0], 350.0)
         self.assertEqual(node.position[1], 275.0)
@@ -283,7 +286,7 @@ class TestRespectAuthoredNodePosition(unittest.TestCase):
         view = _make_position_view(
             node_has_authored_position=False, nodes={"/Existing": existing}
         )
-        GraphView._positionNodeInViewport(view, node)
+        EditorSession._positionNodeInViewport(view, node)
         # Overlaps at the center → shifted to ex + ew + padding = 350 + 100 + 30.
         self.assertEqual(node.position[0], 480.0)
 
@@ -299,11 +302,11 @@ class TestRespectAuthoredNodePosition(unittest.TestCase):
         )
         view = SimpleNamespace(
             nodes={"/Node": node},
-            _AUTO_GRID_COLUMNS=GraphView._AUTO_GRID_COLUMNS,
-            _AUTO_GRID_GAP=GraphView._AUTO_GRID_GAP,
+            _AUTO_GRID_COLUMNS=EditorSession._AUTO_GRID_COLUMNS,
+            _AUTO_GRID_GAP=EditorSession._AUTO_GRID_GAP,
         )
 
-        placed = GraphView._gridPlaceNodes(view, [node])
+        placed = EditorSession._gridPlaceNodes(view, [node])
 
         # Authored node is not placeable, so nothing is placed or moved and the
         # authored ui:nodegraph:node:pos survives.
@@ -322,11 +325,11 @@ class TestRespectAuthoredNodePosition(unittest.TestCase):
         )
         view = SimpleNamespace(
             nodes={"/Node": node},
-            _AUTO_GRID_COLUMNS=GraphView._AUTO_GRID_COLUMNS,
-            _AUTO_GRID_GAP=GraphView._AUTO_GRID_GAP,
+            _AUTO_GRID_COLUMNS=EditorSession._AUTO_GRID_COLUMNS,
+            _AUTO_GRID_GAP=EditorSession._AUTO_GRID_GAP,
         )
 
-        placed = GraphView._gridPlaceNodes(view, [node])
+        placed = EditorSession._gridPlaceNodes(view, [node])
 
         # The origin node is placed (display-only) at the world-origin anchor,
         # since nothing else is already positioned.

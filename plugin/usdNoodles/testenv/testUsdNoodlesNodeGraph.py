@@ -17,8 +17,6 @@ from a freshly constructed NodeGraph, paintGL crashes at runtime.
 These tests verify the contract is maintained after refactors.
 """
 
-import sys
-import types
 import unittest
 from unittest import mock
 
@@ -50,24 +48,15 @@ _has_config = _has_render_config and _has_helpers
 
 
 def _patch_config(values):
-    """Stub ``NoodlesConfig.get`` to return *values* (key -> value), else default.
+    """Serve ``NoodlesConfig.get`` from *values* (key -> value), else default.
 
-    Installs a fake ``UsdNoodles.noodlesConfig`` module in ``sys.modules``
-    so the inner ``from .noodlesConfig import NoodlesConfig`` in
-    ``build_render_config`` picks up the stub. Importing the real module would
-    pull in Qt (via ``noodlesSettings``), which is not a dep of the pytest
-    target — ``mock.patch("UsdNoodles.noodlesConfig.NoodlesConfig.get")``
-    would error at context-manager entry.
+    Injects a fake SettingsPort into NoodlesConfig for the block; the inner
+    ``from .noodlesConfig import NoodlesConfig`` in ``build_render_config``
+    reads it. NoodlesConfig imports no Qt, so this works headless.
     """
-    fake = types.ModuleType("UsdNoodles.noodlesConfig")
+    from _fakePorts import FakeSettings, injected_settings
 
-    class _FakeConfig:
-        @classmethod
-        def get(cls, key, default=None):
-            return values.get(key, default)
-
-    fake.NoodlesConfig = _FakeConfig
-    return mock.patch.dict(sys.modules, {"UsdNoodles.noodlesConfig": fake})
+    return injected_settings(FakeSettings(values))
 
 
 @unittest.skipUnless(_has_pxr, "UsdNoodles not available")
@@ -115,7 +104,7 @@ class TestGraphModelBindings(unittest.TestCase):
     """Verify C++ GraphModel bindings expose required methods."""
 
     def _make_graph_model(self):
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         return _noodles.GraphModel()
 
@@ -141,7 +130,7 @@ class TestGraphModelBindings(unittest.TestCase):
         # is_relationship_link is now a real bound C++ field (LinkData::
         # isRelationship), not a dynamic attribute; it must round-trip so the
         # render-snapshot sync can carry the regular/relationship classification.
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         link = _noodles.LinkData()
         self.assertFalse(link.is_relationship_link)
@@ -153,7 +142,7 @@ class TestGraphModelBindings(unittest.TestCase):
         self.assertEqual(model.getLinkCount(), 0)
 
     def test_sync_links_from_models_populates_held_vector(self):
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         model = self._make_graph_model()
         a = _noodles.LinkData()
@@ -164,7 +153,7 @@ class TestGraphModelBindings(unittest.TestCase):
         self.assertEqual(model.getLinkCount(), 2)
 
     def test_sync_links_from_models_replaces_previous(self):
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         model = self._make_graph_model()
         model.syncLinksFromModels([_noodles.LinkData(), _noodles.LinkData()])
@@ -178,7 +167,7 @@ class TestGraphModelBindings(unittest.TestCase):
         # The raw USD-derived content the C++ layout producer will consume must
         # round-trip through the new bindings (originals, fold state, ordered
         # entries, direction-group membership, dual pins).
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         node = _noodles.NodeData()
         # Plain std::vector<string> fields use USD's _tf to_python converter,
@@ -212,7 +201,7 @@ class TestGraphModelBindings(unittest.TestCase):
     def test_calculate_node_size_exposes_per_pin_center_y(self):
         # The per-pin row centers are the single source of truth that Python
         # hit-tests read; verify they are exposed and honor authored row slots.
-        from UsdNoodles import _usdNoodles as _noodles
+        from UsdNoodles.native import core as _noodles
 
         model = self._make_graph_model()
         node = _noodles.NodeData()

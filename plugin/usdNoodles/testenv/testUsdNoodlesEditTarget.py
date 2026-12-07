@@ -28,7 +28,7 @@ from types import SimpleNamespace
 
 try:
     from pxr import Sdf, Usd
-    from UsdNoodles.graphView import GraphView
+    from UsdNoodles.api import EditorSession
     from UsdNoodles.nodeGraph import (
         NodeGraph,
         subscribe_edit_target_warning,
@@ -209,11 +209,11 @@ class TestSaveStageIntegration(unittest.TestCase):
             nodeGraph=SimpleNamespace(getStage=lambda: stage),
             nodes={},
             _showPopupMessage=MagicMock(),
-            _saveLayerAsSpelled=GraphView._saveLayerAsSpelled,
+            _saveLayerAsSpelled=EditorSession._saveLayerAsSpelled,
         )
-        view._persistNodePositions = lambda stage, layer: GraphView._persistNodePositions(
+        view._persistNodePositions = lambda stage, layer: EditorSession._persistNodePositions(
             view, stage, layer)
-        GraphView._saveStage(view)
+        EditorSession._saveStage(view)
         self.assertTrue(view._showPopupMessage.call_args.args[0].startswith("Saved layer:"))
 
     def test_connection_persists_after_root_layer_save_reload(self):

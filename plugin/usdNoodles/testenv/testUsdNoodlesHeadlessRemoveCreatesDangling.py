@@ -81,19 +81,19 @@ class TestRemoveCreatesDanglingLinks(NoodlesHeadlessTestCase):
         gv = self.harness.graph_view
 
         node_b_id = self._node_id("NodeB")
-        self.assertIn(node_b_id, gv.nodes, "NodeB should be loaded")
+        self.assertIn(node_b_id, gv.session.nodes, "NodeB should be loaded")
 
         # Remove NodeB (middle of the chain)
         self.helper.clear_selection()
         self.helper.select_node(node_b_id)
-        gv.removeSelectedNodes()
+        gv.session.removeSelectedNodes()
 
         # NodeB should be gone
-        self.assertNotIn(node_b_id, gv.nodes)
+        self.assertNotIn(node_b_id, gv.session.nodes)
 
         # Links should still exist, marked as dangling
         dangling_links = [
-            link for link in gv.links if getattr(link, "isDangling", False)
+            link for link in gv.session.links if getattr(link, "isDangling", False)
         ]
         self.assertGreater(
             len(dangling_links),
@@ -109,16 +109,16 @@ class TestRemoveCreatesDanglingLinks(NoodlesHeadlessTestCase):
         node_b_id = self._node_id("NodeB")
         self.helper.clear_selection()
         self.helper.select_node(node_b_id)
-        gv.removeSelectedNodes()
+        gv.session.removeSelectedNodes()
 
         # Get NodeA's output port position
         node_a_id = self._node_id("NodeA")
-        node_a = gv.nodes[node_a_id]
+        node_a = gv.session.nodes[node_a_id]
         if node_a.outputPins:
             port_name = node_a.outputPins[0]
-            port_pos = gv._getPortPosition(node_a, port_name, isOutput=True)
+            port_pos = gv.session._getPortPosition(node_a, port_name, isOutput=True)
             if port_pos:
-                link_idx = gv._findDanglingLinkAtPort(port_pos)
+                link_idx = gv.session._findDanglingLinkAtPort(port_pos)
                 self.assertGreaterEqual(
                     link_idx,
                     0,
@@ -134,20 +134,20 @@ class TestRemoveCreatesDanglingLinks(NoodlesHeadlessTestCase):
         # Both nodes should be loaded
         constraint_id = "/TestGraph/Constraint"
         driver_id = "/TestGraph/Driver"
-        self.assertIn(constraint_id, gv.nodes)
-        self.assertIn(driver_id, gv.nodes)
+        self.assertIn(constraint_id, gv.session.nodes)
+        self.assertIn(driver_id, gv.session.nodes)
 
         # Remove Driver (the target of the relationship)
         self.helper.clear_selection()
         self.helper.select_node(driver_id)
-        gv.removeSelectedNodes()
+        gv.session.removeSelectedNodes()
 
         # Driver should be gone
-        self.assertNotIn(driver_id, gv.nodes)
+        self.assertNotIn(driver_id, gv.session.nodes)
 
         # Links should still exist, marked as dangling
         dangling_links = [
-            link for link in gv.links if getattr(link, "isDangling", False)
+            link for link in gv.session.links if getattr(link, "isDangling", False)
         ]
         self.assertGreater(
             len(dangling_links),

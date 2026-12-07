@@ -23,7 +23,7 @@ import unittest
 from pxr import Gf
 
 try:
-    from UsdNoodles import _usdNoodles as _noodles
+    from UsdNoodles.native import core as _noodles
 
     _has_noodles = True
 except ImportError:

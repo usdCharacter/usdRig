@@ -36,10 +36,10 @@
       },
       {
         "archive": "examples/biped/Biped.usdz",
-        "blob": "2a4542c30dffffd7af5c33307fcbba4fb23a0b49",
-        "members": 31,
+        "blob": "1cf89b7e01ad1409387829c8742ec863794ebf45",
+        "members": 33,
         "legal_members": 0,
-        "refresh_note": "unchanged on this boundary",
+        "refresh_note": "repacked from Biped_stack.usda and its current layers: the touch regions are typed only, and Biped_autoclav.usda and Biped_ikfk_match.usda, which the stack now sublayers, are added; still payload only",
         "legal_members_mapped": 6
       },
       {
@@ -324,6 +324,34 @@
       "matched_files": 3
     },
     {
+      "id": "noodles-native-fork",
+      "precedence": 1,
+      "category": "bundled",
+      "globs": [
+        "plugin/usdNoodles/native/noodles/**"
+      ],
+      "carve_outs": [],
+      "spdx": "MIT",
+      "holder": "Meta Platforms, Inc. and affiliates",
+      "holder_status": "established by the upstream LICENSE.txt and each source file's Meta Platforms MIT header",
+      "provenance": [
+        "NOTICE: the noodles C++ sources of facebookexperimental/noodles at ff5d473f10e8c37ceaf0da11ea7cb80805bc8314 are vendored under plugin/usdNoodles/native/noodles as this project's fork of that library",
+        "the vendoring commit copies core/, spatial/, render/ (without render/GraphRenderer.h and render/GraphRenderer.cpp), LICENSE.txt and THIRD_PARTY_LICENSES.txt byte-identical to that commit; upstream's tests/, undo/, assets/, CMakeLists.txt and repository documentation are not vendored, and later local edits are fork divergence that keeps the MIT terms",
+        "plugin/usdNoodles/native/noodles/LICENSE.txt is byte-identical to plugin/usdNoodles/NOODLES_LICENSE.txt, the copy CMake installs; plugin/usdNoodles/native/noodles/THIRD_PARTY_LICENSES.txt is byte-identical to plugin/usdNoodles/THIRD_PARTY_LICENSES.txt"
+      ],
+      "required_texts": [
+        {
+          "path": "plugin/usdNoodles/native/noodles/LICENSE.txt"
+        }
+      ],
+      "generator": null,
+      "exception_scope": "Third-party library source carried in the tree: never relicensed under the root MIT or the editor's TOST terms. The usdNoodles extensions compile it in, so the Meta MIT text accompanies them through the installed NOODLES_LICENSE.txt.",
+      "destinations": {
+        "cmake_install": "sources are compiled into the UsdNoodles extension modules and not installed; the license text installs as share/rigExec/plugin/usdNoodles/NOODLES_LICENSE.txt"
+      },
+      "matched_files": 54
+    },
+    {
       "id": "flatbuffers-runtime",
       "precedence": 2,
       "category": "bundled",
@@ -410,6 +438,10 @@
         {
           "glob": "plugin/usdNoodles/THIRD_PARTY_LICENSES.txt",
           "handled_by": "noodles-license-texts"
+        },
+        {
+          "glob": "plugin/usdNoodles/native/noodles/**",
+          "handled_by": "noodles-native-fork"
         }
       ],
       "spdx": "TOST-1.0",
@@ -417,8 +449,8 @@
       "holder_status": "established; NOTICE forbids replacing the Meta attribution with a different owner",
       "provenance": [
         "THIRD_PARTY_NOTICES.md: locally modified version of the node editor from OpenUSD PR 4156; files carry Meta Platforms copyright notices and retain TOST-1.0",
-        "NOTICE: the Python editor, Boost.Python bindings, UsdPrimRegistry and their tests are not copies of the noodles repository; they were localized from OpenUSD and retain Meta copyright notices; upstream PR #4156 at 4b753359d308d7d0416dcee464e1c7d130bc39dc confirms the Meta attribution",
-        "pin recorded in plugin/usdNoodles/CMakeLists.txt with its SHA256"
+        "NOTICE: the Python editor, Boost.Python bindings and their tests are not copies of the noodles repository; they were localized from OpenUSD and retain Meta copyright notices; upstream PR #4156 at 4b753359d308d7d0416dcee464e1c7d130bc39dc confirms the Meta attribution (NOTICE still also names UsdPrimRegistry, which is no longer in the tree, until NOTICE and its docs/examples/usdview_rolling_ball.zip mirror are next refreshed)",
+        "the noodles C++ these files bind is the fork vendored at plugin/usdNoodles/native/noodles (family noodles-native-fork) and built from there; the build no longer downloads it"
       ],
       "required_texts": [
         {

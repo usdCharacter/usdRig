@@ -47,16 +47,6 @@ class TestExternalLibrary(NodeLibrary):
     def get_prim_ui_style(self, prim):
         return None
 
-    def create_connection(
-        self, stage, source_prim, source_port, target_prim, target_port
-    ):
-        return False
-
-    def delete_connection(
-        self, stage, source_prim, source_port, target_prim, target_port
-    ):
-        return False
-
     def can_connect(
         self,
         source_prim,

@@ -74,7 +74,8 @@ class TestTextLayoutCppBinding(unittest.TestCase):
     def setUpClass(cls):
         """Try to import the C++ module."""
         try:
-            from UsdNoodles._usdNoodles import Glyph, TextLayout, TextVertexResult
+            from UsdNoodles.native.core import Glyph
+            from UsdNoodles.native.render import TextLayout, TextVertexResult
 
             cls.TextLayout = TextLayout
             cls.Glyph = Glyph
@@ -106,7 +107,7 @@ class TestCalculateTextWidth(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            from UsdNoodles._usdNoodles import TextLayout
+            from UsdNoodles.native.render import TextLayout
 
             cls.TextLayout = TextLayout
             cls.has_cpp = True
@@ -166,7 +167,7 @@ class TestGenerateTextVertices(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            from UsdNoodles._usdNoodles import TextLayout
+            from UsdNoodles.native.render import TextLayout
 
             cls.TextLayout = TextLayout
             cls.has_cpp = True
@@ -241,7 +242,7 @@ class TestCalculateTextWidthBatch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            from UsdNoodles._usdNoodles import TextLayout
+            from UsdNoodles.native.render import TextLayout
 
             cls.TextLayout = TextLayout
             cls.has_cpp = True
@@ -276,7 +277,7 @@ class TestCalculatePortPositions(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            from UsdNoodles._usdNoodles import TextLayout
+            from UsdNoodles.native.render import TextLayout
 
             cls.TextLayout = TextLayout
             cls.has_cpp = True
@@ -347,7 +348,7 @@ class TestPerformanceBenchmark(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            from UsdNoodles._usdNoodles import TextLayout
+            from UsdNoodles.native.render import TextLayout
 
             cls.TextLayout = TextLayout
             cls.has_cpp = True

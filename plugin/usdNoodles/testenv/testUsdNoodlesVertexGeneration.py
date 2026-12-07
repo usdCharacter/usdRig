@@ -21,7 +21,7 @@ import unittest
 from pxr import Gf
 
 try:
-    from UsdNoodles import _usdNoodles as _noodles
+    from UsdNoodles.native import render as _noodles
 
     _has_vertex_gen = hasattr(_noodles, "VertexGenerator")
 except ImportError:
