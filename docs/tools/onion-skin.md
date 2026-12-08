@@ -22,6 +22,8 @@ Settings...**, for the options:
 | **Opacity** | How solid the nearest ghost is. Ghosts farther from the current frame fade toward clear. |
 | **Before color**, **After color** | The tint of past and future ghosts. |
 | **Hide during playback** | Drops the ghosts while usdview plays and brings them back when it stops. Off by default, so ghosts play along. |
+| **Show motion trails** | Draws the path of each selected control over the same frames. See [Motion trails](#motion-trails). Works with the ghosts on or off. |
+| **Trails span the whole timeline** | Draws the trails from the first frame of the playback range to the last instead of over the ghost frames. |
 
 The settings last for the session and write nothing to the stage.
 
@@ -52,6 +54,70 @@ Each update evaluates the ghost frames on the UI thread. They follow every
 mouse move while that takes under 8 ms, and at most every 50 ms after that,
 so many ghosts on a heavy rig update less often during a drag.
 
+## Motion trails
+
+With **Show motion trails** on, each selected control (up to 16) draws the
+path its pivot takes from the first ghost frame to the last. The line has a
+dot on every frame and a larger dot on every key. Past frames use the before
+color and future frames the after color, and both fade with distance the way
+the ghosts do: the nearest ghost frame has the ghosts' opacity, and the
+current frame, drawn white, is solid. A wide range is drawn at whole steps
+of the frame step, at most 96 points per trail.
+
+With **Trails span the whole timeline** on, each trail runs over the whole
+playback range. The fade then stretches to the ends of the range: the
+nearest step still has the ghosts' opacity and the ends are the faintest.
+A trail still keeps a dot on every key inside the range.
+
+A control's trail reads the evaluated control frames, so a control a solver
+or constraint moves shows where the rig puts it. Frames not cached yet are
+filled in by the background workers, as the ghosts are.
+
+You can edit other frames from the trail without moving the time:
+
+- **Click a dot** to move the gizmo to that frame. A gizmo drag then keys
+  that frame, and the viewport shows the current frame as the new key will
+  leave it. A yellow ring marks that frame on the trail. Click the white dot,
+  change the time or change the selection to bring the gizmo back to the
+  current frame.
+- **Drag a dot** to move the control at that frame in the camera plane. A
+  dot without a key gets one when you release. The ghosts and the trail
+  follow the drag, and the edit is one undo step.
+
+During a drag a trail is evaluated at up to 24 frames and drawn through
+them. The rest fill in after the release.
+
+### Tangents
+
+The selected key (the clicked dot, or the current frame when it is a key)
+shows tangent handles: a square on each side, at a third of the way to the
+neighbouring key along the path's direction there. Solid squares mean the
+two tangents move together; hollow squares mean they are broken.
+
+- **Drag a handle** to change the key's tangents in the camera plane. The
+  drag edits the control's `avars:tx`, `avars:ty` and `avars:tz`
+  curves through how the rig maps them to world space. A unified key turns
+  both sides; a broken key turns only the side you drag. The ghosts and
+  the trail follow the drag, and the release is one undo step.
+- With the cursor over the viewport, these keys act on every keyed curve
+  of the selected controls at the selected key:
+
+| Key | Tangent |
+|---|---|
+| **1** | Auto |
+| **2** | Spline |
+| **3** | Linear |
+| **4** | Flat |
+| **5** | Step |
+| **T** | Break the tangents, or unify them when they are broken |
+
+The keys do nothing unless **Show motion trails** is on and a selected
+control has a key at that frame. A handle on a nearly flat tangent is drawn
+at a short fixed length so it can still be grabbed. On a control with
+[animation layers](anim-layers.md), a handle edits the active layer's curve
+and shows the blended path's slope, so the handle stays on the path the
+layers produce. A channel animated by time samples has no handle.
+
 ## Limits
 
 - Meshes deformed on the GPU (`RIGEXEC_GPU_DEFORM=shader`) have no ghosts.
@@ -72,3 +138,6 @@ results scene index. They read the rig's outputs at a frame offset through
 [frames on demand](../specs/frames-on-demand.md), so they never evaluate on a
 render thread. A host sets the options with
 `RigExecImaging_SetOnionSkinForStage` and keeps servicing frame demand.
+Trails read control frames at other times with
+`RigExecImaging_GetControlFramesForStage`, which marks each answer fresh,
+superseded or missing and asks for the missing frames.

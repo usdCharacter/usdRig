@@ -500,6 +500,7 @@ RigExecImagingBridge::SnapshotAtTimeWithoutPublishing(
         _MakeSnapshotCall(_stage, *_evaluator, time);
     _snapshot->_Build(snapCall, *frame, RigExecSnapshotBuildMode::Query,
                       querySnapshot.get());
+    _guides->FillPoseFrames(*frame, querySnapshot.get());
     *snapshot = std::move(querySnapshot);
     return true;
 }
@@ -529,6 +530,7 @@ RigExecImagingBridge::SnapshotAtTimeWithOverrides(
         _MakeSnapshotCall(_stage, *_evaluator, time);
     _snapshot->_Build(snapCall, *frame, RigExecSnapshotBuildMode::Query,
                       querySnapshot.get());
+    _guides->FillPoseFrames(*frame, querySnapshot.get());
     *snapshot = std::move(querySnapshot);
     return true;
 }

@@ -286,6 +286,205 @@ def _TestDragGhosts(appController, api, container, QtCore, QtGui,
     _Pump(QtWidgets, 1.0)
 
 
+def _TestMotionTrails(appController, api, container, QtCore, QtGui,
+                      QtWidgets):
+    import gizmoPreview
+    import gizmoUI
+    import motionTrailModel
+    import timelineKeysModel
+    settings = container._OnionSkinSettings()
+    settings.enabled = False
+    settings.framesBefore = 1
+    settings.framesAfter = 2
+    settings.frameStep = 8
+    settings.opacity = 0.5
+    appController._dataModel.currentFrame = Usd.TimeCode(1024)
+    stage = api.stage
+    hand = "/Shot/HeroArm/Rig/Controls/HandIK"
+    api.ClearPrimSelection()
+    api.AddPrimToSelection(stage.GetPrimAtPath(hand))
+    settings.trails = True
+    trails = container._motionTrails
+    _Check(trails is not None, "the motion trails are installed")
+    for _ in range(80):
+        _Pump(QtWidgets, 0.15)
+        drawn = trails.Trails()
+        if drawn and drawn[0].Complete():
+            break
+    drawn = trails.Trails()
+    _Check(len(drawn) == 1 and drawn[0].Complete(),
+           "the selected control's trail fills from frames on demand")
+    samples = drawn[0].samples
+    _Check([s.time for s in samples] ==
+           [float(t) for t in range(1016, 1041)] or
+           all(1016 <= s.time <= 1040 for s in samples),
+           "the trail spans the onion range")
+    spread = max((s.world - samples[0].world).GetLength() for s in samples)
+    _Check(spread > 1e-3, "the pivot moves over the range: %g" % spread)
+    _Check(all(abs(s.alpha - motionTrailModel.Fade(s.offset, settings))
+               < 1e-9 for s in samples), "trail fades like the ghosts")
+    _Check(all(s.screen is not None for s in samples), "projected")
+
+    controller = gizmoUI.GetController()
+    view = controller._view
+    ratio = float(view.devicePixelRatioF())
+    left = QtCore.Qt.LeftButton
+    keyed = set(timelineKeysModel.KeyFrames(
+        stage, timelineKeysModel.KeyedCurves(stage, [], [Sdf.Path(hand)])))
+    pick = next(s for s in samples if s.time == 1032.0)
+    x, y = pick.screen[0] / ratio, pick.screen[1] / ratio
+    QtWidgets.QApplication.sendEvent(view, _Mouse(
+        QtCore, QtGui, QtCore.QEvent.MouseButtonPress, view, x, y, left,
+        left))
+    QtWidgets.QApplication.sendEvent(view, _Mouse(
+        QtCore, QtGui, QtCore.QEvent.MouseButtonRelease, view, x, y, left,
+        QtCore.Qt.NoButton))
+    _Pump(QtWidgets, 0.3)
+    _Check(controller.EditFrame() == 1032.0,
+           "a click on the trail puts the gizmo at that frame")
+    _Check(api.frame.GetValue() == 1024.0, "without moving the time")
+
+    target = next(s.time for s in samples
+                  if s.time not in keyed and s.offset > 0 and
+                  s.time != 1032.0)
+    pick = next(s for s in trails.Trails()[0].samples if s.time == target)
+    start = pick.world
+    x, y = pick.screen[0] / ratio, pick.screen[1] / ratio
+    QtWidgets.QApplication.sendEvent(view, _Mouse(
+        QtCore, QtGui, QtCore.QEvent.MouseButtonPress, view, x, y, left,
+        left))
+    for step in range(1, 6):
+        QtWidgets.QApplication.sendEvent(view, _Mouse(
+            QtCore, QtGui, QtCore.QEvent.MouseMove, view, x + 12.0 * step,
+            y, QtCore.Qt.NoButton, left))
+        _Pump(QtWidgets, 0.1)
+    sample = gizmoPreview.LastSample(api)
+    _Check(sample is not None and sample.editTime == target,
+           "dragging an in-between edits that frame")
+    _Check(controller.EditFrame() == target, "the gizmo follows to it")
+    moved = None
+    for _ in range(40):
+        _Pump(QtWidgets, 0.1)
+        moved = next((s for s in trails.Trails()[0].samples
+                      if s.time == target and s.world is not None), None)
+        if moved is not None and (moved.world - start).GetLength() > 1e-3:
+            break
+    _Check(moved is not None and (moved.world - start).GetLength() > 1e-3,
+           "the trail follows the drag")
+    QtWidgets.QApplication.sendEvent(view, _Mouse(
+        QtCore, QtGui, QtCore.QEvent.MouseButtonRelease, view,
+        x + 60.0, y, left, QtCore.Qt.NoButton))
+    _Pump(QtWidgets, 1.0)
+    after = set(timelineKeysModel.KeyFrames(
+        stage, timelineKeysModel.KeyedCurves(stage, [], [Sdf.Path(hand)])))
+    _Check(target in after and target not in keyed,
+           "releasing keys the in-between frame: %r" % sorted(after))
+    _Check(api.frame.GetValue() == 1024.0, "the time never moved")
+    controller.undoStack.Undo()
+    _Pump(QtWidgets, 0.5)
+    restored = set(timelineKeysModel.KeyFrames(
+        stage, timelineKeysModel.KeyedCurves(stage, [], [Sdf.Path(hand)])))
+    _Check(restored == keyed, "undo removes the key")
+    _TestTrailTangents(api, controller, trails, QtCore, QtGui, QtWidgets)
+
+    settings.trailsWholeTimeline = True
+    _Pump(QtWidgets, 0.5)
+    dataModel = appController._dataModel
+    spanned = [s.time for s in trails.Trails()[0].samples]
+    _Check(spanned[0] == float(dataModel.frameRangeBegin) and
+           spanned[-1] == float(dataModel.frameRangeEnd),
+           "the whole-timeline trail spans the playback range: %r..%r"
+           % (spanned[0], spanned[-1]))
+    settings.trailsWholeTimeline = False
+    settings.trails = False
+    _Pump(QtWidgets, 0.3)
+    _Check(not trails.Trails(), "trails off")
+
+
+def _Key(QtCore, QtGui, QtWidgets, view, key):
+    for kind in (QtCore.QEvent.KeyPress, QtCore.QEvent.KeyRelease):
+        QtWidgets.QApplication.sendEvent(view, QtGui.QKeyEvent(
+            kind, key, QtCore.Qt.NoModifier))
+    _Pump(QtWidgets, 0.3)
+
+
+def _TestTrailTangents(api, controller, trails, QtCore, QtGui, QtWidgets):
+    import graphModel
+    import motionTrailTangents
+    stage = api.stage
+    hand = "/Shot/HeroArm/Rig/Controls/HandIK"
+    prim = stage.GetPrimAtPath(hand)
+    splineTimes = set()
+    for name in motionTrailTangents.AVAR_T:
+        attr = prim.GetAttribute(name)
+        if attr and attr.HasSpline():
+            splineTimes.update(attr.GetSpline().GetKnots().keys())
+    shown = [s.time for s in trails.Trails()[0].samples]
+    times = sorted(t for t in splineTimes if shown[0] <= t <= shown[-1])
+    _Check(times, "a translate key inside the trail: %r" % sorted(splineTimes))
+    time = times[0]
+    controller.SetEditFrame(time)
+    for _ in range(30):
+        _Pump(QtWidgets, 0.1)
+        if trails.Tangents():
+            break
+    _Check(trails.Tangents(), "the selected key draws tangent handles")
+    view = controller._view
+    paths = [prim.GetAttribute(n).GetPath()
+             for n in motionTrailTangents.AVAR_T
+             if prim.GetAttribute(n).HasSpline() and
+             prim.GetAttribute(n).GetSpline().GetKnot(time) is not None]
+
+    def Knots():
+        return [stage.GetAttributeAtPath(p).GetSpline().GetKnot(time)
+                for p in paths]
+
+    depth = len(controller.undoStack._undo) if hasattr(
+        controller.undoStack, "_undo") else None
+    _Key(QtCore, QtGui, QtWidgets, view, QtCore.Qt.Key_4)
+    _Check(all(k.GetPostTanSlope() == 0.0 for k in Knots()),
+           "4 flattens the key's tangents")
+    _Key(QtCore, QtGui, QtWidgets, view, QtCore.Qt.Key_T)
+    _Check(not any(graphModel.IsUnified(k) for k in Knots()),
+           "T breaks them")
+    _Key(QtCore, QtGui, QtWidgets, view, QtCore.Qt.Key_T)
+    _Check(all(graphModel.IsUnified(k) for k in Knots()), "T again unifies")
+    _Pump(QtWidgets, 0.5)
+    key = trails.Tangents()[0]
+    end = key.screen.get(graphModel.SIDE_OUT)
+    _Check(end is not None, "the out handle is on screen")
+    ratio = float(view.devicePixelRatioF())
+    x, y = end[0] / ratio, end[1] / ratio
+    left = QtCore.Qt.LeftButton
+    before = [k.GetPostTanSlope() for k in Knots()]
+    QtWidgets.QApplication.sendEvent(view, _Mouse(
+        QtCore, QtGui, QtCore.QEvent.MouseButtonPress, view, x, y, left,
+        left))
+    for step in range(1, 5):
+        QtWidgets.QApplication.sendEvent(view, _Mouse(
+            QtCore, QtGui, QtCore.QEvent.MouseMove, view, x + 10.0 * step,
+            y - 10.0 * step, QtCore.Qt.NoButton, left))
+        _Pump(QtWidgets, 0.1)
+    import gizmoPreview
+    sample = gizmoPreview.LastSample(api)
+    _Check(sample is not None and sample.curves,
+           "a tangent drag previews its curves")
+    QtWidgets.QApplication.sendEvent(view, _Mouse(
+        QtCore, QtGui, QtCore.QEvent.MouseButtonRelease, view, x + 40.0,
+        y - 40.0, left, QtCore.Qt.NoButton))
+    _Pump(QtWidgets, 0.8)
+    after = [k.GetPostTanSlope() for k in Knots()]
+    _Check(after != before, "dragging the handle changes the slopes: %r -> %r"
+           % (before, after))
+    _Check(all(graphModel.IsUnified(k) for k in Knots()),
+           "a unified key stays unified")
+    for _ in range(4):
+        controller.undoStack.Undo()
+    _Pump(QtWidgets, 0.5)
+    controller.SetEditFrame(None)
+    _Pump(QtWidgets, 0.3)
+
+
 def _Drag(QtCore, QtGui, QtWidgets, tree, start, end):
     viewport = tree.viewport()
 
@@ -394,8 +593,10 @@ def testUsdviewInputFunction(appController):
     _TestToolbarButton(container, QtCore, QtWidgets)
     _TestMung(container, QtCore, QtGui, QtWidgets)
     _TestDragGhosts(appController, api, container, QtCore, QtGui, QtWidgets)
+    _TestMotionTrails(appController, api, container, QtCore, QtGui,
+                      QtWidgets)
     viewSettings.displayGuide = showGuides
     _TestReparent(appController, api, container, QtCore, QtGui, QtWidgets)
     print("RIGEXEC_ONION_SKIN_OK ghosts drawn, follow the frame, panel, "
-          "mung, follow gizmo and curve drags; hierarchy middle drag, root "
+          "mung, follow gizmo and curve drags; motion trails; hierarchy middle drag, root "
           "drop, selection, undo")

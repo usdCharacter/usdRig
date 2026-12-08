@@ -4,6 +4,7 @@
 #include "rigExecImaging/snapshotStore.h"
 #include "rigExecPlayback/backgroundScheduler.h"
 
+#include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/imaging/hd/primvarSchema.h"
 #include "pxr/imaging/hd/primvarsSchema.h"
@@ -306,14 +307,35 @@ TestArmRig(const std::string &examples)
     const double dragged = 24.0;
     CHECK(registry->UpdatePreview(&dragged, 1));
     const double ghostTimes[] = {6.0, 5.0};
+    const SdfPath shoulderControl("/ArmAsset/Rig/Controls/ShoulderFK");
+    const auto frameOf = [&](double time, GfMatrix4d *out) {
+        const RigExecImagingSnapshotConstPtr at =
+            registry->FrameForReader(time);
+        if (!at) {
+            return false;
+        }
+        const auto it = at->prims.find(shoulderControl);
+        if (it == at->prims.end() || !it->second.hasControlFrame) {
+            return false;
+        }
+        *out = it->second.controlFrame;
+        return true;
+    };
     const double authored[] = {36.0, std::nan("")};
     recorder.Clear();
     CHECK(registry->UpdatePreviewFrames(ghostTimes, 2, authored, 2) == 2);
     CHECK(recorder.dirtied.count(Ghost(2)));
     CHECK(SameArrays(Points(onion, Ghost(2)), body[6]));
     CHECK(SameArrays(Points(onion, Ghost(1)), body[5]));
+    GfMatrix4d beforeDrag(1.0);
+    CHECK(frameOf(6.0, &beforeDrag));
     const double moved[] = {80.0, 80.0};
     CHECK(registry->UpdatePreviewFrames(ghostTimes, 2, moved, 2) == 2);
+    GfMatrix4d duringDrag(1.0);
+    CHECK(frameOf(6.0, &duringDrag));
+    CHECK(!GfIsClose(beforeDrag, duringDrag, 1e-6));
+    CHECK(!frameOf(-500.0, &duringDrag));
+    CHECK(registry->HasFrameDemand());
     const VtVec3fArray predicted = Points(onion, Ghost(2));
     CHECK(!predicted.empty() && !SameArrays(predicted, body[6]));
     CHECK(!SameArrays(Points(onion, Ghost(1)), body[5]));

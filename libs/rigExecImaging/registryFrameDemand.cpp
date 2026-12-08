@@ -150,6 +150,27 @@ RigExecImagingRegistry::_CachedFrameLocked(
     return true;
 }
 
+RigExecImagingSnapshotConstPtr
+RigExecImagingRegistry::FrameForReader(double time, bool *stale) const
+{
+    if (stale) {
+        *stale = false;
+    }
+    if (!std::isfinite(time)) {
+        return nullptr;
+    }
+    if (RigExecImagingSnapshotConstPtr fresh = _frameTable->Find(time)) {
+        return fresh;
+    }
+    _frameTable->Demand(time);
+    if (!stale) {
+        return nullptr;
+    }
+    RigExecImagingSnapshotConstPtr old = _frameTable->FindStale(time);
+    *stale = bool(old);
+    return old;
+}
+
 size_t
 RigExecImagingRegistry::ServiceFrameDemand(size_t maxFrames, bool allowFallback)
 {

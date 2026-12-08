@@ -69,6 +69,13 @@ that a rig produced it.
     fallback) returns the entries added, or -1 when inactive.
   - `RigExecImaging_HasFrameDemandForStage` returns 1, 0, or -1 when
     inactive.
+  - `RigExecImaging_GetControlFramesForStage` reads control and final
+    joint frames for several paths and times at once: the displayed frame
+    from the published generation, others from the table (fresh, else
+    superseded and demanded). `RigExecImaging_GetControlFrameAssetSpace`
+    answers a time that is not displayed from a fresh entry only, and
+    demands it when there is none. Table entries carry these frames and
+    no guide geometry.
 
 - Without a Hydra chain (tools, headless tests): set the context's time,
   then read what it published with `RigExecImaging_GetPublished*ForStage`

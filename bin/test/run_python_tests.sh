@@ -37,7 +37,7 @@ if [ ${#TESTS[@]} -eq 0 ]; then
            test_playblast_model
            test_assistant test_assistant_panel_undo test_assistant_local
            test_anim_layer_math test_anim_layer_model test_anim_layer_engine
-           test_anim_layer_mung test_onion_skin_model
+           test_anim_layer_mung test_onion_skin_model test_motion_trail_model
            test_outliner_reparent_model)
 fi
 

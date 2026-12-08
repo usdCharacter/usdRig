@@ -74,7 +74,7 @@ class GizmoController(QtCore.QObject):
         return gizmoModel.GizmoModel(
             stage=lambda: api.stage, pushUndo=self.undoStack.Push,
             author=lambda writer: writer.CommitToStage(),
-            previewPush=partial(gizmoPreview.Push, session=api),
+            previewPush=self._PreviewPush,
             previewEnd=partial(gizmoPreview.End, session=api),
             previewRepublish=partial(gizmoPreview.Republish, session=api),
             documentEdit=lambda: editorExtension.DocumentEdit(api))
@@ -140,6 +140,9 @@ class GizmoController(QtCore.QObject):
         self._noticeKey = None
         self._solverPosed = gizmoFrames.SolverPosedCache()
         self._rubber = None
+        self._editFrame = None
+        self._editFrameListeners = []
+        self._extraHotkeys = []
         self._frame = usdviewApi.frame
 
         view = StageView(usdviewApi)
@@ -1332,12 +1335,67 @@ class GizmoController(QtCore.QObject):
     def _onFrustumChanged(self):
         self._RebuildHandles()
 
+    def _PreviewPush(self, pending, stage=None, curves=None):
+        edit = getattr(self, "_editFrame", None)
+        shown = None
+        if edit is not None:
+            now = self.usdviewApi.frame
+            shown = None if now.IsDefault() else now.GetValue()
+        return gizmoPreview.Push(pending, session=self.usdviewApi,
+                                 stage=stage, curves=curves, editTime=edit,
+                                 shownTime=shown)
+
+    def EditFrame(self):
+        return getattr(self, "_editFrame", None)
+
+    def AddEditFrameListener(self, listener):
+        if listener not in self._editFrameListeners:
+            self._editFrameListeners.append(listener)
+
+    def RemoveEditFrameListener(self, listener):
+        if listener in self._editFrameListeners:
+            self._editFrameListeners.remove(listener)
+
+    def _ClearEditFrame(self):
+        if getattr(self, "_editFrame", None) is None:
+            return False
+        self._editFrame = None
+        self._NotifyEditFrame()
+        return True
+
+    def _NotifyEditFrame(self):
+        for listener in list(self._editFrameListeners):
+            try:
+                listener(self._editFrame)
+            except Exception as error:
+                Tf.Warn("rigExecUsdview: edit frame listener failed: %s"
+                        % error)
+
+    def SetEditFrame(self, time):
+        now = self.usdviewApi.frame
+        if time is not None and not now.IsDefault() and \
+                float(time) == now.GetValue():
+            time = None
+        time = None if time is None else float(time)
+        if time == self._editFrame:
+            return False
+        self.FlushReleasedEdit()
+        self._AbortDrag()
+        self._editFrame = time
+        self._frame = now if time is None else Usd.TimeCode(time)
+        self._snapGeom.clear()
+        self.RefreshTarget()
+        self._NotifyEditFrame()
+        return True
+
     def _onSelectionChanged(self, added=None, removed=None):
         # _selected survives: the active handle is kept across a
         # selection change, so middle-drag still repeats it on the prim
         # you just picked. The hover is stale by definition.
         self._AbortDrag()
         self._hover = None
+        if self._ClearEditFrame():
+            self._frame = self.usdviewApi.frame
         # Selecting a control of the half a limb is not driving with
         # switches the limb to it, matched; _SwitchPresentedLimbs
         # refreshes nothing itself, so the one refresh below covers both.
@@ -1351,6 +1409,7 @@ class GizmoController(QtCore.QObject):
         # author one frame behind (rigExecUsdview._FrameValue).
         self._frame = frame if isinstance(frame, Usd.TimeCode) \
             else Usd.TimeCode(float(frame))
+        self._ClearEditFrame()
         # Points are cached per frame: a scrub moves every one.
         self._snapGeom.clear()
         self._AbortDrag()
@@ -1364,6 +1423,7 @@ class GizmoController(QtCore.QObject):
         # would trip on stage identity anyway).
         self._snapGeom.clear()
         self._hoverRigStage = None
+        self._ClearEditFrame()
         self._frame = self.usdviewApi.frame
         self._ObserveStage(self.usdviewApi.dataModel.stage)
         self.RefreshTarget()
@@ -2070,7 +2130,14 @@ class GizmoController(QtCore.QObject):
             return True
         return False
 
+    def AddHotkeyHandler(self, handler):
+        if handler not in self._extraHotkeys:
+            self._extraHotkeys.append(handler)
+
     def _ToolKey(self, key):
+        for handler in getattr(self, "_extraHotkeys", ()):
+            if handler(key):
+                return True
         if key in self._TOOL_KEYS:
             self.SetTool(self._TOOL_KEYS[key])
             return True
@@ -2723,7 +2790,7 @@ class GizmoController(QtCore.QObject):
 
     # -- drag -----------------------------------------------------------
 
-    def _BeginDrag(self, handle, point):
+    def _BeginDrag(self, handle, point, tool=None):
         """
         Bracket a drag: snapshot the attributes, record the base values,
         and build the Qt-free DragState the maths runs on.
@@ -2741,7 +2808,8 @@ class GizmoController(QtCore.QObject):
                 return False
         camera, viewport, _ = self._Camera()
         if not self._gesture.Begin(
-                self._tool, target, handle, point, camera, viewport, self.settings,
+                tool or self._tool, target, handle, point, camera, viewport,
+                self.settings,
                 gimbal=self._gimbalAxes is not None, ctrl=self._ctrl,
                 holdGrid=self._holdGrid, holdPoint=self._holdPoint,
                 holdEdge=self._holdEdge, primePivot=self._PrimeGroupPivot,

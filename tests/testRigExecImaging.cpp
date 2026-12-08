@@ -8827,8 +8827,10 @@ TestQuerySnapshotPublicationIsolation()
         CHECK(snap->generation == 0);
         CHECK(!snap->Describes(stage, UsdTimeCode(3.0)));
         CHECK(snap->prims.count(meshPath) == 1);
-        // Query mode leaves the guide payloads alone: geometry only.
-        CHECK(snap->prims.count(control) == 0);
+        const auto queried = snap->prims.find(control);
+        CHECK(queried == snap->prims.end() ||
+              (!queried->second.hasControlGuide && !queried->second.hasGuides &&
+               !queried->second.hasPoints));
         if (snap->prims.count(meshPath) == 1 &&
             displayed->prims.count(meshPath) == 1) {
             CHECK(!_SamePoints(snap->prims.at(meshPath).points,

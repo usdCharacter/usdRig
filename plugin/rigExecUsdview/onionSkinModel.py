@@ -11,7 +11,8 @@ _INT_FIELDS = {
     "framesAfter": (0, MAX_FRAMES),
     "frameStep": (1, MAX_STEP),
 }
-_BOOL_FIELDS = ("enabled", "hideDuringPlayback")
+_BOOL_FIELDS = ("enabled", "hideDuringPlayback", "trails",
+                "trailsWholeTimeline")
 _COLOR_FIELDS = ("beforeColor", "afterColor")
 _FIELDS = (_BOOL_FIELDS + tuple(_INT_FIELDS) + ("opacity",) + _COLOR_FIELDS)
 
@@ -45,6 +46,8 @@ class OnionSkinSettings(object):
         object.__setattr__(self, "_listeners", [])
         object.__setattr__(self, "enabled", False)
         object.__setattr__(self, "hideDuringPlayback", False)
+        object.__setattr__(self, "trails", False)
+        object.__setattr__(self, "trailsWholeTimeline", False)
         object.__setattr__(self, "framesBefore", 2)
         object.__setattr__(self, "framesAfter", 2)
         object.__setattr__(self, "frameStep", 1)
@@ -207,6 +210,27 @@ def PredictPreviewFrames(sample, now, times):
                 flat = [nan] * arity
             values.extend(flat)
     return times, values
+
+
+def PredictShownValues(sample, time):
+    import gizmoPreview
+    _, values = PredictPreviewFrames(sample, sample.editTime, [time])
+    filled = []
+    offset = 0
+    for path, value in sample.slots:
+        flat = gizmoPreview.Flatten(value) or []
+        chunk = values[offset:offset + len(flat)]
+        offset += len(flat)
+        if any(v != v for v in chunk):
+            attr = (sample.stage.GetAttributeAtPath(path)
+                    if sample.stage else None)
+            held = gizmoPreview.Flatten(attr.Get(time)) if attr else None
+            if held is not None and len(held) == len(flat):
+                chunk = [h if v != v else v for v, h in zip(chunk, held)]
+            else:
+                chunk = list(flat)
+        filled.extend(chunk)
+    return filled
 
 
 def Apply(imaging, settings, playing=False):

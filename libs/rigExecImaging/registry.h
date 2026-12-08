@@ -304,6 +304,9 @@ public:
     /// plus a short lock; never evaluates). Owner thread.
     bool HasFrameDemand();
 
+    RigExecImagingSnapshotConstPtr FrameForReader(double time,
+                                                  bool *stale = nullptr) const;
+
     /// The context's frame table, for tests.
     RigExecFrameTablePtr GetFrameTableForTesting() const
     {
@@ -1377,6 +1380,10 @@ RIGEXEC_IMAGING_C_API int
 RigExecImaging_GetControlFrameAssetSpace(long long stageCacheId,
                                          const char *primPath, double frame,
                                          int isDefault, double outMatrix[16]);
+
+RIGEXEC_IMAGING_C_API int RigExecImaging_GetControlFramesForStage(
+    long long stageCacheId, const char *primPaths, const double *times,
+    int timeCount, double *outMatrices, int *found);
 
 // The stage-scoped surface (docs/multistage-imaging.md). Every entry point
 // takes the stage's UsdUtilsStageCache id FIRST and acts on THAT stage's

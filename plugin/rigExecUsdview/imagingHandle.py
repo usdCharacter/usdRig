@@ -102,6 +102,7 @@ _PER_STAGE = {
 _STAGE_ID = {
     "ActivateForStage": (_i, [_ll, _s, _d]),
     "GetControlFrameAssetSpace": (_i, [_ll, _s, _d, _i, _dp]),
+    "GetControlFramesForStage": (_i, [_ll, _s, _dp, _i, _dp, _ip]),
     "IsActiveForStage": (_i, [_ll]),
     "ContextCount": (_i, []),
 }
@@ -438,6 +439,30 @@ class ImagingHandle(object):
             primPath = primPath.encode("utf-8")
         read = getattr(self._lib, _PREFIX + "GetControlFrameAssetSpace")
         return read(self.CacheId(), primPath, frame, isDefault, outMatrix)
+
+    def GetControlFrames(self, paths, times):
+        read = getattr(self._lib, _PREFIX + "GetControlFramesForStage", None)
+        if read is None:
+            return None
+        paths = [str(p) for p in paths]
+        times = [float(t) for t in times]
+        slots = len(paths) * len(times)
+        matrices = (ctypes.c_double * max(1, 16 * slots))()
+        found = (ctypes.c_int * max(1, slots))()
+        timeArray = (ctypes.c_double * max(1, len(times)))(*times)
+        if read(self.CacheId(), "\n".join(paths).encode("utf-8"), timeArray,
+                len(times), matrices, found) < 0:
+            return None
+        rows = []
+        for p in range(len(paths)):
+            row = []
+            for t in range(len(times)):
+                slot = p * len(times) + t
+                kind = int(found[slot])
+                row.append((tuple(matrices[16 * slot:16 * slot + 16])
+                            if kind else None, kind))
+            rows.append(row)
+        return rows
 
 
 def ContextCount(lib):

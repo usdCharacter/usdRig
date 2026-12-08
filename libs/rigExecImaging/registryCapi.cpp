@@ -11,6 +11,7 @@
 #include "pxr/usd/usd/timeCode.h"
 #include "pxr/usd/usdUtils/stageCache.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -307,6 +308,24 @@ RigExecImaging_ActivateForStage(long long stageCacheId, const char *rigPath,
     return _ActivateC(stageCacheId, rigPath, initialFrame);
 }
 
+static bool
+_CopyControlFrame(const rigExec::RigExecImagingSnapshot &snapshot,
+                  const PXR_NS::SdfPath &path, double outMatrix[16])
+{
+    const auto it = snapshot.prims.find(path);
+    if (it == snapshot.prims.end())
+        return false;
+    const PXR_NS::GfMatrix4d *found = nullptr;
+    if (it->second.hasControlFrame)
+        found = &it->second.controlFrame;
+    else if (it->second.hasVolumeGuideFrame)
+        found = &it->second.volumeGuideFrame;
+    if (!found)
+        return false;
+    std::memcpy(outMatrix, found->data(), 16 * sizeof(double));
+    return true;
+}
+
 int
 RigExecImaging_GetControlFrameAssetSpace(long long stageCacheId,
                                          const char *primPath, double frame,
@@ -328,24 +347,69 @@ RigExecImaging_GetControlFrameAssetSpace(long long stageCacheId,
     const auto snapshot = context ? context->GetStore()->Get() : nullptr;
     const auto time =
         isDefault ? PXR_NS::UsdTimeCode::Default() : PXR_NS::UsdTimeCode(frame);
-    if (!snapshot || !snapshot->Describes(stage, time))
+    if (!context)
         return 0;
-    const auto it = snapshot->prims.find(PXR_NS::SdfPath(primPath));
-    if (it == snapshot->prims.end())
+    const PXR_NS::SdfPath path(primPath);
+    if (snapshot && snapshot->Describes(stage, time))
+        return _CopyControlFrame(*snapshot, path, outMatrix) ? 1 : 0;
+    if (isDefault)
         return 0;
-    // Provider frames first; volume weights carry their guide placement
-    // instead (live-only, like the guide elements themselves).
-    const PXR_NS::GfMatrix4d *found = nullptr;
-    if (it->second.hasControlFrame)
-        found = &it->second.controlFrame;
-    else if (it->second.hasVolumeGuideFrame)
-        found = &it->second.volumeGuideFrame;
-    if (!found)
+    const auto other = context->FrameForReader(frame);
+    return other && _CopyControlFrame(*other, path, outMatrix) ? 1 : 0;
+}
+
+int
+RigExecImaging_GetControlFramesForStage(long long stageCacheId,
+                                        const char *primPaths,
+                                        const double *times, int timeCount,
+                                        double *outMatrices, int *found)
+{
+    const auto stage = PXR_NS::UsdUtilsStageCache::Get().Find(
+        PXR_NS::UsdStageCache::Id::FromLongInt(
+            static_cast<long int>(stageCacheId)));
+    if (!stage)
+        return -1;
+    const RegistryPtr context = RigExecImagingRegistry::ForStage(stage, false);
+    if (!context)
+        return -1;
+    if (!primPaths || timeCount < 0 ||
+        (timeCount && (!times || !outMatrices || !found)))
         return 0;
-    // GfMatrix4d stores contiguous row-major components (gf/matrix4d.h),
-    // exactly the outMatrix contract, so the whole matrix copies at once.
-    std::memcpy(outMatrix, found->data(), 16 * sizeof(double));
-    return 1;
+    std::vector<PXR_NS::SdfPath> paths;
+    const std::string joined(primPaths);
+    size_t start = 0;
+    while (start <= joined.size()) {
+        const size_t end = std::min(joined.find('\n', start), joined.size());
+        const std::string text = joined.substr(start, end - start);
+        paths.push_back(PXR_NS::SdfPath::IsValidPathString(text)
+                            ? PXR_NS::SdfPath(text)
+                            : PXR_NS::SdfPath());
+        start = end + 1;
+    }
+    const auto displayed = context->GetStore()->Get();
+    int count = 0;
+    for (int t = 0; t < timeCount; ++t) {
+        const double time = times[t];
+        rigExec::RigExecImagingSnapshotConstPtr snapshot;
+        int kind = 1;
+        if (displayed && std::isfinite(time) &&
+            displayed->Describes(stage, PXR_NS::UsdTimeCode(time))) {
+            snapshot = displayed;
+        } else if (std::isfinite(time)) {
+            bool stale = false;
+            snapshot = context->FrameForReader(time, &stale);
+            kind = stale ? 2 : 1;
+        }
+        for (size_t p = 0; p < paths.size(); ++p) {
+            const size_t slot = p * size_t(timeCount) + size_t(t);
+            const bool ok =
+                snapshot && !paths[p].IsEmpty() &&
+                _CopyControlFrame(*snapshot, paths[p], outMatrices + 16 * slot);
+            found[slot] = ok ? kind : 0;
+            count += ok ? 1 : 0;
+        }
+    }
+    return count;
 }
 
 // Stage-scoped surface: each call acts on its stage's context only.

@@ -99,7 +99,8 @@ class PreviewChannel(object):
     def LastSample(self):
         return self._last
 
-    def Push(self, pending, stage=None, curves=None):
+    def Push(self, pending, stage=None, curves=None, editTime=None,
+             shownTime=None):
         """See the module-level Push."""
         self._NoteStage(stage)
         if not pending:
@@ -131,10 +132,17 @@ class PreviewChannel(object):
             # The two sides disagree about arity -- a value whose type is
             # not the attribute's. Sending it would shift every later slot.
             return False
+        sample = PreviewSample(list(pending.items()), stage,
+                               dict(curves or {}), editTime)
+        if (editTime is not None and shownTime is not None and
+                editTime != shownTime):
+            import onionSkinModel
+            shown = onionSkinModel.PredictShownValues(sample, shownTime)
+            if len(shown) == len(values):
+                values = shown
         if not self._sink.Update(values):
             return False
-        self._last = PreviewSample(list(pending.items()), stage,
-                                   dict(curves or {}))
+        self._last = sample
         _NotifySample(self._last)
         return True
 
@@ -179,10 +187,11 @@ class PreviewSample(object):
     {path: Ts.Spline} for a drag that reshapes whole curves.
     """
 
-    def __init__(self, slots, stage, curves):
+    def __init__(self, slots, stage, curves, editTime=None):
         self.slots = slots
         self.stage = stage
         self.curves = curves
+        self.editTime = editTime
 
 
 def LastSample(session=None):
@@ -355,7 +364,8 @@ def _WithLayerOverrides(pending, stage):
     return merged
 
 
-def Push(pending, session=None, stage=None, curves=None):
+def Push(pending, session=None, stage=None, curves=None, editTime=None,
+         shownTime=None):
     """
     One mouse sample: `pending` is {Sdf.Path: value} from the Writer.
 
@@ -373,7 +383,7 @@ def Push(pending, session=None, stage=None, curves=None):
         if pending:
             _Notify(pending)
         return False
-    return channel.Push(pending, stage, curves)
+    return channel.Push(pending, stage, curves, editTime, shownTime)
 
 
 def End(session=None, stage=None, publish=True):

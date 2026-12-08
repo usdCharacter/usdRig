@@ -875,6 +875,7 @@ class RigExecUsdviewContainer(PluginContainer):
     def _BindViewportTools(self, controller=None):
         if controller is not None:
             self._InstallOnionSkinButton(controller)
+            self._InstallMotionTrails(controller)
         if getattr(self, "_viewportBound", False):
             return
         import gizmoFrames
@@ -1206,7 +1207,10 @@ class RigExecUsdviewContainer(PluginContainer):
         self._onionSkinDragDirty = False
         self._onionSkinFollowedAt = time.monotonic()
         settings = getattr(self, "_onionSkin", None)
-        if (settings is None or not settings.Shown(self._IsPlaying()) or
+        trails = getattr(self, "_motionTrails", None)
+        showTrails = trails is not None and trails.Shown()
+        if (settings is None or
+                not (settings.Shown(self._IsPlaying()) or showTrails) or
                 not imaging.Has("UpdatePreviewFrames")):
             return False
         import gizmoPreview
@@ -1218,9 +1222,17 @@ class RigExecUsdviewContainer(PluginContainer):
         if now.IsDefault():
             return False
         now = now.GetValue()
-        times = [now + offset for offset in settings.Offsets()]
+        times = set()
+        if settings.Shown(self._IsPlaying()):
+            times.update(now + offset for offset in settings.Offsets())
+        if showTrails:
+            times.update(trails.PreviewTimes(now))
+        times.discard(now)
+        if not times:
+            return False
+        edit = sample.editTime if sample.editTime is not None else now
         times, values = onionSkinModel.PredictPreviewFrames(
-            sample, now, times)
+            sample, edit, sorted(times))
         started = time.perf_counter()
         added = imaging.UpdatePreviewFrames(times, values)
         self._onionSkinFollowCost = (time.perf_counter() - started) * 1000.0
@@ -1253,6 +1265,33 @@ class RigExecUsdviewContainer(PluginContainer):
         self._ShowStatus(self._api, "Onion skin %s"
                          % ("on" if settings.enabled else "off"))
         return settings
+
+    def _InstallMotionTrails(self, controller):
+        if getattr(self, "_motionTrails", None) is not None:
+            return
+        try:
+            import motionTrailUI
+        except ImportError:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import motionTrailUI
+        container = self
+
+        def ReadFrames(paths, times):
+            if not (container._active and container._lib):
+                return None
+            imaging = container._Imaging()
+            if imaging is None:
+                return None
+            return imaging.GetControlFrames(paths, times)
+
+        try:
+            self._motionTrails = motionTrailUI.MotionTrailController(
+                self._api, controller, self._OnionSkinSettings(),
+                readFrames=ReadFrames, wake=self._WakeFrameDemandDriver,
+                parent=controller)
+        except Exception as error:
+            Tf.Warn("rigExecUsdview: motion trails unavailable: %s" % error)
+            self._motionTrails = None
 
     def _InstallOnionSkinButton(self, controller):
         toolbar = getattr(controller, "toolbar", None)

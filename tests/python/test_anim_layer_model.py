@@ -265,6 +265,44 @@ def TestCombine():
            "blend", "a blend change re-authors the movers")
 
 
+def TestTrailTangentsThroughLayers():
+    from pxr import Gf
+    import motionTrailTangents as tangents
+    stage = _Stage()
+    stack = model.Create(stage, RIG)
+    _Key(stage, TX, 0.0, 1)
+    _Key(stage, TX, 10.0, 9)
+    fix = stack.AddLayer("Fix", settings=dict(blend=alm.BLEND_COMBINE))
+    stack.SetLayerSettings(fix, influence=0.5)
+    _Key(stage, TX, 0.0, 1)
+    _Key(stage, TX, 4.0, 5)
+    _Key(stage, TX, 0.0, 9)
+    curvePath, spline, layered = tangents._Curve(stage, TX)
+    _Check(layered and curvePath is not None and
+           spline.GetKnot(5.0) is not None,
+           "a layered avar's handles edit the active layer's curve")
+    gain, offsetIn, offsetOut = tangents._LayerBlend(stage, TX, curvePath,
+                                                     spline, 5.0)
+    _Check(_Close(gain, 0.5), "a half-influence combine layer: %r" % gain)
+    key = tangents.KeyTangents(
+        CTRL, 5.0, Gf.Vec3d(0, 0, 0), [(curvePath, spline), (None, None),
+                                       (None, None)], Gf.Matrix4d(1.0), 1.0,
+        4.0, 4.0, [(gain, offsetIn, offsetOut), (1.0, 0.0, 0.0),
+                   (1.0, 0.0, 0.0)])
+    step = 1e-3
+    shown = (_Shown(stack, TX, 5.0 + step) - _Shown(stack, TX, 5.0)) / step
+    _Check(_Close(key.Slopes("out")[0], shown, 1e-3),
+           "the handle shows the blended slope: %r vs %r"
+           % (key.Slopes("out")[0], shown))
+    edited = key.Drag("out", key.Velocity("out"),
+                      Gf.Vec3d(3.0 * 4.0 / 3.0, 0, 0))
+    tangents.Commit(stage, edited, None, tangents.DRAG_LABEL)
+    after = (_Shown(stack, TX, 5.0 + step) - _Shown(stack, TX, 5.0)) / step
+    _Check(_Close(after, shown + 3.0, 1e-2),
+           "a drag lands the blended slope where the handle went: %r vs %r"
+           % (after, shown + 3.0))
+
+
 def TestPredictKeyMatchesTheKey():
     times = [1, 2, 3, 4, 6, 8, 10]
     for blend in (alm.BLEND_COMBINE, alm.BLEND_REPLACE):

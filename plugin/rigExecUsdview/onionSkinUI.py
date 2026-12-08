@@ -145,6 +145,16 @@ class OnionSkinPanel(QtWidgets.QDialog):
             lambda on: self._Set("hideDuringPlayback", on))
         form.addRow(self._hide)
 
+        self._trails = QtWidgets.QCheckBox("Show motion trails")
+        self._trails.toggled.connect(lambda on: self._Set("trails", on))
+        form.addRow(self._trails)
+
+        self._wholeTimeline = QtWidgets.QCheckBox(
+            "Trails span the whole timeline")
+        self._wholeTimeline.toggled.connect(
+            lambda on: self._Set("trailsWholeTimeline", on))
+        form.addRow(self._wholeTimeline)
+
         settings.AddListener(self.Refresh)
         self.Refresh()
 
@@ -161,6 +171,9 @@ class OnionSkinPanel(QtWidgets.QDialog):
                 spin.setValue(getattr(settings, field))
             self._opacity.setValue(int(round(settings.opacity * 100)))
             self._hide.setChecked(settings.hideDuringPlayback)
+            self._trails.setChecked(settings.trails)
+            self._wholeTimeline.setChecked(settings.trailsWholeTimeline)
+            self._wholeTimeline.setEnabled(settings.trails)
             self._before.Refresh()
             self._after.Refresh()
         finally:

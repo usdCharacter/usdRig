@@ -823,4 +823,29 @@ RigExecBridgeGuides::_FillControlGuides(const RigExecGuideCall &call,
     }
 }
 
+void
+RigExecBridgeGuides::FillPoseFrames(const RigExecFrameReader &reader,
+                                    RigExecImagingSnapshot *snapshot) const
+{
+    const RigExecPointFrame identity;
+    for (const RigExecFrameDomain domain :
+         {RigExecFrameDomain::ControlFrame,
+          RigExecFrameDomain::JointFrameFinal}) {
+        const size_t count = reader.GetCount(domain);
+        for (size_t i = 0; i < count; ++i) {
+            const RigExecPointFrame frame = reader.GetPointFrame(domain, i);
+            GfMatrix4d evaluated(1.0);
+            if (!frame.IsValid() || frame.IsDegenerate() ||
+                !RigExecPointsToMatrix(identity.points, frame.points,
+                                       &evaluated)) {
+                continue;
+            }
+            auto &published = snapshot->prims[reader.GetPath(domain, i)];
+            published.assetRoot = _rigPath.GetParentPath();
+            published.hasControlFrame = true;
+            published.controlFrame = evaluated;
+        }
+    }
+}
+
 } // namespace rigExec
