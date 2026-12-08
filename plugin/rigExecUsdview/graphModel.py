@@ -91,17 +91,28 @@ class CurveRef(object):
     that no longer exists. Paths re-resolve; handles do not.
     """
 
-    def __init__(self, primPath, attrName, color):
+    def __init__(self, primPath, attrName, color, avar=None, layer=None):
         self.primPath = Sdf.Path(primPath)
         self.attrName = attrName
         self.color = tuple(color)
+        # An animation layer's curve (LayerCurves): the avar it revises
+        # and the layer's name. The attribute is the layer's mover input.
+        self.avar = Sdf.Path(avar) if avar is not None else None
+        self.layer = layer
 
     @property
     def attrPath(self):
         return self.primPath.AppendProperty(self.attrName)
 
+    def Names(self):
+        """(prim, attribute) as the curve list shows them."""
+        if self.avar is not None:
+            return (self.avar.GetPrimPath().name,
+                    "%s (%s)" % (self.avar.name, self.layer))
+        return (self.primPath.name, self.attrName)
+
     def Label(self):
-        return "%s.%s" % (self.primPath.name, self.attrName)
+        return "%s.%s" % self.Names()
 
     def __eq__(self, other):
         if not isinstance(other, CurveRef):
@@ -187,6 +198,33 @@ def DiscoverCurves(stage, propPaths, primPaths):
                 if IsCurveAttr(attr):
                     Add(attr)
     return refs
+
+
+def LayerCurves(stage, refs):
+    """
+    `refs` as the active animation layer holds them: (refs, missing).
+
+    An avar on a rig with animation layers is replaced by the active
+    layer's own curve for it -- the inputs:value of that layer's mover
+    (animLayerModel) -- labelled with the avar and the layer and drawn in
+    the avar's colour, so editing it edits that layer alone. An avar the
+    active layer does not animate yet goes to `missing`: a key from the
+    viewport or the Avar Editor makes its curve. Every other ref is kept.
+    """
+    import animLayerModel
+    kept, missing = [], []
+    for ref in refs:
+        found = animLayerModel.LayerCurve(stage, ref.attrPath)
+        if found is None:
+            kept.append(ref)
+            continue
+        path, layerName = found
+        if path is None:
+            missing.append(ref)
+            continue
+        kept.append(CurveRef(path.GetPrimPath(), path.name, ref.color,
+                             avar=ref.attrPath, layer=layerName))
+    return kept, missing
 
 
 # Knots

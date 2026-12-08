@@ -3331,6 +3331,9 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
     rigexec_add_test(NAME testTimelineModel
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_timeline_model.py")
+    rigexec_add_test(NAME testTimelineKeysModel
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_timeline_keys_model.py")
     rigexec_add_test(NAME testPlayblastModel
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_playblast_model.py")

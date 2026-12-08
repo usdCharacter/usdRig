@@ -13,10 +13,12 @@ from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
 try:
     import editorExtension
+    import timelineKeysUI
     import timelineModel
-except ImportError:                    # loader that did not add our dir
+except ImportError:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import editorExtension
+    import timelineKeysUI
     import timelineModel
 
 _START_TIP = ("Start of the stage's frame range (startTimeCode). Usdview's "
@@ -63,6 +65,7 @@ class TimelineExtras(QtCore.QObject):
         self.endField.editingFinished.connect(
             lambda: self._Commit(self.endField, False))
         self._AddPlayblastButtons(ui)
+        self.keys = self._AddKeys(usdviewApi, controller, undoStack)
 
         self._refreshTimer = QtCore.QTimer(self)
         self._refreshTimer.setSingleShot(True)
@@ -112,6 +115,17 @@ class TimelineExtras(QtCore.QObject):
                                QtCore.Qt.AlignHCenter)
 
     @staticmethod
+    def _AddKeys(usdviewApi, controller, undoStack):
+        if not hasattr(controller._ui, "frameSlider"):
+            return None
+        try:
+            return timelineKeysUI.TimelineKeys(
+                usdviewApi, controller, undoStack)
+        except Exception as error:  # noqa: BLE001
+            Tf.Warn("rigExecUsdview: timeline keys unavailable: %s" % error)
+            return None
+
+    @staticmethod
     def _Playblast():
         try:
             import playblastUI
@@ -140,6 +154,8 @@ class TimelineExtras(QtCore.QObject):
 
     def Shutdown(self):
         self._RevokeNotice()
+        if self.keys is not None:
+            self.keys.Shutdown()
 
     def _OnStageReplaced(self):
         self._RevokeNotice()

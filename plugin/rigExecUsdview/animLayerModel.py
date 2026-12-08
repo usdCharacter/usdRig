@@ -1072,6 +1072,41 @@ def PreviewOverrides(pending, stage):
     return extra
 
 
+# The graph editor
+
+def LayerCurve(stage, avarPath):
+    """
+    Where the graph editor edits avar `avarPath` when it shows the active
+    layer: (path of the active layer's mover inputs:value for the avar,
+    layer name), with None for the path when that layer does not animate
+    the avar yet. None when no layer stack holds the avar.
+    """
+    avarPath = Sdf.Path(avarPath)
+    if stage is None or not Layerable(stage.GetAttributeAtPath(avarPath)):
+        return None
+    stack = Find(stage, avarPath)
+    if stack is None or not stack.Layers():
+        return None
+    layer = stack.Layer(stack.ActiveKey())
+    mover = layer.Movers().get(avarPath)
+    return (mover.GetPath().AppendProperty(VALUE) if mover is not None
+            else None, layer.name)
+
+
+def IsStackChange(paths):
+    """Whether a change to `paths` can change the curves LayerCurve
+    gives: the active layer, a layer's name, or a layer or mover made or
+    removed. A key on a layer's curve, a property change, is not one."""
+    for path in paths:
+        path = Sdf.Path(path)
+        if path.IsPropertyPath():
+            continue
+        if any(ancestor.name == SCOPE_NAME
+               for ancestor in path.GetAncestorsRange()):
+            return True
+    return False
+
+
 def Warn(message):
     if message:
         Tf.Warn(message)

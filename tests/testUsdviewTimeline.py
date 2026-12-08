@@ -1,5 +1,5 @@
 #
-# The timeline's frame range fields and the playblast, end to end.
+# The timeline's key marks, frame range fields and the playblast, end to end.
 #
 # Opens examples/ArmShotAnim.usda (frames 1001-1048, a rig-driven arm),
 # types into the start and end fields and checks what usdview shows
@@ -101,6 +101,100 @@ def _TestFrameRange(app, extras, undo, QtWidgets):
     session.endTimeCode = 1048
     _Settle(QtWidgets)
     _CheckTimeline(app, extras, 1001, 1048, (1001.0, 1048.0))
+
+
+def _Middle(QtCore, QtGui, QtWidgets, slider, kind, x):
+    held = (QtCore.Qt.NoButton if kind == QtCore.QEvent.MouseButtonRelease
+            else QtCore.Qt.MiddleButton)
+    button = (QtCore.Qt.NoButton if kind == QtCore.QEvent.MouseMove
+              else QtCore.Qt.MiddleButton)
+    point = QtCore.QPointF(x, slider.height() / 2.0)
+    QtWidgets.QApplication.sendEvent(slider, QtGui.QMouseEvent(
+        kind, point, QtCore.QPointF(slider.mapToGlobal(point.toPoint())),
+        button, held, QtCore.Qt.NoModifier))
+
+
+def _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, source, target):
+    event = QtCore.QEvent
+    _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseButtonPress,
+            keys.PixelOfFrame(source))
+    _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseMove,
+            keys.PixelOfFrame(target))
+    dragging = keys.Dragging()
+    _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseButtonRelease,
+            keys.PixelOfFrame(target))
+    _Settle(QtWidgets)
+    return dragging
+
+
+def _TestKeys(app, extras, undo, QtCore, QtGui, QtWidgets):
+    keys = extras.keys
+    _Check(keys is not None, "the timeline shows keys")
+    slider = app._ui.frameSlider
+    stage = app._dataModel.stage
+    selection = app._dataModel.selection
+    hand = "/Shot/HeroArm/Rig/Controls/HandIK"
+    channels = [stage.GetAttributeAtPath("%s.avars:%s" % (hand, name))
+                for name in ("tx", "ty", "tz")]
+
+    def Times():
+        return [[knot.GetTime() for knot in
+                 channel.GetSpline().GetKnots().values()]
+                for channel in channels]
+
+    selection.clearPrims()
+    _Settle(QtWidgets)
+    _Check(keys.Frames() == [], "no selection shows no keys")
+    selection.setPrimPath(hand)
+    _Settle(QtWidgets)
+    _Check(keys.Frames() == [1001, 1024, 1048],
+           "the selected control's keys: %s" % keys.Frames())
+    ticks = keys._ticks.Ticks()
+    _Check(len(ticks) == 3 and keys._ticks.isVisible() and
+           ticks[0][0] < ticks[1][0] < ticks[2][0] <= slider.width(),
+           "one mark per key along the slider: %s" % (ticks,))
+    for frame in (1001, 1024, 1048):
+        _Check(keys.FrameAtPixel(keys.PixelOfFrame(frame)) == frame,
+               "frame %d sits on its slider position" % frame)
+
+    frame = app._dataModel.currentFrame
+    dragging = _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1024, 1030)
+    _Check(dragging == (1024, 1030), "the drag follows the mouse: %s"
+           % (dragging,))
+    _Check(Times() == [[1001, 1030, 1048]] * 3,
+           "every keyed channel moves: %s" % Times())
+    _Check(keys.Frames() == [1001, 1030, 1048] and keys.Dragging() is None,
+           "the marks follow the keys")
+    _Check(app._dataModel.currentFrame == frame,
+           "dragging a key leaves the current frame")
+    _Check(channels[0].Get(1030) == -2.0, "the key keeps its value")
+
+    undo.Undo()
+    _Settle(QtWidgets)
+    _Check(Times() == [[1001, 1024, 1048]] * 3 and
+           keys.Frames() == [1001, 1024, 1048], "undo puts the key back")
+    undo.Redo()
+    _Settle(QtWidgets)
+    _Check(keys.Frames() == [1001, 1030, 1048], "redo moves it again")
+    undo.Undo()
+    _Settle(QtWidgets)
+
+    _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1024, 1048)
+    _Check(Times() == [[1001, 1024, 1048]] * 3,
+           "a frame that already has a key refuses the drop")
+
+    app.setFrame(1010)
+    _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1012, 1040)
+    _Check(Times() == [[1001, 1024, 1048]] * 3 and keys.Dragging() is None,
+           "a middle drag off a key moves no key")
+
+    selection.setPrimPath("/Shot/HeroArm/Rig/Controls/ElbowPole")
+    _Settle(QtWidgets)
+    _Check(keys.Frames() == [1001, 1048], "the keys follow the selection")
+    selection.clearPrims()
+    _Settle(QtWidgets)
+    _Check(keys.Frames() == [] and keys._ticks.Ticks() == [],
+           "deselecting clears the marks")
 
 
 def _Pixels(QtGui, path):
@@ -239,7 +333,7 @@ def _TestOptionsWindow(api):
 
 
 def testUsdviewInputFunction(appController):
-    from pxr.Usdviewq.qt import QtGui, QtWidgets
+    from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
     import rigExecUsdview
 
     api = appController._usdviewApi
@@ -253,6 +347,8 @@ def testUsdviewInputFunction(appController):
            row.indexOf(extras.optionBox) == index + 2,
            "Playblast and its option box sit beside Play")
 
+    _TestKeys(appController, extras, container._UndoStack(), QtCore, QtGui,
+              QtWidgets)
     _TestFrameRange(appController, extras, container._UndoStack(),
                     QtWidgets)
     directory = tempfile.mkdtemp(prefix="rigExecPlayblastTest_")
@@ -264,5 +360,6 @@ def testUsdviewInputFunction(appController):
             shutil.rmtree(directory, ignore_errors=True)
         else:
             print("RIGEXEC_PLAYBLAST frames kept in %s" % directory)
-    print("RIGEXEC_TIMELINE_OK frame range fields, undo, outside edits, "
+    print("RIGEXEC_TIMELINE_OK key marks, key drag, frame range fields, "
+          "undo, outside edits, "
           "offscreen, on screen, window size, flipbook, options window")
