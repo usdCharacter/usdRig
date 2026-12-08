@@ -401,6 +401,73 @@ def _TestMotionTrails(appController, api, container, QtCore, QtGui,
     _Check(not trails.Trails(), "trails off")
 
 
+def _TestPlainPrims(appController, api, container, QtWidgets):
+    from pxr import Gf, UsdGeom
+    stage = api.stage
+    settings = container._OnionSkinSettings()
+    settings.framesBefore = 2
+    settings.framesAfter = 2
+    settings.frameStep = 6
+    settings.opacity = 1.0
+    settings.enabled = False
+    appController._dataModel.currentFrame = Usd.TimeCode(1024)
+    box = UsdGeom.BBoxCache(Usd.TimeCode(1024), [UsdGeom.Tokens.default_])
+    bounds = box.ComputeWorldBound(stage.GetPseudoRoot()).ComputeAlignedRange()
+    center = bounds.GetMidpoint()
+    size = max(bounds.GetSize())
+    layer = stage.GetSessionLayer()
+    with Usd.EditContext(stage, layer):
+        prop = UsdGeom.Xform.Define(stage, "/PlainProp")
+        cube = UsdGeom.Cube.Define(stage, "/PlainProp/Box")
+        cube.CreateSizeAttr(size * 0.08)
+        move = prop.AddTranslateOp()
+        for frame, side in ((1000, -0.3), (1048, 0.3)):
+            move.Set(Gf.Vec3d(center) + Gf.Vec3d(side * size, 0, 0),
+                     Usd.TimeCode(frame))
+    settings.enabled = True
+    _Pump(QtWidgets, 1.0)
+    animated = _Shot(api, QtWidgets)
+    with Usd.EditContext(stage, layer):
+        held = move.Get(Usd.TimeCode(1024))
+        move.GetAttr().Clear()
+        move.Set(held)
+    still = animated
+    changed = 0
+    for _ in range(20):
+        _Pump(QtWidgets, 0.25)
+        still = _Shot(api, QtWidgets)
+        changed = _Difference(animated, still)
+        if changed > 60:
+            break
+    _Check(changed > 60, "an animated prop outside any rig has ghosts, and "
+           "they go when its animation does: %d" % changed)
+    with Usd.EditContext(stage, layer):
+        for frame, side in ((1000, -0.3), (1048, 0.3)):
+            move.Set(Gf.Vec3d(center) + Gf.Vec3d(side * size, 0, 0),
+                     Usd.TimeCode(frame))
+    settings.enabled = False
+    settings.trails = True
+    api.ClearPrimSelection()
+    api.AddPrimToSelection(stage.GetPrimAtPath("/PlainProp"))
+    trails = container._motionTrails
+    for _ in range(40):
+        _Pump(QtWidgets, 0.15)
+        drawn = trails.Trails()
+        if drawn and drawn[0].Complete():
+            break
+    drawn = trails.Trails()
+    _Check(len(drawn) == 1 and drawn[0].Complete(),
+           "a plain Xform has a trail")
+    samples = drawn[0].samples
+    spread = max((s.world - samples[0].world).GetLength() for s in samples)
+    _Check(spread > size * 0.05, "the plain trail follows the Xform: %g"
+           % spread)
+    settings.trails = False
+    api.ClearPrimSelection()
+    stage.RemovePrim("/PlainProp")
+    _Pump(QtWidgets, 0.5)
+
+
 def _Key(QtCore, QtGui, QtWidgets, view, key):
     for kind in (QtCore.QEvent.KeyPress, QtCore.QEvent.KeyRelease):
         QtWidgets.QApplication.sendEvent(view, QtGui.QKeyEvent(
@@ -595,8 +662,10 @@ def testUsdviewInputFunction(appController):
     _TestDragGhosts(appController, api, container, QtCore, QtGui, QtWidgets)
     _TestMotionTrails(appController, api, container, QtCore, QtGui,
                       QtWidgets)
+    _TestPlainPrims(appController, api, container, QtWidgets)
     viewSettings.displayGuide = showGuides
     _TestReparent(appController, api, container, QtCore, QtGui, QtWidgets)
     print("RIGEXEC_ONION_SKIN_OK ghosts drawn, follow the frame, panel, "
-          "mung, follow gizmo and curve drags; motion trails; hierarchy middle drag, root "
+          "mung, follow gizmo and curve drags; motion trails; plain prims; "
+          "hierarchy middle drag, root "
           "drop, selection, undo")

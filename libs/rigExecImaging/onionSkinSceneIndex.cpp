@@ -231,23 +231,103 @@ _ConstantPrimvar(const T &value, const TfToken &role)
         .Build();
 }
 
+bool
+_Ghostable(const TfToken &type)
+{
+    return type == HdPrimTypeTokens->mesh ||
+           type == HdPrimTypeTokens->basisCurves ||
+           type == HdPrimTypeTokens->points ||
+           type == HdPrimTypeTokens->sphere || type == HdPrimTypeTokens->cube ||
+           type == HdPrimTypeTokens->cylinder ||
+           type == HdPrimTypeTokens->cone ||
+           type == HdPrimTypeTokens->capsule || type == HdPrimTypeTokens->plane;
+}
+
+using MatrixChain = std::vector<HdMatrixDataSourceHandle>;
+
+MatrixChain
+_WorldChain(const HdSceneIndexBaseRefPtr &input, const SdfPath &primPath)
+{
+    MatrixChain chain;
+    for (SdfPath path = primPath; !path.IsAbsoluteRootPath() && !path.IsEmpty();
+         path = path.GetParentPath()) {
+        const HdXformSchema xform =
+            HdXformSchema::GetFromParent(input->GetPrim(path).dataSource);
+        if (HdMatrixDataSourceHandle matrix = xform.GetMatrix()) {
+            chain.push_back(std::move(matrix));
+        }
+        const HdBoolDataSourceHandle reset = xform.GetResetXformStack();
+        if (reset && reset->GetTypedValue(0.0f)) {
+            break;
+        }
+    }
+    return chain;
+}
+
+bool
+_Varies(const HdSampledDataSourceHandle &source, float lo, float hi)
+{
+    std::vector<HdSampledDataSource::Time> times;
+    return source &&
+           source->GetContributingSampleTimesForInterval(lo, hi, &times);
+}
+
+class _WorldMatrixDataSource final : public HdMatrixDataSource {
+public:
+    HD_DECLARE_DATASOURCE(_WorldMatrixDataSource);
+
+    VtValue GetValue(Time offset) override
+    {
+        return VtValue(GetTypedValue(offset));
+    }
+
+    GfMatrix4d GetTypedValue(Time offset) override
+    {
+        GfMatrix4d world(1.0);
+        for (const HdMatrixDataSourceHandle &matrix : _chain) {
+            world = world * matrix->GetTypedValue(offset + _shift);
+        }
+        return world;
+    }
+
+    bool GetContributingSampleTimesForInterval(Time, Time,
+                                               std::vector<Time> *) override
+    {
+        return false;
+    }
+
+private:
+    _WorldMatrixDataSource(MatrixChain chain, float shift)
+        : _chain(std::move(chain)), _shift(shift)
+    {
+    }
+
+    const MatrixChain _chain;
+    const float _shift;
+};
+
 HdContainerDataSourceHandle
-_BuildGhost(const HdContainerDataSourceHandle &source,
-            const State::Ghost &ghost)
+_BuildGhost(const HdContainerDataSourceHandle &source, const TfToken &type,
+            const State::Ghost &ghost, const MatrixChain *world)
 {
     const float shift = float(ghost.offset);
     std::vector<TfToken> names;
     std::vector<HdDataSourceBaseHandle> values;
 
-    if (const HdContainerDataSourceHandle mesh =
-            HdMeshSchema::GetFromParent(source).GetContainer()) {
-        names.push_back(HdMeshSchema::GetSchemaToken());
-        values.push_back(HdOverlayContainerDataSource::New(
-            HdMeshSchema::Builder()
-                .SetDoubleSided(
-                    HdRetainedTypedSampledDataSource<bool>::New(true))
-                .Build(),
-            mesh));
+    if (type == HdPrimTypeTokens->mesh) {
+        if (const HdContainerDataSourceHandle mesh =
+                HdMeshSchema::GetFromParent(source).GetContainer()) {
+            names.push_back(HdMeshSchema::GetSchemaToken());
+            values.push_back(HdOverlayContainerDataSource::New(
+                HdMeshSchema::Builder()
+                    .SetDoubleSided(
+                        HdRetainedTypedSampledDataSource<bool>::New(true))
+                    .Build(),
+                mesh));
+        }
+    } else if (HdDataSourceBaseHandle shape = source->Get(type)) {
+        names.push_back(type);
+        values.push_back(std::move(shape));
     }
     for (const TfToken &name : {HdPurposeSchema::GetSchemaToken(),
                                 HdPrimOriginSchema::GetSchemaToken(),
@@ -262,7 +342,8 @@ _BuildGhost(const HdContainerDataSourceHandle &source,
     HdSampledDataSourceHandle points;
     std::vector<TfToken> primvarNames;
     std::vector<HdDataSourceBaseHandle> primvarValues;
-    for (const TfToken &name : {HdTokens->points, HdTokens->normals}) {
+    for (const TfToken &name :
+         {HdTokens->points, HdTokens->normals, HdTokens->widths}) {
         const HdPrimvarSchema primvar = primvars.GetPrimvar(name);
         if (!primvar || !primvar.GetPrimvarValue()) {
             continue;
@@ -284,8 +365,17 @@ _BuildGhost(const HdContainerDataSourceHandle &source,
         primvarNames.size(), primvarNames.data(), primvarValues.data()));
 
     HdXformSchema xform = HdXformSchema::GetFromParent(source);
-    const HdMatrixDataSourceHandle matrix = xform.GetMatrix();
-    if (matrix) {
+    const HdMatrixDataSourceHandle matrix =
+        world ? _WorldMatrixDataSource::New(*world, shift) : xform.GetMatrix();
+    if (world) {
+        names.push_back(HdXformSchema::GetSchemaToken());
+        values.push_back(
+            HdXformSchema::Builder()
+                .SetMatrix(matrix)
+                .SetResetXformStack(
+                    HdRetainedTypedSampledDataSource<bool>::New(true))
+                .Build());
+    } else if (matrix) {
         names.push_back(HdXformSchema::GetSchemaToken());
         values.push_back(HdXformSchema::Builder()
                              .SetMatrix(_ShiftTyped<GfMatrix4d>(matrix, shift))
@@ -308,7 +398,7 @@ _BuildGhost(const HdContainerDataSourceHandle &source,
         HdVisibilitySchema::Builder()
             .SetVisibility(_GhostVisibilityDataSource::New(
                 HdVisibilitySchema::GetFromParent(source).GetVisibility(),
-                points, matrix, shift))
+                points, world ? nullptr : matrix, shift))
             .Build());
 
     return HdRetainedContainerDataSource::New(names.size(), names.data(),
@@ -374,9 +464,40 @@ RigExecOnionSkinSceneIndex::GetSettings() const
 }
 
 bool
-RigExecOnionSkinSceneIndex::_Eligible(const SdfPath &meshPath) const
+RigExecOnionSkinSceneIndex::_Eligible(const SdfPath &primPath,
+                                      const State &state, TfToken *type,
+                                      bool *plain) const
 {
-    return _results && _results->AnswersOtherFrames(meshPath);
+    *plain = false;
+    const HdSceneIndexBaseRefPtr &input = _GetInputSceneIndex();
+    const HdSceneIndexPrim prim = input->GetPrim(primPath);
+    *type = prim.primType;
+    if (state.ghosts.empty() || !_Ghostable(prim.primType)) {
+        return false;
+    }
+    if (_results && _results->Drives(primPath)) {
+        return prim.primType == HdPrimTypeTokens->mesh &&
+               _results->AnswersOtherFrames(primPath);
+    }
+    const float lo =
+        float(-state.settings.framesBefore * state.settings.frameStep);
+    const float hi =
+        float(state.settings.framesAfter * state.settings.frameStep);
+    bool animated = _Varies(HdPrimvarsSchema::GetFromParent(prim.dataSource)
+                                .GetPrimvar(HdTokens->points)
+                                .GetPrimvarValue(),
+                            lo, hi);
+    if (!animated) {
+        for (const HdMatrixDataSourceHandle &matrix :
+             _WorldChain(input, primPath)) {
+            if (_Varies(matrix, lo, hi)) {
+                animated = true;
+                break;
+            }
+        }
+    }
+    *plain = animated;
+    return animated;
 }
 
 HdSceneIndexPrim
@@ -396,19 +517,26 @@ RigExecOnionSkinSceneIndex::GetPrim(const SdfPath &primPath) const
     if (authored.dataSource) {
         return authored;
     }
-    const SdfPath meshPath = primPath.GetParentPath();
-    if (!_Eligible(meshPath)) {
+    const SdfPath sourcePath = primPath.GetParentPath();
+    TfToken type;
+    bool plain = false;
+    if (!_Eligible(sourcePath, *state, &type, &plain)) {
         return HdSceneIndexPrim();
     }
     const HdSceneIndexPrim source =
-        _results ? _results->GetPrimWithStaleFrames(meshPath)
-                 : input->GetPrim(meshPath);
-    if (!source.dataSource || source.primType != HdPrimTypeTokens->mesh) {
+        _results && !plain ? _results->GetPrimWithStaleFrames(sourcePath)
+                           : input->GetPrim(sourcePath);
+    if (!source.dataSource || source.primType != type) {
         return HdSceneIndexPrim();
     }
     HdSceneIndexPrim prim;
-    prim.primType = HdPrimTypeTokens->mesh;
-    prim.dataSource = _BuildGhost(source.dataSource, *ghost);
+    prim.primType = type;
+    if (plain) {
+        const MatrixChain world = _WorldChain(input, sourcePath);
+        prim.dataSource = _BuildGhost(source.dataSource, type, *ghost, &world);
+    } else {
+        prim.dataSource = _BuildGhost(source.dataSource, type, *ghost, nullptr);
+    }
     return prim;
 }
 
@@ -418,8 +546,9 @@ RigExecOnionSkinSceneIndex::GetChildPrimPaths(const SdfPath &primPath) const
     const HdSceneIndexBaseRefPtr &input = _GetInputSceneIndex();
     SdfPathVector children = input->GetChildPrimPaths(primPath);
     const std::shared_ptr<const State> state = _LoadState();
-    if (state->ghosts.empty() || !_Eligible(primPath) ||
-        input->GetPrim(primPath).primType != HdPrimTypeTokens->mesh) {
+    TfToken type;
+    bool plain = false;
+    if (state->ghosts.empty() || !_Eligible(primPath, *state, &type, &plain)) {
         return children;
     }
     const size_t authored = children.size();
@@ -442,7 +571,10 @@ RigExecOnionSkinSceneIndex::_Reconcile(const std::vector<SdfPath> &meshes,
     HdSceneIndexObserver::RemovedPrimEntries removed;
     for (const SdfPath &mesh : meshes) {
         std::vector<TfToken> desired;
-        if (!state.ghosts.empty() && _meshes.count(mesh) && _Eligible(mesh)) {
+        TfToken type;
+        bool plain = false;
+        if (!state.ghosts.empty() && _sources.count(mesh) &&
+            _Eligible(mesh, state, &type, &plain)) {
             for (const TfToken &name : state.names) {
                 if (!input->GetPrim(mesh.AppendChild(name)).dataSource) {
                     desired.push_back(name);
@@ -465,9 +597,13 @@ RigExecOnionSkinSceneIndex::_Reconcile(const std::vector<SdfPath> &meshes,
         for (const TfToken &name : desired) {
             if (std::find(announced.begin(), announced.end(), name) ==
                 announced.end()) {
-                added.emplace_back(mesh.AppendChild(name),
-                                   HdPrimTypeTokens->mesh);
+                added.emplace_back(mesh.AppendChild(name), type);
             }
+        }
+        if (plain) {
+            _plain.insert(mesh);
+        } else {
+            _plain.erase(mesh);
         }
         if (desired.empty()) {
             _announced.erase(mesh);
@@ -489,7 +625,7 @@ RigExecOnionSkinSceneIndex::_ReconcileAll(const State &state)
     if (state.ghosts.empty() && _announced.empty()) {
         return;
     }
-    std::set<SdfPath> all(_meshes);
+    std::set<SdfPath> all(_sources);
     for (const auto &entry : _announced) {
         all.insert(entry.first);
     }
@@ -563,10 +699,10 @@ RigExecOnionSkinSceneIndex::_PrimsAdded(
 {
     std::vector<SdfPath> touched;
     for (const auto &entry : entries) {
-        if (entry.primType == HdPrimTypeTokens->mesh) {
-            _meshes.insert(entry.primPath);
+        if (_Ghostable(entry.primType)) {
+            _sources.insert(entry.primPath);
             touched.push_back(entry.primPath);
-        } else if (_meshes.erase(entry.primPath)) {
+        } else if (_sources.erase(entry.primPath)) {
             touched.push_back(entry.primPath);
         }
     }
@@ -582,9 +718,13 @@ RigExecOnionSkinSceneIndex::_PrimsRemoved(
     const HdSceneIndexObserver::RemovedPrimEntries &entries)
 {
     for (const auto &entry : entries) {
-        for (auto it = _meshes.lower_bound(entry.primPath);
-             it != _meshes.end() && it->HasPrefix(entry.primPath);) {
-            it = _meshes.erase(it);
+        for (auto it = _sources.lower_bound(entry.primPath);
+             it != _sources.end() && it->HasPrefix(entry.primPath);) {
+            it = _sources.erase(it);
+        }
+        for (auto it = _plain.lower_bound(entry.primPath);
+             it != _plain.end() && it->HasPrefix(entry.primPath);) {
+            it = _plain.erase(it);
         }
         for (auto it = _announced.lower_bound(entry.primPath);
              it != _announced.end() && it->first.HasPrefix(entry.primPath);) {
@@ -600,23 +740,60 @@ RigExecOnionSkinSceneIndex::_PrimsDirtied(
     const HdSceneIndexObserver::DirtiedPrimEntries &entries)
 {
     _SendPrimsDirtied(entries);
-    if (_announced.empty()) {
+    const std::shared_ptr<const State> state = _LoadState();
+    if (state->ghosts.empty() && _announced.empty()) {
         return;
     }
     HdSceneIndexObserver::DirtiedPrimEntries ghosts;
+    std::vector<SdfPath> recheck;
+    const auto dirtyGhosts = [&ghosts](const SdfPath &path,
+                                       const std::vector<TfToken> &names,
+                                       const HdDataSourceLocatorSet &locators) {
+        for (const TfToken &name : names) {
+            ghosts.emplace_back(path.AppendChild(name), locators);
+        }
+    };
     for (const auto &entry : entries) {
-        const auto found = _announced.find(entry.primPath);
-        if (found == _announced.end() ||
-            !entry.dirtyLocators.Intersects(_structureLocators)) {
+        const SdfPath &path = entry.primPath;
+        const bool structure =
+            entry.dirtyLocators.Intersects(_structureLocators);
+        const bool value = entry.dirtyLocators.Intersects(_valueLocators);
+        const auto found = _announced.find(path);
+        if (found != _announced.end()) {
+            const bool plain = _plain.count(path) != 0;
+            if (structure || (value && plain)) {
+                dirtyGhosts(path, found->second, entry.dirtyLocators);
+            }
+            if (value && plain) {
+                recheck.push_back(path);
+            }
+        } else if ((structure || value) && _sources.count(path)) {
+            recheck.push_back(path);
+        }
+        if (!entry.dirtyLocators.Intersects(
+                HdXformSchema::GetDefaultLocator())) {
             continue;
         }
-        for (const TfToken &name : found->second) {
-            ghosts.emplace_back(entry.primPath.AppendChild(name),
-                                entry.dirtyLocators);
+        for (auto it = _plain.upper_bound(path);
+             it != _plain.end() && it->HasPrefix(path); ++it) {
+            const auto ghostNames = _announced.find(*it);
+            if (ghostNames != _announced.end()) {
+                dirtyGhosts(*it, ghostNames->second, _valueLocators);
+            }
+            recheck.push_back(*it);
+        }
+        for (auto it = _sources.upper_bound(path);
+             it != _sources.end() && it->HasPrefix(path); ++it) {
+            if (!_announced.count(*it)) {
+                recheck.push_back(*it);
+            }
         }
     }
     if (!ghosts.empty()) {
         _SendPrimsDirtied(ghosts);
+    }
+    if (!recheck.empty()) {
+        _Reconcile(recheck, *state);
     }
 }
 

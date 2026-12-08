@@ -534,20 +534,10 @@ class RigExecUsdviewContainer(PluginContainer):
         Paints the named weight object's influence onto its target
         geometry; the empty string turns the overlay off.
         """
-        lib = self._EnsureLibrary()
-        if lib is None:
+        imaging = self._ImagingForStage()
+        if imaging is None:
             return False
-        if getattr(self, "_cachedStage", None) is None:
-            # The overlay can be chosen before the stage has a rig (that is
-            # how a rig gets built), and the imaging context remembers it on
-            # THIS stage -- which it can only find through the cache. Cache
-            # the stage the way activation does; replacement and _Shutdown
-            # release it the same way.
-            stage = self._api.dataModel.stage
-            if stage:
-                UsdUtils.StageCache.Get().Insert(stage)
-                self._cachedStage = stage
-        entryPoint = getattr(self._Imaging(),
+        entryPoint = getattr(imaging,
                              "RigExecImaging_SetWeightOverlay", None)
         if entryPoint is None:
             return False
@@ -1238,9 +1228,24 @@ class RigExecUsdviewContainer(PluginContainer):
         self._onionSkinFollowCost = (time.perf_counter() - started) * 1000.0
         return added > 0
 
+    def _ImagingForStage(self):
+        if self._EnsureLibrary() is None:
+            return None
+        api = getattr(self, "_api", None)
+        if getattr(self, "_cachedStage", None) is None and api is not None:
+            stage = api.dataModel.stage
+            if stage:
+                UsdUtils.StageCache.Get().Insert(stage)
+                self._cachedStage = stage
+        return self._Imaging()
+
     def _ApplyOnionSkin(self):
         settings = getattr(self, "_onionSkin", None)
-        if settings is None or not getattr(self, "_lib", None):
+        if settings is None:
+            return False
+        if not getattr(self, "_lib", None) and not settings.enabled:
+            return False
+        if self._ImagingForStage() is None:
             return False
         import onionSkinModel
         playing = self._IsPlaying()
@@ -1597,6 +1602,7 @@ class RigExecUsdviewContainer(PluginContainer):
             # silently selecting the first character.
             self._rigPaths = self._FindRigPaths(stage)
             if not self._rigPaths:
+                self._ApplyOnionSkin()
                 return
             if self._EnsureLibrary() is None:
                 return
@@ -2137,9 +2143,39 @@ class RigExecUsdviewContainer(PluginContainer):
         view = getattr(controller, "_stageView", None)
         return bool(getattr(view, "_dragActive", False))
 
+    def _CheckOnionPlayback(self):
+        onionSkin = getattr(self, "_onionSkin", None)
+        playing = self._IsPlaying()
+        if (onionSkin is not None and onionSkin.enabled and
+                playing != getattr(self, "_onionSkinPlaying", False)):
+            self._ApplyOnionSkin()
+        timer = getattr(self, "_onionPlaybackTimer", None)
+        if timer is not None and not playing:
+            timer.stop()
+
+    def _WatchOnionPlayback(self):
+        onionSkin = getattr(self, "_onionSkin", None)
+        if self._active or onionSkin is None or not onionSkin.enabled:
+            return
+        self._CheckOnionPlayback()
+        if not self._IsPlaying():
+            return
+        try:
+            from pxr.Usdviewq.qt import QtCore
+            timer = getattr(self, "_onionPlaybackTimer", None)
+            if timer is None:
+                timer = QtCore.QTimer()
+                timer.timeout.connect(self._CheckOnionPlayback)
+                self._onionPlaybackTimer = timer
+            if not timer.isActive():
+                timer.start(_FRAME_DEMAND_TICK_MS)
+        except Exception:
+            pass
+
     def _OnFrameChanged(self, frame):
         # The SIGNAL's frame, never dataModel.currentFrame -- see
         # _FrameValue: the property can lag the frame being edited.
+        self._WatchOnionPlayback()
         if not self._active and getattr(self, "_adoptPending", False):
             self._AdoptNativeActivation()
         if not (self._active and self._lib):

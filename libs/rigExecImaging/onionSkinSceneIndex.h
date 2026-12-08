@@ -98,7 +98,8 @@ public:
 
 private:
     std::shared_ptr<const State> _LoadState() const;
-    bool _Eligible(const SdfPath &meshPath) const;
+    bool _Eligible(const SdfPath &primPath, const State &state, TfToken *type,
+                   bool *plain) const;
     void _Reconcile(const std::vector<SdfPath> &meshes, const State &state);
     void _ReconcileAll(const State &state);
     void _DirtyGhosts(const HdDataSourceLocatorSet &locators);
@@ -106,7 +107,8 @@ private:
     const RigExecResultsSceneIndexRefPtr _results;
     std::shared_ptr<const State> _state;
 
-    std::set<SdfPath> _meshes;
+    std::set<SdfPath> _sources;
+    std::set<SdfPath> _plain;
     std::map<SdfPath, std::vector<TfToken>> _announced;
     bool _haveTime = false;
     bool _timeIsDefault = true;

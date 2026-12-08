@@ -457,6 +457,7 @@ public:
     void NotifyFramesChanged();
 
     bool AnswersOtherFrames(const SdfPath &primPath) const;
+    bool Drives(const SdfPath &primPath) const;
 
     /// GetPrim whose offset reads fall back to the frame a reset superseded
     /// (RigExecFrameTable::FindStale) while the fresh one is demanded.

@@ -480,7 +480,11 @@ RigExecImagingRegistry::SetOnionSkin(const RigExecOnionSkinSettings &settings)
         }
         _onionSkin = clamped;
     }
-    for (const Chain &chain : _BoundChains()) {
+    std::vector<Chain> chains = _BoundChains();
+    for (Chain &chain : RigExecImagingDirectory::Get().ChainsFor(0)) {
+        chains.push_back(std::move(chain));
+    }
+    for (const Chain &chain : chains) {
         if (chain.onion) {
             chain.onion->SetSettings(clamped);
         }

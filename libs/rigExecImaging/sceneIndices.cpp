@@ -3294,6 +3294,14 @@ RigExecResultsSceneIndex::AnswersOtherFrames(const SdfPath &primPath) const
     return _HasDrivenAncestor(*snapshot, primPath);
 }
 
+bool
+RigExecResultsSceneIndex::Drives(const SdfPath &primPath) const
+{
+    const RigExecImagingSnapshotConstPtr snapshot = _CurrentSnapshot();
+    return snapshot && (snapshot->prims.count(primPath) ||
+                        _HasDrivenAncestor(*snapshot, primPath));
+}
+
 void
 RigExecResultsSceneIndex::NotifyFramesChanged()
 {

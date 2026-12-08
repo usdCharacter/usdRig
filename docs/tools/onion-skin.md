@@ -4,7 +4,7 @@ title: Onion skin
 
 # Onion skin
 
-Onion skinning draws the rig's geometry at the frames around the current
+Onion skinning draws animated geometry at the frames around the current
 one as tinted, see-through ghosts, so you can judge spacing and arcs without
 scrubbing. It is off until you turn it on.
 
@@ -30,9 +30,13 @@ The settings last for the session and write nothing to the stage.
 ## What gets a ghost
 
 Every mesh a rig moves: one whose points the rig deforms, and one that rides
-a transform the rig drives. Geometry the rig does not touch gets none. A
-ghost keeps its mesh's visibility and purpose, so hiding a mesh or turning
-off its purpose hides its ghosts. Clicking a ghost selects its mesh.
+a transform the rig drives. Geometry outside a rig gets ghosts too when it
+is animated in USD: a mesh, curve, points or implicit shape (cube, sphere and
+the like) whose points or transform, or an ancestor's transform, has time
+samples or a spline. The stage needs no rig for these. Geometry nothing
+animates gets none. A ghost keeps its prim's visibility and purpose, so
+hiding a prim or turning off its purpose hides its ghosts. Clicking a ghost
+selects its prim.
 
 A ghost appears once its frame is in the frame cache. After a scrub the
 ghosts of frames not cached yet are hidden for a moment while the
@@ -121,6 +125,8 @@ layers produce. A channel animated by time samples has no handle.
 ## Limits
 
 - Meshes deformed on the GPU (`RIGEXEC_GPU_DEFORM=shader`) have no ghosts.
+- An implicit shape's ghosts keep its current size: only its transform is
+  read at the ghost's frame.
 - A rig that cannot warm in the background fills its ghosts one frame per
   idle tick. See [frames on demand](../specs/frames-on-demand.md#limits).
 
@@ -132,11 +138,12 @@ pictures. Set `RIGEXEC_ONION_SKIN_KEEP` to a directory to keep them.
 
 ## For hosts
 
-Ghosts are Hydra mesh prims named `rigOnionSkin_b<N>` and
-`rigOnionSkin_a<N>` under their mesh, added by a scene index after the
-results scene index. They read the rig's outputs at a frame offset through
-[frames on demand](../specs/frames-on-demand.md), so they never evaluate on a
-render thread. A host sets the options with
+Ghosts are Hydra prims of their source's type named `rigOnionSkin_b<N>` and
+`rigOnionSkin_a<N>` under their source prim, added by a scene index after
+the results scene index. A rig's ghosts read its outputs at a frame offset
+through [frames on demand](../specs/frames-on-demand.md), so they never
+evaluate on a render thread. Other ghosts read the upstream scene index's
+values at the offset, with the transform composed from the prim's ancestors. A host sets the options with
 `RigExecImaging_SetOnionSkinForStage` and keeps servicing frame demand.
 Trails read control frames at other times with
 `RigExecImaging_GetControlFramesForStage`, which marks each answer fresh,
