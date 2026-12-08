@@ -3,6 +3,7 @@
 #include "playback.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecSampler/inputSampler.h"
+#include "rigExecScene/opPlugins.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedSchedule.h"
@@ -181,6 +182,12 @@ RigExecBakedPlayback::Open(const std::string &resolvedPath, std::string *error)
         return false;
     }
     std::string why;
+    if (!RigExecEnsureSceneOpRegistry(&why)) {
+        if (error) {
+            *error = "cannot open " + resolvedPath + ": " + why;
+        }
+        return false;
+    }
     std::unique_ptr<RigExecRuntimeReader> reader =
         RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &why);
     if (!reader) {
