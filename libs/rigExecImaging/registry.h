@@ -769,7 +769,7 @@ private:
     /// release of an automatic activation (ReleaseChain / BindChain), which
     /// only proceeds -- re-checked under _mutex -- while the activation is
     /// still automatic and no chain is bound to this context.
-    void _Deactivate(bool byHost);
+    void _Deactivate(bool byHost, bool force = false);
 
     /// The context with \p key releases its automatic activation if no
     /// chain is bound to it any more (see _Deactivate). Call with no lock
@@ -801,6 +801,8 @@ private:
         /// Set when the rig plays a .rigexec instead of evaluating:
         /// exactly one of bridge/playback is ever set (see Activate).
         std::unique_ptr<RigExecBakedPlayback> playback;
+        SdfPath assetProperty;
+        std::string playbackAsset;
         RigExecBindingResolvingSceneIndex::CompiledRigBindingConstPtr
             compiledRig;
         std::set<SdfPath> readRoots;

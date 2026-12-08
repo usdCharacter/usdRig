@@ -554,6 +554,27 @@ _TestSelection(const std::string &stagePath, const std::string &frameText,
                     stagePath.c_str());
     }
     CHECK(!current || !hasGuides(*current));
+    CHECK(registry->GetPlayback(rigPath) != nullptr);
+
+    CHECK(asset.Set(SdfAssetPath()));
+    CHECK(registry->GetPlayback(rigPath) == nullptr);
+    current = registry->GetStore()->Get();
+    CHECK(current && hasGuides(*current));
+
+    CHECK(asset.Set(SdfAssetPath(binary)));
+    const RigExecBakedPlayback *reopened = registry->GetPlayback(rigPath);
+    CHECK(reopened != nullptr);
+    const std::string reopenedPath = reopened ? reopened->GetAssetPath() : "";
+    current = registry->GetStore()->Get();
+    CHECK(current && hasGeometry(*current) && !hasGuides(*current));
+
+    const std::string other = (scratch / "selection-other.rigexec").string();
+    std::filesystem::copy_file(
+        binary, other, std::filesystem::copy_options::overwrite_existing);
+    CHECK(asset.Set(SdfAssetPath(other)));
+    const RigExecBakedPlayback *switched = registry->GetPlayback(rigPath);
+    CHECK(switched != nullptr);
+    CHECK(switched && switched->GetAssetPath() != reopenedPath);
     registry->Deactivate();
 }
 
@@ -881,6 +902,27 @@ _TestRelocatedAsset(const std::string &stagePath, const std::string &frameText,
             CHECK(path.HasPrefix(character));
         }
     }
+    const auto drivesPoints = [&registry]() {
+        const RigExecImagingSnapshotConstPtr snapshot =
+            registry->GetStore()->Get();
+        if (!snapshot) {
+            return false;
+        }
+        for (const auto &[path, prim] : snapshot->prims) {
+            if (prim.hasPoints) {
+                return true;
+            }
+        }
+        return false;
+    };
+    CHECK(drivesPoints());
+    const UsdAttribute asset = rig.GetAttribute(TfToken("rigExec:asset"));
+    CHECK(asset.Set(SdfAssetPath()));
+    CHECK(registry->GetPlayback(movedRig) == nullptr);
+    CHECK(!drivesPoints());
+    CHECK(asset.Set(SdfAssetPath(binary)));
+    CHECK(registry->GetPlayback(movedRig) != nullptr);
+    CHECK(drivesPoints());
     registry->Deactivate();
     std::printf("  relocated %s to %s: %zu prim(s), %zu with points\n",
                 assetRoot.GetText(), character.GetText(), moved->prims.size(),

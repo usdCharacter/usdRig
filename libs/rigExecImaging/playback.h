@@ -33,9 +33,7 @@
 // playback session, so an edit is read only at the next change of time,
 // and only on an input the sampler binds; a static one (not Animated, not
 // keyed) only after the registry forwards a stage notice
-// (NoteStageChanged). Changing the asset, or the file it names,
-// needs a re-activation, the same rule as a rig authored into an
-// already-active stage.
+// (NoteStageChanged).
 // Upstream scene-index values (docs/specs/upstream-inputs.md, "Playback")
 // reach the binary through its inputs, as authored values: after each
 // Apply, admitted keys that it sampled are reapplied, and a lifted bound

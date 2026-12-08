@@ -176,6 +176,7 @@ inline const PXR_NS::TfToken parentSpace(SchemaAttrText::parentSpace);
 inline const PXR_NS::TfToken
     parentDefaultSpace(SchemaAttrText::parentDefaultSpace);
 inline const PXR_NS::TfToken rigExecCurve(SchemaAttrText::rigExecCurve);
+inline const PXR_NS::TfToken rigExecAsset(SchemaAttrText::rigExecAsset);
 inline const PXR_NS::TfToken restTx(SchemaAttrText::restTx);
 inline const PXR_NS::TfToken restTy(SchemaAttrText::restTy);
 inline const PXR_NS::TfToken restTz(SchemaAttrText::restTz);
