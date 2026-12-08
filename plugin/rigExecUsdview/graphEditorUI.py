@@ -1070,10 +1070,10 @@ class GraphEditorPanel(QtWidgets.QWidget):
         self._tangentDrag = (
             anchor, grab,
             self._model.TangentDragWeighted(glyph.curveIndex),
-            glyph.width, glyph.side)
+            glyph.width, glyph.side, (glyph.x, glyph.y))
         return True
 
-    def UpdateTangentDrag(self, current):
+    def UpdateTangentDrag(self, current, shift=False):
         """
         The handle end follows the cursor: slope from its angle and,
         while Weighted is on, width from its length. Weighted off locks
@@ -1087,8 +1087,10 @@ class GraphEditorPanel(QtWidgets.QWidget):
         drag = self._tangentDrag
         if drag is None:
             return
-        anchor, grab, weighted, width, side = drag
+        anchor, grab, weighted, width, side, start = drag
         current = (current[0] + grab[0], current[1] + grab[1])
+        if shift:
+            current = graphScreen.SnapTangentPoint(anchor, start, current)
         slope, resolved = graphScreen.ResolveTangentDrag(
             self.canvas.transform, anchor, current, weighted, width,
             side=side)
