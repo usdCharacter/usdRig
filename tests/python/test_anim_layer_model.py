@@ -30,6 +30,7 @@ from pxr import Plug, Sdf, Usd  # noqa: E402
 
 import animLayerMath as alm  # noqa: E402
 import animLayerModel as model  # noqa: E402
+import animLayerScrub  # noqa: E402
 import graphModel as gm  # noqa: E402
 import rigExecUndo  # noqa: E402
 
@@ -474,6 +475,179 @@ def TestPreviewOverrides():
            "%s" % extra)
     _Check(model.PreviewOverrides({TY: 1.0}, stage) == {},
            "an unlayered avar adds nothing")
+
+
+def TestInfluencePreview():
+    stage = _Stage()
+    stack = model.Create(stage, RIG)
+    _Key(stage, TX, 3.0, 5)
+    fix = stack.AddLayer("Fix")
+    _Key(stage, TX, 4.0, 5)
+    _Key(stage, SX, 2.0, 5)
+    want = {_Mover(stack, fix, path).GetPath().AppendProperty(model.WEIGHT):
+            0.25 for path in (TX, SX)}
+    _Check(model.InfluencePreview(stack, fix, 0.25) == want,
+           "an influence preview overrides each of the layer's movers' "
+           "weights: %s" % model.InfluencePreview(stack, fix, 0.25))
+    _Check(set(model.InfluencePreview(stack, fix, 4.0).values()) == {1.0},
+           "clamped to [0, 1]")
+
+
+class _ScrubHost(object):
+    """What the Animation Layers panel hands an InfluenceScrub: a preview
+    channel, a timer and an undo stack, recorded."""
+
+    def __init__(self):
+        self.pushes = []
+        self.ends = []
+        self.republished = 0
+        self.timers = []
+        self.undo = rigExecUndo.UndoStack()
+        self.scrub = animLayerScrub.InfluenceScrub(
+            push=lambda pending, stage: self.pushes.append(dict(pending))
+            or True,
+            end=lambda stage, publish: self.ends.append(publish),
+            republish=self._Republish,
+            schedule=lambda ms, callback: self.timers.append(callback),
+            undoStack=self.undo)
+        self.undo.AddFlusher(self.scrub.Flush)
+
+    def _Republish(self):
+        self.republished += 1
+
+    def FireTimers(self):
+        timers, self.timers = self.timers, []
+        for callback in timers:
+            callback()
+
+
+def _ScrubStage():
+    stage = _Stage()
+    stack = model.Create(stage, RIG)
+    _Key(stage, TX, 3.0, 5)
+    fix = stack.AddLayer("Fix")
+    _Key(stage, TX, 4.0, 5)
+    return stage, stack, fix
+
+
+def _Influence(stage, key, time=None):
+    layer = model.Find(stage, RIG).Layer(key)
+    return layer.Influence(time)
+
+
+def TestInfluenceScrubCoalesces():
+    stage, stack, fix = _ScrubStage()
+    host = _ScrubHost()
+    for value in (0.2, 0.4, 0.6):
+        host.scrub.Set(stack, fix, value)
+    _Check(_Close(_Influence(stage, fix), 1.0),
+           "nothing is authored while the scrub runs")
+    _Check(not host.undo.CanUndo(), "and nothing is on the undo stack")
+    _Check(len(host.pushes) == 3 and set(host.pushes[-1].values()) == {0.6},
+           "every change previews: %s" % host.pushes)
+    _Check(host.scrub.Value(stack, fix) == 0.6, "the value being scrubbed")
+    host.FireTimers()
+    _Check(_Close(_Influence(stage, fix), 0.6),
+           "the last value is committed once the changes stop")
+    _Check(host.undo.UndoText() == "Set influence" and
+           len(host.undo._undo) == 1, "as one undo step")
+    _Check(host.ends == [False] and host.republished == 0,
+           "the preview ends without a republish; the commit publishes")
+    host.FireTimers()
+    _Check(len(host.undo._undo) == 1, "a stale timer commits nothing")
+    host.undo.Undo()
+    _Check(_Close(_Influence(stage, fix), 1.0), "undo takes the scrub back")
+
+
+def TestInfluenceScrubFlushesBeforeUndo():
+    stage, stack, fix = _ScrubStage()
+    host = _ScrubHost()
+    host.scrub.Set(stack, fix, 0.3)
+    host.undo.Undo()
+    _Check(_Close(_Influence(stage, fix), 1.0) and host.undo.CanRedo(),
+           "an undo during a scrub commits it first, then takes it back")
+    _Check(not host.scrub.HasPending(), "nothing is left pending")
+    host.FireTimers()
+    _Check(_Close(_Influence(stage, fix), 1.0), "and the timer adds nothing")
+
+
+def TestInfluenceScrubSwitchingLayers():
+    stage, stack, fix = _ScrubStage()
+    host = _ScrubHost()
+    host.scrub.Set(stack, fix, 0.3)
+    host.scrub.Set(stack, model.BASE_NAME, 0.4)
+    _Check(_Close(_Influence(stage, fix), 0.3),
+           "scrubbing another layer commits the first scrub")
+    host.scrub.Flush()
+    _Check(_Close(_Influence(stage, model.BASE_NAME), 0.4),
+           "then its own")
+    _Check(len(host.undo._undo) == 2, "two steps")
+
+
+def TestInfluenceScrubKeyed():
+    stage, stack, fix = _ScrubStage()
+    stack.SetInfluence(fix, 0.0, Usd.TimeCode(1))
+    stack.SetInfluence(fix, 1.0, Usd.TimeCode(10))
+    host = _ScrubHost()
+    host.scrub.Set(stack, fix, 0.9, 5.0)
+    host.scrub.Set(stack, fix, 0.8, 5.0)
+    host.scrub.Flush()
+    _Check(_Close(_Influence(stage, fix, 5.0), 0.8),
+           "a keyed influence is keyed at the scrub's frame")
+    _Check(_Close(_Influence(stage, fix, 10.0), 1.0), "and nowhere else")
+
+
+def TestInfluenceScrubNoChange():
+    stage, stack, fix = _ScrubStage()
+    stack.SetInfluence(fix, 0.7)
+    host = _ScrubHost()
+    host.scrub.Set(stack, fix, 0.9)
+    host.scrub.Set(stack, fix, 0.7)
+    _Check(host.scrub.Flush() is True, "a scrub back to the start commits")
+    _Check(not host.undo.CanUndo(), "nothing, so no undo step")
+    _Check(host.republished == 1,
+           "and the authored rig is put back on screen")
+
+
+def TestInfluenceScrubFailedCommit():
+    stage, stack, fix = _ScrubStage()
+    host = _ScrubHost()
+    host.scrub.Set(stack, fix, 0.5)
+    # The influence is keyed under the scrub, so a default no longer
+    # takes: the commit is refused.
+    stack.SetInfluence(fix, 0.2, Usd.TimeCode(3))
+    result = host.scrub.Flush()
+    _Check(isinstance(result, str) and "keyed" in result,
+           "a refused commit says why: %r" % result)
+    _Check(_Close(_Influence(stage, fix, 3.0), 0.2),
+           "and leaves the stage as it was")
+    _Check(not host.undo.CanUndo(), "with nothing on the undo stack")
+    _Check(host.ends == [False] and host.republished == 1,
+           "and the authored rig back on screen")
+
+
+def TestInfluenceScrubLayerGone():
+    stage, stack, fix = _ScrubStage()
+    host = _ScrubHost()
+    host.scrub.Set(stack, fix, 0.5)
+    stack.RemoveLayer(fix)
+    result = host.scrub.Flush()
+    _Check(isinstance(result, str), "a scrub on a removed layer is dropped")
+    _Check(host.ends == [True], "its preview ends with a republish")
+
+
+def TestInfluenceScrubYieldsToOtherPreviews():
+    stage, stack, fix = _ScrubStage()
+    host = _ScrubHost()
+    host.scrub.Set(stack, fix, 0.5)
+    host.scrub.OnPreview(dict(host.pushes[-1]))
+    _Check(host.scrub.HasPending(), "its own preview leaves it pending")
+    host.scrub.OnPreview(None)
+    _Check(host.scrub.HasPending(), "so does another preview ending")
+    host.scrub.OnPreview({TX: 2.0})
+    _Check(not host.scrub.HasPending() and
+           _Close(_Influence(stage, fix), 0.5),
+           "another editor's preview commits it first")
 
 
 def TestGraphShowsTheActiveLayer():

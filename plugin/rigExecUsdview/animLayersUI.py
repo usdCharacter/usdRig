@@ -13,10 +13,16 @@
 # The rules live in animLayerModel and animLayerMath, which import no Qt.
 # Every edit here is one step on the shared undo stack.
 #
+# Scrubbing a layer's influence previews in Hydra and commits once, later
+# (animLayerScrub); every other edit here is a single change, queued for
+# the next event-loop turn.
+#
 from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
 import animLayerMath as alm
 import animLayerModel as model
+import animLayerScrub
+import gizmoPreview
 
 
 _KEY_ROLE = QtCore.Qt.UserRole + 1
@@ -48,8 +54,18 @@ class AnimLayersPanel(QtWidgets.QDialog):
         # no sublayer edit needs the container's help.
         self._restructure = restructure
         self._undo = None
+        self._flushingUndo = set()
         self._rebuilding = False
         self._rebuildQueued = False
+        self._scrub = animLayerScrub.InfluenceScrub(
+            push=lambda pending, stage: gizmoPreview.Push(
+                pending, session=self._api, stage=stage),
+            end=lambda stage, publish: gizmoPreview.End(
+                session=self._api, stage=stage, publish=publish),
+            republish=lambda: gizmoPreview.Republish(session=self._api),
+            schedule=lambda ms, callback: QtCore.QTimer.singleShot(
+                ms, callback))
+        gizmoPreview.AddListener(self._scrub.OnPreview)
 
         self.setWindowTitle("Animation Layers")
         self.resize(560, 420)
@@ -137,6 +153,9 @@ class AnimLayersPanel(QtWidgets.QDialog):
         self._api.dataModel.selection.signalPrimSelectionChanged.connect(
             self._QueueRebuild)
         self._api.dataModel.currentFrameChanged.connect(self._QueueRebuild)
+        application = QtWidgets.QApplication.instance()
+        if application is not None:
+            application.aboutToQuit.connect(self.FlushPendingCommit)
         self.Rebuild()
 
     # -- wiring ------------------------------------------------------
@@ -145,9 +164,26 @@ class AnimLayersPanel(QtWidgets.QDialog):
         if self._undo is not None:
             self._undo.RemoveListener(self._QueueRebuild)
         self._undo = undoStack
+        self._scrub.SetUndo(undoStack)
         if undoStack is not None:
             # Undo and redo restore whole layers; redraw from them.
             undoStack.AddListener(self._QueueRebuild)
+            # And commit a pending influence scrub first, so it is the
+            # step an undo takes back. A host's stack may not offer it.
+            addFlusher = getattr(undoStack, "AddFlusher", None)
+            if (addFlusher is not None
+                    and id(undoStack) not in self._flushingUndo):
+                self._flushingUndo.add(id(undoStack))
+                addFlusher(_FlushOpenPanel)
+
+    def FlushPendingCommit(self):
+        """Commit a pending influence scrub now. True if one was waiting."""
+        if not self._scrub.HasPending():
+            return False
+        result = self._scrub.Flush()
+        if result is not True and result is not None:
+            self._status.setText("Influence not set: %s" % result)
+        return True
 
     def _QueueRebuild(self, *args):
         """Rebuild once the event loop turns, never inline from a widget
@@ -163,6 +199,8 @@ class AnimLayersPanel(QtWidgets.QDialog):
             self.Rebuild()
 
     def closeEvent(self, event):
+        self.FlushPendingCommit()
+        gizmoPreview.RemoveListener(self._scrub.OnPreview)
         self._SetUndo(None)
         for signal in (self._api.dataModel.signalStageReplaced,
                        self._api.dataModel.selection
@@ -205,6 +243,9 @@ class AnimLayersPanel(QtWidgets.QDialog):
     # -- build -------------------------------------------------------
 
     def Rebuild(self, *args):
+        # A rebuild replaces the spin box being scrubbed, and follows a
+        # frame, selection or stage change: the scrub is over.
+        self.FlushPendingCommit()
         stack = self._Stack()
         self._rebuilding = True
         try:
@@ -286,11 +327,25 @@ class AnimLayersPanel(QtWidgets.QDialog):
             # A keyed influence is edited at the current frame, as a key.
             influence.setToolTip("Keyed: a change keys the current frame.")
             influence.setPrefix("\u25c6 ")
+        # Each change previews in the viewport; the stage gets the last
+        # one when the changes stop, or when the box loses focus.
         influence.valueChanged.connect(
-            lambda value, key=layer.key, keyed=keyed: self._Later(
-                "Set influence", lambda s: s.SetInfluence(
-                    key, value, self._Time() if keyed else None)))
+            lambda value, key=layer.key, keyed=keyed: self._OnInfluence(
+                key, value, keyed))
+        influence.editingFinished.connect(self.FlushPendingCommit)
         self._table.setCellWidget(row, _COL_INFLUENCE, influence)
+
+    def _OnInfluence(self, key, value, keyed):
+        if self._rebuilding:
+            return
+        stack = self._Stack()
+        if stack is None:
+            return
+        try:
+            stack.Layer(key)
+        except KeyError:
+            return
+        self._scrub.Set(stack, key, value, self._Time() if keyed else None)
 
     # -- edits -------------------------------------------------------
 
@@ -303,6 +358,7 @@ class AnimLayersPanel(QtWidgets.QDialog):
         QtCore.QTimer.singleShot(0, lambda: self._Edit(label, change))
 
     def _Edit(self, label, change):
+        self.FlushPendingCommit()
         stack = self._Stack()
         if stack is None:
             return None
@@ -323,6 +379,7 @@ class AnimLayersPanel(QtWidgets.QDialog):
         return stack.ActiveKey() if stack is not None else ""
 
     def _OnCreate(self):
+        self.FlushPendingCommit()
         stage = self._api.stage
         rigPath = self._RigPath()
         if stage is None or rigPath is None:
@@ -339,6 +396,7 @@ class AnimLayersPanel(QtWidgets.QDialog):
         if not items:
             return
         key = self._table.item(items[0].row(), _COL_NAME).data(_KEY_ROLE)
+        self.FlushPendingCommit()
         stack = self._Stack()
         if stack is not None and key != stack.ActiveKey():
             # Which layer is active is panel state, not an edit: it changes
@@ -370,6 +428,7 @@ class AnimLayersPanel(QtWidgets.QDialog):
     def _OnKeyAnimating(self, on):
         if self._rebuilding:
             return
+        self.FlushPendingCommit()
         stack = self._Stack()
         if stack is not None:
             stack.SetKeyAnimatingLayer(on)
@@ -413,6 +472,8 @@ class AnimLayersPanel(QtWidgets.QDialog):
                 key, color=color.name()))
 
     def _OnKeyInfluence(self):
+        # The value keyed is the one on the stage, so a scrub lands first.
+        self.FlushPendingCommit()
         stack = self._Stack()
         time = self._Time()
         if stack is None or time is None:
@@ -429,6 +490,7 @@ class AnimLayersPanel(QtWidgets.QDialog):
                     lambda s: s.ClearInfluenceKeys(active, time))
 
     def _OnExport(self):
+        self.FlushPendingCommit()
         stack = self._Stack()
         if stack is None:
             return
@@ -443,6 +505,13 @@ class AnimLayersPanel(QtWidgets.QDialog):
             self._status.setText(str(error))
             return
         self._status.setText("Wrote %s." % path)
+
+
+def _FlushOpenPanel():
+    """Undo-stack flusher: the open panel's pending scrub, if any."""
+    panel = AnimLayersPanel._instance
+    if panel is not None:
+        panel.FlushPendingCommit()
 
 
 def OpenAnimLayersPanel(usdviewApi, restructure=None, undoStack=None):

@@ -156,12 +156,42 @@ def TestDragPreview():
     print("  ok: a drag previews the dragged value through the layers")
 
 
+def TestInfluencePreviewMatchesCommit():
+    """An influence scrub's preview (each mover's weight overridden) shows
+    what committing that influence makes RigExec compute."""
+    for name, value, time in (("Base", 0.25, None), ("Fix", 0.3, 5.5)):
+        stage = _Stage()
+        stack = model.Find(stage, RIG)
+        preview = model.InfluencePreview(stack, name, value)
+        _Check(preview, "%s has movers to preview" % name)
+        rig = _Rig(stage)
+        rig.set_interactive_overrides([
+            (str(path.GetPrimPath()), path.name, float(v))
+            for path, v in preview.items()])
+        frames = FRAMES if time is None else (time,)
+        previewed = {t: rig.evaluate(t) for t in frames}
+
+        committed = _Stage()
+        model.Find(committed, RIG).SetInfluence(
+            name, value, None if time is None else Usd.TimeCode(time))
+        after = _Rig(committed)
+        for t in frames:
+            pose = after.evaluate(t)
+            for path in (TX, SX):
+                _Close(_Final(stage, previewed[t], path, t),
+                       _Final(committed, pose, path, t),
+                       "%s at influence %g, %s at %g" % (name, value,
+                                                         path.name, t))
+    print("  ok: an influence preview shows what its commit computes")
+
+
 def main():
     if len(sys.argv) > 1:
         Plug.Registry().RegisterPlugins(sys.argv[1])
     TestFixtureMatchesTheModel()
     TestKeysShowInRigExec()
     TestDragPreview()
+    TestInfluencePreviewMatchesCommit()
     print("ANIM_LAYER_ENGINE_OK")
     return 0
 
