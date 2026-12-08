@@ -7,6 +7,7 @@ import graphModel
 import rigExecUndo
 
 MOVE_LABEL = "Move Keys"
+COPY_LABEL = "Copy Keys"
 
 
 class Occupied(Exception):
@@ -44,7 +45,14 @@ def WatchedPrims(primPaths, paths):
     return watched
 
 
-def MoveKeys(stage, paths, source, target, undoStack=None, label=MOVE_LABEL):
+def CopyKeys(stage, paths, source, target, undoStack=None,
+             label=COPY_LABEL):
+    return MoveKeys(stage, paths, source, target, undoStack, label,
+                    copy=True)
+
+
+def MoveKeys(stage, paths, source, target, undoStack=None, label=MOVE_LABEL,
+             copy=False):
     source = float(source)
     target = float(target)
     if not math.isfinite(target):
@@ -64,7 +72,8 @@ def MoveKeys(stage, paths, source, target, undoStack=None, label=MOVE_LABEL):
             raise Occupied(target)
         knot = spline.GetKnot(source)
         knot.SetTime(target)
-        spline.RemoveKnot(source)
+        if not copy:
+            spline.RemoveKnot(source)
         spline.SetKnot(knot)
         moves.append((Sdf.Path(path), spline))
     if not moves:

@@ -103,7 +103,7 @@ def _TestFrameRange(app, extras, undo, QtWidgets):
     _CheckTimeline(app, extras, 1001, 1048, (1001.0, 1048.0))
 
 
-def _Middle(QtCore, QtGui, QtWidgets, slider, kind, x):
+def _Middle(QtCore, QtGui, QtWidgets, slider, kind, x, modifiers=None):
     held = (QtCore.Qt.NoButton if kind == QtCore.QEvent.MouseButtonRelease
             else QtCore.Qt.MiddleButton)
     button = (QtCore.Qt.NoButton if kind == QtCore.QEvent.MouseMove
@@ -111,18 +111,20 @@ def _Middle(QtCore, QtGui, QtWidgets, slider, kind, x):
     point = QtCore.QPointF(x, slider.height() / 2.0)
     QtWidgets.QApplication.sendEvent(slider, QtGui.QMouseEvent(
         kind, point, QtCore.QPointF(slider.mapToGlobal(point.toPoint())),
-        button, held, QtCore.Qt.NoModifier))
+        button, held,
+        QtCore.Qt.NoModifier if modifiers is None else modifiers))
 
 
-def _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, source, target):
+def _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, source, target,
+                modifiers=None):
     event = QtCore.QEvent
     _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseButtonPress,
-            keys.PixelOfFrame(source))
+            keys.PixelOfFrame(source), modifiers)
     _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseMove,
-            keys.PixelOfFrame(target))
+            keys.PixelOfFrame(target), modifiers)
     dragging = keys.Dragging()
     _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseButtonRelease,
-            keys.PixelOfFrame(target))
+            keys.PixelOfFrame(target), modifiers)
     _Settle(QtWidgets)
     return dragging
 
@@ -182,6 +184,20 @@ def _TestKeys(app, extras, undo, QtCore, QtGui, QtWidgets):
     _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1024, 1048)
     _Check(Times() == [[1001, 1024, 1048]] * 3,
            "a frame that already has a key refuses the drop")
+
+    shift = QtCore.Qt.ShiftModifier
+    dragging = _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1024,
+                           1036, shift)
+    _Check(dragging == (1024, 1036), "a Shift drag follows the mouse")
+    _Check(Times() == [[1001, 1024, 1036, 1048]] * 3,
+           "Shift+middle drag copies the key: %s" % Times())
+    _Check(channels[0].Get(1036) == channels[0].Get(1024),
+           "the copy keeps the value")
+    _Check(undo.UndoText() == "Copy Keys", "one undo step: %r"
+           % (undo.UndoText(),))
+    undo.Undo()
+    _Settle(QtWidgets)
+    _Check(Times() == [[1001, 1024, 1048]] * 3, "undo drops the copy")
 
     app.setFrame(1010)
     _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1012, 1040)

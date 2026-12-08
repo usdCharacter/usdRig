@@ -109,6 +109,32 @@ def TestMoveKeys():
            not attr.HasSpline(), "sampled keys stay samples")
 
 
+def TestCopyKeys():
+    stage = _Stage()
+    undo = rigExecUndo.UndoStack()
+    paths = model.KeyedCurves(stage, [], ["/Rig/Hand"])
+    tx, ty = paths
+    edit = model.CopyKeys(stage, paths, 10, 12, undo)
+    _Check(edit is not None and undo.UndoText() == model.COPY_LABEL,
+           "a copy is one undo step: %r" % (undo.UndoText(),))
+    _Check(_Times(stage, tx) == [1, 10, 12, 20] and
+           _Times(stage, ty) == [1, 15], "the key stays and a copy lands")
+    attr = stage.GetAttributeAtPath(tx)
+    _Check(attr.Get(12) == attr.Get(10) == 2.0, "the copy keeps the value")
+    try:
+        model.CopyKeys(stage, paths, 1, 20, undo)
+        _Check(False, "a held frame refuses the copy")
+    except model.Occupied:
+        pass
+    undo.Undo()
+    _Check(_Times(stage, tx) == [1, 10, 20], "undo removes the copy")
+    elbow = model.KeyedCurves(stage, [], ["/Rig/Elbow"])
+    model.CopyKeys(stage, elbow, 8, 11, undo)
+    attr = stage.GetAttributeAtPath(elbow[0])
+    _Check(attr.GetTimeSamples() == [5, 8, 11] and attr.Get(11) == 2.0,
+           "sampled keys copy as samples")
+
+
 def TestSliderMath():
     samples = [1001.0 + i for i in range(48)]
     _Check(model.SlotOf(1001, samples) == 0 and
@@ -137,6 +163,7 @@ def TestSliderMath():
 def main():
     TestKeyedCurves()
     TestMoveKeys()
+    TestCopyKeys()
     TestSliderMath()
     print("test_timeline_keys_model: OK")
 

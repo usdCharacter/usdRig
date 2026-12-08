@@ -87,6 +87,7 @@ class TimelineKeys(QtCore.QObject):
         self._frames = []
         self._watched = set()
         self._drag = None
+        self._dragCopy = False
         self._noticeKey = None
 
         self._refreshTimer = QtCore.QTimer(self)
@@ -227,8 +228,12 @@ class TimelineKeys(QtCore.QObject):
         slot = (last - first) / float(count - 1) if count > 1 else MAX_HIT_PX
         return min(max(0.5 * slot, MIN_HIT_PX), MAX_HIT_PX)
 
+    def Copying(self):
+        return bool(self._drag) and self._dragCopy
+
     def _ShowTicks(self):
-        source = self._drag[0] if self._drag else None
+        source = (self._drag[0] if self._drag and not self._dragCopy
+                  else None)
         ticks = []
         for frame, x in self._Positions():
             ticks.append((x, GHOST_COLOR if frame == source else KEY_COLOR))
@@ -255,6 +260,8 @@ class TimelineKeys(QtCore.QObject):
             if frame is None:
                 return False
             self._drag = (frame, frame)
+            self._dragCopy = bool(event.modifiers() &
+                                  QtCore.Qt.ShiftModifier)
             self._ShowTicks()
             return True
         if self._drag is None:
@@ -268,27 +275,39 @@ class TimelineKeys(QtCore.QObject):
         if (kind == QtCore.QEvent.MouseButtonRelease and
                 event.button() == QtCore.Qt.MiddleButton):
             source, target = self._drag
+            copy = self._dragCopy
             self._drag = None
-            self.MoveKey(source, target)
+            self._dragCopy = False
+            if copy:
+                self.CopyKey(source, target)
+            else:
+                self.MoveKey(source, target)
             return True
         return False
 
-    def MoveKey(self, source, target):
+    def CopyKey(self, source, target):
+        return self.MoveKey(source, target, copy=True)
+
+    def MoveKey(self, source, target, copy=False):
         stage = self._dataModel.stage
         moved = False
+        verb = "copied" if copy else "moved"
         if stage and source != target:
             undoStack = self._undoStack() if callable(self._undoStack) else (
                 self._undoStack)
             try:
                 with editorExtension.DocumentEdit(self._api):
                     moved = timelineKeysModel.MoveKeys(
-                        stage, self._paths, source, target,
-                        undoStack) is not None
+                        stage, self._paths, source, target, undoStack,
+                        timelineKeysModel.COPY_LABEL if copy
+                        else timelineKeysModel.MOVE_LABEL,
+                        copy=copy) is not None
             except timelineKeysModel.Occupied as error:
                 self._api.PrintStatus(
-                    "Key not moved: frame %g already has a key." % error.time)
+                    "Key not %s: frame %g already has a key."
+                    % (verb, error.time))
             except (RuntimeError, ValueError, Tf.ErrorException) as error:
-                self._api.PrintStatus("Key not moved: %s" % error)
+                self._api.PrintStatus("Key not %s: %s" % (verb, error))
         self.Refresh()
         if moved:
             self._api.UpdateViewport()

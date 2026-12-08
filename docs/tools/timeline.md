@@ -26,6 +26,10 @@ pass other keys, but dropping it on a frame where one of those curves
 already has a key moves nothing and says so in the status bar. A middle drag
 that does not start on a mark scrubs the slider as before.
 
+Hold Shift as you middle-drag a mark to copy its keys instead: the keys stay
+where they were and copies, with the same values and tangents, land on the
+frame you release on. The copy is one undo step (**Copy Keys**).
+
 ## Frame range
 
 The timeline row reads like Maya's range slider:
