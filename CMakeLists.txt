@@ -2404,6 +2404,12 @@ rigexec_add_test(NAME testRigExecOpSteps_unregistered
 set_tests_properties(testRigExecOpSteps_unregistered PROPERTIES
     FIXTURES_REQUIRED rigExecOpStepsFile)
 
+add_executable(testRigExecAnimLayers tests/testRigExecAnimLayers.cpp)
+target_link_libraries(testRigExecAnimLayers PRIVATE rigExec)
+target_compile_definitions(testRigExecAnimLayers PRIVATE ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecAnimLayers
+    COMMAND testRigExecAnimLayers "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+
 add_executable(testRigExecCrossDomainInputs tests/testRigExecCrossDomainInputs.cpp)
 target_link_libraries(testRigExecCrossDomainInputs PRIVATE rigExec)
 target_compile_definitions(testRigExecCrossDomainInputs PRIVATE ${_rigexec_schema_resource_define})
@@ -3238,7 +3244,12 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_anim_layer_math.py")
     rigexec_add_test(NAME testAnimLayerModel
         COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_anim_layer_model.py")
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_anim_layer_model.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testAnimLayerEngine
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_anim_layer_engine.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testCompositionArcsModel
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_composition_arcs_model.py")
@@ -3637,7 +3648,7 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecDeterminism
     probeCodingError
     rigExecPose rigExecBakeTool
-    testRigExecAffineFrames testRigExecArm testRigExecBakedAttribute
+    testRigExecAffineFrames testRigExecAnimLayers testRigExecArm testRigExecBakedAttribute
     testRigExecBakedMode testRigExecBakedSchedule testRigExecBinary
     testRigExecChainLevels testRigExecConstraints testRigExecCrossDomainInputs
     testRigExecDefaultSpaces testRigExecDeltaMush testRigExecEnvelopeVolumes

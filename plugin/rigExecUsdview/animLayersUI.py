@@ -1,18 +1,18 @@
 #
 # RigExec usdview plugin: the Animation Layers panel.
 #
-# The stage's animation layer stack, top layer first: name and colour,
-# mute, solo, lock, blend mode and influence per layer, the active layer
+# A rig's animation layer stack, top layer first: name and colour, mute,
+# solo, lock, blend mode and influence per layer, the active layer
 # selected, and the buttons that add, duplicate, delete, reorder and merge
 # layers. Keys set in the avar editor or with the gizmo land on a layer
 # (the active one, or the one already animating the channel when "Key
-# the layer already animating" is ticked), and the viewport shows the mix.
+# the layer already animating" is ticked), and RigExec blends the layers
+# live. The rig is the one the selection is in, else the first rig on the
+# stage.
 #
 # The rules live in animLayerModel and animLayerMath, which import no Qt.
 # Every edit here is one step on the shared undo stack.
 #
-import os
-
 from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
 import animLayerMath as alm
@@ -44,9 +44,8 @@ class AnimLayersPanel(QtWidgets.QDialog):
                  undoStack=None):
         super(AnimLayersPanel, self).__init__(parent)
         self._api = usdviewApi
-        # How the mix is inserted into the session layer: the RigExec
-        # container's MuteLayers, which releases the rig's evaluation
-        # around a sublayer edit, or a plain call.
+        # Kept for the menu's call; layers are prims under the rig now, so
+        # no sublayer edit needs the container's help.
         self._restructure = restructure
         self._undo = None
         self._rebuilding = False
@@ -58,8 +57,8 @@ class AnimLayersPanel(QtWidgets.QDialog):
 
         self._create = QtWidgets.QPushButton("Create Animation Layers")
         self._create.setToolTip(
-            "Add a layer stack to this stage. Keys you set from then on "
-            "land on a layer, and the viewport shows the layers mixed.")
+            "Add a layer stack to the selected rig. Keys you set from then "
+            "on land on a layer, and the rig blends the layers live.")
         self._create.clicked.connect(self._OnCreate)
         layout.addWidget(self._create)
 
@@ -107,20 +106,26 @@ class AnimLayersPanel(QtWidgets.QDialog):
         layout.addLayout(row)
 
         row = QtWidgets.QHBoxLayout()
-        adopt = QtWidgets.QPushButton("Adopt Selected Animation")
-        adopt.setToolTip(
-            "Copy the selected prims' existing keys into the bottom layer, "
-            "so the stack carries them.")
-        adopt.clicked.connect(self._OnAdopt)
-        row.addWidget(adopt)
+        keyInfluence = QtWidgets.QPushButton("Key Influence")
+        keyInfluence.setToolTip(
+            "Key the active layer's influence at the current frame, so it "
+            "can rise and fall over the shot.")
+        keyInfluence.clicked.connect(self._OnKeyInfluence)
+        row.addWidget(keyInfluence)
+        clearInfluence = QtWidgets.QPushButton("Clear Influence Keys")
+        clearInfluence.setToolTip(
+            "Drop the active layer's influence keys, keeping its value at "
+            "the current frame.")
+        clearInfluence.clicked.connect(self._OnClearInfluence)
+        row.addWidget(clearInfluence)
         export = QtWidgets.QPushButton("Export...")
         export.setToolTip(
-            "Write each layer and the mix to .usda files. Sublayer the mix "
-            "file into a shot to bring the stack back.")
+            "Write the stack to a .usda file. Sublayer it into a shot to "
+            "bring the stack back.")
         export.clicked.connect(self._OnExport)
         row.addWidget(export)
         row.addStretch(1)
-        self._buttons.extend([adopt, export])
+        self._buttons.extend([keyInfluence, clearInfluence, export])
         layout.addLayout(row)
 
         self._status = QtWidgets.QLabel("")
@@ -129,6 +134,9 @@ class AnimLayersPanel(QtWidgets.QDialog):
 
         self._SetUndo(undoStack)
         self._api.dataModel.signalStageReplaced.connect(self._QueueRebuild)
+        self._api.dataModel.selection.signalPrimSelectionChanged.connect(
+            self._QueueRebuild)
+        self._api.dataModel.currentFrameChanged.connect(self._QueueRebuild)
         self.Rebuild()
 
     # -- wiring ------------------------------------------------------
@@ -156,16 +164,43 @@ class AnimLayersPanel(QtWidgets.QDialog):
 
     def closeEvent(self, event):
         self._SetUndo(None)
-        try:
-            self._api.dataModel.signalStageReplaced.disconnect(
-                self._QueueRebuild)
-        except (RuntimeError, TypeError):
-            pass
+        for signal in (self._api.dataModel.signalStageReplaced,
+                       self._api.dataModel.selection
+                       .signalPrimSelectionChanged,
+                       self._api.dataModel.currentFrameChanged):
+            try:
+                signal.disconnect(self._QueueRebuild)
+            except (RuntimeError, TypeError):
+                pass
         AnimLayersPanel._instance = None
         super(AnimLayersPanel, self).closeEvent(event)
 
+    def _RigPath(self):
+        """The rig the panel shows: the selection's, else the first."""
+        stage = self._api.stage
+        if stage is None:
+            return None
+        for prim in self._api.dataModel.selection.getPrims():
+            root = model.RigRootOf(prim)
+            if root is not None:
+                return root.GetPath()
+        roots = model.RigRoots(stage)
+        withStack = [r for r in roots if r.GetChild(model.SCOPE_NAME)]
+        chosen = (withStack or roots or [None])[0]
+        return chosen.GetPath() if chosen is not None else None
+
     def _Stack(self):
-        return model.Find(self._api.stage)
+        rigPath = self._RigPath()
+        if rigPath is None:
+            return None
+        return model.Find(self._api.stage, rigPath)
+
+    def _Time(self):
+        frame = getattr(self._api.dataModel, "currentFrame", None)
+        if frame is None:
+            return None
+        return frame.GetValue() if hasattr(frame, "GetValue") else \
+            float(frame)
 
     # -- build -------------------------------------------------------
 
@@ -175,13 +210,14 @@ class AnimLayersPanel(QtWidgets.QDialog):
         try:
             self._table.setRowCount(0)
             self._create.setVisible(stack is None)
-            self._create.setEnabled(self._api.stage is not None)
+            self._create.setEnabled(self._RigPath() is not None)
             for widget in [self._table, self._keyAnimating] + self._buttons:
                 widget.setEnabled(stack is not None)
             if stack is None:
                 self._status.setText(
-                    "No animation layers on this stage. Keys go to the "
-                    "edit target as usual.")
+                    "No animation layers on this rig. Keys go to the "
+                    "edit target as usual." if self._RigPath() is not None
+                    else "No rig on this stage.")
                 return
             layers = list(reversed(stack.Layers()))     # top first
             active = stack.ActiveKey()
@@ -198,9 +234,6 @@ class AnimLayersPanel(QtWidgets.QDialog):
             self._rebuilding = False
 
     def _StatusText(self, stack, layers, active):
-        missing = [l.name for l in layers if l.missing]
-        if missing:
-            return "Missing layer file: %s" % ", ".join(missing)
         name = next((l.name for l in layers if l.key == active), "")
         return "Keys go to %s." % (
             "the layer already animating the channel, else %r" % name
@@ -214,9 +247,9 @@ class AnimLayersPanel(QtWidgets.QDialog):
         pixmap = QtGui.QPixmap(12, 12)
         pixmap.fill(QtGui.QColor(layer.color))
         item.setIcon(QtGui.QIcon(pixmap))
-        if not audible or layer.missing:
+        if not audible:
             item.setForeground(QtGui.QBrush(QtGui.QColor(128, 128, 128)))
-        item.setToolTip(layer.asset)
+        item.setToolTip(str(layer.path))
         self._table.setItem(row, _COL_NAME, item)
         for column, value in ((_COL_MUTE, layer.mute),
                               (_COL_SOLO, layer.solo),
@@ -245,12 +278,18 @@ class AnimLayersPanel(QtWidgets.QDialog):
         influence.setRange(0.0, 1.0)
         influence.setSingleStep(0.05)
         influence.setDecimals(3)
-        influence.setValue(layer.influence)
+        keyed = layer.InfluenceAnimated()
+        time = self._Time()
+        influence.setValue(layer.Influence(time if keyed else None))
         influence.setKeyboardTracking(False)
+        if keyed:
+            # A keyed influence is edited at the current frame, as a key.
+            influence.setToolTip("Keyed: a change keys the current frame.")
+            influence.setPrefix("\u25c6 ")
         influence.valueChanged.connect(
-            lambda value, key=layer.key: self._Later(
-                "Set influence", lambda s: s.SetLayerSettings(
-                    key, influence=value)))
+            lambda value, key=layer.key, keyed=keyed: self._Later(
+                "Set influence", lambda s: s.SetInfluence(
+                    key, value, self._Time() if keyed else None)))
         self._table.setCellWidget(row, _COL_INFLUENCE, influence)
 
     # -- edits -------------------------------------------------------
@@ -269,8 +308,7 @@ class AnimLayersPanel(QtWidgets.QDialog):
             return None
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
-            with model.Recording(stack, self._undo, label,
-                                 self._restructure):
+            with model.Recording(stack, self._undo, label):
                 return change(stack)
         except (ValueError, KeyError, alm.KeyBlocked,
                 alm.LayerLocked) as error:
@@ -286,9 +324,12 @@ class AnimLayersPanel(QtWidgets.QDialog):
 
     def _OnCreate(self):
         stage = self._api.stage
-        if stage is None:
+        rigPath = self._RigPath()
+        if stage is None or rigPath is None:
             return
-        model.Create(stage, self._restructure)
+        with model.Recording(None, self._undo, "Create animation layers",
+                             stage=stage, rigPath=rigPath):
+            model.Create(stage, rigPath)
         self._QueueRebuild()
 
     def _OnSelectionChanged(self):
@@ -371,41 +412,37 @@ class AnimLayersPanel(QtWidgets.QDialog):
             self._Later("Set layer colour", lambda s: s.SetLayerSettings(
                 key, color=color.name()))
 
-    def _OnAdopt(self):
-        prims = self._api.dataModel.selection.getPrims()
-        attrs = [attr for prim in prims for attr in prim.GetAttributes()
-                 if attr.GetNumTimeSamples() or _HasSpline(attr)]
-        if not attrs:
-            self._status.setText("The selection has no animated channels.")
+    def _OnKeyInfluence(self):
+        stack = self._Stack()
+        time = self._Time()
+        if stack is None or time is None:
             return
-        count = self._Edit("Adopt animation",
-                           lambda s: s.AdoptAnimation(attrs))
-        if count is not None:
-            self._status.setText("Adopted %d channel%s." % (
-                count, "" if count == 1 else "s"))
+        key = stack.ActiveKey()
+        value = stack.Layer(key).Influence(time)
+        self._Later("Key influence",
+                    lambda s: s.SetInfluence(key, value, time))
+
+    def _OnClearInfluence(self):
+        active = self._ActiveKey()
+        time = self._Time()
+        self._Later("Clear influence keys",
+                    lambda s: s.ClearInfluenceKeys(active, time))
 
     def _OnExport(self):
         stack = self._Stack()
         if stack is None:
             return
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self, "Export Animation Layers", "animLayers_mix.usda",
+            self, "Export Animation Layers", "animLayers.usda",
             "USD (*.usda)")
         if not path:
             return
-        stem = os.path.basename(path)
-        for suffix in (".usda", "_mix"):
-            if stem.endswith(suffix):
-                stem = stem[:-len(suffix)]
-        mixPath = stack.Export(os.path.dirname(path), stem or "animLayers")
-        self._status.setText("Wrote %s and its layer files." % mixPath)
-
-
-def _HasSpline(attr):
-    try:
-        return attr.HasSpline()
-    except AttributeError:
-        return False
+        try:
+            stack.Export(path)
+        except ValueError as error:
+            self._status.setText(str(error))
+            return
+        self._status.setText("Wrote %s." % path)
 
 
 def OpenAnimLayersPanel(usdviewApi, restructure=None, undoStack=None):
