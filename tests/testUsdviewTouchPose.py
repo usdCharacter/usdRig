@@ -309,7 +309,8 @@ def testUsdviewInputFunction(appController):
     rigMenu = _Submenu(topMenu, "Animation Editors")
     titles = [action.text() for action in rigMenu.actions()] if rigMenu else []
     _Check(top == ["Viewport", "General Editors", "Animation Editors"]
-           and titles == ["Graph Editor", "Shape Editor", "Control Picker",
+           and titles == ["Graph Editor", "Animation Layers",
+                          "Shape Editor", "Control Picker",
                           "Hover Picker", "TouchPose", "Volume Weight Editor"]
            and "TouchPose" not in menus,
            "RigExec carries the shared menu layout: %s / %s" % (top, titles))

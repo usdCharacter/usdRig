@@ -29,8 +29,9 @@ _TYPES = {
 _VIEWPORT = ["Viewport Tools", "View Cube", "View Axis"]
 _GENERAL = ["Avar Editor", "Layer Stack", "Layer Opinions", "Execution Stack",
             "Deformer Toggles", "Profiler", "Cache Strip", "AI Assistant"]
-_ANIMATION = ["Graph Editor", "Shape Editor", "Control Picker", "Hover Picker",
-              "TouchPose", "Volume Weight Editor"]
+_ANIMATION = ["Graph Editor", "Animation Layers", "Shape Editor",
+              "Control Picker", "Hover Picker", "TouchPose",
+              "Volume Weight Editor"]
 
 
 class _EmptyModel(QtCore.QObject):
