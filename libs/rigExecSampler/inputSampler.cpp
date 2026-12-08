@@ -420,14 +420,40 @@ RigExecSampleInputAt(const UsdAttributeQuery &q, size_t input, UsdTimeCode time,
                           error);
 }
 
+SdfPath
+RigExecPathRelocation::Apply(const SdfPath &path) const
+{
+    if (!rigFrom.IsEmpty() && rigFrom != rigTo && path.HasPrefix(rigFrom)) {
+        return path.ReplacePrefix(rigFrom, rigTo, false);
+    }
+    if (!rootFrom.IsEmpty() && rootFrom != rootTo && path.HasPrefix(rootFrom)) {
+        return path.ReplacePrefix(rootFrom, rootTo, false);
+    }
+    return path;
+}
+
 bool
 RigExecInputSampler::Bind(const UsdStagePtr &stage,
-                          const RigExecHostInputs &inputs, std::string *error)
+                          const RigExecHostInputs &inputs, std::string *error,
+                          const RigExecPathRelocation &relocation)
 {
     _animated.clear();
     _inputStates.clear();
     _animatedCount = 0;
     _warnings.clear();
+    _mismatches.clear();
+    const auto stagePath = [&](const std::string &name) {
+        return SdfPath::IsValidPathString(name)
+                   ? relocation.Apply(SdfPath(name))
+                   : SdfPath();
+    };
+    const auto refuse = [&](const std::string &name, bool missing,
+                            const std::string &why) {
+        _warnings.push_back(name + ": " + why);
+        if (!missing) {
+            _mismatches.push_back(_warnings.back());
+        }
+    };
     _sampled = false;
     _lastApplySampled = false;
     _staticStale = true;
@@ -448,12 +474,13 @@ RigExecInputSampler::Bind(const UsdStagePtr &stage,
             bound.index = i;
             bound.transform = true;
             bound.anchored = info.anchored;
-            bound.prim = SdfPath::IsValidPathString(info.name)
-                             ? stage->GetPrimAtPath(SdfPath(info.name))
-                             : UsdPrim();
-            bound.anchor = SdfPath::IsValidPathString(info.anchor)
-                               ? stage->GetPrimAtPath(SdfPath(info.anchor))
-                               : UsdPrim();
+            const SdfPath primPath = stagePath(info.name);
+            const SdfPath anchorPath = stagePath(info.anchor);
+            bound.prim =
+                primPath.IsEmpty() ? UsdPrim() : stage->GetPrimAtPath(primPath);
+            bound.anchor = anchorPath.IsEmpty()
+                               ? UsdPrim()
+                               : stage->GetPrimAtPath(anchorPath);
             bound.animated = info.animated;
             bound.isStatic = !info.animated;
             _animatedCount += bound.animated ? 1 : 0;
@@ -464,22 +491,20 @@ RigExecInputSampler::Bind(const UsdStagePtr &stage,
         if (!info.fed && RrInputTagIsArray(tag)) {
             continue;
         }
-        const SdfPath path = SdfPath::IsValidPathString(info.name)
-                                 ? SdfPath(info.name)
-                                 : SdfPath();
+        const SdfPath path = stagePath(info.name);
         const UsdAttribute attribute = path.IsPropertyPath()
                                            ? stage->GetAttributeAtPath(path)
                                            : UsdAttribute();
         if (!attribute) {
-            _warnings.push_back(info.name +
-                                ": the stage has no such attribute");
+            refuse(info.name, true, "the stage has no such attribute");
             continue;
         }
         const SdfValueTypeName typeName = attribute.GetTypeName();
         if (!typeName || typeName.GetType() != RigExecInputTagType(tag)) {
-            _warnings.push_back(info.name + ": the stage's attribute is a " +
-                                typeName.GetAsToken().GetString() +
-                                ", the input a " + RigExecInputTagName(tag));
+            refuse(info.name, false,
+                   "the stage's attribute is a " +
+                       typeName.GetAsToken().GetString() + ", the input a " +
+                       RigExecInputTagName(tag));
             continue;
         }
         if (!info.fed) {

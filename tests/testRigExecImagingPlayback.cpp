@@ -771,6 +771,122 @@ _TestPlaybackSeesAStaticProviderEdit(const std::string &examples,
     registry->Deactivate();
 }
 
+static void
+_TestRelocatedAsset(const std::string &stagePath, const std::string &frameText,
+                    const std::filesystem::path &scratch)
+{
+    const std::vector<double> frames = _ParseFrames(frameText);
+    const UsdStageRefPtr source = UsdStage::Open(stagePath);
+    CHECK(source && !frames.empty());
+    if (!source || frames.empty()) {
+        return;
+    }
+    const SdfPath rigPath = _FindRig(source);
+    const SdfPath assetRoot = rigPath.GetParentPath();
+    CHECK(!rigPath.IsEmpty() && assetRoot.IsPrimPath());
+    if (rigPath.IsEmpty() || !assetRoot.IsPrimPath()) {
+        return;
+    }
+    RigExecRigEvaluator evaluator(source, rigPath);
+    RigExecBakeOpts opts;
+    opts.time = frames.front();
+    RigExecBakeResult baked;
+    std::string error;
+    CHECK(RigExecBakeToBinary(evaluator, opts, &baked, &error));
+    if (baked.bytes.empty()) {
+        return;
+    }
+    const std::string binary = (scratch / "relocated.rigexec").string();
+    {
+        std::ofstream stream(binary, std::ios::binary);
+        stream.write(reinterpret_cast<const char *>(baked.bytes.data()),
+                     std::streamsize(baked.bytes.size()));
+    }
+    const UsdTimeCode time(frames.front());
+    auto sourceStore = std::make_shared<RigExecSnapshotStore>();
+    RigExecBakedPlayback sourcePlay(source, rigPath, sourceStore);
+    CHECK(sourcePlay.Open(binary, &error));
+    CHECK(sourcePlay.EvaluateAndPublishResult(time).ok);
+    const RigExecImagingSnapshotConstPtr expected = sourceStore->Get();
+    CHECK(expected && !expected->prims.empty());
+    if (!expected) {
+        return;
+    }
+
+    const SdfPath character("/Shot/Character");
+    const UsdStageRefPtr stage = UsdStage::CreateInMemory();
+    stage->DefinePrim(character.GetParentPath(), TfToken("Xform"));
+    const UsdPrim holder = stage->DefinePrim(character, TfToken("Xform"));
+    CHECK(holder.GetReferences().AddReference(stagePath, assetRoot));
+    const SdfPath movedRig = rigPath.ReplacePrefix(assetRoot, character);
+    UsdPrim rig = stage->GetPrimAtPath(movedRig);
+    CHECK(rig);
+    if (!rig) {
+        return;
+    }
+    size_t emptied = 0;
+    for (UsdPrim child : rig.GetAllChildren()) {
+        child.SetActive(false);
+        ++emptied;
+    }
+    CHECK(emptied > 0);
+    CHECK(rig.GetChildren().empty());
+    rig.CreateAttribute(TfToken("rigExec:asset"), SdfValueTypeNames->Asset)
+        .Set(SdfAssetPath(binary));
+
+    auto movedStore = std::make_shared<RigExecSnapshotStore>();
+    RigExecBakedPlayback movedPlay(stage, movedRig, movedStore);
+    CHECK(movedPlay.Open(binary, &error));
+    CHECK(movedPlay.EvaluateAndPublishResult(time).ok);
+    const RigExecImagingSnapshotConstPtr moved = movedStore->Get();
+    CHECK(moved);
+    if (!moved) {
+        return;
+    }
+    CHECK(moved->prims.size() == expected->prims.size());
+    size_t pointPrims = 0;
+    for (const auto &[path, prim] : expected->prims) {
+        const SdfPath target = path.ReplacePrefix(assetRoot, character);
+        const auto found = moved->prims.find(target);
+        CHECK(found != moved->prims.end());
+        if (found == moved->prims.end()) {
+            std::printf("relocated playback lacks %s\n", target.GetText());
+            continue;
+        }
+        const RigExecPublishedPrim &other = found->second;
+        CHECK(prim.hasPoints == other.hasPoints);
+        CHECK(_SamePoints(prim.points, other.points));
+        CHECK(prim.hasNormals == other.hasNormals);
+        CHECK(_SamePoints(prim.normals, other.normals));
+        CHECK(prim.hasXform == other.hasXform);
+        CHECK(_SameMatrices(prim.xform, other.xform));
+        CHECK(prim.hasControlFrame == other.hasControlFrame);
+        CHECK(_SameMatrices(prim.controlFrame, other.controlFrame));
+        pointPrims += prim.hasPoints ? 1 : 0;
+    }
+    CHECK(pointPrims > 0);
+
+    const RigExecImagingRegistry::Ptr registry =
+        RigExecImagingRegistry::ForStage(stage, /* create = */ true);
+    CHECK(registry);
+    if (!registry) {
+        return;
+    }
+    std::vector<std::string> errors;
+    CHECK(registry->Activate(stage, movedRig, time, &errors));
+    const RigExecImagingSnapshotConstPtr active = registry->GetStore()->Get();
+    CHECK(active && !active->prims.empty());
+    if (active) {
+        for (const auto &[path, prim] : active->prims) {
+            CHECK(path.HasPrefix(character));
+        }
+    }
+    registry->Deactivate();
+    std::printf("  relocated %s to %s: %zu prim(s), %zu with points\n",
+                assetRoot.GetText(), character.GetText(), moved->prims.size(),
+                pointPrims);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -797,6 +913,7 @@ main(int argc, char **argv)
         CHECK(!error.empty());
     }
     bool selectionDone = false;
+    bool relocatedDone = false;
     int bakingRows = 0;
     for (const RigExecExampleFixture &fixture : kRigExecExampleFixtures) {
         if (!fixture.bakesToday) {
@@ -815,10 +932,19 @@ main(int argc, char **argv)
             _TestSelection(stage, fixture.frames, scratch);
             selectionDone = true;
         }
+        if (!relocatedDone) {
+            const UsdStageRefPtr probe = UsdStage::Open(stage);
+            const SdfPath rig = probe ? _FindRig(probe) : SdfPath();
+            if (!rig.IsEmpty() && rig.GetParentPath().IsPrimPath()) {
+                _TestRelocatedAsset(stage, fixture.frames, scratch);
+                relocatedDone = true;
+            }
+        }
     }
     std::printf("playback: %d of %d baking row(s) compared at %d time(s)\n",
                 comparedRows, bakingRows, comparedTimes);
     CHECK(comparedRows == bakingRows);
+    CHECK(relocatedDone);
     _TestPlaybackSeesAStaticProviderEdit(argv[1], scratch);
     if (failures == 0) {
         std::printf("testRigExecImagingPlayback: all tests passed\n");

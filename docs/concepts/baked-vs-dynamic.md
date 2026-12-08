@@ -152,6 +152,12 @@ for interactive overrides, falloff tables and input replay.
 ## Scene and binary playback
 
 `rigExec:asset` selects a `.rigexec` asset in hosts that support binary playback.
+The file holds the whole compiled rig, so the `RigExecRoot` that names it needs
+no controls, joints or movers beneath it; the stage supplies only the geometry
+the rig moves. Paths recorded under the baked rig map to the naming root, and
+paths under the baked rig's parent map to that root's parent, so the asset plays
+where a reference places it. An input whose attribute the stage holds at the
+mapped path follows the stage; every other input keeps its bake-time value.
 Without that asset selection, the host evaluates the stage's rig. This is a
 choice of input representation and playback source, not an evaluator policy
 mode. Rendering the scene requires no exported bake:

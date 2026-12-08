@@ -120,11 +120,19 @@ class RigExecRoot "RigExecRoot" (
     uniform token rigExec:partition = ""
     uniform asset rigExec:asset = @@ (
         doc = """Baked-playback selector: when set, hosts that can play a
-        .rigexec file (usdview through rigExecImaging) answer this rig from
-        the binary instead of evaluating it, and when
-        unset the rig evaluates live. The path resolves like any asset
+        .rigexec file (usdview through rigExecImaging) load this rig from
+        the binary instead of compiling the prims beneath this root, and
+        when unset the rig evaluates live. The path resolves like any asset
         attribute -- relative to the layer that authors it -- and names a
         single .rigexec file with no sidecar.
+
+        The file holds the whole compiled rig, so the stage needs only this
+        root and the geometry the rig moves. Paths the file recorded under
+        the rig it was baked from map to this root, and paths under that
+        rig's parent map to this root's parent, so a referenced or renamed
+        asset plays where it lands. An input whose attribute the stage holds
+        at the mapped path follows the stage; every other input keeps its
+        bake-time value.
 
         Uniform because it is a decision about the whole rig -- which
         source answers it -- and not a channel an animator keys. Setting

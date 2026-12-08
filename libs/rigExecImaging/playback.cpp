@@ -109,6 +109,12 @@ RigExecBakedPlayback::NoteStageChanged()
     _xformResetsValid = false;
 }
 
+SdfPath
+RigExecBakedPlayback::_Relocate(const SdfPath &path) const
+{
+    return _relocation ? _relocation->Apply(path) : path;
+}
+
 RigExecBakedPlayback::_OutputPath &
 RigExecBakedPlayback::_ResolveOutputPath(const std::string &text)
 {
@@ -119,7 +125,7 @@ RigExecBakedPlayback::_ResolveOutputPath(const std::string &text)
     _OutputPath resolved;
     if (_PlaybackPathOk(text)) {
         resolved.ok = true;
-        resolved.path = SdfPath(text);
+        resolved.path = _Relocate(SdfPath(text));
         resolved.isPrim = resolved.path.IsPrimPath();
         resolved.isProperty = resolved.path.IsPropertyPath();
         resolved.primPath = resolved.path.GetPrimPath();
@@ -196,16 +202,26 @@ RigExecBakedPlayback::Open(const std::string &resolvedPath, std::string *error)
         }
         return false;
     }
-    // A binary baked from this stage resolves every input, so a miss is
-    // said once, here.
+    RigExecPathRelocation relocation;
+    const std::string bakedRig = reader->GetRigPath();
+    if (_PlaybackPathOk(bakedRig) && _rigPath.IsAbsolutePath() &&
+        _rigPath.IsPrimPath()) {
+        const SdfPath baked(bakedRig);
+        if (baked.IsPrimPath()) {
+            relocation.rigFrom = baked;
+            relocation.rigTo = _rigPath;
+            relocation.rootFrom = baked.GetParentPath();
+            relocation.rootTo = _assetRoot;
+        }
+    }
     RigExecInputSampler sampler;
-    if (!sampler.Bind(_stage, *reader, &why)) {
+    if (!sampler.Bind(_stage, *reader, &why, relocation)) {
         if (error) {
             *error = "cannot play " + resolvedPath + ": " + why;
         }
         return false;
     }
-    const std::vector<std::string> &warnings = sampler.GetWarnings();
+    const std::vector<std::string> &warnings = sampler.GetMismatches();
     if (!warnings.empty()) {
         std::string named;
         for (size_t i = 0; i < warnings.size() && i < 4; ++i) {
@@ -223,6 +239,7 @@ RigExecBakedPlayback::Open(const std::string &resolvedPath, std::string *error)
     _sampler->SetStaticInputSkip(true);
     _compiledRigSignature = _PlaybackDigestBytes(bytes);
     _reader = std::move(reader);
+    _relocation = std::make_unique<RigExecPathRelocation>(relocation);
     // In-tree playback runs the reader's clusters in parallel by default
     // (RIGEXEC_RUNTIME_DISPATCH=0 opts out); the serial schedule knob and
     // the library's parallel switch keep meaning serial.
@@ -237,14 +254,14 @@ RigExecBakedPlayback::Open(const std::string &resolvedPath, std::string *error)
     _xformResetRoots.clear();
     _xformResetPaths.clear();
     _xformResetsValid = false;
-    // Admission condition 3 in playback: a listed input, holding its tag's
-    // type, including the evaluator's admitted arrays.
     _listedInputs.clear();
+    _listedIndex.clear();
     for (size_t i = 0; i < _reader->GetInputCount(); ++i) {
         const RigExecRuntimeInputInfo &info = _reader->GetInputInfo(i);
         if (SdfPath::IsValidPathString(info.name)) {
-            _listedInputs.emplace(SdfPath(info.name),
-                                  RigExecInputTagType(info.type));
+            const SdfPath path = _Relocate(SdfPath(info.name));
+            _listedInputs.emplace(path, RigExecInputTagType(info.type));
+            _listedIndex.emplace(path, i);
         }
     }
     _upstreamApplied.clear();
@@ -300,8 +317,10 @@ RigExecBakedPlayback::_AdmitUpstream(UsdTimeCode time)
             _stage, &_listedInputs, entry.path, entry.value, time, nullptr,
             &_listedInputs);
         size_t index = 0;
-        if (reason.empty() &&
-            !_reader->FindInput(entry.path.GetString(), &index)) {
+        const auto listed = _listedIndex.find(entry.path);
+        if (listed != _listedIndex.end()) {
+            index = listed->second;
+        } else if (reason.empty()) {
             reason = "no listed read reaches it";
         }
         // Only a file baked from another stage types an input apart from

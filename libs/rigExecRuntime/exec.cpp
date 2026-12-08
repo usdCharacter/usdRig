@@ -417,6 +417,14 @@ RigExecRuntimeReader::GetBakeTime() const
 }
 
 std::string
+RigExecRuntimeReader::GetRigPath() const
+{
+    return _program->file
+               ? RigExecFormatPathText(*_program->file, _program->file->rig)
+               : std::string();
+}
+
+std::string
 RigExecRuntimeReader::GetTokenText(uint32_t token) const
 {
     return _program->TextOrEmpty(token);

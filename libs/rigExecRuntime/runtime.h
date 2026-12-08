@@ -353,6 +353,7 @@ public:
     // sampler calls it on every change of time.
     void TouchAnimatedInputs();
     RigExecTicks GetBakeTime() const;
+    std::string GetRigPath() const;
     // The text of Token value \p token: a token the file holds, or text
     // SetInputToken interned; empty for an unknown id.
     std::string GetTokenText(uint32_t token) const;
