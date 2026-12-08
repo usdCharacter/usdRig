@@ -1,5 +1,6 @@
 """Small HTTP helpers on the standard library, so no host needs requests."""
 # Builtin
+import ipaddress
 import json
 import ssl
 import urllib.error
@@ -20,6 +21,40 @@ class WebError(Exception):
 
 def _context():
     return ssl.create_default_context()
+
+
+def host_of(url):
+    return (urllib.parse.urlparse(url).hostname or '').lower()
+
+
+def is_this_computer(url):
+    name = host_of(url)
+    if name == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def is_local_network(url):
+    """True for this computer and for a machine on the local network: a
+    private or link local address, or a name with no domain."""
+    name = host_of(url)
+    if not name:
+        return False
+    try:
+        address = ipaddress.ip_address(name)
+    except ValueError:
+        return ('.' not in name or
+                name.endswith(('.local', '.lan', '.home', '.internal')))
+    return address.is_loopback or address.is_private or address.is_link_local
+
+
+def _direct_opener():
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPSHandler(context=_context()))
 
 
 def _error_from(err):
@@ -52,9 +87,10 @@ def _error_from(err):
 
 
 def request(url, data=None, headers=None, form=None, method=None,
-            timeout=TIMEOUT):
+            timeout=TIMEOUT, direct=False):
     """Open url and give back the response. data is sent as JSON, form as
-    form fields."""
+    form fields. direct skips the system's proxy, which cannot reach a
+    machine on the local network."""
     headers = dict(headers or {})
     headers.setdefault('User-Agent', USER_AGENT)
     body = None
@@ -67,6 +103,8 @@ def request(url, data=None, headers=None, form=None, method=None,
     req = urllib.request.Request(url, data=body, headers=headers,
                                  method=method)
     try:
+        if direct:
+            return _direct_opener().open(req, timeout=timeout)
         return urllib.request.urlopen(req, timeout=timeout,
                                       context=_context())
     except urllib.error.HTTPError as err:

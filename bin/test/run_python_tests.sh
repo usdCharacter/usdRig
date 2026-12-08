@@ -35,7 +35,7 @@ if [ ${#TESTS[@]} -eq 0 ]; then
            test_imaging_handle test_session_state test_env_build_dir
            test_editor_extension test_timeline_model test_timeline_keys_model
            test_playblast_model
-           test_assistant test_assistant_panel_undo
+           test_assistant test_assistant_panel_undo test_assistant_local
            test_anim_layer_math test_anim_layer_model test_anim_layer_engine
            test_anim_layer_mung)
 fi
