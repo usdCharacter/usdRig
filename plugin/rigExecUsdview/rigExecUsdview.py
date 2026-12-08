@@ -368,7 +368,22 @@ class RigExecUsdviewContainer(PluginContainer):
         AddToRigExecMenu(plugUIBuilder, "Animation Editors",
                          self._volumeWeights, 50)
         self._InstallOutlinerArcMenu()
+        self._InstallOutlinerReparent()
         self._InstallTimeline()
+
+    def _InstallOutlinerReparent(self):
+        try:
+            try:
+                import outlinerReparentUI
+            except ImportError:
+                sys.path.insert(
+                    0, os.path.dirname(os.path.abspath(__file__)))
+                import outlinerReparentUI
+            self._outlinerReparent = outlinerReparentUI.Install(
+                self._api, self._UndoStack())
+        except Exception as error:
+            self._outlinerReparent = None
+            Tf.Warn("rigExecUsdview: hierarchy drag unavailable: %s" % error)
 
     def _InstallTimeline(self):
         """

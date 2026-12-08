@@ -50,6 +50,7 @@ stage when the gesture ends, as one undoable edit.
 | Tool | Where | What it is for |
 |---|---|---|
 | [Viewport gizmos](../specs/viewport-gizmos.md) | **RigExec ▸ Viewport ▸ Viewport Tools** | Move, rotate and scale controls in the viewport (++q++ ++w++ ++e++ ++r++). |
+| Reparent in the hierarchy | usdview's prim tree | Middle-drag a prim, or the selection, onto its new parent. Drop on the root row or below the last row to move it to the root. ++esc++ cancels; one undo puts everything back. |
 | Avar Editor | **RigExec ▸ General Editors ▸ Avar Editor** | Every animation channel on the selected control, as sliders and fields. |
 | [Graph editor](../specs/graph-editor.md) | **RigExec ▸ Animation Editors ▸ Graph Editor** | Animation curves of the selected channels. |
 | [Animation layers](anim-layers.md) | **RigExec ▸ Animation Editors ▸ Animation Layers** | Key on blended layers: mute, solo, lock, replace or combine, influence. |

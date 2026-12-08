@@ -959,7 +959,7 @@ jobs:
           export VENV="${GITHUB_WORKSPACE}/assistant-venv"
           export QT_QPA_PLATFORM=offscreen
           source bin/_env.sh
-          bash bin/test/run_python_tests.sh test_assistant test_assistant_panel_undo test_assistant_local test_anim_layer_math test_anim_layer_model test_anim_layer_engine test_anim_layer_mung
+          bash bin/test/run_python_tests.sh test_assistant test_assistant_panel_undo test_assistant_local test_anim_layer_math test_anim_layer_model test_anim_layer_engine test_anim_layer_mung test_outliner_reparent_model
 
       # GraphView's widget is unsupported on the Qt offscreen platform, so
       # the driver gets a GLX display and Mesa software rendering.
