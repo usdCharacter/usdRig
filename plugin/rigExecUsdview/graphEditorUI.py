@@ -1114,7 +1114,8 @@ class GraphEditorPanel(QtWidgets.QWidget):
 
     def _PreviewPush(self, pending, stage):
         gizmoFrames.SetPreviewValues(pending, stage=stage)
-        gizmoPreview.Push(pending, session=self.usdviewApi, stage=stage)
+        gizmoPreview.Push(pending, session=self.usdviewApi, stage=stage,
+                          curves=self._model.PreviewCurves())
         self.usdviewApi.UpdateViewport()
 
     def _PreviewEnd(self, stage, publish):

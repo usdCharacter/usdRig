@@ -297,6 +297,16 @@ def _GroupEach():
 
 
 # name -> the strokes it is made of, as (path, filled) pairs.
+def _OnionSkin():
+    """Two outlined ghosts trailing a solid circle."""
+    ghosts = QtGui.QPainterPath()
+    for x in (31.0, 50.0):
+        ghosts.addEllipse(QtCore.QPointF(x, 50.0), 17.0, 17.0)
+    current = QtGui.QPainterPath()
+    current.addEllipse(QtCore.QPointF(69.0, 50.0), 17.0, 17.0)
+    return [(ghosts, False), (current, True)]
+
+
 _GLYPHS = {
     "select": _Select,
     "move": _Move,
@@ -315,6 +325,7 @@ _GLYPHS = {
     "groupCentre": _GroupCentre,
     "groupLead": _GroupLead,
     "groupEach": _GroupEach,
+    "onionSkin": _OnionSkin,
 }
 
 _cache = {}

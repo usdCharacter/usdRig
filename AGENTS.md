@@ -194,7 +194,8 @@ starting its workflow, and keep this list current when adding or changing skills
   scene index answers a rig output sampled at a time offset from the
   context's frame table (`frameTable.h`), never evaluating on the reader's
   thread; `ServiceFrameDemand` fills it from the frame cache. This is how
-  hosts read other frames (onion skins, exports). Without a Hydra chain,
+  hosts read other frames (onion skins, exports); `onionSkinSceneIndex.h`
+  adds the ghost meshes after the results index. Without a Hydra chain,
   `python/rigexec/imaging.py` reads what the displayed generation published
   (set the time first). 2D artwork binds through a `RigExecSkinMover` with
   authored `rigExec:jointIndices`/`rigExec:jointWeights`, like 3D skins;

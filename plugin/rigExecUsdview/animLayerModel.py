@@ -713,6 +713,30 @@ class AnimLayerStack(object):
         the curve. Raises animLayerMath.LayerLocked or KeyBlocked when the
         key cannot be made.
         """
+        index, own, layers, audible, kind, keys = self._PlanKeys(
+            attr, value, time)
+        path = attr.GetPath()
+
+        import graphModel
+        mover = own.Movers().get(path)
+        if mover is None:
+            spline = Ts.Spline("float")
+            for at, v in keys:
+                graphModel.AuthorKnot(spline, at, v)
+            return own.key, [self._MoverWrite(own, path, audible[index],
+                                              spline)]
+        valueAttr = mover.GetAttribute(VALUE)
+        if valueAttr.GetNumTimeSamples() and not valueAttr.HasSpline():
+            # A merged layer holds samples; keep them samples.
+            return own.key, [
+                (lambda at=at, v=v: valueAttr.Set(v, Usd.TimeCode(at)))
+                for at, v in keys]
+        spline = graphModel.SplineFor(valueAttr)
+        for at, v in keys:
+            graphModel.AuthorKnot(spline, at, v)
+        return own.key, [lambda: valueAttr.SetSpline(spline)]
+
+    def _PlanKeys(self, attr, value, time):
         t = time.GetValue() if hasattr(time, "GetValue") else float(time)
         path = attr.GetPath()
         if not Layerable(attr):
@@ -742,25 +766,49 @@ class AnimLayerStack(object):
         keys.append((t, float(alm.SolveKey(
             kind, float(value), self.Base(path, when), contributions, index,
             own.blend, weight))))
+        return index, own, layers, audible, kind, keys
 
+    def PredictKey(self, attr, value, time, times):
+        """
+        The blended value of avar `attr` at each of `times` once `value`
+        is keyed at `time` the way PlanKey keys it, with nothing
+        authored; None when the key cannot be made or told.
+        """
+        try:
+            index, own, layers, audible, kind, keys = self._PlanKeys(
+                attr, value, time)
+        except (alm.KeyBlocked, alm.LayerLocked):
+            return None
         import graphModel
+        path = attr.GetPath()
         mover = own.Movers().get(path)
         if mover is None:
             spline = Ts.Spline("float")
-            for at, v in keys:
-                graphModel.AuthorKnot(spline, at, v)
-            return own.key, [self._MoverWrite(own, path, audible[index],
-                                              spline)]
-        valueAttr = mover.GetAttribute(VALUE)
-        if valueAttr.GetNumTimeSamples() and not valueAttr.HasSpline():
-            # A merged layer holds samples; keep them samples.
-            return own.key, [
-                (lambda at=at, v=v: valueAttr.Set(v, Usd.TimeCode(at)))
-                for at, v in keys]
-        spline = graphModel.SplineFor(valueAttr)
+        else:
+            valueAttr = mover.GetAttribute(VALUE)
+            if valueAttr.GetNumTimeSamples() and not valueAttr.HasSpline():
+                return None
+            spline = graphModel.SplineFor(valueAttr)
         for at, v in keys:
             graphModel.AuthorKnot(spline, at, v)
-        return own.key, [lambda: valueAttr.SetSpline(spline)]
+        enabled = mover is None
+        results = []
+        for t in times:
+            when = Usd.TimeCode(float(t))
+            base = self.Base(path, when)
+            if kind == alm.KIND_STEP:
+                results.append(float(base))
+                continue
+            contributions = self._Contributions(layers, audible, path, when)
+            weight = _Weight(own.Influence(when))
+            planned = None
+            if weight is not None and (enabled or _Enabled(mover, when)):
+                planned = float(spline.Eval(float(t)))
+            contributions[index] = alm.Contribution(
+                planned, own.blend, 0.0 if weight is None else weight)
+            results.append(float(alm.Evaluate(kind, float(base),
+                                              contributions)))
+        return results
 
     def _Adoption(self, attr, layers, index, t):
         """
@@ -1033,6 +1081,10 @@ def _LayeredStack(attr):
     if rigPath is None or not Layerable(attr):
         return None
     return AnimLayerStack(stage, rigPath)
+
+
+def LayerStackFor(attr):
+    return _LayeredStack(attr)
 
 
 def LayeredValue(attr, time):

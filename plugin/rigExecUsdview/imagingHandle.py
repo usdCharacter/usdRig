@@ -53,6 +53,7 @@ _SUFFIX = "ForStage"
 
 _ll = ctypes.c_longlong
 _i = ctypes.c_int
+_f = ctypes.c_float
 _d = ctypes.c_double
 _s = ctypes.c_char_p
 _u = ctypes.c_ulonglong
@@ -72,6 +73,7 @@ _PER_STAGE = {
     "OnIdle": (_i, []),
     "ServiceFrameDemand": (_i, []),
     "HasFrameDemand": (_i, []),
+    "SetOnionSkin": (_i, [_i, _i, _i, _i, _f, _fp, _fp]),
     "WriteProfileSummary": (_i, [_s]),
     "Deactivate": (None, []),
     "GetGeneration": (_ll, []),
@@ -84,6 +86,7 @@ _PER_STAGE = {
     "GetWarmingProgressCount": (_ll, []),
     "BeginPreview": (_i, [_s]),
     "UpdatePreview": (_i, [_dp, _i]),
+    "UpdatePreviewFrames": (_i, [_dp, _i, _dp, _i]),
     "EndPreview": (_i, []),
     "EndPreviewWithoutPublish": (_i, []),
     "GetPreviewIdentity": (_i, [_up, _up, _ip]),
@@ -309,6 +312,12 @@ class ImagingHandle(object):
         """1 while frames on demand wait, 0 when none, -1 when inactive."""
         return self._Entry("HasFrameDemand")()
 
+    def SetOnionSkin(self, enabled, framesBefore, framesAfter, frameStep,
+                     opacity, beforeColor, afterColor):
+        return self._Entry("SetOnionSkin")(
+            int(enabled), int(framesBefore), int(framesAfter),
+            int(frameStep), float(opacity), beforeColor, afterColor)
+
     def WriteProfileSummary(self, path):
         if isinstance(path, str):
             path = path.encode("utf-8")
@@ -345,6 +354,14 @@ class ImagingHandle(object):
 
     def UpdatePreview(self, values, count):
         return self._Entry("UpdatePreview")(values, count)
+
+    def UpdatePreviewFrames(self, times, values):
+        times = list(times)
+        values = list(values)
+        timeArray = (ctypes.c_double * max(1, len(times)))(*times)
+        valueArray = (ctypes.c_double * max(1, len(values)))(*values)
+        return self._Entry("UpdatePreviewFrames")(
+            timeArray, len(times), valueArray, len(values))
 
     def EndPreview(self):
         return self._Entry("EndPreview")()

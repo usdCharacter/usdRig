@@ -322,7 +322,8 @@ RigExecImagingRegistry::RegisterUnboundChain(
     const RigExecInternalPrimPruningSceneIndexRefPtr &pruning,
     const RigExecBindingResolvingSceneIndexRefPtr &binding,
     const RigExecResultsSceneIndexRefPtr &results,
-    const RigExecXformOverrideSceneIndexRefPtr &xforms)
+    const RigExecXformOverrideSceneIndexRefPtr &xforms,
+    const RigExecOnionSkinSceneIndexRefPtr &onion)
 {
     if (results) {
         results->SetContextKey(0);
@@ -331,7 +332,8 @@ RigExecImagingRegistry::RegisterUnboundChain(
         {TfWeakPtr<RigExecInternalPrimPruningSceneIndex>(get_pointer(pruning)),
          TfWeakPtr<RigExecBindingResolvingSceneIndex>(get_pointer(binding)),
          TfWeakPtr<RigExecResultsSceneIndex>(get_pointer(results)),
-         TfWeakPtr<RigExecXformOverrideSceneIndex>(get_pointer(xforms))},
+         TfWeakPtr<RigExecXformOverrideSceneIndex>(get_pointer(xforms)),
+         TfWeakPtr<RigExecOnionSkinSceneIndex>(get_pointer(onion))},
         0);
 }
 
@@ -340,13 +342,15 @@ RigExecImagingRegistry::RegisterChain(
     const RigExecInternalPrimPruningSceneIndexRefPtr &pruning,
     const RigExecBindingResolvingSceneIndexRefPtr &binding,
     const RigExecResultsSceneIndexRefPtr &results,
-    const RigExecXformOverrideSceneIndexRefPtr &xforms)
+    const RigExecXformOverrideSceneIndexRefPtr &xforms,
+    const RigExecOnionSkinSceneIndexRefPtr &onion)
 {
     const Chain chain{
         TfWeakPtr<RigExecInternalPrimPruningSceneIndex>(get_pointer(pruning)),
         TfWeakPtr<RigExecBindingResolvingSceneIndex>(get_pointer(binding)),
         TfWeakPtr<RigExecResultsSceneIndex>(get_pointer(results)),
-        TfWeakPtr<RigExecXformOverrideSceneIndex>(get_pointer(xforms))};
+        TfWeakPtr<RigExecXformOverrideSceneIndex>(get_pointer(xforms)),
+        TfWeakPtr<RigExecOnionSkinSceneIndex>(get_pointer(onion))};
     RigExecImagingDirectory::Get().RegisterChain(chain, _key);
     // A chain built mid-manipulation -- a second viewport opened during a
     // drag -- starts out holding the deltas the others already have, and a
@@ -373,6 +377,10 @@ RigExecImagingRegistry::_UpdateChainUnbound(const Chain &chain, uint64_t key)
     }
     if (chain.results) {
         chain.results->SetStore(std::make_shared<RigExecSnapshotStore>());
+    }
+    if (chain.onion) {
+        chain.onion->SetSettings(RigExecOnionSkinSettings());
+        chain.onion->NotifyFramesChanged();
     }
 }
 
@@ -433,11 +441,13 @@ RigExecImagingRegistry::_AdoptChain(const Chain &chain)
     std::set<SdfPath> scopes;
     std::map<SdfPath, GfMatrix4d> deltas;
     RigExecBindingResolvingSceneIndex::CompiledRigBindingConstPtr compiledRig;
+    RigExecOnionSkinSettings onionSkin;
     {
         std::lock_guard<std::mutex> lock(_mutex);
         scopes = _generatedScopes;
         deltas = _previewXformDeltas;
         compiledRig = _publishedCompiledRig;
+        onionSkin = _onionSkin;
     }
     // Unlocked: every one of these sends scene index notices, and the
     // results index's time trigger re-enters this context on them.
@@ -452,6 +462,28 @@ RigExecImagingRegistry::_AdoptChain(const Chain &chain)
     }
     if (chain.results) {
         chain.results->SetStore(_store);
+    }
+    if (chain.onion) {
+        chain.onion->SetSettings(onionSkin);
+        chain.onion->NotifyFramesChanged();
+    }
+}
+
+void
+RigExecImagingRegistry::SetOnionSkin(const RigExecOnionSkinSettings &settings)
+{
+    const RigExecOnionSkinSettings clamped = settings.Clamped();
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (_onionSkin == clamped) {
+            return;
+        }
+        _onionSkin = clamped;
+    }
+    for (const Chain &chain : _BoundChains()) {
+        if (chain.onion) {
+            chain.onion->SetSettings(clamped);
+        }
     }
 }
 

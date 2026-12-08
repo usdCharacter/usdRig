@@ -118,6 +118,31 @@ def TestPushDeclaresOnceAndSendsNumbers():
         gizmoPreview.SetSink(None)
 
 
+def TestSampleListenerSeesTheStoredSample():
+    sink = _FakeSink()
+    gizmoPreview.SetSink(sink)
+    seen = []
+
+    def Listener(sample):
+        seen.append((sample, gizmoPreview.LastSample()))
+
+    gizmoPreview.AddSampleListener(Listener)
+    try:
+        path = Sdf.Path("/Asset/Rig/Ctl.avars:tx")
+        gizmoPreview.Push({path: 1.0})
+        gizmoPreview.Push({path: 2.0})
+        _Check([s.slots for s, _ in seen] == [[(path, 1.0)], [(path, 2.0)]],
+               "each stored sample is announced: %r" % (seen,))
+        _Check(all(s is last for s, last in seen),
+               "after it is the last sample")
+        gizmoPreview.SetSink(None)
+        gizmoPreview.Push({path: 3.0})
+        _Check(len(seen) == 2, "a sample no sink took is not announced")
+    finally:
+        gizmoPreview.RemoveSampleListener(Listener)
+        gizmoPreview.End()
+
+
 def TestEndStopsPreviewing():
     sink = _FakeSink()
     gizmoPreview.SetSink(sink)
@@ -463,6 +488,8 @@ def main():
                       TestPushDeclaresPointArrayLength),
                      ("declare once", TestPushDeclaresOnceAndSendsNumbers),
                      ("end", TestEndStopsPreviewing),
+                     ("sample listeners",
+                      TestSampleListenerSeesTheStoredSample),
                      ("arity", TestArityDisagreementIsDropped),
                      ("no sink", TestNoSinkStillWorks),
                      ("writer feeds the maths",
@@ -478,7 +505,7 @@ def main():
             gizmoPreview.SetSink(None)
             gizmoFrames.SetPreviewValues({})
         print("  ok: %s" % name)
-    print("GIZMO_PREVIEW_OK (%d groups)" % 11)
+    print("GIZMO_PREVIEW_OK (%d groups)" % 12)
     return 0
 
 

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <utility>
+#include <vector>
 
 namespace rigExec {
 
@@ -23,6 +24,17 @@ RigExecFrameTable::Find(double time) const
     std::shared_lock<std::shared_mutex> lock(_entriesMutex);
     const auto it = _entries.find(Key(time));
     return it == _entries.end() ? nullptr : it->second;
+}
+
+std::shared_ptr<const RigExecImagingSnapshot>
+RigExecFrameTable::FindStale(double time) const
+{
+    if (!std::isfinite(time)) {
+        return nullptr;
+    }
+    std::shared_lock<std::shared_mutex> lock(_entriesMutex);
+    const auto it = _stale.find(Key(time));
+    return it == _stale.end() ? nullptr : it->second;
 }
 
 void
@@ -97,13 +109,31 @@ RigExecFrameTable::ResetIfStale(uint64_t stamp)
     const bool hadStamp = _haveStamp;
     _stamp = stamp;
     _haveStamp = true;
-    std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
-        released;
+    const bool retired = Retire();
+    return hadStamp && retired;
+}
+
+bool
+RigExecFrameTable::Retire()
+{
+    std::vector<std::shared_ptr<const RigExecImagingSnapshot>> released;
     {
         std::unique_lock<std::shared_mutex> lock(_entriesMutex);
-        released.swap(_entries);
+        if (_entries.empty()) {
+            return false;
+        }
+        for (auto &[key, snapshot] : _entries) {
+            auto &slot = _stale[key];
+            released.push_back(std::move(slot));
+            slot = std::move(snapshot);
+        }
+        _entries.clear();
+        while (_stale.size() > kMaxEntries) {
+            released.push_back(std::move(_stale.begin()->second));
+            _stale.erase(_stale.begin());
+        }
     }
-    return hadStamp && !released.empty();
+    return true;
 }
 
 void
@@ -111,9 +141,11 @@ RigExecFrameTable::Clear()
 {
     std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
         released;
+    std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>> stale;
     {
         std::unique_lock<std::shared_mutex> lock(_entriesMutex);
         released.swap(_entries);
+        stale.swap(_stale);
     }
     TakeDemand();
     _haveStamp = false;

@@ -41,6 +41,11 @@ public:
     /// The snapshot of \p time, or null. Any thread.
     std::shared_ptr<const RigExecImagingSnapshot> Find(double time) const;
 
+    /// The entry \p time had before the last reset or Retire, or null. Only
+    /// for readers that show a superseded frame until the fresh one answers
+    /// (onion skin ghosts). Any thread.
+    std::shared_ptr<const RigExecImagingSnapshot> FindStale(double time) const;
+
     /// Records that a reader asked for \p time and found nothing. Any
     /// thread; cheap (one leaf mutex).
     void Demand(double time);
@@ -67,10 +72,16 @@ public:
 
     /// Drops every entry when \p stamp differs from the current one (the
     /// rig, its inputs or the stage changed). Returns true when it did.
-    /// Demand is kept. Owner thread.
+    /// Dropped entries stay reachable through FindStale. Demand is kept.
+    /// Owner thread.
     bool ResetIfStale(uint64_t stamp);
 
-    /// Drops every entry and every demand. Owner thread.
+    /// Drops every entry as ResetIfStale does, keeping the stamp. Returns
+    /// true when there were entries. Owner thread.
+    bool Retire();
+
+    /// Drops every entry, stale ones included, and every demand. Owner
+    /// thread.
     void Clear();
 
     size_t EntryCountForTesting() const;
@@ -85,6 +96,8 @@ private:
     mutable std::shared_mutex _entriesMutex;
     std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
         _entries;
+    std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
+        _stale;
 
     std::mutex _demandMutex;
     std::vector<double> _demand;

@@ -386,6 +386,9 @@ RigExecImagingRegistry::_Broadcast(
         if (chain.results) {
             chain.results->NotifyGenerationPublished(result.dirtied);
         }
+        if (chain.onion) {
+            chain.onion->NotifyGenerationPublished();
+        }
     }
 }
 

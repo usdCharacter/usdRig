@@ -265,6 +265,40 @@ def TestCombine():
            "blend", "a blend change re-authors the movers")
 
 
+def TestPredictKeyMatchesTheKey():
+    times = [1, 2, 3, 4, 6, 8, 10]
+    for blend in (alm.BLEND_COMBINE, alm.BLEND_REPLACE):
+        for first in (True, False):
+            stage = _Stage()
+            stack = model.Create(stage, RIG)
+            _Key(stage, TX, 5.0, 3)
+            _Key(stage, TX, 1.0, 8)
+            fix = stack.AddLayer("Fix", settings=dict(blend=blend))
+            stack.SetInfluence(fix, 0.0, Usd.TimeCode(1))
+            stack.SetInfluence(fix, 1.0, Usd.TimeCode(6))
+            if not first:
+                _Key(stage, TX, 4.0, 8)
+            attr = _Attr(stage, TX)
+            before = stage.GetSessionLayer().ExportToString()
+            predicted = stack.PredictKey(attr, 9.0, 4, times)
+            _Check(model.LayerStackFor(attr) is not None,
+                   "a layered avar has a stack")
+            _Check(stage.GetSessionLayer().ExportToString() == before,
+                   "predicting authors nothing")
+            _Key(stage, TX, 9.0, 4)
+            keyed = [_Shown(stack, TX, t) for t in times]
+            _Check(predicted is not None and
+                   all(_Close(p, k) for p, k in zip(predicted, keyed)),
+                   "%s, first key %s: the prediction is the key: %s vs %s"
+                   % (blend, first, predicted, keyed))
+    stage = _Stage()
+    stack = model.Create(stage, RIG)
+    fix = stack.AddLayer("Fix")
+    stack.SetInfluence(fix, 0.0)
+    _Check(stack.PredictKey(_Attr(stage, TX), 3.0, 2, [1, 2]) is None,
+           "a key the stack refuses predicts nothing")
+
+
 def TestInfluence():
     stage = _Stage()
     stack = model.Create(stage, RIG)

@@ -51,7 +51,8 @@ RigExecImagingRegistry::_FrameTableStampLocked() const
 
 bool
 RigExecImagingRegistry::_CachedFrameLocked(
-    double time, std::shared_ptr<RigExecImagingSnapshot> *frame, bool evaluate)
+    double time, std::shared_ptr<RigExecImagingSnapshot> *frame, bool evaluate,
+    const std::map<SdfPath, std::vector<RigExecValueOverride>> *overrides)
 {
     const UsdTimeCode at(time);
     auto combined = std::make_shared<RigExecImagingSnapshot>();
@@ -83,6 +84,15 @@ RigExecImagingRegistry::_CachedFrameLocked(
                 shown ? std::make_shared<RigExecImagingSnapshot>(*shown)
                       : nullptr);
             ok = played.ok && part && part->Describes(_stage, at);
+        } else if (session.bridge && overrides) {
+            const auto found = overrides->find(session.rigPath);
+            std::string diagnostic;
+            ok = session.bridge->SnapshotAtTimeWithOverrides(
+                at,
+                found == overrides->end() ? std::vector<RigExecValueOverride>()
+                                          : found->second,
+                &part, &diagnostic);
+            ++session.evaluationCount;
         } else if (session.bridge) {
             std::string diagnostic;
             bool evaluated = false;
@@ -102,7 +112,7 @@ RigExecImagingRegistry::_CachedFrameLocked(
         }
         session.dirty = wasDirty;
         if (!ok || !part) {
-            if (!session.playback) {
+            if (!session.playback && !overrides) {
                 // Not cached yet: the background workers warm it (the idle
                 // sweep visits the rewarm lane first).
                 auto &lane = session.pendingRewarm;
@@ -232,6 +242,9 @@ RigExecImagingRegistry::_BroadcastFramesChanged()
     for (const Chain &chain : _BoundChains()) {
         if (chain.results) {
             chain.results->NotifyFramesChanged();
+        }
+        if (chain.onion) {
+            chain.onion->NotifyFramesChanged();
         }
     }
 }

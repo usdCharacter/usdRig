@@ -628,11 +628,13 @@ struct _FrameSource {
     bool haveTime = false;
     double time = 0.0;
     SdfPath prim;
+    bool stale = false;
 
     static _FrameSource From(const RigExecImagingSnapshot &snapshot,
-                             const SdfPath &prim)
+                             const SdfPath &prim, bool stale = false)
     {
         _FrameSource source;
+        source.stale = stale;
         source.table = snapshot.frameTable;
         source.haveTime =
             !snapshot.sampleTimeIsDefault && std::isfinite(snapshot.sampleTime);
@@ -651,6 +653,9 @@ struct _FrameSource {
         std::shared_ptr<const RigExecImagingSnapshot> frame = table->Find(at);
         if (!frame) {
             table->Demand(at);
+            if (stale) {
+                frame = table->FindStale(at);
+            }
         }
         return frame;
     }
@@ -2088,10 +2093,11 @@ HdContainerDataSourceHandle
 _BuildStrongRoot(const RigExecPublishedPrim &published,
                  const HdContainerDataSourceHandle &resolvedTarget,
                  const SdfPath &primPath,
-                 const RigExecImagingSnapshot &snapshot)
+                 const RigExecImagingSnapshot &snapshot, bool staleFrames)
 {
     // Offset reads of every value leaf below go to the frame table.
-    const _FrameSource frames = _FrameSource::From(snapshot, primPath);
+    const _FrameSource frames =
+        _FrameSource::From(snapshot, primPath, staleFrames);
     TfTokenVector names;
     std::vector<HdDataSourceBaseHandle> values;
 
@@ -2443,11 +2449,12 @@ public:
 private:
     _DrivenXformDataSource(HdSceneIndexBaseRefPtr input, SdfPath primPath,
                            HdContainerDataSourceHandle inputDataSource,
-                           RigExecImagingSnapshotConstPtr snapshot)
+                           RigExecImagingSnapshotConstPtr snapshot,
+                           bool staleFrames)
         : _input(std::move(input)), _primPath(std::move(primPath)),
           _inputDataSource(std::move(inputDataSource)),
           _snapshot(std::move(snapshot)),
-          _source(_FrameSource::From(*_snapshot, _primPath))
+          _source(_FrameSource::From(*_snapshot, _primPath, staleFrames))
     {
     }
 
@@ -2570,7 +2577,20 @@ RigExecResultsSceneIndex::_ComputeDrivenXform(
 }
 
 HdSceneIndexPrim
+RigExecResultsSceneIndex::GetPrimWithStaleFrames(const SdfPath &primPath) const
+{
+    return _GetPrim(primPath, true);
+}
+
+HdSceneIndexPrim
 RigExecResultsSceneIndex::GetPrim(const SdfPath &primPath) const
+{
+    return _GetPrim(primPath, false);
+}
+
+HdSceneIndexPrim
+RigExecResultsSceneIndex::_GetPrim(const SdfPath &primPath,
+                                   bool staleFrames) const
 {
     TRACE_FUNCTION();
     // Synthesized guide children exist only in this index: pulls read the
@@ -2714,7 +2734,8 @@ RigExecResultsSceneIndex::GetPrim(const SdfPath &primPath) const
         const HdDataSourceBaseHandle xformSource =
             HdXformSchema::Builder()
                 .SetMatrix(_DrivenXformDataSource::New(
-                    _GetInputSceneIndex(), primPath, prim.dataSource, snapshot))
+                    _GetInputSceneIndex(), primPath, prim.dataSource, snapshot,
+                    staleFrames))
                 // TRUE: this matrix is fully composed, exactly like the one
                 // flattening produced upstream. Marking it false would invite
                 // a later flattener to compose the parent in a second time,
@@ -2736,7 +2757,7 @@ RigExecResultsSceneIndex::GetPrim(const SdfPath &primPath) const
         return prim;
     }
     if (HdContainerDataSourceHandle strongRoot = _BuildStrongRoot(
-            it->second, prim.dataSource, primPath, *snapshot)) {
+            it->second, prim.dataSource, primPath, *snapshot, staleFrames)) {
         // Container-on-container overlap composes recursively: owned
         // value leaves win while topology, descriptors, and unrelated
         // schemas continue to come from upstream.
@@ -3254,6 +3275,23 @@ RigExecResultsSceneIndex::_IsDrivenXform(const SdfPath &path) const
     }
     const auto it = snapshot->prims.find(path);
     return it != snapshot->prims.end() && it->second.hasXform;
+}
+
+bool
+RigExecResultsSceneIndex::AnswersOtherFrames(const SdfPath &primPath) const
+{
+    const RigExecImagingSnapshotConstPtr snapshot = _CurrentSnapshot();
+    if (!snapshot) {
+        return false;
+    }
+    const auto it = snapshot->prims.find(primPath);
+    if (it != snapshot->prims.end() && _HasGpuDeform(it->second)) {
+        return false;
+    }
+    if (it != snapshot->prims.end() && it->second.hasPoints) {
+        return true;
+    }
+    return _HasDrivenAncestor(*snapshot, primPath);
 }
 
 void

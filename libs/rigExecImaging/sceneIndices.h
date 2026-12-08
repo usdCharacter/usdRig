@@ -367,6 +367,8 @@ public:
     /// structural entries use universal dirtiness.
     /// Resolves \p primPath's world transform against every constraint-driven
     /// ancestor (or itself). False when none applies.
+    HdSceneIndexPrim _GetPrim(const SdfPath &primPath, bool staleFrames) const;
+
     bool _ComputeDrivenXform(const SdfPath &primPath,
                              const HdContainerDataSourceHandle &inputDataSource,
                              const RigExecImagingSnapshot &snapshot,
@@ -453,6 +455,12 @@ public:
     /// reader that got "not yet" (an empty value) reads again. Main thread;
     /// no registry lock held.
     void NotifyFramesChanged();
+
+    bool AnswersOtherFrames(const SdfPath &primPath) const;
+
+    /// GetPrim whose offset reads fall back to the frame a reset superseded
+    /// (RigExecFrameTable::FindStale) while the fresh one is demanded.
+    HdSceneIndexPrim GetPrimWithStaleFrames(const SdfPath &primPath) const;
 
     /// The store this index reads (atomically swappable, see SetStore).
     std::shared_ptr<RigExecSnapshotStore> GetStore() const

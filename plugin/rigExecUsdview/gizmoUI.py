@@ -2887,7 +2887,7 @@ def InstallViewportTools(usdviewApi, undoStack,
         module = sys.modules.get("rigExecUsdview")
         container = module.ContainerFor(usdviewApi) if module is not None else None
         if container is not None:
-            container._BindViewportTools()
+            container._BindViewportTools(controller)
         if yielded:
             controller._extensionNotified = True
             editorExtension.EditorAdded(usdviewApi, editorExtension.GIZMO,

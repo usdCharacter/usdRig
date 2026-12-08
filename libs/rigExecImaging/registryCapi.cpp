@@ -400,6 +400,33 @@ RigExecImaging_HasFrameDemandForStage(long long stageCacheId)
 }
 
 int
+RigExecImaging_SetOnionSkinForStage(long long stageCacheId, int enabled,
+                                    int framesBefore, int framesAfter,
+                                    int frameStep, float opacity,
+                                    const float *beforeColor,
+                                    const float *afterColor)
+{
+    const RegistryPtr context = _ForStage(stageCacheId, /* create = */ true);
+    if (!context) {
+        return 1;
+    }
+    rigExec::RigExecOnionSkinSettings settings;
+    settings.enabled = enabled != 0;
+    settings.framesBefore = framesBefore;
+    settings.framesAfter = framesAfter;
+    settings.frameStep = frameStep;
+    settings.opacity = opacity;
+    if (beforeColor) {
+        settings.beforeColor.Set(beforeColor);
+    }
+    if (afterColor) {
+        settings.afterColor.Set(afterColor);
+    }
+    context->SetOnionSkin(settings);
+    return 0;
+}
+
+int
 RigExecImaging_WriteProfileSummaryForStage(long long stageCacheId,
                                            const char *path)
 {
@@ -682,6 +709,19 @@ RigExecImaging_UpdatePreviewForStage(long long stageCacheId,
 {
     const RegistryPtr context = _ForStage(stageCacheId);
     return context ? _UpdatePreview(*context, values, count) : 1;
+}
+
+int
+RigExecImaging_UpdatePreviewFramesForStage(long long stageCacheId,
+                                           const double *times, int timeCount,
+                                           const double *values, int count)
+{
+    const RegistryPtr context = _ForStage(stageCacheId);
+    if (!context || timeCount < 0 || count < 0) {
+        return -1;
+    }
+    return int(context->UpdatePreviewFrames(times, size_t(timeCount), values,
+                                            size_t(count)));
 }
 
 int

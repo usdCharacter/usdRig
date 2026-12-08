@@ -28,6 +28,7 @@
 #include "pxr/usd/usdGeom/xformable.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -1021,13 +1022,79 @@ RigExecImagingRegistry::UpdatePreview(const double *values, size_t count)
     return needsRigPublish ? SetTime(time) : true;
 }
 
+size_t
+RigExecImagingRegistry::UpdatePreviewFrames(const double *times,
+                                            size_t timeCount,
+                                            const double *values, size_t count)
+{
+    size_t added = 0;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (!_previewActive || !_previewStage || !times || !timeCount ||
+            !values) {
+            return 0;
+        }
+        size_t arity = 0;
+        for (const PreviewSlot &slot : _previewSlots) {
+            arity += slot.arity;
+        }
+        if (arity == 0 || count != arity * timeCount) {
+            return 0;
+        }
+        const double playhead =
+            _lastTime.IsNumeric() ? _lastTime.GetValue() : 0.0;
+        for (size_t i = 0; i < timeCount; ++i) {
+            if (!std::isfinite(times[i])) {
+                continue;
+            }
+            const double *sample = values + i * arity;
+            std::map<SdfPath, std::vector<RigExecValueOverride>> byRig;
+            size_t offset = 0;
+            bool valid = true;
+            for (const PreviewSlot &slot : _previewSlots) {
+                const double *slotValues = sample + offset;
+                offset += slot.arity;
+                if (slot.rigPath.IsEmpty() || std::isnan(slotValues[0])) {
+                    continue;
+                }
+                const VtValue value =
+                    _PreviewValue(slot.valueKind, slotValues, slot.arity);
+                if (value.IsEmpty()) {
+                    valid = false;
+                    break;
+                }
+                byRig[slot.rigPath].push_back(RigExecValueOverride{
+                    slot.primPath, TfToken(), slot.attributeName, value});
+            }
+            if (!valid) {
+                continue;
+            }
+            std::shared_ptr<RigExecImagingSnapshot> frame;
+            if (_CachedFrameLocked(times[i], &frame, true, &byRig)) {
+                _frameTable->Insert(times[i], std::move(frame), playhead);
+                _previewFramesInTable = true;
+                ++added;
+            }
+        }
+    }
+    if (added) {
+        _BroadcastFramesChanged();
+    }
+    return added;
+}
+
 bool
 RigExecImagingRegistry::EndPreview(bool publish)
 {
     UsdTimeCode time;
     bool hadRigOverrides = false;
+    bool framesRetired = false;
     {
         std::lock_guard<std::mutex> lock(_mutex);
+        if (_previewFramesInTable) {
+            _previewFramesInTable = false;
+            framesRetired = _frameTable->Retire();
+        }
         _previewSlots.clear();
         _previewActive = false;
         _previewStage = UsdStageWeakPtr();
@@ -1057,6 +1124,9 @@ RigExecImagingRegistry::EndPreview(bool publish)
     // and when it has not -- an aborted drag -- this is the rig going back.
     // A caller about to commit asks for no republish: the sessions are dirty
     // and the commit's notice evaluates them, once, from the stage.
+    if (framesRetired) {
+        _BroadcastFramesChanged();
+    }
     return hadRigOverrides && publish ? SetTime(time) : true;
 }
 
