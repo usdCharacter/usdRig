@@ -180,6 +180,17 @@ impl ChangeBus {
 /// A workspace id, as the workspace registry names it.
 pub type WorkspaceId = &'static str;
 
+/// How playback steps through frames.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaybackRate {
+    /// Keeps to the frame rate, skipping frames when evaluation falls behind.
+    #[default]
+    RealTime,
+    /// Shows every frame, no faster than the frame rate, slower when
+    /// evaluation falls behind.
+    EveryFrame,
+}
+
 /// Everything the user is looking at and working on.
 #[derive(Debug)]
 pub struct Session {
@@ -189,6 +200,12 @@ pub struct Session {
     time: f64,
     /// Whether playback runs.
     pub playing: bool,
+    /// How playback steps.
+    pub rate: PlaybackRate,
+    /// Loop at the end of the playback range; off stops there.
+    pub looping: bool,
+    play: (f64, f64),
+    carry: f64,
     /// The selection.
     pub selection: Selection,
     /// The layer index edits go to.
@@ -212,6 +229,10 @@ impl Session {
             range,
             time: range.start,
             playing: false,
+            rate: PlaybackRate::RealTime,
+            looping: true,
+            play: (range.start, range.end),
+            carry: 0.0,
             selection: Selection::default(),
             edit_target: 0,
             workspace: "animate",
@@ -232,17 +253,81 @@ impl Session {
         self.time = self.range.clamp(time);
     }
 
-    /// Advances playback by `seconds`, looping at the end of the range.
-    pub fn advance(&mut self, seconds: f64) {
+    /// The playback range: the frames playback runs over, inside the
+    /// scene's range (the inner handles of the timeline's range bar).
+    pub fn play_range(&self) -> (f64, f64) {
+        let start = self.range.clamp(self.play.0);
+        (start, self.range.clamp(self.play.1).max(start))
+    }
+
+    /// Sets the playback range, clamped into the scene's range. A start
+    /// after the end pushes the end along.
+    pub fn set_play_range(&mut self, start: f64, end: f64) {
+        let start = self.range.clamp(start);
+        self.play = (start, self.range.clamp(end).max(start));
+    }
+
+    /// Starts or stops playback. Starting at the end of a range that does
+    /// not loop starts again from its beginning.
+    pub fn toggle_play(&mut self) {
+        self.playing = !self.playing;
+        self.carry = 0.0;
+        let (start, end) = self.play_range();
+        if self.playing && !self.looping && self.time >= end {
+            self.time = start;
+        }
+    }
+
+    /// Steps `frames` whole frames and stops playback.
+    pub fn step(&mut self, frames: i32) {
+        self.playing = false;
+        self.set_time(self.time.round() + frames as f64);
+    }
+
+    /// Advances playback by `seconds` of wall time, in whole frames at the
+    /// frame rate. Returns true when the time changed. Outside the playback
+    /// range, playback starts at its beginning; at its end it loops or
+    /// stops.
+    pub fn advance(&mut self, seconds: f64) -> bool {
         if !self.playing || self.range.fps <= 0.0 {
-            return;
+            self.carry = 0.0;
+            return false;
         }
-        let span = self.range.end - self.range.start + 1.0;
-        let mut t = self.time + seconds * self.range.fps;
-        if t > self.range.end {
-            t = self.range.start + (t - self.range.start) % span;
+        let period = 1.0 / self.range.fps;
+        self.carry += seconds.max(0.0);
+        // A hair of slack so a frame timer at exactly 1/fps never slips.
+        let due = ((self.carry + 1e-9) / period).floor();
+        if due < 1.0 {
+            return false;
         }
-        self.time = self.range.clamp(t);
+        let frames = match self.rate {
+            PlaybackRate::RealTime => {
+                self.carry -= due * period;
+                due
+            }
+            PlaybackRate::EveryFrame => {
+                // Never skip: drop the backlog instead.
+                self.carry = 0.0;
+                1.0
+            }
+        };
+        let (start, end) = self.play_range();
+        let before = self.time;
+        let mut t = if self.time < start || self.time > end {
+            start
+        } else {
+            self.time.round() + frames
+        };
+        if t > end {
+            if self.looping {
+                t = start + (t - start) % (end - start + 1.0);
+            } else {
+                t = end;
+                self.playing = false;
+            }
+        }
+        self.time = t;
+        self.time != before
     }
 }
 
@@ -252,6 +337,66 @@ mod tests {
 
     fn id(n: u64) -> PathId {
         PathId(n)
+    }
+
+    #[test]
+    fn playback_runs_whole_frames_at_the_frame_rate_inside_the_play_range() {
+        let mut s = Session::new(TimeRange {
+            start: 1.0,
+            end: 100.0,
+            fps: 24.0,
+        });
+        s.set_play_range(10.0, 12.0);
+        s.toggle_play();
+        // Outside the play range, playback starts at its beginning.
+        assert!(s.advance(1.0 / 24.0));
+        assert_eq!(s.time(), 10.0);
+        // A 60 Hz display steps every second or third refresh.
+        let steps = (0..6).filter(|_| s.advance(1.0 / 60.0)).count();
+        assert_eq!(steps, 2);
+        assert_eq!(s.time(), 12.0);
+        // Loops back to the start.
+        assert!(s.advance(1.0 / 24.0));
+        assert_eq!(s.time(), 10.0);
+    }
+
+    #[test]
+    fn real_time_skips_and_every_frame_does_not() {
+        let range = TimeRange {
+            start: 1.0,
+            end: 100.0,
+            fps: 24.0,
+        };
+        let mut real = Session::new(range);
+        real.toggle_play();
+        real.advance(4.0 / 24.0);
+        assert_eq!(real.time(), 5.0);
+        let mut every = Session::new(range);
+        every.rate = PlaybackRate::EveryFrame;
+        every.toggle_play();
+        every.advance(4.0 / 24.0);
+        assert_eq!(every.time(), 2.0);
+    }
+
+    #[test]
+    fn once_stops_at_the_end_and_restarts_from_the_beginning() {
+        let mut s = Session::new(TimeRange {
+            start: 1.0,
+            end: 3.0,
+            fps: 24.0,
+        });
+        s.looping = false;
+        s.toggle_play();
+        s.advance(10.0);
+        assert_eq!(s.time(), 3.0);
+        assert!(!s.playing);
+        s.toggle_play();
+        assert_eq!(s.time(), 1.0);
+        s.set_play_range(5.0, 0.0);
+        assert_eq!(s.play_range(), (3.0, 3.0));
+        s.step(-1);
+        assert_eq!(s.time(), 1.0);
+        assert!(!s.playing);
     }
 
     #[test]

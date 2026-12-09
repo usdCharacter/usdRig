@@ -274,12 +274,9 @@ pub fn line(image: &mut Image, a: [f32; 2], b: [f32; 2], width: f32, color: Rgba
     let half = width.max(1.0) * 0.5;
     // Keep far-off endpoints from making the bounding box enormous.
     let limit = (image.width.max(image.height) as f32) * 4.0;
-    if a.iter().chain(b.iter()).any(|v| v.abs() > limit) {
-        let (Some(a), Some(b)) = (clip_to(a, b, limit), clip_to(b, a, limit)) else {
-            return;
-        };
-        return line(image, a, b, width, color);
-    }
+    let Some((a, b)) = clip_segment(a, b, limit) else {
+        return;
+    };
     let bounds = [
         a[0].min(b[0]) - half - 1.0,
         a[1].min(b[1]) - half - 1.0,
@@ -293,24 +290,40 @@ pub fn line(image: &mut Image, a: [f32; 2], b: [f32; 2], width: f32, color: Rgba
     );
 }
 
-fn clip_to(p: [f32; 2], q: [f32; 2], limit: f32) -> Option<[f32; 2]> {
-    if p[0].abs() <= limit && p[1].abs() <= limit {
-        return Some(p);
-    }
-    // Walk from q toward p until the box edge.
-    let mut t: f32 = 1.0;
-    for axis in 0..2 {
-        let d = p[axis] - q[axis];
-        if p[axis] > limit && d != 0.0 {
-            t = t.min((limit - q[axis]) / d);
-        } else if p[axis] < -limit && d != 0.0 {
-            t = t.min((-limit - q[axis]) / d);
-        }
-    }
-    if !(0.0..=1.0).contains(&t) {
+/// Clips a segment to the square `[-limit, limit]` (Liang-Barsky). None
+/// when it misses the square or an end is not finite.
+fn clip_segment(a: [f32; 2], b: [f32; 2], limit: f32) -> Option<([f32; 2], [f32; 2])> {
+    if a.iter().chain(b.iter()).any(|v| !v.is_finite()) {
         return None;
     }
-    Some([q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t])
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for axis in 0..2 {
+        let d = b[axis] - a[axis];
+        for (p, q) in [(-d, a[axis] + limit), (d, limit - a[axis])] {
+            if p == 0.0 {
+                if q < 0.0 {
+                    return None;
+                }
+            } else {
+                let r = q / p;
+                if p < 0.0 {
+                    t0 = t0.max(r);
+                } else {
+                    t1 = t1.min(r);
+                }
+            }
+        }
+    }
+    if t0 > t1 {
+        return None;
+    }
+    let at = |t: f32| {
+        [
+            (a[0] + (b[0] - a[0]) * t).clamp(-limit, limit),
+            (a[1] + (b[1] - a[1]) * t).clamp(-limit, limit),
+        ]
+    };
+    Some((at(t0), at(t1)))
 }
 
 fn rounded_rect_coverage(x: f32, y: f32, r: [f32; 4], radius: f32) -> f32 {
@@ -527,6 +540,23 @@ mod tests {
 
     const RED: Rgba = Rgba::new(1.0, 0.0, 0.0, 1.0);
     const NONE: Rgba = Rgba::new(0.0, 0.0, 0.0, 0.0);
+
+    #[test]
+    fn far_off_lines_are_clipped_or_dropped() {
+        let mut image = Image::new(10, 10);
+        // Entirely outside on one axis, parallel to it: dropped, and once
+        // recursed forever.
+        line(&mut image, [5000.0, 1.0], [5000.0, 2.0], 1.0, RED);
+        line(&mut image, [f32::INFINITY, 1.0], [1.0, 1.0], 1.0, RED);
+        line(&mut image, [f32::NAN, 1.0], [1.0, 1.0], 1.0, RED);
+        assert!(image.pixels.iter().all(|p| *p == 0));
+        // Crossing the image from far off: clipped and drawn.
+        line(&mut image, [-1e6, 5.0], [1e6, 5.0], 1.0, RED);
+        assert_ne!(image.pixels[5 * 10 + 5], 0);
+        let (a, b) = clip_segment([-100.0, 0.0], [100.0, 0.0], 40.0).unwrap();
+        assert!((a[0] + 40.0).abs() < 1e-3 && (b[0] - 40.0).abs() < 1e-3);
+        assert_eq!(clip_segment([50.0, 50.0], [60.0, -60.0], 40.0), None);
+    }
 
     fn black(w: u32, h: u32) -> Image {
         Image::new(w, h)

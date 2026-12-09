@@ -385,6 +385,16 @@ pub enum Action {
     TogglePlay,
     /// Key the selection at the current time.
     SetKey,
+    /// Step the current time by whole frames (negative steps back).
+    Step(i32),
+    /// Jump to the playback range's first frame.
+    FirstFrame,
+    /// Jump to the playback range's last frame.
+    LastFrame,
+    /// Jump to the selection's next key.
+    NextKey,
+    /// Jump to the selection's previous key.
+    PrevKey,
     /// Frame the selection.
     FrameSelection,
     /// Open the workspace ring.
@@ -448,6 +458,13 @@ impl Default for InputMap {
         );
         keys.insert(KeyChord::plain("space"), Action::TogglePlay);
         keys.insert(KeyChord::plain("s"), Action::SetKey);
+        // Frame stepping and key jumps, as in Maya and usdview.
+        keys.insert(KeyChord::plain("right"), Action::Step(1));
+        keys.insert(KeyChord::plain("left"), Action::Step(-1));
+        keys.insert(KeyChord::plain("home"), Action::FirstFrame);
+        keys.insert(KeyChord::plain("end"), Action::LastFrame);
+        keys.insert(KeyChord::plain("."), Action::NextKey);
+        keys.insert(KeyChord::plain(","), Action::PrevKey);
         keys.insert(KeyChord::plain("f"), Action::FrameSelection);
         keys.insert(KeyChord::plain("tab"), Action::WorkspaceRing);
         // The gizmo's keys: select, move, rotate, scale, orientation,
@@ -720,6 +737,14 @@ mod tests {
         assert_eq!(
             map.action_for_key(&KeyChord::plain("s")),
             Some(&Action::SetKey)
+        );
+        assert_eq!(
+            map.action_for_key(&KeyChord::plain("left")),
+            Some(&Action::Step(-1))
+        );
+        assert_eq!(
+            map.action_for_key(&KeyChord::plain(".")),
+            Some(&Action::NextKey)
         );
     }
 }
