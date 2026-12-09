@@ -52,10 +52,10 @@ that a rig produced it.
 
 ## Driving it
 
-- The usdview plugin ticks every 50 ms while a rig is active
-  (`_TickFrameDemand` in `plugin/rigExecUsdview/rigExecUsdview.py`). Each
-  tick makes one `HasFrameDemand` check, then calls `OnIdle` (which services
-  first and then sweeps), or only `ServiceFrameDemand` during playback.
+- The host ticks while a rig is active (the retired usdview plugin did so
+  every 50 ms). Each tick makes one `HasFrameDemand` check, then calls
+  `OnIdle` (which services first and then sweeps), or only
+  `ServiceFrameDemand` during playback.
 - C surface (stage-scoped: the stage's `UsdUtilsStageCache` id comes first,
   see [multi-stage imaging](../multistage-imaging.md)):
   - `RigExecImaging_ServiceFrameDemandForStage` (the playback path, no

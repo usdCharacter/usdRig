@@ -187,10 +187,11 @@ A 2×3×2 Bernstein cage bulges its middle layer outward and back,
 widening the middle of a vertical strip. Bind and posed cage share the
 same point ordering.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\lattice_mover.usda
+```sh
+usdview docs/examples/lattice_mover.usda
 ```
 
 Re-render the GIF above with:

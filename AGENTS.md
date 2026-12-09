@@ -211,25 +211,17 @@ starting its workflow, and keep this list current when adding or changing skills
   host registers or passes at `Open`. Do not include a `pxr/` header from a runtime translation unit or
   from a header-only kernel the runtime instantiates (the `rigExecGraph`
   headers and the `rigExecMath` kernel headers it includes).
-- `plugin/rigExecUsdview`: editor UI plus Qt-free interaction models
-  (`*Model.py`). `plugin/touchPose` and `plugin/shapeEditor` are further
-  `usdview` tools with the same split. A host application can take over the
-  editors' input, undo and edit target through `editorExtension.py`
-  ([spec](docs/specs/editor-extensions.md)).
-  `plugin/rigExecUsdview/usdRigAssistant` is the AI Assistant panel and its
-  local MCP server ([guide](docs/tools/ai-assistant.md)).
-- `plugin/usdNoodles`: our fork of a third-party node editor (no longer
-  synced upstream; [fork record](plugin/usdNoodles/FORK.md)); preserve its
-  license. Embedders use `UsdNoodles.api` (`open_editor`, `EditorSession`);
-  the usdview plugin is `host/usdview/`, and the sealed layer packages and
-  their import rules are in
-  [the architecture notes](docs/concepts/graph-editor-architecture.md),
-  enforced by `tools/check_graphview_layers.py`.
+- `plugin/rigExecImaging` and `plugin/rigExecSchema`: plugin registration
+  for the imaging library and the generated schema resources. Stock
+  `usdview` with `bin/_env.sh` sourced shows rigs; there are no usdview
+  editor plugins.
 - `tools`: the `rigExecPose`, `rigExecBake`, and `rigExecReplayInputs`
-  command-line programs, and the test selector behind `bin/test_changed.sh`.
+  command-line programs, the test selector behind `bin/test_changed.sh`, and
+  `profilerModel.py`, the headless profile report behind
+  `rigexec_schedule.py`.
 - `examples`: sample stages and procedural generators. The biped's eye
   shader keeps its own EULA; see `THIRD_PARTY_NOTICES.md`.
-- `tests`: C++ suites, Python model tests, and graphical viewer tests.
+- `tests`: C++ suites and Python tests.
 
 ## Unified evaluation loop
 
@@ -298,8 +290,8 @@ cycle handling, and native/frozen/runtime parity. See
   opinions, no derived relationship targets or defaults, no cached results.
   A value derived from the scene is resolved at compile into the compiled rig
   as a declared input, the same way in every evaluator; display-only results
-  go to Hydra as primvars. Only the authoring APIs (`rigExecAuthoring`, the
-  `usdview` editors, explicit tools on their own stages) write to a stage.
+  go to Hydra as primvars. Only the authoring APIs (`rigExecAuthoring`, explicit
+  tools on their own stages) write to a stage.
 
 ## No-mutex zones and thread ownership
 
@@ -395,7 +387,7 @@ committing; it replaces rereading this file's mechanical rules. It covers:
   authoring-scope literals, tracked build/site/assistant files and local
   paths (`tools/check_agent_rules.py`);
 - hidden locks, `rigExec/internal` includes, test links, bare `new`, dropped
-  OpenUSD libraries, usdNoodles layers and the license manifest, including
+  OpenUSD libraries and the license manifest, including
   source headers that contradict their family (no Pixar header on owned
   code) (`tools/check_*.py`);
 - generated node pages against their sources (`docs/build_pages.py --check`);
@@ -534,12 +526,9 @@ by `tools/check_internal_includes.py`); check it with
 `bin/check_runtime_usd_free.sh` compiles the runtime with no `pxr` include
 path (gcc/g++ only).
 
-Use `bin/test/run_python_tests.sh` or `.bat` only for Qt-free interaction
-changes, and the relevant `bin/test/run_testusdview*` helper only for
-viewport changes; CI runs only the usdNoodles drivers, so run the others
-yourself when a change touches them. The `execstack` and `ikfk_opacity`
-helpers need ignored `biped_*.usda` stages. Report the checks you ran and
-any dependency or graphics test you could not run.
+Use `bin/test/run_python_tests.sh` or `.bat` for Python stage-edit
+changes. Report the checks you ran and any dependency or graphics test you
+could not run.
 
 Linking rules the checks do not cover:
 
@@ -567,8 +556,7 @@ Linking rules the checks do not cover:
   rather than the native filesystem spelling.
 - Git Bash and PowerShell have no MSVC environment, so `cmake --build` fails
   as soon as anything compiles. `bin/test_changed.sh --run` stops at its
-  build step, and the `usdview` helpers rebuild first and then report
-  "build failed". Build with
+  build step. Build with
   `cmd //c 'call bin\_vcvars.bat && cmake --build build --target <targets>'`
   from Git Bash (`cmd /c "..."` from PowerShell), then run the ctest line.
 - Git Bash rewrites an argument or environment value that starts with `/`

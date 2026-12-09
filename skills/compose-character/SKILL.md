@@ -822,7 +822,7 @@ cross-checked against the `RigExecControl` prims under the rig root, and the
 channels from the `avars:` attributes authored on each composed control prim
 minus the configuration set `avars:defaultSpace`, `avars:rotationOrder`,
 `avars:rotationSign`, and `avars:unitScaleFactor`, cross-checked with
-`avarEditorModel.PoseChannels`. A table listing only the animated channels is
+`example_control_handoff.pose_channels`. A table listing only the animated channels is
 incomplete. Spell the columns: prim and property, space, units, suggested
 range, expected mesh response, omitted capability.
 
@@ -857,8 +857,8 @@ composition (run the guarded `rebuild()` helper —
 destination copy: it refuses while the generated layer already exists,
 before rewriting the bindings, then regenerates it from an absent start),
 animation (segments such as walk and run are named frame sets of one
-timeline; the rebuild never rewrites them), rendering (`bin/usdview.sh
-<path>` is the host-side viewer; no automated step requires a window), and
+timeline; the rebuild never rewrites them), rendering (`usdview <path>`
+from a shell that sourced `bin/_env.sh` is the host-side viewer; no automated step requires a window), and
 verification (from a relocated copy, rest and a keyed frame must compare
 bit-identical to the delivered build). A handoff fails its gates when an
 isolated channel pose does not move exactly the points its row claims, when

@@ -58,7 +58,8 @@ and [Matt Schiller](https://github.com/matthewschiller).
 - Scalar, vector, and matrix operations; painted and procedural weight fields.
 - Native and frozen evaluation through a shared operation graph, plus
   experimental `.rigexec` export with a standalone binary runtime.
-- `usdview` tools for controls, curves, layers, picking, and node graphs.
+- Hydra imaging for `usdview` and other Storm hosts: guides for joints,
+  controls and weights, and the TouchPose pick surface.
 
 RigExec builds against an OpenUSD installation.
 The [architecture guide](docs/specs/spec.md) explains the evaluation layers;
@@ -82,9 +83,7 @@ More motion demos in [docs/gifs](docs/gifs): [Smooth Mover](docs/gifs/smooth_mov
 The documentation is published at **[usdcharacter.github.io/usdRig](https://usdcharacter.github.io/usdRig/)**.
 
 - [Node reference and tutorials](docs/index.md)
-- [Animator tools](docs/tools/index.md): picker, hover picker, marking menu, TouchPose and limbs
 - [Architecture and repository boundaries](docs/specs/spec.md)
-- [Viewport tools](docs/specs/viewport-gizmos.md) and [graph editor](docs/specs/graph-editor.md)
 - [Bake and inverse APIs](docs/specs/python-bake-inverse.md)
 - [Build and register external movers](docs/concepts/external-movers.md)
 - [Inspect the live evaluator graph and thread trace](docs/concepts/live-evaluator-inspection.md)
@@ -106,7 +105,7 @@ helper discovers Visual Studio; `RIGEXEC_VCVARS` can override its toolchain scri
 `RIGEXEC_BUILD_DIR` selects another build tree in place of `build/`; a
 relative value is taken from the checkout root.
 `bin/_env.sh` and `bin\_env.bat` then put that tree on `PATH`, the loader path,
-`PYTHONPATH` and `PXR_PLUGINPATH_NAME`; the build and launch helpers and
+`PYTHONPATH` and `PXR_PLUGINPATH_NAME`; the build helpers and
 `bin/test_changed.sh --run` build and test it.
 
 ### Windows
@@ -117,7 +116,8 @@ Run these commands in Command Prompt:
 set USD=C:\path\to\usd-install
 set PY=C:\path\to\python.exe
 bin\build_rigexec.bat
-bin\launch_usdview.bat examples\ArmShotAnim.usda
+call bin\_env.bat
+usdview examples\ArmShotAnim.usda
 ```
 
 ### Linux and macOS
@@ -126,7 +126,7 @@ bin\launch_usdview.bat examples\ArmShotAnim.usda
 export USD=/path/to/usd-install
 export PY=/path/to/python
 bin/build_rigexec.sh
-bin/usdview.sh examples/ArmShotAnim.usda
+. bin/_env.sh && usdview examples/ArmShotAnim.usda
 ```
 
 The build helper configures the project, builds it, and runs enabled CTest
@@ -137,7 +137,7 @@ dependencies, including bake-before-playback tests.
 
 CI builds and tests the C++ libraries on Ubuntu 24.04, Windows 2022 and
 macOS 15 with OpenUSD 26.08. It also checks installed scene and oracle
-consumers. Python bindings and interactive viewer tests remain local checks.
+consumers. Python bindings remain local checks.
 See [fixture checks](tests/fixtures/README.md) for floating-point reference
 configuration and cross-platform backend parity.
 
@@ -145,7 +145,7 @@ CMake options: `RIGEXEC_WITH_USD` (on; off builds and installs only the
 USD-free engine and needs no OpenUSD), `RIGEXEC_BUILD_TESTS`,
 `RIGEXEC_BUILD_PYTHON` (on when pybind11 is found), `RIGEXEC_WITH_VULKAN` (on
 when CMake finds the Vulkan headers and `glslc`; off runs GPU deformation and
-cloth on the CPU), `RIGEXEC_BUILD_USDNOODLES`,
+cloth on the CPU),
 `RIGEXEC_MOVER_PLUGIN_DIRS` (see
 [external movers](docs/concepts/external-movers.md)), `RIGEXEC_GOLDEN_SUITE_DIR`
 and `RIGEXEC_TEST_USD_DIR`.
@@ -199,23 +199,15 @@ throw `std::runtime_error`.
 | `libs/rigExecSampler` | Stage values copied into binary-runtime inputs |
 | `libs/rigExecPlayback` | Background scheduler that warms the frame cache |
 | `python` | Python bindings and authoring helpers |
-| `plugin` | Schema resources and optional viewer tools |
+| `plugin` | Schema resources and the imaging plug-in registration |
 | `tests`, `examples`, `docs` | Verification, sample stages, and documentation |
 | `bin`, `tools` | Environment helpers and command-line programs |
 | `packaging` | Release-bundle launcher, assembly, and signing scripts |
 
 ## Development
 
-Run the build helper after native changes. For Python interaction math, use
-`bin/test/run_python_tests.sh` or `bin\test\run_python_tests.bat`. Viewer integration
-checks are available through the `bin/test/run_testusdview*` helpers and require a
-working graphics context.
-
-After loading `bin/_env.sh` or `bin\_env.bat`, run `testusdview --testScript
-tests/testUsdviewPlayback.py docs/examples/tutorial_rolling_ball.usda` to check
-first-loop and steady playback at the stage rate, then measure completed paints
-at 1280 × 720 with playback requested at 120 fps. `RIGEXEC_PLAYBACK_MIN_FPS`
-sets the throughput requirement (24 by default).
+Run the build helper after native changes. For the Python stage-edit checks,
+use `bin/test/run_python_tests.sh` or `bin\test\run_python_tests.bat`.
 
 Node pages are generated from `libs/rigExecSchema/schema.usda` and
 `docs/operator_notes.py` by `python docs/build_pages.py`. Generate the optional
@@ -258,8 +250,8 @@ Godot, Unreal and the Maya plug-in play baked rigs with the USD-free runtime in
 [evaluation and checks](docs/concepts/baked-vs-dynamic.md). The Blender and
 Maya ASCII file formats work on the other side of that bake: they translate
 source files into native USD rigs that RigExec compiles in this repository.
-The mobile rows carry the Hydra path in `libs/rigExecImaging` and the
-`plugin/rigExecUsdview` tools into their own viewer shells. Which `.rigexec`
+The mobile rows carry the Hydra path in `libs/rigExecImaging` into their own
+viewer shells. Which `.rigexec`
 format versions and op plugin ABI versions each of these speaks, and where
 they currently drift, is listed in the
 [compatibility matrix](docs/compat-matrix.md).

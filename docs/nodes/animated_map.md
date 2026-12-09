@@ -104,10 +104,11 @@ In the Animated Maps example `frown` has two rows on different
 inputs, so both count and their sum is clamped; `foreheadL` and `foreheadR`
 have one row each.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\animated_maps.usda
+```sh
+usdview docs/examples/animated_maps.usda
 ```
 
 ## Tips

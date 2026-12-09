@@ -126,10 +126,11 @@ with the maps. Every map is also published as a constant float primvar on each
 in wherever scene materials are drawn, and nothing is written to the
 stage.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\animated_maps.usda
+```sh
+usdview docs/examples/animated_maps.usda
 ```
 
 Re-render the GIF above with:

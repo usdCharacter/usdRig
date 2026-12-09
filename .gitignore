@@ -53,8 +53,6 @@ desktop.ini
 
 # Local conversion tools and generated scratch stages
 /tools/biped/
-/plugin/touchPose/import_touch.py
-/plugin/touchPose/spikes/
 /env-*.sh
 /biped*.usda
 

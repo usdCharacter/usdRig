@@ -17,7 +17,7 @@
     "tracked_files_at_base_commit": 1803,
     "inventory_scope_excludes": [
       "thirdparty/**",
-      "plugin/usdNoodles/**"
+      "ovrig/libs/ovrigGraph/thirdparty/noodles/**"
     ],
     "tracked_files_in_scope": 1611,
     "license_marker_files_in_scope": 30,
@@ -25,14 +25,14 @@
     "archive_members_inventory": [
       {
         "archive": "docs/examples/usdview_rolling_ball.zip",
-        "members": 25,
-        "legal_members": 14,
-        "refresh_note": "repacked on this boundary: THIRD_PARTY_NOTICES.md and its THIRD_PARTY_NOTICES-usdRig.md alias no longer name a checker option for add-on archives, README.txt no longer points at a second bake tutorial, and tools/license_manifest.json was refreshed; members and payload digest are unchanged",
+        "members": 23,
+        "legal_members": 12,
+        "refresh_note": "repacked when the usdview editor plugins were removed: the plugin/usdNoodles license members are gone, the OpenUSD TOST text travels as thirdparty/openusd/LICENSE.txt, and NOTICE, THIRD_PARTY_NOTICES.md and tools/license_manifest.json were refreshed; payload members and payload digest are unchanged",
         "blob_before_repack": "0b6b85d3c383fab0c7524c24027ffddb92a0ffad",
         "payload_members": 9,
         "payload_digest": "d1078b784f090d4ca81815f397cc3f8e81fd869e3a78f8b880a73e49a0bd6c80",
         "self_reference_note": "the repacked archive carries tools/license_manifest.json, so the manifest cannot record a blob of an archive that contains it; the payload digest is the stable record and it is unchanged on this boundary",
-        "legal_members_mapped": 14
+        "legal_members_mapped": 12
       },
       {
         "archive": "examples/biped/Biped.usdz",
@@ -105,9 +105,7 @@
       "precedence": 1,
       "category": "original",
       "globs": [
-        "plugin/rigExecUsdview/profilerModel.py",
-        "plugin/rigExecUsdview/profilerUI.py",
-        "plugin/rigExecUsdview/execStackUI.py",
+        "tools/profilerModel.py",
         "asset_lib/components/compose.py",
         "asset_lib/components/test_components.py",
         "asset_lib/components/example_control_handoff.py"
@@ -126,7 +124,7 @@
       ],
       "generator": null,
       "exception_scope": "Header-stated ownership outranks directory-level classification.",
-      "matched_files": 6
+      "matched_files": 4
     },
     {
       "id": "openusd-derived-runtime-math",
@@ -146,7 +144,7 @@
       ],
       "required_texts": [
         {
-          "path": "plugin/usdNoodles/LICENSE.txt"
+          "path": "thirdparty/openusd/LICENSE.txt"
         },
         {
           "url": "https://openusd.org/license"
@@ -158,31 +156,6 @@
         "cmake_install": "installed as a rigExecRuntime header; the TOST text ships separately as share/rigExec/licenses/OpenUSD-LICENSE.txt"
       },
       "matched_files": 1
-    },
-    {
-      "id": "openusd-derived-usdview-ui",
-      "precedence": 1,
-      "category": "derived",
-      "globs": [
-        "plugin/rigExecUsdview/volumeWeightUI.py",
-        "plugin/rigExecUsdview/volumeWeightModel.py"
-      ],
-      "carve_outs": [],
-      "spdx": "TOST-1.0",
-      "holder": "Pixar",
-      "holder_status": "established by the in-file notice (Copyright 2026 Pixar)",
-      "provenance": [
-        "file header: 'Copyright 2026 Pixar, licensed under the terms set forth in the ...' OpenUSD notice",
-        "NOTICE: 'The adapted attribute widgets in plugin/rigExecUsdview/volumeWeightUI.py and plugin/rigExecUsdview/volumeWeightModel.py retain their existing Copyright 2026 Pixar and OpenUSD license notice'"
-      ],
-      "required_texts": [
-        {
-          "path": "plugin/usdNoodles/LICENSE.txt"
-        }
-      ],
-      "generator": null,
-      "exception_scope": "Mixed files: usdRig integration code inside them is project work, but each file's notice and TOST terms must not be replaced with MIT.",
-      "matched_files": 2
     },
     {
       "id": "openriglogic-ports",
@@ -214,54 +187,6 @@
       "matched_files": 3
     },
     {
-      "id": "noodles-glsl-shaders",
-      "precedence": 1,
-      "category": "derived",
-      "globs": [
-        "plugin/usdNoodles/assets/shaders/*.glsl"
-      ],
-      "carve_outs": [],
-      "spdx": "MIT",
-      "holder": "Meta Platforms, Inc. and affiliates",
-      "holder_status": "established",
-      "provenance": [
-        "NOTICE: copies of facebookexperimental/noodles at ff5d473f10e8c37ceaf0da11ea7cb80805bc8314; 'byte-identical to the upstream shaders once the upstream MIT comment is removed'; each file carries a Meta Platforms MIT header",
-        "full license text at plugin/usdNoodles/NOODLES_LICENSE.txt"
-      ],
-      "required_texts": [
-        {
-          "path": "plugin/usdNoodles/NOODLES_LICENSE.txt"
-        }
-      ],
-      "generator": null,
-      "exception_scope": "Not relicensed under MIT-of-usdRig; Meta MIT applies.",
-      "matched_files": 8
-    },
-    {
-      "id": "noodles-poppins-atlases",
-      "precedence": 1,
-      "category": "bundled",
-      "globs": [
-        "plugin/usdNoodles/assets/fonts/*"
-      ],
-      "carve_outs": [],
-      "spdx": "OFL-1.1",
-      "holder": "The Poppins Project Authors",
-      "holder_status": "established via upstream notice; copyright year 2020 per NOTICE",
-      "provenance": [
-        "NOTICE: copies of the upstream MSDF atlases; JSON line endings may differ; noodles THIRD_PARTY_LICENSES.txt at the pinned commit identifies them as derived from Poppins, Copyright 2020 The Poppins Project Authors, SIL Open Font License 1.1",
-        "THIRD_PARTY_NOTICES.md: 'The Poppins font atlases retain the SIL Open Font License 1.1, reproduced in plugin/usdNoodles/THIRD_PARTY_LICENSES.txt'"
-      ],
-      "required_texts": [
-        {
-          "path": "plugin/usdNoodles/THIRD_PARTY_LICENSES.txt"
-        }
-      ],
-      "generator": null,
-      "exception_scope": "Font terms differ from both the root MIT and the editor's TOST terms; the OFL text lives in the usdNoodles tree, which is outside the inventory scope, and CMake installs it at share/rigExec/plugin/usdNoodles/THIRD_PARTY_LICENSES.txt.",
-      "matched_files": 6
-    },
-    {
       "id": "squarebit-eye-shader",
       "precedence": 1,
       "category": "bundled",
@@ -291,65 +216,63 @@
       "matched_files": 1
     },
     {
-      "id": "noodles-license-texts",
+      "id": "openusd-license-text",
       "precedence": 1,
       "category": "bundled",
       "globs": [
-        "plugin/usdNoodles/LICENSE.txt",
-        "plugin/usdNoodles/NOODLES_LICENSE.txt",
-        "plugin/usdNoodles/THIRD_PARTY_LICENSES.txt"
+        "thirdparty/openusd/LICENSE.txt"
       ],
       "carve_outs": [],
       "spdx": "TOST-1.0",
-      "holder": "Pixar / Meta Platforms, Inc. and affiliates",
-      "holder_status": "established; the TOST text is the OpenUSD license, the noodles MIT text and the OFL text sit beside it",
+      "holder": "Pixar",
+      "holder_status": "established; the text is the OpenUSD license",
       "provenance": [
-        "CMakeLists installs plugin/usdNoodles/LICENSE.txt as share/rigExec/licenses/OpenUSD-LICENSE.txt",
-        "docs/package_usdview_ball.py embeds the same file as LICENSE-OpenUSD",
-        "the upstream noodles repository's NOTICE.txt and LICENSE-usdNoodles.txt are not vendored here; plugin/usdNoodles ships exactly LICENSE.txt, NOODLES_LICENSE.txt and THIRD_PARTY_LICENSES.txt, and the glob list names only files present in this tree so an existence check cannot read an absent upstream filename as staleness"
+        "the OpenUSD Tomorrow Open Source Technology License 1.0 text, previously checked in as plugin/usdNoodles/LICENSE.txt and moved here unchanged when the usdview editor plugins were removed",
+        "CMakeLists installs it as share/rigExec/licenses/OpenUSD-LICENSE.txt and as the source-relative copy share/rigExec/thirdparty/openusd/LICENSE.txt",
+        "docs/package_usdview_ball.py packs it as thirdparty/openusd/LICENSE.txt and as LICENSE-OpenUSD"
       ],
       "required_texts": [
         {
-          "path": "plugin/usdNoodles/LICENSE.txt"
-        },
-        {
-          "path": "plugin/usdNoodles/NOODLES_LICENSE.txt"
-        },
-        {
-          "path": "plugin/usdNoodles/THIRD_PARTY_LICENSES.txt"
+          "path": "thirdparty/openusd/LICENSE.txt"
         }
       ],
       "generator": null,
-      "exception_scope": "License texts are records of copy; they are not themselves grants for project code.",
-      "matched_files": 3
+      "exception_scope": "A license text is a record of copy; it is not itself a grant for project code.",
+      "matched_files": 1
     },
     {
       "id": "noodles-native-fork",
       "precedence": 1,
       "category": "bundled",
       "globs": [
-        "plugin/usdNoodles/native/noodles/**"
+        "ovrig/libs/ovrigGraph/thirdparty/noodles/**"
       ],
-      "carve_outs": [],
+      "carve_outs": [
+        {
+          "glob": "ovrig/libs/ovrigGraph/thirdparty/noodles/FORK.md",
+          "handled_by": "original-documentation"
+        }
+      ],
       "spdx": "MIT",
       "holder": "Meta Platforms, Inc. and affiliates",
       "holder_status": "established by the upstream LICENSE.txt and each source file's Meta Platforms MIT header",
       "provenance": [
-        "NOTICE: the noodles C++ sources of facebookexperimental/noodles at ff5d473f10e8c37ceaf0da11ea7cb80805bc8314 are vendored under plugin/usdNoodles/native/noodles as this project's fork of that library",
-        "the vendoring commit copies core/, spatial/, render/ (without render/GraphRenderer.h and render/GraphRenderer.cpp), LICENSE.txt and THIRD_PARTY_LICENSES.txt byte-identical to that commit; upstream's tests/, undo/, assets/, CMakeLists.txt and repository documentation are not vendored, and later local edits are fork divergence that keeps the MIT terms",
-        "plugin/usdNoodles/native/noodles/LICENSE.txt is byte-identical to plugin/usdNoodles/NOODLES_LICENSE.txt, the copy CMake installs; plugin/usdNoodles/native/noodles/THIRD_PARTY_LICENSES.txt is byte-identical to plugin/usdNoodles/THIRD_PARTY_LICENSES.txt"
+        "NOTICE: the noodles C++ sources of facebookexperimental/noodles at ff5d473f10e8c37ceaf0da11ea7cb80805bc8314 are vendored under ovrig/libs/ovrigGraph/thirdparty/noodles as this project's fork of that library",
+        "the vendoring commit copied core/, spatial/, render/ (without render/GraphRenderer.h and render/GraphRenderer.cpp), LICENSE.txt and THIRD_PARTY_LICENSES.txt byte-identical to that commit; upstream's tests/, undo/, assets/, CMakeLists.txt and repository documentation are not vendored, and later local edits are fork divergence that keeps the MIT terms",
+        "the fork moved from plugin/usdNoodles/native/noodles to ovrig/libs/ovrigGraph/thirdparty/noodles with the GL-free core only: core/, spatial/ and render/LinkGeometry; the OpenGL renderer and its render managers were removed with the usdview editor",
+        "ovrig/libs/ovrigGraph/thirdparty/noodles/LICENSE.txt is the upstream Meta MIT text; ovrig/libs/ovrigGraph/thirdparty/noodles/THIRD_PARTY_LICENSES.txt is upstream's third-party license file at the pinned commit"
       ],
       "required_texts": [
         {
-          "path": "plugin/usdNoodles/native/noodles/LICENSE.txt"
+          "path": "ovrig/libs/ovrigGraph/thirdparty/noodles/LICENSE.txt"
         }
       ],
       "generator": null,
-      "exception_scope": "Third-party library source carried in the tree: never relicensed under the root MIT or the editor's TOST terms. The usdNoodles extensions compile it in, so the Meta MIT text accompanies them through the installed NOODLES_LICENSE.txt.",
+      "exception_scope": "Third-party library source carried in the tree: never relicensed under the root MIT. FORK.md beside it is the project's own fork record.",
       "destinations": {
-        "cmake_install": "sources are compiled into the UsdNoodles extension modules and not installed; the license text installs as share/rigExec/plugin/usdNoodles/NOODLES_LICENSE.txt"
+        "cmake_install": "not built or installed by the root CMakeLists.txt; the license text stays beside the sources"
       },
-      "matched_files": 54
+      "matched_files": 23
     },
     {
       "id": "flatbuffers-runtime",
@@ -412,56 +335,6 @@
       "matched_files": 17
     },
     {
-      "id": "usdnoodles-editor",
-      "precedence": 2,
-      "category": "derived",
-      "globs": [
-        "plugin/usdNoodles/**"
-      ],
-      "carve_outs": [
-        {
-          "glob": "plugin/usdNoodles/assets/shaders/*.glsl",
-          "handled_by": "noodles-glsl-shaders"
-        },
-        {
-          "glob": "plugin/usdNoodles/assets/fonts/*",
-          "handled_by": "noodles-poppins-atlases"
-        },
-        {
-          "glob": "plugin/usdNoodles/LICENSE.txt",
-          "handled_by": "noodles-license-texts"
-        },
-        {
-          "glob": "plugin/usdNoodles/NOODLES_LICENSE.txt",
-          "handled_by": "noodles-license-texts"
-        },
-        {
-          "glob": "plugin/usdNoodles/THIRD_PARTY_LICENSES.txt",
-          "handled_by": "noodles-license-texts"
-        },
-        {
-          "glob": "plugin/usdNoodles/native/noodles/**",
-          "handled_by": "noodles-native-fork"
-        }
-      ],
-      "spdx": "TOST-1.0",
-      "holder": "Meta Platforms, Inc. and affiliates (Pixar for moduleDeps.cpp, Copyright 2024 Pixar)",
-      "holder_status": "established; NOTICE forbids replacing the Meta attribution with a different owner",
-      "provenance": [
-        "THIRD_PARTY_NOTICES.md: locally modified version of the node editor from OpenUSD PR 4156; files carry Meta Platforms copyright notices and retain TOST-1.0",
-        "NOTICE: the Python editor, Boost.Python bindings and their tests are not copies of the noodles repository; they were localized from OpenUSD and retain Meta copyright notices; upstream PR #4156 at 4b753359d308d7d0416dcee464e1c7d130bc39dc confirms the Meta attribution (NOTICE still also names UsdPrimRegistry, which is no longer in the tree, until NOTICE and its docs/examples/usdview_rolling_ball.zip mirror are next refreshed)",
-        "the noodles C++ these files bind is the fork vendored at plugin/usdNoodles/native/noodles (family noodles-native-fork) and built from there; the build no longer downloads it"
-      ],
-      "required_texts": [
-        {
-          "path": "plugin/usdNoodles/LICENSE.txt"
-        }
-      ],
-      "generator": null,
-      "exception_scope": "Local integration work (rig authoring, layout, picking, viewer changes) stays under this component's TOST terms; the component is never relicensed under MIT, and its notices must accompany source and binary distributions.",
-      "matched_files": 153
-    },
-    {
       "id": "generated-schema-resources",
       "precedence": 3,
       "category": "generated",
@@ -478,13 +351,13 @@
       ],
       "required_texts": [
         {
-          "path": "plugin/usdNoodles/LICENSE.txt"
+          "path": "thirdparty/openusd/LICENSE.txt"
         },
         {
           "url": "https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.08/LICENSE.txt"
         }
       ],
-      "text_location_note": "inherited schema documentation is covered by the upstream OpenUSD license; the repository does not vendor a separate copy of it outside plugin/usdNoodles",
+      "text_location_note": "inherited schema documentation is covered by the upstream OpenUSD license; the repository carries a copy of it at thirdparty/openusd/LICENSE.txt",
       "generator": "bin/gen_schema.sh / bin/gen_schema.bat (usdGenSchema, OpenUSD 26.08)",
       "exception_scope": "Inherited upstream schema documentation keeps OpenUSD terms; the RigExec node definitions themselves are project-authored schema content.",
       "destinations": {
@@ -593,44 +466,15 @@
       ],
       "carve_outs": [
         {
-          "glob": "plugin/usdNoodles/**",
-          "handled_by": "usdnoodles-editor"
-        },
-        {
           "glob": "plugin/rigExecSchema/resources/**",
           "handled_by": "generated-schema-resources"
-        },
-        {
-          "glob": "plugin/rigExecUsdview/icons/**",
-          "handled_by": "original-usdview-icons"
-        },
-        {
-          "glob": "plugin/rigExecUsdview/volumeWeightUI.py",
-          "handled_by": "openusd-derived-usdview-ui"
-        },
-        {
-          "glob": "plugin/rigExecUsdview/volumeWeightModel.py",
-          "handled_by": "openusd-derived-usdview-ui"
-        },
-        {
-          "glob": "plugin/rigExecUsdview/profilerModel.py",
-          "handled_by": "stated-mit-headers"
-        },
-        {
-          "glob": "plugin/rigExecUsdview/profilerUI.py",
-          "handled_by": "stated-mit-headers"
-        },
-        {
-          "glob": "plugin/rigExecUsdview/execStackUI.py",
-          "handled_by": "stated-mit-headers"
         }
       ],
       "spdx": "MIT",
       "holder": "Nick Burkard",
       "holder_status": "stated by the root license; no per-file header",
       "provenance": [
-        "plugin/rigExecSchema/schema.usda is the source schema; plugin/rigExecImaging/resources/plugInfo.json.in is a build-time template",
-        "plugin/usdNoodles is excluded from this family and keeps its upstream TOST terms"
+        "plugin/rigExecSchema/resources holds generated schema resources; plugin/rigExecImaging/resources/plugInfo.json.in is a build-time template"
       ],
       "required_texts": [
         {
@@ -638,7 +482,7 @@
         }
       ],
       "generator": "cmake/generateMoverSchema.py and cmake/rigExecMover.cmake generate mover schema and registration outputs into the build tree and the install tree (not tracked files)",
-      "exception_scope": "The usdview icon images shipped with the installed plugin are project art, recorded in original-usdview-icons.",
+      "exception_scope": "None; the generated schema resources keep their own family.",
       "matched_files": 76
     },
     {
@@ -751,7 +595,8 @@
         "docs/tools/**",
         "docs/*.py",
         "examples/**README.md",
-        "asset_lib/components/README.md"
+        "asset_lib/components/README.md",
+        "ovrig/libs/ovrigGraph/thirdparty/noodles/FORK.md"
       ],
       "carve_outs": [
         {
@@ -812,31 +657,6 @@
       "generator": null,
       "exception_scope": "Project-drawn art under the root MIT. The icons copy into the schema resources and the tutorial archive with no notice beside them (see gaps).",
       "matched_files": 45
-    },
-    {
-      "id": "original-usdview-icons",
-      "precedence": 5,
-      "category": "original",
-      "globs": [
-        "plugin/rigExecUsdview/icons/**"
-      ],
-      "carve_outs": [],
-      "spdx": "MIT",
-      "holder": "Nick Burkard",
-      "holder_status": "stated by the root license; the owner confirmed project authorship of these assets on PR #49 (2026-11-14)",
-      "provenance": [
-        "28 png icons with no per-file attribution; the surrounding usdview plugin code is Meta/Pixar TOST-derived, so the icons cannot inherit provenance from that directory",
-        "CMakeLists installs plugin/rigExecUsdview/ with PATTERN \"*.png\", so these images ship in the installed plugin",
-        "owner statement: PR #49 review comment by n-burk (2026-11-14): 'all files should be MIT. Assume art is unique and under MIT'"
-      ],
-      "required_texts": [
-        {
-          "path": "LICENSE"
-        }
-      ],
-      "generator": null,
-      "exception_scope": "Project-drawn art under the root MIT. The TOST terms of the surrounding usdview plugin code do not extend to these images and are not a claim on them.",
-      "matched_files": 28
     },
     {
       "id": "original-component-library",
@@ -1035,9 +855,9 @@
           "note": "the manifest ships with the prefix so an installed consumer can trace every legal text to its source"
         },
         {
-          "source": "plugin/usdNoodles/LICENSE.txt",
+          "source": "thirdparty/openusd/LICENSE.txt",
           "destination": "share/rigExec/licenses/OpenUSD-LICENSE.txt",
-          "family": "noodles-license-texts",
+          "family": "openusd-license-text",
           "note": "renamed alias of the same text"
         },
         {
@@ -1077,22 +897,10 @@
           "note": "source-relative copy so the link in THIRD_PARTY_NOTICES.md resolves in the prefix"
         },
         {
-          "source": "plugin/usdNoodles/LICENSE.txt",
-          "destination": "share/rigExec/plugin/usdNoodles/LICENSE.txt",
-          "family": "noodles-license-texts",
-          "note": "source-relative copy; ships whether or not RIGEXEC_BUILD_USDNOODLES built the editor"
-        },
-        {
-          "source": "plugin/usdNoodles/NOODLES_LICENSE.txt",
-          "destination": "share/rigExec/plugin/usdNoodles/NOODLES_LICENSE.txt",
-          "family": "noodles-license-texts",
-          "note": "the Meta MIT text for the pinned noodles shaders"
-        },
-        {
-          "source": "plugin/usdNoodles/THIRD_PARTY_LICENSES.txt",
-          "destination": "share/rigExec/plugin/usdNoodles/THIRD_PARTY_LICENSES.txt",
-          "family": "noodles-license-texts",
-          "note": "the SIL Open Font License 1.1 text for the Poppins atlases"
+          "source": "thirdparty/openusd/LICENSE.txt",
+          "destination": "share/rigExec/thirdparty/openusd/LICENSE.txt",
+          "family": "openusd-license-text",
+          "note": "source-relative copy so the link in THIRD_PARTY_NOTICES.md resolves in the prefix"
         },
         {
           "source": "tools/check_licenses.py",
@@ -1110,7 +918,7 @@
       "uncovered_by_install": [
         "the Epic OpenRigLogic MIT text has no separate installed file: its quoted terms travel inside the installed THIRD_PARTY_NOTICES.md, and the three port files carry no header",
         "the Squarebit Eye EULA is not installed and not checked in as text",
-        "icons/ and plugin/rigExecUsdview/icons/ images ship in installed resources with no provenance notice",
+        "icons/ images ship in installed schema resources with no provenance notice",
         "docs/references.md and docs/concepts/riglogic.md are deliberately not installed; they are prose references, not legal texts (see prose_references)"
       ]
     },
@@ -1156,21 +964,9 @@
           "status": "source-relative copy; byte-identical to source"
         },
         {
-          "member": "plugin/usdNoodles/LICENSE.txt",
-          "source": "plugin/usdNoodles/LICENSE.txt",
+          "member": "thirdparty/openusd/LICENSE.txt",
+          "source": "thirdparty/openusd/LICENSE.txt",
           "spdx": "TOST-1.0",
-          "status": "source-relative copy; byte-identical to source"
-        },
-        {
-          "member": "plugin/usdNoodles/NOODLES_LICENSE.txt",
-          "source": "plugin/usdNoodles/NOODLES_LICENSE.txt",
-          "spdx": "MIT",
-          "status": "source-relative copy; byte-identical to source"
-        },
-        {
-          "member": "plugin/usdNoodles/THIRD_PARTY_LICENSES.txt",
-          "source": "plugin/usdNoodles/THIRD_PARTY_LICENSES.txt",
-          "spdx": "OFL-1.1",
           "status": "source-relative copy; byte-identical to source"
         },
         {
@@ -1193,9 +989,9 @@
         },
         {
           "member": "LICENSE-OpenUSD",
-          "source": "plugin/usdNoodles/LICENSE.txt",
+          "source": "thirdparty/openusd/LICENSE.txt",
           "spdx": "TOST-1.0",
-          "status": "historical alias of plugin/usdNoodles/LICENSE.txt, archived with CRLF endings"
+          "status": "historical alias of thirdparty/openusd/LICENSE.txt (formerly plugin/usdNoodles/LICENSE.txt), archived with CRLF endings"
         },
         {
           "member": "THIRD_PARTY_NOTICES-usdRig.md",
@@ -1312,8 +1108,7 @@
     "Biped.usdz embeds the Squarebit Eye shader with no accompanying notice member.",
     "Archive legal texts are CRLF-encoded while the repository sources are LF; comparison must normalize line endings.",
     "The Epic OpenRigLogic MIT text has no separate file: it is quoted in THIRD_PARTY_NOTICES.md, which CMake installs, while the three port files carry no attribution header and no license text of their own.",
-    "The Poppins OFL text lives only in plugin/usdNoodles/THIRD_PARTY_LICENSES.txt; CMake installs that file under share/rigExec/plugin/usdNoodles/ so the notice link resolves, but it has no renamed alias under share/rigExec/licenses.",
-    "45 icons/ images and 28 plugin/rigExecUsdview/icons/ images are installed into schema and usdview resources with no license notice beside them; the root MIT covers them, but an installed consumer sees no grant.",
+    "45 icons/ images are installed into schema resources with no license notice beside them; the root MIT covers them, but an installed consumer sees no grant.",
     "tests/fixtures/rigLogicReference.inc contains reference values produced by upstream Epic code, with no per-file attribution."
   ],
   "owner_questions": [
@@ -1328,13 +1123,6 @@
       "ask": "Who drew the 45 icons/ images and the 45 schema node icons they feed, and are any of them taken from OpenUSD, usdview, or an icon set? If they are third-party, which license, and what notice must ship with the installed resources?",
       "blocks": "original-icon-atlas",
       "answer": "owner statement on PR #49 (2026-11-14): the owner records the icon atlas as project art under MIT",
-      "resolved": true
-    },
-    {
-      "id": "usdview-icons",
-      "ask": "Are the 28 plugin/rigExecUsdview/icons/ pngs project-drawn or copied from OpenUSD/usdview resources? Project-drawn is acceptable only with an owner statement.",
-      "blocks": "original-usdview-icons",
-      "answer": "owner statement on PR #49 (2026-11-14): the owner records the usdview icons as project art under MIT",
       "resolved": true
     },
     {

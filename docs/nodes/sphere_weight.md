@@ -536,10 +536,11 @@ and the outer dotted sphere is `inputs:falloffMax` 1.6, where it is
 fully off; `linear` between them so the ramp reads as an even slope
 rather than a plateau with an edge.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\sphere_weight.usda
+```sh
+usdview docs/examples/sphere_weight.usda
 ```
 
 Re-render the GIF above with:

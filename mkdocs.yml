@@ -113,19 +113,6 @@ nav:
       - guide/getting-started.md
       - guide/examples.md
       - Rolling ball tutorial: concepts/tutorial-rolling-ball.md
-  - Animator tools:
-      - tools/index.md
-      - tools/picker.md
-      - tools/marking-menu.md
-      - tools/touchpose.md
-      - tools/limbs.md
-      - tools/timeline.md
-      - tools/anim-layers.md
-      - tools/ai-assistant.md
-      - Viewport gizmos: specs/viewport-gizmos.md
-      - Weight display: concepts/weight-display.md
-      - Graph editor: specs/graph-editor.md
-      - View cube: specs/view-cube.md
   - Concepts:
       - concepts/how-operators-fire.md
       - concepts/baked-vs-dynamic.md
@@ -136,6 +123,7 @@ nav:
       - concepts/external-movers.md
       - concepts/skeletons-2d.md
       - concepts/live-evaluator-inspection.md
+      - Weight display: concepts/weight-display.md
       - concepts/paths.md
       - Multi-stage imaging: multistage-imaging.md
       - Licensing and provenance: concepts/licensing.md
@@ -153,9 +141,6 @@ nav:
       - Execute publication buffers: specs/runtime-execute-buffers.md
       - GPU device: specs/gpu-device.md
       - Bake and inverse APIs: specs/python-bake-inverse.md
-      - Composition arcs: specs/composition-arcs.md
-      - Editor extensions: specs/editor-extensions.md
-      - usdNoodles graph editor: concepts/graph-editor-architecture.md
       - Control guides: specs/control-guides.md
       - Volume weights: specs/volume-weights.md
       - Default spaces: specs/xformable-default-spaces.md

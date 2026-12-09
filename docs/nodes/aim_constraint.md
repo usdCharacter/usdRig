@@ -293,10 +293,11 @@ skinned rigidly to the aimed joint, so the iris points wherever the eye
 is aimed at every angle. Both eyes converge on the same target, so the
 closer the ball comes the more their lines of sight cross.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\aim_constraint.usda
+```sh
+usdview docs/examples/aim_constraint.usda
 ```
 
 Re-render the GIF above with:

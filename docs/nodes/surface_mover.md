@@ -189,10 +189,11 @@ underneath it. `FollowSheet` is nested inside `DrapeStickers` and
 `BendSheet` is authored last, because movers run in reverse composed
 namespace order with descendants ahead of their parent.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\surface_mover.usda
+```sh
+usdview docs/examples/surface_mover.usda
 ```
 
 Re-render the GIF above with:

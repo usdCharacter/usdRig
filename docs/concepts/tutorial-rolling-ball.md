@@ -11,6 +11,13 @@ Move a control across the floor and let the rig turn the ball for you. In this
 one control, a Matrix Mover, and a Float Math Mover. Every authoring step uses
 the UI, with no Python or script entry.
 
+!!! note "The authoring tools moved"
+    The usdview authoring plugins this lesson was recorded with (Noodles, the
+    composition tools and the Move gizmo) are no longer part of this
+    repository; their replacements are being built in the ovRig app under
+    `ovrig/`. The lesson files and the finished stage still open and play in
+    stock `usdview` with the RigExec imaging plugin.
+
 ## Watch the lesson
 
 <video controls preload="metadata" width="100%" poster="../gifs/concepts/rolling-ball/step-20.jpg" src="../gifs/concepts/rolling-ball/tutorial.mp4" aria-label="Build a rolling ball rig in usdview">

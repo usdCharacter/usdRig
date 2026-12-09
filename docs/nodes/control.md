@@ -485,10 +485,11 @@ show on their own — a sphere or a circle turned about its symmetry axis
 looks identical — so the card is where the frame's motion becomes
 visible.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\control.usda
+```sh
+usdview docs/examples/control.usda
 ```
 
 Re-render the GIF above with:

@@ -227,10 +227,11 @@ centre, and a Sizer control off to the left animates only `avars:sx` and
 collapses to about half size, and returns — growing and shrinking in
 place while its centre never moves.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\scale_constraint.usda
+```sh
+usdview docs/examples/scale_constraint.usda
 ```
 
 Re-render the GIF above with:

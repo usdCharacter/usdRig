@@ -4,7 +4,7 @@ import importlib.util
 from pathlib import Path
 from test_rigexec_python import _setup_environment
 _setup_environment()
-path=Path(__file__).resolve().parents[2]/"plugin"/"rigExecUsdview"/"profilerModel.py"
+path=Path(__file__).resolve().parents[2]/"tools"/"profilerModel.py"
 spec=importlib.util.spec_from_file_location("rigexec_profiler_model",path)
 model=importlib.util.module_from_spec(spec); spec.loader.exec_module(model)
 class Rig:

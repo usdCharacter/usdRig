@@ -63,16 +63,6 @@ through Hydra for live playback in <code>usdview</code> and other viewers.</p>
 
     [:octicons-arrow-right-24: Node reference](index.md)
 
--   :material-gesture-tap:{ .lg .middle } **Animator tools**
-
-    ---
-
-    Pick controls from the character's own picker, from TouchPose regions
-    on the skin, or from a right-click marking menu, with IK/FK switching
-    that never moves the pose.
-
-    [:octicons-arrow-right-24: Animator tools](tools/index.md)
-
 -   :material-cached:{ .lg .middle } **Frame cache**
 
     ---

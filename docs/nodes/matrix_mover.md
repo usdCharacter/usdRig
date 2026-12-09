@@ -253,10 +253,11 @@ X and yaws 24 degrees and back, and the card goes with it corner for corner,
 which is what "rigid delta" means. No weight object is bound and the envelope
 stays at 1, so the follow is full strength over every point of the card.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\matrix_mover.usda
+```sh
+usdview docs/examples/matrix_mover.usda
 ```
 
 Re-render the GIF above with:

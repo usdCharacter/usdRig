@@ -19,8 +19,7 @@ if (rigExec_WITH_USD)
 set(rigExec_PLUGINPATHS
     "${rigExec_PLUGIN_DIR}/rigExecSchema/resources"
     "${rigExec_PLUGIN_DIR}/rigExecImaging/resources"
-    "${rigExec_PLUGIN_DIR}/rigExecOpPlugins"
-    "${rigExec_PYTHON_DIR}/rigExecUsdview")
+    "${rigExec_PLUGIN_DIR}/rigExecOpPlugins")
 
 # RigExec's public link interface exposes OpenUSD imported targets (usd, sdf,
 # ...), so consumers need the same pxr package this was built

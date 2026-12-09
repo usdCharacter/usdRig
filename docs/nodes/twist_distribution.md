@@ -141,10 +141,11 @@ The chest spins 90 degrees about the spine axis while the root stays
 put. A mid-spine joint rides the middle of three distributed frames and
 turns half as far, swinging the fin card it skins.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\twist_distribution.usda
+```sh
+usdview docs/examples/twist_distribution.usda
 ```
 
 Re-render the GIF above with:

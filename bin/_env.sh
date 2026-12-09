@@ -89,13 +89,6 @@ if [ -z "${PY:-}" ]; then
     PY="$(_rigexec_first_file         "${VENV:+$VENV/bin/python}"         "${VENV:+$VENV/bin/python3}"         "${VENV:+$VENV/Scripts/python.exe}"         "$_rigexec_path_first"         "$_rigexec_path_second" || true)"
 fi
 
-# usdview and testusdview are extensionless scripts on POSIX and .cmd wrappers
-# on a Windows USD install; under bash the .cmd is what is executable.
-USDVIEW="$(_rigexec_first_file "$USD/bin/usdview" "$USD/bin/usdview.cmd" \
-    || echo "$USD/bin/usdview")"
-TESTUSDVIEW="$(_rigexec_first_file "$USD/bin/testusdview" \
-    "$USD/bin/testusdview.cmd" || echo "$USD/bin/testusdview")"
-
 # Where THIS USD build keeps its python modules. The version is part of the
 # path on POSIX (lib/python3.11, lib/python3.12, ...) and is not on Windows
 # (Lib/site-packages), so it is globbed rather than written down: a helper
@@ -192,15 +185,13 @@ _RIGEXEC_SDK_EOF
     esac
 fi
 
-# build/python is where the build stages the UsdNoodles package beside its
-# native module; see rigexec_register_usdnoodles below.
-export PYTHONPATH="$RIG/plugin/rigExecUsdview:$_RIGEXEC_BUILD/python:$RIG/plugin/usdRigViewShared${PY_SITE:+:$PY_SITE}${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$_RIGEXEC_BUILD/python${PY_SITE:+:$PY_SITE}${PYTHONPATH:+:$PYTHONPATH}"
 
 # The schema resources MUST be the GENERATED directory: only the generated
 # plugInfo carries the LibraryPath and implementsComputeExtent that let Plug
 # load the compute-extent registration. The checked-in copy under plugin/ is a
 # data-only fallback and will not give RigExec prims their bounds.
-export PXR_PLUGINPATH_NAME="$_RIGEXEC_BUILD/usd/rigExecSchema/resources:$_RIGEXEC_BUILD/usd/rigExecImaging/resources:$_RIGEXEC_BUILD/usd/rigExecOpPlugins:$RIG/plugin/rigExecUsdview${PXR_PLUGINPATH_NAME:+:$PXR_PLUGINPATH_NAME}"
+export PXR_PLUGINPATH_NAME="$_RIGEXEC_BUILD/usd/rigExecSchema/resources:$_RIGEXEC_BUILD/usd/rigExecImaging/resources:$_RIGEXEC_BUILD/usd/rigExecOpPlugins${PXR_PLUGINPATH_NAME:+:$PXR_PLUGINPATH_NAME}"
 
 # The usdMayaRig sidecar (Maya ASCII file format) staged beside the repo,
 # when built: its build-tree plugInfo carries an absolute LibraryPath, and
@@ -220,12 +211,12 @@ done
 # test read the same install.
 export RIGEXEC_USD_INSTALL="$USD"
 
-# RIGEXEC_IMAGING_DLL is deliberately NOT set here for the default tree.
-# rigExecUsdview.ImagingLibraryPath() resolves the platform's library name
-# and the installed-vs-build layout on its own, and both testusdview scripts
-# go through it. That search knows only build/, so with RIGEXEC_BUILD_DIR the
-# variable names the selected tree's library (when it exists and the caller
-# set none). Set it yourself only to point at a library outside either layout.
+# RIGEXEC_IMAGING_DLL is deliberately NOT set here for the default tree:
+# its readers (rigexec.imaging) resolve the platform's library name and the
+# installed-vs-build layout on their own. That search knows only build/, so
+# with RIGEXEC_BUILD_DIR the variable names the selected tree's library (when
+# it exists and the caller set none). Set it yourself only to point at a
+# library outside either layout.
 if [ -n "${RIGEXEC_BUILD_DIR:-}" ] && [ -z "${RIGEXEC_IMAGING_DLL:-}" ]; then
     for _imaging_lib in "$_RIGEXEC_BUILD/librigExecImaging.dylib" \
                         "$_RIGEXEC_BUILD/librigExecImaging.so" \
@@ -271,23 +262,6 @@ rigexec_require_usd() {
         echo "ERROR: $1 not found (USD=$USD)" >&2
         echo "       set USD=/path/to/usd-install and retry." >&2
         exit 1
-    fi
-}
-
-# Register the usdNoodles node-graph editor the build staged under
-# build/python/UsdNoodles. Interactive launchers register the editor; headless
-# runners leave it unloaded. Call it after building, so a first build has
-# already produced the plugInfo.json it looks for.
-#
-# The in-repo copy supersedes an installed pxr.UsdNoodles
-# (UsdNoodles/__init__.py, _supersedeInstalledCopy): both register the same
-# command names, so it is always registered.
-rigexec_register_usdnoodles() {
-    if [ -f "$_RIGEXEC_BUILD/python/UsdNoodles/plugInfo.json" ]; then
-        export PXR_PLUGINPATH_NAME="$PXR_PLUGINPATH_NAME:$_RIGEXEC_BUILD/python/UsdNoodles"
-        if [ -n "$PY_SITE" ] && [ -d "$PY_SITE/pxr/UsdNoodles" ]; then
-            echo "usdNoodles: plugin/usdNoodles supersedes $PY_SITE/pxr/UsdNoodles" >&2
-        fi
     fi
 }
 

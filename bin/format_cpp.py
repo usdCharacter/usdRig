@@ -19,7 +19,8 @@ import sys
 VERSION = "18.1.8"
 ROOT = Path(__file__).resolve().parents[1]
 EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl"}
-EXCLUDED = ("third_party/", "thirdparty/", "plugin/usdNoodles/", "libs/rigExecBinary/generated/")
+EXCLUDED = ("third_party/", "thirdparty/", "ovrig/libs/ovrigGraph/thirdparty/noodles/",
+            "libs/rigExecBinary/generated/")
 
 
 def git(root, *args):

@@ -175,10 +175,11 @@ Optional single rest-to-pose frame provider composed after computationToTarget, 
 
 The animated mesh demonstrates smoothing with rest-detail restoration.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\delta_mush_mover.usda
+```sh
+usdview docs/examples/delta_mush_mover.usda
 ```
 
 ## Tips

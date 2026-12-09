@@ -90,10 +90,11 @@ One channel with two samples: at activation 0.5 the card shifts
 right, at 1.0 it sits right and up, so sweeping the weight draws a
 curved path instead of a straight slide.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\blend_sample.usda
+```sh
+usdview docs/examples/blend_sample.usda
 ```
 
 Re-render the GIF above with:

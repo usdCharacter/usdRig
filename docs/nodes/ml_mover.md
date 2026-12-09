@@ -230,10 +230,11 @@ skin movers are nested under the ML mover, so the morphs are added to the
 skinned points. `AddMorph` in the builder authors an output, its blend input
 and its sample in one call.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\ml_mover.usda
+```sh
+usdview docs/examples/ml_mover.usda
 ```
 
 Re-render the GIF above with:

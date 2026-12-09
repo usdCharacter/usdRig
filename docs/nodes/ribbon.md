@@ -185,10 +185,11 @@ nine-joint chain named on `rigExec:joints` takes the same nine samples so
 the run reads as a dense spine running up the edge of the bending
 ribbon.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\ribbon.usda
+```sh
+usdview docs/examples/ribbon.usda
 ```
 
 Re-render the GIF above with:

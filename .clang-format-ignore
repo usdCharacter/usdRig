@@ -1,8 +1,6 @@
 # Generated and third-party sources are maintained by their upstream tools.
 third_party/**
 thirdparty/**
-plugin/usdNoodles/**
-# The vendored noodles fork stays in upstream's format even once the rest of
-# plugin/usdNoodles opts in to the repository's format check.
-plugin/usdNoodles/native/noodles/**
+# The vendored noodles fork stays in upstream's format.
+ovrig/libs/ovrigGraph/thirdparty/noodles/**
 build*/**

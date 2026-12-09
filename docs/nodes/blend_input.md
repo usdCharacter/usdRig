@@ -64,10 +64,11 @@ One channel, one target: the Smirk weight sweeps 0 → 1 → 0 and the
 card's right column slides sideways with it — the smallest possible
 blend channel.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\blend_input.usda
+```sh
+usdview docs/examples/blend_input.usda
 ```
 
 Re-render the GIF above with:
