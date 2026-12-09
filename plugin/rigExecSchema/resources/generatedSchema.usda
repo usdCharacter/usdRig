@@ -68,9 +68,9 @@ class RigExecRoot "RigExecRoot" (
     uniform asset rigExec:asset = @@ (
         customData = {
             string userDocBrief = """Baked-playback selector: when set, hosts that can play a
-        .rigexec file (usdview through rigExecImaging) answer this rig from
-        the binary instead of evaluating it, and when
-        unset the rig evaluates live."""
+        .rigexec file (usdview through rigExecImaging) load this rig from
+        the binary instead of compiling the prims beneath this root, and
+        when unset the rig evaluates live."""
         }
     )
     uniform token rigExec:partition = ""

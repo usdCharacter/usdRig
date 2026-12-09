@@ -19,6 +19,7 @@
 
 #include "pxr/base/tf/type.h"
 #include "pxr/base/vt/value.h"
+#include "pxr/usd/sdf/path.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/attributeQuery.h"
 #include "pxr/usd/usd/stage.h"
@@ -64,6 +65,13 @@ bool RigExecSampleInputAt(const PXR_NS::UsdAttributeQuery &query, size_t input,
                           PXR_NS::UsdTimeCode time, RigExecHostInputs *inputs,
                           std::string *error);
 
+struct RigExecPathRelocation {
+    PXR_NS::SdfPath rigFrom, rigTo;
+    PXR_NS::SdfPath rootFrom, rootTo;
+
+    PXR_NS::SdfPath Apply(const PXR_NS::SdfPath &path) const;
+};
+
 class RigExecInputSampler {
 public:
     /// Resolves every fed input of \p inputs (RigExecHostInputInfo::fed) to
@@ -73,8 +81,10 @@ public:
     /// (GetWarnings). Notes the inputs marked animated. The values the
     /// inputs hold count as sampled at GetHostInputsTime when they have
     /// one. False with the reason when \p stage is null.
-    bool Bind(const PXR_NS::UsdStagePtr &stage, const RigExecHostInputs &inputs,
-              std::string *error);
+    bool
+    Bind(const PXR_NS::UsdStagePtr &stage, const RigExecHostInputs &inputs,
+         std::string *error,
+         const RigExecPathRelocation &relocation = RigExecPathRelocation());
 
     /// At \p time: a typed read of every bound input, set on \p inputs as
     /// the stage holds it (RigExecSampleInputAt), then CommitHostInputs with
@@ -142,6 +152,11 @@ public:
         return _warnings;
     }
 
+    const std::vector<std::string> &GetMismatches() const
+    {
+        return _mismatches;
+    }
+
     /// Bound inputs marked animated.
     size_t GetAnimatedCount() const
     {
@@ -172,6 +187,7 @@ private:
     std::vector<_InputState> _inputStates;
     size_t _animatedCount = 0;
     std::vector<std::string> _warnings;
+    std::vector<std::string> _mismatches;
     PXR_NS::UsdTimeCode _last;
     bool _sampled = false;
     bool _lastApplySampled = false;

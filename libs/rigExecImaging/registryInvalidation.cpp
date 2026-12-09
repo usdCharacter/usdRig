@@ -6,6 +6,7 @@
 // unpartitioned per-time cancel when no capture index answers. The rewarm
 // queue itself belongs to the warming domain (registryWarming.cpp).
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecSchema/schemaTokens.h"
 #include "registry.h"
 
 #include "rigExecPlayback/backgroundScheduler.h"
@@ -15,6 +16,7 @@
 #include "rigExec/internal/outputAffectedIndex.h"
 #include "rigExec/api/profiler.h"
 
+#include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/usd/sdf/path.h"
@@ -256,6 +258,39 @@ _NoticeEditControls(const UsdNotice::ObjectsChanged &notice,
         controls = RigExecNoticeControlIds(notice);
     }
     return controls;
+}
+
+static bool
+_NoticeChangesPlaybackAsset(const UsdStageRefPtr &stage, const SdfPath &rigPath,
+                            const SdfPath &assetProperty,
+                            const std::string &playbackAsset,
+                            const UsdNotice::ObjectsChanged &notice)
+{
+    for (const SdfPath &path : notice.GetResolvedAssetPathsResyncedPaths()) {
+        if (path == assetProperty || path == rigPath) {
+            return true;
+        }
+    }
+    bool named = false;
+    for (const SdfPath &path : notice.GetResyncedPaths()) {
+        named = named || path == assetProperty ||
+                (!path.IsPropertyPath() && rigPath.HasPrefix(path));
+    }
+    for (const SdfPath &path : notice.GetChangedInfoOnlyPaths()) {
+        named = named || path == assetProperty;
+    }
+    if (!named || !stage) {
+        return false;
+    }
+    const UsdPrim rig = stage->GetPrimAtPath(rigPath);
+    if (!rig) {
+        return false;
+    }
+    std::string resolved;
+    if (!RigExecPlaybackAssetFor(rig, &resolved)) {
+        resolved.clear();
+    }
+    return resolved != playbackAsset;
 }
 
 // Every path an edit could reach: resynced and changed paths, each
@@ -554,11 +589,27 @@ RigExecImagingRegistry::_OnObjectsChanged(
     // lock, and is released before publishing any scene-index notices.
     RigExecPublishFence fence(scheduler.get());
     std::set<SdfPath> readRoots;
+    bool reactivate = false;
+    SdfPath reactivateRequest;
+    UsdTimeCode reactivateTime;
+    bool reactivateAutomatic = false;
     {
         std::lock_guard<std::mutex> lock(_mutex);
         if (_sessions.empty() || _assetRoots.empty() ||
             sender != UsdStageWeakPtr(_stage)) {
             return;
+        }
+        for (const RigSession &session : _sessions) {
+            reactivate = reactivate ||
+                         _NoticeChangesPlaybackAsset(
+                             _stage, session.rigPath, session.assetProperty,
+                             session.playbackAsset, notice);
+        }
+        if (reactivate) {
+            reactivateRequest =
+                _sessions.size() == 1 ? _sessions.front().rigPath : SdfPath();
+            reactivateTime = _lastTime;
+            reactivateAutomatic = _autoActivated;
         }
         readRoots = _readRoots;
         // Pose-only keys include every stage edit. Retire their display
@@ -573,6 +624,28 @@ RigExecImagingRegistry::_OnObjectsChanged(
                 session.playback->NoteStageChanged();
             }
         }
+    }
+    if (reactivate) {
+        fence.Release();
+        std::vector<std::string> errors;
+        if (_Activate(UsdStageRefPtr(sender), reactivateRequest, reactivateTime,
+                      &errors, false)) {
+            std::lock_guard<std::mutex> lock(_mutex);
+            _autoActivated = reactivateAutomatic;
+            return;
+        }
+        for (const std::string &error : errors) {
+            TF_WARN("rigExec: reactivation after a rigExec:asset edit "
+                    "failed: %s",
+                    error.c_str());
+        }
+        _Deactivate(false, true);
+        std::vector<std::string> retryErrors;
+        _Activate(UsdStageRefPtr(sender), reactivateRequest, reactivateTime,
+                  &retryErrors, false);
+        std::lock_guard<std::mutex> lock(_mutex);
+        _autoActivated = reactivateAutomatic;
+        return;
     }
     // Any edit touching the asset or its transitive reads can factor into
     // the final frame (solvers, joints, movers, controls, weights, driver geometry,
@@ -688,10 +761,6 @@ RigExecImagingRegistry::_OnObjectsChanged(
                 for (const SdfPath &path :
                      notice.GetResolvedAssetPathsResyncedPaths())
                     affected = affected || affects(path);
-                // A playback session never dirties: the binary is static,
-                // so no stage edit changes what it publishes. Picking up
-                // a new asset (or a new file behind it) needs a
-                // re-activation.
                 if (affected && !session.playback) {
                     RigExecProfileScope noticeScope(
                         session.bridge->MutableProfiler(), "Notice.Imaging",

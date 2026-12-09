@@ -294,12 +294,10 @@ RigExecImagingRegistry::_Activate(const UsdStageRefPtr &stage,
         session.rigPath = path;
         session.assetRoot = path.GetParentPath();
         session.store = std::make_shared<RigExecSnapshotStore>();
-        // Baked playback (M2b): a rig naming rigExec:asset plays the
-        // file instead of evaluating. An unreadable or unplayable
-        // file falls back to live evaluation with a warning -- the
-        // schema contract -- rather than failing the activation.
+        session.assetProperty = path.AppendProperty(SchemaAttr::rigExecAsset);
         std::string assetPath;
         if (RigExecPlaybackAssetFor(rig, &assetPath)) {
+            session.playbackAsset = assetPath;
             auto playback = std::make_unique<RigExecBakedPlayback>(
                 stage, path, session.store);
             std::string why;
@@ -553,7 +551,7 @@ RigExecImagingRegistry::IsAutoActivated() const
 }
 
 void
-RigExecImagingRegistry::_Deactivate(bool byHost)
+RigExecImagingRegistry::_Deactivate(bool byHost, bool force)
 {
     // Stopped outside every lock, below: the scheduler's destructor joins
     // its workers, and a fenced clear may be holding its fence while it
@@ -563,7 +561,7 @@ RigExecImagingRegistry::_Deactivate(bool byHost)
     // the notices it sends re-enter this registry through the results
     // index's time trigger.
     std::unique_lock<std::mutex> lock(_mutex);
-    if (!byHost) {
+    if (!byHost && !force) {
         // The library releasing an automatic activation: only while it is
         // still automatic (an explicit Activate took it over otherwise) and
         // no chain is bound any more. Tested under _mutex -- the directory

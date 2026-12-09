@@ -33,9 +33,7 @@
 // playback session, so an edit is read only at the next change of time,
 // and only on an input the sampler binds; a static one (not Animated, not
 // keyed) only after the registry forwards a stage notice
-// (NoteStageChanged). Changing the asset, or the file it names,
-// needs a re-activation, the same rule as a rig authored into an
-// already-active stage.
+// (NoteStageChanged).
 // Upstream scene-index values (docs/specs/upstream-inputs.md, "Playback")
 // reach the binary through its inputs, as authored values: after each
 // Apply, admitted keys that it sampled are reapplied, and a lifted bound
@@ -64,6 +62,7 @@
 namespace rigExec {
 class RigExecRuntimeReader;
 class RigExecInputSampler;
+struct RigExecPathRelocation;
 enum class RrInputTag : uint8_t;
 
 /// Plays one rig's .rigexec file into the imaging chain. Constructed over
@@ -71,21 +70,18 @@ enum class RrInputTag : uint8_t;
 /// the first EvaluateAndPublishResult.
 class RigExecBakedPlayback {
 public:
-    RigExecBakedPlayback(
-        const UsdStageRefPtr &stage, const SdfPath &rigPath,
-        std::shared_ptr<RigExecSnapshotStore> store);
+    RigExecBakedPlayback(const UsdStageRefPtr &stage, const SdfPath &rigPath,
+                         std::shared_ptr<RigExecSnapshotStore> store);
     // Out of line: the reader's destructor lives in the runtime library.
     ~RigExecBakedPlayback();
 
-    /// Opens the .rigexec at \p resolvedPath and binds its inputs to the
-    /// stage (an input the stage lacks keeps its bake-time value, with a
-    /// warning). False with the reason when the file cannot be read or
-    /// parsed (an unplayable binary falls back to live evaluation at
-    /// activation rather than failing it).
     bool Open(const std::string &resolvedPath, std::string *error);
 
     /// The opened file, empty until Open succeeds.
-    const std::string &GetAssetPath() const { return _assetPath; }
+    const std::string &GetAssetPath() const
+    {
+        return _assetPath;
+    }
 
     /// Plays the binary over the stage's input values at \p time and
     /// publishes the complete generation, without notifying any scene
@@ -93,8 +89,8 @@ public:
     /// binary refuses clears the store (the bridge's rule: an unevaluated
     /// result is recoverable, a plausible wrong one is not) and returns
     /// ok == false.
-    RigExecImagingBridge::PublishResult EvaluateAndPublishResult(
-        UsdTimeCode time);
+    RigExecImagingBridge::PublishResult
+    EvaluateAndPublishResult(UsdTimeCode time);
 
     /// The stage changed: the next evaluation at a new time reads every
     /// bound input again, the static ones included, and re-decides which
@@ -104,7 +100,10 @@ public:
 
     /// Stable per file (FNV-1a over the bytes): the published prim set of
     /// a binary never changes, so one compiled rig is published ever.
-    uint64_t GetCompiledRigSignature() const { return _compiledRigSignature; }
+    uint64_t GetCompiledRigSignature() const
+    {
+        return _compiledRigSignature;
+    }
 
     /// The reserved generated scope this rig owns (for pruning). Playback
     /// publishes nothing under it; the scope keeps the pruning behavior
@@ -113,11 +112,15 @@ public:
 
     /// Selects the weight object painted as the influence overlay; empty
     /// turns it off. Takes effect on the next publication.
-    void SetWeightOverlay(const SdfPath &weightPrimPath) {
+    void SetWeightOverlay(const SdfPath &weightPrimPath)
+    {
         _weightOverlay = weightPrimPath;
     }
 
-    const SdfPath &GetWeightOverlay() const { return _weightOverlay; }
+    const SdfPath &GetWeightOverlay() const
+    {
+        return _weightOverlay;
+    }
 
     /// Upstream values for this rig: authored-level, each replacing the
     /// stage value of its attribute at every time. The list replaces the
@@ -131,7 +134,8 @@ public:
     void SetUpstreamInputs(std::vector<RigExecUpstreamValue> values);
 
     /// The list SetUpstreamInputs last received.
-    const std::vector<RigExecUpstreamValue> &GetUpstreamInputs() const {
+    const std::vector<RigExecUpstreamValue> &GetUpstreamInputs() const
+    {
         return _upstreamRequested;
     }
 
@@ -139,12 +143,14 @@ public:
     std::vector<SdfPath> GetUpstreamInputPaths() const;
 
     /// One line per key the last admission ignored, in the order given.
-    const std::vector<std::string> &GetUpstreamDropLines() const {
+    const std::vector<std::string> &GetUpstreamDropLines() const
+    {
         return _upstreamDropLines;
     }
 
     /// The reader, for tests that compare its outputs; null before Open.
-    const RigExecRuntimeReader *GetReaderForTesting() const {
+    const RigExecRuntimeReader *GetReaderForTesting() const
+    {
         return _reader.get();
     }
 
@@ -188,6 +194,7 @@ private:
     // a fixed set per file, so each text is parsed the first frame it
     // appears and read from the memo after. Owner thread only.
     _OutputPath &_ResolveOutputPath(const std::string &text);
+    SdfPath _Relocate(const SdfPath &path) const;
 
     UsdStageRefPtr _stage;
     SdfPath _rigPath;
@@ -195,6 +202,8 @@ private:
     std::shared_ptr<RigExecSnapshotStore> _store;
     std::unique_ptr<RigExecRuntimeReader> _reader;
     std::unique_ptr<RigExecInputSampler> _sampler;
+    std::unique_ptr<RigExecPathRelocation> _relocation;
+    std::map<SdfPath, size_t> _listedIndex;
     std::string _assetPath;
     uint64_t _compiledRigSignature = 0;
     // RIGEXEC_RUNTIME_DISPATCH under the parallel schedule, read at Open:
@@ -203,7 +212,6 @@ private:
     SdfPath _weightOverlay;
     uint64_t _generation = 0;
     uint64_t _publishedCompiledRigSignature = 0;
-    // The listed inputs by path, with the type each holds (condition 3).
     std::map<SdfPath, TfType> _listedInputs;
     std::vector<RigExecUpstreamValue> _upstreamRequested;
     // Admitted by the last admission, and set on the reader by the last
@@ -242,6 +250,6 @@ private:
 /// unresolvable), in which case the rig evaluates live.
 bool RigExecPlaybackAssetFor(const UsdPrim &rig, std::string *resolvedPath);
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_IMAGING_PLAYBACK_H
+#endif // RIGEXEC_IMAGING_PLAYBACK_H
