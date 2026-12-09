@@ -65,18 +65,38 @@ reads every `Cargo.toml` and fails on any other edge.
 | `ovrig-input` | Pointer samples from mouse, pen, eraser and touch; gesture recognizers; hotkeys and the input map. | `ovrig-types` |
 | `ovrig-overlay` | The in-viewport UI system: marking menus, context menus, HUDs, full-viewport editor overlays, hit testing, layout and the overlay draw list. | `ovrig-types`, `ovrig-input` |
 | `ovrig-scene` | The `Scene` trait, its native implementation over `ovrigScene` and a null implementation. | `ovrig-types`, `ovrig-core`, `ovrig-sys` |
-| `ovrig-render` | The `Renderer` trait, its native implementation over `ovrigRender` and a null implementation. | `ovrig-types`, `ovrig-sys` |
+| `ovrig-render` | The `Renderer` trait, its native implementation over `ovrigRender`, a null implementation, and the CPU compositor (`raster`) the null renderer draws its frame with. | `ovrig-types`, `ovrig-sys` |
 | `ovrig-deform` | Safe wrapper over `ovrigDeform`. | `ovrig-types`, `ovrig-sys` |
 | `ovrig-graph` | Safe wrapper over `ovrigGraph`, with a Rust fallback layout for headless tests. | `ovrig-types`, `ovrig-sys` |
 | `ovrig-viewport` | The viewport: camera navigation, the active tool's input routing, and composing a frame from scene, renderer and overlay. | `ovrig-types`, `ovrig-core`, `ovrig-input`, `ovrig-overlay`, `ovrig-scene`, `ovrig-render` |
 | `ovrig-timeline` | The timeline, the one pane beside the viewport, and its lanes: keys, cache strip, animation layers and the docked graph editor. | `ovrig-types`, `ovrig-core`, `ovrig-input`, `ovrig-overlay` |
 | `ovrig-tools` | The `Tool` trait and one module per retired tool. | everything above except `ovrig-sys` |
 | `ovrig-workspace` | Workspace definitions, the workspace registry and mover-space indexing. | `ovrig-types`, `ovrig-core`, `ovrig-input`, `ovrig-overlay`, `ovrig-scene`, `ovrig-viewport`, `ovrig-timeline`, `ovrig-tools` |
-| `ovrig-app` | The executable: window and event loop, backend selection, wiring. | everything except `ovrig-sys` |
+| `ovrig-app` | The executable: window and event loop (the `shell` module, feature `window`), backend selection, wiring. | everything except `ovrig-sys` |
 
 The two-implementation rule (native and null) for scene, render, deform and
 graph keeps `cargo test` runnable on any machine with no C++ build, no GPU and
 no OpenUSD. The `native` Cargo feature switches the app to the C++ libraries.
+
+Third-party crates are kept to what the shell needs, each permissively
+licensed: `winit` (Apache-2.0) for the window and platform input,
+`softbuffer` (MIT or Apache-2.0) for presenting CPU pixels, and `font8x8`
+(MIT) for the compositor's text. `check_layers.py` checks only edges between
+ovRig's own crates.
+
+### The shell
+
+`ovrig-app`'s `shell` opens one winit window and owns no app state. It turns
+mouse, touch, pen and keyboard events into `PointerSample`s and `KeyChord`s
+(a touch contact with an altitude angle is a pen, its force is pressure and
+its altitude is tilt; Command is Ctrl on macOS), drives `App::frame` from a
+monotonic clock and presents `App::present`, which lays the viewport above
+the timeline strip. With the null renderer the viewport's pixels come from
+the CPU compositor: a backdrop, the ground grid through the camera, the scene
+dim and the overlay. The ovrtx and Metal backends present to their own
+swapchain on the same window; `Renderer::read_color` answers `Unavailable`
+there and the CPU surface carries only the timeline. The translation lives in
+plain functions so it is tested without a display.
 
 ## Data flow
 
@@ -284,12 +304,14 @@ cmake -S . -B build -G Ninja -DRIGEXEC_WITH_USD=OFF
 cmake --build build --target testOvrigHeaders testOvrigGraph testOvrigRenderNull
 export OVRIG_NATIVE_LIB_DIR=$PWD/build/ovrig/lib LD_LIBRARY_PATH=$PWD/build/ovrig/lib
 cargo test --manifest-path ovrig/Cargo.toml --features ovrig-app/native
+cargo run --manifest-path ovrig/Cargo.toml -p ovrig-app -- --workspace rig.graph
 cargo run --manifest-path ovrig/Cargo.toml -p ovrig-app -- --workspace rig.graph --frames 24
 ```
 
-Until milestone 1 lands the window, `ovrig` runs headless: it builds the app,
-plays the requested frames through the viewport, timeline and workspace host,
-and prints which renderer it used and why.
+`ovrig` opens a window. `--headless`, or `--frames N`, runs without one: it
+plays the frames through the viewport, timeline and workspace host and prints
+which renderer it used and why, which is how CI runs it. Building with
+`--no-default-features` leaves the window out and always runs headless.
 
 ## Milestones
 

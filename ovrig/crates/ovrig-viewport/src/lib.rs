@@ -181,6 +181,11 @@ impl Viewport {
         self.renderer.as_ref()
     }
 
+    /// Reads the last frame's pixels, for a host that presents them itself.
+    pub fn read_color(&mut self, image: &mut ovrig_render::Image) -> Result<()> {
+        self.renderer.read_color(image)
+    }
+
     /// True while a marking menu is open.
     pub fn menu_open(&self) -> bool {
         self.menu.is_some()

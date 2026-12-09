@@ -1,0 +1,637 @@
+//! A CPU compositor: the null renderer's frame, and the reference the GPU
+//! overlay pass is checked against.
+//!
+//! It draws what a renderer draws without a scene: a backdrop, the ground
+//! grid seen through the camera, the scene dim an editor overlay asks for,
+//! and the overlay draw list in layer order. Pixels are `0x00RRGGBB`, the
+//! layout window surfaces take.
+
+use ovrig_types::draw::{DrawList, Prim, PrimKind};
+use ovrig_types::{Camera, Projection, Rgba};
+
+/// An image the renderer reads its frame into.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Image {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// Row-major `0x00RRGGBB`.
+    pub pixels: Vec<u32>,
+}
+
+impl Image {
+    /// A black image.
+    pub fn new(width: u32, height: u32) -> Image {
+        Image {
+            width,
+            height,
+            pixels: vec![0; width as usize * height as usize],
+        }
+    }
+
+    /// Resizes, keeping nothing.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.width = width;
+        self.height = height;
+        self.pixels.clear();
+        self.pixels.resize(width as usize * height as usize, 0);
+    }
+
+    /// The pixel at `x`, `y`.
+    pub fn at(&self, x: u32, y: u32) -> u32 {
+        self.pixels[y as usize * self.width as usize + x as usize]
+    }
+
+    /// Red, green and blue at `x`, `y`.
+    pub fn rgb(&self, x: u32, y: u32) -> [u8; 3] {
+        let p = self.at(x, y);
+        [(p >> 16) as u8, (p >> 8) as u8, p as u8]
+    }
+
+    fn blend(&mut self, x: i64, y: i64, color: Rgba, coverage: f32) {
+        if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {
+            return;
+        }
+        let a = (color.a * coverage).clamp(0.0, 1.0);
+        if a <= 0.0 {
+            return;
+        }
+        let i = y as usize * self.width as usize + x as usize;
+        let p = self.pixels[i];
+        let mix = |shift: u32, c: f32| -> u32 {
+            let d = ((p >> shift) & 0xff) as f32 / 255.0;
+            let v = d + (c.clamp(0.0, 1.0) - d) * a;
+            ((v * 255.0).round() as u32) << shift
+        };
+        self.pixels[i] = mix(16, color.r) | mix(8, color.g) | mix(0, color.b);
+    }
+
+    fn fill_span(&mut self, bounds: [f32; 4], coverage: impl Fn(f32, f32) -> f32, color: Rgba) {
+        let x0 = bounds[0].floor().max(0.0) as i64;
+        let y0 = bounds[1].floor().max(0.0) as i64;
+        let x1 = (bounds[2].ceil() as i64).min(self.width as i64);
+        let y1 = (bounds[3].ceil() as i64).min(self.height as i64);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let c = coverage(x as f32 + 0.5, y as f32 + 0.5);
+                if c > 0.0 {
+                    self.blend(x, y, color, c);
+                }
+            }
+        }
+    }
+}
+
+/// The backdrop: a vertical gradient in the viewport's neutral greys.
+pub const BACKDROP_TOP: Rgba = Rgba::new(0.20, 0.21, 0.23, 1.0);
+/// The bottom of the backdrop.
+pub const BACKDROP_BOTTOM: Rgba = Rgba::new(0.11, 0.11, 0.12, 1.0);
+/// Grid lines.
+pub const GRID: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.10);
+/// The grid's x and z axes.
+pub const GRID_AXIS: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.28);
+
+/// Paints the backdrop.
+pub fn backdrop(image: &mut Image) {
+    let h = image.height.max(2) as f32 - 1.0;
+    for y in 0..image.height {
+        let t = y as f32 / h;
+        let c = |a: f32, b: f32| ((a + (b - a) * t) * 255.0).round() as u32;
+        let p = c(BACKDROP_TOP.r, BACKDROP_BOTTOM.r) << 16
+            | c(BACKDROP_TOP.g, BACKDROP_BOTTOM.g) << 8
+            | c(BACKDROP_TOP.b, BACKDROP_BOTTOM.b);
+        let row = y as usize * image.width as usize;
+        image.pixels[row..row + image.width as usize].fill(p);
+    }
+}
+
+/// Projects world points through a camera onto an image.
+#[derive(Clone, Copy, Debug)]
+pub struct Projector {
+    camera_from_world: [[f64; 4]; 4],
+    camera: Camera,
+    width: f64,
+    height: f64,
+}
+
+impl Projector {
+    /// A projector for a camera and an image size.
+    pub fn new(camera: &Camera, width: u32, height: u32) -> Projector {
+        let m = &camera.world_from_camera;
+        // world_from_camera is rigid (rotation rows, then translation);
+        // invert as the transpose of the rotation and the rotated translation.
+        let r = [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]];
+        let t = [m[12], m[13], m[14]];
+        let mut inv = [[0.0; 4]; 4];
+        for (i, row) in inv.iter_mut().take(3).enumerate() {
+            for (j, value) in row.iter_mut().take(3).enumerate() {
+                *value = r[j][i];
+            }
+        }
+        for j in 0..3 {
+            inv[3][j] = -(t[0] * r[j][0] + t[1] * r[j][1] + t[2] * r[j][2]);
+        }
+        inv[3][3] = 1.0;
+        Projector {
+            camera_from_world: inv,
+            camera: *camera,
+            width: width as f64,
+            height: height as f64,
+        }
+    }
+
+    /// The point in camera space (looking down -z).
+    pub fn to_camera(&self, p: [f64; 3]) -> [f64; 3] {
+        let m = &self.camera_from_world;
+        let mut out = [0.0; 3];
+        for (j, o) in out.iter_mut().enumerate() {
+            *o = p[0] * m[0][j] + p[1] * m[1][j] + p[2] * m[2][j] + m[3][j];
+        }
+        out
+    }
+
+    /// Pixel position of a camera-space point in front of the near plane.
+    pub fn to_pixel(&self, c: [f64; 3]) -> Option<[f64; 2]> {
+        let depth = -c[2];
+        let half_height = match self.camera.projection {
+            Projection::Perspective => {
+                if depth < self.camera.near_clip {
+                    return None;
+                }
+                depth * (self.camera.vertical_fov_degrees.to_radians() * 0.5).tan()
+            }
+            Projection::Orthographic => self.camera.ortho_height * 0.5,
+        };
+        let scale = self.height * 0.5 / half_height;
+        Some([
+            self.width * 0.5 + c[0] * scale,
+            self.height * 0.5 - c[1] * scale,
+        ])
+    }
+
+    /// Pixel position of a world point.
+    pub fn project(&self, p: [f64; 3]) -> Option<[f64; 2]> {
+        self.to_pixel(self.to_camera(p))
+    }
+
+    /// Clips a world segment to the near plane and projects it.
+    pub fn segment(&self, a: [f64; 3], b: [f64; 3]) -> Option<([f64; 2], [f64; 2])> {
+        let mut ca = self.to_camera(a);
+        let mut cb = self.to_camera(b);
+        if self.camera.projection == Projection::Perspective {
+            let near = -self.camera.near_clip;
+            if ca[2] > near && cb[2] > near {
+                return None;
+            }
+            let clip = |p: [f64; 3], q: [f64; 3]| {
+                let t = (near - p[2]) / (q[2] - p[2]);
+                [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, near]
+            };
+            if ca[2] > near {
+                ca = clip(ca, cb);
+            } else if cb[2] > near {
+                cb = clip(cb, ca);
+            }
+        }
+        Some((self.to_pixel(ca)?, self.to_pixel(cb)?))
+    }
+}
+
+/// Draws the ground grid on y = 0: lines every `spacing` out to `extent`.
+pub fn grid(image: &mut Image, camera: &Camera, spacing: f64, extent: f64) {
+    let projector = Projector::new(camera, image.width, image.height);
+    let n = (extent / spacing).round() as i64;
+    for i in -n..=n {
+        let v = i as f64 * spacing;
+        let color = if i == 0 { GRID_AXIS } else { GRID };
+        for (a, b) in [
+            ([v, 0.0, -extent], [v, 0.0, extent]),
+            ([-extent, 0.0, v], [extent, 0.0, v]),
+        ] {
+            if let Some((p, q)) = projector.segment(a, b) {
+                line(
+                    image,
+                    [p[0] as f32, p[1] as f32],
+                    [q[0] as f32, q[1] as f32],
+                    1.0,
+                    color,
+                );
+            }
+        }
+    }
+}
+
+fn segment_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    let ab = [b[0] - a[0], b[1] - a[1]];
+    let ap = [p[0] - a[0], p[1] - a[1]];
+    let len2 = ab[0] * ab[0] + ab[1] * ab[1];
+    let t = if len2 > 0.0 {
+        ((ap[0] * ab[0] + ap[1] * ab[1]) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let d = [ap[0] - ab[0] * t, ap[1] - ab[1] * t];
+    (d[0] * d[0] + d[1] * d[1]).sqrt()
+}
+
+/// An antialiased line of the given width.
+pub fn line(image: &mut Image, a: [f32; 2], b: [f32; 2], width: f32, color: Rgba) {
+    let half = width.max(1.0) * 0.5;
+    // Keep far-off endpoints from making the bounding box enormous.
+    let limit = (image.width.max(image.height) as f32) * 4.0;
+    if a.iter().chain(b.iter()).any(|v| v.abs() > limit) {
+        let (Some(a), Some(b)) = (clip_to(a, b, limit), clip_to(b, a, limit)) else {
+            return;
+        };
+        return line(image, a, b, width, color);
+    }
+    let bounds = [
+        a[0].min(b[0]) - half - 1.0,
+        a[1].min(b[1]) - half - 1.0,
+        a[0].max(b[0]) + half + 1.0,
+        a[1].max(b[1]) + half + 1.0,
+    ];
+    image.fill_span(
+        bounds,
+        |x, y| (half + 0.5 - segment_distance([x, y], a, b)).clamp(0.0, 1.0),
+        color,
+    );
+}
+
+fn clip_to(p: [f32; 2], q: [f32; 2], limit: f32) -> Option<[f32; 2]> {
+    if p[0].abs() <= limit && p[1].abs() <= limit {
+        return Some(p);
+    }
+    // Walk from q toward p until the box edge.
+    let mut t: f32 = 1.0;
+    for axis in 0..2 {
+        let d = p[axis] - q[axis];
+        if p[axis] > limit && d != 0.0 {
+            t = t.min((limit - q[axis]) / d);
+        } else if p[axis] < -limit && d != 0.0 {
+            t = t.min((-limit - q[axis]) / d);
+        }
+    }
+    if !(0.0..=1.0).contains(&t) {
+        return None;
+    }
+    Some([q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t])
+}
+
+fn rounded_rect_coverage(x: f32, y: f32, r: [f32; 4], radius: f32) -> f32 {
+    let (x0, y0, x1, y1) = (r[0], r[1], r[0] + r[2], r[1] + r[3]);
+    let radius = radius.min(r[2] * 0.5).min(r[3] * 0.5).max(0.0);
+    let cx = x.clamp(x0 + radius, x1 - radius);
+    let cy = y.clamp(y0 + radius, y1 - radius);
+    let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
+    if radius > 0.0 {
+        (radius + 0.5 - d).clamp(0.0, 1.0)
+    } else {
+        let inside = |v: f32, lo: f32, hi: f32| ((v - lo + 0.5).min(hi - v + 0.5)).clamp(0.0, 1.0);
+        inside(x, x0, x1) * inside(y, y0, y1)
+    }
+}
+
+fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
+    let b = prim.bounds;
+    match prim.kind {
+        PrimKind::Rect | PrimKind::RoundedRect => {
+            let radius = if prim.kind == PrimKind::RoundedRect {
+                prim.radius_or_width
+            } else {
+                0.0
+            };
+            let span = [b[0] - 1.0, b[1] - 1.0, b[0] + b[2] + 1.0, b[1] + b[3] + 1.0];
+            image.fill_span(
+                span,
+                |x, y| rounded_rect_coverage(x, y, b, radius),
+                prim.fill,
+            );
+            if prim.stroke.a > 0.0 {
+                image.fill_span(
+                    span,
+                    |x, y| {
+                        let outer = rounded_rect_coverage(x, y, b, radius);
+                        let inner = rounded_rect_coverage(
+                            x,
+                            y,
+                            [b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0],
+                            (radius - 1.0).max(0.0),
+                        );
+                        (outer - inner).max(0.0)
+                    },
+                    prim.stroke,
+                );
+            }
+        }
+        PrimKind::Disc => {
+            let r = prim.radius_or_width;
+            let (cx, cy) = (b[0] + r, b[1] + r);
+            image.fill_span(
+                [b[0] - 1.0, b[1] - 1.0, b[0] + b[2] + 1.0, b[1] + b[3] + 1.0],
+                |x, y| (r + 0.5 - ((x - cx).powi(2) + (y - cy).powi(2)).sqrt()).clamp(0.0, 1.0),
+                prim.fill,
+            );
+        }
+        PrimKind::Arc => {
+            let (cx, cy, inner, outer) = (b[0], b[1], b[2], b[3]);
+            let (start, end) = (prim.radius_or_width, prim.extra);
+            let tau = std::f32::consts::TAU;
+            let span = (end - start).rem_euclid(tau);
+            let span = if span == 0.0 && end != start {
+                tau
+            } else {
+                span
+            };
+            let coverage = |x: f32, y: f32| {
+                let (dx, dy) = (x - cx, y - cy);
+                let d = (dx * dx + dy * dy).sqrt();
+                let radial = (d - inner + 0.5).min(outer + 0.5 - d).clamp(0.0, 1.0);
+                let angle = (dy.atan2(dx) - start).rem_euclid(tau);
+                if angle <= span {
+                    radial
+                } else {
+                    0.0
+                }
+            };
+            let bounds = [
+                cx - outer - 1.0,
+                cy - outer - 1.0,
+                cx + outer + 1.0,
+                cy + outer + 1.0,
+            ];
+            image.fill_span(bounds, coverage, prim.fill);
+            if prim.stroke.a > 0.0 {
+                image.fill_span(
+                    bounds,
+                    |x, y| {
+                        let c = coverage(x, y);
+                        let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
+                        if c > 0.0 && ((d - inner) < 1.0 || (outer - d) < 1.0) {
+                            c
+                        } else {
+                            0.0
+                        }
+                    },
+                    prim.stroke,
+                );
+            }
+        }
+        PrimKind::Polyline => {
+            let first = prim.first as usize * 2;
+            let count = prim.count as usize;
+            let Some(points) = list.points.get(first..first + count * 2) else {
+                return;
+            };
+            for i in 1..count {
+                let (a, b) = (2 * (i - 1), 2 * i);
+                line(
+                    image,
+                    [points[a], points[a + 1]],
+                    [points[b], points[b + 1]],
+                    prim.radius_or_width,
+                    prim.stroke,
+                );
+            }
+        }
+        PrimKind::Text => {
+            let first = prim.first as usize;
+            let Some(text) = list.text.get(first..first + prim.count as usize) else {
+                return;
+            };
+            text_run(image, [b[0], b[1]], prim.extra, text, prim.fill);
+        }
+        PrimKind::Icon => {
+            // The icon atlas arrives with the tools that use it; a placeholder
+            // square keeps the layout visible.
+            image.fill_span(
+                [b[0], b[1], b[0] + b[2], b[1] + b[3]],
+                |x, y| rounded_rect_coverage(x, y, b, 2.0),
+                prim.fill,
+            );
+        }
+    }
+}
+
+/// Advance per character, as a fraction of the text size. Matches the
+/// estimate `DrawList::text` uses for its bounds.
+pub const TEXT_ADVANCE: f32 = 0.55;
+
+/// Draws a run of text with an 8x8 bitmap font, scaled to `size` pixels high.
+pub fn text_run(image: &mut Image, origin: [f32; 2], size: f32, text: &str, color: Rgba) {
+    use font8x8::UnicodeFonts;
+    let advance = size * TEXT_ADVANCE;
+    let scale_y = size / 8.0;
+    for (i, ch) in text.chars().enumerate() {
+        let glyph = font8x8::BASIC_FONTS
+            .get(ch)
+            .or_else(|| font8x8::BASIC_FONTS.get('?'));
+        let Some(glyph) = glyph else { continue };
+        let left = origin[0] + i as f32 * advance;
+        let x0 = left.floor() as i64;
+        let x1 = (left + advance).ceil() as i64;
+        let y0 = origin[1].floor() as i64;
+        let y1 = (origin[1] + size).ceil() as i64;
+        for y in y0..y1 {
+            let gy = (((y as f32 + 0.5) - origin[1]) / scale_y).floor();
+            if !(0.0..8.0).contains(&gy) {
+                continue;
+            }
+            let row = glyph[gy as usize];
+            for x in x0..x1 {
+                let gx = (((x as f32 + 0.5) - left) / advance * 8.0).floor();
+                if (0.0..8.0).contains(&gx) && row & (1 << gx as u8) != 0 {
+                    image.blend(x, y, color, 1.0);
+                }
+            }
+        }
+    }
+}
+
+/// Composites a frame: backdrop, ground grid, the scene dim, then the overlay
+/// in layer order (submission order within a layer).
+pub fn composite(image: &mut Image, camera: &Camera, overlay: &DrawList) {
+    backdrop(image);
+    grid(image, camera, 1.0, 20.0);
+    if overlay.dim_scene > 0.0 {
+        let dim = Rgba::new(0.0, 0.0, 0.0, overlay.dim_scene.clamp(0.0, 1.0));
+        let (w, h) = (image.width as f32, image.height as f32);
+        image.fill_span([0.0, 0.0, w, h], |_, _| 1.0, dim);
+    }
+    draw(image, overlay);
+}
+
+/// Draws a list's prims over what is in the image, in layer order
+/// (submission order within a layer). Ignores `dim_scene`.
+pub fn draw(image: &mut Image, list: &DrawList) {
+    let mut order: Vec<usize> = (0..list.prims.len()).collect();
+    order.sort_by_key(|&i| list.prims[i].layer);
+    for i in order {
+        draw_prim(image, list, &list.prims[i]);
+    }
+}
+
+/// Copies `source` into `target` with its top-left at `x`, `y`, clipped.
+pub fn blit(target: &mut Image, source: &Image, x: u32, y: u32) {
+    if x >= target.width || y >= target.height {
+        return;
+    }
+    let w = source.width.min(target.width - x) as usize;
+    let h = source.height.min(target.height - y);
+    for row in 0..h {
+        let from = row as usize * source.width as usize;
+        let to = (y + row) as usize * target.width as usize + x as usize;
+        target.pixels[to..to + w].copy_from_slice(&source.pixels[from..from + w]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ovrig_types::{Rect, Vec2};
+
+    const RED: Rgba = Rgba::new(1.0, 0.0, 0.0, 1.0);
+    const NONE: Rgba = Rgba::new(0.0, 0.0, 0.0, 0.0);
+
+    fn black(w: u32, h: u32) -> Image {
+        Image::new(w, h)
+    }
+
+    #[test]
+    fn rect_fills_inside_only() {
+        let mut image = black(20, 20);
+        let mut list = DrawList::default();
+        list.rect(Rect::from_xywh(5.0, 5.0, 10.0, 10.0), 0.0, RED, NONE, 0);
+        draw_prim(&mut image, &list, &list.prims[0]);
+        assert_eq!(image.rgb(10, 10), [255, 0, 0]);
+        assert_eq!(image.rgb(2, 2), [0, 0, 0]);
+        assert_eq!(image.rgb(16, 10), [0, 0, 0]);
+    }
+
+    #[test]
+    fn alpha_blends_over_what_is_there() {
+        let mut image = black(4, 4);
+        image.blend(1, 1, Rgba::new(1.0, 1.0, 1.0, 0.5), 1.0);
+        let [r, g, b] = image.rgb(1, 1);
+        assert!((127..=128).contains(&r) && r == g && g == b);
+    }
+
+    #[test]
+    fn disc_is_round() {
+        let mut image = black(40, 40);
+        let mut list = DrawList::default();
+        list.disc(Vec2::new(20.0, 20.0), 10.0, RED, 0);
+        draw_prim(&mut image, &list, &list.prims[0]);
+        assert_eq!(image.rgb(20, 20), [255, 0, 0]);
+        assert_eq!(image.rgb(20, 12), [255, 0, 0]);
+        // The bounding box's corner is outside the circle.
+        assert_eq!(image.rgb(11, 11), [0, 0, 0]);
+    }
+
+    #[test]
+    fn arc_covers_only_its_wedge() {
+        let mut image = black(60, 60);
+        let mut list = DrawList::default();
+        // Right-hand quarter below the x axis (clockwise on screen).
+        list.arc(
+            Vec2::new(30.0, 30.0),
+            10.0,
+            25.0,
+            0.0,
+            std::f32::consts::FRAC_PI_2,
+            RED,
+            0,
+        );
+        list.prims[0].stroke = NONE;
+        draw_prim(&mut image, &list, &list.prims[0]);
+        assert_eq!(image.rgb(42, 42), [255, 0, 0]);
+        assert_eq!(image.rgb(18, 18), [0, 0, 0]);
+        assert_eq!(image.rgb(30, 30), [0, 0, 0], "inside the inner radius");
+    }
+
+    #[test]
+    fn polyline_draws_each_segment() {
+        let mut image = black(30, 30);
+        let mut list = DrawList::default();
+        let points = [
+            Vec2::new(2.0, 2.0),
+            Vec2::new(27.0, 2.0),
+            Vec2::new(27.0, 27.0),
+        ];
+        list.polyline(&points, 2.0, RED, 0);
+        draw_prim(&mut image, &list, &list.prims[0]);
+        assert_eq!(image.rgb(15, 2)[0], 255);
+        assert_eq!(image.rgb(27, 15)[0], 255);
+        assert_eq!(image.rgb(10, 20), [0, 0, 0]);
+    }
+
+    #[test]
+    fn text_sets_glyph_pixels() {
+        let mut image = black(40, 20);
+        text_run(&mut image, [0.0, 0.0], 16.0, "I", RED);
+        let lit = image.pixels.iter().filter(|p| **p != 0).count();
+        assert!(lit > 10, "the I glyph lit {lit} pixels");
+        // Nothing beyond the first character's advance.
+        assert!((10..40).all(|x| (0..20).all(|y| image.at(x, y) == 0)));
+    }
+
+    #[test]
+    fn layers_draw_in_order() {
+        let mut image = black(10, 10);
+        let mut list = DrawList::default();
+        let blue = Rgba::new(0.0, 0.0, 1.0, 1.0);
+        list.rect(Rect::from_xywh(0.0, 0.0, 10.0, 10.0), 0.0, RED, NONE, 5);
+        list.rect(Rect::from_xywh(0.0, 0.0, 10.0, 10.0), 0.0, blue, NONE, 1);
+        draw(&mut image, &list);
+        assert_eq!(image.rgb(5, 5), [255, 0, 0], "layer 5 is on top");
+    }
+
+    #[test]
+    fn blit_clips_to_the_target() {
+        let mut target = black(10, 10);
+        let mut source = black(6, 6);
+        source.pixels.fill(0x00ff00);
+        blit(&mut target, &source, 7, 7);
+        assert_eq!(target.at(9, 9), 0x00ff00);
+        assert_eq!(target.at(6, 6), 0);
+    }
+
+    #[test]
+    fn grid_is_seen_from_above() {
+        let mut image = black(200, 150);
+        // Looking straight down from y = 10.
+        let camera = Camera {
+            world_from_camera: [
+                1.0, 0.0, 0.0, 0.0, //
+                0.0, 0.0, -1.0, 0.0, //
+                0.0, 1.0, 0.0, 0.0, //
+                0.0, 10.0, 0.0, 1.0,
+            ],
+            ..Camera::default()
+        };
+        grid(&mut image, &camera, 1.0, 20.0);
+        // The x axis passes through the centre row.
+        assert_ne!(image.at(100, 75), 0);
+        let projector = Projector::new(&camera, 200, 150);
+        let centre = projector.project([0.0, 0.0, 0.0]).unwrap();
+        assert!((centre[0] - 100.0).abs() < 1e-9 && (centre[1] - 75.0).abs() < 1e-9);
+        assert!(
+            projector.project([0.0, 20.0, 0.0]).is_none(),
+            "behind the camera"
+        );
+    }
+
+    #[test]
+    fn composite_dims_beneath_the_overlay() {
+        let mut plain = Image::new(32, 32);
+        composite(&mut plain, &Camera::default(), &DrawList::default());
+        let mut dimmed = Image::new(32, 32);
+        let list = DrawList {
+            dim_scene: 0.6,
+            ..DrawList::default()
+        };
+        composite(&mut dimmed, &Camera::default(), &list);
+        assert!(dimmed.rgb(0, 0)[0] < plain.rgb(0, 0)[0]);
+    }
+}

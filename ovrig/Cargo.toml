@@ -1,6 +1,7 @@
 # ovRig's Rust workspace. The crate graph and its allowed edges are listed in
 # docs/architecture.md and checked by tools/check_layers.py against
-# layers.json. No crate outside the workspace is used.
+# layers.json. Third-party crates are few and listed with their licences in
+# docs/architecture.md.
 [workspace]
 resolver = "2"
 members = [
