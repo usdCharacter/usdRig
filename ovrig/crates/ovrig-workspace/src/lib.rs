@@ -75,6 +75,7 @@ pub fn builtin() -> Vec<Workspace> {
                 "anim_layers",
                 "graph_editor",
                 "playblast",
+                "layer_stack",
                 "assistant",
             ],
             lanes: vec![LaneKind::Keys, LaneKind::AnimLayers, LaneKind::CacheStrip],
@@ -104,6 +105,7 @@ pub fn builtin() -> Vec<Workspace> {
                 "weights",
                 "shape_editor",
                 "profiler",
+                "layer_stack",
                 "assistant",
             ],
             lanes: vec![LaneKind::CacheStrip],
@@ -113,7 +115,7 @@ pub fn builtin() -> Vec<Workspace> {
             id: "rig.graph",
             name: "Rig: Graph",
             focus: Focus::Graph,
-            tools: vec!["noodles", "assistant"],
+            tools: vec!["noodles", "layer_stack", "assistant"],
             lanes: vec![],
             indexes_mover_space: true,
         },
@@ -410,8 +412,10 @@ impl Host {
             }
         }
         for change in session.changes.drain() {
+            // Muting a layer recomposes the stage, so it counts as structure.
             if change.kind == ovrig_types::ChangeKind::Rig
                 || change.kind == ovrig_types::ChangeKind::Structure
+                || change.kind == ovrig_types::ChangeKind::Layers
             {
                 self.index = MoverSpaceIndex::build(scene);
                 session.structure_epoch += 1;

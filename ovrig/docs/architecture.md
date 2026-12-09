@@ -137,6 +137,7 @@ evaluators and the authoring path.
 | Control frames | `control_frame` returns a control's world matrix, its channel space and its channel values (translate, rotate, scale, spin, rotation order and signs), which is all the gizmo needs. |
 | Overrides | `set_overrides` hands values to RigExec's interactive overrides. They change the next pose and author nothing; clearing them restores the authored pose. A bad override fails the whole call. |
 | Edits | An edit is a transaction of value, target, define and remove operations, applied through the edit target. A failing commit rolls back what it applied. Every commit is one undo step that records each touched field or time sample (and a copy of a removed prim), so undo and redo restore exactly what was there. |
+| Layers | `ovrig_scene_layers` reads the root layer's sublayer tree, strongest first, with each layer's file name, parent, muted and hidden state, unsaved edits and whether it is the edit target. Muted layers stay in the tree, read on their own, so a layer index never moves; the edit target and muting take that index. Muting is session state, not an undo step: the muted layers stay open so their unsaved edits survive, and an edit target that muting turns off moves to the root layer. |
 | IK/FK limbs | `ovrig_scene_limbs` finds each `RigExecIkFkMatchConstraint` with its switch, controls, joints and the channels a switch may write (those that exist, read no connection and no mover writes). `ovrig_scene_published_values` reads a double array the newest evaluation published, such as the match's `outputs:ikValues` and `outputs:fkValues`. |
 | Space switches | `ovrig_scene_space_switches` finds each `RigExecSpaceSwitch` with its control, the attribute selecting its space, the spaces' labels and the control's translate and rotate channels a switch may write. The rig publishes each space's match row as `<control>.spaces:matchValues`, read with `ovrig_scene_published_values`. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
@@ -303,6 +304,16 @@ control) offers "Switch L_Arm to FK", and with several limbs selected it
 switches them together as one step. A picker switch button on a limb's switch
 does the same matched switch, and falls back to a plain toggle when the rig
 published nothing to match with.
+
+## Layer stack
+
+In Rig: Prim and Layer, `ovrig-tools::layer_stack` draws the sublayer tree
+in the viewport, one row per layer indented under its parent. The dot at the
+left of a row mutes or unmutes the layer and everything it sublayers, and a
+tap on the rest of the row makes it the edit target; the marking menu's
+Layers ring does the same for pen and touch. Every other workspace shows a
+badge naming the edit target. A layer change bumps the session's structure
+epoch, since muting recomposes the stage.
 
 ## Space match and switch
 

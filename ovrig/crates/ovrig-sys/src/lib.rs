@@ -234,6 +234,42 @@ impl Default for ovrig_limb_t {
     }
 }
 
+/// One layer of the sublayer tree (`ovrig_layer_info_t`). The strings stay
+/// valid until the next call into the scene.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_layer_info_t {
+    pub identifier: ovrig_str_t,
+    pub name: ovrig_str_t,
+    pub parent: u32,
+    pub depth: u32,
+    pub muted: bool,
+    pub hidden: bool,
+    pub missing: bool,
+    pub dirty: bool,
+    pub edit_target: bool,
+}
+
+impl Default for ovrig_layer_info_t {
+    fn default() -> Self {
+        let empty = ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        ovrig_layer_info_t {
+            identifier: empty,
+            name: empty,
+            parent: u32::MAX,
+            depth: 0,
+            muted: false,
+            hidden: false,
+            missing: false,
+            dirty: false,
+            edit_target: false,
+        }
+    }
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -619,6 +655,12 @@ extern "C" {
         index: u32,
         out: *mut ovrig_mover_info_t,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_layers(
+        scene: *mut ovrig_scene_t,
+        out_layers: *mut ovrig_layer_info_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_layer_count(scene: *mut ovrig_scene_t, out: *mut u32) -> ovrig_status_t;
     pub fn ovrig_scene_layer_identifier(
         scene: *mut ovrig_scene_t,
@@ -697,6 +739,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_mover_info_t>(), 40);
         assert_eq!(std::mem::size_of::<ovrig_limb_t>(), 376);
         assert_eq!(std::mem::size_of::<ovrig_space_switch_t>(), 96);
+        assert_eq!(std::mem::size_of::<ovrig_layer_info_t>(), 48);
         assert_eq!(std::mem::size_of::<ovrig_change_t>(), 16);
         assert_eq!(std::mem::size_of::<ovrig_value_override_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_picker_info_t>(), 40);

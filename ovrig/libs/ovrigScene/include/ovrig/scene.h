@@ -363,12 +363,40 @@ OVRIG_API ovrig_status_t ovrig_scene_mover_info(ovrig_scene_t *scene,
 
 /* ---- Authoring --------------------------------------------------------- */
 
+/* The root layer's sublayer tree, strongest first, depth first. Muted
+ * layers stay in it, read on their own, so their children show what
+ * unmuting brings back; a layer index counts every entry, so muting never
+ * moves one. Strings stay valid until the next call into the scene. */
+typedef struct ovrig_layer_info {
+    ovrig_str_t identifier; /* what the stage mutes by */
+    ovrig_str_t name;       /* its file name */
+    uint32_t parent;        /* the sublayering entry; UINT32_MAX for root */
+    uint32_t depth;         /* 0 for the root layer */
+    bool muted;             /* its own state */
+    bool hidden;            /* off because an ancestor is muted */
+    bool missing;           /* could not be opened */
+    bool dirty;             /* has unsaved edits */
+    bool edit_target;       /* edits go here */
+} ovrig_layer_info_t;
+
+OVRIG_API ovrig_status_t ovrig_scene_layers(ovrig_scene_t *scene,
+                                            ovrig_layer_info_t *out_layers,
+                                            uint32_t capacity,
+                                            uint32_t *out_count);
+/* The tree's size and one entry's identifier, by the same index. */
 OVRIG_API ovrig_status_t ovrig_scene_layer_count(ovrig_scene_t *scene,
                                                  uint32_t *out_count);
 OVRIG_API ovrig_status_t ovrig_scene_layer_identifier(
     ovrig_scene_t *scene, uint32_t index, ovrig_str_t *out_identifier);
+/* Edits go to a layer of the tree; OVRIG_INVALID_ARGUMENT for one that is
+ * muted, under a muted layer or missing. */
 OVRIG_API ovrig_status_t ovrig_scene_set_edit_target(ovrig_scene_t *scene,
                                                      uint32_t layer_index);
+/* Mutes or unmutes a layer of the tree, which turns off everything it
+ * sublayers. Session state, not an edit: no layer is written and it is not
+ * an undo step. The muted layers stay open, so unsaved edits survive, and
+ * an edit target muting turns off moves to the root layer. The root layer
+ * stays on (OVRIG_INVALID_ARGUMENT). */
 OVRIG_API ovrig_status_t ovrig_scene_set_layer_muted(ovrig_scene_t *scene,
                                                      uint32_t layer_index,
                                                      bool muted);

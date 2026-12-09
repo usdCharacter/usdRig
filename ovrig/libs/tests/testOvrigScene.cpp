@@ -408,6 +408,75 @@ CheckLimbs(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// examples/biped/Biped_stack.usda: the sublayer tree, muting the face rig
+// and the edit target moving off it.
+void
+CheckLayers(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the biped opens for its layers");
+        return;
+    }
+    auto tree = [&]() {
+        uint32_t count = 0;
+        ovrig_scene_layers(scene, nullptr, 0, &count);
+        std::vector<ovrig_layer_info_t> layers(count);
+        ovrig_scene_layers(scene, layers.data(), count, &count);
+        return layers;
+    };
+    auto find = [](const std::vector<ovrig_layer_info_t> &layers,
+                   const char *name) {
+        for (uint32_t i = 0; i < layers.size(); ++i) {
+            if (Of(layers[i].name) == name) {
+                return i;
+            }
+        }
+        return UINT32_MAX;
+    };
+    std::vector<ovrig_layer_info_t> layers = tree();
+    Check(!layers.empty() && Of(layers[0].name) == "Biped_stack.usda" &&
+              layers[0].parent == UINT32_MAX && layers[0].edit_target,
+          "the root layer leads the tree and takes edits");
+    const uint32_t face = find(layers, "Biped_face_rig.usda");
+    const uint32_t lashes = find(layers, "Biped_lashes.usda");
+    Check(face != UINT32_MAX && lashes == face + 1 &&
+              layers[face].parent == 0 && layers[face].depth == 1 &&
+              layers[lashes].parent == face && layers[lashes].depth == 2,
+          "the face rig's sublayers sit under it");
+    uint32_t count = 0;
+    Check(ovrig_scene_layer_count(scene, &count) == OVRIG_OK &&
+              count == layers.size(),
+          "the layer count is the tree's");
+    if (face == UINT32_MAX || lashes == UINT32_MAX) {
+        ovrig_scene_close(scene);
+        return;
+    }
+
+    Check(ovrig_scene_set_edit_target(scene, lashes) == OVRIG_OK &&
+              tree()[lashes].edit_target,
+          "edits go to the lashes");
+    Check(ovrig_scene_set_layer_muted(scene, face, true) == OVRIG_OK,
+          "the face rig mutes");
+    layers = tree();
+    Check(layers.size() == count && layers[face].muted &&
+              !layers[face].hidden && layers[lashes].hidden &&
+              !layers[lashes].muted,
+          "muting keeps the tree and hides what the face rig sublayers");
+    Check(layers[0].edit_target && !layers[lashes].edit_target,
+          "the edit target moves to the root layer");
+    Check(ovrig_scene_set_edit_target(scene, lashes) == OVRIG_INVALID_ARGUMENT,
+          "a hidden layer takes no edits");
+    Check(ovrig_scene_set_layer_muted(scene, face, false) == OVRIG_OK &&
+              !tree()[face].muted && !tree()[lashes].hidden,
+          "unmuting brings the face rig back");
+    ovrig_scene_close(scene);
+}
+
 // docs/examples/space_switch.usda: the hand switches between world and the
 // cart. At 1012 the cart has driven 2.4 away with the hand left in world;
 // the cart row of the published match keeps the hand still in cart space.
@@ -693,6 +762,7 @@ main(int argc, char **argv)
     ovrig_scene_close(scene);
     if (argc >= 4) {
         CheckLimbs(argv[3]);
+        CheckLayers(argv[3]);
     }
     if (argc >= 5) {
         CheckSpaces(argv[4]);

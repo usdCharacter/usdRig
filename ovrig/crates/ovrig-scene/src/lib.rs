@@ -9,8 +9,8 @@
 use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Error, FrameState, Generation, Limb, Matrix4, MoverInfo,
-    PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole,
+    Change, ChangeKind, ControlFrame, Error, FrameState, Generation, LayerInfo, Limb, Matrix4,
+    MoverInfo, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole,
     SpaceSwitch, Status, TimeRange, Vec2,
 };
 use std::collections::HashMap;
@@ -105,9 +105,10 @@ pub trait Scene {
     fn rigs(&self) -> Vec<PathId>;
     /// A rig's authoring movers, in evaluation order.
     fn movers(&self, rig: PathId) -> Vec<MoverInfo>;
-    /// Layer identifiers, strongest first.
+    /// Layer identifiers of the sublayer tree, strongest first, muted
+    /// layers included; an index here is a layer index everywhere.
     fn layers(&self) -> Vec<String>;
-    /// Where edits go.
+    /// Where edits go: a layer the stage composes, by its index.
     fn set_edit_target(&mut self, layer: u32) -> Result<()>;
     /// Applies a transaction as one undo step.
     fn apply(&mut self, transaction: &Transaction) -> Result<()>;
@@ -206,6 +207,38 @@ pub trait Scene {
         None
     }
 
+    /// The root layer's sublayer tree, in [`Scene::layers`] order. A scene
+    /// that reads no tree reports its layers under the root, none muted.
+    fn layer_tree(&mut self) -> Vec<LayerInfo> {
+        self.layers()
+            .into_iter()
+            .enumerate()
+            .map(|(i, identifier)| LayerInfo {
+                name: identifier
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(&identifier)
+                    .to_string(),
+                identifier,
+                parent: (i > 0).then_some(0),
+                depth: u32::from(i > 0),
+                ..LayerInfo::default()
+            })
+            .collect()
+    }
+
+    /// Mutes or unmutes a layer, by its index, and with it everything it
+    /// sublayers. Session state: no layer is written and it is not an undo
+    /// step. An edit target muting turns off moves to the root layer. The
+    /// root layer stays on.
+    fn set_layer_muted(&mut self, layer: u32, muted: bool) -> Result<()> {
+        let _ = (layer, muted);
+        Err(Error::new(
+            Status::Unavailable,
+            "layer muting arrives with ovrigScene over RigExec",
+        ))
+    }
+
     /// The stage's space switches, one per attribute selecting a space, in
     /// stage order. Their match rows are published values
     /// (`<control>.spaces:matchValues`).
@@ -213,6 +246,16 @@ pub trait Scene {
         Vec::new()
     }
 }
+
+/// The demo shot's layers, strongest first, with the index of the layer
+/// that sublayers each.
+const DEMO_LAYERS: [(&str, Option<usize>); 5] = [
+    ("shot.usda", None),
+    ("anim.usda", Some(0)),
+    ("rig.usda", Some(0)),
+    ("rig_face.usda", Some(2)),
+    ("model.usda", Some(0)),
+];
 
 /// An in-memory scene: one rig with a few movers in two spaces, values held
 /// in a map, undo by snapshot. Behaves like the native scene at the API.
@@ -227,6 +270,7 @@ pub struct NullScene {
     values: HashMap<(PathId, u64), Vec<f64>>,
     prims: Vec<(String, String)>,
     edit_target: u32,
+    muted: Vec<bool>,
     undo: Vec<(String, Snapshot)>,
     redo: Vec<(String, Snapshot)>,
     changes: Vec<Change>,
@@ -265,6 +309,7 @@ impl NullScene {
             values: HashMap::new(),
             prims: Vec::new(),
             edit_target: 0,
+            muted: vec![false; DEMO_LAYERS.len()],
             undo: Vec::new(),
             redo: Vec::new(),
             changes: Vec::new(),
@@ -695,12 +740,68 @@ impl Scene for NullScene {
     }
 
     fn layers(&self) -> Vec<String> {
-        vec!["anim.usda".into(), "rig.usda".into(), "model.usda".into()]
+        DEMO_LAYERS
+            .iter()
+            .map(|(name, _)| name.to_string())
+            .collect()
+    }
+
+    fn layer_tree(&mut self) -> Vec<LayerInfo> {
+        let mut out: Vec<LayerInfo> = Vec::new();
+        for (i, (name, parent)) in DEMO_LAYERS.iter().enumerate() {
+            let hidden = parent.is_some_and(|p| out[p].muted || out[p].hidden);
+            out.push(LayerInfo {
+                identifier: name.to_string(),
+                name: name.to_string(),
+                parent: *parent,
+                depth: parent.map_or(0, |p| out[p].depth + 1),
+                muted: self.muted[i],
+                hidden,
+                missing: false,
+                dirty: false,
+                edit_target: false,
+            });
+        }
+        let target = self.edit_target as usize;
+        if out[target].active() {
+            out[target].edit_target = true;
+        }
+        out
+    }
+
+    fn set_layer_muted(&mut self, layer: u32, muted: bool) -> Result<()> {
+        let index = layer as usize;
+        match DEMO_LAYERS.get(index) {
+            None => return Err(Error::new(Status::NotFound, format!("no layer {layer}"))),
+            Some((_, None)) => {
+                return Err(Error::new(
+                    Status::InvalidArgument,
+                    "the root layer stays on",
+                ))
+            }
+            Some(_) => {}
+        }
+        self.muted[index] = muted;
+        if !self.layer_tree()[self.edit_target as usize].active() {
+            self.edit_target = 0;
+        }
+        self.changes.push(Change {
+            kind: ChangeKind::Layers,
+            prim: PathId::INVALID,
+        });
+        Ok(())
     }
 
     fn set_edit_target(&mut self, layer: u32) -> Result<()> {
-        if layer as usize >= self.layers().len() {
+        let tree = self.layer_tree();
+        let Some(info) = tree.get(layer as usize) else {
             return Err(Error::new(Status::NotFound, format!("no layer {layer}")));
+        };
+        if !info.active() {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                format!("{} is muted or missing", info.name),
+            ));
         }
         self.edit_target = layer;
         self.changes.push(Change {
