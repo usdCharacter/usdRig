@@ -1,0 +1,125 @@
+# ovRig native libraries. Each library's public surface is one C header under
+# include/ovrig/; everything else in a library directory is private to it.
+# The Rust app (ovrig/Cargo.toml) links these through ovrig-sys.
+#
+# Dependency rules (checked by ovrig/tools/check_layers.py):
+#   ovrigAbi     -> nothing
+#   ovrigRender  -> ovrigAbi (+ ovrtx SDK or Metal, privately)
+#   ovrigDeform  -> ovrigAbi (+ CUDA driver and Warp AOT modules, privately)
+#   ovrigGraph   -> ovrigAbi (+ vendored noodles core, privately)
+#   ovrigScene   -> ovrigAbi (+ rigExec and OpenUSD, privately)
+# No ovRig library links another ovRig library except ovrigAbi.
+
+option(OVRIG_WITH_OVRTX "Build the ovrtx render backend (needs OVRTX_ROOT)" OFF)
+set(OVRTX_ROOT "" CACHE PATH "ovrtx SDK prefix (include/ and lib/)")
+option(OVRIG_WITH_WARP "Build the Warp AOT preview kernels (needs WARP_ROOT and CUDA)" OFF)
+set(WARP_ROOT "" CACHE PATH "Warp package root (warp/native/aot.h)")
+
+add_library(ovrigAbi INTERFACE)
+target_include_directories(ovrigAbi INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs/ovrigAbi/include>)
+target_compile_features(ovrigAbi INTERFACE c_std_11)
+
+function(ovrig_library name)
+    add_library(${name} SHARED ${ARGN})
+    target_include_directories(${name}
+        PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs/${name}/include>
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libs/${name}/src)
+    target_link_libraries(${name} PUBLIC ovrigAbi)
+    target_compile_definitions(${name} PRIVATE OVRIG_BUILDING_LIBRARY)
+    set_target_properties(${name} PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib
+        ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+endfunction()
+
+# ---- ovrigRender ----------------------------------------------------------
+set(_ovrig_render_sources
+    libs/ovrigRender/src/render.cpp
+    libs/ovrigRender/backends/null/nullBackend.cpp
+    libs/ovrigRender/backends/ovrtx/ovrtxBackend.cpp
+    libs/ovrigRender/backends/metal/metalBackend.cpp)
+ovrig_library(ovrigRender ${_ovrig_render_sources})
+if (OVRIG_WITH_OVRTX)
+    if (NOT OVRTX_ROOT)
+        message(FATAL_ERROR "OVRIG_WITH_OVRTX needs OVRTX_ROOT")
+    endif()
+    find_library(OVRTX_LIBRARY NAMES ovrtx PATHS "${OVRTX_ROOT}/lib" NO_DEFAULT_PATH REQUIRED)
+    target_include_directories(ovrigRender PRIVATE "${OVRTX_ROOT}/include")
+    target_link_libraries(ovrigRender PRIVATE "${OVRTX_LIBRARY}")
+    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_OVRTX)
+endif()
+if (APPLE)
+    # Milestone 5 adds the Objective-C++ / metal-cpp sources and frameworks.
+    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_METAL_PLATFORM)
+endif()
+
+# ---- ovrigDeform ----------------------------------------------------------
+ovrig_library(ovrigDeform libs/ovrigDeform/src/deform.cpp)
+if (OVRIG_WITH_WARP)
+    if (NOT WARP_ROOT)
+        message(FATAL_ERROR "OVRIG_WITH_WARP needs WARP_ROOT")
+    endif()
+    find_package(CUDAToolkit REQUIRED)
+    target_include_directories(ovrigDeform PRIVATE "${WARP_ROOT}")
+    target_link_libraries(ovrigDeform PRIVATE CUDA::cuda_driver)
+    target_compile_definitions(ovrigDeform PRIVATE OVRIG_HAVE_WARP)
+endif()
+
+# ---- ovrigGraph (UsdNoodles core, GL-free) --------------------------------
+set(_noodles ${CMAKE_CURRENT_SOURCE_DIR}/libs/ovrigGraph/thirdparty/noodles)
+add_library(ovrigNoodles STATIC
+    ${_noodles}/core/Animator.cpp
+    ${_noodles}/core/GraphLayout.cpp
+    ${_noodles}/core/NodeData.cpp
+    ${_noodles}/core/NodeLayout.cpp
+    ${_noodles}/core/RenderConfig.cpp
+    ${_noodles}/render/LinkGeometry.cpp
+    ${_noodles}/spatial/SpatialIndex.cpp)
+target_include_directories(ovrigNoodles PUBLIC ${_noodles})
+target_compile_definitions(ovrigNoodles PUBLIC NOODLES_STATIC)
+set_target_properties(ovrigNoodles PROPERTIES POSITION_INDEPENDENT_CODE ON
+    RIGEXEC_VENDORED TRUE)
+ovrig_library(ovrigGraph libs/ovrigGraph/src/graph.cpp)
+target_link_libraries(ovrigGraph PRIVATE ovrigNoodles)
+
+# ---- ovrigScene (needs OpenUSD) -------------------------------------------
+if (RIGEXEC_WITH_USD)
+    ovrig_library(ovrigScene libs/ovrigScene/src/scene.cpp)
+    # Milestone 2 adds src/usd/ and links these privately.
+    target_link_libraries(ovrigScene PRIVATE rigExec)
+endif()
+
+# ---- Tests ----------------------------------------------------------------
+if (RIGEXEC_BUILD_TESTS)
+    add_executable(testOvrigHeaders libs/tests/testOvrigHeaders.c)
+    target_link_libraries(testOvrigHeaders PRIVATE ovrigRender ovrigDeform ovrigGraph)
+    if (RIGEXEC_WITH_USD)
+        target_link_libraries(testOvrigHeaders PRIVATE ovrigScene)
+    else()
+        # The header still compiles without the library; the test calls
+        # nothing from it.
+        target_include_directories(testOvrigHeaders PRIVATE libs/ovrigScene/include)
+    endif()
+    set_target_properties(testOvrigHeaders PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF)
+    rigexec_add_test(NAME testOvrigHeaders COMMAND testOvrigHeaders)
+
+    add_executable(testOvrigGraph libs/tests/testOvrigGraph.cpp)
+    target_link_libraries(testOvrigGraph PRIVATE ovrigGraph)
+    rigexec_add_test(NAME testOvrigGraph COMMAND testOvrigGraph)
+
+    add_executable(testOvrigRenderNull libs/tests/testOvrigRenderNull.cpp)
+    target_link_libraries(testOvrigRenderNull PRIVATE ovrigRender)
+    rigexec_add_test(NAME testOvrigRenderNull COMMAND testOvrigRenderNull)
+
+    # Windows finds a DLL beside the executable, so the tests sit with the
+    # libraries.
+    set_target_properties(testOvrigHeaders testOvrigGraph testOvrigRenderNull PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+
+    # The root's labelling pass sees only its own directory's tests.
+    rigexec_label_tests()
+endif()

@@ -3246,6 +3246,13 @@ foreach(_mover_dir IN LISTS RIGEXEC_MOVER_PLUGIN_DIRS)
 endforeach()
 endif()  # RIGEXEC_WITH_USD
 
+# ovRig: the standalone animation and rigging app (ovrig/docs/architecture.md).
+# Its C libraries build here; the Rust app builds with cargo and links them.
+option(RIGEXEC_BUILD_OVRIG "Build the ovRig native libraries" ON)
+if (RIGEXEC_BUILD_OVRIG)
+    add_subdirectory(ovrig)
+endif()
+
 rigexec_label_tests()
 
 get_property(_rigexec_tests DIRECTORY PROPERTY TESTS)

@@ -1,0 +1,145 @@
+/* ovrig/render.h -- the viewport renderer, independent of its backend.
+ *
+ * Backends: ovrtx (Windows, Linux; NVIDIA RTX), metal (macOS; ovRig's own)
+ * and null (tests and headless runs). The renderer loads the stage's
+ * renderable content itself from the root layer, then takes evaluated poses
+ * as pose packets (ovrig/abi.h) and in-viewport UI as overlay draw lists.
+ * It never sees RigExec or an OpenUSD type.
+ */
+#ifndef OVRIG_RENDER_H
+#define OVRIG_RENDER_H
+
+#include "ovrig/abi.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ovrig_renderer ovrig_renderer_t;
+
+typedef enum ovrig_render_backend {
+    OVRIG_RENDER_AUTO = 0,      /* ovrtx on Windows and Linux, metal on macOS */
+    OVRIG_RENDER_NULL = 1,
+    OVRIG_RENDER_OVRTX = 2,
+    OVRIG_RENDER_METAL = 3
+} ovrig_render_backend_t;
+
+typedef enum ovrig_render_mode {
+    OVRIG_RENDER_MODE_INTERACTIVE = 0,  /* real-time; ovrtx RTX real-time, metal raster */
+    OVRIG_RENDER_MODE_PATH_TRACED = 1   /* progressive */
+} ovrig_render_mode_t;
+
+typedef struct ovrig_render_desc {
+    uint32_t abi_version;           /* OVRIG_ABI_VERSION */
+    ovrig_render_backend_t backend;
+    ovrig_str_t root_layer;         /* the same layer the scene opened */
+    void *native_window;            /* HWND, xcb/wayland surface, CAMetalLayer; NULL: offscreen */
+    uint32_t width;
+    uint32_t height;
+    int32_t cuda_device;            /* -1: backend default; picking needs device 0 on ovrtx */
+} ovrig_render_desc_t;
+
+/* True when the backend can run on this machine (SDK present, GPU suitable). */
+OVRIG_API bool ovrig_render_backend_available(ovrig_render_backend_t backend);
+OVRIG_API ovrig_status_t ovrig_render_create(const ovrig_render_desc_t *desc,
+                                             ovrig_renderer_t **out_renderer);
+OVRIG_API void ovrig_render_destroy(ovrig_renderer_t *renderer);
+OVRIG_API ovrig_render_backend_t ovrig_render_backend(const ovrig_renderer_t *renderer);
+OVRIG_API ovrig_str_t ovrig_render_last_error(void);
+
+OVRIG_API ovrig_status_t ovrig_render_resize(ovrig_renderer_t *renderer,
+                                             uint32_t width, uint32_t height);
+OVRIG_API ovrig_status_t ovrig_render_set_mode(ovrig_renderer_t *renderer,
+                                               ovrig_render_mode_t mode);
+OVRIG_API ovrig_status_t ovrig_render_set_camera(ovrig_renderer_t *renderer,
+                                                 const ovrig_camera_t *camera);
+
+/* Pose packets name prims by the scene's path ids (ovrig_scene_path_id).
+ * The renderer does not link the scene library, so the application binds
+ * each id it will publish to its path text first. Rebinding an id replaces
+ * its text. */
+OVRIG_API ovrig_status_t ovrig_render_bind_paths(ovrig_renderer_t *renderer,
+                                                 const ovrig_path_id_t *ids,
+                                                 const ovrig_str_t *prim_paths,
+                                                 uint32_t count);
+
+/* Writes a generation's poses into the backend's scene store. Every prim id
+ * in the packet must be bound, or the packet is refused with
+ * OVRIG_NOT_FOUND. Generations
+ * must increase; an older packet is refused with OVRIG_INVALID_ARGUMENT. */
+OVRIG_API ovrig_status_t ovrig_render_publish_pose(ovrig_renderer_t *renderer,
+                                                   const ovrig_pose_packet_t *packet);
+
+/* Tells the renderer which authored prims changed (from the scene's change
+ * notices) so it reloads them from the stage. */
+OVRIG_API ovrig_status_t ovrig_render_notify_edits(ovrig_renderer_t *renderer,
+                                                   const ovrig_str_t *prim_paths,
+                                                   uint32_t count,
+                                                   bool structural);
+
+/* The in-viewport UI, composited over the scene in the next frame. The list
+ * is copied; the caller keeps ownership. */
+OVRIG_API ovrig_status_t ovrig_render_set_overlay(ovrig_renderer_t *renderer,
+                                                  const ovrig_overlay_draw_list_t *overlay);
+
+/* Renders and presents one frame at the newest published generation. */
+OVRIG_API ovrig_status_t ovrig_render_frame(ovrig_renderer_t *renderer);
+OVRIG_API ovrig_status_t ovrig_render_published_generation(const ovrig_renderer_t *renderer,
+                                                           ovrig_generation_t *out_generation);
+
+/* ---- Picking and selection --------------------------------------------- */
+
+typedef struct ovrig_pick_hit {
+    ovrig_str_t prim_path;          /* valid until the next fetch */
+    double world_position[3];
+    float world_normal[3];
+    uint32_t instance_id;
+} ovrig_pick_hit_t;
+
+/* Queues a pick for the next frame over an NDC rectangle (-1..1, y up). */
+OVRIG_API ovrig_status_t ovrig_render_enqueue_pick(ovrig_renderer_t *renderer,
+                                                   float left, float top,
+                                                   float right, float bottom,
+                                                   uint32_t *out_ticket);
+/* OVRIG_PENDING until the frame that served the ticket has finished. */
+OVRIG_API ovrig_status_t ovrig_render_fetch_pick(ovrig_renderer_t *renderer,
+                                                 uint32_t ticket,
+                                                 ovrig_pick_hit_t *out_hits,
+                                                 uint32_t capacity,
+                                                 uint32_t *out_count);
+
+/* Selection groups draw outlines (and optional fills). Group 0 clears. */
+OVRIG_API ovrig_status_t ovrig_render_set_selection(ovrig_renderer_t *renderer,
+                                                    uint32_t group,
+                                                    const ovrig_str_t *prim_paths,
+                                                    uint32_t count);
+OVRIG_API ovrig_status_t ovrig_render_set_selection_style(ovrig_renderer_t *renderer,
+                                                          uint32_t group,
+                                                          ovrig_rgba_t outline,
+                                                          ovrig_rgba_t fill,
+                                                          float width_pixels);
+
+/* ---- Mapped buffers for GPU writers (ovrigDeform) ---------------------- */
+
+typedef struct ovrig_mapped_points {
+    uint64_t handle;
+    ovrig_buffer_view_t points;     /* float xyz triples */
+    uint32_t point_count;
+} ovrig_mapped_points_t;
+
+/* Maps a prim's display points for writing in the requested memory. The
+ * writes become visible at `generation`. */
+OVRIG_API ovrig_status_t ovrig_render_map_points(ovrig_renderer_t *renderer,
+                                                 ovrig_str_t prim_path,
+                                                 ovrig_memory_t memory,
+                                                 ovrig_generation_t generation,
+                                                 ovrig_mapped_points_t *out_mapped);
+/* `stream` is a CUDA stream (cudaStream_t) for CUDA mappings, else NULL. */
+OVRIG_API ovrig_status_t ovrig_render_unmap_points(ovrig_renderer_t *renderer,
+                                                   uint64_t handle, void *stream);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* OVRIG_RENDER_H */
