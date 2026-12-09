@@ -10,8 +10,8 @@ use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     Change, ChangeKind, ControlFrame, Error, FrameState, Generation, Limb, Matrix4, MoverInfo,
-    PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole, Status,
-    TimeRange, Vec2,
+    PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole,
+    SpaceSwitch, Status, TimeRange, Vec2,
 };
 use std::collections::HashMap;
 
@@ -205,6 +205,13 @@ pub trait Scene {
         let _ = property;
         None
     }
+
+    /// The stage's space switches, one per attribute selecting a space, in
+    /// stage order. Their match rows are published values
+    /// (`<control>.spaces:matchValues`).
+    fn space_switches(&mut self) -> Vec<SpaceSwitch> {
+        Vec::new()
+    }
 }
 
 /// An in-memory scene: one rig with a few movers in two spaces, values held
@@ -230,6 +237,7 @@ pub struct NullScene {
     pickers: Vec<Picker>,
     hidden: bool,
     limb: Limb,
+    space_switch: SpaceSwitch,
     published: HashMap<PathId, Vec<f64>>,
 }
 
@@ -267,6 +275,7 @@ impl NullScene {
             pickers: Vec::new(),
             hidden: false,
             limb: Limb::default(),
+            space_switch: SpaceSwitch::default(),
             published: HashMap::new(),
         };
         scene.rig = scene.intern("/Rig");
@@ -291,7 +300,31 @@ impl NullScene {
         }
         scene.pickers = vec![scene.demo_picker()];
         scene.limb = scene.demo_limb();
+        scene.space_switch = scene.demo_space_switch();
         scene
+    }
+
+    /// The demo hand control's spaces: world, the clavicle and the chest,
+    /// selected by its own `avars:space`, unauthored and so in world. Like
+    /// the limb,
+    /// each space's match row holds the values the hand has now until
+    /// [`NullScene::publish`] says otherwise.
+    fn demo_space_switch(&mut self) -> SpaceSwitch {
+        let hand = "/Rig/Arm_L/hand_ctl";
+        let active = self.intern(&format!("{hand}.avars:space"));
+        let channels = [AVAR_T, AVAR_R]
+            .concat()
+            .iter()
+            .map(|n| self.intern(&format!("{hand}.{n}")))
+            .collect::<Vec<_>>();
+        SpaceSwitch {
+            prim: self.intern("/Rig/Spaces/hand_spaces"),
+            rig_root: self.rig,
+            control: self.intern(hand),
+            active,
+            channels: channels.try_into().expect("six channels"),
+            labels: vec!["world".into(), "clavicle".into(), "chest".into()],
+        }
     }
 
     /// The demo arm as an IK/FK limb, switched by the picker's dial. A
@@ -887,11 +920,25 @@ impl Scene for NullScene {
         vec![self.limb.clone()]
     }
 
+    fn space_switches(&mut self) -> Vec<SpaceSwitch> {
+        vec![self.space_switch.clone()]
+    }
+
     fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {
         if let Some(values) = self.published.get(&property) {
             return Some(values.clone());
         }
         let text = self.path_text(property).ok()?;
+        let control = self.path_text(self.space_switch.control).ok()?;
+        if text == format!("{control}.{}", SpaceSwitch::MATCH_VALUES) {
+            let row: Vec<f64> = self
+                .space_switch
+                .channels
+                .iter()
+                .map(|id| self.current(*id).unwrap_or(0.0))
+                .collect();
+            return Some(row.repeat(self.space_switch.labels.len()));
+        }
         let prim = self.path_text(self.limb.match_prim).ok()?;
         let channels: &[PathId] = if text == format!("{prim}.{}", Limb::IK_VALUES) {
             &self.limb.ik_channels

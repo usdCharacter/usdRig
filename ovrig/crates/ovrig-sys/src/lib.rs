@@ -234,6 +234,34 @@ impl Default for ovrig_limb_t {
     }
 }
 
+/// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
+/// the next call into the scene.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_space_switch_t {
+    pub prim: ovrig_path_id_t,
+    pub rig_root: ovrig_path_id_t,
+    pub control: ovrig_path_id_t,
+    pub active: ovrig_path_id_t,
+    pub channels: [ovrig_path_id_t; 6],
+    pub labels: *const ovrig_str_t,
+    pub label_count: u32,
+}
+
+impl Default for ovrig_space_switch_t {
+    fn default() -> Self {
+        ovrig_space_switch_t {
+            prim: 0,
+            rig_root: 0,
+            control: 0,
+            active: 0,
+            channels: [0; 6],
+            labels: std::ptr::null(),
+            label_count: 0,
+        }
+    }
+}
+
 pub type ovrig_picker_button_kind_t = i32;
 
 #[repr(C)]
@@ -543,6 +571,12 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_space_switches(
+        scene: *mut ovrig_scene_t,
+        out_switches: *mut ovrig_space_switch_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_published_values(
         scene: *mut ovrig_scene_t,
         property: ovrig_path_id_t,
@@ -662,6 +696,7 @@ mod tests {
         );
         assert_eq!(std::mem::size_of::<ovrig_mover_info_t>(), 40);
         assert_eq!(std::mem::size_of::<ovrig_limb_t>(), 376);
+        assert_eq!(std::mem::size_of::<ovrig_space_switch_t>(), 96);
         assert_eq!(std::mem::size_of::<ovrig_change_t>(), 16);
         assert_eq!(std::mem::size_of::<ovrig_value_override_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_picker_info_t>(), 40);
