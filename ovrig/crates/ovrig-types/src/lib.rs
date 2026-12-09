@@ -415,6 +415,74 @@ pub struct MoverInfo {
     pub order: u32,
 }
 
+/// One switchable IK/FK limb (`ovrig_limb_t`), found from its
+/// `RigExecIkFkMatchConstraint`.
+///
+/// The constraint publishes, every evaluation, the values each half needs
+/// to hold the joints where they are: [`Limb::IK_VALUES`] (11: the IK
+/// control's tx..rz, the pole's tx..tz, upper and lower scale) and
+/// [`Limb::FK_VALUES`] (20: each FK control's tx..rz, upper and lower
+/// scale). `ik_channels` and `fk_channels` name, in that layout, the
+/// attribute each value goes to, or [`PathId::INVALID`] where a switch may
+/// not write it (missing, connected, or written by a mover).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limb {
+    /// The match constraint prim.
+    pub match_prim: PathId,
+    /// Its rig root.
+    pub rig_root: PathId,
+    /// The prim holding the switch (`L_Arm`).
+    pub switch_control: PathId,
+    /// The switch attribute (`L_Arm.avars:ikfk`).
+    pub switch_attribute: PathId,
+    /// The switch value that selects IK; FK is `1 - ik_value`.
+    pub ik_value: f64,
+    /// The limb's joints, root to end.
+    pub joints: [PathId; 3],
+    /// The FK controls, root to end.
+    pub fk_controls: [PathId; 3],
+    /// The animator's IK control.
+    pub ik_control: PathId,
+    /// The solver's target.
+    pub effector: PathId,
+    /// The pole vector control.
+    pub pole: PathId,
+    /// Where each published IK value goes.
+    pub ik_channels: [PathId; 11],
+    /// Where each published FK value goes.
+    pub fk_channels: [PathId; 20],
+    /// The IK solve's pin dial, zeroed by a switch to FK.
+    pub pin: PathId,
+    /// The IK solve's twist dial, zeroed by a switch to FK.
+    pub twist: PathId,
+}
+
+impl Limb {
+    /// The match constraint's published IK values.
+    pub const IK_VALUES: &'static str = "outputs:ikValues";
+    /// The match constraint's published FK values.
+    pub const FK_VALUES: &'static str = "outputs:fkValues";
+
+    /// The switch value that selects FK.
+    pub fn fk_value(&self) -> f64 {
+        1.0 - self.ik_value
+    }
+
+    /// Whether a switch value is nearer IK than FK.
+    pub fn is_ik(&self, switch: f64) -> bool {
+        (switch - self.ik_value).abs() < (switch - self.fk_value()).abs()
+    }
+
+    /// Every control the limb's switch concerns.
+    pub fn controls(&self) -> Vec<PathId> {
+        let mut out = vec![self.switch_control];
+        out.extend_from_slice(&self.fk_controls);
+        out.push(self.ik_control);
+        out.push(self.pole);
+        out
+    }
+}
+
 /// What a control-picker button does (`ovrig_picker_button_kind_t`),
 /// decided by what it names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

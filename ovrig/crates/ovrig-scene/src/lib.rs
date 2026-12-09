@@ -9,9 +9,9 @@
 use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Error, FrameState, Generation, Matrix4, MoverInfo, PathId,
-    Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole, Status, TimeRange,
-    Vec2,
+    Change, ChangeKind, ControlFrame, Error, FrameState, Generation, Limb, Matrix4, MoverInfo,
+    PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole, Status,
+    TimeRange, Vec2,
 };
 use std::collections::HashMap;
 
@@ -191,6 +191,20 @@ pub trait Scene {
             "control visibility arrives with ovrigScene over RigExec",
         ))
     }
+
+    /// The stage's switchable IK/FK limbs, one per match constraint, in
+    /// stage order.
+    fn limbs(&mut self) -> Vec<Limb> {
+        Vec::new()
+    }
+
+    /// A double array a rig published at the current time, previews
+    /// included (a match's `outputs:ikValues` or `outputs:fkValues`), or
+    /// `None` when no rig published it.
+    fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {
+        let _ = property;
+        None
+    }
 }
 
 /// An in-memory scene: one rig with a few movers in two spaces, values held
@@ -215,6 +229,8 @@ pub struct NullScene {
     cache: HashMap<i64, FrameState>,
     pickers: Vec<Picker>,
     hidden: bool,
+    limb: Limb,
+    published: HashMap<PathId, Vec<f64>>,
 }
 
 #[derive(Clone, Debug)]
@@ -250,6 +266,8 @@ impl NullScene {
             cache: HashMap::new(),
             pickers: Vec::new(),
             hidden: false,
+            limb: Limb::default(),
+            published: HashMap::new(),
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -272,7 +290,69 @@ impl NullScene {
             });
         }
         scene.pickers = vec![scene.demo_picker()];
+        scene.limb = scene.demo_limb();
         scene
+    }
+
+    /// The demo arm as an IK/FK limb, switched by the picker's dial. A
+    /// mover writes the FK hand's translate, so a switch leaves it alone.
+    /// The demo rig has no solver: until [`NullScene::publish`] says
+    /// otherwise, each half publishes the values it holds now.
+    fn demo_limb(&mut self) -> Limb {
+        let channels = |prim: &str, names: &[&str], scene: &mut NullScene| -> Vec<PathId> {
+            names
+                .iter()
+                .map(|n| scene.intern(&format!("{prim}.{n}")))
+                .collect()
+        };
+        let six = [AVAR_T, AVAR_R].concat();
+        let fk = [
+            "/Rig/Arm_L/fk_upper_ctl",
+            "/Rig/Arm_L/fk_lower_ctl",
+            "/Rig/Arm_L/fk_hand_ctl",
+        ];
+        let mut ik_channels = channels("/Rig/Arm_L/hand_ctl", &six, self);
+        ik_channels.extend(channels("/Rig/Arm_L/pole_ctl", &AVAR_T, self));
+        let scales = channels(
+            "/Rig/Arm_L/ik",
+            &["avars:stretchTop", "avars:stretchBottom"],
+            self,
+        );
+        ik_channels.extend(&scales);
+        let mut fk_channels = Vec::new();
+        for (i, control) in fk.iter().enumerate() {
+            let mut ids = channels(control, &six, self);
+            if i == 2 {
+                ids[..3].fill(PathId::INVALID);
+            }
+            fk_channels.extend(ids);
+        }
+        fk_channels.extend(&scales);
+        let solve = channels("/Rig/Arm_L/ik", &["avars:pin", "avars:twist"], self);
+        let joints =
+            ["shoulder", "elbow", "wrist"].map(|j| self.intern(&format!("/Rig/Arm_L/{j}_jnt")));
+        Limb {
+            match_prim: self.intern("/Rig/Arm_L/ikfk_match"),
+            rig_root: self.rig,
+            switch_control: self.intern("/Rig/Arm_L/ik"),
+            switch_attribute: self.intern("/Rig/Arm_L/ik.avars:ikfk"),
+            ik_value: 1.0,
+            joints,
+            fk_controls: fk.map(|c| self.intern(c)),
+            ik_control: self.intern("/Rig/Arm_L/hand_ctl"),
+            effector: self.intern("/Rig/Arm_L/hand_ctl/effector"),
+            pole: self.intern("/Rig/Arm_L/pole_ctl"),
+            ik_channels: ik_channels.try_into().expect("eleven IK channels"),
+            fk_channels: fk_channels.try_into().expect("twenty FK channels"),
+            pin: solve[0],
+            twist: solve[1],
+        }
+    }
+
+    /// Sets what the demo limb's match publishes for one of its outputs,
+    /// standing in for the solve the demo rig does not have.
+    pub fn publish(&mut self, property: PathId, values: Vec<f64>) {
+        self.published.insert(property, values);
     }
 
     /// The demo rig's picker: a backdrop, the body controls, the arm's IK
@@ -801,6 +881,37 @@ impl Scene for NullScene {
 
     fn pickers(&mut self) -> Vec<Picker> {
         self.pickers.clone()
+    }
+
+    fn limbs(&mut self) -> Vec<Limb> {
+        vec![self.limb.clone()]
+    }
+
+    fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {
+        if let Some(values) = self.published.get(&property) {
+            return Some(values.clone());
+        }
+        let text = self.path_text(property).ok()?;
+        let prim = self.path_text(self.limb.match_prim).ok()?;
+        let channels: &[PathId] = if text == format!("{prim}.{}", Limb::IK_VALUES) {
+            &self.limb.ik_channels
+        } else if text == format!("{prim}.{}", Limb::FK_VALUES) {
+            &self.limb.fk_channels
+        } else {
+            return None;
+        };
+        // The last two are the stretch scales, which rest at one.
+        let last = channels.len() - 2;
+        Some(
+            channels
+                .iter()
+                .enumerate()
+                .map(|(i, id)| {
+                    let rest = if i >= last { 1.0 } else { 0.0 };
+                    self.current(*id).unwrap_or(rest)
+                })
+                .collect(),
+        )
     }
 }
 

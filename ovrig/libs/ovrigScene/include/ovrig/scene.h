@@ -247,6 +247,56 @@ OVRIG_API ovrig_status_t ovrig_scene_set_controls_visible(ovrig_scene_t *scene,
                                                           ovrig_path_id_t scope,
                                                           bool visible);
 
+/* ---- IK/FK limbs -------------------------------------------------------- */
+
+/* One switchable limb, found from its RigExecIkFkMatchConstraint. The match
+ * constraint publishes, every evaluation, the channel values each half needs
+ * to hold the limb's joints where they are (read them with
+ * ovrig_scene_published_values):
+ *
+ *   outputs:ikValues = ik control tx ty tz rx ry rz, pole tx ty tz,
+ *                      upper scale, lower scale                 (11)
+ *   outputs:fkValues = fk controls 0..2 tx ty tz rx ry rz,
+ *                      upper scale, lower scale                 (20)
+ *
+ * ik_channels and fk_channels name, in that layout, the attribute each value
+ * goes to, or OVRIG_INVALID_PATH_ID where a switch may not write it: it does
+ * not exist, it is connected, or a mover writes it through rigExec:moves. */
+typedef struct ovrig_limb {
+    ovrig_path_id_t match;            /* the constraint prim */
+    ovrig_path_id_t rig_root;         /* its RigExecRoot, or 0 */
+    ovrig_path_id_t switch_control;   /* the prim holding the switch */
+    ovrig_path_id_t switch_attribute; /* what inputs:switch reads */
+    double ik_value;                  /* rigExec:ikValue; FK is 1 - ik_value */
+    ovrig_path_id_t joints[3];        /* root to end */
+    ovrig_path_id_t fk_controls[3];
+    ovrig_path_id_t ik_control;
+    ovrig_path_id_t effector;
+    ovrig_path_id_t pole;
+    ovrig_path_id_t ik_channels[11];
+    ovrig_path_id_t fk_channels[20];
+    ovrig_path_id_t pin;   /* zeroed by a switch to FK; 0 when not writable */
+    ovrig_path_id_t twist; /* likewise */
+} ovrig_limb_t;
+
+/* The stage's switchable limbs, in stage order. Constraints missing a
+ * switch, an IK control, a pole, an effector, three FK controls or three
+ * joints are left out. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_limbs(ovrig_scene_t *scene,
+                                           ovrig_limb_t *out_limbs,
+                                           uint32_t capacity,
+                                           uint32_t *out_count);
+
+/* A double-array property a rig published in its newest evaluation at the
+ * scene time (an IK/FK match's outputs:ikValues or outputs:fkValues),
+ * previews included. OVRIG_NOT_FOUND when no rig published it.
+ * *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_published_values(ovrig_scene_t *scene,
+                                                      ovrig_path_id_t property,
+                                                      double *out_values,
+                                                      uint32_t capacity,
+                                                      uint32_t *out_count);
+
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
 typedef enum ovrig_rig_role {

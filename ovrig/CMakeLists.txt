@@ -125,14 +125,16 @@ if (RIGEXEC_BUILD_TESTS)
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
 
     if (RIGEXEC_WITH_USD)
-        # Drives ovrigScene through its C header only, on the arm example.
+        # Drives ovrigScene through its C header only, on the arm example, the
+        # picker example and the biped's IK/FK limbs.
         add_executable(testOvrigScene libs/tests/testOvrigScene.cpp)
         target_link_libraries(testOvrigScene PRIVATE ovrigScene)
         set_target_properties(testOvrigScene PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
         rigexec_add_test(NAME testOvrigScene COMMAND testOvrigScene
             "${rigExec_SOURCE_DIR}/examples/ArmRig.usda"
-            "${rigExec_SOURCE_DIR}/docs/examples/picker.usda")
+            "${rigExec_SOURCE_DIR}/docs/examples/picker.usda"
+            "${rigExec_SOURCE_DIR}/examples/biped/Biped_stack.usda")
     endif()
 
     # The root's labelling pass sees only its own directory's tests.
