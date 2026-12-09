@@ -12,25 +12,15 @@ archive hash and local scalar-dispatch patch; its original
 [license text](thirdparty/lzma/DOC/lzma-sdk.txt) accompanies installed binaries.
 The runtime codec uses the single-threaded scalar implementation without USD.
 
-
-`plugin/usdNoodles` is a locally modified version of the node editor proposed
-in [OpenUSD pull request 4156](https://github.com/PixarAnimationStudios/OpenUSD/pull/4156).
-Its files carry Meta Platforms copyright notices and retain the
-[Tomorrow Open Source Technology License 1.0](plugin/usdNoodles/LICENSE.txt).
-Local integration includes rig authoring, layout, picking, and viewer changes.
-This component is not relicensed under MIT. Its copyright and license notices
-must accompany source and binary distributions.
-
 OpenUSD is an external dependency with its own
 [license](https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.08/LICENSE.txt).
 Generated schema resources contain inherited upstream schema documentation.
 Python, Qt/PySide, and other dependencies retain their respective terms;
 the root license does not relicense a dependency installation.
 
-The OpenUSD Gf-derived math in `libs/rigExecRuntime/runtimeMath.h` and the
-adapted widgets in `plugin/rigExecUsdview/volumeWeightUI.py` and
-`plugin/rigExecUsdview/volumeWeightModel.py` also retain
-OpenUSD license terms and their Pixar notices.
+The OpenUSD Gf-derived math in `libs/rigExecMath/runtimeMath.h` retains
+the [Tomorrow Open Source Technology License 1.0](thirdparty/openusd/LICENSE.txt)
+and its Pixar notice.
 
 `thirdparty/flatbuffers` holds unmodified C++ runtime headers of
 [Google FlatBuffers](https://github.com/google/flatbuffers) 25.12.19 (tag
@@ -41,13 +31,13 @@ RigExec schemas. FlatBuffers is not relicensed under MIT, and its license accomp
 source and binary distributions that contain it, including builds that
 compile it in.
 
-The native noodles dependency is pinned at
-`ff5d473f10e8c37ceaf0da11ea7cb80805bc8314`. Its copied GLSL shaders retain
-Meta's [MIT license](plugin/usdNoodles/NOODLES_LICENSE.txt). The Poppins
-font atlases retain the SIL Open Font License 1.1, reproduced in
-[upstream third-party licenses](plugin/usdNoodles/THIRD_PARTY_LICENSES.txt).
-Those font terms differ from both the root MIT and the editor's OpenUSD terms.
-The distribution [NOTICE](NOTICE) records these component boundaries.
+`ovrig/libs/ovrigGraph/thirdparty/noodles` is this project's fork of the
+[noodles](https://github.com/facebookexperimental/noodles) node-graph core,
+pinned at `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314`: its layout, spatial
+index and link geometry, without the OpenGL renderer. It keeps Meta's MIT
+license, whose text is `LICENSE.txt` beside the sources, and is not
+relicensed under the root MIT. The distribution [NOTICE](NOTICE) records
+these component boundaries.
 
 The Squarebit Eye shader, `examples/biped/shaders/sbe_eye.glslfx`, is
 licensed under the
@@ -97,8 +87,7 @@ came from, and maps how each legal text travels through the install prefix and
 the tutorial archives. Non-text assets are inventoried there rather than
 described file by file.
 
-The icon atlas (`icons/`), the usdview icons (`plugin/rigExecUsdview/icons/`),
-the `asset_lib` component library, the example artwork, the documentation
+The icon atlas (`icons/`), the `asset_lib` component library, the example artwork, the documentation
 assets and the test fixtures are recorded there as project-authored art under
 the root MIT license, on the owner's statement that this art is unique to the
 project (2026-11-14). The one asset in `examples/` that is not ours is the

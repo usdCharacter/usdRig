@@ -112,10 +112,11 @@ cards in a sibling `Geom` scope. The scope names are all convention — the
 compiler discovers by prim type — and the geometry sits
 under `IkAsset` because that parent is what bounds the rig's write set.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\two_bone_ik.usda
+```sh
+usdview docs/examples/two_bone_ik.usda
 ```
 
 ## Tips

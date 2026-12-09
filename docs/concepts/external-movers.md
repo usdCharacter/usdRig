@@ -246,8 +246,8 @@ and the handler's single-target rule before the custom validator runs. Mover
 ordering and envelopes follow the same rules as built-in geometry movers.
 
 A plugin schema can give its types a node-editor icon. Declare it on the class
-and ship the image in the schema plugin's resources; the usdNoodles editor shows
-it on every prim of that type, or of a type derived from it, that authors no
+and ship the image in the schema plugin's resources; a node editor shows it on
+every prim of that type, or of a type derived from it, that authors no
 `ui:nodegraph:node:icon`. An authored icon still wins.
 
 ```usda

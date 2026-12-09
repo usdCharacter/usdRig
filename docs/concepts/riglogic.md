@@ -196,8 +196,8 @@ usdview. In the node pages' GIFs the cyan wireframe is the rest pose.
   - An additive euclidean solve over the controls' own avars, with an
     automatic radius.
 
-```bat
-bin\launch_usdview.bat docs\examples\ml_mover.usda
+```sh
+usdview docs/examples/ml_mover.usda
 ```
 
 Each example has two tests:

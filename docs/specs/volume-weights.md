@@ -248,10 +248,9 @@ missing tail.
 | CPU reference | `libs/rigExecOracle/weightReference.cpp` |
 | Compiled rig and falloff tables | `libs/rigExec/internal/rigEvaluatorCompile.cpp`, `libs/rigExec/internal/rigEvaluatorGeometry.cpp` (`_BakeFalloffLut`) |
 | Resolved field for tools | `RigExecRigPose::weightFields` |
-| Authoring UI | `plugin/rigExecUsdview/volumeWeightUI.py`, `plugin/rigExecUsdview/volumeWeightModel.py`, `plugin/rigExecUsdview/weightViewport.py` |
 | Influence overlay + guides | `libs/rigExecImaging/` (`RigExecImaging_SetWeightOverlayForStage`) |
 | Example | `examples/11_VolumeWeights.usda` |
-| Tests | `tests/testRigExecWeightFields.cpp`, `tests/testRigExecWeightProgram.cpp`, `tests/testRigExecVolumeWeights.cpp`, `tests/testRigExecWeightOverlay.cpp`, `bin/test/run_testusdview_overlay.bat` |
+| Tests | `tests/testRigExecWeightFields.cpp`, `tests/testRigExecWeightProgram.cpp`, `tests/testRigExecVolumeWeights.cpp`, `tests/testRigExecWeightOverlay.cpp` |
 
 ## The influence overlay, and the trap under it
 
@@ -296,8 +295,8 @@ correct and the fault was purely invalidation. The fix re-announces the
 prim with its upstream type on the on/off transition
 (`sceneIndices.cpp`, the structural arm of `NotifyGenerationPublished`).
 
-`bin/test/run_testusdview_overlay.bat` (and `bin/test/run_testusdview_overlay.sh`) now
-asserts on **pixels**, not just on the scene index, and that assertion is
+The usdview overlay check (retired with the usdview plugins) asserted on
+**pixels**, not just on the scene index, and that assertion is
 mutation-verified: disabling the resync makes it fail while every other test in
 the suite still passes.
 
@@ -365,14 +364,14 @@ the overlay on and the band scrubbed through the panel's own call:
 | after, `falloffMax` 8 | 5635 | `0.99, 0.95, 0.88, 0.79, …` |
 
 The fix is to use the frame the signal carries
-(`rigExecUsdview.py::_OnFrameChanged`), and the reason it survived so
+(in the retired usdview plugin's frame handler), and the reason it survived so
 long is that `testUsdviewRigExec.py` counted **generations** rather than
 checking which frame was in them. It now drives one frame both ways --
 through `currentFrame` and through `RigExecImaging_SetTimeForStage`, which is
 unambiguous by construction -- and compares the published points.
 Mutation-verified: restoring the property read fails that comparison
 (`(0.0, 9.5, 0.0)` vs `(0.06, 10.13, 0.48)`) while
-`bin/test/run_testusdview_overlay.bat` and all nine ctest binaries still pass,
+the usdview overlay check and all nine ctest binaries still passed,
 which is exactly the blindness that let it ship.
 
 ## What the compiled rig signature is and is not tested for

@@ -135,17 +135,15 @@ def _TestUnset():
     usd = os.path.join(os.path.dirname(REPO), "usd-install")
     _Check(out.get(loader) == "%s/lib:%s:/opt/x/lib" % (usd, build),
            "unset: %s = %r" % (loader, out.get(loader)))
-    _Check(_Entries(out.get("PYTHONPATH"))[:2] ==
-           [os.path.join(REPO, "plugin", "rigExecUsdview"),
-            os.path.join(build, "python")],
+    _Check(_Entries(out.get("PYTHONPATH"))[:1] ==
+           [os.path.join(build, "python")],
            "unset: PYTHONPATH = %r" % out.get("PYTHONPATH"))
     plugins = _Entries(out.get("PXR_PLUGINPATH_NAME"))
     schema = os.path.join(build, "usd", "rigExecSchema", "resources")
     start = plugins.index(schema) if schema in plugins else -1
-    _Check(start >= 0 and plugins[start:start + 4] ==
+    _Check(start >= 0 and plugins[start:start + 3] ==
            [schema, os.path.join(build, "usd", "rigExecImaging", "resources"),
-            os.path.join(build, "usd", "rigExecOpPlugins"),
-            os.path.join(REPO, "plugin", "rigExecUsdview")] and
+            os.path.join(build, "usd", "rigExecOpPlugins")] and
            plugins[-1] == "/opt/x/plug",
            "unset: PXR_PLUGINPATH_NAME = %r" % out.get("PXR_PLUGINPATH_NAME"))
     _Check("RIGEXEC_IMAGING_DLL" not in out,

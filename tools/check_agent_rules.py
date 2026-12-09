@@ -288,7 +288,8 @@ def scan(root):
             continue
         if suffix not in TEXT_SUFFIXES or not path.is_file():
             continue
-        if rel.startswith(("thirdparty/", "third_party/", "plugin/usdNoodles/")):
+        if rel.startswith(("thirdparty/", "third_party/",
+                           "ovrig/libs/ovrigGraph/thirdparty/noodles/")):
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         if suffix == ".md":

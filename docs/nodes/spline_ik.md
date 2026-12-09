@@ -268,10 +268,11 @@ to keep pace with the longer arc, and the volume weights pinch the tube
 by about 26 percent at the crown against the straight rest cage beneath
 it. Nothing but that one control is keyed.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\spline_ik.usda
+```sh
+usdview docs/examples/spline_ik.usda
 ```
 
 Re-render the GIF above with:

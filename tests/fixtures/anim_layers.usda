@@ -1,9 +1,8 @@
 #usda 1.0
 (
     """
-    Animation layers as the usdview Animation Layers panel authors them
-    (plugin/rigExecUsdview/animLayerModel.py): a RigExecAnimLayer per
-    layer under <rig>/AnimLayers, top layer first, and under each layer a
+    Animation layers as an animation-layers editor authors them: a
+    RigExecAnimLayer per layer under <rig>/AnimLayers, top layer first, and under each layer a
     RigExecFloatMathMover per avar it animates, its envelope connected to
     the layer's influence.
 

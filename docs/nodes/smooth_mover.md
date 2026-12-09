@@ -109,10 +109,11 @@ The border ring lifts as it relaxes — its mid-edge point rises 0.16 →
 0.04 above the flat and pulls 0.17 inward — because boundary points have
 fewer neighbors to average.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\smooth_mover.usda
+```sh
+usdview docs/examples/smooth_mover.usda
 ```
 
 Re-render the GIF above with:

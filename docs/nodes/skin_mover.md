@@ -193,10 +193,11 @@ the linear ribbon's cross-section pinches from its rest width of 1.500
 to 1.386 and its tip falls short of the arc; the dual-quaternion ribbon
 holds 1.500 at every column.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\skin_mover.usda
+```sh
+usdview docs/examples/skin_mover.usda
 ```
 
 Re-render the GIF above with:

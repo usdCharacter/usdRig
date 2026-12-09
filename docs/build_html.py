@@ -1208,7 +1208,7 @@ def render_node(key, category, classes, concepts=()):
         inner.extend([
             '<div class="example-buttons">',
             '<span class="button" role="button" tabindex="0" '
-            'title="bin\\launch_usdview.bat docs\\examples\\%s.usda">'
+            'title="usdview docs/examples/%s.usda">'
             "Open in usdview</span>" % stage,
             '<a class="button primary" href="../examples/%s.usda" '
             'download>Download .usda</a>' % stage,
@@ -1224,8 +1224,9 @@ def render_node(key, category, classes, concepts=()):
                      % (name, _esc(caption), _esc(caption)))
     if stage:
         inner.extend([
-            "<p>Open it live with:</p>",
-            "<pre><code>bin\\launch_usdview.bat docs\\examples\\%s.usda"
+            "<p>Open it live, from a shell that sourced "
+            "<code>bin/_env.sh</code>, with:</p>",
+            "<pre><code>usdview docs/examples/%s.usda"
             "</code></pre>" % stage])
     if not note.get("no_gif") or extras:
         inner.extend([
@@ -1395,8 +1396,8 @@ def render_index(concepts=()):
     body.append("<p>One page per operator: what it does, how to wire it, "
                 "every parameter, and a minimal animated example. Each "
                 'example stage lives in <a href="examples/">examples/</a> '
-                "and plays in usdview via "
-                "<code>bin\\launch_usdview.bat</code>; the GIF on each page "
+                "and plays in usdview once "
+                "<code>bin/_env.sh</code> is sourced; the GIF on each page "
                 "is rendered live from that stage by "
                 "<code>docs/render_media.py</code>, an offscreen Storm "
                 "viewport with the rig guides on.</p>")

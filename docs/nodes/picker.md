@@ -24,12 +24,10 @@ select the rig's controls, flip its switches, and zero its pose. A picker
 is not a sidecar file beside the rig — it is `RigExecPicker` prims in the
 rig's own layer stack, so it composes, it layers, and an animator can
 override one button with an `over` instead of re-authoring anything.
-Open it from usdview's **RigExec ▸ Animation Editors ▸ Control Picker** menu, or press P
-(**RigExec ▸ Animation Editors ▸ Hover Picker**) to draw its tabs straight
-into the viewport: drag a tab's round handle to move it, Shift-drag the
-handle to scale it, double-click the handle to collapse it, and
-middle-drag its buttons to fade it. The knob at the bottom right fades
-every tab at once. The hover layout is saved per user, never on the stage.
+A picker host draws it as a docked panel or straight over the viewport;
+the usdview picker panel has been retired, and its replacement is being
+built in the ovRig app. Any layout a host keeps is saved per user, never
+on the stage.
 
 A character's control picker: one tab in the picker panel,
 holding one RigExecPickerPanel per sub-tab.
@@ -50,16 +48,15 @@ for the single-character case and wrong the moment there are two.
 
 Nothing here is evaluated and nothing here is rendered by Hydra:
 the picker runs in no rig phase, the compiler never reads it, and the
-schema classes are not imageable. The usdview panel finds pickers BY TYPE
+schema classes are not imageable. A picker reader finds pickers BY TYPE
 — `Usd.PrimRange` over the stage, `IsA(RigExecPicker)`, pruning any prim
 whose type starts with `RigExec` and is not the root or a picker — and
-builds one character tab per picker, sorted on `ui:order`
-(`plugin/rigExecUsdview/pickerScene.py:207-248`). Each picker reads its
+builds one character tab per picker, sorted on `ui:order`. Each picker reads its
 `RigExecPickerPanel` children as sub-tabs and their `RigExecPickerButton`
 grandchildren as items, then resolves every button target against the rig
 named by `rigExec:picker:rig` — controls and joints only — to decide which
-buttons are live (`pickerScene.py:176-204`, `:345-378`). Clicks drive
-usdview's own selection; the stage is only written when a switch button
+buttons are live. Clicks drive
+the host's own selection; the stage is only written when a switch button
 edits its attribute (with the matched pose channels of an IK/FK or space
 switch), when the `zero_ctrls` command clears authored pose avars, or when
 the `ctrl_vis` command hides or shows the rig's controls through
@@ -105,20 +102,21 @@ drives it: one `RigExecPicker` holding a `Body` panel with a backdrop
 decoration, select buttons for the shoulder, elbow, wrist, pole and hand,
 an `All FK` button that selects three controls at once, an IK/FK switch on
 `ArmParams.avars:ikfk`, and a `Zero Ctrls` command. Nothing in the stage
-is animated — the picker is interface, not motion — so open it in usdview
-and click rather than scrubbing.
+is animated — the picker is interface, not motion — so open it in a picker
+host and click rather than scrubbing.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\picker.usda
+```sh
+usdview docs/examples/picker.usda
 ```
 
 ## Tips
 
-- A picker can be parented anywhere except inside rig graph: discovery prunes joints, controls, solvers, movers and weights, but not the `RigExecRoot`, so beside the rig or inside it both work (`pickerScene.py:229-248`).
-- Layer the picker rather than editing it: an `over` on one button moves, recolours, relabels or retargets it, and `active = false` on a button, a panel or the whole picker removes it — all asserted in `tests/python/test_picker_scene.py:200-264`.
-- Two characters on a stage give two tabs with nothing configured, but name each picker's rig anyway: without it liveness is computed against every control and joint on the whole stage (`pickerScene.py:356-378`, `pickerModel.py:358-369`).
+- A picker can be parented anywhere except inside rig graph: discovery prunes joints, controls, solvers, movers and weights, but not the `RigExecRoot`, so beside the rig or inside it both work.
+- Layer the picker rather than editing it: an `over` on one button moves, recolours, relabels or retargets it, and `active = false` on a button, a panel or the whole picker removes it.
+- Two characters on a stage give two tabs with nothing configured, but name each picker's rig anyway: without it liveness is computed against every control and joint on the whole stage.
 
 ## See also
 

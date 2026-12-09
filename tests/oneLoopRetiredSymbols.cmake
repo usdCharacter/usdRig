@@ -1,6 +1,6 @@
 # Removed evaluator policies and scheduling mechanisms, checked in production.
 set(RIGEXEC_RETIRED_SCAN_PATHS
-    libs python tools plugin/rigExecUsdview)
+    libs python tools)
 set(RIGEXEC_RETIRED_SYMBOLS
     RigExecEvaluationMode RigExecEvaluationModeSource
     ExecReference BakedWithParityCheck

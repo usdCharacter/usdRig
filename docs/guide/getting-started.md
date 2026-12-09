@@ -86,29 +86,21 @@ throw `std::runtime_error`.
 === "Windows"
 
     ```bat
-    bin\launch_usdview.bat examples\biped\Biped_stack.usda
+    call bin\_env.bat
+    usdview examples\biped\Biped_stack.usda
     ```
 
 === "Linux and macOS"
 
     ```sh
-    bin/usdview.sh examples/biped/Biped_stack.usda
+    . bin/_env.sh
+    usdview examples/biped/Biped_stack.usda
     ```
 
-The plugins activate on their own for any stage carrying a `RigExecRoot` and
-re-evaluate on every timeline change. Everything RigExec adds to `usdview`
-lives under the **RigExec** menu.
+The imaging plugin activates on its own for any stage carrying a
+`RigExecRoot` and re-evaluates on every timeline change.
 
 <div class="grid cards" markdown>
-
--   **Pose it**
-
-    ---
-
-    Select a control in the viewport and drag the gizmo, or open
-    **RigExec ▸ Animation Editors ▸ Control Picker**.
-
-    [:octicons-arrow-right-24: Animator tools](../tools/index.md)
 
 -   **Play it**
 
@@ -145,8 +137,7 @@ the compiled rig, frozen evaluation and those checks.
 | Suite | Command |
 |---|---|
 | C++ and Python bindings | run by the build helper, or `ctest --test-dir build` |
-| Viewer models (no display) | `bin/test/run_python_tests.sh` or `bin\test\run_python_tests.bat` |
-| `usdview` integration | the `bin/test/run_testusdview_*` helpers (need a graphics context) |
+| Python stage edits | `bin/test/run_python_tests.sh` or `bin\test\run_python_tests.bat` |
 
 ## Next
 

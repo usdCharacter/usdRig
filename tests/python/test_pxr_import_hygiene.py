@@ -12,24 +12,12 @@ such finders before the first pxr import; this test pins that:
      land inside the install;
   2. synthetically, a hostile claim is dropped while a friendly one
      from inside the install is kept -- including through an
-     unnormalized install root carrying "..", the form ctest passes;
-  3. the helper launch path: the helper scripts put
-     plugin/rigExecUsdview first on PYTHONPATH, so a sitecustomize
-     there is the startup scrub for every helper-launched
-     interpreter. usdview needs it -- it imports pxr.Usdviewq before
-     any repo code runs, so nothing later can rescue it, and a
-     NanoUSD-style hook claiming top-level pxr turns that import
-     into a stub whose Launcher() returns None. The hook file must
-     exist and must drop a hostile claim when executed (3a), and a
-     child interpreter started with the launcher environment must
-     resolve pxr -- and pxr.Usdviewq where the install ships it --
-     from inside the install (3b).
+     unnormalized install root carrying "..", the form ctest passes.
 
 Usage: test_pxr_import_hygiene.py [<generated schema resources dir>]
 """
 import os
 import pathlib
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -63,63 +51,6 @@ class _FakeFinder:
         import importlib.machinery
         return importlib.machinery.ModuleSpec(
             "pxr", loader=None, origin=self._origin)
-
-
-def _launcher_site_packages(usd_install):
-    """USD site-packages dirs carrying pxr, in the bootstrap's layouts."""
-    candidates = [pathlib.Path(usd_install) / "Lib" / "site-packages"]
-    candidates.extend(sorted(
-        pathlib.Path(usd_install).glob("lib/python*/site-packages")))
-    return [c for c in candidates if (c / "pxr").is_dir()]
-
-
-# The child in 3b must NOT import the test bootstrap: it proves the
-# launcher environment alone -- PYTHONPATH plus the startup hook --
-# resolves pxr to the install.
-_LAUNCHER_PROBE = "; ".join([
-    "import importlib.util",
-    "import pxr",
-    "print('PXR: ' + str((list(getattr(pxr, '__path__', [])) or [None])[0]))",
-    "_spec = importlib.util.find_spec('pxr.Usdviewq')",
-    "print('VIEW: ' + str(_spec.origin if _spec is not None else None))",
-    "print('RIGEXEC_LAUNCHER_PROBE_OK')",
-])
-
-
-def _run_launcher_probe(usd_install, repo_root):
-    site_dirs = _launcher_site_packages(usd_install)
-    assert site_dirs, "no pxr-bearing site-packages under %s" % usd_install
-    entries = [str(repo_root / "plugin" / "rigExecUsdview")]
-    entries.extend(str(d) for d in site_dirs)
-    env = dict(os.environ)
-    # Fresh, not inherited: the test's own single-entry PYTHONPATH must
-    # not leak into the simulated launcher environment.
-    env["PYTHONPATH"] = os.pathsep.join(entries)
-    env["RIGEXEC_USD_INSTALL"] = usd_install
-    completed = subprocess.run(
-        [sys.executable, "-c", _LAUNCHER_PROBE],
-        env=env, capture_output=True, text=True, timeout=180)
-    assert completed.returncode == 0, (
-        "launcher-env probe exited %s:\n%s"
-        % (completed.returncode, completed.stderr[-2000:]))
-    assert "RIGEXEC_LAUNCHER_PROBE_OK" in completed.stdout.splitlines(), (
-        "launcher-env probe did not finish:\n%s" % completed.stdout[-2000:])
-    lines = {}
-    for line in completed.stdout.splitlines():
-        if ": " in line:
-            key, _, value = line.partition(": ")
-            lines[key] = value
-    home = usd_install + os.sep
-    pxr_path = os.path.normcase(os.path.normpath(lines.get("PXR", "")))
-    assert pxr_path.startswith(home), (
-        "launcher env resolved pxr to %s, not the install at %s"
-        % (lines.get("PXR"), usd_install))
-    if any((d / "pxr" / "Usdviewq").is_dir() for d in site_dirs):
-        view_origin = os.path.normcase(
-            os.path.normpath(lines.get("VIEW", "")))
-        assert view_origin.startswith(home), (
-            "launcher env resolved pxr.Usdviewq to %s, not the install "
-            "at %s" % (lines.get("VIEW"), usd_install))
 
 
 def main():
@@ -182,29 +113,6 @@ def main():
         "an install-local pxr claim was dropped under an unnormalized "
         "root: %s" % messy_install)
     sys.meta_path.remove(messy_friendly)
-
-    repo_root = pathlib.Path(__file__).resolve().parents[2]
-
-    # 3a. The launcher hook file itself, executed against a hostile
-    # claim. Exec, not import: the hook is silent by design (it must
-    # never break a stray interpreter), so only the claim's absence
-    # afterwards proves it ran the scrub.
-    hook = repo_root / "plugin" / "rigExecUsdview" / "sitecustomize.py"
-    assert hook.is_file(), "launcher sitecustomize missing: %s" % hook
-    import importlib.util
-    hook_spec = importlib.util.spec_from_file_location(
-        "rigexec_launcher_hook_probe", str(hook))
-    hook_module = importlib.util.module_from_spec(hook_spec)
-    hostile_hook = _FakeFinder(
-        os.path.join("C:", "elsewhere", "pxr", "__init__.py"))
-    sys.meta_path.insert(0, hostile_hook)
-    hook_spec.loader.exec_module(hook_module)
-    assert hostile_hook not in sys.meta_path, (
-        "the launcher hook left a hostile pxr claim in place")
-
-    # 3b. End to end: a fresh interpreter with the launcher
-    # environment resolves pxr to the install.
-    _run_launcher_probe(usd_install, repo_root)
 
     print("RIGEXEC_PXR_HYGIENE_OK")
     return 0

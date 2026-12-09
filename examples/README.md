@@ -1,14 +1,14 @@
 # RigExec examples
 
 Each stage listed here holds one `RigExecRoot`, and most animate over frames
-1001-1048. View any of them live with:
+1001-1048. View any of them live, from a shell that sourced `bin/_env.sh`
+(or ran `bin\_env.bat` on Windows), with:
 
 ```
-bin\launch_usdview.bat examples\<file>.usda
-bin/usdview.sh examples/<file>.usda
+usdview examples/<file>.usda
 ```
 
-The rigExecUsdview plugin activates automatically for stages carrying a
+The RigExec imaging plugin activates automatically for stages carrying a
 `RigExecRoot` prim and republishes evaluated results on every timeline
 change.
 

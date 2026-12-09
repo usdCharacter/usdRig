@@ -1,10 +1,8 @@
 #!/usr/bin/env python
 """Report a rig's evaluation schedule, its parallelism, and its cost.
 
-The command-line face of `plugin/rigExecUsdview/profilerModel.py`, which
-is also what the usdview panel (RigExec -> Profiler) runs -- one
-measurement, so the two cannot drift into different answers. See that
-module's docstring for what each number means and how to read it.
+The command-line face of `tools/profilerModel.py`. See that module's
+docstring for what each number means and how to read it.
 
 Usage:
     rigexec_schedule.py <stage> [--rig-root /Biped/Rig] [--samples 40]
@@ -27,11 +25,7 @@ import sys
 
 from pxr import Usd
 
-# profilerModel lives with the usdview plugin because the panel is its
-# other caller; it imports no Qt, so this works headless.
-sys.path.insert(0, os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "plugin", "rigExecUsdview"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import profilerModel  # noqa: E402
 
 

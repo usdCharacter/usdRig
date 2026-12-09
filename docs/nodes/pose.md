@@ -475,10 +475,11 @@ the arm straight and through the 40-degree hold, 0.529 at frame 1012
 halfway to the second hold, and 1.000 from frame 1015, when the elbow
 reaches the pose exactly.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\pose_interpolator.usda
+```sh
+usdview docs/examples/pose_interpolator.usda
 ```
 
 Re-render the GIF above with:

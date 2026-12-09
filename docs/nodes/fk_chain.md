@@ -265,10 +265,11 @@ between Seg2 and Seg3 is split 0.5 to each, and from the column on Seg3 to
 the strip's end at x = 5 the strip is Seg3's alone. Both bends therefore
 draw as arcs rather than creases.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\fk_chain.usda
+```sh
+usdview docs/examples/fk_chain.usda
 ```
 
 Re-render the GIF above with:

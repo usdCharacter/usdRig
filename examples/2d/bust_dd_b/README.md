@@ -11,7 +11,8 @@ It includes its character picker, TouchPose regions and an orthographic camera.
 From the repository root, in Command Prompt:
 
 ```bat
-bin\launch_usdview.bat examples\2d\bust_dd_b\bust_dd_b_anim.usda --camera /Shion/Camera
+call bin\_env.bat
+usdview examples\2d\bust_dd_b\bust_dd_b_anim.usda --camera /Shion/Camera
 ```
 
 Use `bust_dd_b_rig.usda` for a neutral expression with open hands beside the
@@ -21,12 +22,12 @@ the default camera light for the painted colours. The animation is 240 frames at
 320 frames. Both layers animate controls only. There is no recorded dialogue;
 the mouth controls provide speech articulation for animation or external input.
 
-Open **RigExec → Animation Editors → Control Picker** to find Shion's Face, Body, Hands and Secondary
-panels. Picker buttons select controls; edit their labelled channels in the
-Avar Editor or use the viewport manipulator. Soft slider ranges favour normal
-acting. Numeric entry can push the jaw to `-1.5` for stronger expressions.
+Shion's picker has Face, Body, Hands and Secondary panels. Picker buttons
+select controls; author their labelled channels to pose them. Soft slider
+ranges favour normal acting. Numeric entry can push the jaw to `-1.5` for
+stronger expressions.
 
-Enable **TouchPose** to select a control by touching the character. Every
+In a TouchPose host, touching the character selects a control. Every
 triangle belongs to exactly one region, including both sleeves and individual
 fingers. The character uses one drawable mesh with separate materials and
 masked deformation stacks, so TouchPose can traverse the whole character.
@@ -116,7 +117,3 @@ materials. It is useful for expression and silhouette review; use the existing
 ```bat
 "%PY%" examples\2d\bust\render_bust.py examples\2d\bust_dd_b\bust_dd_b_anim.usda D:\renders\shion\storm --textured --height 70 --center 0,-20 --size 1260x980 --frames 1,44,124,168,182
 ```
-
-`tests/testUsdviewShion.py` is a graphical test for picker selection,
-whole-character TouchPose and live jaw edits. Run it through `testusdview`
-with the neutral rig, the RigExec and TouchPose plugins, and `/Shion/Camera`.

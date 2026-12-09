@@ -61,7 +61,7 @@ class MemberNameRules(unittest.TestCase):
 
     def test_source_relative_names_are_accepted(self):
         for name in ("LICENSE", "thirdparty/lzma/DOC/lzma-sdk.txt",
-                     "plugin/usdNoodles/LICENSE.txt",
+                     "thirdparty/openusd/LICENSE.txt",
                      "tools/license_manifest.json"):
             self.assertEqual(archive_member_name(name), name)
 
@@ -303,7 +303,7 @@ class Partition(unittest.TestCase):
         self.assertIsNotNone(files, "the test tree must be a git checkout")
         legal_holder = next(family["holder"] for family in MANIFEST["families"]
                             if family["id"] == "original-legal-records")
-        for family_id in ("original-icon-atlas", "original-usdview-icons",
+        for family_id in ("original-icon-atlas",
                           "original-component-library", "original-example-assets",
                           "original-doc-assets", "original-test-fixtures"):
             record = next((family for family in MANIFEST["families"]
@@ -319,7 +319,7 @@ class Partition(unittest.TestCase):
             self.assertTrue(any("owner statement" in line
                                 for line in record["provenance"]),
                             f"{family_id} records no owner answer")
-        art_paths = ("icons/", "plugin/rigExecUsdview/icons/", "asset_lib/",
+        art_paths = ("icons/", "asset_lib/",
                      "examples/", "docs/examples/", "docs/images/",
                      "docs/gifs/", "docs/assets/", "tests/fixtures/")
         for name in files:
@@ -343,10 +343,10 @@ class Partition(unittest.TestCase):
         self.assertIsNone(re.search(r"partition covers \d+ files", text),
                           "the guide hardcodes a partition total")
         rows = [line for line in text.splitlines()
-                if re.match(r"\| `original-(icon-atlas|usdview-icons|"
+                if re.match(r"\| `original-(icon-atlas|"
                             r"component-library|example-assets|doc-assets|"
                             r"test-fixtures)` \|", line)]
-        self.assertEqual(len(rows), 6, "the guide lost an art family row")
+        self.assertEqual(len(rows), 5, "the guide lost an art family row")
         for line in rows:
             cells = line.split("|")
             self.assertFalse(cells[3].strip().isdigit(),

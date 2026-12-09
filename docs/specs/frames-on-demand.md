@@ -39,7 +39,7 @@ that a rig produced it.
   drag will commit at other frames passes those values to
   `UpdatePreviewFrames` (`RigExecImaging_UpdatePreviewFramesForStage`):
   each frame is evaluated on the owner thread with them and replaces its
-  entry, and `EndPreview` retires those entries. The usdview onion skin
+  entry, and `EndPreview` retires those entries. An onion skin
   does this from its tick with the drag's predicted values.
 - **Edits drop the table.** Any of these makes every entry stale (a reader
   asking through `RigExecResultsSceneIndex::GetPrimWithStaleFrames`, as the
@@ -59,10 +59,10 @@ that a rig produced it.
 
 ## Driving it
 
-- The usdview plugin ticks every 50 ms while a rig is active
-  (`_TickFrameDemand` in `plugin/rigExecUsdview/rigExecUsdview.py`). Each
-  tick makes one `HasFrameDemand` check, then calls `OnIdle` (which services
-  first and then sweeps), or only `ServiceFrameDemand` during playback.
+- The host ticks while a rig is active (the retired usdview plugin did so
+  every 50 ms). Each tick makes one `HasFrameDemand` check, then calls
+  `OnIdle` (which services first and then sweeps), or only
+  `ServiceFrameDemand` during playback.
 - C surface (stage-scoped: the stage's `UsdUtilsStageCache` id comes first,
   see [multi-stage imaging](../multistage-imaging.md)):
   - `RigExecImaging_ServiceFrameDemandForStage` (the playback path, no
@@ -93,5 +93,5 @@ that a rig produced it.
 - The table keeps 128 frames (farthest from the playhead dropped first) and
   256 outstanding demands.
 
-Tests: `tests/testRigExecFrameDemand.cpp`. The [onion skin](../tools/onion-skin.md)
-ghosts are the first reader in this repository (`tests/testRigExecOnionSkin.cpp`).
+Tests: `tests/testRigExecFrameDemand.cpp`. Onion skin ghosts
+are the first reader in this repository (`tests/testRigExecOnionSkin.cpp`).

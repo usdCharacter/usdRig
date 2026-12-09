@@ -221,10 +221,11 @@ what you see is the unshaped copy — the source orientation and nothing
 else. Watch the handle slide up and to the right while the card's base
 never leaves the post — only the roll crosses the constraint.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\rotation_constraint.usda
+```sh
+usdview docs/examples/rotation_constraint.usda
 ```
 
 Re-render the GIF above with:

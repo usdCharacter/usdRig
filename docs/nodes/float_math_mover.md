@@ -230,10 +230,11 @@ panel shows what came out. The wire sphere at the origin is the `Hinge`
 joint, a landmark on the line the panel curls about: nothing targets it
 and it drives nothing, the blendshape does all the work.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\float_math_mover.usda
+```sh
+usdview docs/examples/float_math_mover.usda
 ```
 
 Re-render the GIF above with:

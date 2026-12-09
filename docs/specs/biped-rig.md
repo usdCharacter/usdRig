@@ -6,11 +6,12 @@ under its own EULA; see [third-party notices](../../THIRD_PARTY_NOTICES.md).
 
 ## Open a stage
 
-```bat
-bin\launch_usdview.bat examples\biped\Biped_stack.usda
+```sh
+usdview examples/biped/Biped_stack.usda
 ```
 
-On Linux or macOS, use `bin/usdview.sh` with the same stage path.
+Run it from a shell that sourced `bin/_env.sh` (or ran `bin\_env.bat` on
+Windows).
 `Biped_stack.usda` composes the face and body branches. Open `Biped_body.usda`
 for the body branch alone, or `Biped.usda` for the body rig flattened into one
 file. The [asset README](../../examples/biped/README.md)
@@ -28,11 +29,10 @@ lists the available layers and their composition.
 | Feet | Heel, toe, ball-roll, and bank controls beneath the leg IK controls |
 | Face | Skull, upper/lower face, jaw, nose, eyes, brows, and mouth layers |
 
-Switch a limb between IK and FK with its button in the Control Picker, or by
-right-clicking any of its controls in usdview and choosing **Switch ... to IK**
-(or **FK**). The switch first matches the half that takes over to the limb's
-current joints, so the limb does not move, and the whole change is one undo
-step. In animation write mode the switch keys the channels it sets.
+Switch a limb between IK and FK with its picker button. A picker host first
+matches the half that takes over to the limb's current joints, so the limb
+does not move; the IK/FK match constraint keeps the inactive half drawn where
+the limb actually is.
 
 Space switches (`avars:space`, in `Biped_spaces.usda`):
 
@@ -49,10 +49,9 @@ Space switches (`avars:space`, in `Biped_spaces.usda`):
 The IK, pole and look spaces are full parent spaces. The shoulder swing, neck
 and head **world** and **hips** spaces are rotation-only (`orient`): the
 control keeps its rotation in that space while its position still rides on
-the body. "world" is the `Aux` master. A space button in the Control Picker
-switches without moving the control: it solves the control's translate and
-rotate channels in the new space, and the whole change is one undo step that
-keys in animation write mode.
+the body. "world" is the `Aux` master. A picker host's space button switches without
+moving the control: it solves the control's translate and rotate channels in
+the new space.
 
 The clavicles follow the arms (`Biped_autoclav.usda`): raising or swinging an
 arm turns its shoulder point about the clavicle by a fraction of the arm's
@@ -64,8 +63,7 @@ orientation; only its root moves, and the skinned clavicle follows. The dial is
 effect and 0 turns it off. A matched IK/FK switch still leaves the arm where
 it is.
 
-Use the RigExec viewport tools and graph editor to edit controls and animate
-scalar channels. Keep edits in a separate layer when comparing against the
+Keep edits in a separate layer when comparing against the
 reference stage. Native transform controls, solver output joints, and
 corrective-shape drivers serve different purposes; moving an output joint
 does not replace the solver that drives it.

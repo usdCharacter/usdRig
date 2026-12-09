@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail on new uses of rigExec's internal headers, and on OpenGL in _noodlesCore.
+"""Fail on new uses of rigExec's internal headers, and on OpenGL in the noodles core.
 
 usage: tools/check_internal_includes.py [--root DIR] [--write-allowlist]
 
@@ -24,14 +24,10 @@ libs/rigExec/internal/. The checks:
    an engine-only package, and the check fails when the list and the
    computed set differ.
 
-4. The noodles extensions. plugin/usdNoodles/native/CMakeLists.txt builds
-   the vendored noodles fork (native/noodles/) as two libraries:
-   _noodles_core_sources, linked into the _noodlesCore extension, which
-   must link no OpenGL, and _noodles_render_sources. Every noodles .cpp is
-   in exactly one of the two lists, and the include closure of the core
-   sources and of native/core/*.cpp (the bindings _noodlesCore compiles)
-   reaches no OpenGL, GLEW or USD imaging header and no noodles header
-   whose .cpp is in the render list. Nothing is allowlisted.
+4. The noodles core. The vendored noodles fork under
+   ovrig/libs/ovrigGraph/thirdparty/noodles/ keeps only the GL-free layout,
+   spatial index and link geometry; the include closure of its sources
+   reaches no OpenGL, GLEW or USD imaging header. Nothing is allowlisted.
 
 --write-allowlist rewrites the three files from checks 1-3 from the current
 tree; review the diff like code.
@@ -64,14 +60,11 @@ USD_LIBS = {"rigExecScene", "rigExecAuthoring", "rigExecImaging", "rigExecGpu",
 NOT_INSTALLED = {"guideBoundsInternal.h", "registryInternal.h",
                  "evaluatorTesting.h"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
-NATIVE = "plugin/usdNoodles/native"
-NATIVE_CMAKE = NATIVE + "/CMakeLists.txt"
-NATIVE_FORK = NATIVE + "/noodles"
-# Includes _noodlesCore must not reach: OpenGL and its loaders, and the
+NOODLES_FORK = "ovrig/libs/ovrigGraph/thirdparty/noodles"
+# Includes the noodles core must not reach: OpenGL and its loaders, and the
 # OpenUSD imaging libraries that wrap them.
 GL_INCLUDE = re.compile(r"^(GL/|GLES\d*/|OpenGL/|EGL/|epoxy/|glad/|glew\.h$|"
                         r"pxr/imaging/)")
-CMAKE_SET = re.compile(r"set\((\w+)\s+([^)]*)\)")
 
 
 def _skipped(rel_dir):
@@ -196,45 +189,12 @@ def _usd_headers(root, installed_internal):
                   if reaches(rel, set()))
 
 
-def _native_lists(root):
-    """The core and render source lists of native/CMakeLists.txt, as
-    repo-relative paths, or None when the tree has no native/ build."""
-    cmake = root / NATIVE_CMAKE
-    if not cmake.is_file():
-        return None
-    lists = {}
-    text = "\n".join(line.split("#", 1)[0]
-                     for line in cmake.read_text().splitlines())
-    for name, body in CMAKE_SET.findall(text):
-        lists[name] = [f"{NATIVE}/{item}" for item in body.split()]
-    return (lists.get("_noodles_core_sources"),
-            lists.get("_noodles_render_sources"))
-
-
-def _native_problems(root):
-    """Check 4: what is wrong with the _noodlesCore/_noodlesRender split."""
-    lists = _native_lists(root)
-    if lists is None:
+def _noodles_problems(root):
+    """Check 4: the noodles core's include closure reaches no OpenGL."""
+    fork = root / NOODLES_FORK
+    if not fork.is_dir():
         return []
-    core, render = lists
-    if not core or not render:
-        return [f"{NATIVE_CMAKE}: set(_noodles_core_sources ...) and "
-                f"set(_noodles_render_sources ...) must both list sources"]
     problems = []
-    fork_sources = {rel for rel, _ in _walk(root / NATIVE_FORK, root,
-                                            {".cpp"})}
-    for rel in sorted(set(core) & set(render)):
-        problems.append(f"{rel} is in both noodles source lists")
-    for rel in sorted(set(core) | set(render)):
-        if rel not in fork_sources:
-            problems.append(f"{NATIVE_CMAKE} lists {rel}, which does not "
-                            f"exist")
-    for rel in sorted(fork_sources - set(core) - set(render)):
-        problems.append(f"{rel} is in neither noodles source list in "
-                        f"{NATIVE_CMAKE}")
-
-    render_set = set(render)
-    fork = root / NATIVE_FORK
 
     def resolve(path, header):
         for candidate in (fork / header, path.parent / header):
@@ -243,11 +203,10 @@ def _native_problems(root):
                     root.resolve()).as_posix()
         return None
 
-    bindings = [rel for rel, _ in _walk(root / NATIVE / "core", root,
-                                        {".cpp", ".h"})]
-    # Breadth-first from every _noodlesCore source, remembering how each
-    # file was reached so a failure names the include chain.
-    parent = {rel: None for rel in list(core) + bindings}
+    sources = [rel for rel, _ in _walk(fork, root, {".cpp", ".h"})]
+    # Breadth-first from every fork source, remembering how each file was
+    # reached so a failure names the include chain.
+    parent = {rel: None for rel in sources}
     queue = list(parent)
     while queue:
         rel = queue.pop(0)
@@ -255,22 +214,14 @@ def _native_problems(root):
         if not path.is_file():
             continue
         for header in _includes(path):
-            chain = None
             if GL_INCLUDE.match(header):
-                chain = f"includes <{header}>"
-            resolved = resolve(path, header)
-            if resolved and resolved.endswith(".h"):
-                own = resolved[:-2] + ".cpp"
-                if own in render_set:
-                    chain = (f"includes {resolved}, whose code is in "
-                             f"_noodles_render_sources")
-            if chain:
                 route, step = [], rel
                 while step is not None:
                     route.append(step)
                     step = parent[step]
-                problems.append(" <- ".join(route) + f": {chain}; "
-                                f"_noodlesCore must not link OpenGL")
+                problems.append(" <- ".join(route) + f": includes <{header}>; "
+                                f"the noodles core must not link OpenGL")
+            resolved = resolve(path, header)
             if resolved and resolved not in parent:
                 parent[resolved] = rel
                 queue.append(resolved)
@@ -315,7 +266,7 @@ def main():
     hits = _include_hits(root)
     installed = _installed_internal(root)
     usd_headers = _usd_headers(root, installed)
-    native_problems = _native_problems(root)
+    native_problems = _noodles_problems(root)
     if args.write_allowlist:
         _write(root, hits, installed, usd_headers)
         print(f"wrote {len(hits)} include(s), {len(installed)} installed "
@@ -358,8 +309,8 @@ def main():
     stale = len(allowed - hits)
     print(f"ok: {len(hits)} known include(s), {len(installed)} installed "
           f"internal header(s), {len(usd_headers)} USD-side header(s)"
-          + (", _noodlesCore free of OpenGL"
-             if (root / NATIVE_CMAKE).is_file() else "")
+          + (", noodles core free of OpenGL"
+             if (root / NOODLES_FORK).is_dir() else "")
           + (f"; {stale} allowlist entr{'y' if stale == 1 else 'ies'} no longer "
              f"match (run --write-allowlist to prune)" if stale else ""))
     return 0

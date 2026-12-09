@@ -1,8 +1,8 @@
 // TouchPose C surface.
-// The usdview plugin (plugin/touchPose) binds this with ctypes, the same way
-// rigExecUsdview binds RigExecImaging_*: the stage crosses in-process as a
-// UsdUtilsStageCache id, arrays cross as raw pointers into numpy buffers,
-// and nothing needs a Python extension module built against one interpreter.
+// A host binds this with ctypes, the same way it binds RigExecImaging_*:
+// the stage crosses in-process as a UsdUtilsStageCache id, arrays cross as
+// raw pointers into numpy buffers, and nothing needs a Python extension
+// module built against one interpreter.
 // One HANDLE per touched mesh. It owns:
 //   * the posed geometry and its ray-cast acceleration (touchPoseMesh.h),
 //     kept current from the RigExec snapshot the viewport draws, so a pick

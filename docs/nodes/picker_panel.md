@@ -33,17 +33,16 @@ tool and the Qt widget this is drawn into.
 
 ## How it works
 
-Read in usdview only, in no rig phase: `pickerScene.read()` takes the
+Read by a picker host only, in no rig phase: the reader takes the
 picker's children that are `RigExecPickerPanel`, sorts them on `ui:order`
 with namespace order breaking ties, and makes one sub-tab each; its own
-children that are `RigExecPickerButton` become that tab's items
-(`plugin/rigExecUsdview/pickerScene.py:176-204`). `ui:background` is
-converted from the schema's 0-1 colour to 8-bit for Qt, and `ui:label`
+children that are `RigExecPickerButton` become that tab's items. `ui:background` is
+converted from the schema's 0-1 colour to the host's own, and `ui:label`
 falls back to the prim name. `ui:size` is the declared extent, but the
 view fits the tab to the BUTTONS' bounding box plus a 12-unit margin when
 the panel has any, adds the declared extent to that box when
 `ui:backgroundImage` is set, and only falls back to `ui:size` for an empty
-panel without an image (`pickerModel.py:372-400`).
+panel without an image.
 
 ## Wiring
 
@@ -98,17 +97,18 @@ button, two mode-filtered pairs, a multi-control `All FK` button, an IK/FK
 switch and a `Zero Ctrls` command. Its buttons happen to fill the declared `ui:size` exactly, so the
 fitted view and the declaration agree.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\picker.usda
+```sh
+usdview docs/examples/picker.usda
 ```
 
 ## Tips
 
-- Author button positions as if `ui:size` were the frame, but do not rely on it: the tab is fitted to the buttons, so a panel split out of a shared canvas still reads (`pickerModel.py:372-400`).
+- Author button positions as if `ui:size` were the frame, but do not rely on it: the tab is fitted to the buttons, so a panel split out of a shared canvas still reads.
 - y grows DOWNWARD in panel units — a button at y=24 is near the top of the tab, not the bottom (`schema.usda:4307-4310`).
-- `ui:label` is the tab caption and empty means the prim name, so a panel named `Body` needs no label at all (`pickerScene.py:188`).
+- `ui:label` is the tab caption and empty means the prim name, so a panel named `Body` needs no label at all.
 
 ## See also
 

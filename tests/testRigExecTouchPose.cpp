@@ -15,8 +15,7 @@
 //      interpolation, wraps exactly the materials bound to the mesh and its
 //      GeomSubsets, and dirties the right locators; a table change dirties
 //      ONLY the table's value; detaching puts everything back.
-// No GL: nothing here draws. The drawn result is asserted in usdview by
-// tests/testUsdviewTouchPose.py.
+// No GL: nothing here draws.
 #include "rigExecImaging/touchPose.h"
 #include "rigExecImaging/touchPoseHighlight.h"
 #include "rigExecImaging/touchPoseMesh.h"

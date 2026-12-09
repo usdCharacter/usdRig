@@ -124,10 +124,11 @@ own tilted X — which is the whole difference between post- and
 pre-multiplication, visible in one picture. The blue wireframe card is
 the rest pose the pair departs from.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\matrix_math_mover.usda
+```sh
+usdview docs/examples/matrix_math_mover.usda
 ```
 
 Re-render the GIF above with:

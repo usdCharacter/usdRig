@@ -2511,7 +2511,7 @@ two drivers, with a half-scale pose and a weight threshold) and `ControlKeys`
 (additive and euclidean over the controls' own avars, with an automatic
 radius). Each pose weight lifts one bar of a meter, so the three solves can be
 compared at a glance; open it with
-`bin\launch_usdview.bat docs\examples\pose_interpolator_riglogic.usda`.""",
+`usdview docs/examples/pose_interpolator_riglogic.usda`.""",
         "tips": [
             "Author a non-zero `rigExec:rotationRadius` on every pose, roughly the "
             "angle between neighbouring poses. A per-pose zero is used literally "
@@ -3508,36 +3508,33 @@ select the rig's controls, flip its switches, and zero its pose. A picker
 is not a sidecar file beside the rig — it is `RigExecPicker` prims in the
 rig's own layer stack, so it composes, it layers, and an animator can
 override one button with an `over` instead of re-authoring anything.
-Open it from usdview's **RigExec ▸ Animation Editors ▸ Control Picker** menu, or press P
-(**RigExec ▸ Animation Editors ▸ Hover Picker**) to draw its tabs straight
-into the viewport: drag a tab's round handle to move it, Shift-drag the
-handle to scale it, double-click the handle to collapse it, and
-middle-drag its buttons to fade it. The knob at the bottom right fades
-every tab at once. The hover layout is saved per user, never on the stage.""",
+A picker host draws it as a docked panel or straight over the viewport;
+the usdview picker panel has been retired, and its replacement is being
+built in the ovRig app. Any layout a host keeps is saved per user, never
+on the stage.""",
         "how_it_works": """Nothing here is evaluated and nothing here is rendered by Hydra:
 the picker runs in no rig phase, the compiler never reads it, and the
-schema classes are not imageable. The usdview panel finds pickers BY TYPE
+schema classes are not imageable. A picker reader finds pickers BY TYPE
 — `Usd.PrimRange` over the stage, `IsA(RigExecPicker)`, pruning any prim
 whose type starts with `RigExec` and is not the root or a picker — and
-builds one character tab per picker, sorted on `ui:order`
-(`plugin/rigExecUsdview/pickerScene.py:207-248`). Each picker reads its
+builds one character tab per picker, sorted on `ui:order`. Each picker reads its
 `RigExecPickerPanel` children as sub-tabs and their `RigExecPickerButton`
 grandchildren as items, then resolves every button target against the rig
 named by `rigExec:picker:rig` — controls and joints only — to decide which
-buttons are live (`pickerScene.py:176-204`, `:345-378`). Clicks drive
-usdview's own selection; the stage is only written when a switch button
+buttons are live. Clicks drive
+the host's own selection; the stage is only written when a switch button
 edits its attribute (with the matched pose channels of an IK/FK or space
 switch), when the `zero_ctrls` command clears authored pose avars, or when
 the `ctrl_vis` command hides or shows the rig's controls through
 session-layer visibility opinions.""",
         "wiring": [
-            # pickerScene.py:251-264 reads the relationship, and :370-377 falls
-            # back to pickerModel.live_control_paths(stage) when it is absent --
-            # nothing errors, the buttons just resolve against the whole stage.
+            # The reader falls back to every live control on the stage when the
+            # relationship is absent -- nothing errors, the buttons just resolve
+            # against the whole stage.
             ("`rigExec:picker:rig`", "The `RigExecRoot` whose controls and joints "
              "the buttons resolve against. Unauthored means the whole stage, "
              "which is right until a shot holds two characters.", "no"),
-            # pickerScene.py:179-196: panels are GetChildren() filtered on
+            # Panels are GetChildren() filtered on
             # IsA(RigExecPickerPanel), buttons are the panels' own children. A
             # picker with no panel children simply produces an empty tab.
             ("(child prims)", "`RigExecPickerPanel` children — direct children "
@@ -3549,21 +3546,19 @@ drives it: one `RigExecPicker` holding a `Body` panel with a backdrop
 decoration, select buttons for the shoulder, elbow, wrist, pole and hand,
 an `All FK` button that selects three controls at once, an IK/FK switch on
 `ArmParams.avars:ikfk`, and a `Zero Ctrls` command. Nothing in the stage
-is animated — the picker is interface, not motion — so open it in usdview
-and click rather than scrubbing.""",
+is animated — the picker is interface, not motion — so open it in a picker
+host and click rather than scrubbing.""",
         "tips": [
             "A picker can be parented anywhere except inside rig graph: "
             "discovery prunes joints, controls, solvers, movers and weights, "
             "but not the `RigExecRoot`, so beside the rig or inside it both "
-            "work (`pickerScene.py:229-248`).",
+            "work.",
             "Layer the picker rather than editing it: an `over` on one button "
             "moves, recolours, relabels or retargets it, and `active = false` "
-            "on a button, a panel or the whole picker removes it — all asserted "
-            "in `tests/python/test_picker_scene.py:200-264`.",
+            "on a button, a panel or the whole picker removes it.",
             "Two characters on a stage give two tabs with nothing configured, "
             "but name each picker's rig anyway: without it liveness is "
-            "computed against every control and joint on the whole stage "
-            "(`pickerScene.py:356-378`, `pickerModel.py:358-369`).",
+            "computed against every control and joint on the whole stage.",
         ],
         "see_also": [
             ("picker_panel", "Picker Panel"),
@@ -3584,26 +3579,24 @@ downward, matching every picker authoring tool and the Qt widget the panel
 is drawn into, so positions copied out of a conventional picker land where
 they did there. A panel holds nothing but `RigExecPickerButton` children
 and a background colour or image.""",
-        "how_it_works": """Read in usdview only, in no rig phase: `pickerScene.read()` takes the
+        "how_it_works": """Read by a picker host only, in no rig phase: the reader takes the
 picker's children that are `RigExecPickerPanel`, sorts them on `ui:order`
 with namespace order breaking ties, and makes one sub-tab each; its own
-children that are `RigExecPickerButton` become that tab's items
-(`plugin/rigExecUsdview/pickerScene.py:176-204`). `ui:background` is
-converted from the schema's 0-1 colour to 8-bit for Qt, and `ui:label`
+children that are `RigExecPickerButton` become that tab's items. `ui:background` is
+converted from the schema's 0-1 colour to the host's own, and `ui:label`
 falls back to the prim name. `ui:size` is the declared extent, but the
 view fits the tab to the BUTTONS' bounding box plus a 12-unit margin when
 the panel has any, adds the declared extent to that box when
 `ui:backgroundImage` is set, and only falls back to `ui:size` for an empty
-panel without an image (`pickerModel.py:372-400`).""",
+panel without an image.""",
         "wiring": [
-            # pickerScene.py:194-196 -- buttons are the panel's own children,
+            # Buttons are the panel's own children,
             # filtered on IsA(RigExecPickerButton); a grandchild is not found.
             # Nothing enforces this: an empty panel is a blank tab, not an error.
             ("(child prims)", "`RigExecPickerButton` children — direct children "
              "only — are this tab's items.", "no"),
-            # pickerScene.py:179-182: GetChildren() uses the default predicate,
-            # so `active = false` on the panel drops the whole sub-tab
-            # (tests/python/test_picker_scene.py:256-259).
+            # GetChildren() uses the default predicate, so `active = false` on
+            # the panel drops the whole sub-tab.
             ("(none)", "A panel names nothing else; it is placed by being a "
              "child of its `RigExecPicker`.", "-"),
         ],
@@ -3616,12 +3609,11 @@ fitted view and the declaration agree.""",
         "tips": [
             "Author button positions as if `ui:size` were the frame, but do not "
             "rely on it: the tab is fitted to the buttons, so a panel split out "
-            "of a shared canvas still reads (`pickerModel.py:372-400`).",
+            "of a shared canvas still reads.",
             "y grows DOWNWARD in panel units — a button at y=24 is near the top "
             "of the tab, not the bottom (`schema.usda:4307-4310`).",
             "`ui:label` is the tab caption and empty means the prim name, so a "
-            "panel named `Body` needs no label at all "
-            "(`pickerScene.py:188`).",
+            "panel named `Body` needs no label at all.",
         ],
         "see_also": [
             ("picker", "Picker"),
@@ -3642,40 +3634,35 @@ what it names rather than by a flag: a SELECT button lists prims in
 a backdrop, a silhouette, a label. Everything else on the class is
 appearance and visibility: outline, colours, text, draw order, and
 which half of an IK/FK pair a button belongs to.""",
-        "how_it_works": """usdview reads buttons when the panel opens and after any change to
+        "how_it_works": """A picker host reads buttons when the panel opens and after any change to
 the prims; no rig phase touches them. Liveness is the resolve result, not
-a flag: `pickerScene` turns the relationships into target paths and the
+a flag: the reader turns the relationships into target paths and the
 model marks a selecting or switching button live only when every target —
 or, for a switch, the prim owning the attribute — is a `RigExecControl` or
 `RigExecJoint` inside the rig named by `rigExec:picker:rig`, or anywhere on
-the stage when the picker names none (`pickerModel.py:107-116`,
-`pickerScene.py:345-353`, `:356-378`); a command button the panel
-implements is live on its own (`pickerModel.py:107-108`). A button that
-resolves to nothing is not drawn at all, though `coverage()` still counts
-it for the panel's status line (`pickerModel.py:241-242`, `:344-354`,
-`pickerUI.py:1072-1085`). A click selects the targets in order, or steps
+the stage when the picker names none; a command button the panel
+implements is live on its own. A button that
+resolves to nothing is not drawn at all, though the panel's status line still
+counts it. A click selects the targets in order, or steps
 the switch's attribute to its next label and writes it back as a float,
 matching the pose first when the switch drives an IK/FK limb or a space
-switch; a switch with more than two labels opens a menu of them instead
-(`pickerUI.py:1087-1145`, `:1287-1323`, `:1424-1449`); the hit test is
+switch; a switch with more than two labels opens a menu of them instead; the hit test is
 the button's bounding box rather than its drawn outline, and `ui:size` is
-clamped up to 4 units so a fingertip button is still catchable
-(`pickerModel.py:23`, `:57-58`, `:288-310`).""",
+clamped up to 4 units so a fingertip button is still catchable.""",
         "wiring": [
-            # pickerScene.py:81-89 reads the targets; pickerModel.py:114-116 makes
-            # the button live only if ALL of them resolve. Nothing requires it:
-            # a button with no targets and no attribute is a decoration
-            # (pickerModel.py:118-122).
+            # The button is live only if ALL of its targets resolve. Nothing
+            # requires it: a button with no targets and no attribute is a
+            # decoration.
             ("`rigExec:picker:controls`", "The `RigExecControl` or `RigExecJoint` "
              "prims this button selects, in order.", "no"),
-            # pickerScene.py:91-105 takes the first target only, splitting it into
-            # prim path + property name; pickerModel.py:109-111 tests that PRIM for
+            # The reader takes the first target only, splitting it into
+            # prim path + property name, and tests that PRIM for
             # liveness, so the attribute must live on a control or a joint.
             ("`rigExec:picker:attribute`", "The single attribute a switch edits, "
              "as a property path on a control or joint. Mutually exclusive with "
              "`rigExec:picker:controls`; on a plain click the attribute wins.",
              "no"),
-            # pickerScene.py:107-111, :164-166: an authored rigExec:picker:mode is
+            # An authored rigExec:picker:mode is
             # DROPPED unless this relationship has a target, because a mode with no
             # dial cannot be tested.
             ("`rigExec:picker:modeDial`", "The attribute `rigExec:picker:mode` is "
@@ -3693,16 +3680,14 @@ buttons swap out when the switch is clicked.""",
         "tips": [
             "Leave `ui:text` unauthored on a command button. The panel falls "
             "back to the command's own title (`Zero Ctrls`) and then dispatches "
-            "on that LABEL, so a friendlier caption makes the button inert "
-            "(`pickerScene.py:154-155`, `pickerModel.py:28`, `:94-97`).",
+            "on that LABEL, so a friendlier caption makes the button inert.",
             "Author a switch's attribute on a control or a joint — a custom "
             "`avars:ikfk` on a params control, connected onward to the blend — "
             "because an attribute on a solver prim fails the liveness test and "
-            "the button is never drawn (`pickerModel.py:109-111`, `:241-242`).",
+            "the button is never drawn.",
             "`rigExec:picker:mode` is ignored without `rigExec:picker:modeDial`, "
             "and a dial resting between 0.001 and 0.999 counts as neither mode, "
-            "so both halves stay reachable mid-handover "
-            "(`pickerScene.py:164-166`, `pickerUI.py:1224-1230`).",
+            "so both halves stay reachable mid-handover.",
         ],
         "see_also": [
             ("picker", "Picker"),
@@ -3733,7 +3718,7 @@ without them, or with half of them unpainted. They are deliberately *not*
 owning the same face; the sets live in a scope of their own.""",
         "how_it_works": """Touch regions belong to no compile or evaluation phase: `rigExec:touch:*`
 appears nowhere under `libs/rigExec`, so they add nothing to the pose walk.
-They are read at UI time by the usdview TouchPose plugin, which traverses
+They are read at UI time by a TouchPose host, which traverses
 the stage for prims typed `RigExecTouchRegions`, keeps the scopes whose
 `rigExec:touch:mesh` targets the mesh being touched (a scope naming no
 mesh matches whichever mesh is asked for), orders the ones that have
@@ -3751,7 +3736,7 @@ surface terminal for a generated shader that runs the original one and
 then mixes `table[slot]` into the lit colour — a hover is one
 constant-primvar upload, not a resync.""",
         "wiring": [
-            # touchPoseModel.py:88-92 -- FindRegionScopes keeps a scope only when
+            # The reader keeps a scope only when
             # its rigExec:touch:mesh targets include the mesh being touched. A
             # scope with NO targets is not filtered out (it then matches whatever
             # mesh is asked for), and nothing under libs/rigExec reads it at all.
@@ -3759,20 +3744,19 @@ constant-primvar upload, not a resync.""",
              "under this scope indexes. Nothing enforces it: a scope with no "
              "target is kept for whichever mesh is asked for, which is only safe "
              "while the stage holds one character.", "no"),
-            # touchPoseModel.py:120-130 -- FindLayers keeps only the scopes whose
-            # children are typed RigExecTouchRegion (or carry the legacy
-            # touchpose:faces attribute), and FromStage (:321-331) reads the
-            # first of them or the named layer; a scope with none is skipped.
+            # The reader keeps only the scopes whose children are typed
+            # RigExecTouchRegion (or carry the legacy touchpose:faces
+            # attribute), and reads the first of them or the named layer; a
+            # scope with none is skipped.
             ("(children)", "One `RigExecTouchRegion` per named set. A scope with "
              "no region children is passed over.", "yes"),
-            # touchPoseModel.py:285 + 343-346 -- FromStage defaults
-            # require_control=True and `continue`s past a region that binds
-            # nothing: "a region the click cannot act on must not swallow the
-            # click that would otherwise reach usdview's own picking".
+            # The reader skips a region that binds nothing by default: a
+            # region the click cannot act on must not swallow the click that
+            # would otherwise reach the host's own picking.
             ("`rigExec:touch:control`", "Per region: the control a click inside it "
              "selects. Unenforced, but a region without one is dropped by the "
              "reader's default rather than drawn inert.", "no"),
-            # touchPoseModel.py:254-261 -- the region's faces are scattered into
+            # The region's faces are scattered into
             # the face->region table; an absent or empty array leaves the region
             # owning no faces, so it is never hit.
             ("`rigExec:touch:faces`", "Per region: the face indices it owns on the "
@@ -3797,7 +3781,7 @@ skin.""",
             "last; the painting tools maintain the partition for you.",
             "A region with no `rigExec:touch:control` is skipped by the reader "
             "rather than drawn dead — an unbound set must not swallow the click "
-            "that would otherwise reach usdview's own picking.",
+            "that would otherwise reach the host's own picking.",
             "Face indices are scattered against the mesh's live face count and "
             "anything out of range is dropped without a word, so a region set "
             "exported against different topology fails quietly: re-export the "
@@ -3828,37 +3812,32 @@ instead, found by type rather than by position.""",
 phase — the rig evaluator never reads a `rigExec:touch:*` token at all (no
 match for `rigExec:touch` anywhere under `libs/rigExec/`), so a region adds no
 compile record, no step and no cost to a pose. It is read once at *attach* time
-by the TouchPose viewport tool, which finds every `RigExecTouchRegions` scope by
+by a TouchPose host, which finds every `RigExecTouchRegions` scope by
 type, filters them by the mesh they name, opens one of them as the live
-layer, and reads each typed `RigExecTouchRegion` child in namespace order
-(touchPoseModel.py:74-130, 321-358). From those it builds a flat
+layer, and reads each typed `RigExecTouchRegion` child in namespace order. From those it builds a flat
 face → region-index array — `-1` for unpainted skin — and hands it to the
-native mesh once (touchPoseModel.py:254-278); a pick is then a BVH ray cast to a
+native mesh once; a pick is then a BVH ray cast to a
 face plus one array index, and the first target of `rigExec:touch:control`
-becomes the prim the selection is replaced with (touchPoseModel.py:343-344,
-touchPoseUI.py:1543-1610). The
+becomes the prim the selection is replaced with. The
 region writes nothing to the stage: the highlight is a Storm shader tint fed by
 two synthetic primvars, `rigExecTouchRegion` (face → slot) and
 `rigExecTouchTable` (slot → colour), added by a scene-index filter
 (touchPoseHighlight.h:3-25).""",
         "wiring": [
             # Nothing enforces this: the evaluator never reads it, and an empty
-            # face set is simply skipped when the face -> region table is built
-            # (plugin/touchPose/touchPoseModel.py:258). A region with no faces
-            # can never be picked.
+            # face set is simply skipped when the face -> region table is built.
+            # A region with no faces can never be picked.
             ("`rigExec:touch:faces`", "Face indices on the mesh named by the parent "
              "scope's `rigExec:touch:mesh`. Indices outside the mesh's face range "
              "are dropped silently.", "no"),
             # schema.usda:4619-4622: unauthored means "drawn but drives nothing".
             # The reader's default drops such a region entirely so the click falls
-            # through to usdview's own picking
-            # (plugin/touchPose/touchPoseModel.py:285, 343-346).
+            # through to the host's own picking.
             ("`rigExec:touch:control`", "The prim a click inside this region "
              "selects. Only the first target is used; unauthored means the region "
              "is skipped by the default reader.", "no"),
             # The parent is what names the mesh and carries the palette; a region
-            # is located by walking the children of a RigExecTouchRegions scope
-            # (plugin/touchPose/touchPoseModel.py:321-331).
+            # is located by walking the children of a RigExecTouchRegions scope.
             ("(parent scope)", "A `RigExecTouchRegions` prim, which names the mesh "
              "and holds the shared palette. Regions are only found as its "
              "children.", "yes"),
@@ -3874,7 +3853,7 @@ follow the deformation for free because they index faces, not points.""",
         "tips": [
             "Regions must not overlap: the face → region table is built by "
             "assignment, so a face claimed twice ends up owned by whichever region "
-            "comes LAST in namespace order (touchPoseModel.py:261).",
+            "comes LAST in namespace order.",
             "`rigExec:touch:elementType` only allows `face` today, and nothing "
             "reads it yet — the exporter writes it and the reader ignores it. It is "
             "there so a point or edge set does not need a second attribute later.",

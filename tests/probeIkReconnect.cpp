@@ -256,8 +256,9 @@ main(int argc, char **argv)
                 .SetTargets({SdfPath("/RigRoot/Controller/hip")});
         });
 
-    // usdNoodles authors a reconnect as list(targets) + append, so a joint
-    // unbound and rebound on its own comes back at the END of rigExec:joints.
+    // A graph editor authors a reconnect as list(targets) + append, so a
+    // joint unbound and rebound on its own comes back at the END of
+    // rigExec:joints.
     RunVariant(
         "G unbind mid, rebind appended",
         [&](const UsdStageRefPtr &s) {
@@ -282,8 +283,8 @@ main(int argc, char **argv)
             }
         });
 
-    // usdNoodles resolves a link endpoint to a PROPERTY path whenever the pin
-    // it was dragged from names a real property (_resolve_endpoint_path), while
+    // A graph editor resolves a link endpoint to a PROPERTY path whenever the
+    // pin it was dragged from names a real property, while
     // the disconnect path -- driven by the rebuilt link, whose joint-side pin
     // name is empty for a bare prim-path target -- resolves to the PRIM path.
     // So an unbind/rebind round trip can come back property-qualified.

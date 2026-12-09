@@ -1,8 +1,7 @@
-// Animation layers blend live: the usdview Animation Layers panel authors
-// each layer as a RigExecAnimLayer whose float math movers revise control
-// avars, their envelopes connected to the layer's animatable influence
-// (plugin/rigExecUsdview/animLayerModel.py). This checks that the
-// evaluator blends tests/fixtures/anim_layers.usda as the panel's rules
+// Animation layers blend live: an animation layer is authored as a
+// RigExecAnimLayer whose float math movers revise control avars, their
+// envelopes connected to the layer's animatable influence. This checks
+// that the evaluator blends tests/fixtures/anim_layers.usda as those rules
 // say -- replace, combine add, combine multiply, an influence keyed over
 // time, a disabled (muted) layer -- and that RigExecAnimLayer compiles as a
 // grouping prim.

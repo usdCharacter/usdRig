@@ -319,10 +319,11 @@ the bone that the namespace nesting creates; the dashed line from the wrist to
 deliberately left unanimated, so the Upper panel sits on its own rest ghost
 for the whole loop and the only motion in frame comes from the one driver.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\joint.usda
+```sh
+usdview docs/examples/joint.usda
 ```
 
 Re-render the GIF above with:

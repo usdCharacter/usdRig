@@ -273,10 +273,11 @@ A two-card arm bends as its hand effector swings in and lifts. The
 effector rests just inside full reach so the arm holds a slight natural
 bend; the pole above the elbow keeps the bend plane facing the camera.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\two_bone_ik.usda
+```sh
+usdview docs/examples/two_bone_ik.usda
 ```
 
 Re-render the GIF above with:

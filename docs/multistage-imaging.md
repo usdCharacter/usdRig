@@ -10,11 +10,8 @@ viewport showed its rest pose.
 
 Code: `libs/rigExecImaging/registry.h` with the `registry*.cpp` domain
 sources, `sceneIndices.{h,cpp}`,
-`sceneIndexPlugin.cpp`, `rigAdapter.cpp`, `touchPose*.{h,cpp}`; for the usdview
-plugins, `plugin/rigExecUsdview/imagingHandle.py` and `sessionRegistry.py`
-(see "usdview plugins").
-Tests: `tests/testRigExecImagingMultiStage.cpp`, and the headless
-`tests/python/test_imaging_handle.py` and `tests/python/test_session_state.py`.
+`sceneIndexPlugin.cpp`, `rigAdapter.cpp`, `touchPose*.{h,cpp}`.
+Tests: `tests/testRigExecImagingMultiStage.cpp`.
 
 ## Contexts
 
@@ -303,132 +300,6 @@ the frame the preview stands on is refused as pending, a frame already
 backed by a prepared burst is admitted as committed, and a frame built ahead
 of its destination is admitted only when
 every declared edit is provably independent of it.
-
-## usdview plugins
-
-The Python plugins (`plugin/rigExecUsdview`, `plugin/touchPose`,
-`plugin/shapeEditor`) are loaded once per process, but usdview builds their
-containers once per session. A host that runs several usdview sessions in one
-process (usdOrchestrate's shared host) therefore shares every module between
-its windows, and the plugins keep their state per session.
-
-- **Imaging handle** (`plugin/rigExecUsdview/imagingHandle.py`). Every call a
-  plugin makes into rigExecImaging goes through an `ImagingHandle(lib, stage)`
-  bound to its own session's stage, found by the stage's `UsdUtilsStageCache`
-  id, and the handle calls the stage-scoped surface only. It also answers to
-  the plain names (`SetTime`, `OnIdle`, `GetGeneration`, ...) and to the
-  `RigExecImaging_<Name>` spellings (`cacheStripModel` looks entry points up
-  that way) as **handle adapters**: each one resolves to
-  `<Name>ForStage(handle.CacheId(), ...)` with the id prepended once, never to
-  a library symbol of that name. A name the library does not export raises
-  `AttributeError` from both the method and `getattr`, exactly like a `CDLL`,
-  so `handle.Has(name)` and the `except AttributeError` fallbacks say
-  "absent" for it.
-- **Activation** goes through `RigExecImaging_ActivateForStage(id, ...)`; the
-  handle's `Activate()` is that call with this session's own id. A library
-  that does not export the required scoped symbols (`ActivateForStage`,
-  `SetTimeForStage`, `DeactivateForStage`) cannot keep this session's calls on
-  this session's stage, so `BindLibrary` fails at load and the container
-  warns and runs with no imaging rather than acting on whichever stage
-  another session activated last. Optional scoped features (the warming
-  triggers, the frame-cache queries, the preview, the influence overlay) are
-  still probed for at their call sites. Deactivation is `DeactivateForStage`
-  for the container's own stage only; a container never deactivates another
-  session's stage, and a session holding no cached stage deactivates nothing.
-- **Per-session state** (`plugin/rigExecUsdview/sessionRegistry.py`). A
-  `SessionRegistry` files one value per session. Its key is the session's main
-  window (`usdviewApi.qMainWindow`), held weakly, and the entry is dropped when
-  the window is destroyed. The state kept this way: the rigExec, TouchPose and
-  shape editor containers (`rigExecUsdview.ContainerFor(api)`), the four
-  viewport-tool controllers (`gizmoUI`, `viewCubeUI`, `avarDock`, `viewAxisUI`,
-  each via `GetController(api)`), the StageView readiness records below
-  (`stageViewReady`, keyed by `SessionKey(api)`), gizmo tool settings,
-  `gizmoFrames`' published-frame readers, `gizmoPreview`'s channels, and every
-  panel's `_instance`.
-  A caller that passes no api gets the session that owns
-  `QApplication.activeWindow()`, else the only session, else None. No session
-  wins by registering last. The old module attributes (`gizmoUI._controller`,
-  `viewCubeUI._controller`, `avarDock._controller`,
-  `viewAxisUI._controller`, `rigExecUsdview._container`) can still be read
-  (read-only; the tool lookups answer ready sessions only, see below).
-  `sessionRegistry.ForgetSession(api)` drops a session from every registry at
-  once; usdOrchestrate's host calls it when a session closes.
-- **StageView readiness** (`plugin/rigExecUsdview/stageViewReady.py`). OpenUSD
-  26.08 loads plugins before `_stageView` exists: assigning the stage emits
-  `signalStageReplaced` before `_reloadVaryingUI` creates the widget, and a
-  `_noRender` host skips that creation even with a main window.
-  `usdviewApi` reads the private field but offers no ready notification, so
-  neither `configureView` nor stage replacement is a ready signal. The broker
-  is the one bounded fallback instead of a poll in each consumer: each session
-  owns one record with one single-shot `QTimer`, its pending factories and its
-  completed results, all on the Qt owner thread.
-  `StageView(usdviewApi)` returns the host's actual
-  `_UsdviewApi__appController._stageView` or `None`. `Register(usdviewApi,
-  tool, create, retries=DEFAULT_RETRIES, onReady=None)` reserves the
-  session/tool slot as `pending` before running any external code and returns
-  an immutable `InstallResult(status, controller, error)` snapshot; `tool` is
-  one of `gizmo`, `viewCube`, `avarDock`, `viewAxis`, `hoverPicker`,
-  `hoverPickerHotkey`, or `markingMenu`. Only `ready` carries a controller;
-  only `failed` carries diagnostic text; `pending` and
-  `unavailable` carry neither. `create()` runs synchronously once the broker
-  sees the view and must return a non-null controller; `onReady(controller)`
-  runs once after publication. Required setup, including gizmo input handoff
-  to an input-owning extension, runs before publication. First registration
-  wins, including its inputs;
-  reentrant or repeated registrations never replace the factory or run it
-  twice.
-  The first request probes immediately. A known `_noRender` host with no view
-  settles to `unavailable` at once. Otherwise the broker probes once per queued
-  event-loop turn for the whole session, not per factory. The first request
-  sets the shared maximum deferred probe count (`max(0, retries)`); later
-  arrivals join the remaining budget and never extend it. The shared default is
-  `DEFAULT_RETRIES = 40`; an explicit `0` from the request that starts the wait
-  means synchronous-only. The last allowed probe still runs before exhaustion
-  is declared. Exhaustion leaves requests pending without a timer. A later
-  registration probes again without restarting polling, or the host calls
-  `NotifyReady(api)` after attaching the view. Waiting factories drain in
-  insertion order.
-- **Status snapshots and controller lookups.** `GetResult(usdviewApi, tool)` is
-  a side-effect-free read of the latest snapshot, or `None` for an
-  unregistered or retired session/tool. Snapshots never mutate: async consumers
-  re-query. The four compatibility installers keep their signatures and return
-  `Register(...).controller`, a controller-or-`None` answer:
-  `InstallViewportTools(usdviewApi, undoStack, retries=40,
-  openGraphEditor=None)`, `InstallViewCube(usdviewApi, retries=40)`,
-  `InstallAvarDock(usdviewApi, undoStack=None, retries=40)`,
-  `InstallViewAxis(usdviewApi, retries=40)`, each default bound to
-  `stageViewReady.DEFAULT_RETRIES`. New code that needs the reason calls
-  `GetResult`. Each module also keeps `GetController(usdviewApi=None)`,
-  delegating to the shared `Controller(usdviewApi, tool)` lookup: an explicit
-  api or window names only that session and never falls back, while a `None`
-  api answers the session that owns the active window (through its window
-  chain) even if its tool is not ready. Only when there is no known active
-  session does it fall back to the sole ready session for that tool.
-  `Controllers(tool)` lists every ready controller of that tool for shortcut
-  rescoping.
-  ```python
-  first = gizmoUI.InstallViewportTools(api, undoStack)  # None: view missing
-  pending = stageViewReady.GetResult(api, "gizmo")      # InstallResult("pending")
-  # ... the host creates the view; the broker drains the queue ...
-  controller = gizmoUI.InstallViewportTools(api, undoStack)
-  ready = stageViewReady.GetResult(api, "gizmo")
-  assert pending.status == "pending"  # the first snapshot never mutates
-  assert ready.status == "ready" and ready.controller is controller
-  sessionRegistry.ForgetSession(api)
-  assert stageViewReady.GetResult(api, "gizmo") is None
-  ```
-- **Session teardown is not stage replacement.** `Retire(usdviewApi)` removes
-  only that session's broker record, idempotently; closing the window drops it
-  through the `destroyed` signal, and `ForgetSession(api)` drops it from every
-  registry even when the window is retained. Call `Retire(api)` before removing
-  a live view: it cancels pending work and detaches installed or in-flight tools.
-  Stage replacement keeps the controllers and the pending probe budget.
-- **Application-wide event filters.** The gizmo hotkeys act only on events
-  whose window belongs to their session (`sessionRegistry.SessionOfEvent`).
-  The graph editor's hotkeys act only inside its own panel.
-- **Published control frames.** Each session's `gizmoFrames` reader answers only
-  for its own stage, compared by identity, so a gizmo never reads another
-  session's evaluated frame, even at an identical prim path.
 
 ## Lock order
 

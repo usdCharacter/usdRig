@@ -60,7 +60,7 @@ placement free.
 
 Touch regions belong to no compile or evaluation phase: `rigExec:touch:*`
 appears nowhere under `libs/rigExec`, so they add nothing to the pose walk.
-They are read at UI time by the usdview TouchPose plugin, which traverses
+They are read at UI time by a TouchPose host, which traverses
 the stage for prims typed `RigExecTouchRegions`, keeps the scopes whose
 `rigExec:touch:mesh` targets the mesh being touched (a scope naming no
 mesh matches whichever mesh is asked for), orders the ones that have
@@ -204,16 +204,17 @@ beside the regions. Nothing in the file drives the regions: the FK controls
 curl the strip and back, and the face sets ride along on the deformed
 skin.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\touch_regions.usda
+```sh
+usdview docs/examples/touch_regions.usda
 ```
 
 ## Tips
 
 - Keep regions disjoint. The lookup is one flat `face -> region` array built by scattering each region's faces in namespace order, so a face claimed twice silently belongs to whichever region is written last; the painting tools maintain the partition for you.
-- A region with no `rigExec:touch:control` is skipped by the reader rather than drawn dead — an unbound set must not swallow the click that would otherwise reach usdview's own picking.
+- A region with no `rigExec:touch:control` is skipped by the reader rather than drawn dead — an unbound set must not swallow the click that would otherwise reach the host's own picking.
 - Face indices are scattered against the mesh's live face count and anything out of range is dropped without a word, so a region set exported against different topology fails quietly: re-export the regions whenever the mesh's face count changes.
 
 ## See also

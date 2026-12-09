@@ -1,13 +1,14 @@
 ---
 title: Live evaluator inspection
-summary: Attach the optional rigExec_viz tool to usdview and read a session's operation graph and per-operation thread timings.
+summary: Read an imaging session's operation graph and per-operation thread timings, optionally through the rigExec_viz tool.
 order: 60
 ---
 
 The optional sibling `rigExec_viz` tool attaches to usdview's active imaging
-session. Set `RIGEXEC_VIZ_ROOT` to its package root when using the normal
-`bin/launch_usdview.bat` or `bin/usdview.sh` helper. Set
-`RIGEXEC_VIZ_AUTOOPEN=1` to open its graph and thread trace panel on startup.
+session. After sourcing `bin/_env.sh` (or running `bin\_env.bat`), add its
+package root to `PYTHONPATH` and its `usdview` folder to
+`PXR_PLUGINPATH_NAME`. Set `RIGEXEC_VIZ_AUTOOPEN=1` to open its graph and
+thread trace panel on startup.
 
 `RigExecImaging_LiveDebugJsonForStage` in `profilerApi.h` returns a versioned JSON
 snapshot of an already-active session identified by a USD stage-cache ID and

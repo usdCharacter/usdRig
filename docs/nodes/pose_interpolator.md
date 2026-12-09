@@ -512,12 +512,13 @@ two drivers, with a half-scale pose and a weight threshold) and `ControlKeys`
 (additive and euclidean over the controls' own avars, with an automatic
 radius). Each pose weight lifts one bar of a meter, so the three solves can be
 compared at a glance; open it with
-`bin\launch_usdview.bat docs\examples\pose_interpolator_riglogic.usda`.
+`usdview docs/examples/pose_interpolator_riglogic.usda`.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\pose_interpolator.usda
+```sh
+usdview docs/examples/pose_interpolator.usda
 ```
 
 Re-render the GIF above with:

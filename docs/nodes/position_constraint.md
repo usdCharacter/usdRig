@@ -221,10 +221,11 @@ origins define; `inputs:translationOffset` of (0, 0.9, 0) is the visible gap
 between that line and the joint, which is the whole of "maintain offset" here
 — there is no such switch.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\position_constraint.usda
+```sh
+usdview docs/examples/position_constraint.usda
 ```
 
 Re-render the GIF above with:

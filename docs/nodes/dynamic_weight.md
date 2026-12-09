@@ -132,10 +132,11 @@ the field the mover actually consumed — grey at weight 0, red at
 weight 1 — so the ramp and the curl that follows it are the same
 event.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\dynamic_weight.usda
+```sh
+usdview docs/examples/dynamic_weight.usda
 ```
 
 Re-render the GIF above with:

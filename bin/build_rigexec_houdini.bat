@@ -57,7 +57,6 @@ cmake -S "%RIG%" -B "%BUILD%" -G Ninja ^
       -DUSD_INSTALL_DIR="%RIG%\cmake\houdini" ^
       -DHOUDINI_ROOT="%HOUDINI_ROOT%" ^
       -DRIGEXEC_TEST_USD_DIR="%HOUDINI_ROOT%" ^
-      -DRIGEXEC_BUILD_USDNOODLES=OFF ^
       -DRIGEXEC_BUILD_PYTHON=ON ^
       -DPython3_EXECUTABLE="%HOUDINI_ROOT%\python313\python.exe" ^
       -Dpybind11_DIR="%PYBIND11_DIR%" ^

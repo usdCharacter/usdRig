@@ -42,9 +42,7 @@ if not defined PY set "PY=python"
 rem Where THIS USD build keeps its python modules. A Windows install uses
 rem Lib\site-packages; a build configured the POSIX way puts them under
 rem lib\python. Both are added when both exist rather than one being assumed.
-rem build\python is where the build stages the UsdNoodles package beside its
-rem native module; launch_usdview.bat registers it.
-set "PYTHONPATH=%RIG%\plugin\rigExecUsdview;%_RIGEXEC_BUILD%\python;%RIG%\plugin\usdRigViewShared"
+set "PYTHONPATH=%_RIGEXEC_BUILD%\python"
 if exist "%USD%\Lib\site-packages" set "PYTHONPATH=%PYTHONPATH%;%USD%\Lib\site-packages"
 if exist "%USD%\lib\python" set "PYTHONPATH=%PYTHONPATH%;%USD%\lib\python"
 
@@ -54,7 +52,7 @@ rem The schema resources MUST be the GENERATED directory: only the generated
 rem plugInfo carries the LibraryPath and implementsComputeExtent that let Plug
 rem load the compute-extent registration. The checked-in copy under plugin\ is
 rem a data-only fallback and will not give RigExec prims their bounds.
-set "PXR_PLUGINPATH_NAME=%_RIGEXEC_BUILD%\usd\rigExecSchema\resources;%_RIGEXEC_BUILD%\usd\rigExecImaging\resources;%_RIGEXEC_BUILD%\usd\rigExecOpPlugins;%RIG%\plugin\rigExecUsdview;%PXR_PLUGINPATH_NAME%"
+set "PXR_PLUGINPATH_NAME=%_RIGEXEC_BUILD%\usd\rigExecSchema\resources;%_RIGEXEC_BUILD%\usd\rigExecImaging\resources;%_RIGEXEC_BUILD%\usd\rigExecOpPlugins;%PXR_PLUGINPATH_NAME%"
 
 rem The usdMayaRig sidecar (Maya ASCII file format) staged beside the repo,
 rem when built: its build-tree plugInfo carries an absolute LibraryPath, and
@@ -72,12 +70,11 @@ rem tests\python\rigexec_test_env.py). Set here so a helper-run test and a
 rem ctest-run test read the same install.
 set "RIGEXEC_USD_INSTALL=%USD%"
 
-rem RIGEXEC_IMAGING_DLL is deliberately NOT set here. rigExecUsdview
-rem .ImagingLibraryPath() resolves the platform's library name and the
-rem installed-vs-build layout on its own, and both testusdview scripts go
-rem through it. Set the variable yourself only to point at a library outside
-rem either layout.
+rem RIGEXEC_IMAGING_DLL is deliberately NOT set here for the default tree:
+rem its readers (rigexec.imaging) resolve the platform's library name and the
+rem installed-vs-build layout on their own. Set the variable yourself only to
+rem point at a library outside either layout.
 rem For a selected tree only, point RIGEXEC_IMAGING_DLL at its imaging library
-rem when it exists; the default tree is resolved by rigExecUsdview itself.
+rem when it exists.
 if defined RIGEXEC_BUILD_DIR if not defined RIGEXEC_IMAGING_DLL if exist "%_RIGEXEC_BUILD%\rigExecImaging.dll" set "RIGEXEC_IMAGING_DLL=%_RIGEXEC_BUILD%\rigExecImaging.dll"
 exit /b 0

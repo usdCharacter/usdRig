@@ -19,7 +19,7 @@ rigexec_require_python
 #
 # Branched rather than passed through an array: expanding an empty array
 # with set -u is an "unbound variable" error under bash 3.2 (macOS
-# /bin/bash); see bin/usdview.sh.
+# /bin/bash).
 # compile_commands.json lands in build/ for clangd. ccache is used when
 # it is on PATH; a machine without it still configures.
 # RIGEXEC_FAST_BUILD=1 compiles through a ccache shared by sibling

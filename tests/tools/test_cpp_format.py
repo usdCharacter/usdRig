@@ -15,7 +15,7 @@ spec.loader.exec_module(fmt)
 
 class FormatTests(unittest.TestCase):
     def test_exclusions_and_extensions(self):
-        for name in ('third_party/x.h', './third_party/x.h', 'thirdparty/flatbuffers/a.h', 'plugin/usdNoodles/bindings.cpp',
+        for name in ('third_party/x.h', './third_party/x.h', 'thirdparty/flatbuffers/a.h', 'ovrig/libs/ovrigGraph/thirdparty/noodles/core/Math.h',
                      'libs/rigExecBinary/generated/a.h', 'build/a.cpp', 'docs/x.md'):
             self.assertFalse(fmt.eligible(name), name)
         self.assertTrue(fmt.eligible('libs/rigExec/a.cpp'))

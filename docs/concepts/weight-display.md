@@ -4,8 +4,7 @@ summary: Choose volume guides and surface color mappings for resolved weight fie
 order: 75
 ---
 
-Open **RigExec → Animation Editors → Volume Weight Editor**, select a weight
-object, and choose its `guide:drawMode` in the parameter panel:
+Author a weight object's `guide:drawMode` to choose its volume guide:
 
 | Mode | Drawing |
 | --- | --- |
@@ -26,9 +25,9 @@ fills only the inner boundary; the exterior falloff stays unfilled.
 Explicitly authored modes remain in effect. These are world-space guides:
 line thickness varies with zoom, and normal viewport depth testing applies.
 
-Under **Influence overlay**, choose the weight to paint and enable
-**Show influence**. The selected object's **Surface display** parameter
-(`guide:weightDisplay`) chooses the color mapping:
+The influence overlay (`RigExecImaging_SetWeightOverlayForStage`) paints one
+weight's resolved field on the surface it weights. The weight object's
+`guide:weightDisplay` chooses the color mapping:
 
 | Mode | Mapping |
 | --- | --- |
@@ -44,35 +43,11 @@ geometric iso-contour lines. Source materials and opacity remain intact when
 the overlay is disabled. Choosing `none` with an overlay gives a surface-only
 view. The painting target remains independent of viewport selection.
 
-Style choices are authored by the editor and participate in undo. Evaluation
-and Hydra publication do not author results onto the stage.
+Style choices are ordinary authored attributes. Evaluation and Hydra
+publication do not author results onto the stage.
 
+## Sampled falloff
 
-## Editing weights
-
-Open **RigExec > Animation Editors > Volume Weight Editor** to edit a weight.
-The Weight tab contains its inner and outer boundaries, strength, inversion
-and falloff profile. Shape / placement contains axis scales and placement.
-Display / options contains guide styling and surface coloring. The influence
-overlay remains independent of selection.
-
-While the editor is open, drag a drawn inner shell or outer cage with the left
-mouse button to expand or contract that boundary. Shift-drag a sphere to
-change the nearest positive or negative axis scale; Shift-drag a bounded
-plane to resize its nearest extent. These are the six half-axis controls
-supported by sphere weights. Alt and Meta remain camera gestures. Escape
-cancels an active drag.
-
-Numeric and viewport drags send uncommitted values through the Hydra preview
-channel, coalesced at 16 ms intervals. On release, one undoable stage commit
-is queued on the owning UI thread, using the edit target and time captured
-at the start of the drag. Closing the editor cancels active gestures.
-
-Custom curve knots are edited in a detached spline. During the drag, sampled
-falloff values update the surface influence through Hydra and the evaluation
-graph. Release commits the spline once; Escape restores the original influence.
-The temporary samples are never authored to the stage.
-
-The optional `inputs:falloffSamples` array also works as a sampled graph input.
+The optional `inputs:falloffSamples` array works as a sampled graph input.
 An empty array uses the authored profile. A `.rigexec` file carries it as a
 runtime input.

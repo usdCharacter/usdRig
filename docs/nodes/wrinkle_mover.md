@@ -214,10 +214,11 @@ that changing compression with bounded folds while keeping its border pinned.
 The authored base sheet supplies rest points and the envelope stays at one.
 One displacement-smoothing pass softens the transition to pinned borders.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\wrinkle_mover.usda
+```sh
+usdview docs/examples/wrinkle_mover.usda
 ```
 
 ## Tips

@@ -318,10 +318,11 @@ its first frame. Dragging `Bar` in usdview carries the top row with it while
 the hem stays nearly where the authored frames left it, so the curtain slants
 back against the drag; it swings once time moves.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\cloth_mover.usda
+```sh
+usdview docs/examples/cloth_mover.usda
 ```
 
 Re-render the GIF above with:

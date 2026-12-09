@@ -140,10 +140,11 @@ onto the card Xform's `xformOp:scale`, so the card squashes wide and
 stretches tall around the handle while its authored scale stays
 (1, 1, 1) and no point is ever touched.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\vec3f_math_mover.usda
+```sh
+usdview docs/examples/vec3f_math_mover.usda
 ```
 
 Re-render the GIF above with:

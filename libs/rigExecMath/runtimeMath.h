@@ -1,6 +1,6 @@
 // Copyright 2024 Pixar
 // Licensed under the Tomorrow Open Source Technology License 1.0.
-// See https://openusd.org/license and plugin/usdNoodles/LICENSE.txt.
+// See https://openusd.org/license and thirdparty/openusd/LICENSE.txt.
 
 // rigExecMath vendored scalar math: vectors.
 // An operational mirror of the OpenUSD Gf subset the kernels use. Every

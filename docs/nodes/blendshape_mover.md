@@ -108,10 +108,11 @@ A face card plays two channels in sequence: Smile sweeps through an
 in-between (corners widen, then lift) and BrowRaise pulses the top row
 up, all under a constant mask.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\blendshape_mover.usda
+```sh
+usdview docs/examples/blendshape_mover.usda
 ```
 
 Re-render the GIF above with:

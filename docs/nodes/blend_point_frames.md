@@ -149,10 +149,11 @@ the A chain, at 1 on the B chain, and every value between is the
 interpolation of the two *transforms* — a shape neither input has, and
 not the average of the two skeletons' joint positions.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\blend_point_frames.usda
+```sh
+usdview docs/examples/blend_point_frames.usda
 ```
 
 Re-render the GIF above with:

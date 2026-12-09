@@ -286,10 +286,11 @@ so the elbow leaves the XY plane and comes back. Two matrix movers skin the one
 mesh from the two bones through dense static weights that partition the points
 at the elbow ring.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\single_chain_ik_constraint.usda
+```sh
+usdview docs/examples/single_chain_ik_constraint.usda
 ```
 
 Re-render the GIF above with:

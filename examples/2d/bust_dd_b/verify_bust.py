@@ -14,14 +14,12 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "docs"))
-sys.path.insert(0, str(REPO / "plugin/rigExecUsdview"))
 import render_media as rm
 
 
 def main():
     rigexec = rm._schema_plugin()
     from pxr import Usd, UsdGeom
-    import pickerScene
     import art_face as AF
     import state as ST
     import turn as TU
@@ -48,10 +46,19 @@ def main():
         for p in s.Traverse()
         if p.GetTypeName() == "RigExecControl"
     }
-    pickers = pickerScene.load_all(s)
+    pickers = [p for p in s.Traverse() if p.GetTypeName() == "RigExecPicker"]
     assert len(pickers) == 1
-    assert pickers[0].coverage()[1] == 0, "Dead picker targets"
-    covered = {path for button in pickers[0].buttons for path in button.targets}
+    covered = set()
+    for button in Usd.PrimRange(pickers[0]):
+        if button.GetTypeName() != "RigExecPickerButton":
+            continue
+        rel = button.GetRelationship("rigExec:picker:controls")
+        for target in rel.GetTargets() if rel else []:
+            prim = s.GetPrimAtPath(target)
+            assert prim and prim.GetTypeName() in ("RigExecControl", "RigExecJoint"), (
+                "Dead picker target " + str(target)
+            )
+            covered.add(str(target))
     assert all(str(p.GetPath()) in covered for p in controls.values()), (
         "Unpickable controls"
     )

@@ -21,7 +21,7 @@ Hydra.
 ```sh
 source bin/_env.sh
 "$PY" examples/2d/rubberhose/build_rubberhose.py          # regenerate all three layers
-bin/usdview.sh examples/2d/rubberhose/rubberhose_anim.usda # watch it live (camera /Pip/MainCam)
+usdview examples/2d/rubberhose/rubberhose_anim.usda       # watch it live (camera /Pip/MainCam)
 build/rigExecPose examples/2d/rubberhose/rubberhose_anim.usda --frames 1,57,63,70,87 --joints --targets
 "$PY" examples/2d/rubberhose/check_limbs.py --plot limbs.png   # flip check, exit 1 on a problem
 RIG=$(pwd) "$PY" examples/2d/rubberhose/render_preview.py \
