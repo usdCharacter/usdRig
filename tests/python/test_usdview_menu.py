@@ -26,7 +26,8 @@ _TYPES = {
     "shapeEditor": "shapeEditorUsdview.ShapeEditorContainer",
     "touchPose": "touchPoseUsdview.TouchPoseContainer",
 }
-_VIEWPORT = ["Viewport Tools", "View Cube", "View Axis"]
+_VIEWPORT = ["Viewport Tools", "View Cube", "View Axis", "Onion Skin",
+             "Onion Skin Settings..."]
 _GENERAL = ["Avar Editor", "Layer Stack", "Layer Opinions", "Execution Stack",
             "Deformer Toggles", "Profiler", "Cache Strip", "AI Assistant"]
 _ANIMATION = ["Graph Editor", "Animation Layers", "Shape Editor",
