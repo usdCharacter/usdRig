@@ -727,7 +727,6 @@ class AnimLayerStack(object):
                                               spline)]
         valueAttr = mover.GetAttribute(VALUE)
         if valueAttr.GetNumTimeSamples() and not valueAttr.HasSpline():
-            # A merged layer holds samples; keep them samples.
             return own.key, [
                 (lambda at=at, v=v: valueAttr.Set(v, Usd.TimeCode(at)))
                 for at, v in keys]

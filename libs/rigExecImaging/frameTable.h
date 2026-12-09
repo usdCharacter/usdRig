@@ -9,11 +9,6 @@
 // time up; a miss is recorded as demand and answered "not yet". The owner
 // turns demand into warm requests for the background workers and, once a
 // frame is cached, into an entry plus PrimsDirtied for the rig's outputs.
-//
-// Thread safety: Find, FindStale, Demand and HasDemand are safe on any
-// thread and take no lock; every other member is owner-thread only. Entries
-// are immutable once inserted; every change publishes a new version of the
-// table (publishedValue.h).
 #ifndef RIGEXEC_IMAGING_FRAME_TABLE_H
 #define RIGEXEC_IMAGING_FRAME_TABLE_H
 
@@ -43,13 +38,11 @@ public:
     /// The snapshot of \p time, or null. Any thread.
     std::shared_ptr<const RigExecImagingSnapshot> Find(double time) const;
 
-    /// The entry \p time had before the last reset or Retire, or null. Only
-    /// for readers that show a superseded frame until the fresh one answers
-    /// (onion skin ghosts). Any thread.
+    /// The entry \p time had before the last reset or Retire, or null.
     std::shared_ptr<const RigExecImagingSnapshot> FindStale(double time) const;
 
-    /// Records that a reader asked for \p time and found nothing. Any
-    /// thread. Past kMaxDemand outstanding times the oldest is overwritten.
+    /// Records that a reader asked for \p time and found nothing. Past
+    /// kMaxDemand outstanding times the oldest is overwritten.
     void Demand(double time);
 
     /// True while demand waits for the owner. Any thread (one atomic load).
@@ -75,15 +68,13 @@ public:
     /// Drops every entry when \p stamp differs from the current one (the
     /// rig, its inputs or the stage changed). Returns true when it did.
     /// Dropped entries stay reachable through FindStale. Demand is kept.
-    /// Owner thread.
     bool ResetIfStale(uint64_t stamp);
 
     /// Drops every entry as ResetIfStale does, keeping the stamp. Returns
-    /// true when there were entries. Owner thread.
+    /// true when there were entries.
     bool Retire();
 
-    /// Drops every entry, stale ones included, and every demand. Owner
-    /// thread.
+    /// Drops every entry, stale ones included, and every demand.
     void Clear();
 
     size_t EntryCountForTesting() const;

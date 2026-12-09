@@ -112,7 +112,7 @@ public:
 
     /// Evaluates \p time with \p overrides standing in for the interactive
     /// ones, then puts those back. Neither reads nor writes the frame cache
-    /// and publishes nothing. Owner thread, serialized by the caller.
+    /// and publishes nothing.
     bool SnapshotAtTimeWithOverrides(
         UsdTimeCode time, std::vector<RigExecValueOverride> overrides,
         RigExecImagingSnapshotConstPtr *snapshot, std::string *diagnostic);

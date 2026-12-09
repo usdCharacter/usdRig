@@ -300,8 +300,7 @@ public:
     size_t ServiceFrameDemand(size_t maxFrames = 8, bool allowFallback = false);
     static constexpr int kFrameDemandFallbackAge = 40;
 
-    /// True while readers' demand or pending frames wait. Never evaluates or
-    /// locks. Owner thread.
+    /// True while readers' demand or pending frames wait.
     bool HasFrameDemand();
 
     RigExecImagingSnapshotConstPtr FrameForReader(double time,
@@ -529,8 +528,7 @@ public:
     /// each laid out as UpdatePreview's; a NaN first element leaves that slot
     /// at its authored value. Each frame is evaluated on this thread with
     /// those overrides and replaces the frame table's entry; EndPreview
-    /// retires them. Returns the frames added. Authors nothing. Owner thread;
-    /// takes no lock.
+    /// retires them. Returns the frames added.
     size_t UpdatePreviewFrames(const double *times, size_t timeCount,
                                const double *values, size_t count);
 
@@ -952,8 +950,7 @@ private:
 
     /// Hands \p session's bridge the values at \p time when they differ
     /// from the ones it holds, and marks the session dirty. A varying key
-    /// with no value at \p time (outside the window) is left out. Owner
-    /// thread.
+    /// with no value at \p time (outside the window) is left out.
     void _HandOffUpstream(RigSession &session, UsdTimeCode time);
 
     bool _EvaluateSessions(

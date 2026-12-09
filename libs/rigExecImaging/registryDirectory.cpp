@@ -187,7 +187,7 @@ public:
         return key;
     }
 
-    /// The live chains bound to \p key. Takes no lock.
+    /// The live chains bound to \p key.
     std::vector<Chain> ChainsFor(uint64_t key) const
     {
         return _chains.Read([key](const std::vector<ChainRecord> &records) {

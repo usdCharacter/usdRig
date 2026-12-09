@@ -12,7 +12,6 @@ namespace rigExec {
 // Publish are sequentially consistent: a reader counted before it loads the
 // pointer keeps every version it could have loaded alive, so a retired
 // version is freed only by a Publish that finds no reader inside Read.
-// Publish and Current are for one writer at a time.
 template <class T> class RigExecPublished {
 public:
     explicit RigExecPublished(std::unique_ptr<const T> initial)
