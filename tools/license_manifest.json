@@ -531,8 +531,7 @@
         ".gitattributes",
         ".gitignore",
         "mkdocs.yml",
-        "docs/requirements.txt",
-        "packaging/**"
+        "docs/requirements.txt"
       ],
       "carve_outs": [],
       "spdx": "MIT",
