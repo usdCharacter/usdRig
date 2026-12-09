@@ -394,9 +394,18 @@
       "precedence": 4,
       "category": "original",
       "globs": [
-        "libs/**"
+        "libs/**",
+        "ovrig/**"
       ],
       "carve_outs": [
+        {
+          "glob": "ovrig/libs/ovrigGraph/thirdparty/noodles/**",
+          "handled_by": "noodles-native-fork"
+        },
+        {
+          "glob": "ovrig/libs/ovrigGraph/thirdparty/noodles/FORK.md",
+          "handled_by": "original-documentation"
+        },
         {
           "glob": "libs/rigExecMath/runtimeMath.h",
           "handled_by": "openusd-derived-runtime-math"
@@ -419,6 +428,7 @@
       "holder_status": "stated by the root license; these files carry no per-file header",
       "provenance": [
         "LICENSE covers original RigExec code and documentation per THIRD_PARTY_NOTICES.md",
+        "ovrig/** is the ovRig application (C++ libraries, the Rust workspace with license = \"MIT\" in ovrig/Cargo.toml, its docs and layer check), original code under the same license; the vendored noodles core under ovrigGraph keeps its own family",
         "libs/rigExecMath/harmonicsKernel.h states explicitly that the referenced BlurHarmonics repository has no license, so the kernel is an independent implementation from its documented description",
         "docs/references.md lists public method references and states a citation alone does not establish rights to source code or assets"
       ],
