@@ -130,6 +130,52 @@ jobs:
       - name: Audit the checkout manifest, texts and archives
         run: python3 tools/check_licenses.py
 
+  # --------------------------------------------------------------------------
+  # ovRig: the layer check, the native libraries without OpenUSD, and the Rust
+  # workspace against both the null backends and the native libraries.
+  # ovrtx, Warp and Metal need GPUs and SDKs the hosted runners lack, so their
+  # backends report unavailable here and fall back to null.
+  # --------------------------------------------------------------------------
+  ovrig:
+    name: ovRig libraries and Rust workspace
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout usdRig
+        uses: actions/checkout@v4
+
+      - name: Check ovRig layers
+        run: |
+          python3 ovrig/tools/check_layers.py --self-test
+          python3 ovrig/tools/check_layers.py
+
+      - name: Install build tools
+        timeout-minutes: 10
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ninja-build g++
+
+      - name: Build and test the native libraries without OpenUSD
+        run: |
+          cmake -S . -B build-ovrig -G Ninja -DCMAKE_BUILD_TYPE=Release -DRIGEXEC_WITH_USD=OFF
+          cmake --build build-ovrig --target testOvrigHeaders testOvrigGraph testOvrigRenderNull
+          ctest --test-dir build-ovrig -R Ovrig --output-on-failure
+
+      - name: Rust workspace (null backends)
+        working-directory: ovrig
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Rust workspace (native libraries)
+        working-directory: ovrig
+        env:
+          OVRIG_NATIVE_LIB_DIR: ${{ github.workspace }}/build-ovrig/ovrig/lib
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build-ovrig/ovrig/lib
+        run: |
+          cargo clippy --all-targets --features ovrig-app/native -- -D warnings
+          cargo test --features ovrig-app/native
+          cargo run -q -p ovrig-app --features native -- --backend ovrtx --frames 24
+
   runtime-usd-free:
     name: runtime compiles without OpenUSD
     runs-on: ubuntu-24.04
