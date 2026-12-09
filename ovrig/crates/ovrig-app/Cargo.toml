@@ -11,6 +11,10 @@ name = "ovrig"
 path = "src/main.rs"
 
 [features]
+default = ["window"]
+# A window with platform pointer, pen, touch and keyboard input. Without it the
+# binary only runs headless.
+window = ["dep:winit", "dep:softbuffer"]
 # Draw with ovrigRender (ovrtx or Metal) instead of the null renderer.
 native = ["ovrig-render/native", "ovrig-graph/native", "ovrig-deform/native"]
 # Open stages through ovrigScene (needs the OpenUSD build of the C++ tree).
@@ -29,6 +33,8 @@ ovrig-viewport = { path = "../ovrig-viewport" }
 ovrig-timeline = { path = "../ovrig-timeline" }
 ovrig-tools = { path = "../ovrig-tools" }
 ovrig-workspace = { path = "../ovrig-workspace" }
+winit = { version = "0.30", optional = true }
+softbuffer = { version = "0.4", optional = true }
 
 [lints]
 workspace = true

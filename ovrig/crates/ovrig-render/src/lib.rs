@@ -5,11 +5,15 @@
 //! and answers picks a frame later. The native renderer (feature `native`)
 //! wraps `ovrigRender`, whose ovrtx backend writes poses into ovstage at the
 //! packet's generation and whose Metal backend does the same on macOS.
-//! [`NullRenderer`] keeps the same contract with no GPU.
+//! [`NullRenderer`] keeps the same contract with no GPU, and draws its frame
+//! on the CPU with [`raster`] so a window has something to show.
 
 use ovrig_types::draw::DrawList;
 use ovrig_types::{Camera, Error, Generation, PathId, PosePacket, Result, Status, Vec2};
+pub use raster::Image;
 use std::collections::{BTreeMap, HashMap};
+
+pub mod raster;
 
 #[cfg(feature = "native")]
 mod native;
@@ -88,6 +92,16 @@ pub trait Renderer {
     fn fetch_pick(&mut self, ticket: PickTicket) -> Result<Vec<PickHit>>;
     /// Renders and presents one frame.
     fn frame(&mut self) -> Result<()>;
+    /// Copies the last frame into `image`, resizing it, for a host that
+    /// presents the pixels itself. Backends that present to their own
+    /// surface answer `Unavailable`.
+    fn read_color(&mut self, image: &mut Image) -> Result<()> {
+        let _ = image;
+        Err(Error::new(
+            Status::Unavailable,
+            "this backend presents to its own surface",
+        ))
+    }
 }
 
 /// A renderer with no GPU. It enforces the same contract as the native one
@@ -96,6 +110,8 @@ pub trait Renderer {
 #[derive(Debug, Default)]
 pub struct NullRenderer {
     size: (u32, u32),
+    camera: Camera,
+    image: Image,
     paths: HashMap<PathId, String>,
     generation: Option<Generation>,
     /// The last pose published.
@@ -146,7 +162,8 @@ impl Renderer for NullRenderer {
         Ok(())
     }
 
-    fn set_camera(&mut self, _camera: &Camera) -> Result<()> {
+    fn set_camera(&mut self, camera: &Camera) -> Result<()> {
+        self.camera = *camera;
         Ok(())
     }
 
@@ -235,6 +252,16 @@ impl Renderer for NullRenderer {
     fn frame(&mut self) -> Result<()> {
         self.served.append(&mut self.queued);
         self.frames += 1;
+        Ok(())
+    }
+
+    fn read_color(&mut self, image: &mut Image) -> Result<()> {
+        let (width, height) = self.size;
+        if self.image.width != width || self.image.height != height {
+            self.image.resize(width, height);
+        }
+        raster::composite(&mut self.image, &self.camera, &self.last_overlay);
+        image.clone_from(&self.image);
         Ok(())
     }
 }
@@ -329,5 +356,27 @@ mod tests {
         }
         assert_eq!(renderer.backend(), Backend::Null);
         assert!(reason.is_some());
+    }
+
+    #[test]
+    fn null_renderer_reads_back_its_overlay() {
+        let mut r = NullRenderer::new(64, 48);
+        let mut overlay = DrawList::default();
+        overlay.rect(
+            ovrig_types::Rect::from_xywh(0.0, 0.0, 8.0, 8.0),
+            0.0,
+            ovrig_types::Rgba::new(1.0, 0.0, 0.0, 1.0),
+            ovrig_types::Rgba::new(0.0, 0.0, 0.0, 0.0),
+            0,
+        );
+        r.set_overlay(&overlay).unwrap();
+        r.frame().unwrap();
+        let mut image = Image::default();
+        r.read_color(&mut image).unwrap();
+        assert_eq!((image.width, image.height), (64, 48));
+        assert_eq!(image.rgb(3, 3), [255, 0, 0]);
+        r.resize(32, 16).unwrap();
+        r.read_color(&mut image).unwrap();
+        assert_eq!(image.pixels.len(), 32 * 16);
     }
 }

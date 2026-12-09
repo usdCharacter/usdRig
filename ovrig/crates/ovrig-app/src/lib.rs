@@ -1,19 +1,24 @@
 //! The ovRig app, as a library the binary and its tests share.
 //!
 //! [`App`] wires the pieces: the scene, the session, the viewport over the
-//! chosen renderer, the timeline and the workspace host. The shell (window,
-//! platform input, present) arrives with milestone 1; until then
-//! [`App::run_headless`] drives frames and scripted input, which is what CI
-//! and the tests use.
+//! chosen renderer, the timeline and the workspace host. The [`shell`]
+//! (feature `window`) owns the window: it turns platform events into
+//! [`PointerSample`]s and [`KeyChord`]s, drives [`App::frame`] from the
+//! clock and presents [`App::present`]'s pixels. [`App::run_headless`]
+//! drives frames without a window, which is what CI and the tests use.
 
 use ovrig_core::Session;
-use ovrig_input::{Action, Gesture, GestureRecognizer, InputMap};
-use ovrig_render::Backend;
+use ovrig_input::{Action, Gesture, GestureRecognizer, InputMap, KeyChord};
+use ovrig_overlay::DrawList;
+use ovrig_render::{raster, Backend, Image};
 use ovrig_scene::{NullScene, Scene};
 use ovrig_timeline::Timeline;
 use ovrig_types::{PointerSample, Rect, Result};
 use ovrig_viewport::Viewport;
 use ovrig_workspace::Host;
+
+#[cfg(feature = "window")]
+pub mod shell;
 
 /// Start-up options.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +96,23 @@ pub struct App {
     input_map: InputMap,
     /// Why the requested renderer was not used, for the status corner.
     pub renderer_note: Option<String>,
+    size: (u32, u32),
+    view_image: Image,
+    timeline_list: DrawList,
+}
+
+fn timeline_rect(width: u32, height: u32) -> Rect {
+    let view_height = view_height(height);
+    Rect::from_xywh(
+        0.0,
+        view_height as f32,
+        width as f32,
+        height.saturating_sub(view_height) as f32,
+    )
+}
+
+fn view_height(height: u32) -> u32 {
+    height.saturating_sub(TIMELINE_HEIGHT).max(1)
 }
 
 fn open_scene(layer: Option<&str>) -> Result<Box<dyn Scene>> {
@@ -111,7 +133,7 @@ impl App {
     pub fn new(options: &Options) -> Result<App> {
         let scene = open_scene(options.layer.as_deref())?;
         let (width, height) = options.size;
-        let view_height = height.saturating_sub(TIMELINE_HEIGHT).max(1);
+        let view_height = view_height(height);
         let (renderer, renderer_note) = ovrig_render::open(
             options.backend,
             width,
@@ -121,12 +143,7 @@ impl App {
         let mut session = Session::new(scene.time_range());
         let mut host = Host::new(scene.as_ref())?;
         host.switch(&mut session, &options.workspace)?;
-        let timeline = Timeline::new(Rect::from_xywh(
-            0.0,
-            view_height as f32,
-            width as f32,
-            TIMELINE_HEIGHT as f32,
-        ));
+        let timeline = Timeline::new(timeline_rect(width, height));
         Ok(App {
             scene,
             session,
@@ -136,7 +153,63 @@ impl App {
             recognizer: GestureRecognizer::default(),
             input_map: InputMap::default(),
             renderer_note,
+            size: (width, height),
+            view_image: Image::default(),
+            timeline_list: DrawList::default(),
         })
+    }
+
+    /// The window size the panes are laid out in.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Lays the panes out for a new window size: the viewport above, the
+    /// timeline in the bottom strip.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        let (width, height) = (width.max(1), height.max(1));
+        self.viewport.resize(width, view_height(height))?;
+        self.timeline.rect = timeline_rect(width, height);
+        self.size = (width, height);
+        Ok(())
+    }
+
+    /// Feeds one key press from the shell. Returns whether it was bound.
+    pub fn key(&mut self, chord: &KeyChord) -> Result<bool> {
+        let Some(action) = self.input_map.action_for_key(chord).cloned() else {
+            return Ok(false);
+        };
+        // Nothing to undo is not an error worth stopping the frame.
+        let _ = self.run_action(&action);
+        Ok(true)
+    }
+
+    /// A scroll wheel or trackpad scroll over the viewport: lines up dolly in.
+    pub fn scroll(&mut self, lines: f32) {
+        if lines != 0.0 {
+            self.viewport.camera.dolly(1.1f32.powf(lines));
+        }
+    }
+
+    /// Composes the window's pixels: the viewport's frame above, the
+    /// timeline below. A backend that presents to its own surface leaves the
+    /// viewport area as the backdrop; its own swapchain covers it.
+    pub fn present(&mut self, window: &mut Image) -> Result<()> {
+        let (width, height) = self.size;
+        if window.width != width || window.height != height {
+            window.resize(width, height);
+        }
+        match self.viewport.read_color(&mut self.view_image) {
+            Ok(()) => raster::blit(window, &self.view_image, 0, 0),
+            Err(error) if error.status == ovrig_types::Status::Unavailable => {
+                raster::backdrop(window)
+            }
+            Err(error) => return Err(error),
+        }
+        self.timeline_list.clear();
+        self.timeline.draw(&self.session, &mut self.timeline_list);
+        raster::draw(window, &self.timeline_list);
+        Ok(())
     }
 
     fn run_action(&mut self, action: &Action) -> Result<()> {
@@ -271,6 +344,44 @@ mod tests {
         let mut app = null_app("rig.graph");
         app.frame(0.0, 0.0).unwrap();
         assert!(app.viewport.dim_scene > 0.0);
+    }
+
+    #[test]
+    fn resize_lays_out_the_viewport_above_the_timeline() {
+        let mut app = null_app("animate");
+        app.resize(800, 500).unwrap();
+        assert_eq!(app.viewport.rect.height(), (500 - TIMELINE_HEIGHT) as f32);
+        assert_eq!(app.timeline.rect.min.y, (500 - TIMELINE_HEIGHT) as f32);
+        assert_eq!(app.timeline.rect.width(), 800.0);
+    }
+
+    #[test]
+    fn space_toggles_playback() {
+        let mut app = null_app("animate");
+        assert!(!app.session.playing);
+        assert!(app.key(&KeyChord::plain("space")).unwrap());
+        assert!(app.session.playing);
+        assert!(!app.key(&KeyChord::plain("q")).unwrap());
+    }
+
+    #[test]
+    fn present_fills_the_window() {
+        let mut app = null_app("animate");
+        app.resize(320, 240).unwrap();
+        app.frame(0.0, 0.0).unwrap();
+        let mut window = Image::default();
+        app.present(&mut window).unwrap();
+        assert_eq!(window.pixels.len(), 320 * 240);
+        // The viewport's backdrop and the timeline's panel differ.
+        assert_ne!(window.at(160, 10), window.at(160, 239));
+    }
+
+    #[test]
+    fn scrolling_dollies_in() {
+        let mut app = null_app("animate");
+        let before = app.viewport.camera.distance;
+        app.scroll(2.0);
+        assert!(app.viewport.camera.distance < before);
     }
 
     #[test]

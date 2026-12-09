@@ -165,6 +165,7 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+          cargo build -p ovrig-app --no-default-features
 
       - name: Rust workspace (native libraries)
         working-directory: ovrig
