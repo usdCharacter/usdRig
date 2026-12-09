@@ -300,8 +300,8 @@ public:
     size_t ServiceFrameDemand(size_t maxFrames = 8, bool allowFallback = false);
     static constexpr int kFrameDemandFallbackAge = 40;
 
-    /// True while readers' demand or pending frames wait (an atomic read
-    /// plus a short lock; never evaluates). Owner thread.
+    /// True while readers' demand or pending frames wait. Never evaluates or
+    /// locks. Owner thread.
     bool HasFrameDemand();
 
     RigExecImagingSnapshotConstPtr FrameForReader(double time,
@@ -529,7 +529,8 @@ public:
     /// each laid out as UpdatePreview's; a NaN first element leaves that slot
     /// at its authored value. Each frame is evaluated on this thread with
     /// those overrides and replaces the frame table's entry; EndPreview
-    /// retires them. Returns the frames added. Authors nothing.
+    /// retires them. Returns the frames added. Authors nothing. Owner thread;
+    /// takes no lock.
     size_t UpdatePreviewFrames(const double *times, size_t timeCount,
                                const double *values, size_t count);
 
@@ -951,9 +952,9 @@ private:
 
     /// Hands \p session's bridge the values at \p time when they differ
     /// from the ones it holds, and marks the session dirty. A varying key
-    /// with no value at \p time (outside the window) is left out. _mutex
-    /// held.
-    void _HandOffUpstreamLocked(RigSession &session, UsdTimeCode time);
+    /// with no value at \p time (outside the window) is left out. Owner
+    /// thread.
+    void _HandOffUpstream(RigSession &session, UsdTimeCode time);
 
     bool _EvaluateSessions(
         RigSessions &sessions, const UsdStageRefPtr &stage, UsdTimeCode time,
@@ -1239,12 +1240,12 @@ private:
     RigExecFrameTablePtr _frameTable = std::make_shared<RigExecFrameTable>();
     std::vector<double> _pendingFrameDemand;
     std::map<RigExecTicks, int> _pendingFrameAge;
-    uint64_t _FrameTableStampLocked() const;
-    bool _CachedFrameLocked(
-        double time, std::shared_ptr<RigExecImagingSnapshot> *frame,
-        bool evaluate = false,
-        const std::map<SdfPath, std::vector<RigExecValueOverride>> *overrides =
-            nullptr);
+    uint64_t _FrameTableStamp() const;
+    bool _CachedFrame(double time,
+                      std::shared_ptr<RigExecImagingSnapshot> *frame,
+                      bool evaluate = false,
+                      const std::map<SdfPath, std::vector<RigExecValueOverride>>
+                          *overrides = nullptr);
     bool _previewFramesInTable = false;
     void _BroadcastFramesChanged();
 

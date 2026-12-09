@@ -1029,7 +1029,6 @@ RigExecImagingRegistry::UpdatePreviewFrames(const double *times,
 {
     size_t added = 0;
     {
-        std::lock_guard<std::mutex> lock(_mutex);
         if (!_previewActive || !_previewStage || !times || !timeCount ||
             !values) {
             return 0;
@@ -1070,7 +1069,7 @@ RigExecImagingRegistry::UpdatePreviewFrames(const double *times,
                 continue;
             }
             std::shared_ptr<RigExecImagingSnapshot> frame;
-            if (_CachedFrameLocked(times[i], &frame, true, &byRig)) {
+            if (_CachedFrame(times[i], &frame, true, &byRig)) {
                 _frameTable->Insert(times[i], std::move(frame), playhead);
                 _previewFramesInTable = true;
                 ++added;

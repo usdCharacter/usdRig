@@ -10,20 +10,22 @@
 // turns demand into warm requests for the background workers and, once a
 // frame is cached, into an entry plus PrimsDirtied for the rig's outputs.
 //
-// Thread safety: Find, Demand and HasDemand are safe on any thread; every
-// other member is owner-thread only. Entries are immutable once inserted.
+// Thread safety: Find, FindStale, Demand and HasDemand are safe on any
+// thread and take no lock; every other member is owner-thread only. Entries
+// are immutable once inserted; every change publishes a new version of the
+// table (publishedValue.h).
 #ifndef RIGEXEC_IMAGING_FRAME_TABLE_H
 #define RIGEXEC_IMAGING_FRAME_TABLE_H
 
+#include "publishedValue.h"
 #include "rigExec/api/ticks.h"
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <mutex>
-#include <shared_mutex>
 #include <vector>
 
 namespace rigExec {
@@ -47,7 +49,7 @@ public:
     std::shared_ptr<const RigExecImagingSnapshot> FindStale(double time) const;
 
     /// Records that a reader asked for \p time and found nothing. Any
-    /// thread; cheap (one leaf mutex).
+    /// thread. Past kMaxDemand outstanding times the oldest is overwritten.
     void Demand(double time);
 
     /// True while demand waits for the owner. Any thread (one atomic load).
@@ -92,15 +94,25 @@ public:
 
     static RigExecTicks Key(double time);
 
-private:
-    mutable std::shared_mutex _entriesMutex;
-    std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
-        _entries;
-    std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
-        _stale;
+    RigExecFrameTable();
+    ~RigExecFrameTable();
+    RigExecFrameTable(const RigExecFrameTable &) = delete;
+    RigExecFrameTable &operator=(const RigExecFrameTable &) = delete;
 
-    std::mutex _demandMutex;
-    std::vector<double> _demand;
+private:
+    using Map =
+        std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>;
+    struct Entries {
+        Map fresh;
+        Map stale;
+    };
+
+    RigExecPublished<Entries> _entries;
+
+    static_assert(std::atomic<double>::is_always_lock_free,
+                  "demand slots must be lock-free");
+    std::array<std::atomic<double>, kMaxDemand> _demand;
+    std::atomic<size_t> _demandNext{0};
     std::atomic<size_t> _demandCount{0};
 
     uint64_t _stamp = 0;

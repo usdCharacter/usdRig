@@ -210,7 +210,7 @@ RigExecImagingRegistry::SetTime(UsdTimeCode time)
     // value dirties the session; a time move alone cancels no warming (the
     // warm rows fold each frame's own values).
     for (RigSession &session : _sessions) {
-        _HandOffUpstreamLocked(session, time);
+        _HandOffUpstream(session, time);
     }
     if (_SetTimeIsRedundantLocked(time)) {
         return true;
@@ -222,7 +222,7 @@ RigExecImagingRegistry::SetTime(UsdTimeCode time)
         _RefreshReadRoots();
         // Wider read roots may widen a session's upstream share.
         for (RigSession &session : _sessions) {
-            _HandOffUpstreamLocked(session, time);
+            _HandOffUpstream(session, time);
         }
     }
     std::shared_ptr<RigExecImagingSnapshot> snapshot;
@@ -264,8 +264,7 @@ RigExecImagingRegistry::SetTime(UsdTimeCode time)
     }
     // Frames on demand: an edit, a recompile or moved upstream values make
     // every other frame stale; readers holding them are told below.
-    const bool framesReset =
-        _frameTable->ResetIfStale(_FrameTableStampLocked());
+    const bool framesReset = _frameTable->ResetIfStale(_FrameTableStamp());
     lock.unlock();
     {
         RigExecProfileScope scope(profiler, "Imaging.Broadcast", "imaging");
