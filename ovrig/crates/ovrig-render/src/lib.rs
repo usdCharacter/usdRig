@@ -1,0 +1,333 @@
+//! The renderer.
+//!
+//! [`Renderer`] is how the app draws: it binds the scene's path ids, takes
+//! one [`PosePacket`] per generation, composites the overlay [`DrawList`]
+//! and answers picks a frame later. The native renderer (feature `native`)
+//! wraps `ovrigRender`, whose ovrtx backend writes poses into ovstage at the
+//! packet's generation and whose Metal backend does the same on macOS.
+//! [`NullRenderer`] keeps the same contract with no GPU.
+
+use ovrig_types::draw::DrawList;
+use ovrig_types::{Camera, Error, Generation, PathId, PosePacket, Result, Status, Vec2};
+use std::collections::{BTreeMap, HashMap};
+
+#[cfg(feature = "native")]
+mod native;
+#[cfg(feature = "native")]
+pub use native::NativeRenderer;
+
+/// Which backend draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    /// No GPU: keeps state, draws nothing.
+    Null,
+    /// NVIDIA ovrtx (RTX), Windows and Linux.
+    Ovrtx,
+    /// ovRig's own Metal renderer, macOS.
+    Metal,
+}
+
+impl Backend {
+    /// The default backend for this platform.
+    pub fn platform_default() -> Backend {
+        if cfg!(target_os = "macos") {
+            Backend::Metal
+        } else {
+            Backend::Ovrtx
+        }
+    }
+}
+
+/// Real-time or progressive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Interactive frame rate.
+    Interactive,
+    /// Progressive path tracing (ovrtx), for look checks and playblasts.
+    PathTraced,
+}
+
+/// One pick hit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickHit {
+    /// The prim under the pointer.
+    pub prim_path: String,
+    /// World position of the hit.
+    pub world_position: [f64; 3],
+}
+
+/// A pick request handed back by [`Renderer::enqueue_pick`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PickTicket(pub u32);
+
+/// The renderer interface.
+pub trait Renderer {
+    /// Which backend this is.
+    fn backend(&self) -> Backend;
+    /// The viewport size changed.
+    fn resize(&mut self, width: u32, height: u32) -> Result<()>;
+    /// Interactive or path traced.
+    fn set_mode(&mut self, mode: Mode) -> Result<()>;
+    /// The view.
+    fn set_camera(&mut self, camera: &Camera) -> Result<()>;
+    /// Binds scene path ids to prim paths before poses name them.
+    fn bind_paths(&mut self, paths: &[(PathId, String)]) -> Result<()>;
+    /// Publishes a generation's poses. Generations must increase.
+    fn publish_pose(&mut self, packet: &PosePacket) -> Result<()>;
+    /// The newest published generation.
+    fn published_generation(&self) -> Option<Generation>;
+    /// Authored prims changed; reload them.
+    fn notify_edits(&mut self, prim_paths: &[String], structural: bool) -> Result<()>;
+    /// The in-viewport UI for the next frame.
+    fn set_overlay(&mut self, overlay: &DrawList) -> Result<()>;
+    /// Selection outline group (0 clears).
+    fn set_selection(&mut self, group: u32, prim_paths: &[String]) -> Result<()>;
+    /// Queues a pick over a pixel rectangle for the next frame.
+    fn enqueue_pick(&mut self, min: Vec2, max: Vec2) -> Result<PickTicket>;
+    /// Hits for a ticket; `Status::Pending` until its frame is done.
+    fn fetch_pick(&mut self, ticket: PickTicket) -> Result<Vec<PickHit>>;
+    /// Renders and presents one frame.
+    fn frame(&mut self) -> Result<()>;
+}
+
+/// A renderer with no GPU. It enforces the same contract as the native one
+/// (bound ids, increasing generations, picks served a frame later) and
+/// records what it was given, so tests can check the viewport's wiring.
+#[derive(Debug, Default)]
+pub struct NullRenderer {
+    size: (u32, u32),
+    paths: HashMap<PathId, String>,
+    generation: Option<Generation>,
+    /// The last pose published.
+    pub last_pose: Option<PosePacket>,
+    /// The last overlay.
+    pub last_overlay: DrawList,
+    /// Selection groups.
+    pub selection: BTreeMap<u32, Vec<String>>,
+    /// Frames rendered.
+    pub frames: u64,
+    next_ticket: u32,
+    queued: Vec<PickTicket>,
+    served: Vec<PickTicket>,
+    /// Hits every pick returns; tests set this to stand in for the scene.
+    pub scripted_hits: Vec<PickHit>,
+}
+
+impl NullRenderer {
+    /// A null renderer of the given size.
+    pub fn new(width: u32, height: u32) -> NullRenderer {
+        NullRenderer {
+            size: (width, height),
+            next_ticket: 1,
+            ..NullRenderer::default()
+        }
+    }
+
+    /// The viewport size.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+}
+
+impl Renderer for NullRenderer {
+    fn backend(&self) -> Backend {
+        Backend::Null
+    }
+
+    fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        if width == 0 || height == 0 {
+            return Err(Error::new(Status::InvalidArgument, "zero viewport size"));
+        }
+        self.size = (width, height);
+        Ok(())
+    }
+
+    fn set_mode(&mut self, _mode: Mode) -> Result<()> {
+        Ok(())
+    }
+
+    fn set_camera(&mut self, _camera: &Camera) -> Result<()> {
+        Ok(())
+    }
+
+    fn bind_paths(&mut self, paths: &[(PathId, String)]) -> Result<()> {
+        for (id, path) in paths {
+            if !id.is_valid() || path.is_empty() {
+                return Err(Error::new(
+                    Status::InvalidArgument,
+                    "invalid id or empty path",
+                ));
+            }
+        }
+        self.paths.extend(paths.iter().cloned());
+        Ok(())
+    }
+
+    fn publish_pose(&mut self, packet: &PosePacket) -> Result<()> {
+        if self.generation.is_some_and(|g| packet.generation <= g) {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                "generation did not increase",
+            ));
+        }
+        let unbound = packet
+            .xforms
+            .iter()
+            .map(|(id, _)| id)
+            .chain(packet.points.iter().map(|(id, _)| id))
+            .find(|id| !self.paths.contains_key(id));
+        if let Some(id) = unbound {
+            return Err(Error::new(
+                Status::NotFound,
+                format!("path id {} is not bound", id.0),
+            ));
+        }
+        self.generation = Some(packet.generation);
+        self.last_pose = Some(packet.clone());
+        Ok(())
+    }
+
+    fn published_generation(&self) -> Option<Generation> {
+        self.generation
+    }
+
+    fn notify_edits(&mut self, _prim_paths: &[String], _structural: bool) -> Result<()> {
+        Ok(())
+    }
+
+    fn set_overlay(&mut self, overlay: &DrawList) -> Result<()> {
+        self.last_overlay = overlay.clone();
+        Ok(())
+    }
+
+    fn set_selection(&mut self, group: u32, prim_paths: &[String]) -> Result<()> {
+        if group == 0 {
+            self.selection.clear();
+        } else {
+            self.selection.insert(group, prim_paths.to_vec());
+        }
+        Ok(())
+    }
+
+    fn enqueue_pick(&mut self, _min: Vec2, _max: Vec2) -> Result<PickTicket> {
+        let ticket = PickTicket(self.next_ticket);
+        self.next_ticket += 1;
+        self.queued.push(ticket);
+        Ok(ticket)
+    }
+
+    fn fetch_pick(&mut self, ticket: PickTicket) -> Result<Vec<PickHit>> {
+        if self.queued.contains(&ticket) {
+            return Err(Error::new(Status::Pending, "pick waits for a frame"));
+        }
+        match self.served.iter().position(|t| *t == ticket) {
+            Some(index) => {
+                self.served.remove(index);
+                Ok(self.scripted_hits.clone())
+            }
+            None => Err(Error::new(
+                Status::NotFound,
+                "unknown or already fetched ticket",
+            )),
+        }
+    }
+
+    fn frame(&mut self) -> Result<()> {
+        self.served.append(&mut self.queued);
+        self.frames += 1;
+        Ok(())
+    }
+}
+
+/// Opens a renderer: the native backend when the `native` feature is on and
+/// the backend can run, otherwise the null renderer. Returns why the native
+/// backend was not used, for the status HUD.
+pub fn open(
+    requested: Backend,
+    width: u32,
+    height: u32,
+    root_layer: &str,
+) -> (Box<dyn Renderer>, Option<String>) {
+    if requested == Backend::Null {
+        return (Box::new(NullRenderer::new(width, height)), None);
+    }
+    #[cfg(feature = "native")]
+    {
+        match NativeRenderer::create(requested, width, height, root_layer) {
+            Ok(renderer) => (Box::new(renderer), None),
+            Err(error) => (
+                Box::new(NullRenderer::new(width, height)),
+                Some(error.to_string()),
+            ),
+        }
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = root_layer;
+        (
+            Box::new(NullRenderer::new(width, height)),
+            Some(format!(
+                "{requested:?} needs the `native` feature; using the null renderer"
+            )),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ovrig_types::IDENTITY;
+
+    fn packet(generation: Generation, id: u64) -> PosePacket {
+        PosePacket {
+            generation,
+            time: 1.0,
+            xforms: vec![(PathId(id), IDENTITY)],
+            points: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn contract_matches_the_native_renderer() {
+        let mut r = NullRenderer::new(640, 360);
+        assert_eq!(
+            r.publish_pose(&packet(1, 5)).unwrap_err().status,
+            Status::NotFound
+        );
+        r.bind_paths(&[(PathId(5), "/Rig/Root_ctl".into())])
+            .unwrap();
+        r.publish_pose(&packet(1, 5)).unwrap();
+        assert_eq!(
+            r.publish_pose(&packet(1, 5)).unwrap_err().status,
+            Status::InvalidArgument
+        );
+        r.publish_pose(&packet(2, 5)).unwrap();
+        assert_eq!(r.published_generation(), Some(2));
+    }
+
+    #[test]
+    fn picks_are_served_a_frame_later_and_once() {
+        let mut r = NullRenderer::new(640, 360);
+        r.scripted_hits = vec![PickHit {
+            prim_path: "/Rig/Root_ctl".into(),
+            world_position: [0.0; 3],
+        }];
+        let ticket = r
+            .enqueue_pick(Vec2::new(10.0, 10.0), Vec2::new(12.0, 12.0))
+            .unwrap();
+        assert_eq!(r.fetch_pick(ticket).unwrap_err().status, Status::Pending);
+        r.frame().unwrap();
+        assert_eq!(r.fetch_pick(ticket).unwrap().len(), 1);
+        assert_eq!(r.fetch_pick(ticket).unwrap_err().status, Status::NotFound);
+    }
+
+    #[test]
+    fn open_falls_back_to_null_without_native() {
+        let (renderer, reason) = open(Backend::platform_default(), 320, 200, "shot.usda");
+        if cfg!(feature = "native") {
+            return;
+        }
+        assert_eq!(renderer.backend(), Backend::Null);
+        assert!(reason.is_some());
+    }
+}

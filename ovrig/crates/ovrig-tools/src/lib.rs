@@ -1,0 +1,164 @@
+//! Tools: one module per tool retired from the usdview plugins.
+//!
+//! Every tool implements [`Tool`]. A tool receives gestures and menu
+//! commands through a [`ToolContext`], edits the scene only through
+//! transactions, and draws only overlay primitives (HUDs, handles, editor
+//! overlays) into the viewport. The [`catalogue`] is the parity map in code:
+//! `docs/parity.md` lists the same tools, and the workspace registry checks
+//! that every workspace's tools exist here.
+
+use ovrig_core::Session;
+use ovrig_input::Gesture;
+use ovrig_overlay::MenuItem;
+use ovrig_scene::Scene;
+use ovrig_types::Result;
+use ovrig_viewport::Viewport;
+
+pub mod anim_layers;
+pub mod assistant;
+pub mod avar;
+pub mod composition_arcs;
+pub mod deformer_toggles;
+pub mod exec_stack;
+pub mod gizmo;
+pub mod graph_editor;
+pub mod ikfk;
+pub mod layer_opinions;
+pub mod layer_stack;
+pub mod noodles;
+pub mod picker;
+pub mod playblast;
+pub mod profiler;
+pub mod shape_editor;
+pub mod space_switch;
+pub mod touch_pose;
+pub mod weights;
+
+/// A tool's catalogue entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolInfo {
+    /// Stable id, used by workspaces and menu commands (`<id>.<command>`).
+    pub id: &'static str,
+    /// Display name.
+    pub name: &'static str,
+    /// Workspaces that carry the tool.
+    pub workspaces: &'static [&'static str],
+    /// Where it shows up in the viewport or timeline.
+    pub surface: &'static str,
+    /// The milestone that brings its full behaviour (docs/architecture.md).
+    pub milestone: u8,
+    /// The usdview modules it replaces.
+    pub replaces: &'static str,
+}
+
+/// What a tool works with during one call.
+pub struct ToolContext<'a> {
+    /// Time, selection, edit target, indexed space, undo labels.
+    pub session: &'a mut Session,
+    /// The scene; edits go through `Scene::apply`.
+    pub scene: &'a mut dyn Scene,
+}
+
+/// A tool.
+pub trait Tool {
+    /// Catalogue entry.
+    fn info(&self) -> &ToolInfo;
+
+    /// Items the tool adds to the marking menu, given the selection.
+    fn menu_items(&self, _session: &Session) -> Vec<MenuItem> {
+        Vec::new()
+    }
+
+    /// A marking-menu command addressed to this tool. Returns true when the
+    /// tool handled it.
+    fn on_command(&mut self, _ctx: &mut ToolContext<'_>, _command: &str) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// A gesture the viewport did not consume. Returns true when consumed.
+    fn on_gesture(&mut self, _ctx: &mut ToolContext<'_>, _gesture: &Gesture) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Draws HUDs and overlays for this frame.
+    fn draw(&mut self, _ctx: &mut ToolContext<'_>, _viewport: &mut Viewport) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// A tool whose behaviour has not landed yet: it carries its catalogue
+/// entry and does nothing else.
+pub struct Planned(pub ToolInfo);
+
+impl Tool for Planned {
+    fn info(&self) -> &ToolInfo {
+        &self.0
+    }
+}
+
+/// Every tool, in parity-map order.
+pub fn catalogue() -> Vec<Box<dyn Tool>> {
+    vec![
+        gizmo::tool(),
+        picker::tool(),
+        avar::tool(),
+        anim_layers::tool(),
+        graph_editor::tool(),
+        playblast::tool(),
+        ikfk::tool(),
+        space_switch::tool(),
+        layer_stack::tool(),
+        layer_opinions::tool(),
+        composition_arcs::tool(),
+        exec_stack::tool(),
+        deformer_toggles::tool(),
+        weights::tool(),
+        profiler::tool(),
+        assistant::tool(),
+        touch_pose::tool(),
+        shape_editor::tool(),
+        noodles::tool(),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn catalogue_ids_are_unique_and_every_tool_has_a_workspace() {
+        let tools = catalogue();
+        let ids: HashSet<_> = tools.iter().map(|t| t.info().id).collect();
+        assert_eq!(ids.len(), tools.len());
+        for tool in &tools {
+            assert!(
+                !tool.info().workspaces.is_empty(),
+                "{} has no workspace",
+                tool.info().id
+            );
+            assert!(
+                !tool.info().replaces.is_empty(),
+                "{} replaces nothing",
+                tool.info().id
+            );
+        }
+    }
+
+    #[test]
+    fn the_four_retired_plugins_are_covered() {
+        let replaced: String = catalogue()
+            .iter()
+            .map(|t| t.info().replaces)
+            .collect::<Vec<_>>()
+            .join(", ");
+        for module in [
+            "gizmoModel",
+            "touchPoseModel",
+            "shapeEditorModel",
+            "usdNoodles",
+        ] {
+            assert!(replaced.contains(module), "nothing replaces {module}");
+        }
+    }
+}

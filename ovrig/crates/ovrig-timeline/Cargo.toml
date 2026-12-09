@@ -1,0 +1,16 @@
+[package]
+name = "ovrig-timeline"
+description = "The timeline pane: scrubbing, playback, key lanes, the cache strip and docked graph editor lanes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }
+ovrig-core = { path = "../ovrig-core" }
+ovrig-input = { path = "../ovrig-input" }
+ovrig-overlay = { path = "../ovrig-overlay" }
+
+[lints]
+workspace = true

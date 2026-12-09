@@ -1,0 +1,20 @@
+[package]
+name = "ovrig-workspace"
+description = "Workspace definitions (Animate and the Rig workspaces), the workspace registry and mover-space indexing."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }
+ovrig-core = { path = "../ovrig-core" }
+ovrig-input = { path = "../ovrig-input" }
+ovrig-overlay = { path = "../ovrig-overlay" }
+ovrig-scene = { path = "../ovrig-scene" }
+ovrig-viewport = { path = "../ovrig-viewport" }
+ovrig-timeline = { path = "../ovrig-timeline" }
+ovrig-tools = { path = "../ovrig-tools" }
+
+[lints]
+workspace = true

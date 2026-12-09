@@ -1,0 +1,707 @@
+//! Plain value types shared by every ovRig crate.
+//!
+//! The `#[repr(C)]` types match `ovrig/abi.h` field for field, so `ovrig-sys`
+//! can pass them across the C ABI unchanged. Owned types (strings, vectors)
+//! stay on the Rust side.
+
+use std::fmt;
+
+/// Bumped with `OVRIG_ABI_VERSION` in `ovrig/abi.h`.
+pub const ABI_VERSION: u32 = 1;
+
+/// Mirrors `ovrig_status_t`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Status {
+    /// The call succeeded.
+    Ok = 0,
+    /// A failure described by the library's last error.
+    Error = 1,
+    /// An argument was null, empty or out of range.
+    InvalidArgument = 2,
+    /// The library or backend cannot run on this machine or build.
+    Unavailable = 3,
+    /// The call is declared but not built yet.
+    Unimplemented = 4,
+    /// Caller and library were built against different ABI versions.
+    AbiMismatch = 5,
+    /// A named prim, node, layer or ticket does not exist.
+    NotFound = 6,
+    /// The result is not ready yet; ask again after the next frame.
+    Pending = 7,
+}
+
+impl Status {
+    /// Converts a raw status from C. Unknown values become `Error`.
+    pub fn from_raw(raw: i32) -> Status {
+        match raw {
+            0 => Status::Ok,
+            2 => Status::InvalidArgument,
+            3 => Status::Unavailable,
+            4 => Status::Unimplemented,
+            5 => Status::AbiMismatch,
+            6 => Status::NotFound,
+            7 => Status::Pending,
+            _ => Status::Error,
+        }
+    }
+
+    /// `Ok(())` for `Status::Ok`, otherwise an [`Error`] carrying the status.
+    pub fn check(self, context: &str) -> Result<()> {
+        if self == Status::Ok {
+            Ok(())
+        } else {
+            Err(Error::new(self, context))
+        }
+    }
+}
+
+/// An error from any ovRig layer: a status and a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Error {
+    /// What kind of failure.
+    pub status: Status,
+    /// Human-readable detail, usually the library's last error.
+    pub message: String,
+}
+
+impl Error {
+    /// Builds an error.
+    pub fn new(status: Status, message: impl Into<String>) -> Error {
+        Error {
+            status,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}: {}", self.status, self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The crate-wide result type.
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// A prim path interned by the scene (`ovrig_path_id_t`). Zero is invalid.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PathId(pub u64);
+
+impl PathId {
+    /// The invalid id.
+    pub const INVALID: PathId = PathId(0);
+
+    /// True for any id but zero.
+    pub fn is_valid(self) -> bool {
+        self.0 != 0
+    }
+}
+
+/// A pose generation (`ovrig_generation_t`). Strictly increases per scene.
+pub type Generation = u64;
+
+/// Where a buffer lives (`ovrig_memory_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Memory {
+    /// Host memory.
+    Cpu = 0,
+    /// A CUDA device pointer.
+    Cuda = 1,
+    /// A Metal buffer.
+    Metal = 2,
+}
+
+/// A row-vector 4x4 matrix, as ovrtx and OpenUSD store it.
+pub type Matrix4 = [f64; 16];
+
+/// The identity matrix.
+pub const IDENTITY: Matrix4 = [
+    1.0, 0.0, 0.0, 0.0, //
+    0.0, 1.0, 0.0, 0.0, //
+    0.0, 0.0, 1.0, 0.0, //
+    0.0, 0.0, 0.0, 1.0,
+];
+
+/// A 2D point in viewport pixels, y down.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vec2 {
+    /// Horizontal.
+    pub x: f32,
+    /// Vertical.
+    pub y: f32,
+}
+
+impl Vec2 {
+    /// Builds a point.
+    pub const fn new(x: f32, y: f32) -> Vec2 {
+        Vec2 { x, y }
+    }
+
+    /// Distance to another point.
+    pub fn distance(self, other: Vec2) -> f32 {
+        ((self.x - other.x).powi(2) + (self.y - other.y).powi(2)).sqrt()
+    }
+
+    /// Length.
+    pub fn length(self) -> f32 {
+        (self.x * self.x + self.y * self.y).sqrt()
+    }
+}
+
+impl std::ops::Sub for Vec2 {
+    type Output = Vec2;
+    fn sub(self, other: Vec2) -> Vec2 {
+        Vec2::new(self.x - other.x, self.y - other.y)
+    }
+}
+
+/// An axis-aligned rectangle in viewport pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    /// Top-left corner.
+    pub min: Vec2,
+    /// Bottom-right corner.
+    pub max: Vec2,
+}
+
+impl Rect {
+    /// Builds a rectangle from its corner and size.
+    pub fn from_xywh(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect {
+            min: Vec2::new(x, y),
+            max: Vec2::new(x + w, y + h),
+        }
+    }
+
+    /// True when the point is inside or on the edge.
+    pub fn contains(&self, p: Vec2) -> bool {
+        p.x >= self.min.x && p.x <= self.max.x && p.y >= self.min.y && p.y <= self.max.y
+    }
+
+    /// Width.
+    pub fn width(&self) -> f32 {
+        self.max.x - self.min.x
+    }
+
+    /// Height.
+    pub fn height(&self) -> f32 {
+        self.max.y - self.min.y
+    }
+}
+
+/// A linear colour (`ovrig_rgba_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rgba {
+    /// Red.
+    pub r: f32,
+    /// Green.
+    pub g: f32,
+    /// Blue.
+    pub b: f32,
+    /// Alpha.
+    pub a: f32,
+}
+
+impl Rgba {
+    /// Builds a colour.
+    pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Rgba {
+        Rgba { r, g, b, a }
+    }
+}
+
+/// `ovrig_projection_t`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Projection {
+    /// Perspective.
+    Perspective = 0,
+    /// Orthographic.
+    Orthographic = 1,
+}
+
+/// `ovrig_camera_t`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    /// Camera-to-world, row-vector.
+    pub world_from_camera: Matrix4,
+    /// Projection kind.
+    pub projection: Projection,
+    /// Vertical field of view for perspective.
+    pub vertical_fov_degrees: f64,
+    /// View height for orthographic.
+    pub ortho_height: f64,
+    /// Near clip distance.
+    pub near_clip: f64,
+    /// Far clip distance.
+    pub far_clip: f64,
+}
+
+impl Default for Camera {
+    fn default() -> Camera {
+        Camera {
+            world_from_camera: IDENTITY,
+            projection: Projection::Perspective,
+            vertical_fov_degrees: 35.0,
+            ortho_height: 10.0,
+            near_clip: 0.1,
+            far_clip: 10_000.0,
+        }
+    }
+}
+
+/// The device behind a pointer sample (`ovrig_pointer_device_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PointerDevice {
+    /// A mouse or trackpad.
+    Mouse = 0,
+    /// A pen tip.
+    Pen = 1,
+    /// A pen's eraser end.
+    Eraser = 2,
+    /// A finger.
+    Touch = 3,
+}
+
+/// `ovrig_pointer_phase_t`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerPhase {
+    /// The pointer moved without contact.
+    Hover = 0,
+    /// Contact began.
+    Down = 1,
+    /// Contact moved.
+    Move = 2,
+    /// Contact ended.
+    Up = 3,
+    /// The platform cancelled the contact.
+    Cancel = 4,
+}
+
+/// Pen barrel and mouse buttons held during a sample.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Buttons {
+    /// Mouse left, pen tip, touch contact.
+    pub primary: bool,
+    /// Mouse right, pen barrel button.
+    pub secondary: bool,
+    /// Mouse middle, pen second barrel button.
+    pub tertiary: bool,
+}
+
+/// Keyboard modifiers held during a sample.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    /// Shift.
+    pub shift: bool,
+    /// Control (Command on macOS).
+    pub ctrl: bool,
+    /// Alt (Option on macOS).
+    pub alt: bool,
+}
+
+/// One pointer event from any device (`ovrig_pointer_sample_t`, plus the
+/// held buttons and modifiers the platform layer adds).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointerSample {
+    /// Which device.
+    pub device: PointerDevice,
+    /// What happened.
+    pub phase: PointerPhase,
+    /// Stable per contact: finger id, pen id, 0 for the mouse.
+    pub contact: u32,
+    /// Seconds, monotonic.
+    pub time: f64,
+    /// Position in viewport pixels.
+    pub position: Vec2,
+    /// 0..1; 1 for mouse and for touch without force.
+    pub pressure: f32,
+    /// Pen tilt in degrees from vertical, x and y.
+    pub tilt: Vec2,
+    /// Pen barrel rotation in degrees.
+    pub twist: f32,
+    /// Contact diameter in pixels for touch, 0 otherwise.
+    pub contact_size: f32,
+    /// Held buttons.
+    pub buttons: Buttons,
+    /// Held modifiers.
+    pub modifiers: Modifiers,
+}
+
+impl PointerSample {
+    /// A sample with neutral pen values.
+    pub fn new(
+        device: PointerDevice,
+        phase: PointerPhase,
+        contact: u32,
+        time: f64,
+        x: f32,
+        y: f32,
+    ) -> PointerSample {
+        PointerSample {
+            device,
+            phase,
+            contact,
+            time,
+            position: Vec2::new(x, y),
+            pressure: 1.0,
+            tilt: Vec2::default(),
+            twist: 0.0,
+            contact_size: 0.0,
+            buttons: Buttons {
+                primary: phase != PointerPhase::Hover,
+                ..Buttons::default()
+            },
+            modifiers: Modifiers::default(),
+        }
+    }
+}
+
+/// A mover's role in its rig (`ovrig_rig_role_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RigRole {
+    /// An animator-facing control.
+    Control = 0,
+    /// A joint or bone the rig drives.
+    Joint = 1,
+    /// A solver (IK, constraint, spline).
+    Solver = 2,
+    /// A deformer.
+    Deformer = 3,
+    /// Anything else the rig authors.
+    Other = 4,
+}
+
+/// One authoring mover and the rigExec space it lives in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MoverInfo {
+    /// The mover prim.
+    pub prim: PathId,
+    /// The rig root it belongs to.
+    pub rig_root: PathId,
+    /// Its role.
+    pub role: RigRole,
+    /// The rigExec space it evaluates in (a prim id), or invalid for rig space.
+    pub space: PathId,
+    /// Evaluation order within the rig.
+    pub order: u32,
+}
+
+/// What a scene change notice is about (`ovrig_change_kind_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangeKind {
+    /// Attribute values changed.
+    Values = 0,
+    /// Prims were added, removed or re-parented.
+    Structure = 1,
+    /// The layer stack, muting or edit target changed.
+    Layers = 2,
+    /// The rig was recompiled.
+    Rig = 3,
+}
+
+/// One scene change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// What changed.
+    pub kind: ChangeKind,
+    /// The prim it changed, when there is one.
+    pub prim: PathId,
+}
+
+/// A closed frame range.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TimeRange {
+    /// First frame.
+    pub start: f64,
+    /// Last frame.
+    pub end: f64,
+    /// Frames per second.
+    pub fps: f64,
+}
+
+impl TimeRange {
+    /// Clamps a time into the range.
+    pub fn clamp(&self, t: f64) -> f64 {
+        t.max(self.start).min(self.end)
+    }
+
+    /// Number of whole frames, both ends included.
+    pub fn frame_count(&self) -> u64 {
+        if self.end < self.start {
+            0
+        } else {
+            (self.end - self.start).floor() as u64 + 1
+        }
+    }
+}
+
+impl Default for TimeRange {
+    fn default() -> TimeRange {
+        TimeRange {
+            start: 1.0,
+            end: 120.0,
+            fps: 24.0,
+        }
+    }
+}
+
+/// The evaluation state of one cached frame (for the cache strip).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameState {
+    /// Not evaluated.
+    Empty = 0,
+    /// Being evaluated.
+    Pending = 1,
+    /// Evaluated and cached.
+    Cached = 2,
+    /// Evaluated, then invalidated by an edit.
+    Stale = 3,
+}
+
+/// The overlay draw list: plain data the overlay crate builds and the
+/// renderer composites. Mirrors `ovrig_overlay_draw_list_t`.
+pub mod draw {
+    use crate::{Rect, Rgba, Vec2};
+
+    const NONE: Rgba = Rgba::new(0.0, 0.0, 0.0, 0.0);
+    const LINE: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.18);
+
+    /// Mirrors `ovrig_overlay_prim_kind_t`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum PrimKind {
+        /// A rectangle.
+        Rect = 0,
+        /// A rectangle with rounded corners.
+        RoundedRect = 1,
+        /// A filled circle.
+        Disc = 2,
+        /// A ring segment (marking-menu wedge).
+        Arc = 3,
+        /// Connected line segments.
+        Polyline = 4,
+        /// A run of text.
+        Text = 5,
+        /// An icon from the atlas, by index in `first`.
+        Icon = 6,
+    }
+
+    /// One overlay primitive, as `ovrig_overlay_prim_t` lays it out.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Prim {
+        /// Kind.
+        pub kind: PrimKind,
+        /// Bounds; for an arc: centre x, y, inner radius, outer radius.
+        pub bounds: [f32; 4],
+        /// Corner radius, line width, or arc start angle.
+        pub radius_or_width: f32,
+        /// Arc end angle, or text size.
+        pub extra: f32,
+        /// Fill colour.
+        pub fill: Rgba,
+        /// Stroke colour.
+        pub stroke: Rgba,
+        /// Offset into points or text.
+        pub first: u32,
+        /// Count of points or text bytes.
+        pub count: u32,
+        /// Draw order.
+        pub layer: u32,
+    }
+
+    /// The overlay for one frame. `ovrig-render` hands it to the renderer as
+    /// `ovrig_overlay_draw_list_t`.
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct DrawList {
+        /// Primitives in submission order.
+        pub prims: Vec<Prim>,
+        /// Shared polyline points, xy pairs.
+        pub points: Vec<f32>,
+        /// Shared UTF-8 text.
+        pub text: String,
+        /// 0..1, how much to dim the scene beneath.
+        pub dim_scene: f32,
+    }
+
+    impl DrawList {
+        /// Empties the list for the next frame.
+        pub fn clear(&mut self) {
+            self.prims.clear();
+            self.points.clear();
+            self.text.clear();
+            self.dim_scene = 0.0;
+        }
+
+        /// A rectangle, rounded when `radius` is above zero.
+        pub fn rect(&mut self, rect: Rect, radius: f32, fill: Rgba, stroke: Rgba, layer: u32) {
+            self.prims.push(Prim {
+                kind: if radius > 0.0 {
+                    PrimKind::RoundedRect
+                } else {
+                    PrimKind::Rect
+                },
+                bounds: [rect.min.x, rect.min.y, rect.width(), rect.height()],
+                radius_or_width: radius,
+                extra: 0.0,
+                fill,
+                stroke,
+                first: 0,
+                count: 0,
+                layer,
+            });
+        }
+
+        /// A disc.
+        pub fn disc(&mut self, center: Vec2, radius: f32, fill: Rgba, layer: u32) {
+            self.prims.push(Prim {
+                kind: PrimKind::Disc,
+                bounds: [
+                    center.x - radius,
+                    center.y - radius,
+                    radius * 2.0,
+                    radius * 2.0,
+                ],
+                radius_or_width: radius,
+                extra: 0.0,
+                fill,
+                stroke: NONE,
+                first: 0,
+                count: 0,
+                layer,
+            });
+        }
+
+        /// A ring segment between two angles (radians, 0 = +x, clockwise on screen).
+        #[allow(clippy::too_many_arguments)]
+        pub fn arc(
+            &mut self,
+            center: Vec2,
+            inner: f32,
+            outer: f32,
+            start: f32,
+            end: f32,
+            fill: Rgba,
+            layer: u32,
+        ) {
+            self.prims.push(Prim {
+                kind: PrimKind::Arc,
+                bounds: [center.x, center.y, inner, outer],
+                radius_or_width: start,
+                extra: end,
+                fill,
+                stroke: LINE,
+                first: 0,
+                count: 0,
+                layer,
+            });
+        }
+
+        /// A polyline.
+        pub fn polyline(&mut self, points: &[Vec2], width: f32, stroke: Rgba, layer: u32) {
+            let first = (self.points.len() / 2) as u32;
+            for p in points {
+                self.points.push(p.x);
+                self.points.push(p.y);
+            }
+            self.prims.push(Prim {
+                kind: PrimKind::Polyline,
+                bounds: [0.0; 4],
+                radius_or_width: width,
+                extra: 0.0,
+                fill: NONE,
+                stroke,
+                first,
+                count: points.len() as u32,
+                layer,
+            });
+        }
+
+        /// Text with its top-left at `origin`.
+        pub fn text(&mut self, origin: Vec2, size: f32, color: Rgba, text: &str, layer: u32) {
+            let first = self.text.len() as u32;
+            self.text.push_str(text);
+            self.prims.push(Prim {
+                kind: PrimKind::Text,
+                bounds: [
+                    origin.x,
+                    origin.y,
+                    size * 0.55 * text.chars().count() as f32,
+                    size,
+                ],
+                radius_or_width: 0.0,
+                extra: size,
+                fill: color,
+                stroke: NONE,
+                first,
+                count: text.len() as u32,
+                layer,
+            });
+        }
+    }
+}
+
+/// One generation's evaluated poses, produced by the scene and published to
+/// the renderer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PosePacket {
+    /// Strictly increasing.
+    pub generation: Generation,
+    /// The time it was evaluated at.
+    pub time: f64,
+    /// Local transforms, row-vector.
+    pub xforms: Vec<(PathId, Matrix4)>,
+    /// Deformed points, xyz triples.
+    pub points: Vec<(PathId, Vec<f32>)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_round_trips_and_unknown_is_error() {
+        for status in [
+            Status::Ok,
+            Status::InvalidArgument,
+            Status::Unavailable,
+            Status::Unimplemented,
+            Status::AbiMismatch,
+            Status::NotFound,
+            Status::Pending,
+        ] {
+            assert_eq!(Status::from_raw(status as i32), status);
+        }
+        assert_eq!(Status::from_raw(99), Status::Error);
+        assert!(Status::NotFound.check("x").is_err());
+    }
+
+    #[test]
+    fn layouts_match_the_c_header() {
+        assert_eq!(std::mem::size_of::<PathId>(), 8);
+        assert_eq!(std::mem::size_of::<Rgba>(), 16);
+        assert_eq!(std::mem::size_of::<Status>(), 4);
+        assert_eq!(std::mem::size_of::<Camera>(), 16 * 8 + 8 + 4 * 8);
+    }
+
+    #[test]
+    fn time_range_counts_both_ends() {
+        let range = TimeRange {
+            start: 1.0,
+            end: 24.0,
+            fps: 24.0,
+        };
+        assert_eq!(range.frame_count(), 24);
+        assert_eq!(range.clamp(30.0), 24.0);
+    }
+}

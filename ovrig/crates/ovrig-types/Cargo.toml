@@ -1,0 +1,10 @@
+[package]
+name = "ovrig-types"
+description = "Plain value types shared by every ovRig crate, laid out to match ovrig/abi.h."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
