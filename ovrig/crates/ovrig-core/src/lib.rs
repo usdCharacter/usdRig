@@ -220,6 +220,9 @@ pub struct Session {
     pub history: UndoHistory,
     /// Change notices for this frame.
     pub changes: ChangeBus,
+    /// Bumped whenever prims or rigs are added, removed or recomposed, so
+    /// tools that cache what they read from the stage know to read again.
+    pub structure_epoch: u64,
 }
 
 impl Session {
@@ -240,6 +243,7 @@ impl Session {
             hidden: BTreeSet::new(),
             history: UndoHistory::default(),
             changes: ChangeBus::default(),
+            structure_epoch: 0,
         }
     }
 

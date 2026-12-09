@@ -118,6 +118,100 @@ OVRIG_API ovrig_status_t ovrig_scene_key_times(
     ovrig_scene_t *scene, const ovrig_path_id_t *prims, uint32_t prim_count,
     double *out_times, uint32_t capacity, uint32_t *out_count);
 
+/* An attribute's value at the scene time, with interactive overrides
+ * applied, as doubles (a bool or int reads as 0 or 1, a vector as its
+ * components). *out_count is the component count; when it exceeds capacity,
+ * call again with more. NOT_FOUND when the path is not an attribute with a
+ * numeric value. */
+OVRIG_API ovrig_status_t ovrig_scene_attribute_value(ovrig_scene_t *scene,
+                                                     ovrig_path_id_t attribute,
+                                                     double *out_values,
+                                                     uint32_t capacity,
+                                                     uint32_t *out_count);
+
+/* ---- Control pickers --------------------------------------------------- */
+
+/* RigExecPicker prims on the stage, read as plain records. A picker is scene
+ * data: one RigExecPickerPanel per tab, one RigExecPickerButton per shape.
+ * Strings and arrays stay valid until the next ovrig_scene_picker_count. */
+
+typedef enum ovrig_picker_button_kind {
+    OVRIG_PICKER_SELECT = 0,    /* rigExec:picker:controls */
+    OVRIG_PICKER_SWITCH = 1,    /* rigExec:picker:attribute */
+    OVRIG_PICKER_COMMAND = 2,   /* rigExec:picker:command */
+    OVRIG_PICKER_DECORATION = 3 /* none of these: backdrops, labels */
+} ovrig_picker_button_kind_t;
+
+typedef struct ovrig_picker_info {
+    ovrig_path_id_t prim;
+    ovrig_path_id_t rig; /* rigExec:picker:rig, or 0 when unauthored */
+    ovrig_str_t label;   /* ui:label, else the prim's name */
+    uint32_t panel_count;
+    uint32_t button_count;
+} ovrig_picker_info_t;
+
+typedef struct ovrig_picker_panel {
+    ovrig_path_id_t prim;
+    ovrig_str_t label; /* ui:label, else the prim's name */
+    float size[2];     /* ui:size, panel units */
+    ovrig_rgba_t background;
+} ovrig_picker_panel_t;
+
+typedef struct ovrig_picker_button {
+    ovrig_path_id_t prim;
+    uint32_t panel; /* index into the picker's panels */
+    ovrig_picker_button_kind_t kind;
+    /* SELECT: every control target is a RigExecControl or RigExecJoint in
+     * the picker's rig (the stage when it names none). SWITCH: the
+     * attribute's prim is one. COMMAND and DECORATION: true. */
+    bool live;
+    bool bold;
+    bool alternate;
+    float position[2]; /* top-left, panel units, y down */
+    float size[2];
+    float depth;
+    float rotation;
+    float roundness;
+    float slope_left;
+    float slope_right;
+    float stroke_width;
+    float font_size;
+    ovrig_rgba_t fill;
+    ovrig_rgba_t stroke;
+    ovrig_rgba_t text_color;
+    ovrig_rgba_t value_color;
+    ovrig_str_t shape;      /* ui:shape */
+    ovrig_str_t direction;  /* ui:direction */
+    ovrig_str_t text;       /* ui:text, may be empty */
+    ovrig_str_t text_align; /* ui:textAlign */
+    ovrig_str_t command;    /* rigExec:picker:command */
+    ovrig_str_t mode;       /* rigExec:picker:mode: "ik", "fk" or empty */
+    const float *polygon;   /* xy pairs relative to position */
+    uint32_t polygon_count; /* points */
+    const float *bezier;    /* xy pairs, three per knot */
+    uint32_t bezier_count;  /* points */
+    const ovrig_path_id_t *controls;
+    uint32_t control_count;
+    ovrig_path_id_t attribute;           /* SWITCH: the attribute it edits */
+    const ovrig_str_t *attribute_labels; /* label i names value i */
+    uint32_t attribute_label_count;
+    ovrig_path_id_t mode_dial; /* the attribute mode is tested against */
+    ovrig_path_id_t mirror;    /* the mirrored button's prim, or 0 */
+} ovrig_picker_button_t;
+
+/* Reads the stage's pickers again when it changed since the last call. */
+OVRIG_API ovrig_status_t ovrig_scene_picker_count(ovrig_scene_t *scene,
+                                                  uint32_t *out_count);
+OVRIG_API ovrig_status_t ovrig_scene_picker_info(ovrig_scene_t *scene,
+                                                 uint32_t picker,
+                                                 ovrig_picker_info_t *out_info);
+OVRIG_API ovrig_status_t
+ovrig_scene_picker_panel(ovrig_scene_t *scene, uint32_t picker, uint32_t panel,
+                         ovrig_picker_panel_t *out_panel);
+OVRIG_API ovrig_status_t
+ovrig_scene_picker_button(ovrig_scene_t *scene, uint32_t picker,
+                          uint32_t button, ovrig_picker_button_t *out_button);
+
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
 typedef enum ovrig_rig_role {

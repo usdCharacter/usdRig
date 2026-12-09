@@ -36,6 +36,7 @@
 #include "pxr/base/tf/weakBase.h"
 #include "pxr/base/tf/weakPtr.h"
 #include "pxr/base/vt/array.h"
+#include "pxr/base/vt/types.h"
 #include "pxr/base/vt/value.h"
 #include "pxr/usd/sdf/copyUtils.h"
 #include "pxr/usd/sdf/layer.h"
@@ -210,6 +211,28 @@ struct Rig {
     bool moversBuilt = false;
 };
 
+// One RigExecPickerButton, with the storage its record's views point into.
+struct PickerButton {
+    ovrig_picker_button_t record{};
+    std::string shape, direction, text, textAlign, command, mode;
+    std::vector<float> polygon, bezier;
+    std::vector<ovrig_path_id_t> controls;
+    std::vector<std::string> labels;
+    std::vector<ovrig_str_t> labelViews;
+};
+
+struct PickerPanel {
+    ovrig_picker_panel_t record{};
+    std::string label;
+};
+
+struct Picker {
+    ovrig_picker_info_t info{};
+    std::string label;
+    std::vector<PickerPanel> panels;
+    std::vector<PickerButton> buttons;
+};
+
 } // namespace ovrig_scene_detail
 
 using namespace ovrig_scene_detail;
@@ -304,6 +327,139 @@ EndsWith(const std::string &text, const char *suffix)
     return text.size() > n && text.compare(text.size() - n, n, suffix) == 0;
 }
 
+// A numeric value as doubles: scalars, vectors, matrices and their arrays.
+// False for anything else (strings, tokens, assets).
+bool
+FromValue(const VtValue &value, std::vector<double> *out)
+{
+    out->clear();
+    auto push = [out](const auto *data, size_t n) {
+        for (size_t i = 0; i < n; ++i) {
+            out->push_back(double(data[i]));
+        }
+    };
+    if (value.IsHolding<double>()) {
+        out->push_back(value.UncheckedGet<double>());
+    } else if (value.IsHolding<float>()) {
+        out->push_back(value.UncheckedGet<float>());
+    } else if (value.IsHolding<int>()) {
+        out->push_back(value.UncheckedGet<int>());
+    } else if (value.IsHolding<bool>()) {
+        out->push_back(value.UncheckedGet<bool>() ? 1.0 : 0.0);
+    } else if (value.IsHolding<GfVec2d>()) {
+        push(value.UncheckedGet<GfVec2d>().data(), 2);
+    } else if (value.IsHolding<GfVec2f>()) {
+        push(value.UncheckedGet<GfVec2f>().data(), 2);
+    } else if (value.IsHolding<GfVec3d>()) {
+        push(value.UncheckedGet<GfVec3d>().data(), 3);
+    } else if (value.IsHolding<GfVec3f>()) {
+        push(value.UncheckedGet<GfVec3f>().data(), 3);
+    } else if (value.IsHolding<GfVec4d>()) {
+        push(value.UncheckedGet<GfVec4d>().data(), 4);
+    } else if (value.IsHolding<GfVec4f>()) {
+        push(value.UncheckedGet<GfVec4f>().data(), 4);
+    } else if (value.IsHolding<GfMatrix4d>()) {
+        push(value.UncheckedGet<GfMatrix4d>().GetArray(), 16);
+    } else if (value.IsHolding<VtDoubleArray>()) {
+        const VtDoubleArray &a = value.UncheckedGet<VtDoubleArray>();
+        push(a.cdata(), a.size());
+    } else if (value.IsHolding<VtFloatArray>()) {
+        const VtFloatArray &a = value.UncheckedGet<VtFloatArray>();
+        push(a.cdata(), a.size());
+    } else if (value.IsHolding<VtIntArray>()) {
+        const VtIntArray &a = value.UncheckedGet<VtIntArray>();
+        push(a.cdata(), a.size());
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// A uniform picker attribute, or the schema fallback when unauthored.
+template <typename T>
+T
+Uniform(const UsdPrim &prim, const char *name, const T &fallback)
+{
+    T value = fallback;
+    if (UsdAttribute attr = prim.GetAttribute(TfToken(name))) {
+        if (!attr.Get(&value, UsdTimeCode::Default())) {
+            value = fallback;
+        }
+    }
+    return value;
+}
+
+std::string
+UniformText(const UsdPrim &prim, const char *name)
+{
+    if (UsdAttribute attr = prim.GetAttribute(TfToken(name))) {
+        VtValue value;
+        if (attr.Get(&value, UsdTimeCode::Default())) {
+            if (value.IsHolding<std::string>()) {
+                return value.UncheckedGet<std::string>();
+            }
+            if (value.IsHolding<TfToken>()) {
+                return value.UncheckedGet<TfToken>().GetString();
+            }
+        }
+    }
+    return std::string();
+}
+
+ovrig_rgba_t
+Color(const UsdPrim &prim, const char *name, const GfVec4f &fallback)
+{
+    const GfVec4f c = Uniform<GfVec4f>(prim, name, fallback);
+    return ovrig_rgba_t{c[0], c[1], c[2], c[3]};
+}
+
+SdfPathVector
+Targets(const UsdPrim &prim, const char *name, bool *authored = nullptr)
+{
+    SdfPathVector targets;
+    const UsdRelationship rel = prim.GetRelationship(TfToken(name));
+    if (rel) {
+        rel.GetTargets(&targets);
+    }
+    if (authored) {
+        *authored = rel && rel.HasAuthoredTargets();
+    }
+    return targets;
+}
+
+std::vector<float>
+Points(const UsdPrim &prim, const char *name)
+{
+    std::vector<float> flat;
+    for (const GfVec2f &p : Uniform<VtVec2fArray>(prim, name, {})) {
+        flat.push_back(p[0]);
+        flat.push_back(p[1]);
+    }
+    return flat;
+}
+
+// Prims ordered by ui:order, keeping namespace order between equals.
+void
+SortByOrder(std::vector<UsdPrim> *prims)
+{
+    std::stable_sort(prims->begin(), prims->end(),
+                     [](const UsdPrim &a, const UsdPrim &b) {
+                         return Uniform<int>(a, "ui:order", 0) <
+                                Uniform<int>(b, "ui:order", 0);
+                     });
+}
+
+// Joints, controls, solvers and the rest of a rig's graph: no picker lives
+// inside one, so the search skips their children. The RigExecRoot is a
+// scope a picker may sit in.
+bool
+IsRigGraph(const UsdPrim &prim)
+{
+    const std::string &type = prim.GetTypeName().GetString();
+    return type.rfind("RigExec", 0) == 0 && type != "RigExecRoot" &&
+           type.rfind("RigExecPicker", 0) != 0;
+}
+
 } // namespace
 
 struct ovrig_scene : public TfWeakBase {
@@ -332,6 +488,8 @@ struct ovrig_scene : public TfWeakBase {
     std::vector<Step> redo;
     std::vector<std::string> layerIds;
     TfNotice::Key noticeKey;
+    std::vector<Picker> pickers;
+    bool pickersStale = true;
 
     ovrig_path_id_t Intern(const std::string &text)
     {
@@ -389,6 +547,7 @@ struct ovrig_scene : public TfWeakBase {
                           const UsdStageWeakPtr &)
     {
         MarkStale();
+        pickersStale = true;
         for (const SdfPath &path : notice.GetResyncedPaths()) {
             Rig *rig = RigOf(path);
             if (rig) {
@@ -603,6 +762,200 @@ struct ovrig_scene : public TfWeakBase {
     }
 
     // An avar's value at the displayed time, its override first.
+    // Every RigExecPicker on the stage, by schema, in ui:order.
+    void ReadPickers()
+    {
+        pickers.clear();
+        pickersStale = false;
+        const TfType pickerType = TfType::FindByName("RigExecPicker");
+        std::vector<UsdPrim> found;
+        UsdPrimRange range(stage->GetPseudoRoot());
+        for (auto it = range.begin(); it != range.end(); ++it) {
+            const UsdPrim prim = *it;
+            if (prim.IsA(pickerType)) {
+                found.push_back(prim);
+                it.PruneChildren();
+            } else if (IsRigGraph(prim)) {
+                it.PruneChildren();
+            }
+        }
+        SortByOrder(&found);
+        for (const UsdPrim &prim : found) {
+            pickers.push_back(ReadPicker(prim));
+        }
+        // Views last: moving a short string moves its characters.
+        for (Picker &picker : pickers) {
+            for (PickerButton &button : picker.buttons) {
+                button.labelViews.clear();
+                for (const std::string &label : button.labels) {
+                    button.labelViews.push_back(View(label));
+                }
+            }
+        }
+    }
+
+    Picker ReadPicker(const UsdPrim &prim)
+    {
+        const TfType panelType = TfType::FindByName("RigExecPickerPanel");
+        const TfType buttonType = TfType::FindByName("RigExecPickerButton");
+        const TfType controlType = TfType::FindByName("RigExecControl");
+        const TfType jointType = TfType::FindByName("RigExecJoint");
+
+        Picker picker;
+        picker.info.prim = InternPath(prim.GetPath());
+        picker.label = UniformText(prim, "ui:label");
+        if (picker.label.empty()) {
+            picker.label = prim.GetName().GetString();
+        }
+
+        // What a button may select: controls and joints of the named rig,
+        // or of the whole stage when it names none. A rig that does not
+        // resolve leaves nothing selectable.
+        bool rigAuthored = false;
+        const SdfPathVector rigTargets =
+            Targets(prim, "rigExec:picker:rig", &rigAuthored);
+        UsdPrim scope = stage->GetPseudoRoot();
+        if (rigAuthored) {
+            picker.info.rig = rigTargets.empty()
+                                  ? OVRIG_INVALID_PATH_ID
+                                  : InternPath(rigTargets.front());
+            scope = rigTargets.empty()
+                        ? UsdPrim()
+                        : stage->GetPrimAtPath(rigTargets.front());
+        }
+        std::vector<SdfPath> selectable;
+        if (scope && scope.IsActive()) {
+            for (const UsdPrim &p : UsdPrimRange(scope)) {
+                if (p.IsA(controlType) || p.IsA(jointType)) {
+                    selectable.push_back(p.GetPath());
+                }
+            }
+        }
+        std::sort(selectable.begin(), selectable.end());
+        auto isSelectable = [&selectable](const SdfPath &path) {
+            return std::binary_search(selectable.begin(), selectable.end(),
+                                      path);
+        };
+
+        std::vector<UsdPrim> panels;
+        for (const UsdPrim &child : prim.GetChildren()) {
+            if (child.IsA(panelType)) {
+                panels.push_back(child);
+            }
+        }
+        SortByOrder(&panels);
+        for (uint32_t index = 0; index < panels.size(); ++index) {
+            const UsdPrim &panelPrim = panels[index];
+            PickerPanel panel;
+            panel.record.prim = InternPath(panelPrim.GetPath());
+            panel.label = UniformText(panelPrim, "ui:label");
+            if (panel.label.empty()) {
+                panel.label = panelPrim.GetName().GetString();
+            }
+            const GfVec2f size =
+                Uniform<GfVec2f>(panelPrim, "ui:size", GfVec2f(400, 600));
+            panel.record.size[0] = size[0];
+            panel.record.size[1] = size[1];
+            panel.record.background = Color(panelPrim, "ui:background",
+                                            GfVec4f(0.16f, 0.16f, 0.16f, 1));
+            picker.panels.push_back(std::move(panel));
+            for (const UsdPrim &child : panelPrim.GetChildren()) {
+                if (child.IsA(buttonType)) {
+                    picker.buttons.push_back(
+                        ReadButton(child, index, isSelectable));
+                }
+            }
+        }
+        picker.info.panel_count = uint32_t(picker.panels.size());
+        picker.info.button_count = uint32_t(picker.buttons.size());
+        return picker;
+    }
+
+    template <typename Selectable>
+    PickerButton ReadButton(const UsdPrim &prim, uint32_t panel,
+                            const Selectable &isSelectable)
+    {
+        PickerButton b;
+        ovrig_picker_button_t &r = b.record;
+        r.prim = InternPath(prim.GetPath());
+        r.panel = panel;
+        const GfVec2f position =
+            Uniform<GfVec2f>(prim, "ui:position", GfVec2f(0));
+        const GfVec2f size = Uniform<GfVec2f>(prim, "ui:size", GfVec2f(10));
+        r.position[0] = position[0];
+        r.position[1] = position[1];
+        r.size[0] = size[0];
+        r.size[1] = size[1];
+        r.depth = Uniform<float>(prim, "ui:depth", 0.0f);
+        r.rotation = Uniform<float>(prim, "ui:rotation", 0.0f);
+        r.roundness = Uniform<float>(prim, "ui:roundness", 0.0f);
+        r.slope_left = Uniform<float>(prim, "ui:slopeLeft", 0.0f);
+        r.slope_right = Uniform<float>(prim, "ui:slopeRight", 0.0f);
+        r.stroke_width = Uniform<float>(prim, "ui:strokeWidth", 1.0f);
+        r.font_size = Uniform<float>(prim, "ui:fontSize", 8.0f);
+        r.bold = Uniform<bool>(prim, "ui:bold", false);
+        r.alternate = Uniform<bool>(prim, "ui:alternate", false);
+        r.fill = Color(prim, "ui:fill", GfVec4f(0.5f, 0.5f, 0.5f, 1));
+        r.stroke = Color(prim, "ui:stroke", GfVec4f(0, 0, 0, 0.8f));
+        r.text_color = Color(prim, "ui:textColor", GfVec4f(0, 0, 0, 1));
+        r.value_color = Color(prim, "ui:valueColor", GfVec4f(0, 0, 0, 1));
+
+        b.shape = UniformText(prim, "ui:shape");
+        if (b.shape.empty()) {
+            b.shape = "rectangle";
+        }
+        b.direction = UniformText(prim, "ui:direction");
+        if (b.direction.empty()) {
+            b.direction = "top";
+        }
+        b.text = UniformText(prim, "ui:text");
+        b.textAlign = UniformText(prim, "ui:textAlign");
+        if (b.textAlign.empty()) {
+            b.textAlign = "center";
+        }
+        b.command = UniformText(prim, "rigExec:picker:command");
+        b.mode = UniformText(prim, "rigExec:picker:mode");
+        b.polygon = Points(prim, "ui:polygon");
+        b.bezier = Points(prim, "ui:bezier");
+
+        bool controlsAuthored = false;
+        const SdfPathVector controls =
+            Targets(prim, "rigExec:picker:controls", &controlsAuthored);
+        bool allSelectable = !controls.empty();
+        for (const SdfPath &path : controls) {
+            b.controls.push_back(InternPath(path));
+            allSelectable = allSelectable && isSelectable(path);
+        }
+        const SdfPathVector attribute =
+            Targets(prim, "rigExec:picker:attribute");
+        for (const TfToken &label : Uniform<VtTokenArray>(
+                 prim, "rigExec:picker:attributeLabels", {})) {
+            b.labels.push_back(label.GetString());
+        }
+        const SdfPathVector dial = Targets(prim, "rigExec:picker:modeDial");
+        const SdfPathVector mirror = Targets(prim, "rigExec:picker:mirror");
+        r.mode_dial =
+            dial.empty() ? OVRIG_INVALID_PATH_ID : InternPath(dial.front());
+        r.mirror =
+            mirror.empty() ? OVRIG_INVALID_PATH_ID : InternPath(mirror.front());
+
+        if (!b.command.empty()) {
+            r.kind = OVRIG_PICKER_COMMAND;
+            r.live = true;
+        } else if (!attribute.empty()) {
+            r.kind = OVRIG_PICKER_SWITCH;
+            r.attribute = InternPath(attribute.front());
+            r.live = isSelectable(attribute.front().GetPrimPath());
+        } else if (controlsAuthored) {
+            r.kind = OVRIG_PICKER_SELECT;
+            r.live = allSelectable;
+        } else {
+            r.kind = OVRIG_PICKER_DECORATION;
+            r.live = true;
+        }
+        return b;
+    }
+
     double Avar(const UsdPrim &prim, const char *name, double fallback) const
     {
         const TfToken token(name);
@@ -1080,6 +1433,120 @@ ovrig_scene_key_times(ovrig_scene_t *scene, const ovrig_path_id_t *prims,
     *out_count = uint32_t(times.size());
     std::copy_n(times.begin(), std::min<size_t>(times.size(), capacity),
                 out_times);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_attribute_value(ovrig_scene_t *scene, ovrig_path_id_t attribute,
+                            double *out_values, uint32_t capacity,
+                            uint32_t *out_count)
+{
+    SdfPath path;
+    if (const ovrig_status_t s =
+            NeedPath(scene, attribute, &path, "ovrig_scene_attribute_value")) {
+        return s;
+    }
+    if ((capacity && !out_values) || !out_count) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_attribute_value: null");
+    }
+    std::vector<double> values;
+    const auto it = scene->overrides.find(path);
+    if (it != scene->overrides.end()) {
+        values = it->second;
+    } else {
+        const UsdAttribute attr = path.IsPropertyPath()
+                                      ? scene->stage->GetAttributeAtPath(path)
+                                      : UsdAttribute();
+        VtValue value;
+        if (!attr || !attr.Get(&value, UsdTimeCode(scene->time)) ||
+            !FromValue(value, &values)) {
+            return Fail(OVRIG_NOT_FOUND,
+                        "ovrig_scene_attribute_value: " + path.GetString() +
+                            " has no numeric value");
+        }
+    }
+    *out_count = uint32_t(values.size());
+    std::copy_n(values.begin(), std::min<size_t>(values.size(), capacity),
+                out_values);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_picker_count(ovrig_scene_t *scene, uint32_t *out_count)
+{
+    if (!scene || !out_count) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_picker_count: null");
+    }
+    if (scene->pickersStale) {
+        scene->ReadPickers();
+    }
+    *out_count = uint32_t(scene->pickers.size());
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_picker_info(ovrig_scene_t *scene, uint32_t picker,
+                        ovrig_picker_info_t *out_info)
+{
+    if (!scene || !out_info) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_picker_info: null");
+    }
+    if (picker >= scene->pickers.size()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_picker_info: no such picker");
+    }
+    const Picker &p = scene->pickers[picker];
+    *out_info = p.info;
+    out_info->label = View(p.label);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_picker_panel(ovrig_scene_t *scene, uint32_t picker, uint32_t panel,
+                         ovrig_picker_panel_t *out_panel)
+{
+    if (!scene || !out_panel) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_picker_panel: null");
+    }
+    if (picker >= scene->pickers.size() ||
+        panel >= scene->pickers[picker].panels.size()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_picker_panel: no such panel");
+    }
+    const PickerPanel &p = scene->pickers[picker].panels[panel];
+    *out_panel = p.record;
+    out_panel->label = View(p.label);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_picker_button(ovrig_scene_t *scene, uint32_t picker,
+                          uint32_t button, ovrig_picker_button_t *out_button)
+{
+    if (!scene || !out_button) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_picker_button: null");
+    }
+    if (picker >= scene->pickers.size() ||
+        button >= scene->pickers[picker].buttons.size()) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_picker_button: no such button");
+    }
+    const PickerButton &b = scene->pickers[picker].buttons[button];
+    ovrig_picker_button_t &r = *out_button;
+    r = b.record;
+    r.shape = View(b.shape);
+    r.direction = View(b.direction);
+    r.text = View(b.text);
+    r.text_align = View(b.textAlign);
+    r.command = View(b.command);
+    r.mode = View(b.mode);
+    r.polygon = b.polygon.data();
+    r.polygon_count = uint32_t(b.polygon.size() / 2);
+    r.bezier = b.bezier.data();
+    r.bezier_count = uint32_t(b.bezier.size() / 2);
+    r.controls = b.controls.data();
+    r.control_count = uint32_t(b.controls.size());
+    r.attribute_labels = b.labelViews.data();
+    r.attribute_label_count = uint32_t(b.labelViews.size());
     return OVRIG_OK;
 }
 

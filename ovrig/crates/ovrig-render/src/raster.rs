@@ -340,6 +340,22 @@ fn rounded_rect_coverage(x: f32, y: f32, r: [f32; 4], radius: f32) -> f32 {
     }
 }
 
+/// Even-odd containment of a point in a closed outline of xy pairs.
+fn inside_polygon(points: &[f32], x: f32, y: f32) -> bool {
+    let n = points.len() / 2;
+    let mut inside = false;
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        let (xi, yi) = (points[2 * i], points[2 * i + 1]);
+        let (xj, yj) = (points[2 * j], points[2 * j + 1]);
+        if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
 fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
     let b = prim.bounds;
     match prim.kind {
@@ -440,6 +456,40 @@ fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
                     prim.radius_or_width,
                     prim.stroke,
                 );
+            }
+        }
+        PrimKind::Polygon => {
+            let first = prim.first as usize * 2;
+            let count = prim.count as usize;
+            let Some(points) = list.points.get(first..first + count * 2) else {
+                return;
+            };
+            let span = [b[0] - 1.0, b[1] - 1.0, b[0] + b[2] + 1.0, b[1] + b[3] + 1.0];
+            // Four samples a pixel, even-odd.
+            image.fill_span(
+                span,
+                |x, y| {
+                    let mut hits = 0.0;
+                    for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
+                        if inside_polygon(points, x + dx, y + dy) {
+                            hits += 0.25;
+                        }
+                    }
+                    hits
+                },
+                prim.fill,
+            );
+            if prim.stroke.a > 0.0 {
+                for i in 0..count {
+                    let j = (i + 1) % count;
+                    line(
+                        image,
+                        [points[2 * i], points[2 * i + 1]],
+                        [points[2 * j], points[2 * j + 1]],
+                        prim.radius_or_width,
+                        prim.stroke,
+                    );
+                }
             }
         }
         PrimKind::Text => {
@@ -571,6 +621,24 @@ mod tests {
         assert_eq!(image.rgb(10, 10), [255, 0, 0]);
         assert_eq!(image.rgb(2, 2), [0, 0, 0]);
         assert_eq!(image.rgb(16, 10), [0, 0, 0]);
+    }
+
+    #[test]
+    fn polygon_fills_its_outline_only() {
+        let mut image = black(40, 40);
+        let mut list = DrawList::default();
+        // A triangle with its point at the top.
+        let points = [
+            Vec2::new(20.0, 5.0),
+            Vec2::new(35.0, 35.0),
+            Vec2::new(5.0, 35.0),
+        ];
+        list.polygon(&points, RED, NONE, 0);
+        draw_prim(&mut image, &list, &list.prims[0]);
+        assert_eq!(image.rgb(20, 25), [255, 0, 0]);
+        // Inside the bounding box, outside the triangle.
+        assert_eq!(image.rgb(7, 8), [0, 0, 0]);
+        assert_eq!(image.rgb(33, 8), [0, 0, 0]);
     }
 
     #[test]

@@ -1,7 +1,8 @@
 // The scene library's contract on examples/ArmRig.usda, through its C header
 // only: rigs and movers, pose packets and their generations, overrides and
 // the control frame's convention, keys, edits with undo and redo, layers and
-// change notices.
+// change notices. With docs/examples/picker.usda as a second argument it also
+// reads that stage's control picker.
 #include "ovrig/scene.h"
 
 #include <cmath>
@@ -99,13 +100,113 @@ Has(const std::vector<double> &times, double t)
     return false;
 }
 
+bool
+EndsWith(const std::string &text, const char *suffix)
+{
+    const size_t n = std::strlen(suffix);
+    return text.size() >= n && text.compare(text.size() - n, n, suffix) == 0;
+}
+
+std::string
+Of(ovrig_str_t s)
+{
+    return std::string(s.data ? s.data : "", s.size);
+}
+
+// docs/examples/picker.usda: one picker, one panel, nine buttons.
+void
+CheckPicker(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the picker example opens");
+        return;
+    }
+    uint32_t pickers = 0;
+    Check(ovrig_scene_picker_count(scene, &pickers) == OVRIG_OK && pickers == 1,
+          "one picker, found by schema");
+    ovrig_picker_info_t info;
+    Check(ovrig_scene_picker_info(scene, 0, &info) == OVRIG_OK &&
+              Of(info.label) == "Arm" &&
+              Text(scene, info.rig) == "/PickerAsset/Rig" &&
+              info.panel_count == 1 && info.button_count == 9,
+          "the picker names its rig, one panel and nine buttons");
+    ovrig_picker_panel_t panel;
+    Check(ovrig_scene_picker_panel(scene, 0, 0, &panel) == OVRIG_OK &&
+              Of(panel.label) == "Body" && panel.size[0] == 200.0f &&
+              panel.size[1] == 260.0f,
+          "the panel's label and size");
+    Check(ovrig_scene_picker_panel(scene, 0, 1, &panel) == OVRIG_NOT_FOUND,
+          "no second panel");
+
+    int select = 0, live = 0;
+    bool sawSwitch = false, sawCommand = false, sawDecoration = false;
+    bool sawMode = false;
+    const ovrig_path_id_t dialId =
+        Id(scene, "/PickerAsset/Rig/Controls/ArmParams.avars:ikfk");
+    for (uint32_t i = 0; i < info.button_count; ++i) {
+        ovrig_picker_button_t b;
+        if (ovrig_scene_picker_button(scene, 0, i, &b) != OVRIG_OK) {
+            Check(false, "every button reads");
+            continue;
+        }
+        const std::string name = Text(scene, b.prim);
+        select += b.kind == OVRIG_PICKER_SELECT;
+        live += b.kind == OVRIG_PICKER_SELECT && b.live;
+        if (b.kind == OVRIG_PICKER_SWITCH) {
+            sawSwitch = true;
+            Check(b.live && b.attribute == dialId &&
+                      b.attribute_label_count == 2 &&
+                      Of(b.attribute_labels[0]) == "FK" &&
+                      Of(b.attribute_labels[1]) == "IK",
+                  "the IK/FK switch edits the dial, labelled FK then IK");
+        }
+        if (b.kind == OVRIG_PICKER_COMMAND) {
+            sawCommand = Of(b.command) == "zero_ctrls" && b.text.size == 0;
+        }
+        if (b.kind == OVRIG_PICKER_DECORATION) {
+            sawDecoration = EndsWith(name, "/backdrop") && b.depth == -1.0f &&
+                            Of(b.shape) == "roundedRectangle";
+        }
+        if (EndsWith(name, "/b_Elbow")) {
+            sawMode = Of(b.mode) == "fk" && b.mode_dial == dialId &&
+                      b.control_count == 1 &&
+                      Text(scene, b.controls[0]) ==
+                          "/PickerAsset/Rig/Controls/ElbowFK" &&
+                      b.position[0] == 84.0f && b.size[1] == 22.0f;
+        }
+    }
+    Check(select == 6 && live == 6, "six select buttons, all live");
+    Check(sawSwitch, "a switch button");
+    Check(sawCommand, "a command button with no text of its own");
+    Check(sawDecoration, "the backdrop is a decoration");
+    Check(sawMode, "the FK elbow button: its control, mode and dial");
+
+    double value = -1.0;
+    uint32_t count = 0;
+    Check(ovrig_scene_attribute_value(scene, dialId, &value, 1, &count) ==
+                  OVRIG_OK &&
+              count == 1 && value == 0.0,
+          "the dial reads 0 (FK)");
+    Check(ovrig_scene_attribute_value(scene,
+                                      Id(scene, "/PickerAsset/Rig/Controls"),
+                                      &value, 1, &count) == OVRIG_NOT_FOUND,
+          "a prim has no value");
+    ovrig_scene_close(scene);
+}
+
 } // namespace
 
 int
 main(int argc, char **argv)
 {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: testOvrigScene ArmRig.usda\n");
+        std::fprintf(stderr,
+                     "usage: testOvrigScene ArmRig.usda [picker.usda]\n");
         return 2;
     }
     ovrig_scene_desc_t desc;
@@ -302,6 +403,9 @@ main(int argc, char **argv)
           "no layer past the stack");
 
     ovrig_scene_close(scene);
+    if (argc >= 3) {
+        CheckPicker(argv[2]);
+    }
     if (gFailures) {
         std::fprintf(stderr, "%d failure(s)\n", gFailures);
         return 1;

@@ -254,6 +254,28 @@ by `ovrig-overlay` into the overlay draw list and composited by the renderer:
   gesture. The animation graph editor can also dock as a timeline lane.
 * There are no floating windows and no docked panels.
 
+Tools draw into the overlay draw list with points, lines, rectangles, discs,
+text, icons and filled polygons (`OVRIG_OVERLAY_POLYGON`, even-odd fill with
+stroked edges). A tool that draws something it means to be pressed, such as a
+picker button, adds its rectangle to `Viewport::claims` while drawing. Taps and
+drags that start in a claim go to the tools instead of the viewport's pick and
+navigation, so a middle-drag on a picker tab fades it rather than panning;
+everywhere else the viewport keeps them.
+
+## Picker
+
+The picker (`ovrig-tools::picker`) reads the asset's `RigPicker` prims through
+`Scene::pickers`, which `ovrigScene` fills from `ovrig_scene_picker_*`, and
+`Scene::attribute_value` for the dials its switches and modes read. Each panel
+is a tab in the viewport with a round handle along the top edge: tap the handle
+to collapse it, drag it to move, Shift-drag to scale and middle-drag to fade it;
+the knob in the bottom-right corner fades every tab. P shows or hides the tabs.
+Tapping a select button sets the selection (Shift toggles, Ctrl or the eraser
+removes, Alt adds the mirror side), a drag from a button marquees, and a switch
+button writes its next value through one transaction, keyed in Animate. The
+tool re-reads the pickers when `Session::structure_epoch` changes, which the
+workspace bumps on rig and structure edits.
+
 ## Input
 
 `ovrig-input` turns every device into pointer samples carrying position,

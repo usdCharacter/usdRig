@@ -467,6 +467,8 @@ impl Default for InputMap {
         keys.insert(KeyChord::plain(","), Action::PrevKey);
         keys.insert(KeyChord::plain("f"), Action::FrameSelection);
         keys.insert(KeyChord::plain("tab"), Action::WorkspaceRing);
+        // P shows or hides the picker, as the usdview plugin's shortcut did.
+        keys.insert(KeyChord::plain("p"), Action::Tool("picker.toggle".into()));
         // The gizmo's keys: select, move, rotate, scale, orientation,
         // Escape to cancel a drag, J for step snap, +/- for handle size and
         // Shift+P to cycle the group pivot.
@@ -745,6 +747,11 @@ mod tests {
         assert_eq!(
             map.action_for_key(&KeyChord::plain(".")),
             Some(&Action::NextKey)
+        );
+        // P is the picker's; Shift+P cycles the gizmo's pivot.
+        assert_eq!(
+            map.action_for_key(&KeyChord::plain("p")),
+            Some(&Action::Tool("picker.toggle".into()))
         );
     }
 }

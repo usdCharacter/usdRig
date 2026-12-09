@@ -193,6 +193,68 @@ pub struct ovrig_mover_info_t {
     pub order: u32,
 }
 
+pub type ovrig_picker_button_kind_t = i32;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_picker_info_t {
+    pub prim: ovrig_path_id_t,
+    pub rig: ovrig_path_id_t,
+    pub label: ovrig_str_t,
+    pub panel_count: u32,
+    pub button_count: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_picker_panel_t {
+    pub prim: ovrig_path_id_t,
+    pub label: ovrig_str_t,
+    pub size: [f32; 2],
+    pub background: ovrig_types::Rgba,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_picker_button_t {
+    pub prim: ovrig_path_id_t,
+    pub panel: u32,
+    pub kind: ovrig_picker_button_kind_t,
+    pub live: bool,
+    pub bold: bool,
+    pub alternate: bool,
+    pub position: [f32; 2],
+    pub size: [f32; 2],
+    pub depth: f32,
+    pub rotation: f32,
+    pub roundness: f32,
+    pub slope_left: f32,
+    pub slope_right: f32,
+    pub stroke_width: f32,
+    pub font_size: f32,
+    pub fill: ovrig_types::Rgba,
+    pub stroke: ovrig_types::Rgba,
+    pub text_color: ovrig_types::Rgba,
+    pub value_color: ovrig_types::Rgba,
+    pub shape: ovrig_str_t,
+    pub direction: ovrig_str_t,
+    pub text: ovrig_str_t,
+    pub text_align: ovrig_str_t,
+    pub command: ovrig_str_t,
+    pub mode: ovrig_str_t,
+    pub polygon: *const f32,
+    pub polygon_count: u32,
+    pub bezier: *const f32,
+    pub bezier_count: u32,
+    pub controls: *const ovrig_path_id_t,
+    pub control_count: u32,
+    pub attribute: ovrig_path_id_t,
+    pub attribute_labels: *const ovrig_str_t,
+    pub attribute_label_count: u32,
+    pub mode_dial: ovrig_path_id_t,
+    pub mirror: ovrig_path_id_t,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ovrig_change_t {
@@ -402,6 +464,31 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_attribute_value(
+        scene: *mut ovrig_scene_t,
+        attribute: ovrig_path_id_t,
+        out_values: *mut f64,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_picker_count(scene: *mut ovrig_scene_t, out: *mut u32) -> ovrig_status_t;
+    pub fn ovrig_scene_picker_info(
+        scene: *mut ovrig_scene_t,
+        picker: u32,
+        out: *mut ovrig_picker_info_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_picker_panel(
+        scene: *mut ovrig_scene_t,
+        picker: u32,
+        panel: u32,
+        out: *mut ovrig_picker_panel_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_picker_button(
+        scene: *mut ovrig_scene_t,
+        picker: u32,
+        button: u32,
+        out: *mut ovrig_picker_button_t,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_rig_count(scene: *mut ovrig_scene_t, out: *mut u32) -> ovrig_status_t;
     pub fn ovrig_scene_rig_root(
         scene: *mut ovrig_scene_t,
@@ -496,6 +583,9 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_mover_info_t>(), 40);
         assert_eq!(std::mem::size_of::<ovrig_change_t>(), 16);
         assert_eq!(std::mem::size_of::<ovrig_value_override_t>(), 24);
+        assert_eq!(std::mem::size_of::<ovrig_picker_info_t>(), 40);
+        assert_eq!(std::mem::size_of::<ovrig_picker_panel_t>(), 48);
+        assert_eq!(std::mem::size_of::<ovrig_picker_button_t>(), 312);
     }
 
     #[test]

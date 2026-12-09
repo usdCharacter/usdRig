@@ -7,8 +7,8 @@ use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
 use ovrig_types::math::{Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Error, FrameState, MoverInfo, PathId, Result, RigRole,
-    Status, TimeRange, ABI_VERSION,
+    Change, ChangeKind, ControlFrame, Error, FrameState, MoverInfo, PathId, Picker, PickerButton,
+    PickerButtonKind, PickerPanel, Result, RigRole, Status, TimeRange, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -39,6 +39,75 @@ fn rotation_order(raw: u32) -> RotationOrder {
         .get(raw as usize)
         .copied()
         .unwrap_or_default()
+}
+
+/// Copies `count` items from a library-owned array.
+///
+/// # Safety
+/// `data` must point to `count` readable items, or `count` must be zero.
+unsafe fn copied<T: Copy>(data: *const T, count: u32) -> Vec<T> {
+    if data.is_null() || count == 0 {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(data, count as usize).to_vec()
+}
+
+/// Pairs a flat `x, y` array into points.
+///
+/// # Safety
+/// `data` must point to `2 * count` readable floats, or `count` must be zero.
+unsafe fn points(data: *const f32, count: u32) -> Vec<Vec2> {
+    let flat = copied(data, count.saturating_mul(2));
+    (0..flat.len() / 2)
+        .map(|i| Vec2::new(flat[2 * i], flat[2 * i + 1]))
+        .collect()
+}
+
+fn button_from(raw: &sys::ovrig_picker_button_t) -> PickerButton {
+    // SAFETY: the library keeps every pointer in the record valid until the
+    // next call into the scene; everything is copied out here.
+    unsafe {
+        PickerButton {
+            prim: PathId(raw.prim),
+            panel: raw.panel as usize,
+            kind: PickerButtonKind::from_raw(raw.kind),
+            live: raw.live,
+            bold: raw.bold,
+            alternate: raw.alternate,
+            position: Vec2::new(raw.position[0], raw.position[1]),
+            size: Vec2::new(raw.size[0], raw.size[1]),
+            depth: raw.depth,
+            rotation: raw.rotation,
+            roundness: raw.roundness,
+            slope_left: raw.slope_left,
+            slope_right: raw.slope_right,
+            stroke_width: raw.stroke_width,
+            font_size: raw.font_size,
+            fill: raw.fill,
+            stroke: raw.stroke,
+            text_color: raw.text_color,
+            value_color: raw.value_color,
+            shape: raw.shape.to_string_lossy(),
+            direction: raw.direction.to_string_lossy(),
+            text: raw.text.to_string_lossy(),
+            text_align: raw.text_align.to_string_lossy(),
+            command: raw.command.to_string_lossy(),
+            mode: raw.mode.to_string_lossy(),
+            polygon: points(raw.polygon, raw.polygon_count),
+            bezier: points(raw.bezier, raw.bezier_count),
+            controls: copied(raw.controls, raw.control_count)
+                .into_iter()
+                .map(PathId)
+                .collect(),
+            attribute: PathId(raw.attribute),
+            attribute_labels: copied(raw.attribute_labels, raw.attribute_label_count)
+                .iter()
+                .map(|label| label.to_string_lossy())
+                .collect(),
+            mode_dial: PathId(raw.mode_dial),
+            mirror: PathId(raw.mirror),
+        }
+    }
 }
 
 fn empty_str() -> sys::ovrig_str_t {
@@ -439,5 +508,79 @@ impl Scene for NativeScene {
             unsafe { sys::ovrig_scene_set_overrides(self.raw, raw.as_ptr(), n) },
             "set_overrides",
         )
+    }
+
+    fn attribute_value(&self, attribute: PathId) -> Option<Vec<f64>> {
+        let mut values = vec![0.0; 16];
+        loop {
+            let capacity = u32::try_from(values.len()).unwrap_or(u32::MAX);
+            let mut total = 0;
+            // SAFETY: values holds capacity slots.
+            let status = unsafe {
+                sys::ovrig_scene_attribute_value(
+                    self.raw,
+                    attribute.0,
+                    values.as_mut_ptr(),
+                    capacity,
+                    &mut total,
+                )
+            };
+            if status != 0 {
+                return None;
+            }
+            if total <= capacity {
+                values.truncate(total as usize);
+                return Some(values);
+            }
+            values.resize(total as usize, 0.0);
+        }
+    }
+
+    fn pickers(&mut self) -> Vec<Picker> {
+        let mut n = 0;
+        // SAFETY: n is a valid out pointer.
+        if unsafe { sys::ovrig_scene_picker_count(self.raw, &mut n) } != 0 {
+            return Vec::new();
+        }
+        let mut pickers = Vec::with_capacity(n as usize);
+        for i in 0..n {
+            // SAFETY: the record is plain data the library fills in.
+            let mut info: sys::ovrig_picker_info_t = unsafe { std::mem::zeroed() };
+            // SAFETY: info is a valid out pointer.
+            if unsafe { sys::ovrig_scene_picker_info(self.raw, i, &mut info) } != 0 {
+                continue;
+            }
+            let mut picker = Picker {
+                prim: PathId(info.prim),
+                rig: PathId(info.rig),
+                // SAFETY: the label stays valid until the next scene call.
+                label: unsafe { info.label.to_string_lossy() },
+                ..Picker::default()
+            };
+            for p in 0..info.panel_count {
+                // SAFETY: as above.
+                let mut panel: sys::ovrig_picker_panel_t = unsafe { std::mem::zeroed() };
+                // SAFETY: panel is a valid out pointer.
+                if unsafe { sys::ovrig_scene_picker_panel(self.raw, i, p, &mut panel) } == 0 {
+                    picker.panels.push(PickerPanel {
+                        prim: PathId(panel.prim),
+                        // SAFETY: the label stays valid until the next scene call.
+                        label: unsafe { panel.label.to_string_lossy() },
+                        size: Vec2::new(panel.size[0], panel.size[1]),
+                        background: panel.background,
+                    });
+                }
+            }
+            for b in 0..info.button_count {
+                // SAFETY: as above.
+                let mut button: sys::ovrig_picker_button_t = unsafe { std::mem::zeroed() };
+                // SAFETY: button is a valid out pointer.
+                if unsafe { sys::ovrig_scene_picker_button(self.raw, i, b, &mut button) } == 0 {
+                    picker.buttons.push(button_from(&button));
+                }
+            }
+            pickers.push(picker);
+        }
+        pickers
     }
 }
