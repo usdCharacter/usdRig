@@ -213,7 +213,8 @@ mod tests {
             &Gesture::DragBegin {
                 device: PointerDevice::Pen,
                 point: point(500.0),
-                modifiers: Modifiers::default()
+                modifiers: Modifiers::default(),
+                buttons: Default::default(),
             },
             &mut session
         ));

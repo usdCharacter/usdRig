@@ -247,13 +247,43 @@ pressure, tilt, twist, hover and contact id, then into gestures:
 |---|---|---|---|
 | Select, drag | tip | one finger | left button |
 | Marking menu | barrel button, or press and hold | long press | right button, or held hotkey |
-| Orbit, pan, zoom | barrel drag with modifiers | two-finger rotate, pan, pinch | Alt with buttons, wheel |
+| Orbit, pan, zoom | drag from a navigation puck (bottom right) | two-finger rotate, pan, pinch, or the pucks | Alt with left, middle or right button; middle alone pans; wheel |
+| Frame selection | F | F | F |
 | Scrub time | drag on timeline | one finger on timeline | drag on timeline |
 | Paint, sculpt, touchPose | tip with pressure | finger with contact size | left button, fixed pressure |
 | Undo, redo | flick gestures on the workspace ring | two- and three-finger tap | Ctrl+Z, Ctrl+Shift+Z |
 
 Tools receive gestures, never raw devices, so a tool written once works with
 all three.
+
+## Gizmos
+
+The gizmo (`ovrig-tools::gizmo`) works on the selected controls' avars, never
+on raw transforms. `Scene::control_frame` gives a control's world matrix, its
+rigExec channel space and its channel values; the gizmo turns a world-space
+drag into new avars (`world = avars * channel_space`, avars composed as
+`S * R(order) * Rspin * T` in `ovrig_types::math`), previews them through
+`Scene::set_overrides` so RigExec evaluates the pose without authoring it,
+and on release writes only the channels that changed as one transaction. In
+Animate that keys the current frame; in the rig workspaces it sets the
+default value.
+
+| | |
+|---|---|
+| Modes | Select only, Move, Rotate, Scale: Q, W, E, R, or the marking menu's Gizmo ring |
+| Move | Axis arrows, plane squares and a screen-plane centre box; Ctrl on an axis moves in the plane across it |
+| Rotate | Axis rings and a view ring; the angle accumulates, so a drag can wind past half a turn |
+| Scale | Axis boxes and a uniform centre box, by the cursor's distance ratio from the pivot; negative scale is prevented by default |
+| Orientation | World, Object (the lead control) or Parent (its channel space): L cycles |
+| Group pivot | Centre, Lead or Individual origins: Shift+P cycles |
+| Step snap | J toggles it; a pen pressed firmly (pressure 0.9 and up) snaps for that drag |
+| Handle size | + and - |
+| Cancel | Escape, or the platform cancelling the stroke, drops the preview |
+| Marquee | A drag that starts off the handles selects the controls whose origins fall inside; Shift adds, Ctrl or the eraser removes |
+
+Grid, point, edge and surface snapping, pivot editing, gimbal rotation and
+Preserve Children follow once `ovrigScene` exposes evaluated geometry and
+rest spaces.
 
 ## Folder layout
 

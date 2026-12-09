@@ -13,8 +13,8 @@ up, given that only the viewport and the timeline are panes.
 
 | Retired modules | Tool | Home | Workspace | Surface |
 |---|---|---|---|---|
-| `gizmoModel`, `gizmoUI`, `gizmoDrag`, `gizmoFrames`, `gizmoRotation`, `gizmoScreen`, `gizmoSnap`, `gizmoTargets`, `gizmoSettings`, `gizmoPreview`, `gizmoPerformance`, `gizmoWidgets`, `gizmoIcons` | Gizmos (translate, rotate, scale, preview while dragging) | `gizmo` | Animate, Rig | Viewport manipulator; settings on its marking menu |
-| `gizmoMarquee` | Marquee selection | `gizmo::marquee` | all | Viewport drag |
+| `gizmoModel`, `gizmoUI`, `gizmoDrag`, `gizmoFrames`, `gizmoRotation`, `gizmoScreen`, `gizmoSnap`, `gizmoTargets`, `gizmoSettings`, `gizmoPreview`, `gizmoPerformance`, `gizmoWidgets`, `gizmoIcons` | Gizmos (translate, rotate, scale, preview while dragging). Ported: the three modes, World/Object/Parent orientation, Centre/Lead/Individual pivots, step snap, handle size, Escape, one undo step per drag. Still to come: grid, point, edge and surface snap, pivot editing, gimbal rotation, Preserve Children | `gizmo` | Animate, Rig | Viewport manipulator; settings on its marking menu |
+| `gizmoMarquee` | Marquee selection (ported) | `gizmo` | Animate, Rig | Viewport drag off the handles |
 | `controlPicking` | Control picking | `viewport` crate, pick routing | all | Viewport tap |
 | `pickerModel`, `pickerScene`, `pickerUI` | Picker panels | `picker` | Animate | Full-viewport overlay, or a picture-in-picture HUD |
 | `pickerHoverModel`, `pickerHoverUI` | Hover picker | `picker::hover` | Animate | HUD at the pointer |

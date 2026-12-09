@@ -223,6 +223,13 @@ impl App {
                 self.session.history.redo();
             }
             Action::TogglePlay => self.session.playing = !self.session.playing,
+            Action::FrameSelection => self.viewport.frame_selection(&self.session),
+            Action::Tool(command) => self.host.dispatch(
+                vec![ovrig_viewport::ViewportEvent::MenuChosen(command.clone())],
+                &mut self.session,
+                self.scene.as_mut(),
+                self.viewport.view(),
+            )?,
             _ => {}
         }
         Ok(())
@@ -247,8 +254,12 @@ impl App {
             let host = &self.host;
             let menu = |session: &Session| host.menu(session);
             let events = self.viewport.handle(&gesture, &self.session, &menu)?;
-            self.host
-                .dispatch(events, &mut self.session, self.scene.as_mut())?;
+            self.host.dispatch(
+                events,
+                &mut self.session,
+                self.scene.as_mut(),
+                self.viewport.view(),
+            )?;
         }
         Ok(())
     }
@@ -263,8 +274,12 @@ impl App {
         let events = self
             .viewport
             .frame(self.scene.as_mut(), &mut self.session)?;
-        self.host
-            .dispatch(events, &mut self.session, self.scene.as_mut())?;
+        self.host.dispatch(
+            events,
+            &mut self.session,
+            self.scene.as_mut(),
+            self.viewport.view(),
+        )?;
         self.host
             .configure_timeline(&self.session, self.scene.as_ref(), &mut self.timeline);
         Ok(())
@@ -340,6 +355,35 @@ mod tests {
     }
 
     #[test]
+    fn a_mouse_drag_on_the_gizmo_moves_a_control_as_one_undo_step() {
+        use ovrig_core::SelectMode;
+        use ovrig_types::math;
+        let mut app = null_app("animate");
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        app.session.selection.apply(SelectMode::Replace, &[hand]);
+        app.key(&KeyChord::plain("f")).unwrap();
+        app.frame(0.0, 0.0).unwrap();
+        let before = math::translation(&app.scene.control_frame(hand).unwrap().world);
+        let centre = app.viewport.view().project(before).unwrap();
+        for (phase, t, dx) in [
+            (PointerPhase::Down, 0.0, 0.0),
+            (PointerPhase::Move, 0.05, 30.0),
+            (PointerPhase::Move, 0.1, 60.0),
+            (PointerPhase::Up, 0.15, 60.0),
+        ] {
+            let sample =
+                PointerSample::new(PointerDevice::Mouse, phase, 0, t, centre.x + dx, centre.y);
+            app.pointer(&sample).unwrap();
+        }
+        let after = math::translation(&app.scene.control_frame(hand).unwrap().world);
+        assert!(math::length(math::sub(after, before)) > 1e-3);
+        assert_eq!(app.session.history.undo_depth(), 1);
+        app.key(&KeyChord::ctrl("z")).unwrap();
+        let undone = math::translation(&app.scene.control_frame(hand).unwrap().world);
+        assert!(math::length(math::sub(undone, before)) < 1e-9);
+    }
+
+    #[test]
     fn graph_workspace_draws_the_noodles_overlay() {
         let mut app = null_app("rig.graph");
         app.frame(0.0, 0.0).unwrap();
@@ -361,7 +405,7 @@ mod tests {
         assert!(!app.session.playing);
         assert!(app.key(&KeyChord::plain("space")).unwrap());
         assert!(app.session.playing);
-        assert!(!app.key(&KeyChord::plain("q")).unwrap());
+        assert!(!app.key(&KeyChord::plain("k")).unwrap());
     }
 
     #[test]

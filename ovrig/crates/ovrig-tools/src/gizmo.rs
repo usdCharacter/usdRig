@@ -1,10 +1,35 @@
 //! Gizmos.
 //!
-//! Translate, rotate and scale handles in the mover's rigExec space, marquee selection, snapping. Handles are overlay primitives; drags become `SetValues` commands.
+//! Move, rotate and scale handles on the selected controls, and marquee
+//! selection. The handles sit at the group pivot, oriented to the world,
+//! the lead control or its rigExec channel space. A drag previews through
+//! [`Scene::set_overrides`], so RigExec evaluates the pose without authoring
+//! it, and on release the changed avars are written as one transaction: one
+//! undo step. Escape, or the platform cancelling the stroke, drops the
+//! preview.
+//!
+//! Step snap is a toggle (`J`, or the menu) and, for a pen, pressing firmly:
+//! the pen's answer to holding `J` during the drag. A drag that starts off
+//! the handles draws a marquee that selects the controls whose origins fall
+//! inside it: Shift adds, Ctrl or the eraser removes.
+//!
+//! In the animate workspace an edit keys the current frame; in the rig
+//! workspaces it sets the default (rest) value.
 //!
 //! Replaces: gizmoModel, gizmoUI, gizmoDrag, gizmoFrames, gizmoRotation, gizmoScreen, gizmoSnap, gizmoTargets, gizmoSettings, gizmoPreview, gizmoPerformance, gizmoWidgets, gizmoIcons, gizmoMarquee.
 
-use crate::{Planned, Tool, ToolInfo};
+use crate::{Tool, ToolContext, ToolInfo};
+use ovrig_core::{Command, SelectMode, Session, Transaction};
+use ovrig_input::Gesture;
+use ovrig_overlay::{layers, theme, MenuItem};
+use ovrig_scene::{AvarIds, Scene};
+use ovrig_types::draw::DrawList;
+use ovrig_types::math::{self, Avars, Vec3};
+use ovrig_types::{
+    ControlFrame, Matrix4, Modifiers, PathId, PointerDevice, Rect, Result, Rgba, Status, Vec2,
+    IDENTITY,
+};
+use ovrig_viewport::{ViewState, Viewport};
 
 /// The tool's catalogue entry.
 pub const INFO: ToolInfo = ToolInfo {
@@ -16,8 +41,1328 @@ pub const INFO: ToolInfo = ToolInfo {
     replaces: "gizmoModel, gizmoUI, gizmoDrag, gizmoFrames, gizmoRotation, gizmoScreen, gizmoSnap, gizmoTargets, gizmoSettings, gizmoPreview, gizmoPerformance, gizmoWidgets, gizmoIcons, gizmoMarquee",
 };
 
-/// The tool. Its behaviour lands with milestone 3; until then it holds
-/// its catalogue entry so workspaces, menus and the parity check see it.
+/// The tool.
 pub fn tool() -> Box<dyn Tool> {
-    Box::new(Planned(INFO))
+    Box::new(Gizmo::default())
+}
+
+/// Which handles show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// None: drags only draw a marquee.
+    Select,
+    /// Axis arrows, plane squares and a screen-plane box.
+    #[default]
+    Translate,
+    /// Axis rings and a view ring.
+    Rotate,
+    /// Axis boxes and a uniform box.
+    Scale,
+}
+
+/// What the handles line up with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Orientation {
+    /// World axes.
+    #[default]
+    World,
+    /// The lead control's own axes.
+    Object,
+    /// The lead control's rigExec channel space.
+    Parent,
+}
+
+impl Orientation {
+    fn next(self) -> Orientation {
+        match self {
+            Orientation::World => Orientation::Object,
+            Orientation::Object => Orientation::Parent,
+            Orientation::Parent => Orientation::World,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Orientation::World => "World",
+            Orientation::Object => "Object",
+            Orientation::Parent => "Parent",
+        }
+    }
+}
+
+/// Where a multi-selection rotates and scales about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GroupPivot {
+    /// The centre of the selected origins.
+    #[default]
+    Center,
+    /// The lead (last selected) control.
+    Lead,
+    /// Each control about its own origin.
+    Individual,
+}
+
+impl GroupPivot {
+    fn next(self) -> GroupPivot {
+        match self {
+            GroupPivot::Center => GroupPivot::Lead,
+            GroupPivot::Lead => GroupPivot::Individual,
+            GroupPivot::Individual => GroupPivot::Center,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            GroupPivot::Center => "Centre",
+            GroupPivot::Lead => "Lead",
+            GroupPivot::Individual => "Individual",
+        }
+    }
+}
+
+/// The gizmo's settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    /// Handle orientation.
+    pub orientation: Orientation,
+    /// Group pivot.
+    pub pivot: GroupPivot,
+    /// Step snap on for every drag.
+    pub snap: bool,
+    /// Translate step, world units.
+    pub translate_step: f64,
+    /// Rotate step, degrees.
+    pub angle_step: f64,
+    /// Scale step, as a factor.
+    pub scale_step: f64,
+    /// Handle length in pixels.
+    pub size: f32,
+    /// Keeps scale avars positive.
+    pub prevent_negative_scale: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            orientation: Orientation::World,
+            pivot: GroupPivot::Center,
+            snap: false,
+            translate_step: 0.1,
+            angle_step: 15.0,
+            scale_step: 0.1,
+            size: 80.0,
+            prevent_negative_scale: true,
+        }
+    }
+}
+
+/// Pen pressure at or above which a pen drag snaps.
+pub const SNAP_PRESSURE: f32 = 0.9;
+/// Pick tolerance for lines and rings, pixels.
+const TOLERANCE: f32 = 8.0;
+/// Half-size of the centre box, pixels.
+const CENTRE_BOX: f32 = 10.0;
+/// The view ring's radius relative to the handle length.
+const VIEW_RING: f32 = 1.2;
+/// Points on a drawn ring.
+const RING_POINTS: usize = 48;
+
+/// A handle under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handle {
+    /// Move or scale along an axis, or rotate about it.
+    Axis(usize),
+    /// Move in the plane normal to an axis.
+    Plane(usize),
+    /// Move in the screen plane, or scale uniformly.
+    Centre,
+    /// Rotate about the view direction.
+    ViewRing,
+}
+
+/// The handles' placement this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GizmoFrame {
+    /// Where the handles sit.
+    pub pivot: Vec3,
+    /// Unit world axes.
+    pub axes: [Vec3; 3],
+    /// Handle length in world units.
+    pub length: f64,
+}
+
+#[derive(Clone, Debug)]
+struct Target {
+    ids: AvarIds,
+    frame: ControlFrame,
+    avars: Avars,
+}
+
+#[derive(Clone, Debug)]
+enum Motion {
+    /// Along an axis: the closest-point parameter at the start.
+    Axis { axis: Vec3, start: f64 },
+    /// In a plane: the start hit.
+    Plane { normal: Vec3, start: Vec3 },
+    /// About an axis: the accumulated angle and the last raw angle.
+    Ring {
+        axis: Vec3,
+        angle: f64,
+        last: f64,
+        screen: bool,
+    },
+    /// Scale by the cursor-distance ratio from the pivot.
+    Scale { axis: Option<usize>, start: f32 },
+}
+
+#[derive(Clone, Debug)]
+struct Drag {
+    handle: Handle,
+    mode: Mode,
+    motion: Motion,
+    gizmo: GizmoFrame,
+    targets: Vec<Target>,
+    pen: bool,
+    readout: String,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Marquee {
+    start: Vec2,
+    end: Vec2,
+    mode: SelectMode,
+}
+
+/// The gizmo tool's state.
+#[derive(Debug, Default)]
+pub struct Gizmo {
+    /// Which handles show.
+    pub mode: Mode,
+    /// Settings.
+    pub settings: Settings,
+    hover: Option<Handle>,
+    drag: Option<Drag>,
+    marquee: Option<Marquee>,
+}
+
+fn select_mode(device: PointerDevice, modifiers: Modifiers) -> SelectMode {
+    if device == PointerDevice::Eraser || modifiers.ctrl {
+        SelectMode::Remove
+    } else if modifiers.shift {
+        SelectMode::Add
+    } else {
+        SelectMode::Replace
+    }
+}
+
+/// The selected controls that have a frame, lead last.
+fn selected_frames(scene: &dyn Scene, session: &Session) -> Vec<(PathId, ControlFrame)> {
+    session
+        .selection
+        .items()
+        .iter()
+        .filter_map(|id| scene.control_frame(*id).ok().map(|f| (*id, f)))
+        .collect()
+}
+
+fn frames_only(frames: Vec<(PathId, ControlFrame)>) -> Vec<ControlFrame> {
+    frames.into_iter().map(|(_, f)| f).collect()
+}
+
+/// Places the handles for `frames` (lead last).
+pub fn gizmo_frame(
+    frames: &[ControlFrame],
+    settings: &Settings,
+    view: &ViewState,
+) -> Option<GizmoFrame> {
+    let lead = frames.last()?;
+    let pivot = match settings.pivot {
+        GroupPivot::Center => {
+            let sum = frames.iter().fold([0.0; 3], |acc, f| {
+                math::add(acc, math::translation(&f.world))
+            });
+            math::scaled(sum, 1.0 / frames.len() as f64)
+        }
+        GroupPivot::Lead | GroupPivot::Individual => math::translation(&lead.world),
+    };
+    let basis = match settings.orientation {
+        Orientation::World => IDENTITY,
+        Orientation::Object => math::rotation_only(&lead.world),
+        Orientation::Parent => math::rotation_only(&lead.channel_space),
+    };
+    Some(GizmoFrame {
+        pivot,
+        axes: [
+            math::axis(&basis, 0),
+            math::axis(&basis, 1),
+            math::axis(&basis, 2),
+        ],
+        length: settings.size as f64 * view.units_per_pixel(pivot),
+    })
+}
+
+fn distance_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let len2 = ab.x * ab.x + ab.y * ab.y;
+    if len2 < 1e-6 {
+        return p.distance(a);
+    }
+    let t = (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2).clamp(0.0, 1.0);
+    p.distance(Vec2::new(a.x + ab.x * t, a.y + ab.y * t))
+}
+
+fn inside_polygon(p: Vec2, poly: &[Vec2]) -> bool {
+    let mut inside = false;
+    let mut j = poly.len() - 1;
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[j]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Two unit vectors spanning the plane normal to `n`, with `u x w = n`.
+fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
+    let helper = if n[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let u = math::normalize(math::cross(helper, n));
+    let w = math::cross(n, u);
+    (u, w)
+}
+
+fn ring_points(view: &ViewState, g: &GizmoFrame, axis: usize) -> Vec<Vec2> {
+    let (u, w) = plane_basis(g.axes[axis]);
+    (0..=RING_POINTS)
+        .filter_map(|i| {
+            let a = i as f64 / RING_POINTS as f64 * std::f64::consts::TAU;
+            let p = math::add(
+                g.pivot,
+                math::add(
+                    math::scaled(u, a.cos() * g.length),
+                    math::scaled(w, a.sin() * g.length),
+                ),
+            );
+            view.project(p)
+        })
+        .collect()
+}
+
+fn plane_quad(view: &ViewState, g: &GizmoFrame, normal: usize) -> Option<Vec<Vec2>> {
+    let (j, k) = ((normal + 1) % 3, (normal + 2) % 3);
+    let corner = |a: f64, b: f64| {
+        view.project(math::add(
+            g.pivot,
+            math::add(
+                math::scaled(g.axes[j], a * g.length),
+                math::scaled(g.axes[k], b * g.length),
+            ),
+        ))
+    };
+    Some(vec![
+        corner(0.25, 0.25)?,
+        corner(0.5, 0.25)?,
+        corner(0.5, 0.5)?,
+        corner(0.25, 0.5)?,
+    ])
+}
+
+fn toward_eye(view: &ViewState, p: Vec3) -> Vec3 {
+    math::normalize(math::sub(view.eye(), p))
+}
+
+/// The handle under `p`, if any.
+pub fn handle_at(mode: Mode, g: &GizmoFrame, view: &ViewState, p: Vec2) -> Option<Handle> {
+    if mode == Mode::Select {
+        return None;
+    }
+    let centre = view.project(g.pivot)?;
+    let end = |i: usize| view.project(math::add(g.pivot, math::scaled(g.axes[i], g.length)));
+    let size = g.length / view.units_per_pixel(g.pivot);
+    match mode {
+        Mode::Select => None,
+        Mode::Translate | Mode::Scale => {
+            if (p.x - centre.x).abs() <= CENTRE_BOX && (p.y - centre.y).abs() <= CENTRE_BOX {
+                return Some(Handle::Centre);
+            }
+            let mut best: Option<(f32, Handle)> = None;
+            for i in 0..3 {
+                let Some(e) = end(i) else { continue };
+                // An axis pointing at the camera is too short to drag.
+                if (e.distance(centre) as f64) < 0.15 * size {
+                    continue;
+                }
+                let d = distance_to_segment(p, centre, e);
+                if d <= TOLERANCE && !matches!(best, Some((b, _)) if b <= d) {
+                    best = Some((d, Handle::Axis(i)));
+                }
+            }
+            if best.is_some() {
+                return best.map(|(_, h)| h);
+            }
+            if mode == Mode::Translate {
+                let eye = toward_eye(view, g.pivot);
+                for i in 0..3 {
+                    if math::dot(g.axes[i], eye).abs() < 0.2 {
+                        continue; // edge-on
+                    }
+                    if let Some(quad) = plane_quad(view, g, i) {
+                        if inside_polygon(p, &quad) {
+                            return Some(Handle::Plane(i));
+                        }
+                    }
+                }
+            }
+            None
+        }
+        Mode::Rotate => {
+            let mut best: Option<(f32, Handle)> = None;
+            for i in 0..3 {
+                let ring = ring_points(view, g, i);
+                let d = ring
+                    .windows(2)
+                    .map(|s| distance_to_segment(p, s[0], s[1]))
+                    .fold(f32::MAX, f32::min);
+                if d <= TOLERANCE && !matches!(best, Some((b, _)) if b <= d) {
+                    best = Some((d, Handle::Axis(i)));
+                }
+            }
+            let d = (p.distance(centre) - VIEW_RING * size as f32).abs();
+            if d <= TOLERANCE && !matches!(best, Some((b, _)) if b <= d) {
+                best = Some((d, Handle::ViewRing));
+            }
+            best.map(|(_, h)| h)
+        }
+    }
+}
+
+/// Where a ray meets a plane.
+fn ray_plane(ray: (Vec3, Vec3), point: Vec3, normal: Vec3) -> Option<Vec3> {
+    let denom = math::dot(ray.1, normal);
+    if denom.abs() < 1e-6 {
+        return None;
+    }
+    let t = math::dot(math::sub(point, ray.0), normal) / denom;
+    (t > 0.0).then(|| math::add(ray.0, math::scaled(ray.1, t)))
+}
+
+/// The parameter along `point + s * axis` closest to a ray.
+fn closest_on_axis(ray: (Vec3, Vec3), point: Vec3, axis: Vec3) -> Option<f64> {
+    let w = math::sub(point, ray.0);
+    let b = math::dot(axis, ray.1);
+    let denom = 1.0 - b * b;
+    if denom.abs() < 1e-6 {
+        return None;
+    }
+    Some((b * math::dot(ray.1, w) - math::dot(axis, w)) / denom)
+}
+
+/// Screen angle of `p` about `centre`, degrees, counter-clockwise as seen.
+fn screen_angle(p: Vec2, centre: Vec2) -> f64 {
+    (-(p.y - centre.y) as f64)
+        .atan2((p.x - centre.x) as f64)
+        .to_degrees()
+}
+
+fn ring_angle(ray: (Vec3, Vec3), pivot: Vec3, axis: Vec3) -> Option<f64> {
+    let hit = ray_plane(ray, pivot, axis)?;
+    let (u, w) = plane_basis(axis);
+    let v = math::sub(hit, pivot);
+    Some(math::dot(v, w).atan2(math::dot(v, u)).to_degrees())
+}
+
+fn wrap(mut degrees: f64) -> f64 {
+    while degrees > 180.0 {
+        degrees -= 360.0;
+    }
+    while degrees <= -180.0 {
+        degrees += 360.0;
+    }
+    degrees
+}
+
+fn snap(value: f64, step: f64) -> f64 {
+    if step > 0.0 {
+        (value / step).round() * step
+    } else {
+        value
+    }
+}
+
+/// The avars that move a control's origin by a world delta.
+pub fn translated(frame: &ControlFrame, avars: &Avars, delta: Vec3) -> Avars {
+    let inverse = math::inverse(&frame.channel_space).unwrap_or(IDENTITY);
+    let local = math::transform_vector(&inverse, delta);
+    let mut out = *avars;
+    out.translate = math::add(avars.translate, local);
+    out
+}
+
+/// The avars that turn a control by a world rotation about a pivot.
+pub fn rotated(frame: &ControlFrame, avars: &Avars, pivot: Vec3, rotation: &Matrix4) -> Avars {
+    let about = math::mul(
+        &math::mul(&math::translate(math::scaled(pivot, -1.0)), rotation),
+        &math::translate(pivot),
+    );
+    let world = math::mul(&frame.world, &about);
+    let inverse = math::inverse(&frame.channel_space).unwrap_or(IDENTITY);
+    let local = math::mul(&world, &inverse);
+    // local = S * R * T: take S off the rows to leave the rotation.
+    let mut linear = local;
+    for (i, s) in avars
+        .scale
+        .map(math::normalize_avar_scale)
+        .iter()
+        .enumerate()
+    {
+        for c in 0..3 {
+            linear[i * 4 + c] /= s;
+        }
+    }
+    let mut out = *avars;
+    out.set_rotation(&math::rotation_only(&linear));
+    out.translate = math::translation(&local);
+    out
+}
+
+/// The avars after scaling by `factor` on one avar axis, or all three.
+pub fn scaled(avars: &Avars, axis: Option<usize>, factor: f64, prevent_negative: bool) -> Avars {
+    let mut out = *avars;
+    for i in 0..3 {
+        if axis.unwrap_or(i) == i {
+            let mut s = avars.scale[i] * factor;
+            if prevent_negative {
+                s = s.max(1e-3);
+            }
+            out.scale[i] = s;
+        }
+    }
+    out
+}
+
+/// A backend without interactive overrides still commits on release; the
+/// preview just does not show until then.
+fn tolerate_unavailable(result: Result<()>) -> Result<()> {
+    match result {
+        Err(e) if e.status == Status::Unavailable => Ok(()),
+        other => other,
+    }
+}
+
+const AXIS_COLOURS: [Rgba; 3] = [
+    Rgba::new(0.92, 0.28, 0.28, 0.95),
+    Rgba::new(0.4, 0.85, 0.3, 0.95),
+    Rgba::new(0.3, 0.52, 0.98, 0.95),
+];
+
+fn marquee_rect(m: &Marquee) -> Rect {
+    Rect {
+        min: Vec2::new(m.start.x.min(m.end.x), m.start.y.min(m.end.y)),
+        max: Vec2::new(m.start.x.max(m.end.x), m.start.y.max(m.end.y)),
+    }
+}
+
+impl Gizmo {
+    fn placement(
+        &self,
+        scene: &dyn Scene,
+        session: &Session,
+        view: &ViewState,
+    ) -> Option<GizmoFrame> {
+        let frames = frames_only(selected_frames(scene, session));
+        gizmo_frame(&frames, &self.settings, view)
+    }
+
+    fn begin(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        handle: Handle,
+        g: GizmoFrame,
+        position: Vec2,
+        modifiers: Modifiers,
+        pen: bool,
+    ) -> Result<()> {
+        let view = ctx.view;
+        let ray = view.ray(position);
+        let centre = view.project(g.pivot).unwrap_or(position);
+        let motion = match (self.mode, handle) {
+            (Mode::Translate, Handle::Axis(i)) if !modifiers.ctrl => {
+                let axis = g.axes[i];
+                Motion::Axis {
+                    axis,
+                    start: closest_on_axis(ray, g.pivot, axis).unwrap_or(0.0),
+                }
+            }
+            (Mode::Translate, Handle::Axis(i)) | (Mode::Translate, Handle::Plane(i)) => {
+                let normal = g.axes[i];
+                Motion::Plane {
+                    normal,
+                    start: ray_plane(ray, g.pivot, normal).unwrap_or(g.pivot),
+                }
+            }
+            (Mode::Translate, _) => {
+                let normal = toward_eye(view, g.pivot);
+                Motion::Plane {
+                    normal,
+                    start: ray_plane(ray, g.pivot, normal).unwrap_or(g.pivot),
+                }
+            }
+            (Mode::Rotate, Handle::Axis(i)) => {
+                let axis = g.axes[i];
+                // Edge-on rings turn with the screen angle instead.
+                let screen = math::dot(axis, toward_eye(view, g.pivot)).abs() < 0.1;
+                let last = if screen {
+                    screen_angle(position, centre)
+                } else {
+                    ring_angle(ray, g.pivot, axis).unwrap_or(0.0)
+                };
+                Motion::Ring {
+                    axis,
+                    angle: 0.0,
+                    last,
+                    screen,
+                }
+            }
+            (Mode::Rotate, _) => Motion::Ring {
+                axis: toward_eye(view, g.pivot),
+                angle: 0.0,
+                last: screen_angle(position, centre),
+                screen: true,
+            },
+            (_, handle) => Motion::Scale {
+                axis: match handle {
+                    Handle::Axis(i) => Some(i),
+                    _ => None,
+                },
+                start: position.distance(centre).max(4.0),
+            },
+        };
+        let mut targets = Vec::new();
+        for (id, frame) in selected_frames(ctx.scene, ctx.session) {
+            let ids = AvarIds::of(ctx.scene, id)?;
+            targets.push(Target {
+                ids,
+                avars: frame.avars,
+                frame,
+            });
+        }
+        self.drag = Some(Drag {
+            handle,
+            mode: self.mode,
+            motion,
+            gizmo: g,
+            targets,
+            pen,
+            readout: String::new(),
+        });
+        Ok(())
+    }
+
+    /// The avars every target would get for the pointer at `position`.
+    fn solve(&mut self, view: &ViewState, position: Vec2, pressure: f32) -> Vec<Avars> {
+        let settings = self.settings;
+        let Some(drag) = self.drag.as_mut() else {
+            return Vec::new();
+        };
+        let snapping = settings.snap || (drag.pen && pressure >= SNAP_PRESSURE);
+        let g = drag.gizmo;
+        let ray = view.ray(position);
+        let centre = view.project(g.pivot).unwrap_or(position);
+        let individual = settings.pivot == GroupPivot::Individual;
+        match &mut drag.motion {
+            Motion::Axis { axis, start } => {
+                let s = closest_on_axis(ray, g.pivot, *axis).unwrap_or(*start) - *start;
+                let s = if snapping {
+                    snap(s, settings.translate_step)
+                } else {
+                    s
+                };
+                drag.readout = format!("{s:+.3}");
+                let delta = math::scaled(*axis, s);
+                drag.targets
+                    .iter()
+                    .map(|t| translated(&t.frame, &t.avars, delta))
+                    .collect()
+            }
+            Motion::Plane { normal, start } => {
+                let hit = ray_plane(ray, g.pivot, *normal).unwrap_or(*start);
+                let mut delta = math::sub(hit, *start);
+                if snapping {
+                    let mut snapped = [0.0; 3];
+                    for a in g.axes {
+                        let c = snap(math::dot(delta, a), settings.translate_step);
+                        snapped = math::add(snapped, math::scaled(a, c));
+                    }
+                    delta = snapped;
+                }
+                drag.readout = format!("{:+.3} {:+.3} {:+.3}", delta[0], delta[1], delta[2]);
+                drag.targets
+                    .iter()
+                    .map(|t| translated(&t.frame, &t.avars, delta))
+                    .collect()
+            }
+            Motion::Ring {
+                axis,
+                angle,
+                last,
+                screen,
+            } => {
+                let raw = if *screen {
+                    let a = screen_angle(position, centre);
+                    // An edge-on ring turns as if it faced the camera on its
+                    // visible side; the view ring faces it already.
+                    let side = math::dot(*axis, toward_eye(view, g.pivot));
+                    if side < 0.0 && drag.handle != Handle::ViewRing {
+                        -a
+                    } else {
+                        a
+                    }
+                } else {
+                    ring_angle(ray, g.pivot, *axis).unwrap_or(*last)
+                };
+                // Accumulated, so a drag can wind past half a turn.
+                *angle += wrap(raw - *last);
+                *last = raw;
+                let turned = if snapping {
+                    snap(*angle, settings.angle_step)
+                } else {
+                    *angle
+                };
+                drag.readout = format!("{turned:+.1} deg");
+                let rotation = math::axis_rotation(*axis, turned);
+                drag.targets
+                    .iter()
+                    .map(|t| {
+                        let pivot = if individual {
+                            math::translation(&t.frame.world)
+                        } else {
+                            g.pivot
+                        };
+                        rotated(&t.frame, &t.avars, pivot, &rotation)
+                    })
+                    .collect()
+            }
+            Motion::Scale { axis, start } => {
+                let mut factor = (position.distance(centre) / *start) as f64;
+                if snapping {
+                    factor = snap(factor, settings.scale_step).max(settings.scale_step);
+                }
+                drag.readout = format!("x{factor:.3}");
+                let axis = *axis;
+                drag.targets
+                    .iter()
+                    .map(|t| {
+                        let mut avars =
+                            scaled(&t.avars, axis, factor, settings.prevent_negative_scale);
+                        if !individual {
+                            // Spread the group about the pivot as well.
+                            let offset = math::sub(math::translation(&t.frame.world), g.pivot);
+                            let push = match axis {
+                                Some(i) => math::scaled(
+                                    g.axes[i],
+                                    math::dot(offset, g.axes[i]) * (factor - 1.0),
+                                ),
+                                None => math::scaled(offset, factor - 1.0),
+                            };
+                            avars = translated(&t.frame, &avars, push);
+                        }
+                        avars
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    fn preview(&mut self, ctx: &mut ToolContext<'_>, position: Vec2, pressure: f32) -> Result<()> {
+        let solved = self.solve(ctx.view, position, pressure);
+        let Some(drag) = self.drag.as_ref() else {
+            return Ok(());
+        };
+        let values: Vec<(PathId, Vec<f64>)> = drag
+            .targets
+            .iter()
+            .zip(&solved)
+            .flat_map(|(t, a)| t.ids.values(a))
+            .map(|(id, v)| (id, vec![v]))
+            .collect();
+        tolerate_unavailable(ctx.scene.set_overrides(&values))
+    }
+
+    fn commit(&mut self, ctx: &mut ToolContext<'_>, position: Vec2, pressure: f32) -> Result<()> {
+        let solved = self.solve(ctx.view, position, pressure);
+        let Some(drag) = self.drag.take() else {
+            return Ok(());
+        };
+        tolerate_unavailable(ctx.scene.set_overrides(&[]))?;
+        // The rig workspaces author rest values; the animate workspace keys.
+        let time = if ctx.session.workspace.starts_with("rig") {
+            f64::NAN
+        } else {
+            ctx.session.time()
+        };
+        let mut commands = Vec::new();
+        for (target, avars) in drag.targets.iter().zip(&solved) {
+            let before = target.ids.values(&target.avars);
+            for ((id, old), (_, new)) in before.iter().zip(target.ids.values(avars)) {
+                if (new - old).abs() > 1e-9 {
+                    commands.push(Command::SetValues {
+                        attribute: *id,
+                        time,
+                        values: vec![new],
+                    });
+                }
+            }
+        }
+        if commands.is_empty() {
+            return Ok(());
+        }
+        let verb = match drag.mode {
+            Mode::Rotate => "Rotate",
+            Mode::Scale => "Scale",
+            _ => "Move",
+        };
+        let subject = match drag.targets.len() {
+            1 => {
+                let lead = ctx.session.selection.lead().unwrap_or(PathId::INVALID);
+                let path = ctx.scene.path_text(lead).unwrap_or_default();
+                path.rsplit('/').next().unwrap_or("control").to_string()
+            }
+            n => format!("{n} controls"),
+        };
+        let label = format!("{verb} {subject}");
+        ctx.scene.apply(&Transaction {
+            label: label.clone(),
+            commands,
+        })?;
+        ctx.session.history.record(label);
+        Ok(())
+    }
+
+    fn cancel(&mut self, scene: &mut dyn Scene) -> Result<bool> {
+        let active = self.drag.is_some() || self.marquee.is_some();
+        if self.drag.take().is_some() {
+            tolerate_unavailable(scene.set_overrides(&[]))?;
+        }
+        self.marquee = None;
+        Ok(active)
+    }
+
+    fn finish_marquee(&mut self, ctx: &mut ToolContext<'_>) {
+        let Some(m) = self.marquee.take() else {
+            return;
+        };
+        let rect = marquee_rect(&m);
+        let mut hits = Vec::new();
+        for rig in ctx.scene.rigs() {
+            for mover in ctx.scene.movers(rig) {
+                if ctx.session.hidden.contains(&mover.prim) {
+                    continue;
+                }
+                let origin = match ctx.scene.control_frame(mover.prim) {
+                    Ok(frame) => math::translation(&frame.world),
+                    Err(_) => match ctx.view.world.get(&mover.prim) {
+                        Some(world) => math::translation(world),
+                        None => continue,
+                    },
+                };
+                if ctx.view.project(origin).is_some_and(|p| rect.contains(p)) {
+                    hits.push(mover.prim);
+                }
+            }
+        }
+        ctx.session.selection.apply(m.mode, &hits);
+    }
+
+    fn draw_handles(&self, list: &mut DrawList, g: &GizmoFrame, view: &ViewState) {
+        let Some(centre) = view.project(g.pivot) else {
+            return;
+        };
+        let active = self.drag.as_ref().map(|d| d.handle).or(self.hover);
+        let colour = |h: Handle, base: Rgba| {
+            if active == Some(h) {
+                theme::ACTIVE
+            } else {
+                base
+            }
+        };
+        let end = |i: usize| view.project(math::add(g.pivot, math::scaled(g.axes[i], g.length)));
+        match self.mode {
+            Mode::Select => {}
+            Mode::Translate | Mode::Scale => {
+                for (i, base) in AXIS_COLOURS.iter().enumerate() {
+                    let Some(e) = end(i) else { continue };
+                    let c = colour(Handle::Axis(i), *base);
+                    list.polyline(&[centre, e], 2.0, c, layers::HANDLES);
+                    if self.mode == Mode::Translate {
+                        list.disc(e, 4.5, c, layers::HANDLES);
+                    } else {
+                        let tip = Rect::from_xywh(e.x - 4.0, e.y - 4.0, 8.0, 8.0);
+                        list.rect(tip, 0.0, c, c, layers::HANDLES);
+                    }
+                }
+                if self.mode == Mode::Translate {
+                    for (i, base) in AXIS_COLOURS.iter().enumerate() {
+                        if let Some(mut quad) = plane_quad(view, g, i) {
+                            quad.push(quad[0]);
+                            let c = colour(Handle::Plane(i), *base);
+                            list.polyline(&quad, 1.5, c, layers::HANDLES);
+                        }
+                    }
+                }
+                let half = CENTRE_BOX * 0.6;
+                let boxed =
+                    Rect::from_xywh(centre.x - half, centre.y - half, half * 2.0, half * 2.0);
+                let c = colour(Handle::Centre, theme::TEXT);
+                list.rect(boxed, 0.0, theme::NONE, c, layers::HANDLES);
+            }
+            Mode::Rotate => {
+                for (i, base) in AXIS_COLOURS.iter().enumerate() {
+                    let ring = ring_points(view, g, i);
+                    list.polyline(&ring, 2.0, colour(Handle::Axis(i), *base), layers::HANDLES);
+                }
+                let radius = VIEW_RING * (g.length / view.units_per_pixel(g.pivot)) as f32;
+                let ring: Vec<Vec2> = (0..=64)
+                    .map(|i| {
+                        let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                        Vec2::new(centre.x + radius * a.cos(), centre.y + radius * a.sin())
+                    })
+                    .collect();
+                let c = colour(Handle::ViewRing, theme::LINE);
+                list.polyline(&ring, 1.5, c, layers::HANDLES);
+            }
+        }
+        if let Some(drag) = &self.drag {
+            list.text(
+                Vec2::new(centre.x + 14.0, centre.y - 18.0),
+                12.0,
+                theme::TEXT,
+                &drag.readout,
+                layers::HANDLES,
+            );
+        }
+    }
+}
+
+impl Tool for Gizmo {
+    fn info(&self) -> &ToolInfo {
+        &INFO
+    }
+
+    fn menu_items(&self, _session: &Session) -> Vec<MenuItem> {
+        let orient = format!("Orientation: {}", self.settings.orientation.label());
+        let pivot = format!("Pivot: {}", self.settings.pivot.label());
+        let snap = if self.settings.snap {
+            "Step snap: on"
+        } else {
+            "Step snap: off"
+        };
+        vec![MenuItem::submenu(
+            "gizmo",
+            "Gizmo",
+            vec![
+                MenuItem::new("gizmo.translate", "Move"),
+                MenuItem::new("gizmo.rotate", "Rotate"),
+                MenuItem::new("gizmo.scale", "Scale"),
+                MenuItem::new("gizmo.select", "Select only"),
+                MenuItem::new("gizmo.orient", &orient),
+                MenuItem::new("gizmo.pivot", &pivot),
+                MenuItem::new("gizmo.snap", snap),
+                MenuItem::new("gizmo.bigger", "Bigger handles"),
+                MenuItem::new("gizmo.smaller", "Smaller handles"),
+            ],
+        )]
+    }
+
+    fn on_command(&mut self, ctx: &mut ToolContext<'_>, command: &str) -> Result<bool> {
+        let Some(name) = command.strip_prefix("gizmo.") else {
+            return Ok(false);
+        };
+        match name {
+            "select" => self.mode = Mode::Select,
+            "translate" => self.mode = Mode::Translate,
+            "rotate" => self.mode = Mode::Rotate,
+            "scale" => self.mode = Mode::Scale,
+            "orient" => self.settings.orientation = self.settings.orientation.next(),
+            "pivot" => self.settings.pivot = self.settings.pivot.next(),
+            "snap" => self.settings.snap = !self.settings.snap,
+            "bigger" => self.settings.size = (self.settings.size * 1.25).min(400.0),
+            "smaller" => self.settings.size = (self.settings.size / 1.25).max(24.0),
+            "cancel" => {
+                self.cancel(ctx.scene)?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn on_gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
+        match gesture {
+            Gesture::Hover { position, .. } => {
+                self.hover = self
+                    .placement(ctx.scene, ctx.session, ctx.view)
+                    .and_then(|g| handle_at(self.mode, &g, ctx.view, *position));
+                Ok(false)
+            }
+            Gesture::DragBegin {
+                device,
+                point,
+                modifiers,
+                ..
+            } => {
+                let hit = self
+                    .placement(ctx.scene, ctx.session, ctx.view)
+                    .and_then(|g| {
+                        handle_at(self.mode, &g, ctx.view, point.position).map(|h| (h, g))
+                    });
+                match hit {
+                    Some((handle, g)) => {
+                        let pen = *device == PointerDevice::Pen;
+                        self.begin(ctx, handle, g, point.position, *modifiers, pen)?;
+                        self.preview(ctx, point.position, point.pressure)?;
+                    }
+                    None => {
+                        self.marquee = Some(Marquee {
+                            start: point.position,
+                            end: point.position,
+                            mode: select_mode(*device, *modifiers),
+                        });
+                    }
+                }
+                Ok(true)
+            }
+            Gesture::Drag { point, .. } => {
+                if self.drag.is_some() {
+                    self.preview(ctx, point.position, point.pressure)?;
+                    Ok(true)
+                } else if let Some(m) = self.marquee.as_mut() {
+                    m.end = point.position;
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+            Gesture::DragEnd { point, .. } => {
+                if self.drag.is_some() {
+                    self.commit(ctx, point.position, point.pressure)?;
+                    Ok(true)
+                } else if let Some(m) = self.marquee.as_mut() {
+                    m.end = point.position;
+                    self.finish_marquee(ctx);
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+            Gesture::Cancel => self.cancel(ctx.scene),
+            _ => Ok(false),
+        }
+    }
+
+    fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
+        let list = &mut viewport.editor_overlay;
+        if let Some(m) = &self.marquee {
+            let fill = Rgba::new(theme::ACTIVE.r, theme::ACTIVE.g, theme::ACTIVE.b, 0.12);
+            list.rect(marquee_rect(m), 0.0, fill, theme::ACTIVE, layers::HANDLES);
+        }
+        if let Some(g) = self.placement(ctx.scene, ctx.session, ctx.view) {
+            self.draw_handles(list, &g, ctx.view);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ovrig_input::StrokePoint;
+    use ovrig_scene::NullScene;
+    use ovrig_types::Buttons;
+    use ovrig_viewport::OrbitCamera;
+    use std::collections::HashMap;
+
+    struct Rig {
+        scene: NullScene,
+        session: Session,
+        view: ViewState,
+        hand: PathId,
+    }
+
+    fn rig() -> Rig {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        session.workspace = "animate";
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        session.selection.apply(SelectMode::Replace, &[hand]);
+        let origin = math::translation(&scene.control_frame(hand).unwrap().world);
+        let mut camera = OrbitCamera::default();
+        camera.frame_points(&[origin]);
+        camera.distance = 10.0;
+        let view = ViewState {
+            camera: camera.camera(),
+            rect: Rect::from_xywh(0.0, 0.0, 800.0, 600.0),
+            world: HashMap::new(),
+        };
+        Rig {
+            scene,
+            session,
+            view,
+            hand,
+        }
+    }
+
+    fn point(position: Vec2) -> StrokePoint {
+        StrokePoint {
+            position,
+            pressure: 0.5,
+            tilt: Vec2::default(),
+            contact_size: 0.0,
+            time: 0.0,
+        }
+    }
+
+    fn drag(gizmo: &mut Gizmo, r: &mut Rig, from: Vec2, to: Vec2, modifiers: Modifiers) {
+        let mut ctx = ToolContext {
+            session: &mut r.session,
+            scene: &mut r.scene,
+            view: &r.view,
+        };
+        let begin = Gesture::DragBegin {
+            device: PointerDevice::Mouse,
+            point: point(from),
+            modifiers,
+            buttons: Buttons::default(),
+        };
+        assert!(gizmo.on_gesture(&mut ctx, &begin).unwrap());
+        let moved = Gesture::Drag {
+            device: PointerDevice::Mouse,
+            point: point(to),
+        };
+        assert!(gizmo.on_gesture(&mut ctx, &moved).unwrap());
+    }
+
+    fn release(gizmo: &mut Gizmo, r: &mut Rig, at: Vec2) {
+        let mut ctx = ToolContext {
+            session: &mut r.session,
+            scene: &mut r.scene,
+            view: &r.view,
+        };
+        let end = Gesture::DragEnd {
+            device: PointerDevice::Mouse,
+            point: point(at),
+        };
+        assert!(gizmo.on_gesture(&mut ctx, &end).unwrap());
+    }
+
+    fn origin(r: &Rig) -> Vec3 {
+        math::translation(&r.scene.control_frame(r.hand).unwrap().world)
+    }
+
+    fn handles(gizmo: &Gizmo, r: &Rig) -> GizmoFrame {
+        let frame = r.scene.control_frame(r.hand).unwrap();
+        gizmo_frame(&[frame], &gizmo.settings, &r.view).unwrap()
+    }
+
+    #[test]
+    fn handles_are_found_where_they_are_drawn() {
+        let r = rig();
+        let gizmo = Gizmo::default();
+        let g = handles(&gizmo, &r);
+        let centre = r.view.project(g.pivot).unwrap();
+        assert_eq!(
+            handle_at(Mode::Translate, &g, &r.view, centre),
+            Some(Handle::Centre)
+        );
+        let tip = r
+            .view
+            .project(math::add(g.pivot, math::scaled(g.axes[1], g.length * 0.8)))
+            .unwrap();
+        assert_eq!(
+            handle_at(Mode::Translate, &g, &r.view, tip),
+            Some(Handle::Axis(1))
+        );
+        // The handle is about `size` pixels long on screen.
+        let end = r
+            .view
+            .project(math::add(g.pivot, math::scaled(g.axes[1], g.length)))
+            .unwrap();
+        assert!((end.distance(centre) - 80.0).abs() < 4.0);
+        let far = Vec2::new(centre.x + 300.0, centre.y + 200.0);
+        assert_eq!(handle_at(Mode::Translate, &g, &r.view, far), None);
+        assert_eq!(handle_at(Mode::Select, &g, &r.view, centre), None);
+    }
+
+    #[test]
+    fn dragging_an_axis_previews_then_commits_one_undo_step() {
+        let mut r = rig();
+        let mut gizmo = Gizmo::default();
+        let g = handles(&gizmo, &r);
+        let before = origin(&r);
+        let on = |s: f64| {
+            r.view
+                .project(math::add(g.pivot, math::scaled(g.axes[0], g.length * s)))
+                .unwrap()
+        };
+        let (from, to) = (on(0.6), on(1.6));
+        drag(&mut gizmo, &mut r, from, to, Modifiers::default());
+        // Previewed, not authored.
+        let moved = origin(&r);
+        assert!((moved[0] - before[0] - g.length).abs() < 1e-3);
+        assert!((moved[1] - before[1]).abs() < 1e-9 && (moved[2] - before[2]).abs() < 1e-9);
+        assert_eq!(r.session.history.undo_depth(), 0);
+        release(&mut gizmo, &mut r, to);
+        assert_eq!(r.session.history.undo_depth(), 1);
+        let kept = origin(&r);
+        assert!(
+            (kept[0] - moved[0]).abs() < 1e-9,
+            "the commit keeps the pose"
+        );
+        r.scene.undo().unwrap();
+        let undone = origin(&r);
+        assert!((undone[0] - before[0]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn snapped_rotation_lands_on_the_step() {
+        let mut r = rig();
+        let mut gizmo = Gizmo {
+            mode: Mode::Rotate,
+            ..Gizmo::default()
+        };
+        gizmo.settings.snap = true;
+        let g = handles(&gizmo, &r);
+        let centre = r.view.project(g.pivot).unwrap();
+        let radius = VIEW_RING * gizmo.settings.size;
+        let from = Vec2::new(centre.x + radius, centre.y);
+        // A little short of a quarter turn counter-clockwise on screen.
+        let to = Vec2::new(centre.x + 8.0, centre.y - radius);
+        drag(&mut gizmo, &mut r, from, to, Modifiers::default());
+        release(&mut gizmo, &mut r, to);
+        let frame = r.scene.control_frame(r.hand).unwrap();
+        // The control turned 90 degrees about the view axis.
+        let x = math::normalize(math::axis(&frame.world, 0));
+        let eye = toward_eye(&r.view, g.pivot);
+        let expected = math::transform_vector(&math::axis_rotation(eye, 90.0), [1.0, 0.0, 0.0]);
+        assert!(
+            math::length(math::sub(x, expected)) < 1e-6,
+            "{x:?} vs {expected:?}"
+        );
+    }
+
+    #[test]
+    fn uniform_scale_follows_the_cursor_distance() {
+        let mut r = rig();
+        let mut gizmo = Gizmo {
+            mode: Mode::Scale,
+            ..Gizmo::default()
+        };
+        let g = handles(&gizmo, &r);
+        let centre = r.view.project(g.pivot).unwrap();
+        let from = Vec2::new(centre.x + 6.0, centre.y);
+        let to = Vec2::new(centre.x + 12.0, centre.y);
+        drag(&mut gizmo, &mut r, from, to, Modifiers::default());
+        release(&mut gizmo, &mut r, to);
+        let avars = r.scene.control_frame(r.hand).unwrap().avars;
+        for s in avars.scale {
+            assert!((s - 2.0).abs() < 1e-6, "{s}");
+        }
+    }
+
+    #[test]
+    fn escape_drops_the_preview() {
+        let mut r = rig();
+        let mut gizmo = Gizmo::default();
+        let g = handles(&gizmo, &r);
+        let before = origin(&r);
+        let centre = r.view.project(g.pivot).unwrap();
+        let to = Vec2::new(centre.x + 40.0, centre.y + 10.0);
+        drag(&mut gizmo, &mut r, centre, to, Modifiers::default());
+        assert!(math::length(math::sub(origin(&r), before)) > 1e-6);
+        let mut ctx = ToolContext {
+            session: &mut r.session,
+            scene: &mut r.scene,
+            view: &r.view,
+        };
+        assert!(gizmo.on_command(&mut ctx, "gizmo.cancel").unwrap());
+        assert!(math::length(math::sub(origin(&r), before)) < 1e-12);
+        assert_eq!(r.session.history.undo_depth(), 0);
+    }
+
+    #[test]
+    fn a_marquee_selects_the_controls_inside_it() {
+        let mut r = rig();
+        let mut gizmo = Gizmo {
+            mode: Mode::Select,
+            ..Gizmo::default()
+        };
+        let root = r.scene.path_id("/Rig/Root_ctl").unwrap();
+        let spine = r.scene.path_id("/Rig/Spine_ctl").unwrap();
+        let at = |r: &Rig, id| {
+            r.view
+                .project(math::translation(&r.scene.control_frame(id).unwrap().world))
+                .unwrap()
+        };
+        let (a, b) = (at(&r, root), at(&r, spine));
+        let from = Vec2::new(a.x.min(b.x) - 5.0, a.y.min(b.y) - 5.0);
+        let to = Vec2::new(a.x.max(b.x) + 5.0, a.y.max(b.y) + 5.0);
+        drag(&mut gizmo, &mut r, from, to, Modifiers::default());
+        release(&mut gizmo, &mut r, to);
+        let selected = r.session.selection.items().to_vec();
+        assert!(selected.contains(&root) && selected.contains(&spine));
+        assert!(!selected.contains(&r.hand));
+        // Shift adds the hand back.
+        let h = at(&r, r.hand);
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        let (from, to) = (
+            Vec2::new(h.x - 4.0, h.y - 4.0),
+            Vec2::new(h.x + 4.0, h.y + 4.0),
+        );
+        drag(&mut gizmo, &mut r, from, to, shift);
+        release(&mut gizmo, &mut r, to);
+        assert!(r.session.selection.items().contains(&r.hand));
+        assert!(r.session.selection.items().contains(&root));
+    }
+
+    #[test]
+    fn world_edits_land_in_the_channel_space() {
+        // A channel space turned 90 degrees about z and moved.
+        let channel_space = math::mul(
+            &math::axis_rotation([0.0, 0.0, 1.0], 90.0),
+            &math::translate([3.0, 0.0, 0.0]),
+        );
+        let avars = Avars {
+            translate: [1.0, 0.0, 0.0],
+            scale: [2.0, 1.0, 1.0],
+            ..Avars::default()
+        };
+        let frame = ControlFrame {
+            world: math::mul(&avars.matrix(), &channel_space),
+            channel_space,
+            avars,
+        };
+        let moved = translated(&frame, &avars, [0.0, 2.0, 0.0]);
+        let world = math::mul(&moved.matrix(), &channel_space);
+        let expected = math::add(math::translation(&frame.world), [0.0, 2.0, 0.0]);
+        assert!(math::length(math::sub(math::translation(&world), expected)) < 1e-9);
+
+        let turn = math::axis_rotation([1.0, 0.0, 0.0], 30.0);
+        let pivot = [0.5, 1.0, 0.0];
+        let turned = rotated(&frame, &avars, pivot, &turn);
+        let world = math::mul(&turned.matrix(), &channel_space);
+        let about = math::mul(
+            &math::mul(&math::translate(math::scaled(pivot, -1.0)), &turn),
+            &math::translate(pivot),
+        );
+        let expected = math::mul(&frame.world, &about);
+        for (a, b) in world.iter().zip(expected.iter()) {
+            assert!((a - b).abs() < 1e-9, "{world:?} vs {expected:?}");
+        }
+    }
 }
