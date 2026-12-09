@@ -222,7 +222,32 @@ impl App {
                 self.scene.redo()?;
                 self.session.history.redo();
             }
-            Action::TogglePlay => self.session.playing = !self.session.playing,
+            Action::TogglePlay => self.session.toggle_play(),
+            Action::SetKey => {
+                ovrig_workspace::set_key(&mut self.session, self.scene.as_mut())?;
+            }
+            Action::Step(frames) => self.session.step(*frames),
+            Action::FirstFrame => {
+                self.session.playing = false;
+                self.session.set_time(self.session.play_range().0);
+            }
+            Action::LastFrame => {
+                self.session.playing = false;
+                self.session.set_time(self.session.play_range().1);
+            }
+            Action::NextKey | Action::PrevKey => {
+                let keys = self.scene.key_times(self.session.selection.items());
+                let now = self.session.time();
+                let next = if *action == Action::NextKey {
+                    keys.iter().copied().find(|k| *k > now + 1e-6)
+                } else {
+                    keys.iter().rev().copied().find(|k| *k < now - 1e-6)
+                };
+                if let Some(time) = next {
+                    self.session.playing = false;
+                    self.session.set_time(time);
+                }
+            }
             Action::FrameSelection => self.viewport.frame_selection(&self.session),
             Action::Tool(command) => self.host.dispatch(
                 vec![ovrig_viewport::ViewportEvent::MenuChosen(command.clone())],
@@ -269,6 +294,7 @@ impl App {
         let held = self.recognizer.tick(now);
         self.route(held)?;
         self.session.advance(dt);
+        self.timeline.observe(now, &self.session);
         self.host
             .draw(&mut self.session, self.scene.as_mut(), &mut self.viewport)?;
         let events = self
@@ -381,6 +407,37 @@ mod tests {
         app.key(&KeyChord::ctrl("z")).unwrap();
         let undone = math::translation(&app.scene.control_frame(hand).unwrap().world);
         assert!(math::length(math::sub(undone, before)) < 1e-9);
+    }
+
+    #[test]
+    fn keys_step_and_jump_between_keys() {
+        use ovrig_core::SelectMode;
+        use ovrig_timeline::Lane;
+        let mut app = null_app("animate");
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        app.session.selection.apply(SelectMode::Replace, &[hand]);
+        let first = app.session.time();
+        // Key at the first frame and ten frames on.
+        assert!(app.key(&KeyChord::plain("s")).unwrap());
+        for _ in 0..10 {
+            app.key(&KeyChord::plain("right")).unwrap();
+        }
+        app.key(&KeyChord::plain("s")).unwrap();
+        assert_eq!(app.session.history.undo_depth(), 2);
+        app.frame(0.0, 0.0).unwrap();
+        assert!(app
+            .timeline
+            .lanes
+            .contains(&Lane::Keys(vec![first, first + 10.0])));
+        app.key(&KeyChord::plain(",")).unwrap();
+        assert_eq!(app.session.time(), first);
+        app.key(&KeyChord::plain(".")).unwrap();
+        assert_eq!(app.session.time(), first + 10.0);
+        app.key(&KeyChord::plain("end")).unwrap();
+        assert_eq!(app.session.time(), app.session.play_range().1);
+        app.key(&KeyChord::ctrl("z")).unwrap();
+        app.frame(0.0, 0.0).unwrap();
+        assert!(app.timeline.lanes.contains(&Lane::Keys(vec![first])));
     }
 
     #[test]

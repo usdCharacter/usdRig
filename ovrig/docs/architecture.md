@@ -250,6 +250,9 @@ pressure, tilt, twist, hover and contact id, then into gestures:
 | Orbit, pan, zoom | drag from a navigation puck (bottom right) | two-finger rotate, pan, pinch, or the pucks | Alt with left, middle or right button; middle alone pans; wheel |
 | Frame selection | F | F | F |
 | Scrub time | drag on timeline | one finger on timeline | drag on timeline |
+| Playback range | drag a range-bar handle, or its middle to slide it | one finger on the range bar | drag on the range bar |
+| Play, step, jump | Playback ring on the marking menu | Playback ring | Space; Left and Right step a frame; Home and End jump to the range ends; comma and full stop jump between keys |
+| Set key | Set key on the Playback ring | Set key on the Playback ring | S |
 | Paint, sculpt, touchPose | tip with pressure | finger with contact size | left button, fixed pressure |
 | Undo, redo | flick gestures on the workspace ring | two- and three-finger tap | Ctrl+Z, Ctrl+Shift+Z |
 
@@ -284,6 +287,27 @@ default value.
 Grid, point, edge and surface snapping, pivot editing, gimbal rotation and
 Preserve Children follow once `ovrigScene` exposes evaluated geometry and
 rest spaces.
+
+## Timeline and playback
+
+`Session` owns the clock. It plays whole frames at the scene's rate over the
+playback range, which sits inside the scene's range and is the pair of inner
+handles on the range bar along the timeline's bottom (Maya's range slider):
+
+| | |
+|---|---|
+| Real time | Skips frames to keep pace with the wall clock (default) |
+| Every frame | Plays each frame once, however long it takes, and drops the backlog |
+| Loop or once | Loops by default; once stops on the last frame, and Play starts it again from the first |
+| Measured rate | While playing, the ruler shows the rate playback reaches beside the scene's rate |
+
+The timeline's lanes come from the active workspace. The key lane shows the
+selection's keys from `Scene::key_times`; the cache strip shows
+`Scene::frame_states` per frame in the old cache strip's colours: cached
+green, evaluating blue, stale red, not evaluated grey. Setting a key writes
+every transform avar of the selected controls at the current frame as one
+undo step. Moving keys by dragging them, the outer handles that edit the
+scene's own range, and sound come with milestone 3.
 
 ## Folder layout
 

@@ -111,6 +111,13 @@ pub trait Scene {
         ))
     }
 
+    /// The times the prims' animated attributes have keys at, sorted, for
+    /// the timeline's key lane. Time samples count as keys.
+    fn key_times(&self, prims: &[PathId]) -> Vec<f64> {
+        let _ = prims;
+        Vec::new()
+    }
+
     /// Replaces the interactive previews: values RigExec evaluates with but
     /// never authors (a gizmo drag before release). An empty set clears them.
     fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
@@ -141,6 +148,7 @@ pub struct NullScene {
     rig: PathId,
     movers: Vec<MoverInfo>,
     overrides: HashMap<PathId, Vec<f64>>,
+    cache: HashMap<i64, FrameState>,
 }
 
 #[derive(Clone, Debug)]
@@ -173,6 +181,7 @@ impl NullScene {
             rig: PathId::INVALID,
             movers: Vec::new(),
             overrides: HashMap::new(),
+            cache: HashMap::new(),
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -214,10 +223,18 @@ impl NullScene {
         }
     }
 
+    /// An edit leaves every evaluated frame stale.
+    fn invalidate(&mut self) {
+        for state in self.cache.values_mut() {
+            *state = FrameState::Stale;
+        }
+    }
+
     fn restore(&mut self, snapshot: Snapshot) {
         self.values = snapshot.values;
         self.prims = snapshot.prims;
         self.pending = true;
+        self.invalidate();
         self.changes.push(Change {
             kind: ChangeKind::Values,
             prim: PathId::INVALID,
@@ -345,6 +362,8 @@ impl Scene for NullScene {
         }
         self.pending = false;
         self.generation += 1;
+        self.cache
+            .insert(self.time.round() as i64, FrameState::Cached);
         let xforms = self
             .movers
             .iter()
@@ -444,6 +463,7 @@ impl Scene for NullScene {
         self.redo.clear();
         self.changes.extend(changes);
         self.pending = true;
+        self.invalidate();
         Ok(())
     }
 
@@ -476,11 +496,8 @@ impl Scene for NullScene {
     fn frame_states(&self, range: TimeRange) -> Vec<FrameState> {
         (0..range.frame_count())
             .map(|i| {
-                if range.start + i as f64 == self.time {
-                    FrameState::Cached
-                } else {
-                    FrameState::Empty
-                }
+                let frame = (range.start + i as f64).round() as i64;
+                self.cache.get(&frame).copied().unwrap_or(FrameState::Empty)
             })
             .collect()
     }
@@ -494,6 +511,28 @@ impl Scene for NullScene {
             channel_space,
             avars,
         })
+    }
+
+    fn key_times(&self, prims: &[PathId]) -> Vec<f64> {
+        let prefixes: Vec<String> = prims
+            .iter()
+            .filter_map(|p| self.path_text(*p).ok())
+            .map(|p| format!("{p}."))
+            .collect();
+        let mut times: Vec<f64> = self
+            .values
+            .keys()
+            .filter(|(id, _)| {
+                self.path_text(*id)
+                    .map(|path| prefixes.iter().any(|p| path.starts_with(p)))
+                    .unwrap_or(false)
+            })
+            .map(|(_, key)| f64::from_bits(*key))
+            .filter(|t| !t.is_nan())
+            .collect();
+        times.sort_by(f64::total_cmp);
+        times.dedup();
+        times
     }
 
     fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
@@ -602,6 +641,33 @@ mod tests {
         // A key holds after its time.
         scene.set_time(scene.time_range().start + 5.0).unwrap();
         assert_eq!(scene.control_frame(hand).unwrap().avars.translate[1], 2.0);
+    }
+
+    #[test]
+    fn keys_and_the_frame_cache_follow_edits() {
+        let mut scene = NullScene::new();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let tx = scene.path_id("/Rig/Arm_L/hand_ctl.avars:tx").unwrap();
+        let range = scene.time_range();
+        scene.take_pose();
+        let states = scene.frame_states(range);
+        assert_eq!(states[0], FrameState::Cached);
+        assert_eq!(states[1], FrameState::Empty);
+        let key = |time| Command::SetValues {
+            attribute: tx,
+            time,
+            values: vec![1.0],
+        };
+        scene
+            .apply(&Transaction {
+                label: "Key".into(),
+                commands: vec![key(12.0), key(4.0), key(f64::NAN)],
+            })
+            .unwrap();
+        assert_eq!(scene.key_times(&[hand]), vec![4.0, 12.0]);
+        assert_eq!(scene.frame_states(range)[0], FrameState::Stale);
+        let root = scene.path_id("/Rig/Root_ctl").unwrap();
+        assert!(scene.key_times(&[root]).is_empty());
     }
 
     #[test]

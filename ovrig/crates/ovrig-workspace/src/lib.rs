@@ -8,9 +8,9 @@
 //! HUDs name it. The [`Host`] routes viewport events to the active
 //! workspace's tools.
 
-use ovrig_core::{SelectMode, Session, WorkspaceId};
+use ovrig_core::{Command, PlaybackRate, SelectMode, Session, Transaction, WorkspaceId};
 use ovrig_overlay::MenuItem;
-use ovrig_scene::Scene;
+use ovrig_scene::{AvarIds, Scene};
 use ovrig_timeline::{Lane, Timeline};
 use ovrig_tools::{catalogue, Tool, ToolContext};
 use ovrig_types::{Error, PathId, Result, Status};
@@ -228,6 +228,7 @@ impl Host {
             .filter(|t| active.tools.contains(&t.info().id))
             .flat_map(|t| t.menu_items(session))
             .collect();
+        items.push(playback_menu(session));
         items.push(MenuItem::submenu(
             "workspace",
             "Workspace",
@@ -238,7 +239,95 @@ impl Host {
         ));
         items
     }
+}
 
+/// Keys every transform avar of the selected controls at the current
+/// time, as one undo step. Prims that are not controls are skipped.
+pub fn set_key(session: &mut Session, scene: &mut dyn Scene) -> Result<()> {
+    let time = session.time();
+    let mut commands = Vec::new();
+    let mut keyed = Vec::new();
+    for &prim in session.selection.items() {
+        let Ok(frame) = scene.control_frame(prim) else {
+            continue;
+        };
+        let ids = AvarIds::of(scene, prim)?;
+        commands.extend(
+            ids.values(&frame.avars)
+                .map(|(attribute, value)| Command::SetValues {
+                    attribute,
+                    time,
+                    values: vec![value],
+                }),
+        );
+        keyed.push(prim);
+    }
+    let subject = match keyed.as_slice() {
+        [] => return Ok(()),
+        [one] => {
+            let path = scene.path_text(*one).unwrap_or_default();
+            path.rsplit('/').next().unwrap_or("control").to_string()
+        }
+        many => format!("{} controls", many.len()),
+    };
+    let label = format!("Key {subject}");
+    scene.apply(&Transaction {
+        label: label.clone(),
+        commands,
+    })?;
+    session.history.record(label);
+    Ok(())
+}
+
+/// Playback items on the marking menu: play, loop, real time or every
+/// frame, and jumps to the playback range's ends.
+fn playback_menu(session: &Session) -> MenuItem {
+    let play = if session.playing { "Stop" } else { "Play" };
+    let looping = if session.looping { "Play once" } else { "Loop" };
+    let rate = match session.rate {
+        PlaybackRate::RealTime => "Play every frame",
+        PlaybackRate::EveryFrame => "Play in real time",
+    };
+    MenuItem::submenu(
+        "playback",
+        "Playback",
+        vec![
+            MenuItem::new("playback.play", play),
+            MenuItem::new("playback.key", "Set key"),
+            MenuItem::new("playback.loop", looping),
+            MenuItem::new("playback.rate", rate),
+            MenuItem::new("playback.first", "First frame"),
+            MenuItem::new("playback.last", "Last frame"),
+        ],
+    )
+}
+
+/// Runs a playback menu command.
+fn playback_command(session: &mut Session, scene: &mut dyn Scene, id: &str) -> Result<()> {
+    match id {
+        "playback.key" => set_key(session, scene)?,
+        "playback.play" => session.toggle_play(),
+        "playback.loop" => session.looping = !session.looping,
+        "playback.rate" => {
+            session.rate = match session.rate {
+                PlaybackRate::RealTime => PlaybackRate::EveryFrame,
+                PlaybackRate::EveryFrame => PlaybackRate::RealTime,
+            }
+        }
+        "playback.first" => {
+            session.playing = false;
+            session.set_time(session.play_range().0);
+        }
+        "playback.last" => {
+            session.playing = false;
+            session.set_time(session.play_range().1);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+impl Host {
     /// Opens the timeline lanes the active workspace wants.
     pub fn configure_timeline(
         &self,
@@ -251,7 +340,7 @@ impl Host {
             .lanes
             .iter()
             .map(|lane| match lane {
-                LaneKind::Keys => Lane::Keys(Vec::new()),
+                LaneKind::Keys => Lane::Keys(scene.key_times(session.selection.items())),
                 LaneKind::AnimLayers => Lane::AnimLayer {
                     name: "base".into(),
                     weight: 1.0,
@@ -275,6 +364,9 @@ impl Host {
             match event {
                 ViewportEvent::MenuChosen(id) if id.starts_with("workspace.") => {
                     self.switch(session, &id["workspace.".len()..])?;
+                }
+                ViewportEvent::MenuChosen(id) if id.starts_with("playback.") => {
+                    playback_command(session, scene, &id)?;
                 }
                 ViewportEvent::MenuChosen(id) => {
                     let mut ctx = ToolContext {
@@ -420,6 +512,45 @@ mod tests {
         assert_eq!(index.members(clavicle).len(), 3);
         assert_eq!(index.members(rig).len(), 3);
         assert_eq!(index.space_of(clavicle), Some(rig));
+    }
+
+    #[test]
+    fn the_key_lane_follows_the_selection_and_playback_runs_from_the_menu() {
+        let mut scene = NullScene::new();
+        let mut host = Host::new(&scene).unwrap();
+        let mut session = Session::new(scene.time_range());
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let tx = scene.path_id("/Rig/Arm_L/hand_ctl.avars:tx").unwrap();
+        scene
+            .apply(&Transaction {
+                label: "Key".into(),
+                commands: vec![Command::SetValues {
+                    attribute: tx,
+                    time: 10.0,
+                    values: vec![1.0],
+                }],
+            })
+            .unwrap();
+        session.selection.apply(SelectMode::Replace, &[hand]);
+        let mut timeline = Timeline::new(ovrig_types::Rect::from_xywh(0.0, 0.0, 100.0, 96.0));
+        host.configure_timeline(&session, &scene, &mut timeline);
+        assert!(timeline.lanes.contains(&Lane::Keys(vec![10.0])));
+
+        let menu = host.menu(&session);
+        let playback = menu.iter().find(|i| i.id == "playback").unwrap();
+        assert_eq!(playback.children[0].label, "Play");
+        let chosen = |id: &str| vec![ViewportEvent::MenuChosen(id.into())];
+        let view = ViewState::default();
+        host.dispatch(chosen("playback.play"), &mut session, &mut scene, &view)
+            .unwrap();
+        assert!(session.playing);
+        host.dispatch(chosen("playback.rate"), &mut session, &mut scene, &view)
+            .unwrap();
+        assert_eq!(session.rate, PlaybackRate::EveryFrame);
+        host.dispatch(chosen("playback.last"), &mut session, &mut scene, &view)
+            .unwrap();
+        assert!(!session.playing);
+        assert_eq!(session.time(), session.play_range().1);
     }
 
     #[test]
