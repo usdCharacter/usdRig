@@ -414,6 +414,7 @@ impl Host {
                 || change.kind == ovrig_types::ChangeKind::Structure
             {
                 self.index = MoverSpaceIndex::build(scene);
+                session.structure_epoch += 1;
             }
         }
         Ok(())
@@ -428,6 +429,7 @@ impl Host {
     ) -> Result<()> {
         let active = self.active(session).clone();
         viewport.dim_scene = 0.0;
+        viewport.claims.clear();
         let view = viewport.view().clone();
         let mut ctx = ToolContext {
             session,
@@ -449,6 +451,27 @@ impl Host {
 mod tests {
     use super::*;
     use ovrig_scene::NullScene;
+
+    #[test]
+    fn structural_changes_bump_the_epoch_tools_cache_on() {
+        let mut scene = NullScene::new();
+        let mut host = Host::new(&scene).unwrap();
+        let mut session = Session::new(scene.time_range());
+        session.changes.push(vec![ovrig_types::Change {
+            kind: ovrig_types::ChangeKind::Values,
+            prim: PathId::INVALID,
+        }]);
+        host.dispatch(Vec::new(), &mut session, &mut scene, &ViewState::default())
+            .unwrap();
+        assert_eq!(session.structure_epoch, 0);
+        session.changes.push(vec![ovrig_types::Change {
+            kind: ovrig_types::ChangeKind::Structure,
+            prim: PathId::INVALID,
+        }]);
+        host.dispatch(Vec::new(), &mut session, &mut scene, &ViewState::default())
+            .unwrap();
+        assert_eq!(session.structure_epoch, 1);
+    }
 
     #[test]
     fn every_workspace_tool_exists_and_animate_is_default() {

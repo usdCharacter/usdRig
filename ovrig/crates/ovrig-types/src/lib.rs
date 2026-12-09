@@ -415,6 +415,132 @@ pub struct MoverInfo {
     pub order: u32,
 }
 
+/// What a control-picker button does (`ovrig_picker_button_kind_t`),
+/// decided by what it names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PickerButtonKind {
+    /// Selects the prims in `rigExec:picker:controls`.
+    Select,
+    /// Steps the attribute in `rigExec:picker:attribute` through its labels.
+    Switch,
+    /// Runs `rigExec:picker:command`.
+    Command,
+    /// Names none of these: a backdrop, a silhouette, a label.
+    #[default]
+    Decoration,
+}
+
+impl PickerButtonKind {
+    /// From the C value; an unknown value reads as a decoration.
+    pub fn from_raw(raw: i32) -> PickerButtonKind {
+        match raw {
+            0 => PickerButtonKind::Select,
+            1 => PickerButtonKind::Switch,
+            2 => PickerButtonKind::Command,
+            _ => PickerButtonKind::Decoration,
+        }
+    }
+}
+
+/// One tab of a control picker (`RigExecPickerPanel`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PickerPanel {
+    /// The panel prim.
+    pub prim: PathId,
+    /// Tab label.
+    pub label: String,
+    /// Declared size in panel units.
+    pub size: Vec2,
+    /// Background colour.
+    pub background: Rgba,
+}
+
+/// One shape on a picker panel (`RigExecPickerButton`). Positions are panel
+/// units, top-left origin, y down.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PickerButton {
+    /// The button prim.
+    pub prim: PathId,
+    /// Index into the picker's panels.
+    pub panel: usize,
+    /// What it does.
+    pub kind: PickerButtonKind,
+    /// Its targets resolve to controls or joints of the picker's rig.
+    pub live: bool,
+    /// Bold label.
+    pub bold: bool,
+    /// Drawn only when the picker shows every state.
+    pub alternate: bool,
+    /// Top-left corner.
+    pub position: Vec2,
+    /// Width and height.
+    pub size: Vec2,
+    /// Painter order: higher draws later and is hit first.
+    pub depth: f32,
+    /// Degrees, drawing only.
+    pub rotation: f32,
+    /// Corner roundness, 0..1 of the shorter side.
+    pub roundness: f32,
+    /// Trapezoid slopes.
+    pub slope_left: f32,
+    /// Trapezoid slopes.
+    pub slope_right: f32,
+    /// Outline width.
+    pub stroke_width: f32,
+    /// Label size.
+    pub font_size: f32,
+    /// Fill colour.
+    pub fill: Rgba,
+    /// Outline colour.
+    pub stroke: Rgba,
+    /// Label colour.
+    pub text_color: Rgba,
+    /// Colour of a switch's current value.
+    pub value_color: Rgba,
+    /// `rectangle`, `roundedRectangle`, `circle`, `polygon`, `trapezoid`,
+    /// `bezier` and the rest of `ui:shape`.
+    pub shape: String,
+    /// Trapezoid direction.
+    pub direction: String,
+    /// Label; empty for a command shows the command's name.
+    pub text: String,
+    /// `left`, `center` or `right`.
+    pub text_align: String,
+    /// The command a COMMAND button runs.
+    pub command: String,
+    /// `ik` or `fk` when the button belongs to one half of a limb.
+    pub mode: String,
+    /// Outline points relative to `position`.
+    pub polygon: Vec<Vec2>,
+    /// Bezier points relative to `position`, three per knot.
+    pub bezier: Vec<Vec2>,
+    /// What a SELECT button selects.
+    pub controls: Vec<PathId>,
+    /// What a SWITCH button edits.
+    pub attribute: PathId,
+    /// Label i names value i.
+    pub attribute_labels: Vec<String>,
+    /// The blend weight `mode` is tested against.
+    pub mode_dial: PathId,
+    /// The mirrored button's prim.
+    pub mirror: PathId,
+}
+
+/// A control picker (`RigExecPicker`): scene data, one tab per panel.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Picker {
+    /// The picker prim.
+    pub prim: PathId,
+    /// The rig it drives, or invalid for the whole stage.
+    pub rig: PathId,
+    /// Tab label.
+    pub label: String,
+    /// Panels in tab order.
+    pub panels: Vec<PickerPanel>,
+    /// Buttons of every panel.
+    pub buttons: Vec<PickerButton>,
+}
+
 /// What a scene change notice is about (`ovrig_change_kind_t`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -554,6 +680,9 @@ pub mod draw {
         Text = 5,
         /// An icon from the atlas, by index in `first`.
         Icon = 6,
+        /// A filled outline from the shared points (even-odd), its edges
+        /// stroked `radius_or_width` wide. `bounds` is its bounding box.
+        Polygon = 7,
     }
 
     /// One overlay primitive, as `ovrig_overlay_prim_t` lays it out.
@@ -662,6 +791,33 @@ pub mod draw {
                 stroke: LINE,
                 first: 0,
                 count: 0,
+                layer,
+            });
+        }
+
+        /// A filled polygon, closed back to its first point, with its edges
+        /// stroked one pixel wide when `stroke` is visible.
+        pub fn polygon(&mut self, points: &[Vec2], fill: Rgba, stroke: Rgba, layer: u32) {
+            if points.len() < 3 {
+                return;
+            }
+            let first = (self.points.len() / 2) as u32;
+            let (mut lo, mut hi) = (points[0], points[0]);
+            for p in points {
+                lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+                hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
+                self.points.push(p.x);
+                self.points.push(p.y);
+            }
+            self.prims.push(Prim {
+                kind: PrimKind::Polygon,
+                bounds: [lo.x, lo.y, hi.x - lo.x, hi.y - lo.y],
+                radius_or_width: 1.0,
+                extra: 0.0,
+                fill,
+                stroke,
+                first,
+                count: points.len() as u32,
                 layer,
             });
         }

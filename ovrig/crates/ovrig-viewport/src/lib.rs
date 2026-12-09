@@ -258,6 +258,10 @@ pub struct Viewport {
     pub dim_scene: f32,
     /// Extra overlay a full-viewport editor drew this frame.
     pub editor_overlay: DrawList,
+    /// Screen areas a tool drew controls in this frame (a picker panel). A
+    /// tap or drag that starts inside one goes to the tools instead of
+    /// picking or navigating. The host clears them before tools draw.
+    pub claims: Vec<Rect>,
     bound: HashSet<PathId>,
     picks: Vec<(PickTicket, SelectMode)>,
     navigating: Option<(NavMode, Vec2)>,
@@ -287,6 +291,7 @@ impl Viewport {
             huds: Vec::new(),
             dim_scene: 0.0,
             editor_overlay: DrawList::default(),
+            claims: Vec::new(),
             bound: HashSet::new(),
             picks: Vec::new(),
             navigating: None,
@@ -400,6 +405,16 @@ impl Viewport {
         Ok(())
     }
 
+    /// True when a tap or the start of a drag lands in a tool's claim.
+    fn claimed(&self, gesture: &Gesture) -> bool {
+        let at = match gesture {
+            Gesture::Tap { position, .. } => *position,
+            Gesture::DragBegin { point, .. } => point.position,
+            _ => return false,
+        };
+        self.claims.iter().any(|claim| claim.contains(at))
+    }
+
     /// Routes one gesture. Navigation, menus and taps are handled here;
     /// everything else goes back to the caller.
     pub fn handle(
@@ -418,6 +433,10 @@ impl Viewport {
                 }
                 MenuOutcome::Dismissed => self.menu = None,
             }
+            return Ok(events);
+        }
+        if self.navigating.is_none() && self.claimed(gesture) {
+            events.push(ViewportEvent::Gesture(gesture.clone()));
             return Ok(events);
         }
         match gesture {
@@ -599,6 +618,48 @@ mod tests {
             }]
         );
         assert_eq!(session.selection.lead(), Some(hand));
+    }
+
+    #[test]
+    fn taps_and_drags_in_a_claim_go_to_the_tools() {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        let mut viewport = viewport_with_hit("/Rig/Arm_L/hand_ctl");
+        viewport
+            .claims
+            .push(Rect::from_xywh(90.0, 90.0, 20.0, 20.0));
+        let tap = Gesture::Tap {
+            device: PointerDevice::Mouse,
+            position: Vec2::new(100.0, 100.0),
+            modifiers: Modifiers::default(),
+        };
+        assert_eq!(
+            viewport.handle(&tap, &session, &menu).unwrap(),
+            vec![ViewportEvent::Gesture(tap.clone())]
+        );
+        // The middle button would pan; inside a claim it is the tool's.
+        let pan = Gesture::DragBegin {
+            device: PointerDevice::Mouse,
+            point: ovrig_input::StrokePoint {
+                position: Vec2::new(95.0, 95.0),
+                pressure: 0.0,
+                tilt: Vec2::default(),
+                contact_size: 0.0,
+                time: 0.0,
+            },
+            modifiers: Modifiers::default(),
+            buttons: Buttons {
+                tertiary: true,
+                ..Buttons::default()
+            },
+        };
+        assert_eq!(
+            viewport.handle(&pan, &session, &menu).unwrap(),
+            vec![ViewportEvent::Gesture(pan.clone())]
+        );
+        // Nothing was picked.
+        assert!(viewport.frame(&mut scene, &mut session).unwrap().is_empty());
+        assert!(session.selection.is_empty());
     }
 
     #[test]

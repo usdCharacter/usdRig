@@ -137,7 +137,8 @@ typedef enum ovrig_overlay_prim_kind {
     OVRIG_OVERLAY_ARC = 3,      /* marking-menu wedges */
     OVRIG_OVERLAY_POLYLINE = 4, /* links, curves, outlines */
     OVRIG_OVERLAY_TEXT = 5,
-    OVRIG_OVERLAY_ICON = 6
+    OVRIG_OVERLAY_ICON = 6,
+    OVRIG_OVERLAY_POLYGON = 7 /* filled outline (even-odd), stroked edges */
 } ovrig_overlay_prim_kind_t;
 
 /* One overlay primitive in viewport pixels, origin top-left. Polylines and

@@ -10,7 +10,8 @@ use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     Change, ChangeKind, ControlFrame, Error, FrameState, Generation, Matrix4, MoverInfo, PathId,
-    Result, RigRole, Status, TimeRange,
+    Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole, Status, TimeRange,
+    Vec2,
 };
 use std::collections::HashMap;
 
@@ -127,6 +128,18 @@ pub trait Scene {
             "interactive overrides arrive with ovrigScene over RigExec",
         ))
     }
+
+    /// An attribute's value at the current time, previews included, as
+    /// numbers; `None` when it has no numeric value.
+    fn attribute_value(&self, attribute: PathId) -> Option<Vec<f64>> {
+        let _ = attribute;
+        None
+    }
+
+    /// The stage's control pickers (`RigExecPicker` prims), in tab order.
+    fn pickers(&mut self) -> Vec<Picker> {
+        Vec::new()
+    }
 }
 
 /// An in-memory scene: one rig with a few movers in two spaces, values held
@@ -149,6 +162,7 @@ pub struct NullScene {
     movers: Vec<MoverInfo>,
     overrides: HashMap<PathId, Vec<f64>>,
     cache: HashMap<i64, FrameState>,
+    pickers: Vec<Picker>,
 }
 
 #[derive(Clone, Debug)]
@@ -182,6 +196,7 @@ impl NullScene {
             movers: Vec::new(),
             overrides: HashMap::new(),
             cache: HashMap::new(),
+            pickers: Vec::new(),
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -203,7 +218,117 @@ impl NullScene {
                 order: order as u32,
             });
         }
+        scene.pickers = vec![scene.demo_picker()];
         scene
+    }
+
+    /// The demo rig's picker: a backdrop, the body controls, the arm's IK
+    /// half behind its IK/FK dial (at IK), the switch and Zero Ctrls.
+    fn demo_picker(&mut self) -> Picker {
+        let dial = self.intern("/Rig/Arm_L/ik.avars:ikfk");
+        self.values.insert((dial, time_key(f64::NAN)), vec![1.0]);
+        let mut buttons = Vec::new();
+        let mut button = |name: &str,
+                          kind: PickerButtonKind,
+                          (x, y, w, h): (f32, f32, f32, f32),
+                          controls: &[&str],
+                          scene: &mut NullScene| {
+            let prim = scene.intern(&format!("/Rig/Picker/Body/{name}"));
+            let controls: Vec<PathId> = controls.iter().map(|c| scene.intern(c)).collect();
+            buttons.push(PickerButton {
+                prim,
+                kind,
+                live: true,
+                position: Vec2::new(x, y),
+                size: Vec2::new(w, h),
+                stroke_width: 1.0,
+                font_size: 9.0,
+                fill: Rgba::new(0.28, 0.59, 0.88, 1.0),
+                stroke: Rgba::new(0.12, 0.12, 0.12, 1.0),
+                text_color: Rgba::new(0.95, 0.95, 0.95, 1.0),
+                value_color: Rgba::new(0.84, 0.78, 0.1, 1.0),
+                shape: "roundedRectangle".into(),
+                roundness: 0.2,
+                text_align: "center".into(),
+                text: name.into(),
+                controls,
+                ..PickerButton::default()
+            });
+        };
+        button(
+            "backdrop",
+            PickerButtonKind::Decoration,
+            (0.0, 0.0, 140.0, 170.0),
+            &[],
+            self,
+        );
+        button(
+            "Root",
+            PickerButtonKind::Select,
+            (40.0, 130.0, 60.0, 22.0),
+            &["/Rig/Root_ctl"],
+            self,
+        );
+        button(
+            "Spine",
+            PickerButtonKind::Select,
+            (55.0, 70.0, 30.0, 50.0),
+            &["/Rig/Spine_ctl"],
+            self,
+        );
+        button(
+            "Hand",
+            PickerButtonKind::Select,
+            (100.0, 70.0, 30.0, 22.0),
+            &["/Rig/Arm_L/hand_ctl"],
+            self,
+        );
+        button(
+            "Pole",
+            PickerButtonKind::Select,
+            (100.0, 100.0, 30.0, 22.0),
+            &["/Rig/Arm_L/pole_ctl"],
+            self,
+        );
+        button(
+            "Arm",
+            PickerButtonKind::Switch,
+            (10.0, 10.0, 60.0, 20.0),
+            &[],
+            self,
+        );
+        button(
+            "Zero",
+            PickerButtonKind::Command,
+            (75.0, 10.0, 60.0, 20.0),
+            &[],
+            self,
+        );
+        buttons[0].depth = -1.0;
+        buttons[0].fill = Rgba::new(0.22, 0.24, 0.28, 1.0);
+        buttons[0].roundness = 0.1;
+        for hand_or_pole in &mut buttons[3..5] {
+            hand_or_pole.mode = "ik".into();
+            hand_or_pole.mode_dial = dial;
+        }
+        buttons[5].attribute = dial;
+        buttons[5].attribute_labels = vec!["FK".into(), "IK".into()];
+        buttons[5].fill = Rgba::new(0.21, 0.21, 0.21, 1.0);
+        buttons[6].command = "zero_ctrls".into();
+        buttons[6].text = "Zero Ctrls".into();
+        buttons[6].fill = Rgba::new(0.4, 0.4, 0.4, 1.0);
+        Picker {
+            prim: self.intern("/Rig/Picker"),
+            rig: self.rig,
+            label: "Demo".into(),
+            panels: vec![PickerPanel {
+                prim: self.intern("/Rig/Picker/Body"),
+                label: "Body".into(),
+                size: Vec2::new(140.0, 170.0),
+                background: Rgba::new(0.16, 0.16, 0.16, 1.0),
+            }],
+            buttons,
+        }
     }
 
     fn intern(&mut self, path: &str) -> PathId {
@@ -542,6 +667,14 @@ impl Scene for NullScene {
         self.overrides = values.iter().cloned().collect();
         self.pending = true;
         Ok(())
+    }
+
+    fn attribute_value(&self, attribute: PathId) -> Option<Vec<f64>> {
+        self.current(attribute).map(|v| vec![v])
+    }
+
+    fn pickers(&mut self) -> Vec<Picker> {
+        self.pickers.clone()
     }
 }
 
