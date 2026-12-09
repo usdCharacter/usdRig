@@ -56,10 +56,11 @@ A RigExecBlendInput's inputs:weight connects to it.
 The ML mover's example has two outputs, `bicep` and `crease`, in
 that order; the blend inputs `bicepMorph` and `creaseMorph` connect to them.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\ml_mover.usda
+```sh
+usdview docs/examples/ml_mover.usda
 ```
 
 ## Tips

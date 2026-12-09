@@ -316,10 +316,11 @@ index blends the two spaces. From then on the hand rides the cart out and
 home again, and with the cart back at rest both spaces agree, so the loop
 closes where it began.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\space_switch.usda
+```sh
+usdview docs/examples/space_switch.usda
 ```
 
 Re-render the GIF above with:

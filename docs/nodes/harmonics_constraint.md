@@ -292,10 +292,11 @@ settles with its segment lengths unchanged.
 
 ![examples/19_HarmonicsChain.usda: rung aim targets bend the stalk behind each dash and whip it past the stop](../gifs/harmonics_chain.gif)
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\harmonics_constraint.usda
+```sh
+usdview docs/examples/harmonics_constraint.usda
 ```
 
 Re-render the GIFs on this page with:

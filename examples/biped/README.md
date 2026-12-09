@@ -14,7 +14,9 @@ files; the only asset paths in the whole stack are the relative sublayers
 below, the right side's references onto the left, and the eye shader in
 `shaders/`.
 
-    bin\launch_usdview.bat examples\biped\Biped_stack.usda
+    usdview examples/biped/Biped_stack.usda
+
+(from a shell that sourced `bin/_env.sh`, or ran `bin\_env.bat` on Windows).
 
 The stack has two branches, the face over the body. Each branch carries
 its own picker panel, correctives and shapes, so the face's live with the
@@ -109,7 +111,7 @@ nose and ear clusters. `Biped_body.usda` is the body alone.
 
 ## Driving it
 
-Select a control and open **RigExec → General Editors → Avar Editor**.
+Pose a control by authoring its avars, in a layer you own or from Python.
 `?` below is `L` or `R`. The controls worth starting with:
 
 - `Main`, `Shot` and `Aux` -- the masters at the top; each moves the whole
@@ -175,9 +177,6 @@ Select a control and open **RigExec → General Editors → Avar Editor**.
 - the lip tweak controls (`M_UpLipMid`, `?_UpLip1`..`3`, `?_OutLip`,
   `?_LoLip1`..`3`, `M_LoLipMid`) ride lip main and shape the lips locally
 
-**RigExec → Viewport → Viewport Tools** gives move/rotate/scale gizmos that
-write avars directly, if you would rather drag than type.
-
 ## Why it is fast
 
 Rig compilation produces the shared operation graph, reused until a structural edit:
@@ -191,12 +190,11 @@ ignores that attribute.
 
 ### Comparing deformer modes
 
-The launchers take `--deform cpu|gpu|shader` after the stage, for any
-asset and any layer:
+Set `RIGEXEC_GPU_DEFORM` to `gpu` or `shader` before opening any asset or
+layer (unset is `cpu`):
 
 ```
-bin\launch_usdview.bat examples\biped\Biped_stack.usda --deform shader
-bin/usdview.sh examples/biped/Biped_stack.usda --deform gpu
+RIGEXEC_GPU_DEFORM=shader usdview examples/biped/Biped_stack.usda
 ```
 
 - `cpu` (the default): every deformer runs on the CPU kernels.
@@ -209,94 +207,24 @@ bin/usdview.sh examples/biped/Biped_stack.usda --deform gpu
 A chain falls back to the CPU kernels when it contains a deformer the
 program does not cover, or when another step reads its points (in
 `shader` mode, a surface projector or normals step reading the chain).
-The mode is the `RIGEXEC_GPU_DEFORM` environment variable (`readback` is
-`gpu`'s other name), and `RIGEXEC_GPU_DEFORM_STATS=1` prints per-frame
+`readback` is `gpu`'s other name, and `RIGEXEC_GPU_DEFORM_STATS=1` prints per-frame
 device timings.
 
 ## Touching it
 
-**RigExec → Animation Editors → TouchPose** lets you pick controls by touching the character
-instead of hunting for them. Tick the box, hover the body, and the painted
-region under the cursor lights up; click it and the control that owns that
-region becomes the selection -- so the Avar Editor and the gizmo follow
-straight away.
-
-    bin\run_usdview_touchpose.bat
-
-Three colours, three states, all taken from the authored
-`touch_sets.touch`: the region under the **cursor** in its own painted
-colour, the region you clicked **last** in `leadColor` (a green), and
-anything **else selected** in `selectedColor` (a
-neutral). Selecting a control anywhere -- the Control Picker, the outliner -- lights its region here too.
-
-### Selecting
-
-The same rules as the Control Picker, so it does not matter which one you
-reach for:
-
-| gesture | what it does |
-|---|---|
-| click / drag | **replace** -- the selection becomes what you picked |
-| Shift | **toggle** -- adds what is not selected, removes what is |
-| Ctrl | **remove**, always. The one gesture that can never add. |
-
-Dragging on the body marquees, and the same three rules apply to it. The
-band catches any region it **touches**, not only ones it fully encloses -- otherwise a finger or a clavicle would be nearly uncatchable -- and only
-regions facing you, so a band across the chest does not quietly select the
-back as well.
-
-With the panel focused: **T** toggles TouchPose, **P** toggles Paint,
-**Ctrl+A** selects every region, **Ctrl+Shift+A** clears, **Ctrl+I**
-inverts, **Ctrl+S** saves.
-
-While you are dragging a gizmo handle, TouchPose **stands down** -- no
-cast, no hover highlight -- and picks up again on the first mouse move after
-you let go. The selection highlight stays lit throughout and follows the
-pose being dragged, because it is drawn by the body's own shader.
-
-The highlight **authors nothing**. It is a Storm shader tint: a Hydra scene
-index in `rigExecImaging` gives the body a per-face region id and a small
-per-region colour table, and wraps its materials so the lit colour is mixed
-with `table[region]`. A hover changes one constant primvar; no prim is
-created, shown or hidden, and the stage never sees an edit. Picking runs in
-C++ against the posed mesh (a BVH refit per pose). Measured on this
-character: a hover costs about **0.3 ms** where it cost 4-8 ms, a region
-crossing reaches the screen in about **15 ms** where it took 60-90 ms, and
-TouchPose adds almost nothing to a selection change where it added
-~200 ms (`bin\run_testusdview_touchpose_bench.bat`).
-
-While the box is ticked the **mesh is not selectable**: a click on the skin
-belongs to TouchPose, and on unpainted skin it selects nothing rather than
-picking `body_geo`. The **viewport gizmo wins** where the two overlap, so
-dragging a manipulator handle over a limb never re-selects the limb. Untick
-it and usdview's own picking is back exactly as it was. Alt still drives
-the camera throughout.
-
-### Painting regions
-
-Tick **Paint**, pick a region in the list, and **dragging** on the body
-gives the faces under the brush to that region; **Shift-drag** takes them
-away. Paint is a mode and the brush owns the drag while it is on, so the
-marquee stands down -- deliberately, because a modifier that painted in one
-mode and subtracted in another is how an animator deletes half a selection
-by reflex. The regions stay non-overlapping as you paint -- a face joining
-one leaves the other in the same step -- and nothing is written until
-**Save regions**, which rewrites each region into the touch layer it came
-from (on this character, `Biped_body_touch_regions.usda`) and never the
-rig.
-
-That last part is not just tidiness. An authored edit inside the rig's
-read roots is a stage edit the evaluator must classify and invalidate, and
-a structural one recompiles the rig. The paint buffer lives outside the rig
-for that reason (and the highlight is not on the stage at all), and the
-headless test asserts the rig's generation counter does not move across a
-stroke.
+The painted touch regions let a host pick a control by touching the
+character: the region under the cursor lights up on the deforming skin, and
+a click selects the control that owns it. The picking and highlight run in
+C++ in `rigExecImaging` against the posed mesh (a BVH refit per pose), with
+the highlight drawn by a Storm shader tint, so the stage never sees an edit.
+The usdview TouchPose panel and region painter have been retired; their
+replacement is being built in the ovRig app.
 
 ### The files
 
 | file | what |
 |---|---|
-| `Biped_stack.usda` | **the one to open** -- both touch layers over the whole character, so TouchPose and the Control Picker both work on it |
+| `Biped_stack.usda` | **the one to open** -- both touch layers over the whole character, so a TouchPose host and a picker host both work on it |
 | `Biped_body_touch_regions.usda` | the regions of the body and the face: limbs, fingers, spine, head and neck, jaw, brows, nose, lids, sockets, lips, cheeks and ears |
 | `Biped_face_touch_regions.usda` | the face branch's touch layer; it authors no regions |
 | `Biped_face_parts.usda` | one region on each eye, on its own scope (`TouchPoseEyeL`, `TouchPoseEyeR`) naming the eye mesh |
@@ -368,9 +296,7 @@ in a layer you own:
     over "b_R_Foot" (active = false) { }
 
 Deactivating a panel drops its tab; deactivating the picker removes the
-character. The panel follows all of it live, so an override appears as
-you author it rather than on the next reopen.
-
+character. 
 Button targets are relationships, so USD remaps them through a rename or
 a reparent: a button goes dead only when its control is really deleted,
 and a button that resolves to nothing is not drawn at all.

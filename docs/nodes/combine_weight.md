@@ -163,10 +163,11 @@ volume can ever dim the other; swap it for `min` and only the lens where
 both volumes agree is left standing, and `multiply` softens that same
 intersection.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\combine_weight.usda
+```sh
+usdview docs/examples/combine_weight.usda
 ```
 
 Re-render the GIF above with:

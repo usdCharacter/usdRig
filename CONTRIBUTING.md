@@ -56,8 +56,8 @@ configuration for you.
 - CI (`usdRig` workflow) must pass: it builds and tests the C++ libraries on
   Ubuntu 24.04, Windows 2022 and macOS 15, and checks formatting, hidden
   locks, allocations and the license manifest.
-- CI does not run the Python bindings or the `usdview` helpers; run those
-  yourself when a change touches them.
+- CI does not run the Python bindings; run them yourself when a change
+  touches them.
 - Node documentation pages are generated: edit `docs/operator_notes.py` or
   the schema docs and regenerate with `python docs/build_pages.py`.
 - A maintainer reviews and lands the change once CI and review are green on

@@ -317,4 +317,4 @@ time forwarding):
 - `testRigExecNoAuthoring` (whole-scene equality) must keep passing — the
   guides are synthesized, never authored.
 - One example (`examples/01_FkChainTail.usda`) authors a spread of
-  shapes/modes so `launch_usdview` shows them.
+  shapes/modes so `usdview` shows them.

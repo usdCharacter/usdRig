@@ -88,7 +88,7 @@ from that composed stage.
   prim (`prim.GetAuthoredAttributes()`) minus the four configuration channels
   `avars:defaultSpace`, `avars:rotationOrder`, `avars:rotationSign`, and
   `avars:unitScaleFactor`. Cross-check with
-  `avarEditorModel.PoseChannels(prim, stage)` so custom channels (a rig's own
+  `example_control_handoff.pose_channels(prim, stage)` so custom channels (a rig's own
   `avars:ikfk`, `foot:` or `face:` channels) are reported rather than missed.
   Never use the schema-declared attribute list: every `RigExecControl`
   exposes all ten schema avars as defaults, so that list would claim channels
@@ -336,8 +336,8 @@ the timeline: `walk` (frames 1, 5, 9, 13, 16) and `run` (frames 17, 21, 25,
 this layer; reopening it after the composition is regenerated is what proves
 the rig underneath survived.
 
-**Stage 4 — Rendering.** `bin/usdview.sh "$MOVED/demo_animation.usda"` is
-the checkout-relative host-side viewer. No automated step here opens a
+**Stage 4 — Rendering.** `usdview "$MOVED/demo_animation.usda"`, from a
+shell that sourced `bin/_env.sh`, is the host-side viewer. No automated step here opens a
 window; the automated gate is numerical, and a viewport pass is a host-side
 extra to report honestly.
 
@@ -471,7 +471,7 @@ control they see does something, or that the thing they do not see exists.
 Report which checks actually ran and which did not. The seven `PASS` lines
 below are the automated, numerical record of this walkthrough; a viewport
 look or a host render is a separate, host-side observation. If
-`bin/usdview.sh` never ran in this environment, say so in the delivery —
+`usdview` never ran in this environment, say so in the delivery —
 never report an unrun render as a pass.
 
 ## One-shot proof

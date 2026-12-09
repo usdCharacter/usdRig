@@ -77,15 +77,15 @@ The MIT grant is asserted for project-authored material: `libs/**`,
 `docs/requirements.txt`, `mkdocs.yml`, the handwritten documentation,
 `skills/**`, the example generator scripts and the example README files, the
 project art families below, and the legal records themselves — minus the
-carve-outs below: the OpenUSD- and Epic-derived kernels, `plugin/usdNoodles/**`,
-the generated schema resources, and the Squarebit Eye shader in
+carve-outs below: the OpenUSD- and Epic-derived kernels, the vendored noodles
+fork under `ovrig/libs/ovrigGraph/thirdparty/noodles/**`, the generated schema
+resources, and the Squarebit Eye shader in
 `examples/biped/shaders`.
 
-Six files carry their own MIT header rather than relying on the root
-LICENSE: `plugin/rigExecUsdview/profilerModel.py`,
-`plugin/rigExecUsdview/profilerUI.py`, `plugin/rigExecUsdview/execStackUI.py`,
-`asset_lib/components/compose.py`, `asset_lib/components/test_components.py`
-and `asset_lib/components/example_control_handoff.py`.
+Four files carry their own MIT header rather than relying on the root
+LICENSE: `tools/profilerModel.py`, `asset_lib/components/compose.py`,
+`asset_lib/components/test_components.py` and
+`asset_lib/components/example_control_handoff.py`.
 They name the same holder.
 
 One caveat the manifest records explicitly: coverage is verified as
@@ -99,16 +99,13 @@ confirming more than that.
 
 | Component | Holder | License | Where the text lives | Pin |
 |---|---|---|---|---|
-| OpenUSD | Pixar | TOST-1.0 | upstream, [openusd.org/license](https://openusd.org/license); a copy ships as `plugin/usdNoodles/LICENSE.txt` | 26.08 |
-| `plugin/usdNoodles` editor | Meta Platforms (Pixar for `moduleDeps.cpp`) | TOST-1.0 | `plugin/usdNoodles/LICENSE.txt` | OpenUSD PR 4156 at `4b753359d308d7d0416dcee464e1c7d130bc39dc` |
-| noodles GLSL shaders | Meta Platforms | MIT | `plugin/usdNoodles/NOODLES_LICENSE.txt` | `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314` |
-| Poppins font atlases | The Poppins Project Authors | OFL-1.1 | `plugin/usdNoodles/THIRD_PARTY_LICENSES.txt`, installed under `share/rigExec/plugin/usdNoodles/` | same pin |
+| OpenUSD | Pixar | TOST-1.0 | upstream, [openusd.org/license](https://openusd.org/license); a copy ships as `thirdparty/openusd/LICENSE.txt` | 26.08 |
+| noodles core fork (`ovrig/libs/ovrigGraph/thirdparty/noodles`) | Meta Platforms | MIT | `LICENSE.txt` beside the fork | `ff5d473f10e8c37ceaf0da11ea7cb80805bc8314` |
 | `thirdparty/flatbuffers` | Google LLC | Apache-2.0 | `thirdparty/flatbuffers/LICENSE` | tag `v25.12.19`, commit `7e163021e59cca4f8e1e35a7c828b5c6b7915953` |
 | `thirdparty/lzma` | Igor Pavlov | public domain — no SPDX id | `thirdparty/lzma/DOC/lzma-sdk.txt`, provenance in `thirdparty/lzma/NOTICE.md` | 26.04 |
 | OpenRigLogic ports | Epic Games, Inc. | MIT | quoted in the installed `THIRD_PARTY_NOTICES.md`; no separate text file, no header in the three port files | `9ca65ac08b64a1ea5f0d79466e64706b3ac524ba` |
 | Squarebit Eye shader | Squarebit LLC (Squarebit Studios) | Squarebit Eye EULA | URL only, [squarebitstudios.com/squarebit-eye/eula](https://www.squarebitstudios.com/squarebit-eye/eula) | — |
 | `libs/rigExecMath/runtimeMath.h` | Pixar | TOST-1.0 | header notice, upstream license link | — |
-| `plugin/rigExecUsdview/volumeWeightUI.py` | Pixar | OpenUSD terms | existing header notice | — |
 
 A public citation is not a license. The methods in
 [Method references](../references.md) identify techniques RigExec
@@ -118,7 +115,7 @@ states no license.
 
 ## The art families the owner answers for
 
-Six families were inventoried with no provenance evidence and stayed
+Five families were inventoried with no provenance evidence and stayed
 unresolved until the owner answered: the art in this repository is unique to
 the project, so it is MIT like the code (`original-*` families in the
 manifest, and the answered entries in `owner_questions`):
@@ -126,19 +123,18 @@ manifest, and the answered entries in `owner_questions`):
 | Family | Paths | What the owner answered |
 |---|---|---|
 | `original-icon-atlas` | `icons/**` | project-drawn art under MIT |
-| `original-usdview-icons` | `plugin/rigExecUsdview/icons/**` | project-drawn art under MIT; the TOST terms of the plugin code around them say nothing about the images |
 | `original-component-library` | `asset_lib/**` | project work under MIT |
 | `original-example-assets` | `examples/**` | the biped geometry, the bust and rubberhose artwork and its textures are unique project art under MIT |
 | `original-doc-assets` | `docs/examples/**`, `docs/images/**`, `docs/gifs/**`, `docs/assets/**`, `docs/*.svg` | project captures and tutorial stages under MIT |
 | `original-test-fixtures` | `tests/fixtures/**` | project MIT; `rigLogicReference.inc` holds values upstream OpenRigLogic produced, and that upstream is MIT itself, so no separate grant is needed |
 
-The recorded evidence for these six is the owner's statement, not an
+The recorded evidence for these five is the owner's statement, not an
 independent chain of title; the `copyright-holder` question in
 `owner_questions` stays open for that reason. Two facts survive the answer:
 `examples/biped/shaders/sbe_eye.glslfx` is carved out to
 `squarebit-eye-shader` and keeps the Squarebit Eye EULA, because purchased
-third-party art is not ours to relicense, and the two icon families still ship
-into installed resources with no notice beside them — the root MIT covers them,
+third-party art is not ours to relicense, and the icon atlas still ships
+into installed resources with no notice beside it — the root MIT covers them,
 but an installed consumer sees nothing. That is the concrete distribution gap
 the manifest's `gaps` records.
 
@@ -150,10 +146,8 @@ root records, the manifest and the checker beside it under
 checker imports so an installed consumer runs it without a checkout; renamed
 aliases under `share/rigExec/licenses` (`OpenUSD-LICENSE.txt`,
 `FlatBuffers-LICENSE.txt`, `LZMA-SDK-NOTICE.md`, `LZMA-SDK-LICENSE.txt`); and
-source-relative copies under `share/rigExec/thirdparty/...` and
-`share/rigExec/plugin/usdNoodles/...` so that the links written in
-`THIRD_PARTY_NOTICES.md` resolve in the installed tree. The usdview texts
-ship whether or not `RIGEXEC_BUILD_USDNOODLES` built the editor.
+source-relative copies under `share/rigExec/thirdparty/...` so that the links
+written in `THIRD_PARTY_NOTICES.md` resolve in the installed tree.
 
 No separate installed file exists for the Epic MIT text: it travels inside the
 installed notice. The Squarebit EULA is not installed and not checked in, and
@@ -161,9 +155,9 @@ the two prose references below are deliberately left out.
 
 **Tutorial archive.** Legal text sits at the archive root and under the
 source-relative paths the notice links to.
-`docs/examples/usdview_rolling_ball.zip` holds 14 legal members: root
+`docs/examples/usdview_rolling_ball.zip` holds 12 legal members: root
 `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, the source-relative copies of
-the FlatBuffers, LZMA and usdNoodles texts, `tools/license_manifest.json`,
+the FlatBuffers, LZMA and OpenUSD texts, `tools/license_manifest.json`,
 plus the historical aliases `LICENSE-usdRig`, `NOTICE-usdRig`,
 `LICENSE-OpenUSD` and `THIRD_PARTY_NOTICES-usdRig.md` left in place for
 existing consumers. Archive members are stored with CRLF endings, so a

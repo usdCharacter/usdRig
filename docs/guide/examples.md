@@ -5,7 +5,8 @@ title: Examples
 # Examples
 
 Every example is a self-contained, animated stage with one `RigExecRoot`.
-Open any of them with `bin/launch_usdview.bat` (Windows) or `bin/usdview.sh`.
+Open any of them in `usdview` from a shell that sourced `bin/_env.sh` (or ran
+`bin\_env.bat` on Windows).
 
 ## The biped
 
@@ -13,8 +14,8 @@ The full character: skeleton, rig, face, skinned mesh, correctives, picker and
 TouchPose regions, composed as a tree of layers. It needs nothing else to
 open.
 
-```bat
-bin\launch_usdview.bat examples\biped\Biped_stack.usda
+```sh
+usdview examples/biped/Biped_stack.usda
 ```
 
 <div class="grid cards" markdown>
@@ -27,7 +28,7 @@ bin\launch_usdview.bat examples\biped\Biped_stack.usda
     pinning, stretch, auto clavicles, bendy limbs and pose-space
     correctives.
 
-    [:octicons-arrow-right-24: Limbs](../tools/limbs.md)
+    [:octicons-arrow-right-24: IK/FK match constraint](../nodes/ikfk_match_constraint.md)
 
 -   **Face**
 
@@ -45,7 +46,7 @@ bin\launch_usdview.bat examples\biped\Biped_stack.usda
     A two-panel picker (Body and Face) and painted touch regions on the
     skin, both composed into the stage as data.
 
-    [:octicons-arrow-right-24: Control picker](../tools/picker.md)
+    [:octicons-arrow-right-24: Picker node](../nodes/picker.md)
 
 </div>
 

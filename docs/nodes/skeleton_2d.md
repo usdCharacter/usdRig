@@ -165,10 +165,11 @@ written by `rigexec.binding.generate_skin_weights` from those spheres; the
 small tab quad beside the leg lies outside every sphere, keeps zero rows
 and holds still.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\skeleton_2d.usda
+```sh
+usdview docs/examples/skeleton_2d.usda
 ```
 
 ## Tips

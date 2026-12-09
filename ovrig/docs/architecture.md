@@ -1,0 +1,309 @@
+# ovRig architecture
+
+ovRig is the standalone animation and rigging application for usdRig. It
+replaces the usdview tool plugins (`plugin/rigExecUsdview`, `plugin/touchPose`,
+`plugin/shapeEditor`, `plugin/usdNoodles`) with one Rust application over C++
+libraries, drawn by NVIDIA's ovrtx renderer on Windows and Linux and by our own
+Metal renderer on macOS. RigExec stays the only rig evaluator: ovRig consumes it
+through its public API and never re-implements a mover, solver or constraint.
+
+This page is the plan for the base architecture that lands first. It records
+the decisions, the library boundaries, the folder layout and the order in which
+the tools return. The [parity map](parity.md) lists where every retired tool
+lands.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| Shell | A Rust application. C++ libraries sit behind C ABIs; Rust reaches them only through `ovrig-sys`. No Kit, no Kit extensions, no Omniverse UI. |
+| Platforms | Windows and Linux render with ovrtx (RTX GPU required). macOS renders with ovRig's own Metal backend. Storm and EEVEE are not used. |
+| Render path | No Hydra. ovrtx loads the USD stage itself into its runtime scene store (ovstage) and takes evaluated poses as mapped attribute writes. See [Render path](#render-path). |
+| Omniverse pieces | ovrtx (RTX renderer, picking, selection outlines), ovstage (the runtime scene store that plays Fabric's role for ovrtx: per-attribute change tracking and CPU/CUDA mapped writes), Warp (CUDA preview kernels, compiled ahead of time). |
+| Scope | 1:1 with the retired usdview toolset, touchPose, shapeEditor and usdNoodles. |
+| Workspaces | Animate (animation authoring in the viewport) and three Rig workspaces: Prim and Layer, Rig, Graph. Rig workspaces can index off the authoring mover's rigExec space. |
+| Panes | The viewport and the timeline only. Every editor is an in-viewport overlay, marking menu, contextual HUD or timeline lane. |
+| Input | Pen and touch are first-class; mouse and keyboard map onto the same gestures. |
+| First milestone | This branch: architecture, folders, build files, API boundaries and stubs; the old tooling removed. |
+
+## Libraries
+
+ovRig has two kinds of library. C++ libraries own anything that talks to
+OpenUSD, RigExec, a GPU API or a vendored C++ codebase. Rust crates own the
+application: session state, input, the in-viewport UI, tools and workspaces.
+
+Every C++ library publishes exactly one C header under
+`ovrig/libs/<lib>/include/ovrig/<name>.h`. The header is C11, holds opaque
+handles, plain structs and status codes, includes only C standard headers and
+`ovrig/abi.h`, and names no OpenUSD, RigExec, ovrtx, CUDA or Metal type. No C++
+library includes another C++ library's headers: the application wires them
+together through the shared plain types in `ovrig/abi.h`.
+`ovrig/tools/check_layers.py` enforces the header rule, the library links,
+the Rust crate graph below and where `unsafe` may appear, all from
+`ovrig/layers.json`.
+
+### C++ libraries (`ovrig/libs/`)
+
+| Library | Public header | Owns | Links |
+|---|---|---|---|
+| `ovrigAbi` | `ovrig/abi.h` | The shared plain types: status, string and buffer views, path ids, ordinals, pose packets, camera, overlay draw lists, pointer samples. Header-only. | nothing |
+| `ovrigScene` | `ovrig/scene.h` | The USD stage, RigExec evaluators and the background frame scheduler, the path table, rig and mover discovery with each mover's rigExec space, pose packets for the renderer, interactive overrides, and every authored edit (transactions, undo and redo, edit target, layer muting). The only ovRig library that writes to a USD layer. Built only with `RIGEXEC_WITH_USD`. | `rigExec`, `rigExecScene`, `rigExecAuthoring`, `rigExecPlayback`, `rigExecSampler` (private) |
+| `ovrigRender` | `ovrig/render.h` | The renderer API and its backends: `ovrtx` (Windows, Linux), `metal` (macOS) and `null` (tests, headless). Camera, pose publication, the overlay composite pass, picking, selection outlines and mapped point buffers for GPU writers. | the backend SDK, private |
+| `ovrigDeform` | `ovrig/deform.h` | Display-only GPU previews written straight into renderer-mapped buffers: weight and falloff heat maps, brush previews, shape-delta previews before commit, onion tints. Warp kernels compiled ahead of time to CUBIN and launched through the CUDA driver API; no Python at run time. | Warp's native runtime, CUDA driver, private |
+| `ovrigGraph` | `ovrig/graph.h` | The node-graph model, automatic layout and hit testing for graph authoring, built on the GL-free core of the noodles fork that usdNoodles used. | the vendored noodles core, private |
+
+### Rust crates (`ovrig/crates/`)
+
+Each crate may depend only on the crates listed beside it; `check_layers.py`
+reads every `Cargo.toml` and fails on any other edge.
+
+| Crate | Owns | May depend on |
+|---|---|---|
+| `ovrig-types` | Rust mirrors of the `ovrig/abi.h` plain types, plus the two values that cross from one native library to another through the app: the pose packet and the overlay draw list. Keeping them here lets `ovrig-render` take a packet without depending on `ovrig-scene`. | none |
+| `ovrig-sys` | Raw `extern "C"` declarations for the five C headers. Links the C++ libraries when `OVRIG_NATIVE_LIB_DIR` is set. `unsafe` is allowed only here and in the `native.rs` of `ovrig-scene`, `ovrig-render`, `ovrig-deform` and `ovrig-graph`, which wrap these calls in safe types. | `ovrig-types` |
+| `ovrig-core` | Session state: time, selection, edit target, commands and the undo stack's Rust side, the change bus. | `ovrig-types` |
+| `ovrig-input` | Pointer samples from mouse, pen, eraser and touch; gesture recognizers; hotkeys and the input map. | `ovrig-types` |
+| `ovrig-overlay` | The in-viewport UI system: marking menus, context menus, HUDs, full-viewport editor overlays, hit testing, layout and the overlay draw list. | `ovrig-types`, `ovrig-input` |
+| `ovrig-scene` | The `Scene` trait, its native implementation over `ovrigScene` and a null implementation. | `ovrig-types`, `ovrig-core`, `ovrig-sys` |
+| `ovrig-render` | The `Renderer` trait, its native implementation over `ovrigRender` and a null implementation. | `ovrig-types`, `ovrig-sys` |
+| `ovrig-deform` | Safe wrapper over `ovrigDeform`. | `ovrig-types`, `ovrig-sys` |
+| `ovrig-graph` | Safe wrapper over `ovrigGraph`, with a Rust fallback layout for headless tests. | `ovrig-types`, `ovrig-sys` |
+| `ovrig-viewport` | The viewport: camera navigation, the active tool's input routing, and composing a frame from scene, renderer and overlay. | `ovrig-types`, `ovrig-core`, `ovrig-input`, `ovrig-overlay`, `ovrig-scene`, `ovrig-render` |
+| `ovrig-timeline` | The timeline, the one pane beside the viewport, and its lanes: keys, cache strip, animation layers and the docked graph editor. | `ovrig-types`, `ovrig-core`, `ovrig-input`, `ovrig-overlay` |
+| `ovrig-tools` | The `Tool` trait and one module per retired tool. | everything above except `ovrig-sys` |
+| `ovrig-workspace` | Workspace definitions, the workspace registry and mover-space indexing. | `ovrig-types`, `ovrig-core`, `ovrig-input`, `ovrig-overlay`, `ovrig-scene`, `ovrig-viewport`, `ovrig-timeline`, `ovrig-tools` |
+| `ovrig-app` | The executable: window and event loop, backend selection, wiring. | everything except `ovrig-sys` |
+
+The two-implementation rule (native and null) for scene, render, deform and
+graph keeps `cargo test` runnable on any machine with no C++ build, no GPU and
+no OpenUSD. The `native` Cargo feature switches the app to the C++ libraries.
+
+## Data flow
+
+```
+              authored edits (transactions, undo)          frames at time t
+ ovrig-tools ───────────────────────────────▶ ovrigScene ─────────────────────▶ pose packet
+     ▲                                          │  RigExec evaluator,           (path ids, xforms,
+     │ gestures                                 │  background scheduler          points, primvars,
+ ovrig-input ◀── pen / touch / mouse            │                               generation)
+     │                                          │ change notices                    │
+     ▼                                          ▼                                   ▼
+ ovrig-overlay ── overlay draw list ─────────────────────────────────────▶ ovrigRender
+                                                                         (ovrtx │ metal │ null)
+                                                                                 │ mapped point buffers
+                                                                       ovrigDeform (Warp previews)
+```
+
+* `ovrigScene` evaluates on RigExec's own threads and keeps every RigExec rule:
+  evaluation never writes to the stage, edits go through authoring
+  transactions only, and the background scheduler warms frames.
+* A pose packet carries one generation's results as plain arrays keyed by
+  path id: joint and provider transforms (row-vector `double[16]`), moved
+  points, and display primvars. Its generation is the RigExec publish
+  generation, which becomes the ovstage ordinal.
+* The renderer never sees RigExec, and the scene never sees the renderer. The
+  application moves packets from one to the other.
+
+## Render path
+
+There is no Hydra in ovRig. The reasons:
+
+1. ovrtx 0.4 and later hand scene ownership to ovstage, which loads the USD
+   stage itself, keeps per-attribute change tracking, and takes writes through
+   `ovstage_map_attribute` (CPU or CUDA) at application-chosen ordinals.
+   Feeding it through Hydra scene indices would add a second scene
+   representation and a translation step for every pose.
+2. Pose writes are the hot path. Mapped attributes let RigExec's results land
+   in ovstage-owned buffers once per generation, and let Warp kernels write
+   preview points on the GPU without a CPU round trip.
+3. RigExec already publishes display-only results as values, not authored
+   opinions, so writing them to ovstage keeps the "never write back to the
+   stage" rule: ovstage is renderer state, not a USD layer.
+4. The Metal backend has no Hydra delegate to reuse either; giving both
+   backends the same pose-packet contract keeps one code path above the
+   renderer.
+
+`libs/rigExecImaging` (the Hydra scene indices) stays in the repository for
+other hosts; ovRig does not link it.
+
+### ovrtx backend (Windows, Linux)
+
+| ovRig call | ovrtx and ovstage calls |
+|---|---|
+| `ovrig_render_create` | `ovrtx_initialize`, `ovrtx_create_renderer`; an ovstage instance loads the root layer; `ovrtx_attach_ovstage` |
+| `ovrig_render_bind_paths` | records each path id's prim path, resolved to ovstage prims once; `publish_pose` refuses an id that was never bound |
+| `ovrig_render_publish_pose` | `ovstage_map_attribute` for `xformOp` matrices (`float64` 4x4, row-vector) and points, `ovstage_fetch_map_next`, write, `ovstage_unmap_attribute`, advance the write floor to the packet's generation |
+| `ovrig_render_map_points` / `unmap_points` | the same mapping with a CUDA target and stream, so `ovrigDeform` writes in place |
+| `ovrig_render_frame` | `ovrtx_update_from_stage`, `ovrtx_step_with_stage`, `ovrtx_fetch_results`, then the overlay composite pass over the color output |
+| `ovrig_render_enqueue_pick` / `fetch_pick` | `ovrtx_enqueue_pick_query` with an NDC rectangle, then the `OVRTX_RENDER_VAR_PICK_HIT` output |
+| `ovrig_render_set_selection` | `ovrtx_set_selection_outline_group`, `ovrtx_set_selection_group_styles` |
+| `ovrig_render_notify_edits` | structural edits reload the affected prims in ovstage; value edits are attribute writes |
+
+ovrtx is pre-release (0.7 at the time of writing) and licensed under NVIDIA's
+software license; ovRig loads it as an optional SDK (`OVRIG_WITH_OVRTX`) and
+never vendors it. Picking runs on CUDA device 0, which ovRig's device selection
+must respect on multi-GPU machines.
+
+### Metal backend (macOS)
+
+NVIDIA ships no macOS build of ovrtx, and no open-source library offers the same
+contract (embeddable C API, a runtime scene store with mapped writes, picking
+and selection outlines) on Metal. Candidates looked at:
+
+* Strelka: an OptiX and Metal path tracer with a Hydra delegate, but no
+  embeddable library API.
+* Autodesk Aurora: an open-source real-time path tracer with a Hydra
+  delegate; no Metal backend that we could confirm.
+* Cycles: Metal support, but an offline-first path tracer.
+
+So ovRig builds its own `metal` backend behind the same `ovrigRender` API:
+
+* A scene store that mirrors the ovstage contract: load the composed stage's
+  renderable prims once (meshes, curves, xforms, preview materials, cameras,
+  lights), keep per-attribute buffers in shared `MTLBuffer` storage, and take
+  pose packets at monotonically increasing generations.
+* Two modes: a rasterized interactive mode (forward+ with UsdPreviewSurface
+  and MaterialX-to-MSL later) for animation, and a progressive path-traced mode
+  using Metal ray-tracing acceleration structures, refit per generation rather
+  than rebuilt.
+* Picking from a primitive-id render target; selection outlines from a
+  selection-group buffer, matching ovrtx's group model.
+* `metal-cpp` for the C++ side, so the backend stays inside `ovrigRender` and
+  the Rust side never touches Objective-C.
+
+### GPU previews and the unified loop
+
+RigExec's unified evaluation rule forbids a second evaluator. Warp therefore
+never runs a mover: rig results come from RigExec on its CPU, CUDA or Vulkan
+backends. `ovrigDeform` runs only display-side kernels over buffers the
+renderer maps: weight and falloff colouring while painting, sculpt and shape
+deltas shown before they are committed, touchPose region heat, and onion
+tints. If a mover should run on Warp one day, it belongs in RigExec as a
+registered GPU backend, not in ovRig.
+
+## Workspaces
+
+A workspace is a saved viewport mode: which tools are on the marking menus,
+which overlays and HUDs show, which timeline lanes are open, and how the
+camera and selection filters behave. Switching is a hotkey, a pen barrel
+press-and-flick, or a two-finger swipe on the workspace ring.
+
+| Workspace | Focus | Tools (see the [parity map](parity.md)) |
+|---|---|---|
+| Animate | Animation authoring in the viewport | gizmos, picker and hover picker, avar HUD, IK/FK and space match, touchPose, keying, animation layers, graph editor (overlay, or docked on the timeline), cache strip, playblast, onion skins, view cube and axis |
+| Rig: Prim and Layer | Prim and layer authoring | layer stack, layer opinions, composition arcs, prim outliner overlay, edit-target switcher |
+| Rig: Rig | Rig authoring | mover and solver authoring, volume weights and weight painting, shapeEditor and pose readers, deformer toggles, exec stack, profiler |
+| Rig: Graph | Graph authoring | the usdNoodles graph rebuilt on `ovrigGraph` as a full-viewport overlay |
+
+Mover-space indexing: in a Rig workspace, picking a mover makes its rigExec
+space the workspace's frame. Gizmos orient to that space, the view can frame
+it, selection filters to prims the mover reads or revises, and the exec stack
+and graph overlays open scoped to it. `ovrigScene` reports each mover's space
+from the compiled rig, so the index follows the rig's wiring, never a scope
+name or a fixed hierarchy.
+
+## In-viewport UI
+
+There are two panes: the viewport and the timeline. Everything else is drawn
+by `ovrig-overlay` into the overlay draw list and composited by the renderer:
+
+* Marking menus (radial, flick-selectable, nested) are the main command
+  surface. Pen barrel press, a touch long-press or a held hotkey opens one at
+  the pointer.
+* Contextual HUDs follow the selection: the avar HUD beside a control, a
+  space-switch chip on a mover, a layer badge on a prim with stronger opinions
+  elsewhere.
+* Big editors (graph editor, usdNoodles graph, layer stack, composition arcs)
+  open as full-viewport overlays over a dimmed scene and close with the same
+  gesture. The animation graph editor can also dock as a timeline lane.
+* There are no floating windows and no docked panels.
+
+## Input
+
+`ovrig-input` turns every device into pointer samples carrying position,
+pressure, tilt, twist, hover and contact id, then into gestures:
+
+| Gesture | Pen | Touch | Mouse and keyboard |
+|---|---|---|---|
+| Select, drag | tip | one finger | left button |
+| Marking menu | barrel button, or press and hold | long press | right button, or held hotkey |
+| Orbit, pan, zoom | barrel drag with modifiers | two-finger rotate, pan, pinch | Alt with buttons, wheel |
+| Scrub time | drag on timeline | one finger on timeline | drag on timeline |
+| Paint, sculpt, touchPose | tip with pressure | finger with contact size | left button, fixed pressure |
+| Undo, redo | flick gestures on the workspace ring | two- and three-finger tap | Ctrl+Z, Ctrl+Shift+Z |
+
+Tools receive gestures, never raw devices, so a tool written once works with
+all three.
+
+## Folder layout
+
+```
+ovrig/
+  CMakeLists.txt          C++ libraries and their tests (added from the root CMakeLists)
+  Cargo.toml              Rust workspace
+  docs/                   this plan and the parity map
+  libs/
+    ovrigAbi/include/ovrig/abi.h
+    ovrigScene/           include/ovrig/scene.h, src/
+    ovrigRender/          include/ovrig/render.h, src/, backends/{null,ovrtx,metal}/
+    ovrigDeform/          include/ovrig/deform.h, src/ (Warp kernel sources for AOT arrive with milestone 3)
+    ovrigGraph/           include/ovrig/graph.h, src/, thirdparty/noodles/
+    tests/                C ABI tests (ctest)
+  crates/
+    ovrig-types  ovrig-sys  ovrig-core  ovrig-input  ovrig-overlay
+    ovrig-scene  ovrig-render  ovrig-deform  ovrig-graph
+    ovrig-viewport  ovrig-timeline  ovrig-tools  ovrig-workspace  ovrig-app
+  tools/check_layers.py   the boundary check (run by bin/lint and CI)
+  layers.json             the allowed crate edges, unsafe files, header includes and library links
+```
+
+## Building
+
+C++: the root `CMakeLists.txt` adds `ovrig/` when `RIGEXEC_BUILD_OVRIG` is on
+(the default). `ovrigAbi`, `ovrigRender` (null backend), `ovrigDeform` and
+`ovrigGraph` build in the USD-free configuration too; `ovrigScene` needs
+`RIGEXEC_WITH_USD`. `OVRIG_WITH_OVRTX=ON` with `OVRTX_ROOT` enables the ovrtx
+backend, `OVRIG_WITH_WARP=ON` with `WARP_ROOT` the preview kernels; the Metal
+backend builds on Apple platforms.
+
+The noodles core builds as `ovrigNoodles`, a static, position-independent
+archive linked privately into `ovrigGraph`; it carries the vendored marker so
+the repository's own lint rules skip it.
+
+Rust: `cargo test --manifest-path ovrig/Cargo.toml` builds and tests every
+crate with the null backends. Two features switch to the C++ libraries:
+`native` links `ovrigRender`, `ovrigGraph` and `ovrigDeform`, and
+`native-scene` adds `ovrigScene` (an OpenUSD build). Both read the libraries
+from `OVRIG_NATIVE_LIB_DIR`, normally `<build>/ovrig/lib`. A Cargo build
+script's run path does not reach the crates that depend on it, so running a
+native build needs that directory on the loader path too: `LD_LIBRARY_PATH`
+on Linux, `PATH` on Windows, `DYLD_LIBRARY_PATH` on macOS.
+
+```
+cmake -S . -B build -G Ninja -DRIGEXEC_WITH_USD=OFF
+cmake --build build --target testOvrigHeaders testOvrigGraph testOvrigRenderNull
+export OVRIG_NATIVE_LIB_DIR=$PWD/build/ovrig/lib LD_LIBRARY_PATH=$PWD/build/ovrig/lib
+cargo test --manifest-path ovrig/Cargo.toml --features ovrig-app/native
+cargo run --manifest-path ovrig/Cargo.toml -p ovrig-app -- --workspace rig.graph --frames 24
+```
+
+Until milestone 1 lands the window, `ovrig` runs headless: it builds the app,
+plays the requested frames through the viewport, timeline and workspace host,
+and prints which renderer it used and why.
+
+## Milestones
+
+1. **Base (this branch).** Architecture, folders, build files, C ABIs and Rust
+   traits with null implementations, the boundary checks, the noodles core
+   moved under `ovrigGraph`, the usdview tooling removed.
+2. **Viewport.** Window and event loop, the ovrtx backend end to end
+   (load, pose publication, pick, selection), `ovrigScene` over RigExec, camera
+   navigation, the timeline with playback and the frame cache, gizmos and the
+   picker.
+3. **Animate.** Marking menus, avar HUD, keying, animation layers, graph
+   editor, cache strip, IK/FK and space match, touchPose, playblast.
+4. **Rig.** Layer stack, opinions, composition arcs, exec stack, deformer
+   toggles, volume weights and painting, shapeEditor and pose readers,
+   profiler, and the Graph workspace on `ovrigGraph`.
+5. **Metal.** The macOS backend to parity with the ovrtx feature set ovRig uses.
+6. **Assistant.** The AI Assistant's local MCP server, hosted by the app.

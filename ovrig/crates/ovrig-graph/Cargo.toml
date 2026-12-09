@@ -1,0 +1,17 @@
+[package]
+name = "ovrig-graph"
+description = "Safe wrapper over ovrigGraph (the UsdNoodles core), with a Rust fallback for headless tests."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }
+ovrig-sys = { path = "../ovrig-sys" }
+
+[lints]
+workspace = true
+
+[features]
+native = ["ovrig-sys/native"]

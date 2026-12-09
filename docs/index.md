@@ -2,8 +2,8 @@
 
 One page per operator: what it does, how to wire it, every
 parameter, and a minimal animated example. Each example stage
-lives in [examples](examples/) and plays in `usdview` via
-`bin\launch_usdview.bat`; the GIF on each page is rendered
+lives in [examples](examples/) and plays in `usdview` once
+`bin/_env.sh` is sourced; the GIF on each page is rendered
 live from that stage by `docs/render_media.py`, an offscreen
 Storm viewport with the rig guides on.
 
@@ -19,12 +19,11 @@ Storm viewport with the rig guides on.
 | ![Secondary motion and cloth](../icons/concept.png) | [Secondary motion and cloth](concepts/secondary-motion.md) | How the harmonics constraint and the cloth mover read the frames before the current one, inside the one evaluation loop, live, in background caches and in .rigexec playback. |
 | ![RigLogic behaviours](../icons/concept.png) | [RigLogic behaviours](concepts/riglogic.md) | RigLogic's radial-basis solvers, ML morph deformer and animated maps in RigExec, where each one comes from, and the examples that show them. |
 | ![External mover plugins](../icons/concept.png) | [External mover plugins](concepts/external-movers.md) | Build and register point movers from a separate repository as op plugins for native, frozen and .rigexec evaluation. |
-| ![Live evaluator inspection](../icons/concept.png) | [Live evaluator inspection](concepts/live-evaluator-inspection.md) | Attach the optional rigExec_viz tool to usdview and read a session's operation graph and per-operation thread timings. |
+| ![Live evaluator inspection](../icons/concept.png) | [Live evaluator inspection](concepts/live-evaluator-inspection.md) | Read an imaging session's operation graph and per-operation thread timings, optionally through the rigExec_viz tool. |
 | ![Paths and walking](../icons/concept.png) | [Paths and walking](concepts/paths.md) | Drive a rig along a BasisCurves path by arc length, author and edit the path, and steer a baked program with a moving window. |
 | ![2D skeletons, binding and smart-bone step tables](../icons/concept.png) | [2D skeletons, binding and smart-bone step tables](concepts/skeletons-2d.md) | Flat cut-out rigs: bones, the skeleton solve, binding artwork to bones, and dials whose step tables drive whole action frames. |
 | ![Weight display in usdview](../icons/concept.png) | [Weight display in usdview](concepts/weight-display.md) | Choose volume guides and surface color mappings for resolved weight fields. |
 | ![Licensing and provenance](../icons/concept.png) | [Licensing and provenance](concepts/licensing.md) | What the project MIT license covers, which files keep upstream terms, and how the legal texts travel to installs and archives. |
-| ![usdNoodles graph editor architecture](../icons/concept.png) | [usdNoodles graph editor architecture](concepts/graph-editor-architecture.md) |  |
 
 ## Rig
 

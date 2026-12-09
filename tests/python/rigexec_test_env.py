@@ -1,9 +1,8 @@
 """
-Shared sys.path bootstrap for the headless usdview-plugin tests.
+Shared sys.path bootstrap for the headless Python tests.
 
 Import and call SetupPluginTest() BEFORE the first `from pxr import ...`
-in any tests/python test that exercises a module under
-plugin/rigExecUsdview.
+in any tests/python test that needs pxr and the RigExec binding.
 
 Why this exists:
 
@@ -13,7 +12,7 @@ arrives mangled. CMakeLists.txt therefore gives these tests a
 single-entry PYTHONPATH (the build-tree python directory) and nothing
 else, which leaves no site-packages at all for pxr. tests/python/
 test_rigexec_python.py:_setup_environment solves the same problem the
-same way; this module is that logic, shared, so the plugin tests do not
+same way; this module is that logic, shared, so the tests do not
 each carry a copy.
 
 pxr must resolve from THIS USD install and no other. An unrelated pxr is
@@ -90,13 +89,12 @@ def ScrubForeignPxrFinders(usdInstall):
 
 def SetupPluginTest(buildRoot=None):
     """
-    Make pxr, the RigExec plugin and its shared viewer dependency importable.
+    Make pxr and the RigExec binding importable.
 
     Idempotent: repeated calls do not add duplicate path entries.
 
     `buildRoot` overrides the unittest-unfriendly argv derivation of the
-    build directory (the noodle suite's sitecustomize passes its staged
-    build explicitly).
+    build directory.
     """
     # This file lives at <siblings>/usdRig/tests/python/, and the USD
     # install and the venv are siblings of the checkout (see bin/_env.sh).
@@ -144,9 +142,7 @@ def SetupPluginTest(buildRoot=None):
             except OSError:
                 pass  # already registered or unsupported; harmless
 
-    _Prepend(repoRoot / "plugin" / "usdRigViewShared")
     _Prepend(buildRoot / "python")
-    _Prepend(repoRoot / "plugin" / "rigExecUsdview")
 
     # Meta-path finders outrank the sys.path order above, so scrub the
     # ones that would claim pxr from anywhere but this install.

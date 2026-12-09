@@ -1,0 +1,32 @@
+# ovRig's Rust workspace. The crate graph and its allowed edges are listed in
+# docs/architecture.md and checked by tools/check_layers.py against
+# layers.json. No crate outside the workspace is used.
+[workspace]
+resolver = "2"
+members = [
+    "crates/ovrig-types",
+    "crates/ovrig-sys",
+    "crates/ovrig-core",
+    "crates/ovrig-input",
+    "crates/ovrig-overlay",
+    "crates/ovrig-scene",
+    "crates/ovrig-render",
+    "crates/ovrig-deform",
+    "crates/ovrig-graph",
+    "crates/ovrig-viewport",
+    "crates/ovrig-timeline",
+    "crates/ovrig-tools",
+    "crates/ovrig-workspace",
+    "crates/ovrig-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+rust-version = "1.75"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"

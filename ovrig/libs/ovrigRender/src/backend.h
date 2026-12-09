@@ -1,0 +1,71 @@
+// ovrigRender's backend interface. Private to ovrigRender: nothing outside
+// this library includes it, and the public surface is ovrig/render.h.
+#ifndef OVRIG_RENDER_BACKEND_H
+#define OVRIG_RENDER_BACKEND_H
+
+#include "ovrig/render.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace ovrig::render {
+
+// The application's path-id bindings (ovrig_render_bind_paths).
+using PathTable = std::unordered_map<ovrig_path_id_t, std::string>;
+
+// One backend instance per ovrig_renderer_t. Every method runs on the
+// application's owner thread; a backend may keep its own worker threads.
+class Backend {
+public:
+    virtual ~Backend() = default;
+
+    virtual ovrig_render_backend_t Kind() const = 0;
+    virtual ovrig_status_t Resize(uint32_t width, uint32_t height) = 0;
+    virtual ovrig_status_t SetMode(ovrig_render_mode_t mode) = 0;
+    virtual ovrig_status_t SetCamera(const ovrig_camera_t &camera) = 0;
+    // The front end checks the generation order and that every prim id in
+    // the packet is in `paths` before this call.
+    virtual ovrig_status_t PublishPose(const ovrig_pose_packet_t &packet,
+                                       const PathTable &paths) = 0;
+    virtual ovrig_status_t
+    NotifyEdits(const std::vector<std::string> &primPaths, bool structural) = 0;
+    // Called with the front end's own copy of the draw list.
+    virtual ovrig_status_t
+    SetOverlay(const ovrig_overlay_draw_list_t &overlay) = 0;
+    virtual ovrig_status_t Frame() = 0;
+    virtual ovrig_status_t EnqueuePick(float left, float top, float right,
+                                       float bottom, uint32_t ticket) = 0;
+    // Fills hits for a served ticket; OVRIG_PENDING until then.
+    virtual ovrig_status_t FetchPick(uint32_t ticket,
+                                     std::vector<ovrig_pick_hit_t> *hits) = 0;
+    virtual ovrig_status_t
+    SetSelection(uint32_t group, const std::vector<std::string> &primPaths) = 0;
+    virtual ovrig_status_t SetSelectionStyle(uint32_t group,
+                                             ovrig_rgba_t outline,
+                                             ovrig_rgba_t fill,
+                                             float widthPixels) = 0;
+    virtual ovrig_status_t MapPoints(const std::string &primPath,
+                                     ovrig_memory_t memory,
+                                     ovrig_generation_t generation,
+                                     ovrig_mapped_points_t *mapped) = 0;
+    virtual ovrig_status_t UnmapPoints(uint64_t handle, void *stream) = 0;
+};
+
+// Records the message returned by ovrig_render_last_error on this thread.
+void SetLastError(std::string message);
+
+// Backend factories. A factory returns null and sets the last error when the
+// backend cannot run here.
+bool NullAvailable();
+std::unique_ptr<Backend> CreateNull(const ovrig_render_desc_t &desc);
+bool OvrtxAvailable();
+std::unique_ptr<Backend> CreateOvrtx(const ovrig_render_desc_t &desc);
+bool MetalAvailable();
+std::unique_ptr<Backend> CreateMetal(const ovrig_render_desc_t &desc);
+
+} // namespace ovrig::render
+
+#endif // OVRIG_RENDER_BACKEND_H

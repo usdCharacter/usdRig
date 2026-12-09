@@ -295,10 +295,11 @@ gold line up the middle is the third mover's output on its own -- the
 frame origins themselves, one point per element. There is no ribbon, no
 joint and no driver curve in the file.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\curve_mover.usda
+```sh
+usdview docs/examples/curve_mover.usda
 ```
 
 Re-render the GIF above with:

@@ -1,0 +1,18 @@
+[package]
+name = "ovrig-sys"
+description = "Raw declarations of the ovRig C ABI. The only crate with FFI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+links = "ovrig"
+
+[features]
+# Link ovrigRender, ovrigGraph and ovrigDeform from OVRIG_NATIVE_LIB_DIR.
+native = []
+# Also link ovrigScene, which needs an OpenUSD build of the C++ tree.
+native-scene = ["native"]
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }

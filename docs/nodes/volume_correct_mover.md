@@ -93,10 +93,11 @@ One cage bulges two slabs side by side: the grey slab shows the raw
 lattice bulge while the orange slab runs the same bulge through the
 corrector, so the pair shows exactly what the correction takes away.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\volume_correct_mover.usda
+```sh
+usdview docs/examples/volume_correct_mover.usda
 ```
 
 Re-render the GIF above with:

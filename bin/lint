@@ -44,11 +44,11 @@ run test-links       "$PY" tools/check_test_links.py
 run allocations      "$PY" tools/check_allocations.py
 run pxr-libs-self    "$PY" tools/check_pxr_libraries.py --self-test
 run pxr-libraries    "$PY" tools/check_pxr_libraries.py
-run graphview-self   "$PY" tools/check_graphview_layers.py --self-test
-run graphview-layers "$PY" tools/check_graphview_layers.py
 run licenses         "$PY" tools/check_licenses.py
 run coverage-self    "$PY" tools/coverage_tests.py --self-test
 run generated-docs   "$PY" -W ignore docs/build_pages.py --check
+run ovrig-layers-self "$PY" ovrig/tools/check_layers.py --self-test
+run ovrig-layers     "$PY" ovrig/tools/check_layers.py
 
 if "${CLANG_FORMAT:-clang-format}" --version 2>/dev/null | grep -q 'version 18\.1\.8\b'; then
     if git rev-parse --verify --quiet "$BASE" >/dev/null; then

@@ -1,0 +1,17 @@
+[package]
+name = "ovrig-deform"
+description = "Safe wrapper over ovrigDeform: Warp AOT display previews (weight heat, brush falloff, shape deltas)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }
+ovrig-sys = { path = "../ovrig-sys" }
+
+[lints]
+workspace = true
+
+[features]
+native = ["ovrig-sys/native"]

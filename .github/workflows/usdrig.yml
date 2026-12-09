@@ -1,7 +1,6 @@
-# Release C++ coverage on Linux, Windows and macOS. Python and usdview run
-# headless for the usdNoodles and Assistant jobs; the remaining interactive
-# graphics stay workstation checks. Cache unchanged OpenUSD
-# separately from the project; retain test logs even when CTest fails.
+# Release C++ coverage on Linux, Windows and macOS. Interactive graphics stay
+# workstation checks. Cache unchanged OpenUSD separately from the project;
+# retain test logs even when CTest fails.
 
 name: usdRig
 
@@ -130,6 +129,52 @@ jobs:
 
       - name: Audit the checkout manifest, texts and archives
         run: python3 tools/check_licenses.py
+
+  # --------------------------------------------------------------------------
+  # ovRig: the layer check, the native libraries without OpenUSD, and the Rust
+  # workspace against both the null backends and the native libraries.
+  # ovrtx, Warp and Metal need GPUs and SDKs the hosted runners lack, so their
+  # backends report unavailable here and fall back to null.
+  # --------------------------------------------------------------------------
+  ovrig:
+    name: ovRig libraries and Rust workspace
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout usdRig
+        uses: actions/checkout@v4
+
+      - name: Check ovRig layers
+        run: |
+          python3 ovrig/tools/check_layers.py --self-test
+          python3 ovrig/tools/check_layers.py
+
+      - name: Install build tools
+        timeout-minutes: 10
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ninja-build g++
+
+      - name: Build and test the native libraries without OpenUSD
+        run: |
+          cmake -S . -B build-ovrig -G Ninja -DCMAKE_BUILD_TYPE=Release -DRIGEXEC_WITH_USD=OFF
+          cmake --build build-ovrig --target testOvrigHeaders testOvrigGraph testOvrigRenderNull
+          ctest --test-dir build-ovrig -R Ovrig --output-on-failure
+
+      - name: Rust workspace (null backends)
+        working-directory: ovrig
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Rust workspace (native libraries)
+        working-directory: ovrig
+        env:
+          OVRIG_NATIVE_LIB_DIR: ${{ github.workspace }}/build-ovrig/ovrig/lib
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build-ovrig/ovrig/lib
+        run: |
+          cargo clippy --all-targets --features ovrig-app/native -- -D warnings
+          cargo test --features ovrig-app/native
+          cargo run -q -p ovrig-app --features native -- --backend ovrtx --frames 24
 
   runtime-usd-free:
     name: runtime compiles without OpenUSD
@@ -363,110 +408,8 @@ jobs:
           retention-days: 5
 
   # --------------------------------------------------------------------------
-  # The same OpenUSD v26.08 commit as `openusd`, with Python bindings and
-  # usdview, for the usdNoodles scenario suite. Distinct cache key (py-usdview)
-  # and distinct artifact name so the two prefixes never alias, and the C++
-  # jobs keep configuring against the no-Python prefix.
-  #
-  # build_usd.py builds usdview only when the interpreter running it already
-  # imports PySide and PyOpenGL and finds pyside6-uic on PATH -- it refuses to
-  # install PySide itself -- so both go into a venv that also runs the build.
-  # --------------------------------------------------------------------------
-  openusd-py:
-    name: OpenUSD v26.08 (Python + usdview)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    steps:
-      - name: Checkout OpenUSD @ v26.08
-        uses: actions/checkout@v4
-        with:
-          repository: PixarAnimationStudios/OpenUSD
-          ref: v26.08
-          fetch-depth: 1
-
-      - name: OpenUSD commit (cache key)
-        id: openusd-sha
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore cached OpenUSD install prefix
-        id: cache
-        uses: actions/cache/restore@v4
-        with:
-          path: usd-install
-          key: openusd-${{ runner.os }}-${{ runner.arch }}-${{ steps.openusd-sha.outputs.sha }}-exec-usdimg-gl-py-usdview-v1
-
-      - name: Install build dependencies
-        timeout-minutes: 10
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            python3-dev python3-setuptools \
-            libglew-dev libxrandr-dev libxcursor-dev libxinerama-dev libxi-dev \
-            libgl1-mesa-dev xorg-dev ninja-build
-
-      - name: Python environment with PySide6 and PyOpenGL
-        # Only the build step needs it, so a cache hit skips the download.
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          python3 -m venv usd-venv
-          usd-venv/bin/python -m pip install --disable-pip-version-check \
-            PySide6 PyOpenGL
-
-      - name: Build OpenUSD (Release, Ninja, imaging, OpenExec, Python, usdview)
-        # Only --no-python and --no-usdview differ from the `openusd` recipe;
-        # pyside6-uic must be on PATH or build_usd.py skips usdview.
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          export PATH="${GITHUB_WORKSPACE}/usd-venv/bin:$PATH"
-          usd-venv/bin/python build_scripts/build_usd.py \
-            usd-install \
-            --build usd-build \
-            --generator Ninja \
-            --build-variant release \
-            --jobs 4 \
-            --usd-imaging \
-            --no-tests --no-examples --no-tutorials --no-docs \
-            --no-materialx \
-            --build-args USD,"-DPXR_BUILD_EXEC=ON" \
-            -v
-
-      - name: Drop OpenUSD build tree
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: rm -rf usd-build
-
-      - name: Save OpenUSD install prefix to cache
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: usd-install
-          key: openusd-${{ runner.os }}-${{ runner.arch }}-${{ steps.openusd-sha.outputs.sha }}-exec-usdimg-gl-py-usdview-v1
-
-      - name: Sanity - usdview and its python modules are present
-        run: |
-          test -e usd-install/bin/usdview \
-            || { echo "missing usd-install/bin/usdview"; exit 1; }
-          test -e usd-install/bin/testusdview \
-            || { echo "missing usd-install/bin/testusdview"; exit 1; }
-          ls -d usd-install/lib/python*/site-packages/pxr/Usdviewq \
-            || { echo "missing pxr.Usdviewq in the prefix"; exit 1; }
-          ls -d usd-install/lib/python*/site-packages/pxr/Usd \
-            || { echo "missing pxr.Usd python bindings in the prefix"; exit 1; }
-
-      - name: Pack OpenUSD prefix as tarball
-        run: tar -C usd-install -cf usd-install-py.tar .
-
-      - name: Upload OpenUSD prefix tarball
-        uses: actions/upload-artifact@v4
-        with:
-          name: usd-install-py.tar
-          path: usd-install-py.tar
-          retention-days: 5
-
-  # --------------------------------------------------------------------------
   # Configure only. Proves find_package(pxr) + the first-gate cache vars
-  # against a clean runner. FETCHCONTENT is unused while usdNoodles is off,
-  # so this is already an offline configure.
+  # against a clean runner. This is an offline configure.
   # --------------------------------------------------------------------------
   configure:
     name: configure
@@ -503,8 +446,7 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSD_INSTALL_DIR="${GITHUB_WORKSPACE}/usd-install" \
             -DCMAKE_PREFIX_PATH="${GITHUB_WORKSPACE}/usd-install" \
-            -DRIGEXEC_BUILD_PYTHON=OFF \
-            -DRIGEXEC_BUILD_USDNOODLES=OFF
+            -DRIGEXEC_BUILD_PYTHON=OFF
 
   # --------------------------------------------------------------------------
   # Release build + rigExecPose smoke on the smallest shipped rig.
@@ -551,8 +493,7 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSD_INSTALL_DIR="${GITHUB_WORKSPACE}/usd-install" \
             -DCMAKE_PREFIX_PATH="${GITHUB_WORKSPACE}/usd-install" \
-            -DRIGEXEC_BUILD_PYTHON=OFF \
-            -DRIGEXEC_BUILD_USDNOODLES=OFF
+            -DRIGEXEC_BUILD_PYTHON=OFF
 
       # The restored cache carries earlier runs' counters; start from zero so
       # the statistics below describe this build alone.
@@ -729,266 +670,6 @@ jobs:
         run: test "${{ needs.ctest-cpp-shard.result }}" = success
 
   # --------------------------------------------------------------------------
-  # The usdNoodles scenario suite (plugin/usdNoodles/testenv) plus the four
-  # headless editor drivers. plugin/ is pruned from the change selector, so no
-  # other job reaches this code: --no-tests=error turns a missing testUsdNoodles
-  # registration into a failure instead of a silent skip.
-  # --------------------------------------------------------------------------
-  usdnoodles-suite:
-    name: usdNoodles scenario suite
-    runs-on: ubuntu-24.04
-    needs: openusd-py
-    timeout-minutes: 90
-    steps:
-      - name: Checkout usdRig
-        uses: actions/checkout@v4
-
-      # The build-release set, plus python3-dev for the _rigexec bindings that
-      # -DRIGEXEC_BUILD_PYTHON=ON configures, plus xvfb for the editor drivers.
-      # The PySide6 wheel carries its own Qt but links the system's XCB and
-      # xkbcommon libraries, so the xcb platform plugin is unloadable -- and
-      # every driver aborts before usdview starts -- without this set. They are
-      # what `ldd` reports unresolved for that plugin on this image.
-      # GLEW, stb and RapidJSON come from apt so the vendored noodles build
-      # makes no network fetch (plugin/usdNoodles/native/CMakeLists.txt).
-      - name: Install build and test dependencies
-        timeout-minutes: 10
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            ninja-build ccache libgl1-mesa-dev xorg-dev python3-dev xvfb \
-            libglew-dev libstb-dev rapidjson-dev \
-            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
-            libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 libglib2.0-0t64 \
-            libdbus-1-3
-
-      - name: ccache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ccache
-          key: ccache-noodles-${{ runner.os }}-${{ github.sha }}
-          restore-keys: ccache-noodles-${{ runner.os }}-
-
-      # CTest runs the suite with CMake's Python3, so that interpreter is the
-      # one that needs PySide6 and PyOpenGL. numpy is for the editor drivers,
-      # pybind11 for the RigExec Python bindings.
-      - name: Python environment for the suite
-        run: |
-          python3 -m venv noodles-venv
-          noodles-venv/bin/python -m pip install --disable-pip-version-check \
-            PySide6 PyOpenGL numpy pybind11
-
-      - name: Probe the Qt session the drivers need
-        run: |
-          py="${GITHUB_WORKSPACE}/noodles-venv/bin/python"
-          plugins="$("$py" -c 'import os, PySide6; print(os.path.join(os.path.dirname(PySide6.__file__), "Qt", "plugins", "platforms"))')"
-          missing="$(ldd "$plugins/libqxcb.so" \
-            | sed -n 's/[[:space:]]*\(.*\.so[^ ]*\) => not found$/\1/p' | sort -u)"
-          if [ -n "$missing" ]; then
-            echo "FAIL: the Qt xcb platform plugin cannot resolve:"
-            echo "$missing"
-            exit 1
-          fi
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a --server-args="-screen 0 1920x1080x24" \
-            "$py" -c 'import sys; from PySide6.QtWidgets import QApplication; app = QApplication([]); print("qt platform:", app.platformName()); sys.exit(app.platformName() != "xcb")'
-
-      - name: Download OpenUSD prefix
-        uses: actions/download-artifact@v4
-        with:
-          name: usd-install-py.tar
-
-      - name: Extract OpenUSD prefix
-        run: |
-          mkdir -p usd-install
-          tar -C usd-install -xf usd-install-py.tar
-
-      - name: Check usdview menu contract
-        run: |
-          export USD="$GITHUB_WORKSPACE/usd-install"
-          export VENV="$GITHUB_WORKSPACE/noodles-venv"
-          export QT_QPA_PLATFORM=offscreen
-          source bin/_env.sh
-          "$PY" tests/python/test_usdview_menu.py
-
-      - name: Configure
-        run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DUSD_INSTALL_DIR="${GITHUB_WORKSPACE}/usd-install" \
-            -DCMAKE_PREFIX_PATH="${GITHUB_WORKSPACE}/usd-install" \
-            -DPython3_EXECUTABLE="${GITHUB_WORKSPACE}/noodles-venv/bin/python3" \
-            -DRIGEXEC_BUILD_PYTHON=ON \
-            -DRIGEXEC_BUILD_USDNOODLES=ON \
-            -DRIGEXEC_BUILD_TESTS=ON
-
-      # rigExecImaging is not part of the editor; the drivers load it through
-      # the plugin path bin/_env.sh exports, and usdview fails its Tf error
-      # check when the named plugin library is missing.
-      - name: Build the staged editor
-        run: |
-          cmake --build build -j"$(nproc)" \
-            --target _noodlesCore _noodlesRender usdNoodles_python_package rigExecImaging
-
-      - name: Run the scenario suite
-        run: |
-          export USD="${GITHUB_WORKSPACE}/usd-install"
-          export VENV="${GITHUB_WORKSPACE}/noodles-venv"
-          source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
-          ctest --test-dir build -R '^testUsdNoodles$' \
-            --output-on-failure --no-tests=error
-
-      # GraphView's widget (usdview's QGLWidget, QOpenGLWidget under PySide6)
-      # is unsupported on the Qt offscreen platform, so the drivers get a GLX
-      # display and Mesa software rendering. The .sh drivers are checked in
-      # without the executable bit.
-      - name: Run the usdview editor drivers
-        run: |
-          export USD="${GITHUB_WORKSPACE}/usd-install"
-          export VENV="${GITHUB_WORKSPACE}/noodles-venv"
-          source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
-          export LIBGL_ALWAYS_SOFTWARE=1
-          status=0
-          for driver in rename values icons touch; do
-            case "$driver" in
-              rename) marker=RIGEXEC_NOODLES_RENAME_OK ;;
-              values) marker=RIGEXEC_NOODLES_VALUES_OK ;;
-              icons)  marker=RIGEXEC_NOODLES_ICONS_OK ;;
-              touch)  marker=RIGEXEC_NOODLES_TOUCH_OK ;;
-            esac
-            log="noodles-driver-${driver}.log"
-            rc=0
-            xvfb-run -a --server-args="-screen 0 1920x1080x24" \
-              bash "bin/test/run_testusdview_noodles_${driver}.sh" \
-              > "$log" 2>&1 || rc=$?
-            if [ "$rc" -ne 0 ] || ! grep -q "$marker" "$log"; then
-              echo "FAIL: run_testusdview_noodles_${driver}.sh (exit ${rc}, no ${marker})"
-              tail -n 40 "$log"
-              status=1
-            else
-              echo "ok: ${marker}"
-            fi
-          done
-          exit $status
-
-      - name: Upload suite and driver logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: usdnoodles-suite
-          path: |
-            build/Testing/Temporary/
-            noodles-driver-*.log
-
-  # --------------------------------------------------------------------------
-  # Assistant coverage: the two headless Assistant suites, and the live
-  # usdview driver that runs Assistant replies, their undo steps, and the
-  # stage fence against the real host. plugin/ is pruned from the change
-  # selector, so no other job reaches this code. The driver needs the
-  # Python bindings and the imaging plugin, so this tree builds the editor
-  # with RIGEXEC_BUILD_PYTHON=ON; the C++ tests stay with build-release.
-  # --------------------------------------------------------------------------
-  assistant-suite:
-    name: Assistant suites + usdview driver
-    runs-on: ubuntu-24.04
-    needs: openusd-py
-    timeout-minutes: 90
-    steps:
-      - name: Checkout usdRig
-        uses: actions/checkout@v4
-
-      # The same set the usdNoodles job installs: the Qt xcb platform plugin
-      # is unloadable without the system XCB libraries, and xvfb plus Mesa
-      # give the driver a GLX display.
-      - name: Install build and test dependencies
-        timeout-minutes: 10
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            ninja-build ccache libgl1-mesa-dev xorg-dev python3-dev xvfb \
-            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
-            libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 libglib2.0-0t64 \
-            libdbus-1-3
-
-      - name: ccache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ccache
-          key: ccache-assistant-${{ runner.os }}-${{ github.sha }}
-          restore-keys: ccache-assistant-${{ runner.os }}-
-
-      - name: Python environment for the suites
-        run: |
-          python3 -m venv assistant-venv
-          assistant-venv/bin/python -m pip install --disable-pip-version-check \
-            PySide6 PyOpenGL numpy pybind11
-
-      - name: Download OpenUSD prefix
-        uses: actions/download-artifact@v4
-        with:
-          name: usd-install-py.tar
-
-      - name: Extract OpenUSD prefix
-        run: |
-          mkdir -p usd-install
-          tar -C usd-install -xf usd-install-py.tar
-
-      - name: Configure
-        run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DUSD_INSTALL_DIR="${GITHUB_WORKSPACE}/usd-install" \
-            -DCMAKE_PREFIX_PATH="${GITHUB_WORKSPACE}/usd-install" \
-            -DPython3_EXECUTABLE="${GITHUB_WORKSPACE}/assistant-venv/bin/python3" \
-            -DRIGEXEC_BUILD_PYTHON=ON \
-            -DRIGEXEC_BUILD_TESTS=OFF
-
-      - name: Build the editor and Python bindings
-        run: cmake --build build -j"$(nproc)"
-
-      # The panel suites import Qt, so they run on the offscreen platform;
-      # they never open a window or a GL context.
-      - name: Run the Assistant suites
-        run: |
-          export USD="${GITHUB_WORKSPACE}/usd-install"
-          export VENV="${GITHUB_WORKSPACE}/assistant-venv"
-          export QT_QPA_PLATFORM=offscreen
-          source bin/_env.sh
-          bash bin/test/run_python_tests.sh test_assistant test_assistant_panel_undo test_anim_layer_math test_anim_layer_model test_anim_layer_engine test_anim_layer_mung
-
-      # GraphView's widget is unsupported on the Qt offscreen platform, so
-      # the driver gets a GLX display and Mesa software rendering.
-      - name: Run the Assistant usdview driver
-        run: |
-          export USD="${GITHUB_WORKSPACE}/usd-install"
-          export VENV="${GITHUB_WORKSPACE}/assistant-venv"
-          source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
-          export LIBGL_ALWAYS_SOFTWARE=1
-          log=assistant-driver.log
-          rc=0
-          xvfb-run -a --server-args="-screen 0 1920x1080x24" \
-            bash bin/test/run_testusdview_assistant.sh > "$log" 2>&1 || rc=$?
-          if [ "$rc" -ne 0 ] || ! grep -q RIGEXEC_ASSISTANT_OK "$log"; then
-            echo "FAIL: run_testusdview_assistant.sh (exit ${rc}, no RIGEXEC_ASSISTANT_OK)"
-            tail -n 40 "$log"
-            exit 1
-          fi
-          echo "ok: RIGEXEC_ASSISTANT_OK"
-
-      - name: Upload driver log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: assistant-suite
-          path: assistant-driver.log
-
-  # --------------------------------------------------------------------------
   # Install tree: cmake --install into a scratch prefix, then verify the
   # layout the README documents (lib/, lib/usd/<plugin>/resources/,
   # include/, lib/cmake/rigExec).
@@ -1029,9 +710,7 @@ jobs:
 
       # Runs only after the real install: every mapped legal text must have
       # landed under share/rigExec current against its source, and the shipped
-      # notice's links must reach members of this prefix. The usdNoodles texts
-      # are installed whether or not the editor was built, so the noodles-off
-      # prefix still carries them.
+      # notice's links must reach members of this prefix.
       - name: Check legal texts in the installed prefix
         run: python3 tools/check_licenses.py --install "${GITHUB_WORKSPACE}/usdrig-install"
 
@@ -1044,7 +723,6 @@ jobs:
             "$P/lib/librigExecScene.so" \
             "$P/lib/librigExecOracle.so" \
             "$P/lib/librigExecImaging.so" \
-            "$P/lib/python/usdRigViewMenu.py" \
             "$P/lib/librigExecAuthoring.so" \
             "$P/lib/usd/rigExecSchema/resources/plugInfo.json" \
             "$P/lib/usd/rigExecSchema/resources/generatedSchema.usda" \
@@ -1192,8 +870,7 @@ jobs:
             -DUSD_INSTALL_DIR="${GITHUB_WORKSPACE}/usd-install" \
             -DCMAKE_PREFIX_PATH="${GITHUB_WORKSPACE}/usd-install" \
             -DRIGEXEC_BUILD_TESTS=ON \
-            -DRIGEXEC_BUILD_PYTHON=OFF \
-            -DRIGEXEC_BUILD_USDNOODLES=OFF
+            -DRIGEXEC_BUILD_PYTHON=OFF
           /tmp/cm326/bin/cmake --build build-326 --target rigexecSdkManifests
           export USD="${GITHUB_WORKSPACE}/usd-install"
           source bin/_env.sh
@@ -1560,7 +1237,7 @@ jobs:
           set "USD=%GITHUB_WORKSPACE%\usd-install"
           call bin\_env.bat
           set "PXR_PLUGINPATH_NAME=%GITHUB_WORKSPACE%\build\usd\rigExecSchema\resources;%GITHUB_WORKSPACE%\build\usd\rigExecImaging\resources;%GITHUB_WORKSPACE%\build\usd\rigExecOpPlugins"
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSD_INSTALL_DIR="%USD%" -DCMAKE_PREFIX_PATH="%USD%" -DRIGEXEC_BUILD_PYTHON=OFF -DRIGEXEC_BUILD_USDNOODLES=OFF
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSD_INSTALL_DIR="%USD%" -DCMAKE_PREFIX_PATH="%USD%" -DRIGEXEC_BUILD_PYTHON=OFF
           if errorlevel 1 exit /b 1
           cmake --build build --parallel ${{ matrix.jobs }} -- -k 0
           if errorlevel 1 exit /b 1
@@ -1586,7 +1263,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSD_INSTALL_DIR="$USD" -DCMAKE_PREFIX_PATH="$USD" \
-            -DRIGEXEC_BUILD_PYTHON=OFF -DRIGEXEC_BUILD_USDNOODLES=OFF
+            -DRIGEXEC_BUILD_PYTHON=OFF
           cmake --build build --parallel ${{ matrix.jobs }}
           ccache --show-stats
           ctest --test-dir build $RIGEXEC_CTEST_SCOPE \

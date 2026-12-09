@@ -110,10 +110,11 @@ poses until the key and the curled finger afterward, while the other finger
 sits at its rest and moves with the arm. On a 2D skeleton, two hand drawings
 switch the same way.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\joint_group.usda
+```sh
+usdview docs/examples/joint_group.usda
 ```
 
 ## Tips

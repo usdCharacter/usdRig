@@ -25,7 +25,7 @@ of animation that VTuber models use.
 source bin/_env.sh
 "$PY" examples/2d/bust/build_bust.py                 # regenerate the layers
 build/rigExecPose.exe examples/2d/bust/bust_anim.usda --frames 1,30,60,90,120,150 --targets
-bin/usdview.sh examples/2d/bust/bust_anim.usda       # Display > Purposes > Guide shows the rig
+usdview examples/2d/bust/bust_anim.usda              # Display > Purposes > Guide shows the rig
 RIG=$(pwd) "$PY" examples/2d/bust/render_bust.py examples/2d/bust/bust_anim.usda out/bust \
     --frames 1,30,86,110 --center 0,-6.5 [--guides 1.0] [--wire]
 ```

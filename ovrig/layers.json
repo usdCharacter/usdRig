@@ -1,0 +1,28 @@
+{
+  "about": "ovRig's library boundaries. tools/check_layers.py holds the checkout to this file; docs/architecture.md explains each layer. A crate may depend only on the crates it lists, and a C++ library may link only the libraries it lists.",
+  "crates": {
+    "ovrig-types": [],
+    "ovrig-sys": ["ovrig-types"],
+    "ovrig-core": ["ovrig-types"],
+    "ovrig-input": ["ovrig-types"],
+    "ovrig-overlay": ["ovrig-types", "ovrig-input"],
+    "ovrig-scene": ["ovrig-types", "ovrig-core", "ovrig-sys"],
+    "ovrig-render": ["ovrig-types", "ovrig-sys"],
+    "ovrig-deform": ["ovrig-types", "ovrig-sys"],
+    "ovrig-graph": ["ovrig-types", "ovrig-sys"],
+    "ovrig-viewport": ["ovrig-types", "ovrig-core", "ovrig-input", "ovrig-overlay", "ovrig-scene", "ovrig-render"],
+    "ovrig-timeline": ["ovrig-types", "ovrig-core", "ovrig-input", "ovrig-overlay"],
+    "ovrig-tools": ["ovrig-types", "ovrig-core", "ovrig-input", "ovrig-overlay", "ovrig-scene", "ovrig-render", "ovrig-deform", "ovrig-graph", "ovrig-viewport", "ovrig-timeline"],
+    "ovrig-workspace": ["ovrig-types", "ovrig-core", "ovrig-input", "ovrig-overlay", "ovrig-scene", "ovrig-viewport", "ovrig-timeline", "ovrig-tools"],
+    "ovrig-app": ["ovrig-types", "ovrig-core", "ovrig-input", "ovrig-overlay", "ovrig-scene", "ovrig-render", "ovrig-deform", "ovrig-graph", "ovrig-viewport", "ovrig-timeline", "ovrig-tools", "ovrig-workspace"]
+  },
+  "unsafe_allowed": ["crates/ovrig-sys/src/lib.rs", "crates/*/src/native.rs"],
+  "libraries": {
+    "ovrigAbi": [],
+    "ovrigRender": ["ovrigAbi"],
+    "ovrigDeform": ["ovrigAbi"],
+    "ovrigGraph": ["ovrigAbi", "ovrigNoodles"],
+    "ovrigScene": ["ovrigAbi", "rigExec"]
+  },
+  "public_header_includes": ["ovrig/abi.h", "stdbool.h", "stddef.h", "stdint.h"]
+}

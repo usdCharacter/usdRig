@@ -799,17 +799,6 @@ target_compile_definitions(rigExecPose PRIVATE
     RIGEXEC_SCHEMA_RESOURCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
 endif()  # RIGEXEC_WITH_USD
 
-# Bundle launcher for release downloads (packaging/README.md). No USD or
-# RigExec dependency: it locates the bundled Python/usdview relative to
-# itself, so it also builds in a tree configured without Python.
-option(RIGEXEC_BUILD_VIEWER_LAUNCHER
-       "Build the usdRigView launcher for release bundles" OFF)
-if (RIGEXEC_BUILD_VIEWER_LAUNCHER)
-    add_executable(usdRigView packaging/launcher/usdRigView.cpp)
-    target_compile_features(usdRigView PRIVATE cxx_std_17)
-    set_target_properties(usdRigView PROPERTIES OUTPUT_NAME usdRigView)
-endif()
-
 if (CMAKE_CROSSCOMPILING)
     set(_rigexec_tests_default OFF)
 else()
@@ -933,19 +922,6 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 rigexec_add_test(NAME testRigExecMoverSchemaGen COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/testRigExecMoverSchemaGen.py"
     "${RIGEXEC_TEST_USD_DIR}")
-
-if (TARGET usdRigView)
-    rigexec_add_test(NAME testRigExecBundlePackaging COMMAND ${Python3_EXECUTABLE}
-        "${CMAKE_CURRENT_SOURCE_DIR}/packaging/test_assemble_bundle.py"
-        "$<TARGET_FILE:usdRigView>")
-    set_tests_properties(testRigExecBundlePackaging PROPERTIES
-        LABELS "fast" TIMEOUT 120)
-endif()
-
-rigexec_add_test(NAME testRigExecMacSigning COMMAND ${Python3_EXECUTABLE}
-    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/test_sign_macos.py")
-set_tests_properties(testRigExecMacSigning PROPERTIES
-    LABELS "fast" TIMEOUT 120)
 
 # The test selector must attribute an OBJECT library's sources to the
 # targets that compose it, or an imaging domain edit would select no
@@ -2985,20 +2961,6 @@ if (RIGEXEC_BUILD_PYTHON)
     add_subdirectory(python)
 endif()
 
-if (NOT CMAKE_CROSSCOMPILING AND TARGET python AND TARGET garch AND TARGET glf)
-    set(_rigexec_usdnoodles_default ON)
-else()
-    set(_rigexec_usdnoodles_default OFF)
-endif()
-option(RIGEXEC_BUILD_USDNOODLES
-       "Build the usdNoodles node-graph editor plugin for usdview"
-       ${_rigexec_usdnoodles_default})
-
-if (RIGEXEC_BUILD_USDNOODLES)
-    find_package(OpenGL REQUIRED)
-    add_subdirectory(plugin/usdNoodles)
-endif()
-
 if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
     # rigexec.imaging through ctypes against this build's rigExecImaging.
     rigexec_add_test(NAME testRigExecImagingPublishedPython
@@ -3163,9 +3125,6 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
     rigexec_add_test(NAME testRestLocal COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rest_local.py"
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testRestMigration COMMAND ${Python3_EXECUTABLE}
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rest_migration.py"
-        "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testInterveningXform COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_intervening_xform.py"
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
@@ -3202,153 +3161,13 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_sdk_binding_smoke.py"
             "$<TARGET_FILE_DIR:_rigexec>")
 
-    rigexec_add_test(NAME testRigExecUndo
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_undo.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testEditorPublications
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_editor_publications.py")
-    rigexec_add_test(NAME testGizmoMath
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_math.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testGizmoFrames
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_frames.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testGizmoRotation
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_rotation.py")
-    rigexec_add_test(NAME testGizmoTargets
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_targets.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testGizmoModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_model.py")
-    rigexec_add_test(NAME testPoseReaderViz
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_pose_reader_viz.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testLayerOpinionsModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_layer_opinions_model.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testAvarEditorModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_avar_editor_model.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testAnimLayerMath
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_anim_layer_math.py")
-    rigexec_add_test(NAME testAnimLayerModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_anim_layer_model.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testAnimLayerEngine
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_anim_layer_engine.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testCompositionArcsModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_composition_arcs_model.py")
-    rigexec_add_test(NAME testPathSpelling
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_path_spelling.py")
     rigexec_add_test(NAME testMoverChainOrder
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_mover_chain_order.py")
-    rigexec_add_test(NAME testIkFkMatch
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_ikfk_match.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testSpaceMatch
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_space_match.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testAutoClavicle
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_auto_clavicle.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testGizmoPreview
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_preview.py")
-    rigexec_add_test(NAME testGizmoDeferredRelease
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_deferred_release.py")
-    set_tests_properties(testGizmoDeferredRelease PROPERTIES SKIP_RETURN_CODE 77)
-    rigexec_add_test(NAME testGizmoOwnCommit
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_own_commit.py")
-    set_tests_properties(testGizmoOwnCommit PROPERTIES SKIP_RETURN_CODE 77)
-    rigexec_add_test(NAME testGizmoDocumentEdit
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_document_edit.py")
-    set_tests_properties(testGizmoDocumentEdit PROPERTIES SKIP_RETURN_CODE 77)
-    rigexec_add_test(NAME testGizmoScreen
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_screen.py")
-    rigexec_add_test(NAME testGizmoSettings
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_settings.py")
-    rigexec_add_test(NAME testGraphModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_graph_model.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testGraphEditorModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_graph_editor_model.py")
-    rigexec_add_test(NAME testVolumeWeightModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_volume_weight_model.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testPathCurveModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_path_curve_model.py")
-    rigexec_add_test(NAME testGraphScreen
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_graph_screen.py")
     rigexec_add_test(NAME testRigExecStageEdits
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_stage_edits.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testGizmoDrag
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_drag.py")
-    rigexec_add_test(NAME testGizmoSnap
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_snap.py")
-    rigexec_add_test(NAME testViewCubeMath
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_viewcube_math.py")
-    rigexec_add_test(NAME testGizmoMarquee
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_marquee.py")
-    rigexec_add_test(NAME testCacheStripModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_cache_strip_model.py")
-    rigexec_add_test(NAME testTimelineModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_timeline_model.py")
-    rigexec_add_test(NAME testTimelineKeysModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_timeline_keys_model.py")
-    rigexec_add_test(NAME testPlayblastModel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_playblast_model.py")
-    rigexec_add_test(NAME testCacheStripPanel
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_cache_strip_panel.py")
-    rigexec_add_test(NAME testUsdviewFrameCacheDriver
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_usdview_frame_cache.py")
-    rigexec_add_test(NAME testImagingHandle
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_imaging_handle.py")
-    rigexec_add_test(NAME testSessionState
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_session_state.py")
 
     rigexec_add_test(NAME testRigExecProfilerModel
         COMMAND ${Python3_EXECUTABLE}
@@ -3364,7 +3183,7 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testRigExecLiveOperationGraph
                          testRigExecSpaceSwitchVersions
                          testRigExecSpaceSwitchVersionsCones
-                         testRestLocal testRestMigration
+                         testRestLocal
                          testInterveningXform testRigExecCompiledRigConstants
                          testRigExecBakedAvarPatch testRigExecWireMover
                          testRigExecPxrHygiene
@@ -3373,25 +3192,10 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testRigExecSkippedOperations
                          testRigExecFloatCurveOp
                          testRigExecOpTracePython testRigExecOpTracePython_serial
-                         testRigExecUndo testEditorPublications testGizmoMath testGizmoScreen
-                         testGizmoFrames testGizmoRotation testGizmoTargets testGizmoModel
-                         testPoseReaderViz
-                         testLayerOpinionsModel testCompositionArcsModel
-                         testPathSpelling
-                         testMoverChainOrder testIkFkMatch testSpaceMatch
-                         testAutoClavicle
-                         testAvarEditorModel
-                         testGizmoPreview testGizmoDeferredRelease testGizmoOwnCommit
-                         testGizmoDocumentEdit testGizmoSettings testGizmoDrag testGizmoSnap
-                         testViewCubeMath testRigExecStageEdits
-                         testGraphModel testGraphEditorModel testVolumeWeightModel
-                         testPathCurveModel testGraphScreen
-                         testCacheStripModel testTimelineModel
-                         testPlayblastModel
-                         testCacheStripPanel testUsdviewFrameCacheDriver
-                         testImagingHandle
-                         testSessionState testRigExecProfilerModel
-                         testGizmoMarquee testRigExecImagingPublishedPython
+                         testMoverChainOrder
+                         testRigExecStageEdits
+                         testRigExecProfilerModel
+                         testRigExecImagingPublishedPython
                          testRigExecGil testRigExecBakedPsd testRigExecBakedCone
                          testRigExecBakedAttributePython
                          testRigExecSdkSmoke
@@ -3428,29 +3232,6 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
 endif()
 
-if (RIGEXEC_BUILD_USDNOODLES AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
-    rigexec_add_test(NAME testUsdNoodles
-        COMMAND ${Python3_EXECUTABLE} -m unittest discover -s . -p "test*.py"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/python/UsdNoodles/testenv")
-    set_tests_properties(testUsdNoodles PROPERTIES ENVIRONMENT
-        "RIGEXEC_USD_INSTALL=${RIGEXEC_TEST_USD_DIR}")
-    file(GLOB _rigexec_usd_site_dirs LIST_DIRECTORIES true
-        "${RIGEXEC_TEST_USD_DIR}/Lib/site-packages"
-        "${RIGEXEC_TEST_USD_DIR}/lib/python*/site-packages"
-        "${RIGEXEC_TEST_USD_DIR}/lib/python")
-    foreach(_rigexec_usd_site_dir IN LISTS _rigexec_usd_site_dirs)
-        if (IS_DIRECTORY "${_rigexec_usd_site_dir}/pxr")
-            set_property(TEST testUsdNoodles APPEND PROPERTY
-                ENVIRONMENT_MODIFICATION
-                "PYTHONPATH=path_list_prepend:${_rigexec_usd_site_dir}")
-        endif()
-    endforeach()
-    set_property(TEST testUsdNoodles APPEND PROPERTY ENVIRONMENT_MODIFICATION
-        "PYTHONPATH=path_list_prepend:${CMAKE_CURRENT_BINARY_DIR}/python")
-    set_property(TEST testUsdNoodles APPEND PROPERTY ENVIRONMENT_MODIFICATION
-        "PYTHONPATH=path_list_prepend:${CMAKE_CURRENT_BINARY_DIR}/python/UsdNoodles/testenv")
-endif()
-
 # External repositories supply their own CMakeLists and register plugin targets.
 set(RIGEXEC_MOVER_PLUGIN_DIRS "" CACHE STRING
     "Semicolon-separated paths to external mover plugin source directories")
@@ -3464,6 +3245,13 @@ foreach(_mover_dir IN LISTS RIGEXEC_MOVER_PLUGIN_DIRS)
     add_subdirectory("${_mover_dir}" "${CMAKE_CURRENT_BINARY_DIR}/mover-plugins/${_mover_id}")
 endforeach()
 endif()  # RIGEXEC_WITH_USD
+
+# ovRig: the standalone animation and rigging app (ovrig/docs/architecture.md).
+# Its C libraries build here; the Rust app builds with cargo and links them.
+option(RIGEXEC_BUILD_OVRIG "Build the ovRig native libraries" ON)
+if (RIGEXEC_BUILD_OVRIG)
+    add_subdirectory(ovrig)
+endif()
 
 rigexec_label_tests()
 
@@ -3734,7 +3522,7 @@ install(TARGETS ${RIGEXEC_INSTALL_TARGETS}
 # A named-target build never reaches the ALL hook, and the install rules
 # consume the staged manifests.
 foreach (_target ${RIGEXEC_INSTALL_TARGETS} _rigexec rigExecPose rigExecBakeTool
-                 rigExecReplayInputs usdRigView)
+                 rigExecReplayInputs)
     if (TARGET ${_target})
         add_dependencies(${_target} rigexecSdkManifests)
     endif ()
@@ -3860,18 +3648,6 @@ install(FILES
 install(FILES ${_rigexec_schema_icons}
     DESTINATION "${RIGEXEC_INSTALL_PLUGINDIR}/rigExecSchema/resources/icons")
 
-install(FILES plugin/usdRigViewShared/usdRigViewMenu.py
-    DESTINATION "${RIGEXEC_INSTALL_PYTHONDIR}")
-
-install(DIRECTORY plugin/rigExecUsdview/
-    DESTINATION "${RIGEXEC_INSTALL_PYTHONDIR}/rigExecUsdview"
-    FILES_MATCHING
-        PATTERN ".*" EXCLUDE
-        PATTERN "__pycache__" EXCLUDE
-        PATTERN "*.py"
-        PATTERN "*.json"
-        PATTERN "*.png")
-
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/plugin/rigExecImaging/resources/plugInfo.json.in")
@@ -3927,7 +3703,7 @@ rigexec_install_sdk_manifests(BUILD_DIR "${RIGEXEC_SDK_MANIFEST_DIR}"
     FLAGS_FILE "${CMAKE_CURRENT_BINARY_DIR}/exactFpFlags.txt")
 install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md
     DESTINATION "share/rigExec")
-install(FILES plugin/usdNoodles/LICENSE.txt
+install(FILES thirdparty/openusd/LICENSE.txt
     DESTINATION "share/rigExec/licenses" RENAME OpenUSD-LICENSE.txt)
 install(FILES thirdparty/flatbuffers/LICENSE
     DESTINATION "share/rigExec/licenses" RENAME FlatBuffers-LICENSE.txt)
@@ -3938,18 +3714,15 @@ install(FILES thirdparty/lzma/DOC/lzma-sdk.txt
     DESTINATION "share/rigExec/licenses" RENAME LZMA-SDK-LICENSE.txt)
 
 # Source-relative copies of every legal text THIRD_PARTY_NOTICES.md links, so
-# those links resolve inside the install prefix. The usdNoodles texts ship
-# whether or not RIGEXEC_BUILD_USDNOODLES built the editor; they are checked in.
+# those links resolve inside the install prefix.
 install(FILES thirdparty/lzma/NOTICE.md
     DESTINATION "share/rigExec/thirdparty/lzma")
 install(FILES thirdparty/lzma/DOC/lzma-sdk.txt
     DESTINATION "share/rigExec/thirdparty/lzma/DOC")
 install(FILES thirdparty/flatbuffers/LICENSE
     DESTINATION "share/rigExec/thirdparty/flatbuffers")
-install(FILES plugin/usdNoodles/LICENSE.txt
-         plugin/usdNoodles/NOODLES_LICENSE.txt
-         plugin/usdNoodles/THIRD_PARTY_LICENSES.txt
-    DESTINATION "share/rigExec/plugin/usdNoodles")
+install(FILES thirdparty/openusd/LICENSE.txt
+    DESTINATION "share/rigExec/thirdparty/openusd")
 
 # The manifest ships with the prefix so a consumer can trace every installed
 # legal text back to its source, and the checker that keeps that record honest

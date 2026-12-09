@@ -1,0 +1,192 @@
+/* ovrig/scene.h -- the USD stage and RigExec, as ovRig sees them.
+ *
+ * ovrigScene owns the composed USD stage, the RigExec evaluator of every
+ * RigExecRoot on it, RigExec's background frame scheduler, the path table and
+ * all authoring. It is the only ovRig library that writes to a USD layer, and
+ * it writes only through edit transactions. Evaluation never authors: results
+ * leave as pose packets (ovrig/abi.h) that the application hands to the
+ * renderer.
+ *
+ * Threading: every call is made from the application's owner thread. Pose
+ * packets are produced by RigExec's own workers and published at generation
+ * fences; acquire/release only borrows a published packet.
+ */
+#ifndef OVRIG_SCENE_H
+#define OVRIG_SCENE_H
+
+#include "ovrig/abi.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ovrig_scene ovrig_scene_t;
+typedef struct ovrig_edit ovrig_edit_t;
+
+typedef struct ovrig_scene_desc {
+    uint32_t abi_version;   /* OVRIG_ABI_VERSION */
+    ovrig_str_t root_layer; /* path or identifier */
+    bool load_payloads;
+    uint32_t worker_threads; /* 0: RigExec's default */
+} ovrig_scene_desc_t;
+
+OVRIG_API ovrig_status_t ovrig_scene_open(const ovrig_scene_desc_t *desc,
+                                          ovrig_scene_t **out_scene);
+OVRIG_API void ovrig_scene_close(ovrig_scene_t *scene);
+/* Message of the last failed call on this thread; valid until the next call. */
+OVRIG_API ovrig_str_t ovrig_scene_last_error(void);
+
+/* ---- Path table -------------------------------------------------------- */
+
+OVRIG_API ovrig_status_t ovrig_scene_path_id(ovrig_scene_t *scene,
+                                             ovrig_str_t path_text,
+                                             ovrig_path_id_t *out_id);
+OVRIG_API ovrig_status_t ovrig_scene_path_text(ovrig_scene_t *scene,
+                                               ovrig_path_id_t id,
+                                               ovrig_str_t *out_text);
+
+/* ---- Time and evaluation ----------------------------------------------- */
+
+typedef struct ovrig_time_range {
+    double start;
+    double end;
+    double frames_per_second;
+} ovrig_time_range_t;
+
+OVRIG_API ovrig_status_t ovrig_scene_time_range(ovrig_scene_t *scene,
+                                                ovrig_time_range_t *out_range);
+/* Requests the displayed time. The background scheduler warms around it. */
+OVRIG_API ovrig_status_t ovrig_scene_set_time(ovrig_scene_t *scene,
+                                              double time);
+
+/* Borrows the newest published packet for the displayed time. Returns
+ * OVRIG_PENDING when the frame is not ready yet. The packet stays valid
+ * until ovrig_scene_release_pose. */
+OVRIG_API ovrig_status_t
+ovrig_scene_acquire_pose(ovrig_scene_t *scene, ovrig_pose_packet_t *out_packet);
+OVRIG_API void ovrig_scene_release_pose(ovrig_scene_t *scene,
+                                        const ovrig_pose_packet_t *packet);
+
+/* Display-time values that are not authored (gizmo drags, touchPose):
+ * RigExec interactive overrides, replaced as a set on every call. */
+typedef struct ovrig_value_override {
+    ovrig_path_id_t attribute;
+    const double *values;
+    uint32_t value_count;
+} ovrig_value_override_t;
+
+OVRIG_API ovrig_status_t ovrig_scene_set_overrides(
+    ovrig_scene_t *scene, const ovrig_value_override_t *overrides,
+    uint32_t count);
+
+/* Frame-cache state for the timeline's cache strip. */
+typedef enum ovrig_frame_state {
+    OVRIG_FRAME_EMPTY = 0,
+    OVRIG_FRAME_WARMING = 1,
+    OVRIG_FRAME_READY = 2,
+    OVRIG_FRAME_STALE = 3
+} ovrig_frame_state_t;
+
+OVRIG_API ovrig_status_t
+ovrig_scene_frame_states(ovrig_scene_t *scene, double start, double step,
+                         ovrig_frame_state_t *out_states, uint32_t count);
+
+/* ---- Rigs, movers and spaces ------------------------------------------- */
+
+typedef enum ovrig_rig_role {
+    OVRIG_ROLE_CONTROL = 0,
+    OVRIG_ROLE_JOINT = 1,
+    OVRIG_ROLE_SOLVER = 2,
+    OVRIG_ROLE_CONSTRAINT = 3,
+    OVRIG_ROLE_MOVER = 4,
+    OVRIG_ROLE_WEIGHTS = 5,
+    OVRIG_ROLE_OTHER = 6
+} ovrig_rig_role_t;
+
+typedef struct ovrig_mover_info {
+    ovrig_path_id_t prim;
+    ovrig_path_id_t rig_root;
+    ovrig_rig_role_t role;
+    /* The rigExec space the mover authors in: the prim whose frame its
+     * inputs and outputs are expressed in, from the compiled rig. The Rig
+     * workspaces index off this. */
+    ovrig_path_id_t space;
+    uint32_t order; /* position in its compiled stack */
+} ovrig_mover_info_t;
+
+OVRIG_API ovrig_status_t ovrig_scene_rig_count(ovrig_scene_t *scene,
+                                               uint32_t *out_count);
+OVRIG_API ovrig_status_t ovrig_scene_rig_root(ovrig_scene_t *scene,
+                                              uint32_t index,
+                                              ovrig_path_id_t *out_root);
+OVRIG_API ovrig_status_t ovrig_scene_mover_count(ovrig_scene_t *scene,
+                                                 ovrig_path_id_t rig_root,
+                                                 uint32_t *out_count);
+OVRIG_API ovrig_status_t ovrig_scene_mover_info(ovrig_scene_t *scene,
+                                                ovrig_path_id_t rig_root,
+                                                uint32_t index,
+                                                ovrig_mover_info_t *out_info);
+
+/* ---- Authoring --------------------------------------------------------- */
+
+OVRIG_API ovrig_status_t ovrig_scene_layer_count(ovrig_scene_t *scene,
+                                                 uint32_t *out_count);
+OVRIG_API ovrig_status_t ovrig_scene_layer_identifier(
+    ovrig_scene_t *scene, uint32_t index, ovrig_str_t *out_identifier);
+OVRIG_API ovrig_status_t ovrig_scene_set_edit_target(ovrig_scene_t *scene,
+                                                     uint32_t layer_index);
+OVRIG_API ovrig_status_t ovrig_scene_set_layer_muted(ovrig_scene_t *scene,
+                                                     uint32_t layer_index,
+                                                     bool muted);
+
+/* An edit is one undoable transaction. Nothing reaches the layer until
+ * commit; cancel drops it. */
+OVRIG_API ovrig_status_t ovrig_scene_begin_edit(ovrig_scene_t *scene,
+                                                ovrig_str_t label,
+                                                ovrig_edit_t **out_edit);
+OVRIG_API ovrig_status_t
+ovrig_edit_set_doubles(ovrig_edit_t *edit, ovrig_path_id_t attribute,
+                       double time, /* NaN: default value */
+                       const double *values, uint32_t count);
+OVRIG_API ovrig_status_t ovrig_edit_set_string(ovrig_edit_t *edit,
+                                               ovrig_path_id_t attribute,
+                                               ovrig_str_t value);
+OVRIG_API ovrig_status_t ovrig_edit_set_targets(
+    ovrig_edit_t *edit, ovrig_path_id_t relationship_or_connection,
+    const ovrig_path_id_t *targets, uint32_t count);
+OVRIG_API ovrig_status_t ovrig_edit_define_prim(ovrig_edit_t *edit,
+                                                ovrig_str_t path,
+                                                ovrig_str_t type_name);
+OVRIG_API ovrig_status_t ovrig_edit_remove_prim(ovrig_edit_t *edit,
+                                                ovrig_path_id_t prim);
+OVRIG_API ovrig_status_t ovrig_edit_commit(ovrig_edit_t *edit);
+OVRIG_API void ovrig_edit_cancel(ovrig_edit_t *edit);
+
+OVRIG_API ovrig_status_t ovrig_scene_undo(ovrig_scene_t *scene);
+OVRIG_API ovrig_status_t ovrig_scene_redo(ovrig_scene_t *scene);
+
+/* ---- Change notices ---------------------------------------------------- */
+
+typedef enum ovrig_change_kind {
+    OVRIG_CHANGE_VALUE = 0,     /* attribute values only */
+    OVRIG_CHANGE_STRUCTURE = 1, /* prims, properties, arcs, topology */
+    OVRIG_CHANGE_RIG = 2,       /* a rig recompiled */
+    OVRIG_CHANGE_LAYERS = 3     /* layer stack, muting, edit target */
+} ovrig_change_kind_t;
+
+typedef struct ovrig_change {
+    ovrig_change_kind_t kind;
+    ovrig_path_id_t path;
+} ovrig_change_t;
+
+/* Drains up to capacity pending changes. *out_count < capacity means drained. */
+OVRIG_API ovrig_status_t ovrig_scene_poll_changes(ovrig_scene_t *scene,
+                                                  ovrig_change_t *out_changes,
+                                                  uint32_t capacity,
+                                                  uint32_t *out_count);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* OVRIG_SCENE_H */

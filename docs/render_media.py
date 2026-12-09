@@ -375,7 +375,7 @@ class ImagingBridge(object):
         self._lib.RigExecImaging_DeactivateForStage.argtypes = [
             ctypes.c_longlong]
         self._lib.RigExecImaging_DeactivateForStage.restype = None
-        # Same signature plugin/rigExecUsdview/imagingHandle.py binds:
+        # Same signature rigexec.imaging binds:
         # stage cache id and one path in, 0 out on success. Looked up
         # rather than assumed, because a docs run against an older build
         # should lose the overlay and say so, not die on an AttributeError.
@@ -392,8 +392,8 @@ class ImagingBridge(object):
     @staticmethod
     def _library():
         try:
-            import rigExecUsdview
-            return rigExecUsdview.ImagingLibraryPath()
+            from rigexec import imaging
+            return imaging.imaging_library_path()
         except ImportError:
             pass
         explicit = os.environ.get("RIGEXEC_IMAGING_DLL")

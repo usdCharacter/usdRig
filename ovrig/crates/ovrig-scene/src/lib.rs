@@ -1,0 +1,448 @@
+//! The scene: the USD stage, its rigs and their RigExec evaluation.
+//!
+//! [`Scene`] is the app's only door to USD and RigExec. The native scene
+//! (feature `native`) wraps `ovrigScene`, which owns the stage, evaluates
+//! rigs through RigExec's unified loop on its own workers and hands back one
+//! [`PosePacket`] per generation. [`NullScene`] is an in-memory stand-in with
+//! a small rig, so every crate above can be tested without USD or a GPU.
+
+use ovrig_core::{Command, Transaction};
+use ovrig_types::{
+    Change, ChangeKind, Error, FrameState, Generation, MoverInfo, PathId, Result, RigRole, Status,
+    TimeRange, IDENTITY,
+};
+use std::collections::HashMap;
+
+#[cfg(feature = "native")]
+mod native;
+#[cfg(feature = "native")]
+pub use native::NativeScene;
+
+pub use ovrig_types::PosePacket;
+
+/// The scene interface. All edits go through [`Scene::apply`], one
+/// transaction per undo step.
+pub trait Scene {
+    /// Interns a prim or property path.
+    fn path_id(&mut self, path: &str) -> Result<PathId>;
+    /// The text of an interned path.
+    fn path_text(&self, id: PathId) -> Result<String>;
+    /// The stage's frame range.
+    fn time_range(&self) -> TimeRange;
+    /// Asks for evaluation at a time. The pose arrives on a later poll.
+    fn set_time(&mut self, time: f64) -> Result<()>;
+    /// The newest evaluated pose, if a newer one than the last taken exists.
+    fn take_pose(&mut self) -> Option<PosePacket>;
+    /// Rig roots on the stage.
+    fn rigs(&self) -> Vec<PathId>;
+    /// A rig's authoring movers, in evaluation order.
+    fn movers(&self, rig: PathId) -> Vec<MoverInfo>;
+    /// Layer identifiers, strongest first.
+    fn layers(&self) -> Vec<String>;
+    /// Where edits go.
+    fn set_edit_target(&mut self, layer: u32) -> Result<()>;
+    /// Applies a transaction as one undo step.
+    fn apply(&mut self, transaction: &Transaction) -> Result<()>;
+    /// Undoes one step.
+    fn undo(&mut self) -> Result<()>;
+    /// Redoes one step.
+    fn redo(&mut self) -> Result<()>;
+    /// Change notices since the last poll.
+    fn poll_changes(&mut self) -> Vec<Change>;
+    /// Cache state per frame for the timeline's cache strip.
+    fn frame_states(&self, range: TimeRange) -> Vec<FrameState>;
+}
+
+/// An in-memory scene: one rig with a few movers in two spaces, values held
+/// in a map, undo by snapshot. Behaves like the native scene at the API.
+#[derive(Debug)]
+pub struct NullScene {
+    paths: Vec<String>,
+    ids: HashMap<String, PathId>,
+    range: TimeRange,
+    time: f64,
+    generation: Generation,
+    pending: bool,
+    values: HashMap<(PathId, u64), Vec<f64>>,
+    prims: Vec<(String, String)>,
+    edit_target: u32,
+    undo: Vec<(String, Snapshot)>,
+    redo: Vec<(String, Snapshot)>,
+    changes: Vec<Change>,
+    rig: PathId,
+    movers: Vec<MoverInfo>,
+}
+
+#[derive(Clone, Debug)]
+struct Snapshot {
+    values: HashMap<(PathId, u64), Vec<f64>>,
+    prims: Vec<(String, String)>,
+}
+
+fn time_key(time: f64) -> u64 {
+    time.to_bits()
+}
+
+impl NullScene {
+    /// The demo rig: `/Rig` with a root, a spine in rig space and an arm IK
+    /// solver whose movers evaluate in the clavicle's space.
+    pub fn new() -> NullScene {
+        let mut scene = NullScene {
+            paths: Vec::new(),
+            ids: HashMap::new(),
+            range: TimeRange::default(),
+            time: TimeRange::default().start,
+            generation: 0,
+            pending: true,
+            values: HashMap::new(),
+            prims: Vec::new(),
+            edit_target: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            changes: Vec::new(),
+            rig: PathId::INVALID,
+            movers: Vec::new(),
+        };
+        scene.rig = scene.intern("/Rig");
+        let clavicle = scene.intern("/Rig/Clavicle_L");
+        let movers = [
+            ("/Rig/Root_ctl", RigRole::Control, PathId::INVALID),
+            ("/Rig/Spine_ctl", RigRole::Control, PathId::INVALID),
+            ("/Rig/Clavicle_L", RigRole::Joint, PathId::INVALID),
+            ("/Rig/Arm_L/ik", RigRole::Solver, clavicle),
+            ("/Rig/Arm_L/hand_ctl", RigRole::Control, clavicle),
+            ("/Rig/Arm_L/pole_ctl", RigRole::Control, clavicle),
+        ];
+        for (order, (path, role, space)) in movers.into_iter().enumerate() {
+            let prim = scene.intern(path);
+            scene.movers.push(MoverInfo {
+                prim,
+                rig_root: scene.rig,
+                role,
+                space,
+                order: order as u32,
+            });
+        }
+        scene
+    }
+
+    fn intern(&mut self, path: &str) -> PathId {
+        if let Some(id) = self.ids.get(path) {
+            return *id;
+        }
+        self.paths.push(path.to_string());
+        let id = PathId(self.paths.len() as u64);
+        self.ids.insert(path.to_string(), id);
+        id
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            values: self.values.clone(),
+            prims: self.prims.clone(),
+        }
+    }
+
+    fn restore(&mut self, snapshot: Snapshot) {
+        self.values = snapshot.values;
+        self.prims = snapshot.prims;
+        self.pending = true;
+        self.changes.push(Change {
+            kind: ChangeKind::Values,
+            prim: PathId::INVALID,
+        });
+    }
+
+    /// The value authored at a time, for tests and the null renderer.
+    pub fn value(&self, attribute: PathId, time: f64) -> Option<&[f64]> {
+        self.values
+            .get(&(attribute, time_key(time)))
+            .map(Vec::as_slice)
+    }
+
+    /// Prims defined through [`Scene::apply`].
+    pub fn defined_prims(&self) -> &[(String, String)] {
+        &self.prims
+    }
+}
+
+impl Default for NullScene {
+    fn default() -> NullScene {
+        NullScene::new()
+    }
+}
+
+impl Scene for NullScene {
+    fn path_id(&mut self, path: &str) -> Result<PathId> {
+        if !path.starts_with('/') {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                format!("not an absolute path: {path}"),
+            ));
+        }
+        Ok(self.intern(path))
+    }
+
+    fn path_text(&self, id: PathId) -> Result<String> {
+        if !id.is_valid() {
+            return Err(Error::new(Status::NotFound, "invalid path id"));
+        }
+        self.paths
+            .get(id.0 as usize - 1)
+            .cloned()
+            .ok_or_else(|| Error::new(Status::NotFound, format!("unknown path id {}", id.0)))
+    }
+
+    fn time_range(&self) -> TimeRange {
+        self.range
+    }
+
+    fn set_time(&mut self, time: f64) -> Result<()> {
+        let time = self.range.clamp(time);
+        if time != self.time {
+            self.time = time;
+            self.pending = true;
+        }
+        Ok(())
+    }
+
+    fn take_pose(&mut self) -> Option<PosePacket> {
+        if !self.pending {
+            return None;
+        }
+        self.pending = false;
+        self.generation += 1;
+        let xforms = self
+            .movers
+            .iter()
+            .map(|mover| {
+                let mut m = IDENTITY;
+                // Translate each mover along x by its order, y by time, so
+                // tests can see a pose move.
+                m[12] = mover.order as f64;
+                m[13] = self.time * 0.01;
+                (mover.prim, m)
+            })
+            .collect();
+        Some(PosePacket {
+            generation: self.generation,
+            time: self.time,
+            xforms,
+            points: Vec::new(),
+        })
+    }
+
+    fn rigs(&self) -> Vec<PathId> {
+        vec![self.rig]
+    }
+
+    fn movers(&self, rig: PathId) -> Vec<MoverInfo> {
+        self.movers
+            .iter()
+            .filter(|m| m.rig_root == rig)
+            .cloned()
+            .collect()
+    }
+
+    fn layers(&self) -> Vec<String> {
+        vec!["anim.usda".into(), "rig.usda".into(), "model.usda".into()]
+    }
+
+    fn set_edit_target(&mut self, layer: u32) -> Result<()> {
+        if layer as usize >= self.layers().len() {
+            return Err(Error::new(Status::NotFound, format!("no layer {layer}")));
+        }
+        self.edit_target = layer;
+        self.changes.push(Change {
+            kind: ChangeKind::Layers,
+            prim: PathId::INVALID,
+        });
+        Ok(())
+    }
+
+    fn apply(&mut self, transaction: &Transaction) -> Result<()> {
+        let before = self.snapshot();
+        let mut changes = Vec::new();
+        for command in &transaction.commands {
+            match command {
+                Command::SetValues {
+                    attribute,
+                    time,
+                    values,
+                } => {
+                    if !attribute.is_valid() {
+                        self.restore_silently(before);
+                        return Err(Error::new(Status::InvalidArgument, "invalid attribute id"));
+                    }
+                    self.values
+                        .insert((*attribute, time_key(*time)), values.clone());
+                    changes.push(Change {
+                        kind: ChangeKind::Values,
+                        prim: *attribute,
+                    });
+                }
+                Command::SetTargets { relationship, .. } => {
+                    changes.push(Change {
+                        kind: ChangeKind::Rig,
+                        prim: *relationship,
+                    });
+                }
+                Command::DefinePrim { path, type_name } => {
+                    let prim = self.intern(path);
+                    self.prims.push((path.clone(), type_name.clone()));
+                    changes.push(Change {
+                        kind: ChangeKind::Structure,
+                        prim,
+                    });
+                }
+                Command::RemovePrim { prim } => {
+                    let path = match self.path_text(*prim) {
+                        Ok(path) => path,
+                        Err(error) => {
+                            self.restore_silently(before);
+                            return Err(error);
+                        }
+                    };
+                    self.prims.retain(|(p, _)| *p != path);
+                    changes.push(Change {
+                        kind: ChangeKind::Structure,
+                        prim: *prim,
+                    });
+                }
+            }
+        }
+        self.undo.push((transaction.label.clone(), before));
+        self.redo.clear();
+        self.changes.extend(changes);
+        self.pending = true;
+        Ok(())
+    }
+
+    fn undo(&mut self) -> Result<()> {
+        let (label, snapshot) = self
+            .undo
+            .pop()
+            .ok_or_else(|| Error::new(Status::NotFound, "nothing to undo"))?;
+        let current = self.snapshot();
+        self.redo.push((label, current));
+        self.restore(snapshot);
+        Ok(())
+    }
+
+    fn redo(&mut self) -> Result<()> {
+        let (label, snapshot) = self
+            .redo
+            .pop()
+            .ok_or_else(|| Error::new(Status::NotFound, "nothing to redo"))?;
+        let current = self.snapshot();
+        self.undo.push((label, current));
+        self.restore(snapshot);
+        Ok(())
+    }
+
+    fn poll_changes(&mut self) -> Vec<Change> {
+        std::mem::take(&mut self.changes)
+    }
+
+    fn frame_states(&self, range: TimeRange) -> Vec<FrameState> {
+        (0..range.frame_count())
+            .map(|i| {
+                if range.start + i as f64 == self.time {
+                    FrameState::Cached
+                } else {
+                    FrameState::Empty
+                }
+            })
+            .collect()
+    }
+}
+
+impl NullScene {
+    fn restore_silently(&mut self, snapshot: Snapshot) {
+        self.values = snapshot.values;
+        self.prims = snapshot.prims;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poses_follow_time_with_increasing_generations() {
+        let mut scene = NullScene::new();
+        let first = scene.take_pose().expect("an initial pose");
+        assert!(scene.take_pose().is_none(), "no new pose without a change");
+        scene.set_time(10.0).unwrap();
+        let second = scene.take_pose().unwrap();
+        assert!(second.generation > first.generation);
+        assert_eq!(second.xforms.len(), 6);
+        assert!((second.xforms[0].1[13] - 0.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn movers_report_their_rigexec_space() {
+        let mut scene = NullScene::new();
+        let rig = scene.rigs()[0];
+        let clavicle = scene.path_id("/Rig/Clavicle_L").unwrap();
+        let in_clavicle: Vec<_> = scene
+            .movers(rig)
+            .into_iter()
+            .filter(|m| m.space == clavicle)
+            .collect();
+        assert_eq!(in_clavicle.len(), 3);
+    }
+
+    #[test]
+    fn transactions_undo_and_redo_as_one_step() {
+        let mut scene = NullScene::new();
+        let attr = scene.path_id("/Rig/Arm_L/hand_ctl.rotate").unwrap();
+        let key = Transaction {
+            label: "Key hand".into(),
+            commands: vec![
+                Command::SetValues {
+                    attribute: attr,
+                    time: 1.0,
+                    values: vec![0.0, 45.0, 0.0],
+                },
+                Command::DefinePrim {
+                    path: "/Rig/Arm_L/hand_ctl/offset".into(),
+                    type_name: "Xform".into(),
+                },
+            ],
+        };
+        scene.apply(&key).unwrap();
+        assert_eq!(scene.value(attr, 1.0), Some(&[0.0, 45.0, 0.0][..]));
+        assert_eq!(scene.poll_changes().len(), 2);
+        scene.undo().unwrap();
+        assert_eq!(scene.value(attr, 1.0), None);
+        assert!(scene.defined_prims().is_empty());
+        scene.redo().unwrap();
+        assert_eq!(scene.defined_prims().len(), 1);
+        assert!(scene.redo().is_err());
+    }
+
+    #[test]
+    fn a_bad_command_leaves_the_scene_unchanged() {
+        let mut scene = NullScene::new();
+        let attr = scene.path_id("/Rig/Root_ctl.tx").unwrap();
+        let bad = Transaction {
+            label: "Bad".into(),
+            commands: vec![
+                Command::SetValues {
+                    attribute: attr,
+                    time: 1.0,
+                    values: vec![1.0],
+                },
+                Command::SetValues {
+                    attribute: PathId::INVALID,
+                    time: 1.0,
+                    values: vec![2.0],
+                },
+            ],
+        };
+        assert!(scene.apply(&bad).is_err());
+        assert_eq!(scene.value(attr, 1.0), None);
+        assert!(scene.undo().is_err());
+    }
+}

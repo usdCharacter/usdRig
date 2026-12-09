@@ -494,10 +494,11 @@ result. The curve itself rides at `y = 0.3`, just clear of the sheet, so
 the control polygon the distance is measured to stays visible above the
 geometry it weights.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\curve_weight.usda
+```sh
+usdview docs/examples/curve_weight.usda
 ```
 
 Re-render the GIF above with:

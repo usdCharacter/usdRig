@@ -262,10 +262,11 @@ own rest space while the hand stays out; the weight returns to 1 and the
 card re-attaches at the same offset it left with, then the hand carries it
 home.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\parent_constraint.usda
+```sh
+usdview docs/examples/parent_constraint.usda
 ```
 
 Re-render the GIF above with:

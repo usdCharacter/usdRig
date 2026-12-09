@@ -49,14 +49,12 @@ SCANNED_DIRS = [
     "tests",
     "tools",
     "python",
-    "plugin/rigExecUsdview",
     "plugin/rigExecSchema",
     "examples",
 ]
 EXCLUDED_DIRS = {
     "third_party",
     "thirdparty",
-    "plugin/usdNoodles",
 }
 SUFFIXES = {".cpp", ".h", ".hpp", ".cc", ".cxx", ".inl"}
 ALLOWLIST = "tools/allocations_allowlist.txt"

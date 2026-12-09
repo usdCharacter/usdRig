@@ -278,58 +278,6 @@ def TestNothingIsAuthored():
            % layer.ExportToString())
 
 
-def TestTheManipulatorAgreesWithThePose():
-    """
-    gizmoFrames reimplements the rest composition in Python so the
-    manipulator can draw a pivot without evaluating the rig, and it
-    walked past an intervening Xform for exactly the same reason exec
-    did. If the two disagree, the gizmo draws and drags a joint at the
-    place it sat before its own Xform applied, while the pose puts it
-    somewhere else -- which is worse than the bug they both had.
-
-    Compared against the POSED frame, which on a rig with no solver and
-    no avars is the rest frame: the binding publishes no rest accessor.
-    """
-    import gizmoFrames
-
-    for translate, rotate in (((10, 0, 0), None),
-                              ((0, 0, 0), 90.0),
-                              ((4, -3, 2), 35.0)):
-        stage = Usd.Stage.CreateInMemory()
-        stage.DefinePrim("/Asset", "Xform")
-        stage.DefinePrim("/Asset/Rig", "RigExecRoot")
-        mid = UsdGeom.Xformable(stage.DefinePrim("/Asset/Rig/Mid", "Xform"))
-        mid.AddTranslateOp().Set(Gf.Vec3d(*translate))
-        if rotate is not None:
-            mid.AddRotateZOp().Set(rotate)
-        stage.DefinePrim("/Asset/Rig/Mid/Joints", "Scope")
-        _Joint(stage, "/Asset/Rig/Mid/Joints/Root", ty=2.0)
-        _Joint(stage, "/Asset/Rig/Mid/Joints/Root/Child", tx=3.0)
-
-        posed = _Origins(stage, "/Asset/Rig")
-        for name in ("Root", "Child"):
-            prim = stage.GetPrimAtPath(
-                "/Asset/Rig/Mid/Joints/Root"
-                + ("" if name == "Root" else "/Child"))
-            rest = gizmoFrames.RestSpace(prim, Usd.TimeCode(1.0))
-            origin = Gf.Vec3d(*[rest[3][i] for i in range(3)])
-            _Check(_Close(origin, posed[name], 1e-9),
-                   "%s: the manipulator says %s, the pose says %s "
-                   "(translate=%s rotate=%s)"
-                   % (name, origin, posed[name], translate, rotate))
-
-
-def TestTheManipulatorIsUnchangedWithoutOne():
-    """The fast path, on the gizmo side: no Xform, no difference."""
-    import gizmoFrames
-    stage, rigPath = _Stage()
-    prim = stage.GetPrimAtPath(rigPath + "/Joints/Root")
-    rest = gizmoFrames.RestSpace(prim, Usd.TimeCode(1.0))
-    origin = Gf.Vec3d(*[rest[3][i] for i in range(3)])
-    _Check(_Close(origin, Gf.Vec3d(0, 2, 0)),
-           "the manipulator still reads the authored rest: %s" % (origin,))
-
-
 def main():
     _RegisterSchema()
     groups = [
@@ -346,10 +294,6 @@ def main():
         ("the Xform is read every evaluation",
          TestTheXformIsReadEveryEvaluation),
         ("nothing is authored", TestNothingIsAuthored),
-        ("the manipulator agrees with the pose",
-         TestTheManipulatorAgreesWithThePose),
-        ("the manipulator is unchanged without one",
-         TestTheManipulatorIsUnchangedWithoutOne),
     ]
     for name, fn in groups:
         fn()

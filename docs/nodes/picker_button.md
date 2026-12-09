@@ -43,25 +43,21 @@ control that is DELETED loses one.
 
 ## How it works
 
-usdview reads buttons when the panel opens and after any change to
+A picker host reads buttons when the panel opens and after any change to
 the prims; no rig phase touches them. Liveness is the resolve result, not
-a flag: `pickerScene` turns the relationships into target paths and the
+a flag: the reader turns the relationships into target paths and the
 model marks a selecting or switching button live only when every target —
 or, for a switch, the prim owning the attribute — is a `RigExecControl` or
 `RigExecJoint` inside the rig named by `rigExec:picker:rig`, or anywhere on
-the stage when the picker names none (`pickerModel.py:107-116`,
-`pickerScene.py:345-353`, `:356-378`); a command button the panel
-implements is live on its own (`pickerModel.py:107-108`). A button that
-resolves to nothing is not drawn at all, though `coverage()` still counts
-it for the panel's status line (`pickerModel.py:241-242`, `:344-354`,
-`pickerUI.py:1072-1085`). A click selects the targets in order, or steps
+the stage when the picker names none; a command button the panel
+implements is live on its own. A button that
+resolves to nothing is not drawn at all, though the panel's status line still
+counts it. A click selects the targets in order, or steps
 the switch's attribute to its next label and writes it back as a float,
 matching the pose first when the switch drives an IK/FK limb or a space
-switch; a switch with more than two labels opens a menu of them instead
-(`pickerUI.py:1087-1145`, `:1287-1323`, `:1424-1449`); the hit test is
+switch; a switch with more than two labels opens a menu of them instead; the hit test is
 the button's bounding box rather than its drawn outline, and `ui:size` is
-clamped up to 4 units so a fingertip button is still catchable
-(`pickerModel.py:23`, `:57-58`, `:288-310`).
+clamped up to 4 units so a fingertip button is still catchable.
 
 ## Wiring
 
@@ -307,17 +303,18 @@ elbow/wrist pair carries `rigExec:picker:mode = "fk"` and the pole/hand
 pair `"ik"`, both dialled off `ArmParams.avars:ikfk`, so half the limb's
 buttons swap out when the switch is clicked.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\picker.usda
+```sh
+usdview docs/examples/picker.usda
 ```
 
 ## Tips
 
-- Leave `ui:text` unauthored on a command button. The panel falls back to the command's own title (`Zero Ctrls`) and then dispatches on that LABEL, so a friendlier caption makes the button inert (`pickerScene.py:154-155`, `pickerModel.py:28`, `:94-97`).
-- Author a switch's attribute on a control or a joint — a custom `avars:ikfk` on a params control, connected onward to the blend — because an attribute on a solver prim fails the liveness test and the button is never drawn (`pickerModel.py:109-111`, `:241-242`).
-- `rigExec:picker:mode` is ignored without `rigExec:picker:modeDial`, and a dial resting between 0.001 and 0.999 counts as neither mode, so both halves stay reachable mid-handover (`pickerScene.py:164-166`, `pickerUI.py:1224-1230`).
+- Leave `ui:text` unauthored on a command button. The panel falls back to the command's own title (`Zero Ctrls`) and then dispatches on that LABEL, so a friendlier caption makes the button inert.
+- Author a switch's attribute on a control or a joint — a custom `avars:ikfk` on a params control, connected onward to the blend — because an attribute on a solver prim fails the liveness test and the button is never drawn.
+- `rigExec:picker:mode` is ignored without `rigExec:picker:modeDial`, and a dial resting between 0.001 and 0.999 counts as neither mode, so both halves stay reachable mid-handover.
 
 ## See also
 

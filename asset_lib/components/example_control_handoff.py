@@ -8,8 +8,8 @@ the composed public controls, and asserts the seven handoff gates: coverage,
 responses, pose, no-write, rebuild, missing-pole-control and
 prebuilt-only-recipe.
 Prints one PASS line per gate and exits non-zero on the first failure.
-Rendering stays host-side (bin/usdview.sh demo_model.usda); the automated
-gates here are numerical.
+Rendering stays host-side (usdview demo_model.usda from a shell that sourced
+bin/_env.sh); the automated gates here are numerical.
 
     . ./bin/_env.sh && "$PY" asset_lib/components/example_control_handoff.py
 """
@@ -19,7 +19,6 @@ import math
 import os
 import shutil
 import struct
-import sys
 import tempfile
 from pathlib import Path
 
@@ -27,9 +26,32 @@ from pxr import Gf, Sdf, Usd, UsdGeom
 import rigexec
 from compose import LIBRARY, compose_assembly, validate_component
 
-# The PoseChannels cross-check lives in the usdview plugin; it is pure Python.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'plugin' / 'rigExecUsdview'))
-import avarEditorModel
+# Namespaces a rig parks animator dials in, and the avars that configure a
+# control rather than pose it. pose_channels is the cross-check the coverage
+# gate runs against the authored avars.
+RIG_PREFIXES = ('avars:', 'foot:', 'face:', 'spaces:')
+POSE_CONFIG_CHANNELS = ('avars:rotationOrder', 'avars:rotationSign',
+                        'avars:unitScaleFactor', 'avars:defaultSpace')
+
+
+def driven_properties(stage):
+    """Property paths on `stage` that some mover writes."""
+    driven = set()
+    for prim in stage.TraverseAll():
+        moves = prim.GetRelationship('rigExec:moves')
+        if moves:
+            driven.update(t for t in moves.GetTargets() if t.IsPropertyPath())
+    return driven
+
+
+def pose_channels(prim, stage):
+    """Every rig channel on `prim` that carries a pose: a rig namespace,
+    not a config channel, and not written by a mover."""
+    driven = driven_properties(stage)
+    return [attr for attr in prim.GetAttributes()
+            if str(attr.GetName()).startswith(RIG_PREFIXES)
+            and str(attr.GetName()) not in POSE_CONFIG_CHANNELS
+            and attr.GetPath() not in driven]
 
 ROOT = '/Demo'
 RIG = ROOT + '/Rig'
@@ -338,11 +360,11 @@ def stage_channels(stage, path):
     authored = {str(a.GetName()) for a in prim.GetAuthoredAttributes()
                 if str(a.GetName()).startswith('avars:')
                 and str(a.GetName()) not in CONFIG_CHANNELS}
-    pose = {str(a.GetName()) for a in avarEditorModel.PoseChannels(prim, stage)}
+    pose = {str(a.GetName()) for a in pose_channels(prim, stage)}
     # Schema defaults claim all ten avars; only authored and custom channels count.
     unreported = authored - pose
     if unreported:
-        raise AssertionError('coverage gate: PoseChannels does not report ' + path + ' '
+        raise AssertionError('coverage gate: pose_channels does not report ' + path + ' '
                              + ' '.join(sorted(unreported)))
     return tuple(sorted(authored | (pose - SCHEMA_AVARS)))
 

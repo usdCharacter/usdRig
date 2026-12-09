@@ -1,0 +1,77 @@
+# Parity map
+
+Every tool of the retired usdview toolset, with where it lands in ovRig. The
+retired sources stay readable on `main` (last at `64823a9c`) and are the
+behavioural reference when each tool is ported: each `*Model.py` holds the
+Qt-free logic and its tests in `tests/python/` pin the behaviour to match.
+
+Columns: **Home** is the crate module (all in `ovrig-tools` unless named);
+**Workspace** is where the tool is on by default; **Surface** is how it shows
+up, given that only the viewport and the timeline are panes.
+
+## plugin/rigExecUsdview
+
+| Retired modules | Tool | Home | Workspace | Surface |
+|---|---|---|---|---|
+| `gizmoModel`, `gizmoUI`, `gizmoDrag`, `gizmoFrames`, `gizmoRotation`, `gizmoScreen`, `gizmoSnap`, `gizmoTargets`, `gizmoSettings`, `gizmoPreview`, `gizmoPerformance`, `gizmoWidgets`, `gizmoIcons` | Gizmos (translate, rotate, scale, preview while dragging) | `gizmo` | Animate, Rig | Viewport manipulator; settings on its marking menu |
+| `gizmoMarquee` | Marquee selection | `gizmo::marquee` | all | Viewport drag |
+| `controlPicking` | Control picking | `viewport` crate, pick routing | all | Viewport tap |
+| `pickerModel`, `pickerScene`, `pickerUI` | Picker panels | `picker` | Animate | Full-viewport overlay, or a picture-in-picture HUD |
+| `pickerHoverModel`, `pickerHoverUI` | Hover picker | `picker::hover` | Animate | HUD at the pointer |
+| `markingMenuModel`, `markingMenuUI`, `markingMenuDefs` | Marking menus | `ovrig-overlay` `marking_menu`; definitions per tool | all | Radial overlay |
+| `avarEditorModel`, `avarEditorUI`, `avarDock`, `avarWidgets` | Avar editor | `avar` | Animate | Contextual HUD beside the selection |
+| `animLayerModel`, `animLayerMath`, `animLayerScrub`, `animLayersUI`, `mungLadder` | Animation layers and mung ladder | `anim_layers` | Animate | Timeline lanes; layer chips on the marking menu |
+| `graphEditorModel`, `graphEditorUI`, `graphModel`, `graphCanvas`, `graphScreen`, `pathCurveModel` | Graph editor (curves) | `graph_editor` | Animate | Full-viewport overlay, or docked as a timeline lane |
+| `timelineModel`, `timelineUI`, `timelineKeysModel`, `timelineKeysUI`, `playbackDriver` | Timeline, keys, playback | `ovrig-timeline` | all | The timeline pane |
+| `cacheStripModel`, `cacheStripPanel`, `cacheStripUI`, `cacheTimelineOverlay` | Frame cache strip | `ovrig-timeline` `cache_strip` lane | all | Timeline lane |
+| `playblastModel`, `playblastUI` | Playblast | `playblast` | Animate | Marking menu command; progress HUD |
+| `ikfkMatch` | IK/FK match and switch | `ikfk` | Animate | Marking menu on a limb; HUD chip |
+| `spaceMatch` | Space match and switch | `space_switch` | Animate | Space chip on a control |
+| `layerStackModel`, `layerStackUI` | Layer stack, muting, edit target | `layer_stack` | Rig: Prim and Layer | Full-viewport overlay; edit-target badge in every workspace |
+| `layerOpinionsModel`, `layerOpinionsUI` | Layer opinions | `layer_opinions` | Rig: Prim and Layer | HUD on the selected prim |
+| `compositionArcsModel`, `compositionArcsUI`, `outlinerArcMenu` | Composition arcs | `composition_arcs` | Rig: Prim and Layer | Full-viewport overlay; arc commands on the prim marking menu |
+| `execStackUI` | Exec stack | `exec_stack` | Rig: Rig | Overlay scoped to the indexed mover |
+| `deformerTogglesUI` | Deformer toggles | `deformer_toggles` | Rig: Rig | Marking menu on a mesh |
+| `volumeWeightModel`, `volumeWeightUI`, `weightViewport` | Volume weights and weight overlay | `weights` (previews through `ovrig-deform`) | Rig: Rig | Viewport paint with pressure; falloff HUD |
+| `profilerModel`, `profilerUI` | Profiler | `profiler` (the model moved to `tools/profilerModel.py` for `rigexec_schedule.py`) | Rig: Rig | Overlay |
+| `viewCubeMath`, `viewCubeUI`, `viewAxisMath`, `viewAxisUI` | View cube and axis | `ovrig-viewport` `view_cube`, `view_axis` | all | Viewport corner widgets |
+| `rigExecUndo`, `editorExtension`, `sessionRegistry` | Undo, edit target, host hooks | `ovrig-core` commands, `ovrigScene` transactions | all | Gestures and hotkeys |
+| `imagingHandle`, `stageViewReady`, `rigExecUsdview`, `sitecustomize`, `pathSpelling`, `panelIcons` | usdview hosting glue | not ported: replaced by `ovrig-app` and `ovrigScene` | none | none |
+| `assistantUI`, `usdRigAssistant/` | AI Assistant and its MCP server | `assistant` | all | Overlay chat; the MCP server runs in the app |
+
+## plugin/touchPose
+
+| Retired modules | Tool | Home | Workspace | Surface |
+|---|---|---|---|---|
+| `touchPoseModel`, `touchPoseUI`, `touchPoseNative`, `touchPoseUsdview`, `touchpose/` | Touch Pose (touch regions, posing by touch, export) | `touch_pose` (region heat through `ovrig-deform`; region meshes still from `libs/rigExecImaging`'s touchPose API until `ovrigScene` exposes them) | Animate | Viewport touch and pen, first-class |
+| `touchPoseVoice` | Voice commands for Touch Pose | `touch_pose::voice` | Animate | Push-to-talk on the marking menu |
+
+## plugin/shapeEditor
+
+| Retired modules | Tool | Home | Workspace | Surface |
+|---|---|---|---|---|
+| `shapeEditorModel`, `shapeEditorUI`, `shapeEditorUsdview` | Shape editor (corrective shapes, sculpt deltas) | `shape_editor` (delta previews through `ovrig-deform`) | Rig: Rig | Viewport sculpt with pressure; shape list HUD |
+| `poseReaderModel`, `poseReaderOverlay` | Pose readers and their overlay | `shape_editor::pose_readers` | Rig: Rig | Viewport cones and weights overlay |
+
+## plugin/usdNoodles
+
+| Retired parts | Tool | Home | Workspace | Surface |
+|---|---|---|---|---|
+| `native/noodles` core (layout, spatial index, link geometry) | Graph model and layout | `ovrigGraph` (moved, kept) | Rig: Graph | none (library) |
+| `native/noodles` GL renderer, shaders, font atlases | Graph drawing | rebuilt on the overlay draw list | Rig: Graph | Full-viewport overlay |
+| `model/`, `viewmodel/`, `view/`, `api/`, `models.py`, `nodeFactory.py`, `nodeGraph*.py`, `nodeLayout.py`, `pinNames.py`, `pinUtils.py`, `schemaGraphHints.py`, `apiSchemas.py`, `_schema_pin_names.py` | Graph authoring: nodes from prims, pins from properties, links from connections and relationships, folding, renames, values | `noodles` | Rig: Graph | Full-viewport overlay |
+| `nodeLibs/`, `nodeLibraries.py`, `widgets/nodeCreationHotbox.py`, `widgets/libraryToggleMenu.py` | Node creation | `noodles::create` | Rig: Graph | Marking menu and type-ahead HUD |
+| `undoHistory.py`, `usdNoticeHandler.py` | Graph undo and stage notices | `ovrig-core` commands, `ovrigScene` change notices | all | none |
+| `widgets/minimap.py`, `widgets/groupSticker.py`, `widgets/statusOverlay.py`, `widgets/hotkeyPopup.py` | Minimap, stickers, status, hotkeys | `noodles::overlay` | Rig: Graph | Overlay corners |
+| `widgets/keyBindingDialog.py`, `noodlesPreferences.py`, `noodlesSettings.py` | Settings and key bindings | `ovrig-input` input map; `noodles` settings | Rig: Graph | Marking menu settings ring |
+| `host/usdview/` | usdview host | not ported | none | none |
+
+## Engine coverage that left with the tools
+
+These suites tested engine behaviour through a tool module and were removed
+with it. Each returns as a RigExec test (C++ or `python/rigexec`) before the
+tool that borrowed it is ported:
+
+`test_auto_clavicle`, `test_ikfk_match`, `test_space_match`,
+`test_anim_layer_engine`, `test_pose_reader_viz`, `test_rest_migration`, and
+parts of `test_rigexec_undo` and `test_rigexec_panel_undo`.

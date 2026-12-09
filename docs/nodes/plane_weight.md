@@ -542,10 +542,11 @@ two drawn rectangles are the ends of that band: the one at `falloffMin`,
 `falloffMax`, 1.5 units *before* it, is fully OFF — grey on the strip is
 w = 0, red is w = 1, and the ramp between them is the fold.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\plane_weight.usda
+```sh
+usdview docs/examples/plane_weight.usda
 ```
 
 Re-render the GIF above with:

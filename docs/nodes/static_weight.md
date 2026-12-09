@@ -112,10 +112,11 @@ renderer tints the strip by the field the mover actually consumed, grey
 at weight 0 and red at weight 1, so the fixed ramp is visible while the
 pose swings through it.
 
-Open it live with:
+Open it live, from a shell that sourced `bin/_env.sh` (or
+ran `bin\_env.bat`), with:
 
-```bat
-bin\launch_usdview.bat docs\examples\static_weight.usda
+```sh
+usdview docs/examples/static_weight.usda
 ```
 
 Re-render the GIF above with:
