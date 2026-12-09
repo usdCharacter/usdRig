@@ -471,6 +471,31 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_controls(
+        scene: *mut ovrig_scene_t,
+        scope: ovrig_path_id_t,
+        out_controls: *mut ovrig_path_id_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_pose_channels(
+        scene: *mut ovrig_scene_t,
+        prim: ovrig_path_id_t,
+        authored_only: bool,
+        out_attributes: *mut ovrig_path_id_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_controls_visible(
+        scene: *mut ovrig_scene_t,
+        scope: ovrig_path_id_t,
+        out_visible: *mut bool,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_set_controls_visible(
+        scene: *mut ovrig_scene_t,
+        scope: ovrig_path_id_t,
+        visible: bool,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_picker_count(scene: *mut ovrig_scene_t, out: *mut u32) -> ovrig_status_t;
     pub fn ovrig_scene_picker_info(
         scene: *mut ovrig_scene_t,
@@ -546,6 +571,7 @@ extern "C" {
         path: ovrig_str_t,
         type_name: ovrig_str_t,
     ) -> ovrig_status_t;
+    pub fn ovrig_edit_clear(edit: *mut ovrig_edit_t, attribute: ovrig_path_id_t) -> ovrig_status_t;
     pub fn ovrig_edit_remove_prim(edit: *mut ovrig_edit_t, prim: ovrig_path_id_t)
         -> ovrig_status_t;
     pub fn ovrig_edit_commit(edit: *mut ovrig_edit_t) -> ovrig_status_t;

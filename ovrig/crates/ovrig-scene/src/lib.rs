@@ -29,6 +29,24 @@ pub const AVAR_R: [&str; 3] = ["avars:rx", "avars:ry", "avars:rz"];
 /// `avars:sx`, `avars:sy`, `avars:sz`.
 pub const AVAR_S: [&str; 3] = ["avars:sx", "avars:sy", "avars:sz"];
 
+/// Namespaces a rig keeps animator dials in: avars, and the float dials of
+/// the reverse foot, the face and space switches.
+pub const RIG_PREFIXES: [&str; 4] = ["avars:", "foot:", "face:", "spaces:"];
+
+/// Rig-namespace attributes that configure a control rather than pose it.
+pub const CONFIG_CHANNELS: [&str; 4] = [
+    "avars:rotationOrder",
+    "avars:rotationSign",
+    "avars:unitScaleFactor",
+    "avars:defaultSpace",
+];
+
+/// True for an attribute name an animator poses: in a rig namespace and
+/// not a config channel. (Whether a mover drives it is the scene's call.)
+pub fn is_pose_channel(name: &str) -> bool {
+    RIG_PREFIXES.iter().any(|p| name.starts_with(p)) && !CONFIG_CHANNELS.contains(&name)
+}
+
 /// The path ids of a control's nine transform avars, interned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AvarIds {
@@ -140,6 +158,39 @@ pub trait Scene {
     fn pickers(&mut self) -> Vec<Picker> {
         Vec::new()
     }
+
+    /// The controls under `scope` (a rig, or any prim above controls), or
+    /// on the whole stage when `scope` is invalid, in stage order.
+    fn controls(&mut self, scope: PathId) -> Vec<PathId> {
+        let _ = scope;
+        Vec::new()
+    }
+
+    /// A control's or joint's pose channels: its rig-namespace attributes
+    /// an animator poses, less config channels and anything a mover writes.
+    /// With `authored_only`, just those with a value authored, which is what
+    /// zeroing the control clears.
+    fn pose_channels(&mut self, prim: PathId, authored_only: bool) -> Vec<PathId> {
+        let _ = (prim, authored_only);
+        Vec::new()
+    }
+
+    /// Whether the controls under `scope` show, leaving out controls the
+    /// rig itself hides. False when there are none.
+    fn controls_visible(&mut self, scope: PathId) -> bool {
+        let _ = scope;
+        false
+    }
+
+    /// Hides or shows the controls under `scope` with a session opinion.
+    /// The rig's layers never change, so this is not an undo step.
+    fn set_controls_visible(&mut self, scope: PathId, visible: bool) -> Result<()> {
+        let _ = (scope, visible);
+        Err(Error::new(
+            Status::Unavailable,
+            "control visibility arrives with ovrigScene over RigExec",
+        ))
+    }
 }
 
 /// An in-memory scene: one rig with a few movers in two spaces, values held
@@ -163,6 +214,7 @@ pub struct NullScene {
     overrides: HashMap<PathId, Vec<f64>>,
     cache: HashMap<i64, FrameState>,
     pickers: Vec<Picker>,
+    hidden: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -197,6 +249,7 @@ impl NullScene {
             overrides: HashMap::new(),
             cache: HashMap::new(),
             pickers: Vec::new(),
+            hidden: false,
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -223,7 +276,7 @@ impl NullScene {
     }
 
     /// The demo rig's picker: a backdrop, the body controls, the arm's IK
-    /// half behind its IK/FK dial (at IK), the switch and Zero Ctrls.
+    /// half behind its IK/FK dial (at IK), the switch, Zero Ctrls and Ctrl Vis.
     fn demo_picker(&mut self) -> Picker {
         let dial = self.intern("/Rig/Arm_L/ik.avars:ikfk");
         self.values.insert((dial, time_key(f64::NAN)), vec![1.0]);
@@ -304,6 +357,13 @@ impl NullScene {
             &[],
             self,
         );
+        button(
+            "Vis",
+            PickerButtonKind::Command,
+            (10.0, 40.0, 40.0, 20.0),
+            &[],
+            self,
+        );
         buttons[0].depth = -1.0;
         buttons[0].fill = Rgba::new(0.22, 0.24, 0.28, 1.0);
         buttons[0].roundness = 0.1;
@@ -314,9 +374,13 @@ impl NullScene {
         buttons[5].attribute = dial;
         buttons[5].attribute_labels = vec!["FK".into(), "IK".into()];
         buttons[5].fill = Rgba::new(0.21, 0.21, 0.21, 1.0);
-        buttons[6].command = "zero_ctrls".into();
-        buttons[6].text = "Zero Ctrls".into();
-        buttons[6].fill = Rgba::new(0.4, 0.4, 0.4, 1.0);
+        // Like the asset's own command buttons, these leave ui:text empty and
+        // the picker names them from the command.
+        for (button, command) in buttons[6..8].iter_mut().zip(["zero_ctrls", "ctrl_vis"]) {
+            button.command = command.into();
+            button.text = String::new();
+            button.fill = Rgba::new(0.4, 0.4, 0.4, 1.0);
+        }
         Picker {
             prim: self.intern("/Rig/Picker"),
             rig: self.rig,
@@ -568,6 +632,13 @@ impl Scene for NullScene {
                         prim,
                     });
                 }
+                Command::Clear { attribute } => {
+                    self.values.retain(|(id, _), _| id != attribute);
+                    changes.push(Change {
+                        kind: ChangeKind::Values,
+                        prim: *attribute,
+                    });
+                }
                 Command::RemovePrim { prim } => {
                     let path = match self.path_text(*prim) {
                         Ok(path) => path,
@@ -671,6 +742,61 @@ impl Scene for NullScene {
 
     fn attribute_value(&self, attribute: PathId) -> Option<Vec<f64>> {
         self.current(attribute).map(|v| vec![v])
+    }
+
+    fn controls(&mut self, scope: PathId) -> Vec<PathId> {
+        let prefix = if scope.is_valid() {
+            match self.path_text(scope) {
+                Ok(path) => path,
+                Err(_) => return Vec::new(),
+            }
+        } else {
+            String::new()
+        };
+        self.movers
+            .iter()
+            .filter(|m| m.role == RigRole::Control)
+            .filter(|m| {
+                let path = &self.paths[m.prim.0 as usize - 1];
+                prefix.is_empty() || *path == prefix || path.starts_with(&format!("{prefix}/"))
+            })
+            .map(|m| m.prim)
+            .collect()
+    }
+
+    fn pose_channels(&mut self, prim: PathId, authored_only: bool) -> Vec<PathId> {
+        let Ok(path) = self.path_text(prim) else {
+            return Vec::new();
+        };
+        let mut channels: Vec<PathId> = Vec::new();
+        if !authored_only {
+            for name in AVAR_T.iter().chain(&AVAR_R).chain(&AVAR_S) {
+                channels.push(self.intern(&format!("{path}.{name}")));
+            }
+        }
+        let own = format!("{path}.");
+        for (id, _) in self.values.keys() {
+            let text = &self.paths[id.0 as usize - 1];
+            let Some(name) = text.strip_prefix(&own) else {
+                continue;
+            };
+            if is_pose_channel(name) && !channels.contains(id) {
+                channels.push(*id);
+            }
+        }
+        channels.sort_by_key(|id| id.0);
+        channels
+    }
+
+    fn controls_visible(&mut self, scope: PathId) -> bool {
+        !self.hidden && !self.controls(scope).is_empty()
+    }
+
+    fn set_controls_visible(&mut self, scope: PathId, visible: bool) -> Result<()> {
+        if !scope.is_valid() || scope == self.rig {
+            self.hidden = !visible;
+        }
+        Ok(())
     }
 
     fn pickers(&mut self) -> Vec<Picker> {
@@ -801,6 +927,56 @@ mod tests {
         assert_eq!(scene.frame_states(range)[0], FrameState::Stale);
         let root = scene.path_id("/Rig/Root_ctl").unwrap();
         assert!(scene.key_times(&[root]).is_empty());
+    }
+
+    #[test]
+    fn pose_channels_leave_out_config_and_clear_undoes_as_one_step() {
+        assert!(is_pose_channel("avars:rz"));
+        assert!(is_pose_channel("foot:roll"));
+        assert!(is_pose_channel("spaces:active"));
+        assert!(!is_pose_channel("avars:rotationOrder"));
+        assert!(!is_pose_channel("rest:space"));
+
+        let mut scene = NullScene::new();
+        let rig = scene.rigs()[0];
+        assert_eq!(scene.controls(rig).len(), 4);
+        assert_eq!(scene.controls(PathId::INVALID), scene.controls(rig));
+        let root = scene.path_id("/Rig/Root_ctl").unwrap();
+        assert!(scene.pose_channels(root, true).is_empty());
+        assert_eq!(scene.pose_channels(root, false).len(), 9);
+
+        let roll = scene.path_id("/Rig/Root_ctl.foot:roll").unwrap();
+        let order = scene.path_id("/Rig/Root_ctl.avars:rotationOrder").unwrap();
+        for (attribute, time) in [(roll, 1.0), (roll, f64::NAN), (order, f64::NAN)] {
+            scene
+                .apply(&Transaction {
+                    label: "pose".into(),
+                    commands: vec![Command::SetValues {
+                        attribute,
+                        time,
+                        values: vec![1.0],
+                    }],
+                })
+                .unwrap();
+        }
+        assert_eq!(scene.pose_channels(root, true), [roll]);
+        scene
+            .apply(&Transaction {
+                label: "Zero".into(),
+                commands: vec![Command::Clear { attribute: roll }],
+            })
+            .unwrap();
+        assert_eq!(scene.value(roll, 1.0), None);
+        assert_eq!(scene.value(roll, f64::NAN), None);
+        assert_eq!(scene.value(order, f64::NAN), Some(&[1.0][..]));
+        scene.undo().unwrap();
+        assert_eq!(scene.value(roll, 1.0), Some(&[1.0][..]));
+
+        assert!(scene.controls_visible(rig));
+        scene.set_controls_visible(rig, false).unwrap();
+        assert!(!scene.controls_visible(rig));
+        scene.set_controls_visible(rig, true).unwrap();
+        assert!(scene.controls_visible(rig));
     }
 
     #[test]

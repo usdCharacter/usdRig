@@ -38,6 +38,8 @@
 #include "pxr/base/vt/array.h"
 #include "pxr/base/vt/types.h"
 #include "pxr/base/vt/value.h"
+#include "pxr/usd/sdf/attributeSpec.h"
+#include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/copyUtils.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/path.h"
@@ -45,12 +47,14 @@
 #include "pxr/usd/sdf/schema.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/editContext.h"
 #include "pxr/usd/usd/editTarget.h"
 #include "pxr/usd/usd/notice.h"
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usdGeom/imageable.h"
 #include "pxr/usd/usdGeom/tokens.h"
 #include "pxr/usd/usdGeom/xformCache.h"
 
@@ -62,6 +66,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -193,8 +198,16 @@ struct Step {
 
 // An operation as recorded before commit.
 struct PendingOp {
-    enum Kind { Doubles, String, Targets, Define, Remove } kind = Doubles;
+    enum Kind {
+        Doubles,
+        String,
+        Targets,
+        Define,
+        Remove,
+        Clear
+    } kind = Doubles;
     SdfPath path;
+    TfToken field; // Clear: the field it erases
     double time = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> values;
     std::string text;
@@ -490,6 +503,8 @@ struct ovrig_scene : public TfWeakBase {
     TfNotice::Key noticeKey;
     std::vector<Picker> pickers;
     bool pickersStale = true;
+    std::set<SdfPath> driven;
+    bool drivenStale = true;
 
     ovrig_path_id_t Intern(const std::string &text)
     {
@@ -548,7 +563,9 @@ struct ovrig_scene : public TfWeakBase {
     {
         MarkStale();
         pickersStale = true;
+        static const TfToken kMoves("rigExec:moves");
         for (const SdfPath &path : notice.GetResyncedPaths()) {
+            drivenStale = true;
             Rig *rig = RigOf(path);
             if (rig) {
                 rig->moversBuilt = false;
@@ -556,6 +573,9 @@ struct ovrig_scene : public TfWeakBase {
             Push(rig ? OVRIG_CHANGE_RIG : OVRIG_CHANGE_STRUCTURE, path);
         }
         for (const SdfPath &path : notice.GetChangedInfoOnlyPaths()) {
+            if (path.IsPropertyPath() && path.GetNameToken() == kMoves) {
+                drivenStale = true;
+            }
             Push(OVRIG_CHANGE_VALUE, path);
         }
     }
@@ -762,6 +782,81 @@ struct ovrig_scene : public TfWeakBase {
     }
 
     // An avar's value at the displayed time, its override first.
+    // Property paths some mover writes through rigExec:moves, read again
+    // after structural changes. A pose channel a mover recomputes is not one
+    // an animator poses, so zeroing leaves it alone.
+    const std::set<SdfPath> &Driven()
+    {
+        if (drivenStale) {
+            static const TfToken kMoves("rigExec:moves");
+            driven.clear();
+            for (const UsdPrim &prim : stage->TraverseAll()) {
+                const UsdRelationship moves = prim.GetRelationship(kMoves);
+                if (!moves) {
+                    continue;
+                }
+                SdfPathVector targets;
+                moves.GetTargets(&targets);
+                for (const SdfPath &target : targets) {
+                    if (target.IsPropertyPath()) {
+                        driven.insert(target);
+                    }
+                }
+            }
+            drivenStale = false;
+        }
+        return driven;
+    }
+
+    // Active RigExecControls under a scope prim, or on the whole stage.
+    // False when the scope id is unknown.
+    bool ControlsUnder(ovrig_path_id_t scopeId, std::vector<UsdPrim> *out)
+    {
+        UsdPrim scope = stage->GetPseudoRoot();
+        if (scopeId != OVRIG_INVALID_PATH_ID) {
+            SdfPath path;
+            if (!Path(scopeId, &path)) {
+                return false;
+            }
+            scope = stage->GetPrimAtPath(path);
+        }
+        if (!scope || !scope.IsActive()) {
+            return true;
+        }
+        const TfType controlType = TfType::FindByName("RigExecControl");
+        for (const UsdPrim &prim : UsdPrimRange(scope)) {
+            if (prim.IsA(controlType)) {
+                out->push_back(prim);
+            }
+        }
+        return true;
+    }
+
+    // True when the session layer holds a visibility value for the prim.
+    // A cleared opinion can leave an empty spec behind; that is no opinion.
+    bool SessionVisibility(const UsdPrim &prim) const
+    {
+        const SdfLayerHandle session = stage->GetSessionLayer();
+        const SdfPath path =
+            prim.GetPath().AppendProperty(UsdGeomTokens->visibility);
+        const SdfAttributeSpecHandle spec = session->GetAttributeAtPath(path);
+        return spec && (spec->HasDefaultValue() ||
+                        session->GetNumTimeSamplesForPath(path) > 0);
+    }
+
+    // True for a control the rig itself authors invisible: showing the
+    // controls leaves it hidden, so it does not count against them.
+    bool RigHidden(const UsdPrim &prim) const
+    {
+        if (SessionVisibility(prim)) {
+            return false;
+        }
+        TfToken visibility;
+        const UsdAttribute attr = UsdGeomImageable(prim).GetVisibilityAttr();
+        return attr && attr.Get(&visibility, UsdTimeCode(time)) &&
+               visibility == UsdGeomTokens->invisible;
+    }
+
     // Every RigExecPicker on the stage, by schema, in ui:order.
     void ReadPickers()
     {
@@ -1064,6 +1159,23 @@ ApplyPrim(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
     return OVRIG_OK;
 }
 
+ovrig_status_t
+ApplyClear(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
+           const SdfPath &spec, Change *out)
+{
+    if (!scene.stage->GetAttributeAtPath(op.path)) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "edit: no attribute " + op.path.GetString());
+    }
+    out->field = FieldOpinion{layer, spec, op.field};
+    out->before = out->field.Read();
+    if (!out->before.IsEmpty()) {
+        layer->EraseField(spec, op.field);
+    }
+    out->after = out->field.Read();
+    return OVRIG_OK;
+}
+
 // Applies one operation in the edit target and records how to undo it.
 ovrig_status_t
 Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
@@ -1083,6 +1195,8 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
     case PendingOp::Define:
     case PendingOp::Remove:
         return ApplyPrim(scene, op, layer, spec, out);
+    case PendingOp::Clear:
+        return ApplyClear(scene, op, layer, spec, out);
     }
     return Fail(OVRIG_INVALID_ARGUMENT, "edit: unknown operation");
 }
@@ -1116,6 +1230,40 @@ NeedRig(ovrig_scene_t *scene, ovrig_path_id_t root, const char *call)
         scene->BuildMovers(*rig);
     }
     return rig;
+}
+
+ovrig_status_t
+CopyIds(const std::vector<ovrig_path_id_t> &ids, ovrig_path_id_t *out,
+        uint32_t capacity, uint32_t *out_count)
+{
+    *out_count = uint32_t(ids.size());
+    std::copy_n(ids.begin(), std::min<size_t>(ids.size(), capacity), out);
+    return OVRIG_OK;
+}
+
+// An attribute an animator poses: in a rig namespace and not a config
+// channel. Whether a mover drives it is checked separately.
+bool
+IsPoseChannelName(const std::string &name)
+{
+    static const char *const kPrefixes[] = {
+        "avars:", "foot:", "face:", "spaces:"};
+    static const char *const kConfig[] = {
+        "avars:rotationOrder", "avars:rotationSign", "avars:unitScaleFactor",
+        "avars:defaultSpace"};
+    bool rig = false;
+    for (const char *prefix : kPrefixes) {
+        rig = rig || name.compare(0, std::strlen(prefix), prefix) == 0;
+    }
+    if (!rig) {
+        return false;
+    }
+    for (const char *config : kConfig) {
+        if (name == config) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -1551,6 +1699,116 @@ ovrig_scene_picker_button(ovrig_scene_t *scene, uint32_t picker,
 }
 
 ovrig_status_t
+ovrig_scene_controls(ovrig_scene_t *scene, ovrig_path_id_t scope,
+                     ovrig_path_id_t *out_controls, uint32_t capacity,
+                     uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_controls)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_controls: null");
+    }
+    std::vector<UsdPrim> prims;
+    if (!scene->ControlsUnder(scope, &prims)) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_controls: unknown scope id");
+    }
+    std::vector<ovrig_path_id_t> ids;
+    for (const UsdPrim &prim : prims) {
+        ids.push_back(scene->InternPath(prim.GetPath()));
+    }
+    return CopyIds(ids, out_controls, capacity, out_count);
+}
+
+ovrig_status_t
+ovrig_scene_pose_channels(ovrig_scene_t *scene, ovrig_path_id_t prim,
+                          bool authored_only, ovrig_path_id_t *out_attributes,
+                          uint32_t capacity, uint32_t *out_count)
+{
+    SdfPath path;
+    if (const ovrig_status_t s =
+            NeedPath(scene, prim, &path, "ovrig_scene_pose_channels")) {
+        return s;
+    }
+    if (!out_count || (capacity && !out_attributes)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_pose_channels: null");
+    }
+    const UsdPrim usdPrim = scene->stage->GetPrimAtPath(path);
+    if (!usdPrim) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_pose_channels: no prim " + path.GetString());
+    }
+    const std::set<SdfPath> &driven = scene->Driven();
+    std::vector<ovrig_path_id_t> ids;
+    for (const UsdAttribute &attr : usdPrim.GetAttributes()) {
+        if (!IsPoseChannelName(attr.GetName().GetString()) ||
+            driven.count(attr.GetPath()) ||
+            (authored_only && !attr.HasAuthoredValue())) {
+            continue;
+        }
+        ids.push_back(scene->InternPath(attr.GetPath()));
+    }
+    return CopyIds(ids, out_attributes, capacity, out_count);
+}
+
+ovrig_status_t
+ovrig_scene_controls_visible(ovrig_scene_t *scene, ovrig_path_id_t scope,
+                             bool *out_visible)
+{
+    if (!scene || !out_visible) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_controls_visible: null");
+    }
+    std::vector<UsdPrim> prims;
+    if (!scene->ControlsUnder(scope, &prims)) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_controls_visible: unknown scope id");
+    }
+    bool governed = false;
+    bool visible = true;
+    const UsdTimeCode time(scene->time);
+    for (const UsdPrim &prim : prims) {
+        if (scene->RigHidden(prim)) {
+            continue;
+        }
+        governed = true;
+        visible = visible && UsdGeomImageable(prim).ComputeVisibility(time) !=
+                                 UsdGeomTokens->invisible;
+    }
+    *out_visible = governed && visible;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_set_controls_visible(ovrig_scene_t *scene, ovrig_path_id_t scope,
+                                 bool visible)
+{
+    if (!scene) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_set_controls_visible: null");
+    }
+    std::vector<UsdPrim> prims;
+    if (!scene->ControlsUnder(scope, &prims)) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_set_controls_visible: unknown scope id");
+    }
+    std::vector<UsdAttribute> attrs;
+    for (const UsdPrim &prim : prims) {
+        if (const UsdAttribute attr =
+                UsdGeomImageable(prim).GetVisibilityAttr()) {
+            attrs.push_back(attr);
+        }
+    }
+    UsdEditContext context(scene->stage, scene->stage->GetSessionLayer());
+    SdfChangeBlock block;
+    for (UsdAttribute &attr : attrs) {
+        if (visible) {
+            attr.Clear();
+        } else {
+            attr.Set(UsdGeomTokens->invisible);
+        }
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_scene_rig_count(ovrig_scene_t *scene, uint32_t *out_count)
 {
     if (!scene || !out_count) {
@@ -1744,6 +2002,24 @@ ovrig_edit_set_targets(ovrig_edit_t *edit,
         }
         op.targets.push_back(target);
     }
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_clear(ovrig_edit_t *edit, ovrig_path_id_t attribute)
+{
+    PendingOp op;
+    if (!edit || !edit->scene->Path(attribute, &op.path) ||
+        !op.path.IsPropertyPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_clear: not an attribute");
+    }
+    // Two opinions, each undone on its own: the default and the samples.
+    op.kind = PendingOp::Clear;
+    op.field = SdfFieldKeys->Default;
+    edit->ops.push_back(op);
+    op.field = SdfFieldKeys->TimeSamples;
     edit->ops.push_back(std::move(op));
     return OVRIG_OK;
 }

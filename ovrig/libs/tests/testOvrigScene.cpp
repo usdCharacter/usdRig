@@ -5,6 +5,7 @@
 // reads that stage's control picker.
 #include "ovrig/scene.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -196,6 +197,74 @@ CheckPicker(const char *layer)
                                       Id(scene, "/PickerAsset/Rig/Controls"),
                                       &value, 1, &count) == OVRIG_NOT_FOUND,
           "a prim has no value");
+
+    // The picker's commands: the rig's controls, their pose channels,
+    // zeroing by clearing, and the controls' visibility.
+    const ovrig_path_id_t rig = Id(scene, "/PickerAsset/Rig");
+    ovrig_path_id_t controls[16];
+    Check(ovrig_scene_controls(scene, rig, controls, 16, &count) == OVRIG_OK &&
+              count == 6 &&
+              Text(scene, controls[0]) == "/PickerAsset/Rig/Controls/ArmParams",
+          "six controls under the rig, in stage order");
+    Check(ovrig_scene_controls(scene, OVRIG_INVALID_PATH_ID, nullptr, 0,
+                               &count) == OVRIG_OK &&
+              count == 6,
+          "the same six on the whole stage, counted without a buffer");
+    const ovrig_path_id_t elbow =
+        Id(scene, "/PickerAsset/Rig/Controls/ElbowFK");
+    const ovrig_path_id_t rz =
+        Id(scene, "/PickerAsset/Rig/Controls/ElbowFK.avars:rz");
+    ovrig_path_id_t channels[64];
+    Check(ovrig_scene_pose_channels(scene, elbow, true, channels, 64, &count) ==
+                  OVRIG_OK &&
+              count == 1 && channels[0] == rz,
+          "the FK elbow's one authored pose channel is avars:rz");
+    uint32_t all = 0;
+    Check(ovrig_scene_pose_channels(scene, elbow, false, channels, 64, &all) ==
+                  OVRIG_OK &&
+              all > count,
+          "its schema avars are pose channels too");
+    bool config = false;
+    for (uint32_t i = 0; i < std::min<uint32_t>(all, 64); ++i) {
+        config = config ||
+                 EndsWith(Text(scene, channels[i]), ".avars:rotationOrder");
+    }
+    Check(!config, "config channels are not pose channels");
+
+    ovrig_edit_t *edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Zero controls"), &edit) ==
+                  OVRIG_OK &&
+              ovrig_edit_clear(edit, rz) == OVRIG_OK &&
+              ovrig_edit_clear(edit, dialId) == OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK,
+          "clearing two channels commits as one edit");
+    value = -1.0;
+    const ovrig_status_t cleared =
+        ovrig_scene_attribute_value(scene, rz, &value, 1, &count);
+    Check(cleared == OVRIG_NOT_FOUND || (cleared == OVRIG_OK && value == 0.0),
+          "the cleared elbow reads its schema value");
+    Check(ovrig_scene_pose_channels(scene, elbow, true, channels, 64, &count) ==
+                  OVRIG_OK &&
+              count == 0,
+          "nothing is authored on the elbow after the clear");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_attribute_value(scene, rz, &value, 1, &count) ==
+                  OVRIG_OK &&
+              value == 40.0,
+          "undo brings the elbow back to 40");
+
+    bool visible = false;
+    Check(ovrig_scene_controls_visible(scene, rig, &visible) == OVRIG_OK &&
+              visible,
+          "the controls start visible");
+    Check(ovrig_scene_set_controls_visible(scene, rig, false) == OVRIG_OK &&
+              ovrig_scene_controls_visible(scene, rig, &visible) == OVRIG_OK &&
+              !visible,
+          "hiding the controls");
+    Check(ovrig_scene_set_controls_visible(scene, rig, true) == OVRIG_OK &&
+              ovrig_scene_controls_visible(scene, rig, &visible) == OVRIG_OK &&
+              visible,
+          "showing them again");
     ovrig_scene_close(scene);
 }
 

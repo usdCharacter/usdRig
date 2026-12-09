@@ -276,6 +276,17 @@ button writes its next value through one transaction, keyed in Animate. The
 tool re-reads the pickers when `Session::structure_epoch` changes, which the
 workspace bumps on rig and structure edits.
 
+Command buttons run in the app. Zero Ctrls clears every authored pose channel
+(`Scene::pose_channels`: the `avars:`, `foot:`, `face:` and `spaces:`
+attributes, less config channels and anything a mover writes) of the selected
+controls and joints, or of every control in the picker's rig when none is
+selected, with `Command::Clear` in one transaction. Clearing rather than
+setting zero returns each channel to the rig's own value, so scale goes back
+to 1 and a space switch to its default. Ctrl Vis hides or shows the rig's
+controls with a session-layer visibility opinion through
+`Scene::set_controls_visible`, so the rig's layers never change and it is not
+an undo step; its box is ticked while the controls show.
+
 ## Input
 
 `ovrig-input` turns every device into pointer samples carrying position,
