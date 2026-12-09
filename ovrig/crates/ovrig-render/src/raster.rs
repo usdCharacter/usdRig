@@ -384,11 +384,12 @@ fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
             let Some(points) = list.points.get(first..first + count * 2) else {
                 return;
             };
-            for pair in points.chunks_exact(2).collect::<Vec<_>>().windows(2) {
+            for i in 1..count {
+                let (a, b) = (2 * (i - 1), 2 * i);
                 line(
                     image,
-                    [pair[0][0], pair[0][1]],
-                    [pair[1][0], pair[1][1]],
+                    [points[a], points[a + 1]],
+                    [points[b], points[b + 1]],
                     prim.radius_or_width,
                     prim.stroke,
                 );
