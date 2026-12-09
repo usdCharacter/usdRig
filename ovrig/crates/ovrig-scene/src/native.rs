@@ -41,6 +41,24 @@ fn rotation_order(raw: u32) -> RotationOrder {
         .unwrap_or_default()
 }
 
+/// Calls a "fill ids, report the total" entry point, growing the buffer
+/// until everything fits. An error reads as none.
+fn ids(mut call: impl FnMut(*mut u64, u32, *mut u32) -> sys::ovrig_status_t) -> Vec<PathId> {
+    let mut buffer = vec![0u64; 64];
+    loop {
+        let capacity = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+        let mut total = 0;
+        if call(buffer.as_mut_ptr(), capacity, &mut total) != 0 {
+            return Vec::new();
+        }
+        if total <= capacity {
+            buffer.truncate(total as usize);
+            return buffer.into_iter().map(PathId).collect();
+        }
+        buffer.resize(total as usize, 0);
+    }
+}
+
 /// Copies `count` items from a library-owned array.
 ///
 /// # Safety
@@ -198,6 +216,8 @@ impl NativeScene {
             },
             // SAFETY: as above.
             Command::RemovePrim { prim } => unsafe { sys::ovrig_edit_remove_prim(edit, prim.0) },
+            // SAFETY: as above.
+            Command::Clear { attribute } => unsafe { sys::ovrig_edit_clear(edit, attribute.0) },
         };
         check(raw, "edit")
     }
@@ -534,6 +554,44 @@ impl Scene for NativeScene {
             }
             values.resize(total as usize, 0.0);
         }
+    }
+
+    fn controls(&mut self, scope: PathId) -> Vec<PathId> {
+        ids(|out, capacity, total| {
+            // SAFETY: out holds capacity ids; total outlives the call.
+            unsafe { sys::ovrig_scene_controls(self.raw, scope.0, out, capacity, total) }
+        })
+    }
+
+    fn pose_channels(&mut self, prim: PathId, authored_only: bool) -> Vec<PathId> {
+        ids(|out, capacity, total| {
+            // SAFETY: as above.
+            unsafe {
+                sys::ovrig_scene_pose_channels(
+                    self.raw,
+                    prim.0,
+                    authored_only,
+                    out,
+                    capacity,
+                    total,
+                )
+            }
+        })
+    }
+
+    fn controls_visible(&mut self, scope: PathId) -> bool {
+        let mut visible = false;
+        // SAFETY: visible is a valid out pointer.
+        let status = unsafe { sys::ovrig_scene_controls_visible(self.raw, scope.0, &mut visible) };
+        status == 0 && visible
+    }
+
+    fn set_controls_visible(&mut self, scope: PathId, visible: bool) -> Result<()> {
+        // SAFETY: plain call on a live scene.
+        check(
+            unsafe { sys::ovrig_scene_set_controls_visible(self.raw, scope.0, visible) },
+            "set_controls_visible",
+        )
     }
 
     fn pickers(&mut self) -> Vec<Picker> {

@@ -212,6 +212,41 @@ OVRIG_API ovrig_status_t
 ovrig_scene_picker_button(ovrig_scene_t *scene, uint32_t picker,
                           uint32_t button, ovrig_picker_button_t *out_button);
 
+/* ---- Controls ---------------------------------------------------------- */
+
+/* The active RigExecControl prims under scope, or on the whole stage when
+ * scope is OVRIG_INVALID_PATH_ID, in stage order. *out_count is the total;
+ * when it exceeds capacity, call again with more. */
+OVRIG_API ovrig_status_t ovrig_scene_controls(ovrig_scene_t *scene,
+                                              ovrig_path_id_t scope,
+                                              ovrig_path_id_t *out_controls,
+                                              uint32_t capacity,
+                                              uint32_t *out_count);
+
+/* A control's or joint's pose channels: its attributes in the rig
+ * namespaces (avars:, foot:, face:, spaces:), less the config channels
+ * (avars:rotationOrder, avars:rotationSign, avars:unitScaleFactor,
+ * avars:defaultSpace) and any property a mover writes through rigExec:moves.
+ * With authored_only, just those with an authored value, which is what
+ * zeroing the control clears. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_pose_channels(
+    ovrig_scene_t *scene, ovrig_path_id_t prim, bool authored_only,
+    ovrig_path_id_t *out_attributes, uint32_t capacity, uint32_t *out_count);
+
+/* Whether every control under scope (as for ovrig_scene_controls) that the
+ * rig does not itself author invisible is visible at the scene time. False
+ * when there is no such control. */
+OVRIG_API ovrig_status_t ovrig_scene_controls_visible(ovrig_scene_t *scene,
+                                                      ovrig_path_id_t scope,
+                                                      bool *out_visible);
+
+/* Hides the controls under scope with an invisible opinion in the session
+ * layer, or shows them by clearing it. The rig's layers never change, so
+ * this is not an undo step, and controls the rig itself hides stay hidden. */
+OVRIG_API ovrig_status_t ovrig_scene_set_controls_visible(ovrig_scene_t *scene,
+                                                          ovrig_path_id_t scope,
+                                                          bool visible);
+
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
 typedef enum ovrig_rig_role {
@@ -275,6 +310,10 @@ OVRIG_API ovrig_status_t ovrig_edit_set_string(ovrig_edit_t *edit,
 OVRIG_API ovrig_status_t ovrig_edit_set_targets(
     ovrig_edit_t *edit, ovrig_path_id_t relationship_or_connection,
     const ovrig_path_id_t *targets, uint32_t count);
+/* Removes the edit target's opinions on an attribute, its default and every
+ * time sample, so it reads what weaker layers or its schema say. */
+OVRIG_API ovrig_status_t ovrig_edit_clear(ovrig_edit_t *edit,
+                                          ovrig_path_id_t attribute);
 OVRIG_API ovrig_status_t ovrig_edit_define_prim(ovrig_edit_t *edit,
                                                 ovrig_str_t path,
                                                 ovrig_str_t type_name);

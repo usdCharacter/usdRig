@@ -14,6 +14,9 @@
 //! starts on a button box-selects within the tab by intersection, and a
 //! switch button steps its attribute to the next named value, keyed in the
 //! animate workspace. Buttons whose controls are all selected light up.
+//! Zero Ctrls clears the authored pose of the selected controls (the whole
+//! rig when none is selected) as one undo step, and Ctrl Vis hides or shows
+//! the rig's controls, ticked while they show.
 //!
 //! P shows or hides the picker.
 //!
@@ -30,7 +33,7 @@ use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{
     Modifiers, PathId, Picker, PickerButton, PickerButtonKind, PointerDevice, Rect, Result, Rgba,
-    Vec2,
+    RigRole, Vec2,
 };
 use ovrig_viewport::Viewport;
 use std::collections::HashMap;
@@ -52,7 +55,79 @@ pub fn tool() -> Box<dyn Tool> {
 
 /// Commands the picker runs. A command button naming anything else is
 /// drawn but inert, like a backdrop, until its command lands.
-pub const IMPLEMENTED_COMMANDS: &[&str] = &[];
+pub const IMPLEMENTED_COMMANDS: &[&str] = &["zero_ctrls", "ctrl_vis"];
+
+/// Commands that are toggles, drawn with a box ticked while what they
+/// control is on.
+pub const TOGGLE_COMMANDS: &[&str] = &["ctrl_vis"];
+
+/// A button's text: its own, or for a command button with none, the
+/// command in title case (`zero_ctrls` reads "Zero Ctrls").
+pub fn button_text(button: &PickerButton) -> String {
+    if !button.text.is_empty() || button.kind != PickerButtonKind::Command {
+        return button.text.clone();
+    }
+    button
+        .command
+        .split('_')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            chars
+                .next()
+                .map(|c| c.to_uppercase().chain(chars).collect::<String>())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Zero Ctrls: clears every authored pose channel of the selected controls
+/// and joints, or of every control under `rig` when none of them is
+/// selected, as one undo step. Clearing rather than setting zero returns
+/// each channel to what the rig says, which is 1 for scale and the rig's
+/// own default for a space or a foot roll. Returns how many prims it
+/// zeroed; nothing is recorded when nothing was authored.
+pub fn zero_controls(scene: &mut dyn Scene, session: &mut Session, rig: PathId) -> Result<usize> {
+    let controls = scene.controls(rig);
+    let mut joints = Vec::new();
+    for root in scene.rigs() {
+        joints.extend(
+            scene
+                .movers(root)
+                .into_iter()
+                .filter(|m| m.role == RigRole::Joint)
+                .map(|m| m.prim),
+        );
+    }
+    let picked: Vec<PathId> = session
+        .selection
+        .items()
+        .iter()
+        .copied()
+        .filter(|p| controls.contains(p) || joints.contains(p))
+        .collect();
+    let prims = if picked.is_empty() { controls } else { picked };
+    let mut commands = Vec::new();
+    for prim in &prims {
+        for attribute in scene.pose_channels(*prim, true) {
+            commands.push(Command::Clear { attribute });
+        }
+    }
+    if commands.is_empty() {
+        return Ok(0);
+    }
+    let label = match prims.len() {
+        1 => "Zero control".to_string(),
+        n => format!("Zero {n} controls"),
+    };
+    scene.apply(&Transaction {
+        label: label.clone(),
+        commands,
+    })?;
+    session.history.record(label);
+    Ok(prims.len())
+}
 
 /// Margin around a panel's buttons, in panel units.
 pub const CONTENT_MARGIN: f32 = 12.0;
@@ -365,6 +440,10 @@ pub struct PickerTool {
     pub layout: Layout,
     drag: Option<Drag>,
     hovered: Option<String>,
+    /// Whether each toggle-carrying picker's rig shows its controls, and
+    /// the structure epoch and time that was read at.
+    shown: HashMap<PathId, bool>,
+    shown_at: Option<(u64, u64)>,
 }
 
 impl PickerTool {
@@ -378,6 +457,41 @@ impl PickerTool {
             self.pickers = scene.pickers();
             self.epoch = Some(session.structure_epoch);
         }
+    }
+
+    /// Reads, for each picker with a Ctrl Vis button, whether its rig's
+    /// controls show, again when the rig's structure or the time changes.
+    fn refresh_shown(&mut self, scene: &mut dyn Scene, session: &Session) {
+        let at = (session.structure_epoch, session.time().to_bits());
+        if self.shown_at == Some(at) {
+            return;
+        }
+        self.shown_at = Some(at);
+        self.shown.clear();
+        for picker in &self.pickers {
+            let toggles = picker.buttons.iter().any(|b| {
+                b.kind == PickerButtonKind::Command && TOGGLE_COMMANDS.contains(&b.command.as_str())
+            });
+            if toggles && !self.shown.contains_key(&picker.rig) {
+                self.shown
+                    .insert(picker.rig, scene.controls_visible(picker.rig));
+            }
+        }
+    }
+
+    fn run(&mut self, ctx: &mut ToolContext<'_>, rig: PathId, command: &str) -> Result<()> {
+        match command {
+            "zero_ctrls" => {
+                zero_controls(ctx.scene, ctx.session, rig)?;
+            }
+            "ctrl_vis" => {
+                let shown = ctx.scene.controls_visible(rig);
+                ctx.scene.set_controls_visible(rig, !shown)?;
+                self.shown.insert(rig, ctx.scene.controls_visible(rig));
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     /// Lays the tabs out for a viewport `rect`, in viewport-local pixels.
@@ -518,7 +632,11 @@ impl PickerTool {
                 })?;
                 ctx.session.history.record(label);
             }
-            PickerButtonKind::Command | PickerButtonKind::Decoration => {}
+            PickerButtonKind::Command => {
+                let (rig, command) = (picker.rig, b.command.clone());
+                self.run(ctx, rig, &command)?;
+            }
+            PickerButtonKind::Decoration => {}
         }
         Ok(())
     }
@@ -676,7 +794,10 @@ impl PickerTool {
         let lit = buttons_for(picker, selected);
         for button in visible(picker, tab.panel, &modes) {
             let on = lit.iter().any(|b| std::ptr::eq(*b, button));
-            draw_button(list, scene, button, on, alpha, layout, &screen);
+            let checked = (button.kind == PickerButtonKind::Command
+                && TOGGLE_COMMANDS.contains(&button.command.as_str()))
+            .then(|| self.shown.get(&picker.rig).copied().unwrap_or(false));
+            draw_button(list, scene, button, on, checked, alpha, layout, &screen);
             if !is_decoration(button) && button.live {
                 let r = bounds(button);
                 claims.push(Rect {
@@ -771,11 +892,13 @@ fn bezier_outline(button: &PickerButton) -> Vec<Vec2> {
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_button(
     list: &mut DrawList,
     scene: &dyn Scene,
     button: &PickerButton,
     lit: bool,
+    checked: Option<bool>,
     alpha: f32,
     layout: &TabLayout,
     screen: &dyn Fn(Vec2) -> Vec2,
@@ -841,20 +964,46 @@ fn draw_button(
         };
         (text, button.value_color)
     } else {
-        (button.text.clone(), button.text_color)
+        (button_text(button), button.text_color)
     };
+    let lo = screen(r.min);
+    let hi = screen(r.max);
+    // A toggle's box sits at its left end and the text starts after it.
+    let mut text_left = lo.x + 2.0;
+    if let Some(on) = checked {
+        let side = (hi.y - lo.y - 4.0).clamp(4.0, 11.0 * layout.scale.max(1.0));
+        let top = (lo.y + hi.y - side) * 0.5;
+        let left = lo.x + 3.0;
+        let area = Rect::from_xywh(left, top, side, side);
+        list.rect(
+            area,
+            0.0,
+            fade(theme::PANEL, alpha),
+            fade(theme::TEXT, alpha),
+            layers::HUD,
+        );
+        if on {
+            let at = |u: f32, v: f32| Vec2::new(left + side * u, top + side * v);
+            list.polyline(
+                &[at(0.20, 0.52), at(0.44, 0.76), at(0.82, 0.24)],
+                1.8,
+                fade(theme::ACTIVE, alpha),
+                layers::HUD,
+            );
+        }
+        text_left = left + side + 3.0;
+    }
     if text.is_empty() {
         return;
     }
     let size = (button.font_size.max(4.0) * layout.scale).max(6.0);
     let width = size * 0.55 * text.chars().count() as f32;
-    let lo = screen(r.min);
-    let hi = screen(r.max);
     let x = match button.text_align.as_str() {
-        "left" => lo.x + 2.0,
+        "left" => text_left,
         "right" => hi.x - width - 2.0,
         _ => (lo.x + hi.x - width) * 0.5,
-    };
+    }
+    .max(text_left);
     let y = (lo.y + hi.y - size) * 0.5;
     list.text(
         Vec2::new(x, y),
@@ -1025,6 +1174,7 @@ impl Tool for PickerTool {
             return Ok(());
         }
         self.refresh(ctx.scene, ctx.session);
+        self.refresh_shown(ctx.scene, ctx.session);
         let rect = ctx.view.rect;
         let tabs = self.tabs(rect);
         let selected = ctx.session.selection.items().to_vec();
@@ -1116,7 +1266,7 @@ mod tests {
         let button = tool.pickers[0]
             .buttons
             .iter()
-            .find(|b| b.text.starts_with(name))
+            .find(|b| button_text(b).starts_with(name))
             .unwrap();
         let mid = Vec2::new(
             button.position.x + button.size.x * 0.5,
@@ -1400,13 +1550,111 @@ mod tests {
     }
 
     #[test]
-    fn command_buttons_wait_until_their_command_lands() {
+    fn command_buttons_are_named_from_their_command_and_others_stay_inert() {
+        let mut r = rig();
+        let tool = shown(&mut r);
+        let names: Vec<String> = tool.pickers()[0]
+            .buttons
+            .iter()
+            .filter(|b| b.kind == PickerButtonKind::Command)
+            .map(button_text)
+            .collect();
+        assert_eq!(names, ["Zero Ctrls", "Ctrl Vis"]);
+        let mut unknown = tool.pickers()[0].buttons[6].clone();
+        assert!(!is_decoration(&unknown));
+        unknown.command = "bake_selected".into();
+        assert!(is_decoration(&unknown));
+    }
+
+    fn key(r: &mut Rig, attribute: &str, time: f64, value: f64) -> PathId {
+        let attribute = id(r, attribute);
+        r.scene
+            .apply(&Transaction {
+                label: "pose".into(),
+                commands: vec![Command::SetValues {
+                    attribute,
+                    time,
+                    values: vec![value],
+                }],
+            })
+            .unwrap();
+        attribute
+    }
+
+    #[test]
+    fn zero_ctrls_clears_the_whole_rig_or_the_selection_as_one_step() {
         let mut r = rig();
         let mut tool = shown(&mut r);
-        let at = centre(&mut tool, &r, "Zero Ctrls");
-        assert!(!tool
-            .on_gesture(&mut ctx(&mut r), &tap(at, Modifiers::default()))
+        let root_tx = key(&mut r, "/Rig/Root_ctl.avars:tx", 1001.0, 5.0);
+        let root_sx = key(&mut r, "/Rig/Root_ctl.avars:sx", f64::NAN, 2.0);
+        let hand_ry = key(&mut r, "/Rig/Arm_L/hand_ctl.avars:ry", f64::NAN, 30.0);
+        let dial = id(&mut r, "/Rig/Arm_L/ik.avars:ikfk");
+        let zero = centre(&mut tool, &r, "Zero Ctrls");
+
+        // Hand selected: only the hand is zeroed.
+        let hand = id(&mut r, "/Rig/Arm_L/hand_ctl");
+        r.session.selection.apply(SelectMode::Replace, &[hand]);
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(zero, Modifiers::default()))
             .unwrap());
+        assert_eq!(r.scene.attribute_value(hand_ry), None);
+        assert_eq!(r.scene.value(root_sx, f64::NAN), Some(&[2.0][..]));
+        assert_eq!(r.session.history.undo(), Some("Zero control"));
+        r.scene.undo().unwrap();
+        assert_eq!(r.scene.attribute_value(hand_ry), Some(vec![30.0]));
+
+        // Nothing selected: every control of the rig, in one step; the
+        // solver's IK/FK dial is not a control's pose and stays.
+        r.session.selection.apply(SelectMode::Replace, &[]);
+        tool.on_gesture(&mut ctx(&mut r), &tap(zero, Modifiers::default()))
+            .unwrap();
+        for attribute in [root_tx, root_sx, hand_ry] {
+            assert_eq!(r.scene.attribute_value(attribute), None);
+        }
+        assert_eq!(r.scene.attribute_value(dial), Some(vec![1.0]));
+        assert_eq!(r.session.history.undo(), Some("Zero 4 controls"));
+        r.scene.undo().unwrap();
+        assert_eq!(r.scene.value(root_tx, 1001.0), Some(&[5.0][..]));
+
+        // With nothing authored there is nothing to record.
+        let mut fresh = rig();
+        let zeroed = zero_controls(&mut fresh.scene, &mut fresh.session, PathId::INVALID);
+        assert_eq!(zeroed.unwrap(), 0);
+        assert_eq!(fresh.session.history.undo(), None);
+    }
+
+    #[test]
+    fn ctrl_vis_hides_and_shows_the_controls_and_ticks_while_they_show() {
+        let mut r = rig();
+        let mut tool = shown(&mut r);
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(800, 600)), 800, 600);
+        tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
+        let rig_id = tool.pickers()[0].rig;
+        assert_eq!(tool.shown.get(&rig_id), Some(&true));
+        let ticks = |viewport: &Viewport| {
+            viewport
+                .editor_overlay
+                .prims
+                .iter()
+                .filter(|p| p.kind == ovrig_types::draw::PrimKind::Polyline)
+                .count()
+        };
+        let ticked = ticks(&viewport);
+        let vis = centre(&mut tool, &r, "Ctrl Vis");
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(vis, Modifiers::default()))
+            .unwrap());
+        assert!(!r.scene.controls_visible(rig_id));
+        assert_eq!(tool.shown.get(&rig_id), Some(&false));
+        viewport.claims.clear();
+        viewport.editor_overlay = DrawList::default();
+        tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
+        assert_eq!(ticks(&viewport) + 1, ticked);
+        tool.on_gesture(&mut ctx(&mut r), &tap(vis, Modifiers::default()))
+            .unwrap();
+        assert!(r.scene.controls_visible(rig_id));
+        // Showing and hiding is not an undo step.
+        assert_eq!(r.session.history.undo(), None);
     }
 
     #[test]
@@ -1477,9 +1725,9 @@ mod tests {
         let mut tool = shown(&mut r);
         let mut viewport = Viewport::new(Box::new(NullRenderer::new(800, 600)), 800, 600);
         tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
-        // The handle, Root, Spine, Hand, Pole, the switch and the knob; the
-        // backdrop and the command button claim nothing.
-        assert_eq!(viewport.claims.len(), 7);
+        // The handle, Root, Spine, Hand, Pole, the switch, both commands
+        // and the knob; the backdrop claims nothing.
+        assert_eq!(viewport.claims.len(), 9);
         assert!(!viewport.editor_overlay.prims.is_empty());
         let at = centre(&mut tool, &r, "Spine");
         assert!(viewport.claims.iter().any(|c| c.contains(at)));

@@ -107,6 +107,12 @@ pub enum Command {
         /// The prim.
         prim: PathId,
     },
+    /// Remove the edit target's opinions on an attribute, its default and
+    /// every key, so it reads what the rig authors (zeroing a control).
+    Clear {
+        /// The attribute.
+        attribute: PathId,
+    },
 }
 
 /// A labelled group of commands: one undo step.
