@@ -22,7 +22,7 @@
     "ovrigRender": ["ovrigAbi"],
     "ovrigDeform": ["ovrigAbi"],
     "ovrigGraph": ["ovrigAbi", "ovrigNoodles"],
-    "ovrigScene": ["ovrigAbi", "rigExec"]
+    "ovrigScene": ["ovrigAbi", "rigExec", "rigExecScene"]
   },
   "public_header_includes": ["ovrig/abi.h", "stdbool.h", "stddef.h", "stdint.h"]
 }

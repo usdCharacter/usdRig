@@ -23,7 +23,7 @@ up, given that only the viewport and the timeline are panes.
 | `animLayerModel`, `animLayerMath`, `animLayerScrub`, `animLayersUI`, `mungLadder` | Animation layers and mung ladder | `anim_layers` | Animate | Timeline lanes; layer chips on the marking menu |
 | `graphEditorModel`, `graphEditorUI`, `graphModel`, `graphCanvas`, `graphScreen`, `pathCurveModel` | Graph editor (curves) | `graph_editor` | Animate | Full-viewport overlay, or docked as a timeline lane |
 | `timelineModel`, `timelineUI`, `timelineKeysModel`, `timelineKeysUI`, `playbackDriver` | Timeline, keys, playback. Ported: scrub, play range and its handles, loop or once, real time or every frame, step, key jumps, the key lane, the measured rate. Still to come: dragging keys, editing the scene's range, sound | `ovrig-timeline` | all | The timeline pane |
-| `cacheStripModel`, `cacheStripPanel`, `cacheStripUI`, `cacheTimelineOverlay` | Frame cache strip (ported, in the old colours; the native scene fills it in the RigExec milestone) | `ovrig-timeline` `cache_strip` lane | all | Timeline lane |
+| `cacheStripModel`, `cacheStripPanel`, `cacheStripUI`, `cacheTimelineOverlay` | Frame cache strip (ported, in the old colours; the native scene reports ready and stale frames, and background warming comes next) | `ovrig-timeline` `cache_strip` lane | all | Timeline lane |
 | `playblastModel`, `playblastUI` | Playblast | `playblast` | Animate | Marking menu command; progress HUD |
 | `ikfkMatch` | IK/FK match and switch | `ikfk` | Animate | Marking menu on a limb; HUD chip |
 | `spaceMatch` | Space match and switch | `space_switch` | Animate | Space chip on a control |

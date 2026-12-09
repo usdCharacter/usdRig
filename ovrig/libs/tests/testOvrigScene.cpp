@@ -1,0 +1,311 @@
+// The scene library's contract on examples/ArmRig.usda, through its C header
+// only: rigs and movers, pose packets and their generations, overrides and
+// the control frame's convention, keys, edits with undo and redo, layers and
+// change notices.
+#include "ovrig/scene.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+int gFailures = 0;
+
+void
+Check(bool ok, const char *what)
+{
+    if (!ok) {
+        std::fprintf(stderr, "FAIL: %s\n", what);
+        const ovrig_str_t error = ovrig_scene_last_error();
+        if (error.size) {
+            std::fprintf(stderr, "  last error: %.*s\n", int(error.size),
+                         error.data);
+        }
+        ++gFailures;
+    }
+}
+
+ovrig_str_t
+Str(const char *text)
+{
+    return ovrig_str_t{text, std::strlen(text)};
+}
+
+ovrig_path_id_t
+Id(ovrig_scene_t *scene, const char *path)
+{
+    ovrig_path_id_t id = OVRIG_INVALID_PATH_ID;
+    ovrig_scene_path_id(scene, Str(path), &id);
+    return id;
+}
+
+std::string
+Text(ovrig_scene_t *scene, ovrig_path_id_t id)
+{
+    ovrig_str_t text{nullptr, 0};
+    if (ovrig_scene_path_text(scene, id, &text) != OVRIG_OK) {
+        return std::string();
+    }
+    return std::string(text.data, text.size);
+}
+
+bool
+Near(const double *a, const double *b, int n, double tolerance = 1e-6)
+{
+    for (int i = 0; i < n; ++i) {
+        if (!(std::abs(a[i] - b[i]) <= tolerance)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The world matrix the packet holds for one prim, or false.
+bool
+PacketMatrix(const ovrig_pose_packet_t &packet, ovrig_path_id_t prim,
+             double out[16])
+{
+    for (uint32_t i = 0; i < packet.xform_count; ++i) {
+        if (packet.xform_prims[i] == prim) {
+            std::memcpy(out, packet.xform_matrices + 16 * i,
+                        16 * sizeof(double));
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<double>
+Keys(ovrig_scene_t *scene, ovrig_path_id_t prim)
+{
+    uint32_t count = 0;
+    ovrig_scene_key_times(scene, &prim, 1, nullptr, 0, &count);
+    std::vector<double> times(count);
+    ovrig_scene_key_times(scene, &prim, 1, times.data(), count, &count);
+    return times;
+}
+
+bool
+Has(const std::vector<double> &times, double t)
+{
+    for (double v : times) {
+        if (v == t) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+int
+main(int argc, char **argv)
+{
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: testOvrigScene ArmRig.usda\n");
+        return 2;
+    }
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.load_payloads = true;
+
+    ovrig_scene_t *scene = nullptr;
+    desc.root_layer = Str("/no/such/layer.usda");
+    Check(ovrig_scene_open(&desc, &scene) == OVRIG_NOT_FOUND && !scene,
+          "a missing layer does not open");
+    desc.root_layer = Str(argv[1]);
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the arm rig opens");
+        return 1;
+    }
+
+    // Rigs and movers.
+    uint32_t rigs = 0;
+    Check(ovrig_scene_rig_count(scene, &rigs) == OVRIG_OK && rigs == 1,
+          "one rig");
+    ovrig_path_id_t root = OVRIG_INVALID_PATH_ID;
+    Check(ovrig_scene_rig_root(scene, 0, &root) == OVRIG_OK &&
+              Text(scene, root) == "/ArmAsset/Rig",
+          "the rig root is /ArmAsset/Rig");
+    const ovrig_path_id_t shoulder =
+        Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK");
+    const ovrig_path_id_t shoulderJoint =
+        Id(scene, "/ArmAsset/Rig/Joints/Shoulder");
+    uint32_t movers = 0;
+    Check(ovrig_scene_mover_count(scene, root, &movers) == OVRIG_OK &&
+              movers > 5,
+          "the rig lists its movers");
+    bool sawControl = false, sawJoint = false, sawSolverOrMover = false;
+    for (uint32_t i = 0; i < movers; ++i) {
+        ovrig_mover_info_t info;
+        if (ovrig_scene_mover_info(scene, root, i, &info) != OVRIG_OK) {
+            continue;
+        }
+        Check(info.rig_root == root, "a mover names its rig");
+        sawControl |= info.prim == shoulder && info.role == OVRIG_ROLE_CONTROL;
+        sawJoint |= info.prim == shoulderJoint && info.role == OVRIG_ROLE_JOINT;
+        sawSolverOrMover |= info.role == OVRIG_ROLE_SOLVER ||
+                            info.role == OVRIG_ROLE_MOVER ||
+                            info.role == OVRIG_ROLE_CONSTRAINT;
+    }
+    Check(sawControl, "ShoulderFK is a control");
+    Check(sawJoint, "Shoulder is a joint");
+    Check(sawSolverOrMover, "the rig has solvers or movers");
+    ovrig_mover_info_t info;
+    Check(ovrig_scene_mover_info(scene, shoulder, 0, &info) == OVRIG_NOT_FOUND,
+          "a control is not a rig root");
+
+    // Pose packets.
+    ovrig_time_range_t range;
+    Check(ovrig_scene_time_range(scene, &range) == OVRIG_OK &&
+              range.frames_per_second > 0.0,
+          "the time range has a rate");
+    ovrig_pose_packet_t packet;
+    Check(ovrig_scene_acquire_pose(scene, &packet) == OVRIG_OK,
+          "the first pose evaluates");
+    const ovrig_generation_t first = packet.generation;
+    double before[16];
+    Check(PacketMatrix(packet, shoulder, before),
+          "the packet holds ShoulderFK");
+    double joint[16];
+    Check(PacketMatrix(packet, shoulderJoint, joint),
+          "the packet holds the shoulder joint");
+    ovrig_scene_release_pose(scene, &packet);
+    Check(ovrig_scene_acquire_pose(scene, &packet) == OVRIG_PENDING,
+          "nothing new, nothing to acquire");
+
+    ovrig_frame_state_t state = OVRIG_FRAME_EMPTY;
+    Check(ovrig_scene_frame_states(scene, packet.time, 1.0, &state, 1) ==
+                  OVRIG_OK &&
+              state == OVRIG_FRAME_READY,
+          "the displayed frame is ready");
+
+    // The control frame: world = avars * channel_space.
+    ovrig_control_frame_t rest;
+    Check(ovrig_scene_control_frame(scene, shoulder, &rest) == OVRIG_OK,
+          "ShoulderFK has a control frame");
+    Check(Near(rest.world, before, 16), "the frame's world is the packet's");
+    Check(ovrig_scene_control_frame(scene, shoulderJoint, &rest) ==
+              OVRIG_NOT_FOUND,
+          "a joint has no control frame");
+    ovrig_scene_control_frame(scene, shoulder, &rest);
+
+    // An override moves the pose without authoring.
+    const ovrig_path_id_t rz =
+        Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK.avars:rz");
+    const double thirty = 30.0;
+    const ovrig_value_override_t over{rz, &thirty, 1};
+    Check(ovrig_scene_set_overrides(scene, &over, 1) == OVRIG_OK,
+          "an avar takes an override");
+    Check(ovrig_scene_acquire_pose(scene, &packet) == OVRIG_OK &&
+              packet.generation > first,
+          "an override makes a newer packet");
+    double turned[16];
+    Check(PacketMatrix(packet, shoulder, turned) && !Near(turned, before, 16),
+          "the override turns ShoulderFK");
+    ovrig_control_frame_t moved;
+    Check(ovrig_scene_control_frame(scene, shoulder, &moved) == OVRIG_OK &&
+              moved.rotate[2] == 30.0,
+          "the control frame reads the override");
+    Check(Near(moved.channel_space, rest.channel_space, 16, 1e-5),
+          "a rotation leaves the channel space where it was");
+    Check(Keys(scene, shoulder).empty(), "an override authors no key");
+    const ovrig_path_id_t ty =
+        Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK.avars:ty");
+    const double many[2] = {1.0, 2.0};
+    const ovrig_value_override_t wrong{ty, many, 2};
+    Check(ovrig_scene_set_overrides(scene, &wrong, 1) == OVRIG_INVALID_ARGUMENT,
+          "a scalar avar refuses two numbers");
+    Check(ovrig_scene_set_overrides(scene, nullptr, 0) == OVRIG_OK,
+          "overrides clear");
+    Check(ovrig_scene_acquire_pose(scene, &packet) == OVRIG_OK &&
+              PacketMatrix(packet, shoulder, turned) &&
+              Near(turned, before, 16),
+          "clearing the override restores the pose");
+
+    // Edits: a key, undo and redo.
+    uint32_t drained = 0;
+    ovrig_change_t changes[64];
+    ovrig_scene_poll_changes(scene, changes, 64, &drained);
+    ovrig_edit_t *edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Key ShoulderFK"), &edit) ==
+              OVRIG_OK,
+          "an edit begins");
+    const double fortyFive = 45.0;
+    Check(ovrig_edit_set_doubles(edit, rz, 1001.0, &fortyFive, 1) == OVRIG_OK,
+          "the edit takes a key");
+    Check(ovrig_edit_commit(edit) == OVRIG_OK, "the key commits");
+    Check(Has(Keys(scene, shoulder), 1001.0), "ShoulderFK has a key at 1001");
+    Check(Keys(scene, rz) == std::vector<double>{1001.0},
+          "the rz attribute has its one key");
+    Check(ovrig_scene_poll_changes(scene, changes, 64, &drained) == OVRIG_OK &&
+              drained > 0,
+          "the key is reported as a change");
+    Check(ovrig_scene_frame_states(scene, packet.time, 1.0, &state, 1) ==
+                  OVRIG_OK &&
+              state == OVRIG_FRAME_STALE,
+          "an edit makes the displayed frame stale");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK && Keys(scene, shoulder).empty(),
+          "undo takes the key away");
+    Check(ovrig_scene_redo(scene) == OVRIG_OK &&
+              Has(Keys(scene, shoulder), 1001.0),
+          "redo puts the key back");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK, "undo again");
+    Check(ovrig_scene_undo(scene) == OVRIG_NOT_FOUND, "nothing more to undo");
+
+    // A failing edit leaves the layer as it was.
+    edit = nullptr;
+    ovrig_scene_begin_edit(scene, Str("Two keys"), &edit);
+    ovrig_edit_set_doubles(edit, rz, 1002.0, &fortyFive, 1);
+    ovrig_edit_set_doubles(edit, ty, 1002.0, many, 2);
+    Check(ovrig_edit_commit(edit) == OVRIG_INVALID_ARGUMENT,
+          "a bad value fails the commit");
+    Check(Keys(scene, shoulder).empty(), "the failed commit left no key");
+
+    // Prims: define and remove, undone.
+    edit = nullptr;
+    ovrig_scene_begin_edit(scene, Str("Add a scope"), &edit);
+    Check(ovrig_edit_define_prim(edit, Str("/ArmAsset/Rig/Extra"),
+                                 Str("Scope")) == OVRIG_OK,
+          "the edit takes a new prim");
+    Check(ovrig_edit_define_prim(edit, Str("relative"), Str("Scope")) ==
+              OVRIG_INVALID_ARGUMENT,
+          "a relative path is refused");
+    Check(ovrig_edit_commit(edit) == OVRIG_OK, "the new prim commits");
+    const ovrig_path_id_t extra = Id(scene, "/ArmAsset/Rig/Extra");
+    uint32_t after = 0;
+    ovrig_scene_mover_count(scene, root, &after);
+    Check(after == movers, "a scope is not a mover");
+    edit = nullptr;
+    ovrig_scene_begin_edit(scene, Str("Remove the scope"), &edit);
+    ovrig_edit_remove_prim(edit, extra);
+    Check(ovrig_edit_commit(edit) == OVRIG_OK, "the prim is removed");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_undo(scene) == OVRIG_OK,
+          "both prim edits undo");
+
+    // Layers.
+    uint32_t layers = 0;
+    Check(ovrig_scene_layer_count(scene, &layers) == OVRIG_OK && layers >= 1,
+          "the stage has layers");
+    ovrig_str_t identifier{nullptr, 0};
+    Check(ovrig_scene_layer_identifier(scene, 0, &identifier) == OVRIG_OK &&
+              identifier.size > 0,
+          "the strongest layer has an identifier");
+    Check(ovrig_scene_set_layer_muted(scene, 0, true) == OVRIG_INVALID_ARGUMENT,
+          "the root layer stays on");
+    Check(ovrig_scene_set_edit_target(scene, layers) == OVRIG_NOT_FOUND,
+          "no layer past the stack");
+
+    ovrig_scene_close(scene);
+    if (gFailures) {
+        std::fprintf(stderr, "%d failure(s)\n", gFailures);
+        return 1;
+    }
+    std::printf("testOvrigScene: ok\n");
+    return 0;
+}

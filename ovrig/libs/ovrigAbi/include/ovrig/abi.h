@@ -103,7 +103,7 @@ typedef struct ovrig_pose_packet {
     double time; /* USD time code */
     uint32_t xform_count;
     const ovrig_path_id_t *xform_prims;
-    const double *xform_matrices; /* xform_count * 16, local, row-vector */
+    const double *xform_matrices; /* xform_count * 16, world, row-vector */
     uint32_t points_count;
     const ovrig_points_span_t *points;
     uint32_t primvar_count;

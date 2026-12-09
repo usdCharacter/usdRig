@@ -1,22 +1,218 @@
-// ovrig/scene.h. The path table is real; the stage, RigExec and authoring
-// calls answer OVRIG_UNIMPLEMENTED until milestone 2 brings the USD adapter
-// (src/usd/, built only with RIGEXEC_WITH_USD) over RigExecRigEvaluator, the
-// background scheduler and rigExecAuthoring. Evaluation will keep RigExec's
-// rules: nothing is authored except through ovrig_edit_* transactions.
+// ovrig/scene.h over a USD stage and RigExec.
+//
+// One RigExecRigEvaluator per RigExecRoot evaluates the displayed time live
+// on the owner thread. Nothing here authors except ovrig_edit_* commits and
+// undo or redo of them. The evaluator follows stage edits through USD
+// notices itself; this file listens too, to report changes, mark displayed
+// frames stale and evaluate again.
+//
+// Edits are this library's own undo steps: each operation records the
+// opinion it replaces in the edit target layer (a field, a time sample, or a
+// whole prim spec copied to an anonymous layer), and undo writes it back.
+//
+// Still to come (ovrig/docs/parity.md): warming frames around the playhead
+// on RigExec's background scheduler. Until then a frame is ready once it has
+// been displayed, and goes stale on an edit.
 #include "ovrig/scene.h"
 
+#include "rigExec/api/frameReader.h"
+#include "rigExec/api/gfMath.h"
+#include "rigExec/api/poseFrameReader.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExecMath/avarScale.h"
+#include "rigExecSchema/schemaTokens.h"
+#include "rigExecScene/poseProgram.h"
+
+#include "pxr/base/gf/matrix4d.h"
+#include "pxr/base/gf/vec2d.h"
+#include "pxr/base/gf/vec2f.h"
+#include "pxr/base/gf/vec3d.h"
+#include "pxr/base/gf/vec3f.h"
+#include "pxr/base/gf/vec4d.h"
+#include "pxr/base/gf/vec4f.h"
+#include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/fileUtils.h"
+#include "pxr/base/tf/notice.h"
+#include "pxr/base/tf/weakBase.h"
+#include "pxr/base/tf/weakPtr.h"
+#include "pxr/base/vt/array.h"
+#include "pxr/base/vt/value.h"
+#include "pxr/usd/sdf/copyUtils.h"
+#include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/sdf/path.h"
+#include "pxr/usd/sdf/primSpec.h"
+#include "pxr/usd/sdf/schema.h"
+#include "pxr/usd/sdf/types.h"
+#include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/editTarget.h"
+#include "pxr/usd/usd/notice.h"
+#include "pxr/usd/usd/prim.h"
+#include "pxr/usd/usd/primRange.h"
+#include "pxr/usd/usd/relationship.h"
+#include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usdGeom/tokens.h"
+#include "pxr/usd/usdGeom/xformCache.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <deque>
+#include <limits>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-struct ovrig_scene {
-    std::string rootLayer;
-    // Path table: id - 1 indexes texts; 0 stays invalid.
-    std::vector<std::string> texts;
-    std::unordered_map<std::string, ovrig_path_id_t> ids;
+PXR_NAMESPACE_USING_DIRECTIVE
+
+namespace ovrig_scene_detail {
+
+// An opinion in one layer: a field of a spec, or one time sample.
+struct FieldOpinion {
+    SdfLayerHandle layer;
+    SdfPath spec;
+    TfToken field;
+    bool sample = false;
+    double time = 0.0;
+
+    VtValue Read() const
+    {
+        VtValue value;
+        if (!layer) {
+            return value;
+        }
+        if (sample) {
+            layer->QueryTimeSample(spec, time, &value);
+        } else {
+            value = layer->GetField(spec, field);
+        }
+        return value;
+    }
+
+    void Write(const VtValue &value) const
+    {
+        if (!layer) {
+            return;
+        }
+        if (sample) {
+            if (value.IsEmpty()) {
+                layer->EraseTimeSample(spec, time);
+            } else {
+                layer->SetTimeSample(spec, time, value);
+            }
+        } else if (value.IsEmpty()) {
+            layer->EraseField(spec, field);
+        } else {
+            layer->SetField(spec, field, value);
+        }
+    }
 };
+
+// A whole prim spec of one layer, kept in an anonymous layer, or its absence.
+struct PrimSnapshot {
+    SdfLayerRefPtr copy;
+
+    static void Copy(const SdfLayerHandle &from, const SdfLayerHandle &to,
+                     const SdfPath &path)
+    {
+        const SdfPath parent = path.GetParentPath();
+        if (parent != SdfPath::AbsoluteRootPath()) {
+            SdfCreatePrimInLayer(to, parent);
+        }
+        SdfCopySpec(from, path, to, path);
+    }
+
+    static PrimSnapshot Take(const SdfLayerHandle &layer, const SdfPath &path)
+    {
+        PrimSnapshot snapshot;
+        if (layer && layer->GetPrimAtPath(path)) {
+            snapshot.copy = SdfLayer::CreateAnonymous("ovrigUndo");
+            Copy(layer, snapshot.copy, path);
+        }
+        return snapshot;
+    }
+
+    void Restore(const SdfLayerHandle &layer, const SdfPath &path) const
+    {
+        if (!layer) {
+            return;
+        }
+        if (SdfPrimSpecHandle existing = layer->GetPrimAtPath(path)) {
+            if (SdfPrimSpecHandle parent = existing->GetNameParent()) {
+                parent->RemoveNameChild(existing);
+            } else {
+                layer->RemoveRootPrim(existing);
+            }
+        }
+        if (copy) {
+            Copy(copy, layer, path);
+        }
+    }
+};
+
+// One applied operation, reversible.
+struct Change {
+    // A field or sample change: the opinion before and after.
+    FieldOpinion field;
+    VtValue before;
+    VtValue after;
+    // A prim change: the prim spec before and after.
+    bool prim = false;
+    SdfLayerHandle layer;
+    SdfPath primPath;
+    PrimSnapshot primBefore;
+    PrimSnapshot primAfter;
+
+    void Undo() const
+    {
+        if (prim) {
+            primBefore.Restore(layer, primPath);
+        } else {
+            field.Write(before);
+        }
+    }
+
+    void Redo() const
+    {
+        if (prim) {
+            primAfter.Restore(layer, primPath);
+        } else {
+            field.Write(after);
+        }
+    }
+};
+
+struct Step {
+    std::string label;
+    std::vector<Change> changes;
+};
+
+// An operation as recorded before commit.
+struct PendingOp {
+    enum Kind { Doubles, String, Targets, Define, Remove } kind = Doubles;
+    SdfPath path;
+    double time = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> values;
+    std::string text;
+    TfToken typeName;
+    SdfPathVector targets;
+};
+
+struct Rig {
+    SdfPath path;
+    std::unique_ptr<rigExec::RigExecRigEvaluator> evaluator;
+    rigExec::RigExecSharedFrame frame;
+    GfMatrix4d assetToWorld{1.0};
+    std::vector<ovrig_mover_info_t> movers;
+    bool moversBuilt = false;
+};
+
+} // namespace ovrig_scene_detail
+
+using namespace ovrig_scene_detail;
 
 namespace {
 
@@ -29,11 +225,544 @@ Fail(ovrig_status_t status, std::string message)
     return status;
 }
 
-ovrig_status_t
-Unimplemented(const char *call)
+std::string
+Text(ovrig_str_t s)
 {
-    return Fail(OVRIG_UNIMPLEMENTED,
-                std::string(call) + ": not implemented yet (milestone 2)");
+    return (s.data && s.size) ? std::string(s.data, s.size) : std::string();
+}
+
+ovrig_str_t
+View(const std::string &s)
+{
+    return ovrig_str_t{s.data(), s.size()};
+}
+
+void
+StoreMatrix(const GfMatrix4d &m, double *out)
+{
+    std::memcpy(out, m.GetArray(), 16 * sizeof(double));
+}
+
+// Control and joint frames are four points, the origin and the tips of the
+// unit axes, in asset space.
+const std::array<GfVec3d, 4> kIdentityLandmarks = {
+    GfVec3d(0.0), GfVec3d(1.0, 0.0, 0.0), GfVec3d(0.0, 1.0, 0.0),
+    GfVec3d(0.0, 0.0, 1.0)};
+
+const char *const kRotationOrders[] = {"XYZ", "XZY", "YXZ",
+                                       "YZX", "ZXY", "ZYX"};
+
+// Doubles as a value of an attribute's type. False when the type does not
+// take numbers or the count does not fit it.
+bool
+ToValue(const SdfValueTypeName &type, const double *v, uint32_t n, VtValue *out)
+{
+    const TfType t = type.GetType();
+    if (t == TfType::Find<double>() && n == 1) {
+        *out = VtValue(v[0]);
+    } else if (t == TfType::Find<float>() && n == 1) {
+        *out = VtValue(float(v[0]));
+    } else if (t == TfType::Find<int>() && n == 1) {
+        *out = VtValue(int(std::lround(v[0])));
+    } else if (t == TfType::Find<bool>() && n == 1) {
+        *out = VtValue(v[0] != 0.0);
+    } else if (t == TfType::Find<GfVec2d>() && n == 2) {
+        *out = VtValue(GfVec2d(v[0], v[1]));
+    } else if (t == TfType::Find<GfVec2f>() && n == 2) {
+        *out = VtValue(GfVec2f(float(v[0]), float(v[1])));
+    } else if (t == TfType::Find<GfVec3d>() && n == 3) {
+        *out = VtValue(GfVec3d(v[0], v[1], v[2]));
+    } else if (t == TfType::Find<GfVec3f>() && n == 3) {
+        *out = VtValue(GfVec3f(float(v[0]), float(v[1]), float(v[2])));
+    } else if (t == TfType::Find<GfVec4d>() && n == 4) {
+        *out = VtValue(GfVec4d(v[0], v[1], v[2], v[3]));
+    } else if (t == TfType::Find<GfVec4f>() && n == 4) {
+        *out = VtValue(
+            GfVec4f(float(v[0]), float(v[1]), float(v[2]), float(v[3])));
+    } else if (t == TfType::Find<GfMatrix4d>() && n == 16) {
+        GfMatrix4d m;
+        std::memcpy(m.GetArray(), v, 16 * sizeof(double));
+        *out = VtValue(m);
+    } else if (t == TfType::Find<VtDoubleArray>()) {
+        *out = VtValue(VtDoubleArray(v, v + n));
+    } else if (t == TfType::Find<VtFloatArray>()) {
+        VtFloatArray a(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            a[i] = float(v[i]);
+        }
+        *out = VtValue(a);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool
+EndsWith(const std::string &text, const char *suffix)
+{
+    const size_t n = std::strlen(suffix);
+    return text.size() > n && text.compare(text.size() - n, n, suffix) == 0;
+}
+
+} // namespace
+
+struct ovrig_scene : public TfWeakBase {
+    UsdStageRefPtr stage;
+    // Path table: id - 1 indexes texts; 0 stays invalid.
+    std::vector<std::string> texts;
+    std::unordered_map<std::string, ovrig_path_id_t> ids;
+
+    std::vector<Rig> rigs;
+    double time = 1.0;
+    bool dirty = true;
+    ovrig_generation_t generation = 0;
+    ovrig_generation_t acquired = 0;
+
+    // The newest packet's storage, kept until the next evaluation.
+    std::vector<ovrig_path_id_t> xformPrims;
+    std::vector<double> xformMatrices;
+    std::vector<VtVec3fArray> pointArrays;
+    std::vector<ovrig_points_span_t> pointSpans;
+    double packetTime = 0.0;
+
+    std::map<SdfPath, std::vector<double>> overrides;
+    std::map<long long, ovrig_frame_state_t> frames;
+    std::deque<ovrig_change_t> changes;
+    std::vector<Step> undo;
+    std::vector<Step> redo;
+    std::vector<std::string> layerIds;
+    TfNotice::Key noticeKey;
+
+    ovrig_path_id_t Intern(const std::string &text)
+    {
+        const auto it = ids.find(text);
+        if (it != ids.end()) {
+            return it->second;
+        }
+        texts.push_back(text);
+        const ovrig_path_id_t id = texts.size();
+        ids.emplace(text, id);
+        return id;
+    }
+
+    ovrig_path_id_t InternPath(const SdfPath &path)
+    {
+        return path.IsEmpty() ? OVRIG_INVALID_PATH_ID
+                              : Intern(path.GetString());
+    }
+
+    bool Path(ovrig_path_id_t id, SdfPath *out) const
+    {
+        if (id == OVRIG_INVALID_PATH_ID || id > texts.size()) {
+            return false;
+        }
+        *out = SdfPath(texts[id - 1]);
+        return !out->IsEmpty();
+    }
+
+    Rig *RigOf(const SdfPath &path)
+    {
+        for (Rig &rig : rigs) {
+            if (path.HasPrefix(rig.path)) {
+                return &rig;
+            }
+        }
+        return nullptr;
+    }
+
+    void Push(ovrig_change_kind_t kind, const SdfPath &path)
+    {
+        changes.push_back(ovrig_change_t{kind, InternPath(path)});
+    }
+
+    void MarkStale()
+    {
+        dirty = true;
+        for (auto &entry : frames) {
+            if (entry.second == OVRIG_FRAME_READY) {
+                entry.second = OVRIG_FRAME_STALE;
+            }
+        }
+    }
+
+    void OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
+                          const UsdStageWeakPtr &)
+    {
+        MarkStale();
+        for (const SdfPath &path : notice.GetResyncedPaths()) {
+            Rig *rig = RigOf(path);
+            if (rig) {
+                rig->moversBuilt = false;
+            }
+            Push(rig ? OVRIG_CHANGE_RIG : OVRIG_CHANGE_STRUCTURE, path);
+        }
+        for (const SdfPath &path : notice.GetChangedInfoOnlyPaths()) {
+            Push(OVRIG_CHANGE_VALUE, path);
+        }
+    }
+
+    void FindRigs()
+    {
+        rigs.clear();
+        for (const UsdPrim &prim : stage->Traverse()) {
+            if (prim.GetTypeName() == rigExec::SchemaType::RigExecRoot) {
+                Rig rig;
+                rig.path = prim.GetPath();
+                rig.evaluator = std::make_unique<rigExec::RigExecRigEvaluator>(
+                    stage, rig.path);
+                rigs.push_back(std::move(rig));
+            }
+        }
+    }
+
+    // Evaluates every rig at the displayed time and refills the packet.
+    void Evaluate()
+    {
+        xformPrims.clear();
+        xformMatrices.clear();
+        pointArrays.clear();
+        pointSpans.clear();
+        UsdGeomXformCache xforms{UsdTimeCode(time)};
+        std::string problems;
+        for (Rig &rig : rigs) {
+            rig.frame = rigExec::RigExecShareFrame(
+                rig.evaluator->Evaluate(UsdTimeCode(time)));
+            if (!rig.frame || !rig.frame->IsValid()) {
+                problems += rig.path.GetString() + ":";
+                const size_t n =
+                    rig.frame ? rig.frame->GetDiagnosticCount() : 0;
+                for (size_t i = 0; i < n; ++i) {
+                    problems += " " + rig.frame->GetDiagnostic(i) + ";";
+                }
+                rig.frame.reset();
+                continue;
+            }
+            const UsdPrim asset =
+                stage->GetPrimAtPath(rig.path.GetParentPath());
+            rig.assetToWorld = asset ? xforms.GetLocalToWorldTransform(asset)
+                                     : GfMatrix4d(1.0);
+            for (const auto domain :
+                 {rigExec::RigExecFrameDomain::ControlFrame,
+                  rigExec::RigExecFrameDomain::JointFrameFinal}) {
+                const size_t count = rig.frame->GetCount(domain);
+                for (size_t i = 0; i < count; ++i) {
+                    const rigExec::RigExecPointFrame points =
+                        rig.frame->GetPointFrame(domain, i);
+                    GfMatrix4d m;
+                    if (!points.IsValid() ||
+                        !rigExec::RigExecPointsToMatrix(kIdentityLandmarks,
+                                                        points, &m)) {
+                        continue;
+                    }
+                    xformPrims.push_back(
+                        InternPath(rig.frame->GetPath(domain, i)));
+                    const size_t at = xformMatrices.size();
+                    xformMatrices.resize(at + 16);
+                    StoreMatrix(m * rig.assetToWorld, &xformMatrices[at]);
+                }
+            }
+            const auto moved = rigExec::RigExecFrameDomain::MovedProperty;
+            const size_t count = rig.frame->GetCount(moved);
+            for (size_t i = 0; i < count; ++i) {
+                const SdfPath &path = rig.frame->GetPath(moved, i);
+                if (path.GetNameToken() != UsdGeomTokens->points) {
+                    continue;
+                }
+                VtVec3fArray points;
+                if (rig.frame->GetMovedValue(i, &points)) {
+                    pointArrays.push_back(std::move(points));
+                    pointSpans.push_back(ovrig_points_span_t{
+                        InternPath(path.GetPrimPath()), nullptr,
+                        uint32_t(pointArrays.back().size())});
+                }
+            }
+        }
+        // The arrays have stopped moving; the spans can point into them.
+        for (size_t i = 0; i < pointSpans.size(); ++i) {
+            pointSpans[i].points =
+                reinterpret_cast<const float *>(pointArrays[i].cdata());
+        }
+        packetTime = time;
+        ++generation;
+        dirty = false;
+        frames[std::llround(time)] = OVRIG_FRAME_READY;
+        if (!problems.empty()) {
+            tLastError = "a rig did not evaluate: " + problems;
+        }
+    }
+
+    static SdfPath FirstTarget(const UsdPrim &prim, const TfToken &name)
+    {
+        SdfPathVector targets;
+        if (UsdRelationship rel = prim.GetRelationship(name)) {
+            rel.GetForwardedTargets(&targets);
+        }
+        return targets.empty() ? SdfPath() : targets.front().GetPrimPath();
+    }
+
+    // Roles come from prim types and the compiled mover order, never from
+    // where a prim sits.
+    void BuildMovers(Rig &rig)
+    {
+        static const TfToken kSpace("rigExec:space");
+        static const TfToken kTransformSpace("rigExec:transformSpace");
+        static const TfToken kChannelSpaces("rigExec:channelSpaces");
+        rig.movers.clear();
+        std::map<SdfPath, std::pair<int, bool>> compiled;
+        for (const rigExec::RigExecMoverRecord &record :
+             rig.evaluator->GetMoverOrder()) {
+            compiled[record.moverPath] = {
+                record.ordinal,
+                rigExec::RigExecRigEvaluator::IsConstraintOperatorType(
+                    record.schemaType)};
+        }
+        const ovrig_path_id_t root = InternPath(rig.path);
+        const UsdPrim rootPrim = stage->GetPrimAtPath(rig.path);
+        uint32_t sequence = 0;
+        for (const UsdPrim &prim : UsdPrimRange(rootPrim)) {
+            const std::string type = prim.GetTypeName().GetString();
+            if (prim == rootPrim || type.rfind("RigExec", 0) != 0) {
+                continue;
+            }
+            ovrig_mover_info_t info{};
+            info.prim = InternPath(prim.GetPath());
+            info.rig_root = root;
+            info.order = sequence++;
+            SdfPath space;
+            const auto found = compiled.find(prim.GetPath());
+            if (prim.GetTypeName() == rigExec::SchemaType::RigExecControl) {
+                info.role = OVRIG_ROLE_CONTROL;
+                space = FirstTarget(prim, kChannelSpaces);
+            } else if (prim.GetTypeName() ==
+                       rigExec::SchemaType::RigExecJoint) {
+                info.role = OVRIG_ROLE_JOINT;
+            } else if (found != compiled.end()) {
+                info.role = found->second.second ? OVRIG_ROLE_CONSTRAINT
+                                                 : OVRIG_ROLE_MOVER;
+                info.order = uint32_t(std::max(found->second.first, 0));
+                space = FirstTarget(prim, kSpace);
+                if (space.IsEmpty()) {
+                    space = FirstTarget(prim, kTransformSpace);
+                }
+            } else if (EndsWith(type, "Weight")) {
+                info.role = OVRIG_ROLE_WEIGHTS;
+            } else if (prim.GetRelationship(kSpace)) {
+                info.role = OVRIG_ROLE_SOLVER;
+                space = FirstTarget(prim, kSpace);
+            } else {
+                info.role = OVRIG_ROLE_OTHER;
+            }
+            info.space = InternPath(space);
+            rig.movers.push_back(info);
+        }
+        rig.moversBuilt = true;
+    }
+
+    void RefreshLayers()
+    {
+        layerIds.clear();
+        for (const SdfLayerHandle &layer : stage->GetLayerStack(false)) {
+            layerIds.push_back(layer->GetIdentifier());
+        }
+    }
+
+    ovrig_status_t ApplyOverrides()
+    {
+        // Check every value before handing any rig a new set.
+        std::vector<std::vector<rigExec::RigExecValueOverride>> lists(
+            rigs.size());
+        for (const auto &entry : overrides) {
+            const UsdAttribute attr = stage->GetAttributeAtPath(entry.first);
+            VtValue value;
+            if (!attr || !ToValue(attr.GetTypeName(), entry.second.data(),
+                                  uint32_t(entry.second.size()), &value)) {
+                return Fail(
+                    OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_set_overrides: " + entry.first.GetString() +
+                        " is not a numeric attribute of that size");
+            }
+            for (size_t r = 0; r < rigs.size(); ++r) {
+                if (entry.first.GetPrimPath().HasPrefix(rigs[r].path)) {
+                    rigExec::RigExecValueOverride item;
+                    item.prim = entry.first.GetPrimPath();
+                    item.attribute = entry.first.GetNameToken();
+                    item.value = value;
+                    lists[r].push_back(std::move(item));
+                }
+            }
+        }
+        for (size_t r = 0; r < rigs.size(); ++r) {
+            if (lists[r].empty()) {
+                rigs[r].evaluator->ClearInteractiveOverrides();
+            } else {
+                rigs[r].evaluator->SetInteractiveOverrides(std::move(lists[r]));
+            }
+        }
+        dirty = true;
+        return OVRIG_OK;
+    }
+
+    // An avar's value at the displayed time, its override first.
+    double Avar(const UsdPrim &prim, const char *name, double fallback) const
+    {
+        const TfToken token(name);
+        const auto it = overrides.find(prim.GetPath().AppendProperty(token));
+        if (it != overrides.end() && it->second.size() == 1) {
+            return it->second[0];
+        }
+        double value = fallback;
+        if (UsdAttribute attr = prim.GetAttribute(token)) {
+            attr.Get(&value, UsdTimeCode(time));
+        }
+        return value;
+    }
+};
+
+struct ovrig_edit {
+    ovrig_scene *scene = nullptr;
+    std::string label;
+    std::vector<PendingOp> ops;
+};
+
+namespace {
+
+ovrig_status_t
+ApplyValue(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
+           const SdfPath &spec, Change *out)
+{
+    const UsdAttribute attr = scene.stage->GetAttributeAtPath(op.path);
+    if (!attr) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "edit: no attribute " + op.path.GetString());
+    }
+    VtValue value;
+    const TfType type = attr.GetTypeName().GetType();
+    if (op.kind == PendingOp::Doubles) {
+        if (!ToValue(attr.GetTypeName(), op.values.data(),
+                     uint32_t(op.values.size()), &value)) {
+            return Fail(OVRIG_INVALID_ARGUMENT,
+                        "edit: " + op.path.GetString() +
+                            " does not take that many numbers");
+        }
+    } else if (type == TfType::Find<TfToken>()) {
+        value = VtValue(TfToken(op.text));
+    } else if (type == TfType::Find<std::string>()) {
+        value = VtValue(op.text);
+    } else {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "edit: " + op.path.GetString() + " does not take text");
+    }
+    const bool sample = !std::isnan(op.time);
+    out->field = FieldOpinion{layer, spec, SdfFieldKeys->Default, sample,
+                              sample ? op.time : 0.0};
+    out->before = out->field.Read();
+    if (!attr.Set(value,
+                  sample ? UsdTimeCode(op.time) : UsdTimeCode::Default())) {
+        return Fail(OVRIG_ERROR, "edit: could not set " + op.path.GetString());
+    }
+    out->after = out->field.Read();
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ApplyTargets(ovrig_scene &scene, const PendingOp &op,
+             const SdfLayerHandle &layer, const SdfPath &spec, Change *out)
+{
+    if (UsdRelationship rel = scene.stage->GetRelationshipAtPath(op.path)) {
+        out->field = FieldOpinion{layer, spec, SdfFieldKeys->TargetPaths};
+        out->before = out->field.Read();
+        if (!rel.SetTargets(op.targets)) {
+            return Fail(OVRIG_ERROR, "edit: could not set targets of " +
+                                         op.path.GetString());
+        }
+    } else if (UsdAttribute attr = scene.stage->GetAttributeAtPath(op.path)) {
+        out->field = FieldOpinion{layer, spec, SdfFieldKeys->ConnectionPaths};
+        out->before = out->field.Read();
+        if (!attr.SetConnections(op.targets)) {
+            return Fail(OVRIG_ERROR,
+                        "edit: could not connect " + op.path.GetString());
+        }
+    } else {
+        return Fail(OVRIG_NOT_FOUND, "edit: no relationship or attribute " +
+                                         op.path.GetString());
+    }
+    out->after = out->field.Read();
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ApplyPrim(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
+          const SdfPath &spec, Change *out)
+{
+    out->prim = true;
+    out->layer = layer;
+    out->primPath = spec;
+    out->primBefore = PrimSnapshot::Take(layer, spec);
+    if (op.kind == PendingOp::Define) {
+        if (!scene.stage->DefinePrim(op.path, op.typeName)) {
+            return Fail(OVRIG_ERROR,
+                        "edit: could not define " + op.path.GetString());
+        }
+    } else if (!scene.stage->RemovePrim(op.path)) {
+        return Fail(OVRIG_ERROR, "edit: the edit target has no opinion on " +
+                                     op.path.GetString());
+    }
+    out->primAfter = PrimSnapshot::Take(layer, spec);
+    return OVRIG_OK;
+}
+
+// Applies one operation in the edit target and records how to undo it.
+ovrig_status_t
+Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
+{
+    const UsdEditTarget target = scene.stage->GetEditTarget();
+    const SdfLayerHandle layer = target.GetLayer();
+    if (!layer) {
+        return Fail(OVRIG_ERROR, "edit: no edit target layer");
+    }
+    const SdfPath spec = target.MapToSpecPath(op.path);
+    switch (op.kind) {
+    case PendingOp::Doubles:
+    case PendingOp::String:
+        return ApplyValue(scene, op, layer, spec, out);
+    case PendingOp::Targets:
+        return ApplyTargets(scene, op, layer, spec, out);
+    case PendingOp::Define:
+    case PendingOp::Remove:
+        return ApplyPrim(scene, op, layer, spec, out);
+    }
+    return Fail(OVRIG_INVALID_ARGUMENT, "edit: unknown operation");
+}
+
+ovrig_status_t
+NeedPath(ovrig_scene_t *scene, ovrig_path_id_t id, SdfPath *out,
+         const char *call)
+{
+    if (!scene) {
+        return Fail(OVRIG_INVALID_ARGUMENT, std::string(call) + ": no scene");
+    }
+    if (!scene->Path(id, out)) {
+        return Fail(OVRIG_NOT_FOUND, std::string(call) + ": unknown path id");
+    }
+    return OVRIG_OK;
+}
+
+Rig *
+NeedRig(ovrig_scene_t *scene, ovrig_path_id_t root, const char *call)
+{
+    SdfPath path;
+    if (NeedPath(scene, root, &path, call) != OVRIG_OK) {
+        return nullptr;
+    }
+    Rig *rig = scene->RigOf(path);
+    if (!rig || rig->path != path) {
+        Fail(OVRIG_NOT_FOUND, std::string(call) + ": not a rig root");
+        return nullptr;
+    }
+    if (!rig->moversBuilt) {
+        scene->BuildMovers(*rig);
+    }
+    return rig;
 }
 
 } // namespace
@@ -43,7 +772,7 @@ extern "C" {
 ovrig_str_t
 ovrig_scene_last_error(void)
 {
-    return ovrig_str_t{tLastError.data(), tLastError.size()};
+    return View(tLastError);
 }
 
 ovrig_status_t
@@ -59,8 +788,30 @@ ovrig_scene_open(const ovrig_scene_desc_t *desc, ovrig_scene_t **out_scene)
         return Fail(OVRIG_ABI_MISMATCH,
                     "ovrig_scene_open: ABI version mismatch");
     }
+#ifdef RIGEXEC_SCHEMA_RESOURCE_DIR
+    // A build-tree run finds RigExec's schema here; an install finds it on
+    // PXR_PLUGINPATH_NAME. Registering twice is harmless.
+    if (TfIsDir(RIGEXEC_SCHEMA_RESOURCE_DIR)) {
+        PlugRegistry::GetInstance().RegisterPlugins(
+            RIGEXEC_SCHEMA_RESOURCE_DIR);
+    }
+#endif
+    const std::string path = Text(desc->root_layer);
+    UsdStageRefPtr stage = UsdStage::Open(
+        path, desc->load_payloads ? UsdStage::LoadAll : UsdStage::LoadNone);
+    if (!stage) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_open: cannot open " + path);
+    }
     auto scene = std::make_unique<ovrig_scene>();
-    scene->rootLayer.assign(desc->root_layer.data, desc->root_layer.size);
+    scene->stage = stage;
+    if (stage->HasAuthoredTimeCodeRange()) {
+        scene->time = stage->GetStartTimeCode();
+    }
+    scene->FindRigs();
+    scene->RefreshLayers();
+    scene->noticeKey = TfNotice::Register(TfCreateWeakPtr(scene.get()),
+                                          &ovrig_scene::OnObjectsChanged,
+                                          UsdStageWeakPtr(stage));
     // Ownership passes to the caller until ovrig_scene_close.
     *out_scene = scene.release();
     return OVRIG_OK;
@@ -70,6 +821,9 @@ void
 ovrig_scene_close(ovrig_scene_t *scene)
 {
     std::unique_ptr<ovrig_scene> owned(scene);
+    if (owned) {
+        TfNotice::Revoke(owned->noticeKey);
+    }
 }
 
 ovrig_status_t
@@ -81,16 +835,7 @@ ovrig_scene_path_id(ovrig_scene_t *scene, ovrig_str_t path_text,
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_scene_path_id: not an absolute path");
     }
-    std::string text(path_text.data, path_text.size);
-    const auto it = scene->ids.find(text);
-    if (it != scene->ids.end()) {
-        *out_id = it->second;
-        return OVRIG_OK;
-    }
-    scene->texts.push_back(text);
-    const ovrig_path_id_t id = scene->texts.size();
-    scene->ids.emplace(std::move(text), id);
-    *out_id = id;
+    *out_id = scene->Intern(Text(path_text));
     return OVRIG_OK;
 }
 
@@ -99,174 +844,565 @@ ovrig_scene_path_text(ovrig_scene_t *scene, ovrig_path_id_t id,
                       ovrig_str_t *out_text)
 {
     if (!scene || !out_text) {
-        return OVRIG_INVALID_ARGUMENT;
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_path_text: null");
     }
     if (id == OVRIG_INVALID_PATH_ID || id > scene->texts.size()) {
         return Fail(OVRIG_NOT_FOUND, "ovrig_scene_path_text: unknown id");
     }
-    const std::string &text = scene->texts[id - 1];
-    *out_text = ovrig_str_t{text.data(), text.size()};
+    *out_text = View(scene->texts[id - 1]);
     return OVRIG_OK;
 }
 
 ovrig_status_t
-ovrig_scene_time_range(ovrig_scene_t *, ovrig_time_range_t *)
+ovrig_scene_time_range(ovrig_scene_t *scene, ovrig_time_range_t *out_range)
 {
-    return Unimplemented("ovrig_scene_time_range");
+    if (!scene || !out_range) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_time_range: null");
+    }
+    const UsdStageRefPtr &stage = scene->stage;
+    const bool authored = stage->HasAuthoredTimeCodeRange();
+    out_range->start = authored ? stage->GetStartTimeCode() : 1.0;
+    out_range->end = authored ? stage->GetEndTimeCode() : 1.0;
+    out_range->frames_per_second = stage->GetTimeCodesPerSecond();
+    return OVRIG_OK;
 }
 
 ovrig_status_t
-ovrig_scene_set_time(ovrig_scene_t *, double)
+ovrig_scene_set_time(ovrig_scene_t *scene, double time)
 {
-    return Unimplemented("ovrig_scene_set_time");
+    if (!scene || !std::isfinite(time)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_set_time: no scene or not a finite time");
+    }
+    if (time != scene->time) {
+        scene->time = time;
+        scene->dirty = true;
+    }
+    return OVRIG_OK;
 }
 
 ovrig_status_t
-ovrig_scene_acquire_pose(ovrig_scene_t *, ovrig_pose_packet_t *)
+ovrig_scene_acquire_pose(ovrig_scene_t *scene, ovrig_pose_packet_t *out_packet)
 {
-    return Unimplemented("ovrig_scene_acquire_pose");
+    if (!scene || !out_packet) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_acquire_pose: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    if (scene->generation == scene->acquired) {
+        return OVRIG_PENDING;
+    }
+    scene->acquired = scene->generation;
+    *out_packet = ovrig_pose_packet_t{};
+    out_packet->generation = scene->generation;
+    out_packet->time = scene->packetTime;
+    out_packet->xform_count = uint32_t(scene->xformPrims.size());
+    out_packet->xform_prims = scene->xformPrims.data();
+    out_packet->xform_matrices = scene->xformMatrices.data();
+    out_packet->points_count = uint32_t(scene->pointSpans.size());
+    out_packet->points = scene->pointSpans.data();
+    return OVRIG_OK;
 }
 
 void
 ovrig_scene_release_pose(ovrig_scene_t *, const ovrig_pose_packet_t *)
 {
+    // The scene keeps the storage until it evaluates again.
 }
 
 ovrig_status_t
-ovrig_scene_set_overrides(ovrig_scene_t *, const ovrig_value_override_t *,
-                          uint32_t)
+ovrig_scene_set_overrides(ovrig_scene_t *scene,
+                          const ovrig_value_override_t *overrides,
+                          uint32_t count)
 {
-    return Unimplemented("ovrig_scene_set_overrides");
-}
-
-ovrig_status_t
-ovrig_scene_frame_states(ovrig_scene_t *, double, double, ovrig_frame_state_t *,
-                         uint32_t)
-{
-    return Unimplemented("ovrig_scene_frame_states");
-}
-
-ovrig_status_t
-ovrig_scene_rig_count(ovrig_scene_t *, uint32_t *)
-{
-    return Unimplemented("ovrig_scene_rig_count");
-}
-
-ovrig_status_t
-ovrig_scene_rig_root(ovrig_scene_t *, uint32_t, ovrig_path_id_t *)
-{
-    return Unimplemented("ovrig_scene_rig_root");
-}
-
-ovrig_status_t
-ovrig_scene_mover_count(ovrig_scene_t *, ovrig_path_id_t, uint32_t *)
-{
-    return Unimplemented("ovrig_scene_mover_count");
-}
-
-ovrig_status_t
-ovrig_scene_mover_info(ovrig_scene_t *, ovrig_path_id_t, uint32_t,
-                       ovrig_mover_info_t *)
-{
-    return Unimplemented("ovrig_scene_mover_info");
-}
-
-ovrig_status_t
-ovrig_scene_layer_count(ovrig_scene_t *, uint32_t *)
-{
-    return Unimplemented("ovrig_scene_layer_count");
-}
-
-ovrig_status_t
-ovrig_scene_layer_identifier(ovrig_scene_t *, uint32_t, ovrig_str_t *)
-{
-    return Unimplemented("ovrig_scene_layer_identifier");
-}
-
-ovrig_status_t
-ovrig_scene_set_edit_target(ovrig_scene_t *, uint32_t)
-{
-    return Unimplemented("ovrig_scene_set_edit_target");
-}
-
-ovrig_status_t
-ovrig_scene_set_layer_muted(ovrig_scene_t *, uint32_t, bool)
-{
-    return Unimplemented("ovrig_scene_set_layer_muted");
-}
-
-ovrig_status_t
-ovrig_scene_begin_edit(ovrig_scene_t *, ovrig_str_t, ovrig_edit_t **out_edit)
-{
-    if (out_edit) {
-        *out_edit = nullptr;
+    if (!scene || (count && !overrides)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_set_overrides: null");
     }
-    return Unimplemented("ovrig_scene_begin_edit");
+    std::map<SdfPath, std::vector<double>> next;
+    for (uint32_t i = 0; i < count; ++i) {
+        SdfPath path;
+        if (!scene->Path(overrides[i].attribute, &path) ||
+            !path.IsPropertyPath()) {
+            return Fail(OVRIG_NOT_FOUND,
+                        "ovrig_scene_set_overrides: not an attribute id");
+        }
+        if (overrides[i].value_count && !overrides[i].values) {
+            return Fail(OVRIG_INVALID_ARGUMENT,
+                        "ovrig_scene_set_overrides: count without values");
+        }
+        next[path].assign(overrides[i].values,
+                          overrides[i].values + overrides[i].value_count);
+    }
+    if (next == scene->overrides) {
+        return OVRIG_OK;
+    }
+    std::swap(next, scene->overrides);
+    const ovrig_status_t status = scene->ApplyOverrides();
+    if (status != OVRIG_OK) {
+        // Keep the set the rigs still have.
+        std::swap(next, scene->overrides);
+    }
+    return status;
 }
 
 ovrig_status_t
-ovrig_edit_set_doubles(ovrig_edit_t *, ovrig_path_id_t, double, const double *,
-                       uint32_t)
+ovrig_scene_frame_states(ovrig_scene_t *scene, double start, double step,
+                         ovrig_frame_state_t *out_states, uint32_t count)
 {
-    return Unimplemented("ovrig_edit_set_doubles");
+    if (!scene || (count && !out_states)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_frame_states: null");
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto it = scene->frames.find(std::llround(start + i * step));
+        out_states[i] =
+            it == scene->frames.end() ? OVRIG_FRAME_EMPTY : it->second;
+    }
+    return OVRIG_OK;
 }
 
 ovrig_status_t
-ovrig_edit_set_string(ovrig_edit_t *, ovrig_path_id_t, ovrig_str_t)
+ovrig_scene_control_frame(ovrig_scene_t *scene, ovrig_path_id_t control,
+                          ovrig_control_frame_t *out_frame)
 {
-    return Unimplemented("ovrig_edit_set_string");
+    SdfPath path;
+    if (const ovrig_status_t s =
+            NeedPath(scene, control, &path, "ovrig_scene_control_frame")) {
+        return s;
+    }
+    if (!out_frame) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_control_frame: null");
+    }
+    const UsdPrim prim = scene->stage->GetPrimAtPath(path);
+    Rig *rig = scene->RigOf(path);
+    if (!prim || !rig ||
+        prim.GetTypeName() != rigExec::SchemaType::RigExecControl) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_control_frame: " + path.GetString() +
+                        " is not a rig control");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    const auto domain = rigExec::RigExecFrameDomain::ControlFrame;
+    size_t index = 0;
+    GfMatrix4d asset;
+    if (!rig->frame || !rig->frame->FindIndex(domain, path, &index) ||
+        !rigExec::RigExecPointsToMatrix(
+            kIdentityLandmarks, rig->frame->GetPointFrame(domain, index),
+            &asset)) {
+        return Fail(OVRIG_UNAVAILABLE,
+                    "ovrig_scene_control_frame: " + path.GetString() +
+                        " has no evaluated frame");
+    }
+    const GfMatrix4d world = asset * rig->assetToWorld;
+
+    ovrig_control_frame_t f{};
+    static const char *const kT[3] = {"avars:tx", "avars:ty", "avars:tz"};
+    static const char *const kR[3] = {"avars:rx", "avars:ry", "avars:rz"};
+    static const char *const kS[3] = {"avars:sx", "avars:sy", "avars:sz"};
+    for (int i = 0; i < 3; ++i) {
+        f.translate[i] = scene->Avar(prim, kT[i], 0.0);
+        f.rotate[i] = scene->Avar(prim, kR[i], 0.0);
+        f.scale[i] = scene->Avar(prim, kS[i], 1.0);
+    }
+    f.rspin = scene->Avar(prim, "avars:rspin", 0.0);
+    const double units = scene->Avar(prim, "avars:unitScaleFactor", 1.0);
+    GfVec3d sign(1.0);
+    if (UsdAttribute a = prim.GetAttribute(TfToken("avars:rotationSign"))) {
+        a.Get(&sign, UsdTimeCode(scene->time));
+    }
+    TfToken order("XYZ");
+    if (UsdAttribute a = prim.GetAttribute(TfToken("avars:rotationOrder"))) {
+        a.Get(&order, UsdTimeCode(scene->time));
+    }
+    for (int i = 0; i < 3; ++i) {
+        f.rotation_sign[i] = rigExec::RigExecNormalizeRotationSign(sign[i]);
+    }
+    for (uint32_t i = 0; i < 6; ++i) {
+        if (order.GetString() == kRotationOrders[i]) {
+            f.rotation_order = i;
+        }
+    }
+    // world = avars * channel_space, so channel_space = avars^-1 * world.
+    // The composer takes translations in units and signed rotations.
+    const GfMatrix4d avars = rigExec::RigExecComposePoseAvars(
+        f.translate[0] * units, f.translate[1] * units, f.translate[2] * units,
+        f.scale[0], f.scale[1], f.scale[2], f.rotate[0] * f.rotation_sign[0],
+        f.rotate[1] * f.rotation_sign[1], f.rotate[2] * f.rotation_sign[2],
+        f.rspin * f.rotation_sign[0],
+        TfToken(kRotationOrders[f.rotation_order]));
+    double det = 0.0;
+    const GfMatrix4d inverse = avars.GetInverse(&det, 1e-12);
+    if (std::abs(det) <= 1e-12) {
+        return Fail(OVRIG_UNAVAILABLE,
+                    "ovrig_scene_control_frame: the avars do not invert");
+    }
+    StoreMatrix(world, f.world);
+    StoreMatrix(inverse * world, f.channel_space);
+    *out_frame = f;
+    return OVRIG_OK;
 }
 
 ovrig_status_t
-ovrig_edit_set_targets(ovrig_edit_t *, ovrig_path_id_t, const ovrig_path_id_t *,
-                       uint32_t)
+ovrig_scene_key_times(ovrig_scene_t *scene, const ovrig_path_id_t *prims,
+                      uint32_t prim_count, double *out_times, uint32_t capacity,
+                      uint32_t *out_count)
 {
-    return Unimplemented("ovrig_edit_set_targets");
+    if (!scene || (prim_count && !prims) || (capacity && !out_times) ||
+        !out_count) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_key_times: null");
+    }
+    std::vector<double> times;
+    auto add = [&times](const UsdAttribute &attr) {
+        std::vector<double> samples;
+        if (attr.GetTimeSamples(&samples)) {
+            times.insert(times.end(), samples.begin(), samples.end());
+        }
+    };
+    for (uint32_t i = 0; i < prim_count; ++i) {
+        SdfPath path;
+        if (!scene->Path(prims[i], &path)) {
+            continue;
+        }
+        if (path.IsPropertyPath()) {
+            if (UsdAttribute attr = scene->stage->GetAttributeAtPath(path)) {
+                add(attr);
+            }
+        } else if (UsdPrim prim = scene->stage->GetPrimAtPath(path)) {
+            for (const UsdAttribute &attr : prim.GetAuthoredAttributes()) {
+                add(attr);
+            }
+        }
+    }
+    std::sort(times.begin(), times.end());
+    times.erase(std::unique(times.begin(), times.end()), times.end());
+    *out_count = uint32_t(times.size());
+    std::copy_n(times.begin(), std::min<size_t>(times.size(), capacity),
+                out_times);
+    return OVRIG_OK;
 }
 
 ovrig_status_t
-ovrig_edit_define_prim(ovrig_edit_t *, ovrig_str_t, ovrig_str_t)
+ovrig_scene_rig_count(ovrig_scene_t *scene, uint32_t *out_count)
 {
-    return Unimplemented("ovrig_edit_define_prim");
+    if (!scene || !out_count) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_rig_count: null");
+    }
+    *out_count = uint32_t(scene->rigs.size());
+    return OVRIG_OK;
 }
 
 ovrig_status_t
-ovrig_edit_remove_prim(ovrig_edit_t *, ovrig_path_id_t)
+ovrig_scene_rig_root(ovrig_scene_t *scene, uint32_t index,
+                     ovrig_path_id_t *out_root)
 {
-    return Unimplemented("ovrig_edit_remove_prim");
+    if (!scene || !out_root) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_rig_root: null");
+    }
+    if (index >= scene->rigs.size()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_rig_root: no such rig");
+    }
+    *out_root = scene->InternPath(scene->rigs[index].path);
+    return OVRIG_OK;
 }
 
 ovrig_status_t
-ovrig_edit_commit(ovrig_edit_t *)
+ovrig_scene_mover_count(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+                        uint32_t *out_count)
 {
-    return Unimplemented("ovrig_edit_commit");
+    if (!out_count) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_mover_count: null");
+    }
+    Rig *rig = NeedRig(scene, rig_root, "ovrig_scene_mover_count");
+    if (!rig) {
+        return OVRIG_NOT_FOUND;
+    }
+    *out_count = uint32_t(rig->movers.size());
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_mover_info(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+                       uint32_t index, ovrig_mover_info_t *out_info)
+{
+    if (!out_info) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_mover_info: null");
+    }
+    Rig *rig = NeedRig(scene, rig_root, "ovrig_scene_mover_info");
+    if (!rig) {
+        return OVRIG_NOT_FOUND;
+    }
+    if (index >= rig->movers.size()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_mover_info: no such mover");
+    }
+    *out_info = rig->movers[index];
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_layer_count(ovrig_scene_t *scene, uint32_t *out_count)
+{
+    if (!scene || !out_count) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_layer_count: null");
+    }
+    scene->RefreshLayers();
+    *out_count = uint32_t(scene->layerIds.size());
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_layer_identifier(ovrig_scene_t *scene, uint32_t index,
+                             ovrig_str_t *out_identifier)
+{
+    if (!scene || !out_identifier) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_layer_identifier: null");
+    }
+    if (index >= scene->layerIds.size()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_layer_identifier: no layer");
+    }
+    *out_identifier = View(scene->layerIds[index]);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_set_edit_target(ovrig_scene_t *scene, uint32_t layer_index)
+{
+    if (!scene) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_set_edit_target: null");
+    }
+    const SdfLayerHandleVector layers = scene->stage->GetLayerStack(false);
+    if (layer_index >= layers.size()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_set_edit_target: no layer");
+    }
+    scene->stage->SetEditTarget(UsdEditTarget(layers[layer_index]));
+    scene->Push(OVRIG_CHANGE_LAYERS, SdfPath::AbsoluteRootPath());
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_set_layer_muted(ovrig_scene_t *scene, uint32_t layer_index,
+                            bool muted)
+{
+    if (!scene) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_set_layer_muted: null");
+    }
+    const SdfLayerHandleVector layers = scene->stage->GetLayerStack(false);
+    if (layer_index >= layers.size()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_set_layer_muted: no layer");
+    }
+    if (layers[layer_index] == scene->stage->GetRootLayer()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_set_layer_muted: the root layer stays on");
+    }
+    const std::string id = layers[layer_index]->GetIdentifier();
+    if (muted) {
+        scene->stage->MuteLayer(id);
+    } else {
+        scene->stage->UnmuteLayer(id);
+    }
+    scene->Push(OVRIG_CHANGE_LAYERS, SdfPath::AbsoluteRootPath());
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_begin_edit(ovrig_scene_t *scene, ovrig_str_t label,
+                       ovrig_edit_t **out_edit)
+{
+    if (!scene || !out_edit) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_begin_edit: null");
+    }
+    auto edit = std::make_unique<ovrig_edit>();
+    edit->scene = scene;
+    edit->label = Text(label);
+    // Ownership passes to the caller until commit or cancel.
+    *out_edit = edit.release();
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_set_doubles(ovrig_edit_t *edit, ovrig_path_id_t attribute,
+                       double time, const double *values, uint32_t count)
+{
+    PendingOp op;
+    if (!edit || (count && !values) ||
+        !edit->scene->Path(attribute, &op.path) || !op.path.IsPropertyPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_set_doubles: not an attribute");
+    }
+    op.kind = PendingOp::Doubles;
+    op.time = time;
+    op.values.assign(values, values + count);
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_set_string(ovrig_edit_t *edit, ovrig_path_id_t attribute,
+                      ovrig_str_t value)
+{
+    PendingOp op;
+    if (!edit || !edit->scene->Path(attribute, &op.path) ||
+        !op.path.IsPropertyPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_set_string: not an attribute");
+    }
+    op.kind = PendingOp::String;
+    op.text = Text(value);
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_set_targets(ovrig_edit_t *edit,
+                       ovrig_path_id_t relationship_or_connection,
+                       const ovrig_path_id_t *targets, uint32_t count)
+{
+    PendingOp op;
+    if (!edit || (count && !targets) ||
+        !edit->scene->Path(relationship_or_connection, &op.path) ||
+        !op.path.IsPropertyPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_set_targets: not a property");
+    }
+    op.kind = PendingOp::Targets;
+    for (uint32_t i = 0; i < count; ++i) {
+        SdfPath target;
+        if (!edit->scene->Path(targets[i], &target)) {
+            return Fail(OVRIG_NOT_FOUND,
+                        "ovrig_edit_set_targets: unknown target id");
+        }
+        op.targets.push_back(target);
+    }
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_define_prim(ovrig_edit_t *edit, ovrig_str_t path,
+                       ovrig_str_t type_name)
+{
+    if (!edit) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_edit_define_prim: null");
+    }
+    PendingOp op;
+    const std::string text = Text(path);
+    if (!SdfPath::IsValidPathString(text) ||
+        !(op.path = SdfPath(text)).IsAbsolutePath() || !op.path.IsPrimPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_define_prim: not an absolute prim path");
+    }
+    op.kind = PendingOp::Define;
+    op.typeName = TfToken(Text(type_name));
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_remove_prim(ovrig_edit_t *edit, ovrig_path_id_t prim)
+{
+    PendingOp op;
+    if (!edit || !edit->scene->Path(prim, &op.path) || !op.path.IsPrimPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_remove_prim: not a prim");
+    }
+    op.kind = PendingOp::Remove;
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_commit(ovrig_edit_t *edit)
+{
+    std::unique_ptr<ovrig_edit> owned(edit);
+    if (!owned) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_edit_commit: null");
+    }
+    ovrig_scene &scene = *owned->scene;
+    Step step;
+    step.label = owned->label;
+    for (const PendingOp &op : owned->ops) {
+        Change change;
+        const ovrig_status_t status = Apply(scene, op, &change);
+        if (status != OVRIG_OK) {
+            // Leave the layer as it was: undo what this edit already did.
+            const std::string message = tLastError;
+            if (change.prim) {
+                change.Undo();
+            }
+            for (auto it = step.changes.rbegin(); it != step.changes.rend();
+                 ++it) {
+                it->Undo();
+            }
+            return Fail(status, message);
+        }
+        step.changes.push_back(std::move(change));
+    }
+    if (!step.changes.empty()) {
+        scene.undo.push_back(std::move(step));
+        scene.redo.clear();
+    }
+    return OVRIG_OK;
 }
 
 void
-ovrig_edit_cancel(ovrig_edit_t *)
+ovrig_edit_cancel(ovrig_edit_t *edit)
 {
+    std::unique_ptr<ovrig_edit> owned(edit);
 }
 
 ovrig_status_t
-ovrig_scene_undo(ovrig_scene_t *)
+ovrig_scene_undo(ovrig_scene_t *scene)
 {
-    return Unimplemented("ovrig_scene_undo");
-}
-
-ovrig_status_t
-ovrig_scene_redo(ovrig_scene_t *)
-{
-    return Unimplemented("ovrig_scene_redo");
-}
-
-ovrig_status_t
-ovrig_scene_poll_changes(ovrig_scene_t *scene, ovrig_change_t *, uint32_t,
-                         uint32_t *out_count)
-{
-    if (!scene || !out_count) {
-        return OVRIG_INVALID_ARGUMENT;
+    if (!scene) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_undo: null");
     }
-    *out_count = 0;
+    if (scene->undo.empty()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_undo: nothing to undo");
+    }
+    Step step = std::move(scene->undo.back());
+    scene->undo.pop_back();
+    for (auto it = step.changes.rbegin(); it != step.changes.rend(); ++it) {
+        it->Undo();
+    }
+    scene->redo.push_back(std::move(step));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_redo(ovrig_scene_t *scene)
+{
+    if (!scene) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_redo: null");
+    }
+    if (scene->redo.empty()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_redo: nothing to redo");
+    }
+    Step step = std::move(scene->redo.back());
+    scene->redo.pop_back();
+    for (const Change &change : step.changes) {
+        change.Redo();
+    }
+    scene->undo.push_back(std::move(step));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_poll_changes(ovrig_scene_t *scene, ovrig_change_t *out_changes,
+                         uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_changes)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_poll_changes: null");
+    }
+    uint32_t n = 0;
+    while (n < capacity && !scene->changes.empty()) {
+        out_changes[n++] = scene->changes.front();
+        scene->changes.pop_front();
+    }
+    *out_count = n;
     return OVRIG_OK;
 }
 

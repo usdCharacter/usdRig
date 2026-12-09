@@ -59,9 +59,11 @@ OVRIG_API ovrig_status_t ovrig_scene_time_range(ovrig_scene_t *scene,
 OVRIG_API ovrig_status_t ovrig_scene_set_time(ovrig_scene_t *scene,
                                               double time);
 
-/* Borrows the newest published packet for the displayed time. Returns
- * OVRIG_PENDING when the frame is not ready yet. The packet stays valid
- * until ovrig_scene_release_pose. */
+/* Borrows the newest packet for the displayed time, evaluating it first when
+ * the time, an override or the stage changed. Returns OVRIG_PENDING when
+ * nothing is newer than the last packet acquired. Transforms are world
+ * matrices of the rigs' controls and joints; points are in their mesh's own
+ * space. The packet stays valid until ovrig_scene_release_pose. */
 OVRIG_API ovrig_status_t
 ovrig_scene_acquire_pose(ovrig_scene_t *scene, ovrig_pose_packet_t *out_packet);
 OVRIG_API void ovrig_scene_release_pose(ovrig_scene_t *scene,
@@ -90,6 +92,31 @@ typedef enum ovrig_frame_state {
 OVRIG_API ovrig_status_t
 ovrig_scene_frame_states(ovrig_scene_t *scene, double start, double step,
                          ovrig_frame_state_t *out_states, uint32_t count);
+
+/* A control's evaluated frame and its channel values at the displayed time,
+ * overrides included, for the gizmo: world = avars * channel_space, with the
+ * avars composed as S * R(order) * Rspin * T (row vectors). */
+typedef struct ovrig_control_frame {
+    double world[16];         /* row-vector */
+    double channel_space[16]; /* world from the channel space, row-vector */
+    double translate[3];      /* avars:tx, ty, tz */
+    double rotate[3];         /* avars:rx, ry, rz, degrees, before the sign */
+    double scale[3];          /* avars:sx, sy, sz */
+    double rspin;             /* avars:rspin, degrees */
+    double rotation_sign[3];  /* avars:rotationSign, each +1 or -1 */
+    uint32_t rotation_order;  /* 0 XYZ, 1 XZY, 2 YXZ, 3 YZX, 4 ZXY, 5 ZYX */
+} ovrig_control_frame_t;
+
+OVRIG_API ovrig_status_t
+ovrig_scene_control_frame(ovrig_scene_t *scene, ovrig_path_id_t control,
+                          ovrig_control_frame_t *out_frame);
+
+/* Times the prims' attributes have time samples at, sorted and unique, for
+ * the timeline's key lane. A property path counts its own samples only.
+ * *out_count is the total; when it exceeds capacity, call again with more. */
+OVRIG_API ovrig_status_t ovrig_scene_key_times(
+    ovrig_scene_t *scene, const ovrig_path_id_t *prims, uint32_t prim_count,
+    double *out_times, uint32_t capacity, uint32_t *out_count);
 
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
