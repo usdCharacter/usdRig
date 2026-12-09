@@ -9,11 +9,15 @@
 
 use ovrig_core::{SelectMode, Session};
 use ovrig_input::Gesture;
-use ovrig_overlay::{layers, DrawList, Hud, MarkingMenu, MenuItem, MenuOutcome};
+use ovrig_overlay::{layers, theme, DrawList, Hud, MarkingMenu, MenuItem, MenuOutcome};
+use ovrig_render::raster::Projector;
 use ovrig_render::{PickTicket, Renderer};
 use ovrig_scene::Scene;
-use ovrig_types::{Camera, Matrix4, Modifiers, PathId, PointerDevice, Rect, Result, Status, Vec2};
-use std::collections::HashSet;
+use ovrig_types::math::{self, Vec3};
+use ovrig_types::{
+    Buttons, Camera, Matrix4, Modifiers, PathId, PointerDevice, Rect, Result, Status, Vec2,
+};
+use std::collections::{HashMap, HashSet};
 
 /// An orbit camera around a target point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,6 +104,25 @@ impl OrbitCamera {
         ]
     }
 
+    /// Aims at the centre of `points` from far enough to see them all.
+    pub fn frame_points(&mut self, points: &[Vec3]) {
+        if points.is_empty() {
+            return;
+        }
+        let n = points.len() as f64;
+        let mut centre = [0.0; 3];
+        for p in points {
+            centre = math::add(centre, *p);
+        }
+        centre = math::scaled(centre, 1.0 / n);
+        let radius = points
+            .iter()
+            .map(|p| math::length(math::sub(*p, centre)))
+            .fold(0.5_f64, f64::max);
+        self.target = centre;
+        self.distance = (radius * 1.25 / (self.fov.to_radians() * 0.5).sin()).clamp(0.05, 1.0e5);
+    }
+
     /// The renderer's camera.
     pub fn camera(&self) -> Camera {
         Camera {
@@ -126,6 +149,97 @@ pub enum ViewportEvent {
     Gesture(Gesture),
 }
 
+/// How a drag moves the camera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NavMode {
+    /// Turn about the target.
+    Orbit,
+    /// Slide the target across the view.
+    Pan,
+    /// Move toward or away from the target.
+    Dolly,
+}
+
+/// The navigation a drag starts, if any: Maya's Alt combinations on the
+/// mouse (left orbits, middle pans, right dollies) and the middle button
+/// alone for pan.
+pub fn mouse_navigation(
+    device: PointerDevice,
+    modifiers: Modifiers,
+    buttons: Buttons,
+) -> Option<NavMode> {
+    if device != PointerDevice::Mouse {
+        return None;
+    }
+    if modifiers.alt {
+        if buttons.tertiary {
+            Some(NavMode::Pan)
+        } else if buttons.secondary {
+            Some(NavMode::Dolly)
+        } else {
+            Some(NavMode::Orbit)
+        }
+    } else if buttons.tertiary {
+        Some(NavMode::Pan)
+    } else {
+        None
+    }
+}
+
+/// Radius of a navigation puck in pixels.
+pub const PUCK_RADIUS: f32 = 18.0;
+
+/// What tools see of the view: the camera, the pane and the newest pose,
+/// as of the last frame drawn (what is on screen).
+#[derive(Clone, Debug, Default)]
+pub struct ViewState {
+    /// The camera.
+    pub camera: Camera,
+    /// The pane in window pixels.
+    pub rect: Rect,
+    /// World matrices from the newest published pose.
+    pub world: HashMap<PathId, Matrix4>,
+}
+
+impl ViewState {
+    /// A projector for the pane.
+    pub fn projector(&self) -> Projector {
+        Projector::new(
+            &self.camera,
+            self.rect.width().max(1.0) as u32,
+            self.rect.height().max(1.0) as u32,
+        )
+    }
+
+    /// Pane pixel of a world point, if in front of the camera.
+    pub fn project(&self, p: Vec3) -> Option<Vec2> {
+        self.projector()
+            .project(p)
+            .map(|q| Vec2::new(q[0] as f32 + self.rect.min.x, q[1] as f32 + self.rect.min.y))
+    }
+
+    /// The world ray under a window pixel.
+    pub fn ray(&self, pixel: Vec2) -> (Vec3, Vec3) {
+        self.projector().ray(
+            (pixel.x - self.rect.min.x) as f64,
+            (pixel.y - self.rect.min.y) as f64,
+        )
+    }
+
+    /// World units per pixel at a point's depth, for sizing handles.
+    pub fn units_per_pixel(&self, p: Vec3) -> f64 {
+        let to_eye = math::sub(p, math::translation(&self.camera.world_from_camera));
+        let depth = math::length(to_eye).max(1e-6);
+        2.0 * depth * (self.camera.vertical_fov_degrees.to_radians() * 0.5).tan()
+            / self.rect.height().max(1.0) as f64
+    }
+
+    /// The camera's eye.
+    pub fn eye(&self) -> Vec3 {
+        math::translation(&self.camera.world_from_camera)
+    }
+}
+
 /// Supplies the marking menu's items when one opens: the workspace's tools
 /// and the selection decide what is on it.
 pub type MenuSource<'a> = &'a dyn Fn(&Session) -> Vec<MenuItem>;
@@ -146,7 +260,10 @@ pub struct Viewport {
     pub editor_overlay: DrawList,
     bound: HashSet<PathId>,
     picks: Vec<(PickTicket, SelectMode)>,
-    navigating: Option<Vec2>,
+    navigating: Option<(NavMode, Vec2)>,
+    view: ViewState,
+    /// Shows the navigation pucks for pen and touch.
+    pub show_pucks: bool,
 }
 
 fn select_mode(device: PointerDevice, modifiers: Modifiers) -> SelectMode {
@@ -173,6 +290,86 @@ impl Viewport {
             bound: HashSet::new(),
             picks: Vec::new(),
             navigating: None,
+            view: ViewState {
+                rect: Rect::from_xywh(0.0, 0.0, width as f32, height as f32),
+                ..ViewState::default()
+            },
+            show_pucks: true,
+        }
+    }
+
+    /// The view as of the last frame.
+    pub fn view(&self) -> &ViewState {
+        &self.view
+    }
+
+    /// The navigation pucks, right to left in the pane's bottom-right
+    /// corner: orbit, pan, dolly. Dragging from one navigates with any
+    /// device, which is how a pen alone reaches all three.
+    pub fn pucks(&self) -> [(NavMode, Vec2); 3] {
+        let y = self.rect.max.y - PUCK_RADIUS - 12.0;
+        let x = |i: f32| self.rect.max.x - PUCK_RADIUS - 12.0 - i * (PUCK_RADIUS * 2.0 + 8.0);
+        [
+            (NavMode::Orbit, Vec2::new(x(2.0), y)),
+            (NavMode::Pan, Vec2::new(x(1.0), y)),
+            (NavMode::Dolly, Vec2::new(x(0.0), y)),
+        ]
+    }
+
+    fn puck_at(&self, p: Vec2) -> Option<NavMode> {
+        if !self.show_pucks {
+            return None;
+        }
+        self.pucks()
+            .into_iter()
+            .find(|(_, c)| c.distance(p) <= PUCK_RADIUS)
+            .map(|(mode, _)| mode)
+    }
+
+    fn navigate(&mut self, mode: NavMode, delta: Vec2) {
+        match mode {
+            NavMode::Orbit => self.camera.orbit(delta),
+            NavMode::Pan => self.camera.pan(delta, self.rect.height()),
+            NavMode::Dolly => self.camera.dolly(((delta.x - delta.y) * 0.01).exp()),
+        }
+    }
+
+    /// Frames the selection, or every posed prim when nothing is selected.
+    pub fn frame_selection(&mut self, session: &Session) {
+        let selected: Vec<Vec3> = session
+            .selection
+            .items()
+            .iter()
+            .filter_map(|id| self.view.world.get(id).map(math::translation))
+            .collect();
+        let points = if selected.is_empty() {
+            self.view.world.values().map(math::translation).collect()
+        } else {
+            selected
+        };
+        self.camera.frame_points(&points);
+    }
+
+    fn draw_pucks(&self, overlay: &mut DrawList) {
+        if !self.show_pucks {
+            return;
+        }
+        for (mode, centre) in self.pucks() {
+            let active = self.navigating.is_some_and(|(m, _)| m == mode);
+            let fill = if active { theme::ACTIVE } else { theme::PANEL };
+            overlay.disc(centre, PUCK_RADIUS, fill, layers::HUD);
+            let label = match mode {
+                NavMode::Orbit => "O",
+                NavMode::Pan => "P",
+                NavMode::Dolly => "D",
+            };
+            overlay.text(
+                Vec2::new(centre.x - 4.0, centre.y - 6.0),
+                12.0,
+                theme::TEXT,
+                label,
+                layers::HUD,
+            );
         }
     }
 
@@ -236,18 +433,26 @@ impl Viewport {
                     .orbit(Vec2::new(-rotate.to_degrees() * 3.0, 0.0));
             }
             Gesture::DragBegin {
-                device: PointerDevice::Mouse,
+                device,
                 point,
                 modifiers,
-            } if modifiers.alt => {
-                self.navigating = Some(point.position);
+                buttons,
+            } if mouse_navigation(*device, *modifiers, *buttons).is_some()
+                || self.puck_at(point.position).is_some() =>
+            {
+                let mode = self
+                    .puck_at(point.position)
+                    .or_else(|| mouse_navigation(*device, *modifiers, *buttons));
+                self.navigating = mode.map(|m| (m, point.position));
             }
             Gesture::Drag { point, .. } if self.navigating.is_some() => {
-                if let Some(last) = self.navigating.replace(point.position) {
-                    self.camera.orbit(point.position - last);
+                if let Some((mode, last)) = self.navigating {
+                    self.navigating = Some((mode, point.position));
+                    self.navigate(mode, point.position - last);
                 }
             }
             Gesture::DragEnd { .. } if self.navigating.is_some() => self.navigating = None,
+            Gesture::Tap { position, .. } if self.puck_at(*position).is_some() => {}
             Gesture::Tap {
                 device,
                 position,
@@ -299,6 +504,7 @@ impl Viewport {
                 .collect();
             self.bind_new_paths(scene, ids.into_iter())?;
             self.renderer.publish_pose(&pose)?;
+            self.view.world.extend(pose.xforms.iter().copied());
         }
         let changes = scene.poll_changes();
         if !changes.is_empty() {
@@ -312,13 +518,17 @@ impl Viewport {
             .filter_map(|id| scene.path_text(*id).ok())
             .collect();
         self.renderer.set_selection(1, &selected)?;
-        self.renderer.set_camera(&self.camera.camera())?;
+        let camera = self.camera.camera();
+        self.renderer.set_camera(&camera)?;
+        self.view.camera = camera;
+        self.view.rect = self.rect;
 
         let mut overlay = std::mem::take(&mut self.editor_overlay);
         overlay.dim_scene = overlay.dim_scene.max(self.dim_scene);
         for hud in &self.huds {
             hud.draw(&mut overlay, self.rect, layers::HUD);
         }
+        self.draw_pucks(&mut overlay);
         if let Some(menu) = &self.menu {
             menu.draw(&mut overlay, layers::MENU);
         }
@@ -447,6 +657,149 @@ mod tests {
             .unwrap();
         assert_eq!(events, vec![ViewportEvent::MenuChosen("key".into())]);
         assert!(!viewport.menu_open());
+    }
+
+    fn drag(viewport: &mut Viewport, session: &Session, begin: Gesture, to: Vec2) {
+        let start = match &begin {
+            Gesture::DragBegin { point, .. } => *point,
+            _ => unreachable!(),
+        };
+        viewport.handle(&begin, session, &menu).unwrap();
+        let mut end = start;
+        end.position = to;
+        viewport
+            .handle(
+                &Gesture::Drag {
+                    device: PointerDevice::Mouse,
+                    point: end,
+                },
+                session,
+                &menu,
+            )
+            .unwrap();
+        viewport
+            .handle(
+                &Gesture::DragEnd {
+                    device: PointerDevice::Mouse,
+                    point: end,
+                },
+                session,
+                &menu,
+            )
+            .unwrap();
+    }
+
+    fn begin(device: PointerDevice, at: Vec2, alt: bool, buttons: Buttons) -> Gesture {
+        Gesture::DragBegin {
+            device,
+            point: ovrig_input::StrokePoint {
+                position: at,
+                pressure: 1.0,
+                tilt: Vec2::default(),
+                contact_size: 0.0,
+                time: 0.0,
+            },
+            modifiers: Modifiers {
+                alt,
+                ..Modifiers::default()
+            },
+            buttons,
+        }
+    }
+
+    #[test]
+    fn alt_mouse_buttons_orbit_pan_and_dolly() {
+        let session = Session::new(Default::default());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        let at = Vec2::new(100.0, 100.0);
+        let left = Buttons {
+            primary: true,
+            ..Buttons::default()
+        };
+        let middle = Buttons {
+            tertiary: true,
+            ..Buttons::default()
+        };
+        let right = Buttons {
+            secondary: true,
+            ..Buttons::default()
+        };
+        let yaw = viewport.camera.yaw;
+        drag(
+            &mut viewport,
+            &session,
+            begin(PointerDevice::Mouse, at, true, left),
+            Vec2::new(150.0, 100.0),
+        );
+        assert!(viewport.camera.yaw < yaw);
+        let target = viewport.camera.target;
+        drag(
+            &mut viewport,
+            &session,
+            begin(PointerDevice::Mouse, at, true, middle),
+            Vec2::new(150.0, 100.0),
+        );
+        assert_ne!(viewport.camera.target, target);
+        let distance = viewport.camera.distance;
+        drag(
+            &mut viewport,
+            &session,
+            begin(PointerDevice::Mouse, at, true, right),
+            Vec2::new(150.0, 100.0),
+        );
+        assert!(viewport.camera.distance < distance);
+        // Without Alt the left button is a tool stroke, not navigation.
+        let events = viewport
+            .handle(
+                &begin(PointerDevice::Mouse, at, false, left),
+                &session,
+                &menu,
+            )
+            .unwrap();
+        assert_eq!(events.len(), 1);
+    }
+
+    #[test]
+    fn a_pen_drag_from_a_puck_navigates() {
+        let session = Session::new(Default::default());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        let (mode, centre) = viewport.pucks()[0];
+        assert_eq!(mode, NavMode::Orbit);
+        let yaw = viewport.camera.yaw;
+        let pen = begin(PointerDevice::Pen, centre, false, Buttons::default());
+        drag(
+            &mut viewport,
+            &session,
+            pen,
+            Vec2::new(centre.x + 40.0, centre.y),
+        );
+        assert!(viewport.camera.yaw < yaw);
+        // A tap on a puck is not a pick.
+        let tap = Gesture::Tap {
+            device: PointerDevice::Pen,
+            position: centre,
+            modifiers: Modifiers::default(),
+        };
+        viewport.handle(&tap, &session, &menu).unwrap();
+        assert!(viewport.picks.is_empty());
+    }
+
+    #[test]
+    fn framing_aims_at_the_selection() {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        viewport.frame(&mut scene, &mut session).unwrap();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        session.selection.apply(SelectMode::Replace, &[hand]);
+        viewport.frame_selection(&session);
+        let hand_at = math::translation(&viewport.view().world[&hand]);
+        assert_eq!(viewport.camera.target, hand_at);
+        // The view state follows the next frame, and the hand projects to
+        // the middle of the pane.
+        viewport.frame(&mut scene, &mut session).unwrap();
+        let p = viewport.view().project(hand_at).unwrap();
+        assert!((p.x - 320.0).abs() < 1e-3 && (p.y - 180.0).abs() < 1e-3);
     }
 
     #[test]

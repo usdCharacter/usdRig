@@ -470,6 +470,21 @@ pub enum FrameState {
     Stale = 3,
 }
 
+pub mod math;
+
+/// What the gizmo needs to edit a control: where it is, the space its
+/// channels live in, and their current values (the RigExec control frame).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlFrame {
+    /// The evaluated control frame in world space.
+    pub world: Matrix4,
+    /// World from the channel space: the control's world frame when every
+    /// avar is at rest (`world = avars.matrix() * channel_space`).
+    pub channel_space: Matrix4,
+    /// The channel values at the current time, previews included.
+    pub avars: math::Avars,
+}
+
 /// The overlay draw list: plain data the overlay crate builds and the
 /// renderer composites. Mirrors `ovrig_overlay_draw_list_t`.
 pub mod draw {

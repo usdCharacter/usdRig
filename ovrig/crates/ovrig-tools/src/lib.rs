@@ -12,7 +12,7 @@ use ovrig_input::Gesture;
 use ovrig_overlay::MenuItem;
 use ovrig_scene::Scene;
 use ovrig_types::Result;
-use ovrig_viewport::Viewport;
+use ovrig_viewport::{ViewState, Viewport};
 
 pub mod anim_layers;
 pub mod assistant;
@@ -57,6 +57,9 @@ pub struct ToolContext<'a> {
     pub session: &'a mut Session,
     /// The scene; edits go through `Scene::apply`.
     pub scene: &'a mut dyn Scene,
+    /// The camera, pane and pose on screen, for turning pointer positions
+    /// into world space.
+    pub view: &'a ViewState,
 }
 
 /// A tool.

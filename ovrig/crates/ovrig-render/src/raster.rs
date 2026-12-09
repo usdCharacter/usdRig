@@ -170,6 +170,40 @@ impl Projector {
         ])
     }
 
+    /// The world-space ray through a pixel: origin and unit direction.
+    pub fn ray(&self, x: f64, y: f64) -> ([f64; 3], [f64; 3]) {
+        let w = &self.camera.world_from_camera;
+        let half_height = match self.camera.projection {
+            Projection::Perspective => (self.camera.vertical_fov_degrees.to_radians() * 0.5).tan(),
+            Projection::Orthographic => self.camera.ortho_height * 0.5,
+        };
+        let scale = half_height / (self.height * 0.5);
+        let cx = (x - self.width * 0.5) * scale;
+        let cy = (self.height * 0.5 - y) * scale;
+        let to_world = |v: [f64; 3]| -> [f64; 3] {
+            [
+                v[0] * w[0] + v[1] * w[4] + v[2] * w[8],
+                v[0] * w[1] + v[1] * w[5] + v[2] * w[9],
+                v[0] * w[2] + v[1] * w[6] + v[2] * w[10],
+            ]
+        };
+        let eye = [w[12], w[13], w[14]];
+        let normalize = |v: [f64; 3]| {
+            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            [v[0] / l, v[1] / l, v[2] / l]
+        };
+        match self.camera.projection {
+            Projection::Perspective => (eye, normalize(to_world([cx, cy, -1.0]))),
+            Projection::Orthographic => {
+                let offset = to_world([cx, cy, 0.0]);
+                (
+                    [eye[0] + offset[0], eye[1] + offset[1], eye[2] + offset[2]],
+                    normalize(to_world([0.0, 0.0, -1.0])),
+                )
+            }
+        }
+    }
+
     /// Pixel position of a world point.
     pub fn project(&self, p: [f64; 3]) -> Option<[f64; 2]> {
         self.to_pixel(self.to_camera(p))
@@ -620,6 +654,27 @@ mod tests {
             projector.project([0.0, 20.0, 0.0]).is_none(),
             "behind the camera"
         );
+    }
+
+    #[test]
+    fn a_pixel_ray_passes_back_through_its_point() {
+        let camera = Camera {
+            world_from_camera: [
+                1.0, 0.0, 0.0, 0.0, //
+                0.0, 1.0, 0.0, 0.0, //
+                0.0, 0.0, 1.0, 0.0, //
+                1.0, 2.0, 10.0, 1.0,
+            ],
+            ..Camera::default()
+        };
+        let projector = Projector::new(&camera, 320, 200);
+        let point = [2.0, 2.5, 0.0];
+        let pixel = projector.project(point).unwrap();
+        let (origin, dir) = projector.ray(pixel[0], pixel[1]);
+        let t = (point[2] - origin[2]) / dir[2];
+        for i in 0..3 {
+            assert!((origin[i] + dir[i] * t - point[i]).abs() < 1e-9);
+        }
     }
 
     #[test]

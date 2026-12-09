@@ -7,7 +7,7 @@
 //! on every stroke, and the marking menu opens from a barrel button, a long
 //! press or the right mouse button.
 
-use ovrig_types::{Modifiers, PointerDevice, PointerPhase, PointerSample, Vec2};
+use ovrig_types::{Buttons, Modifiers, PointerDevice, PointerPhase, PointerSample, Vec2};
 use std::collections::BTreeMap;
 
 /// Tunables for the recognizer, in pixels and seconds.
@@ -88,6 +88,8 @@ pub enum Gesture {
         point: StrokePoint,
         /// Held modifiers.
         modifiers: Modifiers,
+        /// Held buttons: mouse buttons, or the pen tip and barrel.
+        buttons: Buttons,
     },
     /// The stroke moved.
     Drag {
@@ -147,6 +149,7 @@ struct Contact {
     down: StrokePoint,
     last: StrokePoint,
     modifiers: Modifiers,
+    buttons: Buttons,
     dragging: bool,
     menu: bool,
 }
@@ -202,7 +205,11 @@ impl GestureRecognizer {
                 });
             }
             PointerPhase::Down => {
-                let menu = sample.buttons.secondary && sample.device != PointerDevice::Touch;
+                // Alt with the right button is a dolly, as in Maya; without
+                // Alt the right button (or pen barrel) opens the menu.
+                let menu = sample.buttons.secondary
+                    && sample.device != PointerDevice::Touch
+                    && !(sample.device == PointerDevice::Mouse && sample.modifiers.alt);
                 self.contacts.insert(
                     key(sample),
                     Contact {
@@ -210,6 +217,7 @@ impl GestureRecognizer {
                         down: point,
                         last: point,
                         modifiers: sample.modifiers,
+                        buttons: sample.buttons,
                         dragging: false,
                         menu,
                     },
@@ -290,6 +298,7 @@ impl GestureRecognizer {
                 device: contact.device,
                 point: contact.down,
                 modifiers: contact.modifiers,
+                buttons: contact.buttons,
             });
         }
         if contact.dragging {
@@ -441,6 +450,30 @@ impl Default for InputMap {
         keys.insert(KeyChord::plain("s"), Action::SetKey);
         keys.insert(KeyChord::plain("f"), Action::FrameSelection);
         keys.insert(KeyChord::plain("tab"), Action::WorkspaceRing);
+        // The gizmo's keys: select, move, rotate, scale, orientation,
+        // Escape to cancel a drag, J for step snap, +/- for handle size and
+        // Shift+P to cycle the group pivot.
+        for (key, command) in [
+            ("q", "gizmo.select"),
+            ("w", "gizmo.translate"),
+            ("e", "gizmo.rotate"),
+            ("r", "gizmo.scale"),
+            ("l", "gizmo.orient"),
+            ("escape", "gizmo.cancel"),
+            ("j", "gizmo.snap"),
+            ("=", "gizmo.bigger"),
+            ("+", "gizmo.bigger"),
+            ("-", "gizmo.smaller"),
+        ] {
+            keys.insert(KeyChord::plain(key), Action::Tool(command.into()));
+        }
+        keys.insert(
+            KeyChord {
+                shift: true,
+                ..KeyChord::plain("p")
+            },
+            Action::Tool("gizmo.pivot".into()),
+        );
         InputMap { keys }
     }
 }

@@ -214,6 +214,7 @@ mod tests {
         let mut ctx = ToolContext {
             session: &mut session,
             scene: &mut scene,
+            view: &Default::default(),
         };
         noodles.rebuild(&mut ctx).unwrap();
         assert_eq!(noodles.node_count(), 6);
@@ -233,6 +234,7 @@ mod tests {
         let mut ctx = ToolContext {
             session: &mut session,
             scene: &mut scene,
+            view: &Default::default(),
         };
         noodles.draw(&mut ctx, &mut viewport).unwrap();
         assert!(viewport.dim_scene > 0.0);

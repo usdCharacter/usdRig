@@ -14,7 +14,7 @@ use ovrig_scene::Scene;
 use ovrig_timeline::{Lane, Timeline};
 use ovrig_tools::{catalogue, Tool, ToolContext};
 use ovrig_types::{Error, PathId, Result, Status};
-use ovrig_viewport::{Viewport, ViewportEvent};
+use ovrig_viewport::{ViewState, Viewport, ViewportEvent};
 use std::collections::BTreeMap;
 
 /// What a workspace is for.
@@ -268,6 +268,7 @@ impl Host {
         events: Vec<ViewportEvent>,
         session: &mut Session,
         scene: &mut dyn Scene,
+        view: &ViewState,
     ) -> Result<()> {
         let active = self.active(session).clone();
         for event in events {
@@ -279,6 +280,7 @@ impl Host {
                     let mut ctx = ToolContext {
                         session: &mut *session,
                         scene: &mut *scene,
+                        view,
                     };
                     for tool in self
                         .tools
@@ -301,6 +303,7 @@ impl Host {
                     let mut ctx = ToolContext {
                         session: &mut *session,
                         scene: &mut *scene,
+                        view,
                     };
                     for tool in self
                         .tools
@@ -333,7 +336,12 @@ impl Host {
     ) -> Result<()> {
         let active = self.active(session).clone();
         viewport.dim_scene = 0.0;
-        let mut ctx = ToolContext { session, scene };
+        let view = viewport.view().clone();
+        let mut ctx = ToolContext {
+            session,
+            scene,
+            view: &view,
+        };
         for tool in self
             .tools
             .iter_mut()
@@ -374,6 +382,7 @@ mod tests {
             }],
             &mut session,
             &mut scene,
+            &ViewState::default(),
         )
         .unwrap();
         assert_eq!(session.indexed_space, None, "Animate does not index");
@@ -386,6 +395,7 @@ mod tests {
             }],
             &mut session,
             &mut scene,
+            &ViewState::default(),
         )
         .unwrap();
         assert_eq!(session.indexed_space, Some(clavicle));
@@ -394,6 +404,7 @@ mod tests {
             vec![ViewportEvent::MenuChosen("workspace.animate".into())],
             &mut session,
             &mut scene,
+            &ViewState::default(),
         )
         .unwrap();
         assert_eq!(session.workspace, "animate");

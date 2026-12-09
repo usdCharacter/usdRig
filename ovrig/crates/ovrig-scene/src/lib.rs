@@ -7,9 +7,10 @@
 //! a small rig, so every crate above can be tested without USD or a GPU.
 
 use ovrig_core::{Command, Transaction};
+use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, Error, FrameState, Generation, MoverInfo, PathId, Result, RigRole, Status,
-    TimeRange, IDENTITY,
+    Change, ChangeKind, ControlFrame, Error, FrameState, Generation, Matrix4, MoverInfo, PathId,
+    Result, RigRole, Status, TimeRange,
 };
 use std::collections::HashMap;
 
@@ -19,6 +20,54 @@ mod native;
 pub use native::NativeScene;
 
 pub use ovrig_types::PosePacket;
+
+/// `avars:tx`, `avars:ty`, `avars:tz`.
+pub const AVAR_T: [&str; 3] = ["avars:tx", "avars:ty", "avars:tz"];
+/// `avars:rx`, `avars:ry`, `avars:rz`, degrees.
+pub const AVAR_R: [&str; 3] = ["avars:rx", "avars:ry", "avars:rz"];
+/// `avars:sx`, `avars:sy`, `avars:sz`.
+pub const AVAR_S: [&str; 3] = ["avars:sx", "avars:sy", "avars:sz"];
+
+/// The path ids of a control's nine transform avars, interned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AvarIds {
+    /// Translate channels.
+    pub translate: [PathId; 3],
+    /// Rotate channels.
+    pub rotate: [PathId; 3],
+    /// Scale channels.
+    pub scale: [PathId; 3],
+}
+
+impl AvarIds {
+    /// Interns `<mover>.avars:*` for a mover.
+    pub fn of(scene: &mut dyn Scene, mover: PathId) -> Result<AvarIds> {
+        let prim = scene.path_text(mover)?;
+        let mut ids = |names: [&str; 3]| -> Result<[PathId; 3]> {
+            Ok([
+                scene.path_id(&format!("{prim}.{}", names[0]))?,
+                scene.path_id(&format!("{prim}.{}", names[1]))?,
+                scene.path_id(&format!("{prim}.{}", names[2]))?,
+            ])
+        };
+        Ok(AvarIds {
+            translate: ids(AVAR_T)?,
+            rotate: ids(AVAR_R)?,
+            scale: ids(AVAR_S)?,
+        })
+    }
+
+    /// Each channel id with its value from `avars`.
+    pub fn values(&self, avars: &Avars) -> [(PathId, f64); 9] {
+        let mut out = [(PathId::INVALID, 0.0); 9];
+        for i in 0..3 {
+            out[i] = (self.translate[i], avars.translate[i]);
+            out[3 + i] = (self.rotate[i], avars.rotate[i]);
+            out[6 + i] = (self.scale[i], avars.scale[i]);
+        }
+        out
+    }
+}
 
 /// The scene interface. All edits go through [`Scene::apply`], one
 /// transaction per undo step.
@@ -51,6 +100,26 @@ pub trait Scene {
     fn poll_changes(&mut self) -> Vec<Change>;
     /// Cache state per frame for the timeline's cache strip.
     fn frame_states(&self, range: TimeRange) -> Vec<FrameState>;
+
+    /// A control's frame and channel values at the current time, for the
+    /// gizmo. Previews set with [`Scene::set_overrides`] are included.
+    fn control_frame(&self, mover: PathId) -> Result<ControlFrame> {
+        let _ = mover;
+        Err(Error::new(
+            Status::Unavailable,
+            "control frames arrive with ovrigScene over RigExec",
+        ))
+    }
+
+    /// Replaces the interactive previews: values RigExec evaluates with but
+    /// never authors (a gizmo drag before release). An empty set clears them.
+    fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
+        let _ = values;
+        Err(Error::new(
+            Status::Unavailable,
+            "interactive overrides arrive with ovrigScene over RigExec",
+        ))
+    }
 }
 
 /// An in-memory scene: one rig with a few movers in two spaces, values held
@@ -71,6 +140,7 @@ pub struct NullScene {
     changes: Vec<Change>,
     rig: PathId,
     movers: Vec<MoverInfo>,
+    overrides: HashMap<PathId, Vec<f64>>,
 }
 
 #[derive(Clone, Debug)]
@@ -102,6 +172,7 @@ impl NullScene {
             changes: Vec::new(),
             rig: PathId::INVALID,
             movers: Vec::new(),
+            overrides: HashMap::new(),
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -160,6 +231,68 @@ impl NullScene {
             .map(Vec::as_slice)
     }
 
+    /// The value an attribute evaluates to now: a preview, else the key at
+    /// or before the current time, else the default (NaN time).
+    fn current(&self, attribute: PathId) -> Option<f64> {
+        if let Some(values) = self.overrides.get(&attribute) {
+            return values.first().copied();
+        }
+        let mut best: Option<(f64, f64)> = None;
+        let mut default = None;
+        for ((id, key), values) in &self.values {
+            if *id != attribute {
+                continue;
+            }
+            let t = f64::from_bits(*key);
+            let Some(v) = values.first().copied() else {
+                continue;
+            };
+            if t.is_nan() {
+                default = Some(v);
+            } else if t <= self.time {
+                match best {
+                    Some((bt, _)) if bt >= t => {}
+                    _ => best = Some((t, v)),
+                }
+            }
+        }
+        best.map(|(_, v)| v).or(default)
+    }
+
+    fn channel(&self, prim: &str, name: &str, fallback: f64) -> f64 {
+        self.ids
+            .get(&format!("{prim}.{name}"))
+            .and_then(|id| self.current(*id))
+            .unwrap_or(fallback)
+    }
+
+    /// The channel space a demo mover's avars live in: movers line up along
+    /// x by order and rise with time, so tests can see a pose move.
+    fn channel_space(&self, mover: &MoverInfo) -> Matrix4 {
+        math::translate([mover.order as f64, self.time * 0.01, 0.0])
+    }
+
+    fn avars(&self, mover: &MoverInfo) -> Avars {
+        let prim = &self.paths[mover.prim.0 as usize - 1];
+        let mut avars = Avars {
+            order: RotationOrder::Xyz,
+            ..Avars::default()
+        };
+        for i in 0..3 {
+            avars.translate[i] = self.channel(prim, AVAR_T[i], 0.0);
+            avars.rotate[i] = self.channel(prim, AVAR_R[i], 0.0);
+            avars.scale[i] = self.channel(prim, AVAR_S[i], 1.0);
+        }
+        avars
+    }
+
+    fn mover(&self, prim: PathId) -> Result<&MoverInfo> {
+        self.movers
+            .iter()
+            .find(|m| m.prim == prim)
+            .ok_or_else(|| Error::new(Status::NotFound, format!("path id {} is no mover", prim.0)))
+    }
+
     /// Prims defined through [`Scene::apply`].
     pub fn defined_prims(&self) -> &[(String, String)] {
         &self.prims
@@ -216,12 +349,8 @@ impl Scene for NullScene {
             .movers
             .iter()
             .map(|mover| {
-                let mut m = IDENTITY;
-                // Translate each mover along x by its order, y by time, so
-                // tests can see a pose move.
-                m[12] = mover.order as f64;
-                m[13] = self.time * 0.01;
-                (mover.prim, m)
+                let world = math::mul(&self.avars(mover).matrix(), &self.channel_space(mover));
+                (mover.prim, world)
             })
             .collect();
         Some(PosePacket {
@@ -355,6 +484,26 @@ impl Scene for NullScene {
             })
             .collect()
     }
+
+    fn control_frame(&self, mover: PathId) -> Result<ControlFrame> {
+        let info = self.mover(mover)?;
+        let avars = self.avars(info);
+        let channel_space = self.channel_space(info);
+        Ok(ControlFrame {
+            world: math::mul(&avars.matrix(), &channel_space),
+            channel_space,
+            avars,
+        })
+    }
+
+    fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
+        if values.iter().any(|(id, _)| !id.is_valid()) {
+            return Err(Error::new(Status::InvalidArgument, "invalid attribute id"));
+        }
+        self.overrides = values.iter().cloned().collect();
+        self.pending = true;
+        Ok(())
+    }
 }
 
 impl NullScene {
@@ -420,6 +569,39 @@ mod tests {
         scene.redo().unwrap();
         assert_eq!(scene.defined_prims().len(), 1);
         assert!(scene.redo().is_err());
+    }
+
+    #[test]
+    fn avars_move_the_control_and_previews_win_until_cleared() {
+        let mut scene = NullScene::new();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let ids = AvarIds::of(&mut scene, hand).unwrap();
+        let rest = scene.control_frame(hand).unwrap();
+        assert_eq!(rest.world, rest.channel_space);
+        scene
+            .apply(&Transaction {
+                label: "Move hand".into(),
+                commands: vec![Command::SetValues {
+                    attribute: ids.translate[1],
+                    time: scene.time_range().start,
+                    values: vec![2.0],
+                }],
+            })
+            .unwrap();
+        let keyed = scene.control_frame(hand).unwrap();
+        assert_eq!(keyed.avars.translate, [0.0, 2.0, 0.0]);
+        assert!((keyed.world[13] - rest.world[13] - 2.0).abs() < 1e-12);
+        scene.set_overrides(&[(ids.rotate[2], vec![90.0])]).unwrap();
+        let previewed = scene.control_frame(hand).unwrap();
+        assert_eq!(previewed.avars.rotate[2], 90.0);
+        let pose = scene.take_pose().unwrap();
+        let hand_pose = pose.xforms.iter().find(|(id, _)| *id == hand).unwrap();
+        assert_eq!(hand_pose.1, previewed.world);
+        scene.set_overrides(&[]).unwrap();
+        assert_eq!(scene.control_frame(hand).unwrap().avars.rotate[2], 0.0);
+        // A key holds after its time.
+        scene.set_time(scene.time_range().start + 5.0).unwrap();
+        assert_eq!(scene.control_frame(hand).unwrap().avars.translate[1], 2.0);
     }
 
     #[test]

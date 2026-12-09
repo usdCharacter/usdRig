@@ -109,6 +109,7 @@ mod tests {
             &mut ToolContext {
                 session: &mut session,
                 scene: &mut scene,
+                view: &Default::default(),
             },
             &mut viewport,
         )
