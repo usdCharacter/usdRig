@@ -61,7 +61,7 @@ stage when the gesture ends, as one undoable edit.
 
 | Tool | Where | What it is for |
 |---|---|---|
-| [Keys on the timeline](timeline.md#keys) | The time slider, with a keyed selection | See the selection's keys as red marks; middle-drag one to another frame. |
+| [Keys on the timeline](timeline.md#keys) | The time slider, with a keyed selection | See the selection's keys as red marks; middle-drag one to another frame, or Shift-drag a span and move or clone its keys. |
 | [Onion skin](onion-skin.md) | **RigExec ▸ Viewport ▸ Onion Skin** | Ghosts of the rig's geometry at the frames before and after the current one, and motion trails of the selected controls. |
 | [Frame range](timeline.md#frame-range) | The outer fields of the timeline | Set the stage's start and end frames; usdview's slider follows. |
 | [Playblast](timeline.md#playblast) | **Playblast** beside **Play** | Render the viewport to an image sequence or a movie, with Maya's playblast options. |

@@ -30,6 +30,14 @@ Hold Shift as you middle-drag a mark to copy its keys instead: the keys stay
 where they were and copies, with the same values and tangents, land on the
 frame you release on. The copy is one undo step (**Copy Keys**).
 
+Hold Shift and drag with the left mouse button to select a span of frames;
+it is highlighted and its marks turn pale yellow, and the current frame
+stays put. A middle drag that starts inside the span moves every key in it
+by the distance dragged, and Shift with the middle drag clones them instead.
+The span follows the moved or cloned keys, so the next drag picks them up.
+If any key would land on a frame that already has a key outside the span,
+nothing moves. A plain click on the slider clears the selection.
+
 ## Frame range
 
 The timeline row reads like Maya's range slider:

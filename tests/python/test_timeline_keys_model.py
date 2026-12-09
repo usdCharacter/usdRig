@@ -135,6 +135,54 @@ def TestCopyKeys():
            "sampled keys copy as samples")
 
 
+def TestMoveKeysBy():
+    stage = _Stage()
+    undo = rigExecUndo.UndoStack()
+    paths = model.KeyedCurves(stage, [], ["/Rig/Hand"])
+    tx, ty = paths
+    _Check(model.SelectedFrames([1, 10, 15, 20], (5, 15)) == [10, 15] and
+           model.SelectedFrames([1, 10], None) == [],
+           "the selection holds the keys inside its frames")
+
+    edit = model.MoveKeysBy(stage, paths, [10, 15], 3, undo)
+    _Check(edit is not None and undo.UndoText() == model.MOVE_LABEL,
+           "a selection moves as one undo step")
+    _Check(_Times(stage, tx) == [1, 13, 20] and _Times(stage, ty) == [1, 18],
+           "every selected key shifts by the offset")
+    undo.Undo()
+    _Check(_Times(stage, tx) == [1, 10, 20] and _Times(stage, ty) == [1, 15],
+           "undo puts the selection back")
+
+    model.MoveKeysBy(stage, paths, [1, 10, 20], 10, undo)
+    _Check(_Times(stage, tx) == [11, 20, 30] and
+           _Times(stage, ty) == [11, 15],
+           "keys may land where other selected keys leave")
+    undo.Undo()
+
+    try:
+        model.MoveKeysBy(stage, paths, [1, 10], 10, undo)
+        _Check(False, "a key outside the selection refuses the move")
+    except model.Occupied as error:
+        _Check(error.time == 20, "the refusal names the frame")
+    _Check(_Times(stage, tx) == [1, 10, 20], "a refused move changes nothing")
+
+    model.CopyKeysBy(stage, paths, [1, 10], 2, undo)
+    _Check(undo.UndoText() == model.COPY_LABEL and
+           _Times(stage, tx) == [1, 3, 10, 12, 20] and
+           _Times(stage, ty) == [1, 3, 15], "a selection copies")
+    attr = stage.GetAttributeAtPath(tx)
+    _Check(attr.Get(12) == attr.Get(10), "copies keep their values")
+    undo.Undo()
+    try:
+        model.CopyKeysBy(stage, paths, [1, 10], 9, undo)
+        _Check(False, "a copy cannot land on a selected key")
+    except model.Occupied:
+        pass
+    _Check(model.MoveKeysBy(stage, paths, [10], 0, undo) is None and
+           model.MoveKeysBy(stage, paths, [], 4, undo) is None,
+           "nothing to move pushes nothing")
+
+
 def TestSliderMath():
     samples = [1001.0 + i for i in range(48)]
     _Check(model.SlotOf(1001, samples) == 0 and
@@ -164,6 +212,7 @@ def main():
     TestKeyedCurves()
     TestMoveKeys()
     TestCopyKeys()
+    TestMoveKeysBy()
     TestSliderMath()
     print("test_timeline_keys_model: OK")
 
