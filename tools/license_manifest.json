@@ -532,8 +532,7 @@
         ".gitignore",
         "mkdocs.yml",
         "docs/requirements.txt",
-        "skills/**",
-        "packaging/**"
+        "skills/**"
       ],
       "carve_outs": [],
       "spdx": "MIT",

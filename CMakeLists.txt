@@ -799,17 +799,6 @@ target_compile_definitions(rigExecPose PRIVATE
     RIGEXEC_SCHEMA_RESOURCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
 endif()  # RIGEXEC_WITH_USD
 
-# Bundle launcher for release downloads (packaging/README.md). No USD or
-# RigExec dependency: it locates the bundled Python/usdview relative to
-# itself, so it also builds in a tree configured without Python.
-option(RIGEXEC_BUILD_VIEWER_LAUNCHER
-       "Build the usdRigView launcher for release bundles" OFF)
-if (RIGEXEC_BUILD_VIEWER_LAUNCHER)
-    add_executable(usdRigView packaging/launcher/usdRigView.cpp)
-    target_compile_features(usdRigView PRIVATE cxx_std_17)
-    set_target_properties(usdRigView PROPERTIES OUTPUT_NAME usdRigView)
-endif()
-
 if (CMAKE_CROSSCOMPILING)
     set(_rigexec_tests_default OFF)
 else()
@@ -933,19 +922,6 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 rigexec_add_test(NAME testRigExecMoverSchemaGen COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/testRigExecMoverSchemaGen.py"
     "${RIGEXEC_TEST_USD_DIR}")
-
-if (TARGET usdRigView)
-    rigexec_add_test(NAME testRigExecBundlePackaging COMMAND ${Python3_EXECUTABLE}
-        "${CMAKE_CURRENT_SOURCE_DIR}/packaging/test_assemble_bundle.py"
-        "$<TARGET_FILE:usdRigView>")
-    set_tests_properties(testRigExecBundlePackaging PROPERTIES
-        LABELS "fast" TIMEOUT 120)
-endif()
-
-rigexec_add_test(NAME testRigExecMacSigning COMMAND ${Python3_EXECUTABLE}
-    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/test_sign_macos.py")
-set_tests_properties(testRigExecMacSigning PROPERTIES
-    LABELS "fast" TIMEOUT 120)
 
 # The test selector must attribute an OBJECT library's sources to the
 # targets that compose it, or an imaging domain edit would select no
@@ -3539,7 +3515,7 @@ install(TARGETS ${RIGEXEC_INSTALL_TARGETS}
 # A named-target build never reaches the ALL hook, and the install rules
 # consume the staged manifests.
 foreach (_target ${RIGEXEC_INSTALL_TARGETS} _rigexec rigExecPose rigExecBakeTool
-                 rigExecReplayInputs usdRigView)
+                 rigExecReplayInputs)
     if (TARGET ${_target})
         add_dependencies(${_target} rigexecSdkManifests)
     endif ()

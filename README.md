@@ -18,9 +18,6 @@ compiled operation graph in memory, without changing the source stage, then
 publishes the result through Hydra for playback in `usdview`. OpenUSD
 describes the rig; RigExec is the rigging layer that computes it.
 
-- 📦 **Try it now:** download a self-contained release bundle (no OpenUSD, Python,
-  or Qt install needed) from the [latest release](https://github.com/usdCharacter/usdRig/releases/latest) —
-  Windows `.zip`, macOS (Apple Silicon) and Linux (Ubuntu x86-64) `.tar.gz`.
 - 📖 **Documentation:** [usdcharacter.github.io/usdRig](https://usdcharacter.github.io/usdRig/)
 - 🧩 **Engine integrations:** [Godot](https://github.com/usdCharacter/usdRig_godot),
   [Unreal](https://github.com/usdCharacter/usdRig_unreal), [Maya](https://github.com/usdCharacter/usdRig_maya),
@@ -34,8 +31,8 @@ See the [domain glossary](CONTEXT.md) for canonical project and engine terminolo
 ## Status
 
 usdRig runs end to end and is MIT-licensed; the [v0.2.0 release](https://github.com/usdCharacter/usdRig/releases/tag/v0.2.0)
-ships runnable bundles for Windows, macOS and Linux, and later releases follow
-the [bundle policy](packaging/README.md); per-layer readiness is tracked in
+shipped runnable usdview bundles for Windows, macOS and Linux. Those bundles
+are retired with the usdview tools; per-layer readiness is tracked in
 [STATUS.md](STATUS.md) (see the warning above for volatility details).
 
 Project-authored code and documentation are [MIT licensed](LICENSE); bundled
@@ -90,7 +87,6 @@ The documentation is published at **[usdcharacter.github.io/usdRig](https://usdc
 - [Format and plugin API compatibility matrix](docs/compat-matrix.md)
 - [Public method references](docs/references.md)
 - [Agent and contributor guide](AGENTS.md)
-- [Release bundles](packaging/README.md): self-contained `usdview` downloads built for every `v<major>.<minor>.0` tag
 
 ## Build and run
 
@@ -202,7 +198,6 @@ throw `std::runtime_error`.
 | `plugin` | Schema resources and the imaging plug-in registration |
 | `tests`, `examples`, `docs` | Verification, sample stages, and documentation |
 | `bin`, `tools` | Environment helpers and command-line programs |
-| `packaging` | Release-bundle launcher, assembly, and signing scripts |
 
 ## Development
 
