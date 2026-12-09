@@ -31,19 +31,22 @@ namespace ovrig::render {
 //                   the caller's stream so ovrtx waits for the writes
 #endif
 
-bool OvrtxAvailable()
+bool
+OvrtxAvailable()
 {
     return false;
 }
 
-std::unique_ptr<Backend> CreateOvrtx(const ovrig_render_desc_t &)
+std::unique_ptr<Backend>
+CreateOvrtx(const ovrig_render_desc_t &)
 {
 #if defined(OVRIG_HAVE_OVRTX)
     SetLastError("ovrtx backend: not implemented yet (milestone 1)");
 #else
-    SetLastError("ovrtx backend: built without the ovrtx SDK (OVRIG_WITH_OVRTX)");
+    SetLastError(
+        "ovrtx backend: built without the ovrtx SDK (OVRIG_WITH_OVRTX)");
 #endif
     return nullptr;
 }
 
-}  // namespace ovrig::render
+} // namespace ovrig::render

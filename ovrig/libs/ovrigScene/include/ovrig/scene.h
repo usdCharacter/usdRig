@@ -24,10 +24,10 @@ typedef struct ovrig_scene ovrig_scene_t;
 typedef struct ovrig_edit ovrig_edit_t;
 
 typedef struct ovrig_scene_desc {
-    uint32_t abi_version;           /* OVRIG_ABI_VERSION */
-    ovrig_str_t root_layer;         /* path or identifier */
+    uint32_t abi_version;   /* OVRIG_ABI_VERSION */
+    ovrig_str_t root_layer; /* path or identifier */
     bool load_payloads;
-    uint32_t worker_threads;        /* 0: RigExec's default */
+    uint32_t worker_threads; /* 0: RigExec's default */
 } ovrig_scene_desc_t;
 
 OVRIG_API ovrig_status_t ovrig_scene_open(const ovrig_scene_desc_t *desc,
@@ -56,13 +56,14 @@ typedef struct ovrig_time_range {
 OVRIG_API ovrig_status_t ovrig_scene_time_range(ovrig_scene_t *scene,
                                                 ovrig_time_range_t *out_range);
 /* Requests the displayed time. The background scheduler warms around it. */
-OVRIG_API ovrig_status_t ovrig_scene_set_time(ovrig_scene_t *scene, double time);
+OVRIG_API ovrig_status_t ovrig_scene_set_time(ovrig_scene_t *scene,
+                                              double time);
 
 /* Borrows the newest published packet for the displayed time. Returns
  * OVRIG_PENDING when the frame is not ready yet. The packet stays valid
  * until ovrig_scene_release_pose. */
-OVRIG_API ovrig_status_t ovrig_scene_acquire_pose(ovrig_scene_t *scene,
-                                                  ovrig_pose_packet_t *out_packet);
+OVRIG_API ovrig_status_t
+ovrig_scene_acquire_pose(ovrig_scene_t *scene, ovrig_pose_packet_t *out_packet);
 OVRIG_API void ovrig_scene_release_pose(ovrig_scene_t *scene,
                                         const ovrig_pose_packet_t *packet);
 
@@ -74,9 +75,9 @@ typedef struct ovrig_value_override {
     uint32_t value_count;
 } ovrig_value_override_t;
 
-OVRIG_API ovrig_status_t ovrig_scene_set_overrides(ovrig_scene_t *scene,
-                                                   const ovrig_value_override_t *overrides,
-                                                   uint32_t count);
+OVRIG_API ovrig_status_t ovrig_scene_set_overrides(
+    ovrig_scene_t *scene, const ovrig_value_override_t *overrides,
+    uint32_t count);
 
 /* Frame-cache state for the timeline's cache strip. */
 typedef enum ovrig_frame_state {
@@ -86,10 +87,9 @@ typedef enum ovrig_frame_state {
     OVRIG_FRAME_STALE = 3
 } ovrig_frame_state_t;
 
-OVRIG_API ovrig_status_t ovrig_scene_frame_states(ovrig_scene_t *scene,
-                                                  double start, double step,
-                                                  ovrig_frame_state_t *out_states,
-                                                  uint32_t count);
+OVRIG_API ovrig_status_t
+ovrig_scene_frame_states(ovrig_scene_t *scene, double start, double step,
+                         ovrig_frame_state_t *out_states, uint32_t count);
 
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
@@ -111,11 +111,13 @@ typedef struct ovrig_mover_info {
      * inputs and outputs are expressed in, from the compiled rig. The Rig
      * workspaces index off this. */
     ovrig_path_id_t space;
-    uint32_t order;                 /* position in its compiled stack */
+    uint32_t order; /* position in its compiled stack */
 } ovrig_mover_info_t;
 
-OVRIG_API ovrig_status_t ovrig_scene_rig_count(ovrig_scene_t *scene, uint32_t *out_count);
-OVRIG_API ovrig_status_t ovrig_scene_rig_root(ovrig_scene_t *scene, uint32_t index,
+OVRIG_API ovrig_status_t ovrig_scene_rig_count(ovrig_scene_t *scene,
+                                               uint32_t *out_count);
+OVRIG_API ovrig_status_t ovrig_scene_rig_root(ovrig_scene_t *scene,
+                                              uint32_t index,
                                               ovrig_path_id_t *out_root);
 OVRIG_API ovrig_status_t ovrig_scene_mover_count(ovrig_scene_t *scene,
                                                  ovrig_path_id_t rig_root,
@@ -127,32 +129,36 @@ OVRIG_API ovrig_status_t ovrig_scene_mover_info(ovrig_scene_t *scene,
 
 /* ---- Authoring --------------------------------------------------------- */
 
-OVRIG_API ovrig_status_t ovrig_scene_layer_count(ovrig_scene_t *scene, uint32_t *out_count);
-OVRIG_API ovrig_status_t ovrig_scene_layer_identifier(ovrig_scene_t *scene, uint32_t index,
-                                                      ovrig_str_t *out_identifier);
+OVRIG_API ovrig_status_t ovrig_scene_layer_count(ovrig_scene_t *scene,
+                                                 uint32_t *out_count);
+OVRIG_API ovrig_status_t ovrig_scene_layer_identifier(
+    ovrig_scene_t *scene, uint32_t index, ovrig_str_t *out_identifier);
 OVRIG_API ovrig_status_t ovrig_scene_set_edit_target(ovrig_scene_t *scene,
                                                      uint32_t layer_index);
 OVRIG_API ovrig_status_t ovrig_scene_set_layer_muted(ovrig_scene_t *scene,
-                                                     uint32_t layer_index, bool muted);
+                                                     uint32_t layer_index,
+                                                     bool muted);
 
 /* An edit is one undoable transaction. Nothing reaches the layer until
  * commit; cancel drops it. */
-OVRIG_API ovrig_status_t ovrig_scene_begin_edit(ovrig_scene_t *scene, ovrig_str_t label,
+OVRIG_API ovrig_status_t ovrig_scene_begin_edit(ovrig_scene_t *scene,
+                                                ovrig_str_t label,
                                                 ovrig_edit_t **out_edit);
-OVRIG_API ovrig_status_t ovrig_edit_set_doubles(ovrig_edit_t *edit,
-                                                ovrig_path_id_t attribute,
-                                                double time, /* NaN: default value */
-                                                const double *values, uint32_t count);
+OVRIG_API ovrig_status_t
+ovrig_edit_set_doubles(ovrig_edit_t *edit, ovrig_path_id_t attribute,
+                       double time, /* NaN: default value */
+                       const double *values, uint32_t count);
 OVRIG_API ovrig_status_t ovrig_edit_set_string(ovrig_edit_t *edit,
                                                ovrig_path_id_t attribute,
                                                ovrig_str_t value);
-OVRIG_API ovrig_status_t ovrig_edit_set_targets(ovrig_edit_t *edit,
-                                                ovrig_path_id_t relationship_or_connection,
-                                                const ovrig_path_id_t *targets,
-                                                uint32_t count);
-OVRIG_API ovrig_status_t ovrig_edit_define_prim(ovrig_edit_t *edit, ovrig_str_t path,
+OVRIG_API ovrig_status_t ovrig_edit_set_targets(
+    ovrig_edit_t *edit, ovrig_path_id_t relationship_or_connection,
+    const ovrig_path_id_t *targets, uint32_t count);
+OVRIG_API ovrig_status_t ovrig_edit_define_prim(ovrig_edit_t *edit,
+                                                ovrig_str_t path,
                                                 ovrig_str_t type_name);
-OVRIG_API ovrig_status_t ovrig_edit_remove_prim(ovrig_edit_t *edit, ovrig_path_id_t prim);
+OVRIG_API ovrig_status_t ovrig_edit_remove_prim(ovrig_edit_t *edit,
+                                                ovrig_path_id_t prim);
 OVRIG_API ovrig_status_t ovrig_edit_commit(ovrig_edit_t *edit);
 OVRIG_API void ovrig_edit_cancel(ovrig_edit_t *edit);
 
@@ -162,10 +168,10 @@ OVRIG_API ovrig_status_t ovrig_scene_redo(ovrig_scene_t *scene);
 /* ---- Change notices ---------------------------------------------------- */
 
 typedef enum ovrig_change_kind {
-    OVRIG_CHANGE_VALUE = 0,         /* attribute values only */
-    OVRIG_CHANGE_STRUCTURE = 1,     /* prims, properties, arcs, topology */
-    OVRIG_CHANGE_RIG = 2,           /* a rig recompiled */
-    OVRIG_CHANGE_LAYERS = 3         /* layer stack, muting, edit target */
+    OVRIG_CHANGE_VALUE = 0,     /* attribute values only */
+    OVRIG_CHANGE_STRUCTURE = 1, /* prims, properties, arcs, topology */
+    OVRIG_CHANGE_RIG = 2,       /* a rig recompiled */
+    OVRIG_CHANGE_LAYERS = 3     /* layer stack, muting, edit target */
 } ovrig_change_kind_t;
 
 typedef struct ovrig_change {

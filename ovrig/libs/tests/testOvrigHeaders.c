@@ -8,10 +8,13 @@
 
 #include <stdio.h>
 
-int main(void)
+int
+main(void)
 {
-    ovrig_status_t status = ovrig_deform_available() ? OVRIG_OK : OVRIG_UNAVAILABLE;
-    if (ovrig_render_backend_available(OVRIG_RENDER_NULL) && status == OVRIG_UNAVAILABLE) {
+    ovrig_status_t status =
+        ovrig_deform_available() ? OVRIG_OK : OVRIG_UNAVAILABLE;
+    if (ovrig_render_backend_available(OVRIG_RENDER_NULL) &&
+        status == OVRIG_UNAVAILABLE) {
         printf("testOvrigHeaders: ok\n");
         return 0;
     }

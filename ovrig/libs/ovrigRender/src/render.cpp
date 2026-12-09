@@ -26,12 +26,14 @@ namespace ovrig::render {
 namespace {
 thread_local std::string tLastError;
 
-std::string ToString(ovrig_str_t text)
+std::string
+ToString(ovrig_str_t text)
 {
     return text.data ? std::string(text.data, text.size) : std::string();
 }
 
-std::vector<std::string> ToStrings(const ovrig_str_t *texts, uint32_t count)
+std::vector<std::string>
+ToStrings(const ovrig_str_t *texts, uint32_t count)
 {
     std::vector<std::string> out;
     out.reserve(count);
@@ -41,7 +43,8 @@ std::vector<std::string> ToStrings(const ovrig_str_t *texts, uint32_t count)
     return out;
 }
 
-ovrig_render_backend_t ResolveAuto()
+ovrig_render_backend_t
+ResolveAuto()
 {
 #if defined(__APPLE__)
     return OVRIG_RENDER_METAL;
@@ -49,24 +52,27 @@ ovrig_render_backend_t ResolveAuto()
     return OVRIG_RENDER_OVRTX;
 #endif
 }
-}  // namespace
+} // namespace
 
-void SetLastError(std::string message)
+void
+SetLastError(std::string message)
 {
     tLastError = std::move(message);
 }
-}  // namespace ovrig::render
+} // namespace ovrig::render
 
 using namespace ovrig::render;
 
 extern "C" {
 
-ovrig_str_t ovrig_render_last_error(void)
+ovrig_str_t
+ovrig_render_last_error(void)
 {
     return ovrig_str_t{tLastError.data(), tLastError.size()};
 }
 
-bool ovrig_render_backend_available(ovrig_render_backend_t backend)
+bool
+ovrig_render_backend_available(ovrig_render_backend_t backend)
 {
     switch (backend == OVRIG_RENDER_AUTO ? ResolveAuto() : backend) {
     case OVRIG_RENDER_NULL:
@@ -81,8 +87,9 @@ bool ovrig_render_backend_available(ovrig_render_backend_t backend)
     return false;
 }
 
-ovrig_status_t ovrig_render_create(const ovrig_render_desc_t *desc,
-                                   ovrig_renderer_t **out_renderer)
+ovrig_status_t
+ovrig_render_create(const ovrig_render_desc_t *desc,
+                    ovrig_renderer_t **out_renderer)
 {
     if (!desc || !out_renderer) {
         SetLastError("ovrig_render_create: null argument");
@@ -94,7 +101,8 @@ ovrig_status_t ovrig_render_create(const ovrig_render_desc_t *desc,
         return OVRIG_ABI_MISMATCH;
     }
     std::unique_ptr<Backend> backend;
-    switch (desc->backend == OVRIG_RENDER_AUTO ? ResolveAuto() : desc->backend) {
+    switch (desc->backend == OVRIG_RENDER_AUTO ? ResolveAuto()
+                                               : desc->backend) {
     case OVRIG_RENDER_NULL:
         backend = CreateNull(*desc);
         break;
@@ -117,17 +125,20 @@ ovrig_status_t ovrig_render_create(const ovrig_render_desc_t *desc,
     return OVRIG_OK;
 }
 
-void ovrig_render_destroy(ovrig_renderer_t *renderer)
+void
+ovrig_render_destroy(ovrig_renderer_t *renderer)
 {
     std::unique_ptr<ovrig_renderer> owned(renderer);
 }
 
-ovrig_render_backend_t ovrig_render_backend(const ovrig_renderer_t *renderer)
+ovrig_render_backend_t
+ovrig_render_backend(const ovrig_renderer_t *renderer)
 {
     return renderer ? renderer->backend->Kind() : OVRIG_RENDER_NULL;
 }
 
-ovrig_status_t ovrig_render_resize(ovrig_renderer_t *renderer, uint32_t width, uint32_t height)
+ovrig_status_t
+ovrig_render_resize(ovrig_renderer_t *renderer, uint32_t width, uint32_t height)
 {
     if (!renderer || width == 0 || height == 0) {
         SetLastError("ovrig_render_resize: invalid argument");
@@ -136,7 +147,8 @@ ovrig_status_t ovrig_render_resize(ovrig_renderer_t *renderer, uint32_t width, u
     return renderer->backend->Resize(width, height);
 }
 
-ovrig_status_t ovrig_render_set_mode(ovrig_renderer_t *renderer, ovrig_render_mode_t mode)
+ovrig_status_t
+ovrig_render_set_mode(ovrig_renderer_t *renderer, ovrig_render_mode_t mode)
 {
     if (!renderer) {
         return OVRIG_INVALID_ARGUMENT;
@@ -144,7 +156,9 @@ ovrig_status_t ovrig_render_set_mode(ovrig_renderer_t *renderer, ovrig_render_mo
     return renderer->backend->SetMode(mode);
 }
 
-ovrig_status_t ovrig_render_set_camera(ovrig_renderer_t *renderer, const ovrig_camera_t *camera)
+ovrig_status_t
+ovrig_render_set_camera(ovrig_renderer_t *renderer,
+                        const ovrig_camera_t *camera)
 {
     if (!renderer || !camera || camera->near_clip <= 0.0 ||
         camera->far_clip <= camera->near_clip) {
@@ -154,14 +168,16 @@ ovrig_status_t ovrig_render_set_camera(ovrig_renderer_t *renderer, const ovrig_c
     return renderer->backend->SetCamera(*camera);
 }
 
-ovrig_status_t ovrig_render_bind_paths(ovrig_renderer_t *renderer, const ovrig_path_id_t *ids,
-                                       const ovrig_str_t *prim_paths, uint32_t count)
+ovrig_status_t
+ovrig_render_bind_paths(ovrig_renderer_t *renderer, const ovrig_path_id_t *ids,
+                        const ovrig_str_t *prim_paths, uint32_t count)
 {
     if (!renderer || (count && (!ids || !prim_paths))) {
         return OVRIG_INVALID_ARGUMENT;
     }
     for (uint32_t i = 0; i < count; ++i) {
-        if (ids[i] == OVRIG_INVALID_PATH_ID || !prim_paths[i].data || prim_paths[i].size == 0) {
+        if (ids[i] == OVRIG_INVALID_PATH_ID || !prim_paths[i].data ||
+            prim_paths[i].size == 0) {
             SetLastError("ovrig_render_bind_paths: invalid id or empty path");
             return OVRIG_INVALID_ARGUMENT;
         }
@@ -172,8 +188,9 @@ ovrig_status_t ovrig_render_bind_paths(ovrig_renderer_t *renderer, const ovrig_p
     return OVRIG_OK;
 }
 
-ovrig_status_t ovrig_render_publish_pose(ovrig_renderer_t *renderer,
-                                         const ovrig_pose_packet_t *packet)
+ovrig_status_t
+ovrig_render_publish_pose(ovrig_renderer_t *renderer,
+                          const ovrig_pose_packet_t *packet)
 {
     if (!renderer || !packet) {
         return OVRIG_INVALID_ARGUMENT;
@@ -182,7 +199,8 @@ ovrig_status_t ovrig_render_publish_pose(ovrig_renderer_t *renderer,
         SetLastError("ovrig_render_publish_pose: generation did not increase");
         return OVRIG_INVALID_ARGUMENT;
     }
-    if ((packet->xform_count && (!packet->xform_prims || !packet->xform_matrices)) ||
+    if ((packet->xform_count &&
+         (!packet->xform_prims || !packet->xform_matrices)) ||
         (packet->points_count && !packet->points) ||
         (packet->primvar_count && !packet->primvars)) {
         SetLastError("ovrig_render_publish_pose: counts without arrays");
@@ -193,23 +211,27 @@ ovrig_status_t ovrig_render_publish_pose(ovrig_renderer_t *renderer,
     };
     for (uint32_t i = 0; i < packet->xform_count; ++i) {
         if (!bound(packet->xform_prims[i])) {
-            SetLastError("ovrig_render_publish_pose: xform prim id is not bound");
+            SetLastError(
+                "ovrig_render_publish_pose: xform prim id is not bound");
             return OVRIG_NOT_FOUND;
         }
     }
     for (uint32_t i = 0; i < packet->points_count; ++i) {
         if (!bound(packet->points[i].prim)) {
-            SetLastError("ovrig_render_publish_pose: points prim id is not bound");
+            SetLastError(
+                "ovrig_render_publish_pose: points prim id is not bound");
             return OVRIG_NOT_FOUND;
         }
     }
     for (uint32_t i = 0; i < packet->primvar_count; ++i) {
         if (!bound(packet->primvars[i].prim)) {
-            SetLastError("ovrig_render_publish_pose: primvar prim id is not bound");
+            SetLastError(
+                "ovrig_render_publish_pose: primvar prim id is not bound");
             return OVRIG_NOT_FOUND;
         }
     }
-    const ovrig_status_t status = renderer->backend->PublishPose(*packet, renderer->paths);
+    const ovrig_status_t status =
+        renderer->backend->PublishPose(*packet, renderer->paths);
     if (status == OVRIG_OK) {
         renderer->generation = packet->generation;
         renderer->published = true;
@@ -217,8 +239,9 @@ ovrig_status_t ovrig_render_publish_pose(ovrig_renderer_t *renderer,
     return status;
 }
 
-ovrig_status_t ovrig_render_published_generation(const ovrig_renderer_t *renderer,
-                                                 ovrig_generation_t *out_generation)
+ovrig_status_t
+ovrig_render_published_generation(const ovrig_renderer_t *renderer,
+                                  ovrig_generation_t *out_generation)
 {
     if (!renderer || !out_generation) {
         return OVRIG_INVALID_ARGUMENT;
@@ -230,28 +253,33 @@ ovrig_status_t ovrig_render_published_generation(const ovrig_renderer_t *rendere
     return OVRIG_OK;
 }
 
-ovrig_status_t ovrig_render_notify_edits(ovrig_renderer_t *renderer,
-                                         const ovrig_str_t *prim_paths, uint32_t count,
-                                         bool structural)
+ovrig_status_t
+ovrig_render_notify_edits(ovrig_renderer_t *renderer,
+                          const ovrig_str_t *prim_paths, uint32_t count,
+                          bool structural)
 {
     if (!renderer || (count && !prim_paths)) {
         return OVRIG_INVALID_ARGUMENT;
     }
-    return renderer->backend->NotifyEdits(ToStrings(prim_paths, count), structural);
+    return renderer->backend->NotifyEdits(ToStrings(prim_paths, count),
+                                          structural);
 }
 
-ovrig_status_t ovrig_render_set_overlay(ovrig_renderer_t *renderer,
-                                        const ovrig_overlay_draw_list_t *overlay)
+ovrig_status_t
+ovrig_render_set_overlay(ovrig_renderer_t *renderer,
+                         const ovrig_overlay_draw_list_t *overlay)
 {
-    if (!renderer || !overlay ||
-        (overlay->prim_count && !overlay->prims) ||
+    if (!renderer || !overlay || (overlay->prim_count && !overlay->prims) ||
         (overlay->point_count && !overlay->points) ||
         (overlay->text_size && !overlay->text)) {
         return OVRIG_INVALID_ARGUMENT;
     }
-    renderer->overlayPrims.assign(overlay->prims, overlay->prims + overlay->prim_count);
-    renderer->overlayPoints.assign(overlay->points, overlay->points + overlay->point_count * 2);
-    renderer->overlayText.assign(overlay->text ? overlay->text : "", overlay->text_size);
+    renderer->overlayPrims.assign(overlay->prims,
+                                  overlay->prims + overlay->prim_count);
+    renderer->overlayPoints.assign(overlay->points,
+                                   overlay->points + overlay->point_count * 2);
+    renderer->overlayText.assign(overlay->text ? overlay->text : "",
+                                 overlay->text_size);
     ovrig_overlay_draw_list_t copy = *overlay;
     copy.prims = renderer->overlayPrims.data();
     copy.points = renderer->overlayPoints.data();
@@ -259,7 +287,8 @@ ovrig_status_t ovrig_render_set_overlay(ovrig_renderer_t *renderer,
     return renderer->backend->SetOverlay(copy);
 }
 
-ovrig_status_t ovrig_render_frame(ovrig_renderer_t *renderer)
+ovrig_status_t
+ovrig_render_frame(ovrig_renderer_t *renderer)
 {
     if (!renderer) {
         return OVRIG_INVALID_ARGUMENT;
@@ -267,30 +296,34 @@ ovrig_status_t ovrig_render_frame(ovrig_renderer_t *renderer)
     return renderer->backend->Frame();
 }
 
-ovrig_status_t ovrig_render_enqueue_pick(ovrig_renderer_t *renderer, float left, float top,
-                                         float right, float bottom, uint32_t *out_ticket)
+ovrig_status_t
+ovrig_render_enqueue_pick(ovrig_renderer_t *renderer, float left, float top,
+                          float right, float bottom, uint32_t *out_ticket)
 {
     if (!renderer || !out_ticket || left > right || bottom > top) {
         SetLastError("ovrig_render_enqueue_pick: invalid rectangle");
         return OVRIG_INVALID_ARGUMENT;
     }
     const uint32_t ticket = renderer->nextTicket++;
-    const ovrig_status_t status = renderer->backend->EnqueuePick(left, top, right, bottom, ticket);
+    const ovrig_status_t status =
+        renderer->backend->EnqueuePick(left, top, right, bottom, ticket);
     if (status == OVRIG_OK) {
         *out_ticket = ticket;
     }
     return status;
 }
 
-ovrig_status_t ovrig_render_fetch_pick(ovrig_renderer_t *renderer, uint32_t ticket,
-                                       ovrig_pick_hit_t *out_hits, uint32_t capacity,
-                                       uint32_t *out_count)
+ovrig_status_t
+ovrig_render_fetch_pick(ovrig_renderer_t *renderer, uint32_t ticket,
+                        ovrig_pick_hit_t *out_hits, uint32_t capacity,
+                        uint32_t *out_count)
 {
     if (!renderer || !out_count || (capacity && !out_hits)) {
         return OVRIG_INVALID_ARGUMENT;
     }
     renderer->pickHits.clear();
-    const ovrig_status_t status = renderer->backend->FetchPick(ticket, &renderer->pickHits);
+    const ovrig_status_t status =
+        renderer->backend->FetchPick(ticket, &renderer->pickHits);
     if (status != OVRIG_OK) {
         return status;
     }
@@ -301,8 +334,9 @@ ovrig_status_t ovrig_render_fetch_pick(ovrig_renderer_t *renderer, uint32_t tick
     return OVRIG_OK;
 }
 
-ovrig_status_t ovrig_render_set_selection(ovrig_renderer_t *renderer, uint32_t group,
-                                          const ovrig_str_t *prim_paths, uint32_t count)
+ovrig_status_t
+ovrig_render_set_selection(ovrig_renderer_t *renderer, uint32_t group,
+                           const ovrig_str_t *prim_paths, uint32_t count)
 {
     if (!renderer || (count && !prim_paths)) {
         return OVRIG_INVALID_ARGUMENT;
@@ -310,28 +344,33 @@ ovrig_status_t ovrig_render_set_selection(ovrig_renderer_t *renderer, uint32_t g
     return renderer->backend->SetSelection(group, ToStrings(prim_paths, count));
 }
 
-ovrig_status_t ovrig_render_set_selection_style(ovrig_renderer_t *renderer, uint32_t group,
-                                                ovrig_rgba_t outline, ovrig_rgba_t fill,
-                                                float width_pixels)
+ovrig_status_t
+ovrig_render_set_selection_style(ovrig_renderer_t *renderer, uint32_t group,
+                                 ovrig_rgba_t outline, ovrig_rgba_t fill,
+                                 float width_pixels)
 {
     if (!renderer || group == 0 || width_pixels < 0.0f) {
         return OVRIG_INVALID_ARGUMENT;
     }
-    return renderer->backend->SetSelectionStyle(group, outline, fill, width_pixels);
+    return renderer->backend->SetSelectionStyle(group, outline, fill,
+                                                width_pixels);
 }
 
-ovrig_status_t ovrig_render_map_points(ovrig_renderer_t *renderer, ovrig_str_t prim_path,
-                                       ovrig_memory_t memory, ovrig_generation_t generation,
-                                       ovrig_mapped_points_t *out_mapped)
+ovrig_status_t
+ovrig_render_map_points(ovrig_renderer_t *renderer, ovrig_str_t prim_path,
+                        ovrig_memory_t memory, ovrig_generation_t generation,
+                        ovrig_mapped_points_t *out_mapped)
 {
     if (!renderer || !out_mapped || !prim_path.data) {
         return OVRIG_INVALID_ARGUMENT;
     }
-    return renderer->backend->MapPoints(ToString(prim_path), memory, generation, out_mapped);
+    return renderer->backend->MapPoints(ToString(prim_path), memory, generation,
+                                        out_mapped);
 }
 
-ovrig_status_t ovrig_render_unmap_points(ovrig_renderer_t *renderer, uint64_t handle,
-                                         void *stream)
+ovrig_status_t
+ovrig_render_unmap_points(ovrig_renderer_t *renderer, uint64_t handle,
+                          void *stream)
 {
     if (!renderer) {
         return OVRIG_INVALID_ARGUMENT;
@@ -339,4 +378,4 @@ ovrig_status_t ovrig_render_unmap_points(ovrig_renderer_t *renderer, uint64_t ha
     return renderer->backend->UnmapPoints(handle, stream);
 }
 
-}  // extern "C"
+} // extern "C"

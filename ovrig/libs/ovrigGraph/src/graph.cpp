@@ -22,12 +22,14 @@ struct ovrig_graph {
 
 namespace {
 
-std::string ToString(ovrig_str_t text)
+std::string
+ToString(ovrig_str_t text)
 {
     return text.data ? std::string(text.data, text.size) : std::string();
 }
 
-std::vector<std::string> ToStrings(const ovrig_str_t *texts, uint32_t count)
+std::vector<std::string>
+ToStrings(const ovrig_str_t *texts, uint32_t count)
 {
     std::vector<std::string> out;
     out.reserve(count);
@@ -37,7 +39,8 @@ std::vector<std::string> ToStrings(const ovrig_str_t *texts, uint32_t count)
     return out;
 }
 
-void RebuildSpatial(ovrig_graph &graph)
+void
+RebuildSpatial(ovrig_graph &graph)
 {
     if (!graph.spatialDirty) {
         return;
@@ -59,11 +62,12 @@ void RebuildSpatial(ovrig_graph &graph)
     graph.spatialDirty = false;
 }
 
-}  // namespace
+} // namespace
 
 extern "C" {
 
-ovrig_status_t ovrig_graph_create(uint32_t abi_version, ovrig_graph_t **out_graph)
+ovrig_status_t
+ovrig_graph_create(uint32_t abi_version, ovrig_graph_t **out_graph)
 {
     if (!out_graph) {
         return OVRIG_INVALID_ARGUMENT;
@@ -78,12 +82,14 @@ ovrig_status_t ovrig_graph_create(uint32_t abi_version, ovrig_graph_t **out_grap
     return OVRIG_OK;
 }
 
-void ovrig_graph_destroy(ovrig_graph_t *graph)
+void
+ovrig_graph_destroy(ovrig_graph_t *graph)
 {
     std::unique_ptr<ovrig_graph> owned(graph);
 }
 
-void ovrig_graph_clear(ovrig_graph_t *graph)
+void
+ovrig_graph_clear(ovrig_graph_t *graph)
 {
     if (graph) {
         graph->model.clear();
@@ -91,10 +97,11 @@ void ovrig_graph_clear(ovrig_graph_t *graph)
     }
 }
 
-ovrig_status_t ovrig_graph_set_node(ovrig_graph_t *graph, ovrig_str_t id, ovrig_str_t type_name,
-                                    const ovrig_str_t *input_pins, uint32_t input_count,
-                                    const ovrig_str_t *output_pins, uint32_t output_count,
-                                    float width, float height)
+ovrig_status_t
+ovrig_graph_set_node(ovrig_graph_t *graph, ovrig_str_t id,
+                     ovrig_str_t type_name, const ovrig_str_t *input_pins,
+                     uint32_t input_count, const ovrig_str_t *output_pins,
+                     uint32_t output_count, float width, float height)
 {
     if (!graph || !id.data || id.size == 0 || (input_count && !input_pins) ||
         (output_count && !output_pins) || width <= 0.0f || height <= 0.0f) {
@@ -115,7 +122,8 @@ ovrig_status_t ovrig_graph_set_node(ovrig_graph_t *graph, ovrig_str_t id, ovrig_
     return OVRIG_OK;
 }
 
-ovrig_status_t ovrig_graph_remove_node(ovrig_graph_t *graph, ovrig_str_t id)
+ovrig_status_t
+ovrig_graph_remove_node(ovrig_graph_t *graph, ovrig_str_t id)
 {
     if (!graph) {
         return OVRIG_INVALID_ARGUMENT;
@@ -127,7 +135,8 @@ ovrig_status_t ovrig_graph_remove_node(ovrig_graph_t *graph, ovrig_str_t id)
     auto &links = graph->model.links;
     links.erase(std::remove_if(links.begin(), links.end(),
                                [&](const noodles::LinkData &link) {
-                                   return link.sourceNodeId == key || link.targetNodeId == key;
+                                   return link.sourceNodeId == key ||
+                                          link.targetNodeId == key;
                                }),
                 links.end());
     graph->model.markLinksChanged();
@@ -135,14 +144,16 @@ ovrig_status_t ovrig_graph_remove_node(ovrig_graph_t *graph, ovrig_str_t id)
     return OVRIG_OK;
 }
 
-uint32_t ovrig_graph_node_count(const ovrig_graph_t *graph)
+uint32_t
+ovrig_graph_node_count(const ovrig_graph_t *graph)
 {
     return graph ? static_cast<uint32_t>(graph->model.nodes.size()) : 0u;
 }
 
-ovrig_status_t ovrig_graph_add_link(ovrig_graph_t *graph, ovrig_str_t source_node,
-                                    ovrig_str_t source_pin, ovrig_str_t target_node,
-                                    ovrig_str_t target_pin, bool relationship)
+ovrig_status_t
+ovrig_graph_add_link(ovrig_graph_t *graph, ovrig_str_t source_node,
+                     ovrig_str_t source_pin, ovrig_str_t target_node,
+                     ovrig_str_t target_pin, bool relationship)
 {
     if (!graph) {
         return OVRIG_INVALID_ARGUMENT;
@@ -162,12 +173,14 @@ ovrig_status_t ovrig_graph_add_link(ovrig_graph_t *graph, ovrig_str_t source_nod
     return OVRIG_OK;
 }
 
-uint32_t ovrig_graph_link_count(const ovrig_graph_t *graph)
+uint32_t
+ovrig_graph_link_count(const ovrig_graph_t *graph)
 {
     return graph ? static_cast<uint32_t>(graph->model.links.size()) : 0u;
 }
 
-ovrig_status_t ovrig_graph_layout(ovrig_graph_t *graph)
+ovrig_status_t
+ovrig_graph_layout(ovrig_graph_t *graph)
 {
     if (!graph) {
         return OVRIG_INVALID_ARGUMENT;
@@ -178,7 +191,9 @@ ovrig_status_t ovrig_graph_layout(ovrig_graph_t *graph)
     return OVRIG_OK;
 }
 
-ovrig_status_t ovrig_graph_set_position(ovrig_graph_t *graph, ovrig_str_t id, double x, double y)
+ovrig_status_t
+ovrig_graph_set_position(ovrig_graph_t *graph, ovrig_str_t id, double x,
+                         double y)
 {
     if (!graph) {
         return OVRIG_INVALID_ARGUMENT;
@@ -192,8 +207,9 @@ ovrig_status_t ovrig_graph_set_position(ovrig_graph_t *graph, ovrig_str_t id, do
     return OVRIG_OK;
 }
 
-ovrig_status_t ovrig_graph_position(const ovrig_graph_t *graph, ovrig_str_t id, double *out_x,
-                                    double *out_y)
+ovrig_status_t
+ovrig_graph_position(const ovrig_graph_t *graph, ovrig_str_t id, double *out_x,
+                     double *out_y)
 {
     if (!graph || !out_x || !out_y) {
         return OVRIG_INVALID_ARGUMENT;
@@ -207,15 +223,18 @@ ovrig_status_t ovrig_graph_position(const ovrig_graph_t *graph, ovrig_str_t id, 
     return OVRIG_OK;
 }
 
-ovrig_status_t ovrig_graph_hit_test(ovrig_graph_t *graph, double x, double y,
-                                    ovrig_str_t *out_ids, uint32_t capacity, uint32_t *out_count)
+ovrig_status_t
+ovrig_graph_hit_test(ovrig_graph_t *graph, double x, double y,
+                     ovrig_str_t *out_ids, uint32_t capacity,
+                     uint32_t *out_count)
 {
     if (!graph || !out_count || (capacity && !out_ids)) {
         return OVRIG_INVALID_ARGUMENT;
     }
     RebuildSpatial(*graph);
     graph->hitIds.clear();
-    for (const noodles::SpatialItem &item : graph->spatial.QueryPoint(noodles::Vec2d(x, y))) {
+    for (const noodles::SpatialItem &item :
+         graph->spatial.QueryPoint(noodles::Vec2d(x, y))) {
         if (item.itemType == noodles::SpatialItemType::Node) {
             graph->hitIds.push_back(item.itemId);
         }
@@ -223,13 +242,15 @@ ovrig_status_t ovrig_graph_hit_test(ovrig_graph_t *graph, double x, double y,
     // Topmost first: higher zOrder draws later.
     std::stable_sort(graph->hitIds.begin(), graph->hitIds.end(),
                      [&](const std::string &a, const std::string &b) {
-                         return graph->model.nodes.at(a).zOrder > graph->model.nodes.at(b).zOrder;
+                         return graph->model.nodes.at(a).zOrder >
+                                graph->model.nodes.at(b).zOrder;
                      });
     *out_count = static_cast<uint32_t>(graph->hitIds.size());
     for (uint32_t i = 0; i < capacity && i < *out_count; ++i) {
-        out_ids[i] = ovrig_str_t{graph->hitIds[i].data(), graph->hitIds[i].size()};
+        out_ids[i] =
+            ovrig_str_t{graph->hitIds[i].data(), graph->hitIds[i].size()};
     }
     return OVRIG_OK;
 }
 
-}  // extern "C"
+} // extern "C"

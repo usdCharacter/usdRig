@@ -13,12 +13,14 @@
 
 namespace ovrig::render {
 
-bool MetalAvailable()
+bool
+MetalAvailable()
 {
     return false;
 }
 
-std::unique_ptr<Backend> CreateMetal(const ovrig_render_desc_t &)
+std::unique_ptr<Backend>
+CreateMetal(const ovrig_render_desc_t &)
 {
 #if defined(__APPLE__)
     SetLastError("metal backend: not implemented yet (milestone 5)");
@@ -28,4 +30,4 @@ std::unique_ptr<Backend> CreateMetal(const ovrig_render_desc_t &)
     return nullptr;
 }
 
-}  // namespace ovrig::render
+} // namespace ovrig::render

@@ -30,20 +30,25 @@ public:
     // the packet is in `paths` before this call.
     virtual ovrig_status_t PublishPose(const ovrig_pose_packet_t &packet,
                                        const PathTable &paths) = 0;
-    virtual ovrig_status_t NotifyEdits(const std::vector<std::string> &primPaths,
-                                       bool structural) = 0;
+    virtual ovrig_status_t
+    NotifyEdits(const std::vector<std::string> &primPaths, bool structural) = 0;
     // Called with the front end's own copy of the draw list.
-    virtual ovrig_status_t SetOverlay(const ovrig_overlay_draw_list_t &overlay) = 0;
+    virtual ovrig_status_t
+    SetOverlay(const ovrig_overlay_draw_list_t &overlay) = 0;
     virtual ovrig_status_t Frame() = 0;
-    virtual ovrig_status_t EnqueuePick(float left, float top, float right, float bottom,
-                                       uint32_t ticket) = 0;
+    virtual ovrig_status_t EnqueuePick(float left, float top, float right,
+                                       float bottom, uint32_t ticket) = 0;
     // Fills hits for a served ticket; OVRIG_PENDING until then.
-    virtual ovrig_status_t FetchPick(uint32_t ticket, std::vector<ovrig_pick_hit_t> *hits) = 0;
-    virtual ovrig_status_t SetSelection(uint32_t group,
-                                        const std::vector<std::string> &primPaths) = 0;
-    virtual ovrig_status_t SetSelectionStyle(uint32_t group, ovrig_rgba_t outline,
-                                             ovrig_rgba_t fill, float widthPixels) = 0;
-    virtual ovrig_status_t MapPoints(const std::string &primPath, ovrig_memory_t memory,
+    virtual ovrig_status_t FetchPick(uint32_t ticket,
+                                     std::vector<ovrig_pick_hit_t> *hits) = 0;
+    virtual ovrig_status_t
+    SetSelection(uint32_t group, const std::vector<std::string> &primPaths) = 0;
+    virtual ovrig_status_t SetSelectionStyle(uint32_t group,
+                                             ovrig_rgba_t outline,
+                                             ovrig_rgba_t fill,
+                                             float widthPixels) = 0;
+    virtual ovrig_status_t MapPoints(const std::string &primPath,
+                                     ovrig_memory_t memory,
                                      ovrig_generation_t generation,
                                      ovrig_mapped_points_t *mapped) = 0;
     virtual ovrig_status_t UnmapPoints(uint64_t handle, void *stream) = 0;
@@ -61,6 +66,6 @@ std::unique_ptr<Backend> CreateOvrtx(const ovrig_render_desc_t &desc);
 bool MetalAvailable();
 std::unique_ptr<Backend> CreateMetal(const ovrig_render_desc_t &desc);
 
-}  // namespace ovrig::render
+} // namespace ovrig::render
 
-#endif  // OVRIG_RENDER_BACKEND_H
+#endif // OVRIG_RENDER_BACKEND_H
