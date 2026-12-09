@@ -2,7 +2,8 @@
 // only: rigs and movers, pose packets and their generations, overrides and
 // the control frame's convention, keys, edits with undo and redo, layers and
 // change notices. With docs/examples/picker.usda as a second argument it also
-// reads that stage's control picker.
+// reads that stage's control picker, and with examples/biped/Biped_stack.usda
+// as a third it switches a limb between IK and FK, matched.
 #include "ovrig/scene.h"
 
 #include <algorithm>
@@ -268,14 +269,153 @@ CheckPicker(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// The values a match constraint published for one property, or none.
+std::vector<double>
+Published(ovrig_scene_t *scene, ovrig_path_id_t property)
+{
+    uint32_t count = 0;
+    if (ovrig_scene_published_values(scene, property, nullptr, 0, &count) !=
+        OVRIG_OK) {
+        return {};
+    }
+    std::vector<double> values(count);
+    ovrig_scene_published_values(scene, property, values.data(), count, &count);
+    return values;
+}
+
+// examples/biped/Biped_stack.usda: four limbs, each found from its IK/FK
+// match constraint, and a matched switch that leaves the joints in place.
+void
+CheckLimbs(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.load_payloads = true;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the biped opens");
+        return;
+    }
+    uint32_t count = 0;
+    Check(ovrig_scene_limbs(scene, nullptr, 0, &count) == OVRIG_OK &&
+              count == 4,
+          "four limbs, one per match constraint");
+    std::vector<ovrig_limb_t> limbs(count);
+    ovrig_scene_limbs(scene, limbs.data(), count, &count);
+    const std::string controls = "/Biped/Rig/Main/Shot/Aux/Controls/";
+    const ovrig_limb_t *arm = nullptr;
+    for (const ovrig_limb_t &limb : limbs) {
+        if (Text(scene, limb.match) == "/Biped/Rig/IkFkMatch/arm_l_match") {
+            arm = &limb;
+        }
+    }
+    Check(arm != nullptr, "the left arm is a limb");
+    if (!arm) {
+        ovrig_scene_close(scene);
+        return;
+    }
+    Check(Text(scene, arm->switch_attribute) == controls + "L_Arm.avars:ikfk" &&
+              Text(scene, arm->switch_control) == controls + "L_Arm" &&
+              arm->ik_value == 1.0,
+          "the arm switches on L_Arm.avars:ikfk, IK at 1");
+    Check(Text(scene, arm->ik_control) == controls + "L_ArmIK" &&
+              EndsWith(Text(scene, arm->fk_controls[2]), "/L_Hand") &&
+              EndsWith(Text(scene, arm->joints[2]), "/wrist_l_def") &&
+              Text(scene, arm->rig_root) == "/Biped/Rig",
+          "the arm names its controls, joints and rig");
+    Check(Text(scene, arm->fk_channels[5]) ==
+              Text(scene, arm->fk_controls[0]) + ".avars:rz",
+          "the upper arm's rz is writable");
+    Check(arm->ik_channels[0] != OVRIG_INVALID_PATH_ID &&
+              arm->ik_channels[9] == arm->fk_channels[18] &&
+              Text(scene, arm->ik_channels[9]) ==
+                  controls + "L_Arm.avars:stretchTop",
+          "the IK control moves and the stretch is shared by both halves");
+    Check(Text(scene, arm->pin) == controls + "L_Arm.avars:pvPin",
+          "a switch to FK can zero the pin");
+
+    const ovrig_path_id_t ikValues =
+        Id(scene, "/Biped/Rig/IkFkMatch/arm_l_match.outputs:ikValues");
+    const ovrig_path_id_t fkValues =
+        Id(scene, "/Biped/Rig/IkFkMatch/arm_l_match.outputs:fkValues");
+    const std::vector<double> ik = Published(scene, ikValues);
+    const std::vector<double> fk = Published(scene, fkValues);
+    Check(ik.size() == 11 && fk.size() == 20,
+          "the match publishes 11 IK and 20 FK values");
+    Check(std::all_of(ik.begin(), ik.end(),
+                      [](double v) { return std::isfinite(v); }) &&
+              std::all_of(fk.begin(), fk.end(),
+                          [](double v) { return std::isfinite(v); }),
+          "the published values are finite");
+    Check(ovrig_scene_published_values(scene, arm->switch_attribute, nullptr, 0,
+                                       &count) == OVRIG_NOT_FOUND,
+          "a switch is not a published value");
+    if (ik.size() != 11 || fk.size() != 20) {
+        ovrig_scene_close(scene);
+        return;
+    }
+
+    // Switch to the half not driving, matched: the joints hold.
+    ovrig_pose_packet_t packet;
+    double before[16];
+    const bool posed = ovrig_scene_acquire_pose(scene, &packet) == OVRIG_OK &&
+                       PacketMatrix(packet, arm->joints[2], before);
+    Check(posed, "the wrist is posed");
+    const double time = packet.time;
+    ovrig_scene_release_pose(scene, &packet);
+    double now = 0.0;
+    uint32_t n = 0;
+    ovrig_scene_attribute_value(scene, arm->switch_attribute, &now, 1, &n);
+    const bool toIk =
+        std::abs(now - arm->ik_value) > std::abs(now - (1.0 - arm->ik_value));
+    ovrig_edit_t *edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Switch L_Arm"), &edit) == OVRIG_OK,
+          "a switch edit begins");
+    const ovrig_path_id_t *channels =
+        toIk ? arm->ik_channels : arm->fk_channels;
+    const std::vector<double> &values = toIk ? ik : fk;
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (channels[i] != OVRIG_INVALID_PATH_ID) {
+            ovrig_edit_set_doubles(edit, channels[i], time, &values[i], 1);
+        }
+    }
+    const double zero = 0.0;
+    if (!toIk) {
+        for (const ovrig_path_id_t solve : {arm->pin, arm->twist}) {
+            if (solve != OVRIG_INVALID_PATH_ID) {
+                ovrig_edit_set_doubles(edit, solve, time, &zero, 1);
+            }
+        }
+    }
+    const double target = toIk ? arm->ik_value : 1.0 - arm->ik_value;
+    ovrig_edit_set_doubles(edit, arm->switch_attribute, time, &target, 1);
+    Check(ovrig_edit_commit(edit) == OVRIG_OK, "the switch commits");
+    double after[16];
+    Check(ovrig_scene_acquire_pose(scene, &packet) == OVRIG_OK &&
+              PacketMatrix(packet, arm->joints[2], after),
+          "the switched pose evaluates");
+    ovrig_scene_release_pose(scene, &packet);
+    Check(posed && Near(before, after, 12, 1e-3) &&
+              Near(before + 12, after + 12, 3, 1e-2),
+          "a matched switch leaves the wrist where it was");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_attribute_value(scene, arm->switch_attribute, &now, 1,
+                                          &n) == OVRIG_OK &&
+              std::abs(now - (1.0 - target)) < std::abs(now - target),
+          "undo hands the limb back");
+    ovrig_scene_close(scene);
+}
+
 } // namespace
 
 int
 main(int argc, char **argv)
 {
     if (argc < 2) {
-        std::fprintf(stderr,
-                     "usage: testOvrigScene ArmRig.usda [picker.usda]\n");
+        std::fprintf(stderr, "usage: testOvrigScene ArmRig.usda [picker.usda "
+                             "[Biped_stack.usda]]\n");
         return 2;
     }
     ovrig_scene_desc_t desc;
@@ -472,6 +612,9 @@ main(int argc, char **argv)
           "no layer past the stack");
 
     ovrig_scene_close(scene);
+    if (argc >= 4) {
+        CheckLimbs(argv[3]);
+    }
     if (argc >= 3) {
         CheckPicker(argv[2]);
     }

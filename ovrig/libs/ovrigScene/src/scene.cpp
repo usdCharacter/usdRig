@@ -505,6 +505,8 @@ struct ovrig_scene : public TfWeakBase {
     bool pickersStale = true;
     std::set<SdfPath> driven;
     bool drivenStale = true;
+    std::vector<ovrig_limb_t> limbs;
+    bool limbsStale = true;
 
     ovrig_path_id_t Intern(const std::string &text)
     {
@@ -563,6 +565,7 @@ struct ovrig_scene : public TfWeakBase {
     {
         MarkStale();
         pickersStale = true;
+        limbsStale = true;
         static const TfToken kMoves("rigExec:moves");
         for (const SdfPath &path : notice.GetResyncedPaths()) {
             drivenStale = true;
@@ -806,6 +809,126 @@ struct ovrig_scene : public TfWeakBase {
             drivenStale = false;
         }
         return driven;
+    }
+
+    // The attribute a property reads through its one connection, or empty.
+    static SdfPath OneSource(const UsdPrim &prim, const char *name)
+    {
+        SdfPathVector sources;
+        if (const UsdAttribute attr = prim.GetAttribute(TfToken(name))) {
+            attr.GetConnections(&sources);
+        }
+        return sources.size() == 1 ? sources.front() : SdfPath();
+    }
+
+    static SdfPath OneTargetOf(const UsdPrim &prim, const char *name)
+    {
+        const SdfPathVector targets = Targets(prim, name);
+        return targets.size() == 1 ? targets.front() : SdfPath();
+    }
+
+    static SdfPath RigRootAbove(UsdPrim prim)
+    {
+        for (; prim && !prim.IsPseudoRoot(); prim = prim.GetParent()) {
+            if (prim.GetTypeName() == rigExec::SchemaType::RigExecRoot) {
+                return prim.GetPath();
+            }
+        }
+        return SdfPath();
+    }
+
+    // An attribute a switch may write: it exists, reads no connection and
+    // no mover writes it. Its id, or 0.
+    ovrig_path_id_t WritableChannel(const SdfPath &path,
+                                    const std::set<SdfPath> &written)
+    {
+        if (path.IsEmpty() || written.count(path)) {
+            return OVRIG_INVALID_PATH_ID;
+        }
+        const UsdAttribute attr = stage->GetAttributeAtPath(path);
+        if (!attr || attr.HasAuthoredConnections()) {
+            return OVRIG_INVALID_PATH_ID;
+        }
+        return InternPath(path);
+    }
+
+    // Every switchable limb, one per IK/FK match constraint, with the
+    // channels a switch may write settled once per stage change.
+    const std::vector<ovrig_limb_t> &Limbs()
+    {
+        if (!limbsStale) {
+            return limbs;
+        }
+        static const char *const kChannels[] = {"avars:tx", "avars:ty",
+                                                "avars:tz", "avars:rx",
+                                                "avars:ry", "avars:rz"};
+        limbs.clear();
+        const std::set<SdfPath> &written = Driven();
+        for (const UsdPrim &prim : stage->Traverse()) {
+            if (prim.GetTypeName() !=
+                rigExec::SchemaType::RigExecIkFkMatchConstraint) {
+                continue;
+            }
+            const SdfPath control = OneSource(prim, "inputs:switch");
+            const SdfPath ik = OneTargetOf(prim, "rigExec:ikControl");
+            const SdfPath pole = OneTargetOf(prim, "rigExec:poleControl");
+            const SdfPath effector = OneTargetOf(prim, "rigExec:effector");
+            const SdfPathVector fk = Targets(prim, "rigExec:fkControls");
+            const SdfPathVector joints = Targets(prim, "rigExec:limbJoints");
+            if (control.IsEmpty() || ik.IsEmpty() || pole.IsEmpty() ||
+                effector.IsEmpty() || fk.size() != 3 || joints.size() != 3) {
+                continue;
+            }
+            ovrig_limb_t limb{};
+            limb.match = InternPath(prim.GetPath());
+            limb.rig_root = InternPath(RigRootAbove(prim));
+            limb.switch_control = InternPath(control.GetPrimPath());
+            limb.switch_attribute = InternPath(control);
+            limb.ik_value = 1.0;
+            std::vector<double> ikValue;
+            VtValue value;
+            if (const UsdAttribute attr =
+                    prim.GetAttribute(TfToken("rigExec:ikValue"))) {
+                if (attr.Get(&value, UsdTimeCode::Default()) &&
+                    FromValue(value, &ikValue) && ikValue.size() == 1) {
+                    limb.ik_value = ikValue.front();
+                }
+            }
+            for (int i = 0; i < 3; ++i) {
+                limb.joints[i] = InternPath(joints[i]);
+                limb.fk_controls[i] = InternPath(fk[i]);
+            }
+            limb.ik_control = InternPath(ik);
+            limb.effector = InternPath(effector);
+            limb.pole = InternPath(pole);
+            auto channel = [&](const SdfPath &owner, int i) {
+                return WritableChannel(
+                    owner.AppendProperty(TfToken(kChannels[i])), written);
+            };
+            for (int i = 0; i < 6; ++i) {
+                limb.ik_channels[i] = channel(ik, i);
+            }
+            for (int i = 0; i < 3; ++i) {
+                limb.ik_channels[6 + i] = channel(pole, i);
+            }
+            for (int c = 0; c < 3; ++c) {
+                for (int i = 0; i < 6; ++i) {
+                    limb.fk_channels[c * 6 + i] = channel(fk[c], i);
+                }
+            }
+            const ovrig_path_id_t upper =
+                WritableChannel(OneSource(prim, "inputs:upperScale"), written);
+            const ovrig_path_id_t lower =
+                WritableChannel(OneSource(prim, "inputs:lowerScale"), written);
+            limb.ik_channels[9] = limb.fk_channels[18] = upper;
+            limb.ik_channels[10] = limb.fk_channels[19] = lower;
+            limb.pin = WritableChannel(OneSource(prim, "inputs:pin"), written);
+            limb.twist =
+                WritableChannel(OneSource(prim, "inputs:twist"), written);
+            limbs.push_back(limb);
+        }
+        limbsStale = false;
+        return limbs;
     }
 
     // Active RigExecControls under a scope prim, or on the whole stage.
@@ -1806,6 +1929,55 @@ ovrig_scene_set_controls_visible(ovrig_scene_t *scene, ovrig_path_id_t scope,
         }
     }
     return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_limbs(ovrig_scene_t *scene, ovrig_limb_t *out_limbs,
+                  uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_limbs)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_limbs: null");
+    }
+    const std::vector<ovrig_limb_t> &limbs = scene->Limbs();
+    *out_count = uint32_t(limbs.size());
+    std::copy_n(limbs.begin(), std::min<size_t>(limbs.size(), capacity),
+                out_limbs);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_published_values(ovrig_scene_t *scene, ovrig_path_id_t property,
+                             double *out_values, uint32_t capacity,
+                             uint32_t *out_count)
+{
+    SdfPath path;
+    if (const ovrig_status_t s =
+            NeedPath(scene, property, &path, "ovrig_scene_published_values")) {
+        return s;
+    }
+    if (!out_count || (capacity && !out_values)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_published_values: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    const auto moved = rigExec::RigExecFrameDomain::MovedProperty;
+    for (const Rig &rig : scene->rigs) {
+        size_t index = 0;
+        VtDoubleArray values;
+        if (!rig.frame || !rig.frame->FindIndex(moved, path, &index) ||
+            !rig.frame->GetMovedValue(index, &values)) {
+            continue;
+        }
+        *out_count = uint32_t(values.size());
+        std::copy_n(values.cdata(), std::min<size_t>(values.size(), capacity),
+                    out_values);
+        return OVRIG_OK;
+    }
+    return Fail(OVRIG_NOT_FOUND, "ovrig_scene_published_values: no rig "
+                                 "published " +
+                                     path.GetString());
 }
 
 ovrig_status_t

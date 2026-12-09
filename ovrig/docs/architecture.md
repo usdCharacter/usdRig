@@ -137,6 +137,7 @@ evaluators and the authoring path.
 | Control frames | `control_frame` returns a control's world matrix, its channel space and its channel values (translate, rotate, scale, spin, rotation order and signs), which is all the gizmo needs. |
 | Overrides | `set_overrides` hands values to RigExec's interactive overrides. They change the next pose and author nothing; clearing them restores the authored pose. A bad override fails the whole call. |
 | Edits | An edit is a transaction of value, target, define and remove operations, applied through the edit target. A failing commit rolls back what it applied. Every commit is one undo step that records each touched field or time sample (and a copy of a removed prim), so undo and redo restore exactly what was there. |
+| IK/FK limbs | `ovrig_scene_limbs` finds each `RigExecIkFkMatchConstraint` with its switch, controls, joints and the channels a switch may write (those that exist, read no connection and no mover writes). `ovrig_scene_published_values` reads a double array the newest evaluation published, such as the match's `outputs:ikValues` and `outputs:fkValues`. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
 | Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
 
@@ -286,6 +287,21 @@ to 1 and a space switch to its default. Ctrl Vis hides or shows the rig's
 controls with a session-layer visibility opinion through
 `Scene::set_controls_visible`, so the rig's layers never change and it is not
 an undo step; its box is ticked while the controls show.
+
+## IK/FK match and switch
+
+The rig does the matching. A `RigExecIkFkMatchConstraint` keeps the half its
+switch is not on following the joints and publishes, every evaluation, the
+values that half needs to drive the joints unchanged. `ovrig-tools::ikfk`
+reads them through `Scene::published_values` and writes them with the new
+switch value in one transaction, keyed in Animate and as rest values in the
+Rig workspaces; a switch to FK also zeroes the IK solve's pin and twist.
+Nothing is solved in the app. The marking menu on any control of a limb (the
+switch control, the FK and IK controls, the pole, or anything under the IK
+control) offers "Switch L_Arm to FK", and with several limbs selected it
+switches them together as one step. A picker switch button on a limb's switch
+does the same matched switch, and falls back to a plain toggle when the rig
+published nothing to match with.
 
 ## Input
 

@@ -193,6 +193,47 @@ pub struct ovrig_mover_info_t {
     pub order: u32,
 }
 
+/// One switchable IK/FK limb (`ovrig_limb_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_limb_t {
+    pub match_: ovrig_path_id_t,
+    pub rig_root: ovrig_path_id_t,
+    pub switch_control: ovrig_path_id_t,
+    pub switch_attribute: ovrig_path_id_t,
+    pub ik_value: f64,
+    pub joints: [ovrig_path_id_t; 3],
+    pub fk_controls: [ovrig_path_id_t; 3],
+    pub ik_control: ovrig_path_id_t,
+    pub effector: ovrig_path_id_t,
+    pub pole: ovrig_path_id_t,
+    pub ik_channels: [ovrig_path_id_t; 11],
+    pub fk_channels: [ovrig_path_id_t; 20],
+    pub pin: ovrig_path_id_t,
+    pub twist: ovrig_path_id_t,
+}
+
+impl Default for ovrig_limb_t {
+    fn default() -> Self {
+        ovrig_limb_t {
+            match_: 0,
+            rig_root: 0,
+            switch_control: 0,
+            switch_attribute: 0,
+            ik_value: 1.0,
+            joints: [0; 3],
+            fk_controls: [0; 3],
+            ik_control: 0,
+            effector: 0,
+            pole: 0,
+            ik_channels: [0; 11],
+            fk_channels: [0; 20],
+            pin: 0,
+            twist: 0,
+        }
+    }
+}
+
 pub type ovrig_picker_button_kind_t = i32;
 
 #[repr(C)]
@@ -496,6 +537,19 @@ extern "C" {
         scope: ovrig_path_id_t,
         visible: bool,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_limbs(
+        scene: *mut ovrig_scene_t,
+        out_limbs: *mut ovrig_limb_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_published_values(
+        scene: *mut ovrig_scene_t,
+        property: ovrig_path_id_t,
+        out_values: *mut f64,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_picker_count(scene: *mut ovrig_scene_t, out: *mut u32) -> ovrig_status_t;
     pub fn ovrig_scene_picker_info(
         scene: *mut ovrig_scene_t,
@@ -607,6 +661,7 @@ mod tests {
             8 * (32 + 13) + 8
         );
         assert_eq!(std::mem::size_of::<ovrig_mover_info_t>(), 40);
+        assert_eq!(std::mem::size_of::<ovrig_limb_t>(), 376);
         assert_eq!(std::mem::size_of::<ovrig_change_t>(), 16);
         assert_eq!(std::mem::size_of::<ovrig_value_override_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_picker_info_t>(), 40);

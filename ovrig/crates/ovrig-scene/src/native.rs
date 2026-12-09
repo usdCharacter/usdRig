@@ -7,8 +7,9 @@ use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
 use ovrig_types::math::{Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Error, FrameState, MoverInfo, PathId, Picker, PickerButton,
-    PickerButtonKind, PickerPanel, Result, RigRole, Status, TimeRange, Vec2, ABI_VERSION,
+    Change, ChangeKind, ControlFrame, Error, FrameState, Limb, MoverInfo, PathId, Picker,
+    PickerButton, PickerButtonKind, PickerPanel, Result, RigRole, Status, TimeRange, Vec2,
+    ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -43,19 +44,51 @@ fn rotation_order(raw: u32) -> RotationOrder {
 
 /// Calls a "fill ids, report the total" entry point, growing the buffer
 /// until everything fits. An error reads as none.
-fn ids(mut call: impl FnMut(*mut u64, u32, *mut u32) -> sys::ovrig_status_t) -> Vec<PathId> {
-    let mut buffer = vec![0u64; 64];
+fn ids(call: impl FnMut(*mut u64, u32, *mut u32) -> sys::ovrig_status_t) -> Vec<PathId> {
+    filled(0u64, call)
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathId)
+        .collect()
+}
+
+/// Calls a count-and-fill entry point until its buffer holds every item.
+/// `None` when the call fails.
+fn filled<T: Clone>(
+    empty: T,
+    mut call: impl FnMut(*mut T, u32, *mut u32) -> sys::ovrig_status_t,
+) -> Option<Vec<T>> {
+    let mut buffer = vec![empty.clone(); 64];
     loop {
         let capacity = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
         let mut total = 0;
         if call(buffer.as_mut_ptr(), capacity, &mut total) != 0 {
-            return Vec::new();
+            return None;
         }
         if total <= capacity {
             buffer.truncate(total as usize);
-            return buffer.into_iter().map(PathId).collect();
+            return Some(buffer);
         }
-        buffer.resize(total as usize, 0);
+        buffer.resize(total as usize, empty.clone());
+    }
+}
+
+fn limb(raw: &sys::ovrig_limb_t) -> Limb {
+    Limb {
+        match_prim: PathId(raw.match_),
+        rig_root: PathId(raw.rig_root),
+        switch_control: PathId(raw.switch_control),
+        switch_attribute: PathId(raw.switch_attribute),
+        ik_value: raw.ik_value,
+        joints: raw.joints.map(PathId),
+        fk_controls: raw.fk_controls.map(PathId),
+        ik_control: PathId(raw.ik_control),
+        effector: PathId(raw.effector),
+        pole: PathId(raw.pole),
+        ik_channels: raw.ik_channels.map(PathId),
+        fk_channels: raw.fk_channels.map(PathId),
+        pin: PathId(raw.pin),
+        twist: PathId(raw.twist),
     }
 }
 
@@ -554,6 +587,24 @@ impl Scene for NativeScene {
             }
             values.resize(total as usize, 0.0);
         }
+    }
+
+    fn limbs(&mut self) -> Vec<Limb> {
+        filled(sys::ovrig_limb_t::default(), |out, capacity, total| {
+            // SAFETY: out holds capacity limbs; total outlives the call.
+            unsafe { sys::ovrig_scene_limbs(self.raw, out, capacity, total) }
+        })
+        .unwrap_or_default()
+        .iter()
+        .map(limb)
+        .collect()
+    }
+
+    fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {
+        filled(0.0f64, |out, capacity, total| {
+            // SAFETY: out holds capacity doubles; total outlives the call.
+            unsafe { sys::ovrig_scene_published_values(self.raw, property.0, out, capacity, total) }
+        })
     }
 
     fn controls(&mut self, scope: PathId) -> Vec<PathId> {

@@ -24,7 +24,7 @@
 
 pub mod hover;
 
-use crate::{Tool, ToolContext, ToolInfo};
+use crate::{ikfk, Tool, ToolContext, ToolInfo};
 use hover::{Layout, TabLayout, HANDLE_RADIUS, KNOB_RADIUS};
 use ovrig_core::{Command, SelectMode, Session, Transaction};
 use ovrig_input::Gesture;
@@ -601,6 +601,18 @@ impl PickerTool {
                 ctx.session.selection.apply(mode, &ids);
             }
             PickerButtonKind::Switch => {
+                // An IK/FK dial matches, then switches, as one step, so the
+                // limb holds its pose. A rig that published nothing to match
+                // with gets the plain toggle below, as the old picker did.
+                if b.attribute_labels.len() <= 2 {
+                    let limbs = ctx.scene.limbs();
+                    if let Some(limb) = limbs.iter().find(|l| l.switch_attribute == b.attribute) {
+                        let one = std::slice::from_ref(limb);
+                        if ikfk::switch_limbs(ctx.scene, ctx.session, one).is_ok() {
+                            return Ok(());
+                        }
+                    }
+                }
                 let now = ctx
                     .scene
                     .attribute_value(b.attribute)
@@ -1533,10 +1545,34 @@ mod tests {
     }
 
     #[test]
+    fn an_ikfk_dial_matches_then_switches_as_one_undo_step() {
+        let mut r = rig();
+        let mut tool = shown(&mut r);
+        let dial = id(&mut r, "/Rig/Arm_L/ik.avars:ikfk");
+        let fk_values = id(&mut r, "/Rig/Arm_L/ikfk_match.outputs:fkValues");
+        let upper_rz = id(&mut r, "/Rig/Arm_L/fk_upper_ctl.avars:rz");
+        let mut values = vec![0.0; 20];
+        values[5] = 35.0;
+        r.scene.publish(fk_values, values);
+        let at = centre(&mut tool, &r, "Arm");
+        tool.on_gesture(&mut ctx(&mut r), &tap(at, Modifiers::default()))
+            .unwrap();
+        assert_eq!(r.scene.attribute_value(dial), Some(vec![0.0]));
+        assert_eq!(r.scene.attribute_value(upper_rz), Some(vec![35.0]));
+        assert_eq!(r.session.history.undo(), Some("Switch ik to FK"));
+        r.scene.undo().unwrap();
+        assert_eq!(r.scene.attribute_value(dial), Some(vec![1.0]));
+        assert_eq!(r.scene.attribute_value(upper_rz), None);
+    }
+
+    #[test]
     fn a_switch_keys_the_next_value_as_one_undo_step() {
         let mut r = rig();
         let mut tool = shown(&mut r);
         let dial = id(&mut r, "/Rig/Arm_L/ik.avars:ikfk");
+        // Nothing to match with: the dial toggles on its own.
+        let fk_values = id(&mut r, "/Rig/Arm_L/ikfk_match.outputs:fkValues");
+        r.scene.publish(fk_values, Vec::new());
         assert_eq!(r.scene.attribute_value(dial), Some(vec![1.0]));
         let at = centre(&mut tool, &r, "Arm");
         tool.on_gesture(&mut ctx(&mut r), &tap(at, Modifiers::default()))
