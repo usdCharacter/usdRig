@@ -628,6 +628,63 @@ def _TestReparent(appController, api, container, QtCore, QtGui, QtWidgets):
     _Check(undo.UndoText() == before and stage.GetPrimAtPath("/DragParent"),
            "a drop on itself does nothing")
 
+    def rowNames(path):
+        item = appController._getItemAtPath(Sdf.Path(path),
+                                            ensureExpanded=True)
+        return [item.child(i).prim.GetName()
+                for i in range(item.childCount())]
+
+    def edge(path, top):
+        item = appController._getItemAtPath(Sdf.Path(path),
+                                            ensureExpanded=True)
+        tree.scrollToItem(item)
+        QtWidgets.QApplication.processEvents()
+        rect = tree.visualItemRect(item)
+        return QtCore.QPoint(rect.center().x(),
+                             rect.top() + 1 if top else rect.bottom() - 1)
+
+    names = [n for n in stage.GetPseudoRoot().GetAllChildrenNames()]
+    _Check(names.index("DragOther") > names.index("DragParent"), names)
+    _Drag(QtCore, QtGui, QtWidgets, tree,
+          _Center(appController, tree, "/DragOther"),
+          edge("/DragParent", True))
+    names = list(stage.GetPseudoRoot().GetAllChildrenNames())
+    _Check(names.index("DragOther") == names.index("DragParent") - 1,
+           "a drop on a row's top edge puts the prim before it: %r" % names)
+    _Check(undo.UndoText() == "Move DragOther before DragParent",
+           undo.UndoText())
+    shown = rowNames("/")
+    _Check(shown.index("DragOther") == shown.index("DragParent") - 1,
+           "the hierarchy shows the new order: %r" % shown)
+
+    _Drag(QtCore, QtGui, QtWidgets, tree,
+          _Center(appController, tree, "/DragOther"),
+          edge("/DragChild", False))
+    names = list(stage.GetPseudoRoot().GetAllChildrenNames())
+    _Check(names[-3:] == ["DragParent", "DragChild", "DragOther"],
+           "a bottom-edge drop puts it after: %r" % names)
+
+    handler = container._outlinerReparent
+    action = getattr(handler, "orderAction", None)
+    _Check(action is not None and action.isChecked(),
+           "the primOrder toggle is in the Show menu, on")
+    action.setChecked(False)
+    _Pump(QtWidgets, 0.4)
+    unordered = rowNames("/")
+    _Check(unordered.index("DragOther") < unordered.index("DragChild"),
+           "off shows the order without primOrder: %r" % unordered)
+    action.setChecked(True)
+    _Pump(QtWidgets, 0.4)
+    shown = rowNames("/")
+    _Check(shown.index("DragOther") > shown.index("DragChild"),
+           "on again: %r" % shown)
+    undo.Undo()
+    undo.Undo()
+    _Pump(QtWidgets, 0.4)
+    names = list(stage.GetPseudoRoot().GetAllChildrenNames())
+    _Check(names.index("DragOther") > names.index("DragParent"),
+           "undo restores the order: %r" % names)
+
     api.dataModel.selection.setPrimPath(Sdf.Path("/DragChild"))
     api.dataModel.selection.addPrimPath(Sdf.Path("/DragOther"))
     _Pump(QtWidgets, 0.3)
@@ -667,5 +724,5 @@ def testUsdviewInputFunction(appController):
     _TestReparent(appController, api, container, QtCore, QtGui, QtWidgets)
     print("RIGEXEC_ONION_SKIN_OK ghosts drawn, follow the frame, panel, "
           "mung, follow gizmo and curve drags; motion trails; plain prims; "
-          "hierarchy middle drag, root "
+          "hierarchy middle drag, reorder, primOrder toggle, root "
           "drop, selection, undo")

@@ -111,30 +111,185 @@ def Label(moves, parentPath):
     return "Move %d prims under %s" % (len(moves), where)
 
 
-def Reparent(stage, paths, parentPath, undoStack=None):
+def _Snapshot(stage, moves, extra=()):
     from usdRigAssistant import stage_actions
 
-    moves = Plan(stage, paths, parentPath)
-    if not moves:
-        return [], ""
     probes = [_Editor(stage, old, new) for old, new in moves]
-    copies = [(layer, stage_actions.layer_copy(layer))
-              for layer in _Layers(stage, probes)]
-    del probes
+    layers = _Layers(stage, probes)
+    for layer in extra:
+        if layer is not None and layer not in layers:
+            layers.append(layer)
+    return [(layer, stage_actions.layer_copy(layer)) for layer in layers]
+
+
+def _Record(copies, label, undoStack):
+    from usdRigAssistant import stage_actions
+
+    entries = []
+    for layer, before in copies:
+        entries.extend(stage_actions.layer_delta(
+            layer, before, stage_actions.layer_copy(layer)))
+    if entries and undoStack is not None:
+        undoStack.Push(rigExecUndo.Edit(label, entries))
+
+
+def _Move(stage, moves):
     done = []
-    error = None
     try:
         for old, new in moves:
             editor = _Editor(stage, old, new)
             if not editor.ApplyEdits():
                 raise ReparentError("Moving %s to %s failed" % (old, new))
             done.append((old, new))
-    except ReparentError as caught:
-        error = caught
-    entries = []
-    for layer, before in copies:
-        entries.extend(stage_actions.layer_delta(
-            layer, before, stage_actions.layer_copy(layer)))
-    if entries and undoStack is not None:
-        undoStack.Push(rigExecUndo.Edit(Label(done, parentPath), entries))
-    return done, str(error) if error is not None else ""
+    except ReparentError as error:
+        return done, str(error)
+    return done, ""
+
+
+def Reparent(stage, paths, parentPath, undoStack=None):
+    moves = Plan(stage, paths, parentPath)
+    if not moves:
+        return [], ""
+    copies = _Snapshot(stage, moves)
+    done, error = _Move(stage, moves)
+    _Record(copies, Label(done, parentPath), undoStack)
+    return done, error
+
+
+def _Parent(stage, parentPath):
+    parentPath = Sdf.Path(parentPath)
+    return (stage.GetPseudoRoot() if parentPath == ROOT
+            else stage.GetPrimAtPath(parentPath))
+
+
+def UnorderedNames(prim):
+    names = []
+    seen = set()
+
+    def visit(node):
+        for child in reversed(list(node.children)):
+            visit(child)
+        if node.isInert or not node.hasSpecs:
+            return
+        for layer in reversed(list(node.layerStack.layers)):
+            spec = layer.GetPrimAtPath(node.path)
+            if not spec:
+                continue
+            for name in spec.nameChildren.keys():
+                if name not in seen:
+                    seen.add(name)
+                    names.append(name)
+
+    if prim.IsPseudoRoot():
+        stage = prim.GetStage()
+        for layer in reversed(stage.GetLayerStack(includeSessionLayers=True)):
+            for spec in layer.rootPrims:
+                if spec.name not in seen:
+                    seen.add(spec.name)
+                    names.append(spec.name)
+        return names
+    index = prim.GetPrimIndex()
+    if index is not None and index.IsValid():
+        visit(index.rootNode)
+    return names
+
+
+def DisplayOrder(prim, children, respectPrimOrder):
+    if respectPrimOrder or len(children) < 2:
+        return children
+    rank = dict((name, i) for i, name in enumerate(UnorderedNames(prim)))
+    last = len(rank)
+    return sorted(children, key=lambda child: rank.get(child.GetName(), last))
+
+
+def _Sorted(stage, paths):
+    def key(path):
+        prim = stage.GetPrimAtPath(path)
+        parent = prim.GetParent() if prim else None
+        names = parent.GetAllChildrenNames() if parent else []
+        name = path.name
+        return (str(path.GetParentPath()),
+                names.index(name) if name in names else len(names))
+    return sorted(paths, key=key)
+
+
+def PlanReorder(stage, paths, parentPath, anchor, after):
+    parentPath = Sdf.Path(parentPath)
+    moves = Plan(stage, paths, parentPath)
+    moved = dict(moves)
+    names = []
+    for path in _Sorted(stage, TopLevel(paths)):
+        names.append(moved[path].name if path in moved else path.name)
+    if anchor is not None and anchor in names:
+        raise ReparentError("Already there")
+    parent = _Parent(stage, parentPath)
+    current = [n for n in parent.GetAllChildrenNames() if n not in names]
+    if anchor is None:
+        position = len(current)
+    elif anchor in current:
+        position = current.index(anchor) + (1 if after else 0)
+    else:
+        raise ReparentError("%s is not a child of %s" % (anchor, parentPath))
+    order = current[:position] + names + current[position:]
+    if not moves and order == list(parent.GetAllChildrenNames()):
+        raise ReparentError("Already there")
+    return moves, order
+
+
+def CheckReorder(stage, paths, parentPath, anchor, after):
+    try:
+        moves, order = PlanReorder(stage, paths, parentPath, anchor, after)
+        for old, new in moves[:1]:
+            _Editor(stage, old, new)
+    except ReparentError as error:
+        return None, str(error)
+    return (moves, order), ""
+
+
+def ReorderLabel(paths, anchor, after):
+    what = (Sdf.Path(paths[0]).name if len(paths) == 1
+            else "%d prims" % len(paths))
+    if anchor is None:
+        return "Move %s to the end" % what
+    return "Move %s %s %s" % (what, "after" if after else "before", anchor)
+
+
+def MaskingLayers(stage, parentPath):
+    parent = _Parent(stage, parentPath)
+    target = stage.GetEditTarget().GetLayer()
+    masking = []
+    if parent.IsPseudoRoot():
+        for layer in stage.GetLayerStack(includeSessionLayers=True):
+            if layer == target:
+                break
+            if layer.rootPrimOrder:
+                masking.append(layer.identifier)
+        return masking
+    for spec in parent.GetPrimStack():
+        if spec.layer == target:
+            break
+        if spec.HasInfo("primOrder"):
+            masking.append(spec.layer.identifier)
+    return masking
+
+
+def Reorder(stage, paths, parentPath, anchor, after, undoStack=None):
+    parentPath = Sdf.Path(parentPath)
+    moves, order = PlanReorder(stage, paths, parentPath, anchor, after)
+    target = stage.GetEditTarget().GetLayer()
+    copies = _Snapshot(stage, moves, [target])
+    done, error = _Move(stage, moves)
+    warning = ""
+    if not error:
+        parent = _Parent(stage, parentPath)
+        parent.SetChildrenReorder(order)
+        shown = [n for n in parent.GetAllChildrenNames() if n in order]
+        if shown != [n for n in order if n in shown]:
+            masking = MaskingLayers(stage, parentPath)
+            warning = ("The new order of %s's children is hidden by a "
+                       "stronger primOrder%s" % (
+                           parentPath.name or "the root",
+                           " in " + ", ".join(masking) if masking else ""))
+    _Record(copies, ReorderLabel([p for p in TopLevel(paths)], anchor, after),
+            undoStack)
+    return done, error, warning

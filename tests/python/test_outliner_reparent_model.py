@@ -95,9 +95,78 @@ def TestReparentAndUndo():
            "and records nothing")
 
 
+def _Names(stage, path):
+    return list(stage.GetPrimAtPath(path).GetAllChildrenNames())
+
+
+def TestReorder():
+    stage = _Stage()
+    stack = rigExecUndo.UndoStack()
+    done, problem, warning = model.Reorder(
+        stage, ["/World/B"], "/World", "A", False, stack)
+    _Check(not problem and not warning and done == [],
+           "a reorder: %r %r" % (problem, warning))
+    _Check(_Names(stage, "/World") == ["B", "A"], _Names(stage, "/World"))
+    _Check(list(stage.GetPrimAtPath("/World").GetMetadata("primOrder")) ==
+           ["B", "A"], "the order is authored as primOrder")
+    _Check(stack.UndoText() == "Move B before A", stack.UndoText())
+    stack.Undo()
+    _Check(_Names(stage, "/World") == ["A", "B"], "undo restores the order")
+    _Check(not stage.GetPrimAtPath("/World").HasMetadata("primOrder"),
+           "and removes the metadata")
+    stack.Redo()
+    _Check(_Names(stage, "/World") == ["B", "A"], "redo")
+
+    done, problem, warning = model.Reorder(
+        stage, ["/Loose"], "/World", "B", True, stack)
+    _Check(done == [(Sdf.Path("/Loose"), Sdf.Path("/World/Loose"))] and
+           _Names(stage, "/World") == ["B", "Loose", "A"],
+           "a reparent lands where it was dropped: %r"
+           % _Names(stage, "/World"))
+    stack.Undo()
+    _Check(_Has(stage, "/Loose") and _Names(stage, "/World") == ["B", "A"],
+           "one undo step for the move and the order")
+
+    done, problem, warning = model.Reorder(
+        stage, ["/Loose"], "/", "World", False, stack)
+    _Check(_Names(stage, "/") == ["Loose", "World"],
+           "root prims reorder: %r" % _Names(stage, "/"))
+    moves, reason = model.CheckReorder(stage, ["/World/A"], "/World", "B",
+                                       True)
+    _Check(moves is None and reason == "Already there", reason)
+
+
+def TestRespectPrimOrder():
+    stage = _Stage()
+    world = stage.GetPrimAtPath("/World")
+    world.SetChildrenReorder(["B", "A"])
+    children = world.GetFilteredChildren(Usd.PrimAllPrimsPredicate)
+    _Check([c.GetName() for c in model.DisplayOrder(world, children, True)]
+           == ["B", "A"], "respected")
+    _Check([c.GetName() for c in model.DisplayOrder(world, children, False)]
+           == ["A", "B"], "ignored: the authored order")
+
+
+def TestMaskedOrder():
+    stage = _Stage()
+    stage.GetSessionLayer().GetPrimAtPath("/World") or Sdf.CreatePrimInLayer(
+        stage.GetSessionLayer(), "/World")
+    stage.GetSessionLayer().GetPrimAtPath("/World").SetInfo(
+        "primOrder", ["A", "B"])
+    stage.SetEditTarget(stage.GetRootLayer())
+    done, problem, warning = model.Reorder(
+        stage, ["/World/B"], "/World", "A", False, None)
+    _Check("hidden by a stronger primOrder" in warning and
+           stage.GetSessionLayer().identifier in warning,
+           "a stronger primOrder is reported: %r" % warning)
+
+
 def main():
     TestPlan()
     TestReparentAndUndo()
+    TestReorder()
+    TestRespectPrimOrder()
+    TestMaskedOrder()
     print("test_outliner_reparent_model: OK")
 
 
