@@ -135,6 +135,77 @@ pub struct ovrig_scene_desc_t {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_time_range_t {
+    pub start: f64,
+    pub end: f64,
+    pub frames_per_second: f64,
+}
+
+#[repr(C)]
+pub struct ovrig_value_override_t {
+    pub attribute: ovrig_path_id_t,
+    pub values: *const f64,
+    pub value_count: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_control_frame_t {
+    pub world: [f64; 16],
+    pub channel_space: [f64; 16],
+    pub translate: [f64; 3],
+    pub rotate: [f64; 3],
+    pub scale: [f64; 3],
+    pub rspin: f64,
+    pub rotation_sign: [f64; 3],
+    pub rotation_order: u32,
+}
+
+impl Default for ovrig_control_frame_t {
+    fn default() -> Self {
+        ovrig_control_frame_t {
+            world: [0.0; 16],
+            channel_space: [0.0; 16],
+            translate: [0.0; 3],
+            rotate: [0.0; 3],
+            scale: [0.0; 3],
+            rspin: 0.0,
+            rotation_sign: [0.0; 3],
+            rotation_order: 0,
+        }
+    }
+}
+
+/// `ovrig_rig_role_t`, `ovrig_change_kind_t` and `ovrig_frame_state_t` are
+/// C enums: int-sized.
+pub type ovrig_rig_role_t = i32;
+pub type ovrig_change_kind_t = i32;
+pub type ovrig_frame_state_t = i32;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_mover_info_t {
+    pub prim: ovrig_path_id_t,
+    pub rig_root: ovrig_path_id_t,
+    pub role: ovrig_rig_role_t,
+    pub space: ovrig_path_id_t,
+    pub order: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_change_t {
+    pub kind: ovrig_change_kind_t,
+    pub path: ovrig_path_id_t,
+}
+
+#[repr(C)]
+pub struct ovrig_edit_t {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct ovrig_renderer_t {
     _opaque: [u8; 0],
 }
@@ -279,7 +350,7 @@ extern "C" {
 
 #[cfg(feature = "native-scene")]
 extern "C" {
-    // ovrig/scene.h (the calls the safe wrapper uses so far)
+    // ovrig/scene.h
     pub fn ovrig_scene_open(
         desc: *const ovrig_scene_desc_t,
         out: *mut *mut ovrig_scene_t,
@@ -296,7 +367,110 @@ extern "C" {
         id: ovrig_path_id_t,
         out: *mut ovrig_str_t,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_time_range(
+        scene: *mut ovrig_scene_t,
+        out: *mut ovrig_time_range_t,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_set_time(scene: *mut ovrig_scene_t, time: f64) -> ovrig_status_t;
+    pub fn ovrig_scene_acquire_pose(
+        scene: *mut ovrig_scene_t,
+        out: *mut ovrig_pose_packet_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_release_pose(scene: *mut ovrig_scene_t, packet: *const ovrig_pose_packet_t);
+    pub fn ovrig_scene_set_overrides(
+        scene: *mut ovrig_scene_t,
+        overrides: *const ovrig_value_override_t,
+        count: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_frame_states(
+        scene: *mut ovrig_scene_t,
+        start: f64,
+        step: f64,
+        out: *mut ovrig_frame_state_t,
+        count: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_control_frame(
+        scene: *mut ovrig_scene_t,
+        control: ovrig_path_id_t,
+        out: *mut ovrig_control_frame_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_key_times(
+        scene: *mut ovrig_scene_t,
+        prims: *const ovrig_path_id_t,
+        prim_count: u32,
+        out_times: *mut f64,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_rig_count(scene: *mut ovrig_scene_t, out: *mut u32) -> ovrig_status_t;
+    pub fn ovrig_scene_rig_root(
+        scene: *mut ovrig_scene_t,
+        index: u32,
+        out: *mut ovrig_path_id_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_mover_count(
+        scene: *mut ovrig_scene_t,
+        rig_root: ovrig_path_id_t,
+        out: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_mover_info(
+        scene: *mut ovrig_scene_t,
+        rig_root: ovrig_path_id_t,
+        index: u32,
+        out: *mut ovrig_mover_info_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_layer_count(scene: *mut ovrig_scene_t, out: *mut u32) -> ovrig_status_t;
+    pub fn ovrig_scene_layer_identifier(
+        scene: *mut ovrig_scene_t,
+        index: u32,
+        out: *mut ovrig_str_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_set_edit_target(scene: *mut ovrig_scene_t, layer: u32) -> ovrig_status_t;
+    pub fn ovrig_scene_set_layer_muted(
+        scene: *mut ovrig_scene_t,
+        layer: u32,
+        muted: bool,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_begin_edit(
+        scene: *mut ovrig_scene_t,
+        label: ovrig_str_t,
+        out: *mut *mut ovrig_edit_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_set_doubles(
+        edit: *mut ovrig_edit_t,
+        attribute: ovrig_path_id_t,
+        time: f64,
+        values: *const f64,
+        count: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_set_string(
+        edit: *mut ovrig_edit_t,
+        attribute: ovrig_path_id_t,
+        value: ovrig_str_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_set_targets(
+        edit: *mut ovrig_edit_t,
+        property: ovrig_path_id_t,
+        targets: *const ovrig_path_id_t,
+        count: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_define_prim(
+        edit: *mut ovrig_edit_t,
+        path: ovrig_str_t,
+        type_name: ovrig_str_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_remove_prim(edit: *mut ovrig_edit_t, prim: ovrig_path_id_t)
+        -> ovrig_status_t;
+    pub fn ovrig_edit_commit(edit: *mut ovrig_edit_t) -> ovrig_status_t;
+    pub fn ovrig_edit_cancel(edit: *mut ovrig_edit_t);
+    pub fn ovrig_scene_undo(scene: *mut ovrig_scene_t) -> ovrig_status_t;
+    pub fn ovrig_scene_redo(scene: *mut ovrig_scene_t) -> ovrig_status_t;
+    pub fn ovrig_scene_poll_changes(
+        scene: *mut ovrig_scene_t,
+        out: *mut ovrig_change_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
 }
 
 #[cfg(test)]
@@ -315,6 +489,13 @@ mod tests {
         );
         assert_eq!(std::mem::size_of::<ovrig_pose_packet_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_render_desc_t>(), 48);
+        assert_eq!(
+            std::mem::size_of::<ovrig_control_frame_t>(),
+            8 * (32 + 13) + 8
+        );
+        assert_eq!(std::mem::size_of::<ovrig_mover_info_t>(), 40);
+        assert_eq!(std::mem::size_of::<ovrig_change_t>(), 16);
+        assert_eq!(std::mem::size_of::<ovrig_value_override_t>(), 24);
     }
 
     #[test]

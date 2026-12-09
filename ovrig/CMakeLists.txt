@@ -7,7 +7,7 @@
 #   ovrigRender  -> ovrigAbi (+ ovrtx SDK or Metal, privately)
 #   ovrigDeform  -> ovrigAbi (+ CUDA driver and Warp AOT modules, privately)
 #   ovrigGraph   -> ovrigAbi (+ vendored noodles core, privately)
-#   ovrigScene   -> ovrigAbi (+ rigExec and OpenUSD, privately)
+#   ovrigScene   -> ovrigAbi (+ rigExec, rigExecScene and OpenUSD, privately)
 # No ovRig library links another ovRig library except ovrigAbi.
 
 option(OVRIG_WITH_OVRTX "Build the ovrtx render backend (needs OVRTX_ROOT)" OFF)
@@ -88,8 +88,12 @@ target_link_libraries(ovrigGraph PRIVATE ovrigNoodles)
 # ---- ovrigScene (needs OpenUSD) -------------------------------------------
 if (RIGEXEC_WITH_USD)
     ovrig_library(ovrigScene libs/ovrigScene/src/scene.cpp)
-    # Milestone 2 adds src/usd/ and links these privately.
-    target_link_libraries(ovrigScene PRIVATE rigExec)
+    # rigExecScene's interface source registers the USD scene translation in
+    # this library, so RigExec evaluates stage rigs here.
+    target_link_libraries(ovrigScene PRIVATE rigExec rigExecScene)
+    # A build-tree run registers RigExec's schema from here.
+    target_compile_definitions(ovrigScene PRIVATE
+        RIGEXEC_SCHEMA_RESOURCE_DIR="${rigExec_BINARY_DIR}/usd/rigExecSchema/resources")
 endif()
 
 # ---- Tests ----------------------------------------------------------------
@@ -119,6 +123,16 @@ if (RIGEXEC_BUILD_TESTS)
     # libraries.
     set_target_properties(testOvrigHeaders testOvrigGraph testOvrigRenderNull PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+
+    if (RIGEXEC_WITH_USD)
+        # Drives ovrigScene through its C header only, on the arm example.
+        add_executable(testOvrigScene libs/tests/testOvrigScene.cpp)
+        target_link_libraries(testOvrigScene PRIVATE ovrigScene)
+        set_target_properties(testOvrigScene PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+        rigexec_add_test(NAME testOvrigScene COMMAND testOvrigScene
+            "${rigExec_SOURCE_DIR}/examples/ArmRig.usda")
+    endif()
 
     # The root's labelling pass sees only its own directory's tests.
     rigexec_label_tests()

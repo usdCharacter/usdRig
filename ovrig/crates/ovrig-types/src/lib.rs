@@ -373,12 +373,31 @@ pub enum RigRole {
     Control = 0,
     /// A joint or bone the rig drives.
     Joint = 1,
-    /// A solver (IK, constraint, spline).
+    /// A solver (IK, FK chain, spline).
     Solver = 2,
-    /// A deformer.
-    Deformer = 3,
-    /// Anything else the rig authors.
-    Other = 4,
+    /// A constraint operator (aim, parent, point and the like).
+    Constraint = 3,
+    /// Another mover in the compiled stack (a deformer, a property mover).
+    Mover = 4,
+    /// A weight field or weight set.
+    Weights = 5,
+    /// Anything else the rig holds.
+    Other = 6,
+}
+
+impl RigRole {
+    /// The role an `ovrig_rig_role_t` value names; unknown values are Other.
+    pub fn from_raw(raw: i32) -> RigRole {
+        match raw {
+            0 => RigRole::Control,
+            1 => RigRole::Joint,
+            2 => RigRole::Solver,
+            3 => RigRole::Constraint,
+            4 => RigRole::Mover,
+            5 => RigRole::Weights,
+            _ => RigRole::Other,
+        }
+    }
 }
 
 /// One authoring mover and the rigExec space it lives in.
@@ -404,10 +423,23 @@ pub enum ChangeKind {
     Values = 0,
     /// Prims were added, removed or re-parented.
     Structure = 1,
-    /// The layer stack, muting or edit target changed.
-    Layers = 2,
     /// The rig was recompiled.
-    Rig = 3,
+    Rig = 2,
+    /// The layer stack, muting or edit target changed.
+    Layers = 3,
+}
+
+impl ChangeKind {
+    /// The kind an `ovrig_change_kind_t` value names; unknown values count
+    /// as structure, the safest to react to.
+    pub fn from_raw(raw: i32) -> ChangeKind {
+        match raw {
+            0 => ChangeKind::Values,
+            2 => ChangeKind::Rig,
+            3 => ChangeKind::Layers,
+            _ => ChangeKind::Structure,
+        }
+    }
 }
 
 /// One scene change.
@@ -468,6 +500,18 @@ pub enum FrameState {
     Cached = 2,
     /// Evaluated, then invalidated by an edit.
     Stale = 3,
+}
+
+impl FrameState {
+    /// The state an `ovrig_frame_state_t` value names.
+    pub fn from_raw(raw: i32) -> FrameState {
+        match raw {
+            1 => FrameState::Pending,
+            2 => FrameState::Cached,
+            3 => FrameState::Stale,
+            _ => FrameState::Empty,
+        }
+    }
 }
 
 pub mod math;
@@ -674,7 +718,7 @@ pub struct PosePacket {
     pub generation: Generation,
     /// The time it was evaluated at.
     pub time: f64,
-    /// Local transforms, row-vector.
+    /// World transforms of controls and joints, row-vector.
     pub xforms: Vec<(PathId, Matrix4)>,
     /// Deformed points, xyz triples.
     pub points: Vec<(PathId, Vec<f32>)>,

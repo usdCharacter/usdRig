@@ -47,7 +47,7 @@ the Rust crate graph below and where `unsafe` may appear, all from
 | Library | Public header | Owns | Links |
 |---|---|---|---|
 | `ovrigAbi` | `ovrig/abi.h` | The shared plain types: status, string and buffer views, path ids, ordinals, pose packets, camera, overlay draw lists, pointer samples. Header-only. | nothing |
-| `ovrigScene` | `ovrig/scene.h` | The USD stage, RigExec evaluators and the background frame scheduler, the path table, rig and mover discovery with each mover's rigExec space, pose packets for the renderer, interactive overrides, and every authored edit (transactions, undo and redo, edit target, layer muting). The only ovRig library that writes to a USD layer. Built only with `RIGEXEC_WITH_USD`. | `rigExec`, `rigExecScene`, `rigExecAuthoring`, `rigExecPlayback`, `rigExecSampler` (private) |
+| `ovrigScene` | `ovrig/scene.h` | The USD stage, RigExec evaluators and the background frame scheduler, the path table, rig and mover discovery with each mover's rigExec space, pose packets for the renderer, interactive overrides, and every authored edit (transactions, undo and redo, edit target, layer muting). The only ovRig library that writes to a USD layer. Built only with `RIGEXEC_WITH_USD`. | `rigExec`, `rigExecScene` (private) |
 | `ovrigRender` | `ovrig/render.h` | The renderer API and its backends: `ovrtx` (Windows, Linux), `metal` (macOS) and `null` (tests, headless). Camera, pose publication, the overlay composite pass, picking, selection outlines and mapped point buffers for GPU writers. | the backend SDK, private |
 | `ovrigDeform` | `ovrig/deform.h` | Display-only GPU previews written straight into renderer-mapped buffers: weight and falloff heat maps, brush previews, shape-delta previews before commit, onion tints. Warp kernels compiled ahead of time to CUBIN and launched through the CUDA driver API; no Python at run time. | Warp's native runtime, CUDA driver, private |
 | `ovrigGraph` | `ovrig/graph.h` | The node-graph model, automatic layout and hit testing for graph authoring, built on the GL-free core of the noodles fork that usdNoodles used. | the vendored noodles core, private |
@@ -116,13 +116,29 @@ plain functions so it is tested without a display.
 
 * `ovrigScene` evaluates on RigExec's own threads and keeps every RigExec rule:
   evaluation never writes to the stage, edits go through authoring
-  transactions only, and the background scheduler warms frames.
+  transactions only, and a background scheduler will warm frames (see
+  [Scene](#scene)).
 * A pose packet carries one generation's results as plain arrays keyed by
   path id: joint and provider transforms (row-vector `double[16]`), moved
   points, and display primvars. Its generation is the RigExec publish
   generation, which becomes the ovstage ordinal.
 * The renderer never sees RigExec, and the scene never sees the renderer. The
   application moves packets from one to the other.
+
+## Scene
+
+`ovrigScene` is the USD adapter: the one place that holds a `UsdStage`, RigExec
+evaluators and the authoring path.
+
+| | |
+|---|---|
+| Rigs | Every prim with a `RigExecRoot` gets a `RigExecRigEvaluator`. Movers come from the rig's prims and its mover order, each with a role (control, joint, solver, constraint, mover, weights) and the rigExec space it is authored in: `rigExec:channelSpaces` for controls, `rigExec:space` or `rigExec:transformSpace` for compiled movers. |
+| Evaluation | `acquire_pose` evaluates every rig at the scene time when something changed, shares the frame, and fills one packet: control and joint frames as world matrices (asset space times the rig parent's local-to-world) and moved `points`. It returns `PENDING` when nothing is newer than the last packet. Evaluation never writes to the stage. |
+| Control frames | `control_frame` returns a control's world matrix, its channel space and its channel values (translate, rotate, scale, spin, rotation order and signs), which is all the gizmo needs. |
+| Overrides | `set_overrides` hands values to RigExec's interactive overrides. They change the next pose and author nothing; clearing them restores the authored pose. A bad override fails the whole call. |
+| Edits | An edit is a transaction of value, target, define and remove operations, applied through the edit target. A failing commit rolls back what it applied. Every commit is one undo step that records each touched field or time sample (and a copy of a removed prim), so undo and redo restore exactly what was there. |
+| Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
+| Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
 
 ## Render path
 
