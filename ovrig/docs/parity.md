@@ -25,7 +25,7 @@ up, given that only the viewport and the timeline are panes.
 | `cacheStripModel`, `cacheStripPanel`, `cacheStripUI`, `cacheTimelineOverlay` | Frame cache strip (ported, in the old colours; the native scene reports ready and stale frames, and background warming comes next) | `ovrig-timeline` `cache_strip` lane | all | Timeline lane |
 | `playblastModel`, `playblastUI` | Playblast | `playblast` | Animate | Marking menu command; progress HUD |
 | `ikfkMatch` | IK/FK match and switch. Ported: limbs found from their match constraints, matched switches from the values the rig publishes (pin and twist zeroed for FK), one undo step for any number of limbs, keyed in Animate, from the marking menu and the picker's IK/FK switches. Still to come: switching a limb when a gizmo grabs a control of the half that is not driving it, and drawing that half's controls on the joints | `ikfk` | Animate | Marking menu on a limb's controls, and the picker's IK/FK switches |
-| `spaceMatch` | Space match and switch | `space_switch` | Animate | Space chip on a control |
+| `spaceMatch` | Space match and switch. Ported: switches found from each `RigExecSpaceSwitch`, matched switches from the rows the rig publishes in `spaces:matchValues` (scale and rig-written channels left alone), one undo step keyed in Animate and rest values in the Rig workspaces, from a Space ring in the marking menu with the current space marked, and a chip naming the space. Still to come: switching several controls in one step, and a picker or gizmo shortcut for it | `space_switch` | Animate | Space ring in the marking menu, and a space chip on a control |
 | `layerStackModel`, `layerStackUI` | Layer stack, muting, edit target | `layer_stack` | Rig: Prim and Layer | Full-viewport overlay; edit-target badge in every workspace |
 | `layerOpinionsModel`, `layerOpinionsUI` | Layer opinions | `layer_opinions` | Rig: Prim and Layer | HUD on the selected prim |
 | `compositionArcsModel`, `compositionArcsUI`, `outlinerArcMenu` | Composition arcs | `composition_arcs` | Rig: Prim and Layer | Full-viewport overlay; arc commands on the prim marking menu |
@@ -71,8 +71,11 @@ These suites tested engine behaviour through a tool module and were removed
 with it. Each returns as a RigExec test (C++ or `python/rigexec`) before the
 tool that borrowed it is ported:
 
-`test_auto_clavicle`, `test_space_match`,
+`test_auto_clavicle`,
 `test_anim_layer_engine`, `test_pose_reader_viz`, `test_rest_migration`, and
 parts of `test_rigexec_undo` and `test_rigexec_panel_undo`.
 `test_ikfk_match` returned as the IK/FK limb checks in `testOvrigScene`, which
 switch the biped's left arm matched and check its wrist holds.
+`test_space_match` returned as the space switch checks in `testOvrigScene`,
+which move the space switch example's hand onto its cart, matched, and check
+it holds.

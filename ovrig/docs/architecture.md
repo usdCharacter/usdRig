@@ -138,6 +138,7 @@ evaluators and the authoring path.
 | Overrides | `set_overrides` hands values to RigExec's interactive overrides. They change the next pose and author nothing; clearing them restores the authored pose. A bad override fails the whole call. |
 | Edits | An edit is a transaction of value, target, define and remove operations, applied through the edit target. A failing commit rolls back what it applied. Every commit is one undo step that records each touched field or time sample (and a copy of a removed prim), so undo and redo restore exactly what was there. |
 | IK/FK limbs | `ovrig_scene_limbs` finds each `RigExecIkFkMatchConstraint` with its switch, controls, joints and the channels a switch may write (those that exist, read no connection and no mover writes). `ovrig_scene_published_values` reads a double array the newest evaluation published, such as the match's `outputs:ikValues` and `outputs:fkValues`. |
+| Space switches | `ovrig_scene_space_switches` finds each `RigExecSpaceSwitch` with its control, the attribute selecting its space, the spaces' labels and the control's translate and rotate channels a switch may write. The rig publishes each space's match row as `<control>.spaces:matchValues`, read with `ovrig_scene_published_values`. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
 | Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
 
@@ -302,6 +303,19 @@ control) offers "Switch L_Arm to FK", and with several limbs selected it
 switches them together as one step. A picker switch button on a limb's switch
 does the same matched switch, and falls back to a plain toggle when the rig
 published nothing to match with.
+
+## Space match and switch
+
+A `RigExecSpaceSwitch` re-expresses its control's avars in the space its
+selector picks, so a plain switch moves the control. The rig publishes, every
+evaluation, `<control>.spaces:matchValues`: six values (translate, rotate) per
+space that keep the control where it is in that space. `ovrig-tools::space_switch`
+writes the new selector value and that space's row on the writable channels
+in one transaction, keyed in Animate and as rest values in the Rig
+workspaces. Scale is never written. The marking menu on the lead control
+offers a Space ring with one item per labelled space and the current one
+marked, and the chip beside the control names its space and the rigExec
+space its mover evaluates in.
 
 ## Input
 

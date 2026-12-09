@@ -507,6 +507,13 @@ struct ovrig_scene : public TfWeakBase {
     bool drivenStale = true;
     std::vector<ovrig_limb_t> limbs;
     bool limbsStale = true;
+    struct SpaceSwitch {
+        ovrig_space_switch_t raw{};
+        std::vector<std::string> labels;
+        std::vector<ovrig_str_t> views;
+    };
+    std::vector<SpaceSwitch> spaceSwitches;
+    bool spaceSwitchesStale = true;
 
     ovrig_path_id_t Intern(const std::string &text)
     {
@@ -566,6 +573,7 @@ struct ovrig_scene : public TfWeakBase {
         MarkStale();
         pickersStale = true;
         limbsStale = true;
+        spaceSwitchesStale = true;
         static const TfToken kMoves("rigExec:moves");
         for (const SdfPath &path : notice.GetResyncedPaths()) {
             drivenStale = true;
@@ -929,6 +937,69 @@ struct ovrig_scene : public TfWeakBase {
         }
         limbsStale = false;
         return limbs;
+    }
+
+    // Every space switch, one record per attribute selecting its space,
+    // with the control's channels a match may write settled once per stage
+    // change. Labels are viewed only once every record is in place, since
+    // growing the vector moves the strings.
+    const std::vector<SpaceSwitch> &SpaceSwitches()
+    {
+        if (!spaceSwitchesStale) {
+            return spaceSwitches;
+        }
+        static const char *const kChannels[] = {"avars:tx", "avars:ty",
+                                                "avars:tz", "avars:rx",
+                                                "avars:ry", "avars:rz"};
+        spaceSwitches.clear();
+        const std::set<SdfPath> &written = Driven();
+        for (const UsdPrim &prim : stage->Traverse()) {
+            if (prim.GetTypeName() != rigExec::SchemaType::RigExecSpaceSwitch) {
+                continue;
+            }
+            const SdfPathVector actives =
+                Targets(prim, "rigExec:activeSpaceAttribute");
+            const SdfPathVector targets = Targets(prim, "rigExec:target");
+            if (actives.empty() || targets.empty()) {
+                continue;
+            }
+            const SdfPath control = targets.front();
+            const SdfPathVector sources = Targets(prim, "rigExec:sources");
+            std::vector<std::string> labels;
+            for (const TfToken &label :
+                 Uniform<VtTokenArray>(prim, "rigExec:spaceLabels", {})) {
+                labels.push_back(label.GetString());
+            }
+            if (labels.size() != sources.size() && !sources.empty()) {
+                labels.clear();
+                for (const SdfPath &source : sources) {
+                    labels.push_back(source.GetName());
+                }
+            }
+            for (const SdfPath &active : actives) {
+                SpaceSwitch entry;
+                entry.raw.prim = InternPath(prim.GetPath());
+                entry.raw.rig_root = InternPath(RigRootAbove(prim));
+                entry.raw.control = InternPath(control);
+                entry.raw.active = InternPath(active);
+                for (int i = 0; i < 6; ++i) {
+                    entry.raw.channels[i] = WritableChannel(
+                        control.AppendProperty(TfToken(kChannels[i])), written);
+                }
+                entry.labels = labels;
+                spaceSwitches.push_back(std::move(entry));
+            }
+        }
+        for (SpaceSwitch &entry : spaceSwitches) {
+            entry.views.clear();
+            for (const std::string &label : entry.labels) {
+                entry.views.push_back(View(label));
+            }
+            entry.raw.labels = entry.views.data();
+            entry.raw.label_count = uint32_t(entry.views.size());
+        }
+        spaceSwitchesStale = false;
+        return spaceSwitches;
     }
 
     // Active RigExecControls under a scope prim, or on the whole stage.
@@ -1942,6 +2013,22 @@ ovrig_scene_limbs(ovrig_scene_t *scene, ovrig_limb_t *out_limbs,
     *out_count = uint32_t(limbs.size());
     std::copy_n(limbs.begin(), std::min<size_t>(limbs.size(), capacity),
                 out_limbs);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_space_switches(ovrig_scene_t *scene,
+                           ovrig_space_switch_t *out_switches,
+                           uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_switches)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_space_switches: null");
+    }
+    const auto &switches = scene->SpaceSwitches();
+    *out_count = uint32_t(switches.size());
+    for (size_t i = 0; i < std::min<size_t>(switches.size(), capacity); ++i) {
+        out_switches[i] = switches[i].raw;
+    }
     return OVRIG_OK;
 }
 

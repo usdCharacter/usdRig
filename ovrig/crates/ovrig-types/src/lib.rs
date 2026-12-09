@@ -483,6 +483,47 @@ impl Limb {
     }
 }
 
+/// One space a control can be switched to and matched in, from a
+/// `RigExecSpaceSwitch` (`ovrig_space_switch_t`). Every evaluation the rig
+/// publishes, on the control, [`SpaceSwitch::MATCH_VALUES`]: six values
+/// (tx ty tz rx ry rz) per space, in label order, that keep the control
+/// where it is in that space. `channels` names, in that order, the
+/// control's avars a switch may write, or [`PathId::INVALID`] as for
+/// [`Limb`]. Scale is never written.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpaceSwitch {
+    /// The `RigExecSpaceSwitch` prim.
+    pub prim: PathId,
+    /// Its rig root.
+    pub rig_root: PathId,
+    /// The control it places (`rigExec:target`).
+    pub control: PathId,
+    /// The attribute selecting the space (`Hand.avars:space`).
+    pub active: PathId,
+    /// Where each value of a space's row goes.
+    pub channels: [PathId; 6],
+    /// The spaces' names (`rigExec:spaceLabels`), in index order.
+    pub labels: Vec<String>,
+}
+
+impl SpaceSwitch {
+    /// The control's published match rows.
+    pub const MATCH_VALUES: &'static str = "spaces:matchValues";
+    /// Values per space in [`SpaceSwitch::MATCH_VALUES`].
+    pub const STRIDE: usize = 6;
+
+    /// The space a selector value picks: the nearest index, or `None` when
+    /// that is not one of the labelled spaces. A blend between two spaces
+    /// reads as the nearer.
+    pub fn space_index(&self, value: f64) -> Option<usize> {
+        let rounded = value.round();
+        if !rounded.is_finite() || rounded < 0.0 || rounded >= self.labels.len() as f64 {
+            return None;
+        }
+        Some(rounded as usize)
+    }
+}
+
 /// What a control-picker button does (`ovrig_picker_button_kind_t`),
 /// decided by what it names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -950,6 +991,19 @@ pub struct PosePacket {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_space_selector_reads_as_the_nearest_labelled_space() {
+        let switch = SpaceSwitch {
+            labels: vec!["world".into(), "cart".into()],
+            ..SpaceSwitch::default()
+        };
+        assert_eq!(switch.space_index(0.0), Some(0));
+        assert_eq!(switch.space_index(0.6), Some(1));
+        assert_eq!(switch.space_index(2.0), None);
+        assert_eq!(switch.space_index(-0.6), None);
+        assert_eq!(switch.space_index(f64::NAN), None);
+    }
     use super::*;
 
     #[test]

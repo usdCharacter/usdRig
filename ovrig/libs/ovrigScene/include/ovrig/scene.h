@@ -297,6 +297,34 @@ OVRIG_API ovrig_status_t ovrig_scene_published_values(ovrig_scene_t *scene,
                                                       uint32_t capacity,
                                                       uint32_t *out_count);
 
+/* ---- Space switches ----------------------------------------------------- */
+
+/* One space a control can be switched to and matched in, found from a
+ * RigExecSpaceSwitch. Every evaluation the rig publishes, on the control,
+ * spaces:matchValues: six values (tx ty tz rx ry rz) per space, in source
+ * order, that keep the control where it is in that space (read them with
+ * ovrig_scene_published_values). channels names, in that order, the
+ * control's avars a switch may write, or OVRIG_INVALID_PATH_ID as for
+ * ovrig_limb_t. Scale is never written. A switch selected by several
+ * attributes gives one record for each. */
+typedef struct ovrig_space_switch {
+    ovrig_path_id_t prim;     /* the RigExecSpaceSwitch */
+    ovrig_path_id_t rig_root; /* its RigExecRoot, or 0 */
+    ovrig_path_id_t control;  /* rigExec:target */
+    ovrig_path_id_t active;   /* a rigExec:activeSpaceAttribute target */
+    ovrig_path_id_t channels[6];
+    const ovrig_str_t *labels; /* rigExec:spaceLabels, else the sources'
+                                * names: label i names space i */
+    uint32_t label_count;
+} ovrig_space_switch_t;
+
+/* The stage's space switches, in stage order. Switches with no target or
+ * no active space attribute are left out. Labels stay valid until the next
+ * call into the scene. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_space_switches(
+    ovrig_scene_t *scene, ovrig_space_switch_t *out_switches, uint32_t capacity,
+    uint32_t *out_count);
+
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
 typedef enum ovrig_rig_role {

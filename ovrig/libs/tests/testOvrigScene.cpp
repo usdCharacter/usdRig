@@ -408,6 +408,85 @@ CheckLimbs(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// docs/examples/space_switch.usda: the hand switches between world and the
+// cart. At 1012 the cart has driven 2.4 away with the hand left in world;
+// the cart row of the published match keeps the hand still in cart space.
+void
+CheckSpaces(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the space switch example opens");
+        return;
+    }
+    uint32_t count = 0;
+    Check(ovrig_scene_space_switches(scene, nullptr, 0, &count) == OVRIG_OK &&
+              count == 1,
+          "one space switch");
+    std::vector<ovrig_space_switch_t> switches(count);
+    ovrig_scene_space_switches(scene, switches.data(), count, &count);
+    if (count != 1) {
+        ovrig_scene_close(scene);
+        return;
+    }
+    const ovrig_space_switch_t &hand = switches[0];
+    const std::string controls = "/SpaceSwitchAsset/Rig/Controls/";
+    Check(Text(scene, hand.prim) == "/SpaceSwitchAsset/Rig/Spaces/HandSpaces" &&
+              Text(scene, hand.rig_root) == "/SpaceSwitchAsset/Rig" &&
+              Text(scene, hand.control) == controls + "Hand" &&
+              Text(scene, hand.active) == controls + "Hand.avars:space",
+          "the switch names its control, selector and rig");
+    Check(hand.label_count == 2 && Of(hand.labels[0]) == "world" &&
+              Of(hand.labels[1]) == "cart",
+          "the spaces are labelled world and cart");
+    Check(Text(scene, hand.channels[0]) == controls + "Hand.avars:tx" &&
+              Text(scene, hand.channels[5]) == controls + "Hand.avars:rz",
+          "every translate and rotate channel is writable");
+
+    Check(ovrig_scene_set_time(scene, 1012.0) == OVRIG_OK, "time moves");
+    ovrig_control_frame_t before;
+    Check(ovrig_scene_control_frame(scene, hand.control, &before) == OVRIG_OK,
+          "the hand is posed");
+    const ovrig_path_id_t matchValues =
+        Id(scene, (controls + "Hand.spaces:matchValues").c_str());
+    const std::vector<double> rows = Published(scene, matchValues);
+    Check(rows.size() == 12 &&
+              std::all_of(rows.begin(), rows.end(),
+                          [](double v) { return std::isfinite(v); }),
+          "the hand publishes a finite six-value row per space");
+    if (rows.size() != 12) {
+        ovrig_scene_close(scene);
+        return;
+    }
+    Check(std::abs(rows[0] - before.translate[0]) < 1e-6,
+          "the world row is the hand's current pose");
+    Check(std::abs(rows[6] - rows[0] + 2.4) < 1e-3,
+          "the cart row offsets the hand by the cart's travel");
+
+    // Hold the cart row over the switch, as a switch authors it.
+    const double space = 1.0;
+    std::vector<ovrig_value_override_t> overrides;
+    overrides.push_back({hand.active, &space, 1});
+    for (int i = 0; i < 6; ++i) {
+        if (hand.channels[i] != OVRIG_INVALID_PATH_ID) {
+            overrides.push_back({hand.channels[i], &rows[6 + i], 1});
+        }
+    }
+    Check(ovrig_scene_set_overrides(scene, overrides.data(),
+                                    uint32_t(overrides.size())) == OVRIG_OK,
+          "the matched switch previews");
+    ovrig_control_frame_t after;
+    Check(ovrig_scene_control_frame(scene, hand.control, &after) == OVRIG_OK &&
+              Near(before.world, after.world, 16, 1e-4),
+          "a matched switch leaves the hand where it was");
+    ovrig_scene_set_overrides(scene, nullptr, 0);
+    ovrig_scene_close(scene);
+}
+
 } // namespace
 
 int
@@ -415,7 +494,7 @@ main(int argc, char **argv)
 {
     if (argc < 2) {
         std::fprintf(stderr, "usage: testOvrigScene ArmRig.usda [picker.usda "
-                             "[Biped_stack.usda]]\n");
+                             "[Biped_stack.usda [space_switch.usda]]]\n");
         return 2;
     }
     ovrig_scene_desc_t desc;
@@ -614,6 +693,9 @@ main(int argc, char **argv)
     ovrig_scene_close(scene);
     if (argc >= 4) {
         CheckLimbs(argv[3]);
+    }
+    if (argc >= 5) {
+        CheckSpaces(argv[4]);
     }
     if (argc >= 3) {
         CheckPicker(argv[2]);

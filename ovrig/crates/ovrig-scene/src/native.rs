@@ -8,8 +8,8 @@ use ovrig_sys as sys;
 use ovrig_types::math::{Avars, RotationOrder};
 use ovrig_types::{
     Change, ChangeKind, ControlFrame, Error, FrameState, Limb, MoverInfo, PathId, Picker,
-    PickerButton, PickerButtonKind, PickerPanel, Result, RigRole, Status, TimeRange, Vec2,
-    ABI_VERSION,
+    PickerButton, PickerButtonKind, PickerPanel, Result, RigRole, SpaceSwitch, Status, TimeRange,
+    Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -89,6 +89,24 @@ fn limb(raw: &sys::ovrig_limb_t) -> Limb {
         fk_channels: raw.fk_channels.map(PathId),
         pin: PathId(raw.pin),
         twist: PathId(raw.twist),
+    }
+}
+
+fn space_switch(raw: &sys::ovrig_space_switch_t) -> SpaceSwitch {
+    SpaceSwitch {
+        prim: PathId(raw.prim),
+        rig_root: PathId(raw.rig_root),
+        control: PathId(raw.control),
+        active: PathId(raw.active),
+        channels: raw.channels.map(PathId),
+        // SAFETY: the library keeps the labels valid until the next call
+        // into the scene; they are copied out here.
+        labels: unsafe {
+            copied(raw.labels, raw.label_count)
+                .iter()
+                .map(|label| label.to_string_lossy())
+                .collect()
+        },
     }
 }
 
@@ -598,6 +616,18 @@ impl Scene for NativeScene {
         .iter()
         .map(limb)
         .collect()
+    }
+
+    fn space_switches(&mut self) -> Vec<SpaceSwitch> {
+        let raws = filled(
+            sys::ovrig_space_switch_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity switches; total outlives the call.
+                unsafe { sys::ovrig_scene_space_switches(self.raw, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        raws.iter().map(space_switch).collect()
     }
 
     fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {
