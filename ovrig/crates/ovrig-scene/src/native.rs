@@ -7,9 +7,9 @@ use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
 use ovrig_types::math::{Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Error, FrameState, Limb, MoverInfo, PathId, Picker,
-    PickerButton, PickerButtonKind, PickerPanel, Result, RigRole, SpaceSwitch, Status, TimeRange,
-    Vec2, ABI_VERSION,
+    Change, ChangeKind, ControlFrame, Error, FrameState, LayerInfo, Limb, MoverInfo, PathId,
+    Picker, PickerButton, PickerButtonKind, PickerPanel, Result, RigRole, SpaceSwitch, Status,
+    TimeRange, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -224,16 +224,6 @@ impl NativeScene {
             },
         };
         Ok(scene)
-    }
-
-    /// Mutes or unmutes a layer of the stack, by its index in
-    /// [`Scene::layers`]. The root layer stays on.
-    pub fn set_layer_muted(&mut self, layer: u32, muted: bool) -> Result<()> {
-        // SAFETY: plain value call on a live scene.
-        check(
-            unsafe { sys::ovrig_scene_set_layer_muted(self.raw, layer, muted) },
-            "set_layer_muted",
-        )
     }
 
     fn record(edit: *mut sys::ovrig_edit_t, command: &Command) -> Result<()> {
@@ -616,6 +606,40 @@ impl Scene for NativeScene {
         .iter()
         .map(limb)
         .collect()
+    }
+
+    fn layer_tree(&mut self) -> Vec<LayerInfo> {
+        let raws = filled(
+            sys::ovrig_layer_info_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity layers; total outlives the call.
+                unsafe { sys::ovrig_scene_layers(self.raw, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        raws.iter()
+            .map(|raw| LayerInfo {
+                // SAFETY: the views stay valid until the next call into the
+                // scene; they are copied here.
+                identifier: unsafe { raw.identifier.to_string_lossy() },
+                name: unsafe { raw.name.to_string_lossy() },
+                parent: (raw.parent != u32::MAX).then_some(raw.parent as usize),
+                depth: raw.depth,
+                muted: raw.muted,
+                hidden: raw.hidden,
+                missing: raw.missing,
+                dirty: raw.dirty,
+                edit_target: raw.edit_target,
+            })
+            .collect()
+    }
+
+    fn set_layer_muted(&mut self, layer: u32, muted: bool) -> Result<()> {
+        // SAFETY: plain value call on a live scene.
+        check(
+            unsafe { sys::ovrig_scene_set_layer_muted(self.raw, layer, muted) },
+            "set_layer_muted",
+        )
     }
 
     fn space_switches(&mut self) -> Vec<SpaceSwitch> {

@@ -33,6 +33,7 @@
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/fileUtils.h"
 #include "pxr/base/tf/notice.h"
+#include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/weakBase.h"
 #include "pxr/base/tf/weakPtr.h"
 #include "pxr/base/vt/array.h"
@@ -42,6 +43,7 @@
 #include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/copyUtils.h"
 #include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/sdf/layerUtils.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/sdf/primSpec.h"
 #include "pxr/usd/sdf/schema.h"
@@ -499,7 +501,16 @@ struct ovrig_scene : public TfWeakBase {
     std::deque<ovrig_change_t> changes;
     std::vector<Step> undo;
     std::vector<Step> redo;
-    std::vector<std::string> layerIds;
+    struct LayerEntry {
+        std::string identifier;
+        std::string name;
+        SdfLayerRefPtr layer; // null when it could not be opened
+        ovrig_layer_info_t info{};
+    };
+    std::vector<LayerEntry> layerTree;
+    // Muted layers and everything they sublayer, kept open so unsaved
+    // edits and the undo steps that reach them survive the mute.
+    std::map<std::string, std::vector<SdfLayerRefPtr>> heldMuted;
     TfNotice::Key noticeKey;
     std::vector<Picker> pickers;
     bool pickersStale = true;
@@ -748,12 +759,65 @@ struct ovrig_scene : public TfWeakBase {
         rig.moversBuilt = true;
     }
 
+    // The root layer's sublayer tree, strongest first, muted layers
+    // included: a muted layer is read on its own so its children show what
+    // unmuting brings back.
     void RefreshLayers()
     {
-        layerIds.clear();
-        for (const SdfLayerHandle &layer : stage->GetLayerStack(false)) {
-            layerIds.push_back(layer->GetIdentifier());
+        layerTree.clear();
+        const SdfLayerRefPtr root = stage->GetRootLayer();
+        std::set<std::string> branch{root->GetIdentifier()};
+        AddLayer(root->GetIdentifier(), root, UINT32_MAX, 0, false, false,
+                 &branch);
+        for (LayerEntry &entry : layerTree) {
+            entry.info.identifier = View(entry.identifier);
+            entry.info.name = View(entry.name);
         }
+    }
+
+    void AddLayer(const std::string &identifier, const SdfLayerRefPtr &layer,
+                  uint32_t parent, uint32_t depth, bool muted, bool hidden,
+                  std::set<std::string> *branch)
+    {
+        LayerEntry entry;
+        entry.identifier = identifier;
+        entry.name = TfGetBaseName(identifier);
+        if (entry.name.empty()) {
+            entry.name = identifier;
+        }
+        entry.layer = layer;
+        entry.info.parent = parent;
+        entry.info.depth = depth;
+        entry.info.muted = muted;
+        entry.info.hidden = hidden;
+        entry.info.missing = !layer;
+        entry.info.dirty = layer && layer->IsDirty();
+        entry.info.edit_target =
+            layer && !muted && !hidden &&
+            SdfLayerHandle(layer) == stage->GetEditTarget().GetLayer();
+        const uint32_t index = uint32_t(layerTree.size());
+        layerTree.push_back(std::move(entry));
+        if (!layer) {
+            return;
+        }
+        for (const std::string &sub : layer->GetSubLayerPaths()) {
+            const std::string child =
+                SdfComputeAssetPathRelativeToLayer(layer, sub);
+            if (!branch->insert(child).second) {
+                continue;
+            }
+            AddLayer(child, SdfLayer::FindOrOpen(child), index, depth + 1,
+                     stage->IsLayerMuted(child), hidden || muted, branch);
+            branch->erase(child);
+        }
+    }
+
+    const LayerEntry *LayerAt(uint32_t index)
+    {
+        if (layerTree.empty()) {
+            RefreshLayers();
+        }
+        return index < layerTree.size() ? &layerTree[index] : nullptr;
     }
 
     ovrig_status_t ApplyOverrides()
@@ -2131,7 +2195,7 @@ ovrig_scene_layer_count(ovrig_scene_t *scene, uint32_t *out_count)
         return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_layer_count: null");
     }
     scene->RefreshLayers();
-    *out_count = uint32_t(scene->layerIds.size());
+    *out_count = uint32_t(scene->layerTree.size());
     return OVRIG_OK;
 }
 
@@ -2143,10 +2207,27 @@ ovrig_scene_layer_identifier(ovrig_scene_t *scene, uint32_t index,
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_scene_layer_identifier: null");
     }
-    if (index >= scene->layerIds.size()) {
+    const auto *entry = scene->LayerAt(index);
+    if (!entry) {
         return Fail(OVRIG_NOT_FOUND, "ovrig_scene_layer_identifier: no layer");
     }
-    *out_identifier = View(scene->layerIds[index]);
+    *out_identifier = entry->info.identifier;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_layers(ovrig_scene_t *scene, ovrig_layer_info_t *out_layers,
+                   uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_layers)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_layers: null");
+    }
+    scene->RefreshLayers();
+    const auto &tree = scene->layerTree;
+    *out_count = uint32_t(tree.size());
+    for (size_t i = 0; i < std::min<size_t>(tree.size(), capacity); ++i) {
+        out_layers[i] = tree[i].info;
+    }
     return OVRIG_OK;
 }
 
@@ -2157,13 +2238,25 @@ ovrig_scene_set_edit_target(ovrig_scene_t *scene, uint32_t layer_index)
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_scene_set_edit_target: null");
     }
-    const SdfLayerHandleVector layers = scene->stage->GetLayerStack(false);
-    if (layer_index >= layers.size()) {
+    scene->RefreshLayers();
+    const auto *entry = scene->LayerAt(layer_index);
+    if (!entry) {
         return Fail(OVRIG_NOT_FOUND, "ovrig_scene_set_edit_target: no layer");
     }
-    scene->stage->SetEditTarget(UsdEditTarget(layers[layer_index]));
-    scene->Push(OVRIG_CHANGE_LAYERS, SdfPath::AbsoluteRootPath());
-    return OVRIG_OK;
+    if (entry->info.muted || entry->info.hidden || entry->info.missing) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_set_edit_target: " + entry->name +
+                        " is muted or missing");
+    }
+    for (const SdfLayerHandle &layer : scene->stage->GetLayerStack(false)) {
+        if (layer == SdfLayerHandle(entry->layer)) {
+            scene->stage->SetEditTarget(UsdEditTarget(layer));
+            scene->Push(OVRIG_CHANGE_LAYERS, SdfPath::AbsoluteRootPath());
+            return OVRIG_OK;
+        }
+    }
+    return Fail(OVRIG_NOT_FOUND, "ovrig_scene_set_edit_target: " + entry->name +
+                                     " is not in the stack");
 }
 
 ovrig_status_t
@@ -2174,20 +2267,44 @@ ovrig_scene_set_layer_muted(ovrig_scene_t *scene, uint32_t layer_index,
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_scene_set_layer_muted: null");
     }
-    const SdfLayerHandleVector layers = scene->stage->GetLayerStack(false);
-    if (layer_index >= layers.size()) {
+    scene->RefreshLayers();
+    const auto *entry = scene->LayerAt(layer_index);
+    if (!entry) {
         return Fail(OVRIG_NOT_FOUND, "ovrig_scene_set_layer_muted: no layer");
     }
-    if (layers[layer_index] == scene->stage->GetRootLayer()) {
+    if (entry->info.parent == UINT32_MAX) {
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_scene_set_layer_muted: the root layer stays on");
     }
-    const std::string id = layers[layer_index]->GetIdentifier();
+    const std::string id = entry->identifier;
+    if (muted == entry->info.muted) {
+        return OVRIG_OK;
+    }
     if (muted) {
+        std::vector<SdfLayerRefPtr> held;
+        const auto &tree = scene->layerTree;
+        for (size_t i = layer_index; i < tree.size(); ++i) {
+            if (i > layer_index && tree[i].info.depth <= entry->info.depth) {
+                break;
+            }
+            if (tree[i].layer) {
+                held.push_back(tree[i].layer);
+            }
+        }
+        scene->heldMuted[id] = std::move(held);
         scene->stage->MuteLayer(id);
+        // Edits never go to a layer the stage no longer composes.
+        const SdfLayerHandle target = scene->stage->GetEditTarget().GetLayer();
+        const SdfLayerHandleVector stack = scene->stage->GetLayerStack(false);
+        if (std::find(stack.begin(), stack.end(), target) == stack.end()) {
+            scene->stage->SetEditTarget(
+                UsdEditTarget(scene->stage->GetRootLayer()));
+        }
     } else {
         scene->stage->UnmuteLayer(id);
+        scene->heldMuted.erase(id);
     }
+    scene->RefreshLayers();
     scene->Push(OVRIG_CHANGE_LAYERS, SdfPath::AbsoluteRootPath());
     return OVRIG_OK;
 }

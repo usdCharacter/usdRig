@@ -483,6 +483,43 @@ impl Limb {
     }
 }
 
+/// One layer of the root layer's sublayer tree, strongest first, depth
+/// first (`ovrig_layer_info_t`). Muted layers stay in the tree, so a
+/// layer's index never moves when another is muted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LayerInfo {
+    /// What the stage mutes by.
+    pub identifier: String,
+    /// Its file name.
+    pub name: String,
+    /// The index of the layer that sublayers it; `None` for the root.
+    pub parent: Option<usize>,
+    /// 0 for the root layer.
+    pub depth: u32,
+    /// Its own muted state.
+    pub muted: bool,
+    /// Off because a layer above it is muted.
+    pub hidden: bool,
+    /// Could not be opened.
+    pub missing: bool,
+    /// Has unsaved edits.
+    pub dirty: bool,
+    /// Edits go here.
+    pub edit_target: bool,
+}
+
+impl LayerInfo {
+    /// Whether the stage composes it: not muted, hidden or missing.
+    pub fn active(&self) -> bool {
+        !(self.muted || self.hidden || self.missing)
+    }
+
+    /// Whether it may be muted: every layer but the root.
+    pub fn can_mute(&self) -> bool {
+        self.parent.is_some()
+    }
+}
+
 /// One space a control can be switched to and matched in, from a
 /// `RigExecSpaceSwitch` (`ovrig_space_switch_t`). Every evaluation the rig
 /// publishes, on the control, [`SpaceSwitch::MATCH_VALUES`]: six values
