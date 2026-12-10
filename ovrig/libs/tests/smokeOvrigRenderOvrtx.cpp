@@ -85,14 +85,14 @@ def Xform "World"
 
     def DistantLight "Sun"
     {
-        float inputs:intensity = 3
+        float inputs:intensity = 1000
         float3 xformOp:rotateXYZ = (-35, 25, 0)
         uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
     }
 
     def DomeLight "Sky"
     {
-        float inputs:intensity = 0.4
+        float inputs:intensity = 300
     }
 }
 )";
