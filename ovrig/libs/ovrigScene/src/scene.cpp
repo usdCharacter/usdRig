@@ -38,6 +38,7 @@
 #include "pxr/base/tf/weakBase.h"
 #include "pxr/base/tf/weakPtr.h"
 #include "pxr/base/vt/array.h"
+#include "pxr/base/vt/dictionary.h"
 #include "pxr/base/vt/types.h"
 #include "pxr/base/vt/value.h"
 #include "pxr/usd/sdf/attributeSpec.h"
@@ -60,17 +61,20 @@
 #include "pxr/usd/usd/editTarget.h"
 #include "pxr/usd/usd/notice.h"
 #include "pxr/usd/usd/prim.h"
+#include "pxr/usd/usd/primDefinition.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/imageable.h"
+#include "pxr/usd/usdGeom/metrics.h"
 #include "pxr/usd/usdGeom/tokens.h"
 #include "pxr/usd/usdGeom/xformCache.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <limits>
@@ -79,6 +83,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -725,6 +730,12 @@ struct ovrig_scene : public TfWeakBase {
     std::vector<ArcRecord> arcs;
     // The last ovrig_scene_arc_targets answer.
     std::vector<std::string> arcTargets;
+    // The last ovrig_scene_channels answer and the strings it points into.
+    struct ChannelRecord {
+        ovrig_channel_t raw{};
+        std::string name, unit;
+    };
+    std::vector<ChannelRecord> channels;
 
     ovrig_path_id_t Intern(const std::string &text)
     {
@@ -2326,6 +2337,168 @@ CopyIds(const std::vector<ovrig_path_id_t> &ids, ovrig_path_id_t *out,
     return OVRIG_OK;
 }
 
+// The schema's own channels, in the order the avar HUD lists them, with
+// what each moves. Anything else in a rig namespace is a custom channel.
+struct SchemaChannel {
+    const char *name;
+    ovrig_channel_kind_t kind;
+};
+
+const SchemaChannel kSchemaChannels[] = {
+    {"avars:tx", OVRIG_CHANNEL_TRANSLATE},
+    {"avars:ty", OVRIG_CHANNEL_TRANSLATE},
+    {"avars:tz", OVRIG_CHANNEL_TRANSLATE},
+    {"avars:rx", OVRIG_CHANNEL_ROTATE},
+    {"avars:ry", OVRIG_CHANNEL_ROTATE},
+    {"avars:rz", OVRIG_CHANNEL_ROTATE},
+    {"avars:rspin", OVRIG_CHANNEL_ROTATE},
+    {"avars:sx", OVRIG_CHANNEL_SCALE},
+    {"avars:sy", OVRIG_CHANNEL_SCALE},
+    {"avars:sz", OVRIG_CHANNEL_SCALE},
+    {"avars:rotationOrder", OVRIG_CHANNEL_OTHER},
+    {"avars:unitScaleFactor", OVRIG_CHANNEL_OTHER},
+    {"avars:rotationSign", OVRIG_CHANNEL_OTHER},
+    {"avars:defaultSpace", OVRIG_CHANNEL_OTHER},
+};
+
+constexpr size_t kSchemaChannelCount =
+    sizeof(kSchemaChannels) / sizeof(kSchemaChannels[0]);
+
+// A channel's place among the schema's channels (kSchemaChannelCount for a
+// custom one) and its kind.
+size_t
+SchemaRank(const std::string &name, ovrig_channel_kind_t *kind)
+{
+    for (size_t i = 0; i < kSchemaChannelCount; ++i) {
+        if (name == kSchemaChannels[i].name) {
+            *kind = kSchemaChannels[i].kind;
+            return i;
+        }
+    }
+    *kind = OVRIG_CHANNEL_CUSTOM;
+    return kSchemaChannelCount;
+}
+
+bool
+IsRigChannelName(const std::string &name)
+{
+    static const char *const kPrefixes[] = {
+        "avars:", "foot:", "face:", "spaces:"};
+    for (const char *prefix : kPrefixes) {
+        if (name.compare(0, std::strlen(prefix), prefix) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+ovrig_channel_type_t
+ChannelType(const UsdAttribute &attr)
+{
+    const SdfValueTypeName type = attr.GetTypeName();
+    if (type.IsArray()) {
+        return OVRIG_CHANNEL_UNSUPPORTED;
+    }
+    const TfType t = type.GetType();
+    if (t == TfType::Find<double>() || t == TfType::Find<float>()) {
+        return OVRIG_CHANNEL_FLOAT;
+    }
+    if (t == TfType::Find<int>()) {
+        return OVRIG_CHANNEL_INT;
+    }
+    if (t == TfType::Find<bool>()) {
+        return OVRIG_CHANNEL_BOOL;
+    }
+    if (t == TfType::Find<TfToken>()) {
+        return OVRIG_CHANNEL_TOKEN;
+    }
+    if (t == TfType::Find<std::string>()) {
+        return OVRIG_CHANNEL_STRING;
+    }
+    return OVRIG_CHANNEL_UNSUPPORTED;
+}
+
+// One number from a value, if it holds exactly one.
+bool
+OneNumber(const VtValue &value, double *out)
+{
+    std::vector<double> numbers;
+    if (!FromValue(value, &numbers) || numbers.size() != 1 ||
+        !std::isfinite(numbers[0])) {
+        return false;
+    }
+    *out = numbers[0];
+    return true;
+}
+
+// The range a rig dial states for itself: `limits` in its customData, the
+// soft range first and the hard one otherwise.
+bool
+AuthoredLimits(const UsdAttribute &attr, double *low, double *high)
+{
+    const VtValue limits = attr.GetCustomDataByKey(TfToken("limits"));
+    if (!limits.IsHolding<VtDictionary>()) {
+        return false;
+    }
+    const VtDictionary &ranges = limits.UncheckedGet<VtDictionary>();
+    for (const char *which : {"soft", "hard"}) {
+        const auto range = ranges.find(which);
+        if (range == ranges.end() || !range->second.IsHolding<VtDictionary>()) {
+            continue;
+        }
+        const VtDictionary &bounds = range->second.UncheckedGet<VtDictionary>();
+        const auto minimum = bounds.find("minimum");
+        const auto maximum = bounds.find("maximum");
+        double lo = 0.0;
+        double hi = 0.0;
+        if (minimum != bounds.end() && maximum != bounds.end() &&
+            OneNumber(minimum->second, &lo) &&
+            OneNumber(maximum->second, &hi) && hi > lo) {
+            *low = lo;
+            *high = hi;
+            return true;
+        }
+    }
+    return false;
+}
+
+// What reset writes: the schema fallback, else the authored default, else
+// the kind's rest value.
+double
+FallbackValue(const UsdPrim &prim, const UsdAttribute &attr,
+              ovrig_channel_kind_t kind)
+{
+    VtValue value;
+    double number = 0.0;
+    const UsdPrimDefinition::Attribute schema =
+        prim.GetPrimDefinition().GetAttributeDefinition(attr.GetName());
+    if (schema && schema.GetFallbackValue(&value) &&
+        OneNumber(value, &number)) {
+        return number;
+    }
+    if (attr.Get(&value, UsdTimeCode::Default()) && OneNumber(value, &number)) {
+        return number;
+    }
+    return kind == OVRIG_CHANNEL_SCALE ? 1.0 : 0.0;
+}
+
+// The stage's linear unit as a short label.
+std::string
+UnitLabel(double metersPerUnit)
+{
+    static const std::pair<double, const char *> kUnits[] = {{1.0, "m"},
+                                                             {0.01, "cm"},
+                                                             {0.001, "mm"},
+                                                             {0.0254, "in"},
+                                                             {0.3048, "ft"}};
+    for (const auto &unit : kUnits) {
+        if (std::fabs(metersPerUnit - unit.first) <= 1e-6 * unit.first) {
+            return unit.second;
+        }
+    }
+    return "units";
+}
+
 // An attribute an animator poses: in a rig namespace and not a config
 // channel. Whether a mover drives it is checked separately.
 bool
@@ -2831,6 +3004,118 @@ ovrig_scene_pose_channels(ovrig_scene_t *scene, ovrig_path_id_t prim,
         ids.push_back(scene->InternPath(attr.GetPath()));
     }
     return CopyIds(ids, out_attributes, capacity, out_count);
+}
+
+ovrig_status_t
+ovrig_scene_channels(ovrig_scene_t *scene, ovrig_path_id_t prim,
+                     ovrig_channel_t *out_channels, uint32_t capacity,
+                     uint32_t *out_count)
+{
+    SdfPath path;
+    if (const ovrig_status_t s =
+            NeedPath(scene, prim, &path, "ovrig_scene_channels")) {
+        return s;
+    }
+    if (!out_count || (capacity && !out_channels)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_channels: null");
+    }
+    const UsdPrim usdPrim = scene->stage->GetPrimAtPath(path);
+    if (!usdPrim) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_channels: no prim " + path.GetString());
+    }
+    double metersPerUnit = UsdGeomGetStageMetersPerUnit(scene->stage);
+    if (!(metersPerUnit > 0.0)) {
+        metersPerUnit = 1.0;
+    }
+    std::string translateUnit = UnitLabel(metersPerUnit);
+    double unitScale = 1.0;
+    const UsdAttribute scaleFactor =
+        usdPrim.GetAttribute(TfToken("avars:unitScaleFactor"));
+    VtValue factor;
+    if (scaleFactor && scaleFactor.Get(&factor, UsdTimeCode(scene->time)) &&
+        OneNumber(factor, &unitScale) && std::fabs(unitScale - 1.0) > 1e-9) {
+        // The avar is multiplied by unitScaleFactor before it becomes a
+        // distance, so the label says so.
+        char text[32];
+        std::snprintf(text, sizeof(text), "x%g ", unitScale);
+        translateUnit = text + translateUnit;
+    }
+
+    const std::set<SdfPath> &driven = scene->Driven();
+    struct Sorted {
+        size_t kindRank, schemaRank;
+        std::string name;
+        ovrig_scene::ChannelRecord record;
+    };
+    std::vector<Sorted> sorted;
+    for (const UsdAttribute &attr : usdPrim.GetAttributes()) {
+        const std::string name = attr.GetName().GetString();
+        if (!IsRigChannelName(name)) {
+            continue;
+        }
+        ovrig_scene::ChannelRecord record;
+        ovrig_channel_t &raw = record.raw;
+        const size_t rank = SchemaRank(name, &raw.kind);
+        raw.attribute = scene->InternPath(attr.GetPath());
+        raw.type = ChannelType(attr);
+        raw.driven = driven.count(attr.GetPath()) != 0;
+        raw.config = !IsPoseChannelName(name);
+        raw.animated = attr.GetNumTimeSamples() > 0;
+        const bool numeric = raw.type == OVRIG_CHANNEL_FLOAT ||
+                             raw.type == OVRIG_CHANNEL_INT ||
+                             raw.type == OVRIG_CHANNEL_BOOL;
+        raw.editable = numeric && !raw.driven && name != "avars:defaultSpace" &&
+                       name != "avars:rotationSign";
+        raw.limited = (raw.type == OVRIG_CHANNEL_FLOAT ||
+                       raw.type == OVRIG_CHANNEL_INT) &&
+                      AuthoredLimits(attr, &raw.minimum, &raw.maximum);
+        if (!raw.limited) {
+            raw.minimum = 0.0;
+            raw.maximum = 1.0;
+            if (raw.type == OVRIG_CHANNEL_INT) {
+                raw.maximum = 10.0;
+            } else if (raw.type == OVRIG_CHANNEL_FLOAT) {
+                if (raw.kind == OVRIG_CHANNEL_TRANSLATE) {
+                    raw.maximum = 1.0 / metersPerUnit;
+                    raw.minimum = -raw.maximum;
+                } else if (raw.kind == OVRIG_CHANNEL_ROTATE) {
+                    raw.minimum = -180.0;
+                    raw.maximum = 180.0;
+                } else if (raw.kind == OVRIG_CHANNEL_SCALE ||
+                           name == "avars:unitScaleFactor") {
+                    raw.maximum = 2.0;
+                }
+            }
+        }
+        raw.fallback = numeric ? FallbackValue(usdPrim, attr, raw.kind) : 0.0;
+        record.name = name;
+        if (raw.kind == OVRIG_CHANNEL_TRANSLATE) {
+            record.unit = translateUnit;
+        } else if (raw.kind == OVRIG_CHANNEL_ROTATE) {
+            record.unit = "deg";
+        }
+        sorted.push_back({size_t(raw.kind), rank, name, std::move(record)});
+    }
+    std::sort(sorted.begin(), sorted.end(),
+              [](const Sorted &a, const Sorted &b) {
+                  return std::tie(a.kindRank, a.schemaRank, a.name) <
+                         std::tie(b.kindRank, b.schemaRank, b.name);
+              });
+    scene->channels.clear();
+    for (Sorted &entry : sorted) {
+        scene->channels.push_back(std::move(entry.record));
+    }
+    // The views point into the records, which no longer move.
+    for (ovrig_scene::ChannelRecord &record : scene->channels) {
+        record.raw.name = View(record.name);
+        record.raw.unit = View(record.unit);
+    }
+    *out_count = uint32_t(scene->channels.size());
+    for (uint32_t i = 0; i < std::min(*out_count, capacity); ++i) {
+        out_channels[i] = scene->channels[i].raw;
+    }
+    return OVRIG_OK;
 }
 
 ovrig_status_t

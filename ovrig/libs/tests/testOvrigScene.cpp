@@ -18,6 +18,8 @@ static_assert(sizeof(void *) != 8 || sizeof(ovrig_arc_t) == 104,
               "ovrig_arc_t layout");
 static_assert(sizeof(void *) != 8 || sizeof(ovrig_new_arc_t) == 80,
               "ovrig_new_arc_t layout");
+static_assert(sizeof(void *) != 8 || sizeof(ovrig_channel_t) == 80,
+              "ovrig_channel_t layout");
 
 namespace {
 
@@ -237,6 +239,42 @@ CheckPicker(const char *layer)
                  EndsWith(Text(scene, channels[i]), ".avars:rotationOrder");
     }
     Check(!config, "config channels are not pose channels");
+
+    ovrig_channel_t listed[64];
+    uint32_t listedCount = 0;
+    Check(ovrig_scene_channels(scene, elbow, listed, 64, &listedCount) ==
+                  OVRIG_OK &&
+              listedCount >= 10 && listedCount <= 64,
+          "the elbow lists its rig channels");
+    bool ordered = true;
+    const ovrig_channel_t *rzChannel = nullptr;
+    const ovrig_channel_t *sxChannel = nullptr;
+    const ovrig_channel_t *orderChannel = nullptr;
+    for (uint32_t i = 0; i < listedCount; ++i) {
+        ordered = ordered && (i == 0 || listed[i - 1].kind <= listed[i].kind);
+        const std::string name(listed[i].name.data, listed[i].name.size);
+        rzChannel = name == "avars:rz" ? &listed[i] : rzChannel;
+        sxChannel = name == "avars:sx" ? &listed[i] : sxChannel;
+        orderChannel =
+            name == "avars:rotationOrder" ? &listed[i] : orderChannel;
+    }
+    Check(ordered && std::string(listed[0].name.data, listed[0].name.size) ==
+                         "avars:tx",
+          "channels come translate first, in schema order");
+    Check(rzChannel && rzChannel->attribute == rz &&
+              rzChannel->kind == OVRIG_CHANNEL_ROTATE &&
+              rzChannel->type == OVRIG_CHANNEL_FLOAT && rzChannel->editable &&
+              !rzChannel->config && !rzChannel->driven &&
+              rzChannel->minimum == -180.0 && rzChannel->maximum == 180.0 &&
+              rzChannel->fallback == 0.0 &&
+              std::string(rzChannel->unit.data, rzChannel->unit.size) == "deg",
+          "avars:rz is an editable rotate channel in degrees");
+    Check(sxChannel && sxChannel->kind == OVRIG_CHANNEL_SCALE &&
+              sxChannel->fallback == 1.0 && sxChannel->maximum == 2.0,
+          "avars:sx resets to 1");
+    Check(orderChannel && orderChannel->config &&
+              orderChannel->kind == OVRIG_CHANNEL_OTHER,
+          "avars:rotationOrder is listed as config");
 
     ovrig_edit_t *edit = nullptr;
     Check(ovrig_scene_begin_edit(scene, Str("Zero controls"), &edit) ==

@@ -7,10 +7,10 @@ use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
 use ovrig_types::math::{Avars, RotationOrder};
 use ovrig_types::{
-    ArcArm, ArcKind, Change, ChangeKind, CompositionArc, ControlFrame, Deformer, Error, FrameState,
-    LayerInfo, Limb, MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton,
-    PickerButtonKind, PickerPanel, Result, RigRole, SpaceSwitch, Status, TimeRange, Vec2,
-    ABI_VERSION,
+    ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType, CompositionArc,
+    ControlFrame, Deformer, Error, FrameState, LayerInfo, Limb, MoverInfo, Opinion, OpinionKind,
+    PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, RigRole, SpaceSwitch,
+    Status, TimeRange, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -130,6 +130,39 @@ fn arc_arm(arm: ArcArm) -> sys::ovrig_arc_arm_t {
         ArcArm::Prepend => sys::OVRIG_ARC_PREPEND,
         ArcArm::Append => sys::OVRIG_ARC_APPEND,
         ArcArm::Delete => sys::OVRIG_ARC_DELETE,
+    }
+}
+
+fn channel(raw: &sys::ovrig_channel_t) -> Channel {
+    Channel {
+        attribute: PathId(raw.attribute),
+        // SAFETY: the views stay valid until the next call into the scene;
+        // they are copied here.
+        name: unsafe { raw.name.to_string_lossy() },
+        unit: unsafe { raw.unit.to_string_lossy() },
+        kind: match raw.kind {
+            sys::OVRIG_CHANNEL_TRANSLATE => ChannelKind::Translate,
+            sys::OVRIG_CHANNEL_ROTATE => ChannelKind::Rotate,
+            sys::OVRIG_CHANNEL_SCALE => ChannelKind::Scale,
+            sys::OVRIG_CHANNEL_OTHER => ChannelKind::Other,
+            _ => ChannelKind::Custom,
+        },
+        value_type: match raw.type_ {
+            sys::OVRIG_CHANNEL_FLOAT => ChannelType::Float,
+            sys::OVRIG_CHANNEL_INT => ChannelType::Int,
+            sys::OVRIG_CHANNEL_BOOL => ChannelType::Bool,
+            sys::OVRIG_CHANNEL_TOKEN => ChannelType::Token,
+            sys::OVRIG_CHANNEL_STRING => ChannelType::Text,
+            _ => ChannelType::Unsupported,
+        },
+        editable: raw.editable,
+        driven: raw.driven,
+        config: raw.config,
+        animated: raw.animated,
+        limited: raw.limited,
+        minimum: raw.minimum,
+        maximum: raw.maximum,
+        fallback: raw.fallback,
     }
 }
 
@@ -895,6 +928,15 @@ impl Scene for NativeScene {
                 )
             }
         })
+    }
+
+    fn channels(&mut self, prim: PathId) -> Vec<Channel> {
+        let raws = filled(sys::ovrig_channel_t::default(), |out, capacity, total| {
+            // SAFETY: out holds capacity channels; total outlives the call.
+            unsafe { sys::ovrig_scene_channels(self.raw, prim.0, out, capacity, total) }
+        })
+        .unwrap_or_default();
+        raws.iter().map(channel).collect()
     }
 
     fn controls_visible(&mut self, scope: PathId) -> bool {

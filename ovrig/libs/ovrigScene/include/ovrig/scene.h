@@ -233,6 +233,67 @@ OVRIG_API ovrig_status_t ovrig_scene_pose_channels(
     ovrig_scene_t *scene, ovrig_path_id_t prim, bool authored_only,
     ovrig_path_id_t *out_attributes, uint32_t capacity, uint32_t *out_count);
 
+/* What a channel moves, in the order the avar HUD lists them. */
+typedef enum ovrig_channel_kind_t {
+    OVRIG_CHANNEL_TRANSLATE = 0,
+    OVRIG_CHANNEL_ROTATE = 1,
+    OVRIG_CHANNEL_SCALE = 2,
+    OVRIG_CHANNEL_CUSTOM = 3,
+    OVRIG_CHANNEL_OTHER = 4
+} ovrig_channel_kind_t;
+
+/* A channel's value type, as far as the HUD cares. */
+typedef enum ovrig_channel_type_t {
+    OVRIG_CHANNEL_FLOAT = 0, /* double or float */
+    OVRIG_CHANNEL_INT = 1,
+    OVRIG_CHANNEL_BOOL = 2,
+    OVRIG_CHANNEL_TOKEN = 3,
+    OVRIG_CHANNEL_STRING = 4,
+    OVRIG_CHANNEL_UNSUPPORTED = 5 /* arrays, matrices, anything else */
+} ovrig_channel_type_t;
+
+/* One rig-namespace attribute of a prim, for the avar HUD. The strings stay
+ * valid until the next call into the scene. */
+typedef struct ovrig_channel_t {
+    ovrig_path_id_t attribute;
+    ovrig_str_t name; /* "avars:tx", "foot:roll" */
+    ovrig_str_t unit; /* "cm", "deg", "x2 cm", or empty */
+    ovrig_channel_kind_t kind;
+    ovrig_channel_type_t type;
+    /* A number an animator may set here: a float, int or bool that no
+     * mover writes, other than avars:defaultSpace and avars:rotationSign. */
+    bool editable;
+    /* A mover writes it through rigExec:moves. */
+    bool driven;
+    /* It configures the control rather than posing it (avars:rotationOrder,
+     * avars:unitScaleFactor and the two above); zeroing leaves it. */
+    bool config;
+    /* It has time samples. */
+    bool animated;
+    /* minimum and maximum come from the attribute's `limits` customData
+     * (soft, else hard) rather than the kind's default range. */
+    bool limited;
+    /* The range a full drag covers: authored limits, else one metre either
+     * way for translate, +-180 degrees for rotate, 0 to 2 for scale, 0 to 1
+     * for any other float, 0 to 10 for an int and 0 to 1 for a bool. The
+     * current value may lie outside it. */
+    double minimum;
+    double maximum;
+    /* What reset writes: the schema fallback, else the authored default,
+     * else 1 for scale and 0 otherwise. */
+    double fallback;
+} ovrig_channel_t;
+
+/* A prim's rig-namespace attributes (avars:, foot:, face:, spaces:):
+ * translate, rotate, scale, then custom and other channels, the schema's
+ * channels in schema order and the rest by name. Values are read with
+ * ovrig_scene_attribute_value. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_channels(ovrig_scene_t *scene,
+                                              ovrig_path_id_t prim,
+                                              ovrig_channel_t *out_channels,
+                                              uint32_t capacity,
+                                              uint32_t *out_count);
+
 /* Whether every control under scope (as for ovrig_scene_controls) that the
  * rig does not itself author invisible is visible at the scene time. False
  * when there is no such control. */

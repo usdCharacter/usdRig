@@ -564,6 +564,173 @@ impl Default for Deformer {
     }
 }
 
+/// What a channel moves (`ovrig_channel_kind_t`), in the order the avar
+/// HUD lists them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ChannelKind {
+    /// `avars:tx`, `avars:ty`, `avars:tz`.
+    Translate,
+    /// `avars:rx`, `avars:ry`, `avars:rz`, `avars:rspin`.
+    Rotate,
+    /// `avars:sx`, `avars:sy`, `avars:sz`.
+    Scale,
+    /// Any other dial in a rig namespace.
+    #[default]
+    Custom,
+    /// The schema's config channels, such as `avars:rotationOrder`.
+    Other,
+}
+
+/// A channel's value type (`ovrig_channel_type_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ChannelType {
+    /// Double or float.
+    #[default]
+    Float,
+    /// Int.
+    Int,
+    /// Bool.
+    Bool,
+    /// Token.
+    Token,
+    /// String.
+    Text,
+    /// Arrays, matrices and anything else.
+    Unsupported,
+}
+
+/// One rig-namespace attribute of a control, as the avar HUD shows it
+/// (`ovrig_channel_t`). Its value is read with `Scene::attribute_value`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Channel {
+    /// The attribute.
+    pub attribute: PathId,
+    /// Its full name, `avars:tx`.
+    pub name: String,
+    /// The unit its value is in: `cm`, `deg`, `x2 cm` or empty.
+    pub unit: String,
+    /// What it moves.
+    pub kind: ChannelKind,
+    /// Its value type.
+    pub value_type: ChannelType,
+    /// A number an animator may set: a float, int or bool no mover writes.
+    pub editable: bool,
+    /// A mover writes it.
+    pub driven: bool,
+    /// It configures the control rather than posing it.
+    pub config: bool,
+    /// It has keys.
+    pub animated: bool,
+    /// `minimum` and `maximum` are the rig's own `limits`.
+    pub limited: bool,
+    /// The low end of a full drag.
+    pub minimum: f64,
+    /// The high end of a full drag.
+    pub maximum: f64,
+    /// What reset writes.
+    pub fallback: f64,
+}
+
+impl Default for Channel {
+    fn default() -> Self {
+        Channel {
+            attribute: PathId::INVALID,
+            name: String::new(),
+            unit: String::new(),
+            kind: ChannelKind::Custom,
+            value_type: ChannelType::Float,
+            editable: true,
+            driven: false,
+            config: false,
+            animated: false,
+            limited: false,
+            minimum: 0.0,
+            maximum: 1.0,
+            fallback: 0.0,
+        }
+    }
+}
+
+impl Channel {
+    /// The name without its namespace: `tx` for `avars:tx`.
+    pub fn short_name(&self) -> &str {
+        self.name
+            .split_once(':')
+            .map(|(_, rest)| rest)
+            .unwrap_or(&self.name)
+    }
+
+    /// The range a full drag covers, widened to hold `value`.
+    pub fn range(&self, value: f64) -> (f64, f64) {
+        if value.is_finite() {
+            (self.minimum.min(value), self.maximum.max(value))
+        } else {
+            (self.minimum, self.maximum)
+        }
+    }
+
+    /// How far one step of the value moves: a degree, a hundredth of a
+    /// scale or blend, one for an int, a tenth otherwise.
+    pub fn step(&self) -> f64 {
+        match (self.value_type, self.kind) {
+            (ChannelType::Int | ChannelType::Bool, _) => 1.0,
+            (_, ChannelKind::Rotate) => 1.0,
+            (_, ChannelKind::Scale | ChannelKind::Custom) => 0.01,
+            _ => 0.1,
+        }
+    }
+
+    /// `value` as the channel holds it: rounded for an int, 0 or 1 for a
+    /// bool.
+    pub fn coerce(&self, value: f64) -> f64 {
+        match self.value_type {
+            ChannelType::Int => value.round(),
+            ChannelType::Bool => {
+                if value >= 0.5 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => value,
+        }
+    }
+
+    /// `value` as text: three decimals for a float, a whole number for an
+    /// int, on or off for a bool.
+    pub fn format(&self, value: f64) -> String {
+        match self.value_type {
+            ChannelType::Int => format!("{}", value.round() as i64),
+            ChannelType::Bool if value >= 0.5 => "on".into(),
+            ChannelType::Bool => "off".into(),
+            _ => {
+                let text = format!("{value:.3}");
+                if text == "-0.000" {
+                    "0.000".into()
+                } else {
+                    text
+                }
+            }
+        }
+    }
+
+    /// Reads typed text as a value for this channel, or says why not.
+    pub fn parse(&self, text: &str) -> std::result::Result<f64, String> {
+        let text = text.trim();
+        if self.value_type == ChannelType::Bool {
+            return match text.to_ascii_lowercase().as_str() {
+                "on" | "true" | "yes" | "1" => Ok(1.0),
+                "off" | "false" | "no" | "0" => Ok(0.0),
+                _ => Err(format!("{} takes on or off.", self.short_name())),
+            };
+        }
+        match text.parse::<f64>() {
+            Ok(v) if v.is_finite() => Ok(self.coerce(v)),
+            _ => Err(format!("'{text}' is not a number.")),
+        }
+    }
+}
+
 /// What a composition arc is (`ovrig_arc_kind_t`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ArcKind {
@@ -1444,6 +1611,32 @@ pub struct PosePacket {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn channels_format_and_parse_by_value_type() {
+        let float = Channel {
+            name: "avars:tx".into(),
+            ..Channel::default()
+        };
+        assert_eq!(float.short_name(), "tx");
+        assert_eq!(float.format(-0.0001), "0.000");
+        assert_eq!(float.parse(" 2.5 "), Ok(2.5));
+        assert!(float.parse("soon").is_err());
+        assert_eq!(float.range(3.0), (0.0, 3.0));
+        let int = Channel {
+            value_type: ChannelType::Int,
+            ..Channel::default()
+        };
+        assert_eq!(int.parse("2.6"), Ok(3.0));
+        assert_eq!(int.format(2.6), "3");
+        let switch = Channel {
+            name: "avars:visible".into(),
+            value_type: ChannelType::Bool,
+            ..Channel::default()
+        };
+        assert_eq!(switch.parse("On"), Ok(1.0));
+        assert_eq!(switch.format(0.0), "off");
+        assert!(switch.parse("2").is_err());
+    }
 
     #[test]
     fn a_space_selector_reads_as_the_nearest_labelled_space() {
