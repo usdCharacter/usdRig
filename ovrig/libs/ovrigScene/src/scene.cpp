@@ -1037,6 +1037,13 @@ struct ovrig_scene : public TfWeakBase {
             };
 
             std::vector<TfToken> keys = spec->ListInfoKeys();
+            // Some OpenUSD builds leave the specifier, a required field, out
+            // of the info keys; every prim spec has one, so list it.
+            if (std::find(keys.begin(), keys.end(), SdfFieldKeys->Specifier) ==
+                    keys.end() &&
+                spec->HasField(SdfFieldKeys->Specifier)) {
+                keys.push_back(SdfFieldKeys->Specifier);
+            }
             std::sort(keys.begin(), keys.end(),
                       [](const TfToken &a, const TfToken &b) {
                           return a.GetString() < b.GetString();
