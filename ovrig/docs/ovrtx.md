@@ -64,7 +64,38 @@ build-ovrtx\ovrig\lib\smokeOvrigRenderOvrtx.exe build-ovrtx
 ```
 
 On Windows, run these from a Visual Studio developer prompt. The test prints
-one line per check and ends with `PASSED` or `FAILED`.
+one line per check and ends with `PASSED` or `FAILED`. It also moves a mesh
+by mapping its points on the CPU, and round-trips them through a CUDA
+mapping, and saves that frame too.
+
+On a machine with more than one MSVC toolset on `PATH` (Build Tools 2019 next
+to Visual Studio 2022, say), CMake can pick the older compiler while the
+prompt's headers are the newer ones, and every file fails with `STL1001`.
+Name the prompt's compiler when configuring:
+`-DCMAKE_C_COMPILER="%VCToolsInstallDir%bin\Hostx64\x64\cl.exe"` and the
+same for `CMAKE_CXX_COMPILER`.
+
+ovrtx warns `CUDA headers not found` when `CUDA_PATH` names a toolkit that is
+not installed; it then uses the headers it ships. Point `CUDA_PATH` at an
+installed toolkit to quiet it. The first start compiles ovrtx's shaders and
+takes about two minutes; later starts take a few seconds.
+
+## Running the app
+
+With `RIGEXEC_WITH_USD` on as well, the app renders a stage end to end:
+
+```bat
+cmake --build build --target ovrigScene ovrigRender ovrigGraph ovrigDeform
+set OVRIG_NATIVE_LIB_DIR=%CD%\build\ovrig\lib
+set PATH=%OVRIG_NATIVE_LIB_DIR%;%PATH%
+cargo run --manifest-path ovrig\Cargo.toml -p ovrig-app --features native-scene -- ^
+    --layer examples\ArmShotAnim.usda --workspace animate
+```
+
+Call `bin\_env.bat` first so OpenUSD and the RigExec plugins are found.
+`--frames N --save frame.ppm` plays N frames headless and saves the window.
+A stage with no lights of its own gets a default dome and distant light, and
+the camera frames the posed rig once its first pose is in.
 
 ## What is checked, and what is not
 
@@ -75,8 +106,13 @@ one line per check and ends with `PASSED` or `FAILED`.
   readable error, in the library and in the smoke test.
 - CI builds without the SDK (`OVRIG_WITH_OVRTX` is off), so none of the above
   runs there.
-- Rendering, picking and selection outlines have not yet run on a GPU. Expect
-  fixes the first time they do.
+- On an RTX 4090 (Windows 11, driver 621.14) the smoke test passes:
+  rendering, picking, selection outlines, resize, path tracing, and CPU and
+  CUDA point mappings. The CUDA step copies moved points into the device
+  buffer through the CUDA driver and checks the mesh follows them.
+- On the same machine the app plays `examples/ArmShotAnim.usda` through
+  RigExec into ovrtx, with our OpenUSD 26.08 and ovrtx's own in one process,
+  and the rig's deformation shows frame to frame.
 
 ## Known risk
 
@@ -84,4 +120,5 @@ ovrtx and ovstage carry their own OpenUSD build, and ovRig's scene library
 links ours (26.08). Two OpenUSD builds in one process can clash on shared
 symbols and plugin registration. ovRig keeps them apart by talking to ovstage
 only through its C API and by giving it the root layer's path, not our stage.
-Whether that is enough is only known once both run together on a GPU machine.
+That has held on Windows for the arm example; a larger rig, Linux, and a long
+session have not been tried.

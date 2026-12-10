@@ -96,9 +96,11 @@ the CPU compositor: a backdrop, the ground grid through the camera, the scene
 dim and the overlay. The ovrtx backend renders offscreen for now:
 `ovrig_render_read_color` copies its last frame back, and the shell lays the
 scene dim and the overlay over it with the same compositor
-(`raster::over_scene`). Presenting straight to the window's swapchain, and the
-Metal backend, will answer `Unavailable` there and leave the CPU surface only
-the timeline. The translation lives in
+(`raster::over_scene`). ovrtx 0.7 has no window or swapchain API, only
+render vars mapped to CPU or CUDA memory, so presenting without the CPU copy
+needs a presenter of ovRig's own (CUDA interop into a D3D12 or Vulkan
+swapchain); that backend, like Metal, will answer `Unavailable` there and
+leave the CPU surface only the timeline. The translation lives in
 plain functions so it is tested without a display.
 
 ## Data flow
@@ -162,13 +164,13 @@ evaluators and the authoring path.
 There is no Hydra in ovRig. The reasons:
 
 1. ovrtx 0.4 and later hand scene ownership to ovstage, which loads the USD
-   stage itself, keeps per-attribute change tracking, and takes writes through
-   `ovstage_map_attribute` (CPU or CUDA) at application-chosen ordinals.
+   stage itself, keeps per-attribute change tracking, and takes writes from
+   CPU or CUDA memory at application-chosen ordinals.
    Feeding it through Hydra scene indices would add a second scene
    representation and a translation step for every pose.
-2. Pose writes are the hot path. Mapped attributes let RigExec's results land
-   in ovstage-owned buffers once per generation, and let Warp kernels write
-   preview points on the GPU without a CPU round trip.
+2. Pose writes are the hot path. They land in ovstage once per generation,
+   and Warp kernels can write preview points on the GPU without a CPU round
+   trip: ovstage reads a write's source tensor straight from CUDA memory.
 3. RigExec already publishes display-only results as values, not authored
    opinions, so writing them to ovstage keeps the "never write back to the
    stage" rule: ovstage is renderer state, not a USD layer.
@@ -183,11 +185,11 @@ other hosts; ovRig does not link it.
 
 | ovRig call | ovrtx and ovstage calls |
 |---|---|
-| `ovrig_render_create` | once per process: `ovstage_initialize`, `ovrtx_register_schema_paths`, `ovrtx_initialize`; then `ovstage_create_instance`, `ovrtx_create_renderer`, `ovrtx_attach_ovstage`; the root layer is opened into ovstage and a small layer of ours adds `/OvRig/Camera` and the `/OvRig/View` RenderProduct with an `LdrColor` var |
+| `ovrig_render_create` | once per process: `ovstage_initialize`, `ovrtx_register_schema_paths`, `ovrtx_initialize`; then `ovstage_create_instance`, `ovrtx_create_renderer`, `ovrtx_attach_ovstage`; the root layer is opened into ovstage and a small layer of ours adds `/OvRig/Camera` and the `/OvRig/View` RenderProduct with an `LdrColor` var; a stage with no UsdLux light (an `ovstage_query` on `usd-prim-type`) also gets `/OvRig/DefaultLights`, a dome and a distant light |
 | `ovrig_render_bind_paths` | records each path id's prim path, resolved to ovstage prims once; `publish_pose` refuses an id that was never bound |
 | `ovrig_render_set_camera` / `resize` / `set_mode` | `ovstage_write_attribute` on the camera (`omni:xform`, projection, focal length, apertures, clipping range) and the RenderProduct (`resolution`, `omni:rtx:rendermode`) |
 | `ovrig_render_publish_pose` | `ovstage_write_attribute` of world-space `omni:xform` matrices (`float64` 4x4, with `omni:resetXformStack` set once per prim) and per-prim `points` arrays, one query per distinct prim list |
-| `ovrig_render_map_points` / `unmap_points` | not yet: `ovstage_map_attribute` with a CUDA target comes with the deform path; until then points travel in the pose packet |
+| `ovrig_render_map_points` / `unmap_points` | map: `ovstage_read_attributes` seeds a buffer of ours with the prim's points, in host memory or a CUDA allocation (driver API, loaded at run time); unmap: `ovstage_write_attribute` from that buffer, synced on the caller's CUDA stream. ovstage 0.4 maps arrays only on the host (`map_attribute_on_device` answers `OVSTAGE_ERROR_NOT_SUPPORTED` for them), so a mapping is ours, not ovstage's. Mapping seals pending writes first, since reads see sealed data only |
 | `ovrig_render_frame` | `ovstage_advance_write_floor` to the newest ordinal, `ovrtx_update_from_stage`, `ovrtx_step_with_stage`, `ovrtx_fetch_results`, then `LdrColor` mapped to the CPU for `read_color` |
 | `ovrig_render_read_color` | the last frame's `LdrColor` as 8-bit RGBA rows |
 | `ovrig_render_enqueue_pick` / `fetch_pick` | `ovrtx_enqueue_pick_query` with an NDC rectangle, then the `OVRTX_RENDER_VAR_PICK_HIT` output |
