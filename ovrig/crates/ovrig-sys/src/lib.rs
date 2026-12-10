@@ -550,6 +550,40 @@ pub struct ovrig_anim_layer_t {
     pub flags: u8,
 }
 
+/// `ovrig_pose_interpolator_t.flags` and `ovrig_pose_t.flags`:
+/// `inputs:enabled`.
+pub const OVRIG_POSE_ENABLED: u32 = 1 << 0;
+/// `ovrig_pose_t.flags`: the pose named `neutral`.
+pub const OVRIG_POSE_NEUTRAL: u32 = 1 << 1;
+/// `ovrig_pose_type_t`: measured against the whole rotation.
+pub const OVRIG_POSE_WHOLE: u32 = 0;
+/// `ovrig_pose_type_t`: measured against the swing alone.
+pub const OVRIG_POSE_SWING: u32 = 1;
+/// `ovrig_pose_type_t`: measured against the twist alone.
+pub const OVRIG_POSE_TWIST: u32 = 2;
+
+/// One pose interpolator (`ovrig_pose_interpolator_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_pose_interpolator_t {
+    pub interpolator: ovrig_path_id_t,
+    pub rig: ovrig_path_id_t,
+    pub driver: ovrig_path_id_t,
+    pub poses: u32,
+    pub flags: u32,
+}
+
+/// One pose of an interpolator (`ovrig_pose_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_pose_t {
+    pub pose: ovrig_path_id_t,
+    pub weight: ovrig_path_id_t,
+    pub target: ovrig_path_id_t,
+    pub pose_type: u32,
+    pub flags: u32,
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -958,6 +992,19 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_pose_interpolators(
+        scene: *mut ovrig_scene_t,
+        out_interpolators: *mut ovrig_pose_interpolator_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_interpolator_poses(
+        scene: *mut ovrig_scene_t,
+        interpolator: ovrig_path_id_t,
+        out_poses: *mut ovrig_pose_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_published_values(
         scene: *mut ovrig_scene_t,
         property: ovrig_path_id_t,
@@ -1143,6 +1190,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_touch_hit_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_touch_face_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_anim_layer_t>(), 56);
+        assert_eq!(std::mem::size_of::<ovrig_pose_interpolator_t>(), 32);
+        assert_eq!(std::mem::size_of::<ovrig_pose_t>(), 32);
         assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
         assert_eq!(std::mem::size_of::<ovrig_channel_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);

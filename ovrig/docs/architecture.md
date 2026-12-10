@@ -145,6 +145,7 @@ evaluators and the authoring path.
 | IK/FK limbs | `ovrig_scene_limbs` finds each `RigExecIkFkMatchConstraint` with its switch, controls, joints and the channels a switch may write (those that exist, read no connection and no mover writes). `ovrig_scene_published_values` reads a double array the newest evaluation published, such as the match's `outputs:ikValues` and `outputs:fkValues`. |
 | Space switches | `ovrig_scene_space_switches` finds each `RigExecSpaceSwitch` with its control, the attribute selecting its space, the spaces' labels and the control's translate and rotate channels a switch may write. The rig publishes each space's match row as `<control>.spaces:matchValues`, read with `ovrig_scene_published_values`. |
 | Touch regions | `ovrig_scene_touch_regions` lists each `RigExecTouchRegion` (face regions only) under a `RigExecTouchRegions` scope with its mesh, control and colour (its own, else the scope's palette, with the scope's alpha); `ovrig_scene_touch_meshes` gives each mesh's world bounds. `ovrig_scene_touch_cast` casts a world ray against the posed meshes (rig-moved points when a rig moves them, else the stage's at the scene time) and returns the nearest face's mesh, region (none on skin off every region) and distance; `ovrig_scene_touch_faces` and `ovrig_scene_touch_outline` give a region's face centres and normals and its boundary edges in world space. The face index comes from RigExec's touchPose mesh, compiled into `ovrigScene`; no Hydra. |
+| Pose interpolators | `ovrig_scene_pose_interpolators` lists every `RigExecPoseInterpolator` by name, with its rig, driver joint, pose count and whether it is on. `ovrig_scene_interpolator_poses` lists an interpolator's poses, the neutral first, with each pose's `outputs:weight`, the `RigExecBlendInput` its weight drives (found by following the blend inputs' `inputs:weight` connections), its type (whole, swing or twist) and whether it is on. Weights are read like any output, through the published values; turning a pose or interpolator off is an ordinary value edit on its `inputs:enabled`. |
 | Animation layers | `ovrig_scene_anim_layers` lists every `RigExecAnimLayer`, stack by stack, top first, with its stack, rig root, blend, colour, influence at the scene time (and whether it is keyed), mute, solo, lock, mover count and whether it is the stack's active layer (the one its `usdRigAnimLayers:active` customData names, else the bottom one). `ovrig_scene_anim_layer_movers` lists a layer's `RigExecFloatMathMover` children. Edits to a layer's settings and its movers' `inputs:enabled` are ordinary value edits. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
 | Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
@@ -376,6 +377,22 @@ posing and the gizmo, so a drag on it never starts a marquee. Keys from the
 gizmo and the avar HUD still land on the avar; sending them to the active
 layer, and the stack edits (add, duplicate, reorder, delete, merge), come
 next.
+
+## Shape editor
+
+In Rig: Rig, `ovrig-tools::shape_editor` lists the rig's pose interpolators
+at the top right of the viewport, under a line that counts interpolators,
+poses, the poses driving a corrective, those firing and the interpolators
+switched off. Each interpolator opens to its poses, the neutral first, each
+with a bar for its live weight (the value the rig published this
+evaluation), the corrective it drives and a switch. A tap on a name opens or
+closes an interpolator and selects its driver joint; a tap on a switch turns
+the interpolator or pose on or off as one undo step. Find filters as you type
+by every word in any order, and Firing keeps only the poses carrying weight.
+The list reads the interpolators again only when the stage's structure or
+the undo history moves, and the weights every frame. It routes gestures
+before the gizmo, so a drag on it scrolls. The pose readers drawn in the
+viewport and sculpting correctives come next.
 
 ## Touch Pose
 

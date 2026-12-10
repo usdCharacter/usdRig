@@ -650,6 +650,56 @@ pub struct AnimLayer {
     pub active: bool,
 }
 
+/// Which part of a driver's rotation a pose is measured against
+/// (`rigExec:poseType`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PoseType {
+    /// The whole rotation.
+    Whole,
+    /// The swing alone: the bend, with the twist taken out.
+    #[default]
+    Swing,
+    /// The twist alone, about the interpolator's twist axis.
+    Twist,
+}
+
+/// One pose interpolator (`ovrig_pose_interpolator_t`): a driver joint's
+/// pose set, which the shape editor lists.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PoseInterpolator {
+    /// The `RigExecPoseInterpolator` prim.
+    pub interpolator: PathId,
+    /// The rig root above it, or invalid.
+    pub rig: PathId,
+    /// The joint whose local rotation the poses are measured against, or
+    /// invalid.
+    pub driver: PathId,
+    /// How many poses it has.
+    pub poses: u32,
+    /// `inputs:enabled`.
+    pub enabled: bool,
+}
+
+/// One pose of an interpolator (`ovrig_pose_t`). Its live weight is the
+/// published value of `weight`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pose {
+    /// The `RigExecPose` prim.
+    pub pose: PathId,
+    /// Its `outputs:weight`.
+    pub weight: PathId,
+    /// The `RigExecBlendInput` (the corrective's channel) its weight
+    /// drives, or invalid.
+    pub target: PathId,
+    /// `rigExec:poseType`.
+    pub pose_type: PoseType,
+    /// `inputs:enabled`.
+    pub enabled: bool,
+    /// The rest pose, named `neutral`, which weighs 1 when nothing else
+    /// does.
+    pub neutral: bool,
+}
+
 /// What a channel moves (`ovrig_channel_kind_t`), in the order the avar
 /// HUD lists them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

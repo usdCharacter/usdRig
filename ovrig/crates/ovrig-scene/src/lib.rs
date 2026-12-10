@@ -12,8 +12,8 @@ use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
     CompositionArc, ControlFrame, Deformer, Error, FrameState, Generation, LayerInfo, Limb,
     Matrix4, MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton,
-    PickerButtonKind, PickerPanel, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange,
-    TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
+    PickerButtonKind, PickerPanel, Pose, PoseInterpolator, PoseType, Result, Rgba, RigRole,
+    SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
 };
 use std::collections::HashMap;
 
@@ -383,6 +383,21 @@ pub trait Scene {
         let _ = layer;
         Vec::new()
     }
+
+    /// Every pose interpolator on the stage, by prim name
+    /// (`ovrig_scene_pose_interpolators`). Toggle one by writing its
+    /// `inputs:enabled`.
+    fn pose_interpolators(&mut self) -> Vec<PoseInterpolator> {
+        Vec::new()
+    }
+
+    /// An interpolator's poses, the neutral first and the rest by name
+    /// (`ovrig_scene_interpolator_poses`). A pose's live weight is
+    /// [`Scene::published_values`] of its `weight`.
+    fn interpolator_poses(&mut self, interpolator: PathId) -> Vec<Pose> {
+        let _ = interpolator;
+        Vec::new()
+    }
 }
 
 /// Half the side of a demo touch box.
@@ -445,6 +460,7 @@ pub struct NullScene {
     touch_regions: Vec<TouchRegion>,
     touch_skin: PathId,
     anim_layers: Vec<DemoAnimLayer>,
+    interpolators: Vec<DemoInterpolator>,
 }
 
 /// A demo animation layer: its prim, colour, blend and movers.
@@ -454,6 +470,17 @@ struct DemoAnimLayer {
     color: Rgba,
     blend: AnimBlend,
     movers: Vec<PathId>,
+}
+
+/// A demo pose interpolator. Its weights come from one avar, `scale` of
+/// it reaching the last pose, so posing the control moves them.
+#[derive(Clone, Debug)]
+struct DemoInterpolator {
+    interpolator: PathId,
+    driver: PathId,
+    avar: (&'static str, &'static str),
+    scale: f64,
+    poses: Vec<Pose>,
 }
 
 #[derive(Clone, Debug)]
@@ -503,6 +530,7 @@ impl NullScene {
             touch_regions: Vec::new(),
             touch_skin: PathId::INVALID,
             anim_layers: Vec::new(),
+            interpolators: Vec::new(),
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -531,7 +559,129 @@ impl NullScene {
         scene.arcs = scene.demo_arcs();
         scene.demo_touch();
         scene.demo_anim_layers();
+        scene.demo_interpolators();
         scene
+    }
+
+    /// The demo correctives, `/Rig/PoseInterpolators`: ElbowSwing_L, whose
+    /// neutral, half and bent poses follow the hand's `avars:tx` from 0 to
+    /// 2, the bent pose driving the elbow's bulge; and SpineTwist, whose
+    /// twist pose follows the spine's `avars:ry` from 0 to 45. Their
+    /// switches are ordinary values.
+    fn demo_interpolators(&mut self) {
+        let sets = [
+            (
+                "ElbowSwing_L",
+                "/Rig/Arm_L/elbow",
+                ("/Rig/Arm_L/hand_ctl", "avars:tx"),
+                2.0,
+                &[
+                    ("neutral", PoseType::Swing, None),
+                    (
+                        "bent",
+                        PoseType::Swing,
+                        Some("/Rig/BlendInputs/ElbowBulge_L"),
+                    ),
+                    ("half", PoseType::Swing, None),
+                ][..],
+            ),
+            (
+                "SpineTwist",
+                "/Rig/Spine_ctl",
+                ("/Rig/Spine_ctl", "avars:ry"),
+                45.0,
+                &[
+                    ("neutral", PoseType::Twist, None),
+                    (
+                        "twist",
+                        PoseType::Twist,
+                        Some("/Rig/BlendInputs/SpineTwist"),
+                    ),
+                ][..],
+            ),
+        ];
+        for (name, driver, avar, scale, poses) in sets {
+            let path = format!("/Rig/PoseInterpolators/{name}");
+            let interpolator = self.intern(&path);
+            let enabled = self.intern(&format!("{path}.inputs:enabled"));
+            self.values.insert((enabled, time_key(f64::NAN)), vec![1.0]);
+            let driver = self.intern(driver);
+            let poses = poses
+                .iter()
+                .map(|(pose, pose_type, target)| {
+                    let prim = format!("{path}/{pose}");
+                    let enabled = self.intern(&format!("{prim}.inputs:enabled"));
+                    self.values.insert((enabled, time_key(f64::NAN)), vec![1.0]);
+                    Pose {
+                        pose: self.intern(&prim),
+                        weight: self.intern(&format!("{prim}.outputs:weight")),
+                        target: target.map_or(PathId::INVALID, |t| self.intern(t)),
+                        pose_type: *pose_type,
+                        enabled: true,
+                        neutral: *pose == "neutral",
+                    }
+                })
+                .collect();
+            self.interpolators.push(DemoInterpolator {
+                interpolator,
+                driver,
+                avar,
+                scale,
+                poses,
+            });
+        }
+    }
+
+    /// Whether a demo prim's `inputs:enabled` is on.
+    fn enabled(&self, prim: PathId) -> bool {
+        self.path_text(prim)
+            .ok()
+            .and_then(|p| self.ids.get(&format!("{p}.inputs:enabled")).copied())
+            .and_then(|id| self.current(id))
+            .filter(|v| *v == 0.0)
+            .is_none()
+    }
+
+    /// A demo pose's weight now: the avar along the poses, neutral to the
+    /// last, each pose rising to 1 at its place and falling to 0 at the
+    /// next; a disabled pose or interpolator weighs nothing, and the
+    /// neutral takes what the disabled poses leave.
+    fn demo_weight(&self, weight: PathId) -> Option<f64> {
+        let demo = self
+            .interpolators
+            .iter()
+            .find(|d| d.poses.iter().any(|p| p.weight == weight))?;
+        if !self.enabled(demo.interpolator) {
+            return Some(0.0);
+        }
+        let (prim, name) = demo.avar;
+        let x = (self.channel(prim, name, 0.0) / demo.scale).clamp(0.0, 1.0);
+        // Poses in place order: the neutral, then the list's order.
+        let places = demo.poses.len().saturating_sub(1).max(1) as f64;
+        let raw: Vec<f64> = (0..demo.poses.len())
+            .map(|i| (1.0 - (x * places - i as f64).abs()).max(0.0))
+            .collect();
+        let index = demo.poses.iter().position(|p| p.weight == weight)?;
+        let pose = &demo.poses[index];
+        if pose.neutral {
+            let lost: f64 = demo
+                .poses
+                .iter()
+                .zip(&raw)
+                .filter(|(p, _)| !p.neutral && !self.enabled(p.pose))
+                .map(|(_, w)| w)
+                .sum();
+            return Some(if self.enabled(pose.pose) {
+                raw[index] + lost
+            } else {
+                0.0
+            });
+        }
+        Some(if self.enabled(pose.pose) {
+            raw[index]
+        } else {
+            0.0
+        })
     }
 
     /// The demo stack, `/Rig/AnimLayers`: Polish, a combine layer over the
@@ -1852,9 +2002,48 @@ impl Scene for NullScene {
             .unwrap_or_default()
     }
 
+    fn pose_interpolators(&mut self) -> Vec<PoseInterpolator> {
+        let mut list: Vec<PoseInterpolator> = self
+            .interpolators
+            .iter()
+            .map(|d| PoseInterpolator {
+                interpolator: d.interpolator,
+                rig: self.rig,
+                driver: d.driver,
+                poses: d.poses.len() as u32,
+                enabled: self.enabled(d.interpolator),
+            })
+            .collect();
+        list.sort_by_key(|i| self.path_text(i.interpolator).unwrap_or_default());
+        list
+    }
+
+    fn interpolator_poses(&mut self, interpolator: PathId) -> Vec<Pose> {
+        let Some(demo) = self
+            .interpolators
+            .iter()
+            .find(|d| d.interpolator == interpolator)
+        else {
+            return Vec::new();
+        };
+        let mut poses: Vec<Pose> = demo
+            .poses
+            .iter()
+            .map(|p| Pose {
+                enabled: self.enabled(p.pose),
+                ..p.clone()
+            })
+            .collect();
+        poses.sort_by_key(|p| (!p.neutral, self.path_text(p.pose).unwrap_or_default()));
+        poses
+    }
+
     fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {
         if let Some(values) = self.published.get(&property) {
             return Some(values.clone());
+        }
+        if let Some(weight) = self.demo_weight(property) {
+            return Some(vec![weight]);
         }
         let text = self.path_text(property).ok()?;
         let control = self.path_text(self.space_switch.control).ok()?;

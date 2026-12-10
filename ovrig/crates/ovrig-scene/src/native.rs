@@ -9,9 +9,9 @@ use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
     CompositionArc, ControlFrame, Deformer, Error, FrameState, LayerInfo, Limb, MoverInfo, Opinion,
-    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba,
-    RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
-    ABI_VERSION,
+    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
+    PoseInterpolator, PoseType, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace,
+    TouchHit, TouchMesh, TouchRegion, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -1084,6 +1084,51 @@ impl Scene for NativeScene {
         .into_iter()
         .map(PathId)
         .collect()
+    }
+
+    fn pose_interpolators(&mut self) -> Vec<PoseInterpolator> {
+        let raws = filled(
+            sys::ovrig_pose_interpolator_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity interpolators; total outlives
+                // the call.
+                unsafe { sys::ovrig_scene_pose_interpolators(self.raw, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        raws.iter()
+            .map(|raw| PoseInterpolator {
+                interpolator: PathId(raw.interpolator),
+                rig: PathId(raw.rig),
+                driver: PathId(raw.driver),
+                poses: raw.poses,
+                enabled: raw.flags & sys::OVRIG_POSE_ENABLED != 0,
+            })
+            .collect()
+    }
+
+    fn interpolator_poses(&mut self, interpolator: PathId) -> Vec<Pose> {
+        let raws = filled(sys::ovrig_pose_t::default(), |out, capacity, total| {
+            // SAFETY: out holds capacity poses; total outlives the call.
+            unsafe {
+                sys::ovrig_scene_interpolator_poses(self.raw, interpolator.0, out, capacity, total)
+            }
+        })
+        .unwrap_or_default();
+        raws.iter()
+            .map(|raw| Pose {
+                pose: PathId(raw.pose),
+                weight: PathId(raw.weight),
+                target: PathId(raw.target),
+                pose_type: match raw.pose_type {
+                    sys::OVRIG_POSE_WHOLE => PoseType::Whole,
+                    sys::OVRIG_POSE_TWIST => PoseType::Twist,
+                    _ => PoseType::Swing,
+                },
+                enabled: raw.flags & sys::OVRIG_POSE_ENABLED != 0,
+                neutral: raw.flags & sys::OVRIG_POSE_NEUTRAL != 0,
+            })
+            .collect()
     }
 
     fn deformers(&mut self) -> Vec<Deformer> {

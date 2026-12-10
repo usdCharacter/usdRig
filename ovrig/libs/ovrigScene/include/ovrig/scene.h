@@ -540,6 +540,59 @@ OVRIG_API ovrig_status_t ovrig_scene_anim_layer_movers(
     ovrig_scene_t *scene, ovrig_path_id_t layer, ovrig_path_id_t *out_movers,
     uint32_t capacity, uint32_t *out_count);
 
+/* ---- Pose interpolators ------------------------------------------------ */
+
+/* ovrig_pose_interpolator_t.flags and ovrig_pose_t.flags */
+enum {
+    OVRIG_POSE_ENABLED = 1u << 0, /* inputs:enabled */
+    OVRIG_POSE_NEUTRAL = 1u << 1, /* the pose named neutral: the rest pose,
+                                     which weighs 1 when nothing else does */
+};
+
+/* A RigExecPose's rigExec:poseType, numbered as the schema numbers it. */
+typedef enum ovrig_pose_type {
+    OVRIG_POSE_WHOLE = 0,
+    OVRIG_POSE_SWING = 1,
+    OVRIG_POSE_TWIST = 2,
+} ovrig_pose_type_t;
+
+/* One RigExecPoseInterpolator: a driver joint's pose set. */
+typedef struct ovrig_pose_interpolator {
+    ovrig_path_id_t interpolator; /* the RigExecPoseInterpolator prim */
+    ovrig_path_id_t rig;          /* the RigExecRoot above it, or
+                                     OVRIG_INVALID_PATH_ID */
+    ovrig_path_id_t driver;       /* its first rigExec:driver target, or
+                                     OVRIG_INVALID_PATH_ID */
+    uint32_t poses;               /* child RigExecPose prims */
+    uint32_t flags;               /* OVRIG_POSE_ENABLED */
+} ovrig_pose_interpolator_t;
+
+/* One RigExecPose of an interpolator. Its live weight is the evaluated
+ * outputs:weight: read it with ovrig_scene_published_values. */
+typedef struct ovrig_pose {
+    ovrig_path_id_t pose;   /* the RigExecPose prim */
+    ovrig_path_id_t weight; /* its outputs:weight property */
+    ovrig_path_id_t target; /* the RigExecBlendInput whose inputs:weight
+                               connects to that weight, or
+                               OVRIG_INVALID_PATH_ID */
+    uint32_t pose_type;     /* ovrig_pose_type_t */
+    uint32_t flags;         /* OVRIG_POSE_* */
+} ovrig_pose_t;
+
+/* Every pose interpolator on the stage, by prim name and then path.
+ * Toggle one, or one pose, by authoring its inputs:enabled.
+ * *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_pose_interpolators(
+    ovrig_scene_t *scene, ovrig_pose_interpolator_t *out_interpolators,
+    uint32_t capacity, uint32_t *out_count);
+
+/* An interpolator's poses, the neutral first and the rest by name.
+ * OVRIG_NOT_FOUND for a prim that is not a pose interpolator.
+ * *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_interpolator_poses(
+    ovrig_scene_t *scene, ovrig_path_id_t interpolator, ovrig_pose_t *out_poses,
+    uint32_t capacity, uint32_t *out_count);
+
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
 typedef enum ovrig_rig_role {
