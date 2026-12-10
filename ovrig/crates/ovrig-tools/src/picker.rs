@@ -5,7 +5,9 @@
 //! per control, read through [`Scene::pickers`]. Each panel is a tab hanging
 //! off a small round handle (see [`hover`]); everywhere that is not a
 //! button or a handle still belongs to the viewport, so picking, marquees,
-//! gizmos and camera moves work around the tabs as usual.
+//! gizmos and camera moves work around the tabs as usual. A tab draws its
+//! buttons and nothing behind them: no frame and no background, so the
+//! scene shows through between them.
 //!
 //! Only buttons whose controls the rig has are drawn, and a limb shows only
 //! the half (IK or FK) its dial is driving; between the two, both show.
@@ -787,21 +789,8 @@ impl PickerTool {
         if layout.collapsed {
             return;
         }
-        if let Some(panel) = picker.panels.get(tab.panel) {
-            if panel.background.a > 0.0 {
-                let area = Rect {
-                    min: screen(tab.content.min),
-                    max: screen(tab.content.max),
-                };
-                list.rect(
-                    area,
-                    4.0,
-                    fade(panel.background, alpha),
-                    theme::NONE,
-                    layers::HUD,
-                );
-            }
-        }
+        // A tab has no background of its own: the panel's colour is for a
+        // picker in a window, and here the scene shows between the buttons.
         let modes = modes(scene, picker);
         let lit = buttons_for(picker, selected);
         for button in visible(picker, tab.panel, &modes) {

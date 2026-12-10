@@ -305,6 +305,16 @@ struct Shell {
     ledger: script::Ledger,
 }
 
+/// What a script step wants of the frame it is played in, once presented.
+enum Shot {
+    /// Save it to a PPM file.
+    Save(String),
+    /// Remember the colour at a viewport fraction, under a name.
+    Sample(String, f32, f32),
+    /// Run a colour check.
+    Check(script::Check),
+}
+
 impl Shell {
     fn now(&self) -> f64 {
         self.clock.elapsed().as_secs_f64()
@@ -351,9 +361,9 @@ impl Shell {
         if let Err(error) = presented {
             return self.fail(event_loop, error);
         }
-        if let Some(path) = save {
-            if let Err(error) = self.save(&path) {
-                return self.fail(event_loop, format!("saving {path}: {error}"));
+        if let Some(shot) = save {
+            if let Err(error) = self.shoot(&shot) {
+                return self.fail(event_loop, format!("reading the window: {error}"));
             }
         }
         if let Some((steps, at)) = &self.script {
@@ -389,7 +399,7 @@ impl Shell {
 
     /// Plays the script's next step, once the warm-up is over. Returns the
     /// file to save this frame to, for a `save` step.
-    fn play_step(&mut self, now: f64) -> Result<Option<String>, String> {
+    fn play_step(&mut self, now: f64) -> Result<Option<Shot>, String> {
         if self.timings.drawn < WARM_UP_FRAMES {
             return Ok(None);
         }
@@ -466,18 +476,23 @@ impl Shell {
                     println!("ovrig: FAILED: no mover named {name} to keep");
                 }
             }
+            Step::Expect(check @ script::Check::Colour { .. }) => {
+                return Ok(Some(Shot::Check(check)))
+            }
+            Step::Sample(name, x, y) => return Ok(Some(Shot::Sample(name, x, y))),
             Step::Expect(check) => match self.ledger.check(&mut self.app, &check) {
                 Ok(found) => println!("ovrig: ok: {found}"),
                 Err(why) => println!("ovrig: FAILED: {why}"),
             },
             Step::Report => println!("ovrig: report: {}", self.app.report()),
-            Step::Save(path) => return Ok(Some(path)),
+            Step::Save(path) => return Ok(Some(Shot::Save(path))),
         }
         Ok(None)
     }
 
-    /// Writes the window as the last present showed it.
-    fn save(&mut self, path: &str) -> Result<(), String> {
+    /// Reads the window as the last present showed it, and saves it,
+    /// samples it or checks a colour in it.
+    fn shoot(&mut self, shot: &Shot) -> Result<(), String> {
         let mut shown = Image::default();
         if self.gpu {
             self.app
@@ -486,8 +501,36 @@ impl Shell {
         } else {
             shown = self.image.clone();
         }
-        write_ppm(&shown, path).map_err(|e| e.to_string())?;
-        println!("ovrig: saved {path}");
+        // A viewport fraction, as the pointer steps take it.
+        let (width, height) = self.app.view_size();
+        let colour = |x: f32, y: f32| -> Result<[u8; 3], String> {
+            let (px, py) = ((x * width as f32) as u32, (y * height as f32) as u32);
+            if px >= shown.width || py >= shown.height {
+                return Err(format!("{x} {y} is outside the window"));
+            }
+            let pixel = shown.pixels[(py * shown.width + px) as usize];
+            Ok([(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8])
+        };
+        match shot {
+            Shot::Save(path) => {
+                write_ppm(&shown, path).map_err(|e| e.to_string())?;
+                println!("ovrig: saved {path}");
+            }
+            Shot::Sample(name, x, y) => {
+                let found = colour(*x, *y)?;
+                self.ledger.sample(name, found);
+                println!("ovrig: sampled {name}: {found:?}");
+            }
+            Shot::Check(check) => {
+                let script::Check::Colour { x, y, .. } = check else {
+                    return Ok(());
+                };
+                match self.ledger.check_colour(check, colour(*x, *y)?) {
+                    Ok(found) => println!("ovrig: ok: {found}"),
+                    Err(why) => println!("ovrig: FAILED: {why}"),
+                }
+            }
+        }
         Ok(())
     }
 

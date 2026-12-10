@@ -48,6 +48,13 @@
 //! expect selected                      # ... is empty
 //! expect framed                        # the camera is outside everything
 //!                                      # drawn and sees all of it
+//! expect keys 1001 1024 1048           # the timeline's key lane holds these
+//!                                      # frames and no others
+//! expect keys                          # ... is empty
+//! sample bare 0.17 0.07                # remember the window's colour there
+//! expect colour bare 0.17 0.07 same    # the colour there now is that one,
+//!                                      # within 8 of 255 a channel
+//! expect colour bare 0.3 0.1 differs 40 # ... is more than 40 from it
 //! ```
 //!
 //! A line `NAME = text` names some text, and `$NAME` on a later line stands
@@ -99,12 +106,28 @@ pub enum Check {
     /// The camera is outside the box around everything drawn, and every
     /// corner of the box is in the viewport.
     Framed,
+    /// The timeline's key lane holds exactly these frames.
+    Keys(Vec<f64>),
+    /// The window's colour at a viewport fraction, against a `sample`.
+    Colour {
+        /// The sample's name.
+        name: String,
+        /// Fraction of the viewport width.
+        x: f32,
+        /// Fraction of the viewport height.
+        y: f32,
+        /// Whether the colour should match the sample, or differ from it.
+        same: bool,
+        /// The largest difference in a channel that still matches, of 255.
+        tolerance: u8,
+    },
 }
 
 /// What a script has remembered and how its checks have gone.
 #[derive(Debug, Default)]
 pub struct Ledger {
     kept: HashMap<String, math::Vec3>,
+    colours: HashMap<String, [u8; 3]>,
     /// Checks that did not hold.
     pub failed: u32,
 }
@@ -131,6 +154,47 @@ impl Ledger {
             self.failed += 1;
         }
         outcome
+    }
+
+    /// Remembers a colour the window showed.
+    pub fn sample(&mut self, name: &str, colour: [u8; 3]) {
+        self.colours.insert(name.to_string(), colour);
+    }
+
+    /// Runs a [`Check::Colour`] against the colour the window shows there.
+    pub fn check_colour(&mut self, check: &Check, shown: [u8; 3]) -> Result<String, String> {
+        let outcome = self.colour_outcome(check, shown);
+        if outcome.is_err() {
+            self.failed += 1;
+        }
+        outcome
+    }
+
+    fn colour_outcome(&self, check: &Check, shown: [u8; 3]) -> Result<String, String> {
+        let Check::Colour {
+            name,
+            x,
+            y,
+            same,
+            tolerance,
+        } = check
+        else {
+            return Err("not a colour check".into());
+        };
+        let kept = self
+            .colours
+            .get(name)
+            .ok_or(format!("{name} was never sampled"))?;
+        let far = (0..3)
+            .map(|i| kept[i].abs_diff(shown[i]))
+            .max()
+            .unwrap_or(0);
+        let found = format!("{shown:?} at {x} {y} is {far} from {name} {kept:?}");
+        match (*same, far <= *tolerance) {
+            (true, true) | (false, false) => Ok(found),
+            (true, false) => Err(format!("{found}, more than {tolerance}")),
+            (false, true) => Err(format!("{found}, not more than {tolerance}")),
+        }
     }
 
     fn travelled(&self, app: &App, name: &str) -> Result<f64, String> {
@@ -205,6 +269,15 @@ impl Ledger {
                 }
             }
             Check::Framed => app.framed(),
+            Check::Keys(frames) => {
+                let keys = app.lane_keys();
+                if keys == *frames {
+                    Ok(format!("key lane holds {keys:?}"))
+                } else {
+                    Err(format!("key lane holds {keys:?}, not {frames:?}"))
+                }
+            }
+            Check::Colour { .. } => Err("a colour check needs the presented window".into()),
         }
     }
 }
@@ -249,6 +322,8 @@ pub enum Step {
     Keep(String),
     /// Check something, and count it against the run when it does not hold.
     Expect(Check),
+    /// Remember the window's colour at a viewport fraction, under a name.
+    Sample(String, f32, f32),
     /// Print the selection and the time.
     Report,
     /// Save the window to a PPM file.
@@ -435,6 +510,11 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
             words.get(1).ok_or("keep needs a name")?.to_string(),
         )),
         "expect" => steps.push(Step::Expect(expectation(&words[1..])?)),
+        "sample" => {
+            let name = words.get(1).ok_or("sample needs a name")?;
+            let p = numbers(2, 2)?;
+            steps.push(Step::Sample(name.to_string(), p[0], p[1]));
+        }
         "report" => steps.push(Step::Report),
         "save" => steps.push(Step::Save(
             words.get(1).ok_or("save needs a file")?.to_string(),
@@ -473,7 +553,26 @@ fn expectation(words: &[&str]) -> Result<Check, String> {
             names.iter().map(|n| n.to_string()).collect(),
         )),
         ["framed"] => Ok(Check::Framed),
-        _ => Err("expect needs same, moved, at, value, selected or framed".into()),
+        ["keys", frames @ ..] => Ok(Check::Keys(
+            frames.iter().map(|f| number(f)).collect::<Result<_, _>>()?,
+        )),
+        ["colour", name, x, y, how, rest @ ..] if rest.len() <= 1 => Ok(Check::Colour {
+            name: name.to_string(),
+            x: number(x)? as f32,
+            y: number(y)? as f32,
+            same: match *how {
+                "same" => true,
+                "differs" => false,
+                other => return Err(format!("colour needs same or differs, not {other}")),
+            },
+            tolerance: match rest.first() {
+                Some(word) => word
+                    .parse::<u8>()
+                    .map_err(|_| format!("{word} is not 0 to 255"))?,
+                None => 8,
+            },
+        }),
+        _ => Err("expect needs same, moved, at, value, selected, framed, keys or colour".into()),
     }
 }
 

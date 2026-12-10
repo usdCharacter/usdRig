@@ -400,6 +400,19 @@ impl App {
             .present_window((0, 0), &self.timeline_list, read_back)
     }
 
+    /// The frames in the timeline's key lane, or none when the workspace
+    /// has no such lane.
+    pub fn lane_keys(&self) -> Vec<f64> {
+        self.timeline
+            .lanes
+            .iter()
+            .find_map(|lane| match lane {
+                ovrig_timeline::Lane::Keys(keys) => Some(keys.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     /// What the last [`App::present_window`] with `read_back` showed.
     pub fn read_presented(&mut self, image: &mut Image) -> Result<()> {
         self.viewport.renderer_mut().read_presented(image)

@@ -16,6 +16,8 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `deformer_scroll.script` | `examples/biped/Biped_stack.usda` | The deformer panel scrolls by wheel and by drag to all 73 of the body's deformers |
 | `pie_pick.script` | `examples/biped/Biped_stack.usda` | The pie menu opens on the control a click at the same place selects |
 | `ikfk_match.script` | `examples/biped/Biped_stack.usda` | Switching a posed arm FK to IK and back leaves the wrist and elbow in place |
+| `picker_transparent.script` | `examples/biped/Biped_stack.usda` | The hover picker's tab has no background: the scene shows between its buttons |
+| `timeline_keys.script` | `examples/ArmShotAnim.usda` | The key lane shows the selected controls' keys, whole on the end frames and over the playhead |
 | `anim_layers.script` | `ovrig/checks/anim_layers_arm.usda` | Mute, solo, lock and influence on a three-layer stack give the wrist the mix says |
 
 ```
