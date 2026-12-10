@@ -539,6 +539,18 @@ impl Default for InputMap {
             },
             Action::Tool("gizmo.pivot".into()),
         );
+        // The graph editor's: G opens and closes it; while it is open, A
+        // frames every curve, I keys them at the current frame and Delete
+        // removes the selected keys (F frames them through FrameSelection).
+        for (key, command) in [
+            ("g", "graph_editor.toggle"),
+            ("a", "graph_editor.frame_all"),
+            ("i", "graph_editor.insert"),
+            ("delete", "graph_editor.delete"),
+            ("backspace", "graph_editor.delete"),
+        ] {
+            keys.insert(KeyChord::plain(key), Action::Tool(command.into()));
+        }
         InputMap { keys }
     }
 }
@@ -793,6 +805,10 @@ mod tests {
         assert_eq!(
             map.action_for_key(&KeyChord::plain(".")),
             Some(&Action::NextKey)
+        );
+        assert_eq!(
+            map.action_for_key(&KeyChord::plain("g")),
+            Some(&Action::Tool("graph_editor.toggle".into()))
         );
         // P is the picker's; Shift+P cycles the gizmo's pivot.
         assert_eq!(
