@@ -1,0 +1,10365 @@
+{
+ "8d9b6220": null,
+ "19a7eb5d": null,
+ "07726253": null,
+ "2ffbb020": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 2,
+   "swept": 11
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 1,
+   "swept": 6
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 7,
+   "swept": 6
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 1,
+   "swept": 8
+  },
+  "skills/compose-character/SKILL.md": {
+   "kind": "skill",
+   "read": 0,
+   "swept": 8
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 6
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 6
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 6
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 12
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 8
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "skills/compose-character/worked-control-handoff.md": {
+   "kind": "skill",
+   "read": 0,
+   "swept": 6
+  },
+  "skills/compose-character/worked-trunk-head.md": {
+   "kind": "skill",
+   "read": 0,
+   "swept": 6
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  }
+ },
+ "507917dd": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 0,
+   "swept": 14
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 1,
+   "swept": 10
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 4,
+   "swept": 12
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 10
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 10
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 10
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 19
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 4
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  }
+ },
+ "4d52575d": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 0,
+   "swept": 10
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 1,
+   "swept": 7
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 1,
+   "swept": 7
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 7
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 7
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 13
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 4,
+   "swept": 9
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 3
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  }
+ },
+ "14b9b635": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 1,
+   "swept": 9
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 8
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 7
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 7
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 13
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 3
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  }
+ },
+ "f03694aa": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 2,
+   "swept": 13
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 6
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 6
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 6
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 12
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  }
+ },
+ "96e0d9d1": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 1,
+   "swept": 15
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 1,
+   "swept": 11
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 5,
+   "swept": 12
+  },
+  "skills/compose-character/SKILL.md": {
+   "kind": "skill",
+   "read": 0,
+   "swept": 14
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 11
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 11
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 11
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 20
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 1,
+   "swept": 15
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "skills/compose-character/worked-control-handoff.md": {
+   "kind": "skill",
+   "read": 0,
+   "swept": 11
+  },
+  "skills/compose-character/worked-trunk-head.md": {
+   "kind": "skill",
+   "read": 0,
+   "swept": 11
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 5
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  }
+ },
+ "502e550d": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 3,
+   "swept": 13
+  },
+  "skills/compose-character/SKILL.md": {
+   "kind": "skill",
+   "read": 4,
+   "swept": 13
+  },
+  "skills/compose-character/worked-control-handoff.md": {
+   "kind": "skill",
+   "read": 1,
+   "swept": 10
+  },
+  "skills/compose-character/worked-trunk-head.md": {
+   "kind": "skill",
+   "read": 1,
+   "swept": 10
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 10
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 14
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 14
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 14
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 5,
+   "swept": 16
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 19
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 10
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 10
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 10
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 10
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 10
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 4
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  }
+ },
+ "655aff82": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 0,
+   "swept": 15
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 13
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 7,
+   "swept": 15
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 2,
+   "swept": 15
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 13
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 7,
+   "swept": 15
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 24
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 12
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 1,
+   "swept": 12
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 12
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 6
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  }
+ },
+ "693cb571": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 1,
+   "swept": 27
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 1,
+   "swept": 23
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 24
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 23
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 59
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 23
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 23
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 22
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 9,
+   "swept": 24
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 5
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 5
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 27
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 20
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 24
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 28
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 27
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 23
+  }
+ },
+ "3e99e672": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 1,
+   "swept": 14
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 12
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 7,
+   "swept": 12
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 20
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 11
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 11
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 2,
+   "swept": 11
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 9,
+   "swept": 12
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 15
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 15
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 12
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 12
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 5
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 12
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 12
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 15
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 2,
+   "swept": 12
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  }
+ },
+ "69040d31": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 0,
+   "swept": 11
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 1,
+   "swept": 8
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 3,
+   "swept": 8
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 4,
+   "swept": 10
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 9
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 14
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 3,
+   "swept": 11
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 8
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 2
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 4
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 12
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 10
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 11
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 11
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 1,
+   "swept": 11
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 2,
+   "swept": 11
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  }
+ },
+ "249b4b40": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 2,
+   "swept": 22
+  },
+  "skills/compose-character/SKILL.md": {
+   "kind": "skill",
+   "read": 2,
+   "swept": 22
+  },
+  "skills/compose-character/worked-control-handoff.md": {
+   "kind": "skill",
+   "read": 1,
+   "swept": 18
+  },
+  "skills/compose-character/worked-trunk-head.md": {
+   "kind": "skill",
+   "read": 1,
+   "swept": 18
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 18
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 18
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 54
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 2,
+   "swept": 18
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 18
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 8,
+   "swept": 21
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 16
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 21
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 21
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  }
+ },
+ "a01e55e7": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 1,
+   "swept": 21
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 19
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 19
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 4,
+   "swept": 25
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 18
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 18
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 18
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 51
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 23
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 22
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 21
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 19
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 18
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 19
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 17
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 5
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 3
+  }
+ },
+ "499ba186": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 1,
+   "swept": 11
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 10
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 9
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 1,
+   "swept": 9
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 18
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 9
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 9
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 4
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 11
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 11
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 2,
+   "swept": 11
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 11
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  }
+ },
+ "0c47adad": {
+  "AGENTS.md": {
+   "kind": "AGENTS.md",
+   "read": 1,
+   "swept": 10
+  },
+  "skills/compose-character/SKILL.md": {
+   "kind": "skill",
+   "read": 2,
+   "swept": 11
+  },
+  "asset_lib/components/README.md": {
+   "kind": "other-md",
+   "read": 1,
+   "swept": 8
+  },
+  "examples/README.md": {
+   "kind": "other-md",
+   "read": 8,
+   "swept": 11
+  },
+  "THIRD_PARTY_NOTICES.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 13
+  },
+  "README.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 7
+  },
+  "STATUS.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 7
+  },
+  "CONTEXT.md": {
+   "kind": "root-doc",
+   "read": 2,
+   "swept": 7
+  },
+  "libs/rigExecAuthoring/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "libs/rigExecRuntime/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "libs/rigExecEvalCore/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "libs/rigExecScene/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "CONTRIBUTING.md": {
+   "kind": "root-doc",
+   "read": 0,
+   "swept": 7
+  },
+  "skills/compose-character/worked-trunk-head.md": {
+   "kind": "skill",
+   "read": 0,
+   "swept": 7
+  },
+  "skills/compose-character/worked-control-handoff.md": {
+   "kind": "skill",
+   "read": 0,
+   "swept": 7
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "packaging/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/biped/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/2d/bust_dd_b/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/2d/rubberhose/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "examples/2d/bust/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "libs/rigExec/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "tests/fixtures/README.md": {
+   "kind": "other-md",
+   "read": 2,
+   "swept": 7
+  },
+  "thirdparty/lzma/NOTICE.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 3
+  },
+  "docs/specs/rigexec-presentation.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/frames-on-demand.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/view-cube.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/references.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/graph-editor.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/multistage-imaging.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/viewport-gizmos.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/harmonics_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/animated_maps.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/input-replay.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/copy_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/cross-domain-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/patch_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/editor-extensions.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/ikfk_match_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/python-bake-inverse.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/single_chain_ik_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/gpu-device.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/static_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/sphere_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/combine_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/rig_root.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/lattice_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/space_switch.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/joint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/armature_parent.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_output.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blendshape_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/animated_map.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/matrix_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/float_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/control.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_binding_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/joint_group.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/pose_interpolator.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/volume_correct_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/licensing.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ml_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/anim-layers.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/curve_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/fk_chain.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_projector.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skin_influence.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/scale_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/aim_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skeleton_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/frame-cache-warming.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/how-operators-fire.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/secondary-motion.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/live-evaluator-inspection.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/graph-editor-architecture.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/skeletons-2d.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/home.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/concepts/baked-vs-dynamic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/compat-matrix.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/marking-menu.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/hydra-integration-notes.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "plugin/usdNoodles/FORK.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "docs/tools/touchpose.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/xformable-default-spaces.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/spec.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/volume-weights.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/upstream-inputs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/parent_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_sample.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/cloth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/touch_region.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/constraint_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/pose.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/vec3f_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/bone_2d.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/delta_mush_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/ribbon.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/layered_skin_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/dynamic_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/rotation_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_point_frames.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/two_bone_ik.md": {
+   "kind": "nodes",
+   "read": 1,
+   "swept": 9
+  },
+  "docs/nodes/curve_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/external-movers.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/weight-display.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/riglogic.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/wrinkle-deformation.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/limbs.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/picker.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/guide/getting-started.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "thirdparty/flatbuffers/README.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 1
+  },
+  "docs/index.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/specs/control-guides.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/composition-arcs.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/runtime-execute-buffers.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/specs/biped-rig.md": {
+   "kind": "spec",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/nodes/matrix_math_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/mapped_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/touch_regions.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/smooth_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker_panel.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/blend_input.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/twist_distribution.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/surface_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/spline_ik.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/wrinkle_mover.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/plane_weight.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/picker_button.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/bone_frame.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/auto_clavicle.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/nodes/position_constraint.md": {
+   "kind": "nodes",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/paths.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/concepts/tutorial-rolling-ball.md": {
+   "kind": "concept",
+   "read": 0,
+   "swept": 9
+  },
+  "docs/tools/timeline.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/tools/ai-assistant.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  },
+  "docs/guide/examples.md": {
+   "kind": "other-md",
+   "read": 0,
+   "swept": 7
+  }
+ }
+}

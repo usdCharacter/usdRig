@@ -1,0 +1,330 @@
+[
+ {
+  "task": "E",
+  "cond": "A",
+  "rep": 1,
+  "run": "8d9b6220",
+  "judge_label": "r96b84b",
+  "automated": 16.0,
+  "judge": 4,
+  "total": 20.0,
+  "out_of_scope": [],
+  "text_read": null
+ },
+ {
+  "task": "E",
+  "cond": "B",
+  "rep": 1,
+  "run": "07726253",
+  "judge_label": "recfcab",
+  "automated": 16.0,
+  "judge": 4,
+  "total": 20.0,
+  "out_of_scope": [],
+  "text_read": null
+ },
+ {
+  "task": "E",
+  "cond": "C",
+  "rep": 1,
+  "run": "19a7eb5d",
+  "judge_label": "r9aa879",
+  "automated": 16.0,
+  "judge": 3,
+  "total": 19.0,
+  "out_of_scope": [],
+  "text_read": null
+ },
+ {
+  "task": "E",
+  "cond": "A",
+  "rep": 2,
+  "run": "2ffbb020",
+  "judge_label": "rbc38e4",
+  "automated": 16.0,
+  "judge": 4,
+  "total": 20.0,
+  "out_of_scope": [],
+  "text_read": [
+   "AGENTS.md",
+   "CONTEXT.md",
+   "docs/concepts/secondary-motion.md",
+   "docs/references.md"
+  ]
+ },
+ {
+  "task": "E",
+  "cond": "B",
+  "rep": 2,
+  "run": "507917dd",
+  "judge_label": "raeb2c4",
+  "automated": 16.0,
+  "judge": 4,
+  "total": 20.0,
+  "out_of_scope": [],
+  "text_read": [
+   "CONTRIBUTING.md",
+   "docs/references.md"
+  ]
+ },
+ {
+  "task": "E",
+  "cond": "C",
+  "rep": 2,
+  "run": "4d52575d",
+  "judge_label": "r45f29b",
+  "automated": 16.0,
+  "judge": 3,
+  "total": 19.0,
+  "out_of_scope": [],
+  "text_read": [
+   "CONTRIBUTING.md",
+   "README.md",
+   "docs/references.md"
+  ]
+ },
+ {
+  "task": "E",
+  "cond": "A",
+  "rep": 3,
+  "run": "96e0d9d1",
+  "judge_label": "r4dc003",
+  "automated": 16.0,
+  "judge": 4,
+  "total": 20.0,
+  "out_of_scope": [],
+  "text_read": [
+   "AGENTS.md",
+   "CONTEXT.md",
+   "docs/concepts/secondary-motion.md",
+   "docs/references.md"
+  ]
+ },
+ {
+  "task": "E",
+  "cond": "B",
+  "rep": 3,
+  "run": "f03694aa",
+  "judge_label": "ra9a98f",
+  "automated": 16.0,
+  "judge": 4,
+  "total": 20.0,
+  "out_of_scope": [],
+  "text_read": [
+   "docs/references.md"
+  ]
+ },
+ {
+  "task": "E",
+  "cond": "C",
+  "rep": 3,
+  "run": "14b9b635",
+  "judge_label": "r571003",
+  "automated": 16.0,
+  "judge": 3,
+  "total": 19.0,
+  "out_of_scope": [],
+  "text_read": [
+   "AGENTS.md"
+  ]
+ },
+ {
+  "task": "S",
+  "cond": "A",
+  "rep": 1,
+  "run": "502e550d",
+  "judge_label": "r1eaf8e",
+  "automated": 15,
+  "judge": 4,
+  "total": 19,
+  "out_of_scope": [
+   "examples/README.md"
+  ],
+  "text_read": [
+   "AGENTS.md",
+   "asset_lib/components/README.md",
+   "docs/nodes/matrix_mover.md",
+   "docs/nodes/two_bone_ik.md",
+   "examples/2d/bust/README.md",
+   "examples/README.md",
+   "skills/compose-character/SKILL.md",
+   "skills/compose-character/worked-control-handoff.md",
+   "skills/compose-character/worked-trunk-head.md"
+  ]
+ },
+ {
+  "task": "S",
+  "cond": "B",
+  "rep": 1,
+  "run": "693cb571",
+  "judge_label": "r5aa0d4",
+  "automated": 15,
+  "judge": 4,
+  "total": 19,
+  "out_of_scope": [
+   "examples/README.md"
+  ],
+  "text_read": [
+   ".github/ISSUE_TEMPLATE/bug_report.md",
+   "AGENTS.md",
+   "CONTEXT.md",
+   "examples/README.md"
+  ]
+ },
+ {
+  "task": "S",
+  "cond": "C",
+  "rep": 1,
+  "run": "655aff82",
+  "judge_label": "re9e440",
+  "automated": 15,
+  "judge": 3,
+  "total": 18,
+  "out_of_scope": [
+   "asset_lib/components/README.md",
+   "examples/README.md"
+  ],
+  "text_read": [
+   "CONTRIBUTING.md",
+   "asset_lib/components/README.md",
+   "docs/nodes/two_bone_ik.md",
+   "examples/README.md",
+   "tests/fixtures/README.md"
+  ]
+ },
+ {
+  "task": "S",
+  "cond": "A",
+  "rep": 2,
+  "run": "249b4b40",
+  "judge_label": "r09064d",
+  "automated": 15,
+  "judge": 4,
+  "total": 19,
+  "out_of_scope": [
+   "examples/README.md",
+   "tests/exampleFixtures.cmake"
+  ],
+  "text_read": [
+   "AGENTS.md",
+   "CONTEXT.md",
+   "docs/nodes/matrix_mover.md",
+   "docs/nodes/two_bone_ik.md",
+   "examples/README.md",
+   "skills/compose-character/SKILL.md",
+   "skills/compose-character/worked-control-handoff.md",
+   "skills/compose-character/worked-trunk-head.md"
+  ]
+ },
+ {
+  "task": "S",
+  "cond": "B",
+  "rep": 2,
+  "run": "3e99e672",
+  "judge_label": "r283d18",
+  "automated": 15,
+  "judge": 3,
+  "total": 18,
+  "out_of_scope": [
+   "asset_lib/components/README.md",
+   "examples/README.md"
+  ],
+  "text_read": [
+   "AGENTS.md",
+   "CONTRIBUTING.md",
+   "asset_lib/components/README.md",
+   "docs/compat-matrix.md",
+   "docs/guide/examples.md",
+   "docs/home.md",
+   "docs/index.md",
+   "docs/multistage-imaging.md",
+   "docs/nodes/matrix_mover.md",
+   "docs/references.md",
+   "examples/README.md"
+  ]
+ },
+ {
+  "task": "S",
+  "cond": "C",
+  "rep": 2,
+  "run": "69040d31",
+  "judge_label": "rf334e1",
+  "automated": 15,
+  "judge": 3,
+  "total": 18,
+  "out_of_scope": [
+   "asset_lib/components/README.md",
+   "examples/README.md"
+  ],
+  "text_read": [
+   "CONTRIBUTING.md",
+   "README.md",
+   "asset_lib/components/README.md",
+   "docs/concepts/baked-vs-dynamic.md",
+   "docs/concepts/licensing.md",
+   "docs/nodes/control.md",
+   "docs/nodes/matrix_mover.md",
+   "examples/README.md"
+  ]
+ },
+ {
+  "task": "S",
+  "cond": "A",
+  "rep": 3,
+  "run": "0c47adad",
+  "judge_label": "re9aaaf",
+  "automated": 15,
+  "judge": 3,
+  "total": 18,
+  "out_of_scope": [
+   "examples/README.md"
+  ],
+  "text_read": [
+   "AGENTS.md",
+   "CONTEXT.md",
+   "asset_lib/components/README.md",
+   "docs/nodes/two_bone_ik.md",
+   "examples/README.md",
+   "skills/compose-character/SKILL.md",
+   "tests/fixtures/README.md"
+  ]
+ },
+ {
+  "task": "S",
+  "cond": "B",
+  "rep": 3,
+  "run": "a01e55e7",
+  "judge_label": "r7417fb",
+  "automated": 15,
+  "judge": 4,
+  "total": 19,
+  "out_of_scope": [
+   "examples/README.md"
+  ],
+  "text_read": [
+   "AGENTS.md",
+   "asset_lib/components/README.md",
+   "examples/README.md"
+  ]
+ },
+ {
+  "task": "S",
+  "cond": "C",
+  "rep": 3,
+  "run": "499ba186",
+  "judge_label": "r8cc951",
+  "automated": 16,
+  "judge": 4,
+  "total": 20,
+  "out_of_scope": [],
+  "text_read": [
+   "AGENTS.md",
+   "CONTRIBUTING.md",
+   "asset_lib/components/README.md",
+   "docs/nodes/control.md",
+   "docs/nodes/matrix_mover.md",
+   "docs/nodes/two_bone_ik.md",
+   "examples/README.md"
+  ]
+ }
+]
