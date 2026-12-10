@@ -763,6 +763,94 @@ pub struct ExecOp {
     pub enabled: bool,
 }
 
+/// Best, median and worst of one timed workload, in milliseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Timing {
+    /// The fastest run.
+    pub best_ms: f64,
+    /// The middle run.
+    pub median_ms: f64,
+    /// The slowest run.
+    pub worst_ms: f64,
+}
+
+/// One profiler scope's cost across a measurement
+/// (`ovrig_profile_scope_t`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProfileScope {
+    /// The scope, such as `Evaluate.Run`.
+    pub name: String,
+    /// Its category, such as `evaluate` or `baked`.
+    pub category: String,
+    /// Times it was recorded.
+    pub count: u64,
+    /// Its time across the measurement.
+    pub total_ms: f64,
+    /// Its longest single record.
+    pub max_ms: f64,
+}
+
+/// One operation of the compiled program, timed in the runs that executed
+/// it (`ovrig_profile_op_t`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProfileOp {
+    /// The prim its label names, if any.
+    pub prim: Option<PathId>,
+    /// The program's own label for the step.
+    pub label: String,
+    /// The step's domain.
+    pub domain: String,
+    /// Timed runs that executed it.
+    pub runs: u32,
+    /// Its mean time per run.
+    pub mean_ms: f64,
+    /// Its slowest run.
+    pub max_ms: f64,
+}
+
+/// What a measurement of one rig found (`ovrig_scene_profile`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProfileReport {
+    /// The rig measured.
+    pub rig: PathId,
+    /// Counts measurements in this scene, so a reader can tell a new one.
+    pub serial: u64,
+    /// Evaluations timed in each workload.
+    pub samples: u32,
+    /// Operations in the compiled program.
+    pub op_count: u32,
+    /// Longest dependency chain, in operations.
+    pub longest_path: u32,
+    /// Operation clusters the compile formed.
+    pub cluster_count: u32,
+    /// Threads that recorded a profiled scope.
+    pub thread_count: u32,
+    /// The shown frame evaluated again with nothing changed.
+    pub replay: Timing,
+    /// Frames spread across the time range, in order.
+    pub scrub: Timing,
+    /// The profiler's scopes, costliest first.
+    pub scopes: Vec<ProfileScope>,
+    /// The operations, slowest mean first.
+    pub ops: Vec<ProfileOp>,
+}
+
+impl ProfileReport {
+    /// The mean time per run of every operation whose label names `prim`,
+    /// added up; none when no operation names it.
+    pub fn prim_ms(&self, prim: PathId) -> Option<f64> {
+        let mut found = false;
+        let total = self
+            .ops
+            .iter()
+            .filter(|op| op.prim == Some(prim))
+            .inspect(|_| found = true)
+            .map(|op| op.mean_ms)
+            .sum();
+        found.then_some(total)
+    }
+}
+
 /// What a channel moves (`ovrig_channel_kind_t`), in the order the avar
 /// HUD lists them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

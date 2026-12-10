@@ -19,10 +19,12 @@
 //! weights or plain movers; a type can be in more than one), and find keeps
 //! the rows whose type, name or targets hold every word. A tap on a row
 //! selects its prim, so the other tools follow; a drag scrolls. With more
-//! than one rig, the ring steps to the next.
+//! than one rig, the ring steps to the next. Once the profiler has measured
+//! the rig, each entry its operations name shows their mean time per run.
 //!
 //! Replaces: execStackUI.
 
+use crate::profiler::ms_text;
 use crate::{picker, Tool, ToolContext, ToolInfo};
 use ovrig_core::Session;
 use ovrig_input::{Gesture, TextInput};
@@ -50,7 +52,7 @@ pub fn tool() -> Box<dyn Tool> {
 /// Height of one row, in pixels.
 pub const ROW: f32 = 20.0;
 /// Width of the panel, in pixels.
-pub const WIDTH: f32 = 460.0;
+pub const WIDTH: f32 = 520.0;
 /// Gap between the panel and the viewport's edges, in pixels.
 pub const MARGIN: f32 = 16.0;
 /// Most rows shown at once; a drag scrolls the rest.
@@ -60,6 +62,7 @@ const LAYER: u32 = layers::HUD;
 const TYPE_X: f32 = 44.0;
 const NAME_X: f32 = 176.0;
 const WRITES_X: f32 = 316.0;
+const TIME_X: f32 = 452.0;
 const FIND_WIDTH: f32 = 220.0;
 const DIM: Rgba = Rgba::new(0.55, 0.56, 0.6, 1.0);
 const BAR: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.12);
@@ -194,6 +197,9 @@ pub struct Row {
     pub writes: Vec<String>,
     /// The rigExec space it is authored in, or invalid.
     pub space: PathId,
+    /// Its mean time per run in the rig's last measurement, when one names
+    /// it.
+    pub ms: Option<f64>,
 }
 
 impl Row {
@@ -275,8 +281,8 @@ struct Scroll {
 }
 
 /// What the rows were read at: the structure epoch, the undo and redo
-/// depths, the rig and the indexed space.
-type ReadAt = (u64, usize, usize, usize, Option<PathId>);
+/// depths, the rig, the indexed space and the rig's last measurement.
+type ReadAt = (u64, usize, usize, usize, Option<PathId>, Option<u64>);
 
 /// The exec stack's state.
 #[derive(Default)]
@@ -333,6 +339,9 @@ impl ExecStack {
             session.history.redo_depth(),
             self.rig,
             session.indexed_space,
+            self.rig()
+                .and_then(|rig| scene.last_profile(rig))
+                .map(|report| report.serial),
         );
         if self.read_at == Some(key) {
             return;
@@ -350,6 +359,7 @@ impl ExecStack {
             return;
         };
         let movers = scene.movers(rig);
+        let profile = scene.last_profile(rig).cloned();
         for op in scene.exec_stack(rig) {
             let path = scene.path_text(op.prim).unwrap_or_default();
             let writes = op
@@ -368,6 +378,7 @@ impl ExecStack {
                     .strip_prefix("RigExec")
                     .unwrap_or(&op.type_name)
                     .to_string(),
+                ms: profile.as_ref().and_then(|p| p.prim_ms(op.prim)),
                 path,
                 writes,
                 space,
@@ -561,6 +572,10 @@ impl ExecStack {
             list.text(at, 12.0, colour, &row.name, LAYER + 2);
             let at = Vec2::new(x + WRITES_X, y + 4.0);
             list.text(at, 11.0, DIM, &row.writes_text(), LAYER + 2);
+            if let Some(ms) = row.ms {
+                let at = Vec2::new(x + TIME_X, y + 4.0);
+                list.text(at, 11.0, theme::TEXT, &ms_text(ms), LAYER + 2);
+            }
         }
     }
 
@@ -930,6 +945,29 @@ mod tests {
         // Off the panel goes on to the viewport.
         let off = tap(Vec2::new(10.0, 10.0));
         assert!(!tool.on_gesture(&mut ctx(&mut r), &off).unwrap());
+    }
+
+    #[test]
+    fn a_measurement_puts_times_on_the_rows() {
+        let mut r = rig();
+        let mut tool = opened(&mut r);
+        drawn(&mut tool, &mut r);
+        assert!(tool.rows().iter().all(|row| row.ms.is_none()));
+        let rig = r.scene.rigs()[0];
+        r.scene.profile(rig, 10).unwrap();
+        drawn(&mut tool, &mut r);
+        let ms: Vec<Option<f64>> = tool.rows().iter().map(|row| row.ms).collect();
+        assert_eq!(
+            ms,
+            [
+                Some(0.01),
+                Some(0.04),
+                Some(0.62),
+                Some(0.31),
+                Some(0.12),
+                None
+            ]
+        );
     }
 
     #[test]

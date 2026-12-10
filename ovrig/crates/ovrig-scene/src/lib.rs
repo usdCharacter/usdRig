@@ -13,8 +13,8 @@ use ovrig_types::{
     CompositionArc, ControlFrame, Deformer, Error, ExecKind, ExecOp, FrameState, Generation,
     LayerInfo, Limb, Matrix4, MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker,
     PickerButton, PickerButtonKind, PickerPanel, Pose, PoseInterpolator, PoseReader, PoseType,
-    Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh,
-    TouchRegion, Vec2,
+    ProfileOp, ProfileReport, ProfileScope, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange,
+    TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
 };
 use std::collections::HashMap;
 
@@ -415,6 +415,29 @@ pub trait Scene {
         let _ = rig;
         Vec::new()
     }
+
+    /// Times a rig (`ovrig_scene_profile`): `samples` evaluations of the
+    /// shown frame with nothing changed, then `samples` frames spread across
+    /// the time range. Nothing is authored; the shown frame is evaluated
+    /// again on the next pose. The report is also kept for
+    /// [`Scene::last_profile`]. `samples` 0 means 30.
+    fn profile(&mut self, rig: PathId, samples: u32) -> Result<ProfileReport> {
+        let _ = (rig, samples);
+        Err(Error::new(Status::Unimplemented, "profile"))
+    }
+
+    /// The last measurement of a rig in this scene, if there was one.
+    fn last_profile(&self, rig: PathId) -> Option<&ProfileReport> {
+        let _ = rig;
+        None
+    }
+
+    /// Writes a rig's last measurement as a Chrome trace, which Perfetto
+    /// opens.
+    fn write_profile_trace(&mut self, rig: PathId, path: &str) -> Result<()> {
+        let _ = (rig, path);
+        Err(Error::new(Status::Unimplemented, "write_profile_trace"))
+    }
 }
 
 /// Half the side of a demo touch box.
@@ -479,6 +502,8 @@ pub struct NullScene {
     anim_layers: Vec<DemoAnimLayer>,
     interpolators: Vec<DemoInterpolator>,
     exec: Vec<ExecOp>,
+    profiles: HashMap<PathId, ProfileReport>,
+    profile_serial: u64,
 }
 
 /// A demo animation layer: its prim, colour, blend and movers.
@@ -551,6 +576,8 @@ impl NullScene {
             anim_layers: Vec::new(),
             interpolators: Vec::new(),
             exec: Vec::new(),
+            profiles: HashMap::new(),
+            profile_serial: 0,
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -2205,6 +2232,108 @@ impl Scene for NullScene {
                 ..op.clone()
             })
             .collect()
+    }
+
+    fn profile(&mut self, rig: PathId, samples: u32) -> Result<ProfileReport> {
+        if rig != self.rig {
+            return Err(Error::new(Status::NotFound, "profile: not a rig root"));
+        }
+        let samples = if samples == 0 { 30 } else { samples.min(500) };
+        // A fixed demo measurement: the demo stack's movers, slowest first,
+        // with a disabled deformer costing nothing because it does not run.
+        let demo = [
+            ("Skin /Rig/Movers/BodySkin", "geometry", 0.62, 0.9),
+            ("BlendShape /Rig/Movers/ElbowBulge", "geometry", 0.31, 0.4),
+            ("Solve /Rig/Arm_L/ik", "solver", 0.12, 0.2),
+            ("/Rig/Movers/WristAim", "constraint", 0.04, 0.06),
+            ("/Rig/Movers/ClampBlend", "property", 0.01, 0.02),
+            ("SpaceRaw spaces:parent", "provider", 0.004, 0.01),
+        ];
+        let mut ops = Vec::new();
+        for (label, domain, mean_ms, max_ms) in demo {
+            let prim = label
+                .split_whitespace()
+                .find(|w| w.starts_with('/'))
+                .map(|path| self.intern(path));
+            if prim.is_some_and(|p| !self.enabled(p)) {
+                continue;
+            }
+            ops.push(ProfileOp {
+                prim,
+                label: label.to_string(),
+                domain: domain.to_string(),
+                runs: samples,
+                mean_ms,
+                max_ms,
+            });
+        }
+        let scrub: f64 = ops.iter().map(|op| op.mean_ms).sum();
+        let scope = |name: &str, category: &str, count: u64, total_ms: f64| ProfileScope {
+            name: name.to_string(),
+            category: category.to_string(),
+            count,
+            total_ms,
+            max_ms: total_ms / count.max(1) as f64 * 1.5,
+        };
+        let n = u64::from(samples);
+        let per = f64::from(samples);
+        self.profile_serial += 1;
+        let report = ProfileReport {
+            rig,
+            serial: self.profile_serial,
+            samples,
+            op_count: 14,
+            longest_path: 6,
+            cluster_count: 2,
+            thread_count: 1,
+            replay: ovrig_types::Timing {
+                best_ms: 0.05,
+                median_ms: 0.06,
+                worst_ms: 0.09,
+            },
+            scrub: ovrig_types::Timing {
+                best_ms: scrub * 0.9,
+                median_ms: scrub * 1.1,
+                worst_ms: scrub * 1.8,
+            },
+            scopes: vec![
+                scope("Evaluate", "evaluate", 2 * n, (0.06 + scrub * 1.1) * per),
+                scope("Evaluate.Run", "evaluate", 2 * n, scrub * 1.05 * per),
+                scope("Baked", "baked", n, scrub * per),
+                scope("BakedRegion", "baked", n, scrub * 0.8 * per),
+            ],
+            ops,
+        };
+        self.profiles.insert(rig, report.clone());
+        Ok(report)
+    }
+
+    fn last_profile(&self, rig: PathId) -> Option<&ProfileReport> {
+        self.profiles.get(&rig)
+    }
+
+    fn write_profile_trace(&mut self, rig: PathId, path: &str) -> Result<()> {
+        let Some(report) = self.profiles.get(&rig) else {
+            return Err(Error::new(
+                Status::NotFound,
+                "write_profile_trace: not measured",
+            ));
+        };
+        let events: Vec<String> = report
+            .scopes
+            .iter()
+            .map(|s| {
+                format!(
+                    "{{\"name\":\"{}\",\"cat\":\"{}\",\"ph\":\"X\",\"ts\":0,\"dur\":{},\"pid\":0,\"tid\":0}}",
+                    s.name,
+                    s.category,
+                    (s.total_ms * 1000.0) as u64
+                )
+            })
+            .collect();
+        let text = format!("{{\"traceEvents\":[{}]}}\n", events.join(","));
+        std::fs::write(path, text)
+            .map_err(|e| Error::new(Status::Error, format!("write_profile_trace: {e}")))
     }
 
     fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {

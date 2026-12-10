@@ -639,6 +639,86 @@ impl Default for ovrig_exec_op_t {
     }
 }
 
+/// What a measurement of one rig found (`ovrig_profile_summary_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_profile_summary_t {
+    pub samples: u32,
+    pub op_count: u32,
+    pub longest_path: u32,
+    pub cluster_count: u32,
+    pub thread_count: u32,
+    pub scope_count: u32,
+    pub op_row_count: u32,
+    pub reserved: u32,
+    pub replay_best_ms: f64,
+    pub replay_median_ms: f64,
+    pub replay_worst_ms: f64,
+    pub scrub_best_ms: f64,
+    pub scrub_median_ms: f64,
+    pub scrub_worst_ms: f64,
+}
+
+/// One profiler scope's cost (`ovrig_profile_scope_t`). The strings stay
+/// valid until the next measurement of the rig.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_profile_scope_t {
+    pub name: ovrig_str_t,
+    pub category: ovrig_str_t,
+    pub count: u64,
+    pub total_ms: f64,
+    pub max_ms: f64,
+}
+
+impl Default for ovrig_profile_scope_t {
+    fn default() -> Self {
+        let empty = ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        ovrig_profile_scope_t {
+            name: empty,
+            category: empty,
+            count: 0,
+            total_ms: 0.0,
+            max_ms: 0.0,
+        }
+    }
+}
+
+/// One timed operation (`ovrig_profile_op_t`). The strings stay valid
+/// until the next measurement of the rig.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_profile_op_t {
+    pub prim: ovrig_path_id_t,
+    pub label: ovrig_str_t,
+    pub domain: ovrig_str_t,
+    pub runs: u32,
+    pub reserved: u32,
+    pub mean_ms: f64,
+    pub max_ms: f64,
+}
+
+impl Default for ovrig_profile_op_t {
+    fn default() -> Self {
+        let empty = ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        ovrig_profile_op_t {
+            prim: 0,
+            label: empty,
+            domain: empty,
+            runs: 0,
+            reserved: 0,
+            mean_ms: 0.0,
+            max_ms: 0.0,
+        }
+    }
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -1124,6 +1204,31 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_profile(
+        scene: *mut ovrig_scene_t,
+        rig_root: ovrig_path_id_t,
+        samples: u32,
+        out_summary: *mut ovrig_profile_summary_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_profile_scopes(
+        scene: *mut ovrig_scene_t,
+        rig_root: ovrig_path_id_t,
+        out_scopes: *mut ovrig_profile_scope_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_profile_ops(
+        scene: *mut ovrig_scene_t,
+        rig_root: ovrig_path_id_t,
+        out_ops: *mut ovrig_profile_op_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_profile_write_trace(
+        scene: *mut ovrig_scene_t,
+        rig_root: ovrig_path_id_t,
+        path: ovrig_str_t,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_layers(
         scene: *mut ovrig_scene_t,
         out_layers: *mut ovrig_layer_info_t,
@@ -1271,6 +1376,9 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_pose_t>(), 32);
         assert_eq!(std::mem::size_of::<ovrig_pose_reader_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_exec_op_t>(), 56);
+        assert_eq!(std::mem::size_of::<ovrig_profile_summary_t>(), 80);
+        assert_eq!(std::mem::size_of::<ovrig_profile_scope_t>(), 56);
+        assert_eq!(std::mem::size_of::<ovrig_profile_op_t>(), 64);
         assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
         assert_eq!(std::mem::size_of::<ovrig_channel_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);
