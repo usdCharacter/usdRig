@@ -50,7 +50,7 @@ link lines. Stage-compiling tests are listed near the end of the root
 `CMakeLists.txt`.
 
 The evaluator in `rigExec` calls scene functions through
-[sceneDispatch.h](../rigExec/sceneDispatch.h). `RigExecRegisterScene()` in
+[sceneDispatch.h](../rigExec/api/sceneDispatch.h). `RigExecRegisterScene()` in
 [registerScene.h](registerScene.h) publishes an immutable function table.
 The build and installed CMake targets supply `sceneLinkAnchor.cpp` to
 consumers so the linker retains the library and registers it when loaded.
@@ -98,5 +98,4 @@ USD inputs on their owning thread before dispatch; operation bodies and
 worker arenas must remain free of stage access and locking.
 
 See [evaluation and checks](../../docs/concepts/baked-vs-dynamic.md) for
-execution semantics and [AGENTS.md](../../AGENTS.md) for ownership, build,
-and verification requirements.
+execution semantics and the root [README](../../README.md) for the build.

@@ -75,7 +75,7 @@ The MIT grant is asserted for project-authored material: `libs/**`,
 `python/**`, `plugin/**`, `tests/**`, `bin/**`, `cmake/**`, `tools/**`,
 `CMakeLists.txt`, `justfile`, the CI configuration, `.clang-format`,
 `docs/requirements.txt`, `mkdocs.yml`, the handwritten documentation,
-`skills/**`, the example generator scripts and the example README files, the
+the example generator scripts and the example README files, the
 project art families below, and the legal records themselves — minus the
 carve-outs below: the OpenUSD- and Epic-derived kernels, `plugin/usdNoodles/**`,
 the generated schema resources, and the Squarebit Eye shader in

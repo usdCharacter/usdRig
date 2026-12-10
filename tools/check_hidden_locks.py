@@ -4,7 +4,7 @@
 usage: tools/check_hidden_locks.py [--root DIR] [--write-allowlist]
 
 Scans the compile, runtime, graph, math, sampler, and playback libraries for
-the calls AGENTS.md lists under "Hidden locks": a TfToken built from text, a
+the hidden locks FIX_GUIDE below explains: a TfToken built from text, a
 function-local static with dynamic initialization, an environment read, and
 an explicit lock. Every hit must appear in tools/hidden_locks_allowlist.txt;
 a hit that does not fails the check. Entries match by file, kind, and the
@@ -16,7 +16,7 @@ the allowlist from the current tree; review its diff like code.
 
 The scan is textual. It cannot tell an SdfPath from a TfToken receiver, so
 path text (GetString, GetText) is not checked here, and it does not see a
-lock taken inside a library call. Review added lines against AGENTS.md too.
+lock taken inside a library call. Review added lines by hand too.
 """
 import argparse
 import collections
@@ -163,13 +163,28 @@ def main():
         print(f"{rel}:{number}: {kind}: {text}")
     stale = sum(remaining.values())
     if new:
-        print(f"\n{len(new)} new hidden-lock site(s). Remove them (AGENTS.md, "
-              f"'Hidden locks'), or add deliberate ones to {ALLOWLIST}.")
+        print(f"\n{len(new)} new hidden-lock site(s). Remove them, or add a "
+              f"deliberate one to {ALLOWLIST}.\n{FIX_GUIDE}")
         return 1
     print(f"ok: {len(hits)} known site(s), none new"
           + (f"; {stale} allowlist entr{'y' if stale == 1 else 'ies'} no longer "
              f"match (run --write-allowlist to prune)" if stale else ""))
     return 0
+
+
+FIX_GUIDE = """\
+How to fix (these lanes run in parallel; each of these serializes them):
+  - TfToken from text locks the token registry: make it a namespace-scope
+    constant or TF_DEFINE_PRIVATE_TOKENS, or build it once before parallel
+    work and pass it in. Copying, comparing and hashing a token is free.
+  - A function-local static runs a guarded initialization: build the table
+    once at namespace scope; never rebuild it per call on a hot path.
+  - getenv and TfType lookups lock: read settings once at Build or Open.
+  - Tf diagnostics, TF_DEBUG, printf and (on MSVC) any iostream lock: collect
+    messages per step and publish them at the boundary.
+  - RIGEXEC_PROFILE_SCOPE takes the profiler mutex: steps store their own
+    clock reads and the epilogue replays them.
+  - Keep per-slot results rather than shared containers on parallel paths."""
 
 
 if __name__ == "__main__":

@@ -59,9 +59,9 @@
 #       carry no RigExecRoot -- they are geometry or layer fragments
 #   simple_rig_flattened.usd, biped/Biped_body_center.usda
 #       are sublayer arms that do not compile when opened on their own
-# Every other stage under examples/, examples/biped/ and examples/components/
-# has an entry, so a new example that nobody wired up is a visible omission
-# rather than a silently skipped test.
+# A new stage directly under examples/, examples/biped/ or examples/components/
+# needs an entry: tools/check_agent_rules.py (example-fixture) fails without
+# one. Stages in deeper folders are not listed.
 set(RIGEXEC_EXAMPLE_FIXTURES
     # -- the numbered tour -------------------------------------------------
     "01_FkChainTail.usda|1001,1012,1024,1036,1048|/TailAsset/Rig/Controls/Tail2|avars:rz|/TailAsset/Rig/Weights/Seg2W|rigExec:defaultWeight|YES|-|inputs"

@@ -3,7 +3,7 @@
 
 usage: tests/testRigExecAllocationChecker.py
 
-AGENTS.md ("Allocation and ownership") bans bare `new` expressions in the
+The allocation rule (tools/check_allocations.py) bans bare `new` expressions in the
 owned sources. tools/check_allocations.py is a textual scan, so its extractor
 is golden-tested here on synthetic sources covering every banned form (bare,
 brace-init, array, split across lines, placement) and every non-hit (comments,

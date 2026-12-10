@@ -139,8 +139,9 @@ pictures. Set `RIGEXEC_ONION_SKIN_KEEP` to a directory to keep them.
 ## For hosts
 
 Ghosts are Hydra prims of their source's type named `rigOnionSkin_b<N>` and
-`rigOnionSkin_a<N>` under their source prim, added by a scene index after
-the results scene index. A rig's ghosts read its outputs at a frame offset
+`rigOnionSkin_a<N>` under their source prim, added by
+`RigExecOnionSkinSceneIndex` (`libs/rigExecImaging/onionSkinSceneIndex.h`)
+after the results scene index. A rig's ghosts read its outputs at a frame offset
 through [frames on demand](../specs/frames-on-demand.md), so they never
 evaluate on a render thread. Other ghosts read the upstream scene index's
 values at the offset, with the transform composed from the prim's ancestors. A host sets the options with

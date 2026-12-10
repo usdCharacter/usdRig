@@ -25,7 +25,7 @@ configuration for you.
 1. Fork the repository and create a branch per change (`fix/...`,
    `feat/...`, `docs/...`).
 2. Keep commits atomic: one coherent change per commit, with a succinct
-   message describing it (see [AGENTS.md](AGENTS.md#git)).
+   message describing it (see [AGENTS.md](AGENTS.md)).
 3. Build and test. `bin/build_rigexec.sh` (Windows: `bin\build_rigexec.bat`)
    configures, builds everything and runs the whole suite; it is the right
    command for a fresh checkout. For an incremental change, run the set it
