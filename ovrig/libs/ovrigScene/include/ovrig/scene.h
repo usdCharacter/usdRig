@@ -69,6 +69,19 @@ ovrig_scene_acquire_pose(ovrig_scene_t *scene, ovrig_pose_packet_t *out_packet);
 OVRIG_API void ovrig_scene_release_pose(ovrig_scene_t *scene,
                                         const ovrig_pose_packet_t *packet);
 
+/* The world box around everything drawn at the displayed time: every active,
+ * visible boundable prim that is not guide purpose, with a rig's moved points
+ * in place of the stage's. This is what a camera frames, where the posed
+ * transforms are only the controls and joints. NOT_FOUND when nothing is
+ * drawn. */
+typedef struct ovrig_bounds {
+    double lo[3];
+    double hi[3];
+} ovrig_bounds_t;
+
+OVRIG_API ovrig_status_t ovrig_scene_bounds(ovrig_scene_t *scene,
+                                            ovrig_bounds_t *out_bounds);
+
 /* Display-time values that are not authored (gizmo drags, touchPose):
  * RigExec interactive overrides, replaced as a set on every call. */
 typedef struct ovrig_value_override {

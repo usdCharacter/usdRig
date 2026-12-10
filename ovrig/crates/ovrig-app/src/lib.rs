@@ -431,7 +431,8 @@ impl App {
                     self.viewport.view(),
                 )?;
                 if !taken {
-                    self.viewport.frame_selection(&self.session);
+                    self.viewport
+                        .frame_selection(self.scene.as_mut(), &self.session);
                 }
             }
             Action::WorkspaceRing => {

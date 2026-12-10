@@ -75,8 +75,10 @@
 #include "pxr/usd/usd/resolveInfo.h"
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/variantSets.h"
+#include "pxr/usd/usdGeom/boundable.h"
 #include "pxr/usd/usdGeom/imageable.h"
 #include "pxr/usd/usdGeom/metrics.h"
+#include "pxr/usd/usdGeom/pointBased.h"
 #include "pxr/usd/usdGeom/tokens.h"
 #include "pxr/usd/usdGeom/xformCache.h"
 
@@ -2876,6 +2878,96 @@ void
 ovrig_scene_release_pose(ovrig_scene_t *, const ovrig_pose_packet_t *)
 {
     // The scene keeps the storage until it evaluates again.
+}
+
+ovrig_status_t
+ovrig_scene_bounds(ovrig_scene_t *scene, ovrig_bounds_t *out_bounds)
+{
+    if (!scene || !out_bounds) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_bounds: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    std::map<SdfPath, size_t> moved;
+    for (size_t i = 0; i < scene->pointSpans.size(); ++i) {
+        SdfPath path;
+        if (scene->Path(scene->pointSpans[i].prim, &path)) {
+            moved.emplace(path, i);
+        }
+    }
+    const UsdTimeCode time(scene->packetTime);
+    UsdGeomXformCache xforms{time};
+    GfVec3d lo(std::numeric_limits<double>::infinity());
+    GfVec3d hi(-std::numeric_limits<double>::infinity());
+    bool any = false;
+    const auto grow = [&](const GfVec3d &world) {
+        for (int k = 0; k < 3; ++k) {
+            if (!std::isfinite(world[k])) {
+                return;
+            }
+        }
+        for (int k = 0; k < 3; ++k) {
+            lo[k] = std::min(lo[k], world[k]);
+            hi[k] = std::max(hi[k], world[k]);
+        }
+        any = true;
+    };
+    UsdPrimRange range =
+        UsdPrimRange::Stage(scene->stage, UsdTraverseInstanceProxies());
+    for (auto it = range.begin(); it != range.end(); ++it) {
+        const UsdGeomImageable imageable(*it);
+        if (!imageable) {
+            continue;
+        }
+        // Visibility and guide purpose are inherited, so neither needs its
+        // subtree looked at.
+        TfToken visibility;
+        imageable.GetVisibilityAttr().Get(&visibility, time);
+        TfToken purpose;
+        imageable.GetPurposeAttr().Get(&purpose);
+        if (visibility == UsdGeomTokens->invisible ||
+            purpose == UsdGeomTokens->guide) {
+            it.PruneChildren();
+            continue;
+        }
+        const UsdGeomBoundable boundable(*it);
+        if (!boundable) {
+            continue;
+        }
+        const GfMatrix4d world = xforms.GetLocalToWorldTransform(*it);
+        const auto posed = moved.find(it->GetPath());
+        VtVec3fArray points;
+        if (posed != moved.end()) {
+            for (const GfVec3f &p : scene->pointArrays[posed->second]) {
+                grow(world.Transform(GfVec3d(p)));
+            }
+        } else if (const UsdGeomPointBased based{*it}) {
+            based.GetPointsAttr().Get(&points, time);
+            for (const GfVec3f &p : points) {
+                grow(world.Transform(GfVec3d(p)));
+            }
+        } else {
+            VtVec3fArray extent;
+            if (UsdGeomBoundable::ComputeExtentFromPlugins(boundable, time,
+                                                           &extent) &&
+                extent.size() == 2) {
+                for (int corner = 0; corner < 8; ++corner) {
+                    grow(world.Transform(GfVec3d(
+                        extent[corner & 1][0], extent[(corner >> 1) & 1][1],
+                        extent[(corner >> 2) & 1][2])));
+                }
+            }
+        }
+    }
+    if (!any) {
+        return OVRIG_NOT_FOUND;
+    }
+    for (int k = 0; k < 3; ++k) {
+        out_bounds->lo[k] = lo[k];
+        out_bounds->hi[k] = hi[k];
+    }
+    return OVRIG_OK;
 }
 
 ovrig_status_t

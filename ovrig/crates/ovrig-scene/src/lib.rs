@@ -393,6 +393,14 @@ pub trait Scene {
         Vec::new()
     }
 
+    /// The world box, low corner then high, around everything drawn at the
+    /// scene time, rig-moved points included. `None` when nothing is drawn,
+    /// or the scene cannot tell. A camera frames this: the posed transforms
+    /// are only controls and joints, which can all sit inside the mesh.
+    fn bounds(&mut self) -> Option<(math::Vec3, math::Vec3)> {
+        None
+    }
+
     /// The meshes the touch regions sit on, with their posed world bounds.
     fn touch_meshes(&mut self) -> Vec<TouchMesh> {
         Vec::new()
@@ -551,6 +559,7 @@ pub struct NullScene {
     exec: Vec<ExecOp>,
     profiles: HashMap<PathId, ProfileReport>,
     profile_serial: u64,
+    drawn: Option<(math::Vec3, math::Vec3)>,
 }
 
 /// A demo animation layer: its prim, colour, blend and movers.
@@ -625,6 +634,7 @@ impl NullScene {
             exec: Vec::new(),
             profiles: HashMap::new(),
             profile_serial: 0,
+            drawn: None,
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -1136,6 +1146,12 @@ impl NullScene {
             pin: solve[0],
             twist: solve[1],
         }
+    }
+
+    /// Gives the scene drawn geometry filling the box from `lo` to `hi`,
+    /// which [`Scene::bounds`] then answers with.
+    pub fn draw_box(&mut self, lo: math::Vec3, hi: math::Vec3) {
+        self.drawn = Some((lo, hi));
     }
 
     /// Sets what the demo limb's match publishes for one of its outputs,
@@ -2155,6 +2171,10 @@ impl Scene for NullScene {
 
     fn touch_regions(&mut self) -> Vec<TouchRegion> {
         self.touch_regions.clone()
+    }
+
+    fn bounds(&mut self) -> Option<(math::Vec3, math::Vec3)> {
+        self.drawn
     }
 
     fn touch_meshes(&mut self) -> Vec<TouchMesh> {

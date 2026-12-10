@@ -163,6 +163,13 @@ pub struct ovrig_scene_desc_t {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_bounds_t {
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct ovrig_time_range_t {
     pub start: f64,
     pub end: f64,
@@ -1201,6 +1208,10 @@ extern "C" {
         out: *mut ovrig_time_range_t,
     ) -> ovrig_status_t;
     pub fn ovrig_scene_set_time(scene: *mut ovrig_scene_t, time: f64) -> ovrig_status_t;
+    pub fn ovrig_scene_bounds(
+        scene: *mut ovrig_scene_t,
+        out: *mut ovrig_bounds_t,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_acquire_pose(
         scene: *mut ovrig_scene_t,
         out: *mut ovrig_pose_packet_t,

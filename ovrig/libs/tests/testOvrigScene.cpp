@@ -1772,6 +1772,29 @@ main(int argc, char **argv)
     Check(ovrig_scene_acquire_pose(scene, &packet) == OVRIG_PENDING,
           "nothing new, nothing to acquire");
 
+    // What a camera frames: the box around the drawn mesh, which reaches
+    // past the controls and joints inside it.
+    {
+        ovrig_bounds_t bounds;
+        Check(ovrig_scene_bounds(scene, &bounds) == OVRIG_OK,
+              "the stage draws something");
+        bool boxed = true;
+        for (int k = 0; k < 3; ++k) {
+            boxed = boxed && std::isfinite(bounds.lo[k]) &&
+                    std::isfinite(bounds.hi[k]) && bounds.lo[k] < bounds.hi[k];
+            boxed = boxed && bounds.lo[k] <= before[12 + k] &&
+                    before[12 + k] <= bounds.hi[k] &&
+                    bounds.lo[k] <= joint[12 + k] &&
+                    joint[12 + k] <= bounds.hi[k];
+        }
+        Check(boxed, "the bounds are a box that holds the shoulder");
+        Check(ovrig_scene_bounds(scene, nullptr) == OVRIG_INVALID_ARGUMENT &&
+                  ovrig_scene_bounds(nullptr, &bounds) ==
+                      OVRIG_INVALID_ARGUMENT,
+              "bounds need a scene and somewhere to write");
+    }
+    static_assert(sizeof(ovrig_bounds_t) == 48, "ovrig_bounds_t layout");
+
     ovrig_frame_state_t state = OVRIG_FRAME_EMPTY;
     Check(ovrig_scene_frame_states(scene, packet.time, 1.0, &state, 1) ==
                   OVRIG_OK &&

@@ -1182,6 +1182,13 @@ impl Scene for NativeScene {
             .collect()
     }
 
+    fn bounds(&mut self) -> Option<(math::Vec3, math::Vec3)> {
+        let mut bounds = sys::ovrig_bounds_t::default();
+        // SAFETY: bounds is a valid out pointer that outlives the call.
+        let status = unsafe { sys::ovrig_scene_bounds(self.raw, &mut bounds) };
+        (status == 0).then_some((bounds.lo, bounds.hi))
+    }
+
     fn touch_cast(&mut self, origin: math::Vec3, direction: math::Vec3) -> Option<TouchHit> {
         let mut hit = sys::ovrig_touch_hit_t::default();
         // SAFETY: origin and direction hold three doubles each and hit is a

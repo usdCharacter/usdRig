@@ -356,7 +356,7 @@ impl Viewport {
     }
 
     /// Frames the selection, or every posed prim when nothing is selected.
-    pub fn frame_selection(&mut self, session: &Session) {
+    pub fn frame_selection(&mut self, scene: &mut dyn Scene, session: &Session) {
         let selected: Vec<Vec3> = session
             .selection
             .items()
@@ -364,12 +364,12 @@ impl Viewport {
             .filter_map(|id| self.view.world.get(id).map(math::translation))
             .collect();
         if selected.is_empty() {
-            self.frame_all();
+            self.frame_all(scene);
         } else {
             // One control is a point, and a camera framing a point sits
             // inside the character it belongs to. A fifth of the scene's
             // extent keeps the control's surroundings in view at any scale.
-            let all: Vec<Vec3> = self.view.world.values().map(math::translation).collect();
+            let all = self.extent(scene);
             let mut lo = [f64::INFINITY; 3];
             let mut hi = [f64::NEG_INFINITY; 3];
             for p in &all {
@@ -388,9 +388,25 @@ impl Viewport {
         }
     }
 
-    /// Frames every posed transform. Returns whether there were any.
-    pub fn frame_all(&mut self) -> bool {
-        let points: Vec<Vec3> = self.view.world.values().map(math::translation).collect();
+    /// The points a camera has to keep in view to see the whole scene: the
+    /// corners of the box around what is drawn. The posed transforms are
+    /// controls and joints, which can all sit inside the mesh they move, so
+    /// their origins stand in only for a scene that draws nothing.
+    fn extent(&self, scene: &mut dyn Scene) -> Vec<Vec3> {
+        match scene.bounds() {
+            Some((lo, hi)) => (0..8)
+                .map(|corner| {
+                    let pick = |k: usize| if corner >> k & 1 == 0 { lo[k] } else { hi[k] };
+                    [pick(0), pick(1), pick(2)]
+                })
+                .collect(),
+            None => self.view.world.values().map(math::translation).collect(),
+        }
+    }
+
+    /// Frames everything drawn. Returns whether there was anything.
+    pub fn frame_all(&mut self, scene: &mut dyn Scene) -> bool {
+        let points = self.extent(scene);
         self.camera.frame_points(&points);
         !points.is_empty()
     }
@@ -639,7 +655,7 @@ impl Viewport {
             self.bind_new_paths(scene, ids.into_iter())?;
             self.renderer.publish_pose(&pose)?;
             self.view.world.extend(pose.xforms.iter().copied());
-            if self.frame_first_pose && self.frame_all() {
+            if self.frame_first_pose && self.frame_all(scene) {
                 self.frame_first_pose = false;
             }
         }
@@ -1034,7 +1050,7 @@ mod tests {
         viewport.frame(&mut scene, &mut session).unwrap();
         let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
         session.selection.apply(SelectMode::Replace, &[hand]);
-        viewport.frame_selection(&session);
+        viewport.frame_selection(&mut scene, &session);
         let hand_at = math::translation(&viewport.view().world[&hand]);
         assert_eq!(viewport.camera.target, hand_at);
         // The view state follows the next frame, and the hand projects to
@@ -1042,6 +1058,38 @@ mod tests {
         viewport.frame(&mut scene, &mut session).unwrap();
         let p = viewport.view().project(hand_at).unwrap();
         assert!((p.x - 320.0).abs() < 1e-3 && (p.y - 180.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn framing_everything_stands_outside_what_is_drawn() {
+        // A mesh far larger than the spread of the controls inside it: the
+        // camera frames the mesh, from outside it.
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        viewport.frame(&mut scene, &mut session).unwrap();
+        viewport.frame_selection(&mut scene, &session);
+        let by_origins = viewport.camera.distance;
+        let (lo, hi) = ([-300.0, -20.0, -500.0], [700.0, 900.0, 100.0]);
+        scene.draw_box(lo, hi);
+        viewport.frame_selection(&mut scene, &session);
+        assert_eq!(viewport.camera.target, [200.0, 440.0, -200.0]);
+        let half = math::length(math::sub(hi, lo)) * 0.5;
+        assert!(viewport.camera.distance > half, "outside the box");
+        assert!(viewport.camera.distance > by_origins * 10.0);
+        // Every corner lands in the pane.
+        viewport.frame(&mut scene, &mut session).unwrap();
+        for corner in [lo, hi, [lo[0], hi[1], lo[2]], [hi[0], lo[1], hi[2]]] {
+            let p = viewport.view().project(corner).expect("in front");
+            assert!(p.x >= 0.0 && p.x <= 640.0 && p.y >= 0.0 && p.y <= 360.0);
+        }
+        // A newly opened stage is framed the same way.
+        let mut fresh = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        fresh.frame_first_pose = true;
+        let mut scene = NullScene::new();
+        scene.draw_box(lo, hi);
+        fresh.frame(&mut scene, &mut session).unwrap();
+        assert_eq!(fresh.camera.target, [200.0, 440.0, -200.0]);
     }
 
     #[test]
@@ -1061,7 +1109,7 @@ mod tests {
         viewport.camera.frame_points(&points);
         let whole = viewport.camera.distance;
         session.selection.apply(SelectMode::Replace, &[hand]);
-        viewport.frame_selection(&session);
+        viewport.frame_selection(&mut scene, &session);
         let one = viewport.camera.distance;
         assert!(one <= whole, "a control frames closer than the rig");
         assert!(
