@@ -140,6 +140,23 @@ pub trait Scene {
     fn set_time(&mut self, time: f64) -> Result<()>;
     /// The newest evaluated pose, if a newer one than the last taken exists.
     fn take_pose(&mut self) -> Option<PosePacket>;
+    /// The pose at another time, with the overrides in force. The current
+    /// time and its pose are untouched, and the packet's generation is 0.
+    fn pose_at(&mut self, _time: f64) -> Option<PosePacket> {
+        None
+    }
+    /// A usda layer of ghosts for an onion skin, and the meshes it copies:
+    /// under its default prim, ghost `i` of the mesh at `n` in that list is
+    /// `g{i}/m{n}`, shaded in `tints[i]`, with the mesh's topology and no
+    /// points yet. `None` where there is no stage to copy from.
+    fn ghost_layer(&mut self, _tints: &[Rgba]) -> Option<(String, Vec<PathId>)> {
+        None
+    }
+    /// Whether [`Scene::set_overrides`] values are in force, so the pose is
+    /// a preview of an edit and not what the stage holds.
+    fn overriding(&self) -> bool {
+        false
+    }
     /// Rig roots on the stage.
     fn rigs(&self) -> Vec<PathId>;
     /// A rig's authoring movers, in evaluation order.
@@ -703,6 +720,25 @@ impl NullScene {
         scene.demo_interpolators();
         scene.demo_exec();
         scene
+    }
+
+    /// The movers' world frames at the scene's time.
+    fn posed(&self) -> PosePacket {
+        let xforms = self
+            .movers
+            .iter()
+            .map(|mover| {
+                let world = math::mul(&self.avars(mover).matrix(), &self.channel_space(mover));
+                (mover.prim, world)
+            })
+            .collect();
+        PosePacket {
+            generation: 0,
+            time: self.time,
+            xforms,
+            points: Vec::new(),
+            primvars: Vec::new(),
+        }
     }
 
     /// The demo rig's execution stack: four compiled entries, the arm's IK
@@ -1626,21 +1662,21 @@ impl Scene for NullScene {
         self.generation += 1;
         self.cache
             .insert(self.time.round() as i64, FrameState::Cached);
-        let xforms = self
-            .movers
-            .iter()
-            .map(|mover| {
-                let world = math::mul(&self.avars(mover).matrix(), &self.channel_space(mover));
-                (mover.prim, world)
-            })
-            .collect();
         Some(PosePacket {
             generation: self.generation,
-            time: self.time,
-            xforms,
-            points: Vec::new(),
-            primvars: Vec::new(),
+            ..self.posed()
         })
+    }
+
+    fn pose_at(&mut self, time: f64) -> Option<PosePacket> {
+        let shown = std::mem::replace(&mut self.time, time);
+        let pose = self.posed();
+        self.time = shown;
+        Some(pose)
+    }
+
+    fn overriding(&self) -> bool {
+        !self.overrides.is_empty()
     }
 
     fn rigs(&self) -> Vec<PathId> {

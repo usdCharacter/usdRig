@@ -1071,6 +1071,21 @@ extern "C" {
         renderer: *mut ovrig_renderer_t,
         packet: *const ovrig_pose_packet_t,
     ) -> ovrig_status_t;
+    pub fn ovrig_render_set_ghosts(
+        renderer: *mut ovrig_renderer_t,
+        usda: ovrig_str_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_render_write_points(
+        renderer: *mut ovrig_renderer_t,
+        points: *const ovrig_points_span_t,
+        count: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_render_write_xforms(
+        renderer: *mut ovrig_renderer_t,
+        prims: *const ovrig_path_id_t,
+        matrices: *const f64,
+        count: u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_render_notify_edits(
         renderer: *mut ovrig_renderer_t,
         paths: *const ovrig_str_t,
@@ -1235,6 +1250,20 @@ extern "C" {
         out: *mut ovrig_pose_packet_t,
     ) -> ovrig_status_t;
     pub fn ovrig_scene_release_pose(scene: *mut ovrig_scene_t, packet: *const ovrig_pose_packet_t);
+    pub fn ovrig_scene_pose_at(
+        scene: *mut ovrig_scene_t,
+        time: f64,
+        out: *mut ovrig_pose_packet_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_ghost_layer(
+        scene: *mut ovrig_scene_t,
+        rgba: *const f32,
+        count: u32,
+        out_text: *mut ovrig_str_t,
+        out_meshes: *mut ovrig_path_id_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_set_overrides(
         scene: *mut ovrig_scene_t,
         overrides: *const ovrig_value_override_t,

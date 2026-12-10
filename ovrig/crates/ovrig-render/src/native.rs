@@ -8,7 +8,7 @@ use crate::{
 use ovrig_sys as sys;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{
-    Camera, Error, Generation, PathId, PosePacket, Result, Status, Vec2, ABI_VERSION,
+    Camera, Error, Generation, Matrix4, PathId, PosePacket, Result, Status, Vec2, ABI_VERSION,
 };
 
 fn check(raw: i32, context: &str) -> Result<()> {
@@ -216,6 +216,53 @@ impl Renderer for NativeRenderer {
         check(
             unsafe { sys::ovrig_render_publish_pose(self.raw, &raw) },
             "publish_pose",
+        )
+    }
+
+    fn set_ghosts(&mut self, layer: Option<&str>) -> Result<()> {
+        let text = layer.unwrap_or("");
+        let usda = sys::ovrig_str_t {
+            data: text.as_ptr().cast(),
+            size: text.len(),
+        };
+        // SAFETY: the text outlives the call, which copies it.
+        check(
+            unsafe { sys::ovrig_render_set_ghosts(self.raw, usda) },
+            "set_ghosts",
+        )
+    }
+
+    fn write_points(&mut self, points: &[(PathId, &[f32])]) -> Result<()> {
+        let spans: Vec<sys::ovrig_points_span_t> = points
+            .iter()
+            .map(|(id, p)| sys::ovrig_points_span_t {
+                prim: id.0,
+                points: p.as_ptr(),
+                point_count: (p.len() / 3) as u32,
+            })
+            .collect();
+        // SAFETY: the spans and the points they name outlive the call.
+        check(
+            unsafe { sys::ovrig_render_write_points(self.raw, spans.as_ptr(), spans.len() as u32) },
+            "write_points",
+        )
+    }
+
+    fn write_xforms(&mut self, xforms: &[(PathId, Matrix4)]) -> Result<()> {
+        let prims: Vec<u64> = xforms.iter().map(|(id, _)| id.0).collect();
+        let matrices: Vec<f64> = xforms.iter().flat_map(|(_, m)| m.iter().copied()).collect();
+        // SAFETY: both arrays hold `prims.len()` entries, 16 doubles a
+        // matrix, and outlive the call.
+        check(
+            unsafe {
+                sys::ovrig_render_write_xforms(
+                    self.raw,
+                    prims.as_ptr(),
+                    matrices.as_ptr(),
+                    prims.len() as u32,
+                )
+            },
+            "write_xforms",
         )
     }
 

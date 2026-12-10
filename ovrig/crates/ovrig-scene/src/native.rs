@@ -77,6 +77,79 @@ fn filled<T: Clone>(
     }
 }
 
+/// Copies a borrowed packet out.
+fn copy_packet(packet: &sys::ovrig_pose_packet_t) -> PosePacket {
+    let n = packet.xform_count as usize;
+    let mut xforms = Vec::with_capacity(n);
+    if n > 0 && !packet.xform_prims.is_null() && !packet.xform_matrices.is_null() {
+        // SAFETY: the packet's arrays hold xform_count entries (16
+        // doubles each) until the release below.
+        let (prims, matrices) = unsafe {
+            (
+                std::slice::from_raw_parts(packet.xform_prims, n),
+                std::slice::from_raw_parts(packet.xform_matrices, n * 16),
+            )
+        };
+        for (i, prim) in prims.iter().enumerate() {
+            let mut m = [0.0; 16];
+            m.copy_from_slice(&matrices[i * 16..i * 16 + 16]);
+            xforms.push((PathId(*prim), m));
+        }
+    }
+    let mut points = Vec::new();
+    if packet.points_count > 0 && !packet.points.is_null() {
+        // SAFETY: points_count spans, each with point_count xyz triples,
+        // until the release below.
+        let spans =
+            unsafe { std::slice::from_raw_parts(packet.points, packet.points_count as usize) };
+        for span in spans {
+            let values = if span.points.is_null() {
+                Vec::new()
+            } else {
+                // SAFETY: as above.
+                unsafe { std::slice::from_raw_parts(span.points, span.point_count as usize * 3) }
+                    .to_vec()
+            };
+            points.push((PathId(span.prim), values));
+        }
+    }
+    let mut primvars = Vec::new();
+    if packet.primvar_count > 0 && !packet.primvars.is_null() {
+        // SAFETY: primvar_count spans, each naming `size` bytes and
+        // value_count * components floats, until the release below.
+        let spans =
+            unsafe { std::slice::from_raw_parts(packet.primvars, packet.primvar_count as usize) };
+        for span in spans {
+            if span.name.data.is_null() || span.values.is_null() {
+                continue;
+            }
+            // SAFETY: as above.
+            let (name, values) = unsafe {
+                (
+                    std::slice::from_raw_parts(span.name.data.cast::<u8>(), span.name.size),
+                    std::slice::from_raw_parts(
+                        span.values,
+                        span.value_count as usize * span.components as usize,
+                    ),
+                )
+            };
+            primvars.push(Primvar {
+                prim: PathId(span.prim),
+                name: String::from_utf8_lossy(name).into_owned(),
+                components: span.components,
+                values: values.to_vec(),
+            });
+        }
+    }
+    PosePacket {
+        generation: packet.generation,
+        time: packet.time,
+        xforms,
+        points,
+        primvars,
+    }
+}
+
 fn limb(raw: &sys::ovrig_limb_t) -> Limb {
     Limb {
         match_prim: PathId(raw.match_),
@@ -530,6 +603,7 @@ pub struct NativeScene {
     profiles: std::collections::HashMap<PathId, ProfileReport>,
     profile_serial: u64,
     authored: u64,
+    overriding: bool,
 }
 
 impl NativeScene {
@@ -550,6 +624,7 @@ impl NativeScene {
             profiles: std::collections::HashMap::new(),
             profile_serial: 0,
             authored: 0,
+            overriding: false,
         };
         let mut range = sys::ovrig_time_range_t::default();
         // SAFETY: range outlives the call.
@@ -746,82 +821,58 @@ impl Scene for NativeScene {
         if Status::from_raw(status) != Status::Ok {
             return None;
         }
-        let n = packet.xform_count as usize;
-        let mut xforms = Vec::with_capacity(n);
-        if n > 0 && !packet.xform_prims.is_null() && !packet.xform_matrices.is_null() {
-            // SAFETY: the packet's arrays hold xform_count entries (16
-            // doubles each) until the release below.
-            let (prims, matrices) = unsafe {
-                (
-                    std::slice::from_raw_parts(packet.xform_prims, n),
-                    std::slice::from_raw_parts(packet.xform_matrices, n * 16),
-                )
-            };
-            for (i, prim) in prims.iter().enumerate() {
-                let mut m = [0.0; 16];
-                m.copy_from_slice(&matrices[i * 16..i * 16 + 16]);
-                xforms.push((PathId(*prim), m));
-            }
-        }
-        let mut points = Vec::new();
-        if packet.points_count > 0 && !packet.points.is_null() {
-            // SAFETY: points_count spans, each with point_count xyz triples,
-            // until the release below.
-            let spans =
-                unsafe { std::slice::from_raw_parts(packet.points, packet.points_count as usize) };
-            for span in spans {
-                let values = if span.points.is_null() {
-                    Vec::new()
-                } else {
-                    // SAFETY: as above.
-                    unsafe {
-                        std::slice::from_raw_parts(span.points, span.point_count as usize * 3)
-                    }
-                    .to_vec()
-                };
-                points.push((PathId(span.prim), values));
-            }
-        }
-        let mut primvars = Vec::new();
-        if packet.primvar_count > 0 && !packet.primvars.is_null() {
-            // SAFETY: primvar_count spans, each naming `size` bytes and
-            // value_count * components floats, until the release below.
-            let spans = unsafe {
-                std::slice::from_raw_parts(packet.primvars, packet.primvar_count as usize)
-            };
-            for span in spans {
-                if span.name.data.is_null() || span.values.is_null() {
-                    continue;
-                }
-                // SAFETY: as above.
-                let (name, values) = unsafe {
-                    (
-                        std::slice::from_raw_parts(span.name.data.cast::<u8>(), span.name.size),
-                        std::slice::from_raw_parts(
-                            span.values,
-                            span.value_count as usize * span.components as usize,
-                        ),
-                    )
-                };
-                primvars.push(Primvar {
-                    prim: PathId(span.prim),
-                    name: String::from_utf8_lossy(name).into_owned(),
-                    components: span.components,
-                    values: values.to_vec(),
-                });
-            }
-        }
-        let pose = PosePacket {
-            generation: packet.generation,
-            time: packet.time,
-            xforms,
-            points,
-            primvars,
-        };
+        let pose = copy_packet(&packet);
         // SAFETY: the packet was acquired above and is released once, after
         // everything was copied out.
         unsafe { sys::ovrig_scene_release_pose(self.raw, &packet) };
         Some(pose)
+    }
+
+    fn pose_at(&mut self, time: f64) -> Option<PosePacket> {
+        // SAFETY: a zeroed packet is a valid out-parameter.
+        let mut packet: sys::ovrig_pose_packet_t = unsafe { std::mem::zeroed() };
+        // SAFETY: packet outlives the call.
+        let status = unsafe { sys::ovrig_scene_pose_at(self.raw, time, &mut packet) };
+        // The packet's arrays stay until the next pose_at.
+        (status == 0).then(|| copy_packet(&packet))
+    }
+
+    fn ghost_layer(&mut self, tints: &[Rgba]) -> Option<(String, Vec<PathId>)> {
+        let rgba: Vec<f32> = tints.iter().flat_map(|t| [t.r, t.g, t.b, t.a]).collect();
+        let ghosts = u32::try_from(tints.len()).ok()?;
+        let mut text = sys::ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        let meshes = filled(0u64, |out, capacity, total| {
+            // SAFETY: rgba holds four floats a ghost, out has capacity
+            // entries, and text and total outlive the call.
+            unsafe {
+                sys::ovrig_scene_ghost_layer(
+                    self.raw,
+                    rgba.as_ptr(),
+                    ghosts,
+                    &mut text,
+                    out,
+                    capacity,
+                    total,
+                )
+            }
+        })?;
+        if text.data.is_null() {
+            return None;
+        }
+        // SAFETY: the text is `size` bytes the scene keeps until the next
+        // ghost_layer.
+        let bytes = unsafe { std::slice::from_raw_parts(text.data.cast::<u8>(), text.size) };
+        Some((
+            String::from_utf8_lossy(bytes).into_owned(),
+            meshes.into_iter().map(PathId).collect(),
+        ))
+    }
+
+    fn overriding(&self) -> bool {
+        self.overriding
     }
 
     fn rigs(&self) -> Vec<PathId> {
@@ -1023,6 +1074,7 @@ impl Scene for NativeScene {
     }
 
     fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
+        self.overriding = !values.is_empty();
         let mut raw = Vec::with_capacity(values.len());
         for (id, v) in values {
             raw.push(sys::ovrig_value_override_t {

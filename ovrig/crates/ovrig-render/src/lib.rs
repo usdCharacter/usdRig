@@ -9,7 +9,7 @@
 //! on the CPU with [`raster`] so a window has something to show.
 
 use ovrig_types::draw::DrawList;
-use ovrig_types::{Camera, Error, Generation, PathId, PosePacket, Result, Status, Vec2};
+use ovrig_types::{Camera, Error, Generation, Matrix4, PathId, PosePacket, Result, Status, Vec2};
 pub use raster::Image;
 use std::collections::{BTreeMap, HashMap};
 
@@ -134,6 +134,9 @@ impl Default for PresentOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PickTicket(pub u32);
 
+/// Where a renderer puts the onion skin's ghosts.
+pub const GHOSTS_ROOT: &str = "/OvRig/Ghosts";
+
 /// The renderer interface.
 pub trait Renderer {
     /// Which backend this is.
@@ -150,6 +153,20 @@ pub trait Renderer {
     fn publish_pose(&mut self, packet: &PosePacket) -> Result<()>;
     /// The newest published generation.
     fn published_generation(&self) -> Option<Generation>;
+    /// Replaces the onion skin's ghosts with a layer the scene wrote
+    /// (`Scene::ghost_layer`), added at [`GHOSTS_ROOT`]; `None` removes
+    /// them. A renderer that cannot draw ghosts accepts and ignores it.
+    fn set_ghosts(&mut self, _layer: Option<&str>) -> Result<()> {
+        Ok(())
+    }
+    /// Moves the points of bound prims outside a pose: the ghosts'.
+    fn write_points(&mut self, _points: &[(PathId, &[f32])]) -> Result<()> {
+        Ok(())
+    }
+    /// Places bound prims in the world outside a pose.
+    fn write_xforms(&mut self, _xforms: &[(PathId, Matrix4)]) -> Result<()> {
+        Ok(())
+    }
     /// Authored prims changed; reload them.
     fn notify_edits(&mut self, prim_paths: &[String], structural: bool) -> Result<()>;
     /// The in-viewport UI for the next frame.

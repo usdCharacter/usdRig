@@ -74,6 +74,23 @@ OVRIG_API ovrig_status_t ovrig_render_bind_paths(ovrig_renderer_t *renderer,
 OVRIG_API ovrig_status_t ovrig_render_publish_pose(
     ovrig_renderer_t *renderer, const ovrig_pose_packet_t *packet);
 
+/* Replaces the onion skin's ghosts: `usda` is a layer whose default prim is
+ * added to the rendered stage at /OvRig/Ghosts (ovrig_scene_ghost_layer writes
+ * one). Empty text removes them. A backend that cannot draw them accepts the
+ * call and draws nothing. */
+OVRIG_API ovrig_status_t ovrig_render_set_ghosts(ovrig_renderer_t *renderer,
+                                                 ovrig_str_t usda);
+/* Moves the points of bound prims outside a pose: the ghosts'. */
+OVRIG_API ovrig_status_t
+ovrig_render_write_points(ovrig_renderer_t *renderer,
+                          const ovrig_points_span_t *points, uint32_t count);
+/* Places bound prims outside a pose: `matrices` holds a row-vector world
+ * matrix, 16 doubles, for each of `prims`. */
+OVRIG_API ovrig_status_t ovrig_render_write_xforms(ovrig_renderer_t *renderer,
+                                                   const ovrig_path_id_t *prims,
+                                                   const double *matrices,
+                                                   uint32_t count);
+
 /* Tells the renderer which authored prims changed (from the scene's change
  * notices) so it reloads them from the stage. */
 OVRIG_API ovrig_status_t ovrig_render_notify_edits(

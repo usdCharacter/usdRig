@@ -35,6 +35,32 @@ public:
                                        const PathTable &paths) = 0;
     virtual ovrig_status_t
     NotifyEdits(const std::vector<std::string> &primPaths, bool structural) = 0;
+    // The onion skin's ghost layer (empty removes it), and points for bound
+    // prims outside a pose. The defaults are for a backend that draws no
+    // ghosts.
+    virtual ovrig_status_t SetGhosts(const std::string &usda)
+    {
+        (void)usda;
+        return OVRIG_OK;
+    }
+    virtual ovrig_status_t WritePoints(const ovrig_points_span_t *points,
+                                       uint32_t count, const PathTable &paths)
+    {
+        (void)points;
+        (void)count;
+        (void)paths;
+        return OVRIG_OK;
+    }
+    virtual ovrig_status_t WriteXforms(const ovrig_path_id_t *prims,
+                                       const double *matrices, uint32_t count,
+                                       const PathTable &paths)
+    {
+        (void)prims;
+        (void)matrices;
+        (void)count;
+        (void)paths;
+        return OVRIG_OK;
+    }
     // Called with the front end's own copy of the draw list.
     virtual ovrig_status_t
     SetOverlay(const ovrig_overlay_draw_list_t &overlay) = 0;

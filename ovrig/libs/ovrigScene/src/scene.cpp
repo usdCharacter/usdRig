@@ -77,6 +77,7 @@
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/boundable.h"
 #include "pxr/usd/usdGeom/imageable.h"
+#include "pxr/usd/usdGeom/mesh.h"
 #include "pxr/usd/usdGeom/metrics.h"
 #include "pxr/usd/usdGeom/pointBased.h"
 #include "pxr/usd/usdGeom/tokens.h"
@@ -720,6 +721,33 @@ struct ovrig_scene : public TfWeakBase {
     std::vector<std::string> primvarNames;
     std::vector<ovrig_primvar_span_t> primvarSpans;
     double packetTime = 0.0;
+
+    // A packet's arrays, parked: ovrig_scene_pose_at's result, and the
+    // displayed packet while that is being evaluated.
+    struct Packet {
+        std::vector<ovrig_path_id_t> xformPrims;
+        std::vector<double> xformMatrices;
+        std::vector<VtVec3fArray> pointArrays;
+        std::vector<ovrig_points_span_t> pointSpans;
+        std::vector<std::array<float, 16>> primvarValues;
+        std::vector<std::string> primvarNames;
+        std::vector<ovrig_primvar_span_t> primvarSpans;
+    };
+    Packet other;
+    std::string ghostText;
+
+    // Trades the displayed packet's arrays with a parked one's. The spans
+    // point into heap storage, which moves with its vector.
+    void SwapPacket(Packet *parked)
+    {
+        xformPrims.swap(parked->xformPrims);
+        xformMatrices.swap(parked->xformMatrices);
+        pointArrays.swap(parked->pointArrays);
+        pointSpans.swap(parked->pointSpans);
+        primvarValues.swap(parked->primvarValues);
+        primvarNames.swap(parked->primvarNames);
+        primvarSpans.swap(parked->primvarSpans);
+    }
 
     std::map<SdfPath, std::vector<double>> overrides;
     std::map<long long, ovrig_frame_state_t> frames;
@@ -2917,6 +2945,147 @@ void
 ovrig_scene_release_pose(ovrig_scene_t *, const ovrig_pose_packet_t *)
 {
     // The scene keeps the storage until it evaluates again.
+}
+
+ovrig_status_t
+ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
+                    ovrig_pose_packet_t *out_packet)
+{
+    if (!scene || !out_packet) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_pose_at: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    // Evaluate fills the displayed packet, so that one steps aside and
+    // everything Evaluate moves is put back after.
+    std::vector<std::pair<rigExec::RigExecSharedFrame, GfMatrix4d>> shown;
+    shown.reserve(scene->rigs.size());
+    for (const Rig &rig : scene->rigs) {
+        shown.emplace_back(rig.frame, rig.assetToWorld);
+    }
+    const double shownTime = scene->time;
+    const double shownPacketTime = scene->packetTime;
+    const ovrig_generation_t generation = scene->generation;
+    const auto frames = scene->frames;
+    const std::string lastError = tLastError;
+
+    scene->SwapPacket(&scene->other);
+    scene->time = time;
+    scene->Evaluate();
+    scene->SwapPacket(&scene->other);
+
+    for (size_t i = 0; i < scene->rigs.size(); ++i) {
+        scene->rigs[i].frame = shown[i].first;
+        scene->rigs[i].assetToWorld = shown[i].second;
+    }
+    scene->time = shownTime;
+    scene->packetTime = shownPacketTime;
+    scene->generation = generation;
+    scene->frames = frames;
+    scene->dirty = false;
+    tLastError = lastError;
+
+    const ovrig_scene::Packet &other = scene->other;
+    *out_packet = ovrig_pose_packet_t{};
+    out_packet->time = time;
+    out_packet->xform_count = uint32_t(other.xformPrims.size());
+    out_packet->xform_prims = other.xformPrims.data();
+    out_packet->xform_matrices = other.xformMatrices.data();
+    out_packet->points_count = uint32_t(other.pointSpans.size());
+    out_packet->points = other.pointSpans.data();
+    out_packet->primvar_count = uint32_t(other.primvarSpans.size());
+    out_packet->primvars = other.primvarSpans.data();
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_ghost_layer(ovrig_scene_t *scene, const float *rgba, uint32_t count,
+                        ovrig_str_t *out_text, ovrig_path_id_t *out_meshes,
+                        uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_text || !out_count || (count && !rgba) ||
+        (capacity && !out_meshes)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_ghost_layer: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    const UsdTimeCode time(scene->packetTime);
+    UsdGeomXformCache xforms{time};
+    std::ostringstream text;
+    text.precision(17);
+    text << "#usda 1.0\n(\n    defaultPrim = \"Ghosts\"\n)\n\n"
+         << "def Scope \"Ghosts\"\n{\n    class \"proto\"\n    {\n";
+    uint32_t meshes = 0;
+    for (const ovrig_points_span_t &span : scene->pointSpans) {
+        SdfPath path;
+        if (!scene->Path(span.prim, &path)) {
+            continue;
+        }
+        const UsdGeomMesh mesh(scene->stage->GetPrimAtPath(path));
+        VtIntArray counts, indices;
+        if (!mesh || !mesh.GetFaceVertexCountsAttr().Get(&counts, time) ||
+            !mesh.GetFaceVertexIndicesAttr().Get(&indices, time)) {
+            continue;
+        }
+        TfToken scheme = UsdGeomTokens->none;
+        mesh.GetSubdivisionSchemeAttr().Get(&scheme);
+        text << "        def Mesh \"m" << meshes << "\"\n        {\n"
+             << "            int[] faceVertexCounts = [";
+        for (size_t i = 0; i < counts.size(); ++i) {
+            text << (i ? "," : "") << counts[i];
+        }
+        text << "]\n            int[] faceVertexIndices = [";
+        for (size_t i = 0; i < indices.size(); ++i) {
+            text << (i ? "," : "") << indices[i];
+        }
+        text << "]\n            point3f[] points = [";
+        for (uint32_t i = 0; i < span.point_count; ++i) {
+            text << (i ? "," : "") << "(0,0,0)";
+        }
+        text << "]\n            uniform token subdivisionScheme = \""
+             << scheme.GetString() << "\"\n"
+             << "            matrix4d xformOp:transform = "
+             << xforms.GetLocalToWorldTransform(mesh.GetPrim()) << "\n"
+             << "            uniform token[] xformOpOrder = "
+                "[\"xformOp:transform\"]\n        }\n";
+        if (meshes < capacity) {
+            out_meshes[meshes] = span.prim;
+        }
+        ++meshes;
+    }
+    text << "    }\n";
+    for (uint32_t ghost = 0; ghost < count; ++ghost) {
+        const float *tint = rgba + 4 * ghost;
+        const std::string root = "/Ghosts/g" + std::to_string(ghost);
+        text << "    def Xform \"g" << ghost << "\"\n    {\n"
+             << "        def Material \"tint\"\n        {\n"
+             << "            token outputs:surface.connect = <" << root
+             << "/tint/surface.outputs:surface>\n"
+             << "            def Shader \"surface\"\n            {\n"
+             << "                uniform token info:id = "
+                "\"UsdPreviewSurface\"\n"
+             << "                color3f inputs:diffuseColor = (" << tint[0]
+             << ", " << tint[1] << ", " << tint[2] << ")\n"
+             << "                float inputs:opacity = " << tint[3] << "\n"
+             << "                float inputs:roughness = 1\n"
+             << "                token outputs:surface\n            }\n"
+             << "        }\n";
+        for (uint32_t mesh = 0; mesh < meshes; ++mesh) {
+            text << "        def \"m" << mesh
+                 << "\" (\n            references = </Ghosts/proto/m" << mesh
+                 << ">\n        )\n        {\n"
+                 << "            rel material:binding = <" << root
+                 << "/tint>\n        }\n";
+        }
+        text << "    }\n";
+    }
+    text << "}\n";
+    scene->ghostText = text.str();
+    *out_text = ovrig_str_t{scene->ghostText.data(), scene->ghostText.size()};
+    *out_count = meshes;
+    return OVRIG_OK;
 }
 
 ovrig_status_t

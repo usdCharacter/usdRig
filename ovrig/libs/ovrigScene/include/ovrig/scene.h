@@ -69,6 +69,25 @@ ovrig_scene_acquire_pose(ovrig_scene_t *scene, ovrig_pose_packet_t *out_packet);
 OVRIG_API void ovrig_scene_release_pose(ovrig_scene_t *scene,
                                         const ovrig_pose_packet_t *packet);
 
+/* The pose at another time, as ovrig_scene_acquire_pose would give it there,
+ * with the overrides in force. The displayed time, its packet and its
+ * generation are untouched; the packet's generation is 0. It stays valid
+ * until the next ovrig_scene_pose_at. */
+OVRIG_API ovrig_status_t ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
+                                             ovrig_pose_packet_t *out_packet);
+
+/* A usda layer of ghosts for an onion skin: under its default prim `Ghosts`,
+ * `count` copies `g0`, `g1`, ... of every mesh the displayed pose moves, as
+ * `m0`, `m1`, ... in the order of out_meshes, each placed by its mesh's
+ * world transform and shaded in its ghost's colour and opacity (`rgba`, four
+ * floats a ghost). The copies have their mesh's topology and every point at
+ * the origin, so a ghost draws nothing until it is given points. The text
+ * stays valid until the next call. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t
+ovrig_scene_ghost_layer(ovrig_scene_t *scene, const float *rgba, uint32_t count,
+                        ovrig_str_t *out_text, ovrig_path_id_t *out_meshes,
+                        uint32_t capacity, uint32_t *out_count);
+
 /* The world box around everything drawn at the displayed time: every active,
  * visible boundable prim that is not guide purpose, with a rig's moved points
  * in place of the stage's. This is what a camera frames, where the posed
