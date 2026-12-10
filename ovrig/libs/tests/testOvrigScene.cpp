@@ -30,6 +30,10 @@ static_assert(sizeof(ovrig_pose_interpolator_t) == 32,
 static_assert(sizeof(ovrig_pose_t) == 32, "ovrig_pose_t layout");
 static_assert(sizeof(ovrig_pose_reader_t) == 72, "ovrig_pose_reader_t layout");
 static_assert(sizeof(ovrig_anim_layer_t) == 56, "ovrig_anim_layer_t layout");
+static_assert(sizeof(ovrig_curve_info_t) == 24, "ovrig_curve_info_t layout");
+static_assert(sizeof(ovrig_key_t) == 64, "ovrig_key_t layout");
+static_assert(sizeof(void *) != 8 || sizeof(ovrig_curve_op_t) == 72,
+              "ovrig_curve_op_t layout");
 
 namespace {
 
@@ -131,6 +135,210 @@ std::string
 Of(ovrig_str_t s)
 {
     return std::string(s.data ? s.data : "", s.size);
+}
+
+ovrig_curve_info_t
+Curve(ovrig_scene_t *scene, ovrig_path_id_t attribute)
+{
+    ovrig_curve_info_t info{};
+    ovrig_scene_curve(scene, attribute, &info);
+    return info;
+}
+
+std::vector<ovrig_key_t>
+CurveKeys(ovrig_scene_t *scene, ovrig_path_id_t attribute)
+{
+    uint32_t count = 0;
+    ovrig_scene_curve_keys(scene, attribute, nullptr, 0, &count);
+    std::vector<ovrig_key_t> keys(count);
+    ovrig_scene_curve_keys(scene, attribute, keys.data(), count, &count);
+    keys.resize(count);
+    return keys;
+}
+
+// One curve edit, committed on its own.
+ovrig_status_t
+EditCurve(ovrig_scene_t *scene, ovrig_path_id_t attribute,
+          const ovrig_curve_op_t &op)
+{
+    ovrig_edit_t *edit = nullptr;
+    if (ovrig_scene_begin_edit(scene, Str("Curve"), &edit) != OVRIG_OK) {
+        return OVRIG_ERROR;
+    }
+    const ovrig_status_t queued = ovrig_edit_curve(edit, attribute, &op);
+    if (queued != OVRIG_OK) {
+        ovrig_edit_cancel(edit);
+        return queued;
+    }
+    return ovrig_edit_commit(edit);
+}
+
+ovrig_curve_op_t
+CurveOp(ovrig_curve_op_kind_t kind, const double *times = nullptr,
+        uint32_t count = 0)
+{
+    ovrig_curve_op_t op{};
+    op.kind = kind;
+    op.times = times;
+    op.time_count = count;
+    op.pre_extrapolation = OVRIG_EXTRAP_OTHER;
+    op.post_extrapolation = OVRIG_EXTRAP_OTHER;
+    return op;
+}
+
+// The graph editor's edits on examples/ArmRig.usda: a spline made from
+// nothing and keyed, moved, shaped and cleared; time samples that stay
+// samples.
+void
+CheckCurves(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the arm rig opens for curves");
+        return;
+    }
+    const ovrig_path_id_t shoulder =
+        Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK");
+    const ovrig_path_id_t rz =
+        Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK.avars:rz");
+    const ovrig_path_id_t ty =
+        Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK.avars:ty");
+
+    ovrig_curve_info_t info = Curve(scene, rz);
+    Check(info.editable && info.source == OVRIG_CURVE_NONE &&
+              info.key_count == 0,
+          "an unanimated avar has an editable, empty curve");
+
+    // A spline from nothing: the insert keys the avar's own value.
+    ovrig_curve_op_t op = CurveOp(OVRIG_CURVE_INSERT_KEY);
+    op.time = 1.0;
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "a key inserts");
+    info = Curve(scene, rz);
+    Check(info.source == OVRIG_CURVE_SPLINE && info.key_count == 1 &&
+              info.tangents,
+          "the insert makes a spline");
+    const double twenty = 20.0;
+    ovrig_edit_t *edit = nullptr;
+    ovrig_scene_begin_edit(scene, Str("Key rz"), &edit);
+    ovrig_edit_set_doubles(edit, rz, 10.0, &twenty, 1);
+    Check(ovrig_edit_commit(edit) == OVRIG_OK, "a timed set commits");
+    Check(Keys(scene, rz) == std::vector<double>{1.0, 10.0},
+          "a timed set keys the spline");
+    Check(Curve(scene, rz).source == OVRIG_CURVE_SPLINE,
+          "the spline stays a spline");
+    std::vector<ovrig_key_t> keys = CurveKeys(scene, rz);
+    Check(keys.size() == 2 && keys[0].value == 0.0 && keys[1].value == 20.0 &&
+              keys[1].pre_auto && keys[1].post_auto &&
+              keys[0].next_interp == OVRIG_INTERP_CURVE && !keys[1].broken,
+          "new keys ease into a curved segment");
+    double values[10];
+    Check(ovrig_scene_curve_values(scene, rz, 1.0, 10.0, 10, values) ==
+              OVRIG_OK,
+          "the curve samples");
+    bool rising = values[0] == 0.0 && std::abs(values[9] - 20.0) < 1e-9;
+    for (int i = 1; i < 10; ++i) {
+        rising = rising && values[i] >= values[i - 1];
+    }
+    Check(rising, "the curve rises from the first key to the second");
+    Check(ovrig_scene_curve_values(scene, rz, 1.0, 10.0, 1, values) ==
+              OVRIG_INVALID_ARGUMENT,
+          "one value is not a curve");
+
+    // A move stops short of a key that stays.
+    const double ten = 10.0;
+    op = CurveOp(OVRIG_CURVE_MOVE_KEYS, &ten, 1);
+    op.dt = -12.0;
+    op.snap = true;
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "the key moves");
+    Check(Keys(scene, rz) == std::vector<double>{1.0, 2.0},
+          "the moved key stops a frame after its neighbour");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              Keys(scene, rz) == std::vector<double>{1.0, 10.0},
+          "the move undoes");
+    const double nowhere = 5.0;
+    op = CurveOp(OVRIG_CURVE_DELETE_KEYS, &nowhere, 1);
+    Check(EditCurve(scene, rz, op) == OVRIG_INVALID_ARGUMENT,
+          "a time with no key is refused");
+
+    // Tangents: flat, broken and unified again.
+    op = CurveOp(OVRIG_CURVE_TANGENTS, &ten, 1);
+    op.tangent = OVRIG_TANGENT_FLAT;
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "the tangents flatten");
+    keys = CurveKeys(scene, rz);
+    Check(keys.size() == 2 && keys[1].pre_slope == 0.0 &&
+              keys[1].post_slope == 0.0 && !keys[1].pre_auto && !keys[1].broken,
+          "a flat key has zero, locked slopes");
+    op = CurveOp(OVRIG_CURVE_BREAK, &ten, 1);
+    Check(EditCurve(scene, rz, op) == OVRIG_OK &&
+              CurveKeys(scene, rz)[1].broken,
+          "break unlocks the tangents");
+    op = CurveOp(OVRIG_CURVE_UNIFY, &ten, 1);
+    Check(EditCurve(scene, rz, op) == OVRIG_OK &&
+              !CurveKeys(scene, rz)[1].broken,
+          "unify locks them again");
+    op = CurveOp(OVRIG_CURVE_TANGENTS, &ten, 1);
+    op.tangent = OVRIG_TANGENT_STEP;
+    op.side = OVRIG_SIDE_IN;
+    Check(EditCurve(scene, rz, op) == OVRIG_OK &&
+              CurveKeys(scene, rz)[0].next_interp == OVRIG_INTERP_HELD,
+          "a stepped in side holds the segment before the key");
+    op = CurveOp(OVRIG_CURVE_EXTRAPOLATE);
+    op.pre_extrapolation = OVRIG_EXTRAP_CYCLE;
+    op.post_extrapolation = OVRIG_EXTRAP_LINEAR;
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "the ends extrapolate");
+    info = Curve(scene, rz);
+    Check(info.pre_extrapolation == OVRIG_EXTRAP_CYCLE &&
+              info.post_extrapolation == OVRIG_EXTRAP_LINEAR,
+          "the extrapolation reads back");
+
+    // Deleting every key gives the avar its own value back.
+    const double both[2] = {1.0, 10.0};
+    op = CurveOp(OVRIG_CURVE_DELETE_KEYS, both, 2);
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "every key deletes");
+    info = Curve(scene, rz);
+    Check(info.source == OVRIG_CURVE_NONE && info.key_count == 0 &&
+              Keys(scene, rz).empty(),
+          "no keys leaves no animation");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK && Keys(scene, rz).size() == 2,
+          "the delete undoes");
+
+    // Time samples stay samples.
+    const double one = 1.0, three = 3.0;
+    edit = nullptr;
+    ovrig_scene_begin_edit(scene, Str("Key ty"), &edit);
+    ovrig_edit_set_doubles(edit, ty, 1.0, &one, 1);
+    ovrig_edit_set_doubles(edit, ty, 5.0, &three, 1);
+    Check(ovrig_edit_commit(edit) == OVRIG_OK, "two samples commit");
+    info = Curve(scene, ty);
+    Check(info.source == OVRIG_CURVE_SAMPLES && info.key_count == 2 &&
+              !info.tangents,
+          "samples read as a curve without tangents");
+    const double five = 5.0;
+    op = CurveOp(OVRIG_CURVE_TANGENTS, &five, 1);
+    Check(EditCurve(scene, ty, op) == OVRIG_INVALID_ARGUMENT,
+          "samples take no tangents");
+    op = CurveOp(OVRIG_CURVE_MOVE_KEYS, &five, 1);
+    op.dt = 2.0;
+    op.dv = 1.0;
+    Check(EditCurve(scene, ty, op) == OVRIG_OK, "a sample moves");
+    keys = CurveKeys(scene, ty);
+    Check(Curve(scene, ty).source == OVRIG_CURVE_SAMPLES && keys.size() == 2 &&
+              keys[1].time == 7.0 && keys[1].value == 4.0 &&
+              keys[0].next_interp == OVRIG_INTERP_LINEAR,
+          "the moved sample is still a sample");
+    Check(Has(Keys(scene, shoulder), 7.0), "the control's keys follow");
+
+    op = CurveOp(OVRIG_CURVE_INSERT_KEY);
+    op.time = 1.0;
+    Check(ovrig_scene_begin_edit(scene, Str("Prim"), &edit) == OVRIG_OK &&
+              ovrig_edit_curve(edit, shoulder, &op) == OVRIG_INVALID_ARGUMENT,
+          "a prim has no curve");
+    ovrig_edit_cancel(edit);
+    ovrig_scene_close(scene);
 }
 
 // docs/examples/picker.usda: one picker, one panel, nine buttons.
@@ -1671,6 +1879,7 @@ main(int argc, char **argv)
 
     ovrig_scene_close(scene);
     CheckDeformers(argv[1]);
+    CheckCurves(argv[1]);
     if (argc >= 4) {
         CheckLimbs(argv[3]);
         CheckLayers(argv[3]);
