@@ -313,10 +313,8 @@ impl Shell {
         event_loop.exit();
     }
 
-    fn pointer(&mut self, event_loop: &ActiveEventLoop, sample: PointerSample) {
-        if let Err(error) = self.app.pointer(&sample) {
-            self.fail(event_loop, error);
-        }
+    fn pointer(&mut self, sample: PointerSample) {
+        declined(self.app.pointer(&sample));
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
@@ -325,7 +323,10 @@ impl Shell {
         self.last = now;
         let save = match self.play_step(now) {
             Ok(save) => save,
-            Err(error) => return self.fail(event_loop, error),
+            Err(error) => {
+                eprintln!("ovrig: script: {error}");
+                None
+            }
         };
         let started = Instant::now();
         if let Err(error) = self.app.frame(now, dt) {
@@ -417,6 +418,29 @@ impl Shell {
             Step::Key(chord) => {
                 self.app.key(&chord).map_err(|e| e.to_string())?;
             }
+            Step::Text(input) => {
+                self.app.text(&input).map_err(|e| e.to_string())?;
+            }
+            Step::Command(id) => self.app.command(&id).map_err(|e| e.to_string())?,
+            Step::Resize(width, height) => {
+                if let Some(window) = &self.window {
+                    let _ = window.request_inner_size(PhysicalSize::new(width, height));
+                }
+            }
+            Step::Probe(name) => match self.app.probe(&name) {
+                Some([x, y, z]) => println!("ovrig: probe {name}: {x:.4} {y:.4} {z:.4}"),
+                None => println!("ovrig: probe {name}: not found"),
+            },
+            Step::Select(names) => {
+                let prims: Vec<_> = names
+                    .iter()
+                    .flat_map(|name| self.app.movers_named(name))
+                    .collect();
+                self.app
+                    .session
+                    .selection
+                    .apply(ovrig_core::SelectMode::Replace, &prims);
+            }
             Step::Report => println!("ovrig: report: {}", self.app.report()),
             Step::Save(path) => return Ok(Some(path)),
         }
@@ -502,6 +526,16 @@ impl Shell {
     }
 }
 
+/// Reports an input the app could not carry out and carries on. A command
+/// that fails (an edit target that is muted, a switch with nothing to switch)
+/// leaves the stage as it was; it is no reason to close the window, which only
+/// a failed frame or present is.
+fn declined<T>(result: ovrig_types::Result<T>) {
+    if let Err(error) = result {
+        eprintln!("ovrig: {error}");
+    }
+}
+
 /// Frames that open and frame the stage before the check or the timings.
 const WARM_UP_FRAMES: u32 = 30;
 /// Rounding: the CPU blends in 8-bit steps, the GPU in float.
@@ -579,32 +613,26 @@ impl ApplicationHandler for Shell {
                     None
                 };
                 if let Some(input) = typed {
-                    if let Err(error) = self.app.text(&input) {
-                        self.fail(event_loop, error);
-                    }
+                    declined(self.app.text(&input));
                 } else if !event.repeat {
                     if let Some(chord) = chord(&event.logical_key, self.held) {
-                        if let Err(error) = self.app.key(&chord) {
-                            self.fail(event_loop, error);
-                        }
+                        declined(self.app.key(&chord));
                     }
                 }
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
                 if self.app.wants_text() {
-                    if let Err(error) = self.app.text(&TextInput::Insert(text)) {
-                        self.fail(event_loop, error);
-                    }
+                    declined(self.app.text(&TextInput::Insert(text)));
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = Vec2::new(position.x as f32, position.y as f32);
                 let sample = self.mouse.moved(p, time, held);
-                self.pointer(event_loop, sample);
+                self.pointer(sample);
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 if let Some(sample) = self.mouse.button(button, state, time, held) {
-                    self.pointer(event_loop, sample);
+                    self.pointer(sample);
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => self.app.scroll(scroll_lines(delta)),
@@ -617,7 +645,7 @@ impl ApplicationHandler for Shell {
             }) => {
                 let p = Vec2::new(location.x as f32, location.y as f32);
                 let sample = touch_sample(phase, id, p, force, time, held);
-                self.pointer(event_loop, sample);
+                self.pointer(sample);
             }
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}

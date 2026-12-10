@@ -17,14 +17,21 @@
 //! drag 0.2 0.2 0.6 0.7 30 # ... in 30 steps
 //! hover 0.5 0.5           # move without a button
 //! key p                   # a key chord: p, shift+p, ctrl+z, space, escape
+//! type 12.5               # text into the open field, then Enter
+//! type 12.5 nosubmit      # ... without Enter
+//! command gizmo.rotate    # a tool or menu command, as its hotkey or menu item runs it
+//! workspace rig.rig       # the workspace ring's item: command workspace.rig.rig
+//! resize 1200 700         # ask the window system for a new size
 //! report                  # print the selection and the time
+//! probe L_Hand            # print a mover's world position
+//! select L_Hand R_Hand    # set the selection by mover name (setup, not input)
 //! save shot.ppm           # save the window as the presenter shows it
 //! ```
 //!
 //! The window closes after the last step and the shell prints what each
 //! `report` saw.
 
-use ovrig_input::KeyChord;
+use ovrig_input::{KeyChord, TextInput};
 use ovrig_types::{Modifiers, PointerPhase};
 
 /// One frame's worth of a script.
@@ -45,6 +52,16 @@ pub enum Step {
     },
     /// A key chord.
     Key(KeyChord),
+    /// Text for the open field.
+    Text(TextInput),
+    /// A tool or menu command by id.
+    Command(String),
+    /// A new window size to ask for.
+    Resize(u32, u32),
+    /// Print a mover's world position.
+    Probe(String),
+    /// Replace the selection with the movers of these names.
+    Select(Vec<String>),
     /// Print the selection and the time.
     Report,
     /// Save the window to a PPM file.
@@ -142,6 +159,39 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
             let chord = words.get(1).ok_or("key needs a chord")?;
             steps.push(Step::Key(chord_from(chord)?));
         }
+        "type" => {
+            let text = words.get(1).ok_or("type needs text")?;
+            steps.push(Step::Text(TextInput::Insert(text.to_string())));
+            match words.get(2) {
+                None => steps.push(Step::Text(TextInput::Submit)),
+                Some(&"nosubmit") => {}
+                Some(other) => return Err(format!("unknown option {other}")),
+            }
+        }
+        "command" => steps.push(Step::Command(
+            words.get(1).ok_or("command needs an id")?.to_string(),
+        )),
+        "workspace" => steps.push(Step::Command(format!(
+            "workspace.{}",
+            words.get(1).ok_or("workspace needs an id")?
+        ))),
+        "resize" => {
+            let size: Vec<u32> = words
+                .iter()
+                .skip(1)
+                .map(|w| w.parse::<u32>().map_err(|_| "bad size".to_string()))
+                .collect::<Result<_, _>>()?;
+            match size[..] {
+                [w, h] if w > 0 && h > 0 => steps.push(Step::Resize(w, h)),
+                _ => return Err("resize needs a width and a height".into()),
+            }
+        }
+        "probe" => steps.push(Step::Probe(
+            words.get(1).ok_or("probe needs a name")?.to_string(),
+        )),
+        "select" => steps.push(Step::Select(
+            words.iter().skip(1).map(|w| w.to_string()).collect(),
+        )),
         "report" => steps.push(Step::Report),
         "save" => steps.push(Step::Save(
             words.get(1).ok_or("save needs a file")?.to_string(),
@@ -221,6 +271,34 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn commands_workspaces_and_setup_steps() {
+        let steps = parse(
+            "command gizmo.rotate\nworkspace rig.rig\nresize 800 600\nprobe L_Hand\nselect a b",
+        )
+        .unwrap();
+        assert_eq!(
+            steps,
+            vec![
+                Step::Command("gizmo.rotate".into()),
+                Step::Command("workspace.rig.rig".into()),
+                Step::Resize(800, 600),
+                Step::Probe("L_Hand".into()),
+                Step::Select(vec!["a".into(), "b".into()]),
+            ]
+        );
+        assert_eq!(
+            parse("type 1.5").unwrap(),
+            vec![
+                Step::Text(TextInput::Insert("1.5".into())),
+                Step::Text(TextInput::Submit)
+            ]
+        );
+        assert_eq!(parse("type x nosubmit").unwrap().len(), 1);
+        assert!(parse("resize 800").is_err());
+        assert!(parse("resize 0 10").is_err());
     }
 
     #[test]

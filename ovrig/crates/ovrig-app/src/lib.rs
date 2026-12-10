@@ -348,6 +348,40 @@ impl App {
         self.viewport.renderer_mut().read_presented(image)
     }
 
+    /// Runs a tool or menu command by id, as its hotkey or marking-menu item
+    /// would (`gizmo.rotate`, `workspace.rig.rig`, `playback.play`).
+    pub fn command(&mut self, id: &str) -> Result<()> {
+        self.run_action(&Action::Tool(id.to_string()))
+    }
+
+    /// Mover prims whose name is `name`, in every rig.
+    pub fn movers_named(&self, name: &str) -> Vec<ovrig_types::PathId> {
+        let mut found = Vec::new();
+        for rig in self.scene.rigs() {
+            for mover in self.scene.movers(rig) {
+                let named = self
+                    .scene
+                    .path_text(mover.prim)
+                    .is_ok_and(|path| path.rsplit('/').next() == Some(name));
+                if named && !found.contains(&mover.prim) {
+                    found.push(mover.prim);
+                }
+            }
+        }
+        found
+    }
+
+    /// The world position of the first mover named `name`, from the newest
+    /// published pose.
+    pub fn probe(&self, name: &str) -> Option<[f64; 3]> {
+        let prim = *self.movers_named(name).first()?;
+        let world = match self.scene.control_frame(prim) {
+            Ok(frame) => frame.world,
+            Err(_) => *self.viewport.view().world.get(&prim)?,
+        };
+        Some(ovrig_types::math::translation(&world))
+    }
+
     fn run_action(&mut self, action: &Action) -> Result<()> {
         match action {
             Action::Undo => {
@@ -395,6 +429,13 @@ impl App {
                 if !taken {
                     self.viewport.frame_selection(&self.session);
                 }
+            }
+            Action::WorkspaceRing => {
+                // The hotkey steps round the ring, as a flick on it would.
+                let ids: Vec<&'static str> = self.host.workspaces().iter().map(|w| w.id).collect();
+                let at = ids.iter().position(|id| *id == self.session.workspace);
+                let next = ids[at.map_or(0, |i| (i + 1) % ids.len())];
+                self.host.switch(&mut self.session, next)?;
             }
             Action::Tool(command) => {
                 self.host.dispatch(
@@ -619,6 +660,17 @@ mod tests {
         };
         tap(&mut app, shift);
         assert!(app.session.selection.is_empty());
+    }
+
+    #[test]
+    fn tab_steps_round_the_workspaces() {
+        let mut app = null_app("animate");
+        let ids: Vec<&str> = app.host.workspaces().iter().map(|w| w.id).collect();
+        for expected in ids.iter().cycle().skip(1).take(ids.len()) {
+            assert!(app.key(&KeyChord::plain("tab")).unwrap());
+            assert_eq!(app.session.workspace, *expected);
+        }
+        assert_eq!(app.session.workspace, "animate");
     }
 
     #[test]
