@@ -7,8 +7,8 @@
 //! session layer: nothing on disk changes and it is not an undo step.
 //!
 //! In the Rig: Rig workspace, selecting a mesh or one of its deformers
-//! draws a panel at the right of the viewport listing the mesh's deformers
-//! by name. The dot at the left of a row turns that deformer on or off;
+//! draws a panel at the left of the viewport, clear of the shape editor and
+//! the exec stack on the right, listing the mesh's deformers by name. The dot at the left of a row turns that deformer on or off;
 //! tapping the rest of the row, or Alt and a tap anywhere on it, solos it,
 //! turning off every other deformer on the mesh, which is the gesture the
 //! bisect is really made of. A mark after a name says the session holds
@@ -191,7 +191,7 @@ pub fn short_type(type_name: &str) -> &str {
 /// Where the panel sits in a pane, for a mesh with `rows` deformers.
 pub fn panel_rect(pane: Rect, rows: usize) -> Rect {
     Rect::from_xywh(
-        pane.max.x - 16.0 - WIDTH,
+        pane.min.x + 16.0,
         pane.min.y + 48.0,
         WIDTH,
         ROW * (rows + 2) as f32 + 12.0,
@@ -349,8 +349,9 @@ impl DeformerToggles {
                 );
             }
             let colour = if deformer.enabled { theme::TEXT } else { DIM };
-            let name = &self.names[i];
             let origin = Vec2::new(dot.x + DOT + 8.0, row.min.y + 5.0);
+            // Cut short of the type column, leaving room for the mark.
+            let name = &font::fit(&self.names[i], row.max.x - 96.0 - origin.x - 14.0, 13.0);
             list.text(origin, 13.0, colour, name, LAYER + 2);
             if deformer.toggled {
                 let x = origin.x + font::width(name, 13.0) + 6.0;
@@ -484,7 +485,7 @@ impl Tool for DeformerToggles {
             viewport.huds.push(Hud {
                 title: "Deformers".into(),
                 rows: vec![
-                    ("session toggles".into(), held.to_string()),
+                    ("toggles".into(), held.to_string()),
                     ("off".into(), off.to_string()),
                 ],
                 anchor: Anchor::Beside(Vec2::new(
