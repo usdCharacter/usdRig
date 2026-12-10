@@ -91,6 +91,15 @@ if (RIGEXEC_WITH_USD)
     # rigExecScene's interface source registers the USD scene translation in
     # this library, so RigExec evaluates stage rigs here.
     target_link_libraries(ovrigScene PRIVATE rigExec rigExecScene)
+    # VtValue tells held types apart by their type_info. With hidden
+    # visibility, macOS gives this library its own type_info for OpenUSD's
+    # templates and enums (SdfListOp<SdfReference>, SdfSpecifier), so the
+    # list ops it authors look foreign to Sdf and Pcp, and the ones Sdf
+    # reads from a file look foreign here. The C header stays the
+    # library's only API; default visibility shares those type_infos.
+    set_target_properties(ovrigScene PROPERTIES
+        CXX_VISIBILITY_PRESET default
+        VISIBILITY_INLINES_HIDDEN OFF)
     # A build-tree run registers RigExec's schema from here.
     target_compile_definitions(ovrigScene PRIVATE
         RIGEXEC_SCHEMA_RESOURCE_DIR="${rigExec_BINARY_DIR}/usd/rigExecSchema/resources")
