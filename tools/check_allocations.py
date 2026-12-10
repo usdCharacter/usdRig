@@ -3,8 +3,8 @@
 
 usage: tools/check_allocations.py [--root DIR] [--write-allowlist] [--self-test]
 
-Scans every C++ file the repository owns for the allocation expressions
-AGENTS.md bans under "Allocation and ownership". In C++ the token `new` in
+Scans every C++ file the repository owns for bare allocation expressions;
+FIX_GUIDE below says what replaces them. In C++ the token `new` in
 code is always an allocation expression, so every `new` keyword outside a
 comment, a string literal or an `operator new` definition is a hit: bare
 `new T`, `new T{}`, `new T`, `new T[n]`, an allocation split across lines,
@@ -418,14 +418,32 @@ def main(argv=None):
         print(f"{rel}:{number}: {kind}: {text}")
     stale = sum(remaining.values())
     if new:
-        print(f"\n{len(new)} new bare-allocation site(s). Replace them with "
-              f"make_unique/make_shared (AGENTS.md, 'Allocation and "
-              f"ownership'), or add deliberate ones to {ALLOWLIST}.")
+        print(f"\n{len(new)} new bare-allocation site(s). Replace them, or "
+              f"add a deliberate one to {ALLOWLIST}.\n{FIX_GUIDE}")
         return 1
     print(f"ok: {len(hits)} known site(s), none new"
           + (f"; {stale} allowlist entr{'y' if stale == 1 else 'ies'} no longer "
              f"match (run --write-allowlist to prune)" if stale else ""))
     return 0
+
+
+FIX_GUIDE = """\
+How to fix:
+  - Own through std::make_unique; std::make_shared only for real shared
+    ownership, never just to reach a constructor. new T[n] becomes
+    std::make_unique<T[]>(n).
+  - A required non-null parameter takes a reference; a raw pointer is only
+    optional or borrowed access, null-checked, never owning.
+  - Factory-only construction: a private passkey that is not an aggregate and
+    not default-constructible (struct _FactoryTag { explicit _FactoryTag(int)
+    {} };). An empty aggregate tag is no gate in C++17. Do not friend
+    make_unique/make_shared or change a public factory's signature.
+  - OpenUSD intrusive objects stay TfRefPtr-owned: make_unique, then adopt once
+    with TfCreateRefPtr(candidate.release()). Never wrap a TfRefBase in
+    shared_ptr or build a TfRefPtr from a raw pointer.
+  - .release() only into a named receiving owner or a documented
+    process-lifetime contract; do not swap such a lifetime for a destructing
+    static (shutdown-order failure)."""
 
 
 if __name__ == "__main__":

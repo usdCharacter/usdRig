@@ -50,7 +50,7 @@ link lines. Stage-compiling tests are listed near the end of the root
 `CMakeLists.txt`.
 
 The evaluator in `rigExec` calls scene functions through
-[sceneDispatch.h](../rigExec/sceneDispatch.h). `RigExecRegisterScene()` in
+[sceneDispatch.h](../rigExec/api/sceneDispatch.h). `RigExecRegisterScene()` in
 [registerScene.h](registerScene.h) publishes an immutable function table.
 The build and installed CMake targets supply `sceneLinkAnchor.cpp` to
 consumers so the linker retains the library and registers it when loaded.
