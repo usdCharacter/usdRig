@@ -700,6 +700,72 @@ OVRIG_API ovrig_status_t ovrig_scene_exec_targets(
     ovrig_scene_t *scene, ovrig_path_id_t rig_root, uint32_t index,
     ovrig_path_id_t *out_targets, uint32_t capacity, uint32_t *out_count);
 
+/* ---- Profiling --------------------------------------------------------- */
+
+/* What a measurement of one rig found. Times are wall milliseconds. */
+typedef struct ovrig_profile_summary {
+    uint32_t samples;       /* evaluations timed in each workload */
+    uint32_t op_count;      /* operations in the compiled program */
+    uint32_t longest_path;  /* longest dependency chain, in operations */
+    uint32_t cluster_count; /* operation clusters the compile formed */
+    uint32_t thread_count;  /* threads that recorded a profiled scope */
+    uint32_t scope_count;   /* rows of ovrig_scene_profile_scopes */
+    uint32_t op_row_count;  /* rows of ovrig_scene_profile_ops */
+    uint32_t reserved;
+    /* The shown frame evaluated again with nothing changed. */
+    double replay_best_ms, replay_median_ms, replay_worst_ms;
+    /* Frames spread across the stage's time range, in order. */
+    double scrub_best_ms, scrub_median_ms, scrub_worst_ms;
+} ovrig_profile_summary_t;
+
+/* One profiler scope's cost across a measurement. */
+typedef struct ovrig_profile_scope {
+    ovrig_str_t name;     /* e.g. "Evaluate.Run" */
+    ovrig_str_t category; /* e.g. "evaluate", "baked" */
+    uint64_t count;       /* times it was recorded */
+    double total_ms;
+    double max_ms;
+} ovrig_profile_scope_t;
+
+/* One operation of the compiled program, timed in the runs that executed
+ * it. */
+typedef struct ovrig_profile_op {
+    ovrig_path_id_t prim; /* the prim its label names; 0 when it names none */
+    ovrig_str_t label;    /* the program's own label for the step */
+    ovrig_str_t domain;   /* the step's domain, e.g. "geometry" */
+    uint32_t runs;        /* timed runs that executed it */
+    uint32_t reserved;
+    double mean_ms;
+    double max_ms;
+} ovrig_profile_op_t;
+
+/* Times a rig: `samples` evaluations of the shown frame with nothing
+ * changed, then `samples` frames spread across the stage's time range, with
+ * profiling and operation timing on for both and restored after. The shown
+ * frame is evaluated again on the next ovrig_scene_acquire_pose. Nothing is
+ * authored. The rows stay readable until the next measurement of this rig.
+ * `samples` 0 means 30; at most 500. OVRIG_NOT_FOUND for a prim that is
+ * not a rig root. */
+OVRIG_API ovrig_status_t
+ovrig_scene_profile(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+                    uint32_t samples, ovrig_profile_summary_t *out_summary);
+/* The last measurement's scopes, costliest first. *out_count as for
+ * ovrig_scene_controls; 0 before the first measurement. */
+OVRIG_API ovrig_status_t ovrig_scene_profile_scopes(
+    ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+    ovrig_profile_scope_t *out_scopes, uint32_t capacity, uint32_t *out_count);
+/* The last measurement's operations, slowest mean first. *out_count as for
+ * ovrig_scene_controls; 0 before the first measurement. */
+OVRIG_API ovrig_status_t ovrig_scene_profile_ops(ovrig_scene_t *scene,
+                                                 ovrig_path_id_t rig_root,
+                                                 ovrig_profile_op_t *out_ops,
+                                                 uint32_t capacity,
+                                                 uint32_t *out_count);
+/* Writes the last measurement as a Chrome trace (Perfetto opens it).
+ * OVRIG_ERROR with a message when the file cannot be written. */
+OVRIG_API ovrig_status_t ovrig_scene_profile_write_trace(
+    ovrig_scene_t *scene, ovrig_path_id_t rig_root, ovrig_str_t path);
+
 /* ---- Authoring --------------------------------------------------------- */
 
 /* The root layer's sublayer tree, strongest first, depth first. Muted

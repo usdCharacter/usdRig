@@ -1460,6 +1460,73 @@ main(int argc, char **argv)
     }
     static_assert(sizeof(ovrig_exec_op_t) == 56, "ovrig_exec_op_t layout");
 
+    // Profiling: both workloads timed, the program's shape, the profiler's
+    // scopes costliest first and the operations slowest first.
+    {
+        uint32_t n = 0;
+        Check(ovrig_scene_profile_scopes(scene, root, nullptr, 0, &n) ==
+                      OVRIG_OK &&
+                  n == 0,
+              "no scopes before a measurement");
+        ovrig_profile_summary_t summary{};
+        Check(ovrig_scene_profile(scene, root, 3, &summary) == OVRIG_OK,
+              "the rig measures");
+        Check(summary.samples == 3, "the samples asked for are taken");
+        Check(summary.op_count > 0 && summary.longest_path >= 1 &&
+                  summary.longest_path <= summary.op_count,
+              "the program's shape is read");
+        Check(summary.replay_best_ms <= summary.replay_median_ms &&
+                  summary.replay_median_ms <= summary.replay_worst_ms &&
+                  summary.scrub_best_ms <= summary.scrub_median_ms &&
+                  summary.scrub_median_ms <= summary.scrub_worst_ms,
+              "timings spread from best to worst");
+        Check(summary.scope_count > 0 && summary.thread_count > 0,
+              "profiled scopes are recorded");
+        std::vector<ovrig_profile_scope_t> scopes(summary.scope_count);
+        Check(ovrig_scene_profile_scopes(scene, root, scopes.data(),
+                                         summary.scope_count, &n) == OVRIG_OK &&
+                  n == summary.scope_count,
+              "the scopes fill");
+        bool costliest = true, named = true;
+        for (uint32_t i = 0; i < n; ++i) {
+            named &= scopes[i].name.size > 0 && scopes[i].count > 0;
+            costliest &= i == 0 || scopes[i - 1].total_ms >= scopes[i].total_ms;
+        }
+        Check(named && costliest, "scopes come costliest first");
+        std::vector<ovrig_profile_op_t> ops(summary.op_row_count);
+        Check(ovrig_scene_profile_ops(scene, root, ops.data(),
+                                      summary.op_row_count, &n) == OVRIG_OK &&
+                  n == summary.op_row_count,
+              "the operations fill");
+        bool slowest = true, ran = true;
+        for (uint32_t i = 0; i < n; ++i) {
+            ran &= ops[i].runs > 0 && ops[i].max_ms >= ops[i].mean_ms;
+            slowest &= i == 0 || ops[i - 1].mean_ms >= ops[i].mean_ms;
+        }
+        Check(ran && slowest, "operations come slowest first");
+        const char *trace = "testOvrigScene_profile.json";
+        Check(ovrig_scene_profile_write_trace(
+                  scene, root, ovrig_str_t{trace, std::strlen(trace)}) ==
+                  OVRIG_OK,
+              "the trace writes");
+        if (FILE *file = std::fopen(trace, "rb")) {
+            Check(std::fgetc(file) != EOF, "the trace holds events");
+            std::fclose(file);
+        } else {
+            Check(false, "the trace file exists");
+        }
+        std::remove(trace);
+        Check(ovrig_scene_profile(scene, shoulder, 3, &summary) ==
+                  OVRIG_NOT_FOUND,
+              "a control does not measure");
+    }
+    static_assert(sizeof(ovrig_profile_summary_t) == 80,
+                  "ovrig_profile_summary_t layout");
+    static_assert(sizeof(ovrig_profile_scope_t) == 56,
+                  "ovrig_profile_scope_t layout");
+    static_assert(sizeof(ovrig_profile_op_t) == 64,
+                  "ovrig_profile_op_t layout");
+
     // Pose packets.
     ovrig_time_range_t range;
     Check(ovrig_scene_time_range(scene, &range) == OVRIG_OK &&

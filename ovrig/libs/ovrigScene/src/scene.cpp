@@ -16,6 +16,7 @@
 #include "ovrig/scene.h"
 #include "touch.h"
 
+#include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/frameReader.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExec/api/poseFrameReader.h"
@@ -77,6 +78,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -271,6 +273,18 @@ struct Rig {
         std::vector<ovrig_path_id_t> targets;
     };
     std::vector<ExecEntry> exec;
+    // The last ovrig_scene_profile of this rig, with the storage its rows'
+    // views point into.
+    struct ProfileScope {
+        ovrig_profile_scope_t row{};
+        std::string name, category;
+    };
+    struct ProfileOp {
+        ovrig_profile_op_t row{};
+        std::string label, domain;
+    };
+    std::vector<ProfileScope> profileScopes;
+    std::vector<ProfileOp> profileOps;
 };
 
 // One RigExecPickerButton, with the storage its record's views point into.
@@ -4188,6 +4202,254 @@ ovrig_scene_exec_targets(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
         return Fail(OVRIG_NOT_FOUND, "ovrig_scene_exec_targets: no such entry");
     }
     return CopyIds(rig->exec[index].targets, out_targets, capacity, out_count);
+}
+
+} // extern "C"
+
+namespace {
+
+// Best, median and worst of a workload's timings.
+void
+Spread(std::vector<double> ms, double *best, double *median, double *worst)
+{
+    std::sort(ms.begin(), ms.end());
+    *best = ms.empty() ? 0.0 : ms.front();
+    *median = ms.empty() ? 0.0 : ms[ms.size() / 2];
+    *worst = ms.empty() ? 0.0 : ms.back();
+}
+
+// The prim a step's label names: its first word that is an absolute path
+// of a prim on the stage, or of a property on one.
+ovrig_path_id_t
+LabelPrim(ovrig_scene_t *scene, const std::string &label)
+{
+    std::istringstream words(label);
+    std::string word;
+    while (words >> word) {
+        if (word.empty() || word[0] != '/' ||
+            !SdfPath::IsValidPathString(word)) {
+            continue;
+        }
+        const SdfPath prim = SdfPath(word).GetPrimPath();
+        if (scene->stage->GetPrimAtPath(prim)) {
+            return scene->InternPath(prim);
+        }
+    }
+    return 0;
+}
+
+// The longest dependency chain of the compiled program, in operations.
+uint32_t
+LongestPath(const std::vector<rigExec::RigExecOpGraphNode> &nodes)
+{
+    std::map<size_t, size_t> index;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        index[nodes[i].step] = i;
+    }
+    std::vector<size_t> waiting(nodes.size(), 0);
+    std::vector<std::vector<size_t>> next(nodes.size());
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        for (const size_t pred : nodes[i].preds) {
+            const auto it = index.find(pred);
+            if (it != index.end()) {
+                next[it->second].push_back(i);
+                ++waiting[i];
+            }
+        }
+    }
+    std::vector<uint32_t> depth(nodes.size(), 1);
+    std::vector<size_t> ready;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (!waiting[i]) {
+            ready.push_back(i);
+        }
+    }
+    uint32_t longest = 0;
+    while (!ready.empty()) {
+        const size_t i = ready.back();
+        ready.pop_back();
+        longest = std::max(longest, depth[i]);
+        for (const size_t n : next[i]) {
+            depth[n] = std::max(depth[n], depth[i] + 1);
+            if (--waiting[n] == 0) {
+                ready.push_back(n);
+            }
+        }
+    }
+    return longest;
+}
+
+} // namespace
+
+extern "C" {
+
+ovrig_status_t
+ovrig_scene_profile(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+                    uint32_t samples, ovrig_profile_summary_t *out_summary)
+{
+    if (!out_summary) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_profile: null");
+    }
+    Rig *rig = NeedRig(scene, rig_root, "ovrig_scene_profile");
+    if (!rig) {
+        return OVRIG_NOT_FOUND;
+    }
+    samples = samples ? std::min<uint32_t>(samples, 500) : 30;
+    rigExec::RigExecRigEvaluator &evaluator = *rig->evaluator;
+    const bool wasProfiling = evaluator.GetProfilingEnabled();
+    const bool wasTiming = evaluator.GetOpTimingEnabled();
+    evaluator.SetOpTimingEnabled(true);
+    // Warm the shown frame so the first replay is not a cold one.
+    evaluator.Evaluate(UsdTimeCode(scene->time));
+    evaluator.ClearProfile();
+    evaluator.SetProfilingEnabled(true);
+
+    struct OpTotal {
+        std::string domain;
+        uint32_t runs = 0;
+        uint64_t totalUs = 0, maxUs = 0;
+    };
+    std::map<std::string, OpTotal> ops;
+    const auto timed = [&](double time) {
+        const auto start = std::chrono::steady_clock::now();
+        evaluator.Evaluate(UsdTimeCode(time));
+        const auto end = std::chrono::steady_clock::now();
+        for (const rigExec::RigExecOpTraceEntry &entry :
+             evaluator.GetLastOpTrace()) {
+            OpTotal &total = ops[entry.label];
+            total.domain = entry.domain;
+            ++total.runs;
+            total.totalUs += entry.durationUs;
+            total.maxUs = std::max(total.maxUs, entry.durationUs);
+        }
+        return std::chrono::duration<double, std::milli>(end - start).count();
+    };
+    std::vector<double> replay, scrub;
+    for (uint32_t i = 0; i < samples; ++i) {
+        replay.push_back(timed(scene->time));
+    }
+    ovrig_time_range_t range{};
+    ovrig_scene_time_range(scene, &range);
+    for (uint32_t i = 0; i < samples; ++i) {
+        const double t = samples > 1 ? double(i) / double(samples - 1) : 0.0;
+        scrub.push_back(timed(range.start + (range.end - range.start) * t));
+    }
+    evaluator.SetProfilingEnabled(wasProfiling);
+    evaluator.SetOpTimingEnabled(wasTiming);
+    scene->dirty = true;
+
+    ovrig_profile_summary_t summary{};
+    summary.samples = samples;
+    Spread(replay, &summary.replay_best_ms, &summary.replay_median_ms,
+           &summary.replay_worst_ms);
+    Spread(scrub, &summary.scrub_best_ms, &summary.scrub_median_ms,
+           &summary.scrub_worst_ms);
+    const std::vector<rigExec::RigExecOpGraphNode> graph =
+        evaluator.GetOpGraph();
+    std::set<int> clusters;
+    for (const rigExec::RigExecOpGraphNode &node : graph) {
+        if (node.cluster >= 0) {
+            clusters.insert(node.cluster);
+        }
+    }
+    summary.op_count = uint32_t(graph.size());
+    summary.longest_path = LongestPath(graph);
+    summary.cluster_count = uint32_t(clusters.size());
+    const rigExec::RigExecProfiler &profiler = evaluator.GetProfiler();
+    summary.thread_count = uint32_t(profiler.GetThreadCount());
+
+    rig->profileScopes.clear();
+    for (const rigExec::RigExecProfileSummaryRow &row : profiler.Summarize()) {
+        Rig::ProfileScope &scope = rig->profileScopes.emplace_back();
+        scope.name = row.name;
+        scope.category = row.category;
+        scope.row.count = row.count;
+        scope.row.total_ms = double(row.totalUs) / 1000.0;
+        scope.row.max_ms = double(row.maxUs) / 1000.0;
+    }
+    rig->profileOps.clear();
+    for (const auto &[label, total] : ops) {
+        Rig::ProfileOp &op = rig->profileOps.emplace_back();
+        op.label = label;
+        op.domain = total.domain;
+        op.row.prim = LabelPrim(scene, label);
+        op.row.runs = total.runs;
+        op.row.mean_ms =
+            double(total.totalUs) / 1000.0 / double(std::max(1u, total.runs));
+        op.row.max_ms = double(total.maxUs) / 1000.0;
+    }
+    std::stable_sort(rig->profileOps.begin(), rig->profileOps.end(),
+                     [](const Rig::ProfileOp &a, const Rig::ProfileOp &b) {
+                         return a.row.mean_ms > b.row.mean_ms;
+                     });
+    summary.scope_count = uint32_t(rig->profileScopes.size());
+    summary.op_row_count = uint32_t(rig->profileOps.size());
+    *out_summary = summary;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_profile_scopes(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+                           ovrig_profile_scope_t *out_scopes, uint32_t capacity,
+                           uint32_t *out_count)
+{
+    if (!out_count || (capacity && !out_scopes)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_profile_scopes: null");
+    }
+    Rig *rig = NeedRig(scene, rig_root, "ovrig_scene_profile_scopes");
+    if (!rig) {
+        return OVRIG_NOT_FOUND;
+    }
+    *out_count = uint32_t(rig->profileScopes.size());
+    for (size_t i = 0; i < std::min<size_t>(capacity, *out_count); ++i) {
+        Rig::ProfileScope &scope = rig->profileScopes[i];
+        scope.row.name = View(scope.name);
+        scope.row.category = View(scope.category);
+        out_scopes[i] = scope.row;
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_profile_ops(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+                        ovrig_profile_op_t *out_ops, uint32_t capacity,
+                        uint32_t *out_count)
+{
+    if (!out_count || (capacity && !out_ops)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_profile_ops: null");
+    }
+    Rig *rig = NeedRig(scene, rig_root, "ovrig_scene_profile_ops");
+    if (!rig) {
+        return OVRIG_NOT_FOUND;
+    }
+    *out_count = uint32_t(rig->profileOps.size());
+    for (size_t i = 0; i < std::min<size_t>(capacity, *out_count); ++i) {
+        Rig::ProfileOp &op = rig->profileOps[i];
+        op.row.label = View(op.label);
+        op.row.domain = View(op.domain);
+        out_ops[i] = op.row;
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_profile_write_trace(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+                                ovrig_str_t path)
+{
+    if (!path.data || !path.size) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_profile_write_trace: no path");
+    }
+    Rig *rig = NeedRig(scene, rig_root, "ovrig_scene_profile_write_trace");
+    if (!rig) {
+        return OVRIG_NOT_FOUND;
+    }
+    std::string error;
+    if (!rig->evaluator->WriteProfileTrace(std::string(path.data, path.size),
+                                           &error)) {
+        return Fail(OVRIG_ERROR, "ovrig_scene_profile_write_trace: " + error);
+    }
+    return OVRIG_OK;
 }
 
 ovrig_status_t

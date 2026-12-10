@@ -10,8 +10,9 @@ use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
     CompositionArc, ControlFrame, Deformer, Error, ExecKind, ExecOp, FrameState, LayerInfo, Limb,
     MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
-    Pose, PoseInterpolator, PoseReader, PoseType, Result, Rgba, RigRole, SpaceSwitch, Status,
-    TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2, ABI_VERSION,
+    Pose, PoseInterpolator, PoseReader, PoseType, ProfileOp, ProfileReport, ProfileScope, Result,
+    Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion,
+    Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -313,6 +314,8 @@ fn empty_str() -> sys::ovrig_str_t {
 pub struct NativeScene {
     raw: *mut sys::ovrig_scene_t,
     range: TimeRange,
+    profiles: std::collections::HashMap<PathId, ProfileReport>,
+    profile_serial: u64,
 }
 
 impl NativeScene {
@@ -330,6 +333,8 @@ impl NativeScene {
         let mut scene = NativeScene {
             raw,
             range: TimeRange::default(),
+            profiles: std::collections::HashMap::new(),
+            profile_serial: 0,
         };
         let mut range = sys::ovrig_time_range_t::default();
         // SAFETY: range outlives the call.
@@ -1174,6 +1179,98 @@ impl Scene for NativeScene {
             .collect();
         }
         ops
+    }
+
+    fn profile(&mut self, rig: PathId, samples: u32) -> Result<ProfileReport> {
+        let mut raw = sys::ovrig_profile_summary_t::default();
+        // SAFETY: raw outlives the call.
+        check(
+            unsafe { sys::ovrig_scene_profile(self.raw, rig.0, samples, &mut raw) },
+            "profile",
+        )?;
+        let scopes = filled(
+            sys::ovrig_profile_scope_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity entries; total outlives the call.
+                unsafe { sys::ovrig_scene_profile_scopes(self.raw, rig.0, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default()
+        .iter()
+        .map(|row| ProfileScope {
+            // SAFETY: the views are valid until the next measurement, and are
+            // copied here.
+            name: unsafe { row.name.to_string_lossy() },
+            // SAFETY: as above.
+            category: unsafe { row.category.to_string_lossy() },
+            count: row.count,
+            total_ms: row.total_ms,
+            max_ms: row.max_ms,
+        })
+        .collect();
+        let ops = filled(
+            sys::ovrig_profile_op_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity entries; total outlives the call.
+                unsafe { sys::ovrig_scene_profile_ops(self.raw, rig.0, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default()
+        .iter()
+        .map(|row| ProfileOp {
+            prim: (row.prim != 0).then_some(PathId(row.prim)),
+            // SAFETY: the views are valid until the next measurement, and are
+            // copied here.
+            label: unsafe { row.label.to_string_lossy() },
+            // SAFETY: as above.
+            domain: unsafe { row.domain.to_string_lossy() },
+            runs: row.runs,
+            mean_ms: row.mean_ms,
+            max_ms: row.max_ms,
+        })
+        .collect();
+        self.profile_serial += 1;
+        let report = ProfileReport {
+            rig,
+            serial: self.profile_serial,
+            samples: raw.samples,
+            op_count: raw.op_count,
+            longest_path: raw.longest_path,
+            cluster_count: raw.cluster_count,
+            thread_count: raw.thread_count,
+            replay: ovrig_types::Timing {
+                best_ms: raw.replay_best_ms,
+                median_ms: raw.replay_median_ms,
+                worst_ms: raw.replay_worst_ms,
+            },
+            scrub: ovrig_types::Timing {
+                best_ms: raw.scrub_best_ms,
+                median_ms: raw.scrub_median_ms,
+                worst_ms: raw.scrub_worst_ms,
+            },
+            scopes,
+            ops,
+        };
+        self.profiles.insert(rig, report.clone());
+        Ok(report)
+    }
+
+    fn last_profile(&self, rig: PathId) -> Option<&ProfileReport> {
+        self.profiles.get(&rig)
+    }
+
+    fn write_profile_trace(&mut self, rig: PathId, path: &str) -> Result<()> {
+        // SAFETY: the path is borrowed for the call; the library copies it.
+        check(
+            unsafe {
+                sys::ovrig_scene_profile_write_trace(
+                    self.raw,
+                    rig.0,
+                    sys::ovrig_str_t::borrowed(path),
+                )
+            },
+            "write_profile_trace",
+        )
     }
 
     fn pose_readers(&mut self, interpolator: PathId) -> Vec<PoseReader> {

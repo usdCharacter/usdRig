@@ -148,6 +148,7 @@ evaluators and the authoring path.
 | Pose interpolators | `ovrig_scene_pose_interpolators` lists every `RigExecPoseInterpolator` by name, with its rig, driver joint, pose count and whether it is on. `ovrig_scene_interpolator_poses` lists an interpolator's poses, the neutral first, with each pose's `outputs:weight`, the `RigExecBlendInput` its weight drives (found by following the blend inputs' `inputs:weight` connections), its type (whole, swing or twist) and whether it is on. Weights are read like any output, through the published values; turning a pose or interpolator off is an ordinary value edit on its `inputs:enabled`. |
 | Pose readers | `ovrig_scene_pose_readers` gives each of an interpolator's poses what it measures: the frame (the driver's parent), the twist axis and a side vector across it in that frame, carried by the driver's `rest:space` rotation and then the pose's `rigExec:rotation` (RigExec's own convention: a pose sits at the rest local rotation times its delta), the twist axis in the driver's own frame, `rigExec:rotationRadius`, `rigExec:falloff`, the pose type and its switch. Nothing is evaluated: the viewport carries the frame with the published world matrices. |
 | Exec stack | `ovrig_scene_exec_stack` lists the rig's operations in the order its compile settled on: the compiled movers and constraints by stack slot (`GetMoverOrder`), then every `RigExec*` prim under the rig with a `rigExec:joints` relationship that the compile did not order (the solvers, scheduled by dependency, with the joints they declare), then the operations the compile set aside with its reason. `ovrig_scene_exec_targets` gives one entry's targets. Nothing is evaluated or inferred from a type. |
+| Profiling | `ovrig_scene_profile` times a rig on demand: the shown frame evaluated again with nothing changed, then frames spread across the time range, with RigExec's profiler and operation timing on for both and restored after. It reads the compiled program's shape (`GetOpGraph`: operations, longest dependency chain, clusters), the profiler's scopes (`Summarize`) and each operation's last-run time (`GetLastOpTrace`), averaged over the runs that executed it and tied to the prim its label names. Nothing is authored; the shown frame is evaluated again on the next pose. `ovrig_scene_profile_write_trace` saves the Chrome trace. |
 | Animation layers | `ovrig_scene_anim_layers` lists every `RigExecAnimLayer`, stack by stack, top first, with its stack, rig root, blend, colour, influence at the scene time (and whether it is keyed), mute, solo, lock, mover count and whether it is the stack's active layer (the one its `usdRigAnimLayers:active` customData names, else the bottom one). `ovrig_scene_anim_layer_movers` lists a layer's `RigExecFloatMathMover` children. Edits to a layer's settings and its movers' `inputs:enabled` are ordinary value edits. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
 | Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
@@ -459,6 +460,17 @@ of the old panel come back as a filter chip, find keeps rows whose type, name
 or targets hold every word, and a tap on a row selects its prim so the other
 tools follow. The list reads the stack again when the stage's structure, the
 undo history, the rig or the indexed space moves.
+
+## Profiler
+
+`profiler` measures only when asked, from the Profiler ring, because a
+measurement evaluates the rig a few dozen times. The panel at the bottom left
+of Rig: Rig gives both workloads as a median with best and worst, the
+program's shape, then the operations slowest first or the profiler's scopes
+costliest first. The report stays with the scene (`Scene::last_profile`), so
+the exec stack shows each entry's time from the same measurement without the
+two tools talking to each other. The thread count covers recorded scopes
+only: per-point kernels split their work inside one scope.
 
 ## Input
 
