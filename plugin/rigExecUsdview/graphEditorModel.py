@@ -741,6 +741,17 @@ class GraphEditorModel(object):
         self._previewPush(pending, gesture.stage)
         gesture.pushed = True
 
+    def PreviewCurves(self):
+        """{attribute path: spline} of the drag being previewed."""
+        gesture = self._gesture
+        if gesture is None or not gesture.preview:
+            return {}
+        curves = {}
+        for index, spline in gesture.preview.items():
+            if index < len(self._curves) and spline is not None:
+                curves[self._curves[index].attrPath] = spline
+        return curves
+
     def _EndPreview(self, gesture, publish):
         if gesture.pushed:
             gesture.pushed = False

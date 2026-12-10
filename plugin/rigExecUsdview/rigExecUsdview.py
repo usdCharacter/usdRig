@@ -12,6 +12,7 @@ import atexit
 import ctypes
 import os
 import sys
+import time
 
 from pxr import Gf, Tf, Usd, UsdUtils
 from pxr.Usdviewq.plugin import PluginContainer
@@ -192,6 +193,9 @@ class RigExecUsdviewContainer(PluginContainer):
         self._activating = False
         self._undoStack = None
         self._viewportRetired = False
+        self._onionSkin = None
+        self._onionSkinPanel = None
+        self._onionSkinPlaying = False
 
         # Release the stage BEFORE the interpreter finalizes.
         #
@@ -303,6 +307,15 @@ class RigExecUsdviewContainer(PluginContainer):
             "View Axis",
             lambda api: self._ToggleViewAxis())
 
+        self._onionSkinCommand = plugRegistry.registerCommandPlugin(
+            "RigExecUsdviewContainer.onionSkin",
+            "Onion Skin",
+            lambda api: self._ToggleOnionSkin())
+        self._onionSkinSettingsCommand = plugRegistry.registerCommandPlugin(
+            "RigExecUsdviewContainer.onionSkinSettings",
+            "Onion Skin Settings...",
+            lambda api: self._OpenOnionSkinPanel(api))
+
         # The profiler: where the open rig's time goes, how deep its
         # schedule is, and how many threads any of it actually ran on.
         # Same lazy-import reasoning as the panels above.
@@ -341,6 +354,10 @@ class RigExecUsdviewContainer(PluginContainer):
                          self._viewCubeCommand, 20)
         AddToRigExecMenu(plugUIBuilder, "Viewport",
                          self._viewAxisCommand, 30)
+        AddToRigExecMenu(plugUIBuilder, "Viewport",
+                         self._onionSkinCommand, 40)
+        AddToRigExecMenu(plugUIBuilder, "Viewport",
+                         self._onionSkinSettingsCommand, 45)
         AddToRigExecMenu(plugUIBuilder, "General Editors",
                          self._avarEditor, 10)
         AddToRigExecMenu(plugUIBuilder, "General Editors",
@@ -368,7 +385,22 @@ class RigExecUsdviewContainer(PluginContainer):
         AddToRigExecMenu(plugUIBuilder, "Animation Editors",
                          self._volumeWeights, 50)
         self._InstallOutlinerArcMenu()
+        self._InstallOutlinerReparent()
         self._InstallTimeline()
+
+    def _InstallOutlinerReparent(self):
+        try:
+            try:
+                import outlinerReparentUI
+            except ImportError:
+                sys.path.insert(
+                    0, os.path.dirname(os.path.abspath(__file__)))
+                import outlinerReparentUI
+            self._outlinerReparent = outlinerReparentUI.Install(
+                self._api, self._UndoStack())
+        except Exception as error:
+            self._outlinerReparent = None
+            Tf.Warn("rigExecUsdview: hierarchy drag unavailable: %s" % error)
 
     def _InstallTimeline(self):
         """
@@ -502,20 +534,10 @@ class RigExecUsdviewContainer(PluginContainer):
         Paints the named weight object's influence onto its target
         geometry; the empty string turns the overlay off.
         """
-        lib = self._EnsureLibrary()
-        if lib is None:
+        imaging = self._ImagingForStage()
+        if imaging is None:
             return False
-        if getattr(self, "_cachedStage", None) is None:
-            # The overlay can be chosen before the stage has a rig (that is
-            # how a rig gets built), and the imaging context remembers it on
-            # THIS stage -- which it can only find through the cache. Cache
-            # the stage the way activation does; replacement and _Shutdown
-            # release it the same way.
-            stage = self._api.dataModel.stage
-            if stage:
-                UsdUtils.StageCache.Get().Insert(stage)
-                self._cachedStage = stage
-        entryPoint = getattr(self._Imaging(),
+        entryPoint = getattr(imaging,
                              "RigExecImaging_SetWeightOverlay", None)
         if entryPoint is None:
             return False
@@ -834,13 +856,16 @@ class RigExecUsdviewContainer(PluginContainer):
                 self._api, self._UndoStack(),
                 openGraphEditor=self._OpenGraphEditor)
             if controller is not None:
-                self._BindViewportTools()
+                self._BindViewportTools(controller)
             return controller
         except Exception as error:
             Tf.Warn("rigExecUsdview: viewport tools unavailable: %s" % error)
             return None
 
-    def _BindViewportTools(self):
+    def _BindViewportTools(self, controller=None):
+        if controller is not None:
+            self._InstallOnionSkinButton(controller)
+            self._InstallMotionTrails(controller)
         if getattr(self, "_viewportBound", False):
             return
         import gizmoFrames
@@ -1125,6 +1150,193 @@ class RigExecUsdviewContainer(PluginContainer):
         controller.SetVisible(not controller.IsVisible())
         return controller
 
+    def _OnionSkinSettings(self):
+        settings = getattr(self, "_onionSkin", None)
+        if settings is None:
+            try:
+                import onionSkinModel
+            except ImportError:
+                sys.path.insert(
+                    0, os.path.dirname(os.path.abspath(__file__)))
+                import onionSkinModel
+            settings = onionSkinModel.OnionSkinSettings()
+            settings.AddListener(self._ApplyOnionSkin)
+            self._onionSkin = settings
+            try:
+                import gizmoPreview
+                gizmoPreview.AddListener(self._OnOnionSkinDrag)
+                gizmoPreview.AddSampleListener(self._OnOnionSkinSample)
+            except ImportError:
+                pass
+        return settings
+
+    def _OnOnionSkinDrag(self, pending):
+        if pending is None:
+            self._onionSkinDragDirty = False
+
+    def _OnOnionSkinSample(self, sample):
+        self._onionSkinDragDirty = True
+        self._WakeFrameDemandDriver()
+        last = getattr(self, "_onionSkinFollowedAt", 0.0)
+        spacing = (_FRAME_DEMAND_TICK_MS
+                   if getattr(self, "_onionSkinFollowCost", 0.0) > 8.0
+                   else 0.0)
+        if (time.monotonic() - last) * 1000.0 < spacing:
+            return
+        if not (self._active and self._lib):
+            return
+        try:
+            self._FollowDragWithOnionSkin(self._Imaging())
+        except Exception as error:
+            Tf.Warn("rigExecUsdview: onion skin could not follow the drag: "
+                    "%s" % error)
+
+    def _FollowDragWithOnionSkin(self, imaging):
+        if not getattr(self, "_onionSkinDragDirty", False):
+            return False
+        self._onionSkinDragDirty = False
+        self._onionSkinFollowedAt = time.monotonic()
+        settings = getattr(self, "_onionSkin", None)
+        trails = getattr(self, "_motionTrails", None)
+        showTrails = trails is not None and trails.Shown()
+        if (settings is None or
+                not (settings.Shown(self._IsPlaying()) or showTrails) or
+                not imaging.Has("UpdatePreviewFrames")):
+            return False
+        import gizmoPreview
+        import onionSkinModel
+        sample = gizmoPreview.LastSample(self._api)
+        if sample is None or not sample.slots:
+            return False
+        now = self._api.dataModel.currentFrame
+        if now.IsDefault():
+            return False
+        now = now.GetValue()
+        times = set()
+        if settings.Shown(self._IsPlaying()):
+            times.update(now + offset for offset in settings.Offsets())
+        if showTrails:
+            times.update(trails.PreviewTimes(now))
+        times.discard(now)
+        if not times:
+            return False
+        edit = sample.editTime if sample.editTime is not None else now
+        times, values = onionSkinModel.PredictPreviewFrames(
+            sample, edit, sorted(times))
+        started = time.perf_counter()
+        added = imaging.UpdatePreviewFrames(times, values)
+        self._onionSkinFollowCost = (time.perf_counter() - started) * 1000.0
+        return added > 0
+
+    def _ImagingForStage(self):
+        if self._EnsureLibrary() is None:
+            return None
+        api = getattr(self, "_api", None)
+        if getattr(self, "_cachedStage", None) is None and api is not None:
+            stage = api.dataModel.stage
+            if stage:
+                UsdUtils.StageCache.Get().Insert(stage)
+                self._cachedStage = stage
+        return self._Imaging()
+
+    def _ApplyOnionSkin(self):
+        settings = getattr(self, "_onionSkin", None)
+        if settings is None:
+            return False
+        if not getattr(self, "_lib", None) and not settings.enabled:
+            return False
+        if self._ImagingForStage() is None:
+            return False
+        import onionSkinModel
+        playing = self._IsPlaying()
+        self._onionSkinPlaying = playing
+        try:
+            applied = onionSkinModel.Apply(self._Imaging(), settings, playing)
+        except AttributeError:
+            return False
+        if not applied:
+            Tf.Warn("rigExecUsdview: this rigExecImaging has no onion skin")
+            return False
+        self._WakeFrameDemandDriver()
+        try:
+            self._api.UpdateViewport()
+        except Exception:
+            pass
+        return True
+
+    def _ToggleOnionSkin(self):
+        settings = self._OnionSkinSettings()
+        settings.Toggle()
+        self._ShowStatus(self._api, "Onion skin %s"
+                         % ("on" if settings.enabled else "off"))
+        return settings
+
+    def _InstallMotionTrails(self, controller):
+        if getattr(self, "_motionTrails", None) is not None:
+            return
+        try:
+            import motionTrailUI
+        except ImportError:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import motionTrailUI
+        container = self
+
+        def ReadFrames(paths, times):
+            if not (container._active and container._lib):
+                return None
+            imaging = container._Imaging()
+            if imaging is None:
+                return None
+            return imaging.GetControlFrames(paths, times)
+
+        try:
+            self._motionTrails = motionTrailUI.MotionTrailController(
+                self._api, controller, self._OnionSkinSettings(),
+                readFrames=ReadFrames, wake=self._WakeFrameDemandDriver,
+                parent=controller)
+        except Exception as error:
+            Tf.Warn("rigExecUsdview: motion trails unavailable: %s" % error)
+            self._motionTrails = None
+
+    def _InstallOnionSkinButton(self, controller):
+        toolbar = getattr(controller, "toolbar", None)
+        if toolbar is None or getattr(toolbar, "onionSkinAction", None):
+            return
+        from pxr.Usdviewq.qt import QtCore
+        import gizmoIcons
+        import gizmoWidgets
+        settings = self._OnionSkinSettings()
+        action = gizmoWidgets.QtActionWidgets.QAction("Onion Skin", toolbar)
+        action.setIcon(gizmoIcons.Icon("onionSkin"))
+        action.setCheckable(True)
+        action.setChecked(settings.enabled)
+        action.setToolTip("Onion skin: ghosts of the frames around this one. "
+                          "Right-click for its options.")
+        action.toggled.connect(
+            lambda on: setattr(self._OnionSkinSettings(), "enabled", on))
+        toolbar.addAction(action)
+        toolbar.onionSkinAction = action
+        button = toolbar.widgetForAction(action)
+        if button is not None:
+            button.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+            button.customContextMenuRequested.connect(
+                lambda point: self._OpenOnionSkinPanel())
+
+        def Sync():
+            if action.isChecked() != settings.enabled:
+                action.blockSignals(True)
+                action.setChecked(settings.enabled)
+                action.blockSignals(False)
+
+        settings.AddListener(Sync)
+
+    def _OpenOnionSkinPanel(self, usdviewApi=None):
+        import onionSkinUI
+        self._onionSkinPanel = onionSkinUI.OpenOnionSkinPanel(
+            usdviewApi or self._api, self._OnionSkinSettings(),
+            getattr(self, "_onionSkinPanel", None))
+        return self._onionSkinPanel
+
     def _FrameValue(self, frame=None):
         """
         \\p frame as a plain double, defaulting to the data model's
@@ -1390,6 +1602,7 @@ class RigExecUsdviewContainer(PluginContainer):
             # silently selecting the first character.
             self._rigPaths = self._FindRigPaths(stage)
             if not self._rigPaths:
+                self._ApplyOnionSkin()
                 return
             if self._EnsureLibrary() is None:
                 return
@@ -1433,6 +1646,7 @@ class RigExecUsdviewContainer(PluginContainer):
         self._PushWarmRangeFromStage()
         self._EnsureTimelineOverlay()
         self._WakeWarmingDriver()
+        self._ApplyOnionSkin()
 
     def _EnsurePlaybackDriver(self):
         if self._active and getattr(self, "_playbackDriver", None) is None:
@@ -1691,6 +1905,17 @@ class RigExecUsdviewContainer(PluginContainer):
                 pass
             return
         imaging = self._Imaging()
+        onionSkin = getattr(self, "_onionSkin", None)
+        if (onionSkin is not None and onionSkin.enabled and
+                self._IsPlaying() != getattr(self, "_onionSkinPlaying",
+                                             False)):
+            self._ApplyOnionSkin()
+        try:
+            if self._FollowDragWithOnionSkin(imaging):
+                self._api.UpdateViewport()
+        except Exception as error:
+            Tf.Warn("rigExecUsdview: onion skin could not follow the drag: "
+                    "%s" % error)
         try:
             if imaging.HasFrameDemand() != 1:
                 return
@@ -1702,7 +1927,12 @@ class RigExecUsdviewContainer(PluginContainer):
                 # frames still missing ahead of its regular sweep.
                 imaging.OnIdle()
         except AttributeError:
-            pass
+            return
+        if onionSkin is not None and onionSkin.Shown(self._IsPlaying()):
+            try:
+                self._api.UpdateViewport()
+            except Exception:
+                pass
 
     def _WakeWarmingDriver(self):
         # Start (or keep) the recurring idle driver: it ticks OnIdle
@@ -1913,9 +2143,39 @@ class RigExecUsdviewContainer(PluginContainer):
         view = getattr(controller, "_stageView", None)
         return bool(getattr(view, "_dragActive", False))
 
+    def _CheckOnionPlayback(self):
+        onionSkin = getattr(self, "_onionSkin", None)
+        playing = self._IsPlaying()
+        if (onionSkin is not None and onionSkin.enabled and
+                playing != getattr(self, "_onionSkinPlaying", False)):
+            self._ApplyOnionSkin()
+        timer = getattr(self, "_onionPlaybackTimer", None)
+        if timer is not None and not playing:
+            timer.stop()
+
+    def _WatchOnionPlayback(self):
+        onionSkin = getattr(self, "_onionSkin", None)
+        if self._active or onionSkin is None or not onionSkin.enabled:
+            return
+        self._CheckOnionPlayback()
+        if not self._IsPlaying():
+            return
+        try:
+            from pxr.Usdviewq.qt import QtCore
+            timer = getattr(self, "_onionPlaybackTimer", None)
+            if timer is None:
+                timer = QtCore.QTimer()
+                timer.timeout.connect(self._CheckOnionPlayback)
+                self._onionPlaybackTimer = timer
+            if not timer.isActive():
+                timer.start(_FRAME_DEMAND_TICK_MS)
+        except Exception:
+            pass
+
     def _OnFrameChanged(self, frame):
         # The SIGNAL's frame, never dataModel.currentFrame -- see
         # _FrameValue: the property can lag the frame being edited.
+        self._WatchOnionPlayback()
         if not self._active and getattr(self, "_adoptPending", False):
             self._AdoptNativeActivation()
         if not (self._active and self._lib):

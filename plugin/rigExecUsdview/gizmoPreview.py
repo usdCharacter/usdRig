@@ -75,6 +75,7 @@ class PreviewChannel(object):
         # exactly their uncommitted values and no other session's.
         self._stages = []
         self._keyless = keyless
+        self._last = None
 
     def SetSink(self, sink):
         self._sink = sink
@@ -95,7 +96,11 @@ class PreviewChannel(object):
                 return
         self._stages.append(stage)
 
-    def Push(self, pending, stage=None):
+    def LastSample(self):
+        return self._last
+
+    def Push(self, pending, stage=None, curves=None, editTime=None,
+             shownTime=None):
         """See the module-level Push."""
         self._NoteStage(stage)
         if not pending:
@@ -127,7 +132,19 @@ class PreviewChannel(object):
             # The two sides disagree about arity -- a value whose type is
             # not the attribute's. Sending it would shift every later slot.
             return False
-        return bool(self._sink.Update(values))
+        sample = PreviewSample(list(pending.items()), stage,
+                               dict(curves or {}), editTime)
+        if (editTime is not None and shownTime is not None and
+                editTime != shownTime):
+            import onionSkinModel
+            shown = onionSkinModel.PredictShownValues(sample, shownTime)
+            if len(shown) == len(values):
+                values = shown
+        if not self._sink.Update(values):
+            return False
+        self._last = sample
+        _NotifySample(self._last)
+        return True
 
     def End(self, stage=None, publish=True):
         """See the module-level End."""
@@ -138,6 +155,7 @@ class PreviewChannel(object):
             for known in self._stages:
                 gizmoFrames.SetPreviewValues({}, stage=known)
         self._stages = []
+        self._last = None
         declared = bool(self._declared)
         self._declared = ()
         self._expected = 0
@@ -160,6 +178,25 @@ class PreviewChannel(object):
             # A sink that cannot defer its republish (a test double, an
             # older host) ends the ordinary way.
             return bool(self._sink.End())
+
+
+class PreviewSample(object):
+    """
+    The last sample a session's sink took: `slots` is [(path, value)] in
+    declaration order, layer overrides included; `curves` is
+    {path: Ts.Spline} for a drag that reshapes whole curves.
+    """
+
+    def __init__(self, slots, stage, curves, editTime=None):
+        self.slots = slots
+        self.stage = stage
+        self.curves = curves
+        self.editTime = editTime
+
+
+def LastSample(session=None):
+    channel = Channel(session)
+    return channel.LastSample() if channel is not None else None
 
 
 # Every session's channel, filed under its main window.
@@ -189,6 +226,27 @@ def RemoveListener(listener):
         _listeners.remove(listener)
     except ValueError:
         pass
+
+
+_sampleListeners = []
+
+
+def AddSampleListener(listener):
+    if listener is not None and listener not in _sampleListeners:
+        _sampleListeners.append(listener)
+
+
+def RemoveSampleListener(listener):
+    if listener in _sampleListeners:
+        _sampleListeners.remove(listener)
+
+
+def _NotifySample(sample):
+    for listener in list(_sampleListeners):
+        try:
+            listener(sample)
+        except Exception:
+            pass
 
 
 def _Notify(pending):
@@ -306,7 +364,8 @@ def _WithLayerOverrides(pending, stage):
     return merged
 
 
-def Push(pending, session=None, stage=None):
+def Push(pending, session=None, stage=None, curves=None, editTime=None,
+         shownTime=None):
     """
     One mouse sample: `pending` is {Sdf.Path: value} from the Writer.
 
@@ -324,7 +383,7 @@ def Push(pending, session=None, stage=None):
         if pending:
             _Notify(pending)
         return False
-    return channel.Push(pending, stage)
+    return channel.Push(pending, stage, curves, editTime, shownTime)
 
 
 def End(session=None, stage=None, publish=True):

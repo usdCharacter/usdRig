@@ -600,7 +600,7 @@ class GraphCanvas(QtWidgets.QWidget):
             self._panel.UpdateKeyDrag(
                 point, bool(event.modifiers() & QtCore.Qt.ShiftModifier))
         elif mode == "tangent":
-            self._panel.UpdateTangentDrag(point)
+            self._panel.UpdateTangentDrag(point, shift)
         self._last = point
 
     def _Scrub(self, point):

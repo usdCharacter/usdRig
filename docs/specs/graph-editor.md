@@ -12,6 +12,10 @@ Drag a tangent handle to move its end: the angle sets the slope and the length
 sets the width. Unified tangents share the angle; each side keeps its own
 length. Turn **Weighted** off to lock the length so a drag only rotates the
 handle. Hermite curves fix the width, so their handles always only rotate.
+Hold Shift while dragging a handle to keep the angle it had when pressed and
+extend it along that line; moving farther round turns it in 45-degree steps
+from that angle. The extension changes the width only while **Weighted** is
+on.
 Moved keys retain their order. Insert Key adds a knot without replacing the rest of the curve.
 New keys use Auto tangents; editing an existing key preserves its tangent setup.
 

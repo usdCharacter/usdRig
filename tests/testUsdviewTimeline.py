@@ -103,28 +103,95 @@ def _TestFrameRange(app, extras, undo, QtWidgets):
     _CheckTimeline(app, extras, 1001, 1048, (1001.0, 1048.0))
 
 
-def _Middle(QtCore, QtGui, QtWidgets, slider, kind, x):
+def _Middle(QtCore, QtGui, QtWidgets, slider, kind, x, modifiers=None,
+            which=None):
+    which = QtCore.Qt.MiddleButton if which is None else which
     held = (QtCore.Qt.NoButton if kind == QtCore.QEvent.MouseButtonRelease
-            else QtCore.Qt.MiddleButton)
+            else which)
     button = (QtCore.Qt.NoButton if kind == QtCore.QEvent.MouseMove
-              else QtCore.Qt.MiddleButton)
+              else which)
     point = QtCore.QPointF(x, slider.height() / 2.0)
     QtWidgets.QApplication.sendEvent(slider, QtGui.QMouseEvent(
         kind, point, QtCore.QPointF(slider.mapToGlobal(point.toPoint())),
-        button, held, QtCore.Qt.NoModifier))
+        button, held,
+        QtCore.Qt.NoModifier if modifiers is None else modifiers))
 
 
-def _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, source, target):
+def _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, source, target,
+                modifiers=None):
     event = QtCore.QEvent
     _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseButtonPress,
-            keys.PixelOfFrame(source))
+            keys.PixelOfFrame(source), modifiers)
     _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseMove,
-            keys.PixelOfFrame(target))
+            keys.PixelOfFrame(target), modifiers)
     dragging = keys.Dragging()
     _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseButtonRelease,
-            keys.PixelOfFrame(target))
+            keys.PixelOfFrame(target), modifiers)
     _Settle(QtWidgets)
     return dragging
+
+
+def _ShiftSelect(QtCore, QtGui, QtWidgets, keys, slider, first, last):
+    event = QtCore.QEvent
+    shift = QtCore.Qt.ShiftModifier
+    left = QtCore.Qt.LeftButton
+    for kind, frame in ((event.MouseButtonPress, first),
+                        (event.MouseMove, last),
+                        (event.MouseButtonRelease, last)):
+        _Middle(QtCore, QtGui, QtWidgets, slider, kind,
+                keys.PixelOfFrame(frame), shift, left)
+    _Settle(QtWidgets)
+
+
+def _TestSelectedKeys(app, keys, undo, Times, QtCore, QtGui, QtWidgets):
+    slider = app._ui.frameSlider
+    frame = app._dataModel.currentFrame
+    _ShiftSelect(QtCore, QtGui, QtWidgets, keys, slider, 1001, 1030)
+    _Check(keys.Selection() == (1001, 1030) and
+           keys.SelectedFrames() == [1001, 1024],
+           "Shift+left drag selects frames: %s" % (keys.Selection(),))
+    _Check(app._dataModel.currentFrame == frame,
+           "selecting frames leaves the current frame")
+    band = keys._ticks.Band()
+    _Check(band is not None and
+           band[0] < keys.PixelOfFrame(1001) and
+           keys.PixelOfFrame(1030) < band[1], "the selection is highlighted")
+
+    dragging = _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1010, 1015)
+    _Check(dragging == (1010, 1015), "a drag inside the selection: %s"
+           % (dragging,))
+    _Check(Times() == [[1006, 1029, 1048]] * 3,
+           "middle drag moves every selected key: %s" % Times())
+    _Check(keys.Selection() == (1006, 1035), "the selection follows")
+    _Check(undo.UndoText() == "Move Keys", "one undo step")
+    undo.Undo()
+    _Settle(QtWidgets)
+    _Check(Times() == [[1001, 1024, 1048]] * 3, "undo puts them back")
+
+    _ShiftSelect(QtCore, QtGui, QtWidgets, keys, slider, 1001, 1030)
+    _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1010, 1012,
+                QtCore.Qt.ShiftModifier)
+    _Check(Times() == [[1001, 1003, 1024, 1026, 1048]] * 3,
+           "Shift+middle drag clones the selected keys: %s" % Times())
+    _Check(undo.UndoText() == "Copy Keys" and
+           keys.Selection() == (1003, 1032), "the clone is selected")
+    undo.Undo()
+    _Settle(QtWidgets)
+
+    _ShiftSelect(QtCore, QtGui, QtWidgets, keys, slider, 1001, 1030)
+    _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1010, 1034)
+    _Check(Times() == [[1001, 1024, 1048]] * 3,
+           "a selected key landing on another key refuses the move")
+
+    event = QtCore.QEvent
+    _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseButtonPress,
+            keys.PixelOfFrame(1040), None, QtCore.Qt.LeftButton)
+    _Middle(QtCore, QtGui, QtWidgets, slider, event.MouseButtonRelease,
+            keys.PixelOfFrame(1040), None, QtCore.Qt.LeftButton)
+    _Settle(QtWidgets)
+    _Check(keys.Selection() is None and keys._ticks.Band() is None,
+           "a plain click clears the selection")
+    app.setFrame(frame.GetValue())
 
 
 def _TestKeys(app, extras, undo, QtCore, QtGui, QtWidgets):
@@ -182,6 +249,22 @@ def _TestKeys(app, extras, undo, QtCore, QtGui, QtWidgets):
     _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1024, 1048)
     _Check(Times() == [[1001, 1024, 1048]] * 3,
            "a frame that already has a key refuses the drop")
+
+    shift = QtCore.Qt.ShiftModifier
+    dragging = _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1024,
+                           1036, shift)
+    _Check(dragging == (1024, 1036), "a Shift drag follows the mouse")
+    _Check(Times() == [[1001, 1024, 1036, 1048]] * 3,
+           "Shift+middle drag copies the key: %s" % Times())
+    _Check(channels[0].Get(1036) == channels[0].Get(1024),
+           "the copy keeps the value")
+    _Check(undo.UndoText() == "Copy Keys", "one undo step: %r"
+           % (undo.UndoText(),))
+    undo.Undo()
+    _Settle(QtWidgets)
+    _Check(Times() == [[1001, 1024, 1048]] * 3, "undo drops the copy")
+
+    _TestSelectedKeys(app, keys, undo, Times, QtCore, QtGui, QtWidgets)
 
     app.setFrame(1010)
     _MiddleDrag(QtCore, QtGui, QtWidgets, keys, slider, 1012, 1040)
@@ -360,6 +443,7 @@ def testUsdviewInputFunction(appController):
             shutil.rmtree(directory, ignore_errors=True)
         else:
             print("RIGEXEC_PLAYBLAST frames kept in %s" % directory)
-    print("RIGEXEC_TIMELINE_OK key marks, key drag, frame range fields, "
+    print("RIGEXEC_TIMELINE_OK key marks, key drag, frame selection, "
+          "selected key move and clone, frame range fields, "
           "undo, outside edits, "
           "offscreen, on screen, window size, flipbook, options window")

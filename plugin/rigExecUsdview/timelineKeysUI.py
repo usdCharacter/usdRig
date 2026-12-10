@@ -17,6 +17,8 @@ except ImportError:
 KEY_COLOR = QtGui.QColor(226, 48, 48)
 GHOST_COLOR = QtGui.QColor(226, 48, 48, 90)
 DRAG_COLOR = QtGui.QColor(255, 196, 64)
+SELECTED_COLOR = QtGui.QColor(255, 230, 120)
+BAND_COLOR = QtGui.QColor(255, 196, 64, 70)
 OUTLINE_COLOR = QtGui.QColor(20, 20, 20)
 TICK_PX = 2
 DIAMOND_PX = 5.0
@@ -34,6 +36,7 @@ class KeyTicks(QtWidgets.QWidget):
         self.setFocusPolicy(QtCore.Qt.NoFocus)
         self.setStyleSheet("background-color: transparent;")
         self._ticks = []
+        self._band = None
         self.Fit()
         self.show()
 
@@ -51,12 +54,24 @@ class KeyTicks(QtWidgets.QWidget):
     def Ticks(self):
         return list(self._ticks)
 
+    def SetBand(self, band):
+        if band != self._band:
+            self._band = band
+            self.update()
+
+    def Band(self):
+        return self._band
+
     def paintEvent(self, event):
-        if not self._ticks:
+        if not self._ticks and not self._band:
             return
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         height = max(1, self.height() - BAND_PX)
+        if self._band:
+            left, right = self._band
+            painter.fillRect(QtCore.QRectF(left, 0, right - left, height),
+                             BAND_COLOR)
         middle = 0.5 * height
         for x, color in self._ticks:
             left = int(round(x - 0.5 * TICK_PX))
@@ -87,6 +102,10 @@ class TimelineKeys(QtCore.QObject):
         self._frames = []
         self._watched = set()
         self._drag = None
+        self._dragCopy = False
+        self._dragFrames = []
+        self._range = None
+        self._selecting = None
         self._noticeKey = None
 
         self._refreshTimer = QtCore.QTimer(self)
@@ -116,6 +135,17 @@ class TimelineKeys(QtCore.QObject):
     def Dragging(self):
         return self._drag
 
+    def Selection(self):
+        return self._range
+
+    def SelectedFrames(self):
+        return timelineKeysModel.SelectedFrames(self._frames, self._range)
+
+    def ClearSelection(self):
+        self._range = None
+        self._selecting = None
+        self._ShowTicks()
+
     def _RevokeNotice(self):
         if self._noticeKey is not None:
             try:
@@ -127,6 +157,8 @@ class TimelineKeys(QtCore.QObject):
     def _OnStageReplaced(self):
         self._RevokeNotice()
         self._drag = None
+        self._range = None
+        self._selecting = None
         stage = self._dataModel.stage
         if stage:
             self._noticeKey = Tf.Notice.Register(
@@ -227,17 +259,60 @@ class TimelineKeys(QtCore.QObject):
         slot = (last - first) / float(count - 1) if count > 1 else MAX_HIT_PX
         return min(max(0.5 * slot, MIN_HIT_PX), MAX_HIT_PX)
 
+    def Copying(self):
+        return bool(self._drag) and self._dragCopy
+
+    def _Delta(self):
+        return self._drag[1] - self._drag[0] if self._drag else 0.0
+
     def _ShowTicks(self):
-        source = self._drag[0] if self._drag else None
+        delta = self._Delta()
+        moving = set(self._dragFrames) if self._drag else set()
+        selected = set(self.SelectedFrames())
         ticks = []
         for frame, x in self._Positions():
-            ticks.append((x, GHOST_COLOR if frame == source else KEY_COLOR))
-        if self._drag and self._drag[1] != source:
-            x = self.PixelOfFrame(self._drag[1])
-            if x is not None:
-                ticks.append((x, DRAG_COLOR))
+            if frame in moving and delta and not self._dragCopy:
+                color = GHOST_COLOR
+            elif frame in selected:
+                color = SELECTED_COLOR
+            else:
+                color = KEY_COLOR
+            ticks.append((x, color))
+        if delta:
+            for frame in sorted(moving):
+                x = self.PixelOfFrame(frame + delta)
+                if x is not None:
+                    ticks.append((x, DRAG_COLOR))
         self._ticks.SetTicks(ticks)
+        self._ticks.SetBand(self._BandPixels(delta))
         self._ticks.raise_()
+
+    def _BandPixels(self, delta):
+        if not self._range:
+            return None
+        if not (self._drag and self._dragFrames and
+                set(self._dragFrames) <= set(self.SelectedFrames())):
+            delta = 0.0
+        samples = self._Samples()
+        if not samples:
+            return None
+        first, last = self._Span()
+        half = (0.5 * (last - first) / float(len(samples) - 1)
+                if len(samples) > 1 else MAX_HIT_PX)
+        low, high = self._range[0] + delta, self._range[1] + delta
+        if high < samples[0] or low > samples[-1]:
+            return None
+        left = self.PixelOfFrame(max(low, samples[0]))
+        right = self.PixelOfFrame(min(high, samples[-1]))
+        if left is None or right is None:
+            return None
+        return (left - half, right + half)
+
+    def _Select(self, anchor, frame):
+        if anchor is None or frame is None:
+            return
+        self._range = (min(anchor, frame), max(anchor, frame))
+        self._ShowTicks()
 
     def eventFilter(self, watched, event):
         if watched is not self._slider or event is None:
@@ -247,14 +322,50 @@ class TimelineKeys(QtCore.QObject):
             self._ticks.Fit()
             self._ShowTicks()
             return False
+        shift = bool(event.modifiers() & QtCore.Qt.ShiftModifier) if (
+            kind in (QtCore.QEvent.MouseButtonPress,
+                     QtCore.QEvent.MouseMove,
+                     QtCore.QEvent.MouseButtonRelease)) else False
+        if (kind == QtCore.QEvent.MouseButtonPress and
+                event.button() == QtCore.Qt.LeftButton):
+            if not shift:
+                if self._range:
+                    self.ClearSelection()
+                return False
+            frame = self.FrameAtPixel(event.pos().x())
+            if frame is None:
+                return False
+            self._selecting = frame
+            self._Select(frame, frame)
+            return True
+        if self._selecting is not None:
+            if kind == QtCore.QEvent.MouseMove:
+                self._Select(self._selecting,
+                             self.FrameAtPixel(event.pos().x()))
+                return True
+            if (kind == QtCore.QEvent.MouseButtonRelease and
+                    event.button() == QtCore.Qt.LeftButton):
+                self._Select(self._selecting,
+                             self.FrameAtPixel(event.pos().x()))
+                self._selecting = None
+                return True
         if kind == QtCore.QEvent.MouseButtonPress:
             if event.button() != QtCore.Qt.MiddleButton:
                 return False
-            frame = timelineKeysModel.HitFrame(
-                event.pos().x(), self._Positions(), self._HitRadius())
-            if frame is None:
-                return False
-            self._drag = (frame, frame)
+            pressed = self.FrameAtPixel(event.pos().x())
+            selected = self.SelectedFrames()
+            if (selected and pressed is not None and
+                    self._range[0] <= pressed <= self._range[1]):
+                self._drag = (pressed, pressed)
+                self._dragFrames = selected
+            else:
+                frame = timelineKeysModel.HitFrame(
+                    event.pos().x(), self._Positions(), self._HitRadius())
+                if frame is None:
+                    return False
+                self._drag = (frame, frame)
+                self._dragFrames = [frame]
+            self._dragCopy = shift
             self._ShowTicks()
             return True
         if self._drag is None:
@@ -268,27 +379,46 @@ class TimelineKeys(QtCore.QObject):
         if (kind == QtCore.QEvent.MouseButtonRelease and
                 event.button() == QtCore.Qt.MiddleButton):
             source, target = self._drag
+            frames = list(self._dragFrames)
+            copy = self._dragCopy
+            ranged = bool(self._range) and set(frames) <= set(
+                self.SelectedFrames()) and len(frames) > 0
             self._drag = None
-            self.MoveKey(source, target)
+            self._dragCopy = False
+            self._dragFrames = []
+            delta = target - source
+            if self.MoveFrames(frames, delta, copy) and ranged:
+                self._range = (self._range[0] + delta, self._range[1] + delta)
+                self._ShowTicks()
             return True
         return False
 
-    def MoveKey(self, source, target):
+    def CopyKey(self, source, target):
+        return self.MoveKey(source, target, copy=True)
+
+    def MoveKey(self, source, target, copy=False):
+        return self.MoveFrames([source], target - source, copy)
+
+    def MoveFrames(self, frames, delta, copy=False):
         stage = self._dataModel.stage
         moved = False
-        if stage and source != target:
+        verb = "copied" if copy else "moved"
+        if stage and frames and delta:
             undoStack = self._undoStack() if callable(self._undoStack) else (
                 self._undoStack)
             try:
                 with editorExtension.DocumentEdit(self._api):
-                    moved = timelineKeysModel.MoveKeys(
-                        stage, self._paths, source, target,
-                        undoStack) is not None
+                    moved = timelineKeysModel.MoveKeysBy(
+                        stage, self._paths, frames, delta, undoStack,
+                        timelineKeysModel.COPY_LABEL if copy
+                        else timelineKeysModel.MOVE_LABEL,
+                        copy=copy) is not None
             except timelineKeysModel.Occupied as error:
                 self._api.PrintStatus(
-                    "Key not moved: frame %g already has a key." % error.time)
+                    "Key not %s: frame %g already has a key."
+                    % (verb, error.time))
             except (RuntimeError, ValueError, Tf.ErrorException) as error:
-                self._api.PrintStatus("Key not moved: %s" % error)
+                self._api.PrintStatus("Key not %s: %s" % (verb, error))
         self.Refresh()
         if moved:
             self._api.UpdateViewport()

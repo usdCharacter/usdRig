@@ -10,7 +10,7 @@ from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
 # Internal
 from . import host
-from . import claude_code, codex, providers, secret_store
+from . import claude_code, codex, providers, secret_store, web
 from .memory_page import MemoryPage
 from .workers import TaskThread
 
@@ -274,18 +274,31 @@ class ProviderBox(QtWidgets.QWidget):
         if self.is_local:
             layout.addWidget(QtWidgets.QLabel('Server'), 1, 0)
             self.url_edit = QtWidgets.QLineEdit(provider.base_url)
-            self.url_edit.setPlaceholderText('http://localhost:11434/v1')
+            self.url_edit.setPlaceholderText(
+                'localhost:11434, or another computer: 192.168.1.20:11434')
             self.url_edit.setToolTip(
                 'The address of Ollama, LM Studio, llama.cpp, vLLM, Jan or '
-                'any server with an OpenAI style API.')
+                'any server with an OpenAI style API, on this computer or '
+                'another one. Type only a computer\'s name or IP address '
+                'to look for the servers running on it.')
             self.url_edit.editingFinished.connect(self.on_url_edited)
             layout.addWidget(self.url_edit, 1, 1)
             self.find_button = QtWidgets.QPushButton('Find')
             self.find_button.setToolTip(
                 'Look for Ollama, LM Studio, llama.cpp, vLLM or Jan running '
-                'on this computer.')
-            self.find_button.clicked.connect(self.find_servers)
+                'on the computer named in Server, or on this computer when '
+                'it is empty.')
+            self.find_button.clicked.connect(
+                lambda _=False: self.find_servers())
             layout.addWidget(self.find_button, 1, 2)
+            self.servers_button = QtWidgets.QPushButton('Servers')
+            self.servers_button.setToolTip(
+                'The servers used before. Each keeps its own model and API '
+                'key.')
+            self.servers_menu = QtWidgets.QMenu(self.servers_button)
+            self.servers_menu.aboutToShow.connect(self.fill_servers_menu)
+            self.servers_button.setMenu(self.servers_menu)
+            layout.addWidget(self.servers_button, 1, 3)
 
         # API key
         key_label = QtWidgets.QLabel('API key')
@@ -347,7 +360,8 @@ class ProviderBox(QtWidgets.QWidget):
         for button in (self.sign_out_button, self.locate_button,
                        self.save_key_button, self.remove_key_button,
                        self.check_button,
-                       getattr(self, 'find_button', None)):
+                       getattr(self, 'find_button', None),
+                       getattr(self, 'servers_button', None)):
             if button is not None:
                 button.setFixedWidth(BUTTON_WIDTH)
         # The same columns in every section, used or not, so they line up.
@@ -396,7 +410,7 @@ class ProviderBox(QtWidgets.QWidget):
         if status == 'Not set up.':
             return 'Not set up'
         if self.is_local:
-            text = 'Local server'
+            text = 'Remote server' if provider.is_remote else 'Local server'
         elif provider.method == providers.KEY or not provider.web_record():
             if provider.saved_api_key():
                 text = 'API key'
@@ -443,9 +457,16 @@ class ProviderBox(QtWidgets.QWidget):
         return isinstance(self.provider, providers.Local)
 
     def on_url_edited(self):
-        url = self.url_edit.text()
-        if url.strip().rstrip('/') == self.provider.base_url:
+        text = self.url_edit.text()
+        if text.strip().rstrip('/') == self.provider.base_url:
             return
+        url, machine = providers.Local.parse_address(text)
+        if machine and not url:
+            self.find_servers(machine)
+            return
+        self.use_server(url or '')
+
+    def use_server(self, url):
         self.provider.base_url = url
         self.url_edit.setText(self.provider.base_url)
         self.refresh()
@@ -453,18 +474,85 @@ class ProviderBox(QtWidgets.QWidget):
         if self.provider.base_url:
             self.check()
 
-    def find_servers(self):
+    def fill_servers_menu(self):
+        provider = self.provider
+        menu = self.servers_menu
+        menu.clear()
+        servers = provider.servers()
+        for server in servers:
+            action = menu.addAction(providers.Local.server_label(server))
+            action.setCheckable(True)
+            action.setChecked(server['url'] == provider.base_url)
+            action.triggered.connect(
+                lambda _=False, url=server['url']: self.use_server(url))
+        if not servers:
+            menu.addAction('No servers yet').setEnabled(False)
+            return
+        menu.addSeparator()
+        current = provider.base_url
+        rename = menu.addAction('Name This Server...')
+        rename.setEnabled(bool(current))
+        rename.triggered.connect(lambda _=False: self.name_server())
+        forget = menu.addAction('Forget This Server')
+        forget.setEnabled(bool(current))
+        forget.triggered.connect(lambda _=False: self.forget_server())
+
+    def name_server(self):
+        provider = self.provider
+        current = next((s for s in provider.servers()
+                        if s['url'] == provider.base_url), None)
+        if current is None:
+            return
+        name, ok = QtWidgets.QInputDialog.getText(
+            self, 'Name This Server', 'A name for {}:'.format(current['url']),
+            text=current.get('name') or '')
+        if ok:
+            provider.name_server(current['url'], name)
+
+    def forget_server(self):
+        try:
+            self.provider.forget_server(self.provider.base_url)
+        except secret_store.SecretStoreError as err:
+            self.set_status('Could not forget the server: {}'.format(err),
+                            error=True)
+            return
+        self.url_edit.setText('')
+        self.refresh()
+        self.changed.emit()
+
+    def find_servers(self, machine=None):
+        if machine is None:
+            _url, machine = providers.Local.parse_address(
+                self.url_edit.text())
+        machine = machine or 'localhost'
+        self._finding = machine
         self.find_button.setEnabled(False)
-        self.set_status('Looking for local servers...')
-        self._run(lambda cancelled: providers.Local.find_servers(),
+        self.set_status('Looking for servers on {}...'.format(
+            self._where(machine)))
+        self._run(lambda cancelled: providers.Local.find_servers(machine),
                   self.on_servers)
+
+    @staticmethod
+    def _where(machine):
+        return ('this computer'
+                if web.is_this_computer('http://' + machine) else machine)
 
     def on_servers(self, found):
         self.find_button.setEnabled(True)
+        machine = getattr(self, '_finding', 'localhost')
+        if not found and self._where(machine) != 'this computer':
+            self.set_status(
+                'No server answered on {0}. Check it is running there and '
+                'set to listen on the network (for Ollama, '
+                'OLLAMA_HOST=0.0.0.0), and that its firewall lets the port '
+                'through. If it uses another port, type {0}:port.'.format(
+                    machine), error=True)
+            return
         if not found:
             self.set_status('No local server is running. Start Ollama or LM '
-                            'Studio, or type the address of your server.',
-                            error=True)
+                            'Studio, or type the address of your server, '
+                            'such as 192.168.1.20:11434 for one on another '
+                            'computer.', error=True)
             return
         name, url, models = found[0]
         self.provider.base_url = url
@@ -654,6 +742,8 @@ class ProviderBox(QtWidgets.QWidget):
     def on_failed(self, message):
         self.close_wait()
         self.check_button.setEnabled(True)
+        if getattr(self, 'find_button', None) is not None:
+            self.find_button.setEnabled(True)
         self.set_status(message, error=True)
 
     def close_wait(self):

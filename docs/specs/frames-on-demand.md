@@ -34,10 +34,17 @@ that a rig produced it.
   services is evaluated on the owner thread, at most one per call (about 2 s
   at the plugin's tick). That frame is either outside the warm window or
   belongs to a rig that cannot warm in the background.
-- **Previews hold.** While an interactive preview stands, demand waits.
-  Entries made before the drag keep answering, so ghosts do not follow a
-  drag.
-- **Edits drop the table.** Any of these makes every entry stale:
+- **Previews hold.** While an interactive preview stands, demand waits and
+  entries made before the drag keep answering. A host that knows what the
+  drag will commit at other frames passes those values to
+  `UpdatePreviewFrames` (`RigExecImaging_UpdatePreviewFramesForStage`):
+  each frame is evaluated on the owner thread with them and replaces its
+  entry, and `EndPreview` retires those entries. The usdview onion skin
+  does this from its tick with the drag's predicted values.
+- **Edits drop the table.** Any of these makes every entry stale (a reader
+  asking through `RigExecResultsSceneIndex::GetPrimWithStaleFrames`, as the
+  onion skin does, keeps reading the superseded entry until the fresh one
+  answers):
   - a new stage;
   - a recompiled rig;
   - an advanced stage edit serial;
@@ -62,6 +69,13 @@ that a rig produced it.
     fallback) returns the entries added, or -1 when inactive.
   - `RigExecImaging_HasFrameDemandForStage` returns 1, 0, or -1 when
     inactive.
+  - `RigExecImaging_GetControlFramesForStage` reads control and final
+    joint frames for several paths and times at once: the displayed frame
+    from the published generation, others from the table (fresh, else
+    superseded and demanded). `RigExecImaging_GetControlFrameAssetSpace`
+    answers a time that is not displayed from a fresh entry only, and
+    demands it when there is none. Table entries carry these frames and
+    no guide geometry.
 
 - Without a Hydra chain (tools, headless tests): set the context's time,
   then read what it published with `RigExecImaging_GetPublished*ForStage`
@@ -79,4 +93,5 @@ that a rig produced it.
 - The table keeps 128 frames (farthest from the playhead dropped first) and
   256 outstanding demands.
 
-Tests: `tests/testRigExecFrameDemand.cpp`.
+Tests: `tests/testRigExecFrameDemand.cpp`. The [onion skin](../tools/onion-skin.md)
+ghosts are the first reader in this repository (`tests/testRigExecOnionSkin.cpp`).

@@ -55,9 +55,12 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <atomic>
+#include <chrono>
 #include <set>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace rigExec;
@@ -153,6 +156,70 @@ TestTable()
     CHECK(!table.Contains(double(RigExecFrameTable::kMaxEntries + 4)));
     table.Clear();
     CHECK(table.EntryCountForTesting() == 0 && !table.HasDemand());
+}
+
+void
+TestTableConcurrent()
+{
+    std::printf("progress: TestTableConcurrent\n");
+    RigExecFrameTable table;
+    std::atomic<bool> done{false};
+    std::atomic<int> mismatches{0};
+    std::atomic<int> found{0};
+    std::atomic<int> lookups{0};
+    std::vector<std::thread> readers;
+    for (int r = 0; r < 4; ++r) {
+        readers.emplace_back(
+            [&table, &done, &mismatches, &found, &lookups, r]() {
+                int i = 0;
+                while (!done.load()) {
+                    lookups.fetch_add(1);
+                    const double time = double((i++ * 7 + r) % 64);
+                    for (const auto &snapshot :
+                         {table.Find(time), table.FindStale(time)}) {
+                        if (!snapshot) {
+                            continue;
+                        }
+                        found.fetch_add(1);
+                        if (snapshot->sampleTime != time) {
+                            mismatches.fetch_add(1);
+                        }
+                    }
+                    table.Demand(time + 1000.0);
+                }
+            });
+    }
+    std::set<double> demanded;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    for (int round = 0;
+         round < 400 || ((lookups.load() < 4000 || found.load() == 0) &&
+                         std::chrono::steady_clock::now() < deadline);
+         ++round) {
+        for (int t = 0; t < 64; t += 3) {
+            auto entry = std::make_shared<RigExecImagingSnapshot>();
+            entry->sampleTimeIsDefault = false;
+            entry->sampleTime = double(t);
+            table.Insert(double(t), entry, 0.0);
+        }
+        if (round % 5 == 0) {
+            table.ResetIfStale(uint64_t(round));
+        }
+        for (const double time : table.TakeDemand()) {
+            demanded.insert(time);
+        }
+    }
+    done.store(true);
+    for (std::thread &reader : readers) {
+        reader.join();
+    }
+    for (const double time : table.TakeDemand()) {
+        demanded.insert(time);
+    }
+    CHECK(mismatches.load() == 0);
+    CHECK(found.load() > 0);
+    CHECK(!demanded.empty() && *demanded.begin() >= 1000.0);
+    CHECK(!table.HasDemand());
 }
 
 // ---------------------------------------------------------------------------
@@ -791,6 +858,7 @@ main(int argc, char **argv)
     const std::string examples =
         argc > 1 ? std::string(argv[1]) : std::string(RIGEXEC_EXAMPLES_DIR);
     TestTable();
+    TestTableConcurrent();
     TestArmRig(examples);
     TestFallback(examples);
     TestParity2d();

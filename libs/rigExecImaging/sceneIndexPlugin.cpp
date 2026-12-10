@@ -8,6 +8,7 @@
 // application hook, so this transport inserts inside the UsdImaging chain
 // via the sanctioned plugin point instead — a compatibility transport,
 // not a second RigExec integration.
+#include "onionSkinSceneIndex.h"
 #include "registry.h"
 #include "sceneIndices.h"
 
@@ -20,8 +21,8 @@ PXR_NAMESPACE_OPEN_SCOPE
 class RigExecUsdImagingSceneIndexPlugin final
     : public UsdImagingSceneIndexPlugin {
 public:
-    HdSceneIndexBaseRefPtr AppendSceneIndex(
-        HdSceneIndexBaseRefPtr const &inputScene) override
+    HdSceneIndexBaseRefPtr
+    AppendSceneIndex(HdSceneIndexBaseRefPtr const &inputScene) override
     {
         auto pruning =
             rigExec::RigExecInternalPrimPruningSceneIndex::New(inputScene);
@@ -29,10 +30,8 @@ public:
         // results index stays downstream so a rig-driven prim's published
         // transform still wins over a preview delta -- which is right,
         // because a rig prim previews through the evaluator instead.
-        auto xforms =
-            rigExec::RigExecXformOverrideSceneIndex::New(pruning);
-        auto binding =
-            rigExec::RigExecBindingResolvingSceneIndex::New(xforms);
+        auto xforms = rigExec::RigExecXformOverrideSceneIndex::New(pruning);
+        auto binding = rigExec::RigExecBindingResolvingSceneIndex::New(xforms);
         // UNBOUND: there is no stage here. The chain reads an empty store
         // until its first population names its stage's imaging context
         // through the rig adapter's rigExec/stageKey leaf (registry.h,
@@ -40,9 +39,10 @@ public:
         // context's store, scopes and deltas.
         auto results = rigExec::RigExecResultsSceneIndex::New(
             binding, std::make_shared<rigExec::RigExecSnapshotStore>());
+        auto onion = rigExec::RigExecOnionSkinSceneIndex::New(results);
         rigExec::RigExecImagingRegistry::RegisterUnboundChain(
-            pruning, binding, results, xforms);
-        return results;
+            pruning, binding, results, xforms, onion);
+        return onion;
     }
 };
 

@@ -367,7 +367,7 @@ RigExecImagingRegistry::_Activate(const UsdStageRefPtr &stage,
             session.upstream = _UpstreamShare(
                 found != _upstreamTables.end() ? found->second : nullptr,
                 {session.assetRoot});
-            _HandOffUpstreamLocked(session, initialTime);
+            _HandOffUpstream(session, initialTime);
         }
     }
     std::shared_ptr<RigExecImagingSnapshot> initialSnapshot;

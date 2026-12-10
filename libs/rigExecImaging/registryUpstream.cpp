@@ -230,8 +230,7 @@ RigExecImagingRegistry::_UpdateSessionUpstreamLocked(RigSession &session)
 }
 
 void
-RigExecImagingRegistry::_HandOffUpstreamLocked(RigSession &session,
-                                               UsdTimeCode time)
+RigExecImagingRegistry::_HandOffUpstream(RigSession &session, UsdTimeCode time)
 {
     if (!session.bridge && !session.playback) {
         return;

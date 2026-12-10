@@ -250,6 +250,14 @@ def _layer_copy(layer):
     return copy
 
 
+def layer_copy(layer):
+    return _layer_copy(layer)
+
+
+def layer_delta(layer, before, after, problems=None):
+    return _layer_delta(layer, before, after, problems)
+
+
 def _rebound(snapshot, layer):
     """Point a snapshot taken in a throwaway copy at the live layer."""
     snapshot.layer = layer
