@@ -25,6 +25,7 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `graph_layer.script` | `ovrig/checks/anim_layers_arm.usda` | The graph editor keys and edits the active animation layer's curve |
 | `graph_drag_perf.script` | `examples/biped/Biped_stack_anim.usda` | An open graph editor costs no frame time, and a key drag on 13 curves stays under 90 ms a frame |
 | `gizmo_free_rotate.script` | `examples/biped/Biped_stack.usda` | A drag inside the rotate rings turns the control as a ball; rings and the view ring still win under the pointer |
+| `ikfk_touch.script` | `examples/biped/Biped_stack.usda` | Touching the IK hand of an arm in FK switches it to IK in place, and an FK control switches it back; one undo step each |
 | `anim_layers.script` | `ovrig/checks/anim_layers_arm.usda` | Mute, solo, lock and influence on a three-layer stack give the wrist the mix says |
 
 ```

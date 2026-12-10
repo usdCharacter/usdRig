@@ -996,6 +996,15 @@ impl Gizmo {
             }
         }
         ctx.session.selection.apply(m.mode, &hits);
+        if ctx.session.workspace == "animate" {
+            // As a touch does: a limb whose other half was picked goes to
+            // that half, matched. See `ikfk::present`.
+            let picked: Vec<PathId> = hits
+                .into_iter()
+                .filter(|c| ctx.session.selection.items().contains(c))
+                .collect();
+            let _ = crate::ikfk::present(ctx.scene, ctx.session, &picked);
+        }
     }
 
     fn draw_handles(&self, list: &mut DrawList, g: &GizmoFrame, view: &ViewState) {

@@ -13,6 +13,11 @@
 //! L_Arm to FK"; with several limbs selected it switches them all as one
 //! step. The picker's IK/FK dial switches through [`switch_limbs`] too.
 //!
+//! Picking a control on the character (Touch Pose, or a marquee) brings
+//! its half forward ([`present`]): a limb driven outright by the other
+//! half switches, matched, as its own undo step, as the retired Touch Pose
+//! did. A limb held at a blend is left alone.
+//!
 //! Replaces: ikfkMatch.
 
 use crate::{Tool, ToolContext, ToolInfo};
@@ -195,6 +200,64 @@ pub fn switch_limbs(
     })?;
     session.history.record(label);
     Ok(done)
+}
+
+/// Which half of its limb a control is: `Some(true)` for the IK control,
+/// the pole and anything under the IK control, `Some(false)` for an FK
+/// control, and `None` for the switch control, which is neither.
+pub fn half_of(scene: &dyn Scene, limb: &Limb, prim: PathId) -> Option<bool> {
+    if limb.fk_controls.contains(&prim) {
+        return Some(false);
+    }
+    if prim == limb.ik_control || prim == limb.pole {
+        return Some(true);
+    }
+    let path = scene.path_text(prim).ok()?;
+    let ik = scene.path_text(limb.ik_control).ok()?;
+    (prim != limb.switch_control && under(&path, &ik)).then_some(true)
+}
+
+/// How near an end of its range a switch has to be for its limb to count
+/// as on that half outright. A limb held at a blend is left alone.
+pub const PRESENTED: f64 = 1e-9;
+
+/// Brings the half a picked control belongs to forward: a limb driven
+/// outright by its other half is switched to the control's, matched, so
+/// the control picked on the character is the one that moves it. It is an
+/// undo step of its own, before whatever the control is then used for.
+/// A limb at a blend, and one whose both halves were picked (the first
+/// decides), is left as it is. Returns each limb switched with whether it
+/// went to IK.
+pub fn present(
+    scene: &mut dyn Scene,
+    session: &mut Session,
+    controls: &[PathId],
+) -> Result<Vec<(Limb, bool)>> {
+    let limbs = scene.limbs();
+    let mut seen: Vec<PathId> = Vec::new();
+    let mut wanted: Vec<Limb> = Vec::new();
+    for &control in controls {
+        let Some(limb) = limb_for(&*scene, &limbs, control) else {
+            continue;
+        };
+        let Some(ik) = half_of(&*scene, limb, control) else {
+            continue;
+        };
+        if seen.contains(&limb.match_prim) {
+            continue;
+        }
+        seen.push(limb.match_prim);
+        let value = scene
+            .attribute_value(limb.switch_attribute)
+            .and_then(|v| v.first().copied())
+            .unwrap_or_else(|| limb.fk_value());
+        let at_end = (value - limb.ik_value).abs() < PRESENTED
+            || (value - limb.fk_value()).abs() < PRESENTED;
+        if at_end && limb.is_ik(value) != ik {
+            wanted.push(limb.clone());
+        }
+    }
+    switch_limbs(scene, session, &wanted)
 }
 
 /// The tool. The marking menu sees only the session, so each draw reads
@@ -470,5 +533,93 @@ mod tests {
         assert!(handled);
         assert_eq!(tool.menu_items(&session)[0].label, "Switch ik to IK");
         assert_eq!(session.history.undo(), Some("Switch ik to FK"));
+    }
+
+    fn set_switch(scene: &mut NullScene, limb: &Limb, time: f64, value: f64) {
+        scene
+            .apply(&Transaction {
+                label: "Dial".into(),
+                commands: vec![Command::SetValues {
+                    attribute: limb.switch_attribute,
+                    time,
+                    values: vec![value],
+                }],
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn a_control_knows_its_half() {
+        let mut scene = NullScene::new();
+        let limb = scene.limbs().remove(0);
+        let fk = id(&mut scene, "/Rig/Arm_L/fk_lower_ctl");
+        let hand = id(&mut scene, "/Rig/Arm_L/hand_ctl");
+        let pole = id(&mut scene, "/Rig/Arm_L/pole_ctl");
+        let roll = id(&mut scene, "/Rig/Arm_L/hand_ctl/heel_roll");
+        let dial = id(&mut scene, "/Rig/Arm_L/ik");
+        assert_eq!(half_of(&scene, &limb, fk), Some(false));
+        assert_eq!(half_of(&scene, &limb, hand), Some(true));
+        assert_eq!(half_of(&scene, &limb, pole), Some(true));
+        assert_eq!(half_of(&scene, &limb, roll), Some(true));
+        assert_eq!(half_of(&scene, &limb, limb.switch_control), None);
+        let _ = dial;
+    }
+
+    #[test]
+    fn picking_a_control_of_the_other_half_switches_the_limb_once() {
+        let mut scene = NullScene::new();
+        let limb = scene.limbs().remove(0);
+        let mut session = Session::new(scene.time_range());
+        session.workspace = "animate";
+        let fk = id(&mut scene, "/Rig/Arm_L/fk_lower_ctl");
+        let hand = id(&mut scene, "/Rig/Arm_L/hand_ctl");
+        let pole = id(&mut scene, "/Rig/Arm_L/pole_ctl");
+        assert!(is_ik(&scene, &limb), "the demo arm starts in IK");
+
+        // Its own half: nothing to do, and nothing in the history.
+        assert!(present(&mut scene, &mut session, &[hand, pole])
+            .unwrap()
+            .is_empty());
+        assert_eq!(session.history.undo_depth(), 0);
+        // The switch control is neither half.
+        let dial = limb.switch_control;
+        assert!(present(&mut scene, &mut session, &[dial])
+            .unwrap()
+            .is_empty());
+
+        // An FK control: the arm goes to FK, as one undo step of its own.
+        let done = present(&mut scene, &mut session, &[fk]).unwrap();
+        assert_eq!(done, vec![(limb.clone(), false)]);
+        assert!(!is_ik(&scene, &limb));
+        assert_eq!(session.history.undo_depth(), 1);
+        // Again: it is already there.
+        assert!(present(&mut scene, &mut session, &[fk]).unwrap().is_empty());
+        assert_eq!(session.history.undo_depth(), 1);
+
+        // Both halves picked: the first decides, and the limb switches once.
+        let done = present(&mut scene, &mut session, &[hand, fk]).unwrap();
+        assert_eq!(done, vec![(limb.clone(), true)]);
+        assert!(is_ik(&scene, &limb));
+        assert_eq!(session.history.undo(), Some("Switch ik to IK"));
+        scene.undo().unwrap();
+        assert!(!is_ik(&scene, &limb));
+    }
+
+    #[test]
+    fn a_limb_held_at_a_blend_is_left_alone() {
+        let mut scene = NullScene::new();
+        let limb = scene.limbs().remove(0);
+        let mut session = Session::new(scene.time_range());
+        session.workspace = "animate";
+        let t = session.time();
+        set_switch(&mut scene, &limb, t, 0.75);
+        let fk = id(&mut scene, "/Rig/Arm_L/fk_lower_ctl");
+        let hand = id(&mut scene, "/Rig/Arm_L/hand_ctl");
+        assert!(present(&mut scene, &mut session, &[fk]).unwrap().is_empty());
+        assert!(present(&mut scene, &mut session, &[hand])
+            .unwrap()
+            .is_empty());
+        assert_eq!(scene.value(limb.switch_attribute, t), Some(&[0.75][..]));
+        assert_eq!(session.history.undo_depth(), 0);
     }
 }

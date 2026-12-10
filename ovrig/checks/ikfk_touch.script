@@ -1,0 +1,53 @@
+# Touching a control on the character brings its half of the limb forward.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/ikfk_touch.script
+#
+# The biped's left arm opens in FK (L_Arm avars:ikfk 0; IK is 1). The
+# places are pie_pick.script's: the touch regions of L_ArmIK, the IK hand,
+# and of L_LoArm, an FK control, as the stage opens.
+
+wait 10
+expect framed
+expect value L_Arm avars:ikfk 0
+keep wrist_l_def
+keep elbow_l_def
+
+# The IK hand, on an arm in FK: the arm goes to IK and stays where it is.
+click 0.584 0.478
+wait 4
+expect selected L_ArmIK
+expect value L_Arm avars:ikfk 1
+expect same wrist_l_def 0.01
+expect same elbow_l_def 0.01
+
+# Touched again, it is already on its half.
+click 0.584 0.478
+wait 4
+expect value L_Arm avars:ikfk 1
+
+# An FK control: back to FK, in place.
+click 0.576 0.460
+wait 4
+expect selected L_LoArm
+expect value L_Arm avars:ikfk 0
+expect same wrist_l_def 0.01
+expect same elbow_l_def 0.01
+
+# Each switch was one undo step of its own.
+key ctrl+z
+wait 4
+expect value L_Arm avars:ikfk 1
+key ctrl+z
+wait 4
+expect value L_Arm avars:ikfk 0
+expect same wrist_l_def 0.01
+
+# A marquee over the IK hand's region does as a touch does.
+click 0.2 0.2
+wait 3
+expect selected
+drag 0.6 0.5 0.582 0.474 10
+wait 4
+expect value L_Arm avars:ikfk 1
+expect same wrist_l_def 0.01
