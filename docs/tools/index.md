@@ -50,6 +50,7 @@ stage when the gesture ends, as one undoable edit.
 | Tool | Where | What it is for |
 |---|---|---|
 | [Viewport gizmos](../specs/viewport-gizmos.md) | **RigExec ▸ Viewport ▸ Viewport Tools** | Move, rotate and scale controls in the viewport (++q++ ++w++ ++e++ ++r++). |
+| Reparent and reorder in the hierarchy | usdview's prim tree | Middle-drag a prim, or the selection, onto its new parent. Drop on the top or bottom edge of a row to place it before or after that prim, under the same parent; the order is written as `primOrder` in the edit target, and a warning says when a stronger layer's `primOrder` hides it. Drop on the root row or below the last row to move it to the root. ++esc++ cancels; one undo puts everything back. **Show ▸ Respect primOrder**, on by default, orders the tree by `primOrder`; off shows the order the prims were authored in. |
 | Avar Editor | **RigExec ▸ General Editors ▸ Avar Editor** | Every animation channel on the selected control, as sliders and fields. |
 | [Graph editor](../specs/graph-editor.md) | **RigExec ▸ Animation Editors ▸ Graph Editor** | Animation curves of the selected channels. |
 | [Animation layers](anim-layers.md) | **RigExec ▸ Animation Editors ▸ Animation Layers** | Key on blended layers: mute, solo, lock, replace or combine, influence. |
@@ -60,7 +61,8 @@ stage when the gesture ends, as one undoable edit.
 
 | Tool | Where | What it is for |
 |---|---|---|
-| [Keys on the timeline](timeline.md#keys) | The time slider, with a keyed selection | See the selection's keys as red marks; middle-drag one to another frame. |
+| [Keys on the timeline](timeline.md#keys) | The time slider, with a keyed selection | See the selection's keys as red marks; middle-drag one to another frame, or Shift-drag a span and move or clone its keys. |
+| [Onion skin](onion-skin.md) | **RigExec ▸ Viewport ▸ Onion Skin** | Ghosts of the rig's geometry at the frames before and after the current one, and motion trails of the selected controls. |
 | [Frame range](timeline.md#frame-range) | The outer fields of the timeline | Set the stage's start and end frames; usdview's slider follows. |
 | [Playblast](timeline.md#playblast) | **Playblast** beside **Play** | Render the viewport to an image sequence or a movie, with Maya's playblast options. |
 

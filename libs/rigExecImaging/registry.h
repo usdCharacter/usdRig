@@ -56,6 +56,7 @@
 #define RIGEXEC_IMAGING_REGISTRY_H
 
 #include "frameTable.h"
+#include "onionSkinSceneIndex.h"
 #include "bridge.h"
 #include "playback.h"
 #include "sceneIndices.h"
@@ -182,7 +183,8 @@ public:
         const RigExecInternalPrimPruningSceneIndexRefPtr &pruning,
         const RigExecBindingResolvingSceneIndexRefPtr &binding,
         const RigExecResultsSceneIndexRefPtr &results,
-        const RigExecXformOverrideSceneIndexRefPtr &xforms = nullptr);
+        const RigExecXformOverrideSceneIndexRefPtr &xforms = nullptr,
+        const RigExecOnionSkinSceneIndexRefPtr &onion = nullptr);
 
     /// (Re)binds the registered chain whose results index is \p results to
     /// the context with \p key (0 unbinds). A no-op for a chain the
@@ -226,7 +228,8 @@ public:
     RegisterChain(const RigExecInternalPrimPruningSceneIndexRefPtr &pruning,
                   const RigExecBindingResolvingSceneIndexRefPtr &binding,
                   const RigExecResultsSceneIndexRefPtr &results,
-                  const RigExecXformOverrideSceneIndexRefPtr &xforms = nullptr);
+                  const RigExecXformOverrideSceneIndexRefPtr &xforms = nullptr,
+                  const RigExecOnionSkinSceneIndexRefPtr &onion = nullptr);
 
     /// Activates evaluation for one rig, or every RigExecRoot when rigPath is
     /// empty.  Compilation and the first evaluation complete off to the side;
@@ -297,9 +300,11 @@ public:
     size_t ServiceFrameDemand(size_t maxFrames = 8, bool allowFallback = false);
     static constexpr int kFrameDemandFallbackAge = 40;
 
-    /// True while readers' demand or pending frames wait (an atomic read
-    /// plus a short lock; never evaluates). Owner thread.
+    /// True while readers' demand or pending frames wait.
     bool HasFrameDemand();
+
+    RigExecImagingSnapshotConstPtr FrameForReader(double time,
+                                                  bool *stale = nullptr) const;
 
     /// The context's frame table, for tests.
     RigExecFrameTablePtr GetFrameTableForTesting() const
@@ -483,6 +488,8 @@ public:
     /// first generation rather than none at all.
     bool SetWeightOverlay(const std::string &weightPrimPath);
 
+    void SetOnionSkin(const RigExecOnionSkinSettings &settings);
+
     /// Declares what one manipulation is going to change, and returns how
     /// many doubles UpdatePreview will expect (-1 when the declaration is
     /// rejected). \p packedAttributePaths is newline-separated lines, each
@@ -515,6 +522,15 @@ public:
     /// a VtVec3fArray slot. A count other than the declared total fails.
     /// Evaluates and republishes. Authors nothing.
     bool UpdatePreview(const double *values, size_t count);
+
+    /// Other frames of the standing manipulation, for readers of other
+    /// frames such as onion skin ghosts. \p values holds one sample per time,
+    /// each laid out as UpdatePreview's; a NaN first element leaves that slot
+    /// at its authored value. Each frame is evaluated on this thread with
+    /// those overrides and replaces the frame table's entry; EndPreview
+    /// retires them. Returns the frames added.
+    size_t UpdatePreviewFrames(const double *times, size_t timeCount,
+                               const double *values, size_t count);
 
     /// Writes every active rig's recorded profile totals to \p path and
     /// clears them. See RigExecImaging_WriteProfileSummaryForStage.
@@ -754,6 +770,7 @@ private:
         TfWeakPtr<RigExecBindingResolvingSceneIndex> binding;
         TfWeakPtr<RigExecResultsSceneIndex> results;
         TfWeakPtr<RigExecXformOverrideSceneIndex> xforms;
+        TfWeakPtr<RigExecOnionSkinSceneIndex> onion;
     };
 
     /// Activate, recording whether the activation is \p automatic
@@ -935,9 +952,8 @@ private:
 
     /// Hands \p session's bridge the values at \p time when they differ
     /// from the ones it holds, and marks the session dirty. A varying key
-    /// with no value at \p time (outside the window) is left out. _mutex
-    /// held.
-    void _HandOffUpstreamLocked(RigSession &session, UsdTimeCode time);
+    /// with no value at \p time (outside the window) is left out.
+    void _HandOffUpstream(RigSession &session, UsdTimeCode time);
 
     bool _EvaluateSessions(
         RigSessions &sessions, const UsdStageRefPtr &stage, UsdTimeCode time,
@@ -1223,10 +1239,13 @@ private:
     RigExecFrameTablePtr _frameTable = std::make_shared<RigExecFrameTable>();
     std::vector<double> _pendingFrameDemand;
     std::map<RigExecTicks, int> _pendingFrameAge;
-    uint64_t _FrameTableStampLocked() const;
-    bool _CachedFrameLocked(double time,
-                            std::shared_ptr<RigExecImagingSnapshot> *frame,
-                            bool evaluate = false);
+    uint64_t _FrameTableStamp() const;
+    bool _CachedFrame(double time,
+                      std::shared_ptr<RigExecImagingSnapshot> *frame,
+                      bool evaluate = false,
+                      const std::map<SdfPath, std::vector<RigExecValueOverride>>
+                          *overrides = nullptr);
+    bool _previewFramesInTable = false;
     void _BroadcastFramesChanged();
 
     /// Millisecond slice for one standing-burst rebuild; see
@@ -1277,6 +1296,7 @@ private:
     /// chain built mid-drag starts in step -- see RegisterChain).
     std::vector<PreviewSlot> _previewSlots;
     std::map<SdfPath, GfMatrix4d> _previewXformDeltas;
+    RigExecOnionSkinSettings _onionSkin;
     bool _previewActive = false;
     /// The monotonic identity of the manipulation in progress, and the edit
     /// description declared for it. _mutex held. The vector is mutable only
@@ -1361,6 +1381,10 @@ RigExecImaging_GetControlFrameAssetSpace(long long stageCacheId,
                                          const char *primPath, double frame,
                                          int isDefault, double outMatrix[16]);
 
+RIGEXEC_IMAGING_C_API int RigExecImaging_GetControlFramesForStage(
+    long long stageCacheId, const char *primPaths, const double *times,
+    int timeCount, double *outMatrices, int *found);
+
 // The stage-scoped surface (docs/multistage-imaging.md). Every entry point
 // takes the stage's UsdUtilsStageCache id FIRST and acts on THAT stage's
 // context only -- several stages evaluate side by side in one process. An
@@ -1393,6 +1417,10 @@ RIGEXEC_IMAGING_C_API int
 RigExecImaging_ServiceFrameDemandForStage(long long stageCacheId);
 RIGEXEC_IMAGING_C_API int
 RigExecImaging_HasFrameDemandForStage(long long stageCacheId);
+RIGEXEC_IMAGING_C_API int RigExecImaging_SetOnionSkinForStage(
+    long long stageCacheId, int enabled, int framesBefore, int framesAfter,
+    int frameStep, float opacity, const float *beforeColor,
+    const float *afterColor);
 /// The secondary warming trigger (see RigExecImagingRegistry::OnIdle):
 /// call from the frame loop when the UI is idle. Returns 0 on success,
 /// non-zero when nothing is active.
@@ -1540,6 +1568,10 @@ RigExecImaging_BeginPreviewForStage(long long stageCacheId,
 RIGEXEC_IMAGING_C_API int
 RigExecImaging_UpdatePreviewForStage(long long stageCacheId,
                                      const double *values, int count);
+RIGEXEC_IMAGING_C_API int
+RigExecImaging_UpdatePreviewFramesForStage(long long stageCacheId,
+                                           const double *times, int timeCount,
+                                           const double *values, int count);
 RIGEXEC_IMAGING_C_API int
 RigExecImaging_EndPreviewForStage(long long stageCacheId);
 /// EndPreviewForStage without the republish, for a commit that authors next

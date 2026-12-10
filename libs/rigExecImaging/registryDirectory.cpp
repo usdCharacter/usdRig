@@ -10,6 +10,7 @@
 // released during static destruction from resurrecting or touching a
 // destroyed directory. Chain registration, rebinding and the automatic
 // last-chain release live here with the directory records they share.
+#include "publishedValue.h"
 #include "registry.h"
 #include "rigExecGpu/gpuRunner.h"
 
@@ -136,8 +137,9 @@ public:
     void RegisterChain(const Chain &chain, uint64_t key)
     {
         std::lock_guard<std::mutex> lock(_mutex);
-        _PruneChainsLocked();
-        _chains.push_back(ChainRecord{chain, key});
+        auto chains = _LiveChainsLocked();
+        chains->push_back(ChainRecord{chain, key});
+        _chains.Publish(std::move(chains));
     }
 
     /// Records that the chain whose results index is \p results is bound to
@@ -148,8 +150,8 @@ public:
                 Chain *chain, uint64_t *previous)
     {
         std::lock_guard<std::mutex> lock(_mutex);
-        _PruneChainsLocked();
-        for (ChainRecord &record : _chains) {
+        auto chains = _LiveChainsLocked();
+        for (ChainRecord &record : *chains) {
             if (get_pointer(record.chain.results) != results) {
                 continue;
             }
@@ -159,6 +161,7 @@ public:
             *previous = record.key;
             record.key = key;
             *chain = record.chain;
+            _chains.Publish(std::move(chains));
             return true;
         }
         return false;
@@ -172,30 +175,30 @@ public:
     {
         std::lock_guard<std::mutex> lock(_mutex);
         uint64_t key = 0;
-        for (auto it = _chains.begin(); it != _chains.end();) {
-            if (get_pointer(it->chain.results) == results) {
-                key = it->key;
-                it = _chains.erase(it);
-            } else {
-                ++it;
+        auto chains = std::make_unique<std::vector<ChainRecord>>();
+        for (const ChainRecord &record : _chains.Current()) {
+            if (get_pointer(record.chain.results) == results) {
+                key = record.key;
+            } else if (record.chain.results) {
+                chains->push_back(record);
             }
         }
-        _PruneChainsLocked();
+        _chains.Publish(std::move(chains));
         return key;
     }
 
     /// The live chains bound to \p key.
-    std::vector<Chain> ChainsFor(uint64_t key)
+    std::vector<Chain> ChainsFor(uint64_t key) const
     {
-        std::vector<Chain> chains;
-        std::lock_guard<std::mutex> lock(_mutex);
-        _PruneChainsLocked();
-        for (const ChainRecord &record : _chains) {
-            if (record.key == key) {
-                chains.push_back(record.chain);
+        return _chains.Read([key](const std::vector<ChainRecord> &records) {
+            std::vector<Chain> chains;
+            for (const ChainRecord &record : records) {
+                if (record.key == key && record.chain.results) {
+                    chains.push_back(record.chain);
+                }
             }
-        }
-        return chains;
+            return chains;
+        });
     }
 
     ~RigExecImagingDirectory()
@@ -237,20 +240,23 @@ private:
         }
     }
 
-    void _PruneChainsLocked()
+    std::unique_ptr<std::vector<ChainRecord>> _LiveChainsLocked() const
     {
-        _chains.erase(std::remove_if(_chains.begin(), _chains.end(),
-                                     [](const ChainRecord &record) {
-                                         return !record.chain.results;
-                                     }),
-                      _chains.end());
+        auto chains = std::make_unique<std::vector<ChainRecord>>();
+        for (const ChainRecord &record : _chains.Current()) {
+            if (record.chain.results) {
+                chains->push_back(record);
+            }
+        }
+        return chains;
     }
 
     std::mutex _mutex;
     uint64_t _nextKey = 0;
     std::map<uint64_t, Entry> _entries;
     std::map<const UsdStage *, uint64_t> _keyByStage;
-    std::vector<ChainRecord> _chains;
+    RigExecPublished<std::vector<ChainRecord>> _chains{
+        std::make_unique<const std::vector<ChainRecord>>()};
 };
 
 RigExecImagingRegistry::Ptr
@@ -322,7 +328,8 @@ RigExecImagingRegistry::RegisterUnboundChain(
     const RigExecInternalPrimPruningSceneIndexRefPtr &pruning,
     const RigExecBindingResolvingSceneIndexRefPtr &binding,
     const RigExecResultsSceneIndexRefPtr &results,
-    const RigExecXformOverrideSceneIndexRefPtr &xforms)
+    const RigExecXformOverrideSceneIndexRefPtr &xforms,
+    const RigExecOnionSkinSceneIndexRefPtr &onion)
 {
     if (results) {
         results->SetContextKey(0);
@@ -331,7 +338,8 @@ RigExecImagingRegistry::RegisterUnboundChain(
         {TfWeakPtr<RigExecInternalPrimPruningSceneIndex>(get_pointer(pruning)),
          TfWeakPtr<RigExecBindingResolvingSceneIndex>(get_pointer(binding)),
          TfWeakPtr<RigExecResultsSceneIndex>(get_pointer(results)),
-         TfWeakPtr<RigExecXformOverrideSceneIndex>(get_pointer(xforms))},
+         TfWeakPtr<RigExecXformOverrideSceneIndex>(get_pointer(xforms)),
+         TfWeakPtr<RigExecOnionSkinSceneIndex>(get_pointer(onion))},
         0);
 }
 
@@ -340,13 +348,15 @@ RigExecImagingRegistry::RegisterChain(
     const RigExecInternalPrimPruningSceneIndexRefPtr &pruning,
     const RigExecBindingResolvingSceneIndexRefPtr &binding,
     const RigExecResultsSceneIndexRefPtr &results,
-    const RigExecXformOverrideSceneIndexRefPtr &xforms)
+    const RigExecXformOverrideSceneIndexRefPtr &xforms,
+    const RigExecOnionSkinSceneIndexRefPtr &onion)
 {
     const Chain chain{
         TfWeakPtr<RigExecInternalPrimPruningSceneIndex>(get_pointer(pruning)),
         TfWeakPtr<RigExecBindingResolvingSceneIndex>(get_pointer(binding)),
         TfWeakPtr<RigExecResultsSceneIndex>(get_pointer(results)),
-        TfWeakPtr<RigExecXformOverrideSceneIndex>(get_pointer(xforms))};
+        TfWeakPtr<RigExecXformOverrideSceneIndex>(get_pointer(xforms)),
+        TfWeakPtr<RigExecOnionSkinSceneIndex>(get_pointer(onion))};
     RigExecImagingDirectory::Get().RegisterChain(chain, _key);
     // A chain built mid-manipulation -- a second viewport opened during a
     // drag -- starts out holding the deltas the others already have, and a
@@ -373,6 +383,10 @@ RigExecImagingRegistry::_UpdateChainUnbound(const Chain &chain, uint64_t key)
     }
     if (chain.results) {
         chain.results->SetStore(std::make_shared<RigExecSnapshotStore>());
+    }
+    if (chain.onion) {
+        chain.onion->SetSettings(RigExecOnionSkinSettings());
+        chain.onion->NotifyFramesChanged();
     }
 }
 
@@ -452,6 +466,29 @@ RigExecImagingRegistry::_AdoptChain(const Chain &chain)
     }
     if (chain.results) {
         chain.results->SetStore(_store);
+    }
+    if (chain.onion) {
+        chain.onion->SetSettings(_onionSkin);
+        chain.onion->NotifyFramesChanged();
+    }
+}
+
+void
+RigExecImagingRegistry::SetOnionSkin(const RigExecOnionSkinSettings &settings)
+{
+    const RigExecOnionSkinSettings clamped = settings.Clamped();
+    if (_onionSkin == clamped) {
+        return;
+    }
+    _onionSkin = clamped;
+    std::vector<Chain> chains = _BoundChains();
+    for (Chain &chain : RigExecImagingDirectory::Get().ChainsFor(0)) {
+        chains.push_back(std::move(chain));
+    }
+    for (const Chain &chain : chains) {
+        if (chain.onion) {
+            chain.onion->SetSettings(clamped);
+        }
     }
 }
 

@@ -83,13 +83,41 @@ open it; the header says how that provider is set up.
   sign in, and **Grok** can sign in with SuperGrok.
 - Each can use an **API key** instead, or the usual environment variable
   (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`).
-- **Local Model** points at a server on this computer or the network:
-  Ollama, LM Studio, llama.cpp, vLLM or Jan. **Find** looks for one that is
-  running.
+- **Local Model** points at a server on this computer or on another one:
+  Ollama, LM Studio, llama.cpp, vLLM, Jan or anything with an OpenAI style
+  API. See [a model on another computer](#a-model-on-another-computer).
 
 **Ask ... first** picks the provider the panel starts with, and **Check**
 asks a provider for its models. Keys and sign ins are kept in the operating
 system's secure store.
+
+## A model on another computer
+
+**Local Model** can use a server on any machine this one can reach, such as
+a workstation with a larger GPU.
+
+1. On that machine, set the server to listen on the network rather than only
+   on itself. For Ollama, set `OLLAMA_HOST=0.0.0.0` before starting it; LM
+   Studio has **Serve on Local Network**; llama.cpp and vLLM take
+   `--host 0.0.0.0`. Let its port through that machine's firewall.
+2. In the settings, type the address in **Server**, such as
+   `192.168.1.20:11434` or `gpu-box:1234`. `http://` and `/v1` are filled
+   in. Or type only the machine's name or IP address and press **Find**: it
+   asks the usual ports of Ollama, LM Studio, llama.cpp, vLLM and Jan on
+   that machine and uses the first that answers.
+3. Choose a **Model**. Paste an **API key** only if the server asks for one.
+
+**Servers** lists every server used before. Each keeps its own model and its
+own API key, so switching machines does not send one machine's key to
+another. **Name This Server...** gives the chosen one a label, and **Forget
+This Server** removes it and its key.
+
+The header says **Remote server** when the server is not this computer:
+your messages, the stage details and viewport pictures the model asks for
+are sent to that machine. A server at a private address or a plain machine
+name is reached directly, without the system's web proxy. These servers are
+usually plain `http`, which is not encrypted, so use them on a network you
+trust or put the server behind `https`.
 
 ## What it can do
 

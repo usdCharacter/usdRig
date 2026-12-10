@@ -18,7 +18,6 @@
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <set>
 #include <utility>
 #include <vector>
@@ -26,7 +25,7 @@
 namespace rigExec {
 
 uint64_t
-RigExecImagingRegistry::_FrameTableStampLocked() const
+RigExecImagingRegistry::_FrameTableStamp() const
 {
     // Everything an entry depends on besides its time: the stage, the
     // compiled rigs, their edit serials and their upstream values.
@@ -50,8 +49,9 @@ RigExecImagingRegistry::_FrameTableStampLocked() const
 }
 
 bool
-RigExecImagingRegistry::_CachedFrameLocked(
-    double time, std::shared_ptr<RigExecImagingSnapshot> *frame, bool evaluate)
+RigExecImagingRegistry::_CachedFrame(
+    double time, std::shared_ptr<RigExecImagingSnapshot> *frame, bool evaluate,
+    const std::map<SdfPath, std::vector<RigExecValueOverride>> *overrides)
 {
     const UsdTimeCode at(time);
     auto combined = std::make_shared<RigExecImagingSnapshot>();
@@ -68,7 +68,7 @@ RigExecImagingRegistry::_CachedFrameLocked(
         std::vector<RigExecUpstreamValue> held =
             session.playback ? session.playback->GetUpstreamInputs()
                              : session.bridge->GetUpstreamInputs();
-        _HandOffUpstreamLocked(session, at);
+        _HandOffUpstream(session, at);
         RigExecImagingSnapshotConstPtr part;
         bool ok = false;
         if (session.playback) {
@@ -83,6 +83,15 @@ RigExecImagingRegistry::_CachedFrameLocked(
                 shown ? std::make_shared<RigExecImagingSnapshot>(*shown)
                       : nullptr);
             ok = played.ok && part && part->Describes(_stage, at);
+        } else if (session.bridge && overrides) {
+            const auto found = overrides->find(session.rigPath);
+            std::string diagnostic;
+            ok = session.bridge->SnapshotAtTimeWithOverrides(
+                at,
+                found == overrides->end() ? std::vector<RigExecValueOverride>()
+                                          : found->second,
+                &part, &diagnostic);
+            ++session.evaluationCount;
         } else if (session.bridge) {
             std::string diagnostic;
             bool evaluated = false;
@@ -102,7 +111,7 @@ RigExecImagingRegistry::_CachedFrameLocked(
         }
         session.dirty = wasDirty;
         if (!ok || !part) {
-            if (!session.playback) {
+            if (!session.playback && !overrides) {
                 // Not cached yet: the background workers warm it (the idle
                 // sweep visits the rewarm lane first).
                 auto &lane = session.pendingRewarm;
@@ -140,20 +149,40 @@ RigExecImagingRegistry::_CachedFrameLocked(
     return true;
 }
 
+RigExecImagingSnapshotConstPtr
+RigExecImagingRegistry::FrameForReader(double time, bool *stale) const
+{
+    if (stale) {
+        *stale = false;
+    }
+    if (!std::isfinite(time)) {
+        return nullptr;
+    }
+    if (RigExecImagingSnapshotConstPtr fresh = _frameTable->Find(time)) {
+        return fresh;
+    }
+    _frameTable->Demand(time);
+    if (!stale) {
+        return nullptr;
+    }
+    RigExecImagingSnapshotConstPtr old = _frameTable->FindStale(time);
+    *stale = bool(old);
+    return old;
+}
+
 size_t
 RigExecImagingRegistry::ServiceFrameDemand(size_t maxFrames, bool allowFallback)
 {
     size_t added = 0;
     bool reset = false;
     {
-        std::lock_guard<std::mutex> lock(_mutex);
         if (_sessions.empty() || !_stage) {
             _frameTable->Clear();
             _pendingFrameDemand.clear();
             _pendingFrameAge.clear();
             return 0;
         }
-        reset = _frameTable->ResetIfStale(_FrameTableStampLocked());
+        reset = _frameTable->ResetIfStale(_FrameTableStamp());
         // A live preview's displayed pose is not the authored one; frames
         // asked for meanwhile wait for it to end.
         bool previewing = _previewActive;
@@ -187,14 +216,14 @@ RigExecImagingRegistry::ServiceFrameDemand(size_t maxFrames, bool allowFallback)
                 (aged == _pendingFrameAge.end() ? 0 : aged->second) + 1;
             std::shared_ptr<RigExecImagingSnapshot> frame;
             if (!previewing && added < maxFrames) {
-                bool ready = _CachedFrameLocked(time, &frame);
+                bool ready = _CachedFrame(time, &frame);
                 if (!ready && allowFallback && !fallbackUsed &&
                     age >= kFrameDemandFallbackAge) {
                     // Still not warmed: one evaluation here, so the frame
                     // is answered even when no worker ever will.
                     fallbackUsed = true;
-                    ready = _CachedFrameLocked(time, &frame,
-                                               /* evaluate = */ true);
+                    ready = _CachedFrame(time, &frame,
+                                         /* evaluate = */ true);
                 }
                 if (ready) {
                     _frameTable->Insert(time, std::move(frame), playhead);
@@ -218,11 +247,7 @@ RigExecImagingRegistry::ServiceFrameDemand(size_t maxFrames, bool allowFallback)
 bool
 RigExecImagingRegistry::HasFrameDemand()
 {
-    if (_frameTable->HasDemand()) {
-        return true;
-    }
-    std::lock_guard<std::mutex> lock(_mutex);
-    return !_pendingFrameDemand.empty();
+    return _frameTable->HasDemand() || !_pendingFrameDemand.empty();
 }
 
 void
@@ -232,6 +257,9 @@ RigExecImagingRegistry::_BroadcastFramesChanged()
     for (const Chain &chain : _BoundChains()) {
         if (chain.results) {
             chain.results->NotifyFramesChanged();
+        }
+        if (chain.onion) {
+            chain.onion->NotifyFramesChanged();
         }
     }
 }

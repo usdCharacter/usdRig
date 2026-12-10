@@ -538,6 +538,7 @@ endforeach()
 
 add_library(rigExecImaging SHARED
     libs/rigExecImaging/sceneIndices.cpp
+    libs/rigExecImaging/onionSkinSceneIndex.cpp
     libs/rigExecImaging/bridge.cpp
     libs/rigExecImaging/bridgeMotion.cpp
     libs/rigExecImaging/bridgeWarmPublication.cpp
@@ -2531,6 +2532,12 @@ target_compile_definitions(testRigExecFrameDemand PRIVATE
     ${_rigexec_schema_resource_define} ${_rigexec_imaging_resource_define}
     RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
 rigexec_add_test(NAME testRigExecFrameDemand COMMAND testRigExecFrameDemand)
+add_executable(testRigExecOnionSkin tests/testRigExecOnionSkin.cpp)
+target_link_libraries(testRigExecOnionSkin PRIVATE rigExecImaging rigExecBake rigExec)
+target_compile_definitions(testRigExecOnionSkin PRIVATE
+    ${_rigexec_schema_resource_define} ${_rigexec_imaging_resource_define}
+    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
+rigexec_add_test(NAME testRigExecOnionSkin COMMAND testRigExecOnionSkin)
 
 add_executable(testRigExecTouchPose tests/testRigExecTouchPose.cpp)
 target_link_libraries(testRigExecTouchPose PRIVATE rigExecImaging)

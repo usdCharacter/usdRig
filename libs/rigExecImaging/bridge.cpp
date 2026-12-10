@@ -500,6 +500,37 @@ RigExecImagingBridge::SnapshotAtTimeWithoutPublishing(
         _MakeSnapshotCall(_stage, *_evaluator, time);
     _snapshot->_Build(snapCall, *frame, RigExecSnapshotBuildMode::Query,
                       querySnapshot.get());
+    _guides->FillPoseFrames(*frame, querySnapshot.get());
+    *snapshot = std::move(querySnapshot);
+    return true;
+}
+
+bool
+RigExecImagingBridge::SnapshotAtTimeWithOverrides(
+    UsdTimeCode time, std::vector<RigExecValueOverride> overrides,
+    RigExecImagingSnapshotConstPtr *snapshot, std::string *diagnostic)
+{
+    if (!snapshot) {
+        return false;
+    }
+    snapshot->reset();
+    std::vector<RigExecValueOverride> standing = _interactiveOverrides;
+    SetInteractiveOverrides(std::move(overrides));
+    const RigExecSharedFrame frame =
+        RigExecShareFrame(_evaluator->Evaluate(time));
+    SetInteractiveOverrides(std::move(standing));
+    if (!frame->IsValid()) {
+        if (diagnostic && frame->GetDiagnosticCount() != 0) {
+            *diagnostic = frame->GetDiagnostic(0);
+        }
+        return false;
+    }
+    auto querySnapshot = std::make_shared<RigExecImagingSnapshot>();
+    const RigExecSnapshotCall snapCall =
+        _MakeSnapshotCall(_stage, *_evaluator, time);
+    _snapshot->_Build(snapCall, *frame, RigExecSnapshotBuildMode::Query,
+                      querySnapshot.get());
+    _guides->FillPoseFrames(*frame, querySnapshot.get());
     *snapshot = std::move(querySnapshot);
     return true;
 }

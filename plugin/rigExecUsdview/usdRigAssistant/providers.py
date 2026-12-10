@@ -11,6 +11,7 @@ import logging
 import os
 import threading
 import time
+import urllib.parse
 
 # Internal
 from . import host
@@ -872,7 +873,7 @@ class XAI(Provider):
 
 
 def stream_chat_completions(api, headers, model, messages, system, label,
-                            timeout=web.TIMEOUT, tools=None):
+                            timeout=web.TIMEOUT, tools=None, direct=False):
     """Stream from an OpenAI style /chat/completions, which xAI and every
     local server speak."""
     offered = tools.chat_completions_tools() if tools is not None else []
@@ -886,7 +887,8 @@ def stream_chat_completions(api, headers, model, messages, system, label,
         calls = {}
         try:
             with web.request(api + '/chat/completions', data=body,
-                             headers=headers, timeout=timeout) as response:
+                             headers=headers, timeout=timeout,
+                             direct=direct) as response:
                 for event, data in web.iter_sse(response):
                     if data == '[DONE]':
                         break
@@ -943,24 +945,54 @@ def stream_chat_completions(api, headers, model, messages, system, label,
 
 
 class Local(Provider):
-    """A model running on this computer or the local network.
+    """A model running on this computer or on another machine.
 
     Ollama, LM Studio, llama.cpp, vLLM and Jan all serve the same OpenAI
     style API, so one provider covers them: only the server address
-    changes. Nothing leaves the computer unless the address is elsewhere.
+    changes. Every server used is remembered with its own model and its own
+    API key, and a chat goes only to the one chosen.
     """
     id = 'local'
     label = 'Local Model'
     env_var = None
     keys_url = None
-    # Where each one listens unless told otherwise.
     KNOWN_SERVERS = (('Ollama', 'http://localhost:11434/v1'),
                      ('LM Studio', 'http://localhost:1234/v1'),
                      ('llama.cpp', 'http://localhost:8080/v1'),
                      ('vLLM', 'http://localhost:8000/v1'),
                      ('Jan', 'http://localhost:1337/v1'))
-    # Local models can take a while to load and to answer.
     TIMEOUT = 600
+
+    @staticmethod
+    def parse_address(text):
+        """(url, host) for what a user typed. url is None when only a
+        machine was named, so its servers still have to be looked for."""
+        text = (text or '').strip().rstrip('/')
+        if not text:
+            return None, ''
+        typed_scheme = '://' in text
+        parsed = urllib.parse.urlparse(text if typed_scheme
+                                       else 'http://' + text)
+        name = parsed.hostname or ''
+        if not name:
+            return None, ''
+        try:
+            port = parsed.port
+        except ValueError:
+            return None, ''
+        path = parsed.path.rstrip('/')
+        if not typed_scheme and port is None and not path:
+            return None, name
+        if not path.endswith('/v1'):
+            path += '/v1'
+        return '{}://{}{}'.format(parsed.scheme, parsed.netloc, path), name
+
+    @classmethod
+    def normalize_url(cls, text):
+        url, name = cls.parse_address(text)
+        if url:
+            return url
+        return 'http://{}/v1'.format(name) if name else ''
 
     @property
     def base_url(self):
@@ -969,25 +1001,98 @@ class Local(Provider):
 
     @base_url.setter
     def base_url(self, url):
-        url = (url or '').strip().rstrip('/')
-        if url and '://' not in url:
-            url = 'http://' + url
-        if url and not url.endswith('/v1'):
-            url += '/v1'
-        if url != self.base_url:
-            self.forget_models()
+        url = self.normalize_url(url)
+        old = self.base_url
+        if url == old:
+            return
+        self.forget_models()
+        if old:
+            self._remember(old, model=self.model)
         self.prefs[host.USER_PREF.AI_LOCAL_URL] = url
+        if url:
+            entry = self._remember(url)
+            self.model = entry.get('model') or ''
+
+    @property
+    def is_remote(self):
+        return bool(self.base_url) and not web.is_this_computer(self.base_url)
+
+    @property
+    def direct(self):
+        return web.is_local_network(self.base_url)
+
+    def _saved_servers(self):
+        found = self.prefs.get(host.USER_PREF.AI_LOCAL_SERVERS, [])
+        return [dict(s) for s in found
+                if isinstance(s, dict) and s.get('url')] if isinstance(
+                    found, list) else []
+
+    def _remember(self, url, model=None, name=None):
+        servers = self._saved_servers()
+        entry = next((s for s in servers if s['url'] == url), None)
+        if entry is None:
+            entry = {'url': url, 'name': '', 'model': ''}
+            servers.append(entry)
+        if model is not None:
+            entry['model'] = model
+        if name is not None:
+            entry['name'] = name
+        self.prefs[host.USER_PREF.AI_LOCAL_SERVERS] = servers
+        return entry
+
+    def servers(self):
+        """The servers used before, the one in use included, as
+        [{'url', 'name', 'model'}]."""
+        servers = self._saved_servers()
+        current = self.base_url
+        if current and not any(s['url'] == current for s in servers):
+            servers.append({'url': current, 'name': '', 'model': self.model})
+        return servers
+
+    def name_server(self, url, name):
+        self._remember(self.normalize_url(url), name=(name or '').strip())
+
+    def forget_server(self, url):
+        url = self.normalize_url(url)
+        self.prefs[host.USER_PREF.AI_LOCAL_SERVERS] = [
+            s for s in self._saved_servers() if s['url'] != url]
+        self.store.delete(self._key_name_for(url))
+        if url == self.base_url:
+            self.forget_models()
+            self.prefs[host.USER_PREF.AI_LOCAL_URL] = ''
+            self.model = ''
+
+    @staticmethod
+    def server_label(server):
+        url = server['url']
+        place = urllib.parse.urlparse(url).netloc
+        if web.is_this_computer(url):
+            place += ' (this computer)'
+        return ('{} \u2014 {}'.format(server['name'], place)
+                if server.get('name') else place)
+
+    def _key_name_for(self, url):
+        if not url or web.is_this_computer(url):
+            return '{}.api_key'.format(self.id)
+        return '{}.api_key.{}'.format(
+            self.id, urllib.parse.urlparse(url).netloc.lower())
+
+    @property
+    def _key_name(self):
+        return self._key_name_for(self.base_url)
 
     def auth(self):
         if not self.base_url:
             return None
-        # Most local servers need no key; some are set up to want one.
         return Auth(KEY, self.saved_api_key(),
-                    'local server at {}'.format(self.base_url))
+                    'server at {}'.format(self.base_url))
 
     def status(self):
         if not self.base_url:
             return 'Not set up.'
+        if self.is_remote:
+            return ('Using the server at {}. Chats are sent to that '
+                    'computer.'.format(self.base_url))
         return 'Using the local server at {}.'.format(self.base_url)
 
     def _headers(self, auth):
@@ -1005,7 +1110,8 @@ class Local(Provider):
     def list_models(self, auth=None):
         auth = self._require_auth(auth)
         data = web.get_json(self.base_url + '/models',
-                            headers=self._headers(auth), timeout=10)
+                            headers=self._headers(auth), timeout=10,
+                            direct=self.direct)
         return [m['id'] for m in data.get('data', [])]
 
     def stream_chat(self, messages, system, model=None, auth=None,
@@ -1015,22 +1121,41 @@ class Local(Provider):
             for text in stream_chat_completions(
                     self.base_url, self._headers(auth), model or self.model,
                     messages, system, self.label, timeout=self.TIMEOUT,
-                    tools=tools):
+                    tools=tools, direct=self.direct):
                 yield text
 
     @classmethod
-    def find_servers(cls, timeout=1.0):
-        """The known local servers that are running, as (name, url,
-        models)."""
-        found = []
+    def find_servers(cls, machine='localhost', timeout=1.0):
+        """The known servers running on machine, as (name, url, models),
+        in KNOWN_SERVERS order. Every port is asked at once."""
+        machine = (machine or 'localhost').strip()
+        if ':' in machine and not machine.startswith('['):
+            machine = '[{}]'.format(machine)
+        candidates = []
         for name, url in cls.KNOWN_SERVERS:
+            port = urllib.parse.urlparse(url).port
+            candidates.append((name, 'http://{}:{}/v1'.format(machine, port)))
+        answers = [None] * len(candidates)
+
+        def ask(index, url):
             try:
-                data = web.get_json(url + '/models', timeout=timeout)
-            except (web.WebError, ValueError, OSError):
-                continue
-            found.append((name, url,
-                          [m['id'] for m in data.get('data', [])]))
-        return found
+                data = web.get_json(url + '/models', timeout=timeout,
+                                    direct=web.is_local_network(url))
+                answers[index] = [m['id'] for m in data.get('data', [])]
+            except (web.WebError, ValueError, OSError, AttributeError,
+                    KeyError, TypeError):
+                pass
+
+        threads = [threading.Thread(target=ask, args=(index, url),
+                                    daemon=True)
+                   for index, (_name, url) in enumerate(candidates)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout + 5)
+        return [(name, url, models)
+                for (name, url), models in zip(candidates, answers)
+                if models is not None]
 
 
 PROVIDERS = (Anthropic, OpenAI, Codex, XAI, Local)

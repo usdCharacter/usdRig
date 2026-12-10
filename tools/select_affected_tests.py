@@ -909,7 +909,7 @@ add_test(NAME testSelScript COMMAND ${CMAKE_COMMAND} -DSCRATCH_DIR=x
 
 # The imaging inventory at the base of the registry split: every
 # libs/rigExecImaging/registry*.cpp and the guide bounds/extent sources
-# select these 15 executables and 18 tests, before and after the domain
+# select these 16 executables and 19 tests, before and after the domain
 # sources moved into private OBJECT libraries.
 IMAGING_SOURCES = [
     "libs/rigExecImaging/registryCache.cpp",
@@ -932,6 +932,7 @@ IMAGING_EXECUTABLES = [
     "benchPlayback",
     "probeImagingPipeline",
     "testRigExecFrameDemand",
+    "testRigExecOnionSkin",
     "testRigExecImaging",
     "testRigExecImagingFrameCache",
     "testRigExecImagingMultiStage",
@@ -947,6 +948,7 @@ IMAGING_EXECUTABLES = [
 ]
 IMAGING_TESTS = [
     "testRigExecFrameDemand",
+    "testRigExecOnionSkin",
     "testRigExecImaging",
     "testRigExecImagingFineClusters",
     "testRigExecImagingFineClustersReference",

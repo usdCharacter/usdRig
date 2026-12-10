@@ -120,6 +120,7 @@ nav:
       - tools/touchpose.md
       - tools/limbs.md
       - tools/timeline.md
+      - tools/onion-skin.md
       - tools/anim-layers.md
       - tools/ai-assistant.md
       - Viewport gizmos: specs/viewport-gizmos.md

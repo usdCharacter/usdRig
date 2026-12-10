@@ -110,6 +110,13 @@ public:
                                     RigExecImagingSnapshotConstPtr *snapshot,
                                     std::string *diagnostic, bool *evaluated);
 
+    /// Evaluates \p time with \p overrides standing in for the interactive
+    /// ones, then puts those back. Neither reads nor writes the frame cache
+    /// and publishes nothing.
+    bool SnapshotAtTimeWithOverrides(
+        UsdTimeCode time, std::vector<RigExecValueOverride> overrides,
+        RigExecImagingSnapshotConstPtr *snapshot, std::string *diagnostic);
+
     /// Render-motion publication: evaluates the rig at
     /// baseTime + offset for every explicit frame-relative shutter offset,
     /// retains points, normals, extents and driven transforms per offset,

@@ -557,6 +557,25 @@ def TestTangentDrag():
            "a backwards out drag stays positive: %s" % ((slope, width),))
 
 
+def TestTangentSnap():
+    anchor = (100.0, 100.0)
+    start = (140.0, 100.0)
+    _ClosePoint(gscr.SnapTangentPoint(anchor, start, (190.0, 108.0)),
+                (190.0, 100.0))
+    snapped = gscr.SnapTangentPoint(anchor, start, (160.0, 55.0))
+    _Check(abs(snapped[0] - 100.0 - (100.0 - snapped[1])) < 1e-6 and
+           snapped[0] > 100.0, "a turn snaps to 45 degrees: %s"
+           % (snapped,))
+    tilted = (130.0, 120.0)
+    kept = gscr.SnapTangentPoint(anchor, tilted, (190.0, 165.0))
+    _Check(abs((kept[1] - 100.0) / (kept[0] - 100.0) - 20.0 / 30.0) < 1e-6
+           and kept[0] > tilted[0], "the pressed angle is kept and extends")
+    _ClosePoint(gscr.SnapTangentPoint(anchor, start, (60.0, 100.0)),
+                (100.0, 100.0))
+    _ClosePoint(gscr.SnapTangentPoint(anchor, anchor, (150.0, 120.0)),
+                (150.0, 120.0))
+
+
 def main():
     groups = [
         ("transform", TestTransform),
@@ -572,6 +591,7 @@ def main():
         ("hit testing", TestHitTesting),
         ("key drag", TestKeyDrag),
         ("tangent drag", TestTangentDrag),
+        ("tangent snap", TestTangentSnap),
     ]
     for name, fn in groups:
         fn()

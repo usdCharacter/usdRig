@@ -596,6 +596,21 @@ def ResolveKeyDrag(transform, press, current, constrainAxis=None):
     return (dt, dv)
 
 
+def SnapTangentPoint(anchor, start, current, stepDegrees=45.0):
+    sx, sy = start[0] - anchor[0], start[1] - anchor[1]
+    cx, cy = current[0] - anchor[0], current[1] - anchor[1]
+    if math.hypot(sx, sy) < 1e-9 or math.hypot(cx, cy) < 1e-9:
+        return (float(current[0]), float(current[1]))
+    base = math.atan2(sy, sx)
+    turn = math.atan2(cy, cx) - base
+    turn = math.atan2(math.sin(turn), math.cos(turn))
+    step = math.radians(stepDegrees)
+    angle = base + round(turn / step) * step
+    dx, dy = math.cos(angle), math.sin(angle)
+    length = max(cx * dx + cy * dy, 0.0)
+    return (anchor[0] + dx * length, anchor[1] + dy * length)
+
+
 def ResolveTangentDrag(transform, keyPixel, handlePixel, weighted,
                        currentWidth, side=SIDE_OUT):
     """

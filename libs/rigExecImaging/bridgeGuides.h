@@ -91,6 +91,9 @@ public:
                             const RigExecFrameReader &reader,
                             RigExecImagingSnapshot *snapshot);
 
+    void FillPoseFrames(const RigExecFrameReader &reader,
+                        RigExecImagingSnapshot *snapshot) const;
+
     /// Publishes the cloth constraint attachments as wire links between
     /// the posed source and target samples.
     void _FillClothConstraintGuides(const RigExecGuideCall &call,

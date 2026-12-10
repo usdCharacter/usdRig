@@ -34,6 +34,7 @@ class USER_PREF(object):
     AI_OPENAI_CLIENT_ID = 'ai_assistant_openai_client_id'
     AI_OPENAI_ACCOUNTS = 'ai_assistant_openai_accounts'
     AI_LOCAL_URL = 'ai_assistant_local_url'
+    AI_LOCAL_SERVERS = 'ai_assistant_local_servers'
     AI_CLAUDE_CODE_PATH = 'ai_assistant_claude_code_path'
     AI_CODEX_PATH = 'ai_assistant_codex_path'
 

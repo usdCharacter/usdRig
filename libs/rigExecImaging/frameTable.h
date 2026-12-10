@@ -9,21 +9,18 @@
 // time up; a miss is recorded as demand and answered "not yet". The owner
 // turns demand into warm requests for the background workers and, once a
 // frame is cached, into an entry plus PrimsDirtied for the rig's outputs.
-//
-// Thread safety: Find, Demand and HasDemand are safe on any thread; every
-// other member is owner-thread only. Entries are immutable once inserted.
 #ifndef RIGEXEC_IMAGING_FRAME_TABLE_H
 #define RIGEXEC_IMAGING_FRAME_TABLE_H
 
+#include "publishedValue.h"
 #include "rigExec/api/ticks.h"
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <mutex>
-#include <shared_mutex>
 #include <vector>
 
 namespace rigExec {
@@ -41,8 +38,11 @@ public:
     /// The snapshot of \p time, or null. Any thread.
     std::shared_ptr<const RigExecImagingSnapshot> Find(double time) const;
 
-    /// Records that a reader asked for \p time and found nothing. Any
-    /// thread; cheap (one leaf mutex).
+    /// The entry \p time had before the last reset or Retire, or null.
+    std::shared_ptr<const RigExecImagingSnapshot> FindStale(double time) const;
+
+    /// Records that a reader asked for \p time and found nothing. Past
+    /// kMaxDemand outstanding times the oldest is overwritten.
     void Demand(double time);
 
     /// True while demand waits for the owner. Any thread (one atomic load).
@@ -67,10 +67,14 @@ public:
 
     /// Drops every entry when \p stamp differs from the current one (the
     /// rig, its inputs or the stage changed). Returns true when it did.
-    /// Demand is kept. Owner thread.
+    /// Dropped entries stay reachable through FindStale. Demand is kept.
     bool ResetIfStale(uint64_t stamp);
 
-    /// Drops every entry and every demand. Owner thread.
+    /// Drops every entry as ResetIfStale does, keeping the stamp. Returns
+    /// true when there were entries.
+    bool Retire();
+
+    /// Drops every entry, stale ones included, and every demand.
     void Clear();
 
     size_t EntryCountForTesting() const;
@@ -81,13 +85,25 @@ public:
 
     static RigExecTicks Key(double time);
 
-private:
-    mutable std::shared_mutex _entriesMutex;
-    std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
-        _entries;
+    RigExecFrameTable();
+    ~RigExecFrameTable();
+    RigExecFrameTable(const RigExecFrameTable &) = delete;
+    RigExecFrameTable &operator=(const RigExecFrameTable &) = delete;
 
-    std::mutex _demandMutex;
-    std::vector<double> _demand;
+private:
+    using Map =
+        std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>;
+    struct Entries {
+        Map fresh;
+        Map stale;
+    };
+
+    RigExecPublished<Entries> _entries;
+
+    static_assert(std::atomic<double>::is_always_lock_free,
+                  "demand slots must be lock-free");
+    std::array<std::atomic<double>, kMaxDemand> _demand;
+    std::atomic<size_t> _demandNext{0};
     std::atomic<size_t> _demandCount{0};
 
     uint64_t _stamp = 0;
