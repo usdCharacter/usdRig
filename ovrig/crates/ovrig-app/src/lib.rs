@@ -196,7 +196,7 @@ impl App {
             view_height,
             options.layer.as_deref().unwrap_or(""),
         );
-        let mut session = Session::new(scene.time_range());
+        let mut session = Session::new(scene.time_range().working());
         let mut host = Host::new(scene.as_ref())?;
         host.switch(&mut session, &options.workspace)?;
         let timeline = Timeline::new(timeline_rect(width, height));

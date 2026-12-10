@@ -1850,6 +1850,20 @@ impl TimeRange {
         t.max(self.start).min(self.end)
     }
 
+    /// The range to work in: this one, or 120 frames from its start when it
+    /// holds a single frame. A rig with no shot around it authors no range,
+    /// and a one-frame timeline leaves nowhere to set a second key.
+    pub fn working(&self) -> TimeRange {
+        if self.end > self.start {
+            *self
+        } else {
+            TimeRange {
+                end: self.start + 119.0,
+                ..*self
+            }
+        }
+    }
+
     /// Number of whole frames, both ends included.
     pub fn frame_count(&self) -> u64 {
         if self.end < self.start {
@@ -2198,6 +2212,23 @@ mod tests {
         assert_eq!(std::mem::size_of::<Rgba>(), 16);
         assert_eq!(std::mem::size_of::<Status>(), 4);
         assert_eq!(std::mem::size_of::<Camera>(), 16 * 8 + 8 + 4 * 8);
+    }
+
+    #[test]
+    fn a_one_frame_range_opens_out_to_work_in() {
+        let rig = TimeRange {
+            start: 1.0,
+            end: 1.0,
+            fps: 24.0,
+        };
+        assert_eq!(rig.working().frame_count(), 120);
+        assert_eq!(rig.working().start, 1.0);
+        let shot = TimeRange {
+            start: 1001.0,
+            end: 1048.0,
+            fps: 24.0,
+        };
+        assert_eq!(shot.working(), shot, "an authored range is kept");
     }
 
     #[test]
