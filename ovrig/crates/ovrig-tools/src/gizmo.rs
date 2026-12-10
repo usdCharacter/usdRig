@@ -27,8 +27,8 @@ use ovrig_scene::{AvarIds, Scene};
 use ovrig_types::draw::DrawList;
 use ovrig_types::math::{self, Avars, Vec3};
 use ovrig_types::{
-    ControlFrame, Matrix4, Modifiers, PathId, PointerDevice, Rect, Result, Rgba, Status, Vec2,
-    IDENTITY,
+    ControlFrame, Matrix4, Modifiers, PathId, PointerDevice, Rect, Result, Rgba, RigRole, Status,
+    Vec2, IDENTITY,
 };
 use ovrig_viewport::{ViewState, Viewport};
 
@@ -861,7 +861,10 @@ impl Gizmo {
         let mut hits = Vec::new();
         for rig in ctx.scene.rigs() {
             for mover in ctx.scene.movers(rig) {
-                if ctx.session.hidden.contains(&mover.prim) {
+                // Only what an animator poses: a marquee over a skinned
+                // character would otherwise take every joint, solver and
+                // deformer whose origin it covers.
+                if mover.role != RigRole::Control || ctx.session.hidden.contains(&mover.prim) {
                     continue;
                 }
                 let origin = match ctx.scene.control_frame(mover.prim) {
@@ -1334,6 +1337,23 @@ mod tests {
         release(&mut gizmo, &mut r, to);
         assert!(r.session.selection.items().contains(&r.hand));
         assert!(r.session.selection.items().contains(&root));
+    }
+
+    #[test]
+    fn a_marquee_over_everything_takes_controls_and_no_joints() {
+        let mut r = rig();
+        let mut gizmo = Gizmo {
+            mode: Mode::Select,
+            ..Gizmo::default()
+        };
+        let (from, to) = (Vec2::new(-1.0e4, -1.0e4), Vec2::new(1.0e4, 1.0e4));
+        drag(&mut gizmo, &mut r, from, to, Modifiers::default());
+        release(&mut gizmo, &mut r, to);
+        let clavicle = r.scene.path_id("/Rig/Clavicle_L").unwrap();
+        let solver = r.scene.path_id("/Rig/Arm_L/ik").unwrap();
+        let selected = r.session.selection.items().to_vec();
+        assert!(selected.contains(&r.hand));
+        assert!(!selected.contains(&clavicle) && !selected.contains(&solver));
     }
 
     #[test]
