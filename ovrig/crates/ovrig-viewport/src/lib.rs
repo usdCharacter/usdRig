@@ -106,6 +106,12 @@ impl OrbitCamera {
 
     /// Aims at the centre of `points` from far enough to see them all.
     pub fn frame_points(&mut self, points: &[Vec3]) {
+        self.frame_points_within(points, 0.5);
+    }
+
+    /// Frames `points`, treating them as at least `least` across from their
+    /// centre, so one point is framed with its surroundings.
+    pub fn frame_points_within(&mut self, points: &[Vec3], least: f64) {
         if points.is_empty() {
             return;
         }
@@ -118,7 +124,7 @@ impl OrbitCamera {
         let radius = points
             .iter()
             .map(|p| math::length(math::sub(*p, centre)))
-            .fold(0.5_f64, f64::max);
+            .fold(least.max(0.5), f64::max);
         self.target = centre;
         self.distance = (radius * 1.25 / (self.fov.to_radians() * 0.5).sin()).clamp(0.05, 1.0e5);
     }
@@ -360,7 +366,25 @@ impl Viewport {
         if selected.is_empty() {
             self.frame_all();
         } else {
-            self.camera.frame_points(&selected);
+            // One control is a point, and a camera framing a point sits
+            // inside the character it belongs to. A fifth of the scene's
+            // extent keeps the control's surroundings in view at any scale.
+            let all: Vec<Vec3> = self.view.world.values().map(math::translation).collect();
+            let mut lo = [f64::INFINITY; 3];
+            let mut hi = [f64::NEG_INFINITY; 3];
+            for p in &all {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            let extent = math::length(math::sub(hi, lo));
+            let least = if extent.is_finite() {
+                extent * 0.1
+            } else {
+                0.0
+            };
+            self.camera.frame_points_within(&selected, least);
         }
     }
 
@@ -385,7 +409,10 @@ impl Viewport {
                 NavMode::Dolly => "D",
             };
             overlay.text(
-                Vec2::new(centre.x - 4.0, centre.y - 6.0),
+                Vec2::new(
+                    centre.x - ovrig_types::font::width(label, 12.0) * 0.5,
+                    centre.y - 7.0,
+                ),
                 12.0,
                 theme::TEXT,
                 label,
@@ -980,6 +1007,37 @@ mod tests {
         viewport.frame(&mut scene, &mut session).unwrap();
         let p = viewport.view().project(hand_at).unwrap();
         assert!((p.x - 320.0).abs() < 1e-3 && (p.y - 180.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn framing_one_control_keeps_its_surroundings_in_view() {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        viewport.frame(&mut scene, &mut session).unwrap();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        // A rig in centimetres: the same control, a hundred times the size.
+        let points: Vec<Vec3> = viewport
+            .view()
+            .world
+            .values()
+            .map(math::translation)
+            .collect();
+        viewport.camera.frame_points(&points);
+        let whole = viewport.camera.distance;
+        session.selection.apply(SelectMode::Replace, &[hand]);
+        viewport.frame_selection(&session);
+        let one = viewport.camera.distance;
+        assert!(one <= whole, "a control frames closer than the rig");
+        assert!(
+            one > whole * 0.05,
+            "but not inside it: {one} against {whole}"
+        );
+        let mut camera = viewport.camera;
+        camera.frame_points_within(&[[0.0, 140.0, 0.0]], 20.0);
+        assert!(camera.distance > 20.0);
+        camera.frame_points_within(&[[0.0, 140.0, 0.0]], f64::NAN);
+        assert!(camera.distance.is_finite());
     }
 
     #[test]
