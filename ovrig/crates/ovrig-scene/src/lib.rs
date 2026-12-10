@@ -9,9 +9,9 @@
 use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Error, FrameState, Generation, LayerInfo, Limb, Matrix4,
-    MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
-    Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, Vec2,
+    Change, ChangeKind, ControlFrame, Deformer, Error, FrameState, Generation, LayerInfo, Limb,
+    Matrix4, MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind,
+    PickerPanel, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, Vec2,
 };
 use std::collections::HashMap;
 
@@ -239,6 +239,32 @@ pub trait Scene {
         ))
     }
 
+    /// The stage's deformers, the movers that write a prim's points,
+    /// grouped by that prim in path order and each group by mover name.
+    fn deformers(&mut self) -> Vec<Deformer> {
+        Vec::new()
+    }
+
+    /// Turns deformers on or off with an `inputs:enabled` opinion in the
+    /// session layer. Nothing on disk changes, so this is not an undo step.
+    /// A mover that is not a deformer fails the whole call.
+    fn set_deformers_enabled(&mut self, toggles: &[(PathId, bool)]) -> Result<()> {
+        let _ = toggles;
+        Err(Error::new(
+            Status::Unavailable,
+            "deformer toggles arrive with ovrigScene over RigExec",
+        ))
+    }
+
+    /// Clears every toggle the session layer holds, so each deformer goes
+    /// back to what the asset says.
+    fn reset_deformers(&mut self) -> Result<()> {
+        Err(Error::new(
+            Status::Unavailable,
+            "deformer toggles arrive with ovrigScene over RigExec",
+        ))
+    }
+
     /// Every opinion a prim has, strongest layer first: each layer's
     /// metadata, then its properties. An attribute a layer only declares is
     /// no opinion. A scene that reads no layers reports none.
@@ -295,6 +321,8 @@ pub struct NullScene {
     limb: Limb,
     space_switch: SpaceSwitch,
     published: HashMap<PathId, Vec<f64>>,
+    deformers: Vec<Deformer>,
+    deformer_toggles: HashMap<PathId, bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -336,6 +364,8 @@ impl NullScene {
             limb: Limb::default(),
             space_switch: SpaceSwitch::default(),
             published: HashMap::new(),
+            deformers: Vec::new(),
+            deformer_toggles: HashMap::new(),
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -360,7 +390,42 @@ impl NullScene {
         scene.pickers = vec![scene.demo_picker()];
         scene.limb = scene.demo_limb();
         scene.space_switch = scene.demo_space_switch();
+        scene.deformers = scene.demo_deformers();
         scene
+    }
+
+    /// The demo deformers: skin, a delta mush and a corrective shape the
+    /// asset ships off on the body, and a wire on the eyes, as the asset
+    /// has them, in the order [`Scene::deformers`] lists them.
+    fn demo_deformers(&mut self) -> Vec<Deformer> {
+        let mut deformer = |mover: &str, mesh: &str, type_name: &str, enabled: bool| Deformer {
+            mover: self.intern(mover),
+            mesh: self.intern(mesh),
+            type_name: type_name.into(),
+            enabled,
+            toggled: false,
+        };
+        vec![
+            deformer(
+                "/Rig/Deform/bulge",
+                "/Model/Body",
+                "RigExecBlendShapeMover",
+                false,
+            ),
+            deformer(
+                "/Rig/Deform/skin",
+                "/Model/Body",
+                "RigExecMatrixMover",
+                true,
+            ),
+            deformer(
+                "/Rig/Deform/smooth",
+                "/Model/Body",
+                "RigExecDeltaMushMover",
+                true,
+            ),
+            deformer("/Rig/Deform/blink", "/Model/Eyes", "RigExecWireMover", true),
+        ]
     }
 
     /// The demo hand control's spaces: world, the clavicle and the chest,
@@ -1181,6 +1246,49 @@ impl Scene for NullScene {
         self.demo_opinions(prim)
     }
 
+    fn deformers(&mut self) -> Vec<Deformer> {
+        self.deformers
+            .iter()
+            .map(|d| match self.deformer_toggles.get(&d.mover) {
+                Some(&enabled) => Deformer {
+                    enabled,
+                    toggled: true,
+                    ..d.clone()
+                },
+                None => d.clone(),
+            })
+            .collect()
+    }
+
+    fn set_deformers_enabled(&mut self, toggles: &[(PathId, bool)]) -> Result<()> {
+        if let Some((mover, _)) = toggles
+            .iter()
+            .find(|(m, _)| !self.deformers.iter().any(|d| d.mover == *m))
+        {
+            return Err(Error::new(
+                Status::NotFound,
+                format!(
+                    "{} is not a deformer",
+                    self.path_text(*mover).unwrap_or_default()
+                ),
+            ));
+        }
+        self.deformer_toggles.extend(toggles.iter().copied());
+        // The meshes deform differently, so every cached frame goes stale.
+        self.pending = true;
+        self.invalidate();
+        Ok(())
+    }
+
+    fn reset_deformers(&mut self) -> Result<()> {
+        if !self.deformer_toggles.is_empty() {
+            self.deformer_toggles.clear();
+            self.pending = true;
+            self.invalidate();
+        }
+        Ok(())
+    }
+
     fn space_switches(&mut self) -> Vec<SpaceSwitch> {
         vec![self.space_switch.clone()]
     }
@@ -1421,6 +1529,48 @@ mod tests {
         assert!(scene.apply(&bad).is_err());
         assert_eq!(scene.value(attr, 1.0), None);
         assert!(scene.undo().is_err());
+    }
+
+    #[test]
+    fn deformers_toggle_in_the_session_and_reset_to_the_asset() {
+        let mut scene = NullScene::new();
+        let names = |scene: &mut NullScene| -> Vec<(String, bool, bool)> {
+            scene
+                .deformers()
+                .iter()
+                .map(|d| (scene.path_text(d.mover).unwrap(), d.enabled, d.toggled))
+                .collect()
+        };
+        assert_eq!(
+            names(&mut scene),
+            [
+                ("/Rig/Deform/bulge".into(), false, false),
+                ("/Rig/Deform/skin".into(), true, false),
+                ("/Rig/Deform/smooth".into(), true, false),
+                ("/Rig/Deform/blink".into(), true, false),
+            ]
+        );
+        scene.take_pose();
+        let skin = scene.deformers()[1].mover;
+        let bulge = scene.deformers()[0].mover;
+        scene
+            .set_deformers_enabled(&[(skin, false), (bulge, true)])
+            .unwrap();
+        assert!(scene.take_pose().is_some(), "the meshes evaluate again");
+        let after = names(&mut scene);
+        assert_eq!(after[0], ("/Rig/Deform/bulge".into(), true, true));
+        assert_eq!(after[1], ("/Rig/Deform/skin".into(), false, true));
+        assert!(!after[2].2 && !after[3].2);
+        assert!(scene.undo.is_empty(), "a toggle is not an undo step");
+
+        let rig = scene.rig;
+        let err = scene.set_deformers_enabled(&[(rig, false)]).unwrap_err();
+        assert_eq!(err.status, Status::NotFound);
+
+        scene.reset_deformers().unwrap();
+        let reset = names(&mut scene);
+        assert_eq!(reset[0], ("/Rig/Deform/bulge".into(), false, false));
+        assert!(reset.iter().all(|d| !d.2));
     }
 
     #[test]

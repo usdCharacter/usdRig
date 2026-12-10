@@ -7,9 +7,9 @@ use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
 use ovrig_types::math::{Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Error, FrameState, LayerInfo, Limb, MoverInfo, Opinion,
-    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, RigRole,
-    SpaceSwitch, Status, TimeRange, Vec2, ABI_VERSION,
+    Change, ChangeKind, ControlFrame, Deformer, Error, FrameState, LayerInfo, Limb, MoverInfo,
+    Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result,
+    RigRole, SpaceSwitch, Status, TimeRange, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -98,6 +98,18 @@ fn opinion_kind(kind: OpinionKind) -> sys::ovrig_opinion_kind_t {
         OpinionKind::Attribute => sys::OVRIG_OPINION_ATTRIBUTE,
         OpinionKind::Connection => sys::OVRIG_OPINION_CONNECTION,
         OpinionKind::Relationship => sys::OVRIG_OPINION_RELATIONSHIP,
+    }
+}
+
+fn deformer(raw: &sys::ovrig_deformer_t) -> Deformer {
+    Deformer {
+        mover: PathId(raw.mover),
+        mesh: PathId(raw.mesh),
+        // SAFETY: the view stays valid until the next call into the scene;
+        // it is copied here.
+        type_name: unsafe { raw.type_name.to_string_lossy() },
+        enabled: raw.enabled,
+        toggled: raw.toggled,
     }
 }
 
@@ -748,6 +760,40 @@ impl Scene for NativeScene {
         check(
             unsafe { sys::ovrig_scene_set_controls_visible(self.raw, scope.0, visible) },
             "set_controls_visible",
+        )
+    }
+
+    fn deformers(&mut self) -> Vec<Deformer> {
+        let raws = filled(sys::ovrig_deformer_t::default(), |out, capacity, total| {
+            // SAFETY: out holds capacity deformers; total outlives the call.
+            unsafe { sys::ovrig_scene_deformers(self.raw, out, capacity, total) }
+        })
+        .unwrap_or_default();
+        raws.iter().map(deformer).collect()
+    }
+
+    fn set_deformers_enabled(&mut self, toggles: &[(PathId, bool)]) -> Result<()> {
+        let movers: Vec<sys::ovrig_path_id_t> = toggles.iter().map(|(m, _)| m.0).collect();
+        let enabled: Vec<bool> = toggles.iter().map(|(_, on)| *on).collect();
+        // SAFETY: both arrays hold count entries and outlive the call.
+        check(
+            unsafe {
+                sys::ovrig_scene_set_deformers_enabled(
+                    self.raw,
+                    movers.as_ptr(),
+                    enabled.as_ptr(),
+                    toggles.len() as u32,
+                )
+            },
+            "set_deformers_enabled",
+        )
+    }
+
+    fn reset_deformers(&mut self) -> Result<()> {
+        // SAFETY: plain call on a live scene.
+        check(
+            unsafe { sys::ovrig_scene_reset_deformers(self.raw) },
+            "reset_deformers",
         )
     }
 

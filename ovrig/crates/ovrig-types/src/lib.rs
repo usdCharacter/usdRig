@@ -534,6 +534,36 @@ pub enum OpinionKind {
     Relationship,
 }
 
+/// A mover that writes a point-based prim's points (`ovrig_deformer_t`):
+/// what deformer toggles lists. Movers that only drive scalars or matrices
+/// are rig plumbing and are not deformers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Deformer {
+    /// The mover prim.
+    pub mover: PathId,
+    /// The prim whose points it writes.
+    pub mesh: PathId,
+    /// The mover's schema type.
+    pub type_name: String,
+    /// `inputs:enabled` as composed; on when unset.
+    pub enabled: bool,
+    /// The session layer holds an `inputs:enabled` for it, so a reset
+    /// would change it.
+    pub toggled: bool,
+}
+
+impl Default for Deformer {
+    fn default() -> Self {
+        Deformer {
+            mover: PathId::INVALID,
+            mesh: PathId::INVALID,
+            type_name: String::new(),
+            enabled: true,
+            toggled: false,
+        }
+    }
+}
+
 /// One layer's opinion on a prim (`ovrig_opinion_t`), strongest layer
 /// first in the scene's answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

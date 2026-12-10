@@ -408,6 +408,101 @@ CheckLimbs(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// examples/ArmRig.usda: the movers that write points, toggled, soloed and
+// reset in the session layer without touching the asset.
+void
+CheckDeformers(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.load_payloads = true;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the arm rig opens for its deformers");
+        return;
+    }
+    std::vector<ovrig_deformer_t> deformers;
+    auto read = [&]() {
+        uint32_t count = 0;
+        deformers.clear();
+        if (ovrig_scene_deformers(scene, nullptr, 0, &count) != OVRIG_OK) {
+            return false;
+        }
+        deformers.resize(count);
+        return ovrig_scene_deformers(scene, deformers.data(), count, &count) ==
+               OVRIG_OK;
+    };
+    auto name = [&](size_t i) {
+        const std::string path = Text(scene, deformers[i].mover);
+        return path.substr(path.rfind('/') + 1);
+    };
+    Check(read() && deformers.size() == 7,
+          "seven movers write points; plumbing movers are left out");
+    if (deformers.size() != 7) {
+        ovrig_scene_close(scene);
+        return;
+    }
+    const char *const expected[] = {
+        "BicepFlex",     "ElbowMatrix", "RibbonWrap",     "ShoulderMatrix",
+        "VolumeCorrect", "WristMatrix", "GuideFromRibbon"};
+    bool ordered = true;
+    for (size_t i = 0; i < 7; ++i) {
+        ordered = ordered && name(i) == expected[i];
+    }
+    Check(ordered, "grouped by mesh, each group by mover name");
+    Check(Text(scene, deformers[0].mesh) == "/ArmAsset/Geom/ArmBody" &&
+              Text(scene, deformers[6].mesh) == "/ArmAsset/Geom/RibbonGuides",
+          "each deformer names the prim it writes");
+    Check(Of(deformers[0].type_name) == "RigExecBlendShapeMover",
+          "a deformer carries its type");
+    bool allOn = true;
+    for (const ovrig_deformer_t &d : deformers) {
+        allOn = allOn && d.enabled && !d.toggled;
+    }
+    Check(allOn, "the film variant leaves every deformer on");
+
+    // Solo the elbow: every other deformer on the arm goes off.
+    std::vector<ovrig_path_id_t> movers;
+    std::vector<char> flags;
+    for (size_t i = 0; i < 6; ++i) {
+        movers.push_back(deformers[i].mover);
+        flags.push_back(i == 1);
+    }
+    const bool *enabled = reinterpret_cast<const bool *>(flags.data());
+    static_assert(sizeof(bool) == sizeof(char), "bool is a byte");
+    Check(ovrig_scene_set_deformers_enabled(scene, movers.data(), enabled,
+                                            uint32_t(movers.size())) ==
+              OVRIG_OK,
+          "soloing a deformer");
+    Check(read(), "the deformers read again");
+    bool solo =
+        deformers.size() == 7 && deformers[6].enabled && !deformers[6].toggled;
+    for (size_t i = 0; solo && i < 6; ++i) {
+        solo = deformers[i].toggled && deformers[i].enabled == (i == 1);
+    }
+    Check(solo, "only the elbow stays on, and the guides are untouched");
+    Check(ovrig_scene_undo(scene) == OVRIG_NOT_FOUND,
+          "a toggle is not an undo step");
+
+    const ovrig_path_id_t control =
+        Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK");
+    const bool off = false;
+    Check(ovrig_scene_set_deformers_enabled(scene, &control, &off, 1) ==
+              OVRIG_NOT_FOUND,
+          "a control is not a deformer");
+
+    Check(ovrig_scene_reset_deformers(scene) == OVRIG_OK, "reset");
+    Check(read(), "the deformers read after the reset");
+    allOn = deformers.size() == 7;
+    for (const ovrig_deformer_t &d : deformers) {
+        allOn = allOn && d.enabled && !d.toggled;
+    }
+    Check(allOn, "reset puts every deformer back as the asset has it");
+    ovrig_scene_close(scene);
+}
+
 // examples/biped/Biped_stack.usda: the sublayer tree, muting the face rig
 // and the edit target moving off it.
 void
@@ -857,6 +952,7 @@ main(int argc, char **argv)
           "no layer past the stack");
 
     ovrig_scene_close(scene);
+    CheckDeformers(argv[1]);
     if (argc >= 4) {
         CheckLimbs(argv[3]);
         CheckLayers(argv[3]);

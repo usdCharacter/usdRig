@@ -313,6 +313,33 @@ impl Default for ovrig_opinion_t {
     }
 }
 
+/// A mover that writes a prim's points (`ovrig_deformer_t`). `type_name`
+/// stays valid until the next call into the scene.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_deformer_t {
+    pub mover: ovrig_path_id_t,
+    pub mesh: ovrig_path_id_t,
+    pub type_name: ovrig_str_t,
+    pub enabled: bool,
+    pub toggled: bool,
+}
+
+impl Default for ovrig_deformer_t {
+    fn default() -> Self {
+        ovrig_deformer_t {
+            mover: 0,
+            mesh: 0,
+            type_name: ovrig_str_t {
+                data: std::ptr::null(),
+                size: 0,
+            },
+            enabled: true,
+            toggled: false,
+        }
+    }
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -656,6 +683,19 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_deformers(
+        scene: *mut ovrig_scene_t,
+        out_deformers: *mut ovrig_deformer_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_set_deformers_enabled(
+        scene: *mut ovrig_scene_t,
+        movers: *const ovrig_path_id_t,
+        enabled: *const bool,
+        count: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_reset_deformers(scene: *mut ovrig_scene_t) -> ovrig_status_t;
     pub fn ovrig_scene_published_values(
         scene: *mut ovrig_scene_t,
         property: ovrig_path_id_t,
@@ -798,6 +838,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_space_switch_t>(), 96);
         assert_eq!(std::mem::size_of::<ovrig_layer_info_t>(), 48);
         assert_eq!(std::mem::size_of::<ovrig_opinion_t>(), 72);
+        assert_eq!(std::mem::size_of::<ovrig_deformer_t>(), 40);
         assert_eq!(std::mem::size_of::<ovrig_change_t>(), 16);
         assert_eq!(std::mem::size_of::<ovrig_value_override_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_picker_info_t>(), 40);

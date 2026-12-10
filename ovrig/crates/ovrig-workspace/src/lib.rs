@@ -75,6 +75,7 @@ pub fn builtin() -> Vec<Workspace> {
                 "anim_layers",
                 "graph_editor",
                 "playblast",
+                "deformer_toggles",
                 "layer_stack",
                 "assistant",
             ],

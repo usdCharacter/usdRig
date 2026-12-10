@@ -694,6 +694,10 @@ struct ovrig_scene : public TfWeakBase {
     };
     std::vector<SpaceSwitch> spaceSwitches;
     bool spaceSwitchesStale = true;
+    // The last ovrig_scene_deformers answer and the type names it points
+    // into.
+    std::vector<ovrig_deformer_t> deformers;
+    std::vector<std::string> deformerTypes;
 
     ovrig_path_id_t Intern(const std::string &text)
     {
@@ -1347,6 +1351,48 @@ struct ovrig_scene : public TfWeakBase {
         }
         spaceSwitchesStale = false;
         return spaceSwitches;
+    }
+
+    // A mover that writes a point-based prim's points, and that prim.
+    struct Deformer {
+        UsdPrim mover;
+        SdfPath mesh;
+    };
+
+    // Every active mover whose rigExec:moves targets a points property,
+    // grouped by the prim it writes, each group by mover name. Read fresh:
+    // a toggle changes no structure, and this is only asked for on demand.
+    std::vector<Deformer> FindDeformers() const
+    {
+        static const TfToken kMoves("rigExec:moves");
+        std::vector<Deformer> found;
+        for (const UsdPrim &prim : stage->Traverse()) {
+            const UsdRelationship moves = prim.GetRelationship(kMoves);
+            if (!moves) {
+                continue;
+            }
+            SdfPathVector targets;
+            moves.GetTargets(&targets);
+            for (const SdfPath &target : targets) {
+                if (target.IsPropertyPath() &&
+                    target.GetNameToken() == UsdGeomTokens->points) {
+                    found.push_back(Deformer{prim, target.GetPrimPath()});
+                    break;
+                }
+            }
+        }
+        std::stable_sort(found.begin(), found.end(),
+                         [](const Deformer &a, const Deformer &b) {
+                             if (a.mesh != b.mesh) {
+                                 return a.mesh < b.mesh;
+                             }
+                             if (a.mover.GetName() != b.mover.GetName()) {
+                                 return a.mover.GetName().GetString() <
+                                        b.mover.GetName().GetString();
+                             }
+                             return a.mover.GetPath() < b.mover.GetPath();
+                         });
+        return found;
     }
 
     // Active RigExecControls under a scope prim, or on the whole stage.
@@ -2425,6 +2471,149 @@ ovrig_scene_space_switches(ovrig_scene_t *scene,
     *out_count = uint32_t(switches.size());
     for (size_t i = 0; i < std::min<size_t>(switches.size(), capacity); ++i) {
         out_switches[i] = switches[i].raw;
+    }
+    return OVRIG_OK;
+}
+
+namespace {
+
+const TfToken &
+EnabledToken()
+{
+    static const TfToken kEnabled("inputs:enabled");
+    return kEnabled;
+}
+
+// inputs:enabled at the scene time; a mover with none is on.
+bool
+DeformerEnabled(const UsdPrim &mover, double time)
+{
+    const UsdAttribute attr = mover.GetAttribute(EnabledToken());
+    VtValue value;
+    if (!attr || !attr.Get(&value, UsdTimeCode(time)) ||
+        !value.IsHolding<bool>()) {
+        return true;
+    }
+    return value.UncheckedGet<bool>();
+}
+
+// Removes a prim spec the session layer no longer needs, and each parent
+// that only held it.
+void
+RemoveInertSpecs(const SdfLayerHandle &layer, SdfPath path)
+{
+    while (!path.IsEmpty() && path != SdfPath::AbsoluteRootPath()) {
+        const SdfPrimSpecHandle spec = layer->GetPrimAtPath(path);
+        if (!spec) {
+            return;
+        }
+        layer->RemovePrimIfInert(spec);
+        if (layer->GetPrimAtPath(path)) {
+            return;
+        }
+        path = path.GetParentPath();
+    }
+}
+
+} // namespace
+
+ovrig_status_t
+ovrig_scene_deformers(ovrig_scene_t *scene, ovrig_deformer_t *out_deformers,
+                      uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_deformers)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_deformers: null");
+    }
+    const SdfLayerHandle session = scene->stage->GetSessionLayer();
+    const std::vector<ovrig_scene::Deformer> found = scene->FindDeformers();
+    scene->deformers.clear();
+    scene->deformerTypes.clear();
+    for (const ovrig_scene::Deformer &entry : found) {
+        scene->deformerTypes.push_back(entry.mover.GetTypeName().GetString());
+    }
+    for (size_t i = 0; i < found.size(); ++i) {
+        const UsdPrim &mover = found[i].mover;
+        ovrig_deformer_t raw{};
+        raw.mover = scene->InternPath(mover.GetPath());
+        raw.mesh = scene->InternPath(found[i].mesh);
+        raw.type_name = View(scene->deformerTypes[i]);
+        raw.enabled = DeformerEnabled(mover, scene->time);
+        raw.toggled = bool(session->GetAttributeAtPath(
+            mover.GetPath().AppendProperty(EnabledToken())));
+        scene->deformers.push_back(raw);
+    }
+    *out_count = uint32_t(scene->deformers.size());
+    std::copy_n(scene->deformers.begin(),
+                std::min<size_t>(scene->deformers.size(), capacity),
+                out_deformers);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_set_deformers_enabled(ovrig_scene_t *scene,
+                                  const ovrig_path_id_t *movers,
+                                  const bool *enabled, uint32_t count)
+{
+    if (!scene || (count && (!movers || !enabled))) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_set_deformers_enabled: null");
+    }
+    std::set<SdfPath> known;
+    for (const ovrig_scene::Deformer &entry : scene->FindDeformers()) {
+        known.insert(entry.mover.GetPath());
+    }
+    std::vector<SdfPath> paths(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!scene->Path(movers[i], &paths[i]) || !known.count(paths[i])) {
+            return Fail(OVRIG_NOT_FOUND,
+                        "ovrig_scene_set_deformers_enabled: not a deformer");
+        }
+    }
+    const SdfLayerHandle session = scene->stage->GetSessionLayer();
+    SdfChangeBlock block;
+    for (uint32_t i = 0; i < count; ++i) {
+        const SdfPrimSpecHandle prim = SdfCreatePrimInLayer(session, paths[i]);
+        if (!prim) {
+            return Fail(OVRIG_ERROR,
+                        "ovrig_scene_set_deformers_enabled: no session spec");
+        }
+        SdfAttributeSpecHandle attr = session->GetAttributeAtPath(
+            paths[i].AppendProperty(EnabledToken()));
+        if (!attr) {
+            attr = SdfAttributeSpec::New(prim, EnabledToken().GetString(),
+                                         SdfValueTypeNames->Bool);
+        }
+        if (!attr) {
+            return Fail(OVRIG_ERROR,
+                        "ovrig_scene_set_deformers_enabled: no session spec");
+        }
+        attr->SetDefaultValue(VtValue(enabled[i]));
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_reset_deformers(ovrig_scene_t *scene)
+{
+    if (!scene) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_reset_deformers: null");
+    }
+    const SdfLayerHandle session = scene->stage->GetSessionLayer();
+    const std::vector<ovrig_scene::Deformer> found = scene->FindDeformers();
+    SdfChangeBlock block;
+    for (const ovrig_scene::Deformer &entry : found) {
+        const SdfPath path = entry.mover.GetPath();
+        const SdfAttributeSpecHandle attr =
+            session->GetAttributeAtPath(path.AppendProperty(EnabledToken()));
+        const SdfPrimSpecHandle prim = session->GetPrimAtPath(path);
+        if (!attr || !prim) {
+            continue;
+        }
+        // Remove the spec, not just its value: an empty spec still counts
+        // as an opinion on the attribute.
+        prim->RemoveProperty(attr);
+        RemoveInertSpecs(session, path);
     }
     return OVRIG_OK;
 }

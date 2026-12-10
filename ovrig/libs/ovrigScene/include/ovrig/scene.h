@@ -325,6 +325,41 @@ OVRIG_API ovrig_status_t ovrig_scene_space_switches(
     ovrig_scene_t *scene, ovrig_space_switch_t *out_switches, uint32_t capacity,
     uint32_t *out_count);
 
+/* ---- Deformer toggles --------------------------------------------------- */
+
+/* A mover that writes a point-based prim's points: one whose rigExec:moves
+ * targets a property named points. Movers that only drive scalars or
+ * matrices are rig plumbing and are left out. */
+typedef struct ovrig_deformer {
+    ovrig_path_id_t mover; /* the mover prim */
+    ovrig_path_id_t mesh;  /* the prim whose points it writes */
+    ovrig_str_t type_name; /* the mover's schema type */
+    bool enabled;          /* inputs:enabled as composed; true when unset */
+    bool toggled;          /* the session layer holds an inputs:enabled */
+} ovrig_deformer_t;
+
+/* The stage's deformers, grouped by the prim they write in path order, each
+ * group by mover name. A mover that writes several prims is listed under
+ * the first. Type names stay valid until the next call into the scene.
+ * *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_deformers(ovrig_scene_t *scene,
+                                               ovrig_deformer_t *out_deformers,
+                                               uint32_t capacity,
+                                               uint32_t *out_count);
+
+/* Turns deformers on or off with an inputs:enabled opinion in the session
+ * layer: movers[i] gets enabled[i]. Nothing on disk changes, so this is not
+ * an undo step. A mover that is not a deformer gives OVRIG_NOT_FOUND and
+ * leaves every toggle as it was. */
+OVRIG_API ovrig_status_t ovrig_scene_set_deformers_enabled(
+    ovrig_scene_t *scene, const ovrig_path_id_t *movers, const bool *enabled,
+    uint32_t count);
+
+/* Removes every inputs:enabled the session layer holds on a deformer, so
+ * each goes back to what the asset says: a deformer the asset ships off
+ * stays off. */
+OVRIG_API ovrig_status_t ovrig_scene_reset_deformers(ovrig_scene_t *scene);
+
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
 typedef enum ovrig_rig_role {
