@@ -165,11 +165,8 @@ pub fn scrubbed(channel: &Channel, start: f64, dx: f32, fine: bool) -> f64 {
         }
     }
     let raw = start + dx as f64 * per_pixel;
-    let mut value = (raw / step).round() * step;
-    if channel.limited {
-        value = value.clamp(channel.minimum, channel.maximum);
-    }
-    channel.coerce(value)
+    let value = (raw / step).round() * step;
+    channel.coerce(channel.limit(value))
 }
 
 /// The time an edit is written at: rest values in the rig workspaces, a
@@ -411,10 +408,8 @@ impl AvarHud {
         };
         match channel.parse(typing.field.text()) {
             Err(why) => typing.note = Some(why),
-            Ok(mut value) => {
-                if channel.limited {
-                    value = value.clamp(channel.minimum, channel.maximum);
-                }
+            Ok(value) => {
+                let value = channel.limit(value);
                 let row = typing.row;
                 self.typing = None;
                 let label = self.label(ctx.scene, row);

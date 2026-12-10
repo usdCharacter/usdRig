@@ -326,11 +326,19 @@ fn clip_segment(a: [f32; 2], b: [f32; 2], limit: f32) -> Option<([f32; 2], [f32;
     Some((at(t0), at(t1)))
 }
 
+/// Coverage of a pixel centre by a rect `[x, y, width, height]`. A negative
+/// size or a non-finite value is an empty rect: a stroke's inner rect goes
+/// negative on a rect under 2 px, such as the marquee of a straight drag, and
+/// `f32::clamp` panics when its bounds cross.
 fn rounded_rect_coverage(x: f32, y: f32, r: [f32; 4], radius: f32) -> f32 {
+    if !(r.iter().all(|v| v.is_finite()) && r[2] >= 0.0 && r[3] >= 0.0) {
+        return 0.0;
+    }
     let (x0, y0, x1, y1) = (r[0], r[1], r[0] + r[2], r[1] + r[3]);
     let radius = radius.min(r[2] * 0.5).min(r[3] * 0.5).max(0.0);
-    let cx = x.clamp(x0 + radius, x1 - radius);
-    let cy = y.clamp(y0 + radius, y1 - radius);
+    // max then min, not clamp: these never panic, even on NaN bounds.
+    let cx = x.max(x0 + radius).min(x1 - radius);
+    let cy = y.max(y0 + radius).min(y1 - radius);
     let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
     if radius > 0.0 {
         (radius + 0.5 - d).clamp(0.0, 1.0)
@@ -774,6 +782,39 @@ mod tests {
 
     const RED: Rgba = Rgba::new(1.0, 0.0, 0.0, 1.0);
     const NONE: Rgba = Rgba::new(0.0, 0.0, 0.0, 0.0);
+
+    #[test]
+    fn thin_and_empty_stroked_rects_draw_without_panicking() {
+        // A straight drag gives a marquee 0 or 1 px wide; its stroke's inner
+        // rect is then negative, which once panicked in f32::clamp.
+        let mut list = DrawList::default();
+        let fill = Rgba::new(1.0, 1.0, 1.0, 0.1);
+        for (w, h) in [
+            (0.0, 30.0),
+            (1.0, 30.0),
+            (30.0, 0.0),
+            (0.0, 0.0),
+            (-4.0, 5.0),
+        ] {
+            for radius in [0.0, 4.0] {
+                let rect = Rect {
+                    min: Vec2::new(10.0, 10.0),
+                    max: Vec2::new(10.0 + w, 10.0 + h),
+                };
+                list.rect(rect, radius, fill, RED, 0);
+            }
+        }
+        let mut image = Image::new(64, 64);
+        draw(&mut image, &list);
+        assert_eq!(
+            rounded_rect_coverage(5.0, 5.0, [5.0, 5.0, f32::NAN, 2.0], 0.0),
+            0.0
+        );
+        assert_eq!(
+            rounded_rect_coverage(5.0, 5.0, [f32::NAN, 5.0, 1.0, 2.0], 0.0),
+            0.0
+        );
+    }
 
     #[test]
     fn far_off_lines_are_clipped_or_dropped() {

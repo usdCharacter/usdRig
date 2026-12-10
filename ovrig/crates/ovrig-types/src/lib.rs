@@ -1192,6 +1192,21 @@ impl Channel {
         }
     }
 
+    /// `value` held inside the channel's limits when it is limited. Limits
+    /// come from the rig as authored, so reversed ones are put in order and a
+    /// NaN one is ignored rather than handed to `f64::clamp`, which panics.
+    pub fn limit(&self, value: f64) -> f64 {
+        if !self.limited {
+            return value;
+        }
+        let (low, high) = if self.minimum <= self.maximum {
+            (self.minimum, self.maximum)
+        } else {
+            (self.maximum, self.minimum)
+        };
+        value.max(low).min(high)
+    }
+
     /// `value` as the channel holds it: rounded for an int, 0 or 1 for a
     /// bool.
     pub fn coerce(&self, value: f64) -> f64 {
@@ -2198,6 +2213,18 @@ mod tests {
         };
         assert_eq!(range.frame_count(), 24);
         assert_eq!(range.clamp(30.0), 24.0);
+        let mut channel = Channel {
+            limited: true,
+            minimum: 2.0,
+            maximum: -1.0,
+            ..Channel::default()
+        };
+        assert_eq!(channel.limit(5.0), 2.0);
+        assert_eq!(channel.limit(-5.0), -1.0);
+        channel.maximum = f64::NAN;
+        assert_eq!(channel.limit(5.0), 2.0);
+        channel.limited = false;
+        assert_eq!(channel.limit(5.0), 5.0);
     }
     #[test]
     fn arcs_read_the_way_usda_writes_them() {
