@@ -10,9 +10,9 @@ use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
-    CompositionArc, ControlFrame, CurveInfo, CurveSource, Deformer, Error, ExecKind, ExecOp,
-    FrameState, Generation, Interp, Key, LayerInfo, Limb, Matrix4, MoverInfo, NewArc, Opinion,
-    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
+    CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
+    ExecOp, FrameState, Generation, Interp, Key, LayerInfo, Limb, Matrix4, MoverInfo, NewArc,
+    Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
     PoseInterpolator, PoseReader, PoseType, ProfileOp, ProfileReport, ProfileScope, Result, Rgba,
     RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
 };
@@ -196,6 +196,22 @@ pub trait Scene {
     fn curve_values(&self, attribute: PathId, start: f64, end: f64, count: u32) -> Vec<f64> {
         let _ = (attribute, start, end, count);
         Vec::new()
+    }
+
+    /// What `edit` would make of the curve, without editing anything: its
+    /// keys, and its values as [`Scene::curve_values`] spreads them
+    /// (`ovrig_scene_curve_preview`). `None` when the edit does not apply.
+    /// The graph editor draws a drag with it before the drag is committed.
+    fn curve_preview(
+        &self,
+        attribute: PathId,
+        edit: &CurveEdit,
+        start: f64,
+        end: f64,
+        count: u32,
+    ) -> Option<(Vec<Key>, Vec<f64>)> {
+        let _ = (attribute, edit, start, end, count);
+        None
     }
 
     /// Replaces the interactive previews: values RigExec evaluates with but
@@ -589,6 +605,19 @@ struct Snapshot {
     value_layers: HashMap<PathId, u32>,
     prims: Vec<(String, String)>,
     arcs: Vec<(PathId, CompositionArc)>,
+}
+
+/// Held samples as the graph editor's keys.
+fn held_keys(keys: &[(f64, f64)]) -> Vec<Key> {
+    keys.iter()
+        .map(|&(time, value)| Key {
+            time,
+            value,
+            pre_value: value,
+            next_interp: Interp::Held,
+            ..Key::default()
+        })
+        .collect()
 }
 
 fn time_key(time: f64) -> u64 {
@@ -1933,16 +1962,30 @@ impl Scene for NullScene {
     }
 
     fn curve_keys(&self, attribute: PathId) -> Vec<Key> {
-        self.demo_keys(attribute)
-            .into_iter()
-            .map(|(time, value)| Key {
-                time,
-                value,
-                pre_value: value,
-                next_interp: Interp::Held,
-                ..Key::default()
+        held_keys(&self.demo_keys(attribute))
+    }
+
+    fn curve_preview(
+        &self,
+        attribute: PathId,
+        edit: &CurveEdit,
+        start: f64,
+        end: f64,
+        count: u32,
+    ) -> Option<(Vec<Key>, Vec<f64>)> {
+        if !(2..=4096).contains(&count) || !self.is_attribute(attribute) {
+            return None;
+        }
+        let mut keys = self.demo_keys(attribute);
+        let fallback = self.current(attribute).unwrap_or(0.0);
+        sampled::apply(&mut keys, edit, fallback).ok()?;
+        let values = (0..count)
+            .map(|i| {
+                let t = start + (end - start) * f64::from(i) / f64::from(count - 1);
+                sampled::value_at(&keys, t).unwrap_or(f64::NAN)
             })
-            .collect()
+            .collect();
+        Some((held_keys(&keys), values))
     }
 
     fn curve_values(&self, attribute: PathId, start: f64, end: f64, count: u32) -> Vec<f64> {

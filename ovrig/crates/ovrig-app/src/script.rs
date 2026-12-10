@@ -51,10 +51,16 @@
 //! expect keys 1001 1024 1048           # the timeline's key lane holds these
 //!                                      # frames and no others
 //! expect keys                          # ... is empty
+//! expect tool graph_editor open keys=3 # a tool's line on its own state has
+//!                                      # each of these words
 //! sample bare 0.17 0.07                # remember the window's colour there
 //! expect colour bare 0.17 0.07 same    # the colour there now is that one,
 //!                                      # within 8 of 255 a channel
 //! expect colour bare 0.3 0.1 differs 40 # ... is more than 40 from it
+//! lap                                  # start timing frames afresh
+//! lap drag                             # print the frames since the last lap:
+//!                                      # their count, mean and worst time
+//! expect lap 25                        # that lap's mean frame was under 25 ms
 //! ```
 //!
 //! A line `NAME = text` names some text, and `$NAME` on a later line stands
@@ -106,8 +112,12 @@ pub enum Check {
     /// The camera is outside the box around everything drawn, and every
     /// corner of the box is in the viewport.
     Framed,
+    /// The last lap's mean frame took less than this many milliseconds.
+    Lap(f64),
     /// The timeline's key lane holds exactly these frames.
     Keys(Vec<f64>),
+    /// A tool's line on its state has every one of these words.
+    Tool(String, Vec<String>),
     /// The window's colour at a viewport fraction, against a `sample`.
     Colour {
         /// The sample's name.
@@ -128,6 +138,8 @@ pub enum Check {
 pub struct Ledger {
     kept: HashMap<String, math::Vec3>,
     colours: HashMap<String, [u8; 3]>,
+    /// The mean frame time of the last `lap`, in milliseconds.
+    pub lap_ms: Option<f64>,
     /// Checks that did not hold.
     pub failed: u32,
 }
@@ -277,6 +289,27 @@ impl Ledger {
                     Err(format!("key lane holds {keys:?}, not {frames:?}"))
                 }
             }
+            Check::Tool(id, words) => {
+                let line = app
+                    .host
+                    .describe(id)
+                    .ok_or(format!("the tool {id} says nothing about itself"))?;
+                let has: Vec<&str> = line.split(' ').collect();
+                match words.iter().find(|w| !has.contains(&w.as_str())) {
+                    None => Ok(format!("{id}: {line}")),
+                    Some(word) => Err(format!("{id} has no {word}: {line}")),
+                }
+            }
+            Check::Lap(below) => {
+                let mean = self.lap_ms.ok_or("no lap was timed")?;
+                if mean < *below {
+                    Ok(format!("the lap's frames took {mean:.2} ms each"))
+                } else {
+                    Err(format!(
+                        "the lap's frames took {mean:.2} ms each, not under {below}"
+                    ))
+                }
+            }
             Check::Colour { .. } => Err("a colour check needs the presented window".into()),
         }
     }
@@ -322,6 +355,9 @@ pub enum Step {
     Keep(String),
     /// Check something, and count it against the run when it does not hold.
     Expect(Check),
+    /// Print the frame times since the last lap under this label, or just
+    /// start timing afresh when there is none.
+    Lap(Option<String>),
     /// Remember the window's colour at a viewport fraction, under a name.
     Sample(String, f32, f32),
     /// Print the selection and the time.
@@ -510,6 +546,7 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
             words.get(1).ok_or("keep needs a name")?.to_string(),
         )),
         "expect" => steps.push(Step::Expect(expectation(&words[1..])?)),
+        "lap" => steps.push(Step::Lap(words.get(1).map(|w| w.to_string()))),
         "sample" => {
             let name = words.get(1).ok_or("sample needs a name")?;
             let p = numbers(2, 2)?;
@@ -553,8 +590,13 @@ fn expectation(words: &[&str]) -> Result<Check, String> {
             names.iter().map(|n| n.to_string()).collect(),
         )),
         ["framed"] => Ok(Check::Framed),
+        ["lap", below] => Ok(Check::Lap(number(below)?)),
         ["keys", frames @ ..] => Ok(Check::Keys(
             frames.iter().map(|f| number(f)).collect::<Result<_, _>>()?,
+        )),
+        ["tool", id, words @ ..] if !words.is_empty() => Ok(Check::Tool(
+            id.to_string(),
+            words.iter().map(|w| w.to_string()).collect(),
         )),
         ["colour", name, x, y, how, rest @ ..] if rest.len() <= 1 => Ok(Check::Colour {
             name: name.to_string(),
@@ -572,7 +614,9 @@ fn expectation(words: &[&str]) -> Result<Check, String> {
                 None => 8,
             },
         }),
-        _ => Err("expect needs same, moved, at, value, selected, framed, keys or colour".into()),
+        _ => {
+            Err("expect needs same, moved, at, value, selected, framed, keys, colour or lap".into())
+        }
     }
 }
 

@@ -1074,6 +1074,54 @@ pub enum CurveEdit {
         /// After the last key; `None` leaves it.
         post: Option<Extrapolation>,
     },
+    /// Gives one side of keys a slope and, with `width`, a length: what a
+    /// dragged tangent handle does. The side becomes an authored tangent,
+    /// and while a key's tangents are unified the other side takes the
+    /// slope too. Splines only.
+    SetTangent {
+        /// The keys.
+        times: Vec<f64>,
+        /// In or out; not both.
+        side: KeySide,
+        /// Value units per frame.
+        slope: f64,
+        /// The handle's length in frames; `None` keeps it.
+        width: Option<f64>,
+    },
+    /// Makes keys arrive at one value and leave at the one they have:
+    /// dual-valued keys. Splines only.
+    SetPreValue {
+        /// The keys.
+        times: Vec<f64>,
+        /// The value they arrive with.
+        value: f64,
+    },
+    /// Makes keys single-valued again. Splines only.
+    Single {
+        /// The keys.
+        times: Vec<f64>,
+    },
+    /// Moves keys in time as [`CurveEdit::MoveKeys`] does, and the value
+    /// the dual-valued ones arrive with by `dv`.
+    MovePre {
+        /// The keys.
+        times: Vec<f64>,
+        /// Frames to move by.
+        dt: f64,
+        /// What to add to the arriving values.
+        dv: f64,
+        /// Lands times on whole frames.
+        snap: bool,
+    },
+    /// Replaces every key, as swapping a buffer curve in does.
+    Replace {
+        /// The new keys, earliest first.
+        keys: Vec<Key>,
+        /// Before the first key; `None` leaves it.
+        pre: Option<Extrapolation>,
+        /// After the last key; `None` leaves it.
+        post: Option<Extrapolation>,
+    },
 }
 
 /// What a channel moves (`ovrig_channel_kind_t`), in the order the avar

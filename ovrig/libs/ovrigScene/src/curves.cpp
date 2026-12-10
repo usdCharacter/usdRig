@@ -613,6 +613,114 @@ UnifyTangents(TsSpline *spline, double time)
     spline->SetKnot(knot);
 }
 
+// One side's slope and, when finite, its length. The dragged side becomes
+// an authored tangent; while the key is unified the other side follows the
+// slope and keeps its own length.
+void
+SetTangent(TsSpline *spline, double time, ovrig_key_side_t side, double slope,
+           double width)
+{
+    TsKnot knot;
+    if (!spline->GetKnot(time, &knot)) {
+        return;
+    }
+    const bool unified = IsUnified(knot);
+    const bool in = side == OVRIG_SIDE_IN;
+    const double preWidth = knot.GetPreTanWidth();
+    const double postWidth = knot.GetPostTanWidth();
+    const double length = std::isfinite(width) ? std::max(0.0, width) : kNaN;
+    if (in || unified) {
+        knot.SetPreTanAlgorithm(TsTangentAlgorithmCustom);
+        SetPreSlope(&knot, slope);
+        knot.SetPreTanWidth(in && std::isfinite(length) ? length : preWidth);
+    }
+    if (!in || unified) {
+        knot.SetPostTanAlgorithm(TsTangentAlgorithmCustom);
+        SetPostSlope(&knot, slope);
+        knot.SetPostTanWidth(!in && std::isfinite(length) ? length : postWidth);
+    }
+    spline->SetKnot(knot);
+}
+
+bool
+InterpMode(ovrig_interp_t interp, TsInterpMode *out)
+{
+    switch (interp) {
+    case OVRIG_INTERP_HELD:
+        *out = TsInterpHeld;
+        return true;
+    case OVRIG_INTERP_LINEAR:
+        *out = TsInterpLinear;
+        return true;
+    case OVRIG_INTERP_CURVE:
+        *out = TsInterpCurve;
+        return true;
+    case OVRIG_INTERP_BLOCK:
+        *out = TsInterpValueBlock;
+        return true;
+    }
+    return false;
+}
+
+// The spline with `keys` for its knots, keeping its type and, for the sides
+// the op leaves alone, its extrapolation.
+bool
+ReplaceKeys(TsSpline *spline, const CurveOp &op, std::string *why)
+{
+    TsSpline fresh(spline->GetValueType());
+    fresh.SetCurveType(spline->GetCurveType());
+    fresh.SetPreExtrapolation(spline->GetPreExtrapolation());
+    fresh.SetPostExtrapolation(spline->GetPostExtrapolation());
+    TsExtrapMode mode;
+    if (ExtrapMode(op.pre, &mode)) {
+        fresh.SetPreExtrapolation(TsExtrapolation(mode));
+    }
+    if (ExtrapMode(op.post, &mode)) {
+        fresh.SetPostExtrapolation(TsExtrapolation(mode));
+    }
+    double last = -std::numeric_limits<double>::infinity();
+    for (const ovrig_key_t &key : op.keys) {
+        TsInterpMode interp;
+        if (!std::isfinite(key.time) || !std::isfinite(key.value) ||
+            !(key.time > last) || !InterpMode(key.next_interp, &interp) ||
+            (key.dual && !std::isfinite(key.pre_value))) {
+            *why = "needs finite keys in order, each at its own time";
+            return false;
+        }
+        last = key.time;
+        TsKnot knot(fresh.GetValueType());
+        knot.SetTime(key.time);
+        knot.SetNextInterpolation(interp);
+        SetKnotValue(&knot, key.value);
+        if (key.dual) {
+            SetKnotPreValue(&knot, key.pre_value);
+        }
+        knot.SetPreTanAlgorithm(key.pre_auto ? TsTangentAlgorithmAutoEase
+                                             : TsTangentAlgorithmCustom);
+        knot.SetPostTanAlgorithm(key.post_auto ? TsTangentAlgorithmAutoEase
+                                               : TsTangentAlgorithmCustom);
+        if (std::isfinite(key.pre_slope)) {
+            SetPreSlope(&knot, key.pre_slope);
+        }
+        if (std::isfinite(key.post_slope)) {
+            SetPostSlope(&knot, key.post_slope);
+        }
+        if (std::isfinite(key.pre_width)) {
+            knot.SetPreTanWidth(std::max(0.0, key.pre_width));
+        }
+        if (std::isfinite(key.post_width)) {
+            knot.SetPostTanWidth(std::max(0.0, key.post_width));
+        }
+        // Only a key whose slopes agree needs the mark to stay broken.
+        if (key.broken && IsUnified(knot)) {
+            knot.SetCustomDataByKey(kBrokenKey, VtValue(true));
+        }
+        fresh.SetKnot(knot);
+    }
+    *spline = fresh;
+    return true;
+}
+
 // An attribute spec that holds nothing an animator authored any more.
 void
 RemoveIfEmpty(const SdfLayerHandle &layer, const SdfPath &path)
@@ -772,17 +880,51 @@ AuthorKey(TsSpline *spline, double time, double value)
     spline->SetKnot(knot);
 }
 
+bool
+ReadCurveOp(const ovrig_curve_op_t *raw, CurveOp *out)
+{
+    if (!raw || (raw->time_count && !raw->times) ||
+        (raw->key_count && !raw->keys) || raw->kind < OVRIG_CURVE_MOVE_KEYS ||
+        raw->kind > OVRIG_CURVE_REPLACE) {
+        return false;
+    }
+    out->kind = raw->kind;
+    out->tangent = raw->tangent;
+    out->side = raw->side;
+    out->times.assign(raw->times, raw->times + raw->time_count);
+    out->dt = raw->dt;
+    out->dv = raw->dv;
+    out->value = raw->value;
+    out->time = raw->time;
+    out->pre = raw->pre_extrapolation;
+    out->post = raw->post_extrapolation;
+    out->snap = raw->snap;
+    out->width = raw->width;
+    out->keys.assign(raw->keys, raw->keys + raw->key_count);
+    return true;
+}
+
 ovrig_status_t
 ApplyCurveOp(TsSpline *spline, bool sampled, const CurveOp &op, double fallback,
              std::string *why)
 {
     const bool shaping =
         op.kind == OVRIG_CURVE_TANGENTS || op.kind == OVRIG_CURVE_BREAK ||
-        op.kind == OVRIG_CURVE_UNIFY || op.kind == OVRIG_CURVE_EXTRAPOLATE;
+        op.kind == OVRIG_CURVE_UNIFY || op.kind == OVRIG_CURVE_EXTRAPOLATE ||
+        op.kind == OVRIG_CURVE_SET_TANGENT;
     if (sampled && shaping) {
         *why = "is animated by time samples, which have no tangents or "
                "extrapolation";
         return OVRIG_INVALID_ARGUMENT;
+    }
+    if (sampled && (op.kind == OVRIG_CURVE_SET_PRE_VALUE ||
+                    op.kind == OVRIG_CURVE_SINGLE)) {
+        *why = "is animated by time samples, which arrive and leave at one "
+               "value";
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    if (op.kind == OVRIG_CURVE_REPLACE) {
+        return ReplaceKeys(spline, op, why) ? OVRIG_OK : OVRIG_INVALID_ARGUMENT;
     }
     if (op.kind == OVRIG_CURVE_EXTRAPOLATE) {
         TsExtrapMode mode;
@@ -880,8 +1022,56 @@ ApplyCurveOp(TsSpline *spline, bool sampled, const CurveOp &op, double fallback,
             UnifyTangents(spline, time);
         }
         return OVRIG_OK;
+    case OVRIG_CURVE_SET_TANGENT:
+        if ((op.side != OVRIG_SIDE_IN && op.side != OVRIG_SIDE_OUT) ||
+            !std::isfinite(op.value)) {
+            *why = "needs the in or the out side and a finite slope";
+            return OVRIG_INVALID_ARGUMENT;
+        }
+        for (const double time : keys) {
+            SetTangent(spline, time, op.side, op.value, op.width);
+        }
+        return OVRIG_OK;
+    case OVRIG_CURVE_SET_PRE_VALUE:
+        if (!std::isfinite(op.value)) {
+            *why = "needs a finite value";
+            return OVRIG_INVALID_ARGUMENT;
+        }
+        for (const double time : keys) {
+            TsKnot knot;
+            if (spline->GetKnot(time, &knot)) {
+                SetKnotPreValue(&knot, op.value);
+                spline->SetKnot(knot);
+            }
+        }
+        return OVRIG_OK;
+    case OVRIG_CURVE_SINGLE:
+        for (const double time : keys) {
+            TsKnot knot;
+            if (spline->GetKnot(time, &knot) && knot.IsDualValued()) {
+                knot.ClearPreValue();
+                spline->SetKnot(knot);
+            }
+        }
+        return OVRIG_OK;
+    case OVRIG_CURVE_MOVE_PRE:
+        if (!std::isfinite(op.dt) || !std::isfinite(op.dv)) {
+            *why = "needs a finite move";
+            return OVRIG_INVALID_ARGUMENT;
+        }
+        // Values first: the move changes the times that name the keys.
+        for (const double time : keys) {
+            TsKnot knot;
+            if (spline->GetKnot(time, &knot) && knot.IsDualValued()) {
+                SetKnotPreValue(&knot, KnotPreValue(knot) + op.dv);
+                spline->SetKnot(knot);
+            }
+        }
+        MoveKeys(spline, keys, op.dt, 0.0, op.snap);
+        return OVRIG_OK;
     case OVRIG_CURVE_INSERT_KEY:
     case OVRIG_CURVE_EXTRAPOLATE:
+    case OVRIG_CURVE_REPLACE:
         break; // handled above
     }
     *why = "names no curve edit";

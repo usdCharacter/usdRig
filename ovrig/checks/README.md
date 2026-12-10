@@ -18,6 +18,12 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `ikfk_match.script` | `examples/biped/Biped_stack.usda` | Switching a posed arm FK to IK and back leaves the wrist and elbow in place |
 | `picker_transparent.script` | `examples/biped/Biped_stack.usda` | The hover picker's tab has no background: the scene shows between its buttons |
 | `timeline_keys.script` | `examples/ArmShotAnim.usda` | The key lane shows the selected controls' keys, whole on the end frames and over the playhead |
+| `graph_tangents.script` | `examples/ArmShotAnim.usda` | A drag on a tangent handle turns it and sets its length; unified, broken, turn-only and Shift-stepped handles |
+| `graph_fields.script` | `examples/ArmShotAnim.usda` | The graph editor's typed Frame, Value and Pre fields, dual-valued keys and Make single |
+| `graph_buffers.script` | `examples/ArmShotAnim.usda` | An edit keeps a buffer curve; showing it draws the old curve, swapping brings it back |
+| `graph_dock.script` | `examples/ArmShotAnim.usda` | Docked, the graph editor is a lane on the timeline's frame axis and the scene stays lit |
+| `graph_layer.script` | `ovrig/checks/anim_layers_arm.usda` | The graph editor keys and edits the active animation layer's curve |
+| `graph_drag_perf.script` | `examples/biped/Biped_stack_anim.usda` | An open graph editor costs no frame time, and a key drag on 13 curves stays under 90 ms a frame |
 | `anim_layers.script` | `ovrig/checks/anim_layers_arm.usda` | Mute, solo, lock and influence on a three-layer stack give the wrist the mix says |
 
 ```

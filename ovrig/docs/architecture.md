@@ -167,7 +167,7 @@ evaluators and the authoring path.
 | Pose readers | `ovrig_scene_pose_readers` gives each of an interpolator's poses what it measures: the frame (the driver's parent), the twist axis and a side vector across it in that frame, carried by the driver's `rest:space` rotation and then the pose's `rigExec:rotation` (RigExec's own convention: a pose sits at the rest local rotation times its delta), the twist axis in the driver's own frame, `rigExec:rotationRadius`, `rigExec:falloff`, the pose type and its switch. Nothing is evaluated: the viewport carries the frame with the published world matrices. |
 | Exec stack | `ovrig_scene_exec_stack` lists the rig's operations in the order its compile settled on: the compiled movers and constraints by stack slot (`GetMoverOrder`), then every `RigExec*` prim under the rig with a `rigExec:joints` relationship that the compile did not order (the solvers, scheduled by dependency, with the joints they declare), then the operations the compile set aside with its reason. `ovrig_scene_exec_targets` gives one entry's targets. Nothing is evaluated or inferred from a type. |
 | Profiling | `ovrig_scene_profile` times a rig on demand: the shown frame evaluated again with nothing changed, then frames spread across the time range, with RigExec's profiler and operation timing on for both and restored after. It reads the compiled program's shape (`GetOpGraph`: operations, longest dependency chain, clusters), the profiler's scopes (`Summarize`) and each operation's last-run time (`GetLastOpTrace`), averaged over the runs that executed it and tied to the prim its label names. Nothing is authored; the shown frame is evaluated again on the next pose. `ovrig_scene_profile_write_trace` saves the Chrome trace. |
-| Animation curves | `ovrig_scene_curve` says where an attribute's animation comes from: a spline, time samples (value clips count, and stay samples), or nothing, with its key count, extrapolation, whether the edit target can take edits and whether it has tangents. `ovrig_scene_curve_keys` gives each key's time, values (both sides of a dual-valued key), slopes and widths, interpolation to the next key, and whether its tangents are auto or broken; a sample is a held or linear key. `ovrig_scene_curve_values` draws the curve at evenly spread times. `ovrig_edit_curve` moves keys (on whole frames, never past a still key), sets their value, inserts a key where the curve already is, deletes keys, sets tangents on either side, breaks or unifies them and sets the extrapolation, as one undo step written to the edit target; samples stay samples and refuse what they cannot hold. |
+| Animation curves | `ovrig_scene_curve` says where an attribute's animation comes from: a spline, time samples (value clips count, and stay samples), or nothing, with its key count, extrapolation, whether the edit target can take edits and whether it has tangents. `ovrig_scene_curve_keys` gives each key's time, values (both sides of a dual-valued key), slopes and widths, interpolation to the next key, and whether its tangents are auto or broken; a sample is a held or linear key. `ovrig_scene_curve_values` draws the curve at evenly spread times. `ovrig_edit_curve` moves keys (on whole frames, never past a still key), sets their value, inserts a key where the curve already is, deletes keys, sets tangents on either side, sets one side's slope and length (a handle drag), breaks or unifies them, sets or drops the value a dual-valued key arrives with, moves those values alone, replaces every key at once (a buffer curve swapped in) and sets the extrapolation, as one undo step written to the edit target; samples stay samples and refuse what they cannot hold. `ovrig_scene_curve_preview` applies one such edit to a copy of the curve and gives back its keys and values, authoring nothing: it is what a drag draws until it is let go. |
 | Animation layers | `ovrig_scene_anim_layers` lists every `RigExecAnimLayer`, stack by stack, top first, with its stack, rig root, blend, colour, influence at the scene time (and whether it is keyed), mute, solo, lock, mover count and whether it is the stack's active layer (the one its `usdRigAnimLayers:active` customData names, else the bottom one). `ovrig_scene_anim_layer_movers` lists a layer's `RigExecFloatMathMover` children. Edits to a layer's settings and its movers' `inputs:enabled` are ordinary value edits. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
 | Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
@@ -510,6 +510,31 @@ breaks and unifies them and sets extrapolation. It comes first in the
 routing order while open, so the gizmo's marquee and touch posing stay out
 of its way. Splines carry tangents and extrapolation; time samples move, key
 and delete and stay samples.
+
+Selected keys on spline curves show their tangent handles, each as long as
+its tangent is wide, so a handle's end is a point of the curve's own
+control polygon. A drag on an end sets the side's slope and, with weighted
+handles on (the default), its length; a unified key's other side turns with
+it, and Shift holds the handle to 45-degree steps on screen. The key row's
+Frame, Value and Pre fields show what the selected keys share and take a
+typed number; Pre makes keys dual-valued, and a dual key draws a second
+mark for the value it arrives with, which drags on its own.
+
+A drag authors nothing until it is let go: each move asks
+`Scene::curve_preview` what the edit would make of the curve and draws that,
+and the release applies the same edit as one undo step. The editor reads
+its curves when the selection or the undo history moves (and every
+`STALE_FRAMES` frames, for an edit the history never saw), not every frame,
+and keeps each curve's sampled values until the curve or the view changes.
+
+With Active layer on, a channel is replaced by the curve the active
+animation layer holds for it (`layer_curve_path`: the layer's mover for
+that avar, `inputs:value`), so keys land on the layer and not on the
+blended result. Buffer curves keep each curve as it was before the editor
+first changed it; they draw grey beneath the curves and Swap exchanges the
+two (`CurveEdit::Replace`). Docked, the editor is a lane along the
+viewport's bottom whose frame axis is the timeline's (`dock_plot`), and the
+scene stays lit above it.
 
 ## Input
 

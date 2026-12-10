@@ -166,10 +166,115 @@ fn raw_side(side: KeySide) -> sys::ovrig_key_side_t {
     }
 }
 
-/// A curve edit as the C op; `times` must outlive the op's use.
-fn raw_curve_op(edit: &CurveEdit) -> (sys::ovrig_curve_op_t, &[f64]) {
+fn raw_interp(interp: Interp) -> sys::ovrig_interp_t {
+    match interp {
+        Interp::Held => sys::OVRIG_INTERP_HELD,
+        Interp::Linear => sys::OVRIG_INTERP_LINEAR,
+        Interp::Curve => sys::OVRIG_INTERP_CURVE,
+        Interp::Block => sys::OVRIG_INTERP_BLOCK,
+    }
+}
+
+fn key_from(raw: &sys::ovrig_key_t) -> Key {
+    Key {
+        time: raw.time,
+        value: raw.value,
+        pre_value: raw.pre_value,
+        pre_slope: raw.pre_slope,
+        post_slope: raw.post_slope,
+        pre_width: raw.pre_width,
+        post_width: raw.post_width,
+        next_interp: interp(raw.next_interp),
+        dual: raw.dual != 0,
+        pre_auto: raw.pre_auto != 0,
+        post_auto: raw.post_auto != 0,
+        broken: raw.broken != 0,
+    }
+}
+
+fn raw_key(key: &Key) -> sys::ovrig_key_t {
+    sys::ovrig_key_t {
+        time: key.time,
+        value: key.value,
+        pre_value: key.pre_value,
+        pre_slope: key.pre_slope,
+        post_slope: key.post_slope,
+        pre_width: key.pre_width,
+        post_width: key.post_width,
+        next_interp: raw_interp(key.next_interp),
+        dual: u8::from(key.dual),
+        pre_auto: u8::from(key.pre_auto),
+        post_auto: u8::from(key.post_auto),
+        broken: u8::from(key.broken),
+    }
+}
+
+/// A curve edit as the C op, with the arrays it points into.
+struct RawCurveOp<'a> {
+    op: sys::ovrig_curve_op_t,
+    times: &'a [f64],
+    keys: Vec<sys::ovrig_key_t>,
+}
+
+impl RawCurveOp<'_> {
+    /// The op, pointing at its times and keys; they live as long as `self`.
+    fn wired(&mut self, context: &str) -> Result<&sys::ovrig_curve_op_t> {
+        self.op.time_count = count(self.times.len(), context)?;
+        self.op.times = self.times.as_ptr();
+        self.op.key_count = count(self.keys.len(), context)?;
+        self.op.keys = self.keys.as_ptr();
+        Ok(&self.op)
+    }
+}
+
+fn raw_curve_op(edit: &CurveEdit) -> RawCurveOp<'_> {
     let mut op = sys::ovrig_curve_op_t::default();
+    let mut keys = Vec::new();
     let times: &[f64] = match edit {
+        CurveEdit::SetTangent {
+            times,
+            side,
+            slope,
+            width,
+        } => {
+            op.kind = sys::OVRIG_CURVE_SET_TANGENT;
+            op.side = raw_side(*side);
+            op.value = *slope;
+            op.width = width.unwrap_or(f64::NAN);
+            times
+        }
+        CurveEdit::SetPreValue { times, value } => {
+            op.kind = sys::OVRIG_CURVE_SET_PRE_VALUE;
+            op.value = *value;
+            times
+        }
+        CurveEdit::Single { times } => {
+            op.kind = sys::OVRIG_CURVE_SINGLE;
+            times
+        }
+        CurveEdit::MovePre {
+            times,
+            dt,
+            dv,
+            snap,
+        } => {
+            op.kind = sys::OVRIG_CURVE_MOVE_PRE;
+            op.dt = *dt;
+            op.dv = *dv;
+            op.snap = u8::from(*snap);
+            times
+        }
+        CurveEdit::Replace {
+            keys: new,
+            pre,
+            post,
+        } => {
+            op.kind = sys::OVRIG_CURVE_REPLACE;
+            op.pre_extrapolation = raw_extrapolation(*pre);
+            op.post_extrapolation = raw_extrapolation(*post);
+            keys = new.iter().map(raw_key).collect();
+            &[]
+        }
         CurveEdit::MoveKeys {
             times,
             dt,
@@ -221,7 +326,7 @@ fn raw_curve_op(edit: &CurveEdit) -> (sys::ovrig_curve_op_t, &[f64]) {
             &[]
         }
     };
-    (op, times)
+    RawCurveOp { op, times, keys }
 }
 
 fn arc_kind(kind: ArcKind) -> sys::ovrig_arc_kind_t {
@@ -555,12 +660,11 @@ impl NativeScene {
                 attribute,
                 edit: curve,
             } => {
-                let (mut op, times) = raw_curve_op(curve);
-                op.time_count = count(times.len(), "edit_curve")?;
-                op.times = times.as_ptr();
-                // SAFETY: as above; op and the times it points to are
-                // borrowed for the call and copied.
-                unsafe { sys::ovrig_edit_curve(edit, attribute.0, &op) }
+                let mut raw = raw_curve_op(curve);
+                let op = raw.wired("edit_curve")?;
+                // SAFETY: as above; op and the times and keys it points to
+                // are borrowed for the call and copied.
+                unsafe { sys::ovrig_edit_curve(edit, attribute.0, op) }
             }
             Command::MoveArc {
                 layer,
@@ -923,21 +1027,54 @@ impl Scene for NativeScene {
         })
         .unwrap_or_default()
         .iter()
-        .map(|raw| Key {
-            time: raw.time,
-            value: raw.value,
-            pre_value: raw.pre_value,
-            pre_slope: raw.pre_slope,
-            post_slope: raw.post_slope,
-            pre_width: raw.pre_width,
-            post_width: raw.post_width,
-            next_interp: interp(raw.next_interp),
-            dual: raw.dual != 0,
-            pre_auto: raw.pre_auto != 0,
-            post_auto: raw.post_auto != 0,
-            broken: raw.broken != 0,
-        })
+        .map(key_from)
         .collect()
+    }
+
+    fn curve_preview(
+        &self,
+        attribute: PathId,
+        edit: &CurveEdit,
+        start: f64,
+        end: f64,
+        count: u32,
+    ) -> Option<(Vec<Key>, Vec<f64>)> {
+        if !(2..=4096).contains(&count) {
+            return None;
+        }
+        let mut raw = raw_curve_op(edit);
+        let op = raw.wired("curve_preview").ok()?;
+        let mut values = vec![f64::NAN; count as usize];
+        // An insert adds a key; anything else leaves as many or fewer.
+        let mut keys = vec![sys::ovrig_key_t::default(); 64];
+        loop {
+            let capacity = u32::try_from(keys.len()).unwrap_or(u32::MAX);
+            let mut total = 0;
+            // SAFETY: values holds count slots and keys holds capacity; op
+            // and what it points to live in `raw` for the call.
+            let status = unsafe {
+                sys::ovrig_scene_curve_preview(
+                    self.raw,
+                    attribute.0,
+                    op,
+                    start,
+                    end,
+                    count,
+                    values.as_mut_ptr(),
+                    keys.as_mut_ptr(),
+                    capacity,
+                    &mut total,
+                )
+            };
+            if status != 0 {
+                return None;
+            }
+            if total <= capacity {
+                keys.truncate(total as usize);
+                return Some((keys.iter().map(key_from).collect(), values));
+            }
+            keys.resize(total as usize, sys::ovrig_key_t::default());
+        }
     }
 
     fn curve_values(&self, attribute: PathId, start: f64, end: f64, count: u32) -> Vec<f64> {

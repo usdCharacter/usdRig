@@ -1,0 +1,29 @@
+# Dragging keys in the graph editor keeps up with the pen.
+#
+#   ovrig --layer examples/biped/Biped_stack_anim.usda --script ovrig/checks/graph_drag_perf.script
+#
+# Six controls of the biped: 13 curves and 2600 keys. On an RTX 4090 at
+# 1600x900 a frame of this drag took 142 ms before the editor stopped
+# reading every curve on every frame and the overlay was drawn in bands,
+# and 44 ms after; the scene alone, with the editor closed, takes 20. The
+# limits here leave room for a slower machine and still catch either
+# coming back.
+
+wait 20
+select M_Body M_Torso M_ChestTop L_Shldr R_Shldr M_Neck
+wait 5
+key g
+wait 20
+expect tool graph_editor open curves=13 keys=2600
+
+# Left open, the editor reads its curves once, not every frame.
+lap
+wait 60
+lap open
+expect lap 40
+
+lap
+drag 0.9412 0.115 0.8 0.3 60
+lap drag
+expect lap 90
+expect tool graph_editor selected=1 buffers=1

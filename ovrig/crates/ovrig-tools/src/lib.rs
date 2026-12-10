@@ -98,6 +98,12 @@ pub trait Tool {
     fn on_text(&mut self, _ctx: &mut ToolContext<'_>, _input: &TextInput) -> Result<bool> {
         Ok(false)
     }
+
+    /// One line on the tool's state, in `key=value` words, for `--script`
+    /// checks to read. `None` when the tool has nothing to say.
+    fn describe(&self) -> Option<String> {
+        None
+    }
 }
 
 /// A tool whose behaviour has not landed yet: it carries its catalogue

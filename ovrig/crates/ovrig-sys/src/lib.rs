@@ -837,6 +837,16 @@ pub const OVRIG_CURVE_BREAK: ovrig_curve_op_kind_t = 5;
 pub const OVRIG_CURVE_UNIFY: ovrig_curve_op_kind_t = 6;
 /// Sets the extrapolation.
 pub const OVRIG_CURVE_EXTRAPOLATE: ovrig_curve_op_kind_t = 7;
+/// One side's slope and length.
+pub const OVRIG_CURVE_SET_TANGENT: ovrig_curve_op_kind_t = 8;
+/// The value keys arrive with.
+pub const OVRIG_CURVE_SET_PRE_VALUE: ovrig_curve_op_kind_t = 9;
+/// Single-valued keys again.
+pub const OVRIG_CURVE_SINGLE: ovrig_curve_op_kind_t = 10;
+/// Moves keys in time and their arriving values.
+pub const OVRIG_CURVE_MOVE_PRE: ovrig_curve_op_kind_t = 11;
+/// Replaces every key.
+pub const OVRIG_CURVE_REPLACE: ovrig_curve_op_kind_t = 12;
 
 /// `ovrig_tangent_t`, a C enum: int-sized.
 pub type ovrig_tangent_t = i32;
@@ -877,6 +887,10 @@ pub struct ovrig_curve_op_t {
     pub post_extrapolation: ovrig_extrapolation_t,
     pub snap: u8,
     pub reserved: [u8; 7],
+    pub width: f64,
+    pub keys: *const ovrig_key_t,
+    pub key_count: u32,
+    pub reserved2: u32,
 }
 
 impl Default for ovrig_curve_op_t {
@@ -895,6 +909,10 @@ impl Default for ovrig_curve_op_t {
             post_extrapolation: OVRIG_EXTRAP_OTHER,
             snap: 0,
             reserved: [0; 7],
+            width: f64::NAN,
+            keys: std::ptr::null(),
+            key_count: 0,
+            reserved2: 0,
         }
     }
 }
@@ -1448,6 +1466,18 @@ extern "C" {
         count: u32,
         out_values: *mut f64,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_curve_preview(
+        scene: *mut ovrig_scene_t,
+        attribute: ovrig_path_id_t,
+        op: *const ovrig_curve_op_t,
+        start: f64,
+        end: f64,
+        count: u32,
+        out_values: *mut f64,
+        out_keys: *mut ovrig_key_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_profile(
         scene: *mut ovrig_scene_t,
         rig_root: ovrig_path_id_t,
@@ -1633,7 +1663,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_profile_op_t>(), 64);
         assert_eq!(std::mem::size_of::<ovrig_curve_info_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_key_t>(), 64);
-        assert_eq!(std::mem::size_of::<ovrig_curve_op_t>(), 72);
+        assert_eq!(std::mem::size_of::<ovrig_curve_op_t>(), 96);
         assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
         assert_eq!(std::mem::size_of::<ovrig_channel_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);

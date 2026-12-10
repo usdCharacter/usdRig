@@ -188,6 +188,7 @@ pub struct Transaction {
 pub struct UndoHistory {
     done: Vec<String>,
     undone: Vec<String>,
+    changes: u64,
 }
 
 impl UndoHistory {
@@ -195,12 +196,14 @@ impl UndoHistory {
     pub fn record(&mut self, label: impl Into<String>) {
         self.done.push(label.into());
         self.undone.clear();
+        self.changes += 1;
     }
 
     /// Moves one step back; returns the label to show.
     pub fn undo(&mut self) -> Option<&str> {
         let label = self.done.pop()?;
         self.undone.push(label);
+        self.changes += 1;
         self.undone.last().map(String::as_str)
     }
 
@@ -208,6 +211,7 @@ impl UndoHistory {
     pub fn redo(&mut self) -> Option<&str> {
         let label = self.undone.pop()?;
         self.done.push(label);
+        self.changes += 1;
         self.done.last().map(String::as_str)
     }
 
@@ -219,6 +223,13 @@ impl UndoHistory {
     /// Steps that can be redone.
     pub fn redo_depth(&self) -> usize {
         self.undone.len()
+    }
+
+    /// How many times the history has moved: a step recorded, undone or
+    /// redone. A view of the scene that is the same number old is not
+    /// stale by anything the history knows of.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 }
 

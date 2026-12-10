@@ -284,6 +284,18 @@ struct Timings {
     present: f64,
 }
 
+/// The frames since a script's last `lap`.
+#[derive(Debug, Default)]
+struct Lap {
+    frames: u32,
+    total: f64,
+    worst: f64,
+    // Of the total: the script step's input, and the app's frame. The
+    // rest is the present.
+    input: f64,
+    frame: f64,
+}
+
 struct Shell {
     app: App,
     options: Options,
@@ -303,6 +315,7 @@ struct Shell {
     script: Option<(Vec<Step>, usize)>,
     // What the script has kept and how its checks went.
     ledger: script::Ledger,
+    lap: Lap,
 }
 
 /// What a script step wants of the frame it is played in, once presented.
@@ -333,6 +346,7 @@ impl Shell {
         let now = self.now();
         let dt = (now - self.last).clamp(0.0, 0.25);
         self.last = now;
+        let began = Instant::now();
         let save = match self.play_step(now) {
             Ok(save) => save,
             Err(error) => {
@@ -345,6 +359,8 @@ impl Shell {
             return self.fail(event_loop, error);
         }
         let framed = Instant::now();
+        self.lap.input += (started - began).as_secs_f64();
+        self.lap.frame += (framed - started).as_secs_f64();
         if self.options.check_present && self.timings.drawn == WARM_UP_FRAMES {
             return self.check_present(event_loop);
         }
@@ -361,6 +377,12 @@ impl Shell {
         if let Err(error) = presented {
             return self.fail(event_loop, error);
         }
+        // A lap times the step's input, the frame and its present, and
+        // leaves out reading the window back.
+        let took = began.elapsed().as_secs_f64();
+        self.lap.frames += 1;
+        self.lap.total += took;
+        self.lap.worst = self.lap.worst.max(took);
         if let Some(shot) = save {
             if let Err(error) = self.shoot(&shot) {
                 return self.fail(event_loop, format!("reading the window: {error}"));
@@ -478,6 +500,23 @@ impl Shell {
             }
             Step::Expect(check @ script::Check::Colour { .. }) => {
                 return Ok(Some(Shot::Check(check)))
+            }
+            Step::Lap(label) => {
+                let lap = std::mem::take(&mut self.lap);
+                if let Some(label) = label {
+                    let mean = lap.total / f64::from(lap.frames.max(1)) * 1e3;
+                    self.ledger.lap_ms = Some(mean);
+                    let each = |sum: f64| sum / f64::from(lap.frames.max(1)) * 1e3;
+                    println!(
+                        "ovrig: lap {label}: {} frames, {mean:.2} ms each, worst {:.2} ms \
+                         ({:.2} ms input, {:.2} ms frame, {:.2} ms present)",
+                        lap.frames,
+                        lap.worst * 1e3,
+                        each(lap.input),
+                        each(lap.frame),
+                        each(lap.total - lap.input - lap.frame),
+                    );
+                }
             }
             Step::Sample(name, x, y) => return Ok(Some(Shot::Sample(name, x, y))),
             Step::Expect(check) => match self.ledger.check(&mut self.app, &check) {
@@ -769,6 +808,7 @@ pub fn run(app: App, options: &Options) -> Result<(), String> {
         error: None,
         script,
         ledger: script::Ledger::default(),
+        lap: Lap::default(),
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
     match shell.error {

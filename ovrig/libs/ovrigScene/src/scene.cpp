@@ -3282,6 +3282,51 @@ ovrig_scene_curve_values(ovrig_scene_t *scene, ovrig_path_id_t attribute,
 }
 
 ovrig_status_t
+ovrig_scene_curve_preview(ovrig_scene_t *scene, ovrig_path_id_t attribute,
+                          const ovrig_curve_op_t *raw, double start, double end,
+                          uint32_t count, double *out_values,
+                          ovrig_key_t *out_keys, uint32_t capacity,
+                          uint32_t *out_count)
+{
+    UsdAttribute attr;
+    if (const ovrig_status_t s = NeedAttribute(scene, attribute, &attr,
+                                               "ovrig_scene_curve_preview")) {
+        return s;
+    }
+    ovrig::CurveOp op;
+    if (!out_values || !out_count || (capacity && !out_keys) || count < 2 ||
+        count > 4096 || !std::isfinite(start) || !std::isfinite(end) ||
+        !ovrig::ReadCurveOp(raw, &op)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_curve_preview: needs a curve edit and 2 to "
+                    "4096 values between finite times");
+    }
+    if (!ovrig::IsCurveAttribute(attr)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_curve_preview: " + attr.GetPath().GetString() +
+                        " is not an animatable float, double or half");
+    }
+    TsSpline spline = ovrig::CurveSpline(attr);
+    std::string why;
+    if (const ovrig_status_t status =
+            ovrig::ApplyCurveOp(&spline, ovrig::IsSampledCurve(attr), op,
+                                ovrig::AttributeNumber(attr, op.time), &why)) {
+        return Fail(status, "ovrig_scene_curve_preview: " +
+                                attr.GetPath().GetString() + " " + why);
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        const double t = start + (end - start) * double(i) / double(count - 1);
+        out_values[i] = ovrig::CurveValue(spline, t);
+    }
+    std::vector<ovrig_key_t> keys;
+    ovrig::CurveKeys(spline, &keys);
+    *out_count = uint32_t(keys.size());
+    std::copy_n(keys.begin(), std::min<size_t>(keys.size(), capacity),
+                out_keys);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_scene_picker_count(ovrig_scene_t *scene, uint32_t *out_count)
 {
     if (!scene || !out_count) {
@@ -4912,13 +4957,12 @@ ovrig_edit_curve(ovrig_edit_t *edit, ovrig_path_id_t attribute,
                  const ovrig_curve_op_t *curve)
 {
     PendingOp op;
-    if (!edit || !curve || (curve->time_count && !curve->times) ||
-        !edit->scene->Path(attribute, &op.path) || !op.path.IsPropertyPath()) {
+    if (!edit || !curve || !edit->scene->Path(attribute, &op.path) ||
+        !op.path.IsPropertyPath()) {
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_curve: not an attribute");
     }
-    if (curve->kind < OVRIG_CURVE_MOVE_KEYS ||
-        curve->kind > OVRIG_CURVE_EXTRAPOLATE) {
+    if (!ovrig::ReadCurveOp(curve, &op.curve)) {
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_curve: names no curve edit");
     }
@@ -4930,17 +4974,6 @@ ovrig_edit_curve(ovrig_edit_t *edit, ovrig_path_id_t attribute,
     }
     op.kind = PendingOp::Curve;
     ovrig::CurveOp &c = op.curve;
-    c.kind = curve->kind;
-    c.tangent = curve->tangent;
-    c.side = curve->side;
-    c.times.assign(curve->times, curve->times + curve->time_count);
-    c.dt = curve->dt;
-    c.dv = curve->dv;
-    c.value = curve->value;
-    c.time = curve->time;
-    c.pre = curve->pre_extrapolation;
-    c.post = curve->post_extrapolation;
-    c.snap = curve->snap;
     // Try it now, on a copy, so a call that cannot apply says so here and
     // not at the commit; an earlier op of this edit on the same curve can
     // make the keys it names, so then only the commit can tell.

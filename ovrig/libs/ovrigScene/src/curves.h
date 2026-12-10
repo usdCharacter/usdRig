@@ -33,7 +33,13 @@ struct CurveOp {
     ovrig_extrapolation_t pre = OVRIG_EXTRAP_OTHER;
     ovrig_extrapolation_t post = OVRIG_EXTRAP_OTHER;
     bool snap = false;
+    double width = 0.0;
+    std::vector<ovrig_key_t> keys;
 };
+
+// Copies a C op, its times and keys included. False when it names no curve
+// edit or its arrays are missing.
+bool ReadCurveOp(const ovrig_curve_op_t *raw, CurveOp *out);
 
 // A varying float, double or half attribute: one a spline can animate.
 bool IsCurveAttribute(const UsdAttribute &attr);
