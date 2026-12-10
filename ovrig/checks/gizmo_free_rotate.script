@@ -1,0 +1,56 @@
+# The rotate gizmo turns a control freely from inside its rings.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/gizmo_free_rotate.script
+#
+# With L_UpArm selected the handles are centred at 858, 273 px of the
+# 1600x804 viewport (0.5363 0.3396) and the rings are 80 px in radius, the
+# view ring 96.
+
+wait 20
+select L_UpArm
+wait 4
+command gizmo.rotate
+wait 4
+expect tool gizmo mode=rotate hover=none centre=858,273 radius=80
+keep wrist_l_def
+
+# Inside the rings and off every wire is the ball; a ring under the
+# pointer still wins, then the view ring, and past that there is nothing.
+hover 0.5519 0.3022
+wait 2
+expect tool gizmo hover=free
+hover 0.5363 0.2400
+wait 2
+expect tool gizmo hover=axis0
+hover 0.5363 0.2201
+wait 2
+expect tool gizmo hover=view
+hover 0.62 0.34
+wait 2
+expect tool gizmo hover=none
+
+# A drag from the ball turns the arm as a ball under the pointer: 40 px,
+# half the radius, is 45 degrees about the screen's up.
+drag 0.5519 0.3022 0.5769 0.3022 10
+wait 3
+expect selected L_UpArm
+expect value L_UpArm avars:rx -31.81 0.05
+expect value L_UpArm avars:ry 14.12 0.05
+expect value L_UpArm avars:rz 25.30 0.05
+expect moved wrist_l_def 20
+
+# One undo step.
+key ctrl+z
+wait 3
+expect value L_UpArm avars:rx 0
+expect value L_UpArm avars:ry 0
+expect value L_UpArm avars:rz 0
+expect same wrist_l_def 0.001
+
+# From outside the view ring a drag is still a marquee: this one is over
+# empty space and clears the selection.
+drag 0.62 0.34 0.7 0.5 10
+wait 2
+expect selected
+expect value L_UpArm avars:ry 0

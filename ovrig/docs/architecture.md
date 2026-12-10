@@ -592,7 +592,7 @@ default value.
 |---|---|
 | Modes | Select only, Move, Rotate, Scale: Q, W, E, R, or the marking menu's Gizmo ring |
 | Move | Axis arrows, plane squares and a screen-plane centre box; Ctrl on an axis moves in the plane across it |
-| Rotate | Axis rings and a view ring; the angle accumulates, so a drag can wind past half a turn |
+| Rotate | Axis rings and a view ring; the angle accumulates, so a drag can wind past half a turn. The inside of the rings is a ball: a drag there turns the controls about the axis across the pointer's move, half a turn for a drag as long as the ball is wide, composed in world space from the pose at the press; step snap rounds the whole turn's angle |
 | Scale | Axis boxes and a uniform centre box, by the cursor's distance ratio from the pivot; negative scale is prevented by default |
 | Orientation | World, Object (the lead control) or Parent (its channel space): L cycles |
 | Group pivot | Centre, Lead or Individual origins: Shift+P cycles |
