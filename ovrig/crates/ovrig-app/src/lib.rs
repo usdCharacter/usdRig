@@ -144,10 +144,12 @@ impl App {
         let mut host = Host::new(scene.as_ref())?;
         host.switch(&mut session, &options.workspace)?;
         let timeline = Timeline::new(timeline_rect(width, height));
+        let mut viewport = Viewport::new(renderer, width, view_height);
+        viewport.frame_first_pose = options.layer.is_some();
         Ok(App {
             scene,
             session,
-            viewport: Viewport::new(renderer, width, view_height),
+            viewport,
             timeline,
             host,
             recognizer: GestureRecognizer::default(),
@@ -387,6 +389,26 @@ mod tests {
         assert_eq!(options.backend, Backend::Null);
         assert_eq!(options.size, (800, 600));
         assert!(Options::parse(["--bogus".to_string()]).is_err());
+    }
+
+    #[test]
+    fn an_opened_stage_is_framed_before_its_first_pose_renders() {
+        let mut app = null_app("animate");
+        app.viewport.frame_first_pose = true;
+        let before = app.viewport.camera.target;
+        app.frame(0.0, 0.0).unwrap();
+        assert!(!app.viewport.frame_first_pose);
+        assert_ne!(app.viewport.camera.target, before);
+        assert_eq!(
+            ovrig_types::math::translation(&app.viewport.view().camera.world_from_camera),
+            ovrig_types::math::translation(&app.viewport.camera.camera().world_from_camera),
+            "the framed camera is the one that rendered"
+        );
+        let framed = app.viewport.camera.target;
+        app.viewport.camera.target = before;
+        app.frame(0.0, 0.0).unwrap();
+        assert_eq!(app.viewport.camera.target, before, "framed only once");
+        assert_ne!(framed, before);
     }
 
     #[test]
