@@ -1038,10 +1038,10 @@ struct ovrig_scene : public TfWeakBase {
 
             std::vector<TfToken> keys = spec->ListInfoKeys();
             // Some OpenUSD builds leave the specifier, a required field, out
-            // of the info keys; every prim spec has one, so list it.
+            // of the info keys and out of GetInfo; every prim spec has one,
+            // so list it and read it with GetSpecifier.
             if (std::find(keys.begin(), keys.end(), SdfFieldKeys->Specifier) ==
-                    keys.end() &&
-                spec->HasField(SdfFieldKeys->Specifier)) {
+                keys.end()) {
                 keys.push_back(SdfFieldKeys->Specifier);
             }
             std::sort(keys.begin(), keys.end(),
@@ -1049,7 +1049,9 @@ struct ovrig_scene : public TfWeakBase {
                           return a.GetString() < b.GetString();
                       });
             for (const TfToken &key : keys) {
-                const VtValue value = spec->GetInfo(key);
+                const VtValue value = key == SdfFieldKeys->Specifier
+                                          ? VtValue(spec->GetSpecifier())
+                                          : spec->GetInfo(key);
                 const OpinionValue described = Describe(value);
                 // An over says nothing about what the prim is, and a list
                 // op that is not explicit adds to the weaker opinions.
