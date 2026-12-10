@@ -19,6 +19,7 @@ use ovrig_types::{PointerSample, Rect, Result};
 use ovrig_viewport::Viewport;
 use ovrig_workspace::Host;
 
+pub mod script;
 #[cfg(feature = "window")]
 pub mod shell;
 
@@ -42,6 +43,8 @@ pub struct Options {
     pub window_frames: Option<u32>,
     /// Compare a GPU-presented frame with the CPU composite, then close.
     pub check_present: bool,
+    /// Input to play into the window after the warm-up ([`script`]).
+    pub script: Option<String>,
 }
 
 /// How the window shows the viewport.
@@ -65,6 +68,7 @@ impl Default for Options {
             vsync: true,
             window_frames: None,
             check_present: false,
+            script: None,
         }
     }
 }
@@ -72,7 +76,7 @@ impl Default for Options {
 impl Options {
     /// Parses `--layer`, `--backend`, `--size WxH`, `--workspace`,
     /// `--present gpu|d3d12|vulkan|cpu`, `--no-vsync`, `--window-frames N` and
-    /// `--check-present`.
+    /// `--check-present` and `--script FILE`.
     pub fn parse(args: impl IntoIterator<Item = String>) -> std::result::Result<Options, String> {
         let mut options = Options::default();
         let mut args = args.into_iter();
@@ -111,11 +115,22 @@ impl Options {
                     options.window_frames = Some(value()?.parse().map_err(|_| "bad frame count")?)
                 }
                 "--check-present" => options.check_present = true,
+                "--script" => options.script = Some(value()?),
                 other => return Err(format!("unknown argument {other}")),
             }
         }
         Ok(options)
     }
+}
+
+/// Writes an image as a binary PPM.
+pub fn write_ppm(image: &Image, path: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut bytes = format!("P6\n{} {}\n255\n", image.width, image.height).into_bytes();
+    for pixel in &image.pixels {
+        bytes.extend_from_slice(&[(pixel >> 16) as u8, (pixel >> 8) as u8, *pixel as u8]);
+    }
+    std::fs::File::create(path)?.write_all(&bytes)
 }
 
 /// Height of the timeline pane.
@@ -200,6 +215,35 @@ impl App {
             view_image: Image::default(),
             timeline_list: DrawList::default(),
         })
+    }
+
+    /// The viewport's size in pixels: the window above the timeline.
+    pub fn view_size(&self) -> (u32, u32) {
+        (self.size.0, view_height(self.size.1))
+    }
+
+    /// One line on the state a script checks: the time, the workspace and
+    /// the selection by prim name.
+    pub fn report(&self) -> String {
+        let selected: Vec<String> = self
+            .session
+            .selection
+            .items()
+            .iter()
+            .map(|id| {
+                self.scene.path_text(*id).map_or_else(
+                    |_| format!("{id:?}"),
+                    |path| path.rsplit('/').next().unwrap_or("").to_string(),
+                )
+            })
+            .collect();
+        format!(
+            "time {}, workspace {}, {} selected [{}]",
+            self.session.time(),
+            self.session.workspace,
+            selected.len(),
+            selected.join(", ")
+        )
     }
 
     /// The window size the panes are laid out in.

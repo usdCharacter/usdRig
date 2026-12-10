@@ -10,7 +10,8 @@
 //! The translation is kept in plain functions over winit's value types so
 //! the tests can run them without a display.
 
-use crate::{App, Options, Present};
+use crate::script::{self, Step};
+use crate::{write_ppm, App, Options, Present};
 use ovrig_input::{KeyChord, TextInput};
 use ovrig_render::{raster, Image, NativeWindow, PresentOptions};
 use ovrig_types::{Buttons, Modifiers, PointerDevice, PointerPhase, PointerSample, Vec2};
@@ -298,6 +299,8 @@ struct Shell {
     held: ModifiersState,
     ime: bool,
     error: Option<String>,
+    // `--script`: the steps and the next one to play.
+    script: Option<(Vec<Step>, usize)>,
 }
 
 impl Shell {
@@ -320,6 +323,10 @@ impl Shell {
         let now = self.now();
         let dt = (now - self.last).clamp(0.0, 0.25);
         self.last = now;
+        let save = match self.play_step(now) {
+            Ok(save) => save,
+            Err(error) => return self.fail(event_loop, error),
+        };
         let started = Instant::now();
         if let Err(error) = self.app.frame(now, dt) {
             return self.fail(event_loop, error);
@@ -332,12 +339,25 @@ impl Shell {
             if let Some(window) = &self.window {
                 window.pre_present_notify();
             }
-            self.app.present_window(false).map_err(|e| e.to_string())
+            self.app
+                .present_window(save.is_some())
+                .map_err(|e| e.to_string())
         } else {
             self.present_cpu()
         };
         if let Err(error) = presented {
             return self.fail(event_loop, error);
+        }
+        if let Some(path) = save {
+            if let Err(error) = self.save(&path) {
+                return self.fail(event_loop, format!("saving {path}: {error}"));
+            }
+        }
+        if let Some((steps, at)) = &self.script {
+            if *at >= steps.len() && self.timings.drawn >= WARM_UP_FRAMES {
+                println!("ovrig: script done");
+                return event_loop.exit();
+            }
         }
         self.timings.drawn += 1;
         if self.timings.drawn <= WARM_UP_FRAMES {
@@ -359,6 +379,63 @@ impl Shell {
             );
             event_loop.exit();
         }
+    }
+
+    /// Plays the script's next step, once the warm-up is over. Returns the
+    /// file to save this frame to, for a `save` step.
+    fn play_step(&mut self, now: f64) -> Result<Option<String>, String> {
+        if self.timings.drawn < WARM_UP_FRAMES {
+            return Ok(None);
+        }
+        let Some((steps, at)) = self.script.as_mut() else {
+            return Ok(None);
+        };
+        let Some(step) = steps.get(*at).cloned() else {
+            return Ok(None);
+        };
+        *at += 1;
+        match step {
+            Step::Wait => {}
+            Step::Pointer {
+                phase,
+                x,
+                y,
+                modifiers,
+            } => {
+                let (width, height) = self.app.view_size();
+                let mut sample = PointerSample::new(
+                    PointerDevice::Mouse,
+                    phase,
+                    0,
+                    now,
+                    x * width as f32,
+                    y * height as f32,
+                );
+                sample.modifiers = modifiers;
+                self.app.pointer(&sample).map_err(|e| e.to_string())?;
+            }
+            Step::Key(chord) => {
+                self.app.key(&chord).map_err(|e| e.to_string())?;
+            }
+            Step::Report => println!("ovrig: report: {}", self.app.report()),
+            Step::Save(path) => return Ok(Some(path)),
+        }
+        Ok(None)
+    }
+
+    /// Writes the window as the last present showed it.
+    fn save(&mut self, path: &str) -> Result<(), String> {
+        let mut shown = Image::default();
+        if self.gpu {
+            self.app
+                .read_presented(&mut shown)
+                .map_err(|e| e.to_string())?;
+        } else {
+            shown = self.image.clone();
+        }
+        write_ppm(&shown, path).map_err(|e| e.to_string())?;
+        println!("ovrig: saved {path}");
+        Ok(())
     }
 
     fn present_cpu(&mut self) -> Result<(), String> {
@@ -565,6 +642,13 @@ impl ApplicationHandler for Shell {
 
 /// Opens the window and runs until it closes.
 pub fn run(app: App, options: &Options) -> Result<(), String> {
+    let script = match &options.script {
+        Some(path) => {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+            Some((script::parse(&text).map_err(|e| format!("{path}: {e}"))?, 0))
+        }
+        None => None,
+    };
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut shell = Shell {
@@ -581,6 +665,7 @@ pub fn run(app: App, options: &Options) -> Result<(), String> {
         held: ModifiersState::empty(),
         ime: false,
         error: None,
+        script,
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
     match shell.error {
