@@ -4,13 +4,15 @@
 //! chosen renderer, the timeline and the workspace host. The [`shell`]
 //! (feature `window`) owns the window: it turns platform events into
 //! [`PointerSample`]s and [`KeyChord`]s, drives [`App::frame`] from the
-//! clock and presents [`App::present`]'s pixels. [`App::run_headless`]
+//! clock and presents through the renderer's own window presenter
+//! ([`App::present_window`]), or [`App::present`]'s pixels where there is
+//! none. [`App::run_headless`]
 //! drives frames without a window, which is what CI and the tests use.
 
 use ovrig_core::Session;
 use ovrig_input::{Action, Gesture, GestureRecognizer, InputMap, KeyChord, TextInput};
 use ovrig_overlay::DrawList;
-use ovrig_render::{raster, Backend, Image};
+use ovrig_render::{raster, Backend, Image, NativeWindow, PresentApi, PresentOptions};
 use ovrig_scene::{NullScene, Scene};
 use ovrig_timeline::Timeline;
 use ovrig_types::{PointerSample, Rect, Result};
@@ -31,6 +33,25 @@ pub struct Options {
     pub size: (u32, u32),
     /// Starting workspace id.
     pub workspace: String,
+    /// How the window is presented.
+    pub present: Present,
+    /// Wait for vertical blank when presenting on the GPU.
+    pub vsync: bool,
+    /// Close the window after timing this many frames (after a warm-up)
+    /// and print the timings.
+    pub window_frames: Option<u32>,
+    /// Compare a GPU-presented frame with the CPU composite, then close.
+    pub check_present: bool,
+}
+
+/// How the window shows the viewport.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Present {
+    /// The renderer's GPU presenter with this API where it has one, else
+    /// the CPU.
+    Gpu(PresentApi),
+    /// Copy every frame to the CPU and present it through softbuffer.
+    Cpu,
 }
 
 impl Default for Options {
@@ -40,12 +61,18 @@ impl Default for Options {
             backend: Backend::platform_default(),
             size: (1600, 900),
             workspace: "animate".into(),
+            present: Present::Gpu(PresentApi::Auto),
+            vsync: true,
+            window_frames: None,
+            check_present: false,
         }
     }
 }
 
 impl Options {
-    /// Parses `--layer`, `--backend`, `--size WxH` and `--workspace`.
+    /// Parses `--layer`, `--backend`, `--size WxH`, `--workspace`,
+    /// `--present gpu|d3d12|vulkan|cpu`, `--no-vsync`, `--window-frames N` and
+    /// `--check-present`.
     pub fn parse(args: impl IntoIterator<Item = String>) -> std::result::Result<Options, String> {
         let mut options = Options::default();
         let mut args = args.into_iter();
@@ -70,6 +97,20 @@ impl Options {
                     );
                 }
                 "--workspace" => options.workspace = value()?,
+                "--present" => {
+                    options.present = match value()?.as_str() {
+                        "gpu" => Present::Gpu(PresentApi::Auto),
+                        "d3d12" => Present::Gpu(PresentApi::D3D12),
+                        "vulkan" => Present::Gpu(PresentApi::Vulkan),
+                        "cpu" => Present::Cpu,
+                        other => return Err(format!("unknown present mode {other}")),
+                    }
+                }
+                "--no-vsync" => options.vsync = false,
+                "--window-frames" => {
+                    options.window_frames = Some(value()?.parse().map_err(|_| "bad frame count")?)
+                }
+                "--check-present" => options.check_present = true,
                 other => return Err(format!("unknown argument {other}")),
             }
         }
@@ -144,10 +185,12 @@ impl App {
         let mut host = Host::new(scene.as_ref())?;
         host.switch(&mut session, &options.workspace)?;
         let timeline = Timeline::new(timeline_rect(width, height));
+        let mut viewport = Viewport::new(renderer, width, view_height);
+        viewport.frame_first_pose = options.layer.is_some();
         Ok(App {
             scene,
             session,
-            viewport: Viewport::new(renderer, width, view_height),
+            viewport,
             timeline,
             host,
             recognizer: GestureRecognizer::default(),
@@ -169,6 +212,7 @@ impl App {
     pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
         let (width, height) = (width.max(1), height.max(1));
         self.viewport.resize(width, view_height(height))?;
+        self.viewport.renderer_mut().resize_window(width, height)?;
         self.timeline.rect = timeline_rect(width, height);
         self.size = (width, height);
         Ok(())
@@ -227,6 +271,37 @@ impl App {
         self.timeline.draw(&self.session, &mut self.timeline_list);
         raster::draw(window, &self.timeline_list);
         Ok(())
+    }
+
+    /// Hands the shell's window to the renderer's GPU presenter. Fails with
+    /// `Unavailable` when the renderer has none; the shell then presents
+    /// [`App::present`]'s pixels instead.
+    pub fn attach_window(&mut self, window: NativeWindow, options: PresentOptions) -> Result<()> {
+        let (width, height) = self.size;
+        self.viewport
+            .renderer_mut()
+            .attach_window(window, width, height, options)
+    }
+
+    /// Whether the renderer presents into the window itself.
+    pub fn presents_window(&self) -> bool {
+        self.viewport.renderer().presents_window()
+    }
+
+    /// Presents the viewport's frame and the timeline into the attached
+    /// window on the GPU: the same picture as [`App::present`]. With
+    /// `read_back`, keeps a copy for [`App::read_presented`].
+    pub fn present_window(&mut self, read_back: bool) -> Result<()> {
+        self.timeline_list.clear();
+        self.timeline.draw(&self.session, &mut self.timeline_list);
+        self.viewport
+            .renderer_mut()
+            .present_window((0, 0), &self.timeline_list, read_back)
+    }
+
+    /// What the last [`App::present_window`] with `read_back` showed.
+    pub fn read_presented(&mut self, image: &mut Image) -> Result<()> {
+        self.viewport.renderer_mut().read_presented(image)
     }
 
     fn run_action(&mut self, action: &Action) -> Result<()> {
@@ -387,6 +462,26 @@ mod tests {
         assert_eq!(options.backend, Backend::Null);
         assert_eq!(options.size, (800, 600));
         assert!(Options::parse(["--bogus".to_string()]).is_err());
+    }
+
+    #[test]
+    fn an_opened_stage_is_framed_before_its_first_pose_renders() {
+        let mut app = null_app("animate");
+        app.viewport.frame_first_pose = true;
+        let before = app.viewport.camera.target;
+        app.frame(0.0, 0.0).unwrap();
+        assert!(!app.viewport.frame_first_pose);
+        assert_ne!(app.viewport.camera.target, before);
+        assert_eq!(
+            ovrig_types::math::translation(&app.viewport.view().camera.world_from_camera),
+            ovrig_types::math::translation(&app.viewport.camera.camera().world_from_camera),
+            "the framed camera is the one that rendered"
+        );
+        let framed = app.viewport.camera.target;
+        app.viewport.camera.target = before;
+        app.frame(0.0, 0.0).unwrap();
+        assert_eq!(app.viewport.camera.target, before, "framed only once");
+        assert_ne!(framed, before);
     }
 
     #[test]

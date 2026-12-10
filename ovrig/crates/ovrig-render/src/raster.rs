@@ -551,12 +551,31 @@ pub fn text_run(image: &mut Image, origin: [f32; 2], size: f32, text: &str, colo
 pub fn composite(image: &mut Image, camera: &Camera, overlay: &DrawList) {
     backdrop(image);
     grid(image, camera, 1.0, 20.0);
+    over_scene(image, overlay);
+}
+
+/// Lays the overlay over a rendered scene: the scene dim, then the prims in
+/// layer order. A backend that renders the scene itself composites with this.
+pub fn over_scene(image: &mut Image, overlay: &DrawList) {
     if overlay.dim_scene > 0.0 {
         let dim = Rgba::new(0.0, 0.0, 0.0, overlay.dim_scene.clamp(0.0, 1.0));
         let (w, h) = (image.width as f32, image.height as f32);
         image.fill_span([0.0, 0.0, w, h], |_, _| 1.0, dim);
     }
     draw(image, overlay);
+}
+
+/// Fills `image` from 8-bit RGBA rows, top row first, dropping alpha.
+pub fn from_rgba8(image: &mut Image, width: u32, height: u32, rgba: &[u8]) {
+    image.resize(width, height);
+    for (i, pixel) in image.pixels.iter_mut().enumerate() {
+        let at = i * 4;
+        if at + 2 >= rgba.len() {
+            break;
+        }
+        *pixel =
+            (u32::from(rgba[at]) << 16) | (u32::from(rgba[at + 1]) << 8) | u32::from(rgba[at + 2]);
+    }
 }
 
 /// Draws a list's prims over what is in the image, in layer order
@@ -567,6 +586,98 @@ pub fn draw(image: &mut Image, list: &DrawList) {
     for i in order {
         draw_prim(image, list, &list.prims[i]);
     }
+}
+
+/// Images reused between [`layer`] calls.
+#[derive(Clone, Debug, Default)]
+pub struct LayerScratch {
+    view: [Image; 2],
+    window: [Image; 2],
+}
+
+/// The overlay as a premultiplied 8-bit RGBA layer for a presenter that
+/// blends it over the scene on the GPU: `out = rgb + (1 - a) * base`, where
+/// `base` is the scene darkened by the list's `dim_scene` (the presenter
+/// applies that, not this layer). `overlay` is in scene pixels and clipped
+/// to the scene, which sits at `origin` in the window; `chrome` is in window
+/// pixels and drawn over it, as [`over_scene`] then [`draw`] would.
+///
+/// Drawing is affine in what lies beneath, so the lists drawn over black give
+/// the premultiplied colour and over white give one minus the alpha.
+pub fn layer(
+    window: (u32, u32),
+    origin: (u32, u32),
+    scene: (u32, u32),
+    overlay: &DrawList,
+    chrome: &DrawList,
+    scratch: &mut LayerScratch,
+    rgba: &mut Vec<u8>,
+) {
+    for (i, fill) in [0u32, 0x00ff_ffff].into_iter().enumerate() {
+        let view = &mut scratch.view[i];
+        view.resize(scene.0, scene.1);
+        view.pixels.fill(fill);
+        draw(view, overlay);
+        let target = &mut scratch.window[i];
+        target.resize(window.0, window.1);
+        target.pixels.fill(fill);
+        blit(target, view, origin.0, origin.1);
+        draw(target, chrome);
+    }
+    let [black, white] = &scratch.window;
+    rgba.clear();
+    rgba.reserve(black.pixels.len() * 4);
+    for (&b, &w) in black.pixels.iter().zip(&white.pixels) {
+        let channel = |shift: u32| ((b >> shift) & 0xff, (w >> shift) & 0xff);
+        let (rb, rw) = channel(16);
+        let (gb, gw) = channel(8);
+        let (bb, bw) = channel(0);
+        let through =
+            (rw.saturating_sub(rb) + gw.saturating_sub(gb) + bw.saturating_sub(bb) + 1) / 3;
+        rgba.extend_from_slice(&[rb as u8, gb as u8, bb as u8, (255 - through.min(255)) as u8]);
+    }
+}
+
+/// The window [`layer`] describes over `scene` at `origin` darkened by
+/// `dim`, black outside it: what a GPU presenter shows, worked on the CPU.
+pub fn apply_layer(window: &mut Image, scene: &Image, origin: (u32, u32), dim: f32, rgba: &[u8]) {
+    let dim = dim.clamp(0.0, 1.0);
+    for y in 0..window.height {
+        for x in 0..window.width {
+            let i = (y * window.width + x) as usize;
+            let (u, v) = (x.wrapping_sub(origin.0), y.wrapping_sub(origin.1));
+            let base = if u < scene.width && v < scene.height {
+                scene.at(u, v)
+            } else {
+                0
+            };
+            let l = &rgba[i * 4..i * 4 + 4];
+            let mix = |shift: u32, c: u8| -> u32 {
+                let d = ((base >> shift) & 0xff) as f32 / 255.0 * (1.0 - dim);
+                let v = f32::from(c) / 255.0 + (1.0 - f32::from(l[3]) / 255.0) * d;
+                ((v.min(1.0) * 255.0).round() as u32) << shift
+            };
+            window.pixels[i] = mix(16, l[0]) | mix(8, l[1]) | mix(0, l[2]);
+        }
+    }
+}
+
+/// The largest channel difference between two images of one size, and how
+/// many channels differ by more than one.
+pub fn difference(a: &Image, b: &Image) -> Option<(u32, usize)> {
+    if (a.width, a.height) != (b.width, b.height) {
+        return None;
+    }
+    let mut worst = 0;
+    let mut off = 0;
+    for (&p, &q) in a.pixels.iter().zip(&b.pixels) {
+        for shift in [16, 8, 0] {
+            let d = ((p >> shift) & 0xff).abs_diff((q >> shift) & 0xff);
+            worst = worst.max(d);
+            off += usize::from(d > 1);
+        }
+    }
+    Some((worst, off))
 }
 
 /// Copies `source` into `target` with its top-left at `x`, `y`, clipped.
@@ -586,6 +697,79 @@ pub fn blit(target: &mut Image, source: &Image, x: u32, y: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_layer_over_the_scene_matches_the_cpu_composite() {
+        let (w, h, view_h) = (64, 48, 36);
+        let mut scene = Image::new(w, view_h);
+        for (i, p) in scene.pixels.iter_mut().enumerate() {
+            *p = (i as u32).wrapping_mul(2_654_435_761) & 0x00ff_ffff;
+        }
+        let mut overlay = DrawList {
+            dim_scene: 0.4,
+            ..DrawList::default()
+        };
+        overlay.rect(
+            ovrig_types::Rect::from_xywh(4.0, 4.0, 30.0, 50.0),
+            3.0,
+            Rgba::new(0.2, 0.6, 0.9, 0.5),
+            Rgba::new(1.0, 1.0, 0.0, 0.8),
+            1,
+        );
+        overlay.text(
+            ovrig_types::Vec2::new(8.0, 20.0),
+            12.0,
+            Rgba::new(1.0, 1.0, 1.0, 0.9),
+            "ovRig",
+            2,
+        );
+        let mut chrome = DrawList::default();
+        chrome.rect(
+            ovrig_types::Rect::from_xywh(0.0, 36.0, 64.0, 12.0),
+            0.0,
+            Rgba::new(0.1, 0.1, 0.12, 1.0),
+            Rgba::new(0.3, 0.3, 0.3, 1.0),
+            0,
+        );
+        chrome.rect(
+            ovrig_types::Rect::from_xywh(10.0, 30.0, 6.0, 18.0),
+            0.0,
+            Rgba::new(1.0, 0.3, 0.2, 0.7),
+            Rgba::new(0.0, 0.0, 0.0, 0.0),
+            1,
+        );
+
+        // The CPU path: the scene with the overlay over it, then the chrome.
+        let mut view = scene.clone();
+        over_scene(&mut view, &overlay);
+        let mut cpu = Image::new(w, h);
+        blit(&mut cpu, &view, 0, 0);
+        draw(&mut cpu, &chrome);
+
+        let mut rgba = Vec::new();
+        layer(
+            (w, h),
+            (0, 0),
+            (w, view_h),
+            &overlay,
+            &chrome,
+            &mut LayerScratch::default(),
+            &mut rgba,
+        );
+        let mut gpu = Image::new(w, h);
+        apply_layer(&mut gpu, &scene, (0, 0), overlay.dim_scene, &rgba);
+        let (worst, _) = difference(&cpu, &gpu).unwrap();
+        assert!(worst <= 2, "worst channel difference {worst}");
+    }
+
+    #[test]
+    fn rgba8_rows_become_rgb_pixels() {
+        let mut image = Image::new(1, 1);
+        let rgba = [0x11, 0x22, 0x33, 0xff, 0xaa, 0xbb, 0xcc, 0x00];
+        from_rgba8(&mut image, 2, 1, &rgba);
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(image.pixels, vec![0x0011_2233, 0x00aa_bbcc]);
+    }
     use ovrig_types::{Rect, Vec2};
 
     const RED: Rgba = Rgba::new(1.0, 0.0, 0.0, 1.0);

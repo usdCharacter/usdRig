@@ -16,6 +16,9 @@ namespace ovrig::render {
 // The application's path-id bindings (ovrig_render_bind_paths).
 using PathTable = std::unordered_map<ovrig_path_id_t, std::string>;
 
+// Records the message returned by ovrig_render_last_error on this thread.
+void SetLastError(std::string message);
+
 // One backend instance per ovrig_renderer_t. Every method runs on the
 // application's owner thread; a backend may keep its own worker threads.
 class Backend {
@@ -36,6 +39,45 @@ public:
     virtual ovrig_status_t
     SetOverlay(const ovrig_overlay_draw_list_t &overlay) = 0;
     virtual ovrig_status_t Frame() = 0;
+    // The last frame's colour as 8-bit RGBA, top row first. The default
+    // is for a backend that presents to its own surface.
+    virtual ovrig_status_t ReadColor(std::vector<uint8_t> *rgba,
+                                     uint32_t *width, uint32_t *height)
+    {
+        (void)rgba;
+        (void)width;
+        (void)height;
+        return OVRIG_UNAVAILABLE;
+    }
+    // Device colour for a presenter (presenter.h). With a stream attached
+    // (a CUstream in CUDA device 0's primary context), Frame leaves its
+    // colour on the GPU, ready on that stream, until ReleaseDeviceColor.
+    // read_color keeps working only with keepCpuColor. A null stream
+    // detaches.
+    virtual ovrig_status_t AttachDeviceColor(void *stream, bool keepCpuColor)
+    {
+        (void)stream;
+        (void)keepCpuColor;
+        SetLastError("this backend has no GPU colour to present");
+        return OVRIG_UNAVAILABLE;
+    }
+    struct DeviceColor {
+        void *array = nullptr; // CUarray, 8-bit RGBA, top row first
+        uint32_t width = 0;
+        uint32_t height = 0;
+    };
+    // The newest frame's colour; OVRIG_PENDING when no frame has rendered
+    // since the last release.
+    virtual ovrig_status_t AcquireDeviceColor(DeviceColor *color)
+    {
+        (void)color;
+        return OVRIG_UNAVAILABLE;
+    }
+    // Gives the colour back once work queued on `stream` has read it.
+    virtual void ReleaseDeviceColor(void *stream)
+    {
+        (void)stream;
+    }
     virtual ovrig_status_t EnqueuePick(float left, float top, float right,
                                        float bottom, uint32_t ticket) = 0;
     // Fills hits for a served ticket; OVRIG_PENDING until then.
@@ -53,9 +95,6 @@ public:
                                      ovrig_mapped_points_t *mapped) = 0;
     virtual ovrig_status_t UnmapPoints(uint64_t handle, void *stream) = 0;
 };
-
-// Records the message returned by ovrig_render_last_error on this thread.
-void SetLastError(std::string message);
 
 // Backend factories. A factory returns null and sets the last error when the
 // backend cannot run here.

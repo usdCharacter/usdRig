@@ -8,6 +8,8 @@ sizzle_build/
 build/
 build-*/
 ovrig/target/
+# GPU code the NVIDIA driver dumps where ovrtx runs
+ucode.elf
 verify-out/
 examples/python/out/
 *.obj

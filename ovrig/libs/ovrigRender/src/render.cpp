@@ -3,14 +3,19 @@
 #include "ovrig/render.h"
 
 #include "backend.h"
+#include "presenter.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
+struct ovrig_presenter;
+
 struct ovrig_renderer {
     std::unique_ptr<ovrig::render::Backend> backend;
+    ovrig_presenter *presenter = nullptr;
     ovrig_generation_t generation = 0;
     bool published = false;
     uint32_t nextTicket = 1;
@@ -20,6 +25,14 @@ struct ovrig_renderer {
     std::vector<ovrig_overlay_prim_t> overlayPrims;
     std::vector<float> overlayPoints;
     std::string overlayText;
+    std::vector<uint8_t> colorScratch;
+};
+
+// A renderer destroyed first leaves its presenter empty: every call on it
+// then fails until it is destroyed.
+struct ovrig_presenter {
+    ovrig_renderer *renderer = nullptr;
+    std::unique_ptr<ovrig::render::Presenter> impl;
 };
 
 namespace ovrig::render {
@@ -129,6 +142,10 @@ void
 ovrig_render_destroy(ovrig_renderer_t *renderer)
 {
     std::unique_ptr<ovrig_renderer> owned(renderer);
+    if (owned && owned->presenter) {
+        owned->presenter->impl.reset();
+        owned->presenter->renderer = nullptr;
+    }
 }
 
 ovrig_render_backend_t
@@ -297,6 +314,37 @@ ovrig_render_frame(ovrig_renderer_t *renderer)
 }
 
 ovrig_status_t
+ovrig_render_read_color(ovrig_renderer_t *renderer, uint8_t *out_pixels,
+                        size_t capacity_bytes, uint32_t *out_width,
+                        uint32_t *out_height)
+{
+    if (!renderer || !out_width || !out_height ||
+        (!out_pixels && capacity_bytes != 0)) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    std::vector<uint8_t> &rgba = renderer->colorScratch;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const ovrig_status_t status =
+        renderer->backend->ReadColor(&rgba, &width, &height);
+    if (status != OVRIG_OK) {
+        return status;
+    }
+    *out_width = width;
+    *out_height = height;
+    const size_t needed = size_t(width) * height * 4;
+    if (rgba.size() != needed) {
+        SetLastError("read_color: the backend returned a short frame");
+        return OVRIG_ERROR;
+    }
+    if (!out_pixels || capacity_bytes < needed) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    std::copy(rgba.begin(), rgba.end(), out_pixels);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_render_enqueue_pick(ovrig_renderer_t *renderer, float left, float top,
                           float right, float bottom, uint32_t *out_ticket)
 {
@@ -376,6 +424,152 @@ ovrig_render_unmap_points(ovrig_renderer_t *renderer, uint64_t handle,
         return OVRIG_INVALID_ARGUMENT;
     }
     return renderer->backend->UnmapPoints(handle, stream);
+}
+
+ovrig_status_t
+ovrig_presenter_create(ovrig_renderer_t *renderer,
+                       const ovrig_present_desc_t *desc,
+                       ovrig_presenter_t **out_presenter)
+{
+    if (!renderer || !desc || !out_presenter) {
+        SetLastError("ovrig_presenter_create: null argument");
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    *out_presenter = nullptr;
+    if (desc->abi_version != OVRIG_ABI_VERSION) {
+        SetLastError("ovrig_presenter_create: ABI version mismatch");
+        return OVRIG_ABI_MISMATCH;
+    }
+    if (renderer->presenter) {
+        SetLastError("ovrig_presenter_create: the renderer already presents");
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    if (desc->width == 0 || desc->height == 0) {
+        SetLastError("ovrig_presenter_create: zero window size");
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    // A backend with no GPU colour says so before any window API opens.
+    if (renderer->backend->AttachDeviceColor(nullptr, true) != OVRIG_OK) {
+        return OVRIG_UNAVAILABLE;
+    }
+    ovrig_present_api_t api = desc->api;
+    if (api == OVRIG_PRESENT_AUTO) {
+#if defined(_WIN32)
+        api = OVRIG_PRESENT_D3D12;
+#else
+        api = OVRIG_PRESENT_VULKAN;
+#endif
+    }
+    std::unique_ptr<Presenter> impl;
+    if (api == OVRIG_PRESENT_D3D12) {
+        impl = CreateD3D12Presenter(*renderer->backend, *desc);
+    } else if (api == OVRIG_PRESENT_VULKAN) {
+        impl = CreateVulkanPresenter(*renderer->backend, *desc);
+    } else {
+        SetLastError("ovrig_presenter_create: unknown API");
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    if (!impl) {
+        return OVRIG_UNAVAILABLE;
+    }
+    auto presenter = std::make_unique<ovrig_presenter>();
+    presenter->renderer = renderer;
+    presenter->impl = std::move(impl);
+    renderer->presenter = presenter.get();
+    // Ownership passes to the caller until ovrig_presenter_destroy.
+    *out_presenter = presenter.release();
+    return OVRIG_OK;
+}
+
+void
+ovrig_presenter_destroy(ovrig_presenter_t *presenter)
+{
+    std::unique_ptr<ovrig_presenter> owned(presenter);
+    if (owned && owned->renderer) {
+        owned->impl.reset();
+        owned->renderer->presenter = nullptr;
+    }
+}
+
+ovrig_present_api_t
+ovrig_presenter_api(const ovrig_presenter_t *presenter)
+{
+    return presenter && presenter->impl ? presenter->impl->Api()
+                                        : OVRIG_PRESENT_AUTO;
+}
+
+namespace {
+ovrig::render::Presenter *
+Live(ovrig_presenter_t *presenter, const char *call)
+{
+    if (!presenter || !presenter->impl) {
+        SetLastError(std::string(call) +
+                     ": no presenter, or its renderer was destroyed");
+        return nullptr;
+    }
+    return presenter->impl.get();
+}
+} // namespace
+
+ovrig_status_t
+ovrig_presenter_resize(ovrig_presenter_t *presenter, uint32_t width,
+                       uint32_t height)
+{
+    Presenter *impl = Live(presenter, "ovrig_presenter_resize");
+    if (!impl || width == 0 || height == 0) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    return impl->Resize(width, height);
+}
+
+ovrig_status_t
+ovrig_presenter_set_layer(ovrig_presenter_t *presenter, const uint8_t *rgba,
+                          uint32_t width, uint32_t height)
+{
+    Presenter *impl = Live(presenter, "ovrig_presenter_set_layer");
+    if (!impl || (!rgba && width && height)) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    const size_t bytes = size_t(width) * height * 4;
+    impl->layer.assign(rgba, rgba + (rgba ? bytes : 0));
+    impl->layerWidth = rgba ? width : 0;
+    impl->layerHeight = rgba ? height : 0;
+    impl->layerDirty = true;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_presenter_present(ovrig_presenter_t *presenter,
+                        const ovrig_present_params_t *params)
+{
+    Presenter *impl = Live(presenter, "ovrig_presenter_present");
+    if (!impl || !params) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    return impl->Present(*params);
+}
+
+ovrig_status_t
+ovrig_presenter_read_back(ovrig_presenter_t *presenter, uint8_t *out_pixels,
+                          size_t capacity_bytes, uint32_t *out_width,
+                          uint32_t *out_height)
+{
+    Presenter *impl = Live(presenter, "ovrig_presenter_read_back");
+    if (!impl || !out_width || !out_height ||
+        (!out_pixels && capacity_bytes != 0)) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    if (impl->readBack.empty()) {
+        SetLastError("ovrig_presenter_read_back: no present kept a copy yet");
+        return OVRIG_PENDING;
+    }
+    *out_width = impl->readBackWidth;
+    *out_height = impl->readBackHeight;
+    if (!out_pixels || capacity_bytes < impl->readBack.size()) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    std::copy(impl->readBack.begin(), impl->readBack.end(), out_pixels);
+    return OVRIG_OK;
 }
 
 } // extern "C"

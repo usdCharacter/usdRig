@@ -10,8 +10,9 @@
 #   ovrigScene   -> ovrigAbi (+ rigExec, rigExecScene and OpenUSD, privately)
 # No ovRig library links another ovRig library except ovrigAbi.
 
-option(OVRIG_WITH_OVRTX "Build the ovrtx render backend (needs OVRTX_ROOT)" OFF)
-set(OVRTX_ROOT "" CACHE PATH "ovrtx SDK prefix (include/ and lib/)")
+option(OVRIG_WITH_OVRTX "Build the ovrtx render backend (needs OVRTX_ROOT and OVSTAGE_ROOT)" OFF)
+set(OVRTX_ROOT "" CACHE PATH "Unpacked ovrtx SDK package (lib/cmake/ovrtx)")
+set(OVSTAGE_ROOT "" CACHE PATH "Unpacked ovstage package that ovrtx pins (lib/cmake/ovstage)")
 option(OVRIG_WITH_WARP "Build the Warp AOT preview kernels (needs WARP_ROOT and CUDA)" OFF)
 set(WARP_ROOT "" CACHE PATH "Warp package root (warp/native/aot.h)")
 
@@ -38,18 +39,72 @@ endfunction()
 # ---- ovrigRender ----------------------------------------------------------
 set(_ovrig_render_sources
     libs/ovrigRender/src/render.cpp
+    libs/ovrigRender/src/cudaDriver.cpp
+    libs/ovrigRender/src/cudaBridge.cpp
+    libs/ovrigRender/src/presenterD3D12.cpp
+    libs/ovrigRender/src/presenterVulkan.cpp
     libs/ovrigRender/backends/null/nullBackend.cpp
     libs/ovrigRender/backends/ovrtx/ovrtxBackend.cpp
     libs/ovrigRender/backends/metal/metalBackend.cpp)
 ovrig_library(ovrigRender ${_ovrig_render_sources})
-if (OVRIG_WITH_OVRTX)
-    if (NOT OVRTX_ROOT)
-        message(FATAL_ERROR "OVRIG_WITH_OVRTX needs OVRTX_ROOT")
+if (WIN32)
+    # The D3D12 presenter; the CUDA driver is loaded at run time.
+    target_link_libraries(ovrigRender PRIVATE d3d12 dxgi d3dcompiler)
+endif()
+if (NOT WIN32 AND NOT APPLE)
+    target_link_libraries(ovrigRender PRIVATE ${CMAKE_DL_LIBS})
+endif()
+# The Vulkan presenter: the default on Linux once it has run on a Linux GPU;
+# off for now. Needs the Vulkan headers and glslc (the root project's
+# find_package(Vulkan)); the loader is opened at run time.
+option(OVRIG_WITH_VULKAN_PRESENTER "Build ovrigRender's Vulkan presenter" OFF)
+if (OVRIG_WITH_VULKAN_PRESENTER)
+    if (NOT TARGET Vulkan::Headers OR NOT TARGET Vulkan::glslc)
+        message(FATAL_ERROR
+            "OVRIG_WITH_VULKAN_PRESENTER needs the Vulkan headers and glslc")
     endif()
-    find_library(OVRTX_LIBRARY NAMES ovrtx PATHS "${OVRTX_ROOT}/lib" NO_DEFAULT_PATH REQUIRED)
-    target_include_directories(ovrigRender PRIVATE "${OVRTX_ROOT}/include")
-    target_link_libraries(ovrigRender PRIVATE "${OVRTX_LIBRARY}")
-    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_OVRTX)
+    set(_ovrig_present_shaders ${CMAKE_CURRENT_SOURCE_DIR}/libs/ovrigRender/src/shaders)
+    set(_ovrig_present_generated ${CMAKE_CURRENT_BINARY_DIR}/generated/ovrigRender)
+    file(MAKE_DIRECTORY ${_ovrig_present_generated})
+    set(_ovrig_present_spirv)
+    foreach (_stage vert frag)
+        set(_spv ${_ovrig_present_generated}/present.${_stage}.spv.inc)
+        add_custom_command(
+            OUTPUT ${_spv}
+            COMMAND Vulkan::glslc --target-env=vulkan1.2 -mfmt=num
+                    -o ${_spv} ${_ovrig_present_shaders}/present.${_stage}
+            DEPENDS ${_ovrig_present_shaders}/present.${_stage}
+            VERBATIM)
+        list(APPEND _ovrig_present_spirv ${_spv})
+    endforeach()
+    target_sources(ovrigRender PRIVATE ${_ovrig_present_spirv})
+    target_include_directories(ovrigRender PRIVATE ${_ovrig_present_generated})
+    target_link_libraries(ovrigRender PRIVATE Vulkan::Headers)
+    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_VULKAN_PRESENTER)
+endif()
+if (OVRIG_WITH_OVRTX)
+    # The SDK is NVIDIA-licensed and never vendored: point OVRTX_ROOT and
+    # OVSTAGE_ROOT at the packages you unpacked (docs/ovrtx.md). ovrtx's own
+    # package config checks that ovstage is the release it was built with.
+    # OVRTX_ROOT and OVSTAGE_ROOT double as find_package's <Package>_ROOT
+    # hints, which point at the same packages.
+    if (POLICY CMP0144)
+        cmake_policy(SET CMP0144 NEW)
+    endif()
+    if (NOT OVRTX_ROOT OR NOT OVSTAGE_ROOT)
+        message(FATAL_ERROR "OVRIG_WITH_OVRTX needs OVRTX_ROOT and OVSTAGE_ROOT")
+    endif()
+    find_package(ovstage CONFIG REQUIRED
+        PATHS "${OVSTAGE_ROOT}/lib/cmake/ovstage" NO_DEFAULT_PATH)
+    find_package(ovrtx CONFIG REQUIRED
+        PATHS "${OVRTX_ROOT}/lib/cmake/ovrtx" NO_DEFAULT_PATH)
+    target_link_libraries(ovrigRender PRIVATE ovrtx::ovrtx_static ovstage::ovstage_static)
+    # The packages' bin/ directories hold the runtime plugins; the backend
+    # passes them to ovstage and ovrtx. OVRIG_OVRTX_BIN and OVRIG_OVSTAGE_BIN
+    # override them at run time for a moved install.
+    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_OVRTX
+        OVRIG_OVRTX_BIN_DIR="${OVRTX_ROOT}/bin"
+        OVRIG_OVSTAGE_BIN_DIR="${OVSTAGE_ROOT}/bin")
 endif()
 if (APPLE)
     # Milestone 5 adds the Objective-C++ / metal-cpp sources and frameworks.
@@ -144,6 +199,15 @@ if (RIGEXEC_BUILD_TESTS)
     # libraries.
     set_target_properties(testOvrigHeaders testOvrigGraph testOvrigRenderNull PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+
+    if (OVRIG_WITH_OVRTX)
+        # Needs an RTX GPU: run by hand on one (docs/ovrtx.md), never in CI,
+        # which builds without the SDK. Not registered with ctest.
+        add_executable(smokeOvrigRenderOvrtx libs/tests/smokeOvrigRenderOvrtx.cpp)
+        target_link_libraries(smokeOvrigRenderOvrtx PRIVATE ovrigRender)
+        set_target_properties(smokeOvrigRenderOvrtx PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+    endif()
 
     if (RIGEXEC_WITH_USD)
         # Drives ovrigScene through its C header only, on the arm example, the

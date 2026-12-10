@@ -1,7 +1,10 @@
 //! The renderer over `ovrigRender`.
 #![allow(unsafe_code)]
 
-use crate::{Backend, Mode, PickHit, PickTicket, Renderer};
+use crate::raster::{self, Image, LayerScratch};
+use crate::{
+    Backend, Mode, NativeWindow, PickHit, PickTicket, PresentApi, PresentOptions, Renderer,
+};
 use ovrig_sys as sys;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{
@@ -27,11 +30,47 @@ fn raw_backend(backend: Backend) -> i32 {
     }
 }
 
+fn raw_window(window: NativeWindow) -> sys::ovrig_native_window_t {
+    let (kind, display, handle) = match window {
+        NativeWindow::Win32 { hwnd, hinstance } => (1, hinstance as usize, hwnd as u64),
+        NativeWindow::Xlib { display, window } => (2, display, window),
+        NativeWindow::Xcb { connection, window } => (3, connection, u64::from(window)),
+        NativeWindow::Wayland { display, surface } => (4, display, surface as u64),
+    };
+    sys::ovrig_native_window_t {
+        kind,
+        display: display as *mut std::os::raw::c_void,
+        window: handle,
+    }
+}
+
+/// What a presenter's layer was last built from.
+struct Built {
+    overlay: DrawList,
+    chrome: DrawList,
+    window: (u32, u32),
+    scene: (u32, u32),
+    origin: (u32, u32),
+}
+
+/// The window presenter.
+struct Window {
+    raw: *mut sys::ovrig_presenter_t,
+    size: (u32, u32),
+    built: Option<Built>,
+    scratch: LayerScratch,
+    layer: Vec<u8>,
+}
+
 /// A renderer created by `ovrigRender`.
 pub struct NativeRenderer {
     raw: *mut sys::ovrig_renderer_t,
     backend: Backend,
     size: (u32, u32),
+    // The overlay the host composites over read_color's pixels.
+    overlay: DrawList,
+    rgba: Vec<u8>,
+    window: Option<Window>,
 }
 
 impl NativeRenderer {
@@ -61,12 +100,20 @@ impl NativeRenderer {
             raw,
             backend,
             size: (width, height),
+            overlay: DrawList::default(),
+            rgba: Vec::new(),
+            window: None,
         })
     }
 }
 
 impl Drop for NativeRenderer {
     fn drop(&mut self) {
+        if let Some(window) = self.window.take() {
+            // SAFETY: from ovrig_presenter_create; destroyed once, before
+            // its renderer.
+            unsafe { sys::ovrig_presenter_destroy(window.raw) };
+        }
         // SAFETY: raw came from ovrig_render_create and is destroyed once.
         unsafe { sys::ovrig_render_destroy(self.raw) };
     }
@@ -216,7 +263,9 @@ impl Renderer for NativeRenderer {
         check(
             unsafe { sys::ovrig_render_set_overlay(self.raw, &raw) },
             "set_overlay",
-        )
+        )?;
+        self.overlay.clone_from(overlay);
+        Ok(())
     }
 
     fn set_selection(&mut self, group: u32, prim_paths: &[String]) -> Result<()> {
@@ -299,6 +348,193 @@ impl Renderer for NativeRenderer {
         // SAFETY: value call on a live renderer.
         check(unsafe { sys::ovrig_render_frame(self.raw) }, "frame")
     }
+
+    fn read_color(&mut self, image: &mut Image) -> Result<()> {
+        let (mut width, mut height) = (0u32, 0u32);
+        // SAFETY: a size query; null pixels with zero capacity are allowed.
+        let status = unsafe {
+            sys::ovrig_render_read_color(self.raw, std::ptr::null_mut(), 0, &mut width, &mut height)
+        };
+        match Status::from_raw(status) {
+            Status::Ok | Status::InvalidArgument => {}
+            _ => check(status, "read_color")?,
+        }
+        self.rgba.resize(width as usize * height as usize * 4, 0);
+        // SAFETY: rgba holds capacity bytes and outlives the call.
+        check(
+            unsafe {
+                sys::ovrig_render_read_color(
+                    self.raw,
+                    self.rgba.as_mut_ptr(),
+                    self.rgba.len(),
+                    &mut width,
+                    &mut height,
+                )
+            },
+            "read_color",
+        )?;
+        raster::from_rgba8(image, width, height, &self.rgba);
+        raster::over_scene(image, &self.overlay);
+        Ok(())
+    }
+
+    fn attach_window(
+        &mut self,
+        window: NativeWindow,
+        width: u32,
+        height: u32,
+        options: PresentOptions,
+    ) -> Result<()> {
+        if self.window.is_some() {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                "a window is already attached",
+            ));
+        }
+        let desc = sys::ovrig_present_desc_t {
+            abi_version: ABI_VERSION,
+            api: match options.api {
+                PresentApi::Auto => 0,
+                PresentApi::D3D12 => 1,
+                PresentApi::Vulkan => 2,
+            },
+            window: raw_window(window),
+            width,
+            height,
+            vsync: options.vsync,
+            keep_cpu_color: options.keep_cpu_color,
+        };
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: desc and raw outlive the call; the caller keeps the window
+        // alive while the presenter exists.
+        check(
+            unsafe { sys::ovrig_presenter_create(self.raw, &desc, &mut raw) },
+            "attach_window",
+        )?;
+        self.window = Some(Window {
+            raw,
+            size: (width, height),
+            built: None,
+            scratch: LayerScratch::default(),
+            layer: Vec::new(),
+        });
+        Ok(())
+    }
+
+    fn presents_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    fn resize_window(&mut self, width: u32, height: u32) -> Result<()> {
+        let Some(window) = self.window.as_mut() else {
+            return Ok(());
+        };
+        // SAFETY: value call on a live presenter.
+        check(
+            unsafe { sys::ovrig_presenter_resize(window.raw, width, height) },
+            "resize_window",
+        )?;
+        window.size = (width, height);
+        Ok(())
+    }
+
+    fn present_window(
+        &mut self,
+        origin: (u32, u32),
+        chrome: &DrawList,
+        read_back: bool,
+    ) -> Result<()> {
+        let Some(window) = self.window.as_mut() else {
+            return Err(Error::new(Status::Unavailable, "no window is attached"));
+        };
+        // The layer is rebuilt and uploaded only when something on it moved.
+        // MSRV 1.75: no Option::is_none_or.
+        let fresh = !window.built.as_ref().is_some_and(|built| {
+            built.overlay == self.overlay
+                && &built.chrome == chrome
+                && built.window == window.size
+                && built.scene == self.size
+                && built.origin == origin
+        });
+        if fresh {
+            raster::layer(
+                window.size,
+                origin,
+                self.size,
+                &self.overlay,
+                chrome,
+                &mut window.scratch,
+                &mut window.layer,
+            );
+            // SAFETY: the layer holds width * height * 4 bytes; it is copied.
+            check(
+                unsafe {
+                    sys::ovrig_presenter_set_layer(
+                        window.raw,
+                        window.layer.as_ptr(),
+                        window.size.0,
+                        window.size.1,
+                    )
+                },
+                "set_layer",
+            )?;
+            window.built = Some(Built {
+                overlay: self.overlay.clone(),
+                chrome: chrome.clone(),
+                window: window.size,
+                scene: self.size,
+                origin,
+            });
+        }
+        let params = sys::ovrig_present_params_t {
+            scene_x: origin.0 as i32,
+            scene_y: origin.1 as i32,
+            dim: self.overlay.dim_scene,
+            read_back,
+        };
+        // SAFETY: params outlives the call.
+        check(
+            unsafe { sys::ovrig_presenter_present(window.raw, &params) },
+            "present",
+        )
+    }
+
+    fn read_presented(&mut self, image: &mut Image) -> Result<()> {
+        let Some(window) = self.window.as_mut() else {
+            return Err(Error::new(Status::Unavailable, "no window is attached"));
+        };
+        let (mut width, mut height) = (0u32, 0u32);
+        // SAFETY: a size query; null pixels with zero capacity are allowed.
+        let status = unsafe {
+            sys::ovrig_presenter_read_back(
+                window.raw,
+                std::ptr::null_mut(),
+                0,
+                &mut width,
+                &mut height,
+            )
+        };
+        match Status::from_raw(status) {
+            Status::Ok | Status::InvalidArgument => {}
+            _ => check(status, "read_presented")?,
+        }
+        self.rgba.resize(width as usize * height as usize * 4, 0);
+        // SAFETY: rgba holds capacity bytes and outlives the call.
+        check(
+            unsafe {
+                sys::ovrig_presenter_read_back(
+                    window.raw,
+                    self.rgba.as_mut_ptr(),
+                    self.rgba.len(),
+                    &mut width,
+                    &mut height,
+                )
+            },
+            "read_presented",
+        )?;
+        raster::from_rgba8(image, width, height, &self.rgba);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -335,6 +571,13 @@ mod tests {
             1,
         );
         r.set_overlay(&overlay).unwrap();
+        // The C null backend presents nothing, so the host keeps its own
+        // composite; only a backend that renders offscreen answers here.
+        let mut image = Image::new(1, 1);
+        assert_eq!(
+            r.read_color(&mut image).unwrap_err().status,
+            Status::Unavailable
+        );
     }
 
     #[test]

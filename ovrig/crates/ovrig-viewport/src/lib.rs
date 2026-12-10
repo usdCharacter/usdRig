@@ -273,6 +273,9 @@ pub struct Viewport {
     view: ViewState,
     /// Shows the navigation pucks for pen and touch.
     pub show_pucks: bool,
+    /// Frame every posed transform once the first pose is in, before that
+    /// frame renders; cleared once done.
+    pub frame_first_pose: bool,
 }
 
 fn select_mode(device: PointerDevice, modifiers: Modifiers) -> SelectMode {
@@ -306,6 +309,7 @@ impl Viewport {
                 ..ViewState::default()
             },
             show_pucks: true,
+            frame_first_pose: false,
         }
     }
 
@@ -353,12 +357,18 @@ impl Viewport {
             .iter()
             .filter_map(|id| self.view.world.get(id).map(math::translation))
             .collect();
-        let points = if selected.is_empty() {
-            self.view.world.values().map(math::translation).collect()
+        if selected.is_empty() {
+            self.frame_all();
         } else {
-            selected
-        };
+            self.camera.frame_points(&selected);
+        }
+    }
+
+    /// Frames every posed transform. Returns whether there were any.
+    pub fn frame_all(&mut self) -> bool {
+        let points: Vec<Vec3> = self.view.world.values().map(math::translation).collect();
         self.camera.frame_points(&points);
+        !points.is_empty()
     }
 
     fn draw_pucks(&self, overlay: &mut DrawList) {
@@ -387,6 +397,11 @@ impl Viewport {
     /// The renderer, for the status HUD.
     pub fn renderer(&self) -> &dyn Renderer {
         self.renderer.as_ref()
+    }
+
+    /// The renderer, for a host that attaches a window to it.
+    pub fn renderer_mut(&mut self) -> &mut dyn Renderer {
+        self.renderer.as_mut()
     }
 
     /// Reads the last frame's pixels, for a host that presents them itself.
@@ -562,6 +577,9 @@ impl Viewport {
             self.bind_new_paths(scene, ids.into_iter())?;
             self.renderer.publish_pose(&pose)?;
             self.view.world.extend(pose.xforms.iter().copied());
+            if self.frame_first_pose && self.frame_all() {
+                self.frame_first_pose = false;
+            }
         }
         let changes = scene.poll_changes();
         if !changes.is_empty() {
