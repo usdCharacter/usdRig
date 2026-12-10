@@ -33,7 +33,7 @@ goes into the allowlist. --write-allowlist rewrites the allowlist from the
 current tree; review its diff like code.
 
 The scan is textual: it cannot tell whether a `new` inside a template or a
-macro expansion owns anything, so review added lines against AGENTS.md too.
+macro expansion owns anything, so review added lines by hand too.
 Third-party bindings and generated FlatBuffers headers are not scanned.
 --self-test runs the extractor against synthetic sources covering each form.
 """
@@ -245,7 +245,7 @@ def _write_allowlist(path, hits):
 # Each case is (source, expected hits), a hit being (kind, line). An empty
 # expectation means the extractor must find nothing: comments, strings,
 # `#include <new>` and `operator new` are not allocations, and
-# make_unique/make_shared are the replacements AGENTS.md asks for. Line
+# make_unique/make_shared are the replacements FIX_GUIDE names. Line
 # numbers are checked too, so a blanked multiline region cannot shift a hit.
 _SELF_CASES = [
     ("auto p = new Widget();", [("bare-new", 1)]),

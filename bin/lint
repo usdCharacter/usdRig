@@ -1,9 +1,8 @@
 #!/bin/bash
 # Run every textual check CI runs, in about ten seconds, with no build tree.
 #
-# These checks enforce the mechanical rules of AGENTS.md, so run this before
-# testing and before committing instead of rereading the rules. The format
-# check needs clang-format 18.1.8 (see AGENTS.md) and is skipped without it.
+# Run this before testing and before committing; each failure prints how to
+# fix it. The format check needs clang-format 18.1.8 and is skipped without it.
 #
 # Usage:
 #   bin/lint                 # every check; format check against origin/main

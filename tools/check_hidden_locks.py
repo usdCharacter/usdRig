@@ -16,7 +16,7 @@ the allowlist from the current tree; review its diff like code.
 
 The scan is textual. It cannot tell an SdfPath from a TfToken receiver, so
 path text (GetString, GetText) is not checked here, and it does not see a
-lock taken inside a library call. Review added lines against AGENTS.md too.
+lock taken inside a library call. Review added lines by hand too.
 """
 import argparse
 import collections

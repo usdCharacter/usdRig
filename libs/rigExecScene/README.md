@@ -98,5 +98,4 @@ USD inputs on their owning thread before dispatch; operation bodies and
 worker arenas must remain free of stage access and locking.
 
 See [evaluation and checks](../../docs/concepts/baked-vs-dynamic.md) for
-execution semantics and [AGENTS.md](../../AGENTS.md) for ownership, build,
-and verification requirements.
+execution semantics and the root [README](../../README.md) for the build.

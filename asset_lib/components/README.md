@@ -120,8 +120,7 @@ The body is a `UsdGeom.Points` stand-in and the fit values are arbitrary test
 numbers, so this proves wiring, coverage, per-property response and rebuild
 reproducibility rather than
 proportions or weight quality, and one `leg` instance is not a bilateral
-character. [worked-control-handoff.md](../../skills/compose-character/worked-control-handoff.md)
-walks through the table columns, the pose and the rebuild sequence.
+character.
 
 ```text
 python asset_lib/components/example_trunk_head.py
