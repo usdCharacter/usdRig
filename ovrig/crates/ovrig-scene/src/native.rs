@@ -11,9 +11,9 @@ use ovrig_types::{
     CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
     ExecOp, Extrapolation, FrameState, Interp, Key, KeySide, LayerInfo, Limb, MoverInfo, Opinion,
     OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
-    PoseInterpolator, PoseReader, PoseType, ProfileOp, ProfileReport, ProfileScope, Result, Rgba,
-    RigRole, SpaceSwitch, Status, Tangent, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion,
-    Vec2, ABI_VERSION,
+    PoseInterpolator, PoseReader, PoseType, Primvar, ProfileOp, ProfileReport, ProfileScope,
+    Result, Rgba, RigRole, SpaceSwitch, Status, Tangent, TimeRange, TouchFace, TouchHit, TouchMesh,
+    TouchRegion, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -782,11 +782,41 @@ impl Scene for NativeScene {
                 points.push((PathId(span.prim), values));
             }
         }
+        let mut primvars = Vec::new();
+        if packet.primvar_count > 0 && !packet.primvars.is_null() {
+            // SAFETY: primvar_count spans, each naming `size` bytes and
+            // value_count * components floats, until the release below.
+            let spans = unsafe {
+                std::slice::from_raw_parts(packet.primvars, packet.primvar_count as usize)
+            };
+            for span in spans {
+                if span.name.data.is_null() || span.values.is_null() {
+                    continue;
+                }
+                // SAFETY: as above.
+                let (name, values) = unsafe {
+                    (
+                        std::slice::from_raw_parts(span.name.data.cast::<u8>(), span.name.size),
+                        std::slice::from_raw_parts(
+                            span.values,
+                            span.value_count as usize * span.components as usize,
+                        ),
+                    )
+                };
+                primvars.push(Primvar {
+                    prim: PathId(span.prim),
+                    name: String::from_utf8_lossy(name).into_owned(),
+                    components: span.components,
+                    values: values.to_vec(),
+                });
+            }
+        }
         let pose = PosePacket {
             generation: packet.generation,
             time: packet.time,
             xforms,
             points,
+            primvars,
         };
         // SAFETY: the packet was acquired above and is released once, after
         // everything was copied out.

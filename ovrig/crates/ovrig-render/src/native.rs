@@ -187,6 +187,20 @@ impl Renderer for NativeRenderer {
                 point_count: (p.len() / 3) as u32,
             })
             .collect();
+        let primvars: Vec<sys::ovrig_primvar_span_t> = packet
+            .primvars
+            .iter()
+            .map(|p| sys::ovrig_primvar_span_t {
+                prim: p.prim.0,
+                name: sys::ovrig_str_t {
+                    data: p.name.as_ptr().cast(),
+                    size: p.name.len(),
+                },
+                values: p.values.as_ptr(),
+                value_count: (p.values.len() / p.components.max(1) as usize) as u32,
+                components: p.components,
+            })
+            .collect();
         let raw = sys::ovrig_pose_packet_t {
             generation: packet.generation,
             time: packet.time,
@@ -195,8 +209,8 @@ impl Renderer for NativeRenderer {
             xform_matrices: matrices.as_ptr(),
             points_count: points.len() as u32,
             points: points.as_ptr(),
-            primvar_count: 0,
-            primvars: std::ptr::null(),
+            primvar_count: primvars.len() as u32,
+            primvars: primvars.as_ptr(),
         };
         // SAFETY: every array named by `raw` lives until the call returns.
         check(
@@ -561,6 +575,7 @@ mod tests {
             time: 1.0,
             xforms: vec![(PathId(3), IDENTITY)],
             points: Vec::new(),
+            primvars: Vec::new(),
         };
         r.publish_pose(&packet).unwrap();
         assert_eq!(r.published_generation(), Some(7));

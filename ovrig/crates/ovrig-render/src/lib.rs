@@ -424,6 +424,7 @@ mod tests {
             time: 1.0,
             xforms: vec![(PathId(id), IDENTITY)],
             points: Vec::new(),
+            primvars: Vec::new(),
         }
     }
 

@@ -1639,6 +1639,7 @@ impl Scene for NullScene {
             time: self.time,
             xforms,
             points: Vec::new(),
+            primvars: Vec::new(),
         })
     }
 

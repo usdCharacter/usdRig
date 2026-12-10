@@ -716,6 +716,9 @@ struct ovrig_scene : public TfWeakBase {
     std::vector<double> xformMatrices;
     std::vector<VtVec3fArray> pointArrays;
     std::vector<ovrig_points_span_t> pointSpans;
+    std::vector<std::array<float, 16>> primvarValues;
+    std::vector<std::string> primvarNames;
+    std::vector<ovrig_primvar_span_t> primvarSpans;
     double packetTime = 0.0;
 
     std::map<SdfPath, std::vector<double>> overrides;
@@ -882,6 +885,9 @@ struct ovrig_scene : public TfWeakBase {
         xformMatrices.clear();
         pointArrays.clear();
         pointSpans.clear();
+        primvarValues.clear();
+        primvarNames.clear();
+        primvarSpans.clear();
         UsdGeomXformCache xforms{UsdTimeCode(time)};
         std::string problems;
         for (Rig &rig : rigs) {
@@ -923,8 +929,34 @@ struct ovrig_scene : public TfWeakBase {
             }
             const auto moved = rigExec::RigExecFrameDomain::MovedProperty;
             const size_t count = rig.frame->GetCount(moved);
+            const std::vector<SdfPath> projectors =
+                rig.evaluator->GetSurfaceProjectorTargets();
             for (size_t i = 0; i < count; ++i) {
                 const SdfPath &path = rig.frame->GetPath(moved, i);
+                // A matrix the rig computes for a mesh's shader: a
+                // projector's frame is local to the mesh, the rest are
+                // plain numbers.
+                GfMatrix4d matrix;
+                if (TfStringStartsWith(path.GetName(), "primvars:") &&
+                    rig.frame->GetMovedValue(i, &matrix)) {
+                    if (std::find(projectors.begin(), projectors.end(), path) !=
+                        projectors.end()) {
+                        const UsdPrim mesh =
+                            stage->GetPrimAtPath(path.GetPrimPath());
+                        if (mesh) {
+                            matrix *= xforms.GetLocalToWorldTransform(mesh);
+                        }
+                    }
+                    std::array<float, 16> values;
+                    for (size_t k = 0; k < 16; ++k) {
+                        values[k] = float(matrix.GetArray()[k]);
+                    }
+                    primvarValues.push_back(values);
+                    primvarNames.push_back(path.GetName().substr(9));
+                    primvarSpans.push_back(ovrig_primvar_span_t{
+                        InternPath(path.GetPrimPath()), {}, nullptr, 4, 4});
+                    continue;
+                }
                 if (path.GetNameToken() != UsdGeomTokens->points) {
                     continue;
                 }
@@ -941,6 +973,11 @@ struct ovrig_scene : public TfWeakBase {
         for (size_t i = 0; i < pointSpans.size(); ++i) {
             pointSpans[i].points =
                 reinterpret_cast<const float *>(pointArrays[i].cdata());
+        }
+        for (size_t i = 0; i < primvarSpans.size(); ++i) {
+            primvarSpans[i].name =
+                ovrig_str_t{primvarNames[i].data(), primvarNames[i].size()};
+            primvarSpans[i].values = primvarValues[i].data();
         }
         packetTime = time;
         ++generation;
@@ -2871,6 +2908,8 @@ ovrig_scene_acquire_pose(ovrig_scene_t *scene, ovrig_pose_packet_t *out_packet)
     out_packet->xform_matrices = scene->xformMatrices.data();
     out_packet->points_count = uint32_t(scene->pointSpans.size());
     out_packet->points = scene->pointSpans.data();
+    out_packet->primvar_count = uint32_t(scene->primvarSpans.size());
+    out_packet->primvars = scene->primvarSpans.data();
     return OVRIG_OK;
 }
 

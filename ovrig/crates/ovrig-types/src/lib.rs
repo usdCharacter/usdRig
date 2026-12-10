@@ -2192,6 +2192,22 @@ pub struct PosePacket {
     pub xforms: Vec<(PathId, Matrix4)>,
     /// Deformed points, xyz triples.
     pub points: Vec<(PathId, Vec<f32>)>,
+    /// Values a rig computes for a mesh's shader.
+    pub primvars: Vec<Primvar>,
+}
+
+/// One primvar of a [`PosePacket`]: `values` holds whole values of
+/// `components` floats. A matrix is four values of four, its rows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Primvar {
+    /// The mesh it is on.
+    pub prim: PathId,
+    /// Without the `primvars:` prefix.
+    pub name: String,
+    /// Floats in one value.
+    pub components: u32,
+    /// Whole values, one after another.
+    pub values: Vec<f32>,
 }
 
 #[cfg(test)]

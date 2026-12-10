@@ -87,7 +87,9 @@ typedef struct ovrig_points_span {
     uint32_t point_count;
 } ovrig_points_span_t;
 
-/* One primvar's display-only values (weights, heat, colours). */
+/* One primvar's display-only values (weights, heat, colours), or a matrix a
+ * rig computes for a mesh's shader: four values of four components, its rows
+ * in world space. */
 typedef struct ovrig_primvar_span {
     ovrig_path_id_t prim;
     ovrig_str_t name;
