@@ -935,7 +935,7 @@
       "holder": "Nick Burkard",
       "holder_status": "stated by the root license; the owner confirmed project authorship of these assets on PR #49 (2026-11-14)",
       "provenance": [
-        "127 files: 52 doc example stages, 1 archive, docs/examples/textures/basketball.png, 41 gif animation captures plus 21 rolling-ball jpg frames and a tutorial mp4, 7 screenshot pngs, docs/assets/logo.svg, docs/assets/stylesheets/extra.css, docs/imaging-execution-architecture.svg",
+        "128 files: 52 doc example stages, 1 archive, docs/examples/textures/basketball.png, 41 gif animation captures plus 21 rolling-ball jpg frames and a tutorial mp4, 7 screenshot pngs, docs/assets/logo.png and favicon.png, docs/assets/stylesheets/extra.css, docs/imaging-execution-architecture.svg",
         "the grant for these assets rests on the owner statement, not on an independent chain of title (see owner_questions copyright-holder)",
         "the archive embeds license texts (see distribution mapping)",
         "owner statement: PR #49 review comment by n-burk (2026-11-14): 'all files should be MIT. Assume art is unique and under MIT'"
@@ -947,7 +947,7 @@
       ],
       "generator": "docs/package_usdview_ball.py produces the archive; the gifs and screenshots are captures of the product",
       "exception_scope": "Project captures, screenshots and tutorial stages under the root MIT. The archive embeds third-party license texts mapped under distribution.",
-      "matched_files": 128
+      "matched_files": 129
     },
     {
       "id": "original-test-fixtures",
