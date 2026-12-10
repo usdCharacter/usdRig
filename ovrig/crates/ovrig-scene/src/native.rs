@@ -529,6 +529,7 @@ pub struct NativeScene {
     range: TimeRange,
     profiles: std::collections::HashMap<PathId, ProfileReport>,
     profile_serial: u64,
+    authored: u64,
 }
 
 impl NativeScene {
@@ -548,6 +549,7 @@ impl NativeScene {
             range: TimeRange::default(),
             profiles: std::collections::HashMap::new(),
             profile_serial: 0,
+            authored: 0,
         };
         let mut range = sys::ovrig_time_range_t::default();
         // SAFETY: range outlives the call.
@@ -848,6 +850,7 @@ impl Scene for NativeScene {
     }
 
     fn set_edit_target(&mut self, layer: u32) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain value call on a live scene.
         check(
             unsafe { sys::ovrig_scene_set_edit_target(self.raw, layer) },
@@ -856,6 +859,7 @@ impl Scene for NativeScene {
     }
 
     fn apply(&mut self, transaction: &Transaction) -> Result<()> {
+        self.authored += 1;
         let mut edit = std::ptr::null_mut();
         // SAFETY: the label is borrowed for the call; edit is owned below.
         check(
@@ -879,12 +883,18 @@ impl Scene for NativeScene {
         check(unsafe { sys::ovrig_edit_commit(edit) }, "commit")
     }
 
+    fn authored(&self) -> u64 {
+        self.authored
+    }
+
     fn undo(&mut self) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain call on a live scene.
         check(unsafe { sys::ovrig_scene_undo(self.raw) }, "undo")
     }
 
     fn redo(&mut self) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain call on a live scene.
         check(unsafe { sys::ovrig_scene_redo(self.raw) }, "redo")
     }
@@ -1163,6 +1173,7 @@ impl Scene for NativeScene {
     }
 
     fn set_layer_muted(&mut self, layer: u32, muted: bool) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain value call on a live scene.
         check(
             unsafe { sys::ovrig_scene_set_layer_muted(self.raw, layer, muted) },
@@ -1275,6 +1286,7 @@ impl Scene for NativeScene {
     }
 
     fn set_controls_visible(&mut self, scope: PathId, visible: bool) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain call on a live scene.
         check(
             unsafe { sys::ovrig_scene_set_controls_visible(self.raw, scope.0, visible) },
@@ -1644,6 +1656,7 @@ impl Scene for NativeScene {
     }
 
     fn set_deformers_enabled(&mut self, toggles: &[(PathId, bool)]) -> Result<()> {
+        self.authored += 1;
         let movers: Vec<sys::ovrig_path_id_t> = toggles.iter().map(|(m, _)| m.0).collect();
         let enabled: Vec<bool> = toggles.iter().map(|(_, on)| *on).collect();
         // SAFETY: both arrays hold count entries and outlive the call.
@@ -1661,6 +1674,7 @@ impl Scene for NativeScene {
     }
 
     fn reset_deformers(&mut self) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain call on a live scene.
         check(
             unsafe { sys::ovrig_scene_reset_deformers(self.raw) },

@@ -7,6 +7,9 @@ moves the system pointer or types on the system keyboard, so a check can run
 on a desktop someone is using. A check that does not hold prints
 `ovrig: FAILED:` and the run exits with an error.
 
+Every script also fails when a pointer move or a frame writes to the USD
+stage: a drag previews through overrides and authors once, on release.
+
 The positions in the scripts are for a 1600x900 window, so pass
 `--size 1600x900`. Paths are from the repository root.
 

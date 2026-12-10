@@ -342,6 +342,15 @@ impl Shell {
         declined(self.app.pointer(&sample));
     }
 
+    /// Holds the rule that the stage is written to only once an
+    /// interaction is over: never by a pointer move, never by a frame.
+    fn unauthored(&mut self, before: u64, what: &str) {
+        if self.app.scene.authored() != before {
+            println!("ovrig: FAILED: {what} wrote to the stage");
+            self.ledger.failed += 1;
+        }
+    }
+
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
         let now = self.now();
         let dt = (now - self.last).clamp(0.0, 0.25);
@@ -355,9 +364,11 @@ impl Shell {
             }
         };
         let started = Instant::now();
+        let authored = self.app.scene.authored();
         if let Err(error) = self.app.frame(now, dt) {
             return self.fail(event_loop, error);
         }
+        self.unauthored(authored, "a frame");
         let framed = Instant::now();
         self.lap.input += (started - began).as_secs_f64();
         self.lap.frame += (framed - started).as_secs_f64();
@@ -455,7 +466,11 @@ impl Shell {
                     sample.buttons.primary = false;
                     sample.buttons.secondary = phase != PointerPhase::Up;
                 }
+                let authored = self.app.scene.authored();
                 self.app.pointer(&sample).map_err(|e| e.to_string())?;
+                if phase == PointerPhase::Move {
+                    self.unauthored(authored, "a pointer move");
+                }
             }
             Step::Scroll(lines) => self.app.scroll(lines).map_err(|e| e.to_string())?,
             Step::Key(chord) => {

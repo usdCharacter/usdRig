@@ -155,6 +155,14 @@ pub trait Scene {
     fn undo(&mut self) -> Result<()>;
     /// Redoes one step.
     fn redo(&mut self) -> Result<()>;
+    /// How many times the stage has been written to: a transaction, an
+    /// undo or redo, the edit target, a mute, or a session-layer switch.
+    /// Nothing may raise it while a pointer is moving or a frame is drawn;
+    /// the shell checks that. Previews (overrides, curve previews) do not
+    /// count: they author nothing.
+    fn authored(&self) -> u64 {
+        0
+    }
     /// Change notices since the last poll.
     fn poll_changes(&mut self) -> Vec<Change>;
     /// Cache state per frame for the timeline's cache strip.
