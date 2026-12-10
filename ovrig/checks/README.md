@@ -1,0 +1,23 @@
+# Checks
+
+Scripts that drive the real window on real rigs and check what happened.
+Each is played with `--script` (see `crates/ovrig-app/src/script.rs` for the
+commands), which feeds input through the app's own entry points and never
+moves the system pointer or types on the system keyboard, so a check can run
+on a desktop someone is using. A check that does not hold prints
+`ovrig: FAILED:` and the run exits with an error.
+
+The positions in the scripts are for a 1600x900 window, so pass
+`--size 1600x900`. Paths are from the repository root.
+
+| Script | Layer | Checks |
+| --- | --- | --- |
+| `frame_bounds.script` | `examples/simple_rig_anim.usd`, `examples/04_BlendShapeFace.usda`, `examples/06_LatticeBulge.usda` | F with nothing selected frames the drawn mesh from outside it |
+| `deformer_scroll.script` | `examples/biped/Biped_stack.usda` | The deformer panel scrolls by wheel and by drag to all 73 of the body's deformers |
+| `pie_pick.script` | `examples/biped/Biped_stack.usda` | The pie menu opens on the control a click at the same place selects |
+| `ikfk_match.script` | `examples/biped/Biped_stack.usda` | Switching a posed arm FK to IK and back leaves the wrist and elbow in place |
+| `anim_layers.script` | `ovrig/checks/anim_layers_arm.usda` | Mute, solo, lock and influence on a three-layer stack give the wrist the mix says |
+
+```
+ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 --script ovrig/checks/ikfk_match.script
+```

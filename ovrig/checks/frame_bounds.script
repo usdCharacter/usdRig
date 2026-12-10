@@ -1,0 +1,26 @@
+# F with nothing selected frames what is drawn, from outside it.
+#
+#   ovrig --layer examples/simple_rig_anim.usd --size 1600x900 \
+#         --script ovrig/checks/frame_bounds.script
+#
+# Run it on examples/04_BlendShapeFace.usda and examples/06_LatticeBulge.usda
+# too: in all three the controls and joints sit inside the mesh, so a camera
+# aimed at their origins ends up inside it.
+
+wait 10
+# A stage is framed as it opens.
+expect framed
+# Forty wheel lines in puts the camera inside the mesh.
+scroll 0.5 0.5 40
+wait 3
+expect selected
+key f
+wait 4
+expect framed
+# Orbiting does not change what F does.
+drag 0.926 0.961 0.80 0.90
+scroll 0.5 0.5 -30
+wait 3
+key f
+wait 4
+expect framed

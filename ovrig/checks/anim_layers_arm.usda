@@ -1,0 +1,131 @@
+#usda 1.0
+(
+    """
+    The arm example with three animation layers on its FK controls, for
+    checking the layer stack's mute, solo, lock and influence in ovRig
+    against a mesh that shows the mix. Driven by anim_layers.script.
+
+    The layers are authored as an animation-layers editor authors them
+    (see tests/fixtures/anim_layers.usda): a RigExecAnimLayer per layer
+    under <rig>/AnimLayers, top layer first, and under each a
+    RigExecFloatMathMover per avar it animates, its envelope connected to
+    the layer's influence.
+
+      Wave (top, combine, influence 1)      adds 40 to ElbowFK avars:rz
+      Lift (combine, influence 0.5)         adds 60 to ShoulderFK avars:rz
+      Base (bottom, replace, influence 1)   holds ElbowFK avars:rz at 20
+
+    The controls' own avars are zero, so with every layer playing the
+    shoulder turns 0.5 * 60 = 30 degrees and the elbow 20 + 40 = 60.
+    """
+    defaultPrim = "Shot"
+    endTimeCode = 24
+    startTimeCode = 1
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+def Xform "Shot"
+{
+    def Xform "HeroArm" (
+        prepend references = @../../examples/ArmRig.usda@</ArmAsset>
+        variants = {
+            string rigComplexity = "animation"
+        }
+    )
+    {
+        over "Rig"
+        {
+            over "Controls"
+            {
+                over "ShoulderFK"
+                {
+                    double avars:rz = 0
+                }
+
+                over "ElbowFK"
+                {
+                    double avars:rz = 0
+                }
+            }
+
+            def Scope "AnimLayers" (
+                customData = {
+                    dictionary usdRigAnimLayers = {
+                        string active = "Wave"
+                    }
+                }
+            )
+            {
+                def RigExecAnimLayer "Wave" (
+                    displayName = "Wave"
+                )
+                {
+                    uniform token rigExec:blend = "combine"
+                    uniform color3f rigExec:color = (0.91, 0.64, 0.24)
+                    float rigExec:influence = 1
+                    uniform bool rigExec:lock = 0
+                    uniform bool rigExec:mute = 0
+                    uniform bool rigExec:solo = 0
+
+                    def RigExecFloatMathMover "Controls_ElbowFK__rz" (
+                        prepend apiSchemas = ["RigExecMoverAPI"]
+                    )
+                    {
+                        uniform token rigExec:operation = "add"
+                        float inputs:value = 40
+                        float inputs:defaultWeight.connect = </Shot/HeroArm/Rig/AnimLayers/Wave.rigExec:influence>
+                        bool inputs:enabled = 1
+                        rel rigExec:moves = </Shot/HeroArm/Rig/Controls/ElbowFK.avars:rz>
+                    }
+                }
+
+                def RigExecAnimLayer "Lift" (
+                    displayName = "Lift"
+                )
+                {
+                    uniform token rigExec:blend = "combine"
+                    uniform color3f rigExec:color = (0.42, 0.78, 0.52)
+                    float rigExec:influence = 0.5
+                    uniform bool rigExec:lock = 0
+                    uniform bool rigExec:mute = 0
+                    uniform bool rigExec:solo = 0
+
+                    def RigExecFloatMathMover "Controls_ShoulderFK__rz" (
+                        prepend apiSchemas = ["RigExecMoverAPI"]
+                    )
+                    {
+                        uniform token rigExec:operation = "add"
+                        float inputs:value = 60
+                        float inputs:defaultWeight.connect = </Shot/HeroArm/Rig/AnimLayers/Lift.rigExec:influence>
+                        bool inputs:enabled = 1
+                        rel rigExec:moves = </Shot/HeroArm/Rig/Controls/ShoulderFK.avars:rz>
+                    }
+                }
+
+                def RigExecAnimLayer "Base" (
+                    displayName = "Base"
+                )
+                {
+                    uniform token rigExec:blend = "replace"
+                    uniform color3f rigExec:color = (0.36, 0.55, 0.94)
+                    float rigExec:influence = 1
+                    uniform bool rigExec:lock = 0
+                    uniform bool rigExec:mute = 0
+                    uniform bool rigExec:solo = 0
+
+                    def RigExecFloatMathMover "Controls_ElbowFK__rz" (
+                        prepend apiSchemas = ["RigExecMoverAPI"]
+                    )
+                    {
+                        uniform token rigExec:operation = "blend"
+                        float inputs:value = 20
+                        float inputs:defaultWeight.connect = </Shot/HeroArm/Rig/AnimLayers/Base.rigExec:influence>
+                        bool inputs:enabled = 1
+                        rel rigExec:moves = </Shot/HeroArm/Rig/Controls/ElbowFK.avars:rz>
+                    }
+                }
+            }
+        }
+    }
+}

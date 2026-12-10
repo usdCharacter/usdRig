@@ -301,6 +301,8 @@ struct Shell {
     error: Option<String>,
     // `--script`: the steps and the next one to play.
     script: Option<(Vec<Step>, usize)>,
+    // What the script has kept and how its checks went.
+    ledger: script::Ledger,
 }
 
 impl Shell {
@@ -357,6 +359,9 @@ impl Shell {
         if let Some((steps, at)) = &self.script {
             if *at >= steps.len() && self.timings.drawn >= WARM_UP_FRAMES {
                 println!("ovrig: script done");
+                if self.ledger.failed > 0 {
+                    self.error = Some(format!("{} script checks failed", self.ledger.failed));
+                }
                 return event_loop.exit();
             }
         }
@@ -420,6 +425,7 @@ impl Shell {
                 }
                 self.app.pointer(&sample).map_err(|e| e.to_string())?;
             }
+            Step::Scroll(lines) => self.app.scroll(lines).map_err(|e| e.to_string())?,
             Step::Key(chord) => {
                 self.app.key(&chord).map_err(|e| e.to_string())?;
             }
@@ -436,6 +442,13 @@ impl Shell {
                 Some([x, y, z]) => println!("ovrig: probe {name}: {x:.4} {y:.4} {z:.4}"),
                 None => println!("ovrig: probe {name}: not found"),
             },
+            Step::Value(prim, attribute) => match self.app.value(&prim, &attribute) {
+                Some(values) => {
+                    let text: Vec<String> = values.iter().map(|v| format!("{v:.4}")).collect();
+                    println!("ovrig: value {prim}.{attribute}: {}", text.join(" "));
+                }
+                None => println!("ovrig: value {prim}.{attribute}: not found"),
+            },
             Step::Select(names) => {
                 let prims: Vec<_> = names
                     .iter()
@@ -446,6 +459,17 @@ impl Shell {
                     .selection
                     .apply(ovrig_core::SelectMode::Replace, &prims);
             }
+            Step::Keep(name) => {
+                if self.ledger.keep(&self.app, &name) {
+                    println!("ovrig: kept {name}");
+                } else {
+                    println!("ovrig: FAILED: no mover named {name} to keep");
+                }
+            }
+            Step::Expect(check) => match self.ledger.check(&mut self.app, &check) {
+                Ok(found) => println!("ovrig: ok: {found}"),
+                Err(why) => println!("ovrig: FAILED: {why}"),
+            },
             Step::Report => println!("ovrig: report: {}", self.app.report()),
             Step::Save(path) => return Ok(Some(path)),
         }
@@ -701,6 +725,7 @@ pub fn run(app: App, options: &Options) -> Result<(), String> {
         ime: false,
         error: None,
         script,
+        ledger: script::Ledger::default(),
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
     match shell.error {

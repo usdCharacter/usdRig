@@ -608,6 +608,7 @@ ovrig/
   CMakeLists.txt          C++ libraries and their tests (added from the root CMakeLists)
   Cargo.toml              Rust workspace
   docs/                   this plan and the parity map
+  checks/                 `--script` checks run on real rigs, and the layered arm they use
   libs/
     ovrigAbi/include/ovrig/abi.h
     ovrigScene/           include/ovrig/scene.h, src/

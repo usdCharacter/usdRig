@@ -228,8 +228,19 @@ impl App {
     /// One line on the state a script checks: the time, the workspace and
     /// the selection by prim name.
     pub fn report(&self) -> String {
-        let selected: Vec<String> = self
-            .session
+        let selected = self.selected_names();
+        format!(
+            "time {}, workspace {}, {} selected [{}]",
+            self.session.time(),
+            self.session.workspace,
+            selected.len(),
+            selected.join(", ")
+        )
+    }
+
+    /// The selection by prim name, in the order it was made.
+    pub fn selected_names(&self) -> Vec<String> {
+        self.session
             .selection
             .items()
             .iter()
@@ -239,14 +250,37 @@ impl App {
                     |path| path.rsplit('/').next().unwrap_or("").to_string(),
                 )
             })
-            .collect();
-        format!(
-            "time {}, workspace {}, {} selected [{}]",
-            self.session.time(),
-            self.session.workspace,
-            selected.len(),
-            selected.join(", ")
-        )
+            .collect()
+    }
+
+    /// Whether the last frame's camera stands outside the box around
+    /// everything drawn with every corner of the box in the viewport: what
+    /// it saw when so, and what is wrong otherwise.
+    pub fn framed(&mut self) -> std::result::Result<String, String> {
+        let (lo, hi) = self.scene.bounds().ok_or("the scene draws nothing")?;
+        let view = self.viewport.view().clone();
+        let eye = view.eye();
+        if (0..3).all(|k| lo[k] <= eye[k] && eye[k] <= hi[k]) {
+            return Err(format!(
+                "the camera at {eye:.2?} is inside {lo:.2?}..{hi:.2?}"
+            ));
+        }
+        for corner in 0..8 {
+            let pick = |k: usize| if corner >> k & 1 == 0 { lo[k] } else { hi[k] };
+            let at = [pick(0), pick(1), pick(2)];
+            let seen = view.project(at).is_some_and(|p| view.rect.contains(p));
+            if !seen {
+                return Err(format!("the corner {at:.2?} is out of view"));
+            }
+        }
+        let size = ovrig_types::math::length(ovrig_types::math::sub(hi, lo));
+        let away = ovrig_types::math::length(ovrig_types::math::sub(
+            eye,
+            ovrig_types::math::scaled(ovrig_types::math::add(lo, hi), 0.5),
+        ));
+        Ok(format!(
+            "framed: {size:.2} across, seen from {away:.2} away"
+        ))
     }
 
     /// The window size the panes are laid out in.
@@ -403,6 +437,20 @@ impl App {
             Err(_) => *self.viewport.view().world.get(&prim)?,
         };
         Some(ovrig_types::math::translation(&world))
+    }
+
+    /// An attribute's value at the current time, previews included: of the
+    /// first mover named `prim`, or of the prim at `prim` when that is a
+    /// path. `None` when there is no such attribute or it is not numeric.
+    pub fn value(&mut self, prim: &str, attribute: &str) -> Option<Vec<f64>> {
+        let path = if prim.starts_with('/') {
+            prim.to_string()
+        } else {
+            let mover = *self.movers_named(prim).first()?;
+            self.scene.path_text(mover).ok()?
+        };
+        let id = self.scene.path_id(&format!("{path}.{attribute}")).ok()?;
+        self.scene.attribute_value(id)
     }
 
     fn run_action(&mut self, action: &Action) -> Result<()> {
@@ -955,6 +1003,58 @@ mod tests {
         assert_eq!(window.pixels.len(), 320 * 240);
         // The viewport's backdrop and the timeline's panel differ.
         assert_ne!(window.at(160, 10), window.at(160, 239));
+    }
+
+    #[test]
+    fn a_script_checks_what_it_did() {
+        use crate::script::{Check, Ledger};
+        use ovrig_core::SelectMode;
+        let mut app = null_app("animate");
+        app.frame(0.0, 0.0).unwrap();
+        let mut ledger = Ledger::default();
+        let value = |value: f64| Check::Value {
+            prim: "hand_ctl".into(),
+            attribute: "avars:tx".into(),
+            value,
+            tolerance: 1e-3,
+        };
+        assert_eq!(app.value("hand_ctl", "avars:tx"), None);
+        let tx = app.scene.path_id("/Rig/Arm_L/hand_ctl.avars:tx").unwrap();
+        app.scene.set_overrides(&[(tx, vec![2.5])]).unwrap();
+        let at = app.value("hand_ctl", "avars:tx").unwrap()[0];
+        assert_eq!(at, 2.5);
+        assert!(ledger.check(&mut app, &value(at)).is_ok());
+        assert!(ledger.check(&mut app, &value(at + 1.0)).is_err());
+        assert!(ledger.keep(&app, "hand_ctl"));
+        assert!(ledger
+            .check(&mut app, &Check::Same("hand_ctl".into(), 1e-6))
+            .is_ok());
+        assert!(ledger
+            .check(&mut app, &Check::Moved("hand_ctl".into(), 0.1))
+            .is_err());
+        assert!(ledger
+            .check(&mut app, &Check::Same("nobody".into(), 1.0))
+            .is_err());
+        assert!(!ledger.keep(&app, "nobody"));
+        let at = |position, tolerance| Check::At {
+            name: "hand_ctl".into(),
+            position,
+            tolerance,
+        };
+        let hand_at = app.probe("hand_ctl").unwrap();
+        assert!(ledger.check(&mut app, &at(hand_at, 1e-9)).is_ok());
+        let off = ovrig_types::math::add(hand_at, [0.0, 0.5, 0.0]);
+        assert!(ledger.check(&mut app, &at(off, 0.6)).is_ok());
+        assert!(ledger.check(&mut app, &at(off, 0.4)).is_err());
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        app.session.selection.apply(SelectMode::Replace, &[hand]);
+        let selected =
+            |names: &[&str]| Check::Selected(names.iter().map(|n| n.to_string()).collect());
+        assert!(ledger.check(&mut app, &selected(&["hand_ctl"])).is_ok());
+        assert!(ledger.check(&mut app, &selected(&[])).is_err());
+        // The demo scene draws nothing, so nothing is framed.
+        assert!(ledger.check(&mut app, &Check::Framed).is_err());
+        assert_eq!(ledger.failed, 7);
     }
 
     #[test]
