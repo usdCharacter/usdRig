@@ -15,6 +15,9 @@
 //! click 0.5 0.4 shift     # ... with Shift held (shift, ctrl, alt)
 //! drag 0.2 0.2 0.6 0.7    # press, move in 12 steps, release
 //! drag 0.2 0.2 0.6 0.7 30 # ... in 30 steps
+//! press 0.2 0.2          # a drag a step at a time: the button goes down,
+//! move 0.4 0.5            # ... the pointer moves with it held,
+//! release 0.4 0.5         # ... and it comes up, each in a frame of its own
 //! hover 0.5 0.5           # move without a button
 //! scroll 0.1 0.3 -3       # turn the wheel there: 3 lines toward the user
 //! menu 0.5 0.5 0.5 0.4    # right button: open the pie menu, let go on a wedge
@@ -500,6 +503,15 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
             }
             steps.push(pointer(PointerPhase::Up, p[2], p[3], held));
             steps.push(Step::Wait);
+        }
+        "press" | "move" | "release" => {
+            let p = numbers(1, 2)?;
+            let phase = match words[0] {
+                "press" => PointerPhase::Down,
+                "move" => PointerPhase::Move,
+                _ => PointerPhase::Up,
+            };
+            steps.push(pointer(phase, p[0], p[1], modifiers(3)?));
         }
         "key" => {
             let chord = words.get(1).ok_or("key needs a chord")?;
