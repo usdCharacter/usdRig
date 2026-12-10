@@ -251,10 +251,15 @@ pub fn native_window(window: &Window) -> Option<NativeWindow> {
             hwnd: h.hwnd.get(),
             hinstance: h.hinstance.map_or(0, |i| i.get()),
         }),
-        (RawWindowHandle::Xlib(h), RawDisplayHandle::Xlib(d)) => Some(NativeWindow::Xlib {
-            display: d.display?.as_ptr() as usize,
-            window: h.window as u64,
-        }),
+        (RawWindowHandle::Xlib(h), RawDisplayHandle::Xlib(d)) => {
+            // An Xlib window is a C `unsigned long`: 64 bits on Linux, 32 on Windows.
+            #[allow(clippy::unnecessary_cast)]
+            let window = h.window as u64;
+            Some(NativeWindow::Xlib {
+                display: d.display?.as_ptr() as usize,
+                window,
+            })
+        }
         (RawWindowHandle::Xcb(h), RawDisplayHandle::Xcb(d)) => Some(NativeWindow::Xcb {
             connection: d.connection?.as_ptr() as usize,
             window: h.window.get(),
