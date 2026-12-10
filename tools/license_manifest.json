@@ -505,7 +505,7 @@
       "holder": "Nick Burkard",
       "holder_status": "established by the source prose they are generated from",
       "provenance": [
-        "docs/build_pages.py rewrites docs/nodes/*.md and docs/index.md from docs/operator_notes.py and the schema docs; AGENTS.md forbids editing them by hand"
+        "docs/build_pages.py rewrites docs/nodes/*.md and docs/index.md from docs/operator_notes.py and the schema docs; bin/lint's generated-docs check (build_pages.py --check) fails when they drift from those sources"
       ],
       "required_texts": [
         {
@@ -688,7 +688,6 @@
         ".gitignore",
         "mkdocs.yml",
         "docs/requirements.txt",
-        "skills/**",
         "packaging/**"
       ],
       "carve_outs": [],
@@ -697,7 +696,7 @@
       "holder_status": "stated by the root license",
       "provenance": [
         "CMakeLists pins the FlatBuffers and LZMA install notices and comments on the vendored Apache-2.0 headers",
-        "the root .clang-format is adapted from OpenUSD's conventions per AGENTS.md; that is a derivation of style rules, not of licensed code, and clang-format 18.1.8 is an external tool",
+        "the root .clang-format is adapted from OpenUSD's conventions, as its header comment states; that is a derivation of style rules, not of licensed code, and clang-format 18.1.8 is an external tool",
         "tools/license_manifest.json and tools/check_licenses.py are project-authored records and checks, not third-party material"
       ],
       "required_texts": [
@@ -721,7 +720,7 @@
       "holder": "Nick Burkard",
       "holder_status": "stated by the root license; procedural generators with no external attribution",
       "provenance": [
-        "AGENTS.md describes examples as 'sample stages and procedural generators' and retains example generators as real test fixtures",
+        "examples/README.md describes the sample stages and the scripts that generate them, and tests/exampleFixtures.cmake runs the stages as test fixtures",
         "marker scan found no third-party header in any examples/*.py file"
       ],
       "required_texts": [
@@ -868,7 +867,7 @@
       "holder_status": "stated by the root license; the owner confirmed project authorship of these assets on PR #49 (2026-11-14)",
       "provenance": [
         "7 component pairs (component.json + component.usda) for arm, eye, head, leg, mouth, spine and torso",
-        "skills/compose-character/SKILL.md describes this library as the target component set for character assembly, which makes its geometry a downstream dependency",
+        "asset_lib/components/README.md describes this library as the reusable component set for character assembly, which makes its geometry a downstream dependency",
         "owner statement: PR #49 review comment by n-burk (2026-11-14): 'all files should be MIT. Assume art is unique and under MIT'"
       ],
       "required_texts": [
