@@ -2377,6 +2377,12 @@ NeedRig(ovrig_scene_t *scene, ovrig_path_id_t root, const char *call)
         Fail(OVRIG_NOT_FOUND, std::string(call) + ": not a rig root");
         return nullptr;
     }
+    // The evaluator compiles on its first evaluation; roles and the
+    // execution stack read what it compiled, so a rig asked about before
+    // anything was posed is evaluated first.
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
     if (!rig->moversBuilt) {
         scene->BuildMovers(*rig);
     }
