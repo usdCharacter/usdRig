@@ -8,7 +8,7 @@
 //! opens a window.
 
 use ovrig_input::Gesture;
-use ovrig_types::{Rect, Vec2};
+use ovrig_types::{font, Rect, Vec2};
 use std::f32::consts::{PI, TAU};
 
 pub use ovrig_types::draw::{DrawList, Prim, PrimKind};
@@ -241,15 +241,21 @@ impl Hud {
         list.rect(rect, 6.0, theme::PANEL, theme::LINE, layer);
         let x = rect.min.x + 8.0;
         let mut y = rect.min.y + 4.0;
-        list.text(Vec2::new(x, y), 13.0, theme::ACTIVE, &self.title, layer + 1);
+        // Each text is cut to its column, so a long layer or control name
+        // stays inside the card.
+        let split = Self::WIDTH * 0.45;
+        let title = font::fit(&self.title, Self::WIDTH - 16.0, 13.0);
+        list.text(Vec2::new(x, y), 13.0, theme::ACTIVE, &title, layer + 1);
         for (label, value) in &self.rows {
             y += Self::ROW;
-            list.text(Vec2::new(x, y), 12.0, theme::TEXT, label, layer + 1);
+            let label = font::fit(label, split - 6.0, 12.0);
+            let value = font::fit(value, Self::WIDTH - split - 16.0, 12.0);
+            list.text(Vec2::new(x, y), 12.0, theme::TEXT, &label, layer + 1);
             list.text(
-                Vec2::new(x + Self::WIDTH * 0.55, y),
+                Vec2::new(x + split, y),
                 12.0,
                 theme::TEXT,
-                value,
+                &value,
                 layer + 1,
             );
         }

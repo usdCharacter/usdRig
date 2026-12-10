@@ -1009,7 +1009,7 @@ fn draw_button(
         return;
     }
     let size = (button.font_size.max(4.0) * layout.scale).max(6.0);
-    let width = size * 0.55 * text.chars().count() as f32;
+    let width = ovrig_types::font::width(&text, size);
     let x = match button.text_align.as_str() {
         "left" => text_left,
         "right" => hi.x - width - 2.0,

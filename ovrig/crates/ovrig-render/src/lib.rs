@@ -13,6 +13,7 @@ use ovrig_types::{Camera, Error, Generation, PathId, PosePacket, Result, Status,
 pub use raster::Image;
 use std::collections::{BTreeMap, HashMap};
 
+mod font_data;
 pub mod raster;
 
 #[cfg(feature = "native")]

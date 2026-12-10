@@ -20,7 +20,7 @@ use ovrig_input::Gesture;
 use ovrig_overlay::{layers, theme, MenuItem};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{Opinion, PathId, Rect, Result, Rgba, Vec2};
+use ovrig_types::{font, Opinion, PathId, Rect, Result, Rgba, Vec2};
 use ovrig_viewport::Viewport;
 
 /// The tool's catalogue entry.
@@ -164,12 +164,8 @@ pub fn clear(
 }
 
 fn clipped(text: &str, chars: usize) -> String {
-    if text.chars().count() <= chars {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(chars.saturating_sub(3)).collect();
-    out.push_str("...");
-    out
+    // The columns were laid out in characters of about half the text size.
+    font::fit(text, chars as f32 * 13.0 * 0.55, 13.0)
 }
 
 /// The tool. The lead selection's opinions are read every frame the panel

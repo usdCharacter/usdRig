@@ -11,12 +11,10 @@
 use crate::theme;
 use ovrig_input::TextInput;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{Rect, Rgba, Vec2};
+use ovrig_types::{font, Rect, Rgba, Vec2};
 
 /// Height of the field and of each suggestion row.
 pub const ROW: f32 = 26.0;
-/// Width the text and caret assume per character, at the field's size.
-const CHAR: f32 = 7.2;
 const SIZE: f32 = 13.0;
 const LABEL: Rgba = Rgba::new(0.55, 0.56, 0.6, 1.0);
 const BOX: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.08);
@@ -228,11 +226,24 @@ impl TextField {
     /// The text that fits in the box, ending at the caret when the text is
     /// longer than the box, and the caret's offset into it.
     fn visible(&self, width: f32) -> (String, usize) {
-        let room = ((width - 16.0) / CHAR).max(4.0) as usize;
+        let room = (width - 16.0).max(4.0 * SIZE);
         let chars: Vec<char> = self.text.chars().collect();
-        let start = self.cursor.saturating_sub(room).min(chars.len());
-        let end = (start + room).min(chars.len());
-        (chars[start..end].iter().collect(), self.cursor - start)
+        let cursor = self.cursor.min(chars.len());
+        // Walk back from the caret while the text before it still fits, then
+        // forward from there for as much as the box holds.
+        let mut start = cursor;
+        let mut used = 0.0;
+        while start > 0 {
+            let w = font::advance(chars[start - 1]) * SIZE;
+            if used + w > room {
+                break;
+            }
+            used += w;
+            start -= 1;
+        }
+        let rest: String = chars[start..].iter().collect();
+        let end = start + font::fitting(&rest, room, SIZE);
+        (chars[start..end].iter().collect(), cursor - start)
     }
 
     /// Draws the field as laid out, on `layer` and the two above it.
@@ -250,7 +261,8 @@ impl TextField {
         let (shown, caret) = self.visible(width);
         let origin = Vec2::new(layout.field.min.x + 8.0, layout.field.min.y + 6.0);
         list.text(origin, SIZE, theme::TEXT, &shown, layer + 2);
-        let x = origin.x + CHAR * caret as f32;
+        let before: String = shown.chars().take(caret).collect();
+        let x = origin.x + font::width(&before, SIZE);
         list.rect(
             Rect::from_xywh(x, layout.field.min.y + 5.0, 1.5, ROW - 10.0),
             0.0,

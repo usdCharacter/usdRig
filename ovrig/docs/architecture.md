@@ -80,8 +80,13 @@ no OpenUSD. The `native` Cargo feature switches the app to the C++ libraries.
 
 Third-party crates are kept to what the shell needs, each permissively
 licensed: `winit` (Apache-2.0) for the window and platform input,
-`softbuffer` (MIT or Apache-2.0) for presenting CPU pixels, and `font8x8`
-(MIT) for the compositor's text. `check_layers.py` checks only edges between
+`softbuffer` (MIT or Apache-2.0) for presenting CPU pixels. The compositor's
+text is Poppins Medium (SIL Open Font License 1.1), drawn from a
+multi-channel distance-field atlas the way noodles draws its text: the median
+of the three channels, scaled to screen pixels, with a gamma lift. The atlas
+in `ovrig-render/assets/fonts` is cut down from the noodles one by
+`build_atlas.py` beside it, and `ovrig_types::font` holds the advances so
+panels measure text as it will be drawn. `check_layers.py` checks only edges between
 ovRig's own crates.
 
 ### The shell

@@ -27,8 +27,8 @@ use ovrig_overlay::{layers, theme, MenuItem};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{
-    ChannelType, CurveEdit, CurveInfo, CurveSource, Extrapolation, Interp, Key, KeySide, PathId,
-    Rect, Result, Rgba, Tangent, Vec2,
+    font, ChannelType, CurveEdit, CurveInfo, CurveSource, Extrapolation, Interp, Key, KeySide,
+    PathId, Rect, Result, Rgba, Tangent, Vec2,
 };
 use ovrig_viewport::Viewport;
 
@@ -818,7 +818,7 @@ impl GraphEditor {
         // The names, in their colours, across the top.
         let mut x = plot.min.x;
         for (n, curve) in shown.iter().enumerate() {
-            let width = 7.0 * curve.name.chars().count() as f32 + 14.0;
+            let width = font::width(&curve.name, 12.0) + 14.0;
             if x + width > plot.max.x - 60.0 {
                 let more = format!("+{}", shown.len() - n);
                 list.text(Vec2::new(x, pane.min.y + 8.0), 12.0, DIM, &more, LAYER + 2);
@@ -829,7 +829,7 @@ impl GraphEditor {
             x += width;
         }
         if let Some(note) = &self.note {
-            let x = plot.max.x - 7.0 * note.chars().count() as f32;
+            let x = plot.max.x - font::width(note, 12.0);
             list.text(
                 Vec2::new(x, pane.min.y + 8.0),
                 12.0,

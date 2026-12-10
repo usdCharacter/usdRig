@@ -6,8 +6,9 @@
 //! and the overlay draw list in layer order. Pixels are `0x00RRGGBB`, the
 //! layout window surfaces take.
 
+use crate::font_data;
 use ovrig_types::draw::{DrawList, Prim, PrimKind};
-use ovrig_types::{Camera, Projection, Rgba};
+use ovrig_types::{font, Camera, Projection, Rgba};
 
 /// An image the renderer reads its frame into.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -519,39 +520,154 @@ fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
     }
 }
 
-/// Advance per character, as a fraction of the text size. Matches the
-/// estimate `DrawList::text` uses for its bounds.
-pub const TEXT_ADVANCE: f32 = 0.55;
+/// The text atlas: Poppins Medium as a multi-channel distance field, three
+/// bytes a texel, top row first.
+static FONT_ATLAS: &[u8] = include_bytes!("../assets/fonts/poppins_medium_msdf.rgb");
 
-/// Draws a run of text with an 8x8 bitmap font, scaled to `size` pixels high.
+/// The atlas's signed distance at a point in texels, bilinearly filtered:
+/// the median of the three channels, 0.5 on the outline.
+fn font_distance(u: f32, v: f32) -> f32 {
+    let (w, h) = (font_data::ATLAS_WIDTH, font_data::ATLAS_HEIGHT);
+    let (u, v) = (u - 0.5, v - 0.5);
+    let (fx, fy) = (u.floor(), v.floor());
+    let (tx, ty) = (u - fx, v - fy);
+    let texel = |x: f32, y: f32| -> [f32; 3] {
+        let x = (x.max(0.0) as usize).min(w - 1);
+        let y = (y.max(0.0) as usize).min(h - 1);
+        let at = (y * w + x) * 3;
+        match FONT_ATLAS.get(at..at + 3) {
+            Some(t) => [f32::from(t[0]), f32::from(t[1]), f32::from(t[2])],
+            None => [0.0; 3],
+        }
+    };
+    let (a, b) = (texel(fx, fy), texel(fx + 1.0, fy));
+    let (c, d) = (texel(fx, fy + 1.0), texel(fx + 1.0, fy + 1.0));
+    let mut rgb = [0.0f32; 3];
+    for (i, out) in rgb.iter_mut().enumerate() {
+        let top = a[i] + (b[i] - a[i]) * tx;
+        let bottom = c[i] + (d[i] - c[i]) * tx;
+        *out = (top + (bottom - top) * ty) / 255.0;
+    }
+    // The median of three.
+    rgb[0].min(rgb[1]).max(rgb[0].max(rgb[1]).min(rgb[2]))
+}
+
+/// A distance-field sample as coverage: the distance scaled to screen
+/// pixels, a pixel-wide ramp across the outline, then a gamma lift so thin
+/// strokes keep their weight on a dark panel.
+fn font_coverage(distance: f32, px_range: f32) -> f32 {
+    let alpha = (px_range * (distance - 0.5) + 0.5).clamp(0.0, 1.0);
+    if alpha <= 0.0 || alpha >= 1.0 {
+        alpha
+    } else {
+        alpha.powf(1.0 / 2.2)
+    }
+}
+
+/// Coverage of the marks the font lacks and the panels use, in a unit box
+/// with y down: a dot, a diamond and two small triangles.
+fn mark_coverage(ch: char, x: f32, y: f32, px: f32) -> Option<f32> {
+    let (dx, dy) = (x - 0.5, y - 0.5);
+    let d = match ch {
+        '\u{25cf}' => (dx * dx + dy * dy).sqrt() - 0.3,
+        '\u{25c6}' => (dx.abs() + dy.abs() - 0.36) * std::f32::consts::FRAC_1_SQRT_2,
+        // Pointing right, then pointing down: the same triangle turned.
+        '\u{25b8}' => triangle_distance(dx, dy),
+        '\u{25be}' => triangle_distance(dy, dx),
+        _ => return None,
+    };
+    Some((0.5 - d * px).clamp(0.0, 1.0))
+}
+
+/// Signed distance, roughly, to a triangle pointing along +a.
+fn triangle_distance(a: f32, b: f32) -> f32 {
+    let back = -0.22 - a;
+    let slope = (a - 0.26) * 0.6 + b.abs() * 0.8;
+    back.max(slope)
+}
+
+/// Draws a run of text with its top-left at `origin`, `size` pixels to the
+/// em, from the distance-field atlas. Advances are `ovrig_types::font`'s, so
+/// the run is as wide as layout measured it. A character the font lacks
+/// draws as `?`.
 pub fn text_run(image: &mut Image, origin: [f32; 2], size: f32, text: &str, color: Rgba) {
-    use font8x8::UnicodeFonts;
-    let advance = size * TEXT_ADVANCE;
-    let scale_y = size / 8.0;
-    for (i, ch) in text.chars().enumerate() {
-        let glyph = font8x8::BASIC_FONTS
-            .get(ch)
-            .or_else(|| font8x8::BASIC_FONTS.get('?'));
-        let Some(glyph) = glyph else { continue };
-        let left = origin[0] + i as f32 * advance;
-        let x0 = left.floor() as i64;
-        let x1 = (left + advance).ceil() as i64;
-        let y0 = origin[1].floor() as i64;
-        let y1 = (origin[1] + size).ceil() as i64;
-        for y in y0..y1 {
-            let gy = (((y as f32 + 0.5) - origin[1]) / scale_y).floor();
-            if !(0.0..8.0).contains(&gy) {
-                continue;
+    if !(origin[0].is_finite() && origin[1].is_finite() && size.is_finite()) || size <= 0.0 {
+        return;
+    }
+    let baseline = origin[1] + size * font::BASELINE;
+    // Atlas texels per screen pixel, and the distance range in screen pixels.
+    let scale = font_data::EM / size;
+    let px_range = (font_data::RANGE / scale).max(1.0);
+    let mut pen = origin[0];
+    for ch in text.chars() {
+        let left = pen;
+        pen += font::advance(ch) * size;
+        if pen < 0.0 || left >= image.width as f32 {
+            continue;
+        }
+        if ch == '\u{2026}' {
+            let step = font::advance('.') * size;
+            for i in 0..3 {
+                glyph(
+                    image,
+                    [left + step * i as f32, baseline],
+                    size,
+                    '.',
+                    color,
+                    scale,
+                    px_range,
+                );
             }
-            let row = glyph[gy as usize];
-            for x in x0..x1 {
-                let gx = (((x as f32 + 0.5) - left) / advance * 8.0).floor();
-                if (0.0..8.0).contains(&gx) && row & (1 << gx as u8) != 0 {
-                    image.blend(x, y, color, 1.0);
-                }
-            }
+        } else if mark_coverage(ch, 0.0, 0.0, 1.0).is_some() {
+            let side = font::advance(ch) * size;
+            let top = baseline - size * 0.36 - side * 0.5;
+            image.fill_span(
+                [left, top, left + side, top + side],
+                |x, y| mark_coverage(ch, (x - left) / side, (y - top) / side, side).unwrap_or(0.0),
+                color,
+            );
+        } else {
+            glyph(image, [left, baseline], size, ch, color, scale, px_range);
         }
     }
+}
+
+/// One glyph with its pen position on the baseline.
+fn glyph(
+    image: &mut Image,
+    pen: [f32; 2],
+    size: f32,
+    ch: char,
+    color: Rgba,
+    scale: f32,
+    px_range: f32,
+) {
+    let index = match ch {
+        ' '..='~' => ch as usize - 32,
+        _ => '?' as usize - 32,
+    };
+    let Some((plane, at)) = font_data::GLYPHS[index] else {
+        return;
+    };
+    let x0 = pen[0] + plane[0] * size;
+    let y0 = pen[1] - plane[3] * size;
+    let x1 = pen[0] + plane[2] * size;
+    let y1 = pen[1] - plane[1] * size;
+    let (ax, ay) = (f32::from(at[0]), f32::from(at[1]));
+    // The cell's extent in texels, so a sample never reads a neighbour.
+    let (cw, ch_) = (
+        (plane[2] - plane[0]) * font_data::EM,
+        (plane[3] - plane[1]) * font_data::EM,
+    );
+    image.fill_span(
+        [x0, y0, x1, y1],
+        |x, y| {
+            let u = ((x - x0) * scale).max(0.5).min(cw - 0.5);
+            let v = ((y - y0) * scale).max(0.5).min(ch_ - 0.5);
+            font_coverage(font_distance(ax + u, ay + v), px_range)
+        },
+        color,
+    );
 }
 
 /// Composites a frame: backdrop, ground grid, the scene dim, then the overlay
@@ -628,7 +744,12 @@ fn rows_touched(list: &DrawList, height: u32) -> Option<(u32, u32)> {
                 let bottom = ys.fold(f32::NEG_INFINITY, |a, &y| a.max(y));
                 (top, bottom, prim.radius_or_width.max(0.0))
             }
-            PrimKind::Text => (b[1], b[1] + prim.extra.max(b[3]), 0.0),
+            // Ascenders and descenders reach past the line the origin names.
+            PrimKind::Text => (
+                b[1],
+                b[1] + prim.extra.max(b[3]),
+                prim.extra.max(b[3]) * 0.4,
+            ),
             _ => (b[1], b[1] + b[3], 0.0),
         };
         if top.is_finite() && bottom.is_finite() {
@@ -1103,6 +1224,97 @@ mod tests {
         assert!(lit > 10, "the I glyph lit {lit} pixels");
         // Nothing beyond the first character's advance.
         assert!((10..40).all(|x| (0..20).all(|y| image.at(x, y) == 0)));
+    }
+
+    /// Red coverage of a white-on-black run, column by column.
+    fn columns(image: &Image) -> Vec<u32> {
+        (0..image.width)
+            .map(|x| {
+                (0..image.height)
+                    .map(|y| u32::from(image.rgb(x, y)[0]))
+                    .sum()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn text_is_smooth_solid_and_as_wide_as_it_measures() {
+        let white = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        for size in [11.0f32, 13.0, 24.0] {
+            let mut image = black(200, 40);
+            text_run(&mut image, [4.0, 4.0], size, "Hm", white);
+            let reds: Vec<u8> = (0..40)
+                .flat_map(|y| (0..200).map(move |x| (x, y)))
+                .map(|(x, y)| image.rgb(x, y)[0])
+                .collect();
+            assert!(reds.contains(&255), "stems are solid at {size}");
+            assert!(
+                reds.iter().any(|&r| r > 40 && r < 215),
+                "edges are smoothed at {size}"
+            );
+            let cols = columns(&image);
+            let last = cols.iter().rposition(|&c| c > 0).unwrap() as f32;
+            let end = 4.0 + font::width("Hm", size);
+            assert!(
+                last < end + 1.0 && last > end - size * 0.3,
+                "{last} against {end}"
+            );
+            // The H has two stems with a gap between them.
+            let first = cols.iter().position(|&c| c > 0).unwrap();
+            let gap = first + (font::advance('H') * size * 0.5) as usize;
+            assert!(
+                cols[first + 1] > cols[gap] * 2,
+                "the H's stem outweighs its bar"
+            );
+        }
+    }
+
+    #[test]
+    fn text_sits_on_its_baseline_with_descenders_below() {
+        let white = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        let rows = |text: &str| -> (u32, u32) {
+            let mut image = black(60, 60);
+            text_run(&mut image, [4.0, 10.0], 20.0, text, white);
+            let lit = |y: u32| (0..60).any(|x| image.rgb(x, y)[0] > 128);
+            let top = (0..60).find(|&y| lit(y)).unwrap();
+            let bottom = (0..60).rev().find(|&y| lit(y)).unwrap();
+            (top, bottom)
+        };
+        let baseline = (10.0 + 20.0 * font::BASELINE) as u32;
+        let (top, bottom) = rows("H");
+        assert!(
+            bottom.abs_diff(baseline) <= 1,
+            "H stands on {baseline}, ends at {bottom}"
+        );
+        assert!(top >= 10, "a capital stays inside its line");
+        assert!(rows("g").1 > baseline + 2, "a g hangs below");
+    }
+
+    #[test]
+    fn odd_text_draws_without_panicking() {
+        let white = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        let mut image = black(80, 30);
+        text_run(
+            &mut image,
+            [2.0, 2.0],
+            14.0,
+            "\u{25cf}\u{25c6}\u{25b8}\u{25be}\u{2026}\u{e9}",
+            white,
+        );
+        assert!(image.pixels.iter().any(|p| *p != 0));
+        let before = image.pixels.clone();
+        for (origin, size) in [
+            ([f32::NAN, 0.0], 12.0),
+            ([0.0, 0.0], 0.0),
+            ([0.0, 0.0], f32::INFINITY),
+            ([-500.0, -500.0], 12.0),
+            ([1.0e9, 1.0e9], 12.0),
+        ] {
+            text_run(&mut image, origin, size, "text", white);
+        }
+        assert_eq!(image.pixels, before, "none of those reach the image");
+        text_run(&mut image, [2.0, 2.0], 0.5, "tiny", white);
+        text_run(&mut image, [2.0, 2.0], 400.0, "W", white);
     }
 
     #[test]

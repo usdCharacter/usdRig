@@ -275,6 +275,37 @@
       "matched_files": 23
     },
     {
+      "id": "poppins-msdf-atlas",
+      "precedence": 1,
+      "category": "derived",
+      "globs": [
+        "ovrig/crates/ovrig-render/assets/fonts/poppins_medium_msdf.rgb",
+        "ovrig/crates/ovrig-render/assets/fonts/OFL.txt",
+        "ovrig/crates/ovrig-render/src/font_data.rs",
+        "ovrig/crates/ovrig-types/src/font_advances.rs"
+      ],
+      "carve_outs": [],
+      "spdx": "OFL-1.1",
+      "holder": "The Poppins Project Authors",
+      "holder_status": "established by the copyright line upstream noodles records for its Poppins atlases in THIRD_PARTY_LICENSES.txt",
+      "provenance": [
+        "ovrig/libs/ovrigGraph/thirdparty/noodles/THIRD_PARTY_LICENSES.txt: 'Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)', SIL Open Font License 1.1, and that the MSDF atlas .png and .json are derived works of the Poppins TrueType sources generated with msdfgen / msdf-atlas-gen",
+        "poppins_medium_msdf.rgb is the printable ASCII glyphs of noodles' assets/fonts/Poppins-Medium.png at ff5d473f10e8c37ceaf0da11ea7cb80805bc8314, resampled to 32 px per em with an 8 px distance range by ovrig/crates/ovrig-render/assets/fonts/build_atlas.py; font_data.rs and font_advances.rs are the plane boxes and advances of noodles' Poppins-Medium.json for the same glyphs",
+        "the font's name is not used as the name of the derived files' own product, and no Reserved Font Name is declared upstream"
+      ],
+      "required_texts": [
+        {
+          "path": "ovrig/crates/ovrig-render/assets/fonts/OFL.txt"
+        }
+      ],
+      "generator": null,
+      "exception_scope": "Font data compiled into the ovRig renderer: it keeps the SIL Open Font License and is not relicensed under the root MIT. build_atlas.py beside it is original project code.",
+      "destinations": {
+        "cmake_install": "not installed by the root CMakeLists.txt; the atlas is compiled into the ovrig-render crate and OFL.txt stays beside it in the source tree"
+      },
+      "matched_files": 4
+    },
+    {
       "id": "flatbuffers-runtime",
       "precedence": 2,
       "category": "bundled",
@@ -405,6 +436,22 @@
         {
           "glob": "ovrig/libs/ovrigGraph/thirdparty/noodles/FORK.md",
           "handled_by": "original-documentation"
+        },
+        {
+          "glob": "ovrig/crates/ovrig-render/assets/fonts/poppins_medium_msdf.rgb",
+          "handled_by": "poppins-msdf-atlas"
+        },
+        {
+          "glob": "ovrig/crates/ovrig-render/assets/fonts/OFL.txt",
+          "handled_by": "poppins-msdf-atlas"
+        },
+        {
+          "glob": "ovrig/crates/ovrig-render/src/font_data.rs",
+          "handled_by": "poppins-msdf-atlas"
+        },
+        {
+          "glob": "ovrig/crates/ovrig-types/src/font_advances.rs",
+          "handled_by": "poppins-msdf-atlas"
         },
         {
           "glob": "libs/rigExecMath/runtimeMath.h",

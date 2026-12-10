@@ -1896,6 +1896,7 @@ impl FrameState {
     }
 }
 
+pub mod font;
 pub mod math;
 
 /// What the gizmo needs to edit a control: where it is, the space its
@@ -2104,12 +2105,7 @@ pub mod draw {
             self.text.push_str(text);
             self.prims.push(Prim {
                 kind: PrimKind::Text,
-                bounds: [
-                    origin.x,
-                    origin.y,
-                    size * 0.55 * text.chars().count() as f32,
-                    size,
-                ],
+                bounds: [origin.x, origin.y, crate::font::width(text, size), size],
                 radius_or_width: 0.0,
                 extra: size,
                 fill: color,

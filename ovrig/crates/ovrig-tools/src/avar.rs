@@ -22,7 +22,7 @@ use ovrig_overlay::{layers, theme, MenuItem, TextField, TextOutcome};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::math;
-use ovrig_types::{Channel, ChannelType, PathId, Rect, Result, Rgba, Status, Vec2};
+use ovrig_types::{font, Channel, ChannelType, PathId, Rect, Result, Rgba, Status, Vec2};
 use ovrig_viewport::{ViewState, Viewport};
 
 /// The tool's catalogue entry.
@@ -102,19 +102,6 @@ pub fn panel_rect(pane: Rect, anchor: Option<Vec2>, rows: usize) -> Rect {
     let x = x.min(pane.max.x - MARGIN - WIDTH).max(pane.min.x + MARGIN);
     let y = y.min(pane.max.y - MARGIN - height).max(pane.min.y + MARGIN);
     Rect::from_xywh(x, y, WIDTH, height)
-}
-
-/// `text` cut to `width` pixels at `size` (the overlay's fixed advance of
-/// 0.55 of the size), ending in a dot when cut, so a long channel name such
-/// as `unitScaleFactor` does not run into the value beside it.
-fn fit(text: &str, width: f32, size: f32) -> String {
-    let fits = (width / (size * 0.55)).floor().max(1.0) as usize;
-    if text.chars().count() <= fits {
-        return text.to_string();
-    }
-    let mut cut: String = text.chars().take(fits - 1).collect();
-    cut.push('.');
-    cut
 }
 
 fn row_rect(panel: Rect, n: usize) -> Rect {
@@ -458,7 +445,7 @@ impl AvarHud {
                 Vec2::new(row.min.x + 8.0, y),
                 13.0,
                 name_colour,
-                &fit(channel.short_name(), NAME_WIDTH - 14.0, 13.0),
+                &font::fit(channel.short_name(), NAME_WIDTH - 14.0, 13.0),
                 LAYER + 1,
             );
             let value_colour = if channel.driven {
@@ -751,11 +738,11 @@ mod tests {
 
     #[test]
     fn long_channel_names_are_cut_to_their_column() {
-        assert_eq!(fit("tx", NAME_WIDTH - 14.0, 13.0), "tx");
-        let cut = fit("unitScaleFactor", NAME_WIDTH - 14.0, 13.0);
-        assert!(cut.ends_with('.') && cut.starts_with("unitScale"));
-        assert!(cut.chars().count() as f32 * 13.0 * 0.55 <= NAME_WIDTH - 14.0);
-        assert_eq!(fit("autoClav", NAME_WIDTH - 14.0, 13.0), "autoClav");
+        assert_eq!(font::fit("tx", NAME_WIDTH - 14.0, 13.0), "tx");
+        let cut = font::fit("unitScaleFactor", NAME_WIDTH - 14.0, 13.0);
+        assert!(cut.ends_with('\u{2026}') && cut.starts_with("unitSc"));
+        assert!(font::width(&cut, 13.0) <= NAME_WIDTH - 14.0);
+        assert_eq!(font::fit("autoClav", NAME_WIDTH - 14.0, 13.0), "autoClav");
     }
 
     #[test]
