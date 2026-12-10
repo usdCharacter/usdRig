@@ -660,6 +660,46 @@ OVRIG_API ovrig_status_t ovrig_scene_mover_info(ovrig_scene_t *scene,
                                                 uint32_t index,
                                                 ovrig_mover_info_t *out_info);
 
+/* What a rig's execution stack holds. */
+typedef enum ovrig_exec_kind {
+    OVRIG_EXEC_MOVER = 0,      /* a compiled mover, in its stack slot */
+    OVRIG_EXEC_CONSTRAINT = 1, /* a compiled constraint operator */
+    OVRIG_EXEC_SOLVER = 2,     /* a solver: scheduled by dependency */
+    OVRIG_EXEC_SKIPPED = 3     /* set aside by the last compile */
+} ovrig_exec_kind_t;
+
+/* ovrig_exec_op_t.flags */
+#define OVRIG_EXEC_ENABLED 0x1u /* inputs:enabled, true when unauthored */
+
+/* One entry of a rig's execution stack. */
+typedef struct ovrig_exec_op {
+    ovrig_path_id_t prim;
+    ovrig_str_t type;      /* the schema type, e.g. "RigExecAimConstraint" */
+    ovrig_str_t reason;    /* why the compile set it aside; empty otherwise */
+    uint32_t kind;         /* ovrig_exec_kind_t */
+    int32_t ordinal;       /* stack slot; -1 for solvers and skipped */
+    uint32_t target_count; /* what it writes, ovrig_scene_exec_targets */
+    uint32_t flags;        /* OVRIG_EXEC_* */
+} ovrig_exec_op_t;
+
+/* A rig's execution stack as the last compile left it: the compiled movers
+ * and constraints in execution order, then the solvers by path with the
+ * joints they declare as outputs (rigExec:joints), then the operations the
+ * compile set aside with its reason, by path. Strings stay valid until the
+ * next call into the scene. OVRIG_NOT_FOUND for a prim that is not a rig
+ * root. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_exec_stack(ovrig_scene_t *scene,
+                                                ovrig_path_id_t rig_root,
+                                                ovrig_exec_op_t *out_ops,
+                                                uint32_t capacity,
+                                                uint32_t *out_count);
+/* What entry `index` of ovrig_scene_exec_stack writes: a mover's targets
+ * (properties where the compile canonicalised them, such as a mesh's
+ * points), a solver's joints. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_exec_targets(
+    ovrig_scene_t *scene, ovrig_path_id_t rig_root, uint32_t index,
+    ovrig_path_id_t *out_targets, uint32_t capacity, uint32_t *out_count);
+
 /* ---- Authoring --------------------------------------------------------- */
 
 /* The root layer's sublayer tree, strongest first, depth first. Muted

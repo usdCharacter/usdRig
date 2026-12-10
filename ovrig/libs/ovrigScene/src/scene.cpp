@@ -263,6 +263,14 @@ struct Rig {
     GfMatrix4d assetToWorld{1.0};
     std::vector<ovrig_mover_info_t> movers;
     bool moversBuilt = false;
+    // ovrig_scene_exec_stack's entries, with the storage their views and
+    // targets point into; rebuilt by every call.
+    struct ExecEntry {
+        ovrig_exec_op_t op{};
+        std::string type, reason;
+        std::vector<ovrig_path_id_t> targets;
+    };
+    std::vector<ExecEntry> exec;
 };
 
 // One RigExecPickerButton, with the storage its record's views point into.
@@ -2369,6 +2377,12 @@ NeedRig(ovrig_scene_t *scene, ovrig_path_id_t root, const char *call)
         Fail(OVRIG_NOT_FOUND, std::string(call) + ": not a rig root");
         return nullptr;
     }
+    // The evaluator compiles on its first evaluation; roles and the
+    // execution stack read what it compiled, so a rig asked about before
+    // anything was posed is evaluated first.
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
     if (!rig->moversBuilt) {
         scene->BuildMovers(*rig);
     }
@@ -4051,6 +4065,129 @@ ovrig_scene_mover_info(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
     }
     *out_info = rig->movers[index];
     return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_exec_stack(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+                       ovrig_exec_op_t *out_ops, uint32_t capacity,
+                       uint32_t *out_count)
+{
+    if (!out_count || (capacity && !out_ops)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_exec_stack: null");
+    }
+    Rig *rig = NeedRig(scene, rig_root, "ovrig_scene_exec_stack");
+    if (!rig) {
+        return OVRIG_NOT_FOUND;
+    }
+    static const TfToken kJoints("rigExec:joints");
+    auto &exec = rig->exec;
+    exec.clear();
+    const UsdStageRefPtr &stage = scene->stage;
+    auto add = [&](const SdfPath &path, std::string type, uint32_t kind,
+                   int32_t ordinal) -> Rig::ExecEntry & {
+        Rig::ExecEntry &entry = exec.emplace_back();
+        entry.type = std::move(type);
+        entry.op.prim = scene->InternPath(path);
+        entry.op.kind = kind;
+        entry.op.ordinal = ordinal;
+        const UsdPrim prim = stage->GetPrimAtPath(path);
+        if (!prim || EnabledOf(prim)) {
+            entry.op.flags |= OVRIG_EXEC_ENABLED;
+        }
+        return entry;
+    };
+    std::set<SdfPath> listed;
+    std::vector<const rigExec::RigExecMoverRecord *> order;
+    for (const rigExec::RigExecMoverRecord &record :
+         rig->evaluator->GetMoverOrder()) {
+        order.push_back(&record);
+    }
+    std::stable_sort(
+        order.begin(), order.end(),
+        [](const auto *a, const auto *b) { return a->ordinal < b->ordinal; });
+    for (const rigExec::RigExecMoverRecord *record : order) {
+        const bool constraint =
+            rigExec::RigExecRigEvaluator::IsConstraintOperatorType(
+                record->schemaType);
+        Rig::ExecEntry &entry =
+            add(record->moverPath, record->schemaType.GetString(),
+                constraint ? OVRIG_EXEC_CONSTRAINT : OVRIG_EXEC_MOVER,
+                record->ordinal);
+        for (const SdfPath &target : record->targets) {
+            entry.targets.push_back(scene->InternPath(target));
+        }
+        listed.insert(record->moverPath);
+    }
+    const auto &skipped = rig->evaluator->GetSkippedOperations();
+    std::vector<UsdPrim> solvers;
+    if (const UsdPrim root = stage->GetPrimAtPath(rig->path)) {
+        for (const UsdPrim &prim : UsdPrimRange(root)) {
+            const std::string type = prim.GetTypeName().GetString();
+            if (prim == root || type.rfind("RigExec", 0) != 0 ||
+                listed.count(prim.GetPath()) || skipped.count(prim.GetPath())) {
+                continue;
+            }
+            if (prim.GetRelationship(kJoints)) {
+                solvers.push_back(prim);
+            }
+        }
+    }
+    std::sort(solvers.begin(), solvers.end(),
+              [](const UsdPrim &a, const UsdPrim &b) {
+                  return a.GetPath() < b.GetPath();
+              });
+    for (const UsdPrim &prim : solvers) {
+        Rig::ExecEntry &entry =
+            add(prim.GetPath(), prim.GetTypeName().GetString(),
+                OVRIG_EXEC_SOLVER, -1);
+        SdfPathVector joints;
+        prim.GetRelationship(kJoints).GetForwardedTargets(&joints);
+        for (const SdfPath &joint : joints) {
+            entry.targets.push_back(scene->InternPath(joint));
+        }
+    }
+    for (const auto &[path, reason] : skipped) {
+        const UsdPrim prim = stage->GetPrimAtPath(path);
+        Rig::ExecEntry &entry =
+            add(path, prim ? prim.GetTypeName().GetString() : std::string(),
+                OVRIG_EXEC_SKIPPED, -1);
+        entry.reason = reason;
+    }
+    *out_count = uint32_t(exec.size());
+    for (size_t i = 0; i < std::min<size_t>(exec.size(), capacity); ++i) {
+        Rig::ExecEntry &entry = exec[i];
+        entry.op.type = View(entry.type);
+        entry.op.reason = View(entry.reason);
+        entry.op.target_count = uint32_t(entry.targets.size());
+        out_ops[i] = entry.op;
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_exec_targets(ovrig_scene_t *scene, ovrig_path_id_t rig_root,
+                         uint32_t index, ovrig_path_id_t *out_targets,
+                         uint32_t capacity, uint32_t *out_count)
+{
+    if (!out_count || (capacity && !out_targets)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_exec_targets: null");
+    }
+    Rig *rig = NeedRig(scene, rig_root, "ovrig_scene_exec_targets");
+    if (!rig) {
+        return OVRIG_NOT_FOUND;
+    }
+    if (rig->exec.empty()) {
+        uint32_t count = 0;
+        const ovrig_status_t status =
+            ovrig_scene_exec_stack(scene, rig_root, nullptr, 0, &count);
+        if (status != OVRIG_OK) {
+            return status;
+        }
+    }
+    if (index >= rig->exec.size()) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_exec_targets: no such entry");
+    }
+    return CopyIds(rig->exec[index].targets, out_targets, capacity, out_count);
 }
 
 ovrig_status_t

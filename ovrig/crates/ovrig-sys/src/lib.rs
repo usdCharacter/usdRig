@@ -599,6 +599,46 @@ pub struct ovrig_pose_reader_t {
     pub flags: u32,
 }
 
+/// `ovrig_exec_kind_t`.
+pub const OVRIG_EXEC_MOVER: u32 = 0;
+pub const OVRIG_EXEC_CONSTRAINT: u32 = 1;
+pub const OVRIG_EXEC_SOLVER: u32 = 2;
+pub const OVRIG_EXEC_SKIPPED: u32 = 3;
+/// `ovrig_exec_op_t.flags`.
+pub const OVRIG_EXEC_ENABLED: u32 = 0x1;
+
+/// One entry of a rig's execution stack (`ovrig_exec_op_t`). `type_` and
+/// `reason` stay valid until the next call into the scene.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_exec_op_t {
+    pub prim: ovrig_path_id_t,
+    pub type_: ovrig_str_t,
+    pub reason: ovrig_str_t,
+    pub kind: u32,
+    pub ordinal: i32,
+    pub target_count: u32,
+    pub flags: u32,
+}
+
+impl Default for ovrig_exec_op_t {
+    fn default() -> Self {
+        let empty = ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        ovrig_exec_op_t {
+            prim: 0,
+            type_: empty,
+            reason: empty,
+            kind: OVRIG_EXEC_MOVER,
+            ordinal: -1,
+            target_count: 0,
+            flags: 0,
+        }
+    }
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -1069,6 +1109,21 @@ extern "C" {
         index: u32,
         out: *mut ovrig_mover_info_t,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_exec_stack(
+        scene: *mut ovrig_scene_t,
+        rig_root: ovrig_path_id_t,
+        out_ops: *mut ovrig_exec_op_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_exec_targets(
+        scene: *mut ovrig_scene_t,
+        rig_root: ovrig_path_id_t,
+        index: u32,
+        out_targets: *mut ovrig_path_id_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_layers(
         scene: *mut ovrig_scene_t,
         out_layers: *mut ovrig_layer_info_t,
@@ -1215,6 +1270,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_pose_interpolator_t>(), 32);
         assert_eq!(std::mem::size_of::<ovrig_pose_t>(), 32);
         assert_eq!(std::mem::size_of::<ovrig_pose_reader_t>(), 72);
+        assert_eq!(std::mem::size_of::<ovrig_exec_op_t>(), 56);
         assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
         assert_eq!(std::mem::size_of::<ovrig_channel_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);

@@ -1392,6 +1392,74 @@ main(int argc, char **argv)
     Check(ovrig_scene_mover_info(scene, shoulder, 0, &info) == OVRIG_NOT_FOUND,
           "a control is not a rig root");
 
+    // The execution stack: compiled entries in order, then solvers with
+    // their joints, then what the compile set aside.
+    {
+        uint32_t count = 0;
+        Check(ovrig_scene_exec_stack(scene, root, nullptr, 0, &count) ==
+                      OVRIG_OK &&
+                  count > 3,
+              "the rig lists its execution stack");
+        std::vector<ovrig_exec_op_t> ops(count);
+        uint32_t filled = 0;
+        Check(ovrig_scene_exec_stack(scene, root, ops.data(), count, &filled) ==
+                      OVRIG_OK &&
+                  filled == count,
+              "the execution stack fills");
+        int32_t last = -1;
+        uint32_t lastKind = OVRIG_EXEC_MOVER;
+        bool ordered = true, sawAim = false, sawIk = false;
+        bool sawClamp = false, skipped = false;
+        for (uint32_t i = 0; i < filled; ++i) {
+            const ovrig_exec_op_t &op = ops[i];
+            const std::string path = Text(scene, op.prim);
+            const std::string type(op.type.data ? op.type.data : "",
+                                   op.type.size);
+            if (op.kind <= OVRIG_EXEC_CONSTRAINT) {
+                ordered &=
+                    lastKind <= OVRIG_EXEC_CONSTRAINT && op.ordinal >= last;
+                last = op.ordinal;
+            } else {
+                ordered &= op.ordinal == -1 && op.kind >= lastKind;
+            }
+            lastKind = op.kind;
+            skipped |= op.kind == OVRIG_EXEC_SKIPPED;
+            if (path == "/ArmAsset/Rig/Movers/Pose/WristAim") {
+                sawAim = op.kind == OVRIG_EXEC_CONSTRAINT &&
+                         type == "RigExecAimConstraint" &&
+                         (op.flags & OVRIG_EXEC_ENABLED);
+            }
+            if (path == "/ArmAsset/Rig/Movers/Pose/WristAim/ClampIKFKWeight") {
+                sawClamp = op.kind == OVRIG_EXEC_MOVER;
+            }
+            if (path == "/ArmAsset/Rig/Solvers/IK") {
+                uint32_t n = 0;
+                ovrig_path_id_t targets[8];
+                sawIk = ovrig_scene_exec_targets(scene, root, i, targets, 8,
+                                                 &n) == OVRIG_OK &&
+                        n == op.target_count && n > 0;
+                if (op.kind == OVRIG_EXEC_SOLVER) {
+                    sawIk = sawIk && n == 3 &&
+                            Text(scene, targets[1]) ==
+                                "/ArmAsset/Rig/Joints/Shoulder/Elbow";
+                }
+            }
+        }
+        Check(ordered, "compiled entries come in order, then the rest");
+        Check(sawAim, "WristAim is a compiled constraint");
+        Check(sawClamp, "ClampIKFKWeight is a compiled mover");
+        Check(sawIk, "IK is listed with what it writes");
+        Check(!skipped, "the arm rig compiles whole");
+        uint32_t n = 0;
+        Check(ovrig_scene_exec_targets(scene, root, count, nullptr, 0, &n) ==
+                  OVRIG_NOT_FOUND,
+              "no entry past the end");
+        Check(ovrig_scene_exec_stack(scene, shoulder, nullptr, 0, &n) ==
+                  OVRIG_NOT_FOUND,
+              "a control has no execution stack");
+    }
+    static_assert(sizeof(ovrig_exec_op_t) == 56, "ovrig_exec_op_t layout");
+
     // Pose packets.
     ovrig_time_range_t range;
     Check(ovrig_scene_time_range(scene, &range) == OVRIG_OK &&
