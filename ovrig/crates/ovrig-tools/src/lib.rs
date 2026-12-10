@@ -8,7 +8,7 @@
 //! that every workspace's tools exist here.
 
 use ovrig_core::Session;
-use ovrig_input::Gesture;
+use ovrig_input::{Gesture, TextInput};
 use ovrig_overlay::MenuItem;
 use ovrig_scene::Scene;
 use ovrig_types::Result;
@@ -86,6 +86,17 @@ pub trait Tool {
     /// Draws HUDs and overlays for this frame.
     fn draw(&mut self, _ctx: &mut ToolContext<'_>, _viewport: &mut Viewport) -> Result<()> {
         Ok(())
+    }
+
+    /// Whether the tool has a text field open. While one does, the keyboard
+    /// and any input method go to [`Tool::on_text`] instead of the hotkeys.
+    fn wants_text(&self) -> bool {
+        false
+    }
+
+    /// An edit to the tool's open text field. Returns true when handled.
+    fn on_text(&mut self, _ctx: &mut ToolContext<'_>, _input: &TextInput) -> Result<bool> {
+        Ok(false)
     }
 }
 

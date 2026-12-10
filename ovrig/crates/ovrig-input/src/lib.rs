@@ -374,6 +374,52 @@ fn midpoint(a: Vec2, b: Vec2) -> Vec2 {
     Vec2::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
 }
 
+/// An edit to the text field a tool has focused. While a field is focused
+/// the shell sends the keyboard here instead of to the hotkeys, and an
+/// input method's committed text (an on-screen keyboard, a pen's
+/// handwriting panel) arrives as [`TextInput::Insert`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextInput {
+    /// Text typed or committed at the cursor.
+    Insert(String),
+    /// Remove the character before the cursor.
+    Backspace,
+    /// Remove the character after the cursor.
+    Delete,
+    /// Move the cursor one character back.
+    Left,
+    /// Move the cursor one character on.
+    Right,
+    /// Move the cursor to the start.
+    Home,
+    /// Move the cursor to the end.
+    End,
+    /// Accept the text (Enter).
+    Submit,
+    /// Leave the field without accepting (Escape).
+    Cancel,
+    /// Take the next suggestion (Tab).
+    Complete,
+}
+
+impl TextInput {
+    /// The edit a named key makes, by the names [`KeyChord`] uses.
+    pub fn from_key(key: &str) -> Option<TextInput> {
+        Some(match key {
+            "backspace" => TextInput::Backspace,
+            "delete" => TextInput::Delete,
+            "left" => TextInput::Left,
+            "right" => TextInput::Right,
+            "home" => TextInput::Home,
+            "end" => TextInput::End,
+            "enter" => TextInput::Submit,
+            "escape" => TextInput::Cancel,
+            "tab" => TextInput::Complete,
+            _ => return None,
+        })
+    }
+}
+
 /// Named actions a hotkey or gesture can run. Tools register more by name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Action {
@@ -753,5 +799,14 @@ mod tests {
             map.action_for_key(&KeyChord::plain("p")),
             Some(&Action::Tool("picker.toggle".into()))
         );
+    }
+    #[test]
+    fn named_keys_edit_text_and_others_do_not() {
+        assert_eq!(TextInput::from_key("enter"), Some(TextInput::Submit));
+        assert_eq!(TextInput::from_key("escape"), Some(TextInput::Cancel));
+        assert_eq!(TextInput::from_key("tab"), Some(TextInput::Complete));
+        assert_eq!(TextInput::from_key("backspace"), Some(TextInput::Backspace));
+        assert_eq!(TextInput::from_key("space"), None, "space arrives as text");
+        assert_eq!(TextInput::from_key("pageup"), None);
     }
 }

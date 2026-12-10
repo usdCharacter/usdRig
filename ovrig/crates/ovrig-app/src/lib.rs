@@ -8,7 +8,7 @@
 //! drives frames without a window, which is what CI and the tests use.
 
 use ovrig_core::Session;
-use ovrig_input::{Action, Gesture, GestureRecognizer, InputMap, KeyChord};
+use ovrig_input::{Action, Gesture, GestureRecognizer, InputMap, KeyChord, TextInput};
 use ovrig_overlay::DrawList;
 use ovrig_render::{raster, Backend, Image};
 use ovrig_scene::{NullScene, Scene};
@@ -182,6 +182,23 @@ impl App {
         // Nothing to undo is not an error worth stopping the frame.
         let _ = self.run_action(&action);
         Ok(true)
+    }
+
+    /// Whether a tool has a text field open. The shell then sends the
+    /// keyboard and the input method to [`App::text`] instead of
+    /// [`App::key`].
+    pub fn wants_text(&self) -> bool {
+        self.host.wants_text(&self.session)
+    }
+
+    /// Feeds one text edit from the shell. Returns whether a field took it.
+    pub fn text(&mut self, input: &TextInput) -> Result<bool> {
+        self.host.text(
+            input,
+            &mut self.session,
+            self.scene.as_mut(),
+            self.viewport.view(),
+        )
     }
 
     /// A scroll wheel or trackpad scroll over the viewport: lines up dolly in.
