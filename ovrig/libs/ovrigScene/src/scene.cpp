@@ -44,8 +44,12 @@
 #include "pxr/usd/sdf/copyUtils.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/layerUtils.h"
+#include "pxr/usd/sdf/listOp.h"
 #include "pxr/usd/sdf/path.h"
+#include "pxr/usd/sdf/payload.h"
 #include "pxr/usd/sdf/primSpec.h"
+#include "pxr/usd/sdf/reference.h"
+#include "pxr/usd/sdf/relationshipSpec.h"
 #include "pxr/usd/sdf/schema.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/attribute.h"
@@ -69,6 +73,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -206,10 +211,16 @@ struct PendingOp {
         Targets,
         Define,
         Remove,
-        Clear
+        Clear,
+        ClearOpinion
     } kind = Doubles;
     SdfPath path;
-    TfToken field; // Clear: the field it erases
+    TfToken field; // Clear, ClearOpinion: the field it erases
+    // ClearOpinion: the layer, whatever the edit target, and what of the
+    // prim's (path's) spec there it names.
+    SdfLayerHandle layer;
+    ovrig_opinion_kind_t opinion = OVRIG_OPINION_METADATA;
+    TfToken key;
     double time = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> values;
     std::string text;
@@ -475,6 +486,158 @@ IsRigGraph(const UsdPrim &prim)
            type.rfind("RigExecPicker", 0) != 0;
 }
 
+// ---- Opinions as one line of text ---------------------------------------
+
+std::string
+Item(const SdfPath &path)
+{
+    return "<" + path.GetString() + ">";
+}
+
+std::string
+Item(const TfToken &token)
+{
+    return "\"" + token.GetString() + "\"";
+}
+
+std::string
+Item(const std::string &text)
+{
+    return "\"" + text + "\"";
+}
+
+std::string
+Item(const SdfReference &arc)
+{
+    std::string text = "@" + arc.GetAssetPath() + "@";
+    if (!arc.GetPrimPath().IsEmpty()) {
+        text += Item(arc.GetPrimPath());
+    }
+    return text;
+}
+
+std::string
+Item(const SdfPayload &arc)
+{
+    std::string text = "@" + arc.GetAssetPath() + "@";
+    if (!arc.GetPrimPath().IsEmpty()) {
+        text += Item(arc.GetPrimPath());
+    }
+    return text;
+}
+
+template <class T>
+std::string
+Items(const std::vector<T> &items)
+{
+    std::string out = "[";
+    for (size_t i = 0; i < items.size(); ++i) {
+        out += (i ? ", " : "") + Item(items[i]);
+    }
+    return out + "]";
+}
+
+// A list op as usda arms it: the explicit list, or each arm it edits by.
+template <class T>
+std::string
+ListOpText(const SdfListOp<T> &op)
+{
+    if (op.IsExplicit()) {
+        return Items(op.GetExplicitItems());
+    }
+    std::string out;
+    auto arm = [&](const char *word, const std::vector<T> &items) {
+        if (!items.empty()) {
+            out +=
+                std::string(out.empty() ? "" : " ") + word + " " + Items(items);
+        }
+    };
+    arm("delete", op.GetDeletedItems());
+    arm("prepend", op.GetPrependedItems());
+    arm("append", op.GetAppendedItems());
+    return out;
+}
+
+// An opinion's value, and whether it is a list op that only edits the
+// weaker opinions rather than replacing them.
+struct OpinionValue {
+    std::string text;
+    bool additive = false;
+};
+
+template <class T>
+bool
+DescribeListOp(const VtValue &value, OpinionValue *out)
+{
+    if (!value.IsHolding<SdfListOp<T>>()) {
+        return false;
+    }
+    const SdfListOp<T> &op = value.UncheckedGet<SdfListOp<T>>();
+    out->text = ListOpText(op);
+    out->additive = !op.IsExplicit();
+    return true;
+}
+
+OpinionValue
+Describe(const VtValue &value)
+{
+    OpinionValue out;
+    if (value.IsEmpty() || DescribeListOp<SdfReference>(value, &out) ||
+        DescribeListOp<SdfPayload>(value, &out) ||
+        DescribeListOp<SdfPath>(value, &out) ||
+        DescribeListOp<TfToken>(value, &out) ||
+        DescribeListOp<std::string>(value, &out)) {
+        return out;
+    }
+    if (value.IsHolding<std::string>()) {
+        out.text = Item(value.UncheckedGet<std::string>());
+    } else if (value.IsHolding<TfToken>()) {
+        out.text = Item(value.UncheckedGet<TfToken>());
+    } else if (value.IsHolding<bool>()) {
+        out.text = value.UncheckedGet<bool>() ? "true" : "false";
+    } else if (value.IsHolding<SdfSpecifier>()) {
+        const SdfSpecifier specifier = value.UncheckedGet<SdfSpecifier>();
+        out.text = specifier == SdfSpecifierDef    ? "def"
+                   : specifier == SdfSpecifierOver ? "over"
+                                                   : "class";
+    } else if (value.IsHolding<SdfValueBlock>()) {
+        out.text = "None";
+    } else if (value.IsHolding<std::vector<TfToken>>()) {
+        out.text = Items(value.UncheckedGet<std::vector<TfToken>>());
+    } else if (value.IsHolding<SdfVariantSelectionMap>()) {
+        for (const auto &[set, selection] :
+             value.UncheckedGet<SdfVariantSelectionMap>()) {
+            out.text +=
+                (out.text.empty() ? "" : ", ") + set + " = " + Item(selection);
+        }
+        out.text = "{" + out.text + "}";
+    } else if (value.IsArrayValued() && value.GetArraySize() > 16) {
+        // Streaming a mesh's points to show 80 characters of them is waste.
+        out.text = "[" + std::to_string(value.GetArraySize()) + " values]";
+    } else {
+        std::ostringstream stream;
+        stream << value;
+        out.text = stream.str();
+    }
+    return out;
+}
+
+// One line of at most 80 bytes, cut on a character boundary.
+std::string
+OneLine(std::string text)
+{
+    std::replace(text.begin(), text.end(), '\n', ' ');
+    std::replace(text.begin(), text.end(), '\r', ' ');
+    if (text.size() <= 80) {
+        return text;
+    }
+    size_t cut = 77;
+    while (cut && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) {
+        --cut;
+    }
+    return text.substr(0, cut) + "...";
+}
+
 } // namespace
 
 struct ovrig_scene : public TfWeakBase {
@@ -511,6 +674,12 @@ struct ovrig_scene : public TfWeakBase {
     // Muted layers and everything they sublayer, kept open so unsaved
     // edits and the undo steps that reach them survive the mute.
     std::map<std::string, std::vector<SdfLayerRefPtr>> heldMuted;
+    // The last ovrig_scene_opinions answer and the strings it points into.
+    struct Opinion {
+        ovrig_opinion_t raw{};
+        std::string layerName, key, value;
+    };
+    std::vector<Opinion> opinions;
     TfNotice::Key noticeKey;
     std::vector<Picker> pickers;
     bool pickersStale = true;
@@ -818,6 +987,111 @@ struct ovrig_scene : public TfWeakBase {
             RefreshLayers();
         }
         return index < layerTree.size() ? &layerTree[index] : nullptr;
+    }
+
+    // The tree entry a composed layer is, or UINT32_MAX: the session layer
+    // and anything reached by a reference or payload are outside the tree.
+    uint32_t TreeIndex(const SdfLayerHandle &layer) const
+    {
+        for (uint32_t i = 0; i < layerTree.size(); ++i) {
+            const LayerEntry &entry = layerTree[i];
+            if (entry.layer && !entry.info.muted && !entry.info.hidden &&
+                SdfLayerHandle(entry.layer) == layer) {
+                return i;
+            }
+        }
+        return UINT32_MAX;
+    }
+
+    // Every opinion the prim's spec stack holds, strongest layer first.
+    void ReadOpinions(const UsdPrim &prim)
+    {
+        RefreshLayers();
+        opinions.clear();
+        std::set<std::pair<int, std::string>> claimed;
+        for (const SdfPrimSpecHandle &spec : prim.GetPrimStack()) {
+            const SdfLayerHandle layer = spec->GetLayer();
+            std::string layerName =
+                layer == SdfLayerHandle(stage->GetSessionLayer())
+                    ? std::string("session")
+                    : TfGetBaseName(layer->GetIdentifier());
+            if (layerName.empty()) {
+                layerName = layer->GetIdentifier();
+            }
+            const uint32_t index = TreeIndex(layer);
+            auto push = [&](ovrig_opinion_kind_t kind, const std::string &key,
+                            const OpinionValue &value, size_t samples,
+                            bool overrides) {
+                Opinion opinion;
+                opinion.layerName = layerName;
+                opinion.key = key;
+                opinion.value = OneLine(value.text);
+                opinion.raw.layer = index;
+                opinion.raw.kind = kind;
+                opinion.raw.samples = uint32_t(samples);
+                const std::pair<int, std::string> slot{int(kind), key};
+                opinion.raw.winning = overrides
+                                          ? claimed.insert(slot).second
+                                          : claimed.find(slot) == claimed.end();
+                opinions.push_back(std::move(opinion));
+            };
+
+            std::vector<TfToken> keys = spec->ListInfoKeys();
+            std::sort(keys.begin(), keys.end(),
+                      [](const TfToken &a, const TfToken &b) {
+                          return a.GetString() < b.GetString();
+                      });
+            for (const TfToken &key : keys) {
+                const VtValue value = spec->GetInfo(key);
+                const OpinionValue described = Describe(value);
+                // An over says nothing about what the prim is, and a list
+                // op that is not explicit adds to the weaker opinions.
+                const bool over =
+                    key == SdfFieldKeys->Specifier &&
+                    value.IsHolding<SdfSpecifier>() &&
+                    value.UncheckedGet<SdfSpecifier>() == SdfSpecifierOver;
+                if (over) {
+                    push(OVRIG_OPINION_METADATA, key.GetString(), described, 0,
+                         false);
+                    opinions.back().raw.winning = false;
+                    continue;
+                }
+                push(OVRIG_OPINION_METADATA, key.GetString(), described, 0,
+                     !described.additive);
+            }
+
+            for (const SdfPropertySpecHandle &prop : spec->GetProperties()) {
+                const std::string name = prop->GetName();
+                if (prop->HasInfo(SdfFieldKeys->ConnectionPaths)) {
+                    push(OVRIG_OPINION_CONNECTION, name,
+                         Describe(prop->GetInfo(SdfFieldKeys->ConnectionPaths)),
+                         0, true);
+                }
+                if (prop->HasInfo(SdfFieldKeys->TargetPaths)) {
+                    push(OVRIG_OPINION_RELATIONSHIP, name,
+                         Describe(prop->GetInfo(SdfFieldKeys->TargetPaths)), 0,
+                         true);
+                }
+                if (prop->GetSpecType() != SdfSpecTypeAttribute) {
+                    continue;
+                }
+                const bool hasDefault = prop->HasDefaultValue();
+                const size_t samples =
+                    layer->GetNumTimeSamplesForPath(prop->GetPath());
+                if (!hasDefault && !samples) {
+                    continue;
+                }
+                push(OVRIG_OPINION_ATTRIBUTE, name,
+                     hasDefault ? Describe(prop->GetDefaultValue())
+                                : OpinionValue{},
+                     samples, true);
+            }
+        }
+        for (Opinion &opinion : opinions) {
+            opinion.raw.layer_name = View(opinion.layerName);
+            opinion.raw.key = View(opinion.key);
+            opinion.raw.value = View(opinion.value);
+        }
     }
 
     ovrig_status_t ApplyOverrides()
@@ -1434,10 +1708,58 @@ ApplyClear(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
     return OVRIG_OK;
 }
 
+// Erases one field of a layer's spec for the prim, wherever the edit target
+// is. An attribute's default and samples are two such operations, either of
+// which may be absent; any other opinion must be there to be cleared.
+ovrig_status_t
+ApplyClearOpinion(ovrig_scene &scene, const PendingOp &op, Change *out)
+{
+    SdfPath spec;
+    if (const UsdPrim prim = scene.stage->GetPrimAtPath(op.path)) {
+        for (const SdfPrimSpecHandle &s : prim.GetPrimStack()) {
+            if (s->GetLayer() == op.layer) {
+                spec = s->GetPath();
+                break;
+            }
+        }
+    }
+    const std::string where = op.layer ? op.layer->GetDisplayName() : "?";
+    if (spec.IsEmpty()) {
+        return Fail(OVRIG_NOT_FOUND, "edit: " + where + " has no opinion on " +
+                                         op.path.GetString());
+    }
+    if (op.opinion != OVRIG_OPINION_METADATA) {
+        spec = spec.AppendProperty(op.key);
+        const bool found = op.opinion == OVRIG_OPINION_RELATIONSHIP
+                               ? bool(op.layer->GetRelationshipAtPath(spec))
+                               : bool(op.layer->GetAttributeAtPath(spec));
+        if (!found) {
+            return Fail(OVRIG_NOT_FOUND, "edit: " + where + " has no " +
+                                             op.key.GetString() + " on " +
+                                             op.path.GetString());
+        }
+    }
+    out->field = FieldOpinion{op.layer, spec, op.field};
+    out->before = out->field.Read();
+    if (out->before.IsEmpty() && op.opinion != OVRIG_OPINION_ATTRIBUTE) {
+        return Fail(OVRIG_NOT_FOUND, "edit: " + where + " has no " +
+                                         op.field.GetString() + " opinion on " +
+                                         op.path.GetString());
+    }
+    if (!out->before.IsEmpty()) {
+        op.layer->EraseField(spec, op.field);
+    }
+    out->after = out->field.Read();
+    return OVRIG_OK;
+}
+
 // Applies one operation in the edit target and records how to undo it.
 ovrig_status_t
 Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
 {
+    if (op.kind == PendingOp::ClearOpinion) {
+        return ApplyClearOpinion(scene, op, out);
+    }
     const UsdEditTarget target = scene.stage->GetEditTarget();
     const SdfLayerHandle layer = target.GetLayer();
     if (!layer) {
@@ -1455,6 +1777,8 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
         return ApplyPrim(scene, op, layer, spec, out);
     case PendingOp::Clear:
         return ApplyClear(scene, op, layer, spec, out);
+    case PendingOp::ClearOpinion:
+        break; // handled above: it names its own layer
     }
     return Fail(OVRIG_INVALID_ARGUMENT, "edit: unknown operation");
 }
@@ -2232,6 +2556,35 @@ ovrig_scene_layers(ovrig_scene_t *scene, ovrig_layer_info_t *out_layers,
 }
 
 ovrig_status_t
+ovrig_scene_opinions(ovrig_scene_t *scene, ovrig_path_id_t prim,
+                     ovrig_opinion_t *out_opinions, uint32_t capacity,
+                     uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_opinions)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_opinions: null");
+    }
+    SdfPath path;
+    if (const ovrig_status_t status =
+            NeedPath(scene, prim, &path, "ovrig_scene_opinions");
+        status != OVRIG_OK) {
+        return status;
+    }
+    const UsdPrim usdPrim =
+        path.IsPrimPath() ? scene->stage->GetPrimAtPath(path) : UsdPrim();
+    if (!usdPrim) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_opinions: no prim at " + path.GetString());
+    }
+    scene->ReadOpinions(usdPrim);
+    const auto &opinions = scene->opinions;
+    *out_count = uint32_t(opinions.size());
+    for (size_t i = 0; i < std::min<size_t>(opinions.size(), capacity); ++i) {
+        out_opinions[i] = opinions[i].raw;
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_scene_set_edit_target(ovrig_scene_t *scene, uint32_t layer_index)
 {
     if (!scene) {
@@ -2396,6 +2749,64 @@ ovrig_edit_clear(ovrig_edit_t *edit, ovrig_path_id_t attribute)
     op.field = SdfFieldKeys->Default;
     edit->ops.push_back(op);
     op.field = SdfFieldKeys->TimeSamples;
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_clear_opinion(ovrig_edit_t *edit, uint32_t layer_index,
+                         ovrig_path_id_t prim, ovrig_opinion_kind_t kind,
+                         ovrig_str_t key)
+{
+    PendingOp op;
+    if (!edit || !edit->scene->Path(prim, &op.path) || !op.path.IsPrimPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_clear_opinion: not a prim");
+    }
+    op.key = TfToken(Text(key));
+    if (op.key.IsEmpty()) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_edit_clear_opinion: no key");
+    }
+    ovrig_scene &scene = *edit->scene;
+    scene.RefreshLayers();
+    const auto *entry = scene.LayerAt(layer_index);
+    if (!entry) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_edit_clear_opinion: no layer");
+    }
+    if (entry->info.muted || entry->info.hidden || entry->info.missing) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_clear_opinion: " + entry->name +
+                        " is muted or missing");
+    }
+    op.kind = PendingOp::ClearOpinion;
+    op.layer = entry->layer;
+    op.opinion = kind;
+    switch (kind) {
+    case OVRIG_OPINION_METADATA:
+        // Every prim spec has a specifier; an over is how to have no other.
+        if (op.key == SdfFieldKeys->Specifier) {
+            return Fail(OVRIG_INVALID_ARGUMENT,
+                        "ovrig_edit_clear_opinion: a prim spec keeps its "
+                        "specifier");
+        }
+        op.field = op.key;
+        break;
+    case OVRIG_OPINION_ATTRIBUTE:
+        // Two opinions, each undone on its own: the default and the samples.
+        op.field = SdfFieldKeys->Default;
+        edit->ops.push_back(op);
+        op.field = SdfFieldKeys->TimeSamples;
+        break;
+    case OVRIG_OPINION_CONNECTION:
+        op.field = SdfFieldKeys->ConnectionPaths;
+        break;
+    case OVRIG_OPINION_RELATIONSHIP:
+        op.field = SdfFieldKeys->TargetPaths;
+        break;
+    default:
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_clear_opinion: unknown kind");
+    }
     edit->ops.push_back(std::move(op));
     return OVRIG_OK;
 }

@@ -138,6 +138,7 @@ evaluators and the authoring path.
 | Overrides | `set_overrides` hands values to RigExec's interactive overrides. They change the next pose and author nothing; clearing them restores the authored pose. A bad override fails the whole call. |
 | Edits | An edit is a transaction of value, target, define and remove operations, applied through the edit target. A failing commit rolls back what it applied. Every commit is one undo step that records each touched field or time sample (and a copy of a removed prim), so undo and redo restore exactly what was there. |
 | Layers | `ovrig_scene_layers` reads the root layer's sublayer tree, strongest first, with each layer's file name, parent, muted and hidden state, unsaved edits and whether it is the edit target. Muted layers stay in the tree, read on their own, so a layer index never moves; the edit target and muting take that index. Muting is session state, not an undo step: the muted layers stay open so their unsaved edits survive, and an edit target that muting turns off moves to the root layer. |
+| Opinions | `ovrig_scene_opinions` lists what each layer of a prim's spec stack says about it, strongest first: metadata fields, attribute defaults with their time-sample counts, connections and relationship targets, each as one clipped line, with the layer's tree index (none for the session layer and referenced layers) and whether it is the strongest of its kind and key. `ovrig_edit_clear_opinion` removes one of them from its own layer, whatever the edit target, inside an ordinary undoable edit. |
 | IK/FK limbs | `ovrig_scene_limbs` finds each `RigExecIkFkMatchConstraint` with its switch, controls, joints and the channels a switch may write (those that exist, read no connection and no mover writes). `ovrig_scene_published_values` reads a double array the newest evaluation published, such as the match's `outputs:ikValues` and `outputs:fkValues`. |
 | Space switches | `ovrig_scene_space_switches` finds each `RigExecSpaceSwitch` with its control, the attribute selecting its space, the spaces' labels and the control's translate and rotate channels a switch may write. The rig publishes each space's match row as `<control>.spaces:matchValues`, read with `ovrig_scene_published_values`. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
@@ -314,6 +315,16 @@ tap on the rest of the row makes it the edit target; the marking menu's
 Layers ring does the same for pen and touch. Every other workspace shows a
 badge naming the edit target. A layer change bumps the session's structure
 epoch, since muting recomposes the stage.
+
+## Layer opinions
+
+In Rig: Prim and Layer, `ovrig-tools::layer_opinions` draws the lead
+selection's opinions at the right of the viewport, a header per layer and a
+row per opinion. Overridden rows are dimmed. The cross on a row clears that
+opinion from its own layer, not the edit target, as one undo step, and the
+marking menu's Opinions ring clears the edit target's opinions for pen and
+touch. Opinions in the session layer or a referenced layer, and a prim
+spec's specifier, have no cross.
 
 ## Space match and switch
 

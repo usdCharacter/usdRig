@@ -6,7 +6,7 @@
 //! scene applies it as one transaction (`ovrig_scene_begin_edit` ...
 //! `ovrig_edit_commit`), so undo and redo stay the scene's.
 
-use ovrig_types::{Change, PathId, TimeRange};
+use ovrig_types::{Change, OpinionKind, PathId, TimeRange};
 use std::collections::{BTreeSet, VecDeque};
 
 /// What is selected, in pick order. The first entry is the lead.
@@ -112,6 +112,18 @@ pub enum Command {
     Clear {
         /// The attribute.
         attribute: PathId,
+    },
+    /// Remove one opinion from a layer of the tree, whatever the edit
+    /// target, as the scene reports it (`ovrig_edit_clear_opinion`).
+    ClearOpinion {
+        /// The layer's index.
+        layer: u32,
+        /// The prim.
+        prim: PathId,
+        /// What it is an opinion of.
+        kind: OpinionKind,
+        /// The field or property name.
+        key: String,
     },
 }
 

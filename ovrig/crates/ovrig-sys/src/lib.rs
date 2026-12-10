@@ -270,6 +270,49 @@ impl Default for ovrig_layer_info_t {
     }
 }
 
+/// `ovrig_opinion_kind_t`, a C enum: int-sized.
+pub type ovrig_opinion_kind_t = i32;
+/// A field of the prim spec.
+pub const OVRIG_OPINION_METADATA: ovrig_opinion_kind_t = 0;
+/// An attribute's default and time samples.
+pub const OVRIG_OPINION_ATTRIBUTE: ovrig_opinion_kind_t = 1;
+/// An attribute's connections.
+pub const OVRIG_OPINION_CONNECTION: ovrig_opinion_kind_t = 2;
+/// A relationship's targets.
+pub const OVRIG_OPINION_RELATIONSHIP: ovrig_opinion_kind_t = 3;
+
+/// One layer's opinion on a prim (`ovrig_opinion_t`). The strings stay
+/// valid until the next call into the scene.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_opinion_t {
+    pub layer: u32,
+    pub layer_name: ovrig_str_t,
+    pub kind: ovrig_opinion_kind_t,
+    pub key: ovrig_str_t,
+    pub value: ovrig_str_t,
+    pub samples: u32,
+    pub winning: bool,
+}
+
+impl Default for ovrig_opinion_t {
+    fn default() -> Self {
+        let empty = ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        ovrig_opinion_t {
+            layer: u32::MAX,
+            layer_name: empty,
+            kind: OVRIG_OPINION_METADATA,
+            key: empty,
+            value: empty,
+            samples: 0,
+            winning: false,
+        }
+    }
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -661,6 +704,13 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_opinions(
+        scene: *mut ovrig_scene_t,
+        prim: ovrig_path_id_t,
+        out_opinions: *mut ovrig_opinion_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_layer_count(scene: *mut ovrig_scene_t, out: *mut u32) -> ovrig_status_t;
     pub fn ovrig_scene_layer_identifier(
         scene: *mut ovrig_scene_t,
@@ -702,6 +752,13 @@ extern "C" {
         type_name: ovrig_str_t,
     ) -> ovrig_status_t;
     pub fn ovrig_edit_clear(edit: *mut ovrig_edit_t, attribute: ovrig_path_id_t) -> ovrig_status_t;
+    pub fn ovrig_edit_clear_opinion(
+        edit: *mut ovrig_edit_t,
+        layer_index: u32,
+        prim: ovrig_path_id_t,
+        kind: ovrig_opinion_kind_t,
+        key: ovrig_str_t,
+    ) -> ovrig_status_t;
     pub fn ovrig_edit_remove_prim(edit: *mut ovrig_edit_t, prim: ovrig_path_id_t)
         -> ovrig_status_t;
     pub fn ovrig_edit_commit(edit: *mut ovrig_edit_t) -> ovrig_status_t;
@@ -740,6 +797,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_limb_t>(), 376);
         assert_eq!(std::mem::size_of::<ovrig_space_switch_t>(), 96);
         assert_eq!(std::mem::size_of::<ovrig_layer_info_t>(), 48);
+        assert_eq!(std::mem::size_of::<ovrig_opinion_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_change_t>(), 16);
         assert_eq!(std::mem::size_of::<ovrig_value_override_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_picker_info_t>(), 40);

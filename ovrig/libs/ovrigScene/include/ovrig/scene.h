@@ -401,6 +401,40 @@ OVRIG_API ovrig_status_t ovrig_scene_set_layer_muted(ovrig_scene_t *scene,
                                                      uint32_t layer_index,
                                                      bool muted);
 
+/* What one layer says about a prim, as the prim's spec stack holds it. */
+typedef enum ovrig_opinion_kind {
+    OVRIG_OPINION_METADATA = 0,    /* a field of the prim spec: specifier,
+                                      typeName, kind, active, references... */
+    OVRIG_OPINION_ATTRIBUTE = 1,   /* an attribute's default and time samples */
+    OVRIG_OPINION_CONNECTION = 2,  /* an attribute's connections */
+    OVRIG_OPINION_RELATIONSHIP = 3 /* a relationship's targets */
+} ovrig_opinion_kind_t;
+
+typedef struct ovrig_opinion {
+    uint32_t layer;         /* index into ovrig_scene_layers; UINT32_MAX for a
+                               layer outside the root's tree: the session
+                               layer, or one reached by a reference */
+    ovrig_str_t layer_name; /* its file name, or "session" */
+    ovrig_opinion_kind_t kind;
+    ovrig_str_t key;   /* the field or property name */
+    ovrig_str_t value; /* one line, clipped: the default, the targets,
+                               the field's value */
+    uint32_t samples;  /* an attribute's time samples in this layer */
+    bool winning;      /* the strongest opinion of its kind and key */
+} ovrig_opinion_t;
+
+/* Every opinion a prim has, strongest layer first, in the order a layer
+ * holds them: its metadata, then its properties. An attribute spec that
+ * only declares the attribute is not an opinion and is left out. A list op
+ * that is not explicit (prepend references) adds to the weaker ones rather
+ * than overriding them, so it wins alongside them; an over is no specifier
+ * opinion. Strings stay valid until the next call into the scene. */
+OVRIG_API ovrig_status_t ovrig_scene_opinions(ovrig_scene_t *scene,
+                                              ovrig_path_id_t prim,
+                                              ovrig_opinion_t *out_opinions,
+                                              uint32_t capacity,
+                                              uint32_t *out_count);
+
 /* An edit is one undoable transaction. Nothing reaches the layer until
  * commit; cancel drops it. */
 OVRIG_API ovrig_status_t ovrig_scene_begin_edit(ovrig_scene_t *scene,
@@ -420,6 +454,16 @@ OVRIG_API ovrig_status_t ovrig_edit_set_targets(
  * time sample, so it reads what weaker layers or its schema say. */
 OVRIG_API ovrig_status_t ovrig_edit_clear(ovrig_edit_t *edit,
                                           ovrig_path_id_t attribute);
+/* Removes one opinion, as ovrig_scene_opinions reports it, from a layer of
+ * the tree, whatever the edit target: a metadata field, an attribute's
+ * default and samples, its connections or a relationship's targets. The
+ * layer must be on (OVRIG_INVALID_ARGUMENT otherwise); a layer with no such
+ * opinion fails the commit with OVRIG_NOT_FOUND. */
+OVRIG_API ovrig_status_t ovrig_edit_clear_opinion(ovrig_edit_t *edit,
+                                                  uint32_t layer_index,
+                                                  ovrig_path_id_t prim,
+                                                  ovrig_opinion_kind_t kind,
+                                                  ovrig_str_t key);
 OVRIG_API ovrig_status_t ovrig_edit_define_prim(ovrig_edit_t *edit,
                                                 ovrig_str_t path,
                                                 ovrig_str_t type_name);
