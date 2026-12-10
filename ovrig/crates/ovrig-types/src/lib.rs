@@ -610,6 +610,46 @@ pub struct TouchFace {
     pub normal: math::Vec3,
 }
 
+/// How an animation layer meets what is below it (`rigExec:blend`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AnimBlend {
+    /// Mixes from what is below to the layer's value by the influence.
+    Replace,
+    /// Adds the influence times the layer's value; scales multiply.
+    #[default]
+    Combine,
+}
+
+/// One animation layer (`ovrig_anim_layer_t`): a `RigExecAnimLayer` in a
+/// rig's stack. Stacks list their top layer first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnimLayer {
+    /// The `RigExecAnimLayer` prim.
+    pub layer: PathId,
+    /// Its parent, the stack.
+    pub stack: PathId,
+    /// The rig root above it, or invalid.
+    pub rig: PathId,
+    /// `rigExec:influence` at the scene time, 0 to 1.
+    pub influence: f64,
+    /// Whether the influence is keyed.
+    pub keyed: bool,
+    /// `rigExec:color`.
+    pub color: Rgba,
+    /// `rigExec:blend`.
+    pub blend: AnimBlend,
+    /// How many avars the layer animates.
+    pub movers: u32,
+    /// `rigExec:mute`.
+    pub mute: bool,
+    /// `rigExec:solo`.
+    pub solo: bool,
+    /// `rigExec:lock`.
+    pub lock: bool,
+    /// The stack's active layer: the one keys go to.
+    pub active: bool,
+}
+
 /// What a channel moves (`ovrig_channel_kind_t`), in the order the avar
 /// HUD lists them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

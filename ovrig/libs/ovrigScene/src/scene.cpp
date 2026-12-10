@@ -3535,6 +3535,127 @@ ovrig_scene_touch_outline(ovrig_scene_t *scene, ovrig_path_id_t region,
 }
 
 ovrig_status_t
+ovrig_scene_anim_layers(ovrig_scene_t *scene, ovrig_anim_layer_t *out_layers,
+                        uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_layers)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_anim_layers: null");
+    }
+    const UsdTimeCode time(scene->time);
+    static const TfToken layerType("RigExecAnimLayer");
+    static const TfToken moverType("RigExecFloatMathMover");
+    static const TfToken activeKey("usdRigAnimLayers:active");
+    static const TfToken rootType("RigExecRoot");
+    std::vector<ovrig_anim_layer_t> layers;
+    for (const UsdPrim &prim : scene->stage->Traverse()) {
+        if (prim.GetTypeName() != layerType) {
+            continue;
+        }
+        const UsdPrim stack = prim.GetParent();
+        ovrig_anim_layer_t raw{};
+        raw.layer = scene->InternPath(prim.GetPath());
+        raw.stack = scene->InternPath(stack.GetPath());
+        raw.rig = OVRIG_INVALID_PATH_ID;
+        for (UsdPrim up = stack; up && !up.IsPseudoRoot();
+             up = up.GetParent()) {
+            if (up.GetTypeName() == rootType) {
+                raw.rig = scene->InternPath(up.GetPath());
+                break;
+            }
+        }
+        float influence = 1.0f;
+        if (UsdAttribute attr =
+                prim.GetAttribute(TfToken("rigExec:influence"))) {
+            attr.Get(&influence, time);
+            if (attr.GetNumTimeSamples() > 0) {
+                raw.flags |= OVRIG_ANIM_LAYER_KEYED;
+            }
+        }
+        raw.influence = influence;
+        const auto read = [&prim](const char *name, auto fallback) {
+            if (UsdAttribute attr = prim.GetAttribute(TfToken(name))) {
+                attr.Get(&fallback);
+            }
+            return fallback;
+        };
+        const GfVec3f color = read("rigExec:color", GfVec3f(0.5f, 0.5f, 0.5f));
+        for (int k = 0; k < 3; ++k) {
+            raw.color[k] = color[k];
+        }
+        const TfToken blend = read("rigExec:blend", TfToken("combine"));
+        raw.blend = blend == TfToken("replace") ? OVRIG_ANIM_BLEND_REPLACE
+                                                : OVRIG_ANIM_BLEND_COMBINE;
+        raw.mute = read("rigExec:mute", false) ? 1 : 0;
+        raw.solo = read("rigExec:solo", false) ? 1 : 0;
+        raw.lock = read("rigExec:lock", false) ? 1 : 0;
+        for (const UsdPrim &child : prim.GetChildren()) {
+            if (child.GetTypeName() == moverType) {
+                ++raw.movers;
+            }
+        }
+        // The active layer: the one the stack names, else its bottom one.
+        UsdPrim named, bottom;
+        const VtValue key = stack.GetCustomDataByKey(activeKey);
+        for (const UsdPrim &sibling : stack.GetChildren()) {
+            if (sibling.GetTypeName() != layerType) {
+                continue;
+            }
+            bottom = sibling;
+            if (key.IsHolding<std::string>() &&
+                sibling.GetName().GetString() ==
+                    key.UncheckedGet<std::string>()) {
+                named = sibling;
+            }
+        }
+        const bool active = named ? named == prim : bottom == prim;
+        if (active) {
+            raw.flags |= OVRIG_ANIM_LAYER_ACTIVE;
+        }
+        layers.push_back(raw);
+    }
+    *out_count = uint32_t(layers.size());
+    std::copy_n(layers.begin(), std::min<size_t>(layers.size(), capacity),
+                out_layers);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_anim_layer_movers(ovrig_scene_t *scene, ovrig_path_id_t layer,
+                              ovrig_path_id_t *out_movers, uint32_t capacity,
+                              uint32_t *out_count)
+{
+    if (!out_count || (capacity && !out_movers)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_anim_layer_movers: null");
+    }
+    SdfPath path;
+    if (ovrig_status_t s =
+            NeedPath(scene, layer, &path, "ovrig_scene_anim_layer_movers");
+        s != OVRIG_OK) {
+        return s;
+    }
+    static const TfToken layerType("RigExecAnimLayer");
+    static const TfToken moverType("RigExecFloatMathMover");
+    const UsdPrim prim = scene->stage->GetPrimAtPath(path);
+    if (!prim || prim.GetTypeName() != layerType) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_anim_layer_movers: not an animation layer");
+    }
+    uint32_t n = 0;
+    for (const UsdPrim &child : prim.GetChildren()) {
+        if (child.GetTypeName() != moverType) {
+            continue;
+        }
+        if (n < capacity) {
+            out_movers[n] = scene->InternPath(child.GetPath());
+        }
+        ++n;
+    }
+    *out_count = n;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_scene_published_values(ovrig_scene_t *scene, ovrig_path_id_t property,
                              double *out_values, uint32_t capacity,
                              uint32_t *out_count)

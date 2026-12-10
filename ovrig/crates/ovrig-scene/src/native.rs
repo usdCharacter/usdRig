@@ -7,10 +7,11 @@ use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType, CompositionArc,
-    ControlFrame, Deformer, Error, FrameState, LayerInfo, Limb, MoverInfo, Opinion, OpinionKind,
-    PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole,
-    SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2, ABI_VERSION,
+    AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
+    CompositionArc, ControlFrame, Deformer, Error, FrameState, LayerInfo, Limb, MoverInfo, Opinion,
+    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba,
+    RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
+    ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -1041,6 +1042,48 @@ impl Scene for NativeScene {
                 )
             })
             .collect()
+    }
+
+    fn anim_layers(&mut self) -> Vec<AnimLayer> {
+        let raws = filled(
+            sys::ovrig_anim_layer_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity layers; total outlives the call.
+                unsafe { sys::ovrig_scene_anim_layers(self.raw, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        raws.iter()
+            .map(|raw| AnimLayer {
+                layer: PathId(raw.layer),
+                stack: PathId(raw.stack),
+                rig: PathId(raw.rig),
+                influence: raw.influence,
+                keyed: raw.flags & sys::OVRIG_ANIM_LAYER_KEYED != 0,
+                color: Rgba::new(raw.color[0], raw.color[1], raw.color[2], 1.0),
+                blend: if raw.blend == sys::OVRIG_ANIM_BLEND_REPLACE {
+                    AnimBlend::Replace
+                } else {
+                    AnimBlend::Combine
+                },
+                movers: raw.movers,
+                mute: raw.mute != 0,
+                solo: raw.solo != 0,
+                lock: raw.lock != 0,
+                active: raw.flags & sys::OVRIG_ANIM_LAYER_ACTIVE != 0,
+            })
+            .collect()
+    }
+
+    fn anim_layer_movers(&mut self, layer: PathId) -> Vec<PathId> {
+        filled(0u64, |out, capacity, total| {
+            // SAFETY: out holds capacity path ids; total outlives the call.
+            unsafe { sys::ovrig_scene_anim_layer_movers(self.raw, layer.0, out, capacity, total) }
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathId)
+        .collect()
     }
 
     fn deformers(&mut self) -> Vec<Deformer> {

@@ -25,6 +25,7 @@ static_assert(sizeof(ovrig_touch_region_t) == 40,
 static_assert(sizeof(ovrig_touch_mesh_t) == 56, "ovrig_touch_mesh_t layout");
 static_assert(sizeof(ovrig_touch_hit_t) == 24, "ovrig_touch_hit_t layout");
 static_assert(sizeof(ovrig_touch_face_t) == 24, "ovrig_touch_face_t layout");
+static_assert(sizeof(ovrig_anim_layer_t) == 56, "ovrig_anim_layer_t layout");
 
 namespace {
 
@@ -1119,13 +1120,96 @@ CheckTouch(const char *layer)
 
 } // namespace
 
+// tests/fixtures/anim_layers.usda: Fix (top, combine, influence keyed 0
+// at frame 1 to 1 at frame 10, active by customData, three movers) over
+// Base (replace, influence 0.5, one mover).
+void
+CheckAnimLayers(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the animation layers fixture opens");
+        return;
+    }
+    const ovrig_path_id_t rig = Id(scene, "/LayerAsset/Rig");
+    const ovrig_path_id_t stack = Id(scene, "/LayerAsset/Rig/AnimLayers");
+    const ovrig_path_id_t fix = Id(scene, "/LayerAsset/Rig/AnimLayers/Fix");
+    const ovrig_path_id_t base = Id(scene, "/LayerAsset/Rig/AnimLayers/Base");
+    const ovrig_path_id_t mute =
+        Id(scene, "/LayerAsset/Rig/AnimLayers/Fix.rigExec:mute");
+
+    Check(ovrig_scene_set_time(scene, 10.0) == OVRIG_OK, "time moves to 10");
+    ovrig_anim_layer_t layers[4];
+    uint32_t n = 0;
+    Check(ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK && n == 2,
+          "both layers are listed");
+    if (n == 2) {
+        const ovrig_anim_layer_t &top = layers[0], &bottom = layers[1];
+        Check(top.layer == fix && bottom.layer == base,
+              "the top layer comes first");
+        Check(top.stack == stack && top.rig == rig && bottom.rig == rig,
+              "a layer names its stack and rig");
+        Check(top.blend == OVRIG_ANIM_BLEND_COMBINE &&
+                  bottom.blend == OVRIG_ANIM_BLEND_REPLACE,
+              "the blends are read");
+        Check(std::fabs(top.influence - 1.0) < 1e-6 &&
+                  std::fabs(bottom.influence - 0.5) < 1e-6,
+              "influence is read at the scene time");
+        Check((top.flags & OVRIG_ANIM_LAYER_KEYED) &&
+                  !(bottom.flags & OVRIG_ANIM_LAYER_KEYED),
+              "a keyed influence is flagged");
+        Check((top.flags & OVRIG_ANIM_LAYER_ACTIVE) &&
+                  !(bottom.flags & OVRIG_ANIM_LAYER_ACTIVE),
+              "the stack's customData names the active layer");
+        Check(top.movers == 3 && bottom.movers == 1, "movers are counted");
+        Check(std::fabs(top.color[0] - 0.91f) < 1e-6f && !top.mute &&
+                  !top.solo && !top.lock,
+              "colour and switches are read");
+    }
+    Check(ovrig_scene_set_time(scene, 1.0) == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 2 && std::fabs(layers[0].influence) < 1e-6,
+          "a keyed influence follows the time");
+
+    ovrig_path_id_t movers[4];
+    Check(ovrig_scene_anim_layer_movers(scene, fix, movers, 4, &n) ==
+                  OVRIG_OK &&
+              n == 3 &&
+              movers[0] ==
+                  Id(scene, "/LayerAsset/Rig/AnimLayers/Fix/Controls_Ctrl__tx"),
+          "a layer's movers come in child order");
+    Check(ovrig_scene_anim_layer_movers(scene, stack, movers, 4, &n) ==
+              OVRIG_NOT_FOUND,
+          "the stack is not a layer");
+
+    ovrig_edit_t *edit = nullptr;
+    const double on = 1.0;
+    Check(ovrig_scene_begin_edit(scene, Str("Mute Fix"), &edit) == OVRIG_OK &&
+              ovrig_edit_set_doubles(edit, mute, std::nan(""), &on, 1) ==
+                  OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK,
+          "muting a layer is an edit");
+    Check(ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK && n == 2 &&
+              layers[0].mute == 1,
+          "the mute is seen at once");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 2 && layers[0].mute == 0,
+          "undo unmutes");
+    ovrig_scene_close(scene);
+}
+
 int
 main(int argc, char **argv)
 {
     if (argc < 2) {
         std::fprintf(stderr, "usage: testOvrigScene ArmRig.usda [picker.usda "
                              "[Biped_stack.usda [space_switch.usda [arcs.usda "
-                             "[touch.usda]]]]]\n");
+                             "[touch.usda [anim_layers.usda]]]]]]\n");
         return 2;
     }
     ovrig_scene_desc_t desc;
@@ -1336,6 +1420,9 @@ main(int argc, char **argv)
     }
     if (argc >= 7) {
         CheckTouch(argv[6]);
+    }
+    if (argc >= 8) {
+        CheckAnimLayers(argv[7]);
     }
     if (argc >= 3) {
         CheckPicker(argv[2]);

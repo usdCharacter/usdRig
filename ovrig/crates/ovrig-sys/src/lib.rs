@@ -524,6 +524,32 @@ pub struct ovrig_touch_face_t {
     pub normal: [f32; 3],
 }
 
+/// `ovrig_anim_blend_t`: a layer that replaces what is below.
+pub const OVRIG_ANIM_BLEND_REPLACE: u32 = 0;
+/// `ovrig_anim_blend_t`: a layer that adds to (or scales) what is below.
+pub const OVRIG_ANIM_BLEND_COMBINE: u32 = 1;
+/// `ovrig_anim_layer_t.flags`: the influence has time samples.
+pub const OVRIG_ANIM_LAYER_KEYED: u8 = 1 << 0;
+/// `ovrig_anim_layer_t.flags`: the stack's active layer.
+pub const OVRIG_ANIM_LAYER_ACTIVE: u8 = 1 << 1;
+
+/// One animation layer (`ovrig_anim_layer_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_anim_layer_t {
+    pub layer: ovrig_path_id_t,
+    pub stack: ovrig_path_id_t,
+    pub rig: ovrig_path_id_t,
+    pub influence: f64,
+    pub color: [f32; 3],
+    pub blend: u32,
+    pub movers: u32,
+    pub mute: u8,
+    pub solo: u8,
+    pub lock: u8,
+    pub flags: u8,
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -919,6 +945,19 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_anim_layers(
+        scene: *mut ovrig_scene_t,
+        out_layers: *mut ovrig_anim_layer_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_anim_layer_movers(
+        scene: *mut ovrig_scene_t,
+        layer: ovrig_path_id_t,
+        out_movers: *mut ovrig_path_id_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_published_values(
         scene: *mut ovrig_scene_t,
         property: ovrig_path_id_t,
@@ -1103,6 +1142,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_touch_mesh_t>(), 56);
         assert_eq!(std::mem::size_of::<ovrig_touch_hit_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_touch_face_t>(), 24);
+        assert_eq!(std::mem::size_of::<ovrig_anim_layer_t>(), 56);
         assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
         assert_eq!(std::mem::size_of::<ovrig_channel_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);

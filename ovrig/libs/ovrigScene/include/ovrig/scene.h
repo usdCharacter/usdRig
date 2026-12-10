@@ -493,6 +493,53 @@ OVRIG_API ovrig_status_t ovrig_scene_touch_outline(ovrig_scene_t *scene,
                                                    uint32_t capacity,
                                                    uint32_t *out_count);
 
+/* ---- Animation layers -------------------------------------------------- */
+
+/* A RigExecAnimLayer's blend (rigExec:blend). */
+typedef enum ovrig_anim_blend {
+    OVRIG_ANIM_BLEND_REPLACE = 0,
+    OVRIG_ANIM_BLEND_COMBINE = 1,
+} ovrig_anim_blend_t;
+
+/* ovrig_anim_layer_t.flags */
+enum {
+    OVRIG_ANIM_LAYER_KEYED = 1u << 0,  /* rigExec:influence has time samples */
+    OVRIG_ANIM_LAYER_ACTIVE = 1u << 1, /* the stack's active layer */
+};
+
+/* One RigExecAnimLayer. Layers are siblings under one stack prim beneath a
+ * rig root; the first listed is the top of the stack. */
+typedef struct ovrig_anim_layer {
+    ovrig_path_id_t layer; /* the RigExecAnimLayer prim */
+    ovrig_path_id_t stack; /* its parent */
+    ovrig_path_id_t rig;   /* the RigExecRoot above it, or
+                              OVRIG_INVALID_PATH_ID */
+    double influence;      /* rigExec:influence at the scene time */
+    float color[3];        /* rigExec:color */
+    uint32_t blend;        /* ovrig_anim_blend_t */
+    uint32_t movers;       /* child RigExecFloatMathMover prims */
+    uint8_t mute;          /* rigExec:mute */
+    uint8_t solo;          /* rigExec:solo */
+    uint8_t lock;          /* rigExec:lock */
+    uint8_t flags;         /* OVRIG_ANIM_LAYER_* */
+} ovrig_anim_layer_t;
+
+/* Every animation layer on the stage, stack by stack in stage order, each
+ * stack top layer first. The active layer is the one the stack's
+ * customData usdRigAnimLayers:active names, else its bottom layer.
+ * *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_anim_layers(ovrig_scene_t *scene,
+                                                 ovrig_anim_layer_t *out_layers,
+                                                 uint32_t capacity,
+                                                 uint32_t *out_count);
+
+/* A layer's RigExecFloatMathMover children, in child order: one per avar
+ * the layer animates. OVRIG_NOT_FOUND for a prim that is not an animation
+ * layer. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_anim_layer_movers(
+    ovrig_scene_t *scene, ovrig_path_id_t layer, ovrig_path_id_t *out_movers,
+    uint32_t capacity, uint32_t *out_count);
+
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
 typedef enum ovrig_rig_role {
