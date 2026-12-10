@@ -65,6 +65,17 @@ up, given that only the viewport and the timeline are panes.
 | `widgets/keyBindingDialog.py`, `noodlesPreferences.py`, `noodlesSettings.py` | Settings and key bindings | `ovrig-input` input map; `noodles` settings | Rig: Graph | Marking menu settings ring |
 | `host/usdview/` | usdview host | not ported | none | none |
 
+## Onion skin and motion trails
+
+Neither was in the retired toolset at `64823a9c`. The reference is usdRig
+PR 137 (closed unmerged, branch `claude/onion-skin`, head `01a8b68e`):
+`docs/tools/onion-skin.md` and `libs/rigExecImaging/onionSkinSceneIndex.*`.
+
+| Reference | Tool | Home | Workspace | Surface |
+|---|---|---|---|---|
+| `onionSkinSceneIndex`, the onion skin settings | Onion skin. Ported: the rig's meshes drawn at up to 10 frames before and after the current one, every 1 to 10 frames, tinted warm before and cool after, the nearest at the set opacity and fading with distance; hidden during playback when asked; off by default. The other frames' poses come from `pose_at`, one or two a frame into a cache the stage's edits empty, so the ghosts fill in over a few frames and wait while a drag is previewing. Differs: ghosts are real geometry in the renderer (a layer under `/OvRig/Ghosts`), not a scene index, each set a little back from the eye so it does not fight the character where the poses coincide; the ovrtx backend only, the null and Metal backends draw none | `onion_skin`, `ovrig-core::onion`, `ovrig-viewport::ghosts` | Animate | "Onion Skin" on the marking menu |
+| the trail overlay and its editing | Motion trails. Ported: the path of up to 16 selected controls over the ghost range or the whole timeline, at most 96 samples (24 while dragging), a dot a frame, larger on keys, the current frame white; a touch on a dot goes to its frame and rings it; a drag on a dot moves the control at that frame and keys its translation on release, one undo step. Differs: there is no edit frame apart from the playhead, a touched dot moves the playhead to its frame; whole-timeline trails fade to 0.35 away from the current frame, a value of ours | `onion_skin` | Animate | Viewport overlay; "Onion Skin" on the marking menu |
+
 ## Engine coverage that left with the tools
 
 These suites tested engine behaviour through a tool module and were removed

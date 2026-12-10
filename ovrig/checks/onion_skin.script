@@ -1,0 +1,50 @@
+# Onion skin draws the character at the frames around the current one.
+#
+#   ovrig --layer examples/biped/Biped_walk_anim.usda --size 1600x900 \
+#         --script ovrig/checks/onion_skin.script
+#
+# The biped walks toward the viewer, so the frames before are behind it and
+# the frames after in front. The sampled place is clear background beside
+# the character at frame 49, where the ghost six frames on then stands.
+wait 20
+click 0.5 1.012
+wait 10
+key f
+wait 10
+expect tool onion_skin onion=off ghosts=0
+sample clear 0.475 0.5846
+sample body 0.5 0.4
+
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.toggle
+wait 30
+expect tool onion_skin onion=on before=2 after=2 step=6 ghosts=4 drawn=4
+expect colour clear 0.475 0.5846 differs 20
+
+# More frames each side, and fewer.
+command onion_skin.before.more
+command onion_skin.after.more
+wait 30
+expect tool onion_skin before=3 after=3 ghosts=6 drawn=6
+command onion_skin.before.less
+command onion_skin.after.less
+wait 10
+expect tool onion_skin ghosts=4 drawn=4
+
+# The ghosts follow the playhead.
+click 0.56 1.012
+wait 30
+expect tool onion_skin onion=on drawn=4
+click 0.5 1.012
+wait 30
+
+# Off, the frame is as it was.
+command onion_skin.toggle
+wait 10
+expect tool onion_skin onion=off ghosts=0
+expect colour clear 0.475 0.5846 same
+expect colour body 0.5 0.4 same

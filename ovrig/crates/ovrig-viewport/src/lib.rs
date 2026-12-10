@@ -7,6 +7,8 @@
 //! tool, menu choices, picks) come back as [`ViewportEvent`]s for the
 //! workspace to route to its tools.
 
+mod ghosts;
+
 use ovrig_core::{SelectMode, Session};
 use ovrig_input::Gesture;
 use ovrig_overlay::{layers, theme, DrawList, Hud, MarkingMenu, MenuItem, MenuOutcome};
@@ -274,6 +276,7 @@ pub struct Viewport {
     /// navigation are not affected. The host clears them with `claims`.
     pub tap_claims: Vec<Rect>,
     bound: HashSet<PathId>,
+    ghosts: ghosts::Ghosts,
     picks: Vec<(PickTicket, SelectMode)>,
     navigating: Option<(NavMode, Vec2)>,
     view: ViewState,
@@ -308,6 +311,7 @@ impl Viewport {
             claims: Vec::new(),
             tap_claims: Vec::new(),
             bound: HashSet::new(),
+            ghosts: ghosts::Ghosts::default(),
             picks: Vec::new(),
             navigating: None,
             view: ViewState {
@@ -645,7 +649,8 @@ impl Viewport {
         session: &mut Session,
     ) -> Result<Vec<ViewportEvent>> {
         scene.set_time(session.time())?;
-        if let Some(pose) = scene.take_pose() {
+        let pose = scene.take_pose();
+        if let Some(pose) = &pose {
             let ids: Vec<PathId> = pose
                 .xforms
                 .iter()
@@ -653,12 +658,20 @@ impl Viewport {
                 .chain(pose.points.iter().map(|(id, _)| *id))
                 .collect();
             self.bind_new_paths(scene, ids.into_iter())?;
-            self.renderer.publish_pose(&pose)?;
+            self.renderer.publish_pose(pose)?;
             self.view.world.extend(pose.xforms.iter().copied());
             if self.frame_first_pose && self.frame_all(scene) {
                 self.frame_first_pose = false;
             }
         }
+        self.ghosts.update(
+            scene,
+            session,
+            self.renderer.as_mut(),
+            &mut self.bound,
+            pose.as_ref(),
+            math::translation(&self.camera.world_from_camera()),
+        );
         let changes = scene.poll_changes();
         if !changes.is_empty() {
             session.changes.push(changes);

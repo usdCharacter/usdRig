@@ -9,6 +9,9 @@
 use ovrig_types::{ArcArm, ArcKind, Change, CurveEdit, NewArc, OpinionKind, PathId, TimeRange};
 use std::collections::{BTreeSet, VecDeque};
 
+pub mod onion;
+pub use onion::{OnionSkin, PoseCache};
+
 /// What is selected, in pick order. The first entry is the lead.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
@@ -298,6 +301,10 @@ pub struct Session {
     /// Bumped whenever prims or rigs are added, removed or recomposed, so
     /// tools that cache what they read from the stage know to read again.
     pub structure_epoch: u64,
+    /// Onion skin and motion trail settings.
+    pub onion: OnionSkin,
+    /// Poses at other frames, for the ghosts and the trails.
+    pub poses: PoseCache,
 }
 
 impl Session {
@@ -319,6 +326,8 @@ impl Session {
             history: UndoHistory::default(),
             changes: ChangeBus::default(),
             structure_epoch: 0,
+            onion: OnionSkin::default(),
+            poses: PoseCache::default(),
         }
     }
 

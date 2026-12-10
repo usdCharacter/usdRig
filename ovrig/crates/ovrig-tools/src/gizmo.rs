@@ -401,7 +401,7 @@ fn plane_quad(view: &ViewState, g: &GizmoFrame, normal: usize) -> Option<Vec<Vec
     ])
 }
 
-fn toward_eye(view: &ViewState, p: Vec3) -> Vec3 {
+pub(crate) fn toward_eye(view: &ViewState, p: Vec3) -> Vec3 {
     math::normalize(math::sub(view.eye(), p))
 }
 
@@ -502,7 +502,7 @@ pub fn axis_angle(rotation: &Matrix4) -> (Vec3, f64) {
 }
 
 /// Where a ray meets a plane.
-fn ray_plane(ray: (Vec3, Vec3), point: Vec3, normal: Vec3) -> Option<Vec3> {
+pub(crate) fn ray_plane(ray: (Vec3, Vec3), point: Vec3, normal: Vec3) -> Option<Vec3> {
     let denom = math::dot(ray.1, normal);
     if denom.abs() < 1e-6 {
         return None;

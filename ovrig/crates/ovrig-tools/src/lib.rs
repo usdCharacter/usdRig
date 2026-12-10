@@ -26,6 +26,7 @@ pub mod ikfk;
 pub mod layer_opinions;
 pub mod layer_stack;
 pub mod noodles;
+pub mod onion_skin;
 pub mod picker;
 pub mod playblast;
 pub mod profiler;
@@ -119,7 +120,8 @@ impl Tool for Planned {
 /// Every tool, in routing order: gestures go to the first tool that takes
 /// them, so the graph editor, which covers the whole viewport while it is
 /// open, comes first, then the picker, the avar HUD and the layer stack,
-/// whose panels sit over the scene, then touch posing, which takes taps on
+/// whose panels sit over the scene, then the motion trails, whose dots
+/// are small things in front of the character, then touch posing, which takes taps on
 /// the character and watches drags start, then the lists a drag scrolls
 /// (the shape editor's, the exec stack's, the deformers' and the
 /// profiler's), then the gizmo, which turns any other drag into a marquee
@@ -130,6 +132,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         picker::tool(),
         avar::tool(),
         anim_layers::tool(),
+        onion_skin::tool(),
         touch_pose::tool(),
         shape_editor::tool(),
         exec_stack::tool(),

@@ -74,6 +74,7 @@ pub fn builtin() -> Vec<Workspace> {
                 "ikfk",
                 "touch_pose",
                 "anim_layers",
+                "onion_skin",
                 "graph_editor",
                 "playblast",
                 "deformer_toggles",
