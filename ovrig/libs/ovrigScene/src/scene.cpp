@@ -3857,13 +3857,27 @@ ovrig_scene_published_values(ovrig_scene_t *scene, ovrig_path_id_t property,
     const auto moved = rigExec::RigExecFrameDomain::MovedProperty;
     for (const Rig &rig : scene->rigs) {
         size_t index = 0;
-        VtDoubleArray values;
-        if (!rig.frame || !rig.frame->FindIndex(moved, path, &index) ||
-            !rig.frame->GetMovedValue(index, &values)) {
+        if (!rig.frame || !rig.frame->FindIndex(moved, path, &index)) {
+            continue;
+        }
+        // Matches publish double arrays; a pose's weight is one float.
+        const VtValue value = rig.frame->GetMovedValue(index);
+        std::vector<double> values;
+        if (value.IsHolding<VtDoubleArray>()) {
+            const VtDoubleArray &a = value.UncheckedGet<VtDoubleArray>();
+            values.assign(a.cbegin(), a.cend());
+        } else if (value.IsHolding<VtFloatArray>()) {
+            const VtFloatArray &a = value.UncheckedGet<VtFloatArray>();
+            values.assign(a.cbegin(), a.cend());
+        } else if (value.IsHolding<double>()) {
+            values.push_back(value.UncheckedGet<double>());
+        } else if (value.IsHolding<float>()) {
+            values.push_back(value.UncheckedGet<float>());
+        } else {
             continue;
         }
         *out_count = uint32_t(values.size());
-        std::copy_n(values.cdata(), std::min<size_t>(values.size(), capacity),
+        std::copy_n(values.data(), std::min<size_t>(values.size(), capacity),
                     out_values);
         return OVRIG_OK;
     }

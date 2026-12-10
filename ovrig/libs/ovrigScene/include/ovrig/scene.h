@@ -348,10 +348,11 @@ OVRIG_API ovrig_status_t ovrig_scene_limbs(ovrig_scene_t *scene,
                                            uint32_t capacity,
                                            uint32_t *out_count);
 
-/* A double-array property a rig published in its newest evaluation at the
- * scene time (an IK/FK match's outputs:ikValues or outputs:fkValues),
- * previews included. OVRIG_NOT_FOUND when no rig published it.
- * *out_count as for ovrig_scene_controls. */
+/* A numeric property a rig published in its newest evaluation at the
+ * scene time, previews included: a double array (an IK/FK match's
+ * outputs:ikValues or outputs:fkValues), or a float or double, scalar or
+ * array (a pose's outputs:weight), widened to doubles. OVRIG_NOT_FOUND when
+ * no rig published it. *out_count as for ovrig_scene_controls. */
 OVRIG_API ovrig_status_t ovrig_scene_published_values(ovrig_scene_t *scene,
                                                       ovrig_path_id_t property,
                                                       double *out_values,
