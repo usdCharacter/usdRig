@@ -60,6 +60,60 @@ pub struct PickHit {
     pub world_position: [f64; 3],
 }
 
+/// A native window a renderer can present into. The handles are the raw
+/// values `raw-window-handle` reports; the window must outlive the renderer's
+/// presenter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeWindow {
+    /// A Win32 `HWND`, and the `HINSTANCE` that made it (0 when unknown).
+    Win32 {
+        /// The window.
+        hwnd: isize,
+        /// Its module.
+        hinstance: isize,
+    },
+    /// An Xlib `Display *` and `Window`.
+    Xlib {
+        /// The connection.
+        display: usize,
+        /// The window id.
+        window: u64,
+    },
+    /// An XCB connection and window id.
+    Xcb {
+        /// The connection.
+        connection: usize,
+        /// The window id.
+        window: u32,
+    },
+    /// A Wayland `wl_display *` and `wl_surface *`.
+    Wayland {
+        /// The display.
+        display: usize,
+        /// The surface.
+        surface: usize,
+    },
+}
+
+/// How a renderer presents into a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresentOptions {
+    /// Wait for vertical blank.
+    pub vsync: bool,
+    /// Keep copying each frame to the CPU so [`Renderer::read_color`] still
+    /// answers (headless saves, checks).
+    pub keep_cpu_color: bool,
+}
+
+impl Default for PresentOptions {
+    fn default() -> PresentOptions {
+        PresentOptions {
+            vsync: true,
+            keep_cpu_color: false,
+        }
+    }
+}
+
 /// A pick request handed back by [`Renderer::enqueue_pick`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PickTicket(pub u32);
@@ -101,6 +155,49 @@ pub trait Renderer {
             Status::Unavailable,
             "this backend presents to its own surface",
         ))
+    }
+    /// Presents into `window` from now on, keeping each frame on the GPU.
+    /// `Unavailable` when this renderer cannot; the host then presents
+    /// [`Renderer::read_color`]'s pixels itself.
+    fn attach_window(
+        &mut self,
+        window: NativeWindow,
+        width: u32,
+        height: u32,
+        options: PresentOptions,
+    ) -> Result<()> {
+        let _ = (window, width, height, options);
+        Err(Error::new(
+            Status::Unavailable,
+            "this renderer cannot present to a window",
+        ))
+    }
+    /// Whether [`Renderer::attach_window`] succeeded.
+    fn presents_window(&self) -> bool {
+        false
+    }
+    /// The attached window's size changed.
+    fn resize_window(&mut self, width: u32, height: u32) -> Result<()> {
+        let _ = (width, height);
+        Ok(())
+    }
+    /// Shows the newest frame with its top-left at `origin` in the window,
+    /// under the overlay (clipped to the frame) and `chrome`, a list in
+    /// window pixels drawn last. With `read_back`, keeps a copy of what was
+    /// shown for [`Renderer::read_presented`].
+    fn present_window(
+        &mut self,
+        origin: (u32, u32),
+        chrome: &DrawList,
+        read_back: bool,
+    ) -> Result<()> {
+        let _ = (origin, chrome, read_back);
+        Err(Error::new(Status::Unavailable, "no window is attached"))
+    }
+    /// What the last [`Renderer::present_window`] with `read_back` showed.
+    fn read_presented(&mut self, image: &mut Image) -> Result<()> {
+        let _ = image;
+        Err(Error::new(Status::Unavailable, "no window is attached"))
     }
 }
 

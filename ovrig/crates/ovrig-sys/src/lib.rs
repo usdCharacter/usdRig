@@ -111,6 +111,33 @@ pub struct ovrig_render_desc_t {
     pub cuda_device: i32,
 }
 
+/// `ovrig_native_window_t`: `kind` is an `ovrig_window_kind_t`.
+#[repr(C)]
+pub struct ovrig_native_window_t {
+    pub kind: i32,
+    pub display: *mut c_void,
+    pub window: u64,
+}
+
+#[repr(C)]
+pub struct ovrig_present_desc_t {
+    pub abi_version: u32,
+    pub api: i32,
+    pub window: ovrig_native_window_t,
+    pub width: u32,
+    pub height: u32,
+    pub vsync: bool,
+    pub keep_cpu_color: bool,
+}
+
+#[repr(C)]
+pub struct ovrig_present_params_t {
+    pub scene_x: i32,
+    pub scene_y: i32,
+    pub dim: f32,
+    pub read_back: bool,
+}
+
 #[repr(C)]
 pub struct ovrig_pick_hit_t {
     pub prim_path: ovrig_str_t,
@@ -972,6 +999,10 @@ pub struct ovrig_renderer_t {
     _opaque: [u8; 0],
 }
 #[repr(C)]
+pub struct ovrig_presenter_t {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
 pub struct ovrig_graph_t {
     _opaque: [u8; 0],
 }
@@ -1057,6 +1088,35 @@ extern "C" {
         group: u32,
         paths: *const ovrig_str_t,
         count: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_presenter_create(
+        renderer: *mut ovrig_renderer_t,
+        desc: *const ovrig_present_desc_t,
+        out: *mut *mut ovrig_presenter_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_presenter_destroy(presenter: *mut ovrig_presenter_t);
+    pub fn ovrig_presenter_api(presenter: *const ovrig_presenter_t) -> i32;
+    pub fn ovrig_presenter_resize(
+        presenter: *mut ovrig_presenter_t,
+        width: u32,
+        height: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_presenter_set_layer(
+        presenter: *mut ovrig_presenter_t,
+        rgba: *const u8,
+        width: u32,
+        height: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_presenter_present(
+        presenter: *mut ovrig_presenter_t,
+        params: *const ovrig_present_params_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_presenter_read_back(
+        presenter: *mut ovrig_presenter_t,
+        out_pixels: *mut u8,
+        capacity_bytes: usize,
+        out_width: *mut u32,
+        out_height: *mut u32,
     ) -> ovrig_status_t;
 
     // ovrig/graph.h
@@ -1535,6 +1595,9 @@ mod tests {
         );
         assert_eq!(std::mem::size_of::<ovrig_pose_packet_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_render_desc_t>(), 48);
+        assert_eq!(std::mem::size_of::<ovrig_native_window_t>(), 24);
+        assert_eq!(std::mem::size_of::<ovrig_present_desc_t>(), 48);
+        assert_eq!(std::mem::size_of::<ovrig_present_params_t>(), 16);
         assert_eq!(
             std::mem::size_of::<ovrig_control_frame_t>(),
             8 * (32 + 13) + 8

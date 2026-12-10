@@ -399,6 +399,11 @@ impl Viewport {
         self.renderer.as_ref()
     }
 
+    /// The renderer, for a host that attaches a window to it.
+    pub fn renderer_mut(&mut self) -> &mut dyn Renderer {
+        self.renderer.as_mut()
+    }
+
     /// Reads the last frame's pixels, for a host that presents them itself.
     pub fn read_color(&mut self, image: &mut ovrig_render::Image) -> Result<()> {
         self.renderer.read_color(image)

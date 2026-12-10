@@ -9,7 +9,7 @@ use ovrig_render::Image;
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: ovrig [--layer FILE] [--backend null|ovrtx|metal] [--size WxH] [--workspace ID] [--headless] [--frames N] [--save FILE.ppm]";
+const USAGE: &str = "usage: ovrig [--layer FILE] [--backend null|ovrtx|metal] [--size WxH] [--workspace ID] [--present gpu|cpu] [--no-vsync] [--window-frames N] [--check-present] [--headless] [--frames N] [--save FILE.ppm]";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -66,7 +66,7 @@ fn main() -> ExitCode {
     if headless {
         run_headless(app, frames, save.as_deref())
     } else {
-        run_window(app)
+        run_window(app, &options)
     }
 }
 
@@ -107,8 +107,8 @@ fn write_ppm(image: &Image, path: &str) -> std::io::Result<()> {
 }
 
 #[cfg(feature = "window")]
-fn run_window(app: App) -> ExitCode {
-    match ovrig_app::shell::run(app) {
+fn run_window(app: App, options: &Options) -> ExitCode {
+    match ovrig_app::shell::run(app, options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("ovrig: {error}");
@@ -118,6 +118,6 @@ fn run_window(app: App) -> ExitCode {
 }
 
 #[cfg(not(feature = "window"))]
-fn run_window(_app: App) -> ExitCode {
+fn run_window(_app: App, _options: &Options) -> ExitCode {
     unreachable!("without the window feature the binary always runs headless")
 }

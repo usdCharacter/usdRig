@@ -1,18 +1,18 @@
 //! The window: one winit window holding the viewport and the timeline.
 //!
 //! The shell owns no app state. It translates platform events into
-//! [`PointerSample`]s and [`KeyChord`]s for [`App`], ticks [`App::frame`]
-//! from a monotonic clock, and presents [`App::present`]'s pixels through a
-//! CPU surface. The ovrtx and Metal backends present to their own swapchain
-//! on the same window once they land; the CPU surface then only carries the
-//! timeline strip.
+//! [`PointerSample`]s and [`KeyChord`]s for [`App`] and ticks [`App::frame`]
+//! from a monotonic clock. It hands the window to the renderer's GPU
+//! presenter ([`App::attach_window`]); where there is none, or with
+//! `--present cpu`, it presents [`App::present`]'s pixels through a CPU
+//! surface (softbuffer) instead.
 //!
 //! The translation is kept in plain functions over winit's value types so
 //! the tests can run them without a display.
 
-use crate::App;
+use crate::{App, Options, Present};
 use ovrig_input::{KeyChord, TextInput};
-use ovrig_render::Image;
+use ovrig_render::{raster, Image, NativeWindow, PresentOptions};
 use ovrig_types::{Buttons, Modifiers, PointerDevice, PointerPhase, PointerSample, Vec2};
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -24,6 +24,9 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::raw_window_handle::{
+    HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
+};
 use winit::window::{Window, WindowId};
 
 /// Scroll pixels that count as one wheel line.
@@ -239,14 +242,50 @@ pub fn scroll_lines(delta: MouseScrollDelta) -> f32 {
     }
 }
 
-struct Surface {
-    window: Rc<Window>,
-    surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+/// The raw handles of a winit window, for the renderer's presenter.
+pub fn native_window(window: &Window) -> Option<NativeWindow> {
+    let handle = window.window_handle().ok()?.as_raw();
+    let display = window.display_handle().ok()?.as_raw();
+    match (handle, display) {
+        (RawWindowHandle::Win32(h), _) => Some(NativeWindow::Win32 {
+            hwnd: h.hwnd.get(),
+            hinstance: h.hinstance.map_or(0, |i| i.get()),
+        }),
+        (RawWindowHandle::Xlib(h), RawDisplayHandle::Xlib(d)) => Some(NativeWindow::Xlib {
+            display: d.display?.as_ptr() as usize,
+            window: h.window as u64,
+        }),
+        (RawWindowHandle::Xcb(h), RawDisplayHandle::Xcb(d)) => Some(NativeWindow::Xcb {
+            connection: d.connection?.as_ptr() as usize,
+            window: h.window.get(),
+        }),
+        (RawWindowHandle::Wayland(h), RawDisplayHandle::Wayland(d)) => {
+            Some(NativeWindow::Wayland {
+                display: d.display.as_ptr() as usize,
+                surface: h.surface.as_ptr() as usize,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The frames the shell times for `--window-frames`, after a warm-up.
+#[derive(Debug, Default)]
+struct Timings {
+    drawn: u32,
+    frames: u32,
+    frame: f64,
+    present: f64,
 }
 
 struct Shell {
     app: App,
-    surface: Option<Surface>,
+    options: Options,
+    window: Option<Rc<Window>>,
+    // The CPU path; None while the renderer presents on the GPU.
+    surface: Option<softbuffer::Surface<Rc<Window>, Rc<Window>>>,
+    gpu: bool,
+    timings: Timings,
     image: Image,
     clock: Instant,
     last: f64,
@@ -276,37 +315,119 @@ impl Shell {
         let now = self.now();
         let dt = (now - self.last).clamp(0.0, 0.25);
         self.last = now;
+        let started = Instant::now();
         if let Err(error) = self.app.frame(now, dt) {
             return self.fail(event_loop, error);
         }
-        if let Err(error) = self.app.present(&mut self.image) {
+        let framed = Instant::now();
+        if self.options.check_present && self.timings.drawn == WARM_UP_FRAMES {
+            return self.check_present(event_loop);
+        }
+        let presented = if self.gpu {
+            if let Some(window) = &self.window {
+                window.pre_present_notify();
+            }
+            self.app.present_window(false).map_err(|e| e.to_string())
+        } else {
+            self.present_cpu()
+        };
+        if let Err(error) = presented {
             return self.fail(event_loop, error);
         }
-        let Some(target) = self.surface.as_mut() else {
+        self.timings.drawn += 1;
+        if self.timings.drawn <= WARM_UP_FRAMES {
             return;
+        }
+        self.timings.frames += 1;
+        self.timings.frame += (framed - started).as_secs_f64();
+        self.timings.present += framed.elapsed().as_secs_f64();
+        if self.options.window_frames == Some(self.timings.frames) {
+            let t = &self.timings;
+            let n = f64::from(t.frames);
+            println!(
+                "ovrig: {} frames presented on the {}: {:.2} ms each ({:.2} ms frame, {:.2} ms present)",
+                t.frames,
+                if self.gpu { "GPU" } else { "CPU" },
+                (t.frame + t.present) / n * 1e3,
+                t.frame / n * 1e3,
+                t.present / n * 1e3,
+            );
+            event_loop.exit();
+        }
+    }
+
+    fn present_cpu(&mut self) -> Result<(), String> {
+        self.app
+            .present(&mut self.image)
+            .map_err(|e| e.to_string())?;
+        let (Some(window), Some(surface)) = (&self.window, self.surface.as_mut()) else {
+            return Ok(());
         };
         let (Some(width), Some(height)) = (
             NonZeroU32::new(self.image.width),
             NonZeroU32::new(self.image.height),
         ) else {
-            return;
+            return Ok(());
         };
-        let presented = target.surface.resize(width, height).and_then(|()| {
-            let mut buffer = target.surface.buffer_mut()?;
-            let n = buffer.len().min(self.image.pixels.len());
-            buffer[..n].copy_from_slice(&self.image.pixels[..n]);
-            target.window.pre_present_notify();
-            buffer.present()
-        });
-        if let Err(error) = presented {
-            self.fail(event_loop, error);
+        surface
+            .resize(width, height)
+            .and_then(|()| {
+                let mut buffer = surface.buffer_mut()?;
+                let n = buffer.len().min(self.image.pixels.len());
+                buffer[..n].copy_from_slice(&self.image.pixels[..n]);
+                window.pre_present_notify();
+                buffer.present()
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    /// Presents one frame on the GPU with a read-back and compares it with
+    /// the CPU composite of the same frame, then closes the window.
+    fn check_present(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.gpu {
+            return self.fail(event_loop, "--check-present needs the GPU presenter");
         }
+        let mut cpu = Image::default();
+        let mut shown = Image::default();
+        let compared = self
+            .app
+            .present(&mut cpu)
+            .and_then(|()| self.app.present_window(true))
+            .and_then(|()| self.app.read_presented(&mut shown));
+        if let Err(error) = compared {
+            return self.fail(event_loop, error);
+        }
+        match raster::difference(&cpu, &shown) {
+            Some((worst, off)) => {
+                println!(
+                    "ovrig: presented {}x{} vs CPU composite: max channel difference {worst}, {off} channels off by more than 1",
+                    shown.width, shown.height
+                );
+                if worst > CHECK_TOLERANCE {
+                    self.error = Some(format!(
+                        "the presented frame differs from the CPU composite by {worst}"
+                    ));
+                }
+            }
+            None => {
+                self.error = Some(format!(
+                    "the presented frame is {}x{}, the CPU composite {}x{}",
+                    shown.width, shown.height, cpu.width, cpu.height
+                ));
+            }
+        }
+        event_loop.exit();
     }
 }
 
+/// Frames that open and frame the stage before the check or the timings.
+const WARM_UP_FRAMES: u32 = 30;
+/// Rounding: the CPU blends in 8-bit steps, the GPU in float.
+const CHECK_TOLERANCE: u32 = 2;
+
 impl ApplicationHandler for Shell {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.surface.is_some() {
+        if self.window.is_some() {
             return;
         }
         let (width, height) = self.app.size();
@@ -317,19 +438,37 @@ impl ApplicationHandler for Shell {
             Ok(window) => Rc::new(window),
             Err(error) => return self.fail(event_loop, error),
         };
-        let surface = softbuffer::Context::new(window.clone())
-            .and_then(|context| softbuffer::Surface::new(&context, window.clone()));
-        match surface {
-            Ok(surface) => {
-                let size = window.inner_size();
-                if let Err(error) = self.app.resize(size.width, size.height) {
-                    return self.fail(event_loop, error);
-                }
-                window.request_redraw();
-                self.surface = Some(Surface { window, surface });
-            }
-            Err(error) => self.fail(event_loop, error),
+        let size = window.inner_size();
+        if let Err(error) = self.app.resize(size.width, size.height) {
+            return self.fail(event_loop, error);
         }
+        if self.options.present == Present::Gpu {
+            let options = PresentOptions {
+                vsync: self.options.vsync,
+                keep_cpu_color: self.options.check_present,
+            };
+            let attached = match native_window(&window) {
+                Some(handle) => self
+                    .app
+                    .attach_window(handle, options)
+                    .map_err(|e| e.to_string()),
+                None => Err("the window system is not one the presenter knows".into()),
+            };
+            match attached {
+                Ok(()) => self.gpu = true,
+                Err(error) => eprintln!("ovrig: presenting on the CPU: {error}"),
+            }
+        }
+        if !self.gpu {
+            let surface = softbuffer::Context::new(window.clone())
+                .and_then(|context| softbuffer::Surface::new(&context, window.clone()));
+            match surface {
+                Ok(surface) => self.surface = Some(surface),
+                Err(error) => return self.fail(event_loop, error),
+            }
+        }
+        window.request_redraw();
+        self.window = Some(window);
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -405,26 +544,30 @@ impl ApplicationHandler for Shell {
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
         // The viewport animates (playback, held gestures, picks a frame
         // later), so redraw continuously; vsync in the present paces it.
-        if let Some(target) = &self.surface {
+        if let Some(window) = &self.window {
             // An open text field takes an input method: the on-screen
             // keyboard on a tablet, handwriting on a pen display.
             let typing = self.app.wants_text();
             if typing != self.ime {
-                target.window.set_ime_allowed(typing);
+                window.set_ime_allowed(typing);
                 self.ime = typing;
             }
-            target.window.request_redraw();
+            window.request_redraw();
         }
     }
 }
 
 /// Opens the window and runs until it closes.
-pub fn run(app: App) -> Result<(), String> {
+pub fn run(app: App, options: &Options) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut shell = Shell {
         app,
+        options: options.clone(),
+        window: None,
         surface: None,
+        gpu: false,
+        timings: Timings::default(),
         image: Image::default(),
         clock: Instant::now(),
         last: 0.0,
