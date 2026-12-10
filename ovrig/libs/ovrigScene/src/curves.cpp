@@ -187,10 +187,20 @@ SetPostSlope(TsKnot *knot, double slope)
     });
 }
 
+// The knot's broken mark, or an empty value. TsKnot::GetCustomDataByKey
+// dereferences a missing key, so the whole dictionary is read instead.
+VtValue
+BrokenMark(const TsKnot &knot)
+{
+    const VtDictionary data = knot.GetCustomData();
+    const VtValue *const marked = data.GetValueAtPath(kBrokenKey);
+    return marked ? *marked : VtValue();
+}
+
 bool
 IsBrokenMarked(const TsKnot &knot)
 {
-    const VtValue marked = knot.GetCustomDataByKey(kBrokenKey);
+    const VtValue marked = BrokenMark(knot);
     return marked.IsHolding<bool>() && marked.UncheckedGet<bool>();
 }
 
@@ -597,7 +607,7 @@ UnifyTangents(TsSpline *spline, double time)
     knot.SetPostTanWidth(postWidth);
     // Ts keeps a knot's custom data unless it is given some, so a marked
     // key is unmarked by writing false; an unmarked one gets nothing.
-    if (!knot.GetCustomDataByKey(kBrokenKey).IsEmpty()) {
+    if (!BrokenMark(knot).IsEmpty()) {
         knot.SetCustomDataByKey(kBrokenKey, VtValue(false));
     }
     spline->SetKnot(knot);
