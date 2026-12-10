@@ -39,10 +39,54 @@ on Linux. When the runtime cannot start, `ovrig_render_create` answers
 the app falls back to the null renderer and shows that reason in the status
 HUD.
 
-The backend renders offscreen. Each frame it copies the `LdrColor` output back
-to the CPU, and the shell composites the scene dim and the overlay over it, the
-same way it does for the null renderer. Presenting straight to the window's
-swapchain comes later.
+The backend renders offscreen; ovrtx 0.7 has no window or swapchain API. In
+the app, ovRig's own presenter shows each frame without a trip through CPU
+memory (see "Presenting to the window" below). Without a presenter, as in
+headless runs, `--save` and `--present cpu`, the backend copies `LdrColor`
+back to the CPU each frame and the shell composites the scene dim and the
+overlay over it, the same way it does for the null renderer.
+
+## Presenting to the window
+
+`ovrig_presenter_create` (in `ovrig/render.h`) takes a native window and
+attaches to the renderer. From then on `ovrig_render_frame` maps `LdrColor`
+as a CUDA array (`OVRTX_MAP_DEVICE_TYPE_CUDA_ARRAY`) on the presenter's own
+stream, and `ovrig_presenter_present` does the following:
+
+1. Copies the array into an image the window API shares with CUDA:
+   - D3D12: a committed texture in a shared heap.
+   - Vulkan: a dedicated, exportable allocation.
+   CUDA imports the image with `cuImportExternalMemory`.
+2. Signals a timeline that CUDA imports with `cuImportExternalSemaphore`:
+   - D3D12: a shared `ID3D12Fence`.
+   - Vulkan: a timeline semaphore.
+3. Has the queue wait on that timeline, then draws one triangle whose shader
+   computes `layer.rgb + (1 - layer.a) * base`, where `base` is the scene
+   darkened by the dim.
+4. Unmaps the colour, ordered after the copy on the presenter's stream.
+
+The overlay and the timeline strip are the only things still rasterised on
+the CPU. The app draws them once over black and once over white, which gives
+a premultiplied RGBA layer, and uploads it only when it changes.
+
+The CUDA driver is opened at run time (`nvcuda.dll`, `libcuda.so.1`) and so is
+the Vulkan loader, so neither needs a toolkit to build. D3D12 is the default
+on Windows. The Vulkan presenter is behind `-DOVRIG_WITH_VULKAN_PRESENTER=ON`
+and needs the Vulkan headers and `glslc`. It is off by default until it has
+run on a Linux GPU; on Linux it speaks Xlib, XCB and Wayland surfaces with
+opaque file-descriptor handles.
+
+The app picks the path with `--present gpu|d3d12|vulkan|cpu`. `gpu`, the
+default, means D3D12 on Windows and Vulkan elsewhere, and falls back to the
+CPU with a note when the renderer has no presenter. `--no-vsync` presents
+without waiting for vertical blank.
+
+`--window-frames N` times N frames after a 30-frame warm-up, then exits. It
+prints the time for the whole frame and splits it into render and present.
+`--check-present` keeps the CPU copy as well. After the warm-up it presents
+one frame with a read-back and compares it with `App::present`'s CPU
+composite of the same frame. It fails if any channel differs by more than 2
+(the CPU blends in 8-bit steps, the shader in float).
 
 ## GPU smoke test
 
@@ -67,6 +111,19 @@ On Windows, run these from a Visual Studio developer prompt. The test prints
 one line per check and ends with `PASSED` or `FAILED`. It also moves a mesh
 by mapping its points on the CPU, and round-trips them through a CUDA
 mapping, and saves that frame too.
+
+On Windows the test also opens a window and runs the presenter on it: first
+D3D12, then Vulkan when `OVRIG_WITH_VULKAN_PRESENTER` is on (it reports a
+skip otherwise). Each run checks the following:
+
+- a present with a read-back matches the CPU composite of the same frame
+  within one 8-bit step;
+- the swap chain follows a resize;
+- `read_color` answers `OVRIG_UNAVAILABLE` once a presenter is made without
+  the CPU copy.
+
+It prints frame times with the presenter and with the CPU copy, and saves
+each presented frame as `ovrigSmokePresented<API>.ppm`.
 
 On a machine with more than one MSVC toolset on `PATH` (Build Tools 2019 next
 to Visual Studio 2022, say), CMake can pick the older compiler while the
@@ -94,6 +151,8 @@ cargo run --manifest-path ovrig\Cargo.toml -p ovrig-app --features native-scene 
 
 Call `bin\_env.bat` first so OpenUSD and the RigExec plugins are found.
 `--frames N --save frame.ppm` plays N frames headless and saves the window.
+The window presents on the GPU; `--present cpu` uses the CPU copy and
+softbuffer instead (see "Presenting to the window").
 A stage with no lights of its own gets a default dome and distant light, and
 the camera frames the posed rig once its first pose is in.
 
@@ -113,6 +172,24 @@ the camera frames the posed rig once its first pose is in.
 - On the same machine the app plays `examples/ArmShotAnim.usda` through
   RigExec into ovrtx, with our OpenUSD 26.08 and ovrtx's own in one process,
   and the rig's deformation shows frame to frame.
+- On the same machine both presenters pass the smoke test and the app's
+  `--check-present` on the arm example at 1600x900, with a largest channel
+  difference of 1. The Vulkan presenter ran there on Win32 handles.
+- Frame times for the arm example: 1600x900, a release build, no vsync, 300
+  frames after the warm-up:
+
+  | Path | Per frame | Render (`App::frame`) | Present |
+  |---|---|---|---|
+  | D3D12 presenter | 4.98 ms | 2.54 ms | 2.44 ms |
+  | Vulkan presenter | 5.20 ms | 2.92 ms | 2.29 ms |
+  | CPU copy and softbuffer | 12.33 ms | 6.95 ms | 5.38 ms |
+
+  The CPU path's render time includes the copy of `LdrColor` to the CPU. The
+  GPU present time includes rebuilding the overlay layer on the CPU, which
+  happens whenever the overlay or the timeline changes.
+- The Vulkan presenter has not run on Linux, and no presenter has run on a
+  multi-GPU machine. Both pick the adapter that is CUDA device 0, by LUID
+  (D3D12) or UUID (Vulkan).
 
 ## Known risk
 

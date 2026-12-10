@@ -93,15 +93,22 @@ its altitude is tilt; Command is Ctrl on macOS), drives `App::frame` from a
 monotonic clock and presents `App::present`, which lays the viewport above
 the timeline strip. With the null renderer the viewport's pixels come from
 the CPU compositor: a backdrop, the ground grid through the camera, the scene
-dim and the overlay. The ovrtx backend renders offscreen for now:
-`ovrig_render_read_color` copies its last frame back, and the shell lays the
-scene dim and the overlay over it with the same compositor
-(`raster::over_scene`). ovrtx 0.7 has no window or swapchain API, only
-render vars mapped to CPU or CUDA memory, so presenting without the CPU copy
-needs a presenter of ovRig's own (CUDA interop into a D3D12 or Vulkan
-swapchain); that backend, like Metal, will answer `Unavailable` there and
-leave the CPU surface only the timeline. The translation lives in
-plain functions so it is tested without a display.
+dim and the overlay. ovrtx 0.7 has no window or swapchain API, only render
+vars mapped to CPU or CUDA memory, so ovrigRender has a presenter of its own.
+`ovrig_presenter_*` attaches it to a renderer and a native window. Each frame
+it copies the frame's CUDA array into an image shared with D3D12 (Windows) or
+Vulkan (Linux), orders that copy before the draw with a shared fence or
+timeline semaphore, and draws the window in one pass. The shell hands it
+winit's raw window handle (`App::attach_window`). `App::present_window` gives
+it the timeline list, and the renderer rasterises the overlay and timeline
+on the CPU into a premultiplied layer, uploaded only when it changes; the
+scene dim and the blend run in the shader. The CPU path stays as the
+fallback: `ovrig_render_read_color` copies the last frame back and the shell
+composites with `raster::over_scene`. It is used for a renderer with no
+presenter, for `--present cpu`, for headless runs and `--save`, and through
+softbuffer. `raster::layer` and `raster::apply_layer` state the GPU blend on
+the CPU, and a unit test holds them to that composite. The translation lives
+in plain functions so it is tested without a display.
 
 ## Data flow
 
@@ -190,8 +197,9 @@ other hosts; ovRig does not link it.
 | `ovrig_render_set_camera` / `resize` / `set_mode` | `ovstage_write_attribute` on the camera (`omni:xform`, projection, focal length, apertures, clipping range) and the RenderProduct (`resolution`, `omni:rtx:rendermode`) |
 | `ovrig_render_publish_pose` | `ovstage_write_attribute` of world-space `omni:xform` matrices (`float64` 4x4, with `omni:resetXformStack` set once per prim) and per-prim `points` arrays, one query per distinct prim list |
 | `ovrig_render_map_points` / `unmap_points` | map: `ovstage_read_attributes` seeds a buffer of ours with the prim's points, in host memory or a CUDA allocation (driver API, loaded at run time); unmap: `ovstage_write_attribute` from that buffer, synced on the caller's CUDA stream. ovstage 0.4 maps arrays only on the host (`map_attribute_on_device` answers `OVSTAGE_ERROR_NOT_SUPPORTED` for them), so a mapping is ours, not ovstage's. Mapping seals pending writes first, since reads see sealed data only |
-| `ovrig_render_frame` | `ovstage_advance_write_floor` to the newest ordinal, `ovrtx_update_from_stage`, `ovrtx_step_with_stage`, `ovrtx_fetch_results`, then `LdrColor` mapped to the CPU for `read_color` |
-| `ovrig_render_read_color` | the last frame's `LdrColor` as 8-bit RGBA rows |
+| `ovrig_render_frame` | `ovstage_advance_write_floor` to the newest ordinal, `ovrtx_update_from_stage`, `ovrtx_step_with_stage`, `ovrtx_fetch_results`, then `LdrColor` mapped to the CPU for `read_color` (skipped while a presenter takes the colour without `keep_cpu_color`) |
+| `ovrig_render_read_color` | the last frame's `LdrColor` as 8-bit RGBA rows; `OVRIG_UNAVAILABLE` while a presenter takes the colour without `keep_cpu_color` |
+| `ovrig_presenter_create` / `present` | with a presenter attached, `frame` also maps `LdrColor` as `OVRTX_MAP_DEVICE_TYPE_CUDA_ARRAY` with the presenter's CUDA stream as `sync_stream`; the presenter copies it into its shared image (`cuMemcpy2DAsync`), signals the imported fence or timeline semaphore, and the mapping is unmapped with that stream as `before_destroy_cuda_sync` |
 | `ovrig_render_enqueue_pick` / `fetch_pick` | `ovrtx_enqueue_pick_query` with an NDC rectangle, then the `OVRTX_RENDER_VAR_PICK_HIT` output |
 | `ovrig_render_set_selection` | `ovrtx_set_selection_outline_group_strings`, `ovrtx_set_selection_group_styles` |
 | `ovrig_render_notify_edits` | `ovstage_population_apply_usd_changes` at a fresh ordinal; structural edits also drop the cached prim queries |
@@ -608,7 +616,11 @@ C++: the root `CMakeLists.txt` adds `ovrig/` when `RIGEXEC_BUILD_OVRIG` is on
 `ovrigGraph` build in the USD-free configuration too; `ovrigScene` needs
 `RIGEXEC_WITH_USD`. `OVRIG_WITH_OVRTX=ON` with `OVRTX_ROOT` and `OVSTAGE_ROOT`
 enables the ovrtx backend ([ovrtx.md](ovrtx.md)), `OVRIG_WITH_WARP=ON` with `WARP_ROOT` the preview kernels; the Metal
-backend builds on Apple platforms.
+backend builds on Apple platforms. On Windows `ovrigRender` links `d3d12`,
+`dxgi` and `d3dcompiler` for the D3D12 presenter.
+`OVRIG_WITH_VULKAN_PRESENTER=ON` adds the Vulkan presenter. It needs the
+Vulkan headers and `glslc`, which compiles its two shaders at build time,
+and opens the loader at run time.
 
 The noodles core builds as `ovrigNoodles`, a static, position-independent
 archive linked privately into `ovrigGraph`; it carries the vendored marker so
