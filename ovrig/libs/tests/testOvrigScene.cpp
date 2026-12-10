@@ -28,6 +28,7 @@ static_assert(sizeof(ovrig_touch_face_t) == 24, "ovrig_touch_face_t layout");
 static_assert(sizeof(ovrig_pose_interpolator_t) == 32,
               "ovrig_pose_interpolator_t layout");
 static_assert(sizeof(ovrig_pose_t) == 32, "ovrig_pose_t layout");
+static_assert(sizeof(ovrig_pose_reader_t) == 72, "ovrig_pose_reader_t layout");
 static_assert(sizeof(ovrig_anim_layer_t) == 56, "ovrig_anim_layer_t layout");
 
 namespace {
@@ -1270,6 +1271,30 @@ CheckPoseInterpolators(const char *layer)
     Check(ovrig_scene_interpolator_poses(scene, bent.pose, poses, 4, &n) ==
               OVRIG_NOT_FOUND,
           "a pose is not an interpolator");
+
+    // Readers: the elbow's twist axis is X, its rest has no rotation, and
+    // the bent pose turns it -80 degrees about Z in the upper arm's frame.
+    ovrig_pose_reader_t readers[4] = {};
+    Check(ovrig_scene_pose_readers(scene, swing, readers, 4, &n) == OVRIG_OK &&
+              n == 3 && readers[0].pose == neutral.pose &&
+              readers[1].pose == bent.pose && readers[2].pose == half.pose,
+          "a reader per pose, in the poses' order");
+    const double c80 = 0.17364817766693033, s80 = 0.98480775301220802;
+    Check(Text(scene, readers[1].frame) == "/PsdAsset/Rig/Joints/Upper" &&
+              std::fabs(readers[0].axis[0] - 1.0) < 1e-4 &&
+              std::fabs(readers[0].side[1] - 1.0) < 1e-4 &&
+              std::fabs(readers[1].local_axis[0] - 1.0) < 1e-6 &&
+              std::fabs(readers[1].axis[0] - c80) < 1e-4 &&
+              std::fabs(readers[1].axis[1] + s80) < 1e-4 &&
+              std::fabs(readers[1].axis[2]) < 1e-4 &&
+              std::fabs(readers[1].radius - 0.7f) < 1e-6 &&
+              std::fabs(readers[1].falloff - 0.3f) < 1e-6 &&
+              readers[1].pose_type == OVRIG_POSE_SWING &&
+              (readers[0].flags & OVRIG_POSE_NEUTRAL),
+          "the bent reader points where the elbow bends");
+    Check(ovrig_scene_pose_readers(scene, bent.pose, readers, 4, &n) ==
+              OVRIG_NOT_FOUND,
+          "a pose has no readers of its own");
 
     auto weight = [&](const ovrig_pose_t &pose) {
         const std::vector<double> values = Published(scene, pose.weight);

@@ -24,11 +24,18 @@
 //! on the list scrolls it. The marking menu's Shapes ring holds the same
 //! and hides the list.
 //!
-//! Still to come: the pose readers drawn in the viewport (cones for swing
-//! poses, fans for twist poses, spheres for translation poses and the
-//! driver where it is now), following the selection, firing or all.
+//! The pose readers are drawn in the viewport at each driver ([`pose_readers`]):
+//! a cone for each swing pose, a fan for each twist pose and the driver
+//! where it points now, brighter the more weight a pose carries. They
+//! follow the selection and the open rows by default; the Shapes ring
+//! switches them to firing interpolators, all or none, and they stay on
+//! while the list is hidden.
 //!
 //! Replaces: shapeEditorModel, shapeEditorUI, shapeEditorUsdview, poseReaderModel, poseReaderOverlay.
+
+pub mod pose_readers;
+
+pub use pose_readers::Readers;
 
 use crate::{picker, Tool, ToolContext, ToolInfo};
 use ovrig_core::{Command, Session, Transaction};
@@ -36,8 +43,8 @@ use ovrig_input::{Gesture, TextInput};
 use ovrig_overlay::{layers, theme, FieldHit, MenuItem, TextField, TextOutcome};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{PathId, Pose, PoseInterpolator, Rect, Result, Rgba, Vec2};
-use ovrig_viewport::Viewport;
+use ovrig_types::{PathId, Pose, PoseInterpolator, PoseReader, Rect, Result, Rgba, Vec2};
+use ovrig_viewport::{ViewState, Viewport};
 use std::collections::HashSet;
 
 /// The tool's catalogue entry.
@@ -130,6 +137,9 @@ pub struct Entry {
     pub driver: String,
     /// Its poses, the neutral first.
     pub poses: Vec<PoseRow>,
+    /// Its pose readers, in the same order; a pose the scene gives no
+    /// reader for has none.
+    pub readers: Vec<PoseReader>,
 }
 
 /// One line of the list.
@@ -208,6 +218,7 @@ pub struct ShapeEditor {
     field: Option<TextField>,
     firing_only: bool,
     hidden: bool,
+    readers: Readers,
     top: usize,
     scroll: Option<Scroll>,
 }
@@ -230,6 +241,64 @@ impl ShapeEditor {
     /// The first list line on show.
     pub fn top(&self) -> usize {
         self.top
+    }
+
+    /// Which interpolators' pose readers are drawn.
+    pub fn readers(&self) -> Readers {
+        self.readers
+    }
+
+    /// The entries whose pose readers are drawn, by index.
+    pub fn reader_entries(&self, session: &Session) -> Vec<usize> {
+        let selected = |prim: PathId| session.selection.items().contains(&prim);
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| match self.readers {
+                Readers::Off => false,
+                Readers::All => true,
+                Readers::Firing => entry.poses.iter().any(PoseRow::firing),
+                Readers::Selected => {
+                    let id = entry.interpolator.interpolator;
+                    self.expanded.contains(&id)
+                        || selected(id)
+                        || selected(entry.interpolator.driver)
+                        || entry.poses.iter().any(|p| selected(p.pose.pose))
+                }
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Draws the chosen interpolators' pose readers, and returns how many
+    /// poses were drawn.
+    fn draw_readers(&self, list: &mut DrawList, session: &Session, view: &ViewState) -> usize {
+        let mut count = 0;
+        for i in self.reader_entries(session) {
+            let entry = &self.entries[i];
+            let weights: Vec<f64> = entry
+                .readers
+                .iter()
+                .map(|r| {
+                    entry
+                        .poses
+                        .iter()
+                        .find(|p| p.pose.pose == r.pose)
+                        .map_or(0.0, |p| p.weight)
+                })
+                .collect();
+            count += pose_readers::draw(
+                list,
+                view,
+                &pose_readers::Drawn {
+                    driver: entry.interpolator.driver,
+                    readers: &entry.readers,
+                    weights: &weights,
+                    on: entry.interpolator.enabled,
+                },
+            );
+        }
+        count
     }
 
     /// Reads the interpolators again when the stage or the undo history
@@ -256,11 +325,13 @@ impl ShapeEditor {
                             pose,
                         })
                         .collect();
+                    let readers = scene.pose_readers(interpolator.interpolator);
                     Entry {
                         name: name_of(scene, interpolator.interpolator),
                         driver: name_of(scene, interpolator.driver),
                         interpolator,
                         poses,
+                        readers,
                     }
                 })
                 .collect();
@@ -612,6 +683,16 @@ impl Tool for ShapeEditor {
             "Hide shape editor"
         };
         let mut items = vec![MenuItem::new("shape_editor.toggle", toggle)];
+        let readers = Readers::EVERY
+            .into_iter()
+            .filter(|r| *r != self.readers)
+            .map(|r| MenuItem::new(&format!("shape_editor.readers.{}", r.word()), r.label()))
+            .collect();
+        items.push(MenuItem::submenu(
+            "shape_editor.readers",
+            "Pose readers",
+            readers,
+        ));
         if !self.hidden {
             items.push(MenuItem::new("shape_editor.find", "Find…"));
             if !self.query.is_empty() {
@@ -634,6 +715,15 @@ impl Tool for ShapeEditor {
             return Ok(false);
         };
         self.refresh(ctx.scene, ctx.session);
+        if let Some(word) = rest.strip_prefix("readers.") {
+            return match Readers::from_word(word) {
+                Some(readers) => {
+                    self.readers = readers;
+                    Ok(true)
+                }
+                None => Ok(false),
+            };
+        }
         match rest {
             "toggle" => {
                 self.hidden = !self.hidden;
@@ -706,12 +796,18 @@ impl Tool for ShapeEditor {
     }
 
     fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
-        if !Self::on(ctx.session) || self.hidden {
+        if !Self::on(ctx.session) {
             self.field = None;
             self.scroll = None;
             return Ok(());
         }
         self.refresh(ctx.scene, ctx.session);
+        self.draw_readers(&mut viewport.editor_overlay, ctx.session, ctx.view);
+        if self.hidden {
+            self.field = None;
+            self.scroll = None;
+            return Ok(());
+        }
         if self.entries.is_empty() {
             return Ok(());
         }
@@ -933,8 +1029,8 @@ mod tests {
         assert!(tool
             .on_command(&mut ctx(&mut r), "shape_editor.expand")
             .unwrap());
-        // The demo places bent at tx 1 and half at tx 2.
-        set_avar(&mut r, "/Rig/Arm_L/hand_ctl.avars:tx", 1.0);
+        // The demo places half at tx 1 and bent at tx 2.
+        set_avar(&mut r, "/Rig/Arm_L/hand_ctl.avars:tx", 2.0);
         drawn(&mut tool, &mut r);
         assert!((tool.entries()[0].poses[1].weight - 1.0).abs() < 1e-9);
         // Row 2 is the bent pose.
@@ -1035,5 +1131,81 @@ mod tests {
             .on_gesture(&mut ctx(&mut r), &tap(Vec2::new(700.0, 40.0)))
             .unwrap();
         assert!(!tapped);
+    }
+
+    #[test]
+    fn readers_follow_the_selection_then_firing_then_all() {
+        let mut r = rig();
+        let mut tool = ShapeEditor::default();
+        drawn(&mut tool, &mut r);
+        assert_eq!(tool.readers(), Readers::Selected);
+        assert!(tool.reader_entries(&r.session).is_empty());
+        let driver = r.scene.path_id("/Rig/Arm_L/elbow").unwrap();
+        r.session
+            .selection
+            .apply(ovrig_core::SelectMode::Replace, &[driver]);
+        assert_eq!(tool.reader_entries(&r.session), vec![0]);
+        assert!(tool
+            .on_command(&mut ctx(&mut r), "shape_editor.readers.all")
+            .unwrap());
+        assert_eq!(tool.reader_entries(&r.session).len(), 2);
+        assert!(tool
+            .on_command(&mut ctx(&mut r), "shape_editor.readers.firing")
+            .unwrap());
+        assert!(tool.reader_entries(&r.session).is_empty());
+        set_avar(&mut r, "/Rig/Spine_ctl.avars:ry", 45.0);
+        drawn(&mut tool, &mut r);
+        assert_eq!(tool.reader_entries(&r.session), vec![1]);
+        assert!(tool
+            .on_command(&mut ctx(&mut r), "shape_editor.readers.off")
+            .unwrap());
+        assert!(tool.reader_entries(&r.session).is_empty());
+        assert!(!tool
+            .on_command(&mut ctx(&mut r), "shape_editor.readers.nope")
+            .unwrap());
+    }
+
+    #[test]
+    fn readers_draw_at_the_driver_even_with_the_list_hidden() {
+        let mut r = rig();
+        let mut tool = ShapeEditor::default();
+        drawn(&mut tool, &mut r);
+        assert_eq!(tool.entries()[0].readers.len(), 3);
+        let driver = r.scene.path_id("/Rig/Arm_L/elbow").unwrap();
+        let frame = r.scene.path_id("/Rig/Arm_L").unwrap();
+        let ahead = ovrig_types::math::translate([0.0, 0.0, -10.0]);
+        r.view.world.insert(driver, ahead);
+        r.view.world.insert(frame, ahead);
+        assert!(tool
+            .on_command(&mut ctx(&mut r), "shape_editor.readers.all")
+            .unwrap());
+        assert!(tool
+            .on_command(&mut ctx(&mut r), "shape_editor.toggle")
+            .unwrap());
+        let viewport = drawn(&mut tool, &mut r);
+        let handles = viewport
+            .editor_overlay
+            .prims
+            .iter()
+            .filter(|p| p.layer == layers::HANDLES || p.layer == layers::HANDLES + 1)
+            .count();
+        assert!(handles > 0);
+        assert!(viewport
+            .editor_overlay
+            .prims
+            .iter()
+            .all(|p| p.layer < LAYER));
+        // The menu offers the other reader settings, not the one in force.
+        let menu = tool.menu_items(&r.session);
+        let readers = menu[0]
+            .children
+            .iter()
+            .find(|i| i.id == "shape_editor.readers")
+            .unwrap();
+        assert_eq!(readers.children.len(), 3);
+        assert!(readers
+            .children
+            .iter()
+            .all(|i| i.id != "shape_editor.readers.all"));
     }
 }
