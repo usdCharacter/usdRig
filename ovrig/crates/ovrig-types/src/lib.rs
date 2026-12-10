@@ -851,6 +851,231 @@ impl ProfileReport {
     }
 }
 
+/// Where an attribute's animation comes from (`ovrig_curve_source_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CurveSource {
+    /// Not animated: a default value or nothing.
+    #[default]
+    None,
+    /// Time samples (or value clips): keys without tangents.
+    Samples,
+    /// A spline, with tangents and extrapolation.
+    Spline,
+}
+
+/// What a curve does before its first key or after its last
+/// (`ovrig_extrapolation_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Extrapolation {
+    /// Holds the end key's value.
+    #[default]
+    Constant,
+    /// Carries on along the end tangent.
+    Linear,
+    /// Repeats the keys exactly.
+    Cycle,
+    /// Repeats them, offset so the ends meet.
+    CycleOffset,
+    /// Repeats them, every other one reversed.
+    Oscillate,
+    /// Something these names do not cover.
+    Other,
+}
+
+impl Extrapolation {
+    /// The modes an animator picks from, in menu order.
+    pub const PICKABLE: [Extrapolation; 5] = [
+        Extrapolation::Constant,
+        Extrapolation::Linear,
+        Extrapolation::Cycle,
+        Extrapolation::CycleOffset,
+        Extrapolation::Oscillate,
+    ];
+
+    /// The mode's menu name.
+    pub fn label(self) -> &'static str {
+        match self {
+            Extrapolation::Constant => "Constant",
+            Extrapolation::Linear => "Linear",
+            Extrapolation::Cycle => "Cycle",
+            Extrapolation::CycleOffset => "Cycle with offset",
+            Extrapolation::Oscillate => "Oscillate",
+            Extrapolation::Other => "Other",
+        }
+    }
+}
+
+/// The segment after a key (`ovrig_interp_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Interp {
+    /// Stays at the key's value: a step.
+    Held,
+    /// A straight line to the next key.
+    Linear,
+    /// Shaped by the two keys' tangents.
+    #[default]
+    Curve,
+    /// No value until the next key.
+    Block,
+}
+
+/// An attribute's animation as a curve (`ovrig_scene_curve`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CurveInfo {
+    /// Where the animation comes from.
+    pub source: CurveSource,
+    /// Its keys.
+    pub key_count: u32,
+    /// Before the first key.
+    pub pre_extrapolation: Extrapolation,
+    /// After the last key.
+    pub post_extrapolation: Extrapolation,
+    /// A varying float, double or half: the graph editor can edit it.
+    pub editable: bool,
+    /// A spline: tangents and extrapolation can change.
+    pub tangents: bool,
+}
+
+/// One key of a curve (`ovrig_key_t`). Slopes are value units per frame
+/// and widths are frames.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Key {
+    /// Its frame.
+    pub time: f64,
+    /// The value the curve leaves it with.
+    pub value: f64,
+    /// The value it arrives with; the same as `value` unless dual.
+    pub pre_value: f64,
+    /// The in tangent's slope.
+    pub pre_slope: f64,
+    /// The out tangent's slope.
+    pub post_slope: f64,
+    /// The in tangent's length in frames.
+    pub pre_width: f64,
+    /// The out tangent's length in frames.
+    pub post_width: f64,
+    /// The segment to the next key.
+    pub next_interp: Interp,
+    /// Arrives and leaves at different values.
+    pub dual: bool,
+    /// The in tangent eases through the neighbours.
+    pub pre_auto: bool,
+    /// The out tangent does.
+    pub post_auto: bool,
+    /// The two tangents move apart.
+    pub broken: bool,
+}
+
+/// A tangent type the graph editor puts on keys (`ovrig_tangent_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Tangent {
+    /// Eases through the neighbours.
+    #[default]
+    Auto,
+    /// The slope of the line through them.
+    Spline,
+    /// A straight segment.
+    Linear,
+    /// Zero slope.
+    Flat,
+    /// A held segment.
+    Step,
+}
+
+impl Tangent {
+    /// Every type, in menu order.
+    pub const ALL: [Tangent; 5] = [
+        Tangent::Auto,
+        Tangent::Spline,
+        Tangent::Linear,
+        Tangent::Flat,
+        Tangent::Step,
+    ];
+
+    /// The type's menu name.
+    pub fn label(self) -> &'static str {
+        match self {
+            Tangent::Auto => "Auto",
+            Tangent::Spline => "Spline",
+            Tangent::Linear => "Linear",
+            Tangent::Flat => "Flat",
+            Tangent::Step => "Step",
+        }
+    }
+}
+
+/// Which tangent of a key (`ovrig_key_side_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum KeySide {
+    /// Both.
+    #[default]
+    Both,
+    /// The one it arrives with.
+    In,
+    /// The one it leaves with.
+    Out,
+}
+
+/// One graph editor edit of a curve (`ovrig_edit_curve`). Keys are named
+/// by their times.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CurveEdit {
+    /// Moves keys by `dt` frames and `dv`, keeping their order.
+    MoveKeys {
+        /// The keys.
+        times: Vec<f64>,
+        /// Frames to move by.
+        dt: f64,
+        /// Value to move by.
+        dv: f64,
+        /// Lands times on whole frames.
+        snap: bool,
+    },
+    /// Gives keys one value.
+    SetValue {
+        /// The keys.
+        times: Vec<f64>,
+        /// Their new value.
+        value: f64,
+    },
+    /// Keys a time at the curve's value there.
+    InsertKey {
+        /// The frame to key.
+        time: f64,
+    },
+    /// Removes keys.
+    DeleteKeys {
+        /// The keys.
+        times: Vec<f64>,
+    },
+    /// Puts a tangent type on a side of keys. Splines only.
+    Tangents {
+        /// The keys.
+        times: Vec<f64>,
+        /// The type.
+        tangent: Tangent,
+        /// Which side.
+        side: KeySide,
+    },
+    /// Unlocks keys' tangents, curve unchanged. Splines only.
+    Break {
+        /// The keys.
+        times: Vec<f64>,
+    },
+    /// Locks them again on the out slope. Splines only.
+    Unify {
+        /// The keys.
+        times: Vec<f64>,
+    },
+    /// Sets the extrapolation. Splines only.
+    Extrapolate {
+        /// Before the first key; `None` leaves it.
+        pre: Option<Extrapolation>,
+        /// After the last key; `None` leaves it.
+        post: Option<Extrapolation>,
+    },
+}
+
 /// What a channel moves (`ovrig_channel_kind_t`), in the order the avar
 /// HUD lists them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

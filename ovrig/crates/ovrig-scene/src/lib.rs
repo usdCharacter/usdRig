@@ -10,16 +10,17 @@ use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
-    CompositionArc, ControlFrame, Deformer, Error, ExecKind, ExecOp, FrameState, Generation,
-    LayerInfo, Limb, Matrix4, MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker,
-    PickerButton, PickerButtonKind, PickerPanel, Pose, PoseInterpolator, PoseReader, PoseType,
-    ProfileOp, ProfileReport, ProfileScope, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange,
-    TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
+    CompositionArc, ControlFrame, CurveInfo, CurveSource, Deformer, Error, ExecKind, ExecOp,
+    FrameState, Generation, Interp, Key, LayerInfo, Limb, Matrix4, MoverInfo, NewArc, Opinion,
+    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
+    PoseInterpolator, PoseReader, PoseType, ProfileOp, ProfileReport, ProfileScope, Result, Rgba,
+    RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
 };
 use std::collections::HashMap;
 
 #[cfg(feature = "native")]
 mod native;
+mod sampled;
 #[cfg(feature = "native")]
 pub use native::NativeScene;
 
@@ -168,6 +169,27 @@ pub trait Scene {
     /// the timeline's key lane. Time samples count as keys.
     fn key_times(&self, prims: &[PathId]) -> Vec<f64> {
         let _ = prims;
+        Vec::new()
+    }
+
+    /// An attribute's animation as a curve (`ovrig_scene_curve`); `None`
+    /// when it is not an attribute.
+    fn curve(&self, attribute: PathId) -> Option<CurveInfo> {
+        let _ = attribute;
+        None
+    }
+
+    /// The curve's keys, earliest first (`ovrig_scene_curve_keys`).
+    fn curve_keys(&self, attribute: PathId) -> Vec<Key> {
+        let _ = attribute;
+        Vec::new()
+    }
+
+    /// The attribute's authored value at `count` times spread evenly from
+    /// `start` to `end`, both included, for drawing its curve; NaN where it
+    /// has none (`ovrig_scene_curve_values`). Previews are left out.
+    fn curve_values(&self, attribute: PathId, start: f64, end: f64, count: u32) -> Vec<f64> {
+        let _ = (attribute, start, end, count);
         Vec::new()
     }
 
@@ -1291,6 +1313,30 @@ impl NullScene {
         best.map(|(_, v)| v).or(default)
     }
 
+    /// An attribute's keys, earliest first: its timed values.
+    fn demo_keys(&self, attribute: PathId) -> Vec<(f64, f64)> {
+        let mut keys: Vec<(f64, f64)> = self
+            .values
+            .iter()
+            .filter(|((id, _), _)| *id == attribute)
+            .map(|((_, key), values)| (f64::from_bits(*key), values.first().copied()))
+            .filter_map(|(t, v)| v.filter(|_| !t.is_nan()).map(|v| (t, v)))
+            .collect();
+        keys.sort_by(|a, b| a.0.total_cmp(&b.0));
+        keys
+    }
+
+    /// Whether an id names an attribute: a path with a property part.
+    fn is_attribute(&self, id: PathId) -> bool {
+        self.path_text(id)
+            .map(|path| {
+                path.rsplit('/')
+                    .next()
+                    .is_some_and(|leaf| leaf.contains('.'))
+            })
+            .unwrap_or(false)
+    }
+
     fn channel(&self, prim: &str, name: &str, fallback: f64) -> f64 {
         self.ids
             .get(&format!("{prim}.{name}"))
@@ -1700,6 +1746,29 @@ impl Scene for NullScene {
                         prim: *prim,
                     });
                 }
+                Command::EditCurve { attribute, edit } => {
+                    if !self.is_attribute(*attribute) {
+                        self.restore_silently(before);
+                        return Err(Error::new(Status::InvalidArgument, "not an attribute"));
+                    }
+                    let mut keys = self.demo_keys(*attribute);
+                    let fallback = self.current(*attribute).unwrap_or(0.0);
+                    if let Err(error) = sampled::apply(&mut keys, edit, fallback) {
+                        self.restore_silently(before);
+                        return Err(error);
+                    }
+                    self.values
+                        .retain(|(id, key), _| id != attribute || f64::from_bits(*key).is_nan());
+                    for (time, value) in keys {
+                        self.values
+                            .insert((*attribute, time_key(time)), vec![value]);
+                    }
+                    self.value_layers.insert(*attribute, self.edit_target);
+                    changes.push(Change {
+                        kind: ChangeKind::Values,
+                        prim: *attribute,
+                    });
+                }
                 Command::RemovePrim { prim } => {
                     let path = match self.path_text(*prim) {
                         Ok(path) => path,
@@ -1803,6 +1872,54 @@ impl Scene for NullScene {
 
     fn attribute_value(&self, attribute: PathId) -> Option<Vec<f64>> {
         self.current(attribute).map(|v| vec![v])
+    }
+
+    fn curve(&self, attribute: PathId) -> Option<CurveInfo> {
+        if !self.is_attribute(attribute) {
+            return None;
+        }
+        let keys = self.demo_keys(attribute);
+        Some(CurveInfo {
+            source: if keys.is_empty() {
+                CurveSource::None
+            } else {
+                CurveSource::Samples
+            },
+            key_count: u32::try_from(keys.len()).unwrap_or(u32::MAX),
+            editable: true,
+            ..CurveInfo::default()
+        })
+    }
+
+    fn curve_keys(&self, attribute: PathId) -> Vec<Key> {
+        self.demo_keys(attribute)
+            .into_iter()
+            .map(|(time, value)| Key {
+                time,
+                value,
+                pre_value: value,
+                next_interp: Interp::Held,
+                ..Key::default()
+            })
+            .collect()
+    }
+
+    fn curve_values(&self, attribute: PathId, start: f64, end: f64, count: u32) -> Vec<f64> {
+        if !(2..=4096).contains(&count) || !self.is_attribute(attribute) {
+            return Vec::new();
+        }
+        let keys = self.demo_keys(attribute);
+        let default = self
+            .values
+            .get(&(attribute, time_key(f64::NAN)))
+            .and_then(|v| v.first().copied())
+            .unwrap_or(f64::NAN);
+        (0..count)
+            .map(|i| {
+                let t = start + (end - start) * f64::from(i) / f64::from(count - 1);
+                sampled::value_at(&keys, t).unwrap_or(default)
+            })
+            .collect()
     }
 
     fn controls(&mut self, scope: PathId) -> Vec<PathId> {

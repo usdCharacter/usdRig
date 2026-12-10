@@ -6,7 +6,7 @@
 //! scene applies it as one transaction (`ovrig_scene_begin_edit` ...
 //! `ovrig_edit_commit`), so undo and redo stay the scene's.
 
-use ovrig_types::{ArcArm, ArcKind, Change, NewArc, OpinionKind, PathId, TimeRange};
+use ovrig_types::{ArcArm, ArcKind, Change, CurveEdit, NewArc, OpinionKind, PathId, TimeRange};
 use std::collections::{BTreeSet, VecDeque};
 
 /// What is selected, in pick order. The first entry is the lead.
@@ -162,6 +162,14 @@ pub enum Command {
         index: usize,
         /// Toward the front of the arm, rather than the back.
         stronger: bool,
+    },
+    /// Edit an attribute's curve in the edit target, as the graph editor
+    /// does (`ovrig_edit_curve`).
+    EditCurve {
+        /// The attribute.
+        attribute: PathId,
+        /// The edit.
+        edit: CurveEdit,
     },
 }
 
