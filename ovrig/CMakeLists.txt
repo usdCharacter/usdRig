@@ -54,6 +54,34 @@ endif()
 if (NOT WIN32 AND NOT APPLE)
     target_link_libraries(ovrigRender PRIVATE ${CMAKE_DL_LIBS})
 endif()
+# The Vulkan presenter: the default on Linux once it has run on a Linux GPU;
+# off for now. Needs the Vulkan headers and glslc (the root project's
+# find_package(Vulkan)); the loader is opened at run time.
+option(OVRIG_WITH_VULKAN_PRESENTER "Build ovrigRender's Vulkan presenter" OFF)
+if (OVRIG_WITH_VULKAN_PRESENTER)
+    if (NOT TARGET Vulkan::Headers OR NOT TARGET Vulkan::glslc)
+        message(FATAL_ERROR
+            "OVRIG_WITH_VULKAN_PRESENTER needs the Vulkan headers and glslc")
+    endif()
+    set(_ovrig_present_shaders ${CMAKE_CURRENT_SOURCE_DIR}/libs/ovrigRender/src/shaders)
+    set(_ovrig_present_generated ${CMAKE_CURRENT_BINARY_DIR}/generated/ovrigRender)
+    file(MAKE_DIRECTORY ${_ovrig_present_generated})
+    set(_ovrig_present_spirv)
+    foreach (_stage vert frag)
+        set(_spv ${_ovrig_present_generated}/present.${_stage}.spv.inc)
+        add_custom_command(
+            OUTPUT ${_spv}
+            COMMAND Vulkan::glslc --target-env=vulkan1.2 -mfmt=num
+                    -o ${_spv} ${_ovrig_present_shaders}/present.${_stage}
+            DEPENDS ${_ovrig_present_shaders}/present.${_stage}
+            VERBATIM)
+        list(APPEND _ovrig_present_spirv ${_spv})
+    endforeach()
+    target_sources(ovrigRender PRIVATE ${_ovrig_present_spirv})
+    target_include_directories(ovrigRender PRIVATE ${_ovrig_present_generated})
+    target_link_libraries(ovrigRender PRIVATE Vulkan::Headers)
+    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_VULKAN_PRESENTER)
+endif()
 if (OVRIG_WITH_OVRTX)
     # The SDK is NVIDIA-licensed and never vendored: point OVRTX_ROOT and
     # OVSTAGE_ROOT at the packages you unpacked (docs/ovrtx.md). ovrtx's own

@@ -504,9 +504,13 @@ main(int argc, char **argv)
     }
 
 #if defined(_WIN32)
-    {
+    for (const ovrig_present_api_t api :
+         {OVRIG_PRESENT_AUTO, OVRIG_PRESENT_VULKAN}) {
         // The presenter: the scene sits 20 pixels down a 640x400 window,
         // under a layer with an opaque bar and a half-transparent square.
+        // AUTO is D3D12 here; Vulkan runs when it was built.
+        const std::string name =
+            api == OVRIG_PRESENT_VULKAN ? "Vulkan" : "D3D12";
         const uint32_t width = 640;
         const uint32_t height = 400;
         const int32_t sceneY = 20;
@@ -515,7 +519,7 @@ main(int argc, char **argv)
         Check(window != nullptr, "open a window for the presenter");
         ovrig_present_desc_t desc{};
         desc.abi_version = OVRIG_ABI_VERSION;
-        desc.api = OVRIG_PRESENT_AUTO;
+        desc.api = api;
         desc.window.kind = OVRIG_WINDOW_WIN32;
         desc.window.display = GetModuleHandleA(nullptr);
         desc.window.window = uint64_t(reinterpret_cast<uintptr_t>(window));
@@ -524,10 +528,21 @@ main(int argc, char **argv)
         desc.vsync = false;
         desc.keep_cpu_color = true;
         ovrig_presenter_t *presenter = nullptr;
-        if (window && Ok(ovrig_presenter_create(renderer, &desc, &presenter),
-                         "create a D3D12 presenter on the window")) {
-            Check(ovrig_presenter_api(presenter) == OVRIG_PRESENT_D3D12,
-                  "AUTO picks D3D12 on Windows");
+        if (api == OVRIG_PRESENT_VULKAN &&
+            ovrig_presenter_create(renderer, &desc, &presenter) ==
+                OVRIG_UNAVAILABLE &&
+            LastError().find("not built") != std::string::npos) {
+            std::printf("skip: %s\n", LastError().c_str());
+            DestroyWindow(window);
+            continue;
+        }
+        if (window && (presenter ||
+                       Ok(ovrig_presenter_create(renderer, &desc, &presenter),
+                          "create a " + name + " presenter on the window"))) {
+            Check(ovrig_presenter_api(presenter) == (api == OVRIG_PRESENT_VULKAN
+                                                         ? OVRIG_PRESENT_VULKAN
+                                                         : OVRIG_PRESENT_D3D12),
+                  name + " presents (AUTO is D3D12 on Windows)");
             std::vector<uint8_t> layer(size_t(width) * height * 4, 0);
             for (uint32_t y = 0; y < height; ++y) {
                 for (uint32_t x = 0; x < width; ++x) {
@@ -579,8 +594,8 @@ main(int argc, char **argv)
                             "1\n",
                             worst, off);
                 Check(w == width && h == height && worst <= 2,
-                      "the presented image matches the CPU composite");
-                SavePpm(shown, dir + "/ovrigSmokePresented.ppm");
+                      name + ": the presented image matches the CPU composite");
+                SavePpm(shown, dir + "/ovrigSmokePresented" + name + ".ppm");
             }
 
             // A smaller window: the swap chain follows, and a layer of the
@@ -650,9 +665,9 @@ main(int argc, char **argv)
                                      std::chrono::steady_clock::now() - start)
                                      .count() /
                                  count;
-            std::printf("      frame + present %.2f ms, frame + CPU read "
-                        "%.2f ms\n",
-                        gpuMs, cpuMs);
+            std::printf("      %s: frame + present %.2f ms, frame + CPU "
+                        "read %.2f ms\n",
+                        name.c_str(), gpuMs, cpuMs);
         }
         if (presenter) {
             ovrig_presenter_destroy(presenter);
