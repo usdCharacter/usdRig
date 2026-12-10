@@ -313,6 +313,75 @@ impl Default for ovrig_opinion_t {
     }
 }
 
+/// `ovrig_channel_kind_t`, a C enum: int-sized.
+pub type ovrig_channel_kind_t = i32;
+/// Translate.
+pub const OVRIG_CHANNEL_TRANSLATE: ovrig_channel_kind_t = 0;
+/// Rotate.
+pub const OVRIG_CHANNEL_ROTATE: ovrig_channel_kind_t = 1;
+/// Scale.
+pub const OVRIG_CHANNEL_SCALE: ovrig_channel_kind_t = 2;
+/// Any other rig-namespace dial.
+pub const OVRIG_CHANNEL_CUSTOM: ovrig_channel_kind_t = 3;
+/// The schema's config channels.
+pub const OVRIG_CHANNEL_OTHER: ovrig_channel_kind_t = 4;
+
+/// `ovrig_channel_type_t`, a C enum: int-sized.
+pub type ovrig_channel_type_t = i32;
+/// Double or float.
+pub const OVRIG_CHANNEL_FLOAT: ovrig_channel_type_t = 0;
+/// Int.
+pub const OVRIG_CHANNEL_INT: ovrig_channel_type_t = 1;
+/// Bool.
+pub const OVRIG_CHANNEL_BOOL: ovrig_channel_type_t = 2;
+/// Token.
+pub const OVRIG_CHANNEL_TOKEN: ovrig_channel_type_t = 3;
+/// String.
+pub const OVRIG_CHANNEL_STRING: ovrig_channel_type_t = 4;
+/// Arrays, matrices and anything else.
+pub const OVRIG_CHANNEL_UNSUPPORTED: ovrig_channel_type_t = 5;
+
+/// One rig-namespace attribute of a prim (`ovrig_channel_t`). The strings
+/// stay valid until the next call into the scene.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_channel_t {
+    pub attribute: ovrig_path_id_t,
+    pub name: ovrig_str_t,
+    pub unit: ovrig_str_t,
+    pub kind: ovrig_channel_kind_t,
+    pub type_: ovrig_channel_type_t,
+    pub editable: bool,
+    pub driven: bool,
+    pub config: bool,
+    pub animated: bool,
+    pub limited: bool,
+    pub minimum: f64,
+    pub maximum: f64,
+    pub fallback: f64,
+}
+
+impl Default for ovrig_channel_t {
+    fn default() -> Self {
+        let empty = ovrig_str_t::borrowed("");
+        ovrig_channel_t {
+            attribute: 0,
+            name: empty,
+            unit: empty,
+            kind: OVRIG_CHANNEL_CUSTOM,
+            type_: OVRIG_CHANNEL_FLOAT,
+            editable: false,
+            driven: false,
+            config: false,
+            animated: false,
+            limited: false,
+            minimum: 0.0,
+            maximum: 1.0,
+            fallback: 0.0,
+        }
+    }
+}
+
 /// `ovrig_arc_kind_t`, a C enum: int-sized.
 pub type ovrig_arc_kind_t = i32;
 /// A reference.
@@ -738,6 +807,13 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_channels(
+        scene: *mut ovrig_scene_t,
+        prim: ovrig_path_id_t,
+        out_channels: *mut ovrig_channel_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_controls_visible(
         scene: *mut ovrig_scene_t,
         scope: ovrig_path_id_t,
@@ -954,6 +1030,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_opinion_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_deformer_t>(), 40);
         assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
+        assert_eq!(std::mem::size_of::<ovrig_channel_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_change_t>(), 16);
         assert_eq!(std::mem::size_of::<ovrig_value_override_t>(), 24);

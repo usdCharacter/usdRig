@@ -9,10 +9,10 @@
 use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    ArcArm, ArcKind, Change, ChangeKind, CompositionArc, ControlFrame, Deformer, Error, FrameState,
-    Generation, LayerInfo, Limb, Matrix4, MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker,
-    PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole, SpaceSwitch, Status,
-    TimeRange, Vec2,
+    ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType, CompositionArc,
+    ControlFrame, Deformer, Error, FrameState, Generation, LayerInfo, Limb, Matrix4, MoverInfo,
+    NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
+    Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, Vec2,
 };
 use std::collections::HashMap;
 
@@ -46,6 +46,36 @@ pub const CONFIG_CHANNELS: [&str; 4] = [
 /// not a config channel. (Whether a mover drives it is the scene's call.)
 pub fn is_pose_channel(name: &str) -> bool {
     RIG_PREFIXES.iter().any(|p| name.starts_with(p)) && !CONFIG_CHANNELS.contains(&name)
+}
+
+/// How the null scene describes a rig channel: centimetres and degrees,
+/// scale resetting to one, config channels read only.
+fn null_channel(attribute: PathId, name: String, animated: bool) -> Channel {
+    let config = CONFIG_CHANNELS.contains(&name.as_str());
+    let mut channel = Channel {
+        attribute,
+        animated,
+        config,
+        ..Channel::default()
+    };
+    if AVAR_T.contains(&name.as_str()) {
+        channel.kind = ChannelKind::Translate;
+        channel.unit = "cm".into();
+        (channel.minimum, channel.maximum) = (-100.0, 100.0);
+    } else if AVAR_R.contains(&name.as_str()) {
+        channel.kind = ChannelKind::Rotate;
+        channel.unit = "deg".into();
+        (channel.minimum, channel.maximum) = (-180.0, 180.0);
+    } else if AVAR_S.contains(&name.as_str()) {
+        channel.kind = ChannelKind::Scale;
+        (channel.maximum, channel.fallback) = (2.0, 1.0);
+    } else if config {
+        channel.kind = ChannelKind::Other;
+        channel.value_type = ChannelType::Token;
+        channel.editable = false;
+    }
+    channel.name = name;
+    channel
 }
 
 /// The path ids of a control's nine transform avars, interned.
@@ -174,6 +204,14 @@ pub trait Scene {
     /// zeroing the control clears.
     fn pose_channels(&mut self, prim: PathId, authored_only: bool) -> Vec<PathId> {
         let _ = (prim, authored_only);
+        Vec::new()
+    }
+
+    /// A control's rig-namespace channels as the avar HUD lists them:
+    /// translate, rotate and scale first, then custom dials, then config,
+    /// each with its unit, range and reset value.
+    fn channels(&mut self, prim: PathId) -> Vec<Channel> {
+        let _ = prim;
         Vec::new()
     }
 
@@ -1316,6 +1354,49 @@ impl Scene for NullScene {
         channels
     }
 
+    fn channels(&mut self, prim: PathId) -> Vec<Channel> {
+        let Ok(path) = self.path_text(prim) else {
+            return Vec::new();
+        };
+        let own = format!("{path}.");
+        let mut names: Vec<String> = AVAR_T
+            .iter()
+            .chain(&AVAR_R)
+            .chain(&AVAR_S)
+            .map(|n| n.to_string())
+            .collect();
+        let mut authored: Vec<String> = self
+            .values
+            .keys()
+            .filter_map(|(id, _)| self.paths[id.0 as usize - 1].strip_prefix(&own))
+            .filter(|name| RIG_PREFIXES.iter().any(|p| name.starts_with(p)))
+            .map(str::to_string)
+            .collect();
+        authored.sort();
+        authored.dedup();
+        for name in authored {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        if !names.iter().any(|n| n == "avars:rotationOrder") {
+            names.push("avars:rotationOrder".into());
+        }
+        let mut channels: Vec<Channel> = names
+            .into_iter()
+            .map(|name| {
+                let attribute = self.intern(&format!("{path}.{name}"));
+                let animated = self
+                    .values
+                    .keys()
+                    .any(|(id, key)| *id == attribute && !f64::from_bits(*key).is_nan());
+                null_channel(attribute, name, animated)
+            })
+            .collect();
+        channels.sort_by_key(|c| c.kind);
+        channels
+    }
+
     fn controls_visible(&mut self, scope: PathId) -> bool {
         !self.hidden && !self.controls(scope).is_empty()
     }
@@ -1762,6 +1843,32 @@ mod tests {
         assert_eq!(scene.frame_states(range)[0], FrameState::Stale);
         let root = scene.path_id("/Rig/Root_ctl").unwrap();
         assert!(scene.key_times(&[root]).is_empty());
+    }
+
+    #[test]
+    fn channels_list_transforms_then_dials_then_config() {
+        let mut scene = NullScene::new();
+        let ik = scene.path_id("/Rig/Arm_L/ik").unwrap();
+        let channels = scene.channels(ik);
+        let names: Vec<&str> = channels.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(&names[..3], &AVAR_T);
+        assert!(names.contains(&"avars:ikfk"));
+        assert_eq!(names.last(), Some(&"avars:rotationOrder"));
+        let kinds: Vec<ChannelKind> = channels.iter().map(|c| c.kind).collect();
+        let mut sorted = kinds.clone();
+        sorted.sort();
+        assert_eq!(kinds, sorted);
+
+        let rz = channels.iter().find(|c| c.name == "avars:rz").unwrap();
+        assert_eq!(
+            (rz.unit.as_str(), rz.minimum, rz.maximum),
+            ("deg", -180.0, 180.0)
+        );
+        let sx = channels.iter().find(|c| c.name == "avars:sx").unwrap();
+        assert_eq!(sx.fallback, 1.0);
+        let order = channels.last().unwrap();
+        assert!(order.config && !order.editable);
+        assert!(scene.channels(PathId::INVALID).is_empty());
     }
 
     #[test]

@@ -1,10 +1,29 @@
-//! Avar editor.
+//! Avar HUD.
 //!
-//! Animation variables of the selected controls as HUD rows; pen drag on a row scrubs the value.
+//! In the Animate workspace the lead control's rig channels are drawn as a
+//! column of rows beside it in the viewport: translate, rotate and scale,
+//! then the rig's own dials, then config. Each row shows the value at the
+//! current time, previews included, its unit and where it sits in its
+//! range. A drag along a row scrubs the value, previewed while the pen is
+//! down and keyed at the current time on release as one undo step; shift
+//! scrubs ten times finer. A tap on the value types one in, and a tap on a
+//! switch turns it on or off. Rows a mover drives, config channels and
+//! values that are not numbers are drawn dimmed and do not take edits.
+//!
+//! The marking menu resets the control's avars to their rest values, as one
+//! undo step, and hides or shows the HUD.
 //!
 //! Replaces: avarEditorModel, avarEditorUI, avarDock, avarWidgets.
 
-use crate::{Planned, Tool, ToolInfo};
+use crate::{Tool, ToolContext, ToolInfo};
+use ovrig_core::{Command, Session, Transaction};
+use ovrig_input::{Gesture, TextInput};
+use ovrig_overlay::{layers, theme, MenuItem, TextField, TextOutcome};
+use ovrig_scene::Scene;
+use ovrig_types::draw::DrawList;
+use ovrig_types::math;
+use ovrig_types::{Channel, ChannelType, PathId, Rect, Result, Rgba, Status, Vec2};
+use ovrig_viewport::{ViewState, Viewport};
 
 /// The tool's catalogue entry.
 pub const INFO: ToolInfo = ToolInfo {
@@ -16,8 +35,900 @@ pub const INFO: ToolInfo = ToolInfo {
     replaces: "avarEditorModel, avarEditorUI, avarDock, avarWidgets",
 };
 
-/// The tool. Its behaviour lands with milestone 3; until then it holds
-/// its catalogue entry so workspaces, menus and the parity check see it.
+const ROW: f32 = 22.0;
+const WIDTH: f32 = 260.0;
+const NAME_WIDTH: f32 = 62.0;
+const VALUE_WIDTH: f32 = 70.0;
+const UNIT_WIDTH: f32 = 34.0;
+/// How far right of the control the HUD starts: clear of the gizmo at its
+/// default size, view ring included.
+const GAP: f32 = 140.0;
+const MARGIN: f32 = 16.0;
+const FIELD_WIDTH: f32 = 260.0;
+const FIELD_HEIGHT: f32 = 56.0;
+/// Pixels a drag travels to cover a channel's whole range.
+const SCRUB_PIXELS: f32 = 300.0;
+const LAYER: u32 = layers::HUD;
+
+const DIM: Rgba = Rgba::new(0.55, 0.56, 0.6, 1.0);
+const KEYED: Rgba = Rgba::new(0.95, 0.62, 0.18, 1.0);
+const DRIVEN: Rgba = Rgba::new(0.45, 0.7, 0.95, 1.0);
+const WARN: Rgba = Rgba::new(0.95, 0.45, 0.35, 1.0);
+const BAR: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.12);
+
+/// The tool.
 pub fn tool() -> Box<dyn Tool> {
-    Box::new(Planned(INFO))
+    Box::new(AvarHud::default())
+}
+
+/// Whether a channel takes edits from the HUD.
+pub fn takes_edits(channel: &Channel) -> bool {
+    channel.editable
+        && !channel.driven
+        && !channel.config
+        && matches!(
+            channel.value_type,
+            ChannelType::Float | ChannelType::Int | ChannelType::Bool
+        )
+}
+
+/// The rows that fit in the pane.
+fn room(pane: Rect) -> usize {
+    ((pane.height() - 2.0 * MARGIN) / ROW).floor().max(1.0) as usize
+}
+
+/// Where the HUD sits: beside `anchor`, the lead control on screen, and
+/// centred on it, to the right or, near the pane's right edge, to the left,
+/// so it never covers the control or its gizmo; at the right middle of the
+/// pane when the control is not on screen. Always inside the pane.
+pub fn panel_rect(pane: Rect, anchor: Option<Vec2>, rows: usize) -> Rect {
+    let height = rows as f32 * ROW + 8.0;
+    let (x, y) = match anchor {
+        Some(p) if pane.contains(p) => {
+            let right = p.x + GAP;
+            let left = p.x - GAP - WIDTH;
+            let x = if right + WIDTH <= pane.max.x - MARGIN || left < pane.min.x + MARGIN {
+                right
+            } else {
+                left
+            };
+            (x, p.y - height * 0.5)
+        }
+        _ => (
+            pane.max.x - MARGIN - WIDTH,
+            (pane.min.y + pane.max.y - height) * 0.5,
+        ),
+    };
+    let x = x.min(pane.max.x - MARGIN - WIDTH).max(pane.min.x + MARGIN);
+    let y = y.min(pane.max.y - MARGIN - height).max(pane.min.y + MARGIN);
+    Rect::from_xywh(x, y, WIDTH, height)
+}
+
+fn row_rect(panel: Rect, n: usize) -> Rect {
+    Rect::from_xywh(
+        panel.min.x,
+        panel.min.y + 4.0 + n as f32 * ROW,
+        panel.width(),
+        ROW,
+    )
+}
+
+fn value_rect(row: Rect) -> Rect {
+    Rect::from_xywh(row.min.x + NAME_WIDTH, row.min.y, VALUE_WIDTH, ROW)
+}
+
+fn bar_rect(row: Rect) -> Rect {
+    let x = row.min.x + NAME_WIDTH + VALUE_WIDTH + UNIT_WIDTH;
+    Rect::from_xywh(x, row.min.y + ROW * 0.5 - 2.0, row.max.x - 10.0 - x, 4.0)
+}
+
+/// Where a row of the HUD was hit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    /// A row's value: tap to type one, or to flip a switch.
+    Value(usize),
+    /// Anywhere else on a row: drag to scrub.
+    Row(usize),
+    /// The panel between rows.
+    Panel,
+}
+
+/// What `point` hits on a HUD of `rows` rows at `panel`.
+pub fn hit(panel: Rect, rows: usize, point: Vec2) -> Option<Hit> {
+    if !panel.contains(point) {
+        return None;
+    }
+    for n in 0..rows {
+        let row = row_rect(panel, n);
+        if row.contains(point) {
+            return Some(if value_rect(row).contains(point) {
+                Hit::Value(n)
+            } else {
+                Hit::Row(n)
+            });
+        }
+    }
+    Some(Hit::Panel)
+}
+
+/// The value a scrub reaches: the start moved by `dx` pixels across the
+/// channel's range, ten times finer with `fine`, snapped to the channel's
+/// step and kept inside the rig's own limits.
+pub fn scrubbed(channel: &Channel, start: f64, dx: f32, fine: bool) -> f64 {
+    let (low, high) = channel.range(start);
+    let mut per_pixel = (high - low) / SCRUB_PIXELS as f64;
+    let mut step = channel.step();
+    if fine {
+        per_pixel *= 0.1;
+        if channel.value_type == ChannelType::Float {
+            step *= 0.1;
+        }
+    }
+    let raw = start + dx as f64 * per_pixel;
+    let mut value = (raw / step).round() * step;
+    if channel.limited {
+        value = value.clamp(channel.minimum, channel.maximum);
+    }
+    channel.coerce(value)
+}
+
+/// The time an edit is written at: rest values in the rig workspaces, a
+/// key at the current time when animating.
+fn write_time(session: &Session) -> f64 {
+    if session.workspace.starts_with("rig") {
+        f64::NAN
+    } else {
+        session.time()
+    }
+}
+
+/// A backend without interactive overrides still commits on release; the
+/// preview just does not show until then.
+fn tolerate_unavailable(result: Result<()>) -> Result<()> {
+    match result {
+        Err(e) if e.status == Status::Unavailable => Ok(()),
+        other => other,
+    }
+}
+
+/// The name a prim goes by in an undo label: its last path element.
+fn prim_name(scene: &dyn Scene, prim: PathId) -> String {
+    let path = scene.path_text(prim).unwrap_or_default();
+    path.rsplit('/').next().unwrap_or("control").to_string()
+}
+
+/// A channel's value now, previews included, or its rest value when the
+/// scene has none.
+fn current(scene: &dyn Scene, channel: &Channel) -> f64 {
+    scene
+        .attribute_value(channel.attribute)
+        .and_then(|v| v.first().copied())
+        .unwrap_or(channel.fallback)
+}
+
+/// Writes values as one undo step at the edit time. Values that would not
+/// change are left out; nothing is recorded when none would.
+pub fn write(
+    scene: &mut dyn Scene,
+    session: &mut Session,
+    values: &[(PathId, f64)],
+    label: String,
+) -> Result<bool> {
+    let time = write_time(session);
+    let commands: Vec<Command> = values
+        .iter()
+        .filter(
+            |(id, value)| match scene.attribute_value(*id).and_then(|v| v.first().copied()) {
+                Some(old) => (old - value).abs() > 1e-9,
+                None => true,
+            },
+        )
+        .map(|(id, value)| Command::SetValues {
+            attribute: *id,
+            time,
+            values: vec![*value],
+        })
+        .collect();
+    if commands.is_empty() {
+        return Ok(false);
+    }
+    scene.apply(&Transaction {
+        label: label.clone(),
+        commands,
+    })?;
+    session.history.record(label);
+    Ok(true)
+}
+
+/// Resets a control's posable channels to their rest values as one undo
+/// step. Returns false when they already are.
+pub fn reset(
+    scene: &mut dyn Scene,
+    session: &mut Session,
+    prim: PathId,
+    channels: &[Channel],
+) -> Result<bool> {
+    let values: Vec<(PathId, f64)> = channels
+        .iter()
+        .filter(|c| takes_edits(c))
+        .filter(|c| (current(scene, c) - c.fallback).abs() > 1e-9)
+        .map(|c| (c.attribute, c.fallback))
+        .collect();
+    let label = format!("Reset avars on {}", prim_name(scene, prim));
+    write(scene, session, &values, label)
+}
+
+#[derive(Clone, Debug)]
+struct Scrub {
+    row: usize,
+    start_x: f32,
+    start: f64,
+    value: f64,
+    fine: bool,
+}
+
+struct Typing {
+    row: usize,
+    field: TextField,
+    note: Option<String>,
+}
+
+/// The avar HUD.
+#[derive(Default)]
+pub struct AvarHud {
+    prim: Option<PathId>,
+    channels: Vec<Channel>,
+    hidden: bool,
+    scrub: Option<Scrub>,
+    typing: Option<Typing>,
+}
+
+impl AvarHud {
+    fn active(session: &Session) -> bool {
+        session.workspace == INFO.workspaces[0]
+    }
+
+    /// Reads the lead control's channels again; a new lead drops any edit
+    /// in flight.
+    fn refresh(&mut self, scene: &mut dyn Scene, session: &Session) {
+        let lead = session.selection.lead();
+        if lead != self.prim {
+            self.scrub = None;
+            self.typing = None;
+            self.prim = lead;
+        }
+        self.channels = match lead {
+            Some(prim) => scene.channels(prim),
+            None => Vec::new(),
+        };
+    }
+
+    fn rows(&self, pane: Rect) -> usize {
+        self.channels.len().min(room(pane))
+    }
+
+    fn anchor(&self, view: &ViewState) -> Option<Vec2> {
+        let world = view.world.get(&self.prim?)?;
+        view.project(math::translation(world))
+    }
+
+    fn panel(&self, view: &ViewState) -> Rect {
+        panel_rect(view.rect, self.anchor(view), self.rows(view.rect))
+    }
+
+    fn label(&self, scene: &dyn Scene, row: usize) -> String {
+        let prim = prim_name(scene, self.prim.unwrap_or(PathId::INVALID));
+        format!("Set {} on {prim}", self.channels[row].short_name())
+    }
+
+    fn begin_scrub(&mut self, scene: &dyn Scene, row: usize, x: f32, fine: bool) {
+        let Some(channel) = self.channels.get(row) else {
+            return;
+        };
+        if !takes_edits(channel) {
+            return;
+        }
+        let start = current(scene, channel);
+        self.typing = None;
+        self.scrub = Some(Scrub {
+            row,
+            start_x: x,
+            start,
+            value: start,
+            fine,
+        });
+    }
+
+    fn preview(&mut self, scene: &mut dyn Scene, x: f32) -> Result<()> {
+        let Some(scrub) = self.scrub.as_mut() else {
+            return Ok(());
+        };
+        let channel = &self.channels[scrub.row];
+        scrub.value = scrubbed(channel, scrub.start, x - scrub.start_x, scrub.fine);
+        tolerate_unavailable(scene.set_overrides(&[(channel.attribute, vec![scrub.value])]))
+    }
+
+    fn commit(&mut self, ctx: &mut ToolContext<'_>, x: f32) -> Result<()> {
+        self.preview(ctx.scene, x)?;
+        let Some(scrub) = self.scrub.take() else {
+            return Ok(());
+        };
+        tolerate_unavailable(ctx.scene.set_overrides(&[]))?;
+        if (scrub.value - scrub.start).abs() <= 1e-9 {
+            return Ok(());
+        }
+        let label = self.label(ctx.scene, scrub.row);
+        let attribute = self.channels[scrub.row].attribute;
+        write(ctx.scene, ctx.session, &[(attribute, scrub.value)], label)?;
+        Ok(())
+    }
+
+    /// A tap on a value: a switch flips, anything else opens the field.
+    fn tap_value(&mut self, ctx: &mut ToolContext<'_>, row: usize) -> Result<()> {
+        let Some(channel) = self.channels.get(row).cloned() else {
+            return Ok(());
+        };
+        if !takes_edits(&channel) {
+            return Ok(());
+        }
+        let value = current(ctx.scene, &channel);
+        if channel.value_type == ChannelType::Bool {
+            let label = self.label(ctx.scene, row);
+            let flipped = if value >= 0.5 { 0.0 } else { 1.0 };
+            write(
+                ctx.scene,
+                ctx.session,
+                &[(channel.attribute, flipped)],
+                label,
+            )?;
+            return Ok(());
+        }
+        let unit = if channel.unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", channel.unit)
+        };
+        let prompt = format!(
+            "{}, now {}{unit}",
+            channel.short_name(),
+            channel.format(value)
+        );
+        self.typing = Some(Typing {
+            row,
+            field: TextField::new(&prompt, ""),
+            note: None,
+        });
+        Ok(())
+    }
+
+    fn submit(&mut self, ctx: &mut ToolContext<'_>) -> Result<()> {
+        let Some(typing) = self.typing.as_mut() else {
+            return Ok(());
+        };
+        let Some(channel) = self.channels.get(typing.row).cloned() else {
+            self.typing = None;
+            return Ok(());
+        };
+        match channel.parse(typing.field.text()) {
+            Err(why) => typing.note = Some(why),
+            Ok(mut value) => {
+                if channel.limited {
+                    value = value.clamp(channel.minimum, channel.maximum);
+                }
+                let row = typing.row;
+                self.typing = None;
+                let label = self.label(ctx.scene, row);
+                write(ctx.scene, ctx.session, &[(channel.attribute, value)], label)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn field_origin(panel: Rect, pane: Rect) -> Vec2 {
+        let below = panel.max.y + 6.0;
+        let y = if below + FIELD_HEIGHT <= pane.max.y {
+            below
+        } else {
+            panel.min.y - 6.0 - FIELD_HEIGHT
+        };
+        Vec2::new(panel.min.x, y.max(pane.min.y))
+    }
+
+    fn draw_rows(&self, list: &mut DrawList, scene: &dyn Scene, panel: Rect, rows: usize) {
+        list.rect(panel, 8.0, theme::PANEL, theme::NONE, LAYER);
+        for (n, channel) in self.channels.iter().take(rows).enumerate() {
+            let row = row_rect(panel, n);
+            let y = row.min.y + 4.0;
+            let live = takes_edits(channel);
+            let scrubbing = self.scrub.as_ref().filter(|s| s.row == n);
+            let value = scrubbing.map_or_else(|| current(scene, channel), |s| s.value);
+            if scrubbing.is_some() {
+                list.rect(row, 4.0, theme::NONE, theme::ACTIVE, LAYER + 1);
+            }
+            let name_colour = if live { theme::TEXT } else { DIM };
+            list.text(
+                Vec2::new(row.min.x + 8.0, y),
+                13.0,
+                name_colour,
+                channel.short_name(),
+                LAYER + 1,
+            );
+            let value_colour = if channel.driven {
+                DRIVEN
+            } else if !live {
+                DIM
+            } else if channel.animated {
+                KEYED
+            } else {
+                theme::TEXT
+            };
+            let text = match channel.value_type {
+                ChannelType::Float | ChannelType::Int | ChannelType::Bool => channel.format(value),
+                _ => "-".to_string(),
+            };
+            list.text(
+                Vec2::new(row.min.x + NAME_WIDTH, y),
+                13.0,
+                value_colour,
+                &text,
+                LAYER + 1,
+            );
+            list.text(
+                Vec2::new(row.min.x + NAME_WIDTH + VALUE_WIDTH, y),
+                12.0,
+                DIM,
+                &channel.unit,
+                LAYER + 1,
+            );
+            if live {
+                let bar = bar_rect(row);
+                list.rect(bar, 2.0, BAR, theme::NONE, LAYER + 1);
+                let (low, high) = channel.range(value);
+                let t = if high > low {
+                    ((value - low) / (high - low)).clamp(0.0, 1.0) as f32
+                } else {
+                    0.0
+                };
+                let x = bar.min.x + t * bar.width();
+                list.disc(Vec2::new(x, bar.min.y + 2.0), 4.0, theme::ACTIVE, LAYER + 2);
+            }
+        }
+    }
+}
+
+impl Tool for AvarHud {
+    fn info(&self) -> &ToolInfo {
+        &INFO
+    }
+
+    fn menu_items(&self, session: &Session) -> Vec<MenuItem> {
+        if !Self::active(session) || session.selection.lead().is_none() {
+            return Vec::new();
+        }
+        let toggle = if self.hidden {
+            "Show avars"
+        } else {
+            "Hide avars"
+        };
+        vec![MenuItem::submenu(
+            "avar",
+            "Avars",
+            vec![
+                MenuItem::new("avar.reset", "Reset avars"),
+                MenuItem::new("avar.toggle", toggle),
+            ],
+        )]
+    }
+
+    fn on_command(&mut self, ctx: &mut ToolContext<'_>, command: &str) -> Result<bool> {
+        match command {
+            "avar.toggle" => {
+                self.hidden = !self.hidden;
+                self.scrub = None;
+                self.typing = None;
+                Ok(true)
+            }
+            "avar.reset" => {
+                self.refresh(ctx.scene, ctx.session);
+                if let Some(prim) = self.prim {
+                    reset(ctx.scene, ctx.session, prim, &self.channels)?;
+                }
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn on_gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
+        if !Self::active(ctx.session) || self.hidden {
+            return Ok(false);
+        }
+        match gesture {
+            Gesture::Drag { point, .. } if self.scrub.is_some() => {
+                self.preview(ctx.scene, point.position.x)?;
+                return Ok(true);
+            }
+            Gesture::DragEnd { point, .. } if self.scrub.is_some() => {
+                self.commit(ctx, point.position.x)?;
+                return Ok(true);
+            }
+            Gesture::Cancel if self.scrub.is_some() => {
+                self.scrub = None;
+                tolerate_unavailable(ctx.scene.set_overrides(&[]))?;
+                return Ok(true);
+            }
+            _ => {}
+        }
+        let (position, drag) = match gesture {
+            Gesture::Tap { position, .. } => (*position, None),
+            Gesture::DragBegin {
+                point, modifiers, ..
+            } => (point.position, Some(modifiers.shift)),
+            _ => return Ok(false),
+        };
+        self.refresh(ctx.scene, ctx.session);
+        if self.channels.is_empty() {
+            return Ok(false);
+        }
+        let pane = ctx.view.rect;
+        let panel = self.panel(ctx.view);
+        if let Some(typing) = &self.typing {
+            let layout = typing
+                .field
+                .layout(Self::field_origin(panel, pane), FIELD_WIDTH);
+            if layout.panel.contains(position) {
+                return Ok(true);
+            }
+        }
+        let Some(found) = hit(panel, self.rows(pane), position) else {
+            return Ok(false);
+        };
+        match (found, drag) {
+            (Hit::Value(row) | Hit::Row(row), Some(fine)) => {
+                self.begin_scrub(ctx.scene, row, position.x, fine);
+            }
+            (Hit::Value(row), None) => self.tap_value(ctx, row)?,
+            _ => {}
+        }
+        Ok(true)
+    }
+
+    fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
+        if !Self::active(ctx.session) || self.hidden {
+            self.prim = None;
+            self.channels.clear();
+            self.scrub = None;
+            self.typing = None;
+            return Ok(());
+        }
+        self.refresh(ctx.scene, ctx.session);
+        if self.channels.is_empty() {
+            return Ok(());
+        }
+        let pane = ctx.view.rect;
+        let rows = self.rows(pane);
+        let panel = self.panel(ctx.view);
+        let mut list = std::mem::take(&mut viewport.editor_overlay);
+        self.draw_rows(&mut list, ctx.scene, panel, rows);
+        viewport.claims.push(panel);
+        if let Some(typing) = &self.typing {
+            let layout = typing
+                .field
+                .layout(Self::field_origin(panel, pane), FIELD_WIDTH);
+            typing.field.draw(&mut list, &layout, LAYER + 3);
+            if let Some(note) = &typing.note {
+                list.text(
+                    Vec2::new(layout.panel.min.x + 8.0, layout.panel.max.y + 4.0),
+                    12.0,
+                    WARN,
+                    note,
+                    LAYER + 4,
+                );
+            }
+            viewport.claims.push(layout.panel);
+        }
+        viewport.editor_overlay = list;
+        Ok(())
+    }
+
+    fn wants_text(&self) -> bool {
+        self.typing.is_some()
+    }
+
+    fn on_text(&mut self, ctx: &mut ToolContext<'_>, input: &TextInput) -> Result<bool> {
+        let Some(typing) = self.typing.as_mut() else {
+            return Ok(false);
+        };
+        match typing.field.apply(input) {
+            TextOutcome::Editing => typing.note = None,
+            TextOutcome::Submitted(_) => self.submit(ctx)?,
+            TextOutcome::Cancelled => self.typing = None,
+        }
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ovrig_core::SelectMode;
+    use ovrig_input::StrokePoint;
+    use ovrig_render::NullRenderer;
+    use ovrig_scene::NullScene;
+    use ovrig_types::{Buttons, ChannelKind, Modifiers, PointerDevice};
+
+    fn pane() -> Rect {
+        Rect::from_xywh(0.0, 0.0, 1200.0, 800.0)
+    }
+
+    fn view() -> ViewState {
+        ViewState {
+            rect: pane(),
+            ..Default::default()
+        }
+    }
+
+    /// The demo hand control, selected, in the Animate workspace at frame 10.
+    fn hand() -> (NullScene, Session, PathId) {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        session.workspace = "animate";
+        session.set_time(10.0);
+        scene.set_time(10.0).unwrap();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        session.selection.apply(SelectMode::Replace, &[hand]);
+        (scene, session, hand)
+    }
+
+    fn point(position: Vec2) -> StrokePoint {
+        StrokePoint {
+            position,
+            pressure: 0.5,
+            tilt: Vec2::default(),
+            contact_size: 0.0,
+            time: 0.0,
+        }
+    }
+
+    fn tap(at: Vec2) -> Gesture {
+        Gesture::Tap {
+            device: PointerDevice::Pen,
+            position: at,
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    fn begin(at: Vec2, shift: bool) -> Gesture {
+        Gesture::DragBegin {
+            device: PointerDevice::Pen,
+            point: point(at),
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+            buttons: Buttons::default(),
+        }
+    }
+
+    fn centre(rect: Rect) -> Vec2 {
+        Vec2::new(
+            (rect.min.x + rect.max.x) * 0.5,
+            (rect.min.y + rect.max.y) * 0.5,
+        )
+    }
+
+    /// The HUD's panel for the demo hand, which has no world matrix in
+    /// these views, so it sits at the right middle.
+    fn panel(scene: &mut NullScene, hand: PathId) -> Rect {
+        let rows = scene.channels(hand).len();
+        panel_rect(pane(), None, rows)
+    }
+
+    fn row_of(scene: &mut NullScene, hand: PathId, name: &str) -> usize {
+        scene
+            .channels(hand)
+            .iter()
+            .position(|c| c.name == name)
+            .unwrap()
+    }
+
+    fn channel(kind: ChannelKind, minimum: f64, maximum: f64) -> Channel {
+        Channel {
+            kind,
+            minimum,
+            maximum,
+            ..Channel::default()
+        }
+    }
+
+    #[test]
+    fn the_panel_sits_beside_the_control_and_stays_in_the_pane() {
+        let beside = panel_rect(pane(), Some(Vec2::new(400.0, 300.0)), 4);
+        assert_eq!(beside.min.x, 400.0 + GAP);
+        assert_eq!(centre(beside).y, 300.0);
+        let edge = panel_rect(pane(), Some(Vec2::new(1100.0, 790.0)), 4);
+        assert_eq!(edge.max.x, 1100.0 - GAP);
+        assert!(edge.max.y <= pane().max.y - MARGIN);
+        let off = panel_rect(pane(), None, 4);
+        assert_eq!(off.max.x, pane().max.x - MARGIN);
+        assert_eq!(centre(off).y, 400.0);
+        assert!(room(pane()) >= 30);
+    }
+
+    #[test]
+    fn a_scrub_covers_the_range_in_steps_and_keeps_to_limits() {
+        let rotate = channel(ChannelKind::Rotate, -180.0, 180.0);
+        assert_eq!(scrubbed(&rotate, 0.0, 100.0, false), 120.0);
+        assert_eq!(scrubbed(&rotate, 0.0, 100.0, true), 12.0);
+        assert_eq!(scrubbed(&rotate, 10.0, 0.4, false), 10.0);
+        let limited = Channel {
+            limited: true,
+            ..channel(ChannelKind::Custom, 0.0, 1.0)
+        };
+        assert_eq!(scrubbed(&limited, 0.5, 1000.0, false), 1.0);
+        let int = Channel {
+            value_type: ChannelType::Int,
+            ..channel(ChannelKind::Custom, 0.0, 10.0)
+        };
+        assert_eq!(scrubbed(&int, 2.0, 50.0, false), 4.0);
+        assert!(!takes_edits(&Channel {
+            config: true,
+            ..Channel::default()
+        }));
+    }
+
+    #[test]
+    fn the_hud_shows_in_animate_with_a_control_selected() {
+        let (mut scene, mut session, hand) = hand();
+        let expected = panel(&mut scene, hand);
+        let mut tool = tool();
+        let view = view();
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(1200, 800)), 1200, 800);
+        tool.draw(&mut ctx, &mut viewport).unwrap();
+        assert_eq!(viewport.claims, vec![expected]);
+        assert!(!viewport.editor_overlay.prims.is_empty());
+        let menu = tool.menu_items(ctx.session);
+        assert_eq!(menu[0].label, "Avars");
+
+        tool.on_command(&mut ctx, "avar.toggle").unwrap();
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(1200, 800)), 1200, 800);
+        tool.draw(&mut ctx, &mut viewport).unwrap();
+        assert!(viewport.claims.is_empty());
+        assert_eq!(
+            tool.menu_items(ctx.session)[0].children[1].label,
+            "Show avars"
+        );
+        tool.on_command(&mut ctx, "avar.toggle").unwrap();
+
+        ctx.session.workspace = "rig.prim_layer";
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(1200, 800)), 1200, 800);
+        tool.draw(&mut ctx, &mut viewport).unwrap();
+        assert!(viewport.claims.is_empty());
+        assert!(tool.menu_items(ctx.session).is_empty());
+        assert!(!tool.on_gesture(&mut ctx, &tap(centre(expected))).unwrap());
+    }
+
+    #[test]
+    fn a_drag_scrubs_with_a_preview_and_keys_on_release() {
+        let (mut scene, mut session, hand) = hand();
+        let panel = panel(&mut scene, hand);
+        let rz = row_of(&mut scene, hand, "avars:rz");
+        let attribute = scene.channels(hand)[rz].attribute;
+        let row = row_rect(panel, rz);
+        let start = Vec2::new(bar_rect(row).min.x, centre(row).y);
+        let mut tool = tool();
+        let view = view();
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool.on_gesture(&mut ctx, &begin(start, false)).unwrap());
+        let moved = Gesture::Drag {
+            device: PointerDevice::Pen,
+            point: point(Vec2::new(start.x + 25.0, start.y + 40.0)),
+        };
+        assert!(tool.on_gesture(&mut ctx, &moved).unwrap());
+        assert_eq!(ctx.scene.attribute_value(attribute), Some(vec![30.0]));
+        assert_eq!(ctx.session.history.undo_depth(), 0);
+        let end = Gesture::DragEnd {
+            device: PointerDevice::Pen,
+            point: point(Vec2::new(start.x + 25.0, start.y)),
+        };
+        assert!(tool.on_gesture(&mut ctx, &end).unwrap());
+        assert_eq!(ctx.session.history.undo(), Some("Set rz on hand_ctl"));
+        assert_eq!(scene.value(attribute, 10.0), Some(&[30.0][..]));
+        assert_eq!(scene.value(attribute, f64::NAN), None);
+    }
+
+    #[test]
+    fn a_drag_off_the_hud_is_left_to_the_gizmo() {
+        let (mut scene, mut session, _) = hand();
+        let mut tool = tool();
+        let view = view();
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(!tool
+            .on_gesture(&mut ctx, &begin(Vec2::new(100.0, 100.0), false))
+            .unwrap());
+        let ids: Vec<&str> = crate::catalogue().iter().map(|t| t.info().id).collect();
+        let at = |id| ids.iter().position(|i| *i == id).unwrap();
+        assert!(at("avar") < at("gizmo"));
+    }
+
+    #[test]
+    fn a_tap_on_a_value_types_one_in() {
+        let (mut scene, mut session, hand) = hand();
+        let panel = panel(&mut scene, hand);
+        let ty = row_of(&mut scene, hand, "avars:ty");
+        let attribute = scene.channels(hand)[ty].attribute;
+        let order = row_of(&mut scene, hand, "avars:rotationOrder");
+        let mut tool = tool();
+        let view = view();
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        let config = value_rect(row_rect(panel, order));
+        assert!(tool.on_gesture(&mut ctx, &tap(centre(config))).unwrap());
+        assert!(!tool.wants_text());
+
+        let value = value_rect(row_rect(panel, ty));
+        assert!(tool.on_gesture(&mut ctx, &tap(centre(value))).unwrap());
+        assert!(tool.wants_text());
+        assert_eq!(ctx.session.history.undo_depth(), 0);
+        tool.on_text(&mut ctx, &TextInput::Insert("soon".into()))
+            .unwrap();
+        tool.on_text(&mut ctx, &TextInput::Submit).unwrap();
+        assert!(tool.wants_text());
+        assert_eq!(ctx.session.history.undo_depth(), 0);
+
+        tool.on_text(&mut ctx, &TextInput::Cancel).unwrap();
+        assert!(!tool.wants_text());
+        tool.on_gesture(&mut ctx, &tap(centre(value))).unwrap();
+        tool.on_text(&mut ctx, &TextInput::Insert("12.5".into()))
+            .unwrap();
+        tool.on_text(&mut ctx, &TextInput::Submit).unwrap();
+        assert!(!tool.wants_text());
+        assert_eq!(ctx.session.history.undo(), Some("Set ty on hand_ctl"));
+        assert_eq!(ctx.scene.attribute_value(attribute), Some(vec![12.5]));
+    }
+
+    #[test]
+    fn reset_writes_rest_values_as_one_step() {
+        let (mut scene, mut session, hand) = hand();
+        let mut tool = tool();
+        let channels = scene.channels(hand);
+        let tx = channels.iter().find(|c| c.name == "avars:tx").unwrap();
+        let sx = channels.iter().find(|c| c.name == "avars:sx").unwrap();
+        write(
+            &mut scene,
+            &mut session,
+            &[(tx.attribute, 3.0), (sx.attribute, 2.0)],
+            "Pose".into(),
+        )
+        .unwrap();
+        let view = view();
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool.on_command(&mut ctx, "avar.reset").unwrap());
+        assert_eq!(ctx.session.history.undo(), Some("Reset avars on hand_ctl"));
+        assert_eq!(ctx.scene.attribute_value(tx.attribute), Some(vec![0.0]));
+        assert_eq!(ctx.scene.attribute_value(sx.attribute), Some(vec![1.0]));
+        let depth = ctx.session.history.undo_depth();
+        tool.on_command(&mut ctx, "avar.reset").unwrap();
+        assert_eq!(ctx.session.history.undo_depth(), depth);
+    }
 }

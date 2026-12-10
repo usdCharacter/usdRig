@@ -111,13 +111,13 @@ impl Tool for Planned {
 }
 
 /// Every tool, in routing order: gestures go to the first tool that takes
-/// them, so the picker, whose panels sit over the scene, comes before the
-/// gizmo, which turns any other drag into a marquee.
+/// them, so the picker and the avar HUD, whose panels sit over the scene,
+/// come before the gizmo, which turns any other drag into a marquee.
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
         picker::tool(),
-        gizmo::tool(),
         avar::tool(),
+        gizmo::tool(),
         anim_layers::tool(),
         graph_editor::tool(),
         playblast::tool(),
