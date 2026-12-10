@@ -9,9 +9,10 @@
 use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Deformer, Error, FrameState, Generation, LayerInfo, Limb,
-    Matrix4, MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind,
-    PickerPanel, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, Vec2,
+    ArcArm, ArcKind, Change, ChangeKind, CompositionArc, ControlFrame, Deformer, Error, FrameState,
+    Generation, LayerInfo, Limb, Matrix4, MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker,
+    PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole, SpaceSwitch, Status,
+    TimeRange, Vec2,
 };
 use std::collections::HashMap;
 
@@ -273,6 +274,24 @@ pub trait Scene {
         Vec::new()
     }
 
+    /// The composition arcs a prim's specs author in the layers of the tree,
+    /// strongest layer first; in a layer, references, payloads, inherits,
+    /// specializes, then variant sets, each in list-op order. Arcs in the
+    /// session layer or a referenced asset are left out.
+    fn arcs(&mut self, prim: PathId) -> Vec<CompositionArc> {
+        let _ = prim;
+        Vec::new()
+    }
+
+    /// Prim paths an arc can target, to complete a typed one: the stage's
+    /// own with no asset (`class_only`: class prims), or those of the asset,
+    /// resolved against the edit target. [`Status::NotFound`] when the
+    /// asset does not resolve, which is still legal to author.
+    fn arc_targets(&mut self, asset: &str, class_only: bool) -> Result<Vec<String>> {
+        let _ = (asset, class_only);
+        Ok(Vec::new())
+    }
+
     /// The stage's space switches, one per attribute selecting a space, in
     /// stage order. Their match rows are published values
     /// (`<control>.spaces:matchValues`).
@@ -293,6 +312,16 @@ const DEMO_LAYERS: [(&str, Option<usize>); 5] = [
 
 /// The demo layer that defines the rig.
 const RIG_LAYER: usize = 2;
+
+/// A list op's arms in the order they are listed and composed.
+fn arm_order(arm: ArcArm) -> usize {
+    match arm {
+        ArcArm::Explicit => 0,
+        ArcArm::Prepend => 1,
+        ArcArm::Append => 2,
+        ArcArm::Delete => 3,
+    }
+}
 
 /// An in-memory scene: one rig with a few movers in two spaces, values held
 /// in a map, undo by snapshot. Behaves like the native scene at the API.
@@ -323,6 +352,7 @@ pub struct NullScene {
     published: HashMap<PathId, Vec<f64>>,
     deformers: Vec<Deformer>,
     deformer_toggles: HashMap<PathId, bool>,
+    arcs: Vec<(PathId, CompositionArc)>,
 }
 
 #[derive(Clone, Debug)]
@@ -330,6 +360,7 @@ struct Snapshot {
     values: HashMap<(PathId, u64), Vec<f64>>,
     value_layers: HashMap<PathId, u32>,
     prims: Vec<(String, String)>,
+    arcs: Vec<(PathId, CompositionArc)>,
 }
 
 fn time_key(time: f64) -> u64 {
@@ -366,6 +397,7 @@ impl NullScene {
             published: HashMap::new(),
             deformers: Vec::new(),
             deformer_toggles: HashMap::new(),
+            arcs: Vec::new(),
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -391,7 +423,27 @@ impl NullScene {
         scene.limb = scene.demo_limb();
         scene.space_switch = scene.demo_space_switch();
         scene.deformers = scene.demo_deformers();
+        scene.arcs = scene.demo_arcs();
         scene
+    }
+
+    /// The demo arcs: the body references the model asset, and the hand
+    /// control inherits a control class, both in the rig layer.
+    fn demo_arcs(&mut self) -> Vec<(PathId, CompositionArc)> {
+        let body = self.intern("/Model/Body");
+        let hand = self.intern("/Rig/Arm_L/hand_ctl");
+        let arc = |kind, asset: &str, target: &str| CompositionArc {
+            layer: RIG_LAYER,
+            layer_name: DEMO_LAYERS[RIG_LAYER].0.into(),
+            kind,
+            asset: asset.into(),
+            target: target.into(),
+            ..CompositionArc::default()
+        };
+        vec![
+            (body, arc(ArcKind::Reference, "./body.usda", "/Body")),
+            (hand, arc(ArcKind::Inherit, "", "/Rig/_class_Ctrl")),
+        ]
     }
 
     /// The demo deformers: skin, a delta mush and a corrective shape the
@@ -647,6 +699,7 @@ impl NullScene {
             values: self.values.clone(),
             value_layers: self.value_layers.clone(),
             prims: self.prims.clone(),
+            arcs: self.arcs.clone(),
         }
     }
 
@@ -661,6 +714,7 @@ impl NullScene {
         self.values = snapshot.values;
         self.value_layers = snapshot.value_layers;
         self.prims = snapshot.prims;
+        self.arcs = snapshot.arcs;
         self.pending = true;
         self.invalidate();
         self.changes.push(Change {
@@ -1074,6 +1128,45 @@ impl Scene for NullScene {
                         return Err(error);
                     }
                 },
+                Command::AddArc { prim, arc } => {
+                    if let Err(error) = self.add_arc(*prim, arc) {
+                        self.restore_silently(before);
+                        return Err(error);
+                    }
+                    changes.push(Change {
+                        kind: ChangeKind::Structure,
+                        prim: *prim,
+                    });
+                }
+                Command::RemoveArc {
+                    layer,
+                    prim,
+                    kind,
+                    arm,
+                    index,
+                }
+                | Command::MoveArc {
+                    layer,
+                    prim,
+                    kind,
+                    arm,
+                    index,
+                    ..
+                } => {
+                    let stronger = match command {
+                        Command::MoveArc { stronger, .. } => Some(*stronger),
+                        _ => None,
+                    };
+                    if let Err(error) = self.edit_arc(*layer, *prim, *kind, *arm, *index, stronger)
+                    {
+                        self.restore_silently(before);
+                        return Err(error);
+                    }
+                    changes.push(Change {
+                        kind: ChangeKind::Structure,
+                        prim: *prim,
+                    });
+                }
                 Command::RemovePrim { prim } => {
                     let path = match self.path_text(*prim) {
                         Ok(path) => path,
@@ -1246,6 +1339,55 @@ impl Scene for NullScene {
         self.demo_opinions(prim)
     }
 
+    fn arcs(&mut self, prim: PathId) -> Vec<CompositionArc> {
+        let tree = self.layer_tree();
+        let mut out: Vec<CompositionArc> = self
+            .arcs
+            .iter()
+            .filter(|(p, a)| *p == prim && tree.get(a.layer).is_some_and(|l| l.active()))
+            .map(|(_, a)| a.clone())
+            .collect();
+        out.sort_by_key(|a| {
+            let kind = ArcKind::ALL.iter().position(|k| *k == a.kind);
+            (a.layer, kind, arm_order(a.arm), a.index)
+        });
+        out
+    }
+
+    fn arc_targets(&mut self, asset: &str, class_only: bool) -> Result<Vec<String>> {
+        let asset = asset.trim();
+        if asset == "./body.usda" {
+            return Ok(vec!["/Body".into(), "/Body/Geom".into()]);
+        }
+        if !asset.is_empty() {
+            return Err(Error::new(
+                Status::NotFound,
+                format!(
+                    "{asset} does not resolve from {}",
+                    DEMO_LAYERS[self.edit_target as usize].0
+                ),
+            ));
+        }
+        let mut paths: Vec<String> = self
+            .paths
+            .iter()
+            .filter(|p| !p.contains('.'))
+            .filter(|p| {
+                !class_only
+                    || p.rsplit('/')
+                        .next()
+                        .is_some_and(|n| n.starts_with("_class"))
+            })
+            .cloned()
+            .collect();
+        if class_only && !paths.iter().any(|p| p == "/Rig/_class_Ctrl") {
+            paths.push("/Rig/_class_Ctrl".into());
+        }
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+
     fn deformers(&mut self) -> Vec<Deformer> {
         self.deformers
             .iter()
@@ -1336,6 +1478,171 @@ impl NullScene {
         self.values = snapshot.values;
         self.value_layers = snapshot.value_layers;
         self.prims = snapshot.prims;
+        self.arcs = snapshot.arcs;
+    }
+
+    /// One list op's items: a prim's arcs of one kind in one layer, by arm.
+    fn list_op(&self, prim: PathId, layer: usize, kind: ArcKind) -> Vec<CompositionArc> {
+        let mut items: Vec<CompositionArc> = self
+            .arcs
+            .iter()
+            .filter(|(p, a)| *p == prim && a.layer == layer && a.kind == kind)
+            .map(|(_, a)| a.clone())
+            .collect();
+        items.sort_by_key(|a| (arm_order(a.arm), a.index));
+        items
+    }
+
+    /// Replaces one list op's items, numbering each arm from 0.
+    fn set_list_op(
+        &mut self,
+        prim: PathId,
+        layer: usize,
+        kind: ArcKind,
+        items: Vec<CompositionArc>,
+    ) {
+        self.arcs
+            .retain(|(p, a)| !(*p == prim && a.layer == layer && a.kind == kind));
+        let mut next = [0usize; 4];
+        for mut arc in items {
+            let slot = arm_order(arc.arm);
+            arc.index = next[slot];
+            next[slot] += 1;
+            self.arcs.push((prim, arc));
+        }
+    }
+
+    fn add_arc(&mut self, prim: PathId, arc: &NewArc) -> Result<()> {
+        let path = self.path_text(prim)?;
+        let arc = arc
+            .checked(&path)
+            .map_err(|why| Error::new(Status::InvalidArgument, why))?;
+        let layer = self.edit_target as usize;
+        if arc.kind == ArcKind::VariantSet
+            && self.arcs.iter().any(|(p, a)| {
+                *p == prim
+                    && a.kind == ArcKind::VariantSet
+                    && a.arm != ArcArm::Delete
+                    && a.target == arc.target
+            })
+        {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                format!("{path} already has a variant set named {}", arc.target),
+            ));
+        }
+        let item = CompositionArc {
+            layer,
+            layer_name: DEMO_LAYERS[layer].0.into(),
+            kind: arc.kind,
+            arm: if arc.append {
+                ArcArm::Append
+            } else {
+                ArcArm::Prepend
+            },
+            index: 0,
+            asset: arc.asset.clone(),
+            target: arc.target.clone(),
+            selection: arc.variants.first().cloned().unwrap_or_default(),
+            offset: if arc.kind.takes_asset() {
+                arc.offset
+            } else {
+                0.0
+            },
+            scale: if arc.kind.takes_asset() {
+                arc.scale
+            } else {
+                1.0
+            },
+        };
+        let same = |a: &CompositionArc| {
+            a.asset == item.asset
+                && a.target == item.target
+                && a.offset == item.offset
+                && a.scale == item.scale
+        };
+        let mut items = self.list_op(prim, layer, arc.kind);
+        let explicit = items.iter().any(|a| a.arm == ArcArm::Explicit);
+        items.retain(|a| !same(a) || (explicit && a.arm != ArcArm::Explicit));
+        let arm = if explicit { ArcArm::Explicit } else { item.arm };
+        let item = CompositionArc { arm, ..item };
+        let at = if arc.append {
+            items
+                .iter()
+                .rposition(|a| a.arm == arm)
+                .map_or_else(|| items.len(), |i| i + 1)
+        } else {
+            items.iter().position(|a| a.arm == arm).unwrap_or_else(|| {
+                // Before the appends and deletes, after any explicit items.
+                items
+                    .iter()
+                    .position(|a| arm_order(a.arm) > arm_order(arm))
+                    .unwrap_or(items.len())
+            })
+        };
+        items.insert(at, item);
+        self.set_list_op(prim, layer, arc.kind, items);
+        Ok(())
+    }
+
+    fn edit_arc(
+        &mut self,
+        layer: u32,
+        prim: PathId,
+        kind: ArcKind,
+        arm: ArcArm,
+        index: usize,
+        stronger: Option<bool>,
+    ) -> Result<()> {
+        let layer = layer as usize;
+        let tree = self.layer_tree();
+        match tree.get(layer) {
+            None => return Err(Error::new(Status::NotFound, format!("no layer {layer}"))),
+            Some(info) if !info.active() => {
+                return Err(Error::new(
+                    Status::InvalidArgument,
+                    format!("{} is muted or missing", info.name),
+                ))
+            }
+            Some(_) => {}
+        }
+        let mut items = self.list_op(prim, layer, kind);
+        let Some(at) = items.iter().position(|a| a.arm == arm && a.index == index) else {
+            return Err(Error::new(
+                Status::NotFound,
+                format!(
+                    "{} has no such {} item",
+                    DEMO_LAYERS[layer].0,
+                    kind.keyword()
+                ),
+            ));
+        };
+        match stronger {
+            None => {
+                items.remove(at);
+            }
+            Some(stronger) => {
+                let to = if stronger {
+                    at.checked_sub(1)
+                } else {
+                    Some(at + 1)
+                };
+                match to.filter(|&to| items.get(to).is_some_and(|a| a.arm == arm)) {
+                    Some(to) => items.swap(at, to),
+                    None => {
+                        return Err(Error::new(
+                            Status::InvalidArgument,
+                            format!(
+                                "that arc is already the {} of its kind",
+                                if stronger { "strongest" } else { "weakest" }
+                            ),
+                        ))
+                    }
+                }
+            }
+        }
+        self.set_list_op(prim, layer, kind, items);
+        Ok(())
     }
 }
 
@@ -1633,5 +1940,132 @@ mod tests {
             scene.apply(&clear(1)).unwrap_err().status,
             Status::InvalidArgument
         );
+    }
+
+    #[test]
+    fn arcs_add_move_remove_and_undo_in_the_edit_target() {
+        let mut scene = NullScene::new();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let arcs = scene.arcs(hand);
+        assert_eq!(arcs.len(), 1);
+        assert_eq!(arcs[0].label(), "prepend inherits [0]");
+        let tx = |label: &str, command: Command| Transaction {
+            label: label.into(),
+            commands: vec![command],
+        };
+        let add = |target: &str, append: bool| Command::AddArc {
+            prim: hand,
+            arc: NewArc {
+                kind: ArcKind::Inherit,
+                target: target.into(),
+                append,
+                ..NewArc::default()
+            },
+        };
+        scene.set_edit_target(RIG_LAYER as u32).unwrap();
+        scene
+            .apply(&tx("Add", add("/Rig/_class_Arm", false)))
+            .unwrap();
+        let targets: Vec<String> = scene.arcs(hand).into_iter().map(|a| a.target).collect();
+        assert_eq!(targets, ["/Rig/_class_Arm", "/Rig/_class_Ctrl"]);
+
+        scene
+            .apply(&tx(
+                "Weaker",
+                Command::MoveArc {
+                    layer: RIG_LAYER as u32,
+                    prim: hand,
+                    kind: ArcKind::Inherit,
+                    arm: ArcArm::Prepend,
+                    index: 0,
+                    stronger: false,
+                },
+            ))
+            .unwrap();
+        let targets: Vec<String> = scene.arcs(hand).into_iter().map(|a| a.target).collect();
+        assert_eq!(targets, ["/Rig/_class_Ctrl", "/Rig/_class_Arm"]);
+        let strongest = Command::MoveArc {
+            layer: RIG_LAYER as u32,
+            prim: hand,
+            kind: ArcKind::Inherit,
+            arm: ArcArm::Prepend,
+            index: 0,
+            stronger: true,
+        };
+        assert!(scene.apply(&tx("Stronger", strongest)).is_err());
+
+        let remove = |index| Command::RemoveArc {
+            layer: RIG_LAYER as u32,
+            prim: hand,
+            kind: ArcKind::Inherit,
+            arm: ArcArm::Prepend,
+            index,
+        };
+        scene.apply(&tx("Remove", remove(1))).unwrap();
+        assert_eq!(scene.arcs(hand).len(), 1);
+        assert_eq!(
+            scene.apply(&tx("Remove", remove(5))).unwrap_err().status,
+            Status::NotFound
+        );
+        scene.undo().unwrap();
+        assert_eq!(scene.arcs(hand).len(), 2);
+        scene.undo().unwrap();
+        scene.undo().unwrap();
+        assert_eq!(scene.arcs(hand).len(), 1);
+
+        // Refusals leave the scene as it was.
+        assert!(scene.apply(&tx("Cycle", add("/Rig", true))).is_err());
+        assert!(scene.apply(&tx("Empty", add("", true))).is_err());
+        assert_eq!(scene.arcs(hand).len(), 1);
+    }
+
+    #[test]
+    fn variant_sets_refuse_a_second_set_of_the_same_name() {
+        let mut scene = NullScene::new();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let set = Transaction {
+            label: "Variant set".into(),
+            commands: vec![Command::AddArc {
+                prim: hand,
+                arc: NewArc {
+                    kind: ArcKind::VariantSet,
+                    target: "look".into(),
+                    variants: vec!["red".into(), "blue".into()],
+                    ..NewArc::default()
+                },
+            }],
+        };
+        scene.apply(&set).unwrap();
+        let added = scene
+            .arcs(hand)
+            .into_iter()
+            .find(|a| a.kind == ArcKind::VariantSet)
+            .unwrap();
+        assert_eq!(added.summary(), "look = \"red\"");
+        assert_eq!(
+            scene.apply(&set).unwrap_err().status,
+            Status::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn arc_targets_list_the_asset_or_the_stage() {
+        let mut scene = NullScene::new();
+        assert_eq!(
+            scene.arc_targets("./body.usda", false).unwrap(),
+            ["/Body", "/Body/Geom"]
+        );
+        assert_eq!(
+            scene
+                .arc_targets("./missing.usda", false)
+                .unwrap_err()
+                .status,
+            Status::NotFound
+        );
+        let classes = scene.arc_targets("", true).unwrap();
+        assert!(classes.iter().any(|p| p == "/Rig/_class_Ctrl"));
+        assert!(classes
+            .iter()
+            .all(|p| p.rsplit('/').next().unwrap().starts_with("_class")));
     }
 }

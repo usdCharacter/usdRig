@@ -31,6 +31,7 @@
 #include "pxr/base/gf/vec4d.h"
 #include "pxr/base/gf/vec4f.h"
 #include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/errorMark.h"
 #include "pxr/base/tf/fileUtils.h"
 #include "pxr/base/tf/notice.h"
 #include "pxr/base/tf/stringUtils.h"
@@ -52,6 +53,8 @@
 #include "pxr/usd/sdf/relationshipSpec.h"
 #include "pxr/usd/sdf/schema.h"
 #include "pxr/usd/sdf/types.h"
+#include "pxr/usd/sdf/variantSetSpec.h"
+#include "pxr/usd/sdf/variantSpec.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/editContext.h"
 #include "pxr/usd/usd/editTarget.h"
@@ -60,6 +63,7 @@
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/imageable.h"
 #include "pxr/usd/usdGeom/tokens.h"
 #include "pxr/usd/usdGeom/xformCache.h"
@@ -212,7 +216,10 @@ struct PendingOp {
         Define,
         Remove,
         Clear,
-        ClearOpinion
+        ClearOpinion,
+        AddArc,
+        RemoveArc,
+        MoveArc
     } kind = Doubles;
     SdfPath path;
     TfToken field; // Clear, ClearOpinion: the field it erases
@@ -226,6 +233,18 @@ struct PendingOp {
     std::string text;
     TfToken typeName;
     SdfPathVector targets;
+    // AddArc: the arc, its target already made absolute; a variant set's
+    // name is `text`. RemoveArc and
+    // MoveArc: which item, in `layer`, of the prim's (path's) spec.
+    ovrig_arc_kind_t arcKind = OVRIG_ARC_REFERENCE;
+    ovrig_arc_arm_t arm = OVRIG_ARC_PREPEND;
+    uint32_t index = 0;
+    bool stronger = false;
+    std::string asset;
+    SdfPath arcTarget;
+    SdfLayerOffset offset;
+    bool append = false;
+    std::vector<std::string> variants;
 };
 
 struct Rig {
@@ -698,6 +717,14 @@ struct ovrig_scene : public TfWeakBase {
     // into.
     std::vector<ovrig_deformer_t> deformers;
     std::vector<std::string> deformerTypes;
+    // The last ovrig_scene_arcs answer and the strings it points into.
+    struct ArcRecord {
+        ovrig_arc_t raw{};
+        std::string layerName, asset, target, selection;
+    };
+    std::vector<ArcRecord> arcs;
+    // The last ovrig_scene_arc_targets answer.
+    std::vector<std::string> arcTargets;
 
     ovrig_path_id_t Intern(const std::string &text)
     {
@@ -1809,11 +1836,428 @@ ApplyClearOpinion(ovrig_scene &scene, const PendingOp &op, Change *out)
 }
 
 // Applies one operation in the edit target and records how to undo it.
+// ---- Composition arcs ------------------------------------------------------
+
+const TfToken &
+ArcField(ovrig_arc_kind_t kind)
+{
+    switch (kind) {
+    case OVRIG_ARC_PAYLOAD:
+        return SdfFieldKeys->Payload;
+    case OVRIG_ARC_INHERIT:
+        return SdfFieldKeys->InheritPaths;
+    case OVRIG_ARC_SPECIALIZE:
+        return SdfFieldKeys->Specializes;
+    case OVRIG_ARC_VARIANT_SET:
+        return SdfFieldKeys->VariantSetNames;
+    case OVRIG_ARC_REFERENCE:
+    default:
+        return SdfFieldKeys->References;
+    }
+}
+
+template <class T>
+SdfListOp<T>
+ReadListOp(const SdfLayerHandle &layer, const SdfPath &spec,
+           const TfToken &field)
+{
+    const VtValue value = layer->GetField(spec, field);
+    return value.IsHolding<SdfListOp<T>>() ? value.UncheckedGet<SdfListOp<T>>()
+                                           : SdfListOp<T>();
+}
+
+template <class T>
+std::vector<T>
+ArmItems(const SdfListOp<T> &op, ovrig_arc_arm_t arm)
+{
+    switch (arm) {
+    case OVRIG_ARC_EXPLICIT:
+        return op.IsExplicit() ? op.GetExplicitItems() : std::vector<T>();
+    case OVRIG_ARC_PREPEND:
+        return op.GetPrependedItems();
+    case OVRIG_ARC_APPEND:
+        return op.GetAppendedItems();
+    case OVRIG_ARC_DELETE:
+        return op.GetDeletedItems();
+    }
+    return {};
+}
+
+template <class T>
+void
+SetArmItems(SdfListOp<T> *op, ovrig_arc_arm_t arm, const std::vector<T> &items)
+{
+    switch (arm) {
+    case OVRIG_ARC_EXPLICIT:
+        op->SetExplicitItems(items);
+        break;
+    case OVRIG_ARC_PREPEND:
+        op->SetPrependedItems(items);
+        break;
+    case OVRIG_ARC_APPEND:
+        op->SetAppendedItems(items);
+        break;
+    case OVRIG_ARC_DELETE:
+        op->SetDeletedItems(items);
+        break;
+    }
+}
+
+// A list op that says nothing any more. An empty explicit list still says
+// "none", which blocks every weaker arc, so it counts as saying something
+// only while it holds items.
+template <class T>
+bool
+SaysNothing(const SdfListOp<T> &op)
+{
+    return op.IsExplicit() ? op.GetExplicitItems().empty() : !op.HasKeys();
+}
+
+// Adds an item stronger or weaker than the ones already there. An explicit
+// list stays explicit; otherwise the item goes to the front of the prepends
+// or the end of the appends, and leaves the other arms, so it composes once
+// and is not deleted.
+template <class T>
+void
+AddItem(const SdfLayerHandle &layer, const SdfPath &spec, const TfToken &field,
+        const T &item, bool append)
+{
+    SdfListOp<T> op = ReadListOp<T>(layer, spec, field);
+    auto without = [&](std::vector<T> items) {
+        items.erase(std::remove(items.begin(), items.end(), item), items.end());
+        return items;
+    };
+    if (op.IsExplicit()) {
+        std::vector<T> items = without(op.GetExplicitItems());
+        items.insert(append ? items.end() : items.begin(), item);
+        op.SetExplicitItems(items);
+    } else {
+        std::vector<T> prepended = without(op.GetPrependedItems());
+        std::vector<T> appended = without(op.GetAppendedItems());
+        if (append) {
+            appended.push_back(item);
+        } else {
+            prepended.insert(prepended.begin(), item);
+        }
+        op.SetDeletedItems(without(op.GetDeletedItems()));
+        op.SetPrependedItems(prepended);
+        op.SetAppendedItems(appended);
+    }
+    layer->SetField(spec, field, VtValue(op));
+}
+
+// Removes one item of an arm, or moves it a place within the arm.
+template <class T>
+ovrig_status_t
+EditItem(const SdfLayerHandle &layer, const SdfPath &spec, const TfToken &field,
+         const PendingOp &op, const std::string &where)
+{
+    const VtValue value = layer->GetField(spec, field);
+    if (!value.IsHolding<SdfListOp<T>>()) {
+        return Fail(OVRIG_NOT_FOUND, "edit: " + where + " has no " +
+                                         field.GetString() + " on " +
+                                         op.path.GetString());
+    }
+    SdfListOp<T> listOp = value.UncheckedGet<SdfListOp<T>>();
+    std::vector<T> items = ArmItems(listOp, op.arm);
+    if (op.index >= items.size()) {
+        return Fail(OVRIG_NOT_FOUND, "edit: " + where + " has no such " +
+                                         field.GetString() + " item on " +
+                                         op.path.GetString());
+    }
+    if (op.kind == PendingOp::RemoveArc) {
+        items.erase(items.begin() + op.index);
+    } else {
+        const bool edge =
+            op.stronger ? op.index == 0 : op.index + 1 == items.size();
+        if (edge) {
+            return Fail(OVRIG_INVALID_ARGUMENT,
+                        std::string("edit: that arc is already the ") +
+                            (op.stronger ? "strongest" : "weakest") +
+                            " of its kind in " + where);
+        }
+        std::swap(items[op.index],
+                  items[op.stronger ? op.index - 1 : op.index + 1]);
+    }
+    SetArmItems(&listOp, op.arm, items);
+    if (SaysNothing(listOp)) {
+        layer->EraseField(spec, field);
+    } else {
+        layer->SetField(spec, field, VtValue(listOp));
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ApplyArcItem(ovrig_scene &scene, const PendingOp &op, Change *out)
+{
+    SdfPath spec;
+    if (const UsdPrim prim = scene.stage->GetPrimAtPath(op.path)) {
+        for (const SdfPrimSpecHandle &s : prim.GetPrimStack()) {
+            if (s->GetLayer() == op.layer) {
+                spec = s->GetPath();
+                break;
+            }
+        }
+    }
+    const std::string where = op.layer ? op.layer->GetDisplayName() : "?";
+    if (spec.IsEmpty()) {
+        return Fail(OVRIG_NOT_FOUND, "edit: " + where + " has no opinion on " +
+                                         op.path.GetString());
+    }
+    const TfToken &field = ArcField(op.arcKind);
+    out->field = FieldOpinion{op.layer, spec, field};
+    out->before = out->field.Read();
+    ovrig_status_t status = OVRIG_OK;
+    switch (op.arcKind) {
+    case OVRIG_ARC_REFERENCE:
+        status = EditItem<SdfReference>(op.layer, spec, field, op, where);
+        break;
+    case OVRIG_ARC_PAYLOAD:
+        status = EditItem<SdfPayload>(op.layer, spec, field, op, where);
+        break;
+    case OVRIG_ARC_INHERIT:
+    case OVRIG_ARC_SPECIALIZE:
+        status = EditItem<SdfPath>(op.layer, spec, field, op, where);
+        break;
+    case OVRIG_ARC_VARIANT_SET:
+        status = EditItem<std::string>(op.layer, spec, field, op, where);
+        break;
+    }
+    out->after = out->field.Read();
+    return status;
+}
+
+// Adds an arc in the edit target. A field change when the prim already has
+// a spec there; otherwise, and for a variant set, which adds specs of its
+// own, the whole prim spec is recorded, from the highest one this creates.
+ovrig_status_t
+ApplyAddArc(const PendingOp &op, const SdfLayerHandle &layer,
+            const SdfPath &spec, Change *out)
+{
+    const TfToken &field = ArcField(op.arcKind);
+    const bool created = !layer->GetPrimAtPath(spec);
+    if (created || op.arcKind == OVRIG_ARC_VARIANT_SET) {
+        SdfPath root = spec;
+        while (created && root.GetParentPath() != SdfPath::AbsoluteRootPath() &&
+               root.GetParentPath().IsPrimPath() &&
+               !layer->GetPrimAtPath(root.GetParentPath())) {
+            root = root.GetParentPath();
+        }
+        out->prim = true;
+        out->layer = layer;
+        out->primPath = root;
+        out->primBefore = PrimSnapshot::Take(layer, root);
+    } else {
+        out->field = FieldOpinion{layer, spec, field};
+        out->before = out->field.Read();
+    }
+    const SdfPrimSpecHandle primSpec = SdfCreatePrimInLayer(layer, spec);
+    if (!primSpec) {
+        return Fail(OVRIG_ERROR, "edit: could not make a spec for " +
+                                     op.path.GetString() + " in " +
+                                     layer->GetDisplayName());
+    }
+    {
+        SdfChangeBlock block;
+        switch (op.arcKind) {
+        case OVRIG_ARC_REFERENCE:
+            AddItem(layer, spec, field,
+                    SdfReference(op.asset, op.arcTarget, op.offset), op.append);
+            break;
+        case OVRIG_ARC_PAYLOAD:
+            AddItem(layer, spec, field,
+                    SdfPayload(op.asset, op.arcTarget, op.offset), op.append);
+            break;
+        case OVRIG_ARC_INHERIT:
+        case OVRIG_ARC_SPECIALIZE:
+            AddItem(layer, spec, field, op.arcTarget, op.append);
+            break;
+        case OVRIG_ARC_VARIANT_SET: {
+            const std::string &name = op.text;
+            const SdfVariantSetSpecHandle set =
+                SdfVariantSetSpec::New(primSpec, name);
+            if (!set) {
+                break;
+            }
+            for (const std::string &variant : op.variants) {
+                SdfVariantSpec::New(set, variant);
+            }
+            AddItem(layer, spec, field, name, op.append);
+            primSpec->SetVariantSelection(name, op.variants.front());
+            break;
+        }
+        }
+    }
+    if (out->prim) {
+        out->primAfter = PrimSnapshot::Take(layer, out->primPath);
+    } else {
+        out->after = out->field.Read();
+    }
+    if (op.arcKind == OVRIG_ARC_VARIANT_SET &&
+        !layer->GetObjectAtPath(
+            spec.AppendVariantSelection(op.text, op.variants.front()))) {
+        return Fail(OVRIG_ERROR,
+                    "edit: could not add the variant set " + op.text);
+    }
+    return OVRIG_OK;
+}
+
+void
+Describe(const SdfReference &item, ovrig_scene::ArcRecord *record)
+{
+    record->asset = item.GetAssetPath();
+    record->target = item.GetPrimPath().IsEmpty()
+                         ? std::string()
+                         : item.GetPrimPath().GetString();
+    record->raw.offset = item.GetLayerOffset().GetOffset();
+    record->raw.scale = item.GetLayerOffset().GetScale();
+}
+
+void
+Describe(const SdfPayload &item, ovrig_scene::ArcRecord *record)
+{
+    record->asset = item.GetAssetPath();
+    record->target = item.GetPrimPath().IsEmpty()
+                         ? std::string()
+                         : item.GetPrimPath().GetString();
+    record->raw.offset = item.GetLayerOffset().GetOffset();
+    record->raw.scale = item.GetLayerOffset().GetScale();
+}
+
+void
+Describe(const SdfPath &item, ovrig_scene::ArcRecord *record)
+{
+    record->target = item.GetString();
+}
+
+void
+Describe(const std::string &item, ovrig_scene::ArcRecord *record)
+{
+    record->target = item;
+}
+
+template <class T>
+void
+PushArcs(ovrig_scene &scene, const SdfPrimSpecHandle &spec, uint32_t layer,
+         const std::string &layerName, ovrig_arc_kind_t kind)
+{
+    const SdfListOp<T> op =
+        ReadListOp<T>(spec->GetLayer(), spec->GetPath(), ArcField(kind));
+    for (const ovrig_arc_arm_t arm : {OVRIG_ARC_EXPLICIT, OVRIG_ARC_PREPEND,
+                                      OVRIG_ARC_APPEND, OVRIG_ARC_DELETE}) {
+        const std::vector<T> items = ArmItems(op, arm);
+        for (size_t i = 0; i < items.size(); ++i) {
+            ovrig_scene::ArcRecord record;
+            record.layerName = layerName;
+            record.raw.layer = layer;
+            record.raw.kind = kind;
+            record.raw.arm = arm;
+            record.raw.index = uint32_t(i);
+            record.raw.scale = 1.0;
+            Describe(items[i], &record);
+            if (kind == OVRIG_ARC_VARIANT_SET) {
+                const auto selections = spec->GetVariantSelections();
+                const auto it = selections.find(record.target);
+                if (it != selections.end()) {
+                    record.selection = it->second;
+                }
+            }
+            scene.arcs.push_back(std::move(record));
+        }
+    }
+}
+
+// The arcs a prim's specs author in the layers of the root's tree.
+void
+ReadArcs(ovrig_scene &scene, const UsdPrim &prim)
+{
+    scene.RefreshLayers();
+    scene.arcs.clear();
+    std::set<SdfLayerHandle> seen;
+    for (const SdfPrimSpecHandle &spec : prim.GetPrimStack()) {
+        const SdfLayerHandle layer = spec->GetLayer();
+        const uint32_t index = scene.TreeIndex(layer);
+        if (index == UINT32_MAX || !seen.insert(layer).second) {
+            continue;
+        }
+        const std::string &name = scene.layerTree[index].name;
+        PushArcs<SdfReference>(scene, spec, index, name, OVRIG_ARC_REFERENCE);
+        PushArcs<SdfPayload>(scene, spec, index, name, OVRIG_ARC_PAYLOAD);
+        PushArcs<SdfPath>(scene, spec, index, name, OVRIG_ARC_INHERIT);
+        PushArcs<SdfPath>(scene, spec, index, name, OVRIG_ARC_SPECIALIZE);
+        PushArcs<std::string>(scene, spec, index, name, OVRIG_ARC_VARIANT_SET);
+    }
+    for (ovrig_scene::ArcRecord &record : scene.arcs) {
+        record.raw.layer_name = View(record.layerName);
+        record.raw.asset = View(record.asset);
+        record.raw.target = View(record.target);
+        record.raw.selection = View(record.selection);
+    }
+}
+
+constexpr size_t kArcTargetLimit = 500;
+
+void
+LayerPrimPaths(const SdfPrimSpecHandle &spec, std::vector<std::string> *out)
+{
+    if (out->size() >= kArcTargetLimit) {
+        return;
+    }
+    out->push_back(spec->GetPath().GetString());
+    for (const SdfPrimSpecHandle &child : spec->GetNameChildren()) {
+        LayerPrimPaths(child, out);
+    }
+}
+
+// Prim paths an arc can target: the stage's, or an asset layer's.
+ovrig_status_t
+ReadArcTargets(ovrig_scene &scene, const std::string &asset, bool classOnly)
+{
+    scene.arcTargets.clear();
+    if (asset.empty()) {
+        for (const UsdPrim &prim :
+             UsdPrimRange::Stage(scene.stage, UsdPrimAllPrimsPredicate)) {
+            if (scene.arcTargets.size() >= kArcTargetLimit) {
+                break;
+            }
+            if (prim.IsPseudoRoot() || (classOnly && !prim.IsAbstract())) {
+                continue;
+            }
+            scene.arcTargets.push_back(prim.GetPath().GetString());
+        }
+        return OVRIG_OK;
+    }
+    const SdfLayerHandle anchor = scene.stage->GetEditTarget().GetLayer();
+    SdfLayerRefPtr layer;
+    {
+        // An asset that does not resolve yet is legal to author: say so
+        // through the status, not through USD's diagnostics.
+        TfErrorMark mark;
+        layer = SdfLayer::FindOrOpen(
+            anchor ? SdfComputeAssetPathRelativeToLayer(anchor, asset) : asset);
+        mark.Clear();
+    }
+    if (!layer) {
+        return Fail(
+            OVRIG_NOT_FOUND,
+            "ovrig_scene_arc_targets: " + asset + " does not resolve from " +
+                (anchor ? anchor->GetDisplayName() : std::string("here")));
+    }
+    for (const SdfPrimSpecHandle &root : layer->GetRootPrims()) {
+        LayerPrimPaths(root, &scene.arcTargets);
+    }
+    return OVRIG_OK;
+}
+
 ovrig_status_t
 Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
 {
     if (op.kind == PendingOp::ClearOpinion) {
         return ApplyClearOpinion(scene, op, out);
+    }
+    if (op.kind == PendingOp::RemoveArc || op.kind == PendingOp::MoveArc) {
+        return ApplyArcItem(scene, op, out);
     }
     const UsdEditTarget target = scene.stage->GetEditTarget();
     const SdfLayerHandle layer = target.GetLayer();
@@ -1832,8 +2276,12 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
         return ApplyPrim(scene, op, layer, spec, out);
     case PendingOp::Clear:
         return ApplyClear(scene, op, layer, spec, out);
+    case PendingOp::AddArc:
+        return ApplyAddArc(op, layer, spec, out);
     case PendingOp::ClearOpinion:
-        break; // handled above: it names its own layer
+    case PendingOp::RemoveArc:
+    case PendingOp::MoveArc:
+        break; // handled above: each names its own layer
     }
     return Fail(OVRIG_INVALID_ARGUMENT, "edit: unknown operation");
 }
@@ -3080,6 +3528,238 @@ void
 ovrig_edit_cancel(ovrig_edit_t *edit)
 {
     std::unique_ptr<ovrig_edit> owned(edit);
+}
+
+ovrig_status_t
+ovrig_scene_arcs(ovrig_scene_t *scene, ovrig_path_id_t prim,
+                 ovrig_arc_t *out_arcs, uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_arcs)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_arcs: null");
+    }
+    SdfPath path;
+    if (const ovrig_status_t status =
+            NeedPath(scene, prim, &path, "ovrig_scene_arcs");
+        status != OVRIG_OK) {
+        return status;
+    }
+    const UsdPrim usdPrim =
+        path.IsPrimPath() ? scene->stage->GetPrimAtPath(path) : UsdPrim();
+    if (!usdPrim) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_arcs: no prim at " + path.GetString());
+    }
+    ReadArcs(*scene, usdPrim);
+    const auto &arcs = scene->arcs;
+    *out_count = uint32_t(arcs.size());
+    for (size_t i = 0; i < std::min<size_t>(arcs.size(), capacity); ++i) {
+        out_arcs[i] = arcs[i].raw;
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_arc_targets(ovrig_scene_t *scene, ovrig_str_t asset,
+                        bool class_only, ovrig_str_t *out_paths,
+                        uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_paths)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_arc_targets: null");
+    }
+    *out_count = 0;
+    const ovrig_status_t status =
+        ReadArcTargets(*scene, TfStringTrim(Text(asset)), class_only);
+    if (status != OVRIG_OK) {
+        return status;
+    }
+    const auto &paths = scene->arcTargets;
+    *out_count = uint32_t(paths.size());
+    for (size_t i = 0; i < std::min<size_t>(paths.size(), capacity); ++i) {
+        out_paths[i] = View(paths[i]);
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_add_arc(ovrig_edit_t *edit, ovrig_path_id_t prim,
+                   const ovrig_new_arc_t *arc)
+{
+    const std::string call = "ovrig_edit_add_arc: ";
+    PendingOp op;
+    if (!edit || !arc || !edit->scene->Path(prim, &op.path) ||
+        !op.path.IsPrimPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT, call + "not a prim");
+    }
+    op.kind = PendingOp::AddArc;
+    op.arcKind = arc->kind;
+    op.append = arc->append;
+    op.asset = TfStringTrim(Text(arc->asset));
+    const std::string target = TfStringTrim(Text(arc->target));
+    switch (arc->kind) {
+    case OVRIG_ARC_VARIANT_SET: {
+        if (!SdfPath::IsValidIdentifier(target)) {
+            return Fail(OVRIG_INVALID_ARGUMENT,
+                        call + "a variant set needs a name, like lod");
+        }
+        if (!arc->variants || arc->variant_count == 0) {
+            return Fail(OVRIG_INVALID_ARGUMENT,
+                        call + "a variant set needs at least one variant");
+        }
+        for (uint32_t i = 0; i < arc->variant_count; ++i) {
+            const std::string variant = TfStringTrim(Text(arc->variants[i]));
+            if (!SdfSchema::IsValidVariantIdentifier(variant)) {
+                return Fail(OVRIG_INVALID_ARGUMENT,
+                            call + "'" + variant + "' is not a variant name");
+            }
+            if (std::find(op.variants.begin(), op.variants.end(), variant) !=
+                op.variants.end()) {
+                return Fail(OVRIG_INVALID_ARGUMENT,
+                            call + "the variant " + variant + " is twice");
+            }
+            op.variants.push_back(variant);
+        }
+        const UsdPrim usdPrim = edit->scene->stage->GetPrimAtPath(op.path);
+        if (usdPrim && usdPrim.GetVariantSets().HasVariantSet(target)) {
+            return Fail(OVRIG_INVALID_ARGUMENT,
+                        call + op.path.GetString() +
+                            " already has a variant set named " + target);
+        }
+        op.text = target;
+        break;
+    }
+    case OVRIG_ARC_REFERENCE:
+    case OVRIG_ARC_PAYLOAD:
+    case OVRIG_ARC_INHERIT:
+    case OVRIG_ARC_SPECIALIZE: {
+        const bool targeted =
+            arc->kind == OVRIG_ARC_REFERENCE || arc->kind == OVRIG_ARC_PAYLOAD;
+        const bool internal = !targeted || op.asset.empty();
+        if (target.empty()) {
+            if (internal) {
+                return Fail(OVRIG_INVALID_ARGUMENT,
+                            call + (targeted ? "an internal arc needs a "
+                                               "target prim, or an asset"
+                                             : "an inherit or specialize "
+                                               "needs a prim to compose"));
+            }
+        } else {
+            if (!SdfPath::IsValidPathString(target)) {
+                return Fail(OVRIG_INVALID_ARGUMENT,
+                            call + target + " is not a prim path");
+            }
+            SdfPath path(target);
+            if (!path.IsAbsolutePath()) {
+                if (!internal) {
+                    return Fail(OVRIG_INVALID_ARGUMENT,
+                                call + "a prim inside an asset is named from "
+                                       "its root, like /Asset");
+                }
+                path = path.MakeAbsolutePath(op.path);
+            }
+            if (!path.IsPrimPath() || path == SdfPath::AbsoluteRootPath()) {
+                return Fail(OVRIG_INVALID_ARGUMENT,
+                            call + target + " is not a prim path");
+            }
+            if (internal) {
+                // Pcp drops all three as cycles, so refuse them rather
+                // than author an arc that composes nothing.
+                if (path == op.path) {
+                    return Fail(OVRIG_INVALID_ARGUMENT,
+                                call + "a prim cannot target itself");
+                }
+                if (op.path.HasPrefix(path)) {
+                    return Fail(OVRIG_INVALID_ARGUMENT,
+                                call + path.GetString() +
+                                    " is an ancestor of " +
+                                    op.path.GetString() +
+                                    ", which is a composition cycle");
+                }
+                if (path.HasPrefix(op.path)) {
+                    return Fail(OVRIG_INVALID_ARGUMENT,
+                                call + path.GetString() + " is inside " +
+                                    op.path.GetString() +
+                                    ", which is a composition cycle");
+                }
+            }
+            op.arcTarget = path;
+        }
+        if (targeted) {
+            if (!std::isfinite(arc->offset) || !std::isfinite(arc->scale) ||
+                arc->scale == 0.0) {
+                return Fail(OVRIG_INVALID_ARGUMENT,
+                            call + "the time offset and scale must be "
+                                   "numbers, and the scale not 0");
+            }
+            op.offset = SdfLayerOffset(arc->offset, arc->scale);
+        } else {
+            op.asset.clear();
+        }
+        break;
+    }
+    default:
+        return Fail(OVRIG_INVALID_ARGUMENT, call + "unknown arc kind");
+    }
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+namespace {
+
+ovrig_status_t
+RecordArcItem(ovrig_edit_t *edit, uint32_t layer_index, ovrig_path_id_t prim,
+              ovrig_arc_kind_t kind, ovrig_arc_arm_t arm, uint32_t index,
+              bool remove, bool stronger)
+{
+    const std::string call =
+        remove ? "ovrig_edit_remove_arc: " : "ovrig_edit_move_arc: ";
+    PendingOp op;
+    if (!edit || !edit->scene->Path(prim, &op.path) || !op.path.IsPrimPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT, call + "not a prim");
+    }
+    if (int(kind) < int(OVRIG_ARC_REFERENCE) ||
+        int(kind) > int(OVRIG_ARC_VARIANT_SET) ||
+        int(arm) < int(OVRIG_ARC_EXPLICIT) ||
+        int(arm) > int(OVRIG_ARC_DELETE)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, call + "unknown arc");
+    }
+    ovrig_scene &scene = *edit->scene;
+    scene.RefreshLayers();
+    const auto *entry = scene.LayerAt(layer_index);
+    if (!entry) {
+        return Fail(OVRIG_NOT_FOUND, call + "no layer");
+    }
+    if (entry->info.muted || entry->info.hidden || entry->info.missing) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    call + entry->name + " is muted or missing");
+    }
+    op.kind = remove ? PendingOp::RemoveArc : PendingOp::MoveArc;
+    op.layer = entry->layer;
+    op.arcKind = kind;
+    op.arm = arm;
+    op.index = index;
+    op.stronger = stronger;
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+} // namespace
+
+ovrig_status_t
+ovrig_edit_remove_arc(ovrig_edit_t *edit, uint32_t layer_index,
+                      ovrig_path_id_t prim, ovrig_arc_kind_t kind,
+                      ovrig_arc_arm_t arm, uint32_t index)
+{
+    return RecordArcItem(edit, layer_index, prim, kind, arm, index, true,
+                         false);
+}
+
+ovrig_status_t
+ovrig_edit_move_arc(ovrig_edit_t *edit, uint32_t layer_index,
+                    ovrig_path_id_t prim, ovrig_arc_kind_t kind,
+                    ovrig_arc_arm_t arm, uint32_t index, bool stronger)
+{
+    return RecordArcItem(edit, layer_index, prim, kind, arm, index, false,
+                         stronger);
 }
 
 ovrig_status_t

@@ -6,7 +6,7 @@
 //! scene applies it as one transaction (`ovrig_scene_begin_edit` ...
 //! `ovrig_edit_commit`), so undo and redo stay the scene's.
 
-use ovrig_types::{Change, OpinionKind, PathId, TimeRange};
+use ovrig_types::{ArcArm, ArcKind, Change, NewArc, OpinionKind, PathId, TimeRange};
 use std::collections::{BTreeSet, VecDeque};
 
 /// What is selected, in pick order. The first entry is the lead.
@@ -124,6 +124,44 @@ pub enum Command {
         kind: OpinionKind,
         /// The field or property name.
         key: String,
+    },
+    /// Add a composition arc to a prim in the edit target, creating its spec
+    /// there if need be (`ovrig_edit_add_arc`).
+    AddArc {
+        /// The prim.
+        prim: PathId,
+        /// The arc.
+        arc: NewArc,
+    },
+    /// Remove one arc, as the scene lists it, from its own layer; the last
+    /// one of a list op clears the field (`ovrig_edit_remove_arc`).
+    RemoveArc {
+        /// The layer's index.
+        layer: u32,
+        /// The prim.
+        prim: PathId,
+        /// What the arc is.
+        kind: ArcKind,
+        /// The part of the list op that holds it.
+        arm: ArcArm,
+        /// Its place in the arm.
+        index: usize,
+    },
+    /// Move one arc a place stronger or weaker inside its own arm
+    /// (`ovrig_edit_move_arc`).
+    MoveArc {
+        /// The layer's index.
+        layer: u32,
+        /// The prim.
+        prim: PathId,
+        /// What the arc is.
+        kind: ArcKind,
+        /// The part of the list op that holds it.
+        arm: ArcArm,
+        /// Its place in the arm.
+        index: usize,
+        /// Toward the front of the arm, rather than the back.
+        stronger: bool,
     },
 }
 

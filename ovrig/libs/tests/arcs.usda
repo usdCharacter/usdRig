@@ -1,0 +1,22 @@
+#usda 1.0
+(
+    defaultPrim = "Shot"
+)
+
+def Xform "Shot"
+{
+    def Xform "Hand" (
+        prepend references = @../../../examples/arcTestAsset.usda@
+    )
+    {
+    }
+
+    def Xform "Prop"
+    {
+    }
+}
+
+class "_class_Prop"
+{
+    double weight = 2
+}

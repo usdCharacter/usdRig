@@ -313,6 +313,83 @@ impl Default for ovrig_opinion_t {
     }
 }
 
+/// `ovrig_arc_kind_t`, a C enum: int-sized.
+pub type ovrig_arc_kind_t = i32;
+/// A reference.
+pub const OVRIG_ARC_REFERENCE: ovrig_arc_kind_t = 0;
+/// A payload.
+pub const OVRIG_ARC_PAYLOAD: ovrig_arc_kind_t = 1;
+/// An inherit.
+pub const OVRIG_ARC_INHERIT: ovrig_arc_kind_t = 2;
+/// A specialize.
+pub const OVRIG_ARC_SPECIALIZE: ovrig_arc_kind_t = 3;
+/// A name in variantSetNames.
+pub const OVRIG_ARC_VARIANT_SET: ovrig_arc_kind_t = 4;
+
+/// `ovrig_arc_arm_t`, a C enum: int-sized.
+pub type ovrig_arc_arm_t = i32;
+/// An explicit list.
+pub const OVRIG_ARC_EXPLICIT: ovrig_arc_arm_t = 0;
+/// Prepended items.
+pub const OVRIG_ARC_PREPEND: ovrig_arc_arm_t = 1;
+/// Appended items.
+pub const OVRIG_ARC_APPEND: ovrig_arc_arm_t = 2;
+/// Deleted items.
+pub const OVRIG_ARC_DELETE: ovrig_arc_arm_t = 3;
+
+/// One arc a layer authors on a prim (`ovrig_arc_t`). The strings stay
+/// valid until the next call into the scene.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_arc_t {
+    pub layer: u32,
+    pub layer_name: ovrig_str_t,
+    pub kind: ovrig_arc_kind_t,
+    pub arm: ovrig_arc_arm_t,
+    pub index: u32,
+    pub asset: ovrig_str_t,
+    pub target: ovrig_str_t,
+    pub selection: ovrig_str_t,
+    pub offset: f64,
+    pub scale: f64,
+}
+
+impl Default for ovrig_arc_t {
+    fn default() -> Self {
+        let empty = ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        ovrig_arc_t {
+            layer: 0,
+            layer_name: empty,
+            kind: OVRIG_ARC_REFERENCE,
+            arm: OVRIG_ARC_PREPEND,
+            index: 0,
+            asset: empty,
+            target: empty,
+            selection: empty,
+            offset: 0.0,
+            scale: 1.0,
+        }
+    }
+}
+
+/// A new arc (`ovrig_new_arc_t`). The strings and the variants are
+/// borrowed for the call.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_new_arc_t {
+    pub kind: ovrig_arc_kind_t,
+    pub asset: ovrig_str_t,
+    pub target: ovrig_str_t,
+    pub offset: f64,
+    pub scale: f64,
+    pub append: bool,
+    pub variants: *const ovrig_str_t,
+    pub variant_count: u32,
+}
+
 /// A mover that writes a prim's points (`ovrig_deformer_t`). `type_name`
 /// stays valid until the next call into the scene.
 #[repr(C)]
@@ -801,6 +878,43 @@ extern "C" {
     ) -> ovrig_status_t;
     pub fn ovrig_edit_remove_prim(edit: *mut ovrig_edit_t, prim: ovrig_path_id_t)
         -> ovrig_status_t;
+    pub fn ovrig_scene_arcs(
+        scene: *mut ovrig_scene_t,
+        prim: ovrig_path_id_t,
+        out_arcs: *mut ovrig_arc_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_arc_targets(
+        scene: *mut ovrig_scene_t,
+        asset: ovrig_str_t,
+        class_only: bool,
+        out_paths: *mut ovrig_str_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_add_arc(
+        edit: *mut ovrig_edit_t,
+        prim: ovrig_path_id_t,
+        arc: *const ovrig_new_arc_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_remove_arc(
+        edit: *mut ovrig_edit_t,
+        layer_index: u32,
+        prim: ovrig_path_id_t,
+        kind: ovrig_arc_kind_t,
+        arm: ovrig_arc_arm_t,
+        index: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_move_arc(
+        edit: *mut ovrig_edit_t,
+        layer_index: u32,
+        prim: ovrig_path_id_t,
+        kind: ovrig_arc_kind_t,
+        arm: ovrig_arc_arm_t,
+        index: u32,
+        stronger: bool,
+    ) -> ovrig_status_t;
     pub fn ovrig_edit_commit(edit: *mut ovrig_edit_t) -> ovrig_status_t;
     pub fn ovrig_edit_cancel(edit: *mut ovrig_edit_t);
     pub fn ovrig_scene_undo(scene: *mut ovrig_scene_t) -> ovrig_status_t;
@@ -839,6 +953,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_layer_info_t>(), 48);
         assert_eq!(std::mem::size_of::<ovrig_opinion_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_deformer_t>(), 40);
+        assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
+        assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_change_t>(), 16);
         assert_eq!(std::mem::size_of::<ovrig_value_override_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_picker_info_t>(), 40);

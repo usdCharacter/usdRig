@@ -91,6 +91,15 @@ if (RIGEXEC_WITH_USD)
     # rigExecScene's interface source registers the USD scene translation in
     # this library, so RigExec evaluates stage rigs here.
     target_link_libraries(ovrigScene PRIVATE rigExec rigExecScene)
+    # VtValue tells held types apart by their type_info. With hidden
+    # visibility, macOS gives this library its own type_info for OpenUSD's
+    # templates and enums (SdfListOp<SdfReference>, SdfSpecifier), so the
+    # list ops it authors look foreign to Sdf and Pcp, and the ones Sdf
+    # reads from a file look foreign here. The C header stays the
+    # library's only API; default visibility shares those type_infos.
+    set_target_properties(ovrigScene PROPERTIES
+        CXX_VISIBILITY_PRESET default
+        VISIBILITY_INLINES_HIDDEN OFF)
     # A build-tree run registers RigExec's schema from here.
     target_compile_definitions(ovrigScene PRIVATE
         RIGEXEC_SCHEMA_RESOURCE_DIR="${rigExec_BINARY_DIR}/usd/rigExecSchema/resources")
@@ -126,7 +135,8 @@ if (RIGEXEC_BUILD_TESTS)
 
     if (RIGEXEC_WITH_USD)
         # Drives ovrigScene through its C header only, on the arm example, the
-        # picker example, the biped's IK/FK limbs and the space switch example.
+        # picker example, the biped's IK/FK limbs, the space switch example
+        # and a small shot for composition arcs.
         add_executable(testOvrigScene libs/tests/testOvrigScene.cpp)
         target_link_libraries(testOvrigScene PRIVATE ovrigScene)
         set_target_properties(testOvrigScene PROPERTIES
@@ -135,7 +145,8 @@ if (RIGEXEC_BUILD_TESTS)
             "${rigExec_SOURCE_DIR}/examples/ArmRig.usda"
             "${rigExec_SOURCE_DIR}/docs/examples/picker.usda"
             "${rigExec_SOURCE_DIR}/examples/biped/Biped_stack.usda"
-            "${rigExec_SOURCE_DIR}/docs/examples/space_switch.usda")
+            "${rigExec_SOURCE_DIR}/docs/examples/space_switch.usda"
+            "${CMAKE_CURRENT_SOURCE_DIR}/libs/tests/arcs.usda")
     endif()
 
     # The root's labelling pass sees only its own directory's tests.
