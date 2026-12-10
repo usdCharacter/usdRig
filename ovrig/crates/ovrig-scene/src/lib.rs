@@ -12,7 +12,8 @@ use ovrig_types::{
     ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType, CompositionArc,
     ControlFrame, Deformer, Error, FrameState, Generation, LayerInfo, Limb, Matrix4, MoverInfo,
     NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
-    Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, Vec2,
+    Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh,
+    TouchRegion, Vec2,
 };
 use std::collections::HashMap;
 
@@ -336,7 +337,43 @@ pub trait Scene {
     fn space_switches(&mut self) -> Vec<SpaceSwitch> {
         Vec::new()
     }
+
+    /// The stage's touch regions (`RigExecTouchRegion`), scope by scope in
+    /// stage order. Every touch answer is about the meshes as the newest
+    /// pose draws them.
+    fn touch_regions(&mut self) -> Vec<TouchRegion> {
+        Vec::new()
+    }
+
+    /// The meshes the touch regions sit on, with their posed world bounds.
+    fn touch_meshes(&mut self) -> Vec<TouchMesh> {
+        Vec::new()
+    }
+
+    /// The touch mesh face a world ray meets first, either side of the
+    /// surface; `None` when it meets no touch mesh.
+    fn touch_cast(&mut self, origin: math::Vec3, direction: math::Vec3) -> Option<TouchHit> {
+        let _ = (origin, direction);
+        None
+    }
+
+    /// A region's faces in world space, for a marquee to test which the
+    /// camera sees. Empty for a prim that is not a region.
+    fn touch_faces(&mut self, region: PathId) -> Vec<TouchFace> {
+        let _ = region;
+        Vec::new()
+    }
+
+    /// A region's border in world space: the edges only one of its faces
+    /// uses. Empty for a prim that is not a region.
+    fn touch_outline(&mut self, region: PathId) -> Vec<(math::Vec3, math::Vec3)> {
+        let _ = region;
+        Vec::new()
+    }
 }
+
+/// Half the side of a demo touch box.
+const TOUCH_HALF: f64 = 0.3;
 
 /// The demo shot's layers, strongest first, with the index of the layer
 /// that sublayers each.
@@ -391,6 +428,9 @@ pub struct NullScene {
     deformers: Vec<Deformer>,
     deformer_toggles: HashMap<PathId, bool>,
     arcs: Vec<(PathId, CompositionArc)>,
+    touch_mesh: PathId,
+    touch_regions: Vec<TouchRegion>,
+    touch_skin: PathId,
 }
 
 #[derive(Clone, Debug)]
@@ -436,6 +476,9 @@ impl NullScene {
             deformers: Vec::new(),
             deformer_toggles: HashMap::new(),
             arcs: Vec::new(),
+            touch_mesh: PathId::INVALID,
+            touch_regions: Vec::new(),
+            touch_skin: PathId::INVALID,
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -462,7 +505,69 @@ impl NullScene {
         scene.space_switch = scene.demo_space_switch();
         scene.deformers = scene.demo_deformers();
         scene.arcs = scene.demo_arcs();
+        scene.demo_touch();
         scene
+    }
+
+    /// The demo body for Touch Pose: a box about the root, the spine and
+    /// the hand, each a region that selects that control, and one about
+    /// the clavicle joint that is skin off every region. The boxes follow
+    /// the pose.
+    fn demo_touch(&mut self) {
+        self.touch_mesh = self.intern("/Geom/body");
+        let regions = [
+            ("Root_touch", "/Rig/Root_ctl", Rgba::new(0.9, 0.6, 0.2, 0.5)),
+            (
+                "Spine_touch",
+                "/Rig/Spine_ctl",
+                Rgba::new(0.3, 0.7, 0.4, 0.5),
+            ),
+            (
+                "Hand_touch",
+                "/Rig/Arm_L/hand_ctl",
+                Rgba::new(0.4, 0.5, 0.9, 0.5),
+            ),
+        ];
+        for (name, control, color) in regions {
+            let region = self.intern(&format!("/Rig/TouchPose/{name}"));
+            let control = self.intern(control);
+            self.touch_regions.push(TouchRegion {
+                region,
+                mesh: self.touch_mesh,
+                control,
+                color,
+            });
+        }
+        self.touch_skin = self.intern("/Rig/Clavicle_L");
+    }
+
+    /// Every demo touch box: its centre, and its region or none for skin.
+    fn touch_boxes(&self) -> Vec<(math::Vec3, PathId)> {
+        let centre = |prim: PathId| {
+            self.mover(prim).ok().map(|m| {
+                let world = math::mul(&self.avars(m).matrix(), &self.channel_space(m));
+                math::translation(&world)
+            })
+        };
+        let mut boxes: Vec<(math::Vec3, PathId)> = self
+            .touch_regions
+            .iter()
+            .filter_map(|r| centre(r.control).map(|c| (c, r.region)))
+            .collect();
+        if let Some(c) = centre(self.touch_skin) {
+            boxes.push((c, PathId::INVALID));
+        }
+        boxes
+    }
+
+    fn touch_box_of(&self, region: PathId) -> Option<math::Vec3> {
+        if region == PathId::INVALID {
+            return None;
+        }
+        self.touch_boxes()
+            .into_iter()
+            .find(|(_, r)| *r == region)
+            .map(|(c, _)| c)
     }
 
     /// The demo arcs: the body references the model asset, and the hand
@@ -1516,6 +1621,116 @@ impl Scene for NullScene {
         vec![self.space_switch.clone()]
     }
 
+    fn touch_regions(&mut self) -> Vec<TouchRegion> {
+        self.touch_regions.clone()
+    }
+
+    fn touch_meshes(&mut self) -> Vec<TouchMesh> {
+        let boxes = self.touch_boxes();
+        if boxes.is_empty() {
+            return Vec::new();
+        }
+        let mut lo = [f64::MAX; 3];
+        let mut hi = [f64::MIN; 3];
+        for (c, _) in &boxes {
+            for k in 0..3 {
+                lo[k] = lo[k].min(c[k] - TOUCH_HALF);
+                hi[k] = hi[k].max(c[k] + TOUCH_HALF);
+            }
+        }
+        vec![TouchMesh {
+            mesh: self.touch_mesh,
+            lo,
+            hi,
+        }]
+    }
+
+    fn touch_cast(&mut self, origin: math::Vec3, direction: math::Vec3) -> Option<TouchHit> {
+        let length = math::length(direction);
+        if length <= 0.0 {
+            return None;
+        }
+        let d = math::scaled(direction, 1.0 / length);
+        let mut best: Option<TouchHit> = None;
+        for (c, region) in self.touch_boxes() {
+            // Slabs: the ray is inside the box between the latest entry
+            // and the earliest exit.
+            let (mut near, mut far) = (f64::MIN, f64::MAX);
+            for k in 0..3 {
+                let (lo, hi) = (c[k] - TOUCH_HALF, c[k] + TOUCH_HALF);
+                if d[k].abs() < 1e-12 {
+                    if origin[k] < lo || origin[k] > hi {
+                        near = f64::MAX;
+                    }
+                    continue;
+                }
+                let (a, b) = ((lo - origin[k]) / d[k], (hi - origin[k]) / d[k]);
+                near = near.max(a.min(b));
+                far = far.min(a.max(b));
+            }
+            if near > far || far < 0.0 {
+                continue;
+            }
+            let t = if near >= 0.0 { near } else { far };
+            let nearer = match best {
+                Some(b) => t < b.distance,
+                None => true,
+            };
+            if nearer {
+                best = Some(TouchHit {
+                    mesh: self.touch_mesh,
+                    region,
+                    distance: t,
+                });
+            }
+        }
+        best
+    }
+
+    fn touch_faces(&mut self, region: PathId) -> Vec<TouchFace> {
+        let Some(c) = self.touch_box_of(region) else {
+            return Vec::new();
+        };
+        let mut faces = Vec::new();
+        for k in 0..3 {
+            for sign in [-1.0, 1.0] {
+                let mut normal = [0.0; 3];
+                normal[k] = sign;
+                faces.push(TouchFace {
+                    center: math::add(c, math::scaled(normal, TOUCH_HALF)),
+                    normal,
+                });
+            }
+        }
+        faces
+    }
+
+    fn touch_outline(&mut self, region: PathId) -> Vec<(math::Vec3, math::Vec3)> {
+        let Some(c) = self.touch_box_of(region) else {
+            return Vec::new();
+        };
+        let corner = |i: usize| {
+            let mut p = c;
+            for (k, v) in p.iter_mut().enumerate() {
+                *v += if i & (1 << k) != 0 {
+                    TOUCH_HALF
+                } else {
+                    -TOUCH_HALF
+                };
+            }
+            p
+        };
+        let mut edges = Vec::new();
+        for i in 0..8 {
+            for k in 0..3 {
+                if i & (1 << k) == 0 {
+                    edges.push((corner(i), corner(i | (1 << k))));
+                }
+            }
+        }
+        edges
+    }
+
     fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {
         if let Some(values) = self.published.get(&property) {
             return Some(values.clone());
@@ -1783,6 +1998,54 @@ mod tests {
         scene.redo().unwrap();
         assert_eq!(scene.defined_prims().len(), 1);
         assert!(scene.redo().is_err());
+    }
+
+    #[test]
+    fn touch_boxes_follow_the_pose_and_a_ray_meets_the_nearest() {
+        let mut scene = NullScene::new();
+        let regions = scene.touch_regions();
+        assert_eq!(regions.len(), 3);
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let region = regions.iter().find(|r| r.control == hand).unwrap().region;
+        let centre =
+            |scene: &NullScene| math::translation(&scene.control_frame(hand).unwrap().world);
+
+        let c = centre(&scene);
+        let hit = scene
+            .touch_cast(math::add(c, [0.0, 0.0, 5.0]), [0.0, 0.0, -2.0])
+            .unwrap();
+        assert_eq!(hit.region, region);
+        assert!((hit.distance - (5.0 - TOUCH_HALF)).abs() < 1e-9);
+        assert!(scene
+            .touch_cast(math::add(c, [0.0, 0.0, 5.0]), [0.0, 0.0, 1.0])
+            .is_none());
+
+        // The clavicle's box is skin off every region.
+        let clavicle = scene.path_id("/Rig/Clavicle_L").unwrap();
+        let skin = math::translation(&scene.control_frame(clavicle).unwrap().world);
+        let hit = scene
+            .touch_cast(math::add(skin, [0.0, 0.0, 5.0]), [0.0, 0.0, -1.0])
+            .unwrap();
+        assert_eq!(hit.region, PathId::INVALID);
+
+        assert_eq!(scene.touch_faces(region).len(), 6);
+        assert_eq!(scene.touch_outline(region).len(), 12);
+        assert!(scene.touch_faces(hand).is_empty());
+        let meshes = scene.touch_meshes();
+        assert_eq!(meshes.len(), 1);
+        assert!(meshes[0].lo[0] < c[0] && c[0] < meshes[0].hi[0]);
+
+        // A preview moves the box with the hand.
+        let ids = AvarIds::of(&mut scene, hand).unwrap();
+        scene
+            .set_overrides(&[(ids.translate[2], vec![3.0])])
+            .unwrap();
+        let moved = centre(&scene);
+        assert!((moved[2] - c[2] - 3.0).abs() < 1e-12);
+        let hit = scene
+            .touch_cast(math::add(moved, [0.0, 5.0, 0.0]), [0.0, -1.0, 0.0])
+            .unwrap();
+        assert_eq!(hit.region, region);
     }
 
     #[test]

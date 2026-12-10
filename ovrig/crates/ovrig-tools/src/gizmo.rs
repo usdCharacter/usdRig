@@ -11,7 +11,8 @@
 //! Step snap is a toggle (`J`, or the menu) and, for a pen, pressing firmly:
 //! the pen's answer to holding `J` during the drag. A drag that starts off
 //! the handles draws a marquee that selects the controls whose origins fall
-//! inside it: Shift adds, Ctrl or the eraser removes.
+//! inside it, and in the animate workspace the controls of the touch
+//! regions it covers: Shift adds, Ctrl or the eraser removes.
 //!
 //! In the animate workspace an edit keys the current frame; in the rig
 //! workspaces it sets the default (rest) value.
@@ -873,6 +874,11 @@ impl Gizmo {
                 if ctx.view.project(origin).is_some_and(|p| rect.contains(p)) {
                     hits.push(mover.prim);
                 }
+            }
+        }
+        for control in crate::touch_pose::controls_in_rect(ctx.scene, ctx.session, ctx.view, rect) {
+            if !hits.contains(&control) {
+                hits.push(control);
             }
         }
         ctx.session.selection.apply(m.mode, &hits);

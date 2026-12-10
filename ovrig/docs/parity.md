@@ -42,7 +42,7 @@ up, given that only the viewport and the timeline are panes.
 
 | Retired modules | Tool | Home | Workspace | Surface |
 |---|---|---|---|---|
-| `touchPoseModel`, `touchPoseUI`, `touchPoseNative`, `touchPoseUsdview`, `touchpose/` | Touch Pose (touch regions, posing by touch, export) | `touch_pose` (region heat through `ovrig-deform`; region meshes still from `libs/rigExecImaging`'s touchPose API until `ovrigScene` exposes them) | Animate | Viewport touch and pen, first-class |
+| `touchPoseModel`, `touchPoseUI`, `touchPoseNative`, `touchPoseUsdview`, `touchpose/` | Touch Pose. Ported: the rig's touch regions read from `RigExecTouchRegions` and cast against the posed mesh in `ovrigScene`; a tap on a region selects its control by the picker's rules (Shift toggles, Ctrl or the eraser removes), a tap on bare skin clears, a tap off the character is left to the viewport; the marquee takes the regions it covers; hover lights a region and selected regions are outlined in their colour; stands down during a drag and while playing. Still to come: painting and saving regions, select all, clear and invert, the marking menu on a region, region heat through `ovrig-deform`, and export | `touch_pose` | Animate | Taps and hover on the character, pen and touch first-class; the gizmo's marquee |
 | `touchPoseVoice` | Voice commands for Touch Pose | `touch_pose::voice` | Animate | Push-to-talk on the marking menu |
 
 ## plugin/shapeEditor

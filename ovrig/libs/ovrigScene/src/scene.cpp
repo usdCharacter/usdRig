@@ -14,6 +14,7 @@
 // on RigExec's background scheduler. Until then a frame is ready once it has
 // been displayed, and goes stale on an edit.
 #include "ovrig/scene.h"
+#include "touch.h"
 
 #include "rigExec/api/frameReader.h"
 #include "rigExec/api/gfMath.h"
@@ -736,6 +737,12 @@ struct ovrig_scene : public TfWeakBase {
         std::string name, unit;
     };
     std::vector<ChannelRecord> channels;
+    // Touch regions and their meshes, found again after a resync or an
+    // edit to a region, and posed once per packet.
+    ovrig::TouchIndex touch;
+    bool touchStale = true;
+    ovrig_generation_t touchPosed = 0;
+    std::vector<ovrig_touch_region_t> touchRegions;
 
     ovrig_path_id_t Intern(const std::string &text)
     {
@@ -799,6 +806,7 @@ struct ovrig_scene : public TfWeakBase {
         static const TfToken kMoves("rigExec:moves");
         for (const SdfPath &path : notice.GetResyncedPaths()) {
             drivenStale = true;
+            touchStale = true;
             Rig *rig = RigOf(path);
             if (rig) {
                 rig->moversBuilt = false;
@@ -808,6 +816,12 @@ struct ovrig_scene : public TfWeakBase {
         for (const SdfPath &path : notice.GetChangedInfoOnlyPaths()) {
             if (path.IsPropertyPath() && path.GetNameToken() == kMoves) {
                 drivenStale = true;
+            }
+            if (path.IsPropertyPath() &&
+                (TfStringStartsWith(path.GetName(), "rigExec:touch:") ||
+                 path.GetNameToken() == UsdGeomTokens->faceVertexCounts ||
+                 path.GetNameToken() == UsdGeomTokens->faceVertexIndices)) {
+                touchStale = true;
             }
             Push(OVRIG_CHANGE_VALUE, path);
         }
@@ -901,6 +915,36 @@ struct ovrig_scene : public TfWeakBase {
         if (!problems.empty()) {
             tLastError = "a rig did not evaluate: " + problems;
         }
+    }
+
+    // The touch index, built and posed for the newest packet.
+    ovrig::TouchIndex &Touch()
+    {
+        if (dirty) {
+            Evaluate();
+        }
+        if (touchStale) {
+            touch.Build(stage);
+            touchStale = false;
+            touchPosed = 0;
+        }
+        if (touchPosed != generation) {
+            std::map<SdfPath, size_t> moved;
+            for (size_t i = 0; i < pointSpans.size(); ++i) {
+                SdfPath path;
+                if (Path(pointSpans[i].prim, &path)) {
+                    moved.emplace(path, i);
+                }
+            }
+            touch.Pose(stage, UsdTimeCode(packetTime),
+                       [&](const SdfPath &mesh) -> const VtVec3fArray * {
+                           const auto it = moved.find(mesh);
+                           return it == moved.end() ? nullptr
+                                                    : &pointArrays[it->second];
+                       });
+            touchPosed = generation;
+        }
+        return touch;
     }
 
     static SdfPath FirstTarget(const UsdPrim &prim, const TfToken &name)
@@ -3347,6 +3391,145 @@ ovrig_scene_reset_deformers(ovrig_scene_t *scene)
         // as an opinion on the attribute.
         prim->RemoveProperty(attr);
         RemoveInertSpecs(session, path);
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_touch_regions(ovrig_scene_t *scene,
+                          ovrig_touch_region_t *out_regions, uint32_t capacity,
+                          uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_regions)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_touch_regions: null");
+    }
+    const ovrig::TouchIndex &touch = scene->Touch();
+    scene->touchRegions.clear();
+    for (const ovrig::TouchRegion &region : touch.Regions()) {
+        ovrig_touch_region_t raw{};
+        raw.region = scene->InternPath(region.region);
+        raw.mesh = scene->InternPath(region.mesh);
+        raw.control = scene->InternPath(region.control);
+        for (int k = 0; k < 4; ++k) {
+            raw.color[k] = region.color[k];
+        }
+        scene->touchRegions.push_back(raw);
+    }
+    *out_count = uint32_t(scene->touchRegions.size());
+    std::copy_n(scene->touchRegions.begin(),
+                std::min<size_t>(scene->touchRegions.size(), capacity),
+                out_regions);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_touch_meshes(ovrig_scene_t *scene, ovrig_touch_mesh_t *out_meshes,
+                         uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_meshes)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_touch_meshes: null");
+    }
+    const ovrig::TouchIndex &touch = scene->Touch();
+    uint32_t n = 0;
+    for (const auto &mesh : touch.Meshes()) {
+        GfVec3d lo, hi;
+        if (!mesh->valid || !mesh->geometry.GetWorldBounds(&lo, &hi)) {
+            continue;
+        }
+        if (n < capacity) {
+            ovrig_touch_mesh_t &raw = out_meshes[n];
+            raw.mesh = scene->InternPath(mesh->path);
+            for (int k = 0; k < 3; ++k) {
+                raw.lo[k] = lo[k];
+                raw.hi[k] = hi[k];
+            }
+        }
+        ++n;
+    }
+    *out_count = n;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_touch_cast(ovrig_scene_t *scene, const double origin[3],
+                       const double direction[3], ovrig_touch_hit_t *out_hit)
+{
+    if (!scene || !origin || !direction || !out_hit) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_touch_cast: null");
+    }
+    const GfVec3d d(direction[0], direction[1], direction[2]);
+    if (d.GetLength() <= 0.0) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_touch_cast: no direction");
+    }
+    const ovrig::TouchIndex &touch = scene->Touch();
+    size_t mesh = 0;
+    int region = -1;
+    double distance = 0.0;
+    if (!touch.Cast(GfVec3d(origin[0], origin[1], origin[2]), d, &mesh, &region,
+                    &distance)) {
+        return OVRIG_NOT_FOUND;
+    }
+    *out_hit = ovrig_touch_hit_t{};
+    out_hit->mesh = scene->InternPath(touch.Meshes()[mesh]->path);
+    out_hit->region = region < 0
+                          ? OVRIG_INVALID_PATH_ID
+                          : scene->InternPath(touch.Regions()[region].region);
+    out_hit->distance = distance;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_touch_faces(ovrig_scene_t *scene, ovrig_path_id_t region,
+                        ovrig_touch_face_t *out_faces, uint32_t capacity,
+                        uint32_t *out_count)
+{
+    SdfPath path;
+    if (!scene || !out_count || (capacity && !out_faces) ||
+        !scene->Path(region, &path)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_touch_faces: null");
+    }
+    const ovrig::TouchIndex &touch = scene->Touch();
+    const int index = touch.Find(path);
+    if (index < 0) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_touch_faces: not a touch region");
+    }
+    std::vector<GfVec3f> centers, normals;
+    touch.Faces(index, &centers, &normals);
+    *out_count = uint32_t(centers.size());
+    for (size_t i = 0; i < std::min<size_t>(centers.size(), capacity); ++i) {
+        for (int k = 0; k < 3; ++k) {
+            out_faces[i].center[k] = centers[i][k];
+            out_faces[i].normal[k] = normals[i][k];
+        }
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_touch_outline(ovrig_scene_t *scene, ovrig_path_id_t region,
+                          float *out_points, uint32_t capacity,
+                          uint32_t *out_count)
+{
+    SdfPath path;
+    if (!scene || !out_count || (capacity && !out_points) ||
+        !scene->Path(region, &path)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_touch_outline: null");
+    }
+    const ovrig::TouchIndex &touch = scene->Touch();
+    const int index = touch.Find(path);
+    if (index < 0) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_touch_outline: not a touch region");
+    }
+    const std::vector<GfVec3f> points = touch.Outline(index);
+    const size_t segments = points.size() / 2;
+    *out_count = uint32_t(segments);
+    for (size_t i = 0; i < std::min<size_t>(segments, capacity) * 2; ++i) {
+        for (int k = 0; k < 3; ++k) {
+            out_points[i * 3 + k] = points[i][k];
+        }
     }
     return OVRIG_OK;
 }

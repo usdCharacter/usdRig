@@ -486,6 +486,44 @@ impl Default for ovrig_deformer_t {
     }
 }
 
+/// A face region on a mesh that stands for a control
+/// (`ovrig_touch_region_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_touch_region_t {
+    pub region: ovrig_path_id_t,
+    pub mesh: ovrig_path_id_t,
+    pub control: ovrig_path_id_t,
+    pub color: [f32; 4],
+}
+
+/// A mesh with touch regions and its posed world bounds
+/// (`ovrig_touch_mesh_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_touch_mesh_t {
+    pub mesh: ovrig_path_id_t,
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
+}
+
+/// The face a ray met first (`ovrig_touch_hit_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_touch_hit_t {
+    pub mesh: ovrig_path_id_t,
+    pub region: ovrig_path_id_t,
+    pub distance: f64,
+}
+
+/// One face of a region in world space (`ovrig_touch_face_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_touch_face_t {
+    pub center: [f32; 3],
+    pub normal: [f32; 3],
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -849,6 +887,38 @@ extern "C" {
         count: u32,
     ) -> ovrig_status_t;
     pub fn ovrig_scene_reset_deformers(scene: *mut ovrig_scene_t) -> ovrig_status_t;
+    pub fn ovrig_scene_touch_regions(
+        scene: *mut ovrig_scene_t,
+        out_regions: *mut ovrig_touch_region_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_touch_meshes(
+        scene: *mut ovrig_scene_t,
+        out_meshes: *mut ovrig_touch_mesh_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_touch_cast(
+        scene: *mut ovrig_scene_t,
+        origin: *const f64,
+        direction: *const f64,
+        out_hit: *mut ovrig_touch_hit_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_touch_faces(
+        scene: *mut ovrig_scene_t,
+        region: ovrig_path_id_t,
+        out_faces: *mut ovrig_touch_face_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_touch_outline(
+        scene: *mut ovrig_scene_t,
+        region: ovrig_path_id_t,
+        out_points: *mut f32,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_published_values(
         scene: *mut ovrig_scene_t,
         property: ovrig_path_id_t,
@@ -1029,6 +1099,10 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_layer_info_t>(), 48);
         assert_eq!(std::mem::size_of::<ovrig_opinion_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_deformer_t>(), 40);
+        assert_eq!(std::mem::size_of::<ovrig_touch_region_t>(), 40);
+        assert_eq!(std::mem::size_of::<ovrig_touch_mesh_t>(), 56);
+        assert_eq!(std::mem::size_of::<ovrig_touch_hit_t>(), 24);
+        assert_eq!(std::mem::size_of::<ovrig_touch_face_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
         assert_eq!(std::mem::size_of::<ovrig_channel_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);

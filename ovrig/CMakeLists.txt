@@ -87,10 +87,16 @@ target_link_libraries(ovrigGraph PRIVATE ovrigNoodles)
 
 # ---- ovrigScene (needs OpenUSD) -------------------------------------------
 if (RIGEXEC_WITH_USD)
-    ovrig_library(ovrigScene libs/ovrigScene/src/scene.cpp)
+    # TouchPose's posed-mesh picking is RigExec's own geometry, compiled in
+    # alone: the rest of rigExecImaging is Hydra, which ovRig does not use.
+    set(_ovrig_touch_mesh ${rigExec_SOURCE_DIR}/libs/rigExecImaging/touchPoseMesh.cpp)
+    ovrig_library(ovrigScene
+        libs/ovrigScene/src/scene.cpp
+        libs/ovrigScene/src/touch.cpp
+        ${_ovrig_touch_mesh})
     # rigExecScene's interface source registers the USD scene translation in
     # this library, so RigExec evaluates stage rigs here.
-    target_link_libraries(ovrigScene PRIVATE rigExec rigExecScene)
+    target_link_libraries(ovrigScene PRIVATE rigExec rigExecScene work)
     # VtValue tells held types apart by their type_info. With hidden
     # visibility, macOS gives this library its own type_info for OpenUSD's
     # templates and enums (SdfListOp<SdfReference>, SdfSpecifier), so the
@@ -100,6 +106,11 @@ if (RIGEXEC_WITH_USD)
     set_target_properties(ovrigScene PROPERTIES
         CXX_VISIBILITY_PRESET default
         VISIBILITY_INLINES_HIDDEN OFF)
+    # Hidden visibility keeps the TouchPose class private to this library.
+    if (NOT MSVC)
+        set_source_files_properties(${_ovrig_touch_mesh} PROPERTIES
+            COMPILE_OPTIONS "-fvisibility=hidden")
+    endif()
     # A build-tree run registers RigExec's schema from here.
     target_compile_definitions(ovrigScene PRIVATE
         RIGEXEC_SCHEMA_RESOURCE_DIR="${rigExec_BINARY_DIR}/usd/rigExecSchema/resources")
@@ -146,7 +157,8 @@ if (RIGEXEC_BUILD_TESTS)
             "${rigExec_SOURCE_DIR}/docs/examples/picker.usda"
             "${rigExec_SOURCE_DIR}/examples/biped/Biped_stack.usda"
             "${rigExec_SOURCE_DIR}/docs/examples/space_switch.usda"
-            "${CMAKE_CURRENT_SOURCE_DIR}/libs/tests/arcs.usda")
+            "${CMAKE_CURRENT_SOURCE_DIR}/libs/tests/arcs.usda"
+            "${CMAKE_CURRENT_SOURCE_DIR}/libs/tests/touch.usda")
     endif()
 
     # The root's labelling pass sees only its own directory's tests.
