@@ -46,7 +46,7 @@ if [ "${#ARGS[@]}" -eq 0 ]; then
     exit 2
 fi
 
-selector=(python3 "$ROOT/tools/select_affected_tests.py")
+selector=(python3 "$ROOT/tools/select_affected_tests.py" "${ARGS[@]}")
 if [ -n "$COV" ]; then
     . "$ROOT/bin/_env.sh"
     cov_status=0

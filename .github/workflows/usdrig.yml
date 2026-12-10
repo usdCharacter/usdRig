@@ -111,6 +111,9 @@ jobs:
       - name: Generated node pages match their sources
         run: python3 -W ignore docs/build_pages.py --check
 
+      - name: bin/test_changed.sh passes paths to the test selector
+        run: python3 tests/testRigExecTestChanged.py
+
   # --------------------------------------------------------------------------
   # Offline audit of the checkout's legal layer: the manifest must partition
   # the tracked tree exactly once, every legal text it names must exist and be

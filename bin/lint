@@ -49,6 +49,7 @@ run graphview-layers "$PY" tools/check_graphview_layers.py
 run licenses         "$PY" tools/check_licenses.py
 run coverage-self    "$PY" tools/coverage_tests.py --self-test
 run generated-docs   "$PY" -W ignore docs/build_pages.py --check
+run test-changed     "$PY" tests/testRigExecTestChanged.py
 
 if "${CLANG_FORMAT:-clang-format}" --version 2>/dev/null | grep -q 'version 18\.1\.8\b'; then
     if git rev-parse --verify --quiet "$BASE" >/dev/null; then
