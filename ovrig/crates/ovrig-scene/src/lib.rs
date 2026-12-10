@@ -6,7 +6,7 @@
 //! [`PosePacket`] per generation. [`NullScene`] is an in-memory stand-in with
 //! a small rig, so every crate above can be tested without USD or a GPU.
 
-use ovrig_core::{Command, Transaction};
+use ovrig_core::{Command, Commit, Session, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
@@ -180,6 +180,10 @@ pub trait Scene {
     fn authored(&self) -> u64 {
         0
     }
+    /// Does now the reading an edit has made stale (the pose, the touch
+    /// meshes, what the panels list), so the next frame does not. Called
+    /// where a commit lands, away from the thread that draws.
+    fn settle(&mut self) {}
     /// Change notices since the last poll.
     fn poll_changes(&mut self) -> Vec<Change>;
     /// Cache state per frame for the timeline's cache strip.
@@ -533,6 +537,110 @@ pub trait Scene {
     fn write_profile_trace(&mut self, rig: PathId, path: &str) -> Result<()> {
         let _ = (rig, path);
         Err(Error::new(Status::Unimplemented, "write_profile_trace"))
+    }
+}
+
+/// Applies commits in order and settles the scene after them. Each gives
+/// its label and how it went; one that fails does not stop the rest.
+pub fn land(scene: &mut dyn Scene, commits: Vec<Commit>) -> Vec<(String, Result<()>)> {
+    let landed = commits
+        .into_iter()
+        .map(|commit| {
+            let released = if commit.release {
+                // A backend without overrides had nothing to drop.
+                match scene.set_overrides(&[]) {
+                    Err(e) if e.status != Status::Unavailable => Err(e),
+                    _ => Ok(()),
+                }
+            } else {
+                Ok(())
+            };
+            let result = released.and_then(|()| scene.apply(&commit.transaction));
+            (commit.transaction.label, result)
+        })
+        .collect();
+    scene.settle();
+    landed
+}
+
+/// Lands the session's waiting commits on the calling thread and records
+/// their undo steps; the first one refused is the error. For tests and
+/// tools run without the app, which lands them on a thread of their own.
+pub fn land_here(scene: &mut dyn Scene, session: &mut Session) -> Result<()> {
+    let mut first = Ok(());
+    for (label, result) in land(scene, std::mem::take(&mut session.outbox)) {
+        match result {
+            Ok(()) => session.history.record(label),
+            Err(error) => first = first.and(Err(error)),
+        }
+    }
+    first
+}
+
+/// What stands where the scene was while a commit has it: it knows
+/// nothing and refuses every edit. The app draws no frame from it and
+/// holds input until the scene is back.
+#[derive(Clone, Copy, Debug)]
+pub struct Away {
+    range: TimeRange,
+}
+
+impl Away {
+    /// A stand-in for a scene with this frame range.
+    pub fn new(range: TimeRange) -> Away {
+        Away { range }
+    }
+
+    fn refused<T>() -> Result<T> {
+        Err(Error::new(
+            Status::Unavailable,
+            "the scene is away with a commit",
+        ))
+    }
+}
+
+impl Scene for Away {
+    fn path_id(&mut self, _path: &str) -> Result<PathId> {
+        Away::refused()
+    }
+    fn path_text(&self, _id: PathId) -> Result<String> {
+        Away::refused()
+    }
+    fn time_range(&self) -> TimeRange {
+        self.range
+    }
+    fn set_time(&mut self, _time: f64) -> Result<()> {
+        Away::refused()
+    }
+    fn take_pose(&mut self) -> Option<PosePacket> {
+        None
+    }
+    fn rigs(&self) -> Vec<PathId> {
+        Vec::new()
+    }
+    fn movers(&self, _rig: PathId) -> Vec<MoverInfo> {
+        Vec::new()
+    }
+    fn layers(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn set_edit_target(&mut self, _layer: u32) -> Result<()> {
+        Away::refused()
+    }
+    fn apply(&mut self, _transaction: &Transaction) -> Result<()> {
+        Away::refused()
+    }
+    fn undo(&mut self) -> Result<()> {
+        Away::refused()
+    }
+    fn redo(&mut self) -> Result<()> {
+        Away::refused()
+    }
+    fn poll_changes(&mut self) -> Vec<Change> {
+        Vec::new()
+    }
+    fn frame_states(&self, _range: TimeRange) -> Vec<FrameState> {
+        Vec::new()
     }
 }
 

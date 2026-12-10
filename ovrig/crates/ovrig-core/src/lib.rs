@@ -185,6 +185,19 @@ pub struct Transaction {
     pub commands: Vec<Command>,
 }
 
+/// A transaction left for the scene to take once the interaction that made
+/// it is over. A drag previews through overrides and ends by leaving one of
+/// these on [`Session::outbox`]; the app applies it away from the thread
+/// that draws, and records its undo step when it has landed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Commit {
+    /// What to apply.
+    pub transaction: Transaction,
+    /// Drop the preview overrides first: the stage then holds what they
+    /// showed.
+    pub release: bool,
+}
+
 /// The Rust side of the undo history: labels for the HUD and the cursor. The
 /// scene keeps the actual inverse edits.
 #[derive(Clone, Debug, Default)]
@@ -305,6 +318,8 @@ pub struct Session {
     pub onion: OnionSkin,
     /// Poses at other frames, for the ghosts and the trails.
     pub poses: PoseCache,
+    /// Commits waiting for the scene to take them.
+    pub outbox: Vec<Commit>,
 }
 
 impl Session {
@@ -328,7 +343,18 @@ impl Session {
             structure_epoch: 0,
             onion: OnionSkin::default(),
             poses: PoseCache::default(),
+            outbox: Vec::new(),
         }
+    }
+
+    /// Leaves a transaction for the scene to take when the interaction is
+    /// over; `release` drops the preview overrides as it does. Its undo
+    /// step is recorded once it has landed.
+    pub fn commit(&mut self, transaction: Transaction, release: bool) {
+        self.outbox.push(Commit {
+            transaction,
+            release,
+        });
     }
 
     /// The current time.

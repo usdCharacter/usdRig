@@ -316,6 +316,7 @@ struct Shell {
     // What the script has kept and how its checks went.
     ledger: script::Ledger,
     lap: Lap,
+    lapped: bool,
 }
 
 /// What a script step wants of the frame it is played in, once presented.
@@ -345,7 +346,7 @@ impl Shell {
     /// Holds the rule that the stage is written to only once an
     /// interaction is over: never by a pointer move, never by a frame.
     fn unauthored(&mut self, before: u64, what: &str) {
-        if self.app.scene.authored() != before {
+        if self.app.authored_here() != before {
             println!("ovrig: FAILED: {what} wrote to the stage");
             self.ledger.failed += 1;
         }
@@ -364,7 +365,7 @@ impl Shell {
             }
         };
         let started = Instant::now();
-        let authored = self.app.scene.authored();
+        let authored = self.app.authored_here();
         if let Err(error) = self.app.frame(now, dt) {
             return self.fail(event_loop, error);
         }
@@ -394,13 +395,17 @@ impl Shell {
         self.lap.frames += 1;
         self.lap.total += took;
         self.lap.worst = self.lap.worst.max(took);
+        // A lap starts after the frame its step was played in.
+        if std::mem::take(&mut self.lapped) {
+            self.lap = Lap::default();
+        }
         if let Some(shot) = save {
             if let Err(error) = self.shoot(&shot) {
                 return self.fail(event_loop, format!("reading the window: {error}"));
             }
         }
         if let Some((steps, at)) = &self.script {
-            if *at >= steps.len() && self.timings.drawn >= WARM_UP_FRAMES {
+            if *at >= steps.len() && self.timings.drawn >= WARM_UP_FRAMES && !self.app.busy() {
                 println!("ovrig: script done");
                 if self.ledger.failed > 0 {
                     self.error = Some(format!("{} script checks failed", self.ledger.failed));
@@ -436,6 +441,10 @@ impl Shell {
         if self.timings.drawn < WARM_UP_FRAMES {
             return Ok(None);
         }
+        // A step sees the scene, so it waits for a commit to bring it back.
+        if self.app.busy() {
+            return Ok(None);
+        }
         let Some((steps, at)) = self.script.as_mut() else {
             return Ok(None);
         };
@@ -466,7 +475,7 @@ impl Shell {
                     sample.buttons.primary = false;
                     sample.buttons.secondary = phase != PointerPhase::Up;
                 }
-                let authored = self.app.scene.authored();
+                let authored = self.app.authored_here();
                 self.app.pointer(&sample).map_err(|e| e.to_string())?;
                 if phase == PointerPhase::Move {
                     self.unauthored(authored, "a pointer move");
@@ -517,10 +526,12 @@ impl Shell {
                 return Ok(Some(Shot::Check(check)))
             }
             Step::Lap(label) => {
+                self.lapped = true;
                 let lap = std::mem::take(&mut self.lap);
                 if let Some(label) = label {
                     let mean = lap.total / f64::from(lap.frames.max(1)) * 1e3;
                     self.ledger.lap_ms = Some(mean);
+                    self.ledger.worst_ms = Some(lap.worst * 1e3);
                     let each = |sum: f64| sum / f64::from(lap.frames.max(1)) * 1e3;
                     println!(
                         "ovrig: lap {label}: {} frames, {mean:.2} ms each, worst {:.2} ms \
@@ -824,6 +835,7 @@ pub fn run(app: App, options: &Options) -> Result<(), String> {
         script,
         ledger: script::Ledger::default(),
         lap: Lap::default(),
+        lapped: false,
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
     match shell.error {

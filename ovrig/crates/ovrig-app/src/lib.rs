@@ -13,9 +13,9 @@ use ovrig_core::Session;
 use ovrig_input::{Action, Gesture, GestureRecognizer, InputMap, KeyChord, TextInput};
 use ovrig_overlay::DrawList;
 use ovrig_render::{raster, Backend, Image, NativeWindow, PresentApi, PresentOptions};
-use ovrig_scene::{NullScene, Scene};
+use ovrig_scene::{Away, NullScene, Scene};
 use ovrig_timeline::Timeline;
-use ovrig_types::{PointerSample, Rect, Result};
+use ovrig_types::{Error, PointerSample, Rect, Result, Status};
 use ovrig_viewport::Viewport;
 use ovrig_workspace::Host;
 
@@ -136,10 +136,49 @@ pub fn write_ppm(image: &Image, path: &str) -> std::io::Result<()> {
 /// Height of the timeline pane.
 pub const TIMELINE_HEIGHT: u32 = 96;
 
+/// The scene and how its commits went, as the commit thread hands them
+/// back.
+struct Flight {
+    scene: Box<dyn Scene + Send>,
+    landed: Vec<(String, Result<()>)>,
+    authored: u64,
+}
+
+/// Input that arrived while the scene was away, to play when it is back.
+enum Held {
+    Pointer(PointerSample),
+    Key(KeyChord),
+    Text(TextInput),
+    Scroll(f32),
+    Command(String),
+}
+
+/// What has become of the commits tools left on the session's outbox.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CommitLog {
+    /// Transactions applied, away from the thread that draws.
+    pub landed: u64,
+    /// Transactions the scene refused.
+    pub refused: u64,
+    /// Frames presented from the last pose while the scene was away.
+    pub held_frames: u64,
+    /// The longest the scene was away, in seconds.
+    pub longest: f64,
+}
+
 /// The running app.
 pub struct App {
-    /// The scene.
-    pub scene: Box<dyn Scene>,
+    /// The scene. While a commit has it this is a stand-in that knows
+    /// nothing ([`App::busy`]).
+    pub scene: Box<dyn Scene + Send>,
+    /// The commit thread, while the scene is with it.
+    flight: Option<(std::thread::JoinHandle<Flight>, std::time::Instant)>,
+    held: Vec<Held>,
+    /// The scene's count of edits made on this thread, as of when it left.
+    authored: u64,
+    /// The edits the commit threads have made.
+    authored_away: u64,
+    commits: CommitLog,
     /// Session state.
     pub session: Session,
     /// The viewport pane.
@@ -173,7 +212,7 @@ fn view_height(height: u32) -> u32 {
     height.saturating_sub(TIMELINE_HEIGHT).max(1)
 }
 
-fn open_scene(layer: Option<&str>) -> Result<Box<dyn Scene>> {
+fn open_scene(layer: Option<&str>) -> Result<Box<dyn Scene + Send>> {
     match layer {
         #[cfg(feature = "native-scene")]
         Some(layer) => Ok(Box::new(ovrig_scene::NativeScene::open(layer)?)),
@@ -206,6 +245,11 @@ impl App {
         viewport.frame_first_pose = options.layer.is_some();
         Ok(App {
             scene,
+            flight: None,
+            held: Vec::new(),
+            authored: 0,
+            authored_away: 0,
+            commits: CommitLog::default(),
             session,
             viewport,
             timeline,
@@ -218,6 +262,113 @@ impl App {
             view_image: Image::default(),
             timeline_list: DrawList::default(),
         })
+    }
+
+    /// Whether the scene is away with a commit. Input is then held and
+    /// frames show the last pose; [`App::frame`] takes the scene back
+    /// when the commit is done, without waiting for it.
+    pub fn busy(&self) -> bool {
+        self.flight.is_some()
+    }
+
+    /// What has become of the commits so far.
+    pub fn commit_log(&self) -> CommitLog {
+        self.commits
+    }
+
+    /// How many times this thread has written to the stage: the scene's
+    /// count without the commits applied away from it. A drag should end
+    /// without raising it.
+    pub fn authored_here(&self) -> u64 {
+        if self.busy() {
+            self.authored
+        } else {
+            self.scene.authored() - self.authored_away
+        }
+    }
+
+    /// Hands the scene and the waiting commits to a thread of their own.
+    fn launch(&mut self) -> Result<()> {
+        if self.busy() || self.session.outbox.is_empty() {
+            return Ok(());
+        }
+        self.authored = self.authored_here();
+        let commits = std::mem::take(&mut self.session.outbox);
+        let away: Box<dyn Scene + Send> = Box::new(Away::new(self.scene.time_range()));
+        let mut scene = std::mem::replace(&mut self.scene, away);
+        let handle = std::thread::Builder::new()
+            .name("ovrig-commit".into())
+            .spawn(move || {
+                let before = scene.authored();
+                let landed = ovrig_scene::land(scene.as_mut(), commits);
+                let authored = scene.authored() - before;
+                Flight {
+                    scene,
+                    landed,
+                    authored,
+                }
+            })
+            .map_err(|e| Error::new(Status::Error, format!("no thread for a commit: {e}")))?;
+        self.flight = Some((handle, std::time::Instant::now()));
+        Ok(())
+    }
+
+    /// Takes the scene back if its commit is done, records what landed and
+    /// plays the input held meanwhile. Never waits.
+    fn land(&mut self) -> Result<()> {
+        if !self.flight.as_ref().is_some_and(|(h, _)| h.is_finished()) {
+            return Ok(());
+        }
+        let Some((handle, since)) = self.flight.take() else {
+            return Ok(());
+        };
+        let flight = handle
+            .join()
+            .map_err(|_| Error::new(Status::Error, "the commit thread died with the scene"))?;
+        self.scene = flight.scene;
+        self.authored_away += flight.authored;
+        self.commits.longest = self.commits.longest.max(since.elapsed().as_secs_f64());
+        for (label, result) in flight.landed {
+            match result {
+                Ok(()) => {
+                    self.session.history.record(label);
+                    self.commits.landed += 1;
+                }
+                Err(error) => {
+                    eprintln!("ovrig: {label}: {error}");
+                    self.commits.refused += 1;
+                }
+            }
+        }
+        for held in std::mem::take(&mut self.held) {
+            let played = match held {
+                Held::Pointer(sample) => self.pointer(&sample),
+                Held::Key(chord) => self.key(&chord).map(|_| ()),
+                Held::Text(input) => self.text(&input).map(|_| ()),
+                Held::Scroll(lines) => self.scroll(lines),
+                Held::Command(id) => self.command(&id),
+            };
+            if let Err(error) = played {
+                eprintln!("ovrig: {error}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Waits for the commits in flight and the ones waiting to land. For
+    /// tests and headless runs, which have no frames to spend: a window
+    /// never calls this.
+    pub fn wait_for_commits(&mut self) -> Result<()> {
+        loop {
+            self.launch()?;
+            if !self.busy() {
+                return Ok(());
+            }
+            while !self.flight.as_ref().is_some_and(|(h, _)| h.is_finished()) {
+                std::thread::yield_now();
+            }
+            self.land()?;
+        }
     }
 
     /// The viewport's size in pixels: the window above the timeline.
@@ -301,6 +452,10 @@ impl App {
 
     /// Feeds one key press from the shell. Returns whether it was bound.
     pub fn key(&mut self, chord: &KeyChord) -> Result<bool> {
+        if self.busy() {
+            self.held.push(Held::Key(chord.clone()));
+            return Ok(true);
+        }
         // Escape puts a menu away before it means anything else.
         if *chord == KeyChord::plain("escape") && self.viewport.close_menu() {
             return Ok(true);
@@ -310,6 +465,7 @@ impl App {
         };
         // Nothing to undo is not an error worth stopping the frame.
         let _ = self.run_action(&action);
+        self.launch()?;
         Ok(true)
     }
 
@@ -322,18 +478,28 @@ impl App {
 
     /// Feeds one text edit from the shell. Returns whether a field took it.
     pub fn text(&mut self, input: &TextInput) -> Result<bool> {
-        self.host.text(
+        if self.busy() {
+            self.held.push(Held::Text(input.clone()));
+            return Ok(true);
+        }
+        let taken = self.host.text(
             input,
             &mut self.session,
             self.scene.as_mut(),
             self.viewport.view(),
-        )
+        )?;
+        self.launch()?;
+        Ok(taken)
     }
 
     /// A scroll wheel or trackpad scroll. A panel under the pointer that
     /// scrolls takes it; over the scene, lines up dolly in. An open menu
     /// holds the view still.
     pub fn scroll(&mut self, lines: f32) -> Result<()> {
+        if self.busy() {
+            self.held.push(Held::Scroll(lines));
+            return Ok(());
+        }
         if lines == 0.0 || self.viewport.menu_open() {
             return Ok(());
         }
@@ -421,7 +587,12 @@ impl App {
     /// Runs a tool or menu command by id, as its hotkey or marking-menu item
     /// would (`gizmo.rotate`, `workspace.rig.rig`, `playback.play`).
     pub fn command(&mut self, id: &str) -> Result<()> {
-        self.run_action(&Action::Tool(id.to_string()))
+        if self.busy() {
+            self.held.push(Held::Command(id.to_string()));
+            return Ok(());
+        }
+        self.run_action(&Action::Tool(id.to_string()))?;
+        self.launch()
     }
 
     /// Mover prims whose name is `name`, in every rig.
@@ -537,9 +708,14 @@ impl App {
 
     /// Feeds one pointer sample from the shell.
     pub fn pointer(&mut self, sample: &PointerSample) -> Result<()> {
+        if self.busy() {
+            self.held.push(Held::Pointer(*sample));
+            return Ok(());
+        }
         self.pointer_at = sample.position;
         let gestures = self.recognizer.feed(sample);
-        self.route(gestures)
+        self.route(gestures)?;
+        self.launch()
     }
 
     fn route(&mut self, gestures: Vec<Gesture>) -> Result<()> {
@@ -665,6 +841,11 @@ impl App {
 
     /// Advances time and renders one frame.
     pub fn frame(&mut self, now: f64, dt: f64) -> Result<()> {
+        self.land()?;
+        if self.busy() {
+            self.commits.held_frames += 1;
+            return self.viewport.hold();
+        }
         let held = self.recognizer.tick(now);
         self.route(held)?;
         self.session.advance(dt);
@@ -682,6 +863,7 @@ impl App {
         )?;
         self.host
             .configure_timeline(&self.session, self.scene.as_ref(), &mut self.timeline);
+        self.launch()?;
         Ok(())
     }
 
@@ -690,6 +872,7 @@ impl App {
         let dt = 1.0 / self.session.range.fps.max(1.0);
         self.session.playing = true;
         for i in 0..frames {
+            self.wait_for_commits()?;
             self.frame(i as f64 * dt, dt)?;
         }
         Ok(())
@@ -709,6 +892,41 @@ mod tests {
             ..Options::default()
         };
         App::new(&options).unwrap()
+    }
+
+    #[test]
+    fn input_while_a_commit_has_the_scene_is_held_and_played_when_it_is_back() {
+        let mut app = null_app("animate");
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        app.session
+            .selection
+            .apply(ovrig_core::SelectMode::Replace, &[hand]);
+        app.frame(0.0, 1.0 / 60.0).unwrap();
+        let tx = app.scene.path_id("/Rig/Arm_L/hand_ctl.avars:tx").unwrap();
+        let before = app.scene.attribute_value(tx);
+        app.session.commit(
+            ovrig_core::Transaction {
+                label: "Move hand_ctl".into(),
+                commands: vec![ovrig_core::Command::SetValues {
+                    attribute: tx,
+                    time: f64::NAN,
+                    values: vec![2.5],
+                }],
+            },
+            false,
+        );
+        app.command("gizmo.rotate").unwrap();
+        assert!(app.busy());
+        // The scene is away: an undo waits for it rather than fail.
+        assert!(app.key(&KeyChord::ctrl("z")).unwrap());
+        assert_eq!(app.session.history.undo_depth(), 0);
+        app.wait_for_commits().unwrap();
+        assert!(!app.busy());
+        assert_eq!(app.commit_log().landed, 1);
+        // Landed, then undone by the key that was held.
+        assert_eq!(app.session.history.undo_depth(), 0);
+        assert_eq!(app.session.history.redo_depth(), 1);
+        assert_eq!(app.scene.attribute_value(tx), before);
     }
 
     #[test]
@@ -795,6 +1013,11 @@ mod tests {
                 PointerSample::new(PointerDevice::Mouse, phase, 0, t, centre.x + dx, centre.y);
             app.pointer(&sample).unwrap();
         }
+        // The release leaves the commit to a thread of its own.
+        assert!(app.busy());
+        app.wait_for_commits().unwrap();
+        assert_eq!(app.commit_log().landed, 1);
+        assert_eq!(app.authored_here(), 0);
         let after = math::translation(&app.scene.control_frame(hand).unwrap().world);
         assert!(math::length(math::sub(after, before)) > 1e-3);
         assert_eq!(app.session.history.undo_depth(), 1);
