@@ -906,7 +906,6 @@ impl Gizmo {
         let Some(drag) = self.drag.take() else {
             return Ok(());
         };
-        tolerate_unavailable(ctx.scene.set_overrides(&[]))?;
         // The rig workspaces author rest values; the animate workspace keys.
         let time = if ctx.session.workspace.starts_with("rig") {
             f64::NAN
@@ -927,7 +926,7 @@ impl Gizmo {
             }
         }
         if commands.is_empty() {
-            return Ok(());
+            return tolerate_unavailable(ctx.scene.set_overrides(&[]));
         }
         let verb = match drag.mode {
             Mode::Rotate => "Rotate",
@@ -942,12 +941,10 @@ impl Gizmo {
             }
             n => format!("{n} controls"),
         };
+        // The preview stays up until the stage holds what it shows: the
+        // commit drops the overrides as it lands, away from this thread.
         let label = format!("{verb} {subject}");
-        ctx.scene.apply(&Transaction {
-            label: label.clone(),
-            commands,
-        })?;
-        ctx.session.history.record(label);
+        ctx.session.commit(Transaction { label, commands }, true);
         Ok(())
     }
 
@@ -1316,6 +1313,7 @@ mod tests {
             point: point(at),
         };
         assert!(gizmo.on_gesture(&mut ctx, &end).unwrap());
+        ovrig_scene::land_here(&mut r.scene, &mut r.session).unwrap();
     }
 
     fn ctx(r: &mut Rig) -> ToolContext<'_> {
@@ -1639,6 +1637,7 @@ mod tests {
             gizmo.preview(&mut ctx(&mut r), at, 0.5).unwrap();
         }
         gizmo.commit(&mut ctx(&mut r), to, 0.5).unwrap();
+        ovrig_scene::land_here(&mut r.scene, &mut r.session).unwrap();
         let after = r.scene.control_frame(r.hand).unwrap();
         let turn = math::mul(
             &math::inverse(&math::rotation_only(&before.world)).unwrap(),
@@ -1699,6 +1698,7 @@ mod tests {
             )
             .unwrap();
         gizmo.commit(&mut ctx(&mut r), to, 0.5).unwrap();
+        ovrig_scene::land_here(&mut r.scene, &mut r.session).unwrap();
         let after = r.scene.control_frame(r.hand).unwrap();
         let turn = math::mul(
             &math::inverse(&math::rotation_only(&before.world)).unwrap(),

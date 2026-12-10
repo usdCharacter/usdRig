@@ -417,6 +417,9 @@ struct Preview {
     moved: Vec<usize>,
 }
 
+/// Where keys sit on their curves: per curve, their places in its keys.
+type Places = Vec<(PathId, Vec<usize>)>;
+
 /// The graph editor.
 #[derive(Default)]
 pub struct GraphEditor {
@@ -425,6 +428,10 @@ pub struct GraphEditor {
     framed_for: Vec<PathId>,
     frame: Option<Frame>,
     selected: Vec<(PathId, f64)>,
+    // Where the keys a drag moved sat on their curves, and the history's
+    // count when the move was left for the scene: once it has landed the
+    // keys are selected again at their new times.
+    reselect: Option<(Places, u64)>,
     drag: Option<Drag>,
     note: Option<String>,
     // A handle drag turns the handle only, and leaves its length alone.
@@ -706,6 +713,22 @@ impl GraphEditor {
             self.samples.clear();
             self.curves = curves;
         }
+        if self
+            .reselect
+            .as_ref()
+            .is_some_and(|(_, left)| *left != session.history.changes())
+        {
+            self.selected.clear();
+            for (attribute, places) in self.reselect.take().map(|r| r.0).unwrap_or_default() {
+                if let Some(curve) = self.curves.iter().find(|c| c.attribute == attribute) {
+                    for place in places {
+                        if let Some(key) = curve.keys.get(place) {
+                            self.selected.push((attribute, key.time));
+                        }
+                    }
+                }
+            }
+        }
         let curves = &self.curves;
         self.selected.retain(|(attribute, time)| {
             curves
@@ -905,6 +928,30 @@ impl GraphEditor {
         self.buffer_samples.clear();
     }
 
+    /// Leaves a drag's curve edits for the scene to take as one undo step,
+    /// away from this thread. The curves as they are drawn now, which is
+    /// as they were before the drag, are kept as their buffer curves.
+    fn leave_edits(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        label: &str,
+        edits: Vec<(PathId, CurveEdit)>,
+    ) {
+        if edits.is_empty() {
+            return;
+        }
+        for (attribute, _) in &edits {
+            self.keep_buffer(*attribute, false);
+        }
+        let commands = edits
+            .into_iter()
+            .map(|(attribute, edit)| Command::EditCurve { attribute, edit })
+            .collect();
+        let label = label.to_string();
+        ctx.session.commit(Transaction { label, commands }, false);
+        self.note = None;
+    }
+
     /// Applies curve edits as one undo step. Returns whether they applied.
     /// A curve edited for the first time is kept as its buffer curve.
     fn apply_edits(
@@ -962,7 +1009,7 @@ impl GraphEditor {
 
     /// Where the selected keys sit on their curves. Keys keep their order,
     /// so keys an edit moves are found again by their places.
-    fn selected_places(&self) -> Vec<(PathId, Vec<usize>)> {
+    fn selected_places(&self) -> Places {
         self.curves
             .iter()
             .map(|c| {
@@ -1030,6 +1077,41 @@ impl GraphEditor {
             }
         }
         true
+    }
+
+    /// Leaves a drag's move of the selected keys for the scene to take.
+    fn leave_move(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        dt: f64,
+        dv: f64,
+        snap: bool,
+        pre_only: bool,
+    ) {
+        let places = self.selected_places();
+        let label = if pre_only {
+            "Move pre-values"
+        } else {
+            "Move keys"
+        };
+        let edits: Vec<(PathId, CurveEdit)> = self
+            .curves
+            .iter()
+            .filter_map(|curve| {
+                let times = self.selected_times(curve.attribute);
+                (!times.is_empty()).then(|| {
+                    (
+                        curve.attribute,
+                        Self::move_edit(times, dt, dv, snap, pre_only),
+                    )
+                })
+            })
+            .collect();
+        if edits.is_empty() {
+            return;
+        }
+        self.leave_edits(ctx, label, edits);
+        self.reselect = Some((places, ctx.session.history.changes()));
     }
 
     fn insert(&mut self, ctx: &mut ToolContext<'_>) {
@@ -1427,12 +1509,12 @@ impl GraphEditor {
             } => {
                 let (dt, dv) = move_delta(&frame, plot, start, now, constrain);
                 if dt != 0.0 || dv != 0.0 {
-                    self.move_selected(ctx, dt, dv, snap, pre_only);
+                    self.leave_move(ctx, dt, dv, snap, pre_only);
                 }
             }
             Drag::Tangent { .. } => {
                 let (label, edits) = self.drag_edits(&drag, &frame, plot);
-                self.apply_edits(ctx, label, edits);
+                self.leave_edits(ctx, label, edits);
                 self.refresh(ctx.session, ctx.scene);
             }
             Drag::Marquee { start, now, mode } => {
@@ -2394,6 +2476,8 @@ mod tests {
             point: point(to),
         };
         assert!(tool.on_gesture(&mut ctx(r), &end).unwrap());
+        ovrig_scene::land_here(&mut r.scene, &mut r.session).unwrap();
+        drawn(tool, r);
     }
 
     fn command(tool: &mut GraphEditor, r: &mut Rig, id: &str) -> bool {
@@ -2798,6 +2882,10 @@ mod tests {
         };
         assert!(tool.on_gesture(&mut ctx(&mut r), &end).unwrap());
         assert!(tool.preview.is_empty());
+        // Let go, the move is left for the scene.
+        assert_eq!(r.scene.curve_keys(attribute)[1].time, 10.0);
+        ovrig_scene::land_here(&mut r.scene, &mut r.session).unwrap();
+        drawn(&mut tool, &mut r);
         assert_eq!(r.scene.curve_keys(attribute)[1].time, 7.0);
         assert_eq!(tool.selected(), &[(attribute, 7.0)]);
     }
