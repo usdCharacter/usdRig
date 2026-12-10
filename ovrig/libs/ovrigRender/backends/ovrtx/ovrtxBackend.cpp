@@ -364,8 +364,11 @@ public:
         }
         _dictionary = ovstage_get_path_dictionary(_stage);
 
+        // The entries point into ovrtxBin; keep it alive past the call.
+        const std::string ovrtxBin =
+            EnvOr("OVRIG_OVRTX_BIN", OVRIG_OVRTX_BIN_DIR);
         const std::vector<ovrtx_config_entry_t> entries =
-            RendererEntries(EnvOr("OVRIG_OVRTX_BIN", OVRIG_OVRTX_BIN_DIR));
+            RendererEntries(ovrtxBin);
         const ovrtx_config_t config{entries.data(), entries.size()};
         if (ovrtx_create_renderer(&config, &_renderer).status !=
             OVRTX_API_SUCCESS) {
