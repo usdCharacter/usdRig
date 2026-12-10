@@ -47,6 +47,11 @@ if (OVRIG_WITH_OVRTX)
     # The SDK is NVIDIA-licensed and never vendored: point OVRTX_ROOT and
     # OVSTAGE_ROOT at the packages you unpacked (docs/ovrtx.md). ovrtx's own
     # package config checks that ovstage is the release it was built with.
+    # OVRTX_ROOT and OVSTAGE_ROOT double as find_package's <Package>_ROOT
+    # hints, which point at the same packages.
+    if (POLICY CMP0144)
+        cmake_policy(SET CMP0144 NEW)
+    endif()
     if (NOT OVRTX_ROOT OR NOT OVSTAGE_ROOT)
         message(FATAL_ERROR "OVRIG_WITH_OVRTX needs OVRTX_ROOT and OVSTAGE_ROOT")
     endif()
@@ -155,6 +160,15 @@ if (RIGEXEC_BUILD_TESTS)
     # libraries.
     set_target_properties(testOvrigHeaders testOvrigGraph testOvrigRenderNull PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+
+    if (OVRIG_WITH_OVRTX)
+        # Needs an RTX GPU: run by hand on one (docs/ovrtx.md), never in CI,
+        # which builds without the SDK. Not registered with ctest.
+        add_executable(smokeOvrigRenderOvrtx libs/tests/smokeOvrigRenderOvrtx.cpp)
+        target_link_libraries(smokeOvrigRenderOvrtx PRIVATE ovrigRender)
+        set_target_properties(smokeOvrigRenderOvrtx PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+    endif()
 
     if (RIGEXEC_WITH_USD)
         # Drives ovrigScene through its C header only, on the arm example, the

@@ -44,13 +44,35 @@ to the CPU, and the shell composites the scene dim and the overlay over it, the
 same way it does for the null renderer. Presenting straight to the window's
 swapchain comes later.
 
+## GPU smoke test
+
+`smokeOvrigRenderOvrtx` checks the backend on a real GPU through the render
+library's C header only. It writes a small stage (a red cube, a grey wall, a
+distant light and a dome light), renders it, and checks that frames complete,
+that `read_color` returns a non-blank frame of the right size with the cube
+red at its centre, that picks at the centre and a corner hit the cube and the
+wall, and that selection outlines, a resize and path tracing do not fail. It
+saves the frames as PPM images. It is built only with `OVRIG_WITH_OVRTX`, and
+it needs no OpenUSD build of ours, so it is quick to build:
+
+```bat
+cmake -S . -B build-ovrtx -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+    -DRIGEXEC_WITH_USD=OFF -DOVRIG_WITH_OVRTX=ON ^
+    -DOVRTX_ROOT=C:\path\to\ovrtx -DOVSTAGE_ROOT=C:\path\to\ovstage
+cmake --build build-ovrtx --target smokeOvrigRenderOvrtx
+build-ovrtx\ovrig\lib\smokeOvrigRenderOvrtx.exe build-ovrtx
+```
+
+On Windows, run these from a Visual Studio developer prompt. The test prints
+one line per check and ends with `PASSED` or `FAILED`.
+
 ## What is checked, and what is not
 
 - The backend compiles with GCC and Clang against the ovrtx 0.7.0 and
   ovstage 0.4.0 headers, and `ovrigRender` links against both static
   libraries with no undefined symbols.
 - On a machine without a GPU, creation fails cleanly at ovrtx's loader with a
-  readable error.
+  readable error, in the library and in the smoke test.
 - CI builds without the SDK (`OVRIG_WITH_OVRTX` is off), so none of the above
   runs there.
 - Rendering, picking and selection outlines have not yet run on a GPU. Expect
