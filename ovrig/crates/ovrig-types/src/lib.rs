@@ -520,6 +520,58 @@ impl LayerInfo {
     }
 }
 
+/// What kind of opinion a layer holds on a prim (`ovrig_opinion_kind_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum OpinionKind {
+    /// A field of the prim spec: specifier, typeName, kind, references...
+    #[default]
+    Metadata,
+    /// An attribute's default and time samples.
+    Attribute,
+    /// An attribute's connections.
+    Connection,
+    /// A relationship's targets.
+    Relationship,
+}
+
+/// One layer's opinion on a prim (`ovrig_opinion_t`), strongest layer
+/// first in the scene's answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Opinion {
+    /// Its layer's index in the tree; `None` for the session layer or a
+    /// layer reached by a reference, which no edit here reaches.
+    pub layer: Option<usize>,
+    /// The layer's file name, or "session".
+    pub layer_name: String,
+    /// What it is an opinion of.
+    pub kind: OpinionKind,
+    /// The field or property name.
+    pub key: String,
+    /// One line, clipped.
+    pub value: String,
+    /// An attribute's time samples in this layer.
+    pub samples: u32,
+    /// The strongest opinion of its kind and key.
+    pub winning: bool,
+}
+
+impl Opinion {
+    /// How the row reads: the value, then any keys.
+    pub fn summary(&self) -> String {
+        match (self.value.is_empty(), self.samples) {
+            (_, 0) => self.value.clone(),
+            (true, n) => format!("{n} keys"),
+            (false, n) => format!("{}, {n} keys", self.value),
+        }
+    }
+
+    /// Whether an edit here can clear it: a layer of the tree, and not the
+    /// specifier every prim spec keeps.
+    pub fn clearable(&self) -> bool {
+        self.layer.is_some() && !(self.kind == OpinionKind::Metadata && self.key == "specifier")
+    }
+}
+
 /// One space a control can be switched to and matched in, from a
 /// `RigExecSpaceSwitch` (`ovrig_space_switch_t`). Every evaluation the rig
 /// publishes, on the control, [`SpaceSwitch::MATCH_VALUES`]: six values

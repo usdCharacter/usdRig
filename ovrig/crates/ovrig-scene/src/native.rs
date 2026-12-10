@@ -7,9 +7,9 @@ use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
 use ovrig_types::math::{Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Error, FrameState, LayerInfo, Limb, MoverInfo, PathId,
-    Picker, PickerButton, PickerButtonKind, PickerPanel, Result, RigRole, SpaceSwitch, Status,
-    TimeRange, Vec2, ABI_VERSION,
+    Change, ChangeKind, ControlFrame, Error, FrameState, LayerInfo, Limb, MoverInfo, Opinion,
+    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, RigRole,
+    SpaceSwitch, Status, TimeRange, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -89,6 +89,34 @@ fn limb(raw: &sys::ovrig_limb_t) -> Limb {
         fk_channels: raw.fk_channels.map(PathId),
         pin: PathId(raw.pin),
         twist: PathId(raw.twist),
+    }
+}
+
+fn opinion_kind(kind: OpinionKind) -> sys::ovrig_opinion_kind_t {
+    match kind {
+        OpinionKind::Metadata => sys::OVRIG_OPINION_METADATA,
+        OpinionKind::Attribute => sys::OVRIG_OPINION_ATTRIBUTE,
+        OpinionKind::Connection => sys::OVRIG_OPINION_CONNECTION,
+        OpinionKind::Relationship => sys::OVRIG_OPINION_RELATIONSHIP,
+    }
+}
+
+fn opinion(raw: &sys::ovrig_opinion_t) -> Opinion {
+    Opinion {
+        layer: (raw.layer != u32::MAX).then_some(raw.layer as usize),
+        // SAFETY: the views stay valid until the next call into the scene;
+        // they are copied here.
+        layer_name: unsafe { raw.layer_name.to_string_lossy() },
+        kind: match raw.kind {
+            sys::OVRIG_OPINION_ATTRIBUTE => OpinionKind::Attribute,
+            sys::OVRIG_OPINION_CONNECTION => OpinionKind::Connection,
+            sys::OVRIG_OPINION_RELATIONSHIP => OpinionKind::Relationship,
+            _ => OpinionKind::Metadata,
+        },
+        key: unsafe { raw.key.to_string_lossy() },
+        value: unsafe { raw.value.to_string_lossy() },
+        samples: raw.samples,
+        winning: raw.winning,
     }
 }
 
@@ -259,6 +287,21 @@ impl NativeScene {
             Command::RemovePrim { prim } => unsafe { sys::ovrig_edit_remove_prim(edit, prim.0) },
             // SAFETY: as above.
             Command::Clear { attribute } => unsafe { sys::ovrig_edit_clear(edit, attribute.0) },
+            // SAFETY: as above; the key is borrowed for the call.
+            Command::ClearOpinion {
+                layer,
+                prim,
+                kind,
+                key,
+            } => unsafe {
+                sys::ovrig_edit_clear_opinion(
+                    edit,
+                    *layer,
+                    prim.0,
+                    opinion_kind(*kind),
+                    sys::ovrig_str_t::borrowed(key),
+                )
+            },
         };
         check(raw, "edit")
     }
@@ -640,6 +683,15 @@ impl Scene for NativeScene {
             unsafe { sys::ovrig_scene_set_layer_muted(self.raw, layer, muted) },
             "set_layer_muted",
         )
+    }
+
+    fn opinions(&mut self, prim: PathId) -> Vec<Opinion> {
+        let raws = filled(sys::ovrig_opinion_t::default(), |out, capacity, total| {
+            // SAFETY: out holds capacity opinions; total outlives the call.
+            unsafe { sys::ovrig_scene_opinions(self.raw, prim.0, out, capacity, total) }
+        })
+        .unwrap_or_default();
+        raws.iter().map(opinion).collect()
     }
 
     fn space_switches(&mut self) -> Vec<SpaceSwitch> {

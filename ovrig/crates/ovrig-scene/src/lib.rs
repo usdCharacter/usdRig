@@ -10,8 +10,8 @@ use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     Change, ChangeKind, ControlFrame, Error, FrameState, Generation, LayerInfo, Limb, Matrix4,
-    MoverInfo, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole,
-    SpaceSwitch, Status, TimeRange, Vec2,
+    MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
+    Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, Vec2,
 };
 use std::collections::HashMap;
 
@@ -239,6 +239,14 @@ pub trait Scene {
         ))
     }
 
+    /// Every opinion a prim has, strongest layer first: each layer's
+    /// metadata, then its properties. An attribute a layer only declares is
+    /// no opinion. A scene that reads no layers reports none.
+    fn opinions(&mut self, prim: PathId) -> Vec<Opinion> {
+        let _ = prim;
+        Vec::new()
+    }
+
     /// The stage's space switches, one per attribute selecting a space, in
     /// stage order. Their match rows are published values
     /// (`<control>.spaces:matchValues`).
@@ -257,6 +265,9 @@ const DEMO_LAYERS: [(&str, Option<usize>); 5] = [
     ("model.usda", Some(0)),
 ];
 
+/// The demo layer that defines the rig.
+const RIG_LAYER: usize = 2;
+
 /// An in-memory scene: one rig with a few movers in two spaces, values held
 /// in a map, undo by snapshot. Behaves like the native scene at the API.
 #[derive(Debug)]
@@ -268,6 +279,7 @@ pub struct NullScene {
     generation: Generation,
     pending: bool,
     values: HashMap<(PathId, u64), Vec<f64>>,
+    value_layers: HashMap<PathId, u32>,
     prims: Vec<(String, String)>,
     edit_target: u32,
     muted: Vec<bool>,
@@ -288,6 +300,7 @@ pub struct NullScene {
 #[derive(Clone, Debug)]
 struct Snapshot {
     values: HashMap<(PathId, u64), Vec<f64>>,
+    value_layers: HashMap<PathId, u32>,
     prims: Vec<(String, String)>,
 }
 
@@ -307,6 +320,7 @@ impl NullScene {
             generation: 0,
             pending: true,
             values: HashMap::new(),
+            value_layers: HashMap::new(),
             prims: Vec::new(),
             edit_target: 0,
             muted: vec![false; DEMO_LAYERS.len()],
@@ -566,6 +580,7 @@ impl NullScene {
     fn snapshot(&self) -> Snapshot {
         Snapshot {
             values: self.values.clone(),
+            value_layers: self.value_layers.clone(),
             prims: self.prims.clone(),
         }
     }
@@ -579,6 +594,7 @@ impl NullScene {
 
     fn restore(&mut self, snapshot: Snapshot) {
         self.values = snapshot.values;
+        self.value_layers = snapshot.value_layers;
         self.prims = snapshot.prims;
         self.pending = true;
         self.invalidate();
@@ -655,6 +671,129 @@ impl NullScene {
             .iter()
             .find(|m| m.prim == prim)
             .ok_or_else(|| Error::new(Status::NotFound, format!("path id {} is no mover", prim.0)))
+    }
+
+    /// The demo's opinions on a prim: the rig layer defines the rig and its
+    /// movers, and each authored attribute is an opinion of the layer that
+    /// was the edit target when it was authored.
+    fn demo_opinions(&self, prim: PathId) -> Vec<Opinion> {
+        let Ok(path) = self.path_text(prim) else {
+            return Vec::new();
+        };
+        let tree_active: Vec<bool> = (0..DEMO_LAYERS.len()).map(|i| self.layer_on(i)).collect();
+        let mut out = Vec::new();
+        for (index, (name, _)) in DEMO_LAYERS.iter().enumerate() {
+            if !tree_active[index] {
+                continue;
+            }
+            let opinion = |kind, key: &str, value: String, samples| Opinion {
+                layer: Some(index),
+                layer_name: name.to_string(),
+                kind,
+                key: key.to_string(),
+                value,
+                samples,
+                winning: true,
+            };
+            if index == RIG_LAYER
+                && (prim == self.rig || self.movers.iter().any(|m| m.prim == prim))
+            {
+                out.push(opinion(OpinionKind::Metadata, "specifier", "def".into(), 0));
+            }
+            let mut attributes: Vec<(String, PathId)> = self
+                .value_layers
+                .iter()
+                .filter(|(_, layer)| **layer as usize == index)
+                .filter_map(|(id, _)| {
+                    let text = self.paths.get(id.0 as usize - 1)?;
+                    let key = text.strip_prefix(&path)?.strip_prefix('.')?;
+                    Some((key.to_string(), *id))
+                })
+                .collect();
+            attributes.sort();
+            for (key, id) in attributes {
+                let mut samples = 0;
+                let mut default = None;
+                for ((a, t), values) in &self.values {
+                    if *a != id {
+                        continue;
+                    }
+                    if f64::from_bits(*t).is_nan() {
+                        default = Some(values);
+                    } else {
+                        samples += 1;
+                    }
+                }
+                let value = match default.map(Vec::as_slice) {
+                    None => String::new(),
+                    Some([one]) => one.to_string(),
+                    Some(many) => format!(
+                        "({})",
+                        many.iter()
+                            .map(f64::to_string)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                };
+                out.push(opinion(OpinionKind::Attribute, &key, value, samples));
+            }
+        }
+        out
+    }
+
+    fn layer_on(&self, index: usize) -> bool {
+        let mut at = Some(index);
+        while let Some(i) = at {
+            if self.muted[i] {
+                return false;
+            }
+            at = DEMO_LAYERS[i].1;
+        }
+        true
+    }
+
+    /// Clears one demo opinion, returning the attribute it was on (or the
+    /// prim, for metadata).
+    fn clear_opinion(
+        &mut self,
+        layer: u32,
+        prim: PathId,
+        kind: OpinionKind,
+        key: &str,
+    ) -> Result<PathId> {
+        let index = layer as usize;
+        if index >= DEMO_LAYERS.len() {
+            return Err(Error::new(Status::NotFound, format!("no layer {layer}")));
+        }
+        if !self.layer_on(index) {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                format!("{} is muted", DEMO_LAYERS[index].0),
+            ));
+        }
+        let path = self.path_text(prim)?;
+        let missing = || {
+            Error::new(
+                Status::NotFound,
+                format!("{} has no {key} on {path}", DEMO_LAYERS[index].0),
+            )
+        };
+        match kind {
+            OpinionKind::Metadata if key == "specifier" => Err(Error::new(
+                Status::InvalidArgument,
+                "a prim spec keeps its specifier",
+            )),
+            OpinionKind::Attribute => {
+                let attribute = *self.ids.get(&format!("{path}.{key}")).ok_or_else(missing)?;
+                if self.value_layers.get(&attribute) != Some(&layer) {
+                    return Err(missing());
+                }
+                self.values.retain(|(id, _), _| *id != attribute);
+                self.value_layers.remove(&attribute);
+                Ok(attribute)
+            }
+            _ => Err(missing()),
+        }
     }
 
     /// Prims defined through [`Scene::apply`].
@@ -827,6 +966,7 @@ impl Scene for NullScene {
                     }
                     self.values
                         .insert((*attribute, time_key(*time)), values.clone());
+                    self.value_layers.insert(*attribute, self.edit_target);
                     changes.push(Change {
                         kind: ChangeKind::Values,
                         prim: *attribute,
@@ -848,11 +988,27 @@ impl Scene for NullScene {
                 }
                 Command::Clear { attribute } => {
                     self.values.retain(|(id, _), _| id != attribute);
+                    self.value_layers.remove(attribute);
                     changes.push(Change {
                         kind: ChangeKind::Values,
                         prim: *attribute,
                     });
                 }
+                Command::ClearOpinion {
+                    layer,
+                    prim,
+                    kind,
+                    key,
+                } => match self.clear_opinion(*layer, *prim, *kind, key) {
+                    Ok(attribute) => changes.push(Change {
+                        kind: ChangeKind::Values,
+                        prim: attribute,
+                    }),
+                    Err(error) => {
+                        self.restore_silently(before);
+                        return Err(error);
+                    }
+                },
                 Command::RemovePrim { prim } => {
                     let path = match self.path_text(*prim) {
                         Ok(path) => path,
@@ -1021,6 +1177,10 @@ impl Scene for NullScene {
         vec![self.limb.clone()]
     }
 
+    fn opinions(&mut self, prim: PathId) -> Vec<Opinion> {
+        self.demo_opinions(prim)
+    }
+
     fn space_switches(&mut self) -> Vec<SpaceSwitch> {
         vec![self.space_switch.clone()]
     }
@@ -1066,6 +1226,7 @@ impl Scene for NullScene {
 impl NullScene {
     fn restore_silently(&mut self, snapshot: Snapshot) {
         self.values = snapshot.values;
+        self.value_layers = snapshot.value_layers;
         self.prims = snapshot.prims;
     }
 }
@@ -1260,5 +1421,67 @@ mod tests {
         assert!(scene.apply(&bad).is_err());
         assert_eq!(scene.value(attr, 1.0), None);
         assert!(scene.undo().is_err());
+    }
+
+    #[test]
+    fn opinions_name_the_layer_each_came_from_and_clear_from_it() {
+        let mut scene = NullScene::new();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let tx = scene.path_id("/Rig/Arm_L/hand_ctl.avars:tx").unwrap();
+        let rows = scene.opinions(hand);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            (
+                rows[0].layer_name.as_str(),
+                rows[0].key.as_str(),
+                rows[0].clearable()
+            ),
+            ("rig.usda", "specifier", false)
+        );
+
+        scene.set_edit_target(1).unwrap();
+        let key = |time, value| Command::SetValues {
+            attribute: tx,
+            time,
+            values: vec![value],
+        };
+        scene
+            .apply(&Transaction {
+                label: "Key".into(),
+                commands: vec![key(f64::NAN, 2.0), key(1001.0, 3.0), key(1010.0, 4.0)],
+            })
+            .unwrap();
+        let rows = scene.opinions(hand);
+        let row = rows
+            .iter()
+            .find(|o| o.key == "avars:tx")
+            .expect("the key's opinion");
+        assert_eq!(row.layer, Some(1));
+        assert_eq!(row.summary(), "2, 2 keys");
+        assert!(row.clearable() && row.winning);
+
+        let clear = |layer| Transaction {
+            label: "Clear".into(),
+            commands: vec![Command::ClearOpinion {
+                layer,
+                prim: hand,
+                kind: OpinionKind::Attribute,
+                key: "avars:tx".into(),
+            }],
+        };
+        assert_eq!(scene.apply(&clear(0)).unwrap_err().status, Status::NotFound);
+        scene.apply(&clear(1)).unwrap();
+        assert_eq!(scene.opinions(hand).len(), 1);
+        assert_eq!(scene.value(tx, 1001.0), None);
+        scene.undo().unwrap();
+        assert_eq!(scene.opinions(hand).len(), 2);
+
+        // A muted layer's opinions are not composed, and cannot be cleared.
+        scene.set_layer_muted(1, true).unwrap();
+        assert_eq!(scene.opinions(hand).len(), 1);
+        assert_eq!(
+            scene.apply(&clear(1)).unwrap_err().status,
+            Status::InvalidArgument
+        );
     }
 }

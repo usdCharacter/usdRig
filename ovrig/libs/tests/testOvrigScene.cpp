@@ -477,6 +477,103 @@ CheckLayers(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// examples/biped/Biped_stack.usda: the root layer hides the solvers with an
+// over, and Biped_body_center.usda, two sublayers down, defines them.
+void
+CheckOpinions(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the biped opens for its opinions");
+        return;
+    }
+    const ovrig_path_id_t solvers = Id(scene, "/Biped/Rig/Solvers");
+    std::vector<ovrig_opinion_t> opinions;
+    auto read = [&]() {
+        uint32_t count = 0;
+        opinions.clear();
+        if (ovrig_scene_opinions(scene, solvers, nullptr, 0, &count) !=
+            OVRIG_OK) {
+            return false;
+        }
+        opinions.resize(count);
+        return ovrig_scene_opinions(scene, solvers, opinions.data(), count,
+                                    &count) == OVRIG_OK;
+    };
+    auto find = [&](const char *layerName, ovrig_opinion_kind_t kind,
+                    const char *key) -> const ovrig_opinion_t * {
+        for (const ovrig_opinion_t &o : opinions) {
+            if (Of(o.layer_name) == layerName && o.kind == kind &&
+                Of(o.key) == key) {
+                return &o;
+            }
+        }
+        return nullptr;
+    };
+
+    Check(read() && !opinions.empty() && opinions[0].layer == 0 &&
+              Of(opinions[0].layer_name) == "Biped_stack.usda",
+          "the root layer's opinions come first");
+    const ovrig_opinion_t *hidden =
+        find("Biped_stack.usda", OVRIG_OPINION_ATTRIBUTE, "visibility");
+    Check(hidden && hidden->winning && Of(hidden->value) == "\"invisible\"",
+          "the root layer's visibility wins");
+    const ovrig_opinion_t *over =
+        find("Biped_stack.usda", OVRIG_OPINION_METADATA, "specifier");
+    Check(over && !over->winning && Of(over->value) == "over",
+          "an over is no specifier opinion");
+    const ovrig_opinion_t *def =
+        find("Biped_body_center.usda", OVRIG_OPINION_METADATA, "specifier");
+    const ovrig_opinion_t *type =
+        find("Biped_body_center.usda", OVRIG_OPINION_METADATA, "typeName");
+    Check(def && def->winning && Of(def->value) == "def" &&
+              def->layer != UINT32_MAX && def->layer > 0,
+          "the body's center layer defines the solvers");
+    Check(type && type->winning && Of(type->value) == "\"Scope\"",
+          "as a Scope");
+    uint32_t none = 0;
+    Check(ovrig_scene_opinions(scene, Id(scene, "/Biped/NoSuchPrim"), nullptr,
+                               0, &none) == OVRIG_NOT_FOUND,
+          "a prim that is not there has no opinions");
+
+    ovrig_edit_t *edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Clear visibility"), &edit) ==
+                  OVRIG_OK &&
+              ovrig_edit_clear_opinion(edit, 0, solvers,
+                                       OVRIG_OPINION_ATTRIBUTE,
+                                       Str("visibility")) == OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK,
+          "the root layer's visibility clears");
+    Check(read() &&
+              !find("Biped_stack.usda", OVRIG_OPINION_ATTRIBUTE, "visibility"),
+          "and is gone from its opinions");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK && read() &&
+              find("Biped_stack.usda", OVRIG_OPINION_ATTRIBUTE, "visibility"),
+          "undo brings it back");
+
+    edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Clear"), &edit) == OVRIG_OK,
+          "an edit begins");
+    if (edit) {
+        Check(ovrig_edit_clear_opinion(edit, 0, solvers, OVRIG_OPINION_METADATA,
+                                       Str("specifier")) ==
+                  OVRIG_INVALID_ARGUMENT,
+              "a prim spec keeps its specifier");
+        Check(ovrig_edit_clear_opinion(edit, 0, solvers, OVRIG_OPINION_METADATA,
+                                       Str("kind")) == OVRIG_OK &&
+                  ovrig_edit_commit(edit) == OVRIG_NOT_FOUND,
+              "clearing an opinion the layer lacks fails the commit");
+    }
+    Check(read() &&
+              find("Biped_stack.usda", OVRIG_OPINION_ATTRIBUTE, "visibility"),
+          "a failed commit leaves the layer as it was");
+    ovrig_scene_close(scene);
+}
+
 // docs/examples/space_switch.usda: the hand switches between world and the
 // cart. At 1012 the cart has driven 2.4 away with the hand left in world;
 // the cart row of the published match keeps the hand still in cart space.
@@ -763,6 +860,7 @@ main(int argc, char **argv)
     if (argc >= 4) {
         CheckLimbs(argv[3]);
         CheckLayers(argv[3]);
+        CheckOpinions(argv[3]);
     }
     if (argc >= 5) {
         CheckSpaces(argv[4]);
