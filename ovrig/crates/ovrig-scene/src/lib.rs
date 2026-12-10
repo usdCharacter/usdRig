@@ -12,8 +12,8 @@ use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
     CompositionArc, ControlFrame, Deformer, Error, FrameState, Generation, LayerInfo, Limb,
     Matrix4, MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton,
-    PickerButtonKind, PickerPanel, Pose, PoseInterpolator, PoseType, Result, Rgba, RigRole,
-    SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
+    PickerButtonKind, PickerPanel, Pose, PoseInterpolator, PoseReader, PoseType, Result, Rgba,
+    RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
 };
 use std::collections::HashMap;
 
@@ -398,6 +398,13 @@ pub trait Scene {
         let _ = interpolator;
         Vec::new()
     }
+
+    /// Where an interpolator's poses sit, in [`Scene::interpolator_poses`]'
+    /// order, for drawing their readers (`ovrig_scene_pose_readers`).
+    fn pose_readers(&mut self, interpolator: PathId) -> Vec<PoseReader> {
+        let _ = interpolator;
+        Vec::new()
+    }
 }
 
 /// Half the side of a demo touch box.
@@ -481,6 +488,7 @@ struct DemoInterpolator {
     avar: (&'static str, &'static str),
     scale: f64,
     poses: Vec<Pose>,
+    readers: Vec<PoseReader>,
 }
 
 #[derive(Clone, Debug)]
@@ -569,65 +577,103 @@ impl NullScene {
     /// twist pose follows the spine's `avars:ry` from 0 to 45. Their
     /// switches are ordinary values.
     fn demo_interpolators(&mut self) {
-        let sets = [
+        // Each set: name, driver, the avar its weights follow and the value
+        // that reaches the last pose, the twist axis, the axis its poses
+        // turn about, and its poses in place order with their turn in
+        // degrees.
+        type DemoPose = (&'static str, PoseType, Option<&'static str>, f64);
+        type DemoSet = (
+            &'static str,
+            &'static str,
+            (&'static str, &'static str),
+            f64,
+            math::Vec3,
+            math::Vec3,
+            &'static [DemoPose],
+        );
+        let sets: [DemoSet; 2] = [
             (
                 "ElbowSwing_L",
                 "/Rig/Arm_L/elbow",
                 ("/Rig/Arm_L/hand_ctl", "avars:tx"),
                 2.0,
+                [1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0],
                 &[
-                    ("neutral", PoseType::Swing, None),
+                    ("neutral", PoseType::Swing, None, 0.0),
+                    ("half", PoseType::Swing, None, -45.0),
                     (
                         "bent",
                         PoseType::Swing,
                         Some("/Rig/BlendInputs/ElbowBulge_L"),
+                        -90.0,
                     ),
-                    ("half", PoseType::Swing, None),
-                ][..],
+                ],
             ),
             (
                 "SpineTwist",
                 "/Rig/Spine_ctl",
                 ("/Rig/Spine_ctl", "avars:ry"),
                 45.0,
+                [0.0, 1.0, 0.0],
+                [0.0, 1.0, 0.0],
                 &[
-                    ("neutral", PoseType::Twist, None),
+                    ("neutral", PoseType::Twist, None, 0.0),
                     (
                         "twist",
                         PoseType::Twist,
                         Some("/Rig/BlendInputs/SpineTwist"),
+                        45.0,
                     ),
-                ][..],
+                ],
             ),
         ];
-        for (name, driver, avar, scale, poses) in sets {
+        for (name, driver_path, avar, scale, twist, turn, poses) in sets {
             let path = format!("/Rig/PoseInterpolators/{name}");
             let interpolator = self.intern(&path);
             let enabled = self.intern(&format!("{path}.inputs:enabled"));
             self.values.insert((enabled, time_key(f64::NAN)), vec![1.0]);
-            let driver = self.intern(driver);
-            let poses = poses
-                .iter()
-                .map(|(pose, pose_type, target)| {
-                    let prim = format!("{path}/{pose}");
-                    let enabled = self.intern(&format!("{prim}.inputs:enabled"));
-                    self.values.insert((enabled, time_key(f64::NAN)), vec![1.0]);
-                    Pose {
-                        pose: self.intern(&prim),
-                        weight: self.intern(&format!("{prim}.outputs:weight")),
-                        target: target.map_or(PathId::INVALID, |t| self.intern(t)),
-                        pose_type: *pose_type,
-                        enabled: true,
-                        neutral: *pose == "neutral",
-                    }
-                })
-                .collect();
+            let driver = self.intern(driver_path);
+            let parent = driver_path.rsplit_once('/').map_or("", |(p, _)| p);
+            let frame = self.intern(parent);
+            // A vector across the twist axis.
+            let across = math::normalize(math::cross(twist, [0.3, 0.5, 0.8]));
+            let mut built = Vec::new();
+            let mut readers = Vec::new();
+            for &(pose, pose_type, target, degrees) in poses {
+                let prim = format!("{path}/{pose}");
+                let enabled = self.intern(&format!("{prim}.inputs:enabled"));
+                self.values.insert((enabled, time_key(f64::NAN)), vec![1.0]);
+                let id = self.intern(&prim);
+                built.push(Pose {
+                    pose: id,
+                    weight: self.intern(&format!("{prim}.outputs:weight")),
+                    target: target.map_or(PathId::INVALID, |t| self.intern(t)),
+                    pose_type,
+                    enabled: true,
+                    neutral: pose == "neutral",
+                });
+                let rotation = math::axis_rotation(turn, degrees);
+                readers.push(PoseReader {
+                    pose: id,
+                    frame,
+                    axis: math::transform_vector(&rotation, twist),
+                    side: math::transform_vector(&rotation, across),
+                    local_axis: twist,
+                    radius: 0.7,
+                    falloff: 0.3,
+                    pose_type,
+                    enabled: true,
+                    neutral: pose == "neutral",
+                });
+            }
             self.interpolators.push(DemoInterpolator {
                 interpolator,
                 driver,
                 avar,
                 scale,
-                poses,
+                poses: built,
+                readers,
             });
         }
     }
@@ -2036,6 +2082,29 @@ impl Scene for NullScene {
             .collect();
         poses.sort_by_key(|p| (!p.neutral, self.path_text(p.pose).unwrap_or_default()));
         poses
+    }
+
+    fn pose_readers(&mut self, interpolator: PathId) -> Vec<PoseReader> {
+        let order: Vec<PathId> = self
+            .interpolator_poses(interpolator)
+            .iter()
+            .map(|p| p.pose)
+            .collect();
+        let Some(demo) = self
+            .interpolators
+            .iter()
+            .find(|d| d.interpolator == interpolator)
+        else {
+            return Vec::new();
+        };
+        order
+            .iter()
+            .filter_map(|pose| demo.readers.iter().find(|r| r.pose == *pose))
+            .map(|r| PoseReader {
+                enabled: self.enabled(r.pose),
+                ..r.clone()
+            })
+            .collect()
     }
 
     fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {

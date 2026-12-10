@@ -25,6 +25,9 @@
 #include "rigExecScene/poseProgram.h"
 
 #include "pxr/base/gf/matrix4d.h"
+#include "pxr/base/gf/quatd.h"
+#include "pxr/base/gf/quatf.h"
+#include "pxr/base/gf/rotation.h"
 #include "pxr/base/gf/vec2d.h"
 #include "pxr/base/gf/vec2f.h"
 #include "pxr/base/gf/vec3d.h"
@@ -3830,6 +3833,113 @@ ovrig_scene_interpolator_poses(ovrig_scene_t *scene,
                 raw.flags |= OVRIG_POSE_NEUTRAL;
             }
             out_poses[n] = raw;
+        }
+        ++n;
+    }
+    *out_count = n;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_pose_readers(ovrig_scene_t *scene, ovrig_path_id_t interpolator,
+                         ovrig_pose_reader_t *out_readers, uint32_t capacity,
+                         uint32_t *out_count)
+{
+    if (!out_count || (capacity && !out_readers)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_pose_readers: null");
+    }
+    SdfPath path;
+    if (ovrig_status_t s =
+            NeedPath(scene, interpolator, &path, "ovrig_scene_pose_readers");
+        s != OVRIG_OK) {
+        return s;
+    }
+    const UsdPrim prim = scene->stage->GetPrimAtPath(path);
+    if (!prim || prim.GetTypeName() != InterpolatorType()) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_pose_readers: not a pose interpolator");
+    }
+    *out_count = 0;
+    const SdfPath driverPath =
+        ovrig_scene::FirstTarget(prim, TfToken("rigExec:driver"));
+    const UsdPrim driver = driverPath.IsEmpty()
+                               ? UsdPrim()
+                               : scene->stage->GetPrimAtPath(driverPath);
+    if (!driver) {
+        return OVRIG_OK;
+    }
+    // The driver's rest rotation in its namespace parent's frame. RigExec
+    // measures the driver as restLocal^-1 * local, so a pose stands at
+    // restLocal * rotation.
+    GfQuatd rest(1.0);
+    GfMatrix4d space(1.0);
+    if (UsdAttribute attr = driver.GetAttribute(TfToken("rest:space"))) {
+        if (attr.Get(&space)) {
+            rest = space.GetOrthonormalized(false).ExtractRotationQuat();
+        }
+    }
+    const UsdPrim parent = driver.GetParent();
+    const ovrig_path_id_t frame = parent && !parent.IsPseudoRoot()
+                                      ? scene->InternPath(parent.GetPath())
+                                      : OVRIG_INVALID_PATH_ID;
+    GfVec3d axis(1.0, 0.0, 0.0), side(0.0, 1.0, 0.0);
+    TfToken twist("X");
+    if (UsdAttribute attr = prim.GetAttribute(TfToken("rigExec:twistAxis"))) {
+        attr.Get(&twist);
+    }
+    if (twist == TfToken("Y")) {
+        axis = GfVec3d(0.0, 1.0, 0.0);
+        side = GfVec3d(0.0, 0.0, 1.0);
+    } else if (twist == TfToken("Z")) {
+        axis = GfVec3d(0.0, 0.0, 1.0);
+        side = GfVec3d(1.0, 0.0, 0.0);
+    }
+    uint32_t n = 0;
+    for (const UsdPrim &pose : PosesOf(prim)) {
+        if (n < capacity) {
+            GfQuatf rotation(1.0f);
+            float radius = 0.0f, falloff = 0.3f;
+            TfToken kind("swing");
+            if (UsdAttribute a =
+                    pose.GetAttribute(TfToken("rigExec:rotation"))) {
+                a.Get(&rotation);
+            }
+            if (UsdAttribute a =
+                    pose.GetAttribute(TfToken("rigExec:rotationRadius"))) {
+                a.Get(&radius);
+            }
+            if (UsdAttribute a =
+                    pose.GetAttribute(TfToken("rigExec:falloff"))) {
+                a.Get(&falloff);
+            }
+            if (UsdAttribute a =
+                    pose.GetAttribute(TfToken("rigExec:poseType"))) {
+                a.Get(&kind);
+            }
+            GfRotation carry;
+            carry.SetQuat((rest * GfQuatd(rotation)).GetNormalized());
+            const GfVec3d a = carry.TransformDir(axis).GetNormalized();
+            const GfVec3d b = carry.TransformDir(side).GetNormalized();
+            ovrig_pose_reader_t &raw = out_readers[n];
+            raw = ovrig_pose_reader_t{};
+            raw.pose = scene->InternPath(pose.GetPath());
+            raw.frame = frame;
+            for (int i = 0; i < 3; ++i) {
+                raw.axis[i] = float(a[i]);
+                raw.local_axis[i] = float(axis[i]);
+                raw.side[i] = float(b[i]);
+            }
+            raw.radius = radius;
+            raw.falloff = falloff;
+            raw.pose_type = kind == TfToken("twist")   ? OVRIG_POSE_TWIST
+                            : kind == TfToken("whole") ? OVRIG_POSE_WHOLE
+                                                       : OVRIG_POSE_SWING;
+            if (EnabledOf(pose)) {
+                raw.flags |= OVRIG_POSE_ENABLED;
+            }
+            if (IsNeutral(pose)) {
+                raw.flags |= OVRIG_POSE_NEUTRAL;
+            }
         }
         ++n;
     }

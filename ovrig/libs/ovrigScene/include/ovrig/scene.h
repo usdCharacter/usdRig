@@ -594,6 +594,36 @@ OVRIG_API ovrig_status_t ovrig_scene_interpolator_poses(
     ovrig_scene_t *scene, ovrig_path_id_t interpolator, ovrig_pose_t *out_poses,
     uint32_t capacity, uint32_t *out_count);
 
+/* Where one pose sits, for drawing its pose reader. axis and side are unit
+ * vectors in the frame of `frame`, the driver's namespace parent: axis is
+ * the interpolator's rigExec:twistAxis and side a vector perpendicular to
+ * it, each carried from the driver's own frame by the pose's local rotation
+ * (rest:space's rotation, then rigExec:rotation from rest, as RigExec
+ * measures the driver). The angle about axis from one pose's side to
+ * another's is the twist between them. */
+typedef struct ovrig_pose_reader {
+    ovrig_path_id_t pose;  /* the RigExecPose prim */
+    ovrig_path_id_t frame; /* the driver's parent prim, or
+                              OVRIG_INVALID_PATH_ID for world */
+    float axis[3];
+    float side[3];
+    float local_axis[3]; /* the twist axis in the driver's own frame: the
+                            driver's world rotation carries it to where the
+                            driver points now */
+    float radius;        /* rigExec:rotationRadius, radians */
+    float falloff;       /* rigExec:falloff */
+    uint32_t pose_type;  /* ovrig_pose_type_t */
+    uint32_t flags;      /* OVRIG_POSE_* */
+} ovrig_pose_reader_t;
+
+/* An interpolator's pose readers, in ovrig_scene_interpolator_poses'
+ * order. An interpolator with no driver lists none. OVRIG_NOT_FOUND for a
+ * prim that is not a pose interpolator.
+ * *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_pose_readers(
+    ovrig_scene_t *scene, ovrig_path_id_t interpolator,
+    ovrig_pose_reader_t *out_readers, uint32_t capacity, uint32_t *out_count);
+
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
 typedef enum ovrig_rig_role {

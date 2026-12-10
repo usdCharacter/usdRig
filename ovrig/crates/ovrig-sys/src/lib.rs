@@ -584,6 +584,21 @@ pub struct ovrig_pose_t {
     pub flags: u32,
 }
 
+/// Where one pose sits, for drawing its reader (`ovrig_pose_reader_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_pose_reader_t {
+    pub pose: ovrig_path_id_t,
+    pub frame: ovrig_path_id_t,
+    pub axis: [f32; 3],
+    pub side: [f32; 3],
+    pub local_axis: [f32; 3],
+    pub radius: f32,
+    pub falloff: f32,
+    pub pose_type: u32,
+    pub flags: u32,
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -1005,6 +1020,13 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_pose_readers(
+        scene: *mut ovrig_scene_t,
+        interpolator: ovrig_path_id_t,
+        out_readers: *mut ovrig_pose_reader_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_published_values(
         scene: *mut ovrig_scene_t,
         property: ovrig_path_id_t,
@@ -1192,6 +1214,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_anim_layer_t>(), 56);
         assert_eq!(std::mem::size_of::<ovrig_pose_interpolator_t>(), 32);
         assert_eq!(std::mem::size_of::<ovrig_pose_t>(), 32);
+        assert_eq!(std::mem::size_of::<ovrig_pose_reader_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
         assert_eq!(std::mem::size_of::<ovrig_channel_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);

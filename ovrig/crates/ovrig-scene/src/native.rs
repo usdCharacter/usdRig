@@ -10,8 +10,8 @@ use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
     CompositionArc, ControlFrame, Deformer, Error, FrameState, LayerInfo, Limb, MoverInfo, Opinion,
     OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
-    PoseInterpolator, PoseType, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace,
-    TouchHit, TouchMesh, TouchRegion, Vec2, ABI_VERSION,
+    PoseInterpolator, PoseReader, PoseType, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange,
+    TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -1120,6 +1120,38 @@ impl Scene for NativeScene {
                 pose: PathId(raw.pose),
                 weight: PathId(raw.weight),
                 target: PathId(raw.target),
+                pose_type: match raw.pose_type {
+                    sys::OVRIG_POSE_WHOLE => PoseType::Whole,
+                    sys::OVRIG_POSE_TWIST => PoseType::Twist,
+                    _ => PoseType::Swing,
+                },
+                enabled: raw.flags & sys::OVRIG_POSE_ENABLED != 0,
+                neutral: raw.flags & sys::OVRIG_POSE_NEUTRAL != 0,
+            })
+            .collect()
+    }
+
+    fn pose_readers(&mut self, interpolator: PathId) -> Vec<PoseReader> {
+        let raws = filled(
+            sys::ovrig_pose_reader_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity readers; total outlives the call.
+                unsafe {
+                    sys::ovrig_scene_pose_readers(self.raw, interpolator.0, out, capacity, total)
+                }
+            },
+        )
+        .unwrap_or_default();
+        let vector = |v: [f32; 3]| [f64::from(v[0]), f64::from(v[1]), f64::from(v[2])];
+        raws.iter()
+            .map(|raw| PoseReader {
+                pose: PathId(raw.pose),
+                frame: PathId(raw.frame),
+                axis: vector(raw.axis),
+                side: vector(raw.side),
+                local_axis: vector(raw.local_axis),
+                radius: f64::from(raw.radius),
+                falloff: f64::from(raw.falloff),
                 pose_type: match raw.pose_type {
                     sys::OVRIG_POSE_WHOLE => PoseType::Whole,
                     sys::OVRIG_POSE_TWIST => PoseType::Twist,

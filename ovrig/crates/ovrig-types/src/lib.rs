@@ -700,6 +700,36 @@ pub struct Pose {
     pub neutral: bool,
 }
 
+/// Where one pose sits, for drawing its pose reader
+/// (`ovrig_pose_reader_t`). `axis` and `side` are unit vectors in the frame
+/// of `frame`, the driver's parent: the driver's twist axis and a vector
+/// across it, carried by the pose's rotation. The angle about `axis` from
+/// one pose's `side` to another's is the twist between them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PoseReader {
+    /// The `RigExecPose` prim.
+    pub pose: PathId,
+    /// The driver's parent prim, or invalid for world.
+    pub frame: PathId,
+    /// The twist axis in this pose.
+    pub axis: math::Vec3,
+    /// A vector across the axis in this pose.
+    pub side: math::Vec3,
+    /// The twist axis in the driver's own frame: the driver's world
+    /// rotation carries it to where the driver points now.
+    pub local_axis: math::Vec3,
+    /// `rigExec:rotationRadius`, in radians.
+    pub radius: f64,
+    /// `rigExec:falloff`.
+    pub falloff: f64,
+    /// `rigExec:poseType`.
+    pub pose_type: PoseType,
+    /// `inputs:enabled`.
+    pub enabled: bool,
+    /// The rest pose, named `neutral`.
+    pub neutral: bool,
+}
+
 /// What a channel moves (`ovrig_channel_kind_t`), in the order the avar
 /// HUD lists them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

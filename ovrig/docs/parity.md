@@ -50,7 +50,7 @@ up, given that only the viewport and the timeline are panes.
 | Retired modules | Tool | Home | Workspace | Surface |
 |---|---|---|---|---|
 | `shapeEditorModel`, `shapeEditorUI`, `shapeEditorUsdview` | Shape editor. Ported: every `RigExecPoseInterpolator` with its driver and poses (neutral first), each pose's live weight from the rig's published values, the corrective's blend input it drives, and its switch (`inputs:enabled`, one undo step); a count of interpolators, poses, those driving a corrective, those firing and those off; find by any words in any order; firing only; open and close all; a tap selects the driver. Still to come: sculpting corrective deltas with pressure, previewed through `ovrig-deform`, adding and removing poses and correctives, and mirroring | `shape_editor` | Rig: Rig | A list at the top right of the viewport; the marking menu's Shapes ring |
-| `poseReaderModel`, `poseReaderOverlay` | Pose readers and their overlay | `shape_editor::pose_readers` | Rig: Rig | Viewport cones and weights overlay |
+| `poseReaderModel`, `poseReaderOverlay` | Pose readers. Ported: each pose's reader from the engine (twist axis and a side vector in the driver's parent frame, reach, falloff, type), drawn at the driver as a cone for swing and whole poses and a fan for twist poses, brighter with weight, with the driver's axis where it points now; drawn for the selection and open rows, firing interpolators, all or none. Still to come: spheres for translation poses and the falloff ring | `shape_editor::pose_readers` | Rig: Rig | Drawn in the viewport at each driver; the Shapes ring's Pose readers ring |
 
 ## plugin/usdNoodles
 
