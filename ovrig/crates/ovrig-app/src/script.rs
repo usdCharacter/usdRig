@@ -16,6 +16,8 @@
 //! drag 0.2 0.2 0.6 0.7    # press, move in 12 steps, release
 //! drag 0.2 0.2 0.6 0.7 30 # ... in 30 steps
 //! hover 0.5 0.5           # move without a button
+//! menu 0.5 0.5 0.5 0.4    # right button: open the pie menu, let go on a wedge
+//! menu 0.5 0.5            # ... let go on the spot, which pins the menu open
 //! key p                   # a key chord: p, shift+p, ctrl+z, space, escape
 //! type 12.5               # text into the open field, then Enter
 //! type 12.5 nosubmit      # ... without Enter
@@ -49,6 +51,9 @@ pub enum Step {
         y: f32,
         /// Held modifiers.
         modifiers: Modifiers,
+        /// Whether it is the right button (the pen's barrel), which opens
+        /// the menu, and not the left.
+        menu: bool,
     },
     /// A key chord.
     Key(KeyChord),
@@ -114,6 +119,14 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
         x,
         y,
         modifiers,
+        menu: false,
+    };
+    let barrel = |phase, x, y| Step::Pointer {
+        phase,
+        x,
+        y,
+        modifiers: Modifiers::default(),
+        menu: true,
     };
     match words[0] {
         "wait" => {
@@ -129,6 +142,22 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
             let held = modifiers(3)?;
             steps.push(pointer(PointerPhase::Down, p[0], p[1], held));
             steps.push(pointer(PointerPhase::Up, p[0], p[1], held));
+            steps.push(Step::Wait);
+        }
+        "menu" => {
+            // Opens the menu at the first point; lets go at the second, or
+            // on the spot (which pins the menu open) when there is none.
+            let from = numbers(1, 2)?;
+            let to = if words.len() > 3 {
+                numbers(3, 2)?
+            } else {
+                from.clone()
+            };
+            steps.push(barrel(PointerPhase::Down, from[0], from[1]));
+            steps.push(Step::Wait);
+            steps.push(barrel(PointerPhase::Move, to[0], to[1]));
+            steps.push(Step::Wait);
+            steps.push(barrel(PointerPhase::Up, to[0], to[1]));
             steps.push(Step::Wait);
         }
         "hover" => {
@@ -232,6 +261,7 @@ mod tests {
                 x,
                 y,
                 modifiers,
+                ..
             } => {
                 assert_eq!((*phase, *x, *y), (PointerPhase::Down, 0.5, 0.25));
                 assert!(modifiers.shift && !modifiers.ctrl);
@@ -258,6 +288,7 @@ mod tests {
             x,
             y,
             modifiers,
+            ..
         } = &steps[4]
         else {
             panic!()
@@ -299,6 +330,32 @@ mod tests {
         assert_eq!(parse("type x nosubmit").unwrap().len(), 1);
         assert!(parse("resize 800").is_err());
         assert!(parse("resize 0 10").is_err());
+    }
+
+    #[test]
+    fn a_menu_is_the_right_button_held_from_one_point_to_another() {
+        let steps = parse("menu 0.5 0.5 0.5 0.4\nmenu 0.2 0.3").unwrap();
+        let held: Vec<(PointerPhase, f32, f32, bool)> = steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Pointer {
+                    phase, x, y, menu, ..
+                } => Some((*phase, *x, *y, *menu)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            held,
+            vec![
+                (PointerPhase::Down, 0.5, 0.5, true),
+                (PointerPhase::Move, 0.5, 0.4, true),
+                (PointerPhase::Up, 0.5, 0.4, true),
+                (PointerPhase::Down, 0.2, 0.3, true),
+                (PointerPhase::Move, 0.2, 0.3, true),
+                (PointerPhase::Up, 0.2, 0.3, true),
+            ]
+        );
+        assert!(parse("menu 0.5").is_err());
     }
 
     #[test]

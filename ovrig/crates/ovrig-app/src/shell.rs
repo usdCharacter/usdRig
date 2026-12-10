@@ -402,6 +402,7 @@ impl Shell {
                 x,
                 y,
                 modifiers,
+                menu,
             } => {
                 let (width, height) = self.app.view_size();
                 let mut sample = PointerSample::new(
@@ -413,6 +414,10 @@ impl Shell {
                     y * height as f32,
                 );
                 sample.modifiers = modifiers;
+                if menu {
+                    sample.buttons.primary = false;
+                    sample.buttons.secondary = phase != PointerPhase::Up;
+                }
                 self.app.pointer(&sample).map_err(|e| e.to_string())?;
             }
             Step::Key(chord) => {

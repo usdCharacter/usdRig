@@ -264,6 +264,10 @@ impl App {
 
     /// Feeds one key press from the shell. Returns whether it was bound.
     pub fn key(&mut self, chord: &KeyChord) -> Result<bool> {
+        // Escape puts a menu away before it means anything else.
+        if *chord == KeyChord::plain("escape") && self.viewport.close_menu() {
+            return Ok(true);
+        }
         let Some(action) = self.input_map.action_for_key(chord).cloned() else {
             return Ok(false);
         };
@@ -466,9 +470,22 @@ impl App {
             if !self.viewport.menu_open() && self.timeline.handle(&gesture, &mut self.session) {
                 continue;
             }
+            // A menu is about what the pen is over when it opens.
+            let aimed = match &gesture {
+                Gesture::MenuOpen { position, .. } if self.viewport.offers_menu(*position) => {
+                    Some(self.aim_menu(*position))
+                }
+                _ => None,
+            };
             let host = &self.host;
             let menu = |session: &Session| host.menu(session);
             let events = self.viewport.handle(&gesture, &self.session, &menu)?;
+            if let Some((title, kept)) = aimed {
+                self.viewport.title_menu(&title);
+                if let Some(selection) = kept {
+                    self.session.selection = selection;
+                }
+            }
             let declined = self.host.dispatch(
                 events,
                 &mut self.session,
@@ -480,6 +497,82 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// The control under a window position: the nearest control whose
+    /// origin is drawn within reach of it, or else the control whose touch
+    /// region on the character is under it.
+    pub fn control_under(&mut self, position: ovrig_types::Vec2) -> Option<ovrig_types::PathId> {
+        const REACH: f32 = 28.0;
+        let view = self.viewport.view().clone();
+        let mut best: Option<(f32, ovrig_types::PathId)> = None;
+        for rig in self.scene.rigs() {
+            for mover in self.scene.movers(rig) {
+                if mover.role != ovrig_types::RigRole::Control
+                    || self.session.hidden.contains(&mover.prim)
+                {
+                    continue;
+                }
+                let Some(world) = view.world.get(&mover.prim) else {
+                    continue;
+                };
+                let origin = ovrig_types::math::translation(world);
+                let Some(at) = view.project(origin) else {
+                    continue;
+                };
+                let far = at.distance(position);
+                if far <= REACH
+                    && !best.is_some_and(|(d, _)| far >= d)
+                    && self.scene.control_drawn(mover.prim)
+                {
+                    best = Some((far, mover.prim));
+                }
+            }
+        }
+        if let Some((_, prim)) = best {
+            return Some(prim);
+        }
+        let (origin, direction) = view.ray(position);
+        let hit = self.scene.touch_cast(origin, direction)?;
+        let regions = self.scene.touch_regions();
+        let region = regions.iter().find(|r| r.region == hit.region)?;
+        let usable = region.control.is_valid() && !self.session.hidden.contains(&region.control);
+        usable.then_some(region.control)
+    }
+
+    /// Aims the menu about to open at what is under `position`. Over a
+    /// control the menu is that control's: it becomes the selection unless
+    /// it is already part of it, so the menu acts on what it was opened on.
+    /// Over anything else the menu is the scene's, and the selection is
+    /// set aside while the items are gathered; it is handed back to put in
+    /// place again. Returns the menu's title too.
+    fn aim_menu(&mut self, position: ovrig_types::Vec2) -> (String, Option<ovrig_core::Selection>) {
+        match self.control_under(position) {
+            Some(control) => {
+                if !self.session.selection.items().contains(&control) {
+                    self.session
+                        .selection
+                        .apply(ovrig_core::SelectMode::Replace, &[control]);
+                }
+                let name = self
+                    .scene
+                    .path_text(control)
+                    .ok()
+                    .and_then(|path| path.rsplit('/').next().map(str::to_string))
+                    .unwrap_or_default();
+                let more = self.session.selection.items().len().saturating_sub(1);
+                let title = if more > 0 {
+                    format!("{name} +{more}")
+                } else {
+                    name
+                };
+                (title, None)
+            }
+            None => {
+                let kept = std::mem::take(&mut self.session.selection);
+                ("Scene".to_string(), Some(kept))
+            }
+        }
     }
 
     /// Advances time and renders one frame.
@@ -660,6 +753,53 @@ mod tests {
         };
         tap(&mut app, shift);
         assert!(app.session.selection.is_empty());
+    }
+
+    /// Presses and lets go of the right button at one spot.
+    fn open_menu(app: &mut App, at: ovrig_types::Vec2) {
+        for phase in [PointerPhase::Down, PointerPhase::Up] {
+            let mut sample = PointerSample::new(PointerDevice::Mouse, phase, 0, 0.0, at.x, at.y);
+            sample.buttons.primary = false;
+            sample.buttons.secondary = phase == PointerPhase::Down;
+            app.pointer(&sample).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_menu_is_about_the_control_under_the_pen() {
+        use ovrig_core::SelectMode;
+        let mut app = null_app("animate");
+        app.frame(0.0, 0.0).unwrap();
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let world = app.viewport.view().world[&hand];
+        let on_hand = app
+            .viewport
+            .view()
+            .project(ovrig_types::math::translation(&world))
+            .unwrap();
+        assert_eq!(app.control_under(on_hand), Some(hand));
+        // Over the control: it becomes the selection and titles the menu.
+        open_menu(&mut app, on_hand);
+        assert!(app.viewport.menu_open());
+        assert_eq!(app.session.selection.items(), &[hand]);
+        let mut list = DrawList::default();
+        app.viewport.draw_menu(&mut list);
+        assert!(
+            list.text.contains("hand_ctl"),
+            "the wheel names its control"
+        );
+        assert!(app.key(&KeyChord::plain("escape")).unwrap());
+        assert!(!app.viewport.menu_open(), "Escape puts the menu away");
+        // Over nothing: the scene's menu, and the selection is left alone.
+        let corner = ovrig_types::Vec2::new(3.0, 3.0);
+        assert_eq!(app.control_under(corner), None);
+        app.session.selection.apply(SelectMode::Replace, &[hand]);
+        open_menu(&mut app, corner);
+        assert!(app.viewport.menu_open());
+        assert_eq!(app.session.selection.items(), &[hand]);
+        let mut list = DrawList::default();
+        app.viewport.draw_menu(&mut list);
+        assert!(list.text.contains("Scene"));
     }
 
     #[test]

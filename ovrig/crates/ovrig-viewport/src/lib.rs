@@ -441,6 +441,35 @@ impl Viewport {
         self.menu.is_some()
     }
 
+    /// Whether a menu gesture at `position` would open the viewport's own
+    /// menu: none is open, the camera is not moving, and no panel claims
+    /// the spot.
+    pub fn offers_menu(&self, position: Vec2) -> bool {
+        !self.menu.as_ref().is_some_and(|menu| !menu.pinned())
+            && self.navigating.is_none()
+            && self.rect.contains(position)
+            && !self.claims.iter().any(|claim| claim.contains(position))
+    }
+
+    /// Draws the open menu, if there is one.
+    pub fn draw_menu(&self, overlay: &mut DrawList) {
+        if let Some(menu) = &self.menu {
+            menu.draw(overlay, layers::MENU);
+        }
+    }
+
+    /// Closes the menu without a choice. Returns whether one was open.
+    pub fn close_menu(&mut self) -> bool {
+        self.menu.take().is_some()
+    }
+
+    /// Names what the open menu is about.
+    pub fn title_menu(&mut self, title: &str) {
+        if let Some(menu) = &mut self.menu {
+            menu.title = title.to_string();
+        }
+    }
+
     /// Resizes the pane.
     pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
         self.renderer.resize(width, height)?;
@@ -511,6 +540,12 @@ impl Viewport {
         menu_source: MenuSource<'_>,
     ) -> Result<Vec<ViewportEvent>> {
         let mut events = Vec::new();
+        // A pinned menu gives way to one opened somewhere else.
+        if matches!(gesture, Gesture::MenuOpen { .. })
+            && self.menu.as_ref().is_some_and(MarkingMenu::pinned)
+        {
+            self.menu = None;
+        }
         if let Some(menu) = self.menu.as_mut() {
             match menu.handle(gesture) {
                 MenuOutcome::Open => {}
