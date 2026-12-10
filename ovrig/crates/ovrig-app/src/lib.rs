@@ -500,12 +500,26 @@ impl App {
         Ok(())
     }
 
-    /// The control under a window position: the nearest control whose
-    /// origin is drawn within reach of it, or else the control whose touch
-    /// region on the character is under it.
+    /// The control under a window position, picked as a click there picks:
+    /// the control whose touch region on the character is under it. Only
+    /// off every region is it the nearest control whose origin is drawn
+    /// within reach, since an origin near the pen can belong to a control
+    /// buried in the limb, or to one behind it.
     pub fn control_under(&mut self, position: ovrig_types::Vec2) -> Option<ovrig_types::PathId> {
         const REACH: f32 = 28.0;
         let view = self.viewport.view().clone();
+        let (origin, direction) = view.ray(position);
+        if let Some(hit) = self.scene.touch_cast(origin, direction) {
+            let regions = self.scene.touch_regions();
+            let touched = regions
+                .iter()
+                .find(|r| r.region == hit.region)
+                .map(|r| r.control)
+                .filter(|c| c.is_valid() && !self.session.hidden.contains(c));
+            if touched.is_some() {
+                return touched;
+            }
+        }
         let mut best: Option<(f32, ovrig_types::PathId)> = None;
         for rig in self.scene.rigs() {
             for mover in self.scene.movers(rig) {
@@ -530,15 +544,7 @@ impl App {
                 }
             }
         }
-        if let Some((_, prim)) = best {
-            return Some(prim);
-        }
-        let (origin, direction) = view.ray(position);
-        let hit = self.scene.touch_cast(origin, direction)?;
-        let regions = self.scene.touch_regions();
-        let region = regions.iter().find(|r| r.region == hit.region)?;
-        let usable = region.control.is_valid() && !self.session.hidden.contains(&region.control);
-        usable.then_some(region.control)
+        best.map(|(_, prim)| prim)
     }
 
     /// Aims the menu about to open at what is under `position`. Over a
@@ -801,6 +807,55 @@ mod tests {
         let mut list = DrawList::default();
         app.viewport.draw_menu(&mut list);
         assert!(list.text.contains("Scene"));
+    }
+
+    #[test]
+    fn a_menu_picks_the_touched_control_not_the_nearest_origin() {
+        use ovrig_types::math;
+        let mut app = null_app("animate");
+        app.frame(0.0, 0.0).unwrap();
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let root = app.scene.path_id("/Rig/Root_ctl").unwrap();
+        let at = |app: &App, id| math::translation(&app.viewport.view().world[&id]);
+        let (hand_at, root_at) = (at(&app, hand), at(&app, root));
+        // Look at the root's origin through the hand's touch box, a little
+        // off the hand's own origin: the root is the origin nearest the
+        // middle of the pane, and the hand is what the pen is on.
+        let through = math::add(hand_at, [0.0, 0.2, 0.0]);
+        let back = math::sub(through, root_at);
+        let reach = math::length(back);
+        assert!(reach > 1.0, "the demo's hand is away from its root");
+        let back = math::scaled(back, 1.0 / reach);
+        app.viewport.camera.target = root_at;
+        app.viewport.camera.yaw = back[0].atan2(back[2]).to_degrees();
+        app.viewport.camera.pitch = back[1].asin().to_degrees();
+        app.viewport.camera.distance = reach + 4.0;
+        app.frame(0.0, 0.0).unwrap();
+        let view = app.viewport.view().clone();
+        let middle = view.project(root_at).unwrap();
+        let hand_px = view.project(hand_at).unwrap();
+        assert!(
+            middle.distance(hand_px) > 1.0,
+            "the root's origin is nearer"
+        );
+        // A click there selects the hand...
+        let (origin, direction) = view.ray(middle);
+        let hit = app.scene.touch_cast(origin, direction).unwrap();
+        let clicked = app
+            .scene
+            .touch_regions()
+            .into_iter()
+            .find(|r| r.region == hit.region)
+            .unwrap()
+            .control;
+        assert_eq!(clicked, hand);
+        // ...and so the menu opened there is the hand's.
+        assert_eq!(app.control_under(middle), Some(hand));
+        open_menu(&mut app, middle);
+        assert_eq!(app.session.selection.items(), &[hand]);
+        let mut list = DrawList::default();
+        app.viewport.draw_menu(&mut list);
+        assert!(list.text.contains("hand_ctl"));
     }
 
     #[test]
