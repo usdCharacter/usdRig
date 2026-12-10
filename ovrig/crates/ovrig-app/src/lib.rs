@@ -149,6 +149,8 @@ pub struct App {
     /// The workspaces and tools.
     pub host: Host,
     recognizer: GestureRecognizer,
+    /// Where the pointer last was, which is where the wheel scrolls.
+    pointer_at: ovrig_types::Vec2,
     input_map: InputMap,
     /// Why the requested renderer was not used, for the status corner.
     pub renderer_note: Option<String>,
@@ -209,6 +211,7 @@ impl App {
             timeline,
             host,
             recognizer: GestureRecognizer::default(),
+            pointer_at: ovrig_types::Vec2::new(0.0, 0.0),
             input_map: InputMap::default(),
             renderer_note,
             size: (width, height),
@@ -293,11 +296,27 @@ impl App {
         )
     }
 
-    /// A scroll wheel or trackpad scroll over the viewport: lines up dolly in.
-    pub fn scroll(&mut self, lines: f32) {
-        if lines != 0.0 {
+    /// A scroll wheel or trackpad scroll. A panel under the pointer that
+    /// scrolls takes it; over the scene, lines up dolly in. An open menu
+    /// holds the view still.
+    pub fn scroll(&mut self, lines: f32) -> Result<()> {
+        if lines == 0.0 || self.viewport.menu_open() {
+            return Ok(());
+        }
+        let wheel = Gesture::Scroll {
+            position: self.pointer_at,
+            lines,
+        };
+        let declined = self.host.dispatch(
+            vec![ovrig_viewport::ViewportEvent::Gesture(wheel)],
+            &mut self.session,
+            self.scene.as_mut(),
+            self.viewport.view(),
+        )?;
+        if !declined.is_empty() {
             self.viewport.camera.dolly(1.1f32.powf(lines));
         }
+        Ok(())
     }
 
     /// Composes the window's pixels: the viewport's frame above, the
@@ -457,6 +476,7 @@ impl App {
 
     /// Feeds one pointer sample from the shell.
     pub fn pointer(&mut self, sample: &PointerSample) -> Result<()> {
+        self.pointer_at = sample.position;
         let gestures = self.recognizer.feed(sample);
         self.route(gestures)
     }
@@ -941,8 +961,31 @@ mod tests {
     fn scrolling_dollies_in() {
         let mut app = null_app("animate");
         let before = app.viewport.camera.distance;
-        app.scroll(2.0);
+        app.scroll(2.0).unwrap();
         assert!(app.viewport.camera.distance < before);
+    }
+
+    #[test]
+    fn the_wheel_over_the_deformer_panel_scrolls_it_and_not_the_camera() {
+        use ovrig_core::SelectMode;
+        let mut app = null_app("rig.rig");
+        let smooth = app.scene.path_id("/Rig/Deform/smooth").unwrap();
+        app.session.selection.apply(SelectMode::Replace, &[smooth]);
+        app.frame(0.0, 0.0).unwrap();
+        let hover = |app: &mut App, x: f32, y: f32| {
+            let sample =
+                PointerSample::new(PointerDevice::Mouse, PointerPhase::Hover, 0, 0.0, x, y);
+            app.pointer(&sample).unwrap();
+        };
+        let before = app.viewport.camera.distance;
+        // On the panel, at the left of the viewport: the camera stays put.
+        hover(&mut app, 60.0, 80.0);
+        app.scroll(-2.0).unwrap();
+        assert_eq!(app.viewport.camera.distance, before);
+        // Off it, the wheel dollies as it always did.
+        hover(&mut app, 900.0, 300.0);
+        app.scroll(-2.0).unwrap();
+        assert!(app.viewport.camera.distance > before);
     }
 
     #[test]

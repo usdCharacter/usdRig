@@ -640,7 +640,9 @@ impl ApplicationHandler for Shell {
                     self.pointer(sample);
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => self.app.scroll(scroll_lines(delta)),
+            WindowEvent::MouseWheel { delta, .. } => {
+                declined(self.app.scroll(scroll_lines(delta)));
+            }
             WindowEvent::Touch(Touch {
                 phase,
                 location,

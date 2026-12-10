@@ -449,10 +449,12 @@ come next.
 ## Deformer toggles
 
 In Rig: Rig, selecting a mesh or one of its deformers makes
-`ovrig-tools::deformer_toggles` draw the mesh's deformers at the right of
+`ovrig-tools::deformer_toggles` draw the mesh's deformers at the left of
 the viewport. The dot on a row turns a deformer on or off, the rest of the
 row solos it, and the buttons turn the mesh's deformers all on, all off,
-invert them or reset every toggle on the stage. Toggles live in the session
+invert them or reset every toggle on the stage. A list longer than the pane
+scrolls: the wheel over the panel moves it three rows a notch, and a drag on
+it with the mouse, a finger or the pen pulls it along. Toggles live in the session
 layer, so the asset never changes and closing the stage throws them away.
 While any toggle is held, Rig: Rig and Animate show a badge counting them
 and the marking menu offers the reset.
@@ -529,6 +531,12 @@ pressure, tilt, twist, hover and contact id, then into gestures:
 
 Tools receive gestures, never raw devices, so a tool written once works with
 all three.
+
+The wheel is a gesture too. `App::scroll` offers `Gesture::Scroll`, at the
+pointer's last position, to the workspace's tools, and a panel that scrolls
+takes it; when no tool does, the wheel dollies the camera. Tools are offered
+a gesture in catalogue order, and the gizmo takes every drag it is offered
+as a marquee, so the lists a drag scrolls come before it.
 
 ### Text entry
 
