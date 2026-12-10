@@ -30,12 +30,15 @@ with the rest of bin/lint instead of rereading the rules before every commit.
   skill-index        a skills/<name>/SKILL.md without `name: <name>` and
                      `description:` front matter, or one AGENTS.md does not
                      link (and an AGENTS.md skill link to a missing file)
+  example-fixture    a stage directly under examples/, examples/biped/ or
+                     examples/components/ with no row in
+                     tests/exampleFixtures.cmake; deeper folders need none
 
 Indirect includes are not followed: bin/check_runtime_usd_free.sh compiles the
 runtime with no `pxr` include path for that. The scan is the rule; it carries
 no allowlist file. A deliberate exception is a change to this file:
-STAGE_WRITE_EXEMPT and SCHEMA_LITERAL_KNOWN record today's sites and may
-only shrink.
+STAGE_WRITE_EXEMPT, SCHEMA_LITERAL_KNOWN and EXAMPLE_UNLISTED record today's
+sites and may only shrink.
 """
 import argparse
 import pathlib
@@ -230,6 +233,40 @@ def _skill_hits(root, tracked):
             yield rel, 0, "skill-index", "not linked from AGENTS.md"
 
 
+EXAMPLE_FIXTURES = "tests/exampleFixtures.cmake"
+EXAMPLE_DIRS = ("examples", "examples/biped", "examples/components")
+# Stages with no fixture row today. The first seven cannot pass rigExecPose
+# on their own (exampleFixtures.cmake says why); the biped part stages had
+# no row when this check landed. Remove an entry when its row lands.
+EXAMPLE_UNLISTED = frozenset({
+    "aimtest_xform_flattened.usd", "arcTestAsset.usda",
+    "simple_rig_flattened.usd", "spider_legs_assembly.usd",
+    "biped/Biped_body_center.usda", "biped/Biped_body_left.usda",
+    "biped/Biped_body_right.usda",
+} | {f"biped/Biped_{name}.usda" for name in (
+    "anim_ikfk", "autoclav", "body_bendy", "body_breathing", "body_model",
+    "body_picker", "body_psd", "body_psd_fixes", "body_spaces",
+    "body_touch_regions", "body_wires", "brows", "cheeks", "eyes", "face",
+    "face_parts", "face_picker", "face_psd", "face_rig", "face_touch_regions",
+    "ikfk_match", "jaw", "lashes", "model_parts", "mouth", "spaces",
+    "squetch", "stack_anim")})
+
+
+def _example_hits(root, tracked):
+    table = root / EXAMPLE_FIXTURES
+    if not table.is_file():
+        return
+    rows = set(re.findall(r'^\s*"([^"|]+)\|', table.read_text(encoding="utf-8"),
+                          re.M))
+    for rel in sorted(tracked):
+        folder, name = posixpath.split(rel)
+        if folder not in EXAMPLE_DIRS or not name.endswith((".usd", ".usda")):
+            continue
+        stage = posixpath.relpath(rel, "examples")
+        if stage not in rows and stage not in EXAMPLE_UNLISTED:
+            yield rel, 0, "example-fixture", f"no row for {stage}"
+
+
 def scan(root):
     root = pathlib.Path(root)
     hits = []
@@ -242,6 +279,7 @@ def scan(root):
             folders.add(folder)
     schema_names = _schema_names(root)
     hits.extend(_skill_hits(root, tracked))
+    hits.extend(_example_hits(root, tracked))
     for rel in files:
         path = root / rel
         suffix = path.suffix
@@ -343,6 +381,12 @@ def _self_test():
         "skills/good/SKILL.md": ("---\nname: good\ndescription: Use when.\n"
                                  "---\n# Good\n", None),
         "skills/bad/SKILL.md": ("# No front matter\n", "skill-index"),
+        EXAMPLE_FIXTURES: ('set(X\n    "components/a.usda|1|-|-|-|-|YES|-|inputs"\n)\n',
+                           None),
+        "examples/components/a.usda": ("#usda 1.0\n", None),
+        "examples/components/b.usda": ("#usda 1.0\n", "example-fixture"),
+        "examples/components/b/b.usda": ("#usda 1.0\n", None),
+        "examples/arcTestAsset.usda": ("#usda 1.0\n", None),
     }
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
@@ -387,6 +431,8 @@ HINTS = {
     "md-link": "link a tracked file with a path relative to the Markdown file",
     "skill-index": "give skills/<name>/SKILL.md `name: <name>` and "
                    "`description:` front matter, and link it from AGENTS.md",
+    "example-fixture": "add a row to tests/exampleFixtures.cmake; the suites "
+                       "it feeds need an OpenUSD build to check it",
 }
 
 
