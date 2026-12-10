@@ -975,6 +975,150 @@ OVRIG_API ovrig_status_t ovrig_edit_move_arc(
 OVRIG_API ovrig_status_t ovrig_scene_undo(ovrig_scene_t *scene);
 OVRIG_API ovrig_status_t ovrig_scene_redo(ovrig_scene_t *scene);
 
+/* ---- Animation curves -------------------------------------------------- */
+
+/* Where an attribute's animation comes from. A spline is a Ts spline with
+ * tangents and extrapolation; time samples are one key per sample, joined
+ * the way the stage interpolates them, and stay samples when edited. */
+typedef enum ovrig_curve_source {
+    OVRIG_CURVE_NONE = 0,    /* not animated: a default value or nothing */
+    OVRIG_CURVE_SAMPLES = 1, /* time samples (or value clips) */
+    OVRIG_CURVE_SPLINE = 2   /* a spline */
+} ovrig_curve_source_t;
+
+/* What a curve does before its first key and after its last. */
+typedef enum ovrig_extrapolation {
+    OVRIG_EXTRAP_CONSTANT = 0,     /* holds the end key's value */
+    OVRIG_EXTRAP_LINEAR = 1,       /* carries on along the end tangent */
+    OVRIG_EXTRAP_CYCLE = 2,        /* repeats the keys exactly */
+    OVRIG_EXTRAP_CYCLE_OFFSET = 3, /* repeats them, offset so ends meet */
+    OVRIG_EXTRAP_OSCILLATE = 4,    /* repeats them, every other one reversed */
+    OVRIG_EXTRAP_OTHER = 5         /* something these names do not cover */
+} ovrig_extrapolation_t;
+
+/* The segment after a key. */
+typedef enum ovrig_interp {
+    OVRIG_INTERP_HELD = 0,   /* stays at the key's value: a step */
+    OVRIG_INTERP_LINEAR = 1, /* a straight line to the next key */
+    OVRIG_INTERP_CURVE = 2,  /* shaped by the two keys' tangents */
+    OVRIG_INTERP_BLOCK = 3   /* no value until the next key */
+} ovrig_interp_t;
+
+typedef struct ovrig_curve_info {
+    ovrig_curve_source_t source;
+    uint32_t key_count;
+    ovrig_extrapolation_t pre_extrapolation;
+    ovrig_extrapolation_t post_extrapolation;
+    bool editable; /* a varying float, double or half attribute */
+    bool tangents; /* a spline: tangents and extrapolation can change */
+    uint8_t reserved[6];
+} ovrig_curve_info_t;
+
+/* One key of a curve. Slopes are value units per frame and widths are
+ * frames; a held or linear neighbour leaves its side's tangent unused. A
+ * time sample reads as a key whose tangents follow its neighbours. */
+typedef struct ovrig_key {
+    double time;
+    double value;     /* the value the curve leaves the key with */
+    double pre_value; /* the value it arrives with; == value unless dual */
+    double pre_slope;
+    double post_slope;
+    double pre_width;
+    double post_width;
+    ovrig_interp_t next_interp;
+    bool dual;      /* arrives and leaves at different values */
+    bool pre_auto;  /* the in tangent follows the neighbours (auto ease) */
+    bool post_auto; /* the out tangent does */
+    bool broken;    /* the two tangents move apart */
+} ovrig_key_t;
+
+OVRIG_API ovrig_status_t ovrig_scene_curve(ovrig_scene_t *scene,
+                                           ovrig_path_id_t attribute,
+                                           ovrig_curve_info_t *out_info);
+/* The curve's keys, earliest first. *out_count as for
+ * ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_curve_keys(ovrig_scene_t *scene,
+                                                ovrig_path_id_t attribute,
+                                                ovrig_key_t *out_keys,
+                                                uint32_t capacity,
+                                                uint32_t *out_count);
+/* The attribute's value at `count` times spread evenly from `start` to
+ * `end`, both included, for drawing its curve. Overrides are left out: this
+ * is the authored curve. A time with no value reads NaN. `count` is 2 to
+ * 4096. */
+OVRIG_API ovrig_status_t ovrig_scene_curve_values(ovrig_scene_t *scene,
+                                                  ovrig_path_id_t attribute,
+                                                  double start, double end,
+                                                  uint32_t count,
+                                                  double *out_values);
+
+typedef enum ovrig_curve_op_kind {
+    /* Moves the keys at `times` by `dt` frames and `dv`. Keys keep their
+     * order: a key stops short of a neighbour that is not moving, and one
+     * with no room keeps its time. With `snap`, times land on whole
+     * frames. */
+    OVRIG_CURVE_MOVE_KEYS = 0,
+    /* Gives the keys at `times` the value `value`. */
+    OVRIG_CURVE_SET_VALUE = 1,
+    /* Keys `time` at the curve's value there, or at the attribute's value
+     * when it is not animated. A key already there stays as it is. */
+    OVRIG_CURVE_INSERT_KEY = 2,
+    /* Removes the keys at `times`. Removing the last key clears the edit
+     * target's animation, so a weaker layer's shows again. */
+    OVRIG_CURVE_DELETE_KEYS = 3,
+    /* Puts `tangent` on the `side` of the keys at `times`. Splines only. */
+    OVRIG_CURVE_TANGENTS = 4,
+    /* Unlocks the two tangents of the keys at `times`, curve unchanged.
+     * Splines only. */
+    OVRIG_CURVE_BREAK = 5,
+    /* Locks them again; the out slope wins. Splines only. */
+    OVRIG_CURVE_UNIFY = 6,
+    /* Sets the extrapolation before and after the keys; a side whose value
+     * is OVRIG_EXTRAP_OTHER is left as it is. Splines only. */
+    OVRIG_CURVE_EXTRAPOLATE = 7
+} ovrig_curve_op_kind_t;
+
+typedef enum ovrig_tangent {
+    OVRIG_TANGENT_AUTO = 0,   /* eases through the neighbours */
+    OVRIG_TANGENT_SPLINE = 1, /* the slope of the line through them */
+    OVRIG_TANGENT_LINEAR = 2, /* a straight segment */
+    OVRIG_TANGENT_FLAT = 3,   /* zero slope */
+    OVRIG_TANGENT_STEP = 4    /* a held segment */
+} ovrig_tangent_t;
+
+/* Which tangent of a key: the one it arrives with, leaves with, or both. */
+typedef enum ovrig_key_side {
+    OVRIG_SIDE_BOTH = 0,
+    OVRIG_SIDE_IN = 1,
+    OVRIG_SIDE_OUT = 2
+} ovrig_key_side_t;
+
+typedef struct ovrig_curve_op {
+    ovrig_curve_op_kind_t kind;
+    ovrig_tangent_t tangent;
+    ovrig_key_side_t side;
+    uint32_t time_count;
+    const double *times;                     /* the keys an op names, by time */
+    double dt, dv;                           /* MOVE_KEYS */
+    double value;                            /* SET_VALUE */
+    double time;                             /* INSERT_KEY */
+    ovrig_extrapolation_t pre_extrapolation; /* EXTRAPOLATE */
+    ovrig_extrapolation_t post_extrapolation;
+    bool snap; /* MOVE_KEYS: whole frames */
+    uint8_t reserved[7];
+} ovrig_curve_op_t;
+
+/* Edits an attribute's curve in the edit target, as part of the edit. A
+ * spline stays a spline and time samples stay samples; an attribute with
+ * neither gets a spline.
+ * OVRIG_INVALID_ARGUMENT for an attribute that is not editable, for a
+ * tangent, break, unify or extrapolation on time samples, and for times
+ * that name no key; the commit fails with OVRIG_NOT_FOUND when a key has
+ * gone by then. */
+OVRIG_API ovrig_status_t ovrig_edit_curve(ovrig_edit_t *edit,
+                                          ovrig_path_id_t attribute,
+                                          const ovrig_curve_op_t *op);
+
 /* ---- Change notices ---------------------------------------------------- */
 
 typedef enum ovrig_change_kind {

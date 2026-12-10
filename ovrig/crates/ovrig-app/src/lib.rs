@@ -265,7 +265,18 @@ impl App {
                     self.session.set_time(time);
                 }
             }
-            Action::FrameSelection => self.viewport.frame_selection(&self.session),
+            Action::FrameSelection => {
+                // The graph editor frames its selected keys while it is open.
+                let taken = self.host.command(
+                    "graph_editor.frame_selected",
+                    &mut self.session,
+                    self.scene.as_mut(),
+                    self.viewport.view(),
+                )?;
+                if !taken {
+                    self.viewport.frame_selection(&self.session);
+                }
+            }
             Action::Tool(command) => {
                 self.host.dispatch(
                     vec![ovrig_viewport::ViewportEvent::MenuChosen(command.clone())],

@@ -355,6 +355,35 @@ impl Host {
             .collect();
     }
 
+    /// Offers a command to the active workspace's tools in routing order,
+    /// and returns whether one took it. Key bindings use this to fall back
+    /// when no tool wants a key: F frames the graph editor's keys while it
+    /// is open, and the selection in the scene otherwise.
+    pub fn command(
+        &mut self,
+        id: &str,
+        session: &mut Session,
+        scene: &mut dyn Scene,
+        view: &ViewState,
+    ) -> Result<bool> {
+        let active = self.active(session).clone();
+        let mut ctx = ToolContext {
+            session,
+            scene,
+            view,
+        };
+        for tool in self
+            .tools
+            .iter_mut()
+            .filter(|t| active.tools.contains(&t.info().id))
+        {
+            if tool.on_command(&mut ctx, id)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Routes viewport events to the active workspace's tools. Returns the
     /// gestures no tool took, for [`Viewport::decline`].
     pub fn dispatch(
@@ -375,20 +404,7 @@ impl Host {
                     playback_command(session, scene, &id)?;
                 }
                 ViewportEvent::MenuChosen(id) => {
-                    let mut ctx = ToolContext {
-                        session: &mut *session,
-                        scene: &mut *scene,
-                        view,
-                    };
-                    for tool in self
-                        .tools
-                        .iter_mut()
-                        .filter(|t| active.tools.contains(&t.info().id))
-                    {
-                        if tool.on_command(&mut ctx, &id)? {
-                            break;
-                        }
-                    }
+                    self.command(&id, session, scene, view)?;
                 }
                 ViewportEvent::Picked { prims, mode } => {
                     if active.indexes_mover_space && mode == SelectMode::Replace {
@@ -550,6 +566,29 @@ mod tests {
         let session = Session::new(scene.time_range());
         assert_eq!(host.active(&session).focus, Focus::Animate);
         assert_eq!(host.workspaces().len(), 4);
+    }
+
+    #[test]
+    fn a_command_reports_whether_a_tool_took_it() {
+        let mut scene = NullScene::new();
+        let mut host = Host::new(&scene).unwrap();
+        let mut session = Session::new(scene.time_range());
+        let view = ViewState::default();
+        // Closed, the graph editor leaves F to the viewport.
+        let frame = "graph_editor.frame_selected";
+        assert!(!host
+            .command(frame, &mut session, &mut scene, &view)
+            .unwrap());
+        let toggle = "graph_editor.toggle";
+        assert!(host
+            .command(toggle, &mut session, &mut scene, &view)
+            .unwrap());
+        assert!(host
+            .command(frame, &mut session, &mut scene, &view)
+            .unwrap());
+        assert!(!host
+            .command("nobody.here", &mut session, &mut scene, &view)
+            .unwrap());
     }
 
     #[test]

@@ -8,10 +8,11 @@ use ovrig_sys as sys;
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
-    CompositionArc, ControlFrame, Deformer, Error, ExecKind, ExecOp, FrameState, LayerInfo, Limb,
-    MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
-    Pose, PoseInterpolator, PoseReader, PoseType, ProfileOp, ProfileReport, ProfileScope, Result,
-    Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion,
+    CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
+    ExecOp, Extrapolation, FrameState, Interp, Key, KeySide, LayerInfo, Limb, MoverInfo, Opinion,
+    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
+    PoseInterpolator, PoseReader, PoseType, ProfileOp, ProfileReport, ProfileScope, Result, Rgba,
+    RigRole, SpaceSwitch, Status, Tangent, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion,
     Vec2, ABI_VERSION,
 };
 
@@ -114,6 +115,113 @@ fn deformer(raw: &sys::ovrig_deformer_t) -> Deformer {
         enabled: raw.enabled,
         toggled: raw.toggled,
     }
+}
+
+fn extrapolation(raw: sys::ovrig_extrapolation_t) -> Extrapolation {
+    match raw {
+        sys::OVRIG_EXTRAP_CONSTANT => Extrapolation::Constant,
+        sys::OVRIG_EXTRAP_LINEAR => Extrapolation::Linear,
+        sys::OVRIG_EXTRAP_CYCLE => Extrapolation::Cycle,
+        sys::OVRIG_EXTRAP_CYCLE_OFFSET => Extrapolation::CycleOffset,
+        sys::OVRIG_EXTRAP_OSCILLATE => Extrapolation::Oscillate,
+        _ => Extrapolation::Other,
+    }
+}
+
+fn raw_extrapolation(mode: Option<Extrapolation>) -> sys::ovrig_extrapolation_t {
+    match mode {
+        Some(Extrapolation::Constant) => sys::OVRIG_EXTRAP_CONSTANT,
+        Some(Extrapolation::Linear) => sys::OVRIG_EXTRAP_LINEAR,
+        Some(Extrapolation::Cycle) => sys::OVRIG_EXTRAP_CYCLE,
+        Some(Extrapolation::CycleOffset) => sys::OVRIG_EXTRAP_CYCLE_OFFSET,
+        Some(Extrapolation::Oscillate) => sys::OVRIG_EXTRAP_OSCILLATE,
+        Some(Extrapolation::Other) | None => sys::OVRIG_EXTRAP_OTHER,
+    }
+}
+
+fn interp(raw: sys::ovrig_interp_t) -> Interp {
+    match raw {
+        sys::OVRIG_INTERP_HELD => Interp::Held,
+        sys::OVRIG_INTERP_LINEAR => Interp::Linear,
+        sys::OVRIG_INTERP_CURVE => Interp::Curve,
+        _ => Interp::Block,
+    }
+}
+
+fn raw_tangent(tangent: Tangent) -> sys::ovrig_tangent_t {
+    match tangent {
+        Tangent::Auto => sys::OVRIG_TANGENT_AUTO,
+        Tangent::Spline => sys::OVRIG_TANGENT_SPLINE,
+        Tangent::Linear => sys::OVRIG_TANGENT_LINEAR,
+        Tangent::Flat => sys::OVRIG_TANGENT_FLAT,
+        Tangent::Step => sys::OVRIG_TANGENT_STEP,
+    }
+}
+
+fn raw_side(side: KeySide) -> sys::ovrig_key_side_t {
+    match side {
+        KeySide::Both => sys::OVRIG_SIDE_BOTH,
+        KeySide::In => sys::OVRIG_SIDE_IN,
+        KeySide::Out => sys::OVRIG_SIDE_OUT,
+    }
+}
+
+/// A curve edit as the C op; `times` must outlive the op's use.
+fn raw_curve_op(edit: &CurveEdit) -> (sys::ovrig_curve_op_t, &[f64]) {
+    let mut op = sys::ovrig_curve_op_t::default();
+    let times: &[f64] = match edit {
+        CurveEdit::MoveKeys {
+            times,
+            dt,
+            dv,
+            snap,
+        } => {
+            op.kind = sys::OVRIG_CURVE_MOVE_KEYS;
+            op.dt = *dt;
+            op.dv = *dv;
+            op.snap = u8::from(*snap);
+            times
+        }
+        CurveEdit::SetValue { times, value } => {
+            op.kind = sys::OVRIG_CURVE_SET_VALUE;
+            op.value = *value;
+            times
+        }
+        CurveEdit::InsertKey { time } => {
+            op.kind = sys::OVRIG_CURVE_INSERT_KEY;
+            op.time = *time;
+            &[]
+        }
+        CurveEdit::DeleteKeys { times } => {
+            op.kind = sys::OVRIG_CURVE_DELETE_KEYS;
+            times
+        }
+        CurveEdit::Tangents {
+            times,
+            tangent,
+            side,
+        } => {
+            op.kind = sys::OVRIG_CURVE_TANGENTS;
+            op.tangent = raw_tangent(*tangent);
+            op.side = raw_side(*side);
+            times
+        }
+        CurveEdit::Break { times } => {
+            op.kind = sys::OVRIG_CURVE_BREAK;
+            times
+        }
+        CurveEdit::Unify { times } => {
+            op.kind = sys::OVRIG_CURVE_UNIFY;
+            times
+        }
+        CurveEdit::Extrapolate { pre, post } => {
+            op.kind = sys::OVRIG_CURVE_EXTRAPOLATE;
+            op.pre_extrapolation = raw_extrapolation(*pre);
+            op.post_extrapolation = raw_extrapolation(*post);
+            &[]
+        }
+    };
+    (op, times)
 }
 
 fn arc_kind(kind: ArcKind) -> sys::ovrig_arc_kind_t {
@@ -442,6 +550,17 @@ impl NativeScene {
                         index,
                     )
                 }
+            }
+            Command::EditCurve {
+                attribute,
+                edit: curve,
+            } => {
+                let (mut op, times) = raw_curve_op(curve);
+                op.time_count = count(times.len(), "edit_curve")?;
+                op.times = times.as_ptr();
+                // SAFETY: as above; op and the times it points to are
+                // borrowed for the call and copied.
+                unsafe { sys::ovrig_edit_curve(edit, attribute.0, &op) }
             }
             Command::MoveArc {
                 layer,
@@ -775,6 +894,72 @@ impl Scene for NativeScene {
             unsafe { sys::ovrig_scene_set_overrides(self.raw, raw.as_ptr(), n) },
             "set_overrides",
         )
+    }
+
+    fn curve(&self, attribute: PathId) -> Option<CurveInfo> {
+        let mut raw = sys::ovrig_curve_info_t::default();
+        // SAFETY: raw is a valid out pointer for the call.
+        if unsafe { sys::ovrig_scene_curve(self.raw, attribute.0, &mut raw) } != 0 {
+            return None;
+        }
+        Some(CurveInfo {
+            source: match raw.source {
+                sys::OVRIG_CURVE_SAMPLES => CurveSource::Samples,
+                sys::OVRIG_CURVE_SPLINE => CurveSource::Spline,
+                _ => CurveSource::None,
+            },
+            key_count: raw.key_count,
+            pre_extrapolation: extrapolation(raw.pre_extrapolation),
+            post_extrapolation: extrapolation(raw.post_extrapolation),
+            editable: raw.editable != 0,
+            tangents: raw.tangents != 0,
+        })
+    }
+
+    fn curve_keys(&self, attribute: PathId) -> Vec<Key> {
+        filled(sys::ovrig_key_t::default(), |out, capacity, total| {
+            // SAFETY: out holds capacity keys; total outlives the call.
+            unsafe { sys::ovrig_scene_curve_keys(self.raw, attribute.0, out, capacity, total) }
+        })
+        .unwrap_or_default()
+        .iter()
+        .map(|raw| Key {
+            time: raw.time,
+            value: raw.value,
+            pre_value: raw.pre_value,
+            pre_slope: raw.pre_slope,
+            post_slope: raw.post_slope,
+            pre_width: raw.pre_width,
+            post_width: raw.post_width,
+            next_interp: interp(raw.next_interp),
+            dual: raw.dual != 0,
+            pre_auto: raw.pre_auto != 0,
+            post_auto: raw.post_auto != 0,
+            broken: raw.broken != 0,
+        })
+        .collect()
+    }
+
+    fn curve_values(&self, attribute: PathId, start: f64, end: f64, count: u32) -> Vec<f64> {
+        if !(2..=4096).contains(&count) {
+            return Vec::new();
+        }
+        let mut values = vec![f64::NAN; count as usize];
+        // SAFETY: values holds count slots.
+        let status = unsafe {
+            sys::ovrig_scene_curve_values(
+                self.raw,
+                attribute.0,
+                start,
+                end,
+                count,
+                values.as_mut_ptr(),
+            )
+        };
+        if status != 0 {
+            return Vec::new();
+        }
+        values
     }
 
     fn attribute_value(&self, attribute: PathId) -> Option<Vec<f64>> {

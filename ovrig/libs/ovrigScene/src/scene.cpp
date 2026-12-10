@@ -14,6 +14,7 @@
 // on RigExec's background scheduler. Until then a frame is ready once it has
 // been displayed, and goes stale on an edit.
 #include "ovrig/scene.h"
+#include "curves.h"
 #include "touch.h"
 
 #include "rigExec/api/bakedProgram.h"
@@ -42,6 +43,8 @@
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/weakBase.h"
 #include "pxr/base/tf/weakPtr.h"
+#include "pxr/base/ts/knot.h"
+#include "pxr/base/ts/spline.h"
 #include "pxr/base/vt/array.h"
 #include "pxr/base/vt/dictionary.h"
 #include "pxr/base/vt/types.h"
@@ -69,6 +72,7 @@
 #include "pxr/usd/usd/primDefinition.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
+#include "pxr/usd/usd/resolveInfo.h"
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/imageable.h"
@@ -230,7 +234,8 @@ struct PendingOp {
         ClearOpinion,
         AddArc,
         RemoveArc,
-        MoveArc
+        MoveArc,
+        Curve
     } kind = Doubles;
     SdfPath path;
     TfToken field; // Clear, ClearOpinion: the field it erases
@@ -256,6 +261,8 @@ struct PendingOp {
     SdfLayerOffset offset;
     bool append = false;
     std::vector<std::string> variants;
+    // Curve: the curve edit.
+    ovrig::CurveOp curve;
 };
 
 struct Rig {
@@ -1795,6 +1802,28 @@ ApplyValue(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
                     "edit: " + op.path.GetString() + " does not take text");
     }
     const bool sample = !std::isnan(op.time);
+    if (sample && op.kind == PendingOp::Doubles &&
+        ovrig::IsCurveAttribute(attr) &&
+        attr.GetResolveInfo().GetSource() == UsdResolveInfoSourceSpline) {
+        // A spline stays a spline: the time keys it, as the graph editor
+        // would, rather than adding a sample the spline would hide.
+        double number = 0.0;
+        if (op.values.size() != 1 || !std::isfinite(op.values[0])) {
+            return Fail(OVRIG_INVALID_ARGUMENT, "edit: " + op.path.GetString() +
+                                                    " takes one finite number");
+        }
+        number = op.values[0];
+        TsSpline spline = ovrig::CurveSpline(attr);
+        ovrig::AuthorKey(&spline, op.time, number);
+        out->field = FieldOpinion{layer, spec, SdfFieldKeys->Spline};
+        out->before = out->field.Read();
+        if (!ovrig::WriteCurve(attr, false, spline)) {
+            return Fail(OVRIG_ERROR,
+                        "edit: could not key " + op.path.GetString());
+        }
+        out->after = out->field.Read();
+        return OVRIG_OK;
+    }
     out->field = FieldOpinion{layer, spec, SdfFieldKeys->Default, sample,
                               sample ? op.time : 0.0};
     out->before = out->field.Read();
@@ -2330,6 +2359,53 @@ ReadArcTargets(ovrig_scene &scene, const std::string &asset, bool classOnly)
     return OVRIG_OK;
 }
 
+// Edits an attribute's curve in the edit target. The edit happens on a
+// copy of the curve first, so an op that does not apply writes nothing; the
+// write is recorded as the attribute's prim spec, or the highest one it
+// creates, because a curve of samples is many opinions and an emptied one
+// can remove the attribute's spec.
+ovrig_status_t
+ApplyCurve(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
+           const SdfPath &spec, Change *out)
+{
+    const UsdAttribute attr = scene.stage->GetAttributeAtPath(op.path);
+    if (!attr) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "edit: no attribute " + op.path.GetString());
+    }
+    if (!ovrig::IsCurveAttribute(attr)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "edit: " + op.path.GetString() +
+                        " is not an animatable float, double or half");
+    }
+    const bool sampled = ovrig::IsSampledCurve(attr);
+    TsSpline spline = ovrig::CurveSpline(attr);
+    const double fallback = ovrig::AttributeNumber(attr, op.curve.time);
+    std::string why;
+    if (const ovrig_status_t status =
+            ovrig::ApplyCurveOp(&spline, sampled, op.curve, fallback, &why)) {
+        return Fail(status, "edit: " + op.path.GetString() + " " + why);
+    }
+    SdfPath root = spec.GetPrimPath();
+    while (!layer->GetPrimAtPath(root) &&
+           root.GetParentPath() != SdfPath::AbsoluteRootPath() &&
+           root.GetParentPath().IsPrimPath() &&
+           !layer->GetPrimAtPath(root.GetParentPath())) {
+        root = root.GetParentPath();
+    }
+    out->prim = true;
+    out->layer = layer;
+    out->primPath = root;
+    out->primBefore = PrimSnapshot::Take(layer, root);
+    if (!ovrig::WriteCurve(attr, sampled, spline)) {
+        return Fail(OVRIG_ERROR, "edit: could not write the curve of " +
+                                     op.path.GetString() + " in " +
+                                     layer->GetDisplayName());
+    }
+    out->primAfter = PrimSnapshot::Take(layer, root);
+    return OVRIG_OK;
+}
+
 ovrig_status_t
 Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
 {
@@ -2358,6 +2434,8 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
         return ApplyClear(scene, op, layer, spec, out);
     case PendingOp::AddArc:
         return ApplyAddArc(op, layer, spec, out);
+    case PendingOp::Curve:
+        return ApplyCurve(scene, op, layer, spec, out);
     case PendingOp::ClearOpinion:
     case PendingOp::RemoveArc:
     case PendingOp::MoveArc:
@@ -2948,6 +3026,11 @@ ovrig_scene_key_times(ovrig_scene_t *scene, const ovrig_path_id_t *prims,
         if (attr.GetTimeSamples(&samples)) {
             times.insert(times.end(), samples.begin(), samples.end());
         }
+        if (attr.GetResolveInfo().GetSource() == UsdResolveInfoSourceSpline) {
+            for (const TsKnot &knot : attr.GetSpline().GetKnots()) {
+                times.push_back(knot.GetTime());
+            }
+        }
     };
     for (uint32_t i = 0; i < prim_count; ++i) {
         SdfPath path;
@@ -3005,6 +3088,104 @@ ovrig_scene_attribute_value(ovrig_scene_t *scene, ovrig_path_id_t attribute,
     *out_count = uint32_t(values.size());
     std::copy_n(values.begin(), std::min<size_t>(values.size(), capacity),
                 out_values);
+    return OVRIG_OK;
+}
+
+namespace {
+
+ovrig_status_t
+NeedAttribute(ovrig_scene_t *scene, ovrig_path_id_t attribute,
+              UsdAttribute *out, const char *call)
+{
+    SdfPath path;
+    if (const ovrig_status_t s = NeedPath(scene, attribute, &path, call)) {
+        return s;
+    }
+    if (path.IsPropertyPath()) {
+        *out = scene->stage->GetAttributeAtPath(path);
+    }
+    if (!*out) {
+        return Fail(OVRIG_NOT_FOUND, std::string(call) + ": " +
+                                         path.GetString() +
+                                         " is not an attribute");
+    }
+    return OVRIG_OK;
+}
+
+} // namespace
+
+ovrig_status_t
+ovrig_scene_curve(ovrig_scene_t *scene, ovrig_path_id_t attribute,
+                  ovrig_curve_info_t *out_info)
+{
+    UsdAttribute attr;
+    if (const ovrig_status_t s =
+            NeedAttribute(scene, attribute, &attr, "ovrig_scene_curve")) {
+        return s;
+    }
+    if (!out_info) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_curve: null");
+    }
+    ovrig::CurveInfo(attr, out_info);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_curve_keys(ovrig_scene_t *scene, ovrig_path_id_t attribute,
+                       ovrig_key_t *out_keys, uint32_t capacity,
+                       uint32_t *out_count)
+{
+    UsdAttribute attr;
+    if (const ovrig_status_t s =
+            NeedAttribute(scene, attribute, &attr, "ovrig_scene_curve_keys")) {
+        return s;
+    }
+    if ((capacity && !out_keys) || !out_count) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_curve_keys: null");
+    }
+    std::vector<ovrig_key_t> keys;
+    if (ovrig::IsCurveAttribute(attr)) {
+        ovrig::CurveKeys(ovrig::CurveSpline(attr), &keys);
+    } else {
+        // Not a number a curve can draw: its samples are keys with no
+        // value, so the timeline can still show them.
+        std::vector<double> times;
+        attr.GetTimeSamples(&times);
+        for (const double time : times) {
+            ovrig_key_t key{};
+            key.time = time;
+            key.value = key.pre_value =
+                std::numeric_limits<double>::quiet_NaN();
+            key.next_interp = OVRIG_INTERP_HELD;
+            keys.push_back(key);
+        }
+    }
+    *out_count = uint32_t(keys.size());
+    std::copy_n(keys.begin(), std::min<size_t>(keys.size(), capacity),
+                out_keys);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_curve_values(ovrig_scene_t *scene, ovrig_path_id_t attribute,
+                         double start, double end, uint32_t count,
+                         double *out_values)
+{
+    UsdAttribute attr;
+    if (const ovrig_status_t s = NeedAttribute(scene, attribute, &attr,
+                                               "ovrig_scene_curve_values")) {
+        return s;
+    }
+    if (!out_values || count < 2 || count > 4096 || !std::isfinite(start) ||
+        !std::isfinite(end)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_curve_values: needs 2 to 4096 values "
+                    "between finite times");
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        const double t = start + (end - start) * double(i) / double(count - 1);
+        out_values[i] = ovrig::AttributeNumber(attr, t);
+    }
     return OVRIG_OK;
 }
 
@@ -4630,6 +4811,64 @@ ovrig_edit_set_doubles(ovrig_edit_t *edit, ovrig_path_id_t attribute,
     op.kind = PendingOp::Doubles;
     op.time = time;
     op.values.assign(values, values + count);
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_curve(ovrig_edit_t *edit, ovrig_path_id_t attribute,
+                 const ovrig_curve_op_t *curve)
+{
+    PendingOp op;
+    if (!edit || !curve || (curve->time_count && !curve->times) ||
+        !edit->scene->Path(attribute, &op.path) || !op.path.IsPropertyPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_curve: not an attribute");
+    }
+    if (curve->kind < OVRIG_CURVE_MOVE_KEYS ||
+        curve->kind > OVRIG_CURVE_EXTRAPOLATE) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_curve: names no curve edit");
+    }
+    const UsdAttribute attr = edit->scene->stage->GetAttributeAtPath(op.path);
+    if (!ovrig::IsCurveAttribute(attr)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_curve: " + op.path.GetString() +
+                        " is not an animatable float, double or half");
+    }
+    op.kind = PendingOp::Curve;
+    ovrig::CurveOp &c = op.curve;
+    c.kind = curve->kind;
+    c.tangent = curve->tangent;
+    c.side = curve->side;
+    c.times.assign(curve->times, curve->times + curve->time_count);
+    c.dt = curve->dt;
+    c.dv = curve->dv;
+    c.value = curve->value;
+    c.time = curve->time;
+    c.pre = curve->pre_extrapolation;
+    c.post = curve->post_extrapolation;
+    c.snap = curve->snap;
+    // Try it now, on a copy, so a call that cannot apply says so here and
+    // not at the commit; an earlier op of this edit on the same curve can
+    // make the keys it names, so then only the commit can tell.
+    const bool chained = std::any_of(
+        edit->ops.begin(), edit->ops.end(), [&](const PendingOp &earlier) {
+            return earlier.kind == PendingOp::Curve && earlier.path == op.path;
+        });
+    if (chained) {
+        edit->ops.push_back(std::move(op));
+        return OVRIG_OK;
+    }
+    TsSpline spline = ovrig::CurveSpline(attr);
+    std::string why;
+    const ovrig_status_t status =
+        ovrig::ApplyCurveOp(&spline, ovrig::IsSampledCurve(attr), c,
+                            ovrig::AttributeNumber(attr, c.time), &why);
+    if (status != OVRIG_OK) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_curve: " + op.path.GetString() + " " + why);
+    }
     edit->ops.push_back(std::move(op));
     return OVRIG_OK;
 }

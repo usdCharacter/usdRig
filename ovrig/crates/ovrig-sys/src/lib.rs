@@ -719,6 +719,152 @@ impl Default for ovrig_profile_op_t {
     }
 }
 
+/// `ovrig_curve_source_t`, a C enum: int-sized.
+pub type ovrig_curve_source_t = i32;
+/// Not animated.
+pub const OVRIG_CURVE_NONE: ovrig_curve_source_t = 0;
+/// Time samples or value clips.
+pub const OVRIG_CURVE_SAMPLES: ovrig_curve_source_t = 1;
+/// A spline.
+pub const OVRIG_CURVE_SPLINE: ovrig_curve_source_t = 2;
+
+/// `ovrig_extrapolation_t`, a C enum: int-sized.
+pub type ovrig_extrapolation_t = i32;
+/// Holds the end key's value.
+pub const OVRIG_EXTRAP_CONSTANT: ovrig_extrapolation_t = 0;
+/// Carries on along the end tangent.
+pub const OVRIG_EXTRAP_LINEAR: ovrig_extrapolation_t = 1;
+/// Repeats the keys exactly.
+pub const OVRIG_EXTRAP_CYCLE: ovrig_extrapolation_t = 2;
+/// Repeats them, offset so the ends meet.
+pub const OVRIG_EXTRAP_CYCLE_OFFSET: ovrig_extrapolation_t = 3;
+/// Repeats them, every other one reversed.
+pub const OVRIG_EXTRAP_OSCILLATE: ovrig_extrapolation_t = 4;
+/// Something the names above do not cover; in an edit, unchanged.
+pub const OVRIG_EXTRAP_OTHER: ovrig_extrapolation_t = 5;
+
+/// `ovrig_interp_t`, a C enum: int-sized.
+pub type ovrig_interp_t = i32;
+/// A step.
+pub const OVRIG_INTERP_HELD: ovrig_interp_t = 0;
+/// A straight line.
+pub const OVRIG_INTERP_LINEAR: ovrig_interp_t = 1;
+/// Shaped by the tangents.
+pub const OVRIG_INTERP_CURVE: ovrig_interp_t = 2;
+/// No value until the next key.
+pub const OVRIG_INTERP_BLOCK: ovrig_interp_t = 3;
+
+/// An attribute's animation (`ovrig_curve_info_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_curve_info_t {
+    pub source: ovrig_curve_source_t,
+    pub key_count: u32,
+    pub pre_extrapolation: ovrig_extrapolation_t,
+    pub post_extrapolation: ovrig_extrapolation_t,
+    pub editable: u8,
+    pub tangents: u8,
+    pub reserved: [u8; 6],
+}
+
+/// One key of a curve (`ovrig_key_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_key_t {
+    pub time: f64,
+    pub value: f64,
+    pub pre_value: f64,
+    pub pre_slope: f64,
+    pub post_slope: f64,
+    pub pre_width: f64,
+    pub post_width: f64,
+    pub next_interp: ovrig_interp_t,
+    pub dual: u8,
+    pub pre_auto: u8,
+    pub post_auto: u8,
+    pub broken: u8,
+}
+
+/// `ovrig_curve_op_kind_t`, a C enum: int-sized.
+pub type ovrig_curve_op_kind_t = i32;
+/// Moves keys by `dt` and `dv`.
+pub const OVRIG_CURVE_MOVE_KEYS: ovrig_curve_op_kind_t = 0;
+/// Sets the keys' value.
+pub const OVRIG_CURVE_SET_VALUE: ovrig_curve_op_kind_t = 1;
+/// Keys `time`.
+pub const OVRIG_CURVE_INSERT_KEY: ovrig_curve_op_kind_t = 2;
+/// Removes keys.
+pub const OVRIG_CURVE_DELETE_KEYS: ovrig_curve_op_kind_t = 3;
+/// Sets a tangent type.
+pub const OVRIG_CURVE_TANGENTS: ovrig_curve_op_kind_t = 4;
+/// Unlocks the two tangents.
+pub const OVRIG_CURVE_BREAK: ovrig_curve_op_kind_t = 5;
+/// Locks them again.
+pub const OVRIG_CURVE_UNIFY: ovrig_curve_op_kind_t = 6;
+/// Sets the extrapolation.
+pub const OVRIG_CURVE_EXTRAPOLATE: ovrig_curve_op_kind_t = 7;
+
+/// `ovrig_tangent_t`, a C enum: int-sized.
+pub type ovrig_tangent_t = i32;
+/// Eases through the neighbours.
+pub const OVRIG_TANGENT_AUTO: ovrig_tangent_t = 0;
+/// The slope of the line through the neighbours.
+pub const OVRIG_TANGENT_SPLINE: ovrig_tangent_t = 1;
+/// A straight segment.
+pub const OVRIG_TANGENT_LINEAR: ovrig_tangent_t = 2;
+/// Zero slope.
+pub const OVRIG_TANGENT_FLAT: ovrig_tangent_t = 3;
+/// A held segment.
+pub const OVRIG_TANGENT_STEP: ovrig_tangent_t = 4;
+
+/// `ovrig_key_side_t`, a C enum: int-sized.
+pub type ovrig_key_side_t = i32;
+/// Both tangents.
+pub const OVRIG_SIDE_BOTH: ovrig_key_side_t = 0;
+/// The tangent a key arrives with.
+pub const OVRIG_SIDE_IN: ovrig_key_side_t = 1;
+/// The tangent it leaves with.
+pub const OVRIG_SIDE_OUT: ovrig_key_side_t = 2;
+
+/// One curve edit (`ovrig_curve_op_t`). `times` is read during the call.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_curve_op_t {
+    pub kind: ovrig_curve_op_kind_t,
+    pub tangent: ovrig_tangent_t,
+    pub side: ovrig_key_side_t,
+    pub time_count: u32,
+    pub times: *const f64,
+    pub dt: f64,
+    pub dv: f64,
+    pub value: f64,
+    pub time: f64,
+    pub pre_extrapolation: ovrig_extrapolation_t,
+    pub post_extrapolation: ovrig_extrapolation_t,
+    pub snap: u8,
+    pub reserved: [u8; 7],
+}
+
+impl Default for ovrig_curve_op_t {
+    fn default() -> Self {
+        ovrig_curve_op_t {
+            kind: OVRIG_CURVE_MOVE_KEYS,
+            tangent: OVRIG_TANGENT_AUTO,
+            side: OVRIG_SIDE_BOTH,
+            time_count: 0,
+            times: std::ptr::null(),
+            dt: 0.0,
+            dv: 0.0,
+            value: 0.0,
+            time: 0.0,
+            pre_extrapolation: OVRIG_EXTRAP_OTHER,
+            post_extrapolation: OVRIG_EXTRAP_OTHER,
+            snap: 0,
+            reserved: [0; 7],
+        }
+    }
+}
+
 /// One space switch (`ovrig_space_switch_t`). `labels` stays valid until
 /// the next call into the scene.
 #[repr(C)]
@@ -1204,6 +1350,26 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_curve(
+        scene: *mut ovrig_scene_t,
+        attribute: ovrig_path_id_t,
+        out_info: *mut ovrig_curve_info_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_curve_keys(
+        scene: *mut ovrig_scene_t,
+        attribute: ovrig_path_id_t,
+        out_keys: *mut ovrig_key_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_curve_values(
+        scene: *mut ovrig_scene_t,
+        attribute: ovrig_path_id_t,
+        start: f64,
+        end: f64,
+        count: u32,
+        out_values: *mut f64,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_profile(
         scene: *mut ovrig_scene_t,
         rig_root: ovrig_path_id_t,
@@ -1265,6 +1431,11 @@ extern "C" {
         time: f64,
         values: *const f64,
         count: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_curve(
+        edit: *mut ovrig_edit_t,
+        attribute: ovrig_path_id_t,
+        op: *const ovrig_curve_op_t,
     ) -> ovrig_status_t;
     pub fn ovrig_edit_set_string(
         edit: *mut ovrig_edit_t,
@@ -1379,6 +1550,9 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_profile_summary_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_profile_scope_t>(), 56);
         assert_eq!(std::mem::size_of::<ovrig_profile_op_t>(), 64);
+        assert_eq!(std::mem::size_of::<ovrig_curve_info_t>(), 24);
+        assert_eq!(std::mem::size_of::<ovrig_key_t>(), 64);
+        assert_eq!(std::mem::size_of::<ovrig_curve_op_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_arc_t>(), 104);
         assert_eq!(std::mem::size_of::<ovrig_channel_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_new_arc_t>(), 80);
