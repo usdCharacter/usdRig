@@ -11,8 +11,11 @@
 // root layer is populated into ovstage, and a small layer of our own adds a
 // camera and a RenderProduct under /OvRig. Every change lands at an ovstage
 // ordinal; Frame seals the newest ordinal (advances the write floor), steps
-// the renderer at it, and copies LdrColor back for read_color.
+// the renderer at it, and copies LdrColor back for read_color. With a
+// presenter attached it also maps LdrColor as a CUDA array on the
+// presenter's stream (presenter.h), and the CPU copy becomes optional.
 #include "backend.h"
+#include "cudaDriver.h"
 
 #include <memory>
 
@@ -33,11 +36,6 @@
 #include <utility>
 #include <vector>
 
-#if defined(_WIN32)
-#include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
 #endif
 
 namespace ovrig::render {
@@ -252,116 +250,6 @@ private:
     }
 };
 
-// CUDA driver calls for point mappings, loaded at run time: no toolkit needed.
-class CudaDriver {
-public:
-    using CUdeviceptr = unsigned long long;
-    using CUcontext = void *;
-
-    static CudaDriver *Get(std::string *error)
-    {
-        static CudaDriver driver;
-        if (!driver._ok) {
-            *error = driver._error;
-            return nullptr;
-        }
-        return &driver;
-    }
-
-    bool Alloc(size_t bytes, CUdeviceptr *out)
-    {
-        return Scoped([&] { return _memAlloc(out, bytes); });
-    }
-
-    bool Free(CUdeviceptr ptr)
-    {
-        return Scoped([&] { return _memFree(ptr); });
-    }
-
-    bool CopyIn(CUdeviceptr dst, const void *src, size_t bytes)
-    {
-        return Scoped([&] { return _memcpyHtoD(dst, src, bytes); });
-    }
-
-private:
-    using Result = int; // CUresult; 0 is CUDA_SUCCESS
-
-    CudaDriver()
-    {
-#if defined(_WIN32)
-        HMODULE lib =
-            LoadLibraryExA("nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        auto sym = [lib](const char *name) {
-            return lib ? reinterpret_cast<void *>(GetProcAddress(lib, name))
-                       : nullptr;
-        };
-#else
-        void *lib = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
-        auto sym = [lib](const char *name) {
-            return lib ? dlsym(lib, name) : nullptr;
-        };
-#endif
-        if (!lib) {
-            _error = "ovrtx backend: the CUDA driver library is not installed";
-            return;
-        }
-        _init = reinterpret_cast<Result (*)(unsigned)>(sym("cuInit"));
-        _deviceGet =
-            reinterpret_cast<Result (*)(int *, int)>(sym("cuDeviceGet"));
-        _retain = reinterpret_cast<Result (*)(CUcontext *, int)>(
-            sym("cuDevicePrimaryCtxRetain"));
-        _push =
-            reinterpret_cast<Result (*)(CUcontext)>(sym("cuCtxPushCurrent_v2"));
-        _pop = reinterpret_cast<Result (*)(CUcontext *)>(
-            sym("cuCtxPopCurrent_v2"));
-        _memAlloc = reinterpret_cast<Result (*)(CUdeviceptr *, size_t)>(
-            sym("cuMemAlloc_v2"));
-        _memFree =
-            reinterpret_cast<Result (*)(CUdeviceptr)>(sym("cuMemFree_v2"));
-        _memcpyHtoD =
-            reinterpret_cast<Result (*)(CUdeviceptr, const void *, size_t)>(
-                sym("cuMemcpyHtoD_v2"));
-        if (!_init || !_deviceGet || !_retain || !_push || !_pop ||
-            !_memAlloc || !_memFree || !_memcpyHtoD) {
-            _error =
-                "ovrtx backend: the CUDA driver lacks a needed entry point";
-            return;
-        }
-        int device = 0;
-        if (_init(0) != 0 || _deviceGet(&device, 0) != 0 ||
-            _retain(&_context, device) != 0) {
-            _error = "ovrtx backend: could not open CUDA device 0";
-            return;
-        }
-        _ok = true;
-    }
-
-    // Runs a driver call with device 0's primary context current, which is
-    // the context ovrtx renders in.
-    template <class Call> bool Scoped(Call call)
-    {
-        if (_push(_context) != 0) {
-            return false;
-        }
-        const bool ok = call() == 0;
-        CUcontext popped = nullptr;
-        _pop(&popped);
-        return ok;
-    }
-
-    bool _ok = false;
-    std::string _error;
-    CUcontext _context = nullptr;
-    Result (*_init)(unsigned) = nullptr;
-    Result (*_deviceGet)(int *, int) = nullptr;
-    Result (*_retain)(CUcontext *, int) = nullptr;
-    Result (*_push)(CUcontext) = nullptr;
-    Result (*_pop)(CUcontext *) = nullptr;
-    Result (*_memAlloc)(CUdeviceptr *, size_t) = nullptr;
-    Result (*_memFree)(CUdeviceptr) = nullptr;
-    Result (*_memcpyHtoD)(CUdeviceptr, const void *, size_t) = nullptr;
-};
-
 DLTensor
 CpuTensor(const void *data, int64_t *rows, DLDataType dtype)
 {
@@ -466,6 +354,7 @@ class OvrtxBackend final : public Backend {
 public:
     ~OvrtxBackend() override
     {
+        DropDeviceColor(nullptr);
         for (auto &entry : _mappings) {
             ReleaseMapping(&entry.second);
         }
@@ -715,6 +604,11 @@ public:
     ovrig_status_t ReadColor(std::vector<uint8_t> *rgba, uint32_t *width,
                              uint32_t *height) override
     {
+        if (_presentStream && !_keepCpuColor) {
+            SetLastError("ovrtx backend: a presenter takes the colour on the "
+                         "GPU and no CPU copy was asked for");
+            return OVRIG_UNAVAILABLE;
+        }
         if (_color.empty()) {
             SetLastError("ovrtx backend: no frame rendered yet");
             return OVRIG_PENDING;
@@ -723,6 +617,30 @@ public:
         *width = _colorWidth;
         *height = _colorHeight;
         return OVRIG_OK;
+    }
+
+    ovrig_status_t AttachDeviceColor(void *stream, bool keepCpuColor) override
+    {
+        if (!stream) {
+            DropDeviceColor(_presentStream);
+        }
+        _presentStream = stream;
+        _keepCpuColor = !stream || keepCpuColor;
+        return OVRIG_OK;
+    }
+
+    ovrig_status_t AcquireDeviceColor(DeviceColor *color) override
+    {
+        if (!_deviceColorHeld) {
+            return OVRIG_PENDING;
+        }
+        *color = _deviceColor;
+        return OVRIG_OK;
+    }
+
+    void ReleaseDeviceColor(void *stream) override
+    {
+        DropDeviceColor(stream);
     }
 
     ovrig_status_t EnqueuePick(float left, float top, float right, float bottom,
@@ -872,7 +790,7 @@ public:
             std::string error;
             CudaDriver *cuda = CudaDriver::Get(&error);
             if (!cuda) {
-                SetLastError(error);
+                SetLastError("ovrtx backend: " + error);
                 return OVRIG_UNAVAILABLE;
             }
             if (!cuda->Alloc(std::max<size_t>(bytes, 1), &mapping.device) ||
@@ -940,8 +858,8 @@ private:
     struct Mapping {
         std::string prim;
         ovrig_memory_t memory = OVRIG_MEMORY_CPU;
-        std::vector<float> host;            // xyz; CPU mappings
-        CudaDriver::CUdeviceptr device = 0; // CUDA mappings
+        std::vector<float> host;  // xyz; CPU mappings
+        cu::DevicePtr device = 0; // CUDA mappings
         size_t bytes = 0;
     };
 
@@ -1408,7 +1326,12 @@ private:
                 const std::string source = FromOvx(var.source_name);
                 ovrig_status_t status = OVRIG_OK;
                 if (path == kColorVarPath) {
-                    status = ReadColorVar(var.output_handle);
+                    if (_keepCpuColor) {
+                        status = ReadColorVar(var.output_handle);
+                    }
+                    if (status == OVRIG_OK && _presentStream) {
+                        status = MapDeviceColor(var.output_handle);
+                    }
                     sawColor = sawColor || status == OVRIG_OK;
                 } else if (picking && (source == kPickVarName ||
                                        EndsWith(path, kPickVarName))) {
@@ -1496,6 +1419,53 @@ private:
             }
             return OVRIG_OK;
         });
+    }
+
+    // Maps the colour as a CUDA array that is ready on the presenter's
+    // stream, and holds it until the presenter releases it.
+    ovrig_status_t MapDeviceColor(ovrtx_render_var_output_handle_t handle)
+    {
+        DropDeviceColor(_presentStream);
+        ovrtx_map_output_description_t mapping{};
+        mapping.device_type = OVRTX_MAP_DEVICE_TYPE_CUDA_ARRAY;
+        mapping.sync_stream = reinterpret_cast<uintptr_t>(_presentStream);
+        ovrtx_render_var_output_t output{};
+        if (ovrtx_map_render_var_output(_renderer, handle, &mapping,
+                                        ovrtx_timeout_infinite, &output)
+                .status != OVRTX_API_SUCCESS) {
+            return Fail(OvrtxError("map_render_var_output (CUDA array)"));
+        }
+        const DLTensor *image =
+            output.num_tensors > 0 ? output.tensors[0].dl : nullptr;
+        std::string problem;
+        if (output.status == OVRTX_EVENT_FAILURE) {
+            problem = FromOvx(output.error_message);
+        } else if (!image || !image->data || image->ndim < 2 ||
+                   image->shape[0] <= 0 || image->shape[1] <= 0) {
+            problem = "LdrColor mapped with no CUDA array";
+        }
+        if (!problem.empty()) {
+            const ovrtx_cuda_sync_t noSync{0, 0};
+            ovrtx_unmap_render_var_output(_renderer, output.map_handle, noSync);
+            return Fail("ovrtx backend: " + problem);
+        }
+        _deviceColorMap = output.map_handle;
+        _deviceColor.array = image->data;
+        _deviceColor.width = uint32_t(image->shape[1]);
+        _deviceColor.height = uint32_t(image->shape[0]);
+        _deviceColorHeld = true;
+        return OVRIG_OK;
+    }
+
+    void DropDeviceColor(void *stream)
+    {
+        if (!_deviceColorHeld) {
+            return;
+        }
+        const ovrtx_cuda_sync_t after{reinterpret_cast<uintptr_t>(stream), 0};
+        ovrtx_unmap_render_var_output(_renderer, _deviceColorMap, after);
+        _deviceColorHeld = false;
+        _deviceColor = DeviceColor{};
     }
 
     ovrig_status_t ReadPickVar(ovrtx_render_var_output_handle_t handle)
@@ -1606,6 +1576,11 @@ private:
     std::vector<std::string> _servedPaths;
     std::map<uint64_t, Mapping> _mappings;
     uint64_t _nextMapping = 1;
+    void *_presentStream = nullptr;
+    bool _keepCpuColor = true;
+    bool _deviceColorHeld = false;
+    DeviceColor _deviceColor;
+    ovrtx_render_var_output_map_handle_t _deviceColorMap{};
     std::vector<uint8_t> _color;
     uint32_t _colorWidth = 0;
     uint32_t _colorHeight = 0;

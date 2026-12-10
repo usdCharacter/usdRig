@@ -39,10 +39,21 @@ endfunction()
 # ---- ovrigRender ----------------------------------------------------------
 set(_ovrig_render_sources
     libs/ovrigRender/src/render.cpp
+    libs/ovrigRender/src/cudaDriver.cpp
+    libs/ovrigRender/src/cudaBridge.cpp
+    libs/ovrigRender/src/presenterD3D12.cpp
+    libs/ovrigRender/src/presenterVulkan.cpp
     libs/ovrigRender/backends/null/nullBackend.cpp
     libs/ovrigRender/backends/ovrtx/ovrtxBackend.cpp
     libs/ovrigRender/backends/metal/metalBackend.cpp)
 ovrig_library(ovrigRender ${_ovrig_render_sources})
+if (WIN32)
+    # The D3D12 presenter; the CUDA driver is loaded at run time.
+    target_link_libraries(ovrigRender PRIVATE d3d12 dxgi d3dcompiler)
+endif()
+if (NOT WIN32 AND NOT APPLE)
+    target_link_libraries(ovrigRender PRIVATE ${CMAKE_DL_LIBS})
+endif()
 if (OVRIG_WITH_OVRTX)
     # The SDK is NVIDIA-licensed and never vendored: point OVRTX_ROOT and
     # OVSTAGE_ROOT at the packages you unpacked (docs/ovrtx.md). ovrtx's own

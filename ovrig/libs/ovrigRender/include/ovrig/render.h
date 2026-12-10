@@ -104,7 +104,7 @@ typedef struct ovrig_pick_hit {
  * frame's size; OVRIG_INVALID_ARGUMENT when `capacity_bytes` is below
  * width * height * 4 (pass NULL and 0 to ask for the size). OVRIG_PENDING
  * before the first frame; OVRIG_UNAVAILABLE when the backend presents to its
- * own surface. */
+ * own surface, or a presenter takes the colour without keep_cpu_color. */
 OVRIG_API ovrig_status_t ovrig_render_read_color(ovrig_renderer_t *renderer,
                                                  uint8_t *out_pixels,
                                                  size_t capacity_bytes,
@@ -149,6 +149,88 @@ OVRIG_API ovrig_status_t ovrig_render_map_points(
 OVRIG_API ovrig_status_t ovrig_render_unmap_points(ovrig_renderer_t *renderer,
                                                    uint64_t handle,
                                                    void *stream);
+
+/* ---- Presenting to a window --------------------------------------------- */
+
+/* A presenter shows a renderer's frames in a native window without a trip
+ * through CPU memory: the backend's colour stays on the GPU (ovrtx: a CUDA
+ * array) and is copied into an image shared with the window's graphics API,
+ * which composites the overlay layer over it and presents. Only one
+ * presenter per renderer; destroy it before the renderer. ovrtx only. */
+typedef struct ovrig_presenter ovrig_presenter_t;
+
+typedef enum ovrig_present_api {
+    OVRIG_PRESENT_AUTO = 0, /* D3D12 on Windows, Vulkan elsewhere */
+    OVRIG_PRESENT_D3D12 = 1,
+    OVRIG_PRESENT_VULKAN = 2
+} ovrig_present_api_t;
+
+typedef enum ovrig_window_kind {
+    OVRIG_WINDOW_WIN32 = 1, /* display: HINSTANCE or NULL; window: HWND */
+    OVRIG_WINDOW_XLIB = 2,  /* display: Display *; window: Window */
+    OVRIG_WINDOW_XCB =
+        3, /* display: xcb_connection_t *; window: xcb_window_t */
+    OVRIG_WINDOW_WAYLAND = 4 /* display: wl_display *; window: wl_surface * */
+} ovrig_window_kind_t;
+
+typedef struct ovrig_native_window {
+    ovrig_window_kind_t kind;
+    void *display;
+    uint64_t window;
+} ovrig_native_window_t;
+
+typedef struct ovrig_present_desc {
+    uint32_t abi_version; /* OVRIG_ABI_VERSION */
+    ovrig_present_api_t api;
+    ovrig_native_window_t window;
+    uint32_t width; /* the window's client size in pixels */
+    uint32_t height;
+    bool vsync;
+    /* Also copy every frame to the CPU so ovrig_render_read_color keeps
+     * answering. Without it read_color reports OVRIG_UNAVAILABLE. */
+    bool keep_cpu_color;
+} ovrig_present_desc_t;
+
+typedef struct ovrig_present_params {
+    /* Where the frame's top-left pixel lands in the window. */
+    int32_t scene_x;
+    int32_t scene_y;
+    /* 0..1: how much the scene is darkened under the layer. */
+    float dim;
+    /* Keep a CPU copy of what this present shows, for
+     * ovrig_presenter_read_back. */
+    bool read_back;
+} ovrig_present_params_t;
+
+OVRIG_API ovrig_status_t ovrig_presenter_create(
+    ovrig_renderer_t *renderer, const ovrig_present_desc_t *desc,
+    ovrig_presenter_t **out_presenter);
+OVRIG_API void ovrig_presenter_destroy(ovrig_presenter_t *presenter);
+OVRIG_API ovrig_present_api_t
+ovrig_presenter_api(const ovrig_presenter_t *presenter);
+OVRIG_API ovrig_status_t ovrig_presenter_resize(ovrig_presenter_t *presenter,
+                                                uint32_t width,
+                                                uint32_t height);
+/* The layer drawn over the scene: premultiplied 8-bit RGBA rows, top row
+ * first, the window's size. Copied; uploaded by the next present. The
+ * window shows out = layer.rgb + (1 - layer.a) * base, where base is the
+ * scene darkened by `dim` inside the scene's rectangle and black outside. */
+OVRIG_API ovrig_status_t ovrig_presenter_set_layer(ovrig_presenter_t *presenter,
+                                                   const uint8_t *rgba,
+                                                   uint32_t width,
+                                                   uint32_t height);
+/* Shows the newest frame (or the last one again when ovrig_render_frame
+ * has not run since) under the layer. */
+OVRIG_API ovrig_status_t ovrig_presenter_present(
+    ovrig_presenter_t *presenter, const ovrig_present_params_t *params);
+/* What the last present with read_back showed, as 8-bit RGBA rows, top row
+ * first; sizes and capacity as ovrig_render_read_color. OVRIG_PENDING
+ * before such a present. */
+OVRIG_API ovrig_status_t ovrig_presenter_read_back(ovrig_presenter_t *presenter,
+                                                   uint8_t *out_pixels,
+                                                   size_t capacity_bytes,
+                                                   uint32_t *out_width,
+                                                   uint32_t *out_height);
 
 #ifdef __cplusplus
 }
