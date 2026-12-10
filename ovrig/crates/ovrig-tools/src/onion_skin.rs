@@ -164,7 +164,6 @@ impl OnionSkinTool {
         let Some(drag) = self.drag.take() else {
             return Ok(());
         };
-        ctx.scene.set_overrides(&[])?;
         let before = drag.control_frame.avars.translate;
         let commands: Vec<Command> = Self::values(&drag)
             .into_iter()
@@ -177,16 +176,12 @@ impl OnionSkinTool {
             })
             .collect();
         if commands.is_empty() {
-            return Ok(());
+            return ctx.scene.set_overrides(&[]);
         }
         let path = ctx.scene.path_text(drag.control).unwrap_or_default();
         let name = path.rsplit('/').next().unwrap_or("control");
         let label = format!("Move {name} at frame {}", drag.frame);
-        ctx.scene.apply(&Transaction {
-            label: label.clone(),
-            commands,
-        })?;
-        ctx.session.history.record(label);
+        ctx.session.commit(Transaction { label, commands }, true);
         Ok(())
     }
 }

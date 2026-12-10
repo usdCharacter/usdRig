@@ -1,0 +1,50 @@
+# A drag ends without the thread that draws writing to the stage.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/commit_away.script
+#
+# The release leaves the edit for a thread of its own, which takes the
+# scene, applies it and reads again what it made stale. Frames go on from
+# the last pose meanwhile, and the scene is taken back without waiting.
+# The places are gizmo_free_rotate.script's: inside L_UpArm's rotate rings.
+# Applied on the drawing thread, the frame the drag ends in took 75 ms here.
+wait 20
+select L_UpArm
+wait 4
+command gizmo.rotate
+wait 4
+keep wrist_l_def
+
+press 0.5519 0.3022
+move 0.5569 0.3022
+move 0.5619 0.3022
+move 0.5669 0.3022
+move 0.5719 0.3022
+move 0.5769 0.3022
+wait 3
+lap
+release 0.5769 0.3022
+lap release
+expect worst 60
+expect commit away
+expect value L_UpArm avars:rx -31.81 0.05
+expect moved wrist_l_def 20
+
+# Undo and redo take the step the commit recorded when it landed.
+key ctrl+z
+wait 4
+expect value L_UpArm avars:rx 0
+expect same wrist_l_def 0.01
+key ctrl+shift+z
+wait 4
+expect value L_UpArm avars:rx -31.81 0.05
+
+# A key pressed while the scene is away waits for it: the undo comes
+# after the commit it undoes, and leaves the arm where the redo put it.
+press 0.5519 0.3022
+move 0.5619 0.3022
+move 0.5769 0.3022
+release 0.5769 0.3022
+key ctrl+z
+wait 4
+expect value L_UpArm avars:rx -31.81 0.05

@@ -642,6 +642,15 @@ impl Viewport {
         }
     }
 
+    /// Draws the last frame again: the same pose, camera and overlay, with
+    /// nothing asked of the scene. What the app shows while a commit has
+    /// the scene.
+    pub fn hold(&mut self) -> Result<()> {
+        self.huds.clear();
+        self.editor_overlay = DrawList::default();
+        self.renderer.frame()
+    }
+
     /// Renders one frame and resolves picks from earlier frames.
     pub fn frame(
         &mut self,

@@ -770,6 +770,14 @@ impl NativeScene {
     }
 }
 
+// SAFETY: a scene is used by one thread at a time and can change hands
+// between uses. `ovrigScene` keeps nothing in thread-local storage across
+// calls except the last error, which `check` reads on the calling thread
+// right after the call that set it; USD stages and RigExec evaluators
+// have no thread affinity, only the rule that nothing reads a stage while
+// it is written, which `&mut self` on one owner keeps.
+unsafe impl Send for NativeScene {}
+
 impl Drop for NativeScene {
     fn drop(&mut self) {
         // SAFETY: raw came from ovrig_scene_open and is closed once.
@@ -966,6 +974,21 @@ impl Scene for NativeScene {
 
     fn authored(&self) -> u64 {
         self.authored
+    }
+
+    fn settle(&mut self) {
+        // Each of these rebuilds what a change notice marked stale; the
+        // touch meshes evaluate the rigs on the way.
+        for rig in self.rigs() {
+            self.movers(rig);
+        }
+        self.touch_meshes();
+        self.touch_regions();
+        self.anim_layers();
+        self.limbs();
+        self.pickers();
+        self.space_switches();
+        self.deformers();
     }
 
     fn undo(&mut self) -> Result<()> {

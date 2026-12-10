@@ -142,6 +142,32 @@ in plain functions so it is tested without a display.
 * The renderer never sees RigExec, and the scene never sees the renderer. The
   application moves packets from one to the other.
 
+### Commits
+
+A drag previews through overrides and writes nothing. When it ends, the tool
+leaves its transaction on the session's outbox (`Session::commit`) with the
+preview still up, and the app hands the whole scene to a thread of its own
+(`App::launch`): the scene is moved into the thread, which drops the
+overrides, applies the transactions and calls `Scene::settle` to do the
+reading the edit made stale (the pose, the touch meshes, what the panels
+list). Until it is back the app has a stand-in (`ovrig_scene::Away`), draws
+the last frame again each frame (`Viewport::hold`) and holds pointer, key,
+text and command input. `App::frame` asks the thread whether it is finished
+and takes the scene back when it is, records the undo steps that landed,
+logs the ones refused, and plays the held input in order, so an undo pressed
+meanwhile undoes the commit it followed. Nothing waits: there is no lock, no
+channel and no join on a thread that is still running.
+
+The scene has one owner at a time, and that owner is the only thread that
+touches the stage or an evaluator; ownership moves, it is never shared. The
+gizmo, the avar HUD's scrub, the motion trail's dots and the graph editor's
+key and tangent drags end this way. Edits that are not the end of a drag
+(a typed value, a menu command, undo and redo) are still applied where they
+are made. On the biped the frame a gizmo drag ends in went from 75 ms to
+7 ms, with the scene away for 5 to 8 frames and the frame it comes back in
+at 40 ms, which is what any frame that changes the pose and the overlay
+costs there.
+
 ## Scene
 
 `ovrigScene` is the USD adapter: the one place that holds a `UsdStage`, RigExec

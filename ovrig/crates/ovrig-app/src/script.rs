@@ -15,6 +15,9 @@
 //! click 0.5 0.4 shift     # ... with Shift held (shift, ctrl, alt)
 //! drag 0.2 0.2 0.6 0.7    # press, move in 12 steps, release
 //! drag 0.2 0.2 0.6 0.7 30 # ... in 30 steps
+//! press 0.2 0.2          # a drag a step at a time: the button goes down,
+//! move 0.4 0.5            # ... the pointer moves with it held,
+//! release 0.4 0.5         # ... and it comes up, each in a frame of its own
 //! hover 0.5 0.5           # move without a button
 //! scroll 0.1 0.3 -3       # turn the wheel there: 3 lines toward the user
 //! menu 0.5 0.5 0.5 0.4    # right button: open the pie menu, let go on a wedge
@@ -61,6 +64,10 @@
 //! lap drag                             # print the frames since the last lap:
 //!                                      # their count, mean and worst time
 //! expect lap 25                        # that lap's mean frame was under 25 ms
+//! expect worst 40                      # ... and its slowest under 40 ms
+//! expect commit away                   # since the last such check an edit
+//!                                      # landed, and none of it was written
+//!                                      # on the thread that draws
 //! ```
 //!
 //! A line `NAME = text` names some text, and `$NAME` on a later line stands
@@ -114,6 +121,11 @@ pub enum Check {
     Framed,
     /// The last lap's mean frame took less than this many milliseconds.
     Lap(f64),
+    /// The last lap's slowest frame took less than this many milliseconds.
+    Worst(f64),
+    /// Since the last such check, transactions landed, none was refused
+    /// and all of them were applied away from the thread that draws.
+    CommitAway,
     /// The timeline's key lane holds exactly these frames.
     Keys(Vec<f64>),
     /// A tool's line on its state has every one of these words.
@@ -140,6 +152,11 @@ pub struct Ledger {
     colours: HashMap<String, [u8; 3]>,
     /// The mean frame time of the last `lap`, in milliseconds.
     pub lap_ms: Option<f64>,
+    /// The slowest frame of the last `lap`, in milliseconds.
+    pub worst_ms: Option<f64>,
+    /// The commit log and this thread's stage writes, as of the last
+    /// `expect commit away`.
+    commits: (crate::CommitLog, u64),
     /// Checks that did not hold.
     pub failed: u32,
 }
@@ -218,7 +235,7 @@ impl Ledger {
         Ok(math::length(math::sub(now, *kept)))
     }
 
-    fn outcome(&self, app: &mut App, check: &Check) -> Result<String, String> {
+    fn outcome(&mut self, app: &mut App, check: &Check) -> Result<String, String> {
         match check {
             Check::Same(name, within) => {
                 let far = self.travelled(app, name)?;
@@ -307,6 +324,36 @@ impl Ledger {
                 } else {
                     Err(format!(
                         "the lap's frames took {mean:.2} ms each, not under {below}"
+                    ))
+                }
+            }
+            Check::Worst(below) => {
+                let worst = self.worst_ms.ok_or("no lap was timed")?;
+                if worst < *below {
+                    Ok(format!("the lap's slowest frame took {worst:.2} ms"))
+                } else {
+                    Err(format!(
+                        "the lap's slowest frame took {worst:.2} ms, not under {below}"
+                    ))
+                }
+            }
+            Check::CommitAway => {
+                let (was, wrote) = self.commits;
+                let (now, writes) = (app.commit_log(), app.authored_here());
+                self.commits = (now, writes);
+                let landed = now.landed - was.landed;
+                let here = writes - wrote;
+                let found = format!(
+                    "{landed} landed away from this thread over {} held frames, \
+                     {} refused, {here} written on this thread",
+                    now.held_frames - was.held_frames,
+                    now.refused - was.refused,
+                );
+                if landed > 0 && now.refused == was.refused && here == 0 {
+                    Ok(format!("commits: {found}"))
+                } else {
+                    Err(format!(
+                        "a commit blocked this thread or did not land: {found}"
                     ))
                 }
             }
@@ -501,6 +548,15 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
             steps.push(pointer(PointerPhase::Up, p[2], p[3], held));
             steps.push(Step::Wait);
         }
+        "press" | "move" | "release" => {
+            let p = numbers(1, 2)?;
+            let phase = match words[0] {
+                "press" => PointerPhase::Down,
+                "move" => PointerPhase::Move,
+                _ => PointerPhase::Up,
+            };
+            steps.push(pointer(phase, p[0], p[1], modifiers(3)?));
+        }
         "key" => {
             let chord = words.get(1).ok_or("key needs a chord")?;
             steps.push(Step::Key(chord_from(chord)?));
@@ -591,6 +647,8 @@ fn expectation(words: &[&str]) -> Result<Check, String> {
         )),
         ["framed"] => Ok(Check::Framed),
         ["lap", below] => Ok(Check::Lap(number(below)?)),
+        ["worst", below] => Ok(Check::Worst(number(below)?)),
+        ["commit", "away"] => Ok(Check::CommitAway),
         ["keys", frames @ ..] => Ok(Check::Keys(
             frames.iter().map(|f| number(f)).collect::<Result<_, _>>()?,
         )),

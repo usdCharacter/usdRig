@@ -350,13 +350,17 @@ impl AvarHud {
         let Some(scrub) = self.scrub.take() else {
             return Ok(());
         };
-        tolerate_unavailable(ctx.scene.set_overrides(&[]))?;
         if (scrub.value - scrub.start).abs() <= 1e-9 {
-            return Ok(());
+            return tolerate_unavailable(ctx.scene.set_overrides(&[]));
         }
+        // The preview stays up until the stage holds what it shows.
         let label = self.label(ctx.scene, scrub.row);
-        let attribute = self.channels[scrub.row].attribute;
-        write(ctx.scene, ctx.session, &[(attribute, scrub.value)], label)?;
+        let commands = vec![Command::SetValues {
+            attribute: self.channels[scrub.row].attribute,
+            time: write_time(ctx.session),
+            values: vec![scrub.value],
+        }];
+        ctx.session.commit(Transaction { label, commands }, true);
         Ok(())
     }
 
@@ -845,6 +849,10 @@ mod tests {
             point: point(Vec2::new(start.x + 25.0, start.y)),
         };
         assert!(tool.on_gesture(&mut ctx, &end).unwrap());
+        // Left for the scene, with the preview still up.
+        assert_eq!(ctx.session.history.undo_depth(), 0);
+        assert_eq!(ctx.scene.attribute_value(attribute), Some(vec![30.0]));
+        ovrig_scene::land_here(ctx.scene, ctx.session).unwrap();
         assert_eq!(ctx.session.history.undo(), Some("Set rz on hand_ctl"));
         assert_eq!(scene.value(attribute, 10.0), Some(&[30.0][..]));
         assert_eq!(scene.value(attribute, f64::NAN), None);

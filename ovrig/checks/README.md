@@ -8,7 +8,8 @@ on a desktop someone is using. A check that does not hold prints
 `ovrig: FAILED:` and the run exits with an error.
 
 Every script also fails when a pointer move or a frame writes to the USD
-stage: a drag previews through overrides and authors once, on release.
+stage: a drag previews through overrides and authors once, when it ends, on
+a thread of its own. A step waits while that thread has the scene.
 
 The positions in the scripts are for a 1600x900 window, so pass
 `--size 1600x900`. Paths are from the repository root.
@@ -32,6 +33,7 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `eye_material.script` | `examples/biped/Biped_stack.usda` | The eyes are drawn by the MDL port of the eye shader (pupil, iris and white differ), and turning an eye control moves the iris |
 | `onion_skin.script` | `examples/biped/Biped_walk_anim.usda` | Onion skin draws the walk's frames before and after, takes more and fewer, follows the playhead, and leaves the frame as it was when off |
 | `motion_trails.script` | `examples/biped/Biped_walk_anim.usda` | The left foot's trail has a dot a frame; a touch on a dot goes to its frame, a drag moves the foot there and keys it, and undo puts it back |
+| `commit_away.script` | `examples/biped/Biped_stack.usda` | A gizmo drag ends with nothing written on the drawing thread and no frame over 60 ms; undo, redo and a key pressed while the scene is away still do what they did |
 | `anim_layers.script` | `ovrig/checks/anim_layers_arm.usda` | Mute, solo, lock and influence on a three-layer stack give the wrist the mix says |
 
 ```
