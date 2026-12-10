@@ -139,6 +139,7 @@ evaluators and the authoring path.
 | Edits | An edit is a transaction of value, target, define and remove operations, applied through the edit target. A failing commit rolls back what it applied. Every commit is one undo step that records each touched field or time sample (and a copy of a removed prim), so undo and redo restore exactly what was there. |
 | Layers | `ovrig_scene_layers` reads the root layer's sublayer tree, strongest first, with each layer's file name, parent, muted and hidden state, unsaved edits and whether it is the edit target. Muted layers stay in the tree, read on their own, so a layer index never moves; the edit target and muting take that index. Muting is session state, not an undo step: the muted layers stay open so their unsaved edits survive, and an edit target that muting turns off moves to the root layer. |
 | Opinions | `ovrig_scene_opinions` lists what each layer of a prim's spec stack says about it, strongest first: metadata fields, attribute defaults with their time-sample counts, connections and relationship targets, each as one clipped line, with the layer's tree index (none for the session layer and referenced layers) and whether it is the strongest of its kind and key. `ovrig_edit_clear_opinion` removes one of them from its own layer, whatever the edit target, inside an ordinary undoable edit. |
+| Composition arcs | `ovrig_scene_arcs` lists the references, payloads, inherits, specializes and variant set names each layer in the tree authors on a prim, in list op order with the arm (explicit, prepend, append, delete), asset, target, layer offset and the variant selection. `ovrig_scene_arc_targets` lists the prims an arc can target, on the stage (classes only for an inherit) or in an asset resolved from the edit target. `ovrig_edit_add_arc` adds one to the edit target, creating the spec or variant set it needs, and refuses composition cycles and bad paths; `ovrig_edit_remove_arc` and `ovrig_edit_move_arc` remove or reorder one item in its own layer. All three are ordinary undoable edits. |
 | Deformers | `ovrig_scene_deformers` lists every mover whose `rigExec:moves` targets a `points` property, grouped by the prim it writes, with its type, its composed `inputs:enabled` at the scene time and whether the session layer holds a toggle. `ovrig_scene_set_deformers_enabled` writes those toggles into the session layer and `ovrig_scene_reset_deformers` removes them; neither is an undo step. |
 | IK/FK limbs | `ovrig_scene_limbs` finds each `RigExecIkFkMatchConstraint` with its switch, controls, joints and the channels a switch may write (those that exist, read no connection and no mover writes). `ovrig_scene_published_values` reads a double array the newest evaluation published, such as the match's `outputs:ikValues` and `outputs:fkValues`. |
 | Space switches | `ovrig_scene_space_switches` finds each `RigExecSpaceSwitch` with its control, the attribute selecting its space, the spaces' labels and the control's translate and rotate channels a switch may write. The rig publishes each space's match row as `<control>.spaces:matchValues`, read with `ovrig_scene_published_values`. |
@@ -326,6 +327,20 @@ opinion from its own layer, not the edit target, as one undo step, and the
 marking menu's Opinions ring clears the edit target's opinions for pen and
 touch. Opinions in the session layer or a referenced layer, and a prim
 spec's specifier, have no cross.
+
+## Composition arcs
+
+In Rig: Prim and Layer, `ovrig-tools::composition_arcs` draws the lead
+selection's arcs at the bottom left of the viewport, a header per layer and a
+row per arc in list op order. A row's arrows move the arc stronger or weaker
+within its list op, and its cross removes it, in the arc's own layer as one
+undo step. The marking menu's Arcs ring adds an arc to the edit target and
+repeats the row actions for pen and touch. Adding opens a form at the top of
+the viewport that asks for one field at a time (asset, target, then offset
+and scale or the variants) with suggestions to tap, checks each field with
+the same rules the scene authors by (`NewArc::checked`), and has Cancel,
+Next or Add, and a strongest or weakest toggle as buttons. The form takes
+the keyboard while it is open, as Text entry describes.
 
 ## Deformer toggles
 

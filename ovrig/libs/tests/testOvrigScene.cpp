@@ -13,6 +13,12 @@
 #include <string>
 #include <vector>
 
+// The Rust mirror in ovrig-sys asserts the same sizes.
+static_assert(sizeof(void *) != 8 || sizeof(ovrig_arc_t) == 104,
+              "ovrig_arc_t layout");
+static_assert(sizeof(void *) != 8 || sizeof(ovrig_new_arc_t) == 80,
+              "ovrig_new_arc_t layout");
+
 namespace {
 
 int gFailures = 0;
@@ -748,6 +754,221 @@ CheckSpaces(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// libs/tests/arcs.usda: a shot whose hand references an asset.
+void
+CheckArcs(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the shot opens for its arcs");
+        return;
+    }
+    const char *asset = "../../../examples/arcTestAsset.usda";
+    std::vector<ovrig_arc_t> arcs;
+    auto read = [&](const char *path) {
+        const ovrig_path_id_t prim = Id(scene, path);
+        uint32_t count = 0;
+        arcs.clear();
+        if (ovrig_scene_arcs(scene, prim, nullptr, 0, &count) != OVRIG_OK) {
+            return false;
+        }
+        arcs.resize(count);
+        return ovrig_scene_arcs(scene, prim, arcs.data(), count, &count) ==
+               OVRIG_OK;
+    };
+    auto count = [&](ovrig_arc_kind_t kind) {
+        int n = 0;
+        for (const ovrig_arc_t &arc : arcs) {
+            n += arc.kind == kind ? 1 : 0;
+        }
+        return n;
+    };
+    auto targets = [&](const char *from, bool classOnly,
+                       std::vector<std::string> *out) {
+        uint32_t n = 0;
+        out->clear();
+        ovrig_status_t status = ovrig_scene_arc_targets(
+            scene, Str(from), classOnly, nullptr, 0, &n);
+        if (status != OVRIG_OK) {
+            return status;
+        }
+        std::vector<ovrig_str_t> views(n);
+        status = ovrig_scene_arc_targets(scene, Str(from), classOnly,
+                                         views.data(), n, &n);
+        for (const ovrig_str_t &view : views) {
+            out->push_back(Of(view));
+        }
+        return status;
+    };
+    auto has = [](const std::vector<std::string> &paths, const char *path) {
+        return std::find(paths.begin(), paths.end(), path) != paths.end();
+    };
+    auto value = [&](const char *attribute) {
+        double v = 0.0;
+        uint32_t n = 0;
+        if (ovrig_scene_attribute_value(scene, Id(scene, attribute), &v, 1,
+                                        &n) != OVRIG_OK ||
+            n != 1) {
+            return -1.0;
+        }
+        return v;
+    };
+    auto add = [&](const char *prim, ovrig_new_arc_t arc) {
+        ovrig_edit_t *edit = nullptr;
+        if (ovrig_scene_begin_edit(scene, Str("Add arc"), &edit) != OVRIG_OK) {
+            return OVRIG_ERROR;
+        }
+        const ovrig_status_t status =
+            ovrig_edit_add_arc(edit, Id(scene, prim), &arc);
+        if (status != OVRIG_OK) {
+            ovrig_edit_cancel(edit);
+            return status;
+        }
+        return ovrig_edit_commit(edit);
+    };
+    auto arc = [](ovrig_arc_kind_t kind, const char *assetPath,
+                  const char *target) {
+        ovrig_new_arc_t out;
+        std::memset(&out, 0, sizeof(out));
+        out.kind = kind;
+        out.asset = Str(assetPath);
+        out.target = Str(target);
+        out.scale = 1.0;
+        return out;
+    };
+
+    Check(read("/Shot/Hand") && arcs.size() == 1 &&
+              arcs[0].kind == OVRIG_ARC_REFERENCE &&
+              arcs[0].arm == OVRIG_ARC_PREPEND && arcs[0].layer == 0 &&
+              Of(arcs[0].asset) == asset && Of(arcs[0].target).empty() &&
+              arcs[0].scale == 1.0,
+          "the hand's reference is listed as authored");
+    std::vector<std::string> paths;
+    Check(targets(asset, false, &paths) == OVRIG_OK && has(paths, "/Grip") &&
+              has(paths, "/Grip/Pad"),
+          "an asset's prims complete a reference's target");
+    Check(targets("", true, &paths) == OVRIG_OK && has(paths, "/_class_Prop") &&
+              !has(paths, "/Shot"),
+          "class prims complete an inherit");
+    Check(targets("./no_such_asset.usda", false, &paths) == OVRIG_NOT_FOUND,
+          "an asset that does not resolve says so");
+
+    Check(add("/Shot/Prop", arc(OVRIG_ARC_INHERIT, "", "/_class_Prop")) ==
+                  OVRIG_OK &&
+              value("/Shot/Prop.weight") == 2.0,
+          "an inherit composes the class");
+    ovrig_new_arc_t grip = arc(OVRIG_ARC_REFERENCE, asset, "/Grip");
+    grip.offset = 5.0;
+    grip.scale = 2.0;
+    Check(add("/Shot/Prop", grip) == OVRIG_OK &&
+              value("/Shot/Prop.gripAmount") == 0.75,
+          "a reference composes the asset's prim");
+    ovrig_new_arc_t hand = arc(OVRIG_ARC_REFERENCE, "", "../Hand");
+    hand.append = true;
+    Check(add("/Shot/Prop", hand) == OVRIG_OK,
+          "an internal reference is relative to the prim");
+    Check(read("/Shot/Prop") && count(OVRIG_ARC_REFERENCE) == 2 &&
+              count(OVRIG_ARC_INHERIT) == 1 &&
+              arcs[0].arm == OVRIG_ARC_PREPEND && Of(arcs[0].asset) == asset &&
+              Of(arcs[0].target) == "/Grip" && arcs[0].offset == 5.0 &&
+              arcs[0].scale == 2.0 && arcs[1].arm == OVRIG_ARC_APPEND &&
+              Of(arcs[1].target) == "/Shot/Hand" &&
+              arcs[2].kind == OVRIG_ARC_INHERIT,
+          "the prop lists its references, then its inherit");
+
+    Check(add("/Shot/Prop", arc(OVRIG_ARC_INHERIT, "", "..")) ==
+              OVRIG_INVALID_ARGUMENT,
+          "inheriting an ancestor is a cycle");
+    Check(add("/Shot/Prop", arc(OVRIG_ARC_REFERENCE, "", "Child")) ==
+              OVRIG_INVALID_ARGUMENT,
+          "referencing a descendant is a cycle");
+    Check(add("/Shot/Prop", arc(OVRIG_ARC_REFERENCE, "", "")) ==
+              OVRIG_INVALID_ARGUMENT,
+          "an internal reference needs a target");
+    ovrig_new_arc_t flat = arc(OVRIG_ARC_PAYLOAD, asset, "");
+    flat.scale = 0.0;
+    Check(add("/Shot/Prop", flat) == OVRIG_INVALID_ARGUMENT,
+          "a time scale of 0 is refused");
+
+    Check(add("/Shot/Prop", arc(OVRIG_ARC_REFERENCE, asset, "/Grip/Pad")) ==
+                  OVRIG_OK &&
+              read("/Shot/Prop") && Of(arcs[0].target) == "/Grip/Pad" &&
+              Of(arcs[1].target) == "/Grip",
+          "a new prepended reference is the strongest");
+    ovrig_edit_t *edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Move"), &edit) == OVRIG_OK &&
+              ovrig_edit_move_arc(edit, 0, Id(scene, "/Shot/Prop"),
+                                  OVRIG_ARC_REFERENCE, OVRIG_ARC_PREPEND, 0,
+                                  false) == OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK && read("/Shot/Prop") &&
+              Of(arcs[0].target) == "/Grip" &&
+              Of(arcs[1].target) == "/Grip/Pad",
+          "moving it weaker swaps it with the next");
+    edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Move"), &edit) == OVRIG_OK &&
+              ovrig_edit_move_arc(edit, 0, Id(scene, "/Shot/Prop"),
+                                  OVRIG_ARC_REFERENCE, OVRIG_ARC_PREPEND, 0,
+                                  true) == OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_INVALID_ARGUMENT,
+          "the strongest arc moves no stronger");
+
+    edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Remove"), &edit) == OVRIG_OK &&
+              ovrig_edit_remove_arc(edit, 0, Id(scene, "/Shot/Prop"),
+                                    OVRIG_ARC_INHERIT, OVRIG_ARC_PREPEND,
+                                    0) == OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK && read("/Shot/Prop") &&
+              count(OVRIG_ARC_INHERIT) == 0 &&
+              value("/Shot/Prop.weight") == -1.0,
+          "removing the inherit takes the class away");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK && read("/Shot/Prop") &&
+              count(OVRIG_ARC_INHERIT) == 1 &&
+              value("/Shot/Prop.weight") == 2.0,
+          "undo brings it back");
+    edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Remove"), &edit) == OVRIG_OK &&
+              ovrig_edit_remove_arc(edit, 0, Id(scene, "/Shot/Prop"),
+                                    OVRIG_ARC_INHERIT, OVRIG_ARC_PREPEND,
+                                    3) == OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_NOT_FOUND,
+          "removing an item the layer lacks fails the commit");
+
+    ovrig_new_arc_t look = arc(OVRIG_ARC_VARIANT_SET, "", "look");
+    const ovrig_str_t variants[] = {Str("red"), Str("blue")};
+    look.variants = variants;
+    look.variant_count = 2;
+    Check(add("/Shot/Prop", look) == OVRIG_OK && read("/Shot/Prop") &&
+              count(OVRIG_ARC_VARIANT_SET) == 1 &&
+              Of(arcs.back().target) == "look" &&
+              Of(arcs.back().selection) == "red",
+          "a variant set is added with its first variant selected");
+    Check(add("/Shot/Prop", look) == OVRIG_INVALID_ARGUMENT,
+          "a prim has one variant set of a name");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK && read("/Shot/Prop") &&
+              count(OVRIG_ARC_VARIANT_SET) == 0,
+          "undo takes the variant set away");
+
+    Check(add("/Shot/Hand/Pad", arc(OVRIG_ARC_INHERIT, "", "/_class_Prop")) ==
+                  OVRIG_OK &&
+              value("/Shot/Hand/Pad.weight") == 2.0 && read("/Shot/Hand/Pad") &&
+              count(OVRIG_ARC_INHERIT) == 1,
+          "a prim with no spec in the edit target gets one");
+    std::vector<ovrig_opinion_t> opinions(64);
+    uint32_t n = 0;
+    Check(
+        ovrig_scene_undo(scene) == OVRIG_OK &&
+            ovrig_scene_opinions(scene, Id(scene, "/Shot/Hand/Pad"),
+                                 opinions.data(), 64, &n) == OVRIG_OK &&
+            std::none_of(opinions.begin(), opinions.begin() + std::min(n, 64u),
+                         [](const ovrig_opinion_t &o) { return o.layer == 0; }),
+        "and undo takes the spec away again");
+    ovrig_scene_close(scene);
+}
+
 } // namespace
 
 int
@@ -960,6 +1181,9 @@ main(int argc, char **argv)
     }
     if (argc >= 5) {
         CheckSpaces(argv[4]);
+    }
+    if (argc >= 6) {
+        CheckArcs(argv[5]);
     }
     if (argc >= 3) {
         CheckPicker(argv[2]);

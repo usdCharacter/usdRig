@@ -126,7 +126,8 @@ if (RIGEXEC_BUILD_TESTS)
 
     if (RIGEXEC_WITH_USD)
         # Drives ovrigScene through its C header only, on the arm example, the
-        # picker example, the biped's IK/FK limbs and the space switch example.
+        # picker example, the biped's IK/FK limbs, the space switch example
+        # and a small shot for composition arcs.
         add_executable(testOvrigScene libs/tests/testOvrigScene.cpp)
         target_link_libraries(testOvrigScene PRIVATE ovrigScene)
         set_target_properties(testOvrigScene PROPERTIES
@@ -135,7 +136,8 @@ if (RIGEXEC_BUILD_TESTS)
             "${rigExec_SOURCE_DIR}/examples/ArmRig.usda"
             "${rigExec_SOURCE_DIR}/docs/examples/picker.usda"
             "${rigExec_SOURCE_DIR}/examples/biped/Biped_stack.usda"
-            "${rigExec_SOURCE_DIR}/docs/examples/space_switch.usda")
+            "${rigExec_SOURCE_DIR}/docs/examples/space_switch.usda"
+            "${CMAKE_CURRENT_SOURCE_DIR}/libs/tests/arcs.usda")
     endif()
 
     # The root's labelling pass sees only its own directory's tests.

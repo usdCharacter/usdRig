@@ -507,6 +507,101 @@ OVRIG_API ovrig_status_t ovrig_edit_remove_prim(ovrig_edit_t *edit,
 OVRIG_API ovrig_status_t ovrig_edit_commit(ovrig_edit_t *edit);
 OVRIG_API void ovrig_edit_cancel(ovrig_edit_t *edit);
 
+/* ---- Composition arcs -------------------------------------------------- */
+
+/* The arcs a prim's specs author, one per item of a list op. */
+typedef enum ovrig_arc_kind {
+    OVRIG_ARC_REFERENCE = 0,
+    OVRIG_ARC_PAYLOAD = 1,
+    OVRIG_ARC_INHERIT = 2,
+    OVRIG_ARC_SPECIALIZE = 3,
+    OVRIG_ARC_VARIANT_SET = 4 /* a name in variantSetNames */
+} ovrig_arc_kind_t;
+
+/* Which part of the list op holds the item. An explicit list replaces what
+ * weaker layers say; prepended items win over theirs, appended ones lose,
+ * and deleted ones take theirs away. */
+typedef enum ovrig_arc_arm {
+    OVRIG_ARC_EXPLICIT = 0,
+    OVRIG_ARC_PREPEND = 1,
+    OVRIG_ARC_APPEND = 2,
+    OVRIG_ARC_DELETE = 3
+} ovrig_arc_arm_t;
+
+typedef struct ovrig_arc {
+    uint32_t layer;         /* index into ovrig_scene_layers */
+    ovrig_str_t layer_name; /* its file name */
+    ovrig_arc_kind_t kind;
+    ovrig_arc_arm_t arm;
+    uint32_t index;        /* its place in the arm, strongest first */
+    ovrig_str_t asset;     /* a reference's or payload's asset path; empty for
+                              an internal one and for the other kinds */
+    ovrig_str_t target;    /* the prim it composes, as authored: empty for an
+                              asset's defaultPrim; a variant set's name */
+    ovrig_str_t selection; /* a variant set's selection in this layer */
+    double offset;         /* a reference's or payload's layer offset */
+    double scale;
+} ovrig_arc_t;
+
+/* The arcs a prim's specs author in the layers of ovrig_scene_layers,
+ * strongest layer first; in a layer, references, payloads, inherits,
+ * specializes, then variant sets, each in list-op order. Arcs authored in
+ * the session layer or in a referenced asset are not listed: editing them
+ * here would change the asset for every stage that uses it. Strings stay
+ * valid until the next call into the scene. */
+OVRIG_API ovrig_status_t ovrig_scene_arcs(ovrig_scene_t *scene,
+                                          ovrig_path_id_t prim,
+                                          ovrig_arc_t *out_arcs,
+                                          uint32_t capacity,
+                                          uint32_t *out_count);
+
+/* Prim paths an arc can target, for completing a typed path. With an empty
+ * asset, the stage's own prims (class_only: only class prims, the usual
+ * target of an inherit or specialize); with an asset path, resolved against
+ * the edit target layer, the prims that layer holds. Up to 500, in
+ * namespace order; OVRIG_NOT_FOUND for an asset that does not resolve,
+ * which is still legal to author. Strings stay valid until the next call
+ * into the scene. */
+OVRIG_API ovrig_status_t ovrig_scene_arc_targets(
+    ovrig_scene_t *scene, ovrig_str_t asset, bool class_only,
+    ovrig_str_t *out_paths, uint32_t capacity, uint32_t *out_count);
+
+/* A new arc. target is absolute or relative to the prim (../_class_Arm);
+ * a reference or payload with no asset is internal and needs a target. A
+ * variant set takes its name as target and its variants, the first of
+ * which the edit target selects; offset, scale and asset are unused. */
+typedef struct ovrig_new_arc {
+    ovrig_arc_kind_t kind;
+    ovrig_str_t asset;
+    ovrig_str_t target;
+    double offset;
+    double scale; /* not 0 */
+    bool append;  /* weaker than the arcs already there, not stronger */
+    const ovrig_str_t *variants;
+    uint32_t variant_count;
+} ovrig_new_arc_t;
+
+/* Adds an arc to the prim in the edit target, creating its spec there if
+ * need be. OVRIG_INVALID_ARGUMENT, with the reason, for an arc that cannot
+ * compose: a target that is not a prim path, an arc to the prim itself, an
+ * ancestor or a descendant (a cycle), an external arc with no asset, or a
+ * variant set the prim already has. */
+OVRIG_API ovrig_status_t ovrig_edit_add_arc(ovrig_edit_t *edit,
+                                            ovrig_path_id_t prim,
+                                            const ovrig_new_arc_t *arc);
+/* Removes one arc, as ovrig_scene_arcs reports it, from its own layer.
+ * Removing the last item of a list op clears the field: an empty explicit
+ * list would still block every weaker arc. The commit fails with
+ * OVRIG_NOT_FOUND when the layer has no such item. */
+OVRIG_API ovrig_status_t ovrig_edit_remove_arc(
+    ovrig_edit_t *edit, uint32_t layer_index, ovrig_path_id_t prim,
+    ovrig_arc_kind_t kind, ovrig_arc_arm_t arm, uint32_t index);
+/* Moves one arc a place stronger or weaker inside its own arm; it never
+ * changes arm, since that changes whether it wins over weaker layers. */
+OVRIG_API ovrig_status_t ovrig_edit_move_arc(
+    ovrig_edit_t *edit, uint32_t layer_index, ovrig_path_id_t prim,
+    ovrig_arc_kind_t kind, ovrig_arc_arm_t arm, uint32_t index, bool stronger);
+
 OVRIG_API ovrig_status_t ovrig_scene_undo(ovrig_scene_t *scene);
 OVRIG_API ovrig_status_t ovrig_scene_redo(ovrig_scene_t *scene);
 

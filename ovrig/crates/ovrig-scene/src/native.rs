@@ -7,9 +7,10 @@ use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
 use ovrig_types::math::{Avars, RotationOrder};
 use ovrig_types::{
-    Change, ChangeKind, ControlFrame, Deformer, Error, FrameState, LayerInfo, Limb, MoverInfo,
-    Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result,
-    RigRole, SpaceSwitch, Status, TimeRange, Vec2, ABI_VERSION,
+    ArcArm, ArcKind, Change, ChangeKind, CompositionArc, ControlFrame, Deformer, Error, FrameState,
+    LayerInfo, Limb, MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton,
+    PickerButtonKind, PickerPanel, Result, RigRole, SpaceSwitch, Status, TimeRange, Vec2,
+    ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -110,6 +111,54 @@ fn deformer(raw: &sys::ovrig_deformer_t) -> Deformer {
         type_name: unsafe { raw.type_name.to_string_lossy() },
         enabled: raw.enabled,
         toggled: raw.toggled,
+    }
+}
+
+fn arc_kind(kind: ArcKind) -> sys::ovrig_arc_kind_t {
+    match kind {
+        ArcKind::Reference => sys::OVRIG_ARC_REFERENCE,
+        ArcKind::Payload => sys::OVRIG_ARC_PAYLOAD,
+        ArcKind::Inherit => sys::OVRIG_ARC_INHERIT,
+        ArcKind::Specialize => sys::OVRIG_ARC_SPECIALIZE,
+        ArcKind::VariantSet => sys::OVRIG_ARC_VARIANT_SET,
+    }
+}
+
+fn arc_arm(arm: ArcArm) -> sys::ovrig_arc_arm_t {
+    match arm {
+        ArcArm::Explicit => sys::OVRIG_ARC_EXPLICIT,
+        ArcArm::Prepend => sys::OVRIG_ARC_PREPEND,
+        ArcArm::Append => sys::OVRIG_ARC_APPEND,
+        ArcArm::Delete => sys::OVRIG_ARC_DELETE,
+    }
+}
+
+fn arc(raw: &sys::ovrig_arc_t) -> CompositionArc {
+    CompositionArc {
+        layer: raw.layer as usize,
+        // SAFETY: the views stay valid until the next call into the scene;
+        // they are copied here.
+        layer_name: unsafe { raw.layer_name.to_string_lossy() },
+        kind: match raw.kind {
+            sys::OVRIG_ARC_PAYLOAD => ArcKind::Payload,
+            sys::OVRIG_ARC_INHERIT => ArcKind::Inherit,
+            sys::OVRIG_ARC_SPECIALIZE => ArcKind::Specialize,
+            sys::OVRIG_ARC_VARIANT_SET => ArcKind::VariantSet,
+            _ => ArcKind::Reference,
+        },
+        arm: match raw.arm {
+            sys::OVRIG_ARC_EXPLICIT => ArcArm::Explicit,
+            sys::OVRIG_ARC_APPEND => ArcArm::Append,
+            sys::OVRIG_ARC_DELETE => ArcArm::Delete,
+            _ => ArcArm::Prepend,
+        },
+        index: raw.index as usize,
+        // SAFETY: as above.
+        asset: unsafe { raw.asset.to_string_lossy() },
+        target: unsafe { raw.target.to_string_lossy() },
+        selection: unsafe { raw.selection.to_string_lossy() },
+        offset: raw.offset,
+        scale: raw.scale,
     }
 }
 
@@ -314,6 +363,69 @@ impl NativeScene {
                     sys::ovrig_str_t::borrowed(key),
                 )
             },
+            Command::AddArc { prim, arc } => {
+                let variants: Vec<sys::ovrig_str_t> = arc
+                    .variants
+                    .iter()
+                    .map(|v| sys::ovrig_str_t::borrowed(v))
+                    .collect();
+                let variant_count = count(variants.len(), "add_arc")?;
+                let raw = sys::ovrig_new_arc_t {
+                    kind: arc_kind(arc.kind),
+                    asset: sys::ovrig_str_t::borrowed(&arc.asset),
+                    target: sys::ovrig_str_t::borrowed(&arc.target),
+                    offset: arc.offset,
+                    scale: arc.scale,
+                    append: arc.append,
+                    variants: variants.as_ptr(),
+                    variant_count,
+                };
+                // SAFETY: as above; raw, its strings and variants are
+                // borrowed for the call and copied.
+                unsafe { sys::ovrig_edit_add_arc(edit, prim.0, &raw) }
+            }
+            Command::RemoveArc {
+                layer,
+                prim,
+                kind,
+                arm,
+                index,
+            } => {
+                let index = count(*index, "remove_arc")?;
+                // SAFETY: as above.
+                unsafe {
+                    sys::ovrig_edit_remove_arc(
+                        edit,
+                        *layer,
+                        prim.0,
+                        arc_kind(*kind),
+                        arc_arm(*arm),
+                        index,
+                    )
+                }
+            }
+            Command::MoveArc {
+                layer,
+                prim,
+                kind,
+                arm,
+                index,
+                stronger,
+            } => {
+                let index = count(*index, "move_arc")?;
+                // SAFETY: as above.
+                unsafe {
+                    sys::ovrig_edit_move_arc(
+                        edit,
+                        *layer,
+                        prim.0,
+                        arc_kind(*kind),
+                        arc_arm(*arm),
+                        index,
+                        *stronger,
+                    )
+                }
+            }
         };
         check(raw, "edit")
     }
@@ -695,6 +807,43 @@ impl Scene for NativeScene {
             unsafe { sys::ovrig_scene_set_layer_muted(self.raw, layer, muted) },
             "set_layer_muted",
         )
+    }
+
+    fn arcs(&mut self, prim: PathId) -> Vec<CompositionArc> {
+        let raws = filled(sys::ovrig_arc_t::default(), |out, capacity, total| {
+            // SAFETY: out holds capacity arcs; total outlives the call.
+            unsafe { sys::ovrig_scene_arcs(self.raw, prim.0, out, capacity, total) }
+        })
+        .unwrap_or_default();
+        raws.iter().map(arc).collect()
+    }
+
+    fn arc_targets(&mut self, asset: &str, class_only: bool) -> Result<Vec<String>> {
+        let mut status = 0;
+        let raws = filled(sys::ovrig_str_t::borrowed(""), |out, capacity, total| {
+            // SAFETY: out holds capacity views; asset is borrowed for the
+            // call; total outlives it.
+            status = unsafe {
+                sys::ovrig_scene_arc_targets(
+                    self.raw,
+                    sys::ovrig_str_t::borrowed(asset),
+                    class_only,
+                    out,
+                    capacity,
+                    total,
+                )
+            };
+            status
+        });
+        match raws {
+            // SAFETY: the views stay valid until the next call into the
+            // scene; they are copied here.
+            Some(raws) => Ok(raws
+                .iter()
+                .map(|r| unsafe { r.to_string_lossy() })
+                .collect()),
+            None => check(status, "arc_targets").map(|()| Vec::new()),
+        }
     }
 
     fn opinions(&mut self, prim: PathId) -> Vec<Opinion> {

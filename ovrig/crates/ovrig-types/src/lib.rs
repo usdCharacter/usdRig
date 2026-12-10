@@ -564,6 +564,340 @@ impl Default for Deformer {
     }
 }
 
+/// What a composition arc is (`ovrig_arc_kind_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ArcKind {
+    /// Composes another prim, in an asset or on this stage, under this one.
+    #[default]
+    Reference,
+    /// A reference the stage may leave unloaded.
+    Payload,
+    /// Composes a class prim, which later layers can still override.
+    Inherit,
+    /// Like an inherit, but weaker than everything the prim says.
+    Specialize,
+    /// A set of variants, one of which is selected.
+    VariantSet,
+}
+
+impl ArcKind {
+    /// Every kind, in the order the scene lists them.
+    pub const ALL: [ArcKind; 5] = [
+        ArcKind::Reference,
+        ArcKind::Payload,
+        ArcKind::Inherit,
+        ArcKind::Specialize,
+        ArcKind::VariantSet,
+    ];
+
+    /// The word usda writes the field with: `inheritPaths` is written
+    /// `inherits` and `variantSetNames` is written `variantSets`.
+    pub fn keyword(self) -> &'static str {
+        match self {
+            ArcKind::Reference => "references",
+            ArcKind::Payload => "payload",
+            ArcKind::Inherit => "inherits",
+            ArcKind::Specialize => "specializes",
+            ArcKind::VariantSet => "variantSets",
+        }
+    }
+
+    /// The kind in a sentence: "reference", "variant set".
+    pub fn noun(self) -> &'static str {
+        match self {
+            ArcKind::Reference => "reference",
+            ArcKind::Payload => "payload",
+            ArcKind::Inherit => "inherit",
+            ArcKind::Specialize => "specialize",
+            ArcKind::VariantSet => "variant set",
+        }
+    }
+
+    /// A reference or a payload: an asset, a target prim and a time offset.
+    pub fn takes_asset(self) -> bool {
+        matches!(self, ArcKind::Reference | ArcKind::Payload)
+    }
+}
+
+/// Which part of a list op holds an arc (`ovrig_arc_arm_t`). An explicit
+/// list replaces what weaker layers say; prepended arcs win over theirs,
+/// appended ones lose, and deleted ones take theirs away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ArcArm {
+    /// `references = [...]`.
+    Explicit,
+    /// `prepend references`.
+    #[default]
+    Prepend,
+    /// `append references`.
+    Append,
+    /// `delete references`.
+    Delete,
+}
+
+impl ArcArm {
+    /// The word usda puts before the field, if any.
+    pub fn keyword(self) -> &'static str {
+        match self {
+            ArcArm::Explicit => "",
+            ArcArm::Prepend => "prepend",
+            ArcArm::Append => "append",
+            ArcArm::Delete => "delete",
+        }
+    }
+}
+
+/// One arc a layer of the tree authors on a prim (`ovrig_arc_t`): one item
+/// of a list op.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompositionArc {
+    /// Its layer's index in the tree.
+    pub layer: usize,
+    /// The layer's file name.
+    pub layer_name: String,
+    /// What it is.
+    pub kind: ArcKind,
+    /// Which part of the list op holds it.
+    pub arm: ArcArm,
+    /// Its place in the arm, strongest first.
+    pub index: usize,
+    /// A reference's or payload's asset path; empty when internal.
+    pub asset: String,
+    /// The prim it composes, as authored; empty for an asset's defaultPrim.
+    /// A variant set's name.
+    pub target: String,
+    /// A variant set's selection in this layer.
+    pub selection: String,
+    /// A reference's or payload's layer offset.
+    pub offset: f64,
+    /// And scale.
+    pub scale: f64,
+}
+
+impl Default for CompositionArc {
+    fn default() -> Self {
+        CompositionArc {
+            layer: 0,
+            layer_name: String::new(),
+            kind: ArcKind::Reference,
+            arm: ArcArm::Prepend,
+            index: 0,
+            asset: String::new(),
+            target: String::new(),
+            selection: String::new(),
+            offset: 0.0,
+            scale: 1.0,
+        }
+    }
+}
+
+fn number(value: f64) -> String {
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        format!("{value}")
+    }
+}
+
+impl CompositionArc {
+    /// The row's label, the way usda writes it: `prepend references [0]`.
+    pub fn label(&self) -> String {
+        let field = self.kind.keyword();
+        match self.arm {
+            ArcArm::Explicit => format!("{field} [{}]", self.index),
+            arm => format!("{} {field} [{}]", arm.keyword(), self.index),
+        }
+    }
+
+    /// The arc itself, the way usda writes it:
+    /// `@./hand.usda@</Hand> (offset = 5; scale = 2)`, `</_class_Ctrl>`,
+    /// `look = "red"`.
+    pub fn summary(&self) -> String {
+        match self.kind {
+            ArcKind::VariantSet if self.selection.is_empty() => self.target.clone(),
+            ArcKind::VariantSet => format!("{} = \"{}\"", self.target, self.selection),
+            ArcKind::Inherit | ArcKind::Specialize => format!("<{}>", self.target),
+            ArcKind::Reference | ArcKind::Payload => {
+                let mut out = String::new();
+                if !self.asset.is_empty() {
+                    out.push_str(&format!("@{}@", self.asset));
+                }
+                if !self.target.is_empty() {
+                    out.push_str(&format!("<{}>", self.target));
+                }
+                let mut timing = Vec::new();
+                if self.offset != 0.0 {
+                    timing.push(format!("offset = {}", number(self.offset)));
+                }
+                if self.scale != 1.0 {
+                    timing.push(format!("scale = {}", number(self.scale)));
+                }
+                if !timing.is_empty() {
+                    out.push_str(&format!(" ({})", timing.join("; ")));
+                }
+                out
+            }
+        }
+    }
+}
+
+/// An arc to add (`ovrig_new_arc_t`), into the edit target.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewArc {
+    /// What it is.
+    pub kind: ArcKind,
+    /// A reference's or payload's asset path; empty for an internal one.
+    pub asset: String,
+    /// The prim it composes: absolute, or relative to the prim for an
+    /// internal arc. A variant set's name.
+    pub target: String,
+    /// A reference's or payload's time offset.
+    pub offset: f64,
+    /// And scale; not 0.
+    pub scale: f64,
+    /// Weaker than the arcs already there, rather than stronger.
+    pub append: bool,
+    /// A variant set's variants; the first is selected.
+    pub variants: Vec<String>,
+}
+
+impl Default for NewArc {
+    fn default() -> Self {
+        NewArc {
+            kind: ArcKind::Reference,
+            asset: String::new(),
+            target: String::new(),
+            offset: 0.0,
+            scale: 1.0,
+            append: false,
+            variants: Vec::new(),
+        }
+    }
+}
+
+/// Whether `name` is a prim or property name: a letter or underscore, then
+/// letters, digits and underscores.
+pub fn is_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Whether `name` can name a variant: letters, digits, `_`, `|` and `-`.
+pub fn is_variant_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '|' | '-'))
+}
+
+/// `path`, absolute or relative to `anchor` (`../Hand`, `Child`, `.`), as an
+/// absolute prim path, or `None` when it is not one.
+pub fn absolute_prim_path(anchor: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = if path.starts_with('/') {
+        Vec::new()
+    } else {
+        anchor.split('/').filter(|p| !p.is_empty()).collect()
+    };
+    for part in path.split('/').filter(|p| !p.is_empty()) {
+        match part {
+            "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name if is_identifier(name) => parts.push(name),
+            _ => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| format!("/{}", parts.join("/")))
+}
+
+fn has_prefix(path: &str, prefix: &str) -> bool {
+    path == prefix || path.starts_with(&format!("{prefix}/"))
+}
+
+impl NewArc {
+    /// The arc as the scene would author it on `prim`: names trimmed and
+    /// the target made absolute, or why it cannot compose. The same rules
+    /// `ovrig_edit_add_arc` holds to, so a field can say what is wrong as
+    /// it is typed.
+    pub fn checked(&self, prim: &str) -> std::result::Result<NewArc, String> {
+        let mut out = self.clone();
+        out.asset = self.asset.trim().to_string();
+        let target = self.target.trim();
+        if self.kind == ArcKind::VariantSet {
+            if !is_identifier(target) {
+                return Err("A variant set needs a name, like lod.".into());
+            }
+            out.variants = self
+                .variants
+                .iter()
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .collect();
+            if out.variants.is_empty() {
+                return Err("A variant set needs at least one variant.".into());
+            }
+            for (i, variant) in out.variants.iter().enumerate() {
+                if !is_variant_name(variant) {
+                    return Err(format!("'{variant}' is not a variant name."));
+                }
+                if out.variants[..i].contains(variant) {
+                    return Err(format!("The variant {variant} is listed twice."));
+                }
+            }
+            out.target = target.to_string();
+            out.asset.clear();
+            return Ok(out);
+        }
+        out.variants.clear();
+        let internal = !self.kind.takes_asset() || out.asset.is_empty();
+        if target.is_empty() {
+            if internal {
+                return Err(if self.kind.takes_asset() {
+                    "An internal arc needs a target prim, or give an asset.".into()
+                } else {
+                    format!("The {} needs a prim to compose.", self.kind.noun())
+                });
+            }
+            out.target.clear();
+        } else {
+            if !internal && !target.starts_with('/') {
+                return Err("A prim inside an asset is named from its root, like /Asset.".into());
+            }
+            let Some(path) = absolute_prim_path(prim, target) else {
+                return Err(format!("{target} is not a prim path."));
+            };
+            if internal {
+                if path == prim {
+                    return Err("A prim cannot target itself.".into());
+                }
+                if has_prefix(prim, &path) {
+                    return Err(format!(
+                        "{path} is an ancestor of {prim}, which is a composition cycle."
+                    ));
+                }
+                if has_prefix(&path, prim) {
+                    return Err(format!(
+                        "{path} is inside {prim}, which is a composition cycle."
+                    ));
+                }
+            }
+            out.target = path;
+        }
+        if self.kind.takes_asset() {
+            if !self.offset.is_finite() || !self.scale.is_finite() || self.scale == 0.0 {
+                return Err(
+                    "The time offset and scale must be numbers, and the scale not 0.".into(),
+                );
+            }
+        } else {
+            out.asset.clear();
+        }
+        Ok(out)
+    }
+}
+
 /// One layer's opinion on a prim (`ovrig_opinion_t`), strongest layer
 /// first in the scene's answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1159,5 +1493,75 @@ mod tests {
         };
         assert_eq!(range.frame_count(), 24);
         assert_eq!(range.clamp(30.0), 24.0);
+    }
+    #[test]
+    fn arcs_read_the_way_usda_writes_them() {
+        let arc = CompositionArc {
+            asset: "./hand.usda".into(),
+            target: "/Hand".into(),
+            offset: 5.0,
+            ..CompositionArc::default()
+        };
+        assert_eq!(arc.label(), "prepend references [0]");
+        assert_eq!(arc.summary(), "@./hand.usda@</Hand> (offset = 5)");
+        let inherit = CompositionArc {
+            kind: ArcKind::Inherit,
+            arm: ArcArm::Explicit,
+            index: 1,
+            target: "/_class_Ctrl".into(),
+            ..CompositionArc::default()
+        };
+        assert_eq!(inherit.label(), "inherits [1]");
+        assert_eq!(inherit.summary(), "</_class_Ctrl>");
+        let set = CompositionArc {
+            kind: ArcKind::VariantSet,
+            target: "look".into(),
+            selection: "red".into(),
+            ..CompositionArc::default()
+        };
+        assert_eq!(set.summary(), "look = \"red\"");
+        assert_eq!(set.label(), "prepend variantSets [0]");
+    }
+
+    #[test]
+    fn new_arcs_are_checked_as_the_scene_checks_them() {
+        let prim = "/Shot/Prop";
+        let arc = |kind, asset: &str, target: &str| NewArc {
+            kind,
+            asset: asset.into(),
+            target: target.into(),
+            ..NewArc::default()
+        };
+        let ok = arc(ArcKind::Reference, "", "../Hand")
+            .checked(prim)
+            .unwrap();
+        assert_eq!(ok.target, "/Shot/Hand");
+        assert!(arc(ArcKind::Reference, " ./a.usda ", "")
+            .checked(prim)
+            .is_ok());
+        assert!(arc(ArcKind::Reference, "./a.usda", "Grip")
+            .checked(prim)
+            .is_err());
+        assert!(arc(ArcKind::Reference, "", "").checked(prim).is_err());
+        assert!(arc(ArcKind::Inherit, "", "..").checked(prim).is_err());
+        assert!(arc(ArcKind::Inherit, "", ".").checked(prim).is_err());
+        assert!(arc(ArcKind::Specialize, "", "Child").checked(prim).is_err());
+        assert!(arc(ArcKind::Inherit, "", "/a b").checked(prim).is_err());
+        let class = arc(ArcKind::Inherit, "ignored.usda", "/_class_Prop").checked(prim);
+        assert_eq!(class.unwrap().asset, "");
+        let mut flat = arc(ArcKind::Payload, "./a.usda", "");
+        flat.scale = 0.0;
+        assert!(flat.checked(prim).is_err());
+
+        let mut set = arc(ArcKind::VariantSet, "", "look");
+        assert!(set.checked(prim).is_err(), "no variants");
+        set.variants = vec![" red ".into(), "blue".into()];
+        assert_eq!(set.checked(prim).unwrap().variants, ["red", "blue"]);
+        set.variants.push("red".into());
+        assert!(set.checked(prim).is_err(), "twice");
+        set.variants = vec!["a b".into()];
+        assert!(set.checked(prim).is_err());
+        assert_eq!(absolute_prim_path("/A/B", "/C/D").as_deref(), Some("/C/D"));
+        assert_eq!(absolute_prim_path("/A", "../.."), None);
     }
 }

@@ -10,9 +10,9 @@
 //! is the specifier every prim spec keeps. The marking menu clears the edit
 //! target's opinions, for pen and touch.
 //!
-//! Replaces: layerOpinionsModel, layerOpinionsUI. Typing a new value into a
-//! row, one row per arc of a list op, and the sublayer and relocate rows are
-//! still to come.
+//! Replaces: layerOpinionsModel, layerOpinionsUI. Arcs are added, moved and
+//! removed by the composition arcs tool. Typing a new value into a row and
+//! the sublayer and relocate rows are still to come.
 
 use crate::{Tool, ToolContext, ToolInfo};
 use ovrig_core::{Command, Session, Transaction};
