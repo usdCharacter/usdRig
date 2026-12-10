@@ -10,10 +10,11 @@ use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
-    CompositionArc, ControlFrame, Deformer, Error, FrameState, Generation, LayerInfo, Limb,
-    Matrix4, MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton,
-    PickerButtonKind, PickerPanel, Pose, PoseInterpolator, PoseReader, PoseType, Result, Rgba,
-    RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
+    CompositionArc, ControlFrame, Deformer, Error, ExecKind, ExecOp, FrameState, Generation,
+    LayerInfo, Limb, Matrix4, MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker,
+    PickerButton, PickerButtonKind, PickerPanel, Pose, PoseInterpolator, PoseReader, PoseType,
+    Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh,
+    TouchRegion, Vec2,
 };
 use std::collections::HashMap;
 
@@ -405,6 +406,15 @@ pub trait Scene {
         let _ = interpolator;
         Vec::new()
     }
+
+    /// A rig's execution stack as its last compile left it: the compiled
+    /// movers and constraints in order, then the solvers by path with the
+    /// joints they write, then what the compile set aside with its reason
+    /// (`ovrig_scene_exec_stack`).
+    fn exec_stack(&mut self, rig: PathId) -> Vec<ExecOp> {
+        let _ = rig;
+        Vec::new()
+    }
 }
 
 /// Half the side of a demo touch box.
@@ -468,6 +478,7 @@ pub struct NullScene {
     touch_skin: PathId,
     anim_layers: Vec<DemoAnimLayer>,
     interpolators: Vec<DemoInterpolator>,
+    exec: Vec<ExecOp>,
 }
 
 /// A demo animation layer: its prim, colour, blend and movers.
@@ -539,6 +550,7 @@ impl NullScene {
             touch_skin: PathId::INVALID,
             anim_layers: Vec::new(),
             interpolators: Vec::new(),
+            exec: Vec::new(),
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -568,7 +580,82 @@ impl NullScene {
         scene.demo_touch();
         scene.demo_anim_layers();
         scene.demo_interpolators();
+        scene.demo_exec();
         scene
+    }
+
+    /// The demo rig's execution stack: four compiled entries, the arm's IK
+    /// solver writing three joints, and a curve mover the compile set aside.
+    fn demo_exec(&mut self) {
+        type DemoOp = (
+            &'static str,
+            &'static str,
+            ExecKind,
+            &'static [&'static str],
+            &'static str,
+        );
+        let ops: [DemoOp; 6] = [
+            (
+                "/Rig/Movers/ClampBlend",
+                "RigExecFloatMathMover",
+                ExecKind::Mover,
+                &["/Rig/Arm_L/ik.inputs:weight"],
+                "",
+            ),
+            (
+                "/Rig/Movers/WristAim",
+                "RigExecAimConstraint",
+                ExecKind::Constraint,
+                &["/Rig/Arm_L/wrist"],
+                "",
+            ),
+            (
+                "/Rig/Movers/BodySkin",
+                "RigExecSkinMover",
+                ExecKind::Mover,
+                &["/Model/Body.points"],
+                "",
+            ),
+            (
+                "/Rig/Movers/ElbowBulge",
+                "RigExecBlendShapeMover",
+                ExecKind::Mover,
+                &["/Model/Body.points"],
+                "",
+            ),
+            (
+                "/Rig/Arm_L/ik",
+                "RigExecTwoBoneIk",
+                ExecKind::Solver,
+                &["/Rig/Clavicle_L", "/Rig/Arm_L/elbow", "/Rig/Arm_L/wrist"],
+                "",
+            ),
+            (
+                "/Rig/Movers/SleeveWrap",
+                "RigExecCurveMover",
+                ExecKind::Skipped,
+                &[],
+                "rigExec:moves names no attribute",
+            ),
+        ];
+        let mut slot = 0;
+        for (path, type_name, kind, targets, reason) in ops {
+            let prim = self.intern(path);
+            let ordinal = matches!(kind, ExecKind::Mover | ExecKind::Constraint).then(|| {
+                slot += 1;
+                slot - 1
+            });
+            let targets = targets.iter().map(|t| self.intern(t)).collect();
+            self.exec.push(ExecOp {
+                prim,
+                type_name: type_name.to_string(),
+                kind,
+                ordinal,
+                targets,
+                reason: reason.to_string(),
+                enabled: true,
+            });
+        }
     }
 
     /// The demo correctives, `/Rig/PoseInterpolators`: ElbowSwing_L, whose
@@ -2103,6 +2190,19 @@ impl Scene for NullScene {
             .map(|r| PoseReader {
                 enabled: self.enabled(r.pose),
                 ..r.clone()
+            })
+            .collect()
+    }
+
+    fn exec_stack(&mut self, rig: PathId) -> Vec<ExecOp> {
+        if rig != self.rig {
+            return Vec::new();
+        }
+        self.exec
+            .iter()
+            .map(|op| ExecOp {
+                enabled: self.enabled(op.prim),
+                ..op.clone()
             })
             .collect()
     }

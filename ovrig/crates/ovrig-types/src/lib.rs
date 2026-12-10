@@ -730,6 +730,39 @@ pub struct PoseReader {
     pub neutral: bool,
 }
 
+/// What an entry of a rig's execution stack is (`ovrig_exec_kind_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ExecKind {
+    /// A compiled mover, in its stack slot.
+    #[default]
+    Mover,
+    /// A compiled constraint operator, in its stack slot.
+    Constraint,
+    /// A solver, scheduled by dependency rather than by slot.
+    Solver,
+    /// An operation the last compile set aside.
+    Skipped,
+}
+
+/// One entry of a rig's execution stack (`ovrig_exec_op_t`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExecOp {
+    /// The prim.
+    pub prim: PathId,
+    /// Its schema type, such as `RigExecAimConstraint`.
+    pub type_name: String,
+    /// What it is.
+    pub kind: ExecKind,
+    /// Its stack slot; none for solvers and skipped operations.
+    pub ordinal: Option<u32>,
+    /// What it writes: a mover's targets, a solver's joints.
+    pub targets: Vec<PathId>,
+    /// Why the compile set it aside; empty otherwise.
+    pub reason: String,
+    /// `inputs:enabled`, true when unauthored.
+    pub enabled: bool,
+}
+
 /// What a channel moves (`ovrig_channel_kind_t`), in the order the avar
 /// HUD lists them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

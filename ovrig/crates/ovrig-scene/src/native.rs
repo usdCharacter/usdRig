@@ -8,10 +8,10 @@ use ovrig_sys as sys;
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
-    CompositionArc, ControlFrame, Deformer, Error, FrameState, LayerInfo, Limb, MoverInfo, Opinion,
-    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
-    PoseInterpolator, PoseReader, PoseType, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange,
-    TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2, ABI_VERSION,
+    CompositionArc, ControlFrame, Deformer, Error, ExecKind, ExecOp, FrameState, LayerInfo, Limb,
+    MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
+    Pose, PoseInterpolator, PoseReader, PoseType, Result, Rgba, RigRole, SpaceSwitch, Status,
+    TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -1129,6 +1129,51 @@ impl Scene for NativeScene {
                 neutral: raw.flags & sys::OVRIG_POSE_NEUTRAL != 0,
             })
             .collect()
+    }
+
+    fn exec_stack(&mut self, rig: PathId) -> Vec<ExecOp> {
+        let raws = filled(sys::ovrig_exec_op_t::default(), |out, capacity, total| {
+            // SAFETY: out holds capacity entries; total outlives the call.
+            unsafe { sys::ovrig_scene_exec_stack(self.raw, rig.0, out, capacity, total) }
+        })
+        .unwrap_or_default();
+        // Copy the views before the next call into the scene.
+        let mut ops: Vec<ExecOp> = raws
+            .iter()
+            .map(|raw| ExecOp {
+                prim: PathId(raw.prim),
+                // SAFETY: the views are valid until the next call into the
+                // scene, and are copied here.
+                type_name: unsafe { raw.type_.to_string_lossy() },
+                // SAFETY: as above.
+                reason: unsafe { raw.reason.to_string_lossy() },
+                kind: match raw.kind {
+                    sys::OVRIG_EXEC_CONSTRAINT => ExecKind::Constraint,
+                    sys::OVRIG_EXEC_SOLVER => ExecKind::Solver,
+                    sys::OVRIG_EXEC_SKIPPED => ExecKind::Skipped,
+                    _ => ExecKind::Mover,
+                },
+                ordinal: u32::try_from(raw.ordinal).ok(),
+                targets: Vec::new(),
+                enabled: raw.flags & sys::OVRIG_EXEC_ENABLED != 0,
+            })
+            .collect();
+        for (index, op) in ops.iter_mut().enumerate() {
+            let Ok(index) = u32::try_from(index) else {
+                break;
+            };
+            op.targets = filled(0, |out, capacity, total| {
+                // SAFETY: out holds capacity ids; total outlives the call.
+                unsafe {
+                    sys::ovrig_scene_exec_targets(self.raw, rig.0, index, out, capacity, total)
+                }
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(PathId)
+            .collect();
+        }
+        ops
     }
 
     fn pose_readers(&mut self, interpolator: PathId) -> Vec<PoseReader> {
