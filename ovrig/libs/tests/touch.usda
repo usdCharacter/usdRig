@@ -1,0 +1,64 @@
+#usda 1.0
+(
+    defaultPrim = "Touch"
+)
+
+def Xform "Touch"
+{
+    def Xform "Geom"
+    {
+        double3 xformOp:translate = (10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        # A two-unit cube about the origin: bottom, top, front, back, left,
+        # right, each wound so its normal points out.
+        def Mesh "box"
+        {
+            int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+            int[] faceVertexIndices = [0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 2, 3, 7, 6, 0, 4, 7, 3, 1, 2, 6, 5]
+            point3f[] points = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]
+        }
+    }
+
+    def Scope "Rig"
+    {
+        def Scope "TopCtl"
+        {
+        }
+
+        def Scope "SideCtl"
+        {
+        }
+
+        def RigExecTouchRegions "TouchPose"
+        {
+            uniform float rigExec:touch:alpha = 0.4
+            rel rigExec:touch:mesh = </Touch/Geom/box>
+            uniform color3f[] rigExec:touch:palette = [(1, 0, 0), (0, 1, 0)]
+
+            def RigExecTouchRegion "Top"
+            {
+                rel rigExec:touch:control = </Touch/Rig/TopCtl>
+                uniform token rigExec:touch:elementType = "face"
+                uniform int[] rigExec:touch:faces = [1]
+                uniform color3f rigExec:touch:color = (0, 0, 1)
+            }
+
+            # No colour of its own: the palette's second.
+            def RigExecTouchRegion "Sides"
+            {
+                rel rigExec:touch:control = </Touch/Rig/SideCtl>
+                uniform token rigExec:touch:elementType = "face"
+                uniform int[] rigExec:touch:faces = [2, 3, 1, 99]
+            }
+
+            # Points are not faces; ovRig leaves the region out.
+            def RigExecTouchRegion "Dots"
+            {
+                rel rigExec:touch:control = </Touch/Rig/TopCtl>
+                uniform token rigExec:touch:elementType = "point"
+                uniform int[] rigExec:touch:faces = [0]
+            }
+        }
+    }
+}

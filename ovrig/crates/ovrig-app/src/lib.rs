@@ -266,12 +266,14 @@ impl App {
                 }
             }
             Action::FrameSelection => self.viewport.frame_selection(&self.session),
-            Action::Tool(command) => self.host.dispatch(
-                vec![ovrig_viewport::ViewportEvent::MenuChosen(command.clone())],
-                &mut self.session,
-                self.scene.as_mut(),
-                self.viewport.view(),
-            )?,
+            Action::Tool(command) => {
+                self.host.dispatch(
+                    vec![ovrig_viewport::ViewportEvent::MenuChosen(command.clone())],
+                    &mut self.session,
+                    self.scene.as_mut(),
+                    self.viewport.view(),
+                )?;
+            }
             _ => {}
         }
         Ok(())
@@ -296,12 +298,15 @@ impl App {
             let host = &self.host;
             let menu = |session: &Session| host.menu(session);
             let events = self.viewport.handle(&gesture, &self.session, &menu)?;
-            self.host.dispatch(
+            let declined = self.host.dispatch(
                 events,
                 &mut self.session,
                 self.scene.as_mut(),
                 self.viewport.view(),
             )?;
+            for gesture in &declined {
+                self.viewport.decline(gesture)?;
+            }
         }
         Ok(())
     }
@@ -424,6 +429,46 @@ mod tests {
         app.key(&KeyChord::ctrl("z")).unwrap();
         let undone = math::translation(&app.scene.control_frame(hand).unwrap().world);
         assert!(math::length(math::sub(undone, before)) < 1e-9);
+    }
+
+    #[test]
+    fn a_tap_on_a_touch_region_goes_to_touch_pose_first() {
+        use ovrig_core::SelectMode;
+        use ovrig_types::{math, Modifiers};
+        let mut app = null_app("animate");
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let region = app.scene.path_id("/Rig/TouchPose/Hand_touch").unwrap();
+        app.session.selection.apply(SelectMode::Replace, &[hand]);
+        app.key(&KeyChord::plain("f")).unwrap();
+        app.session.selection.apply(SelectMode::Replace, &[]);
+        app.frame(0.0, 0.0).unwrap();
+        let view = app.viewport.view().clone();
+        let eye = view.eye();
+        let face = app
+            .scene
+            .touch_faces(region)
+            .into_iter()
+            .find(|f| math::dot(f.normal, math::sub(f.center, eye)) < 0.0)
+            .unwrap();
+        let at = view.project(face.center).unwrap();
+        let tap = |app: &mut App, modifiers: Modifiers| {
+            app.route(vec![Gesture::Tap {
+                device: PointerDevice::Pen,
+                position: at,
+                modifiers,
+            }])
+            .unwrap();
+            app.frame(0.0, 0.0).unwrap();
+        };
+        tap(&mut app, Modifiers::default());
+        assert_eq!(app.session.selection.items(), [hand]);
+        // Shift toggles by the picker's rule; the viewport's own Shift adds.
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        tap(&mut app, shift);
+        assert!(app.session.selection.is_empty());
     }
 
     #[test]

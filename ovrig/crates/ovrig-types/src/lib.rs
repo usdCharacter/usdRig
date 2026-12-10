@@ -564,6 +564,52 @@ impl Default for Deformer {
     }
 }
 
+/// Faces of a mesh that stand for a control (`ovrig_touch_region_t`):
+/// what Touch Pose taps and boxes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchRegion {
+    /// The `RigExecTouchRegion` prim.
+    pub region: PathId,
+    /// The mesh its faces are on.
+    pub mesh: PathId,
+    /// The control it selects; invalid when it names none.
+    pub control: PathId,
+    /// Its colour, alpha from its scope.
+    pub color: Rgba,
+}
+
+/// A mesh with touch regions and its posed bounds in world space
+/// (`ovrig_touch_mesh_t`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchMesh {
+    /// The mesh prim.
+    pub mesh: PathId,
+    /// The low corner.
+    pub lo: math::Vec3,
+    /// The high corner.
+    pub hi: math::Vec3,
+}
+
+/// The face a ray met first on a touch mesh (`ovrig_touch_hit_t`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchHit {
+    /// The mesh.
+    pub mesh: PathId,
+    /// The region of the face; invalid on skin off every region.
+    pub region: PathId,
+    /// How far along the ray.
+    pub distance: f64,
+}
+
+/// One face of a touch region in world space (`ovrig_touch_face_t`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchFace {
+    /// Its centroid.
+    pub center: math::Vec3,
+    /// Its unit normal, out of the surface.
+    pub normal: math::Vec3,
+}
+
 /// What a channel moves (`ovrig_channel_kind_t`), in the order the avar
 /// HUD lists them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

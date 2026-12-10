@@ -421,6 +421,78 @@ OVRIG_API ovrig_status_t ovrig_scene_set_deformers_enabled(
  * stays off. */
 OVRIG_API ovrig_status_t ovrig_scene_reset_deformers(ovrig_scene_t *scene);
 
+/* ---- Touch regions (touchPose) ----------------------------------------- */
+
+/* A RigExecTouchRegion: faces of a mesh that stand for a control. Every
+ * answer below is about the mesh as the newest pose packet draws it. */
+typedef struct ovrig_touch_region {
+    ovrig_path_id_t region;  /* the RigExecTouchRegion prim */
+    ovrig_path_id_t mesh;    /* its scope's rigExec:touch:mesh */
+    ovrig_path_id_t control; /* rigExec:touch:control's first target, or
+                                OVRIG_INVALID_PATH_ID */
+    float color[4];          /* rigExec:touch:color, else the scope's palette
+                                in turn; alpha is the scope's
+                                rigExec:touch:alpha */
+} ovrig_touch_region_t;
+
+/* The stage's face regions, scope by scope in stage order, each scope's in
+ * child order. A face two regions list belongs to the first. *out_count as
+ * for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_touch_regions(
+    ovrig_scene_t *scene, ovrig_touch_region_t *out_regions, uint32_t capacity,
+    uint32_t *out_count);
+
+/* A mesh that carries touch regions, and its posed bounds in world space. */
+typedef struct ovrig_touch_mesh {
+    ovrig_path_id_t mesh;
+    double lo[3];
+    double hi[3];
+} ovrig_touch_mesh_t;
+
+/* The meshes ovrig_scene_touch_regions names, in the same order, less any
+ * that is not a valid polygon mesh. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t
+ovrig_scene_touch_meshes(ovrig_scene_t *scene, ovrig_touch_mesh_t *out_meshes,
+                         uint32_t capacity, uint32_t *out_count);
+
+typedef struct ovrig_touch_hit {
+    ovrig_path_id_t mesh;   /* the touch mesh the ray met first */
+    ovrig_path_id_t region; /* the region of the face it met, or
+                               OVRIG_INVALID_PATH_ID off every region */
+    double distance;        /* along the normalized direction */
+} ovrig_touch_hit_t;
+
+/* The nearest touch mesh face along a world ray, either side of the
+ * surface. OVRIG_NOT_FOUND when the ray meets no touch mesh. */
+OVRIG_API ovrig_status_t ovrig_scene_touch_cast(ovrig_scene_t *scene,
+                                                const double origin[3],
+                                                const double direction[3],
+                                                ovrig_touch_hit_t *out_hit);
+
+/* One face of a region in world space: its centroid and unit normal. */
+typedef struct ovrig_touch_face {
+    float center[3];
+    float normal[3];
+} ovrig_touch_face_t;
+
+/* A region's faces, in its rigExec:touch:faces order, for a marquee to test
+ * which face the camera sees. OVRIG_NOT_FOUND for a prim that is not a
+ * region. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_touch_faces(ovrig_scene_t *scene,
+                                                 ovrig_path_id_t region,
+                                                 ovrig_touch_face_t *out_faces,
+                                                 uint32_t capacity,
+                                                 uint32_t *out_count);
+
+/* A region's border in world space: the edges only one of its faces uses,
+ * six floats (two points) a segment. capacity and *out_count count
+ * segments. OVRIG_NOT_FOUND for a prim that is not a region. */
+OVRIG_API ovrig_status_t ovrig_scene_touch_outline(ovrig_scene_t *scene,
+                                                   ovrig_path_id_t region,
+                                                   float *out_points,
+                                                   uint32_t capacity,
+                                                   uint32_t *out_count);
+
 /* ---- Rigs, movers and spaces ------------------------------------------- */
 
 typedef enum ovrig_rig_role {

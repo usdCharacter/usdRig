@@ -1,24 +1,506 @@
 //! Touch Pose.
 //!
-//! Posing by touch regions, region heat through ovrig-deform, export, and push-to-talk voice commands.
+//! Select controls by touching the character. The rig's touch regions are
+//! scene data: a `RigExecTouchRegions` scope names a mesh, and each
+//! `RigExecTouchRegion` under it lists faces of that mesh and the control
+//! they stand for, read through [`Scene::touch_regions`]. The scene casts
+//! rays against the posed mesh ([`Scene::touch_cast`]), so regions follow
+//! the character as it moves.
+//!
+//! The selection rules are the picker's: a tap on a region replaces the
+//! selection with its control, Shift toggles it, Ctrl or the eraser removes
+//! it. A tap on the skin off every region clears the selection; a tap away
+//! from the character is left to the viewport, which picks as usual. A
+//! marquee drag (the gizmo's) also takes every region it covers whose faces
+//! look toward the camera, through [`controls_in_rect`]. Hovering lights
+//! the region under the pointer, and regions whose controls are selected
+//! are outlined in their colour. The tool stands down during a drag and
+//! while playing.
+//!
+//! Still to come: painting and saving regions, the marking menu on a
+//! region, region heat through ovrig-deform, and push-to-talk voice.
 //!
 //! Replaces: touchPoseModel, touchPoseUI, touchPoseNative, touchPoseUsdview, touchpose/, touchPoseVoice.
 
-use crate::{Planned, Tool, ToolInfo};
+use crate::{picker, Tool, ToolContext, ToolInfo};
+use ovrig_core::{SelectMode, Session};
+use ovrig_input::Gesture;
+use ovrig_overlay::layers;
+use ovrig_scene::Scene;
+use ovrig_types::draw::DrawList;
+use ovrig_types::{math, PathId, Rect, Result, Rgba, TouchRegion, Vec2};
+use ovrig_viewport::{ViewState, Viewport};
 
 /// The tool's catalogue entry.
 pub const INFO: ToolInfo = ToolInfo {
     id: "touch_pose",
     name: "Touch Pose",
     workspaces: &["animate"],
-    surface: "Touch and pen posing in the viewport, region heat overlay",
+    surface: "Tap or box the character's touch regions to select their controls; hover lights them",
     milestone: 3,
     replaces:
         "touchPoseModel, touchPoseUI, touchPoseNative, touchPoseUsdview, touchpose/, touchPoseVoice",
 };
 
-/// The tool. Its behaviour lands with milestone 3; until then it holds
-/// its catalogue entry so workspaces, menus and the parity check see it.
+/// The tool.
 pub fn tool() -> Box<dyn Tool> {
-    Box::new(Planned(INFO))
+    Box::new(TouchPose::default())
+}
+
+/// Width of a hovered region's outline, in pixels.
+pub const HOVER_WIDTH: f32 = 2.5;
+
+/// Width of a selected region's outline, in pixels.
+pub const SELECTED_WIDTH: f32 = 1.5;
+
+/// Whether touch posing is on: it belongs to the animate workspace.
+fn active(session: &Session) -> bool {
+    session.workspace == "animate"
+}
+
+/// The touch tool's state.
+#[derive(Default)]
+pub struct TouchPose {
+    regions: Vec<TouchRegion>,
+    epoch: Option<u64>,
+    hover: Option<PathId>,
+    busy: bool,
+}
+
+impl TouchPose {
+    /// Reads the regions again when the rig's structure has changed.
+    fn refresh(&mut self, scene: &mut dyn Scene, session: &Session) {
+        if self.epoch != Some(session.structure_epoch) {
+            self.regions = scene.touch_regions();
+            self.epoch = Some(session.structure_epoch);
+            let regions = &self.regions;
+            if self
+                .hover
+                .is_some_and(|h| !regions.iter().any(|r| r.region == h))
+            {
+                self.hover = None;
+            }
+        }
+    }
+
+    fn region(&self, region: PathId) -> Option<&TouchRegion> {
+        self.regions.iter().find(|r| r.region == region)
+    }
+
+    /// The region under a window pixel, if a visible control owns it.
+    fn region_at(&self, ctx: &mut ToolContext<'_>, position: Vec2) -> Option<PathId> {
+        let (origin, direction) = ctx.view.ray(position);
+        let hit = ctx.scene.touch_cast(origin, direction)?;
+        let region = self.region(hit.region)?;
+        let usable = region.control.is_valid() && !ctx.session.hidden.contains(&region.control);
+        usable.then_some(region.region)
+    }
+
+    /// A tap: selects the region's control, clears on bare skin, and
+    /// declines a tap that misses the character.
+    fn tap(&mut self, ctx: &mut ToolContext<'_>, position: Vec2, mode: SelectMode) -> bool {
+        let (origin, direction) = ctx.view.ray(position);
+        let Some(hit) = ctx.scene.touch_cast(origin, direction) else {
+            return false;
+        };
+        match self.region(hit.region) {
+            Some(region) => {
+                let control = region.control;
+                if !control.is_valid() || ctx.session.hidden.contains(&control) {
+                    return true;
+                }
+                ctx.session.selection.apply(mode, &[control]);
+            }
+            None => {
+                if mode == SelectMode::Replace {
+                    ctx.session.selection.apply(SelectMode::Replace, &[]);
+                }
+            }
+        }
+        true
+    }
+
+    /// Outlines a region in its colour.
+    fn outline(
+        list: &mut DrawList,
+        scene: &mut dyn Scene,
+        view: &ViewState,
+        region: &TouchRegion,
+        width: f32,
+        alpha: f32,
+    ) {
+        let projector = view.projector();
+        let colour = Rgba::new(region.color.r, region.color.g, region.color.b, alpha);
+        let at =
+            |s: [f64; 2]| Vec2::new(s[0] as f32 + view.rect.min.x, s[1] as f32 + view.rect.min.y);
+        for (a, b) in scene.touch_outline(region.region) {
+            if let Some((p, q)) = projector.segment(a, b) {
+                list.polyline(&[at(p), at(q)], width, colour, layers::HANDLES);
+            }
+        }
+    }
+}
+
+/// The controls of every touch region a window rectangle covers: a region
+/// counts when one of its faces looks toward the camera and its centre is
+/// inside the rectangle. Empty outside the animate workspace and for
+/// hidden controls. The gizmo's marquee adds these to what it picks.
+pub fn controls_in_rect(
+    scene: &mut dyn Scene,
+    session: &Session,
+    view: &ViewState,
+    rect: Rect,
+) -> Vec<PathId> {
+    if !active(session) {
+        return Vec::new();
+    }
+    let eye = view.eye();
+    let mut controls = Vec::new();
+    for region in scene.touch_regions() {
+        let control = region.control;
+        if !control.is_valid() || session.hidden.contains(&control) || controls.contains(&control) {
+            continue;
+        }
+        let covered = scene.touch_faces(region.region).iter().any(|face| {
+            let facing = math::dot(face.normal, math::sub(face.center, eye)) < 0.0;
+            facing && view.project(face.center).is_some_and(|p| rect.contains(p))
+        });
+        if covered {
+            controls.push(control);
+        }
+    }
+    controls
+}
+
+/// The window rectangle a touch mesh's bounds cover, clipped to the pane;
+/// none when it is off the pane.
+fn screen_bounds(view: &ViewState, lo: math::Vec3, hi: math::Vec3) -> Option<Rect> {
+    let mut min = Vec2::new(f32::MAX, f32::MAX);
+    let mut max = Vec2::new(f32::MIN, f32::MIN);
+    for i in 0..8 {
+        let corner = [
+            if i & 1 == 0 { lo[0] } else { hi[0] },
+            if i & 2 == 0 { lo[1] } else { hi[1] },
+            if i & 4 == 0 { lo[2] } else { hi[2] },
+        ];
+        // A corner behind the eye makes the projection unbounded; claim
+        // the whole pane then.
+        let Some(p) = view.project(corner) else {
+            return Some(view.rect);
+        };
+        min = Vec2::new(min.x.min(p.x), min.y.min(p.y));
+        max = Vec2::new(max.x.max(p.x), max.y.max(p.y));
+    }
+    let min = Vec2::new(min.x.max(view.rect.min.x), min.y.max(view.rect.min.y));
+    let max = Vec2::new(max.x.min(view.rect.max.x), max.y.min(view.rect.max.y));
+    (min.x < max.x && min.y < max.y).then_some(Rect { min, max })
+}
+
+impl Tool for TouchPose {
+    fn info(&self) -> &ToolInfo {
+        &INFO
+    }
+
+    fn on_gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
+        if !active(ctx.session) {
+            self.hover = None;
+            return Ok(false);
+        }
+        self.refresh(ctx.scene, ctx.session);
+        if self.regions.is_empty() {
+            return Ok(false);
+        }
+        match gesture {
+            Gesture::Hover { position, .. } => {
+                self.hover = if self.busy || ctx.session.playing {
+                    None
+                } else {
+                    self.region_at(ctx, *position)
+                };
+                Ok(false)
+            }
+            Gesture::Tap {
+                device,
+                position,
+                modifiers,
+            } => {
+                if ctx.session.playing {
+                    return Ok(false);
+                }
+                let mode = picker::select_mode(*device, *modifiers);
+                Ok(self.tap(ctx, *position, mode))
+            }
+            Gesture::DragBegin { .. } => {
+                self.busy = true;
+                self.hover = None;
+                Ok(false)
+            }
+            Gesture::DragEnd { .. } | Gesture::Cancel => {
+                self.busy = false;
+                Ok(false)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
+        if !active(ctx.session) {
+            return Ok(());
+        }
+        self.refresh(ctx.scene, ctx.session);
+        if self.regions.is_empty() {
+            return Ok(());
+        }
+        for mesh in ctx.scene.touch_meshes() {
+            if let Some(rect) = screen_bounds(ctx.view, mesh.lo, mesh.hi) {
+                viewport.tap_claims.push(rect);
+            }
+        }
+        let list = &mut viewport.editor_overlay;
+        let selected = ctx.session.selection.items().to_vec();
+        for region in &self.regions {
+            if Some(region.region) == self.hover {
+                continue;
+            }
+            if selected.contains(&region.control) && !ctx.session.hidden.contains(&region.control) {
+                Self::outline(list, ctx.scene, ctx.view, region, SELECTED_WIDTH, 0.8);
+            }
+        }
+        if let Some(region) = self.hover.and_then(|h| self.region(h)).cloned() {
+            Self::outline(list, ctx.scene, ctx.view, &region, HOVER_WIDTH, 1.0);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ovrig_input::StrokePoint;
+    use ovrig_render::NullRenderer;
+    use ovrig_scene::NullScene;
+    use ovrig_types::{Buttons, Modifiers, PointerDevice};
+    use ovrig_viewport::OrbitCamera;
+
+    struct Rig {
+        scene: NullScene,
+        session: Session,
+        view: ViewState,
+        hand: PathId,
+        root: PathId,
+    }
+
+    fn rig() -> Rig {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        session.workspace = "animate";
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let root = scene.path_id("/Rig/Root_ctl").unwrap();
+        let skin = scene.path_id("/Rig/Clavicle_L").unwrap();
+        let points: Vec<math::Vec3> = [hand, root, skin]
+            .iter()
+            .map(|p| math::translation(&scene.control_frame(*p).unwrap().world))
+            .collect();
+        let mut camera = OrbitCamera::default();
+        camera.frame_points(&points);
+        let view = ViewState {
+            camera: camera.camera(),
+            rect: Rect::from_xywh(0.0, 0.0, 800.0, 600.0),
+            ..ViewState::default()
+        };
+        Rig {
+            scene,
+            session,
+            view,
+            hand,
+            root,
+        }
+    }
+
+    fn new_viewport() -> Viewport {
+        Viewport::new(Box::new(NullRenderer::new(800, 600)), 800, 600)
+    }
+
+    fn ctx(r: &mut Rig) -> ToolContext<'_> {
+        ToolContext {
+            session: &mut r.session,
+            scene: &mut r.scene,
+            view: &r.view,
+        }
+    }
+
+    /// The window pixel of the centre of a region's face that looks
+    /// toward the camera.
+    fn region_pixel(r: &mut Rig, name: &str) -> Vec2 {
+        let region = r.scene.path_id(&format!("/Rig/TouchPose/{name}")).unwrap();
+        let eye = r.view.eye();
+        let face = r
+            .scene
+            .touch_faces(region)
+            .into_iter()
+            .find(|f| math::dot(f.normal, math::sub(f.center, eye)) < 0.0)
+            .unwrap();
+        r.view.project(face.center).unwrap()
+    }
+
+    /// The window pixel of the demo's bare skin box.
+    fn skin_pixel(r: &mut Rig) -> Vec2 {
+        let skin = r.scene.path_id("/Rig/Clavicle_L").unwrap();
+        let centre = math::translation(&r.scene.control_frame(skin).unwrap().world);
+        r.view.project(centre).unwrap()
+    }
+
+    fn tap(position: Vec2, modifiers: Modifiers) -> Gesture {
+        Gesture::Tap {
+            device: PointerDevice::Mouse,
+            position,
+            modifiers,
+        }
+    }
+
+    fn shift() -> Modifiers {
+        Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        }
+    }
+
+    #[test]
+    fn a_tap_on_a_region_selects_its_control_by_the_picker_rules() {
+        let mut r = rig();
+        let mut tool = TouchPose::default();
+        let hand_at = region_pixel(&mut r, "Hand_touch");
+        let root_at = region_pixel(&mut r, "Root_touch");
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(hand_at, Modifiers::default()))
+            .unwrap());
+        assert_eq!(r.session.selection.items(), [r.hand]);
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(root_at, shift()))
+            .unwrap());
+        assert_eq!(r.session.selection.items(), [r.hand, r.root]);
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(hand_at, shift()))
+            .unwrap());
+        assert_eq!(r.session.selection.items(), [r.root]);
+        let eraser = Gesture::Tap {
+            device: PointerDevice::Eraser,
+            position: root_at,
+            modifiers: Modifiers::default(),
+        };
+        assert!(tool.on_gesture(&mut ctx(&mut r), &eraser).unwrap());
+        assert!(r.session.selection.is_empty());
+    }
+
+    #[test]
+    fn bare_skin_clears_and_a_miss_is_left_to_the_viewport() {
+        let mut r = rig();
+        let mut tool = TouchPose::default();
+        let (hand, root) = (r.hand, r.root);
+        r.session
+            .selection
+            .apply(SelectMode::Replace, &[hand, root]);
+        let skin = skin_pixel(&mut r);
+        // Shift on skin keeps the selection, but the tap is still taken.
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(skin, shift()))
+            .unwrap());
+        assert_eq!(r.session.selection.items().len(), 2);
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(skin, Modifiers::default()))
+            .unwrap());
+        assert!(r.session.selection.is_empty());
+        let corner = Vec2::new(2.0, 2.0);
+        assert!(!tool
+            .on_gesture(&mut ctx(&mut r), &tap(corner, Modifiers::default()))
+            .unwrap());
+    }
+
+    #[test]
+    fn hidden_controls_and_other_workspaces_are_left_alone() {
+        let mut r = rig();
+        let mut tool = TouchPose::default();
+        let hand_at = region_pixel(&mut r, "Hand_touch");
+        r.session.hidden.insert(r.hand);
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(hand_at, Modifiers::default()))
+            .unwrap());
+        assert!(r.session.selection.is_empty());
+        r.session.hidden.clear();
+        r.session.workspace = "rig";
+        assert!(!tool
+            .on_gesture(&mut ctx(&mut r), &tap(hand_at, Modifiers::default()))
+            .unwrap());
+        let mut viewport = new_viewport();
+        tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
+        assert!(viewport.tap_claims.is_empty());
+    }
+
+    #[test]
+    fn hover_lights_a_region_and_selection_outlines_it() {
+        let mut r = rig();
+        let mut tool = TouchPose::default();
+        let mut viewport = new_viewport();
+        tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
+        assert!(!viewport.tap_claims.is_empty());
+        assert!(viewport.editor_overlay.prims.is_empty());
+
+        let hand_at = region_pixel(&mut r, "Hand_touch");
+        let hover = Gesture::Hover {
+            device: PointerDevice::Pen,
+            position: hand_at,
+        };
+        assert!(!tool.on_gesture(&mut ctx(&mut r), &hover).unwrap());
+        assert_eq!(
+            tool.hover,
+            r.scene.path_id("/Rig/TouchPose/Hand_touch").ok()
+        );
+        let mut viewport = new_viewport();
+        tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
+        let hovered = viewport.editor_overlay.prims.len();
+        assert_eq!(hovered, 12);
+
+        let root = r.root;
+        r.session.selection.apply(SelectMode::Replace, &[root]);
+        let mut viewport = new_viewport();
+        tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
+        assert_eq!(viewport.editor_overlay.prims.len(), hovered + 12);
+
+        // A drag stands the hover down until it ends.
+        let begin = Gesture::DragBegin {
+            device: PointerDevice::Mouse,
+            point: StrokePoint {
+                position: hand_at,
+                pressure: 0.5,
+                tilt: Vec2::default(),
+                contact_size: 0.0,
+                time: 0.0,
+            },
+            modifiers: Modifiers::default(),
+            buttons: Buttons::default(),
+        };
+        assert!(!tool.on_gesture(&mut ctx(&mut r), &begin).unwrap());
+        assert!(tool.hover.is_none());
+        assert!(!tool.on_gesture(&mut ctx(&mut r), &hover).unwrap());
+        assert!(tool.hover.is_none());
+        assert!(!tool.on_gesture(&mut ctx(&mut r), &Gesture::Cancel).unwrap());
+        tool.on_gesture(&mut ctx(&mut r), &hover).unwrap();
+        assert!(tool.hover.is_some());
+    }
+
+    #[test]
+    fn a_rectangle_takes_the_regions_it_covers() {
+        let mut r = rig();
+        let hand_at = region_pixel(&mut r, "Hand_touch");
+        let around = Rect {
+            min: Vec2::new(hand_at.x - 3.0, hand_at.y - 3.0),
+            max: Vec2::new(hand_at.x + 3.0, hand_at.y + 3.0),
+        };
+        let picked = controls_in_rect(&mut r.scene, &r.session, &r.view, around);
+        assert_eq!(picked, [r.hand]);
+        let all = controls_in_rect(&mut r.scene, &r.session, &r.view, r.view.rect);
+        assert_eq!(all.len(), 3);
+        r.session.workspace = "rig";
+        assert!(controls_in_rect(&mut r.scene, &r.session, &r.view, r.view.rect).is_empty());
+    }
 }

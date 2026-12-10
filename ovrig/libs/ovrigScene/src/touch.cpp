@@ -1,0 +1,319 @@
+// Touch regions -- see touch.h.
+#include "touch.h"
+
+#include "rigExecSchema/schemaTokens.h"
+
+#include "pxr/base/gf/matrix4d.h"
+#include "pxr/base/tf/token.h"
+#include "pxr/base/vt/array.h"
+#include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/prim.h"
+#include "pxr/usd/usd/primRange.h"
+#include "pxr/usd/usd/relationship.h"
+#include "pxr/usd/usdGeom/mesh.h"
+#include "pxr/usd/usdGeom/xformCache.h"
+
+#include <algorithm>
+#include <map>
+#include <utility>
+
+namespace ovrig {
+
+namespace {
+
+const TfToken &
+Token(const char *name)
+{
+    // Leaked on purpose: interned for the life of the process.
+    static auto *cache = new std::map<std::string, TfToken>;
+    auto it = cache->find(name);
+    if (it == cache->end()) {
+        it = cache->emplace(name, TfToken(name)).first;
+    }
+    return it->second;
+}
+
+SdfPath
+FirstTarget(const UsdPrim &prim, const char *name)
+{
+    SdfPathVector targets;
+    if (UsdRelationship rel = prim.GetRelationship(Token(name))) {
+        rel.GetForwardedTargets(&targets);
+    }
+    return targets.empty() ? SdfPath() : targets.front().GetPrimPath();
+}
+
+template <typename T>
+T
+Uniform(const UsdPrim &prim, const char *name, const T &fallback)
+{
+    T value = fallback;
+    if (UsdAttribute attr = prim.GetAttribute(Token(name))) {
+        attr.Get(&value);
+    }
+    return value;
+}
+
+} // namespace
+
+void
+TouchIndex::Build(const UsdStageRefPtr &stage)
+{
+    _regions.clear();
+    _meshes.clear();
+    std::map<SdfPath, size_t> meshOf;
+    for (const UsdPrim &scope : stage->Traverse()) {
+        if (scope.GetTypeName() != rigExec::SchemaType::RigExecTouchRegions) {
+            continue;
+        }
+        const SdfPath meshPath = FirstTarget(scope, "rigExec:touch:mesh");
+        const float alpha = std::clamp(
+            Uniform<float>(scope, "rigExec:touch:alpha", 0.5f), 0.0f, 1.0f);
+        const VtVec3fArray palette =
+            Uniform<VtVec3fArray>(scope, "rigExec:touch:palette", {});
+        size_t mesh = size_t(-1);
+        if (!meshPath.IsEmpty()) {
+            auto found = meshOf.find(meshPath);
+            if (found == meshOf.end()) {
+                auto entry = std::make_unique<TouchMesh>();
+                entry->path = meshPath;
+                const UsdGeomMesh geom(stage->GetPrimAtPath(meshPath));
+                VtVec3fArray rest;
+                if (geom) {
+                    geom.GetFaceVertexCountsAttr().Get(&entry->counts);
+                    geom.GetFaceVertexIndicesAttr().Get(&entry->indices);
+                    geom.GetPointsAttr().Get(&rest);
+                    entry->valid = entry->geometry.SetTopology(
+                        entry->counts, entry->indices, rest.size());
+                }
+                if (entry->valid) {
+                    int start = 0;
+                    entry->starts.reserve(entry->counts.size());
+                    for (int c : entry->counts) {
+                        entry->starts.push_back(start);
+                        start += std::max(c, 0);
+                    }
+                }
+                found = meshOf.emplace(meshPath, _meshes.size()).first;
+                _meshes.push_back(std::move(entry));
+            }
+            mesh = found->second;
+        }
+        size_t nth = 0;
+        for (const UsdPrim &child : scope.GetChildren()) {
+            if (child.GetTypeName() !=
+                rigExec::SchemaType::RigExecTouchRegion) {
+                continue;
+            }
+            const TfToken element = Uniform<TfToken>(
+                child, "rigExec:touch:elementType", Token("face"));
+            if (element != Token("face")) {
+                continue;
+            }
+            TouchRegion region;
+            region.region = child.GetPath();
+            region.mesh = meshPath;
+            region.control = FirstTarget(child, "rigExec:touch:control");
+            region.meshIndex = mesh;
+            GfVec3f rgb(0.5f);
+            if (!palette.empty()) {
+                rgb = palette[nth % palette.size()];
+            }
+            rgb = Uniform<GfVec3f>(child, "rigExec:touch:color", rgb);
+            region.color = GfVec4f(rgb[0], rgb[1], rgb[2], alpha);
+            const VtIntArray faces =
+                Uniform<VtIntArray>(child, "rigExec:touch:faces", {});
+            if (mesh != size_t(-1) && _meshes[mesh]->valid) {
+                const int count = int(_meshes[mesh]->counts.size());
+                for (int face : faces) {
+                    if (face >= 0 && face < count) {
+                        region.faces.push_back(face);
+                    }
+                }
+            }
+            _regions.push_back(std::move(region));
+            ++nth;
+        }
+    }
+    for (size_t m = 0; m < _meshes.size(); ++m) {
+        TouchMesh &mesh = *_meshes[m];
+        if (!mesh.valid) {
+            continue;
+        }
+        std::vector<int32_t> regionOf(mesh.counts.size(), -1);
+        for (size_t r = 0; r < _regions.size(); ++r) {
+            if (_regions[r].meshIndex != m) {
+                continue;
+            }
+            for (int face : _regions[r].faces) {
+                if (regionOf[face] < 0) {
+                    regionOf[face] = int32_t(r);
+                }
+            }
+        }
+        mesh.geometry.SetFaceRegions(regionOf.data(), regionOf.size());
+    }
+}
+
+void
+TouchIndex::Pose(const UsdStageRefPtr &stage, UsdTimeCode time,
+                 const MovedPoints &moved)
+{
+    UsdGeomXformCache xforms(time);
+    for (const std::unique_ptr<TouchMesh> &entry : _meshes) {
+        TouchMesh &mesh = *entry;
+        if (!mesh.valid) {
+            continue;
+        }
+        const UsdPrim prim = stage->GetPrimAtPath(mesh.path);
+        if (!prim) {
+            continue;
+        }
+        if (const VtVec3fArray *points = moved ? moved(mesh.path) : nullptr) {
+            mesh.geometry.SetPoints(*points);
+        } else {
+            VtVec3fArray stagePoints;
+            UsdGeomMesh(prim).GetPointsAttr().Get(&stagePoints, time);
+            mesh.geometry.SetPoints(stagePoints);
+        }
+        mesh.geometry.SetTransform(xforms.GetLocalToWorldTransform(prim));
+    }
+}
+
+int
+TouchIndex::Find(const SdfPath &region) const
+{
+    for (size_t i = 0; i < _regions.size(); ++i) {
+        if (_regions[i].region == region) {
+            return int(i);
+        }
+    }
+    return -1;
+}
+
+bool
+TouchIndex::Cast(const GfVec3d &origin, const GfVec3d &direction, size_t *mesh,
+                 int *region, double *distance) const
+{
+    const GfVec3d unit = direction.GetNormalized();
+    bool hit = false;
+    double best = 0.0;
+    for (size_t m = 0; m < _meshes.size(); ++m) {
+        const TouchMesh &entry = *_meshes[m];
+        if (!entry.valid || !entry.geometry.HasPoints()) {
+            continue;
+        }
+        double t = 0.0;
+        const int face = entry.geometry.Cast(origin, unit, &t);
+        if (face < 0 || (hit && t >= best)) {
+            continue;
+        }
+        hit = true;
+        best = t;
+        *mesh = m;
+        *region = entry.geometry.GetFaceRegion(face);
+    }
+    if (hit) {
+        *distance = best;
+    }
+    return hit;
+}
+
+GfVec3d
+TouchIndex::_WorldPoint(const TouchMesh &mesh, int point) const
+{
+    const GfVec3d local(mesh.geometry.GetPoints()[point]);
+    return mesh.geometry.GetTransform().Transform(local);
+}
+
+void
+TouchIndex::Faces(int region, std::vector<GfVec3f> *centers,
+                  std::vector<GfVec3f> *normals) const
+{
+    centers->clear();
+    normals->clear();
+    if (region < 0 || size_t(region) >= _regions.size()) {
+        return;
+    }
+    const TouchRegion &r = _regions[region];
+    if (r.meshIndex >= _meshes.size()) {
+        return;
+    }
+    const TouchMesh &mesh = *_meshes[r.meshIndex];
+    if (!mesh.valid || !mesh.geometry.HasPoints()) {
+        return;
+    }
+    for (int face : r.faces) {
+        const int start = mesh.starts[face];
+        const int count = std::max(mesh.counts[face], 0);
+        if (count < 3) {
+            continue;
+        }
+        // Newell's normal, which holds for a polygon that is not flat.
+        GfVec3d sum(0.0), normal(0.0);
+        GfVec3d prev = _WorldPoint(mesh, mesh.indices[start + count - 1]);
+        for (int k = 0; k < count; ++k) {
+            const GfVec3d p = _WorldPoint(mesh, mesh.indices[start + k]);
+            sum += p;
+            normal[0] += (prev[1] - p[1]) * (prev[2] + p[2]);
+            normal[1] += (prev[2] - p[2]) * (prev[0] + p[0]);
+            normal[2] += (prev[0] - p[0]) * (prev[1] + p[1]);
+            prev = p;
+        }
+        const double length = normal.GetLength();
+        centers->push_back(GfVec3f(sum / double(count)));
+        normals->push_back(length > 0.0 ? GfVec3f(normal / length)
+                                        : GfVec3f(0.0f));
+    }
+}
+
+std::vector<GfVec3f>
+TouchIndex::Outline(int region) const
+{
+    std::vector<GfVec3f> out;
+    if (region < 0 || size_t(region) >= _regions.size()) {
+        return out;
+    }
+    const TouchRegion &r = _regions[region];
+    if (r.meshIndex >= _meshes.size()) {
+        return out;
+    }
+    const TouchMesh &mesh = *_meshes[r.meshIndex];
+    if (!mesh.valid || !mesh.geometry.HasPoints()) {
+        return out;
+    }
+    // An edge one face of the region uses is on its border; one two faces
+    // share is inside it. The order is the first use, so the answer is
+    // stable from pose to pose.
+    std::map<std::pair<int, int>, std::pair<size_t, int>> uses;
+    std::vector<std::pair<int, int>> order;
+    for (int face : r.faces) {
+        const int start = mesh.starts[face];
+        const int count = std::max(mesh.counts[face], 0);
+        for (int k = 0; k < count; ++k) {
+            int a = mesh.indices[start + k];
+            int b = mesh.indices[start + (k + 1) % count];
+            if (a > b) {
+                std::swap(a, b);
+            }
+            auto it = uses.find({a, b});
+            if (it == uses.end()) {
+                uses.emplace(std::make_pair(a, b),
+                             std::make_pair(order.size(), 1));
+                order.emplace_back(a, b);
+            } else {
+                ++it->second.second;
+            }
+        }
+    }
+    for (const auto &edge : order) {
+        if (uses[edge].second != 1) {
+            continue;
+        }
+        out.push_back(GfVec3f(_WorldPoint(mesh, edge.first)));
+        out.push_back(GfVec3f(_WorldPoint(mesh, edge.second)));
+    }
+    return out;
+}
+
+} // namespace ovrig

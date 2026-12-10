@@ -20,6 +20,11 @@ static_assert(sizeof(void *) != 8 || sizeof(ovrig_new_arc_t) == 80,
               "ovrig_new_arc_t layout");
 static_assert(sizeof(void *) != 8 || sizeof(ovrig_channel_t) == 80,
               "ovrig_channel_t layout");
+static_assert(sizeof(ovrig_touch_region_t) == 40,
+              "ovrig_touch_region_t layout");
+static_assert(sizeof(ovrig_touch_mesh_t) == 56, "ovrig_touch_mesh_t layout");
+static_assert(sizeof(ovrig_touch_hit_t) == 24, "ovrig_touch_hit_t layout");
+static_assert(sizeof(ovrig_touch_face_t) == 24, "ovrig_touch_face_t layout");
 
 namespace {
 
@@ -1007,6 +1012,111 @@ CheckArcs(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// libs/tests/touch.usda: a cube ten units along x with two face regions,
+// and a third on points that ovRig leaves out.
+void
+CheckTouch(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the cube opens for its touch regions");
+        return;
+    }
+    const ovrig_path_id_t box = Id(scene, "/Touch/Geom/box");
+    const ovrig_path_id_t top = Id(scene, "/Touch/Rig/TouchPose/Top");
+    const ovrig_path_id_t sides = Id(scene, "/Touch/Rig/TouchPose/Sides");
+    const ovrig_path_id_t topCtl = Id(scene, "/Touch/Rig/TopCtl");
+    const ovrig_path_id_t sideCtl = Id(scene, "/Touch/Rig/SideCtl");
+
+    ovrig_touch_region_t regions[4];
+    uint32_t n = 0;
+    Check(ovrig_scene_touch_regions(scene, regions, 4, &n) == OVRIG_OK &&
+              n == 2,
+          "the face regions are listed and the point region is not");
+    if (n == 2) {
+        Check(regions[0].region == top && regions[0].mesh == box &&
+                  regions[0].control == topCtl,
+              "the top region names its mesh and control");
+        Check(regions[0].color[2] == 1.0f && regions[0].color[0] == 0.0f &&
+                  std::fabs(regions[0].color[3] - 0.4f) < 1e-6f,
+              "a region's own colour wins, with the scope's alpha");
+        Check(regions[1].region == sides && regions[1].control == sideCtl &&
+                  regions[1].color[1] == 1.0f && regions[1].color[0] == 0.0f,
+              "a region with no colour takes the palette's in turn");
+    }
+
+    ovrig_touch_mesh_t meshes[2];
+    Check(ovrig_scene_touch_meshes(scene, meshes, 2, &n) == OVRIG_OK &&
+              n == 1 && meshes[0].mesh == box,
+          "the cube is the one touch mesh");
+    if (n == 1) {
+        const double lo[3] = {9, -1, -1}, hi[3] = {11, 1, 1};
+        Check(Near(meshes[0].lo, lo, 3) && Near(meshes[0].hi, hi, 3),
+              "its bounds are posed into world space");
+    }
+
+    ovrig_touch_hit_t hit;
+    const double above[3] = {10, 0, 5}, down[3] = {0, 0, -2};
+    Check(ovrig_scene_touch_cast(scene, above, down, &hit) == OVRIG_OK &&
+              hit.mesh == box && hit.region == top &&
+              std::fabs(hit.distance - 4.0) < 1e-6,
+          "a ray down onto the cube meets the top region");
+    const double before[3] = {10, -5, 0}, along[3] = {0, 1, 0};
+    Check(ovrig_scene_touch_cast(scene, before, along, &hit) == OVRIG_OK &&
+              hit.region == sides,
+          "a ray at the front meets the sides");
+    const double left[3] = {5, 0, 0}, right[3] = {1, 0, 0};
+    Check(ovrig_scene_touch_cast(scene, left, right, &hit) == OVRIG_OK &&
+              hit.mesh == box && hit.region == OVRIG_INVALID_PATH_ID,
+          "the left face is skin off every region");
+    const double up[3] = {0, 0, 1};
+    Check(ovrig_scene_touch_cast(scene, above, up, &hit) == OVRIG_NOT_FOUND,
+          "a ray away from the cube meets nothing");
+
+    ovrig_touch_face_t faces[4];
+    Check(ovrig_scene_touch_faces(scene, top, faces, 4, &n) == OVRIG_OK &&
+              n == 1,
+          "the top region has one face");
+    if (n == 1) {
+        const float center[3] = {10, 0, 1}, normal[3] = {0, 0, 1};
+        bool near = true;
+        for (int k = 0; k < 3; ++k) {
+            near &= std::fabs(faces[0].center[k] - center[k]) < 1e-5f &&
+                    std::fabs(faces[0].normal[k] - normal[k]) < 1e-5f;
+        }
+        Check(near, "its face sits on top, facing up");
+    }
+    Check(ovrig_scene_touch_faces(scene, sides, faces, 4, &n) == OVRIG_OK &&
+              n == 3,
+          "the sides keep the faces they list and drop the one out of range");
+    Check(ovrig_scene_touch_faces(scene, box, faces, 4, &n) == OVRIG_NOT_FOUND,
+          "a mesh is not a region");
+
+    float segments[8 * 6];
+    Check(ovrig_scene_touch_outline(scene, top, segments, 8, &n) == OVRIG_OK &&
+              n == 4,
+          "the top's border is its four edges");
+    Check(ovrig_scene_touch_outline(scene, sides, segments, 8, &n) ==
+                  OVRIG_OK &&
+              n == 8,
+          "edges two of a region's faces share are inside it");
+
+    ovrig_edit_t *edit = nullptr;
+    ovrig_scene_begin_edit(scene, Str("Point the top at the sides"), &edit);
+    const ovrig_path_id_t rel =
+        Id(scene, "/Touch/Rig/TouchPose/Top.rigExec:touch:control");
+    ovrig_edit_set_targets(edit, rel, &sideCtl, 1);
+    Check(ovrig_edit_commit(edit) == OVRIG_OK &&
+              ovrig_scene_touch_regions(scene, regions, 4, &n) == OVRIG_OK &&
+              n == 2 && regions[0].control == sideCtl,
+          "an edit to a region is seen at once");
+    ovrig_scene_close(scene);
+}
+
 } // namespace
 
 int
@@ -1014,7 +1124,8 @@ main(int argc, char **argv)
 {
     if (argc < 2) {
         std::fprintf(stderr, "usage: testOvrigScene ArmRig.usda [picker.usda "
-                             "[Biped_stack.usda [space_switch.usda]]]\n");
+                             "[Biped_stack.usda [space_switch.usda [arcs.usda "
+                             "[touch.usda]]]]]\n");
         return 2;
     }
     ovrig_scene_desc_t desc;
@@ -1222,6 +1333,9 @@ main(int argc, char **argv)
     }
     if (argc >= 6) {
         CheckArcs(argv[5]);
+    }
+    if (argc >= 7) {
+        CheckTouch(argv[6]);
     }
     if (argc >= 3) {
         CheckPicker(argv[2]);

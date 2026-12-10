@@ -144,6 +144,7 @@ evaluators and the authoring path.
 | Deformers | `ovrig_scene_deformers` lists every mover whose `rigExec:moves` targets a `points` property, grouped by the prim it writes, with its type, its composed `inputs:enabled` at the scene time and whether the session layer holds a toggle. `ovrig_scene_set_deformers_enabled` writes those toggles into the session layer and `ovrig_scene_reset_deformers` removes them; neither is an undo step. |
 | IK/FK limbs | `ovrig_scene_limbs` finds each `RigExecIkFkMatchConstraint` with its switch, controls, joints and the channels a switch may write (those that exist, read no connection and no mover writes). `ovrig_scene_published_values` reads a double array the newest evaluation published, such as the match's `outputs:ikValues` and `outputs:fkValues`. |
 | Space switches | `ovrig_scene_space_switches` finds each `RigExecSpaceSwitch` with its control, the attribute selecting its space, the spaces' labels and the control's translate and rotate channels a switch may write. The rig publishes each space's match row as `<control>.spaces:matchValues`, read with `ovrig_scene_published_values`. |
+| Touch regions | `ovrig_scene_touch_regions` lists each `RigExecTouchRegion` (face regions only) under a `RigExecTouchRegions` scope with its mesh, control and colour (its own, else the scope's palette, with the scope's alpha); `ovrig_scene_touch_meshes` gives each mesh's world bounds. `ovrig_scene_touch_cast` casts a world ray against the posed meshes (rig-moved points when a rig moves them, else the stage's at the scene time) and returns the nearest face's mesh, region (none on skin off every region) and distance; `ovrig_scene_touch_faces` and `ovrig_scene_touch_outline` give a region's face centres and normals and its boundary edges in world space. The face index comes from RigExec's touchPose mesh, compiled into `ovrigScene`; no Hydra. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
 | Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
 
@@ -358,6 +359,21 @@ marking menu's Avars ring resets the control to its rest values as one undo
 step and hides or shows the HUD. The HUD routes gestures before the gizmo, so
 a drag on it scrubs instead of starting a marquee.
 
+## Touch Pose
+
+In Animate, `ovrig-tools::touch_pose` makes the character itself a picker.
+It claims taps over each touch mesh's screen bounds ahead of the viewport: a
+tap on a region selects the region's control by the picker's rules (Shift
+toggles, Ctrl or the eraser removes), a tap on the skin off every region
+clears the selection, and a tap that misses the character goes back to the
+viewport, which picks as usual. The gizmo's marquee also takes the controls
+of the regions it covers whose faces look toward the camera. Hovering lights
+the region under the pen or mouse, regions whose controls are selected are
+outlined in their colour, and the tool stands down during a drag and while
+playing. Hidden controls take no taps. Region painting and saving, select
+all, clear and invert, the marking menu on a region, region heat and voice
+come next.
+
 ## Deformer toggles
 
 In Rig: Rig, selecting a mesh or one of its deformers makes
@@ -439,7 +455,7 @@ default value.
 | Step snap | J toggles it; a pen pressed firmly (pressure 0.9 and up) snaps for that drag |
 | Handle size | + and - |
 | Cancel | Escape, or the platform cancelling the stroke, drops the preview |
-| Marquee | A drag that starts off the handles selects the controls whose origins fall inside; Shift adds, Ctrl or the eraser removes |
+| Marquee | A drag that starts off the handles selects the controls whose origins fall inside, and in Animate the controls of the touch regions it covers; Shift adds, Ctrl or the eraser removes |
 
 Grid, point, edge and surface snapping, pivot editing, gimbal rotation and
 Preserve Children follow once `ovrigScene` exposes evaluated geometry and

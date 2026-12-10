@@ -262,6 +262,11 @@ pub struct Viewport {
     /// tap or drag that starts inside one goes to the tools instead of
     /// picking or navigating. The host clears them before tools draw.
     pub claims: Vec<Rect>,
+    /// Screen areas a tool offers to read taps in this frame (a touch
+    /// mesh's bounds). A tap inside one goes to the tools first, and picks
+    /// as usual when none takes it (see [`Viewport::decline`]); drags and
+    /// navigation are not affected. The host clears them with `claims`.
+    pub tap_claims: Vec<Rect>,
     bound: HashSet<PathId>,
     picks: Vec<(PickTicket, SelectMode)>,
     navigating: Option<(NavMode, Vec2)>,
@@ -292,6 +297,7 @@ impl Viewport {
             dim_scene: 0.0,
             editor_overlay: DrawList::default(),
             claims: Vec::new(),
+            tap_claims: Vec::new(),
             bound: HashSet::new(),
             picks: Vec::new(),
             navigating: None,
@@ -415,6 +421,45 @@ impl Viewport {
         self.claims.iter().any(|claim| claim.contains(at))
     }
 
+    /// True when a tap lands in a tap claim and in no full claim.
+    fn tap_offered(&self, gesture: &Gesture) -> bool {
+        match gesture {
+            Gesture::Tap { position, .. } => {
+                !self.claimed(gesture) && self.tap_claims.iter().any(|c| c.contains(*position))
+            }
+            _ => false,
+        }
+    }
+
+    /// A gesture the tools turned down. A tap the viewport offered them
+    /// through a tap claim picks as if it had never been offered; anything
+    /// else is dropped.
+    pub fn decline(&mut self, gesture: &Gesture) -> Result<()> {
+        if !self.tap_offered(gesture) {
+            return Ok(());
+        }
+        if let Gesture::Tap {
+            device,
+            position,
+            modifiers,
+        } = gesture
+        {
+            self.pick(*device, *position, *modifiers)?;
+        }
+        Ok(())
+    }
+
+    /// Queues a pick under a pixel; it resolves on a later frame.
+    fn pick(&mut self, device: PointerDevice, position: Vec2, modifiers: Modifiers) -> Result<()> {
+        let half = Vec2::new(2.0, 2.0);
+        let ticket = self.renderer.enqueue_pick(
+            position - half,
+            Vec2::new(position.x + 2.0, position.y + 2.0),
+        )?;
+        self.picks.push((ticket, select_mode(device, modifiers)));
+        Ok(())
+    }
+
     /// Routes one gesture. Navigation, menus and taps are handled here;
     /// everything else goes back to the caller.
     pub fn handle(
@@ -435,7 +480,7 @@ impl Viewport {
             }
             return Ok(events);
         }
-        if self.navigating.is_none() && self.claimed(gesture) {
+        if self.navigating.is_none() && (self.claimed(gesture) || self.tap_offered(gesture)) {
             events.push(ViewportEvent::Gesture(gesture.clone()));
             return Ok(events);
         }
@@ -476,14 +521,7 @@ impl Viewport {
                 device,
                 position,
                 modifiers,
-            } => {
-                let half = Vec2::new(2.0, 2.0);
-                let ticket = self.renderer.enqueue_pick(
-                    *position - half,
-                    Vec2::new(position.x + 2.0, position.y + 2.0),
-                )?;
-                self.picks.push((ticket, select_mode(*device, *modifiers)));
-            }
+            } => self.pick(*device, *position, *modifiers)?,
             other => events.push(ViewportEvent::Gesture(other.clone())),
         }
         Ok(events)
@@ -618,6 +656,69 @@ mod tests {
             }]
         );
         assert_eq!(session.selection.lead(), Some(hand));
+    }
+
+    #[test]
+    fn a_tap_claim_offers_taps_and_a_declined_one_still_picks() {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        let mut viewport = viewport_with_hit("/Rig/Arm_L/hand_ctl");
+        viewport
+            .tap_claims
+            .push(Rect::from_xywh(50.0, 50.0, 200.0, 200.0));
+        let tap = Gesture::Tap {
+            device: PointerDevice::Touch,
+            position: Vec2::new(100.0, 100.0),
+            modifiers: Modifiers::default(),
+        };
+        assert_eq!(
+            viewport.handle(&tap, &session, &menu).unwrap(),
+            vec![ViewportEvent::Gesture(tap.clone())]
+        );
+        // A middle-button drag there still pans: only taps are offered.
+        let pan = Gesture::DragBegin {
+            device: PointerDevice::Mouse,
+            point: ovrig_input::StrokePoint {
+                position: Vec2::new(95.0, 95.0),
+                pressure: 0.0,
+                tilt: Vec2::default(),
+                contact_size: 0.0,
+                time: 0.0,
+            },
+            modifiers: Modifiers::default(),
+            buttons: Buttons {
+                tertiary: true,
+                ..Buttons::default()
+            },
+        };
+        assert!(viewport.handle(&pan, &session, &menu).unwrap().is_empty());
+        viewport
+            .handle(
+                &Gesture::DragEnd {
+                    device: PointerDevice::Mouse,
+                    point: match &pan {
+                        Gesture::DragBegin { point, .. } => *point,
+                        _ => unreachable!(),
+                    },
+                },
+                &session,
+                &menu,
+            )
+            .unwrap();
+        // No tool took the tap, so it picks.
+        viewport.decline(&tap).unwrap();
+        viewport.frame(&mut scene, &mut session).unwrap();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        assert_eq!(session.selection.lead(), Some(hand));
+
+        // A tap in a full claim that the tools decline is dropped.
+        session.selection.apply(SelectMode::Replace, &[]);
+        viewport
+            .claims
+            .push(Rect::from_xywh(90.0, 90.0, 20.0, 20.0));
+        viewport.decline(&tap).unwrap();
+        viewport.frame(&mut scene, &mut session).unwrap();
+        assert!(session.selection.is_empty());
     }
 
     #[test]

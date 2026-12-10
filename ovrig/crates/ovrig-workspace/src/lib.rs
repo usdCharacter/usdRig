@@ -9,7 +9,7 @@
 //! workspace's tools.
 
 use ovrig_core::{Command, PlaybackRate, SelectMode, Session, Transaction, WorkspaceId};
-use ovrig_input::TextInput;
+use ovrig_input::{Gesture, TextInput};
 use ovrig_overlay::MenuItem;
 use ovrig_scene::{AvarIds, Scene};
 use ovrig_timeline::{Lane, Timeline};
@@ -355,14 +355,16 @@ impl Host {
             .collect();
     }
 
-    /// Routes viewport events to the active workspace's tools.
+    /// Routes viewport events to the active workspace's tools. Returns the
+    /// gestures no tool took, for [`Viewport::decline`].
     pub fn dispatch(
         &mut self,
         events: Vec<ViewportEvent>,
         session: &mut Session,
         scene: &mut dyn Scene,
         view: &ViewState,
-    ) -> Result<()> {
+    ) -> Result<Vec<Gesture>> {
+        let mut declined = Vec::new();
         let active = self.active(session).clone();
         for event in events {
             match event {
@@ -401,14 +403,19 @@ impl Host {
                         scene: &mut *scene,
                         view,
                     };
+                    let mut taken = false;
                     for tool in self
                         .tools
                         .iter_mut()
                         .filter(|t| active.tools.contains(&t.info().id))
                     {
                         if tool.on_gesture(&mut ctx, &gesture)? {
+                            taken = true;
                             break;
                         }
+                    }
+                    if !taken {
+                        declined.push(gesture);
                     }
                 }
             }
@@ -423,7 +430,7 @@ impl Host {
                 session.structure_epoch += 1;
             }
         }
-        Ok(())
+        Ok(declined)
     }
 
     /// Whether an active tool has a text field open, so the keyboard should
@@ -472,6 +479,7 @@ impl Host {
         let active = self.active(session).clone();
         viewport.dim_scene = 0.0;
         viewport.claims.clear();
+        viewport.tap_claims.clear();
         let view = viewport.view().clone();
         let mut ctx = ToolContext {
             session,

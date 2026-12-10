@@ -5,12 +5,12 @@
 use crate::{PosePacket, Scene};
 use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
-use ovrig_types::math::{Avars, RotationOrder};
+use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType, CompositionArc,
     ControlFrame, Deformer, Error, FrameState, LayerInfo, Limb, MoverInfo, Opinion, OpinionKind,
-    PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, RigRole, SpaceSwitch,
-    Status, TimeRange, Vec2, ABI_VERSION,
+    PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Result, Rgba, RigRole,
+    SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -952,6 +952,95 @@ impl Scene for NativeScene {
             unsafe { sys::ovrig_scene_set_controls_visible(self.raw, scope.0, visible) },
             "set_controls_visible",
         )
+    }
+
+    fn touch_regions(&mut self) -> Vec<TouchRegion> {
+        let raws = filled(
+            sys::ovrig_touch_region_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity regions; total outlives the call.
+                unsafe { sys::ovrig_scene_touch_regions(self.raw, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        raws.iter()
+            .map(|raw| TouchRegion {
+                region: PathId(raw.region),
+                mesh: PathId(raw.mesh),
+                control: PathId(raw.control),
+                color: Rgba::new(raw.color[0], raw.color[1], raw.color[2], raw.color[3]),
+            })
+            .collect()
+    }
+
+    fn touch_meshes(&mut self) -> Vec<TouchMesh> {
+        let raws = filled(
+            sys::ovrig_touch_mesh_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity meshes; total outlives the call.
+                unsafe { sys::ovrig_scene_touch_meshes(self.raw, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        raws.iter()
+            .map(|raw| TouchMesh {
+                mesh: PathId(raw.mesh),
+                lo: raw.lo,
+                hi: raw.hi,
+            })
+            .collect()
+    }
+
+    fn touch_cast(&mut self, origin: math::Vec3, direction: math::Vec3) -> Option<TouchHit> {
+        let mut hit = sys::ovrig_touch_hit_t::default();
+        // SAFETY: origin and direction hold three doubles each and hit is a
+        // valid out pointer; all outlive the call.
+        let status = unsafe {
+            sys::ovrig_scene_touch_cast(self.raw, origin.as_ptr(), direction.as_ptr(), &mut hit)
+        };
+        (status == 0).then_some(TouchHit {
+            mesh: PathId(hit.mesh),
+            region: PathId(hit.region),
+            distance: hit.distance,
+        })
+    }
+
+    fn touch_faces(&mut self, region: PathId) -> Vec<TouchFace> {
+        let raws = filled(
+            sys::ovrig_touch_face_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity faces; total outlives the call.
+                unsafe { sys::ovrig_scene_touch_faces(self.raw, region.0, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        let wide = |v: [f32; 3]| [v[0] as f64, v[1] as f64, v[2] as f64];
+        raws.iter()
+            .map(|raw| TouchFace {
+                center: wide(raw.center),
+                normal: wide(raw.normal),
+            })
+            .collect()
+    }
+
+    fn touch_outline(&mut self, region: PathId) -> Vec<(math::Vec3, math::Vec3)> {
+        // Six floats a segment; capacity and total count segments.
+        let raws = filled([0.0f32; 6], |out, capacity, total| {
+            // SAFETY: out holds capacity segments of six floats, laid out
+            // as the flat array the call fills; total outlives the call.
+            unsafe {
+                sys::ovrig_scene_touch_outline(self.raw, region.0, out.cast(), capacity, total)
+            }
+        })
+        .unwrap_or_default();
+        raws.iter()
+            .map(|s| {
+                (
+                    [s[0] as f64, s[1] as f64, s[2] as f64],
+                    [s[3] as f64, s[4] as f64, s[5] as f64],
+                )
+            })
+            .collect()
     }
 
     fn deformers(&mut self) -> Vec<Deformer> {
