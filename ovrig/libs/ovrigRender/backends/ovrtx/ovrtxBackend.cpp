@@ -145,6 +145,30 @@ ViewLayer(uint32_t width, uint32_t height)
            "}\n";
 }
 
+// Lighting for a stage with none of its own, in ovrtx's physical units: a
+// sky and a key light from above and to the side.
+constexpr const char *kDefaultLightsPath = "/OvRig/DefaultLights";
+constexpr const char *kDefaultLights = R"(#usda 1.0
+(
+    defaultPrim = "DefaultLights"
+)
+
+def Scope "DefaultLights"
+{
+    def DomeLight "Sky"
+    {
+        float inputs:intensity = 300
+    }
+
+    def DistantLight "Key"
+    {
+        float inputs:intensity = 1000
+        float3 xformOp:rotateXYZ = (-35, 25, 0)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+}
+)";
+
 // The config entries ovrtx is initialized with; renderers must match them.
 std::vector<ovrtx_config_entry_t>
 RendererEntries(const std::string &ovrtxBin)
@@ -822,9 +846,85 @@ private:
         if (status != OVRIG_OK) {
             return status;
         }
-        return WaitPopulation(
+        status = WaitPopulation(
             ovstage_population_apply_usd_changes(_stage, ordinal),
             "apply the view layer");
+        if (status != OVRIG_OK) {
+            return status;
+        }
+
+        // ovrtx renders an unlit stage black, and rig assets rarely carry
+        // lights.
+        bool lit = false;
+        status = StageHasLights(&lit);
+        if (status != OVRIG_OK || lit) {
+            return status;
+        }
+        ovstage_population_usd_reference_handle_t lights{};
+        status = WaitPopulation(
+            ovstage_population_add_usd_reference_from_string(
+                _stage, Ovx(kDefaultLights), Ovx(kDefaultLightsPath), &lights),
+            "add the default lights");
+        if (status != OVRIG_OK) {
+            return status;
+        }
+        return WaitPopulation(
+            ovstage_population_apply_usd_changes(_stage, ordinal),
+            "apply the default lights");
+    }
+
+    // Lights are prims of a UsdLux type or prims with a light API applied;
+    // one filter ANDs its predicates, so each is its own query.
+    ovrig_status_t StageHasLights(bool *lit)
+    {
+        static const std::vector<const char *> kLightTypes = {
+            "CylinderLight", "DiskLight",     "DistantLight", "DomeLight",
+            "DomeLight_1",   "GeometryLight", "PluginLight",  "PortalLight",
+            "RectLight",     "SphereLight"};
+        static const std::vector<const char *> kLightSchemas = {
+            "LightAPI", "MeshLightAPI", "VolumeLightAPI"};
+        size_t count = 0;
+        ovrig_status_t status = CountPrims(
+            "usd-prim-type", OVSTAGE_FILTER_OP_IN, kLightTypes, &count);
+        if (status == OVRIG_OK && count == 0) {
+            status = CountPrims("usd-schemas", OVSTAGE_FILTER_OP_CONTAINS,
+                                kLightSchemas, &count);
+        }
+        *lit = count > 0;
+        return status;
+    }
+
+    ovrig_status_t CountPrims(const char *attribute, ovstage_filter_op_t op,
+                              const std::vector<const char *> &values,
+                              size_t *count)
+    {
+        std::vector<ovx_string_t> texts;
+        for (const char *value : values) {
+            texts.push_back(Ovx(value));
+        }
+        ovstage_predicate_t predicate{};
+        predicate.attribute.token = OVX_INVALID_TOKEN;
+        predicate.attribute.string = Ovx(attribute);
+        predicate.op = op;
+        predicate.values = texts.data();
+        predicate.value_count = texts.size();
+        const ovstage_filter_t filter{&predicate, 1};
+        ovstage_query_handle_t handle{};
+        if (ovstage_query(_stage, &filter, nullptr, 0, &handle).status !=
+            OVSTAGE_OK) {
+            return Fail(OvstageError("query the stage's lights"));
+        }
+        ovstage_query_result_t result{};
+        const bool fetched =
+            ovstage_fetch_query_result(_stage, handle, OVSTAGE_TIMEOUT_INFINITE,
+                                       &result) == OVSTAGE_OK;
+        if (fetched) {
+            *count = result.total_prim_count;
+            ovstage_release_query_result(_stage, &result);
+        }
+        ovstage_release_query(_stage, handle);
+        return fetched ? OVRIG_OK
+                       : Fail(OvstageError("query the stage's lights"));
     }
 
     bool MakeQuery(const std::vector<std::string> &prims, Query *query)
