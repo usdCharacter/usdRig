@@ -95,9 +95,23 @@ pub enum NativeWindow {
     },
 }
 
+/// The graphics API a presenter draws the window with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PresentApi {
+    /// D3D12 on Windows, Vulkan elsewhere.
+    #[default]
+    Auto,
+    /// Direct3D 12 (Windows).
+    D3D12,
+    /// Vulkan (built with `OVRIG_WITH_VULKAN_PRESENTER`).
+    Vulkan,
+}
+
 /// How a renderer presents into a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PresentOptions {
+    /// The graphics API.
+    pub api: PresentApi,
     /// Wait for vertical blank.
     pub vsync: bool,
     /// Keep copying each frame to the CPU so [`Renderer::read_color`] still
@@ -108,6 +122,7 @@ pub struct PresentOptions {
 impl Default for PresentOptions {
     fn default() -> PresentOptions {
         PresentOptions {
+            api: PresentApi::Auto,
             vsync: true,
             keep_cpu_color: false,
         }

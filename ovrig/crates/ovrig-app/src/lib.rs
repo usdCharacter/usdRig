@@ -12,7 +12,7 @@
 use ovrig_core::Session;
 use ovrig_input::{Action, Gesture, GestureRecognizer, InputMap, KeyChord, TextInput};
 use ovrig_overlay::DrawList;
-use ovrig_render::{raster, Backend, Image, NativeWindow, PresentOptions};
+use ovrig_render::{raster, Backend, Image, NativeWindow, PresentApi, PresentOptions};
 use ovrig_scene::{NullScene, Scene};
 use ovrig_timeline::Timeline;
 use ovrig_types::{PointerSample, Rect, Result};
@@ -47,8 +47,9 @@ pub struct Options {
 /// How the window shows the viewport.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Present {
-    /// The renderer's GPU presenter where it has one, else the CPU.
-    Gpu,
+    /// The renderer's GPU presenter with this API where it has one, else
+    /// the CPU.
+    Gpu(PresentApi),
     /// Copy every frame to the CPU and present it through softbuffer.
     Cpu,
 }
@@ -60,7 +61,7 @@ impl Default for Options {
             backend: Backend::platform_default(),
             size: (1600, 900),
             workspace: "animate".into(),
-            present: Present::Gpu,
+            present: Present::Gpu(PresentApi::Auto),
             vsync: true,
             window_frames: None,
             check_present: false,
@@ -70,7 +71,7 @@ impl Default for Options {
 
 impl Options {
     /// Parses `--layer`, `--backend`, `--size WxH`, `--workspace`,
-    /// `--present gpu|cpu`, `--no-vsync`, `--window-frames N` and
+    /// `--present gpu|d3d12|vulkan|cpu`, `--no-vsync`, `--window-frames N` and
     /// `--check-present`.
     pub fn parse(args: impl IntoIterator<Item = String>) -> std::result::Result<Options, String> {
         let mut options = Options::default();
@@ -98,7 +99,9 @@ impl Options {
                 "--workspace" => options.workspace = value()?,
                 "--present" => {
                     options.present = match value()?.as_str() {
-                        "gpu" => Present::Gpu,
+                        "gpu" => Present::Gpu(PresentApi::Auto),
+                        "d3d12" => Present::Gpu(PresentApi::D3D12),
+                        "vulkan" => Present::Gpu(PresentApi::Vulkan),
                         "cpu" => Present::Cpu,
                         other => return Err(format!("unknown present mode {other}")),
                     }

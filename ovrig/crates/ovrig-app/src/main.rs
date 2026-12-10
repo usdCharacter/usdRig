@@ -9,7 +9,7 @@ use ovrig_render::Image;
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: ovrig [--layer FILE] [--backend null|ovrtx|metal] [--size WxH] [--workspace ID] [--present gpu|cpu] [--no-vsync] [--window-frames N] [--check-present] [--headless] [--frames N] [--save FILE.ppm]";
+const USAGE: &str = "usage: ovrig [--layer FILE] [--backend null|ovrtx|metal] [--size WxH] [--workspace ID] [--present gpu|d3d12|vulkan|cpu] [--no-vsync] [--window-frames N] [--check-present] [--headless] [--frames N] [--save FILE.ppm]";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();

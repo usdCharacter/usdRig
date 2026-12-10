@@ -442,8 +442,9 @@ impl ApplicationHandler for Shell {
         if let Err(error) = self.app.resize(size.width, size.height) {
             return self.fail(event_loop, error);
         }
-        if self.options.present == Present::Gpu {
+        if let Present::Gpu(api) = self.options.present {
             let options = PresentOptions {
+                api,
                 vsync: self.options.vsync,
                 keep_cpu_color: self.options.check_present,
             };

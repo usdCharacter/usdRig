@@ -2,7 +2,9 @@
 #![allow(unsafe_code)]
 
 use crate::raster::{self, Image, LayerScratch};
-use crate::{Backend, Mode, NativeWindow, PickHit, PickTicket, PresentOptions, Renderer};
+use crate::{
+    Backend, Mode, NativeWindow, PickHit, PickTicket, PresentApi, PresentOptions, Renderer,
+};
 use ovrig_sys as sys;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{
@@ -391,7 +393,11 @@ impl Renderer for NativeRenderer {
         }
         let desc = sys::ovrig_present_desc_t {
             abi_version: ABI_VERSION,
-            api: 0,
+            api: match options.api {
+                PresentApi::Auto => 0,
+                PresentApi::D3D12 => 1,
+                PresentApi::Vulkan => 2,
+            },
             window: raw_window(window),
             width,
             height,
