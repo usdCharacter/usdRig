@@ -874,7 +874,11 @@ impl Gizmo {
                         None => continue,
                     },
                 };
-                if ctx.view.project(origin).is_some_and(|p| rect.contains(p)) {
+                // And of those only the ones with a shape: a rig's helper
+                // controls have none and are not for posing.
+                if ctx.view.project(origin).is_some_and(|p| rect.contains(p))
+                    && ctx.scene.control_drawn(mover.prim)
+                {
                     hits.push(mover.prim);
                 }
             }

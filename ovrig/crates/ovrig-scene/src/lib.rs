@@ -122,6 +122,11 @@ impl AvarIds {
     }
 }
 
+/// True when a guide's three scales are all authored and all zero.
+fn guide_collapsed(scales: [Option<f64>; 3]) -> bool {
+    scales.iter().all(|scale| *scale == Some(0.0))
+}
+
 /// The scene interface. All edits go through [`Scene::apply`], one
 /// transaction per undo step.
 pub trait Scene {
@@ -220,6 +225,26 @@ pub trait Scene {
     fn controls(&mut self, scope: PathId) -> Vec<PathId> {
         let _ = scope;
         Vec::new()
+    }
+
+    /// Whether a control has a shape to draw and pick. A rig's helper
+    /// controls (constraint targets, followers, bend offsets) are controls
+    /// by schema but author a guide of no size, `guide:scaleX`, `Y` and `Z`
+    /// all zero: nothing an animator sees or poses. A control that authors
+    /// no guide scale counts as drawn.
+    fn control_drawn(&mut self, control: PathId) -> bool {
+        let Ok(path) = self.path_text(control) else {
+            return false;
+        };
+        let mut scales = [None; 3];
+        for (scale, axis) in scales.iter_mut().zip(["X", "Y", "Z"]) {
+            *scale = self
+                .path_id(&format!("{path}.guide:scale{axis}"))
+                .ok()
+                .and_then(|id| self.attribute_value(id))
+                .and_then(|value| value.first().copied());
+        }
+        !guide_collapsed(scales)
     }
 
     /// A control's or joint's pose channels: its rig-namespace attributes
@@ -2670,6 +2695,21 @@ impl NullScene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guide_of_no_size_is_not_drawn() {
+        assert!(guide_collapsed([Some(0.0); 3]));
+        assert!(!guide_collapsed([Some(0.0), Some(0.0), Some(1.5)]));
+        assert!(
+            !guide_collapsed([None; 3]),
+            "no guide scale authored: drawn"
+        );
+        assert!(!guide_collapsed([Some(0.0), None, Some(0.0)]));
+        let mut scene = NullScene::new();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        assert!(scene.control_drawn(hand));
+        assert!(!scene.control_drawn(PathId::default()), "no such control");
+    }
 
     #[test]
     fn poses_follow_time_with_increasing_generations() {
