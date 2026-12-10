@@ -8,6 +8,8 @@
 //   - read_color returns a frame of the requested size that is not blank,
 //   - the cube's centre is redder than the wall,
 //   - a pick at the centre hits the cube and one at the corner hits the wall,
+//   - mapping a mesh's points on the CPU or on CUDA and writing them moves
+//     the mesh,
 //   - selection outlines, a resize and the path-traced mode do not fail.
 // It saves the frames as PPM images beside the stage so a person can look.
 //
@@ -15,11 +17,18 @@
 #include "ovrig/render.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <string>
 #include <vector>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 namespace {
 
@@ -81,6 +90,14 @@ def Xform "World"
         double3 xformOp:translate = (0, 0, -3)
         float3 xformOp:scale = (20, 20, 0.1)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Mesh "Panel"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-2.6, 0.4, 0), (-1.8, 0.4, 0), (-1.8, 1.2, 0), (-2.6, 1.2, 0)]
+        color3f[] primvars:displayColor = [(0.05, 0.8, 0.05)]
     }
 
     def DistantLight "Sun"
@@ -149,6 +166,64 @@ Redness(const Frame &frame, uint32_t cx, uint32_t cy)
              ++x) {
             const uint8_t *p = frame.At(x, y);
             sum += double(p[0]) - (double(p[1]) + double(p[2])) * 0.5;
+            ++n;
+        }
+    }
+    return n ? sum / n : 0.0;
+}
+
+// Copies host bytes into device memory of CUDA device 0's primary context,
+// as a preview kernel would write, through the driver loaded at run time.
+bool
+CudaCopyIn(void *device, const void *host, size_t bytes)
+{
+#if defined(_WIN32)
+    HMODULE lib =
+        LoadLibraryExA("nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    auto sym = [lib](const char *name) {
+        return lib ? reinterpret_cast<void *>(GetProcAddress(lib, name))
+                   : nullptr;
+    };
+#else
+    void *lib = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
+    auto sym = [lib](const char *name) {
+        return lib ? dlsym(lib, name) : nullptr;
+    };
+#endif
+    using Ctx = void *;
+    auto init = reinterpret_cast<int (*)(unsigned)>(sym("cuInit"));
+    auto get = reinterpret_cast<int (*)(int *, int)>(sym("cuDeviceGet"));
+    auto retain =
+        reinterpret_cast<int (*)(Ctx *, int)>(sym("cuDevicePrimaryCtxRetain"));
+    auto push = reinterpret_cast<int (*)(Ctx)>(sym("cuCtxPushCurrent_v2"));
+    auto pop = reinterpret_cast<int (*)(Ctx *)>(sym("cuCtxPopCurrent_v2"));
+    auto copy =
+        reinterpret_cast<int (*)(unsigned long long, const void *, size_t)>(
+            sym("cuMemcpyHtoD_v2"));
+    int dev = 0;
+    Ctx ctx = nullptr;
+    if (!init || !get || !retain || !push || !pop || !copy || init(0) != 0 ||
+        get(&dev, 0) != 0 || retain(&ctx, dev) != 0 || push(ctx) != 0) {
+        return false;
+    }
+    const bool ok =
+        copy(reinterpret_cast<unsigned long long>(device), host, bytes) == 0;
+    pop(&ctx);
+    return ok;
+}
+
+// Average greenness (g - (r + b) / 2) in a small box around (x, y).
+double
+Greenness(const Frame &frame, uint32_t cx, uint32_t cy)
+{
+    double sum = 0.0;
+    int n = 0;
+    for (uint32_t y = cy > 2 ? cy - 2 : 0; y <= cy + 2 && y < frame.height;
+         ++y) {
+        for (uint32_t x = cx > 2 ? cx - 2 : 0; x <= cx + 2 && x < frame.width;
+             ++x) {
+            const uint8_t *p = frame.At(x, y);
+            sum += double(p[1]) - (double(p[0]) + double(p[2])) * 0.5;
             ++n;
         }
     }
@@ -294,6 +369,87 @@ main(int argc, char **argv)
     if (Frames(renderer, 4, "frames with an outline") &&
         Read(renderer, &frame)) {
         SavePpm(frame, dir + "/ovrigSmokeOutline.ppm");
+    }
+
+    // The panel's centre before and after moving it 4 units along +X, in
+    // pixels of the 640x360 view (half extents 3.24 by 1.82 at z = 0).
+    const std::string panel = "/World/Panel";
+    ovrig_mapped_points_t mapped;
+    std::memset(&mapped, 0, sizeof(mapped));
+    if (Ok(ovrig_render_map_points(renderer, Str(panel), OVRIG_MEMORY_CPU, 1,
+                                   &mapped),
+           "map the panel's points on the CPU")) {
+        Check(mapped.point_count == 4 &&
+                  mapped.points.memory == OVRIG_MEMORY_CPU,
+              "the CPU mapping holds the panel's 4 points");
+        auto *xyz = static_cast<float *>(mapped.points.data);
+        Check(xyz[0] == -2.6f && xyz[1] == 0.4f,
+              "the CPU mapping starts from the authored points");
+        for (uint32_t i = 0; i < mapped.point_count; ++i) {
+            xyz[i * 3] += 4.0f;
+        }
+        Ok(ovrig_render_unmap_points(renderer, mapped.handle, nullptr),
+           "write the moved points");
+        if (Frames(renderer, 8, "frames after moving the panel") &&
+            Read(renderer, &frame)) {
+            const double before = Greenness(frame, 103, 101);
+            const double after = Greenness(frame, 498, 101);
+            std::printf("      greenness: old place %.1f, new place %.1f\n",
+                        before, after);
+            Check(after > before + 20.0, "the panel moved to its new points");
+            SavePpm(frame, dir + "/ovrigSmokeMovedPanel.ppm");
+        }
+        Check(Pick(renderer, 0.555f, 0.44f, "pick the moved panel") == panel,
+              "the pick finds the panel at its new points");
+    }
+    Check(ovrig_render_unmap_points(renderer, mapped.handle, nullptr) ==
+              OVRIG_NOT_FOUND,
+          "a mapping unmaps once");
+
+    // Two mappings with no frame between them: the second must see the
+    // first one's still unsealed write.
+    std::memset(&mapped, 0, sizeof(mapped));
+    if (Ok(ovrig_render_map_points(renderer, Str(panel), OVRIG_MEMORY_CPU, 2,
+                                   &mapped),
+           "map the panel again before a frame")) {
+        const auto *xyz = static_cast<const float *>(mapped.points.data);
+        Check(std::fabs(xyz[0] - 1.4f) < 1e-5f,
+              "the second mapping sees the moved points");
+        Check(ovrig_render_unmap_points(renderer, mapped.handle,
+                                        reinterpret_cast<void *>(1)) ==
+                  OVRIG_INVALID_ARGUMENT,
+              "a CPU mapping refuses a CUDA stream");
+        Ok(ovrig_render_unmap_points(renderer, mapped.handle, nullptr),
+           "the refused unmap left the mapping open");
+    }
+
+    // Write the authored points back through device memory.
+    std::memset(&mapped, 0, sizeof(mapped));
+    if (Ok(ovrig_render_map_points(renderer, Str(panel), OVRIG_MEMORY_CUDA, 3,
+                                   &mapped),
+           "map the panel's points on CUDA")) {
+        Check(mapped.point_count == 4 &&
+                  mapped.points.memory == OVRIG_MEMORY_CUDA &&
+                  mapped.points.device == 0 && mapped.points.data,
+              "the CUDA mapping is a device buffer of 4 points");
+        const float authored[12] = {-2.6f, 0.4f, 0, -1.8f, 0.4f, 0,
+                                    -1.8f, 1.2f, 0, -2.6f, 1.2f, 0};
+        Check(mapped.points.size_bytes == sizeof(authored) &&
+                  CudaCopyIn(mapped.points.data, authored, sizeof(authored)),
+              "copy the authored points into the CUDA mapping");
+        Ok(ovrig_render_unmap_points(renderer, mapped.handle, nullptr),
+           "write the CUDA mapping");
+        if (Frames(renderer, 8, "frames after the CUDA write") &&
+            Read(renderer, &frame)) {
+            const double back = Greenness(frame, 103, 101);
+            const double moved = Greenness(frame, 498, 101);
+            std::printf("      greenness: authored place %.1f, moved place "
+                        "%.1f\n",
+                        back, moved);
+            Check(back > moved + 20.0,
+                  "the panel follows the points written on CUDA");
+            SavePpm(frame, dir + "/ovrigSmokeCudaPanel.ppm");
+        }
     }
 
     if (Ok(ovrig_render_resize(renderer, 320, 240), "resize to 320x240") &&

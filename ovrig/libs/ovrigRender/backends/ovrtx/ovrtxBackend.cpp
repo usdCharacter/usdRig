@@ -32,6 +32,12 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #endif
 
 namespace ovrig::render {
@@ -246,6 +252,116 @@ private:
     }
 };
 
+// CUDA driver calls for point mappings, loaded at run time: no toolkit needed.
+class CudaDriver {
+public:
+    using CUdeviceptr = unsigned long long;
+    using CUcontext = void *;
+
+    static CudaDriver *Get(std::string *error)
+    {
+        static CudaDriver driver;
+        if (!driver._ok) {
+            *error = driver._error;
+            return nullptr;
+        }
+        return &driver;
+    }
+
+    bool Alloc(size_t bytes, CUdeviceptr *out)
+    {
+        return Scoped([&] { return _memAlloc(out, bytes); });
+    }
+
+    bool Free(CUdeviceptr ptr)
+    {
+        return Scoped([&] { return _memFree(ptr); });
+    }
+
+    bool CopyIn(CUdeviceptr dst, const void *src, size_t bytes)
+    {
+        return Scoped([&] { return _memcpyHtoD(dst, src, bytes); });
+    }
+
+private:
+    using Result = int; // CUresult; 0 is CUDA_SUCCESS
+
+    CudaDriver()
+    {
+#if defined(_WIN32)
+        HMODULE lib =
+            LoadLibraryExA("nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        auto sym = [lib](const char *name) {
+            return lib ? reinterpret_cast<void *>(GetProcAddress(lib, name))
+                       : nullptr;
+        };
+#else
+        void *lib = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
+        auto sym = [lib](const char *name) {
+            return lib ? dlsym(lib, name) : nullptr;
+        };
+#endif
+        if (!lib) {
+            _error = "ovrtx backend: the CUDA driver library is not installed";
+            return;
+        }
+        _init = reinterpret_cast<Result (*)(unsigned)>(sym("cuInit"));
+        _deviceGet =
+            reinterpret_cast<Result (*)(int *, int)>(sym("cuDeviceGet"));
+        _retain = reinterpret_cast<Result (*)(CUcontext *, int)>(
+            sym("cuDevicePrimaryCtxRetain"));
+        _push =
+            reinterpret_cast<Result (*)(CUcontext)>(sym("cuCtxPushCurrent_v2"));
+        _pop = reinterpret_cast<Result (*)(CUcontext *)>(
+            sym("cuCtxPopCurrent_v2"));
+        _memAlloc = reinterpret_cast<Result (*)(CUdeviceptr *, size_t)>(
+            sym("cuMemAlloc_v2"));
+        _memFree =
+            reinterpret_cast<Result (*)(CUdeviceptr)>(sym("cuMemFree_v2"));
+        _memcpyHtoD =
+            reinterpret_cast<Result (*)(CUdeviceptr, const void *, size_t)>(
+                sym("cuMemcpyHtoD_v2"));
+        if (!_init || !_deviceGet || !_retain || !_push || !_pop ||
+            !_memAlloc || !_memFree || !_memcpyHtoD) {
+            _error =
+                "ovrtx backend: the CUDA driver lacks a needed entry point";
+            return;
+        }
+        int device = 0;
+        if (_init(0) != 0 || _deviceGet(&device, 0) != 0 ||
+            _retain(&_context, device) != 0) {
+            _error = "ovrtx backend: could not open CUDA device 0";
+            return;
+        }
+        _ok = true;
+    }
+
+    // Runs a driver call with device 0's primary context current, which is
+    // the context ovrtx renders in.
+    template <class Call> bool Scoped(Call call)
+    {
+        if (_push(_context) != 0) {
+            return false;
+        }
+        const bool ok = call() == 0;
+        CUcontext popped = nullptr;
+        _pop(&popped);
+        return ok;
+    }
+
+    bool _ok = false;
+    std::string _error;
+    CUcontext _context = nullptr;
+    Result (*_init)(unsigned) = nullptr;
+    Result (*_deviceGet)(int *, int) = nullptr;
+    Result (*_retain)(CUcontext *, int) = nullptr;
+    Result (*_push)(CUcontext) = nullptr;
+    Result (*_pop)(CUcontext *) = nullptr;
+    Result (*_memAlloc)(CUdeviceptr *, size_t) = nullptr;
+    Result (*_memFree)(CUdeviceptr) = nullptr;
+    Result (*_memcpyHtoD)(CUdeviceptr, const void *, size_t) = nullptr;
+};
+
 DLTensor
 CpuTensor(const void *data, int64_t *rows, DLDataType dtype)
 {
@@ -350,6 +466,9 @@ class OvrtxBackend final : public Backend {
 public:
     ~OvrtxBackend() override
     {
+        for (auto &entry : _mappings) {
+            ReleaseMapping(&entry.second);
+        }
         for (auto &entry : _queries) {
             ReleaseQuery(&entry.second);
         }
@@ -535,17 +654,9 @@ public:
 
     ovrig_status_t Frame() override
     {
-        if (_ordinal > _sealed) {
-            ovstage_write_floor_desc_t floor{};
-            floor.ordinal = _ordinal;
-            floor.scope = OVSTAGE_SCOPE_ALL;
-            const ovstage_enqueue_result_t advanced =
-                ovstage_advance_write_floor(_stage, &floor);
-            if (advanced.status != OVSTAGE_OK ||
-                !WaitStage(advanced.op_index, "advance_write_floor")) {
-                return Fail(OvstageError("advance_write_floor"));
-            }
-            _sealed = _ordinal;
+        const ovrig_status_t sealed = Seal();
+        if (sealed != OVRIG_OK) {
+            return sealed;
         }
 
         const bool picking = !_pickQueue.empty();
@@ -728,20 +839,86 @@ public:
         return WaitRenderer(result.op_index, "set_selection_group_styles");
     }
 
-    ovrig_status_t MapPoints(const std::string &, ovrig_memory_t,
+    // ovstage 0.4 cannot stage arrays on CUDA, so a mapping is our own buffer,
+    // written back by copy-in at unmap; it lands with the next Frame.
+    ovrig_status_t MapPoints(const std::string &primPath, ovrig_memory_t memory,
                              ovrig_generation_t,
-                             ovrig_mapped_points_t *) override
+                             ovrig_mapped_points_t *out) override
     {
-        // Mapped writes (ovstage_map_attribute) come with the CUDA deform
-        // path; until then points travel in the pose packet.
-        SetLastError("ovrtx backend: mapped points are not implemented yet; "
-                     "publish points in the pose packet");
-        return OVRIG_UNIMPLEMENTED;
+        if (memory != OVRIG_MEMORY_CPU && memory != OVRIG_MEMORY_CUDA) {
+            SetLastError("ovrtx backend: points map to CPU or CUDA memory");
+            return OVRIG_INVALID_ARGUMENT;
+        }
+        Query *query = QueryFor({primPath}, /*worldXforms=*/false);
+        if (!query) {
+            return OVRIG_ERROR;
+        }
+        // Reads see sealed data only.
+        const ovrig_status_t sealed = Seal();
+        if (sealed != OVRIG_OK) {
+            return sealed;
+        }
+        Mapping mapping;
+        mapping.prim = primPath;
+        mapping.memory = memory;
+        const ovrig_status_t read = ReadPoints(*query, &mapping.host);
+        if (read != OVRIG_OK) {
+            return read;
+        }
+        const size_t bytes = mapping.host.size() * sizeof(float);
+        mapping.bytes = bytes;
+        void *data = mapping.host.data();
+        if (memory == OVRIG_MEMORY_CUDA) {
+            std::string error;
+            CudaDriver *cuda = CudaDriver::Get(&error);
+            if (!cuda) {
+                SetLastError(error);
+                return OVRIG_UNAVAILABLE;
+            }
+            if (!cuda->Alloc(std::max<size_t>(bytes, 1), &mapping.device) ||
+                (bytes > 0 &&
+                 !cuda->CopyIn(mapping.device, mapping.host.data(), bytes))) {
+                if (mapping.device) {
+                    cuda->Free(mapping.device);
+                }
+                return Fail("ovrtx backend: could not stage points on CUDA "
+                            "device 0");
+            }
+            mapping.host.clear();
+            mapping.host.shrink_to_fit();
+            data = reinterpret_cast<void *>(uintptr_t(mapping.device));
+        }
+        const uint64_t handle = _nextMapping++;
+        out->handle = handle;
+        out->point_count = uint32_t(bytes / (3 * sizeof(float)));
+        out->points.data = data;
+        out->points.size_bytes = bytes;
+        out->points.memory = memory;
+        out->points.device = memory == OVRIG_MEMORY_CUDA ? 0 : -1;
+        _mappings.emplace(handle, std::move(mapping));
+        return OVRIG_OK;
     }
 
-    ovrig_status_t UnmapPoints(uint64_t, void *) override
+    ovrig_status_t UnmapPoints(uint64_t handle, void *stream) override
     {
-        return OVRIG_NOT_FOUND;
+        const auto it = _mappings.find(handle);
+        if (it == _mappings.end()) {
+            SetLastError("ovrtx backend: unknown points mapping");
+            return OVRIG_NOT_FOUND;
+        }
+        if (it->second.memory == OVRIG_MEMORY_CPU && stream) {
+            SetLastError("ovrtx backend: a CPU mapping takes no CUDA stream");
+            return OVRIG_INVALID_ARGUMENT;
+        }
+        Mapping mapping = std::move(it->second);
+        _mappings.erase(it);
+        Query *query = QueryFor({mapping.prim}, /*worldXforms=*/false);
+        ovrig_status_t status = query ? OVRIG_OK : OVRIG_ERROR;
+        if (status == OVRIG_OK) {
+            status = WriteMapping(*query, mapping, stream);
+        }
+        ReleaseMapping(&mapping);
+        return status;
     }
 
 private:
@@ -759,6 +936,130 @@ private:
         std::vector<std::string> paths;
         std::vector<ovrig_pick_hit_t> hits;
     };
+
+    struct Mapping {
+        std::string prim;
+        ovrig_memory_t memory = OVRIG_MEMORY_CPU;
+        std::vector<float> host;            // xyz; CPU mappings
+        CudaDriver::CUdeviceptr device = 0; // CUDA mappings
+        size_t bytes = 0;
+    };
+
+    // The prim's current points, as xyz floats.
+    ovrig_status_t ReadPoints(const Query &query, std::vector<float> *out)
+    {
+        ovx_token_t points{};
+        if (!Intern("points", &points)) {
+            return Fail("ovrtx backend: could not intern points");
+        }
+        ovstage_ordinal_range_t range{};
+        range.end_ordinal = OVSTAGE_ORDINAL_MAX;
+        ovstage_read_handle_t read{};
+        const ovstage_enqueue_result_t enqueued = ovstage_read_attributes(
+            _stage, query.handle, &points, 1, range, &read);
+        if (enqueued.status != OVSTAGE_OK) {
+            return Fail(OvstageError("read points"));
+        }
+        ovrig_status_t status = OVRIG_OK;
+        bool found = false;
+        for (;;) {
+            ovstage_read_group_t group{};
+            size_t count = 0;
+            const ovstage_api_status_t fetched = ovstage_fetch_read_next(
+                _stage, read, OVSTAGE_TIMEOUT_INFINITE, &group, 1, &count);
+            if (fetched == OVSTAGE_ERROR_END_OF_ITERATION) {
+                break;
+            }
+            if (fetched != OVSTAGE_OK) {
+                status = Fail(OvstageError("read points"));
+                break;
+            }
+            if (count == 0) {
+                continue;
+            }
+            for (size_t c = 0; c < group.column_count && !found; ++c) {
+                const ovstage_data_t &data = group.columns[c].data;
+                if (data.tensor_count == 0) {
+                    continue;
+                }
+                const DLTensor &tensor = data.tensors[0];
+                if (tensor.device.device_type != kDLCPU ||
+                    tensor.dtype.code != kDLFloat || tensor.dtype.bits != 32) {
+                    status = Fail("ovrtx backend: points are not host float3");
+                    break;
+                }
+                int64_t floats = tensor.dtype.lanes;
+                for (int32_t d = 0; d < tensor.ndim; ++d) {
+                    floats *= tensor.shape[d];
+                }
+                const auto *base = static_cast<const uint8_t *>(tensor.data) +
+                                   tensor.byte_offset;
+                out->resize(size_t(floats));
+                std::memcpy(out->data(), base, size_t(floats) * sizeof(float));
+                found = true;
+            }
+            ovstage_release_groups(_stage, &group, 1);
+        }
+        ovstage_release_read(_stage, read);
+        if (status == OVRIG_OK && (!found || out->size() % 3 != 0)) {
+            SetLastError("ovrtx backend: the prim has no points to map");
+            return OVRIG_NOT_FOUND;
+        }
+        return status;
+    }
+
+    ovrig_status_t WriteMapping(const Query &query, const Mapping &mapping,
+                                void *stream)
+    {
+        int64_t rows = 0;
+        const void *data = mapping.host.data();
+        ovstage_cuda_sync_t sync{};
+        DLTensor tensor{};
+        if (mapping.memory == OVRIG_MEMORY_CUDA) {
+            rows = int64_t(mapping.bytes / (3 * sizeof(float)));
+            data = reinterpret_cast<const void *>(uintptr_t(mapping.device));
+            // 1 is the default stream, which also orders a NULL-stream kernel.
+            sync.stream = stream ? uintptr_t(stream) : 1;
+        } else {
+            rows = int64_t(mapping.host.size() / 3);
+        }
+        tensor = CpuTensor(data, &rows, kFloat3);
+        if (mapping.memory == OVRIG_MEMORY_CUDA) {
+            tensor.device.device_type = kDLCUDA;
+        }
+        return WriteTensors(query.handle, "points", {tensor}, true,
+                            OVSTAGE_SEMANTIC_POINT, sync);
+    }
+
+    void ReleaseMapping(Mapping *mapping)
+    {
+        if (mapping->device) {
+            std::string error;
+            // The write has completed, so ovstage holds no borrow.
+            if (CudaDriver *cuda = CudaDriver::Get(&error)) {
+                cuda->Free(mapping->device);
+            }
+            mapping->device = 0;
+        }
+    }
+
+    ovrig_status_t Seal()
+    {
+        if (_ordinal <= _sealed) {
+            return OVRIG_OK;
+        }
+        ovstage_write_floor_desc_t floor{};
+        floor.ordinal = _ordinal;
+        floor.scope = OVSTAGE_SCOPE_ALL;
+        const ovstage_enqueue_result_t advanced =
+            ovstage_advance_write_floor(_stage, &floor);
+        if (advanced.status != OVSTAGE_OK ||
+            !WaitStage(advanced.op_index, "advance_write_floor")) {
+            return Fail(OvstageError("advance_write_floor"));
+        }
+        _sealed = _ordinal;
+        return OVRIG_OK;
+    }
 
     // The ordinal open for writes: above the last sealed one.
     int64_t NextOrdinal()
@@ -1005,11 +1306,13 @@ private:
                                 const char *attribute,
                                 const std::vector<DLTensor> &tensors,
                                 bool isArray,
-                                ovstage_attribute_semantic_t semantic)
+                                ovstage_attribute_semantic_t semantic,
+                                ovstage_cuda_sync_t sync = {})
     {
         ovstage_write_data_t data{};
         data.tensors = tensors.data();
         data.tensor_count = uint32_t(tensors.size());
+        data.cuda_sync = sync;
         data.semantic = semantic;
         data.is_array = isArray;
         data.attribute_mode = OVSTAGE_ATTRIBUTE_MODE_REJECT;
@@ -1301,6 +1604,8 @@ private:
     std::deque<Pick> _pickQueue;
     std::map<uint32_t, PickResult> _pickResults;
     std::vector<std::string> _servedPaths;
+    std::map<uint64_t, Mapping> _mappings;
+    uint64_t _nextMapping = 1;
     std::vector<uint8_t> _color;
     uint32_t _colorWidth = 0;
     uint32_t _colorHeight = 0;

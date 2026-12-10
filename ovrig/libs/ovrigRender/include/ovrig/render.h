@@ -139,8 +139,9 @@ typedef struct ovrig_mapped_points {
     uint32_t point_count;
 } ovrig_mapped_points_t;
 
-/* Maps a prim's display points for writing in the requested memory. The
- * writes become visible at `generation`. */
+/* Maps a prim's display points for writing in the requested memory, seeded
+ * with its current points. The writes become visible at `generation`; a
+ * backend may land them with the next frame instead (ovrtx does). */
 OVRIG_API ovrig_status_t ovrig_render_map_points(
     ovrig_renderer_t *renderer, ovrig_str_t prim_path, ovrig_memory_t memory,
     ovrig_generation_t generation, ovrig_mapped_points_t *out_mapped);
