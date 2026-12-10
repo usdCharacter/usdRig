@@ -145,6 +145,7 @@ evaluators and the authoring path.
 | IK/FK limbs | `ovrig_scene_limbs` finds each `RigExecIkFkMatchConstraint` with its switch, controls, joints and the channels a switch may write (those that exist, read no connection and no mover writes). `ovrig_scene_published_values` reads a double array the newest evaluation published, such as the match's `outputs:ikValues` and `outputs:fkValues`. |
 | Space switches | `ovrig_scene_space_switches` finds each `RigExecSpaceSwitch` with its control, the attribute selecting its space, the spaces' labels and the control's translate and rotate channels a switch may write. The rig publishes each space's match row as `<control>.spaces:matchValues`, read with `ovrig_scene_published_values`. |
 | Touch regions | `ovrig_scene_touch_regions` lists each `RigExecTouchRegion` (face regions only) under a `RigExecTouchRegions` scope with its mesh, control and colour (its own, else the scope's palette, with the scope's alpha); `ovrig_scene_touch_meshes` gives each mesh's world bounds. `ovrig_scene_touch_cast` casts a world ray against the posed meshes (rig-moved points when a rig moves them, else the stage's at the scene time) and returns the nearest face's mesh, region (none on skin off every region) and distance; `ovrig_scene_touch_faces` and `ovrig_scene_touch_outline` give a region's face centres and normals and its boundary edges in world space. The face index comes from RigExec's touchPose mesh, compiled into `ovrigScene`; no Hydra. |
+| Animation layers | `ovrig_scene_anim_layers` lists every `RigExecAnimLayer`, stack by stack, top first, with its stack, rig root, blend, colour, influence at the scene time (and whether it is keyed), mute, solo, lock, mover count and whether it is the stack's active layer (the one its `usdRigAnimLayers:active` customData names, else the bottom one). `ovrig_scene_anim_layer_movers` lists a layer's `RigExecFloatMathMover` children. Edits to a layer's settings and its movers' `inputs:enabled` are ordinary value edits. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
 | Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
 
@@ -358,6 +359,23 @@ and values that are not numbers are drawn dimmed and take no edits. The
 marking menu's Avars ring resets the control to its rest values as one undo
 step and hides or shows the HUD. The HUD routes gestures before the gizmo, so
 a drag on it scrubs instead of starting a marquee.
+
+## Animation layers
+
+In Animate, `ovrig-tools::anim_layers` draws the stack of the rig the
+selection belongs to at the bottom left of the viewport, top layer at the
+top: colour, name, blend, Mute, Solo and Lock, and an influence bar with a
+diamond when the influence is keyed. A tap on a name makes the layer active;
+a tap on a switch flips it as one undo step, and mute and solo also set the
+layers' movers' `inputs:enabled` so RigExec's live blend follows (a muted
+layer is off; while an unmuted layer is soloed only soloed layers play). A
+drag on the bar previews the influence and writes it on release as one undo
+step, keyed at the current frame when the influence is keyed. The marking
+menu's Layers ring offers the same. The stack routes gestures before touch
+posing and the gizmo, so a drag on it never starts a marquee. Keys from the
+gizmo and the avar HUD still land on the avar; sending them to the active
+layer, and the stack edits (add, duplicate, reorder, delete, merge), come
+next.
 
 ## Touch Pose
 

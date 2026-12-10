@@ -9,11 +9,11 @@
 use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType, CompositionArc,
-    ControlFrame, Deformer, Error, FrameState, Generation, LayerInfo, Limb, Matrix4, MoverInfo,
-    NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
-    Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh,
-    TouchRegion, Vec2,
+    AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
+    CompositionArc, ControlFrame, Deformer, Error, FrameState, Generation, LayerInfo, Limb,
+    Matrix4, MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton,
+    PickerButtonKind, PickerPanel, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange,
+    TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
 };
 use std::collections::HashMap;
 
@@ -370,6 +370,19 @@ pub trait Scene {
         let _ = region;
         Vec::new()
     }
+
+    /// Every animation layer on the stage, stack by stack, each stack top
+    /// layer first (`ovrig_scene_anim_layers`).
+    fn anim_layers(&mut self) -> Vec<AnimLayer> {
+        Vec::new()
+    }
+
+    /// A layer's `RigExecFloatMathMover` children, one per avar it
+    /// animates, in child order (`ovrig_scene_anim_layer_movers`).
+    fn anim_layer_movers(&mut self, layer: PathId) -> Vec<PathId> {
+        let _ = layer;
+        Vec::new()
+    }
 }
 
 /// Half the side of a demo touch box.
@@ -431,6 +444,16 @@ pub struct NullScene {
     touch_mesh: PathId,
     touch_regions: Vec<TouchRegion>,
     touch_skin: PathId,
+    anim_layers: Vec<DemoAnimLayer>,
+}
+
+/// A demo animation layer: its prim, colour, blend and movers.
+#[derive(Clone, Debug)]
+struct DemoAnimLayer {
+    layer: PathId,
+    color: Rgba,
+    blend: AnimBlend,
+    movers: Vec<PathId>,
 }
 
 #[derive(Clone, Debug)]
@@ -479,6 +502,7 @@ impl NullScene {
             touch_mesh: PathId::INVALID,
             touch_regions: Vec::new(),
             touch_skin: PathId::INVALID,
+            anim_layers: Vec::new(),
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -506,7 +530,63 @@ impl NullScene {
         scene.deformers = scene.demo_deformers();
         scene.arcs = scene.demo_arcs();
         scene.demo_touch();
+        scene.demo_anim_layers();
         scene
+    }
+
+    /// The demo stack, `/Rig/AnimLayers`: Polish, a combine layer over the
+    /// hand, on top of Base, a replace layer over the root and spine. Their
+    /// settings are ordinary values, so edits and undo work as for avars.
+    fn demo_anim_layers(&mut self) {
+        let layers = [
+            (
+                "Polish",
+                Rgba::new(0.91, 0.64, 0.24, 1.0),
+                AnimBlend::Combine,
+                &["Arm_L_hand_ctl__tx"][..],
+            ),
+            (
+                "Base",
+                Rgba::new(0.36, 0.55, 0.94, 1.0),
+                AnimBlend::Replace,
+                &["Root_ctl__tx", "Spine_ctl__ry"][..],
+            ),
+        ];
+        for (name, color, blend, movers) in layers {
+            let path = format!("/Rig/AnimLayers/{name}");
+            let layer = self.intern(&path);
+            for (attribute, value) in [
+                ("influence", 1.0),
+                ("mute", 0.0),
+                ("solo", 0.0),
+                ("lock", 0.0),
+            ] {
+                let id = self.intern(&format!("{path}.rigExec:{attribute}"));
+                self.values.insert((id, time_key(f64::NAN)), vec![value]);
+            }
+            let movers = movers
+                .iter()
+                .map(|m| {
+                    let mover = self.intern(&format!("{path}/{m}"));
+                    let enabled = self.intern(&format!("{path}/{m}.inputs:enabled"));
+                    self.values.insert((enabled, time_key(f64::NAN)), vec![1.0]);
+                    mover
+                })
+                .collect();
+            self.anim_layers.push(DemoAnimLayer {
+                layer,
+                color,
+                blend,
+                movers,
+            });
+        }
+    }
+
+    /// A demo layer's setting, read like any other value.
+    fn anim_setting(&self, layer: PathId, name: &str) -> Option<f64> {
+        let path = self.path_text(layer).ok()?;
+        let id = *self.ids.get(&format!("{path}.rigExec:{name}"))?;
+        self.current(id)
     }
 
     /// The demo body for Touch Pose: a box about the root, the spine and
@@ -1729,6 +1809,47 @@ impl Scene for NullScene {
             }
         }
         edges
+    }
+
+    fn anim_layers(&mut self) -> Vec<AnimLayer> {
+        let stack = self.path_id("/Rig/AnimLayers").unwrap_or(PathId::INVALID);
+        let bottom = self.anim_layers.last().map(|l| l.layer);
+        let mut layers = Vec::new();
+        for demo in &self.anim_layers {
+            let setting = |name: &str| self.anim_setting(demo.layer, name).unwrap_or(0.0);
+            let keyed = self
+                .path_text(demo.layer)
+                .ok()
+                .and_then(|p| self.ids.get(&format!("{p}.rigExec:influence")).copied())
+                .is_some_and(|id| {
+                    self.values
+                        .keys()
+                        .any(|(a, t)| *a == id && !f64::from_bits(*t).is_nan())
+                });
+            layers.push(AnimLayer {
+                layer: demo.layer,
+                stack,
+                rig: self.rig,
+                influence: setting("influence"),
+                keyed,
+                color: demo.color,
+                blend: demo.blend,
+                movers: demo.movers.len() as u32,
+                mute: setting("mute") != 0.0,
+                solo: setting("solo") != 0.0,
+                lock: setting("lock") != 0.0,
+                active: Some(demo.layer) == bottom,
+            });
+        }
+        layers
+    }
+
+    fn anim_layer_movers(&mut self, layer: PathId) -> Vec<PathId> {
+        self.anim_layers
+            .iter()
+            .find(|l| l.layer == layer)
+            .map(|l| l.movers.clone())
+            .unwrap_or_default()
     }
 
     fn published_values(&mut self, property: PathId) -> Option<Vec<f64>> {
