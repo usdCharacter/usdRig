@@ -25,6 +25,9 @@ static_assert(sizeof(ovrig_touch_region_t) == 40,
 static_assert(sizeof(ovrig_touch_mesh_t) == 56, "ovrig_touch_mesh_t layout");
 static_assert(sizeof(ovrig_touch_hit_t) == 24, "ovrig_touch_hit_t layout");
 static_assert(sizeof(ovrig_touch_face_t) == 24, "ovrig_touch_face_t layout");
+static_assert(sizeof(ovrig_pose_interpolator_t) == 32,
+              "ovrig_pose_interpolator_t layout");
+static_assert(sizeof(ovrig_pose_t) == 32, "ovrig_pose_t layout");
 static_assert(sizeof(ovrig_anim_layer_t) == 56, "ovrig_anim_layer_t layout");
 
 namespace {
@@ -1203,13 +1206,114 @@ CheckAnimLayers(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// docs/examples/pose_interpolator.usda: an elbow that holds on -40 and
+// then -80 degrees, an interpolator with neutral, half and bent poses, and
+// the bent pose driving a corrective's blend channel.
+void
+CheckPoseInterpolators(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the elbow opens for its pose interpolator");
+        return;
+    }
+    const ovrig_path_id_t swing =
+        Id(scene, "/PsdAsset/Rig/PoseInterpolators/ElbowSwing");
+    ovrig_pose_interpolator_t interpolators[4];
+    uint32_t n = 0;
+    Check(ovrig_scene_pose_interpolators(scene, interpolators, 4, &n) ==
+                  OVRIG_OK &&
+              n == 1 && interpolators[0].interpolator == swing,
+          "the interpolator is listed");
+    if (n != 1) {
+        ovrig_scene_close(scene);
+        return;
+    }
+    Check(Text(scene, interpolators[0].rig) == "/PsdAsset/Rig" &&
+              Text(scene, interpolators[0].driver) ==
+                  "/PsdAsset/Rig/Joints/Upper/Fore" &&
+              interpolators[0].poses == 3 &&
+              (interpolators[0].flags & OVRIG_POSE_ENABLED),
+          "it names its rig and driver and counts its poses");
+
+    ovrig_pose_t poses[4];
+    Check(ovrig_scene_interpolator_poses(scene, swing, poses, 4, &n) ==
+                  OVRIG_OK &&
+              n == 3,
+          "its poses are listed");
+    if (n != 3) {
+        ovrig_scene_close(scene);
+        return;
+    }
+    const ovrig_pose_t &neutral = poses[0], &bent = poses[1], &half = poses[2];
+    Check(Text(scene, neutral.pose) ==
+                  "/PsdAsset/Rig/PoseInterpolators/ElbowSwing/neutral" &&
+              (neutral.flags & OVRIG_POSE_NEUTRAL) &&
+              Text(scene, bent.pose).find("/bent") != std::string::npos &&
+              Text(scene, half.pose).find("/half") != std::string::npos,
+          "the neutral comes first and the rest by name");
+    Check(Text(scene, bent.weight) ==
+                  "/PsdAsset/Rig/PoseInterpolators/ElbowSwing/"
+                  "bent.outputs:weight" &&
+              bent.pose_type == OVRIG_POSE_SWING &&
+              (bent.flags & OVRIG_POSE_ENABLED) &&
+              !(bent.flags & OVRIG_POSE_NEUTRAL),
+          "a pose names its weight, type and switches");
+    Check(Text(scene, bent.target) == "/PsdAsset/Rig/BlendInputs/ElbowBulge" &&
+              half.target == OVRIG_INVALID_PATH_ID &&
+              neutral.target == OVRIG_INVALID_PATH_ID,
+          "the bent pose drives the corrective's channel");
+    Check(ovrig_scene_interpolator_poses(scene, bent.pose, poses, 4, &n) ==
+              OVRIG_NOT_FOUND,
+          "a pose is not an interpolator");
+
+    auto weight = [&](const ovrig_pose_t &pose) {
+        const std::vector<double> values = Published(scene, pose.weight);
+        return values.size() == 1 ? values[0] : std::nan("");
+    };
+    Check(ovrig_scene_set_time(scene, 1001.0) == OVRIG_OK &&
+              std::fabs(weight(neutral) - 1.0) < 1e-3 &&
+              std::fabs(weight(bent)) < 1e-3,
+          "at rest the neutral weighs 1 and the bent pose nothing");
+    Check(ovrig_scene_set_time(scene, 1015.0) == OVRIG_OK &&
+              std::fabs(weight(bent) - 1.0) < 1e-3 &&
+              std::fabs(weight(neutral)) < 1e-3,
+          "with the elbow on the bent pose, the bent pose weighs 1");
+
+    const ovrig_path_id_t enabled =
+        Id(scene,
+           "/PsdAsset/Rig/PoseInterpolators/ElbowSwing/bent.inputs:enabled");
+    ovrig_edit_t *edit = nullptr;
+    const double off = 0.0;
+    Check(ovrig_scene_begin_edit(scene, Str("Mute bent"), &edit) == OVRIG_OK &&
+              ovrig_edit_set_doubles(edit, enabled, std::nan(""), &off, 1) ==
+                  OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK,
+          "muting a pose is an edit");
+    Check(ovrig_scene_interpolator_poses(scene, swing, poses, 4, &n) ==
+                  OVRIG_OK &&
+              n == 3 && !(poses[1].flags & OVRIG_POSE_ENABLED),
+          "the mute is seen at once");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_interpolator_poses(scene, swing, poses, 4, &n) ==
+                  OVRIG_OK &&
+              n == 3 && (poses[1].flags & OVRIG_POSE_ENABLED),
+          "undo unmutes");
+    ovrig_scene_close(scene);
+}
+
 int
 main(int argc, char **argv)
 {
     if (argc < 2) {
         std::fprintf(stderr, "usage: testOvrigScene ArmRig.usda [picker.usda "
                              "[Biped_stack.usda [space_switch.usda [arcs.usda "
-                             "[touch.usda [anim_layers.usda]]]]]]\n");
+                             "[touch.usda [anim_layers.usda "
+                             "[pose_interpolator.usda]]]]]]]\n");
         return 2;
     }
     ovrig_scene_desc_t desc;
@@ -1423,6 +1527,9 @@ main(int argc, char **argv)
     }
     if (argc >= 8) {
         CheckAnimLayers(argv[7]);
+    }
+    if (argc >= 9) {
+        CheckPoseInterpolators(argv[8]);
     }
     if (argc >= 3) {
         CheckPicker(argv[2]);

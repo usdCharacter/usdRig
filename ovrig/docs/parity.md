@@ -49,7 +49,7 @@ up, given that only the viewport and the timeline are panes.
 
 | Retired modules | Tool | Home | Workspace | Surface |
 |---|---|---|---|---|
-| `shapeEditorModel`, `shapeEditorUI`, `shapeEditorUsdview` | Shape editor (corrective shapes, sculpt deltas) | `shape_editor` (delta previews through `ovrig-deform`) | Rig: Rig | Viewport sculpt with pressure; shape list HUD |
+| `shapeEditorModel`, `shapeEditorUI`, `shapeEditorUsdview` | Shape editor. Ported: every `RigExecPoseInterpolator` with its driver and poses (neutral first), each pose's live weight from the rig's published values, the corrective's blend input it drives, and its switch (`inputs:enabled`, one undo step); a count of interpolators, poses, those driving a corrective, those firing and those off; find by any words in any order; firing only; open and close all; a tap selects the driver. Still to come: sculpting corrective deltas with pressure, previewed through `ovrig-deform`, adding and removing poses and correctives, and mirroring | `shape_editor` | Rig: Rig | A list at the top right of the viewport; the marking menu's Shapes ring |
 | `poseReaderModel`, `poseReaderOverlay` | Pose readers and their overlay | `shape_editor::pose_readers` | Rig: Rig | Viewport cones and weights overlay |
 
 ## plugin/usdNoodles

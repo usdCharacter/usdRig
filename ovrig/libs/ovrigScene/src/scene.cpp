@@ -2570,6 +2570,61 @@ IsPoseChannelName(const std::string &name)
 
 } // namespace
 
+namespace {
+
+const TfToken &
+InterpolatorType()
+{
+    static const TfToken type("RigExecPoseInterpolator");
+    return type;
+}
+
+const TfToken &
+PoseType()
+{
+    static const TfToken type("RigExecPose");
+    return type;
+}
+
+bool
+EnabledOf(const UsdPrim &prim)
+{
+    bool enabled = true;
+    if (UsdAttribute attr = prim.GetAttribute(TfToken("inputs:enabled"))) {
+        attr.Get(&enabled);
+    }
+    return enabled;
+}
+
+bool
+IsNeutral(const UsdPrim &pose)
+{
+    return pose.GetName() == TfToken("neutral");
+}
+
+// The neutral first, then by name: the order the shape editor lists poses.
+std::vector<UsdPrim>
+PosesOf(const UsdPrim &interpolator)
+{
+    std::vector<UsdPrim> poses;
+    for (const UsdPrim &child : interpolator.GetChildren()) {
+        if (child.GetTypeName() == PoseType()) {
+            poses.push_back(child);
+        }
+    }
+    std::stable_sort(
+        poses.begin(), poses.end(), [](const UsdPrim &a, const UsdPrim &b) {
+            const bool an = IsNeutral(a), bn = IsNeutral(b);
+            if (an != bn) {
+                return an;
+            }
+            return a.GetName().GetString() < b.GetName().GetString();
+        });
+    return poses;
+}
+
+} // namespace
+
 extern "C" {
 
 ovrig_str_t
@@ -3656,6 +3711,133 @@ ovrig_scene_anim_layer_movers(ovrig_scene_t *scene, ovrig_path_id_t layer,
 }
 
 ovrig_status_t
+ovrig_scene_pose_interpolators(ovrig_scene_t *scene,
+                               ovrig_pose_interpolator_t *out_interpolators,
+                               uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_interpolators)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_pose_interpolators: null");
+    }
+    static const TfToken rootType("RigExecRoot");
+    std::vector<UsdPrim> found;
+    for (const UsdPrim &prim : scene->stage->Traverse()) {
+        if (prim.GetTypeName() == InterpolatorType()) {
+            found.push_back(prim);
+        }
+    }
+    std::stable_sort(
+        found.begin(), found.end(), [](const UsdPrim &a, const UsdPrim &b) {
+            if (a.GetName() != b.GetName()) {
+                return a.GetName().GetString() < b.GetName().GetString();
+            }
+            return a.GetPath() < b.GetPath();
+        });
+    std::vector<ovrig_pose_interpolator_t> list;
+    list.reserve(found.size());
+    for (const UsdPrim &prim : found) {
+        ovrig_pose_interpolator_t raw{};
+        raw.interpolator = scene->InternPath(prim.GetPath());
+        raw.rig = OVRIG_INVALID_PATH_ID;
+        for (UsdPrim up = prim.GetParent(); up && !up.IsPseudoRoot();
+             up = up.GetParent()) {
+            if (up.GetTypeName() == rootType) {
+                raw.rig = scene->InternPath(up.GetPath());
+                break;
+            }
+        }
+        const SdfPath driver =
+            ovrig_scene::FirstTarget(prim, TfToken("rigExec:driver"));
+        raw.driver = driver.IsEmpty() ? OVRIG_INVALID_PATH_ID
+                                      : scene->InternPath(driver);
+        for (const UsdPrim &child : prim.GetChildren()) {
+            if (child.GetTypeName() == PoseType()) {
+                ++raw.poses;
+            }
+        }
+        if (EnabledOf(prim)) {
+            raw.flags |= OVRIG_POSE_ENABLED;
+        }
+        list.push_back(raw);
+    }
+    *out_count = uint32_t(list.size());
+    std::copy_n(list.begin(), std::min<size_t>(list.size(), capacity),
+                out_interpolators);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_interpolator_poses(ovrig_scene_t *scene,
+                               ovrig_path_id_t interpolator,
+                               ovrig_pose_t *out_poses, uint32_t capacity,
+                               uint32_t *out_count)
+{
+    if (!out_count || (capacity && !out_poses)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_interpolator_poses: null");
+    }
+    SdfPath path;
+    if (ovrig_status_t s = NeedPath(scene, interpolator, &path,
+                                    "ovrig_scene_interpolator_poses");
+        s != OVRIG_OK) {
+        return s;
+    }
+    const UsdPrim prim = scene->stage->GetPrimAtPath(path);
+    if (!prim || prim.GetTypeName() != InterpolatorType()) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_interpolator_poses: not a pose interpolator");
+    }
+    // The corrective a pose drives: the arrow runs pose.outputs:weight ->
+    // blendInput.inputs:weight, so it is found by asking the blend
+    // channels who they point at.
+    static const TfToken blendType("RigExecBlendInput");
+    static const TfToken weightName("inputs:weight");
+    std::map<SdfPath, SdfPath> driven;
+    for (const UsdPrim &channel : scene->stage->Traverse()) {
+        if (channel.GetTypeName() != blendType) {
+            continue;
+        }
+        SdfPathVector sources;
+        if (UsdAttribute attr = channel.GetAttribute(weightName)) {
+            attr.GetConnections(&sources);
+        }
+        for (const SdfPath &source : sources) {
+            driven.emplace(source.GetPrimPath(), channel.GetPath());
+        }
+    }
+    uint32_t n = 0;
+    for (const UsdPrim &pose : PosesOf(prim)) {
+        if (n < capacity) {
+            ovrig_pose_t raw{};
+            raw.pose = scene->InternPath(pose.GetPath());
+            raw.weight = scene->InternPath(
+                pose.GetPath().AppendProperty(TfToken("outputs:weight")));
+            const auto it = driven.find(pose.GetPath());
+            raw.target = it == driven.end() ? OVRIG_INVALID_PATH_ID
+                                            : scene->InternPath(it->second);
+            TfToken kind("swing");
+            if (UsdAttribute attr =
+                    pose.GetAttribute(TfToken("rigExec:poseType"))) {
+                attr.Get(&kind);
+            }
+            raw.pose_type = kind == TfToken("twist")   ? OVRIG_POSE_TWIST
+                            : kind == TfToken("whole") ? OVRIG_POSE_WHOLE
+                                                       : OVRIG_POSE_SWING;
+            if (EnabledOf(pose)) {
+                raw.flags |= OVRIG_POSE_ENABLED;
+            }
+            if (IsNeutral(pose)) {
+                raw.flags |= OVRIG_POSE_NEUTRAL;
+            }
+            out_poses[n] = raw;
+        }
+        ++n;
+    }
+    *out_count = n;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_scene_published_values(ovrig_scene_t *scene, ovrig_path_id_t property,
                              double *out_values, uint32_t capacity,
                              uint32_t *out_count)
@@ -3675,13 +3857,27 @@ ovrig_scene_published_values(ovrig_scene_t *scene, ovrig_path_id_t property,
     const auto moved = rigExec::RigExecFrameDomain::MovedProperty;
     for (const Rig &rig : scene->rigs) {
         size_t index = 0;
-        VtDoubleArray values;
-        if (!rig.frame || !rig.frame->FindIndex(moved, path, &index) ||
-            !rig.frame->GetMovedValue(index, &values)) {
+        if (!rig.frame || !rig.frame->FindIndex(moved, path, &index)) {
+            continue;
+        }
+        // Matches publish double arrays; a pose's weight is one float.
+        const VtValue value = rig.frame->GetMovedValue(index);
+        std::vector<double> values;
+        if (value.IsHolding<VtDoubleArray>()) {
+            const VtDoubleArray &a = value.UncheckedGet<VtDoubleArray>();
+            values.assign(a.cbegin(), a.cend());
+        } else if (value.IsHolding<VtFloatArray>()) {
+            const VtFloatArray &a = value.UncheckedGet<VtFloatArray>();
+            values.assign(a.cbegin(), a.cend());
+        } else if (value.IsHolding<double>()) {
+            values.push_back(value.UncheckedGet<double>());
+        } else if (value.IsHolding<float>()) {
+            values.push_back(value.UncheckedGet<float>());
+        } else {
             continue;
         }
         *out_count = uint32_t(values.size());
-        std::copy_n(values.cdata(), std::min<size_t>(values.size(), capacity),
+        std::copy_n(values.data(), std::min<size_t>(values.size(), capacity),
                     out_values);
         return OVRIG_OK;
     }

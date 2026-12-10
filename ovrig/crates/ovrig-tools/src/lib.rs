@@ -113,14 +113,15 @@ impl Tool for Planned {
 /// Every tool, in routing order: gestures go to the first tool that takes
 /// them, so the picker, the avar HUD and the layer stack, whose panels sit
 /// over the scene, come first, then touch posing, which takes taps on the
-/// character and watches drags start, then the gizmo, which turns any other
-/// drag into a marquee.
+/// character and watches drags start, then the shape editor's list, then
+/// the gizmo, which turns any other drag into a marquee.
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
         picker::tool(),
         avar::tool(),
         anim_layers::tool(),
         touch_pose::tool(),
+        shape_editor::tool(),
         gizmo::tool(),
         graph_editor::tool(),
         playblast::tool(),
@@ -134,7 +135,6 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         weights::tool(),
         profiler::tool(),
         assistant::tool(),
-        shape_editor::tool(),
         noodles::tool(),
     ]
 }

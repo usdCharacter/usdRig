@@ -159,7 +159,8 @@ if (RIGEXEC_BUILD_TESTS)
             "${rigExec_SOURCE_DIR}/docs/examples/space_switch.usda"
             "${CMAKE_CURRENT_SOURCE_DIR}/libs/tests/arcs.usda"
             "${CMAKE_CURRENT_SOURCE_DIR}/libs/tests/touch.usda"
-            "${rigExec_SOURCE_DIR}/tests/fixtures/anim_layers.usda")
+            "${rigExec_SOURCE_DIR}/tests/fixtures/anim_layers.usda"
+            "${rigExec_SOURCE_DIR}/docs/examples/pose_interpolator.usda")
     endif()
 
     # The root's labelling pass sees only its own directory's tests.
