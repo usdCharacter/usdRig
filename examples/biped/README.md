@@ -65,6 +65,7 @@ body's touch layer, and the eyes' in the face parts:
 | `Biped_anim.usda` | a 200-frame animated overlay on `Biped.usda`, for timing and for testing the animated evaluate path |
 | `Biped_stack_anim.usda` | the same keys over `Biped_stack.usda` |
 | `Biped_anim_ikfk.usda` | `Biped_anim.usda` plus one keyed IK/FK blend on the left arm |
+| `Biped_walk_anim.usda` | a 97-frame walk over `Biped_stack.usda`: four cycles forward on the IK feet, body and FK arms; the onion skin and motion trail checks run on it |
 
 The face correctives fire from the face controls the way the source rig's
 do: the mouth corners, jaw, inner and main brows, corrugators and lips each
