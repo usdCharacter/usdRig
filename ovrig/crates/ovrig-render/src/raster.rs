@@ -601,6 +601,67 @@ pub fn draw(image: &mut Image, list: &DrawList) {
 pub struct LayerScratch {
     view: [Image; 2],
     window: [Image; 2],
+    // The window with the overlay and no chrome, for [`relayer_chrome`].
+    base: [Image; 2],
+    // The rows the last chrome drew in, end exclusive.
+    chrome_rows: Option<(u32, u32)>,
+}
+
+/// The rows of a `height`-row image that `list` can draw in, end exclusive,
+/// or none when it draws nothing. Generous by a few pixels: strokes, edge
+/// coverage and glyphs reach past a prim's nominal bounds.
+fn rows_touched(list: &DrawList, height: u32) -> Option<(u32, u32)> {
+    let mut lo = f32::INFINITY;
+    let mut hi = f32::NEG_INFINITY;
+    for prim in &list.prims {
+        let b = prim.bounds;
+        let (top, bottom, pad) = match prim.kind {
+            PrimKind::Arc => (b[1] - b[3], b[1] + b[3], 0.0),
+            PrimKind::Polyline | PrimKind::Polygon => {
+                let first = prim.first as usize * 2;
+                let count = prim.count as usize;
+                let Some(points) = list.points.get(first..first + count * 2) else {
+                    continue;
+                };
+                let ys = points.iter().skip(1).step_by(2);
+                let top = ys.clone().fold(f32::INFINITY, |a, &y| a.min(y));
+                let bottom = ys.fold(f32::NEG_INFINITY, |a, &y| a.max(y));
+                (top, bottom, prim.radius_or_width.max(0.0))
+            }
+            PrimKind::Text => (b[1], b[1] + prim.extra.max(b[3]), 0.0),
+            _ => (b[1], b[1] + b[3], 0.0),
+        };
+        if top.is_finite() && bottom.is_finite() {
+            lo = lo.min(top - pad);
+            hi = hi.max(bottom + pad);
+        }
+    }
+    if lo > hi {
+        return None;
+    }
+    let first = (lo - 3.0).floor().max(0.0).min(height as f32) as u32;
+    let end = (hi + 4.0).ceil().max(0.0).min(height as f32) as u32;
+    (first < end).then_some((first, end))
+}
+
+fn premultiply_rows(black: &Image, white: &Image, rows: (u32, u32), rgba: &mut [u8]) {
+    let width = black.width as usize;
+    let span = rows.0 as usize * width..rows.1 as usize * width;
+    for i in span {
+        let (b, w) = (black.pixels[i], white.pixels[i]);
+        let channel = |shift: u32| ((b >> shift) & 0xff, (w >> shift) & 0xff);
+        let (rb, rw) = channel(16);
+        let (gb, gw) = channel(8);
+        let (bb, bw) = channel(0);
+        let through =
+            (rw.saturating_sub(rb) + gw.saturating_sub(gb) + bw.saturating_sub(bb) + 1) / 3;
+        rgba[i * 4..i * 4 + 4].copy_from_slice(&[
+            rb as u8,
+            gb as u8,
+            bb as u8,
+            (255 - through.min(255)) as u8,
+        ]);
+    }
 }
 
 /// The overlay as a premultiplied 8-bit RGBA layer for a presenter that
@@ -626,24 +687,49 @@ pub fn layer(
         view.resize(scene.0, scene.1);
         view.pixels.fill(fill);
         draw(view, overlay);
+        let base = &mut scratch.base[i];
+        base.resize(window.0, window.1);
+        base.pixels.fill(fill);
+        blit(base, view, origin.0, origin.1);
         let target = &mut scratch.window[i];
-        target.resize(window.0, window.1);
-        target.pixels.fill(fill);
-        blit(target, view, origin.0, origin.1);
+        target.clone_from(base);
         draw(target, chrome);
     }
+    scratch.chrome_rows = rows_touched(chrome, window.1);
     let [black, white] = &scratch.window;
     rgba.clear();
-    rgba.reserve(black.pixels.len() * 4);
-    for (&b, &w) in black.pixels.iter().zip(&white.pixels) {
-        let channel = |shift: u32| ((b >> shift) & 0xff, (w >> shift) & 0xff);
-        let (rb, rw) = channel(16);
-        let (gb, gw) = channel(8);
-        let (bb, bw) = channel(0);
-        let through =
-            (rw.saturating_sub(rb) + gw.saturating_sub(gb) + bw.saturating_sub(bb) + 1) / 3;
-        rgba.extend_from_slice(&[rb as u8, gb as u8, bb as u8, (255 - through.min(255)) as u8]);
+    rgba.resize(black.pixels.len() * 4, 0);
+    premultiply_rows(black, white, (0, window.1), rgba);
+}
+
+/// Redraws only the chrome of the last [`layer`]: the rows the old and the
+/// new chrome draw in are restored from the overlay and drawn again, so
+/// playback, where only the timeline moves, does not redraw the window.
+/// Returns false, changing nothing, when there was no [`layer`] for this
+/// `rgba`; build one then.
+pub fn relayer_chrome(chrome: &DrawList, scratch: &mut LayerScratch, rgba: &mut [u8]) -> bool {
+    let (width, height) = (scratch.base[0].width, scratch.base[0].height);
+    if width == 0 || rgba.len() != width as usize * height as usize * 4 {
+        return false;
     }
+    let new = rows_touched(chrome, height);
+    let rows = match (scratch.chrome_rows, new) {
+        (Some(a), Some(b)) => (a.0.min(b.0), a.1.max(b.1)),
+        (a, b) => match a.or(b) {
+            Some(rows) => rows,
+            None => return true,
+        },
+    };
+    let span = rows.0 as usize * width as usize..rows.1 as usize * width as usize;
+    for i in 0..2 {
+        let (base, target) = (&scratch.base[i], &mut scratch.window[i]);
+        target.pixels[span.clone()].copy_from_slice(&base.pixels[span.clone()]);
+        draw(target, chrome);
+    }
+    scratch.chrome_rows = new;
+    let [black, white] = &scratch.window;
+    premultiply_rows(black, white, rows, rgba);
+    true
 }
 
 /// The window [`layer`] describes over `scene` at `origin` darkened by
@@ -705,6 +791,92 @@ pub fn blit(target: &mut Image, source: &Image, x: u32, y: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redrawing_only_the_chrome_matches_a_full_layer() {
+        let (w, h, view_h) = (80, 60, 44);
+        let mut overlay = DrawList::default();
+        overlay.rect(
+            ovrig_types::Rect::from_xywh(6.0, 6.0, 40.0, 30.0),
+            4.0,
+            Rgba::new(0.2, 0.6, 0.9, 0.5),
+            Rgba::new(1.0, 1.0, 0.0, 0.8),
+            1,
+        );
+        let timeline = |playhead: f32| {
+            let mut chrome = DrawList::default();
+            chrome.rect(
+                ovrig_types::Rect::from_xywh(0.0, 44.0, 80.0, 16.0),
+                0.0,
+                Rgba::new(0.1, 0.1, 0.12, 1.0),
+                Rgba::new(0.0, 0.0, 0.0, 0.0),
+                0,
+            );
+            chrome.polyline(
+                &[
+                    ovrig_types::Vec2::new(playhead, 40.0),
+                    ovrig_types::Vec2::new(playhead, 60.0),
+                ],
+                2.0,
+                Rgba::new(1.0, 0.6, 0.1, 1.0),
+                1,
+            );
+            chrome.text(
+                ovrig_types::Vec2::new(playhead + 2.0, 46.0),
+                10.0,
+                Rgba::new(1.0, 1.0, 1.0, 1.0),
+                "12",
+                2,
+            );
+            chrome
+        };
+        let mut scratch = LayerScratch::default();
+        let mut rgba = Vec::new();
+        assert!(!relayer_chrome(&timeline(5.0), &mut scratch, &mut rgba));
+        let args = ((w, h), (0, 0), (w, view_h));
+        layer(
+            args.0,
+            args.1,
+            args.2,
+            &overlay,
+            &timeline(5.0),
+            &mut scratch,
+            &mut rgba,
+        );
+        for playhead in [30.0, 70.0, 12.0] {
+            assert!(relayer_chrome(&timeline(playhead), &mut scratch, &mut rgba));
+            let mut full = Vec::new();
+            let mut fresh = LayerScratch::default();
+            layer(
+                args.0,
+                args.1,
+                args.2,
+                &overlay,
+                &timeline(playhead),
+                &mut fresh,
+                &mut full,
+            );
+            assert!(rgba == full, "playhead {playhead}");
+        }
+        // No chrome at all clears what the last one drew.
+        assert!(relayer_chrome(
+            &DrawList::default(),
+            &mut scratch,
+            &mut rgba
+        ));
+        let mut full = Vec::new();
+        let none = DrawList::default();
+        layer(
+            args.0,
+            args.1,
+            args.2,
+            &overlay,
+            &none,
+            &mut LayerScratch::default(),
+            &mut full,
+        );
+        assert!(rgba == full);
+    }
 
     #[test]
     fn a_layer_over_the_scene_matches_the_cpu_composite() {

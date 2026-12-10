@@ -447,25 +447,33 @@ impl Renderer for NativeRenderer {
         let Some(window) = self.window.as_mut() else {
             return Err(Error::new(Status::Unavailable, "no window is attached"));
         };
-        // The layer is rebuilt and uploaded only when something on it moved.
-        // MSRV 1.75: no Option::is_none_or.
-        let fresh = !window.built.as_ref().is_some_and(|built| {
+        // The layer is rebuilt and uploaded only when something on it moved,
+        // and only the chrome's rows when only the chrome did (playback).
+        let same_base = window.built.as_ref().is_some_and(|built| {
             built.overlay == self.overlay
-                && &built.chrome == chrome
                 && built.window == window.size
                 && built.scene == self.size
                 && built.origin == origin
         });
-        if fresh {
-            raster::layer(
-                window.size,
-                origin,
-                self.size,
-                &self.overlay,
-                chrome,
-                &mut window.scratch,
-                &mut window.layer,
-            );
+        // MSRV 1.75: no Option::is_none_or.
+        let same_chrome = window
+            .built
+            .as_ref()
+            .is_some_and(|built| &built.chrome == chrome);
+        if !(same_base && same_chrome) {
+            let patched =
+                same_base && raster::relayer_chrome(chrome, &mut window.scratch, &mut window.layer);
+            if !patched {
+                raster::layer(
+                    window.size,
+                    origin,
+                    self.size,
+                    &self.overlay,
+                    chrome,
+                    &mut window.scratch,
+                    &mut window.layer,
+                );
+            }
             // SAFETY: the layer holds width * height * 4 bytes; it is copied.
             check(
                 unsafe {
