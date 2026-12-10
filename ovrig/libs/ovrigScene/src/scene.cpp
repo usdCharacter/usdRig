@@ -3070,6 +3070,9 @@ ovrig_scene_ghost_layer(ovrig_scene_t *scene, const float *rgba, uint32_t count,
              << ", " << tint[1] << ", " << tint[2] << ")\n"
              << "                float inputs:opacity = " << tint[3] << "\n"
              << "                float inputs:roughness = 1\n"
+             << "                float inputs:ior = 1\n"
+             << "                int inputs:useSpecularWorkflow = 1\n"
+             << "                color3f inputs:specularColor = (0, 0, 0)\n"
              << "                token outputs:surface\n            }\n"
              << "        }\n";
         for (uint32_t mesh = 0; mesh < meshes; ++mesh) {

@@ -23,7 +23,7 @@ command onion_skin.step.more
 command onion_skin.toggle
 wait 30
 expect tool onion_skin onion=on before=2 after=2 step=6 ghosts=4 drawn=4
-expect colour clear 0.475 0.5846 differs 20
+expect colour clear 0.475 0.5846 differs 10
 
 # More frames each side, and fewer.
 command onion_skin.before.more

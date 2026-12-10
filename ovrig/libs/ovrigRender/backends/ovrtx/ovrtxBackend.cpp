@@ -142,6 +142,8 @@ ViewLayer(uint32_t width, uint32_t height)
            ")\n"
            "        rel orderedVars = [</OvRig/View/LdrColor>]\n"
            "        token omni:rtx:rendermode = \"RealTimePathTracing\"\n"
+           "        uint omni:rtx:rtpt:extraSpecularAndTransmissiveBounces = "
+           "24\n"
            "        uint[] deviceIds = [0]\n\n"
            "        def RenderVar \"LdrColor\"\n        {\n"
            "            uniform string sourceName = \"LdrColor\"\n"
