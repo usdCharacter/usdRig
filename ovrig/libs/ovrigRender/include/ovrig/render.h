@@ -99,6 +99,18 @@ typedef struct ovrig_pick_hit {
     uint32_t instance_id;
 } ovrig_pick_hit_t;
 
+/* Copies the last frame's colour into `out_pixels` as 8-bit RGBA rows, top
+ * row first, for a host that presents the pixels itself. Always reports the
+ * frame's size; OVRIG_INVALID_ARGUMENT when `capacity_bytes` is below
+ * width * height * 4 (pass NULL and 0 to ask for the size). OVRIG_PENDING
+ * before the first frame; OVRIG_UNAVAILABLE when the backend presents to its
+ * own surface. */
+OVRIG_API ovrig_status_t ovrig_render_read_color(ovrig_renderer_t *renderer,
+                                                 uint8_t *out_pixels,
+                                                 size_t capacity_bytes,
+                                                 uint32_t *out_width,
+                                                 uint32_t *out_height);
+
 /* Queues a pick for the next frame over an NDC rectangle (-1..1, y up). */
 OVRIG_API ovrig_status_t ovrig_render_enqueue_pick(ovrig_renderer_t *renderer,
                                                    float left, float top,

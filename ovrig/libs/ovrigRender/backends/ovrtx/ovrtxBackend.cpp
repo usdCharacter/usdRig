@@ -1,52 +1,1243 @@
 // The ovrtx backend (Windows, Linux): NVIDIA Omniverse RTX through its C API,
 // with ovstage as the runtime scene store. See ovrig/docs/architecture.md,
-// "ovrtx backend", for the call mapping.
+// "ovrtx backend", for the call mapping and ovrig/docs/ovrtx.md for building.
 //
-// Milestone 1 implements it. This translation unit builds everywhere and
-// reports the backend unavailable until OVRIG_HAVE_OVRTX is defined, which
-// ovrig/CMakeLists.txt does when OVRIG_WITH_OVRTX finds the SDK. The SDK is
-// optional, pre-release and NVIDIA-licensed; it is never vendored.
+// This translation unit builds everywhere and reports the backend unavailable
+// until OVRIG_HAVE_OVRTX is defined, which ovrig/CMakeLists.txt does when
+// OVRIG_WITH_OVRTX finds the SDK. The SDK is NVIDIA-licensed and is never
+// vendored: the build points at packages the developer unpacked.
+//
+// Shape: one ovstage instance and one ovrtx renderer per ovRig renderer. The
+// root layer is populated into ovstage, and a small layer of our own adds a
+// camera and a RenderProduct under /OvRig. Every change lands at an ovstage
+// ordinal; Frame seals the newest ordinal (advances the write floor), steps
+// the renderer at it, and copies LdrColor back for read_color.
 #include "backend.h"
 
 #include <memory>
 
+#if defined(OVRIG_HAVE_OVRTX)
+#include <ovrtx/ovrtx.h>
+#include <ovrtx/ovrtx_config.h>
+#include <ovstage/ovstage.h>
+#include <ovstage/ovstage_population.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
+#endif
+
 namespace ovrig::render {
 
 #if defined(OVRIG_HAVE_OVRTX)
-// Planned shape, one ovrtx renderer and one ovstage instance per ovRig
-// renderer:
-//   create          ovrtx_initialize, ovrtx_create_renderer, load the root
-//                   layer into ovstage, ovrtx_attach_ovstage
-//   PublishPose     ovstage_map_attribute (xform matrices: float64 x16,
-//                   OVSTAGE_SEMANTIC_MATRIX; points: float32 x3),
-//                   ovstage_fetch_map_next, write, ovstage_unmap_attribute,
-//                   advance the write floor to the packet's generation
-//   Frame           ovrtx_update_from_stage, ovrtx_step_with_stage,
-//                   ovrtx_fetch_results, overlay composite, present
-//   EnqueuePick     ovrtx_enqueue_pick_query; FetchPick reads
-//                   OVRTX_RENDER_VAR_PICK_HIT via ovrtx_map_render_var_output
-//   SetSelection    ovrtx_set_selection_outline_group(_strings),
-//                   ovrtx_set_selection_group_styles
-//   MapPoints       ovstage_map_attribute with a CUDA target; Unmap passes
-//                   the caller's stream so ovrtx waits for the writes
+namespace {
+
+// Where the packages' bin/ directories are at run time. CMake bakes in the
+// build's packages; the environment overrides them for a moved install.
+#if !defined(OVRIG_OVRTX_BIN_DIR)
+#define OVRIG_OVRTX_BIN_DIR ""
+#endif
+#if !defined(OVRIG_OVSTAGE_BIN_DIR)
+#define OVRIG_OVSTAGE_BIN_DIR ""
+#endif
+
+constexpr const char *kViewRoot = "/OvRig";
+constexpr const char *kCameraPath = "/OvRig/Camera";
+constexpr const char *kProductPath = "/OvRig/View";
+constexpr const char *kColorVarPath = "/OvRig/View/LdrColor";
+constexpr const char *kPickVarName = OVRTX_RENDER_VAR_PICK_HIT;
+// Our own sensor aperture, in USD's tenths of a scene unit. Only the ratio
+// to the focal length matters for a perspective view.
+constexpr double kVerticalAperture = 24.0;
+constexpr double kPi = 3.14159265358979323846;
+
+std::string
+EnvOr(const char *name, const char *fallback)
+{
+    const char *value = std::getenv(name);
+    return (value && *value) ? std::string(value) : std::string(fallback);
+}
+
+ovx_string_t
+Ovx(const std::string &text)
+{
+    return ovx_string_t{text.data(), text.size()};
+}
+
+ovx_string_t
+Ovx(const char *text)
+{
+    return ovx_string_t{text, std::strlen(text)};
+}
+
+std::string
+FromOvx(ovx_string_t text)
+{
+    return text.ptr ? std::string(text.ptr, text.length) : std::string();
+}
+
+std::string
+WithDetail(const std::string &what, ovx_string_t detail)
+{
+    const std::string text = FromOvx(detail);
+    return "ovrtx backend: " + what + (text.empty() ? "" : ": " + text);
+}
+
+std::string
+OvrtxError(const std::string &what)
+{
+    return WithDetail(what, ovrtx_get_last_error());
+}
+
+std::string
+OvstageError(const std::string &what)
+{
+    return WithDetail(what, ovstage_get_last_error());
+}
+
+std::string
+PopulationError(const std::string &what)
+{
+    return WithDetail(what, ovstage_population_get_last_error());
+}
+
+ovrig_status_t
+Fail(std::string message)
+{
+    SetLastError(std::move(message));
+    return OVRIG_ERROR;
+}
+
+// The view layer: a camera and the RenderProduct that renders it. It is
+// referenced at kViewRoot, so its targets name /OvRig paths.
+std::string
+ViewLayer(uint32_t width, uint32_t height)
+{
+    return "#usda 1.0\n"
+           "(\n    defaultPrim = \"OvRig\"\n)\n\n"
+           "def Scope \"OvRig\"\n{\n"
+           "    def Camera \"Camera\"\n    {\n"
+           "        token projection = \"perspective\"\n"
+           "        float focalLength = 24\n"
+           "        float verticalAperture = 24\n"
+           "        float horizontalAperture = 32\n"
+           "        float2 clippingRange = (0.1, 100000)\n"
+           "    }\n\n"
+           "    def RenderProduct \"View\"\n    {\n"
+           "        rel camera = </OvRig/Camera>\n"
+           "        int2 resolution = (" +
+           std::to_string(width) + ", " + std::to_string(height) +
+           ")\n"
+           "        rel orderedVars = [</OvRig/View/LdrColor>]\n"
+           "        token omni:rtx:rendermode = \"RealTimePathTracing\"\n"
+           "        uint[] deviceIds = [0]\n\n"
+           "        def RenderVar \"LdrColor\"\n        {\n"
+           "            uniform string sourceName = \"LdrColor\"\n"
+           "        }\n"
+           "    }\n"
+           "}\n";
+}
+
+// The config entries ovrtx is initialized with; renderers must match them.
+std::vector<ovrtx_config_entry_t>
+RendererEntries(const std::string &ovrtxBin)
+{
+    std::vector<ovrtx_config_entry_t> entries;
+    if (!ovrtxBin.empty()) {
+        entries.push_back(
+            ovrtx_config_entry_binary_package_root_path(Ovx(ovrtxBin)));
+    }
+    entries.push_back(ovrtx_config_entry_keep_system_alive(true));
+    return entries;
+}
+
+// ovstage and ovrtx are initialized once per process and shut down when the
+// last renderer goes.
+class Runtime {
+public:
+    static bool Acquire(std::string *error)
+    {
+        std::lock_guard<std::mutex> lock(Mutex());
+        if (Users() > 0) {
+            ++Users();
+            return true;
+        }
+        const std::string ovstageBin =
+            EnvOr("OVRIG_OVSTAGE_BIN", OVRIG_OVSTAGE_BIN_DIR);
+        std::vector<ovstage_config_entry_t> stageEntries;
+        if (!ovstageBin.empty()) {
+            stageEntries.push_back(
+                ovstage_config_entry_binary_package_root_path(Ovx(ovstageBin)));
+        }
+        const ovstage_config_t stageConfig{stageEntries.data(),
+                                           stageEntries.size()};
+        if (ovstage_initialize(&stageConfig) != OVSTAGE_OK) {
+            *error = OvstageError("ovstage_initialize");
+            return false;
+        }
+
+        const std::string ovrtxBin =
+            EnvOr("OVRIG_OVRTX_BIN", OVRIG_OVRTX_BIN_DIR);
+        const std::vector<ovrtx_config_entry_t> entries =
+            RendererEntries(ovrtxBin);
+        const ovrtx_config_t config{entries.data(), entries.size()};
+        // Registers ovrtx's schemas with ovstage too; before any population.
+        ovrtx_register_schema_paths(&config);
+        if (ovrtx_initialize(&config).status != OVRTX_API_SUCCESS) {
+            *error = OvrtxError("ovrtx_initialize");
+            ovstage_shutdown();
+            return false;
+        }
+        ++Users();
+        return true;
+    }
+
+    static void Release()
+    {
+        std::lock_guard<std::mutex> lock(Mutex());
+        if (Users() == 0 || --Users() > 0) {
+            return;
+        }
+        ovrtx_shutdown();
+        ovstage_shutdown();
+    }
+
+private:
+    static std::mutex &Mutex()
+    {
+        static std::mutex mutex;
+        return mutex;
+    }
+    static int &Users()
+    {
+        static int users = 0;
+        return users;
+    }
+};
+
+DLTensor
+CpuTensor(const void *data, int64_t *rows, DLDataType dtype)
+{
+    DLTensor tensor{};
+    tensor.data = const_cast<void *>(data);
+    tensor.device.device_type = kDLCPU;
+    tensor.device.device_id = 0;
+    tensor.ndim = 1;
+    tensor.dtype = dtype;
+    tensor.shape = rows;
+    tensor.strides = nullptr; // compact
+    tensor.byte_offset = 0;
+    return tensor;
+}
+
+DLDataType
+Dtype(uint8_t code, uint8_t bits, uint16_t lanes)
+{
+    DLDataType dtype{};
+    dtype.code = code;
+    dtype.bits = bits;
+    dtype.lanes = lanes;
+    return dtype;
+}
+
+const DLDataType kMatrix4d = Dtype(kDLFloat, 64, 16);
+const DLDataType kFloat3 = Dtype(kDLFloat, 32, 3);
+const DLDataType kFloat2 = Dtype(kDLFloat, 32, 2);
+const DLDataType kFloat = Dtype(kDLFloat, 32, 1);
+const DLDataType kInt2 = Dtype(kDLInt, 32, 2);
+const DLDataType kBool = Dtype(kDLBool, 8, 1);
+const DLDataType kTokenId = Dtype(kDLUInt, 64, 1);
+
+// A uint32 param of a mapped render var.
+bool
+ParamU32(const ovrtx_render_var_output_t &output, const char *name,
+         uint32_t *value)
+{
+    for (size_t i = 0; i < output.num_params; ++i) {
+        const ovrtx_render_var_param_t &param = output.params[i];
+        if (FromOvx(param.name) != name || !param.dl.data) {
+            continue;
+        }
+        const auto *bytes =
+            static_cast<const uint8_t *>(param.dl.data) + param.dl.byte_offset;
+        if (param.dl.dtype.bits == 32) {
+            std::memcpy(value, bytes, sizeof(uint32_t));
+            return true;
+        }
+        if (param.dl.dtype.bits == 64) {
+            uint64_t wide = 0;
+            std::memcpy(&wide, bytes, sizeof(wide));
+            *value = uint32_t(wide);
+            return true;
+        }
+    }
+    return false;
+}
+
+const DLTensor *
+NamedTensor(const ovrtx_render_var_output_t &output, const char *name)
+{
+    for (size_t i = 0; i < output.num_tensors; ++i) {
+        const ovrtx_render_var_tensor_t &tensor = output.tensors[i];
+        if (tensor.name && tensor.dl && FromOvx(*tensor.name) == name) {
+            return tensor.dl;
+        }
+    }
+    return nullptr;
+}
+
+// Element `row`, component `component` of a compact CPU tensor of
+// `components`-wide rows, as a double.
+double
+Component(const DLTensor &tensor, int64_t row, int64_t component,
+          int64_t components)
+{
+    const auto *base =
+        static_cast<const uint8_t *>(tensor.data) + tensor.byte_offset;
+    const int64_t index = row * components + component;
+    if (tensor.dtype.code == kDLFloat && tensor.dtype.bits == 64) {
+        double value = 0.0;
+        std::memcpy(&value, base + index * 8, 8);
+        return value;
+    }
+    if (tensor.dtype.code == kDLFloat && tensor.dtype.bits == 32) {
+        float value = 0.0f;
+        std::memcpy(&value, base + index * 4, 4);
+        return value;
+    }
+    return 0.0;
+}
+
+bool
+EndsWith(const std::string &text, const char *suffix)
+{
+    const size_t n = std::strlen(suffix);
+    return text.size() >= n && text.compare(text.size() - n, n, suffix) == 0;
+}
+
+class OvrtxBackend final : public Backend {
+public:
+    ~OvrtxBackend() override
+    {
+        for (auto &entry : _queries) {
+            ReleaseQuery(&entry.second);
+        }
+        ReleaseQuery(&_camera);
+        ReleaseQuery(&_product);
+        if (_renderer) {
+            if (_attached) {
+                ovrtx_detach_ovstage(_renderer);
+            }
+            ovrtx_destroy_renderer(_renderer);
+        }
+        if (_stage) {
+            ovstage_destroy_instance(_stage);
+        }
+        if (_runtime) {
+            Runtime::Release();
+        }
+    }
+
+    ovrig_status_t Open(const ovrig_render_desc_t &desc)
+    {
+        std::string error;
+        if (!Runtime::Acquire(&error)) {
+            SetLastError(error);
+            return OVRIG_UNAVAILABLE;
+        }
+        _runtime = true;
+        _width = std::max<uint32_t>(desc.width, 1);
+        _height = std::max<uint32_t>(desc.height, 1);
+
+        const ovstage_instance_desc_t stageDesc{"ovRig", nullptr};
+        if (ovstage_create_instance(&stageDesc, &_stage) != OVSTAGE_OK) {
+            _stage = nullptr;
+            SetLastError(OvstageError("ovstage_create_instance"));
+            return OVRIG_UNAVAILABLE;
+        }
+        _dictionary = ovstage_get_path_dictionary(_stage);
+
+        const std::vector<ovrtx_config_entry_t> entries =
+            RendererEntries(EnvOr("OVRIG_OVRTX_BIN", OVRIG_OVRTX_BIN_DIR));
+        const ovrtx_config_t config{entries.data(), entries.size()};
+        if (ovrtx_create_renderer(&config, &_renderer).status !=
+            OVRTX_API_SUCCESS) {
+            _renderer = nullptr;
+            SetLastError(OvrtxError("ovrtx_create_renderer"));
+            return OVRIG_UNAVAILABLE;
+        }
+        if (ovrtx_attach_ovstage(_renderer, _stage).status !=
+            OVRTX_API_SUCCESS) {
+            return Fail(OvrtxError("ovrtx_attach_ovstage"));
+        }
+        _attached = true;
+
+        const ovrig_status_t populated = Populate(desc.root_layer);
+        if (populated != OVRIG_OK) {
+            return populated;
+        }
+        if (!MakeQuery({kCameraPath}, &_camera) ||
+            !MakeQuery({kProductPath}, &_product)) {
+            return OVRIG_ERROR;
+        }
+        return OVRIG_OK;
+    }
+
+    ovrig_render_backend_t Kind() const override
+    {
+        return OVRIG_RENDER_OVRTX;
+    }
+
+    ovrig_status_t Resize(uint32_t width, uint32_t height) override
+    {
+        _width = std::max<uint32_t>(width, 1);
+        _height = std::max<uint32_t>(height, 1);
+        const int32_t resolution[2] = {int32_t(_width), int32_t(_height)};
+        const ovrig_status_t status =
+            Write(_product.handle, "resolution", resolution, 1, kInt2,
+                  OVSTAGE_SEMANTIC_NONE);
+        if (status != OVRIG_OK) {
+            return status;
+        }
+        // The aperture follows the aspect ratio.
+        return _hasCamera ? WriteCamera() : OVRIG_OK;
+    }
+
+    ovrig_status_t SetMode(ovrig_render_mode_t mode) override
+    {
+        const char *name = mode == OVRIG_RENDER_MODE_PATH_TRACED
+                               ? "PathTracing"
+                               : "RealTimePathTracing";
+        ovx_token_t token{};
+        if (!Intern(name, &token)) {
+            return Fail("ovrtx backend: could not intern the render mode");
+        }
+        return Write(_product.handle, "omni:rtx:rendermode", &token.raw_id, 1,
+                     kTokenId, OVSTAGE_SEMANTIC_TOKEN_ID);
+    }
+
+    ovrig_status_t SetCamera(const ovrig_camera_t &camera) override
+    {
+        _cameraState = camera;
+        _hasCamera = true;
+        return WriteCamera();
+    }
+
+    ovrig_status_t PublishPose(const ovrig_pose_packet_t &packet,
+                               const PathTable &paths) override
+    {
+        if (packet.xform_count > 0) {
+            std::vector<std::string> prims;
+            prims.reserve(packet.xform_count);
+            for (uint32_t i = 0; i < packet.xform_count; ++i) {
+                prims.push_back(paths.at(packet.xform_prims[i]));
+            }
+            Query *query = QueryFor(prims, /*worldXforms=*/true);
+            if (!query) {
+                return OVRIG_ERROR;
+            }
+            const ovrig_status_t status =
+                Write(query->handle, "omni:xform", packet.xform_matrices,
+                      packet.xform_count, kMatrix4d, OVSTAGE_SEMANTIC_MATRIX);
+            if (status != OVRIG_OK) {
+                return status;
+            }
+        }
+        if (packet.points_count > 0) {
+            std::vector<std::string> prims;
+            std::vector<int64_t> counts;
+            prims.reserve(packet.points_count);
+            counts.reserve(packet.points_count);
+            for (uint32_t i = 0; i < packet.points_count; ++i) {
+                prims.push_back(paths.at(packet.points[i].prim));
+                counts.push_back(packet.points[i].point_count);
+            }
+            Query *query = QueryFor(prims, /*worldXforms=*/false);
+            if (!query) {
+                return OVRIG_ERROR;
+            }
+            // One tensor per prim: the meshes have different point counts.
+            std::vector<DLTensor> tensors;
+            tensors.reserve(packet.points_count);
+            for (uint32_t i = 0; i < packet.points_count; ++i) {
+                tensors.push_back(
+                    CpuTensor(packet.points[i].points, &counts[i], kFloat3));
+            }
+            const ovrig_status_t status = WriteTensors(
+                query->handle, "points", tensors, true, OVSTAGE_SEMANTIC_POINT);
+            if (status != OVRIG_OK) {
+                return status;
+            }
+        }
+        // Display primvars (weights, heat) wait for a material that reads
+        // them; the pose itself is complete without them.
+        return OVRIG_OK;
+    }
+
+    ovrig_status_t NotifyEdits(const std::vector<std::string> &primPaths,
+                               bool structural) override
+    {
+        (void)primPaths;
+        // Our queries name prims by path, so a structural edit may have
+        // removed what they address. Rebuild them lazily.
+        if (structural) {
+            for (auto &entry : _queries) {
+                ReleaseQuery(&entry.second);
+            }
+            _queries.clear();
+        }
+        // Republish the edited layers at a fresh ordinal so the renderer
+        // sees composed edits, not only the values we write.
+        return WaitPopulation(
+            ovstage_population_apply_usd_changes(_stage, NextOrdinal()),
+            "apply_usd_changes");
+    }
+
+    ovrig_status_t SetOverlay(const ovrig_overlay_draw_list_t &) override
+    {
+        // The host composites the overlay over read_color's pixels.
+        return OVRIG_OK;
+    }
+
+    ovrig_status_t Frame() override
+    {
+        if (_ordinal > _sealed) {
+            ovstage_write_floor_desc_t floor{};
+            floor.ordinal = _ordinal;
+            floor.scope = OVSTAGE_SCOPE_ALL;
+            const ovstage_enqueue_result_t advanced =
+                ovstage_advance_write_floor(_stage, &floor);
+            if (advanced.status != OVSTAGE_OK ||
+                !WaitStage(advanced.op_index, "advance_write_floor")) {
+                return Fail(OvstageError("advance_write_floor"));
+            }
+            _sealed = _ordinal;
+        }
+
+        const bool picking = !_pickQueue.empty();
+        if (picking) {
+            const Pick &pick = _pickQueue.front();
+            ovrtx_pick_query_desc_t query{};
+            query.render_product_path = Ovx(kProductPath);
+            query.left_ndc = pick.left;
+            query.top_ndc = pick.top;
+            query.right_ndc = pick.right;
+            query.bottom_ndc = pick.bottom;
+            query.flags = OVRTX_PICK_FLAG_INCLUDE_TRACKED_INFO;
+            if (ovrtx_enqueue_pick_query(_renderer, &query).status !=
+                OVRTX_API_SUCCESS) {
+                return Fail(OvrtxError("enqueue_pick_query"));
+            }
+        }
+
+        if (ovrtx_update_from_stage(_renderer, _sealed).status !=
+            OVRTX_API_SUCCESS) {
+            return Fail(OvrtxError("update_from_stage"));
+        }
+        const ovx_string_t product = Ovx(kProductPath);
+        const ovrtx_render_product_set_t products{&product, 1};
+        ovrtx_step_result_handle_t step{};
+        const ovrtx_enqueue_result_t stepped = ovrtx_step_with_stage(
+            _renderer, products, 1.0 / 60.0, _sealed, &step);
+        if (stepped.status != OVRTX_API_SUCCESS) {
+            return Fail(OvrtxError("step_with_stage"));
+        }
+        const ovrig_status_t waited =
+            WaitRenderer(stepped.op_index, "wait for the step");
+        if (waited != OVRIG_OK) {
+            return waited;
+        }
+        ovrtx_render_product_set_outputs_t outputs{};
+        if (ovrtx_fetch_results(_renderer, step, ovrtx_timeout_infinite,
+                                &outputs)
+                .status != OVRTX_API_SUCCESS) {
+            return Fail(OvrtxError("fetch_results"));
+        }
+        ovrig_status_t status = OVRIG_OK;
+        if (outputs.status == OVRTX_EVENT_FAILURE) {
+            status = Fail("ovrtx backend: the frame failed: " +
+                          FromOvx(outputs.error_message));
+        } else {
+            status = ReadOutputs(outputs, picking);
+        }
+        ovrtx_destroy_results(_renderer, step);
+        if (picking && status == OVRIG_OK) {
+            _pickQueue.pop_front();
+        }
+        return status;
+    }
+
+    ovrig_status_t ReadColor(std::vector<uint8_t> *rgba, uint32_t *width,
+                             uint32_t *height) override
+    {
+        if (_color.empty()) {
+            SetLastError("ovrtx backend: no frame rendered yet");
+            return OVRIG_PENDING;
+        }
+        *rgba = _color;
+        *width = _colorWidth;
+        *height = _colorHeight;
+        return OVRIG_OK;
+    }
+
+    ovrig_status_t EnqueuePick(float left, float top, float right, float bottom,
+                               uint32_t ticket) override
+    {
+        // ovRig's rectangle is NDC (-1..1, y up); ovrtx's is the
+        // RenderProduct's unit square with the origin top left.
+        auto x = [](float v) {
+            return std::clamp((v + 1.0f) * 0.5f, 0.0f, 1.0f);
+        };
+        auto y = [](float v) {
+            return std::clamp((1.0f - v) * 0.5f, 0.0f, 1.0f);
+        };
+        Pick pick{ticket, x(left), y(top), x(right), y(bottom)};
+        // One pixel at least, so a click picks what is under it.
+        pick.right = std::max(pick.right,
+                              std::min(1.0f, pick.left + 1.0f / float(_width)));
+        pick.bottom = std::max(
+            pick.bottom, std::min(1.0f, pick.top + 1.0f / float(_height)));
+        _pickQueue.push_back(pick);
+        _pickResults.erase(ticket);
+        return OVRIG_OK;
+    }
+
+    ovrig_status_t FetchPick(uint32_t ticket,
+                             std::vector<ovrig_pick_hit_t> *hits) override
+    {
+        const auto it = _pickResults.find(ticket);
+        if (it == _pickResults.end()) {
+            const bool queued =
+                std::any_of(_pickQueue.begin(), _pickQueue.end(),
+                            [&](const Pick &p) { return p.ticket == ticket; });
+            if (queued) {
+                return OVRIG_PENDING;
+            }
+            SetLastError("ovrtx backend: unknown pick ticket");
+            return OVRIG_NOT_FOUND;
+        }
+        // The strings stay valid until the next fetch.
+        _servedPaths = std::move(it->second.paths);
+        std::vector<ovrig_pick_hit_t> served = std::move(it->second.hits);
+        _pickResults.erase(it);
+        for (size_t i = 0; i < served.size(); ++i) {
+            served[i].prim_path =
+                ovrig_str_t{_servedPaths[i].data(), _servedPaths[i].size()};
+        }
+        *hits = std::move(served);
+        return OVRIG_OK;
+    }
+
+    ovrig_status_t
+    SetSelection(uint32_t group,
+                 const std::vector<std::string> &primPaths) override
+    {
+        if (group > 255) {
+            SetLastError("ovrtx backend: selection groups run from 0 to 255");
+            return OVRIG_INVALID_ARGUMENT;
+        }
+        // A group's old members that are not in the new list go back to
+        // group 0, which draws no outline.
+        std::vector<std::string> paths;
+        std::vector<uint8_t> groups;
+        std::vector<std::string> &members = _selection[group];
+        for (const std::string &old : members) {
+            if (std::find(primPaths.begin(), primPaths.end(), old) ==
+                primPaths.end()) {
+                paths.push_back(old);
+                groups.push_back(0);
+            }
+        }
+        for (const std::string &path : primPaths) {
+            paths.push_back(path);
+            groups.push_back(uint8_t(group));
+        }
+        members = group == 0 ? std::vector<std::string>() : primPaths;
+        if (paths.empty()) {
+            return OVRIG_OK;
+        }
+        std::vector<ovx_string_t> texts;
+        texts.reserve(paths.size());
+        for (const std::string &path : paths) {
+            texts.push_back(Ovx(path));
+        }
+        const ovrtx_enqueue_result_t result =
+            ovrtx_set_selection_outline_group_strings(
+                _renderer, texts.data(), texts.size(), groups.data());
+        if (result.status != OVRTX_API_SUCCESS) {
+            return Fail(OvrtxError("set_selection_outline_group"));
+        }
+        return WaitRenderer(result.op_index, "set_selection_outline_group");
+    }
+
+    ovrig_status_t SetSelectionStyle(uint32_t group, ovrig_rgba_t outline,
+                                     ovrig_rgba_t fill,
+                                     float widthPixels) override
+    {
+        if (group == 0 || group > 255) {
+            SetLastError("ovrtx backend: style groups run from 1 to 255");
+            return OVRIG_INVALID_ARGUMENT;
+        }
+        const uint8_t id = uint8_t(group);
+        ovrtx_selection_group_style_t style{};
+        const float outlineColor[4] = {outline.r, outline.g, outline.b,
+                                       outline.a};
+        const float fillColor[4] = {fill.r, fill.g, fill.b, fill.a};
+        std::memcpy(style.outline_color, outlineColor, sizeof(outlineColor));
+        std::memcpy(style.fill_color, fillColor, sizeof(fillColor));
+        style.outline_width = widthPixels;
+        const ovrtx_enqueue_result_t result =
+            ovrtx_set_selection_group_styles(_renderer, &id, &style, 1);
+        if (result.status != OVRTX_API_SUCCESS) {
+            return Fail(OvrtxError("set_selection_group_styles"));
+        }
+        return WaitRenderer(result.op_index, "set_selection_group_styles");
+    }
+
+    ovrig_status_t MapPoints(const std::string &, ovrig_memory_t,
+                             ovrig_generation_t,
+                             ovrig_mapped_points_t *) override
+    {
+        // Mapped writes (ovstage_map_attribute) come with the CUDA deform
+        // path; until then points travel in the pose packet.
+        SetLastError("ovrtx backend: mapped points are not implemented yet; "
+                     "publish points in the pose packet");
+        return OVRIG_UNIMPLEMENTED;
+    }
+
+    ovrig_status_t UnmapPoints(uint64_t, void *) override
+    {
+        return OVRIG_NOT_FOUND;
+    }
+
+private:
+    struct Query {
+        ovstage_query_handle_t handle{};
+        ovx_primpath_list_t list{};
+    };
+
+    struct Pick {
+        uint32_t ticket;
+        float left, top, right, bottom;
+    };
+
+    struct PickResult {
+        std::vector<std::string> paths;
+        std::vector<ovrig_pick_hit_t> hits;
+    };
+
+    // The ordinal open for writes: above the last sealed one.
+    int64_t NextOrdinal()
+    {
+        if (_ordinal <= _sealed) {
+            _ordinal = _sealed + 1;
+        }
+        return _ordinal;
+    }
+
+    bool Intern(const char *text, ovx_token_t *token)
+    {
+        const ovx_string_t string = Ovx(text);
+        return path_dictionary_create_tokens_from_strings(_dictionary, &string,
+                                                          1, token)
+                   .status == OVX_API_SUCCESS;
+    }
+
+    bool WaitStage(ovstage_op_id_t op, const char *what)
+    {
+        ovstage_op_wait_result_t waited{};
+        if (ovstage_wait_op(_stage, op, OVSTAGE_TIMEOUT_INFINITE, &waited) !=
+                OVSTAGE_OK ||
+            waited.error_op_id_count > 0) {
+            SetLastError(OvstageError(what));
+            return false;
+        }
+        return true;
+    }
+
+    ovrig_status_t WaitRenderer(ovrtx_op_id_t op, const char *what)
+    {
+        ovrtx_op_wait_result_t waited{};
+        if (ovrtx_wait_op(_renderer, op, ovrtx_timeout_infinite, &waited)
+                    .status != OVRTX_API_SUCCESS ||
+            waited.num_error_ops > 0) {
+            return Fail(OvrtxError(what));
+        }
+        return OVRIG_OK;
+    }
+
+    ovrig_status_t WaitPopulation(ovstage_population_enqueue_result_t enqueued,
+                                  const char *what)
+    {
+        if (enqueued.status != OVSTAGE_OK) {
+            return Fail(PopulationError(what));
+        }
+        ovstage_population_op_wait_result_t waited{};
+        if (ovstage_population_wait_op(_stage, enqueued.op_index,
+                                       OVSTAGE_TIMEOUT_INFINITE,
+                                       &waited) != OVSTAGE_OK ||
+            waited.error_op_id_count > 0) {
+            return Fail(PopulationError(what));
+        }
+        return OVRIG_OK;
+    }
+
+    ovrig_status_t Populate(ovrig_str_t rootLayer)
+    {
+        const int64_t ordinal = NextOrdinal();
+        const std::string root =
+            rootLayer.data ? std::string(rootLayer.data, rootLayer.size)
+                           : std::string();
+        const std::string empty = "#usda 1.0\n";
+        const ovstage_population_enqueue_result_t opened =
+            root.empty() ? ovstage_population_open_usd_from_string(
+                               _stage, Ovx(empty), ordinal,
+                               OVSTAGE_POPULATION_DEFAULT_TIME,
+                               OVSTAGE_POPULATION_DOMAIN_RENDERING)
+                         : ovstage_population_open_usd_from_file(
+                               _stage, Ovx(root), ordinal,
+                               OVSTAGE_POPULATION_DEFAULT_TIME,
+                               OVSTAGE_POPULATION_DOMAIN_RENDERING);
+        ovrig_status_t status = WaitPopulation(opened, "open the root layer");
+        if (status != OVRIG_OK) {
+            return status;
+        }
+
+        const std::string view = ViewLayer(_width, _height);
+        ovstage_population_usd_reference_handle_t reference{};
+        status =
+            WaitPopulation(ovstage_population_add_usd_reference_from_string(
+                               _stage, Ovx(view), Ovx(kViewRoot), &reference),
+                           "add the view layer");
+        if (status != OVRIG_OK) {
+            return status;
+        }
+        return WaitPopulation(
+            ovstage_population_apply_usd_changes(_stage, ordinal),
+            "apply the view layer");
+    }
+
+    bool MakeQuery(const std::vector<std::string> &prims, Query *query)
+    {
+        std::vector<ovx_string_t> texts;
+        texts.reserve(prims.size());
+        for (const std::string &prim : prims) {
+            texts.push_back(Ovx(prim));
+        }
+        if (path_dictionary_create_path_list_from_strings(
+                _dictionary, texts.data(), texts.size(), &query->list)
+                .status != OVX_API_SUCCESS) {
+            SetLastError("ovrtx backend: could not intern prim paths");
+            return false;
+        }
+        if (ovstage_query_from_path_list(_stage, query->list, &query->handle) !=
+            OVSTAGE_OK) {
+            SetLastError(OvstageError("query_from_path_list"));
+            path_dictionary_release_path_list_reference(_dictionary,
+                                                        query->list);
+            query->list = ovx_primpath_list_t{};
+            return false;
+        }
+        return true;
+    }
+
+    void ReleaseQuery(Query *query)
+    {
+        if (query->handle.raw_id != 0) {
+            ovstage_release_query(_stage, query->handle);
+        }
+        if (query->list.raw_id != 0) {
+            path_dictionary_release_path_list_reference(_dictionary,
+                                                        query->list);
+        }
+        *query = Query{};
+    }
+
+    // A query per distinct prim list; poses publish the same lists frame
+    // after frame. Xform queries also mark their prims' transforms as world
+    // space, which is what the pose packet carries.
+    Query *QueryFor(const std::vector<std::string> &prims, bool worldXforms)
+    {
+        const auto key = std::make_pair(worldXforms, prims);
+        auto it = _queries.find(key);
+        if (it != _queries.end()) {
+            return &it->second;
+        }
+        Query query;
+        if (!MakeQuery(prims, &query)) {
+            return nullptr;
+        }
+        if (worldXforms) {
+            const std::vector<uint8_t> reset(prims.size(), 1);
+            if (Write(query.handle, "omni:resetXformStack", reset.data(),
+                      int64_t(prims.size()), kBool,
+                      OVSTAGE_SEMANTIC_NONE) != OVRIG_OK) {
+                ReleaseQuery(&query);
+                return nullptr;
+            }
+        }
+        return &_queries.emplace(key, query).first->second;
+    }
+
+    // Writes fixed-size rows, one per prim of the query, at the open
+    // ordinal.
+    ovrig_status_t Write(ovstage_query_handle_t query, const char *attribute,
+                         const void *data, int64_t rows, DLDataType dtype,
+                         ovstage_attribute_semantic_t semantic)
+    {
+        int64_t shape = rows;
+        const std::vector<DLTensor> tensors{CpuTensor(data, &shape, dtype)};
+        return WriteTensors(query, attribute, tensors, false, semantic);
+    }
+
+    // Waits for the write: the caller's memory is only borrowed.
+    ovrig_status_t WriteTensors(ovstage_query_handle_t query,
+                                const char *attribute,
+                                const std::vector<DLTensor> &tensors,
+                                bool isArray,
+                                ovstage_attribute_semantic_t semantic)
+    {
+        ovstage_write_data_t data{};
+        data.tensors = tensors.data();
+        data.tensor_count = uint32_t(tensors.size());
+        data.semantic = semantic;
+        data.is_array = isArray;
+        data.attribute_mode = OVSTAGE_ATTRIBUTE_MODE_REJECT;
+        ovx_token_or_string_t name{};
+        name.token = OVX_INVALID_TOKEN;
+        name.string = Ovx(attribute);
+        const ovstage_enqueue_result_t written = ovstage_write_attribute(
+            _stage, query, name, NextOrdinal(), data, OVSTAGE_PRIM_MODE_UPSERT);
+        if (written.status != OVSTAGE_OK ||
+            !WaitStage(written.op_index, attribute)) {
+            return Fail(OvstageError(std::string("write ") + attribute));
+        }
+        return OVRIG_OK;
+    }
+
+    ovrig_status_t WriteCamera()
+    {
+        const ovrig_camera_t &camera = _cameraState;
+        const double aspect = double(_width) / double(_height);
+        const bool ortho = camera.projection == OVRIG_PROJECTION_ORTHOGRAPHIC;
+        float focal = 24.0f;
+        float vertical = float(kVerticalAperture);
+        if (ortho) {
+            // Orthographic apertures are the view's size in tenths of a
+            // scene unit.
+            vertical = float(camera.ortho_height * 10.0);
+        } else {
+            const double half =
+                std::max(camera.vertical_fov_degrees, 1e-3) * kPi / 360.0;
+            focal = float(kVerticalAperture * 0.5 / std::tan(half));
+        }
+        const float horizontal = float(vertical * aspect);
+        const float clipping[2] = {float(camera.near_clip),
+                                   float(camera.far_clip)};
+        ovx_token_t projection{};
+        if (!Intern(ortho ? "orthographic" : "perspective", &projection)) {
+            return Fail("ovrtx backend: could not intern the projection");
+        }
+
+        // The camera's transform is world space, like the poses'.
+        if (!_cameraWorld) {
+            const uint8_t reset = 1;
+            const ovrig_status_t status =
+                Write(_camera.handle, "omni:resetXformStack", &reset, 1, kBool,
+                      OVSTAGE_SEMANTIC_NONE);
+            if (status != OVRIG_OK) {
+                return status;
+            }
+            _cameraWorld = true;
+        }
+        ovrig_status_t status =
+            Write(_camera.handle, "omni:xform", camera.world_from_camera, 1,
+                  kMatrix4d, OVSTAGE_SEMANTIC_MATRIX);
+        if (status == OVRIG_OK) {
+            status = Write(_camera.handle, "projection", &projection.raw_id, 1,
+                           kTokenId, OVSTAGE_SEMANTIC_TOKEN_ID);
+        }
+        if (status == OVRIG_OK) {
+            status = Write(_camera.handle, "focalLength", &focal, 1, kFloat,
+                           OVSTAGE_SEMANTIC_NONE);
+        }
+        if (status == OVRIG_OK) {
+            status = Write(_camera.handle, "verticalAperture", &vertical, 1,
+                           kFloat, OVSTAGE_SEMANTIC_NONE);
+        }
+        if (status == OVRIG_OK) {
+            status = Write(_camera.handle, "horizontalAperture", &horizontal, 1,
+                           kFloat, OVSTAGE_SEMANTIC_NONE);
+        }
+        if (status == OVRIG_OK) {
+            status = Write(_camera.handle, "clippingRange", clipping, 1,
+                           kFloat2, OVSTAGE_SEMANTIC_NONE);
+        }
+        return status;
+    }
+
+    ovrig_status_t
+    ReadOutputs(const ovrtx_render_product_set_outputs_t &outputs, bool picking)
+    {
+        bool sawColor = false;
+        for (size_t p = 0; p < outputs.output_count; ++p) {
+            const ovrtx_render_product_output_t &product = outputs.outputs[p];
+            if (product.output_frame_count == 0) {
+                continue;
+            }
+            // The newest frame of the step.
+            const ovrtx_render_product_frame_output_t &frame =
+                product.output_frames[product.output_frame_count - 1];
+            for (size_t v = 0; v < frame.render_var_count; ++v) {
+                const ovrtx_render_product_render_var_output_t &var =
+                    frame.output_render_vars[v];
+                const std::string path = FromOvx(var.render_var_path);
+                const std::string source = FromOvx(var.source_name);
+                ovrig_status_t status = OVRIG_OK;
+                if (path == kColorVarPath) {
+                    status = ReadColorVar(var.output_handle);
+                    sawColor = sawColor || status == OVRIG_OK;
+                } else if (picking && (source == kPickVarName ||
+                                       EndsWith(path, kPickVarName))) {
+                    status = ReadPickVar(var.output_handle);
+                }
+                if (status != OVRIG_OK) {
+                    return status;
+                }
+            }
+        }
+        if (!sawColor) {
+            return Fail("ovrtx backend: the frame had no LdrColor output");
+        }
+        if (picking && _pickResults.count(_pickQueue.front().ticket) == 0) {
+            // No pick output means nothing was under the rectangle.
+            _pickResults[_pickQueue.front().ticket] = PickResult{};
+        }
+        return OVRIG_OK;
+    }
+
+    // Maps a render var to the CPU, hands it to `read`, and unmaps it.
+    template <typename Read>
+    ovrig_status_t WithCpuOutput(ovrtx_render_var_output_handle_t handle,
+                                 Read read)
+    {
+        ovrtx_map_output_description_t mapping{};
+        mapping.device_type = OVRTX_MAP_DEVICE_TYPE_CPU;
+        ovrtx_render_var_output_t output{};
+        if (ovrtx_map_render_var_output(_renderer, handle, &mapping,
+                                        ovrtx_timeout_infinite, &output)
+                .status != OVRTX_API_SUCCESS) {
+            return Fail(OvrtxError("map_render_var_output"));
+        }
+        ovrig_status_t status = OVRIG_OK;
+        if (output.status == OVRTX_EVENT_FAILURE) {
+            status = Fail("ovrtx backend: " + FromOvx(output.error_message));
+        } else {
+            status = read(output);
+        }
+        const ovrtx_cuda_sync_t noSync{0, 0};
+        ovrtx_unmap_render_var_output(_renderer, output.map_handle, noSync);
+        return status;
+    }
+
+    ovrig_status_t ReadColorVar(ovrtx_render_var_output_handle_t handle)
+    {
+        return WithCpuOutput(handle, [&](const ovrtx_render_var_output_t &out) {
+            if (out.num_tensors == 0 || !out.tensors[0].dl) {
+                return Fail("ovrtx backend: LdrColor had no image");
+            }
+            // [height, width, 4] uint8, or [height, width] with 4 lanes.
+            const DLTensor &image = *out.tensors[0].dl;
+            if (image.ndim < 2 || image.dtype.bits != 8) {
+                return Fail("ovrtx backend: LdrColor is not 8-bit RGBA");
+            }
+            const int64_t height = image.shape[0];
+            const int64_t width = image.shape[1];
+            const int64_t channels =
+                image.ndim >= 3 ? image.shape[2] : image.dtype.lanes;
+            if (channels != 4 || width <= 0 || height <= 0) {
+                return Fail("ovrtx backend: LdrColor is not 8-bit RGBA");
+            }
+            const auto *base =
+                static_cast<const uint8_t *>(image.data) + image.byte_offset;
+            // DLPack strides count elements, which are bytes here.
+            const int64_t pixelStride =
+                image.strides ? image.strides[1] * (image.ndim >= 3 ? 1 : 4)
+                              : 4;
+            const int64_t rowStride =
+                image.strides ? image.strides[0] * (image.ndim >= 3 ? 1 : 4)
+                              : width * 4;
+            _colorWidth = uint32_t(width);
+            _colorHeight = uint32_t(height);
+            _color.resize(size_t(width) * size_t(height) * 4);
+            for (int64_t y = 0; y < height; ++y) {
+                const uint8_t *row = base + y * rowStride;
+                uint8_t *to = _color.data() + size_t(y) * size_t(width) * 4;
+                if (pixelStride == 4) {
+                    std::memcpy(to, row, size_t(width) * 4);
+                    continue;
+                }
+                for (int64_t x = 0; x < width; ++x) {
+                    std::memcpy(to + x * 4, row + x * pixelStride, 4);
+                }
+            }
+            return OVRIG_OK;
+        });
+    }
+
+    ovrig_status_t ReadPickVar(ovrtx_render_var_output_handle_t handle)
+    {
+        const uint32_t ticket = _pickQueue.front().ticket;
+        return WithCpuOutput(handle, [&](const ovrtx_render_var_output_t &out) {
+            uint32_t magic = 0;
+            uint32_t version = 0;
+            uint32_t count = 0;
+            if (!ParamU32(out, "magic", &magic) ||
+                !ParamU32(out, "version", &version) ||
+                magic != OVRTX_PICK_HIT_MAGIC ||
+                version != OVRTX_PICK_HIT_VERSION) {
+                return Fail("ovrtx backend: unknown pick-hit layout");
+            }
+            ParamU32(out, "hitCount", &count);
+            const DLTensor *primPaths = NamedTensor(out, "primPath");
+            const DLTensor *positions = NamedTensor(out, "worldPositionM");
+            const DLTensor *normals = NamedTensor(out, "worldNormal");
+            PickResult result;
+            if (primPaths && primPaths->ndim >= 1) {
+                count = uint32_t(std::min<int64_t>(count, primPaths->shape[0]));
+                const auto *ids =
+                    static_cast<const uint8_t *>(primPaths->data) +
+                    primPaths->byte_offset;
+                for (uint32_t i = 0; i < count; ++i) {
+                    uint64_t id = 0;
+                    std::memcpy(&id, ids + size_t(i) * 8, 8);
+                    std::string path = ResolvePath(ovx_primpath_t{id});
+                    if (path.empty()) {
+                        continue;
+                    }
+                    ovrig_pick_hit_t hit{};
+                    hit.instance_id = i;
+                    for (int c = 0; c < 3; ++c) {
+                        if (positions && positions->shape[0] > i) {
+                            hit.world_position[c] =
+                                Component(*positions, i, c, 3);
+                        }
+                        if (normals && normals->shape[0] > i) {
+                            hit.world_normal[c] =
+                                float(Component(*normals, i, c, 3));
+                        }
+                    }
+                    result.paths.push_back(std::move(path));
+                    result.hits.push_back(hit);
+                }
+            }
+            _pickResults[ticket] = std::move(result);
+            return OVRIG_OK;
+        });
+    }
+
+    // A prim path id from a pick, as text.
+    std::string ResolvePath(ovx_primpath_t path)
+    {
+        path_dictionary_instance_t dictionary{};
+        if (ovrtx_get_path_dictionary(_renderer, &dictionary).status !=
+            OVRTX_API_SUCCESS) {
+            return std::string();
+        }
+        constexpr size_t kMaxDepth = 256;
+        ovx_token_t buffer[kMaxDepth];
+        ovx_token_t *tokens = nullptr;
+        size_t tokenCount = 0;
+        size_t processed = 0;
+        if (path_dictionary_get_tokens_from_paths(&dictionary, &path, 1, buffer,
+                                                  kMaxDepth, &tokens,
+                                                  &tokenCount, &processed)
+                    .status != OVX_API_SUCCESS ||
+            processed != 1) {
+            return std::string();
+        }
+        std::vector<ovx_string_t> names(tokenCount);
+        if (tokenCount > 0 && path_dictionary_get_strings_from_tokens(
+                                  &dictionary, tokens, tokenCount, names.data())
+                                      .status != OVX_API_SUCCESS) {
+            return std::string();
+        }
+        std::string text;
+        for (const ovx_string_t &name : names) {
+            text += '/';
+            text += FromOvx(name);
+        }
+        return text.empty() ? std::string("/") : text;
+    }
+
+    bool _runtime = false;
+    bool _attached = false;
+    ovstage_instance_t *_stage = nullptr;
+    path_dictionary_instance_t *_dictionary = nullptr;
+    ovrtx_renderer_t *_renderer = nullptr;
+    uint32_t _width = 1;
+    uint32_t _height = 1;
+    // _ordinal is open for writes; _sealed is the write floor the renderer
+    // last stepped at.
+    int64_t _ordinal = 0;
+    int64_t _sealed = 0;
+    Query _camera;
+    Query _product;
+    ovrig_camera_t _cameraState{};
+    bool _hasCamera = false;
+    bool _cameraWorld = false;
+    std::map<std::pair<bool, std::vector<std::string>>, Query> _queries;
+    std::map<uint32_t, std::vector<std::string>> _selection;
+    std::deque<Pick> _pickQueue;
+    std::map<uint32_t, PickResult> _pickResults;
+    std::vector<std::string> _servedPaths;
+    std::vector<uint8_t> _color;
+    uint32_t _colorWidth = 0;
+    uint32_t _colorHeight = 0;
+};
+
+} // namespace
 #endif
 
 bool
 OvrtxAvailable()
 {
+#if defined(OVRIG_HAVE_OVRTX)
+    // The SDK is linked. Whether a GPU and driver are present is known only
+    // once the runtime starts, so create reports that.
+    return true;
+#else
     return false;
+#endif
 }
 
 std::unique_ptr<Backend>
-CreateOvrtx(const ovrig_render_desc_t &)
+CreateOvrtx(const ovrig_render_desc_t &desc)
 {
 #if defined(OVRIG_HAVE_OVRTX)
-    SetLastError("ovrtx backend: not implemented yet (milestone 1)");
+    if (desc.native_window) {
+        SetLastError("ovrtx backend: presenting to a window is not supported "
+                     "yet; create it offscreen and use read_color");
+        return nullptr;
+    }
+    auto backend = std::make_unique<OvrtxBackend>();
+    if (backend->Open(desc) != OVRIG_OK) {
+        return nullptr;
+    }
+    return backend;
 #else
+    (void)desc;
     SetLastError(
         "ovrtx backend: built without the ovrtx SDK (OVRIG_WITH_OVRTX)");
-#endif
     return nullptr;
+#endif
 }
 
 } // namespace ovrig::render

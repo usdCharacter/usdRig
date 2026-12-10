@@ -551,12 +551,31 @@ pub fn text_run(image: &mut Image, origin: [f32; 2], size: f32, text: &str, colo
 pub fn composite(image: &mut Image, camera: &Camera, overlay: &DrawList) {
     backdrop(image);
     grid(image, camera, 1.0, 20.0);
+    over_scene(image, overlay);
+}
+
+/// Lays the overlay over a rendered scene: the scene dim, then the prims in
+/// layer order. A backend that renders the scene itself composites with this.
+pub fn over_scene(image: &mut Image, overlay: &DrawList) {
     if overlay.dim_scene > 0.0 {
         let dim = Rgba::new(0.0, 0.0, 0.0, overlay.dim_scene.clamp(0.0, 1.0));
         let (w, h) = (image.width as f32, image.height as f32);
         image.fill_span([0.0, 0.0, w, h], |_, _| 1.0, dim);
     }
     draw(image, overlay);
+}
+
+/// Fills `image` from 8-bit RGBA rows, top row first, dropping alpha.
+pub fn from_rgba8(image: &mut Image, width: u32, height: u32, rgba: &[u8]) {
+    image.resize(width, height);
+    for (i, pixel) in image.pixels.iter_mut().enumerate() {
+        let at = i * 4;
+        if at + 2 >= rgba.len() {
+            break;
+        }
+        *pixel =
+            (u32::from(rgba[at]) << 16) | (u32::from(rgba[at + 1]) << 8) | u32::from(rgba[at + 2]);
+    }
 }
 
 /// Draws a list's prims over what is in the image, in layer order
@@ -586,6 +605,15 @@ pub fn blit(target: &mut Image, source: &Image, x: u32, y: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rgba8_rows_become_rgb_pixels() {
+        let mut image = Image::new(1, 1);
+        let rgba = [0x11, 0x22, 0x33, 0xff, 0xaa, 0xbb, 0xcc, 0x00];
+        from_rgba8(&mut image, 2, 1, &rgba);
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(image.pixels, vec![0x0011_2233, 0x00aa_bbcc]);
+    }
     use ovrig_types::{Rect, Vec2};
 
     const RED: Rgba = Rgba::new(1.0, 0.0, 0.0, 1.0);

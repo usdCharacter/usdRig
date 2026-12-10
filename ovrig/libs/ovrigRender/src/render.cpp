@@ -4,6 +4,7 @@
 
 #include "backend.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
@@ -20,6 +21,7 @@ struct ovrig_renderer {
     std::vector<ovrig_overlay_prim_t> overlayPrims;
     std::vector<float> overlayPoints;
     std::string overlayText;
+    std::vector<uint8_t> colorScratch;
 };
 
 namespace ovrig::render {
@@ -294,6 +296,37 @@ ovrig_render_frame(ovrig_renderer_t *renderer)
         return OVRIG_INVALID_ARGUMENT;
     }
     return renderer->backend->Frame();
+}
+
+ovrig_status_t
+ovrig_render_read_color(ovrig_renderer_t *renderer, uint8_t *out_pixels,
+                        size_t capacity_bytes, uint32_t *out_width,
+                        uint32_t *out_height)
+{
+    if (!renderer || !out_width || !out_height ||
+        (!out_pixels && capacity_bytes != 0)) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    std::vector<uint8_t> &rgba = renderer->colorScratch;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const ovrig_status_t status =
+        renderer->backend->ReadColor(&rgba, &width, &height);
+    if (status != OVRIG_OK) {
+        return status;
+    }
+    *out_width = width;
+    *out_height = height;
+    const size_t needed = size_t(width) * height * 4;
+    if (rgba.size() != needed) {
+        SetLastError("read_color: the backend returned a short frame");
+        return OVRIG_ERROR;
+    }
+    if (!out_pixels || capacity_bytes < needed) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    std::copy(rgba.begin(), rgba.end(), out_pixels);
+    return OVRIG_OK;
 }
 
 ovrig_status_t

@@ -10,8 +10,9 @@
 #   ovrigScene   -> ovrigAbi (+ rigExec, rigExecScene and OpenUSD, privately)
 # No ovRig library links another ovRig library except ovrigAbi.
 
-option(OVRIG_WITH_OVRTX "Build the ovrtx render backend (needs OVRTX_ROOT)" OFF)
-set(OVRTX_ROOT "" CACHE PATH "ovrtx SDK prefix (include/ and lib/)")
+option(OVRIG_WITH_OVRTX "Build the ovrtx render backend (needs OVRTX_ROOT and OVSTAGE_ROOT)" OFF)
+set(OVRTX_ROOT "" CACHE PATH "Unpacked ovrtx SDK package (lib/cmake/ovrtx)")
+set(OVSTAGE_ROOT "" CACHE PATH "Unpacked ovstage package that ovrtx pins (lib/cmake/ovstage)")
 option(OVRIG_WITH_WARP "Build the Warp AOT preview kernels (needs WARP_ROOT and CUDA)" OFF)
 set(WARP_ROOT "" CACHE PATH "Warp package root (warp/native/aot.h)")
 
@@ -43,13 +44,23 @@ set(_ovrig_render_sources
     libs/ovrigRender/backends/metal/metalBackend.cpp)
 ovrig_library(ovrigRender ${_ovrig_render_sources})
 if (OVRIG_WITH_OVRTX)
-    if (NOT OVRTX_ROOT)
-        message(FATAL_ERROR "OVRIG_WITH_OVRTX needs OVRTX_ROOT")
+    # The SDK is NVIDIA-licensed and never vendored: point OVRTX_ROOT and
+    # OVSTAGE_ROOT at the packages you unpacked (docs/ovrtx.md). ovrtx's own
+    # package config checks that ovstage is the release it was built with.
+    if (NOT OVRTX_ROOT OR NOT OVSTAGE_ROOT)
+        message(FATAL_ERROR "OVRIG_WITH_OVRTX needs OVRTX_ROOT and OVSTAGE_ROOT")
     endif()
-    find_library(OVRTX_LIBRARY NAMES ovrtx PATHS "${OVRTX_ROOT}/lib" NO_DEFAULT_PATH REQUIRED)
-    target_include_directories(ovrigRender PRIVATE "${OVRTX_ROOT}/include")
-    target_link_libraries(ovrigRender PRIVATE "${OVRTX_LIBRARY}")
-    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_OVRTX)
+    find_package(ovstage CONFIG REQUIRED
+        PATHS "${OVSTAGE_ROOT}/lib/cmake/ovstage" NO_DEFAULT_PATH)
+    find_package(ovrtx CONFIG REQUIRED
+        PATHS "${OVRTX_ROOT}/lib/cmake/ovrtx" NO_DEFAULT_PATH)
+    target_link_libraries(ovrigRender PRIVATE ovrtx::ovrtx_static ovstage::ovstage_static)
+    # The packages' bin/ directories hold the runtime plugins; the backend
+    # passes them to ovstage and ovrtx. OVRIG_OVRTX_BIN and OVRIG_OVSTAGE_BIN
+    # override them at run time for a moved install.
+    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_OVRTX
+        OVRIG_OVRTX_BIN_DIR="${OVRTX_ROOT}/bin"
+        OVRIG_OVSTAGE_BIN_DIR="${OVSTAGE_ROOT}/bin")
 endif()
 if (APPLE)
     # Milestone 5 adds the Objective-C++ / metal-cpp sources and frameworks.

@@ -93,9 +93,12 @@ its altitude is tilt; Command is Ctrl on macOS), drives `App::frame` from a
 monotonic clock and presents `App::present`, which lays the viewport above
 the timeline strip. With the null renderer the viewport's pixels come from
 the CPU compositor: a backdrop, the ground grid through the camera, the scene
-dim and the overlay. The ovrtx and Metal backends present to their own
-swapchain on the same window; `Renderer::read_color` answers `Unavailable`
-there and the CPU surface carries only the timeline. The translation lives in
+dim and the overlay. The ovrtx backend renders offscreen for now:
+`ovrig_render_read_color` copies its last frame back, and the shell lays the
+scene dim and the overlay over it with the same compositor
+(`raster::over_scene`). Presenting straight to the window's swapchain, and the
+Metal backend, will answer `Unavailable` there and leave the CPU surface only
+the timeline. The translation lives in
 plain functions so it is tested without a display.
 
 ## Data flow
@@ -180,19 +183,22 @@ other hosts; ovRig does not link it.
 
 | ovRig call | ovrtx and ovstage calls |
 |---|---|
-| `ovrig_render_create` | `ovrtx_initialize`, `ovrtx_create_renderer`; an ovstage instance loads the root layer; `ovrtx_attach_ovstage` |
+| `ovrig_render_create` | once per process: `ovstage_initialize`, `ovrtx_register_schema_paths`, `ovrtx_initialize`; then `ovstage_create_instance`, `ovrtx_create_renderer`, `ovrtx_attach_ovstage`; the root layer is opened into ovstage and a small layer of ours adds `/OvRig/Camera` and the `/OvRig/View` RenderProduct with an `LdrColor` var |
 | `ovrig_render_bind_paths` | records each path id's prim path, resolved to ovstage prims once; `publish_pose` refuses an id that was never bound |
-| `ovrig_render_publish_pose` | `ovstage_map_attribute` for `xformOp` matrices (`float64` 4x4, row-vector) and points, `ovstage_fetch_map_next`, write, `ovstage_unmap_attribute`, advance the write floor to the packet's generation |
-| `ovrig_render_map_points` / `unmap_points` | the same mapping with a CUDA target and stream, so `ovrigDeform` writes in place |
-| `ovrig_render_frame` | `ovrtx_update_from_stage`, `ovrtx_step_with_stage`, `ovrtx_fetch_results`, then the overlay composite pass over the color output |
+| `ovrig_render_set_camera` / `resize` / `set_mode` | `ovstage_write_attribute` on the camera (`omni:xform`, projection, focal length, apertures, clipping range) and the RenderProduct (`resolution`, `omni:rtx:rendermode`) |
+| `ovrig_render_publish_pose` | `ovstage_write_attribute` of world-space `omni:xform` matrices (`float64` 4x4, with `omni:resetXformStack` set once per prim) and per-prim `points` arrays, one query per distinct prim list |
+| `ovrig_render_map_points` / `unmap_points` | not yet: `ovstage_map_attribute` with a CUDA target comes with the deform path; until then points travel in the pose packet |
+| `ovrig_render_frame` | `ovstage_advance_write_floor` to the newest ordinal, `ovrtx_update_from_stage`, `ovrtx_step_with_stage`, `ovrtx_fetch_results`, then `LdrColor` mapped to the CPU for `read_color` |
+| `ovrig_render_read_color` | the last frame's `LdrColor` as 8-bit RGBA rows |
 | `ovrig_render_enqueue_pick` / `fetch_pick` | `ovrtx_enqueue_pick_query` with an NDC rectangle, then the `OVRTX_RENDER_VAR_PICK_HIT` output |
-| `ovrig_render_set_selection` | `ovrtx_set_selection_outline_group`, `ovrtx_set_selection_group_styles` |
-| `ovrig_render_notify_edits` | structural edits reload the affected prims in ovstage; value edits are attribute writes |
+| `ovrig_render_set_selection` | `ovrtx_set_selection_outline_group_strings`, `ovrtx_set_selection_group_styles` |
+| `ovrig_render_notify_edits` | `ovstage_population_apply_usd_changes` at a fresh ordinal; structural edits also drop the cached prim queries |
 
 ovrtx is pre-release (0.7 at the time of writing) and licensed under NVIDIA's
 software license; ovRig loads it as an optional SDK (`OVRIG_WITH_OVRTX`) and
-never vendors it. Picking runs on CUDA device 0, which ovRig's device selection
-must respect on multi-GPU machines.
+never vendors it; [ovrtx.md](ovrtx.md) covers building and running with it.
+Picking runs on CUDA device 0, which ovRig's device selection must respect on
+multi-GPU machines.
 
 ### Metal backend (macOS)
 
@@ -598,8 +604,8 @@ ovrig/
 C++: the root `CMakeLists.txt` adds `ovrig/` when `RIGEXEC_BUILD_OVRIG` is on
 (the default). `ovrigAbi`, `ovrigRender` (null backend), `ovrigDeform` and
 `ovrigGraph` build in the USD-free configuration too; `ovrigScene` needs
-`RIGEXEC_WITH_USD`. `OVRIG_WITH_OVRTX=ON` with `OVRTX_ROOT` enables the ovrtx
-backend, `OVRIG_WITH_WARP=ON` with `WARP_ROOT` the preview kernels; the Metal
+`RIGEXEC_WITH_USD`. `OVRIG_WITH_OVRTX=ON` with `OVRTX_ROOT` and `OVSTAGE_ROOT`
+enables the ovrtx backend ([ovrtx.md](ovrtx.md)), `OVRIG_WITH_WARP=ON` with `WARP_ROOT` the preview kernels; the Metal
 backend builds on Apple platforms.
 
 The noodles core builds as `ovrigNoodles`, a static, position-independent

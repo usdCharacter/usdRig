@@ -1,6 +1,7 @@
 //! The renderer over `ovrigRender`.
 #![allow(unsafe_code)]
 
+use crate::raster::{self, Image};
 use crate::{Backend, Mode, PickHit, PickTicket, Renderer};
 use ovrig_sys as sys;
 use ovrig_types::draw::DrawList;
@@ -32,6 +33,9 @@ pub struct NativeRenderer {
     raw: *mut sys::ovrig_renderer_t,
     backend: Backend,
     size: (u32, u32),
+    // The overlay the host composites over read_color's pixels.
+    overlay: DrawList,
+    rgba: Vec<u8>,
 }
 
 impl NativeRenderer {
@@ -61,6 +65,8 @@ impl NativeRenderer {
             raw,
             backend,
             size: (width, height),
+            overlay: DrawList::default(),
+            rgba: Vec::new(),
         })
     }
 }
@@ -216,7 +222,9 @@ impl Renderer for NativeRenderer {
         check(
             unsafe { sys::ovrig_render_set_overlay(self.raw, &raw) },
             "set_overlay",
-        )
+        )?;
+        self.overlay.clone_from(overlay);
+        Ok(())
     }
 
     fn set_selection(&mut self, group: u32, prim_paths: &[String]) -> Result<()> {
@@ -299,6 +307,35 @@ impl Renderer for NativeRenderer {
         // SAFETY: value call on a live renderer.
         check(unsafe { sys::ovrig_render_frame(self.raw) }, "frame")
     }
+
+    fn read_color(&mut self, image: &mut Image) -> Result<()> {
+        let (mut width, mut height) = (0u32, 0u32);
+        // SAFETY: a size query; null pixels with zero capacity are allowed.
+        let status = unsafe {
+            sys::ovrig_render_read_color(self.raw, std::ptr::null_mut(), 0, &mut width, &mut height)
+        };
+        match Status::from_raw(status) {
+            Status::Ok | Status::InvalidArgument => {}
+            _ => check(status, "read_color")?,
+        }
+        self.rgba.resize(width as usize * height as usize * 4, 0);
+        // SAFETY: rgba holds capacity bytes and outlives the call.
+        check(
+            unsafe {
+                sys::ovrig_render_read_color(
+                    self.raw,
+                    self.rgba.as_mut_ptr(),
+                    self.rgba.len(),
+                    &mut width,
+                    &mut height,
+                )
+            },
+            "read_color",
+        )?;
+        raster::from_rgba8(image, width, height, &self.rgba);
+        raster::over_scene(image, &self.overlay);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -335,6 +372,13 @@ mod tests {
             1,
         );
         r.set_overlay(&overlay).unwrap();
+        // The C null backend presents nothing, so the host keeps its own
+        // composite; only a backend that renders offscreen answers here.
+        let mut image = Image::new(1, 1);
+        assert_eq!(
+            r.read_color(&mut image).unwrap_err().status,
+            Status::Unavailable
+        );
     }
 
     #[test]

@@ -36,6 +36,16 @@ public:
     virtual ovrig_status_t
     SetOverlay(const ovrig_overlay_draw_list_t &overlay) = 0;
     virtual ovrig_status_t Frame() = 0;
+    // The last frame's colour as 8-bit RGBA, top row first. The default
+    // is for a backend that presents to its own surface.
+    virtual ovrig_status_t ReadColor(std::vector<uint8_t> *rgba,
+                                     uint32_t *width, uint32_t *height)
+    {
+        (void)rgba;
+        (void)width;
+        (void)height;
+        return OVRIG_UNAVAILABLE;
+    }
     virtual ovrig_status_t EnqueuePick(float left, float top, float right,
                                        float bottom, uint32_t ticket) = 0;
     // Fills hits for a served ticket; OVRIG_PENDING until then.
