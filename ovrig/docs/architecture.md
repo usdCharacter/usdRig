@@ -372,6 +372,19 @@ pressure, tilt, twist, hover and contact id, then into gestures:
 Tools receive gestures, never raw devices, so a tool written once works with
 all three.
 
+### Text entry
+
+Some tools need a typed value, such as an asset path, a prim path or a variant
+name. They show an `ovrig-overlay` `TextField` in their viewport panel: a
+single line with a caret and up to six completions under it, which a tap, a
+click or Tab picks. While an active tool's `wants_text` is true, the shell
+routes keys as `TextInput` (insert, backspace, delete, caret moves, Enter to
+submit, Escape to cancel, Tab to complete) to `Tool::on_text` instead of the
+hotkey map, lets keys repeat, and turns on the platform IME so a pen or touch
+device shows its on-screen keyboard and committed IME text arrives as an
+insert. Ctrl and Alt chords, and keys that type nothing, stay hotkeys, so undo
+still works mid-edit. When no field is open, every key is a hotkey as before.
+
 ## Gizmos
 
 The gizmo (`ovrig-tools::gizmo`) works on the selected controls' avars, never

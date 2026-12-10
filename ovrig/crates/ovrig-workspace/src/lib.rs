@@ -9,6 +9,7 @@
 //! workspace's tools.
 
 use ovrig_core::{Command, PlaybackRate, SelectMode, Session, Transaction, WorkspaceId};
+use ovrig_input::TextInput;
 use ovrig_overlay::MenuItem;
 use ovrig_scene::{AvarIds, Scene};
 use ovrig_timeline::{Lane, Timeline};
@@ -425,6 +426,42 @@ impl Host {
         Ok(())
     }
 
+    /// Whether an active tool has a text field open, so the keyboard should
+    /// type into it rather than run hotkeys.
+    pub fn wants_text(&self, session: &Session) -> bool {
+        let active = self.active(session);
+        self.tools
+            .iter()
+            .any(|t| active.tools.contains(&t.info().id) && t.wants_text())
+    }
+
+    /// Sends a text edit to the active tool whose field is open. Returns
+    /// whether one took it.
+    pub fn text(
+        &mut self,
+        input: &TextInput,
+        session: &mut Session,
+        scene: &mut dyn Scene,
+        view: &ViewState,
+    ) -> Result<bool> {
+        let active = self.active(session).clone();
+        let mut ctx = ToolContext {
+            session,
+            scene,
+            view,
+        };
+        for tool in self
+            .tools
+            .iter_mut()
+            .filter(|t| active.tools.contains(&t.info().id) && t.wants_text())
+        {
+            if tool.on_text(&mut ctx, input)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Lets the active tools draw.
     pub fn draw(
         &mut self,
@@ -456,6 +493,26 @@ impl Host {
 mod tests {
     use super::*;
     use ovrig_scene::NullScene;
+
+    #[test]
+    fn with_no_field_open_text_reaches_no_tool() {
+        let mut scene = NullScene::new();
+        let mut host = Host::new(&scene).unwrap();
+        let mut session = Session::new(scene.time_range());
+        for workspace in ["animate", "rig.prim_layer", "rig.rig", "rig.graph"] {
+            host.switch(&mut session, workspace).unwrap();
+            assert!(!host.wants_text(&session));
+            let taken = host
+                .text(
+                    &TextInput::Insert("a".into()),
+                    &mut session,
+                    &mut scene,
+                    &ViewState::default(),
+                )
+                .unwrap();
+            assert!(!taken, "keys stay hotkeys in {workspace}");
+        }
+    }
 
     #[test]
     fn structural_changes_bump_the_epoch_tools_cache_on() {

@@ -3,14 +3,18 @@
 //! ovRig has two panes, the viewport and the timeline. Everything else is an
 //! overlay drawn into a [`DrawList`] that the renderer composites over the
 //! scene: [`MarkingMenu`]s (radial, flick-selectable, nested), contextual
-//! [`Hud`]s that follow the selection, and full-viewport editors over a
-//! dimmed scene. Nothing here opens a window.
+//! [`Hud`]s that follow the selection, one-line [`TextField`]s with
+//! suggestions, and full-viewport editors over a dimmed scene. Nothing here
+//! opens a window.
 
 use ovrig_input::Gesture;
 use ovrig_types::{Rect, Vec2};
 use std::f32::consts::{PI, TAU};
 
 pub use ovrig_types::draw::{DrawList, Prim, PrimKind};
+
+pub mod text;
+pub use text::{FieldHit, TextField, TextFieldLayout, TextOutcome};
 
 /// Theme colours. One theme, tuned for an animation viewport: low chrome,
 /// high contrast on the active item.

@@ -11,7 +11,7 @@
 //! the tests can run them without a display.
 
 use crate::App;
-use ovrig_input::KeyChord;
+use ovrig_input::{KeyChord, TextInput};
 use ovrig_render::Image;
 use ovrig_types::{Buttons, Modifiers, PointerDevice, PointerPhase, PointerSample, Vec2};
 use std::num::NonZeroU32;
@@ -20,7 +20,7 @@ use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{
-    ElementState, Force, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
+    ElementState, Force, Ime, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
@@ -86,6 +86,29 @@ pub fn chord(key: &Key, state: ModifiersState) -> Option<KeyChord> {
         ctrl: held.ctrl,
         alt: held.alt,
     })
+}
+
+/// The edit a key press makes in an open text field, or `None` for a key
+/// the field ignores. A chord with Ctrl or Alt is never text, so shortcuts
+/// do nothing while a field is open rather than reach the scene.
+pub fn text_input(key: &Key, text: Option<&str>, state: ModifiersState) -> Option<TextInput> {
+    let held = modifiers(state);
+    if held.ctrl || held.alt {
+        return None;
+    }
+    if let Key::Named(named) = key {
+        if *named == NamedKey::Space {
+            return Some(TextInput::Insert(" ".into()));
+        }
+        if let Some(input) = key_name(key).and_then(|name| TextInput::from_key(&name)) {
+            return Some(input);
+        }
+    }
+    let text = text?;
+    if text.is_empty() || text.chars().all(char::is_control) {
+        return None;
+    }
+    Some(TextInput::Insert(text.to_string()))
 }
 
 /// The mouse's held buttons and position, turned into samples.
@@ -229,6 +252,7 @@ struct Shell {
     last: f64,
     mouse: MouseState,
     held: ModifiersState,
+    ime: bool,
     error: Option<String>,
 }
 
@@ -322,11 +346,32 @@ impl ApplicationHandler for Shell {
             }
             WindowEvent::ModifiersChanged(state) => self.held = state.state(),
             WindowEvent::KeyboardInput { event, .. } => {
-                if event.state == ElementState::Pressed && !event.repeat {
+                if event.state != ElementState::Pressed {
+                    return;
+                }
+                // While a field is open, keys that type go to it and repeat;
+                // Ctrl and Alt chords and keys that type nothing stay hotkeys.
+                let typed = if self.app.wants_text() {
+                    text_input(&event.logical_key, event.text.as_deref(), self.held)
+                } else {
+                    None
+                };
+                if let Some(input) = typed {
+                    if let Err(error) = self.app.text(&input) {
+                        self.fail(event_loop, error);
+                    }
+                } else if !event.repeat {
                     if let Some(chord) = chord(&event.logical_key, self.held) {
                         if let Err(error) = self.app.key(&chord) {
                             self.fail(event_loop, error);
                         }
+                    }
+                }
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                if self.app.wants_text() {
+                    if let Err(error) = self.app.text(&TextInput::Insert(text)) {
+                        self.fail(event_loop, error);
                     }
                 }
             }
@@ -361,6 +406,13 @@ impl ApplicationHandler for Shell {
         // The viewport animates (playback, held gestures, picks a frame
         // later), so redraw continuously; vsync in the present paces it.
         if let Some(target) = &self.surface {
+            // An open text field takes an input method: the on-screen
+            // keyboard on a tablet, handwriting on a pen display.
+            let typing = self.app.wants_text();
+            if typing != self.ime {
+                target.window.set_ime_allowed(typing);
+                self.ime = typing;
+            }
             target.window.request_redraw();
         }
     }
@@ -378,6 +430,7 @@ pub fn run(app: App) -> Result<(), String> {
         last: 0.0,
         mouse: MouseState::default(),
         held: ModifiersState::empty(),
+        ime: false,
         error: None,
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
@@ -414,6 +467,36 @@ mod tests {
         };
         let undo = chord(&Key::Character(SmolStr::new("z")), ctrl).unwrap();
         assert_eq!(undo, KeyChord::ctrl("z"));
+    }
+
+    #[test]
+    fn an_open_field_takes_typed_text_and_editing_keys() {
+        let none = ModifiersState::empty();
+        let a = Key::Character(SmolStr::new("a"));
+        assert_eq!(
+            text_input(&a, Some("A"), ModifiersState::SHIFT),
+            Some(TextInput::Insert("A".into()))
+        );
+        assert_eq!(
+            text_input(&Key::Named(NamedKey::Space), Some(" "), none),
+            Some(TextInput::Insert(" ".into()))
+        );
+        assert_eq!(
+            text_input(&Key::Named(NamedKey::Enter), Some("\r"), none),
+            Some(TextInput::Submit)
+        );
+        assert_eq!(
+            text_input(&Key::Named(NamedKey::Backspace), None, none),
+            Some(TextInput::Backspace)
+        );
+        let ctrl = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        assert_eq!(text_input(&a, Some("a"), ctrl), None);
+        assert_eq!(text_input(&a, Some("a"), ModifiersState::ALT), None);
+        assert_eq!(text_input(&Key::Named(NamedKey::F1), None, none), None);
     }
 
     #[test]
