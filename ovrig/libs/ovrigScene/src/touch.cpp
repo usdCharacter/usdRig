@@ -119,7 +119,13 @@ TouchIndex::Build(const UsdStageRefPtr &stage)
             if (!palette.empty()) {
                 rgb = palette[nth % palette.size()];
             }
-            rgb = Uniform<GfVec3f>(child, "rigExec:touch:color", rgb);
+            // The schema gives rigExec:touch:color a fallback, so only an
+            // authored colour takes the palette's place.
+            const UsdAttribute own =
+                child.GetAttribute(Token("rigExec:touch:color"));
+            if (own && own.HasAuthoredValue()) {
+                own.Get(&rgb);
+            }
             region.color = GfVec4f(rgb[0], rgb[1], rgb[2], alpha);
             const VtIntArray faces =
                 Uniform<VtIntArray>(child, "rigExec:touch:faces", {});
