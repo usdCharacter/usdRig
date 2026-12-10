@@ -1,0 +1,39 @@
+# Checks
+
+Scripts that drive the real window on real rigs and check what happened.
+Each is played with `--script` (see `crates/ovrig-app/src/script.rs` for the
+commands), which feeds input through the app's own entry points and never
+moves the system pointer or types on the system keyboard, so a check can run
+on a desktop someone is using. A check that does not hold prints
+`ovrig: FAILED:` and the run exits with an error.
+
+Every script also fails when a pointer move or a frame writes to the USD
+stage: a drag previews through overrides and authors once, on release.
+
+The positions in the scripts are for a 1600x900 window, so pass
+`--size 1600x900`. Paths are from the repository root.
+
+| Script | Layer | Checks |
+| --- | --- | --- |
+| `frame_bounds.script` | `examples/simple_rig_anim.usd`, `examples/04_BlendShapeFace.usda`, `examples/06_LatticeBulge.usda` | F with nothing selected frames the drawn mesh from outside it |
+| `deformer_scroll.script` | `examples/biped/Biped_stack.usda` | The deformer panel scrolls by wheel and by drag to all 73 of the body's deformers |
+| `pie_pick.script` | `examples/biped/Biped_stack.usda` | The pie menu opens on the control a click at the same place selects |
+| `ikfk_match.script` | `examples/biped/Biped_stack.usda` | Switching a posed arm FK to IK and back leaves the wrist and elbow in place |
+| `picker_transparent.script` | `examples/biped/Biped_stack.usda` | The hover picker's tab has no background: the scene shows between its buttons |
+| `timeline_keys.script` | `examples/ArmShotAnim.usda` | The key lane shows the selected controls' keys, whole on the end frames and over the playhead |
+| `graph_tangents.script` | `examples/ArmShotAnim.usda` | A drag on a tangent handle turns it and sets its length; unified, broken, turn-only and Shift-stepped handles |
+| `graph_fields.script` | `examples/ArmShotAnim.usda` | The graph editor's typed Frame, Value and Pre fields, dual-valued keys and Make single |
+| `graph_buffers.script` | `examples/ArmShotAnim.usda` | An edit keeps a buffer curve; showing it draws the old curve, swapping brings it back |
+| `graph_dock.script` | `examples/ArmShotAnim.usda` | Docked, the graph editor is a lane on the timeline's frame axis and the scene stays lit |
+| `graph_layer.script` | `ovrig/checks/anim_layers_arm.usda` | The graph editor keys and edits the active animation layer's curve |
+| `graph_drag_perf.script` | `examples/biped/Biped_stack_anim.usda` | An open graph editor costs no frame time, and a key drag on 13 curves stays under 90 ms a frame |
+| `gizmo_free_rotate.script` | `examples/biped/Biped_stack.usda` | A drag inside the rotate rings turns the control as a ball; rings and the view ring still win under the pointer |
+| `ikfk_touch.script` | `examples/biped/Biped_stack.usda` | Touching the IK hand of an arm in FK switches it to IK in place, and an FK control switches it back; one undo step each |
+| `eye_material.script` | `examples/biped/Biped_stack.usda` | The eyes are drawn by the MDL port of the eye shader (pupil, iris and white differ), and turning an eye control moves the iris |
+| `onion_skin.script` | `examples/biped/Biped_walk_anim.usda` | Onion skin draws the walk's frames before and after, takes more and fewer, follows the playhead, and leaves the frame as it was when off |
+| `motion_trails.script` | `examples/biped/Biped_walk_anim.usda` | The left foot's trail has a dot a frame; a touch on a dot goes to its frame, a drag moves the foot there and keys it, and undo puts it back |
+| `anim_layers.script` | `ovrig/checks/anim_layers_arm.usda` | Mute, solo, lock and influence on a three-layer stack give the wrist the mix says |
+
+```
+ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 --script ovrig/checks/ikfk_match.script
+```

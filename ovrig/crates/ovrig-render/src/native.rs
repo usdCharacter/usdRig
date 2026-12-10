@@ -8,7 +8,7 @@ use crate::{
 use ovrig_sys as sys;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{
-    Camera, Error, Generation, PathId, PosePacket, Result, Status, Vec2, ABI_VERSION,
+    Camera, Error, Generation, Matrix4, PathId, PosePacket, Result, Status, Vec2, ABI_VERSION,
 };
 
 fn check(raw: i32, context: &str) -> Result<()> {
@@ -187,6 +187,20 @@ impl Renderer for NativeRenderer {
                 point_count: (p.len() / 3) as u32,
             })
             .collect();
+        let primvars: Vec<sys::ovrig_primvar_span_t> = packet
+            .primvars
+            .iter()
+            .map(|p| sys::ovrig_primvar_span_t {
+                prim: p.prim.0,
+                name: sys::ovrig_str_t {
+                    data: p.name.as_ptr().cast(),
+                    size: p.name.len(),
+                },
+                values: p.values.as_ptr(),
+                value_count: (p.values.len() / p.components.max(1) as usize) as u32,
+                components: p.components,
+            })
+            .collect();
         let raw = sys::ovrig_pose_packet_t {
             generation: packet.generation,
             time: packet.time,
@@ -195,13 +209,60 @@ impl Renderer for NativeRenderer {
             xform_matrices: matrices.as_ptr(),
             points_count: points.len() as u32,
             points: points.as_ptr(),
-            primvar_count: 0,
-            primvars: std::ptr::null(),
+            primvar_count: primvars.len() as u32,
+            primvars: primvars.as_ptr(),
         };
         // SAFETY: every array named by `raw` lives until the call returns.
         check(
             unsafe { sys::ovrig_render_publish_pose(self.raw, &raw) },
             "publish_pose",
+        )
+    }
+
+    fn set_ghosts(&mut self, layer: Option<&str>) -> Result<()> {
+        let text = layer.unwrap_or("");
+        let usda = sys::ovrig_str_t {
+            data: text.as_ptr().cast(),
+            size: text.len(),
+        };
+        // SAFETY: the text outlives the call, which copies it.
+        check(
+            unsafe { sys::ovrig_render_set_ghosts(self.raw, usda) },
+            "set_ghosts",
+        )
+    }
+
+    fn write_points(&mut self, points: &[(PathId, &[f32])]) -> Result<()> {
+        let spans: Vec<sys::ovrig_points_span_t> = points
+            .iter()
+            .map(|(id, p)| sys::ovrig_points_span_t {
+                prim: id.0,
+                points: p.as_ptr(),
+                point_count: (p.len() / 3) as u32,
+            })
+            .collect();
+        // SAFETY: the spans and the points they name outlive the call.
+        check(
+            unsafe { sys::ovrig_render_write_points(self.raw, spans.as_ptr(), spans.len() as u32) },
+            "write_points",
+        )
+    }
+
+    fn write_xforms(&mut self, xforms: &[(PathId, Matrix4)]) -> Result<()> {
+        let prims: Vec<u64> = xforms.iter().map(|(id, _)| id.0).collect();
+        let matrices: Vec<f64> = xforms.iter().flat_map(|(_, m)| m.iter().copied()).collect();
+        // SAFETY: both arrays hold `prims.len()` entries, 16 doubles a
+        // matrix, and outlive the call.
+        check(
+            unsafe {
+                sys::ovrig_render_write_xforms(
+                    self.raw,
+                    prims.as_ptr(),
+                    matrices.as_ptr(),
+                    prims.len() as u32,
+                )
+            },
+            "write_xforms",
         )
     }
 
@@ -447,25 +508,33 @@ impl Renderer for NativeRenderer {
         let Some(window) = self.window.as_mut() else {
             return Err(Error::new(Status::Unavailable, "no window is attached"));
         };
-        // The layer is rebuilt and uploaded only when something on it moved.
-        // MSRV 1.75: no Option::is_none_or.
-        let fresh = !window.built.as_ref().is_some_and(|built| {
+        // The layer is rebuilt and uploaded only when something on it moved,
+        // and only the chrome's rows when only the chrome did (playback).
+        let same_base = window.built.as_ref().is_some_and(|built| {
             built.overlay == self.overlay
-                && &built.chrome == chrome
                 && built.window == window.size
                 && built.scene == self.size
                 && built.origin == origin
         });
-        if fresh {
-            raster::layer(
-                window.size,
-                origin,
-                self.size,
-                &self.overlay,
-                chrome,
-                &mut window.scratch,
-                &mut window.layer,
-            );
+        // MSRV 1.75: no Option::is_none_or.
+        let same_chrome = window
+            .built
+            .as_ref()
+            .is_some_and(|built| &built.chrome == chrome);
+        if !(same_base && same_chrome) {
+            let patched =
+                same_base && raster::relayer_chrome(chrome, &mut window.scratch, &mut window.layer);
+            if !patched {
+                raster::layer(
+                    window.size,
+                    origin,
+                    self.size,
+                    &self.overlay,
+                    chrome,
+                    &mut window.scratch,
+                    &mut window.layer,
+                );
+            }
             // SAFETY: the layer holds width * height * 4 bytes; it is copied.
             check(
                 unsafe {
@@ -553,6 +622,7 @@ mod tests {
             time: 1.0,
             xforms: vec![(PathId(3), IDENTITY)],
             points: Vec::new(),
+            primvars: Vec::new(),
         };
         r.publish_pose(&packet).unwrap();
         assert_eq!(r.published_generation(), Some(7));

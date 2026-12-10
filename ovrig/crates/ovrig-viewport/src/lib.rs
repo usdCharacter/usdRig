@@ -7,6 +7,8 @@
 //! tool, menu choices, picks) come back as [`ViewportEvent`]s for the
 //! workspace to route to its tools.
 
+mod ghosts;
+
 use ovrig_core::{SelectMode, Session};
 use ovrig_input::Gesture;
 use ovrig_overlay::{layers, theme, DrawList, Hud, MarkingMenu, MenuItem, MenuOutcome};
@@ -106,6 +108,12 @@ impl OrbitCamera {
 
     /// Aims at the centre of `points` from far enough to see them all.
     pub fn frame_points(&mut self, points: &[Vec3]) {
+        self.frame_points_within(points, 0.5);
+    }
+
+    /// Frames `points`, treating them as at least `least` across from their
+    /// centre, so one point is framed with its surroundings.
+    pub fn frame_points_within(&mut self, points: &[Vec3], least: f64) {
         if points.is_empty() {
             return;
         }
@@ -118,7 +126,7 @@ impl OrbitCamera {
         let radius = points
             .iter()
             .map(|p| math::length(math::sub(*p, centre)))
-            .fold(0.5_f64, f64::max);
+            .fold(least.max(0.5), f64::max);
         self.target = centre;
         self.distance = (radius * 1.25 / (self.fov.to_radians() * 0.5).sin()).clamp(0.05, 1.0e5);
     }
@@ -268,6 +276,7 @@ pub struct Viewport {
     /// navigation are not affected. The host clears them with `claims`.
     pub tap_claims: Vec<Rect>,
     bound: HashSet<PathId>,
+    ghosts: ghosts::Ghosts,
     picks: Vec<(PickTicket, SelectMode)>,
     navigating: Option<(NavMode, Vec2)>,
     view: ViewState,
@@ -302,6 +311,7 @@ impl Viewport {
             claims: Vec::new(),
             tap_claims: Vec::new(),
             bound: HashSet::new(),
+            ghosts: ghosts::Ghosts::default(),
             picks: Vec::new(),
             navigating: None,
             view: ViewState {
@@ -350,7 +360,7 @@ impl Viewport {
     }
 
     /// Frames the selection, or every posed prim when nothing is selected.
-    pub fn frame_selection(&mut self, session: &Session) {
+    pub fn frame_selection(&mut self, scene: &mut dyn Scene, session: &Session) {
         let selected: Vec<Vec3> = session
             .selection
             .items()
@@ -358,15 +368,49 @@ impl Viewport {
             .filter_map(|id| self.view.world.get(id).map(math::translation))
             .collect();
         if selected.is_empty() {
-            self.frame_all();
+            self.frame_all(scene);
         } else {
-            self.camera.frame_points(&selected);
+            // One control is a point, and a camera framing a point sits
+            // inside the character it belongs to. A fifth of the scene's
+            // extent keeps the control's surroundings in view at any scale.
+            let all = self.extent(scene);
+            let mut lo = [f64::INFINITY; 3];
+            let mut hi = [f64::NEG_INFINITY; 3];
+            for p in &all {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            let extent = math::length(math::sub(hi, lo));
+            let least = if extent.is_finite() {
+                extent * 0.1
+            } else {
+                0.0
+            };
+            self.camera.frame_points_within(&selected, least);
         }
     }
 
-    /// Frames every posed transform. Returns whether there were any.
-    pub fn frame_all(&mut self) -> bool {
-        let points: Vec<Vec3> = self.view.world.values().map(math::translation).collect();
+    /// The points a camera has to keep in view to see the whole scene: the
+    /// corners of the box around what is drawn. The posed transforms are
+    /// controls and joints, which can all sit inside the mesh they move, so
+    /// their origins stand in only for a scene that draws nothing.
+    fn extent(&self, scene: &mut dyn Scene) -> Vec<Vec3> {
+        match scene.bounds() {
+            Some((lo, hi)) => (0..8)
+                .map(|corner| {
+                    let pick = |k: usize| if corner >> k & 1 == 0 { lo[k] } else { hi[k] };
+                    [pick(0), pick(1), pick(2)]
+                })
+                .collect(),
+            None => self.view.world.values().map(math::translation).collect(),
+        }
+    }
+
+    /// Frames everything drawn. Returns whether there was anything.
+    pub fn frame_all(&mut self, scene: &mut dyn Scene) -> bool {
+        let points = self.extent(scene);
         self.camera.frame_points(&points);
         !points.is_empty()
     }
@@ -385,7 +429,10 @@ impl Viewport {
                 NavMode::Dolly => "D",
             };
             overlay.text(
-                Vec2::new(centre.x - 4.0, centre.y - 6.0),
+                Vec2::new(
+                    centre.x - ovrig_types::font::width(label, 12.0) * 0.5,
+                    centre.y - 7.0,
+                ),
                 12.0,
                 theme::TEXT,
                 label,
@@ -412,6 +459,35 @@ impl Viewport {
     /// True while a marking menu is open.
     pub fn menu_open(&self) -> bool {
         self.menu.is_some()
+    }
+
+    /// Whether a menu gesture at `position` would open the viewport's own
+    /// menu: none is open, the camera is not moving, and no panel claims
+    /// the spot.
+    pub fn offers_menu(&self, position: Vec2) -> bool {
+        !self.menu.as_ref().is_some_and(|menu| !menu.pinned())
+            && self.navigating.is_none()
+            && self.rect.contains(position)
+            && !self.claims.iter().any(|claim| claim.contains(position))
+    }
+
+    /// Draws the open menu, if there is one.
+    pub fn draw_menu(&self, overlay: &mut DrawList) {
+        if let Some(menu) = &self.menu {
+            menu.draw(overlay, layers::MENU);
+        }
+    }
+
+    /// Closes the menu without a choice. Returns whether one was open.
+    pub fn close_menu(&mut self) -> bool {
+        self.menu.take().is_some()
+    }
+
+    /// Names what the open menu is about.
+    pub fn title_menu(&mut self, title: &str) {
+        if let Some(menu) = &mut self.menu {
+            menu.title = title.to_string();
+        }
     }
 
     /// Resizes the pane.
@@ -484,6 +560,12 @@ impl Viewport {
         menu_source: MenuSource<'_>,
     ) -> Result<Vec<ViewportEvent>> {
         let mut events = Vec::new();
+        // A pinned menu gives way to one opened somewhere else.
+        if matches!(gesture, Gesture::MenuOpen { .. })
+            && self.menu.as_ref().is_some_and(MarkingMenu::pinned)
+        {
+            self.menu = None;
+        }
         if let Some(menu) = self.menu.as_mut() {
             match menu.handle(gesture) {
                 MenuOutcome::Open => {}
@@ -567,7 +649,8 @@ impl Viewport {
         session: &mut Session,
     ) -> Result<Vec<ViewportEvent>> {
         scene.set_time(session.time())?;
-        if let Some(pose) = scene.take_pose() {
+        let pose = scene.take_pose();
+        if let Some(pose) = &pose {
             let ids: Vec<PathId> = pose
                 .xforms
                 .iter()
@@ -575,12 +658,20 @@ impl Viewport {
                 .chain(pose.points.iter().map(|(id, _)| *id))
                 .collect();
             self.bind_new_paths(scene, ids.into_iter())?;
-            self.renderer.publish_pose(&pose)?;
+            self.renderer.publish_pose(pose)?;
             self.view.world.extend(pose.xforms.iter().copied());
-            if self.frame_first_pose && self.frame_all() {
+            if self.frame_first_pose && self.frame_all(scene) {
                 self.frame_first_pose = false;
             }
         }
+        self.ghosts.update(
+            scene,
+            session,
+            self.renderer.as_mut(),
+            &mut self.bound,
+            pose.as_ref(),
+            math::translation(&self.camera.world_from_camera()),
+        );
         let changes = scene.poll_changes();
         if !changes.is_empty() {
             session.changes.push(changes);
@@ -972,7 +1063,7 @@ mod tests {
         viewport.frame(&mut scene, &mut session).unwrap();
         let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
         session.selection.apply(SelectMode::Replace, &[hand]);
-        viewport.frame_selection(&session);
+        viewport.frame_selection(&mut scene, &session);
         let hand_at = math::translation(&viewport.view().world[&hand]);
         assert_eq!(viewport.camera.target, hand_at);
         // The view state follows the next frame, and the hand projects to
@@ -980,6 +1071,69 @@ mod tests {
         viewport.frame(&mut scene, &mut session).unwrap();
         let p = viewport.view().project(hand_at).unwrap();
         assert!((p.x - 320.0).abs() < 1e-3 && (p.y - 180.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn framing_everything_stands_outside_what_is_drawn() {
+        // A mesh far larger than the spread of the controls inside it: the
+        // camera frames the mesh, from outside it.
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        viewport.frame(&mut scene, &mut session).unwrap();
+        viewport.frame_selection(&mut scene, &session);
+        let by_origins = viewport.camera.distance;
+        let (lo, hi) = ([-300.0, -20.0, -500.0], [700.0, 900.0, 100.0]);
+        scene.draw_box(lo, hi);
+        viewport.frame_selection(&mut scene, &session);
+        assert_eq!(viewport.camera.target, [200.0, 440.0, -200.0]);
+        let half = math::length(math::sub(hi, lo)) * 0.5;
+        assert!(viewport.camera.distance > half, "outside the box");
+        assert!(viewport.camera.distance > by_origins * 10.0);
+        // Every corner lands in the pane.
+        viewport.frame(&mut scene, &mut session).unwrap();
+        for corner in [lo, hi, [lo[0], hi[1], lo[2]], [hi[0], lo[1], hi[2]]] {
+            let p = viewport.view().project(corner).expect("in front");
+            assert!(p.x >= 0.0 && p.x <= 640.0 && p.y >= 0.0 && p.y <= 360.0);
+        }
+        // A newly opened stage is framed the same way.
+        let mut fresh = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        fresh.frame_first_pose = true;
+        let mut scene = NullScene::new();
+        scene.draw_box(lo, hi);
+        fresh.frame(&mut scene, &mut session).unwrap();
+        assert_eq!(fresh.camera.target, [200.0, 440.0, -200.0]);
+    }
+
+    #[test]
+    fn framing_one_control_keeps_its_surroundings_in_view() {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        viewport.frame(&mut scene, &mut session).unwrap();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        // A rig in centimetres: the same control, a hundred times the size.
+        let points: Vec<Vec3> = viewport
+            .view()
+            .world
+            .values()
+            .map(math::translation)
+            .collect();
+        viewport.camera.frame_points(&points);
+        let whole = viewport.camera.distance;
+        session.selection.apply(SelectMode::Replace, &[hand]);
+        viewport.frame_selection(&mut scene, &session);
+        let one = viewport.camera.distance;
+        assert!(one <= whole, "a control frames closer than the rig");
+        assert!(
+            one > whole * 0.05,
+            "but not inside it: {one} against {whole}"
+        );
+        let mut camera = viewport.camera;
+        camera.frame_points_within(&[[0.0, 140.0, 0.0]], 20.0);
+        assert!(camera.distance > 20.0);
+        camera.frame_points_within(&[[0.0, 140.0, 0.0]], f64::NAN);
+        assert!(camera.distance.is_finite());
     }
 
     #[test]

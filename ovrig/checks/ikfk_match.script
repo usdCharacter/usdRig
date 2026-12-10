@@ -1,0 +1,67 @@
+# IK/FK switching keeps a posed arm where it is, both ways.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/ikfk_match.script
+#
+# The biped's left arm opens in FK (L_Arm avars:ikfk 0; IK is 1). The pose is
+# typed into the avar HUD, whose value cells are at these places in a
+# 1600x900 window while the arm is at rest: the forearm is posed first, since
+# posing the upper arm moves the forearm's HUD.
+
+wait 10
+expect value L_Arm avars:ikfk 0
+keep wrist_l_def
+keep elbow_l_def
+
+select L_LoArm
+wait 4
+click 0.726 0.3657
+wait 2
+type -55
+wait 4
+click 0.726 0.338
+wait 2
+type 30
+wait 4
+expect value L_LoArm avars:rz -55
+expect value L_LoArm avars:ry 30
+select L_UpArm
+wait 4
+click 0.699 0.2973
+wait 2
+type 40
+wait 4
+click 0.699 0.270
+wait 2
+type -25
+wait 4
+expect value L_UpArm avars:rz 40
+expect value L_UpArm avars:ry -25
+
+# The arm is well away from rest.
+expect moved wrist_l_def 15
+expect moved elbow_l_def 15
+keep wrist_l_def
+keep elbow_l_def
+
+# FK to IK: the IK control lands on the wrist and nothing moves.
+select L_ArmIK
+command ikfk.switch
+wait 6
+expect value L_Arm avars:ikfk 1
+expect same wrist_l_def 0.001
+expect same elbow_l_def 0.001
+
+# IK to FK.
+command ikfk.switch
+wait 6
+expect value L_Arm avars:ikfk 0
+expect same wrist_l_def 0.001
+expect same elbow_l_def 0.001
+
+# And to IK again, from the FK pose the match wrote.
+command ikfk.switch
+wait 6
+expect value L_Arm avars:ikfk 1
+expect same wrist_l_def 0.001
+expect same elbow_l_def 0.001

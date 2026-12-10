@@ -7,8 +7,8 @@
 //! session layer: nothing on disk changes and it is not an undo step.
 //!
 //! In the Rig: Rig workspace, selecting a mesh or one of its deformers
-//! draws a panel at the right of the viewport listing the mesh's deformers
-//! by name. The dot at the left of a row turns that deformer on or off;
+//! draws a panel at the left of the viewport, clear of the shape editor and
+//! the exec stack on the right, listing the mesh's deformers by name. The dot at the left of a row turns that deformer on or off;
 //! tapping the rest of the row, or Alt and a tap anywhere on it, solos it,
 //! turning off every other deformer on the mesh, which is the gesture the
 //! bisect is really made of. A mark after a name says the session holds
@@ -16,6 +16,12 @@
 //! on, all off, invert them, or reset every toggle on the stage back to
 //! what the asset says, so a deformer the asset ships off stays off. The
 //! marking menu carries the same acts for pen and touch.
+//!
+//! A body can carry more deformers than the pane has lines for. The panel
+//! then stops at the bottom of the pane and scrolls: the wheel over it
+//! moves three rows a notch, and a drag on it with the mouse, a finger or
+//! the pen pulls the list along. A bar at its right edge shows where in the
+//! list the rows are. The buttons stay on the last line.
 //!
 //! A session toggle is easy to forget, so while any is held, the Rig: Rig
 //! and Animate workspaces show a badge counting them, and their marking
@@ -30,7 +36,7 @@ use ovrig_input::Gesture;
 use ovrig_overlay::{layers, theme, Anchor, Hud, MenuItem};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{Deformer, PathId, Rect, Result, Rgba, Vec2};
+use ovrig_types::{font, Deformer, PathId, Rect, Result, Rgba, Vec2};
 use ovrig_viewport::Viewport;
 
 /// The tool's catalogue entry.
@@ -48,6 +54,12 @@ const PANEL_WORKSPACE: &str = "rig.rig";
 const ROW: f32 = 24.0;
 const WIDTH: f32 = 320.0;
 const DOT: f32 = 6.0;
+/// The panel's top edge below the pane's, clear of the workspace badge.
+const TOP: f32 = 48.0;
+/// The gap kept under the panel.
+const BOTTOM: f32 = 16.0;
+/// Rows a wheel notch scrolls.
+const WHEEL_ROWS: f32 = 3.0;
 const LAYER: u32 = layers::EDITOR;
 
 const DIM: Rgba = Rgba::new(0.55, 0.56, 0.6, 1.0);
@@ -188,11 +200,26 @@ pub fn short_type(type_name: &str) -> &str {
     }
 }
 
-/// Where the panel sits in a pane, for a mesh with `rows` deformers.
+/// How many deformer rows a pane has room for, under the panel's header
+/// and over its buttons. Never fewer than one.
+pub fn capacity(pane: Rect) -> usize {
+    let lines = ((pane.height() - TOP - BOTTOM - 12.0) / ROW)
+        .floor()
+        .max(0.0) as usize;
+    lines.saturating_sub(2).max(1)
+}
+
+/// The first row a panel showing `shown` of `count` rows may start at,
+/// given the one asked for: the list never scrolls past its end.
+fn clamp_top(top: usize, count: usize, shown: usize) -> usize {
+    top.min(count.saturating_sub(shown))
+}
+
+/// Where the panel sits in a pane when it shows `rows` deformer rows.
 pub fn panel_rect(pane: Rect, rows: usize) -> Rect {
     Rect::from_xywh(
-        pane.max.x - 16.0 - WIDTH,
-        pane.min.y + 48.0,
+        pane.min.x + 16.0,
+        pane.min.y + TOP,
         WIDTH,
         ROW * (rows + 2) as f32 + 12.0,
     )
@@ -231,22 +258,25 @@ pub fn rows(deformers: &[Deformer], mesh: PathId) -> Vec<usize> {
         .collect()
 }
 
-/// What a tap at `point` does, for the panel of `mesh` as drawn. `None`
-/// when it misses the panel; `Some(None)` when it lands on the panel and
-/// does nothing.
+/// What a tap at `point` does, for the panel of `mesh` as drawn with its
+/// list scrolled to start at row `top`. `None` when it misses the panel;
+/// `Some(None)` when it lands on the panel and does nothing.
 pub fn hit(
     pane: Rect,
     deformers: &[Deformer],
     mesh: PathId,
+    top: usize,
     point: Vec2,
     alt: bool,
 ) -> Option<Option<Act>> {
     let rows = rows(deformers, mesh);
-    let panel = panel_rect(pane, rows.len());
+    let shown = rows.len().min(capacity(pane));
+    let top = clamp_top(top, rows.len(), shown);
+    let panel = panel_rect(pane, shown);
     if !panel.contains(point) {
         return None;
     }
-    for (n, &i) in rows.iter().enumerate() {
+    for (n, &i) in rows.iter().skip(top).take(shown).enumerate() {
         let row = line_rect(panel, n + 1);
         if !row.contains(point) {
             continue;
@@ -258,11 +288,18 @@ pub fn hit(
         return Some(Some(Act::Solo(i)));
     }
     for (b, (act, _)) in Act::BUTTONS.iter().enumerate() {
-        if button_rect(panel, rows.len(), b).contains(point) {
+        if button_rect(panel, shown, b).contains(point) {
             return Some(Some(*act));
         }
     }
     Some(None)
+}
+
+/// A drag on the panel, pulling the list along.
+#[derive(Clone, Copy, Debug)]
+struct Scroll {
+    start_y: f32,
+    start: usize,
 }
 
 /// The tool. The stage's deformers are read every frame either workspace
@@ -275,6 +312,11 @@ struct DeformerToggles {
     mesh: Option<PathId>,
     mesh_name: String,
     workspace: String,
+    /// The first row of the mesh's list the panel shows.
+    top: usize,
+    /// The wheel's motion not yet a whole row.
+    wheel: f32,
+    scroll: Option<Scroll>,
 }
 
 impl DeformerToggles {
@@ -291,11 +333,18 @@ impl DeformerToggles {
                     .unwrap_or_default()
             })
             .collect();
-        self.mesh = if session.workspace == PANEL_WORKSPACE {
+        let mesh = if session.workspace == PANEL_WORKSPACE {
             focus(&self.deformers, session.selection.lead())
         } else {
             None
         };
+        if mesh != self.mesh {
+            // Another mesh's list starts at its top.
+            self.top = 0;
+            self.wheel = 0.0;
+            self.scroll = None;
+        }
+        self.mesh = mesh;
         self.mesh_name = self
             .mesh
             .and_then(|m| scene.path_text(m).ok())
@@ -317,9 +366,27 @@ impl DeformerToggles {
         Ok(())
     }
 
+    /// The mesh's row count and how many of them the pane shows, with the
+    /// scroll kept inside the list.
+    fn fit(&mut self, pane: Rect, mesh: PathId) -> (usize, usize) {
+        let count = rows(&self.deformers, mesh).len();
+        let shown = count.min(capacity(pane));
+        self.top = clamp_top(self.top, count, shown);
+        (count, shown)
+    }
+
+    /// Moves the list by `by` rows, down the list when positive.
+    fn scroll_by(&mut self, pane: Rect, mesh: PathId, by: i64) {
+        let (count, shown) = self.fit(pane, mesh);
+        let top = (self.top as i64 + by).max(0) as usize;
+        self.top = clamp_top(top, count, shown);
+    }
+
     fn draw_panel(&self, list: &mut DrawList, pane: Rect, mesh: PathId) {
         let rows = rows(&self.deformers, mesh);
-        let panel = panel_rect(pane, rows.len());
+        let shown = rows.len().min(capacity(pane));
+        let top = clamp_top(self.top, rows.len(), shown);
+        let panel = panel_rect(pane, shown);
         list.rect(panel, 8.0, theme::PANEL, theme::NONE, LAYER);
         let header = line_rect(panel, 0);
         let on = rows.iter().filter(|&&i| self.deformers[i].enabled).count();
@@ -331,7 +398,26 @@ impl DeformerToggles {
             &title,
             LAYER + 1,
         );
-        for (n, &i) in rows.iter().enumerate() {
+        if shown < rows.len() {
+            // Where the rows shown sit in the whole list.
+            let (first, last) = (line_rect(panel, 1), line_rect(panel, shown));
+            let track = Rect::from_xywh(
+                panel.max.x - 7.0,
+                first.min.y + 2.0,
+                3.0,
+                last.max.y - first.min.y - 4.0,
+            );
+            list.rect(track, 1.5, BUTTON, theme::NONE, LAYER + 1);
+            let per_row = track.height() / rows.len() as f32;
+            let thumb = Rect::from_xywh(
+                track.min.x,
+                track.min.y + per_row * top as f32,
+                track.width(),
+                per_row * shown as f32,
+            );
+            list.rect(thumb, 1.5, DIM, theme::NONE, LAYER + 2);
+        }
+        for (n, &i) in rows.iter().skip(top).take(shown).enumerate() {
             let deformer = &self.deformers[i];
             let row = line_rect(panel, n + 1);
             let dot = dot_center(row);
@@ -349,18 +435,19 @@ impl DeformerToggles {
                 );
             }
             let colour = if deformer.enabled { theme::TEXT } else { DIM };
-            let name = &self.names[i];
             let origin = Vec2::new(dot.x + DOT + 8.0, row.min.y + 5.0);
+            // Cut short of the type column, leaving room for the mark.
+            let name = &font::fit(&self.names[i], row.max.x - 96.0 - origin.x - 14.0, 13.0);
             list.text(origin, 13.0, colour, name, LAYER + 2);
             if deformer.toggled {
-                let x = origin.x + 7.0 * name.chars().count() as f32 + 6.0;
+                let x = origin.x + font::width(name, 13.0) + 6.0;
                 list.disc(Vec2::new(x, dot.y), 3.0, theme::ACTIVE, LAYER + 2);
             }
             let kind = Vec2::new(row.max.x - 96.0, row.min.y + 5.0);
             list.text(kind, 12.0, DIM, short_type(&deformer.type_name), LAYER + 2);
         }
         for (b, (_, label)) in Act::BUTTONS.iter().enumerate() {
-            let rect = button_rect(panel, rows.len(), b);
+            let rect = button_rect(panel, shown, b);
             list.rect(rect, 4.0, BUTTON, theme::NONE, LAYER + 1);
             let origin = Vec2::new(rect.min.x + 8.0, rect.min.y + 3.0);
             list.text(origin, 12.0, theme::TEXT, label, LAYER + 2);
@@ -436,23 +523,71 @@ impl Tool for DeformerToggles {
         if ctx.session.workspace != PANEL_WORKSPACE {
             return Ok(false);
         }
-        let Gesture::Tap {
-            position,
-            modifiers,
-            ..
-        } = gesture
-        else {
-            return Ok(false);
+        let pane = ctx.view.rect;
+        let (position, modifiers) = match gesture {
+            Gesture::Tap {
+                position,
+                modifiers,
+                ..
+            } => (*position, *modifiers),
+            Gesture::Scroll { position, lines } => {
+                self.refresh(ctx.scene, ctx.session);
+                let Some(mesh) = self.mesh else {
+                    return Ok(false);
+                };
+                let (_, shown) = self.fit(pane, mesh);
+                if !panel_rect(pane, shown).contains(*position) {
+                    return Ok(false);
+                }
+                // Wheel up brings the rows above into view. A trackpad
+                // sends fractions of a line, which add up to rows.
+                self.wheel -= lines * WHEEL_ROWS;
+                let whole = self.wheel.trunc();
+                self.wheel -= whole;
+                self.scroll_by(pane, mesh, whole as i64);
+                return Ok(true);
+            }
+            Gesture::DragBegin { point, .. } => {
+                self.refresh(ctx.scene, ctx.session);
+                let Some(mesh) = self.mesh else {
+                    return Ok(false);
+                };
+                let (_, shown) = self.fit(pane, mesh);
+                if !panel_rect(pane, shown).contains(point.position) {
+                    return Ok(false);
+                }
+                self.scroll = Some(Scroll {
+                    start_y: point.position.y,
+                    start: self.top,
+                });
+                return Ok(true);
+            }
+            Gesture::Drag { point, .. } | Gesture::DragEnd { point, .. } => {
+                let (Some(scroll), Some(mesh)) = (self.scroll, self.mesh) else {
+                    return Ok(false);
+                };
+                // The list follows the pointer: dragging up moves down it.
+                let by = ((scroll.start_y - point.position.y) / ROW).round() as i64;
+                self.top = scroll.start;
+                self.scroll_by(pane, mesh, by);
+                if matches!(gesture, Gesture::DragEnd { .. }) {
+                    self.scroll = None;
+                }
+                return Ok(true);
+            }
+            Gesture::Cancel => return Ok(self.scroll.take().is_some()),
+            _ => return Ok(false),
         };
         self.refresh(ctx.scene, ctx.session);
         let Some(mesh) = self.mesh else {
             return Ok(false);
         };
         match hit(
-            ctx.view.rect,
+            pane,
             &self.deformers,
             mesh,
-            *position,
+            self.top,
+            position,
             modifiers.alt,
         ) {
             None => Ok(false),
@@ -468,12 +603,13 @@ impl Tool for DeformerToggles {
         self.refresh(ctx.scene, ctx.session);
         if let Some(mesh) = self.mesh {
             let mut list = std::mem::take(&mut viewport.editor_overlay);
+            let (_, shown) = self.fit(viewport.rect, mesh);
             self.draw_panel(&mut list, viewport.rect, mesh);
             viewport.editor_overlay = list;
-            let count = rows(&self.deformers, mesh).len();
-            viewport.claims.push(panel_rect(viewport.rect, count));
+            viewport.claims.push(panel_rect(viewport.rect, shown));
             return Ok(());
         }
+        self.scroll = None;
         let held = self.held();
         if held > 0 {
             let off = self
@@ -484,7 +620,7 @@ impl Tool for DeformerToggles {
             viewport.huds.push(Hud {
                 title: "Deformers".into(),
                 rows: vec![
-                    ("session toggles".into(), held.to_string()),
+                    ("toggles".into(), held.to_string()),
                     ("off".into(), off.to_string()),
                 ],
                 anchor: Anchor::Beside(Vec2::new(
@@ -612,6 +748,190 @@ mod tests {
         assert_eq!(Act::parse("layer_stack.mute.1"), None);
         assert_eq!(short_type("RigExecDeltaMushMover"), "DeltaMush");
         assert_eq!(short_type("Mover"), "Mover");
+    }
+
+    /// A pane with room for two of the body's three deformers.
+    fn short_pane() -> Rect {
+        let pane = Rect::from_xywh(0.0, 0.0, 800.0, TOP + BOTTOM + 12.0 + ROW * 4.0);
+        assert_eq!(capacity(pane), 2);
+        pane
+    }
+
+    fn gesture(
+        tool: &mut Box<dyn Tool>,
+        scene: &mut NullScene,
+        session: &mut Session,
+        pane: Rect,
+        gesture: &Gesture,
+    ) -> bool {
+        let view = ovrig_viewport::ViewState {
+            rect: pane,
+            ..Default::default()
+        };
+        tool.on_gesture(
+            &mut ToolContext {
+                session,
+                scene,
+                view: &view,
+            },
+            gesture,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_list_longer_than_the_pane_scrolls_by_wheel_and_by_drag() {
+        use ovrig_input::StrokePoint;
+        use ovrig_types::Buttons;
+        let mut scene = NullScene::new();
+        let mut session = session(&scene, PANEL_WORKSPACE);
+        let mut tool = tool();
+        select(&mut scene, &mut session, "/Rig/Deform/smooth");
+        let pane = short_pane();
+        // Two rows and the buttons fit, and the panel stays inside the pane.
+        let panel = panel_rect(pane, 2);
+        assert!(panel.max.y <= pane.max.y);
+        let (first, second) = (line_rect(panel, 1), line_rect(panel, 2));
+        let dot = |row: Rect| dot_center(row);
+        let wheel = |lines: f32| Gesture::Scroll {
+            position: middle(first),
+            lines,
+        };
+
+        // At the top the second row is the skin: its dot turns it off.
+        assert!(tap(
+            &mut tool,
+            &mut scene,
+            &mut session,
+            pane,
+            dot(second),
+            false
+        ));
+        assert_eq!(enabled(&mut scene), [false, false, true, true]);
+        // One notch toward the user reaches the end of the list, where the
+        // second row is the last deformer, smooth.
+        assert!(gesture(
+            &mut tool,
+            &mut scene,
+            &mut session,
+            pane,
+            &wheel(-1.0)
+        ));
+        assert!(tap(
+            &mut tool,
+            &mut scene,
+            &mut session,
+            pane,
+            dot(second),
+            false
+        ));
+        assert_eq!(enabled(&mut scene), [false, false, false, true]);
+        // The list stops at its end and at its top, and the wheel over the
+        // panel is the panel's either way.
+        assert!(gesture(
+            &mut tool,
+            &mut scene,
+            &mut session,
+            pane,
+            &wheel(-5.0)
+        ));
+        assert!(tap(
+            &mut tool,
+            &mut scene,
+            &mut session,
+            pane,
+            dot(first),
+            false
+        ));
+        assert_eq!(enabled(&mut scene), [false, true, false, true]);
+        assert!(gesture(
+            &mut tool,
+            &mut scene,
+            &mut session,
+            pane,
+            &wheel(9.0)
+        ));
+        assert!(tap(
+            &mut tool,
+            &mut scene,
+            &mut session,
+            pane,
+            dot(first),
+            false
+        ));
+        assert_eq!(enabled(&mut scene), [true, true, false, true]);
+        // The buttons stay on the last line wherever the list is.
+        assert!(tap(
+            &mut tool,
+            &mut scene,
+            &mut session,
+            pane,
+            middle(button_rect(panel, 2, 1)),
+            false
+        ));
+        assert_eq!(enabled(&mut scene), [false, false, false, true]);
+        // Off the panel the wheel is not the panel's.
+        let off = Gesture::Scroll {
+            position: Vec2::new(panel.max.x + 40.0, panel.min.y + 20.0),
+            lines: -1.0,
+        };
+        assert!(!gesture(&mut tool, &mut scene, &mut session, pane, &off));
+
+        // A pen drag up the panel by a row pulls the list down a row.
+        let at = |y: f32| StrokePoint {
+            position: Vec2::new(first.min.x + 80.0, y),
+            pressure: 1.0,
+            tilt: Vec2::new(0.0, 0.0),
+            contact_size: 0.0,
+            time: 0.0,
+        };
+        let pen = PointerDevice::Pen;
+        let y = middle(second).y;
+        let begin = Gesture::DragBegin {
+            device: pen,
+            point: at(y),
+            modifiers: Modifiers::default(),
+            buttons: Buttons::default(),
+        };
+        assert!(gesture(&mut tool, &mut scene, &mut session, pane, &begin));
+        let moved = Gesture::Drag {
+            device: pen,
+            point: at(y - ROW),
+        };
+        assert!(gesture(&mut tool, &mut scene, &mut session, pane, &moved));
+        let end = Gesture::DragEnd {
+            device: pen,
+            point: at(y - ROW),
+        };
+        assert!(gesture(&mut tool, &mut scene, &mut session, pane, &end));
+        assert!(tap(
+            &mut tool,
+            &mut scene,
+            &mut session,
+            pane,
+            dot(second),
+            false
+        ));
+        assert_eq!(enabled(&mut scene), [false, false, true, true]);
+        // A drag that is not the panel's is left for the viewport.
+        assert!(!gesture(&mut tool, &mut scene, &mut session, pane, &moved));
+
+        // Drawn, the panel claims only what it covers and shows the bar.
+        let mut viewport = Viewport::new(
+            Box::new(NullRenderer::new(800, pane.height() as u32)),
+            800,
+            pane.height() as u32,
+        );
+        tool.draw(
+            &mut ToolContext {
+                session: &mut session,
+                scene: &mut scene,
+                view: &Default::default(),
+            },
+            &mut viewport,
+        )
+        .unwrap();
+        assert_eq!(viewport.claims, vec![panel_rect(viewport.rect, 2)]);
     }
 
     #[test]

@@ -139,6 +139,15 @@ pub enum Gesture {
         /// Finger count.
         fingers: u32,
     },
+    /// The wheel turned, or two fingers slid on a trackpad, with the
+    /// pointer here. The recognizer never makes one: the shell's wheel
+    /// events become it, for whatever is under the pointer to scroll.
+    Scroll {
+        /// Where the pointer is.
+        position: Vec2,
+        /// Wheel lines; positive is the wheel turned away from the user.
+        lines: f32,
+    },
     /// The platform cancelled input; drop any stroke in progress.
     Cancel,
 }

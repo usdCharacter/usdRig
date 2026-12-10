@@ -158,7 +158,23 @@ def "Biped"
         def Material "eye_sbe"
         {
             token outputs:glslfx:surface.connect = </Biped/Materials/eye_sbe/Surface.outputs:surface>
+            token outputs:mdl:surface.connect = </Biped/Materials/eye_sbe/Mdl.outputs:out>
             token outputs:surface.connect = </Biped/Materials/eye_sbe/Surface.outputs:surface>
+
+            def Shader "Mdl"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @./shaders/sbe_eye.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "sbe_eye"
+                float inputs:irisHeight = 1
+                float inputs:irisRadius = 0.4875
+                float inputs:irisWidth = 1
+                float inputs:pupilBleedAmount = 0.08
+                float inputs:pupilHeight = 1
+                float inputs:pupilRadius = 0.1667
+                float inputs:pupilWidth = 1
+                token outputs:out
+            }
 
             def Shader "Surface"
             {

@@ -11,9 +11,9 @@ use ovrig_types::{
     CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
     ExecOp, Extrapolation, FrameState, Interp, Key, KeySide, LayerInfo, Limb, MoverInfo, Opinion,
     OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
-    PoseInterpolator, PoseReader, PoseType, ProfileOp, ProfileReport, ProfileScope, Result, Rgba,
-    RigRole, SpaceSwitch, Status, Tangent, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion,
-    Vec2, ABI_VERSION,
+    PoseInterpolator, PoseReader, PoseType, Primvar, ProfileOp, ProfileReport, ProfileScope,
+    Result, Rgba, RigRole, SpaceSwitch, Status, Tangent, TimeRange, TouchFace, TouchHit, TouchMesh,
+    TouchRegion, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -74,6 +74,79 @@ fn filled<T: Clone>(
             return Some(buffer);
         }
         buffer.resize(total as usize, empty.clone());
+    }
+}
+
+/// Copies a borrowed packet out.
+fn copy_packet(packet: &sys::ovrig_pose_packet_t) -> PosePacket {
+    let n = packet.xform_count as usize;
+    let mut xforms = Vec::with_capacity(n);
+    if n > 0 && !packet.xform_prims.is_null() && !packet.xform_matrices.is_null() {
+        // SAFETY: the packet's arrays hold xform_count entries (16
+        // doubles each) until the release below.
+        let (prims, matrices) = unsafe {
+            (
+                std::slice::from_raw_parts(packet.xform_prims, n),
+                std::slice::from_raw_parts(packet.xform_matrices, n * 16),
+            )
+        };
+        for (i, prim) in prims.iter().enumerate() {
+            let mut m = [0.0; 16];
+            m.copy_from_slice(&matrices[i * 16..i * 16 + 16]);
+            xforms.push((PathId(*prim), m));
+        }
+    }
+    let mut points = Vec::new();
+    if packet.points_count > 0 && !packet.points.is_null() {
+        // SAFETY: points_count spans, each with point_count xyz triples,
+        // until the release below.
+        let spans =
+            unsafe { std::slice::from_raw_parts(packet.points, packet.points_count as usize) };
+        for span in spans {
+            let values = if span.points.is_null() {
+                Vec::new()
+            } else {
+                // SAFETY: as above.
+                unsafe { std::slice::from_raw_parts(span.points, span.point_count as usize * 3) }
+                    .to_vec()
+            };
+            points.push((PathId(span.prim), values));
+        }
+    }
+    let mut primvars = Vec::new();
+    if packet.primvar_count > 0 && !packet.primvars.is_null() {
+        // SAFETY: primvar_count spans, each naming `size` bytes and
+        // value_count * components floats, until the release below.
+        let spans =
+            unsafe { std::slice::from_raw_parts(packet.primvars, packet.primvar_count as usize) };
+        for span in spans {
+            if span.name.data.is_null() || span.values.is_null() {
+                continue;
+            }
+            // SAFETY: as above.
+            let (name, values) = unsafe {
+                (
+                    std::slice::from_raw_parts(span.name.data.cast::<u8>(), span.name.size),
+                    std::slice::from_raw_parts(
+                        span.values,
+                        span.value_count as usize * span.components as usize,
+                    ),
+                )
+            };
+            primvars.push(Primvar {
+                prim: PathId(span.prim),
+                name: String::from_utf8_lossy(name).into_owned(),
+                components: span.components,
+                values: values.to_vec(),
+            });
+        }
+    }
+    PosePacket {
+        generation: packet.generation,
+        time: packet.time,
+        xforms,
+        points,
+        primvars,
     }
 }
 
@@ -166,10 +239,115 @@ fn raw_side(side: KeySide) -> sys::ovrig_key_side_t {
     }
 }
 
-/// A curve edit as the C op; `times` must outlive the op's use.
-fn raw_curve_op(edit: &CurveEdit) -> (sys::ovrig_curve_op_t, &[f64]) {
+fn raw_interp(interp: Interp) -> sys::ovrig_interp_t {
+    match interp {
+        Interp::Held => sys::OVRIG_INTERP_HELD,
+        Interp::Linear => sys::OVRIG_INTERP_LINEAR,
+        Interp::Curve => sys::OVRIG_INTERP_CURVE,
+        Interp::Block => sys::OVRIG_INTERP_BLOCK,
+    }
+}
+
+fn key_from(raw: &sys::ovrig_key_t) -> Key {
+    Key {
+        time: raw.time,
+        value: raw.value,
+        pre_value: raw.pre_value,
+        pre_slope: raw.pre_slope,
+        post_slope: raw.post_slope,
+        pre_width: raw.pre_width,
+        post_width: raw.post_width,
+        next_interp: interp(raw.next_interp),
+        dual: raw.dual != 0,
+        pre_auto: raw.pre_auto != 0,
+        post_auto: raw.post_auto != 0,
+        broken: raw.broken != 0,
+    }
+}
+
+fn raw_key(key: &Key) -> sys::ovrig_key_t {
+    sys::ovrig_key_t {
+        time: key.time,
+        value: key.value,
+        pre_value: key.pre_value,
+        pre_slope: key.pre_slope,
+        post_slope: key.post_slope,
+        pre_width: key.pre_width,
+        post_width: key.post_width,
+        next_interp: raw_interp(key.next_interp),
+        dual: u8::from(key.dual),
+        pre_auto: u8::from(key.pre_auto),
+        post_auto: u8::from(key.post_auto),
+        broken: u8::from(key.broken),
+    }
+}
+
+/// A curve edit as the C op, with the arrays it points into.
+struct RawCurveOp<'a> {
+    op: sys::ovrig_curve_op_t,
+    times: &'a [f64],
+    keys: Vec<sys::ovrig_key_t>,
+}
+
+impl RawCurveOp<'_> {
+    /// The op, pointing at its times and keys; they live as long as `self`.
+    fn wired(&mut self, context: &str) -> Result<&sys::ovrig_curve_op_t> {
+        self.op.time_count = count(self.times.len(), context)?;
+        self.op.times = self.times.as_ptr();
+        self.op.key_count = count(self.keys.len(), context)?;
+        self.op.keys = self.keys.as_ptr();
+        Ok(&self.op)
+    }
+}
+
+fn raw_curve_op(edit: &CurveEdit) -> RawCurveOp<'_> {
     let mut op = sys::ovrig_curve_op_t::default();
+    let mut keys = Vec::new();
     let times: &[f64] = match edit {
+        CurveEdit::SetTangent {
+            times,
+            side,
+            slope,
+            width,
+        } => {
+            op.kind = sys::OVRIG_CURVE_SET_TANGENT;
+            op.side = raw_side(*side);
+            op.value = *slope;
+            op.width = width.unwrap_or(f64::NAN);
+            times
+        }
+        CurveEdit::SetPreValue { times, value } => {
+            op.kind = sys::OVRIG_CURVE_SET_PRE_VALUE;
+            op.value = *value;
+            times
+        }
+        CurveEdit::Single { times } => {
+            op.kind = sys::OVRIG_CURVE_SINGLE;
+            times
+        }
+        CurveEdit::MovePre {
+            times,
+            dt,
+            dv,
+            snap,
+        } => {
+            op.kind = sys::OVRIG_CURVE_MOVE_PRE;
+            op.dt = *dt;
+            op.dv = *dv;
+            op.snap = u8::from(*snap);
+            times
+        }
+        CurveEdit::Replace {
+            keys: new,
+            pre,
+            post,
+        } => {
+            op.kind = sys::OVRIG_CURVE_REPLACE;
+            op.pre_extrapolation = raw_extrapolation(*pre);
+            op.post_extrapolation = raw_extrapolation(*post);
+            keys = new.iter().map(raw_key).collect();
+            &[]
+        }
         CurveEdit::MoveKeys {
             times,
             dt,
@@ -221,7 +399,7 @@ fn raw_curve_op(edit: &CurveEdit) -> (sys::ovrig_curve_op_t, &[f64]) {
             &[]
         }
     };
-    (op, times)
+    RawCurveOp { op, times, keys }
 }
 
 fn arc_kind(kind: ArcKind) -> sys::ovrig_arc_kind_t {
@@ -424,6 +602,8 @@ pub struct NativeScene {
     range: TimeRange,
     profiles: std::collections::HashMap<PathId, ProfileReport>,
     profile_serial: u64,
+    authored: u64,
+    overriding: bool,
 }
 
 impl NativeScene {
@@ -443,6 +623,8 @@ impl NativeScene {
             range: TimeRange::default(),
             profiles: std::collections::HashMap::new(),
             profile_serial: 0,
+            authored: 0,
+            overriding: false,
         };
         let mut range = sys::ovrig_time_range_t::default();
         // SAFETY: range outlives the call.
@@ -555,12 +737,11 @@ impl NativeScene {
                 attribute,
                 edit: curve,
             } => {
-                let (mut op, times) = raw_curve_op(curve);
-                op.time_count = count(times.len(), "edit_curve")?;
-                op.times = times.as_ptr();
-                // SAFETY: as above; op and the times it points to are
-                // borrowed for the call and copied.
-                unsafe { sys::ovrig_edit_curve(edit, attribute.0, &op) }
+                let mut raw = raw_curve_op(curve);
+                let op = raw.wired("edit_curve")?;
+                // SAFETY: as above; op and the times and keys it points to
+                // are borrowed for the call and copied.
+                unsafe { sys::ovrig_edit_curve(edit, attribute.0, op) }
             }
             Command::MoveArc {
                 layer,
@@ -640,52 +821,58 @@ impl Scene for NativeScene {
         if Status::from_raw(status) != Status::Ok {
             return None;
         }
-        let n = packet.xform_count as usize;
-        let mut xforms = Vec::with_capacity(n);
-        if n > 0 && !packet.xform_prims.is_null() && !packet.xform_matrices.is_null() {
-            // SAFETY: the packet's arrays hold xform_count entries (16
-            // doubles each) until the release below.
-            let (prims, matrices) = unsafe {
-                (
-                    std::slice::from_raw_parts(packet.xform_prims, n),
-                    std::slice::from_raw_parts(packet.xform_matrices, n * 16),
-                )
-            };
-            for (i, prim) in prims.iter().enumerate() {
-                let mut m = [0.0; 16];
-                m.copy_from_slice(&matrices[i * 16..i * 16 + 16]);
-                xforms.push((PathId(*prim), m));
-            }
-        }
-        let mut points = Vec::new();
-        if packet.points_count > 0 && !packet.points.is_null() {
-            // SAFETY: points_count spans, each with point_count xyz triples,
-            // until the release below.
-            let spans =
-                unsafe { std::slice::from_raw_parts(packet.points, packet.points_count as usize) };
-            for span in spans {
-                let values = if span.points.is_null() {
-                    Vec::new()
-                } else {
-                    // SAFETY: as above.
-                    unsafe {
-                        std::slice::from_raw_parts(span.points, span.point_count as usize * 3)
-                    }
-                    .to_vec()
-                };
-                points.push((PathId(span.prim), values));
-            }
-        }
-        let pose = PosePacket {
-            generation: packet.generation,
-            time: packet.time,
-            xforms,
-            points,
-        };
+        let pose = copy_packet(&packet);
         // SAFETY: the packet was acquired above and is released once, after
         // everything was copied out.
         unsafe { sys::ovrig_scene_release_pose(self.raw, &packet) };
         Some(pose)
+    }
+
+    fn pose_at(&mut self, time: f64) -> Option<PosePacket> {
+        // SAFETY: a zeroed packet is a valid out-parameter.
+        let mut packet: sys::ovrig_pose_packet_t = unsafe { std::mem::zeroed() };
+        // SAFETY: packet outlives the call.
+        let status = unsafe { sys::ovrig_scene_pose_at(self.raw, time, &mut packet) };
+        // The packet's arrays stay until the next pose_at.
+        (status == 0).then(|| copy_packet(&packet))
+    }
+
+    fn ghost_layer(&mut self, tints: &[Rgba]) -> Option<(String, Vec<PathId>)> {
+        let rgba: Vec<f32> = tints.iter().flat_map(|t| [t.r, t.g, t.b, t.a]).collect();
+        let ghosts = u32::try_from(tints.len()).ok()?;
+        let mut text = sys::ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        let meshes = filled(0u64, |out, capacity, total| {
+            // SAFETY: rgba holds four floats a ghost, out has capacity
+            // entries, and text and total outlive the call.
+            unsafe {
+                sys::ovrig_scene_ghost_layer(
+                    self.raw,
+                    rgba.as_ptr(),
+                    ghosts,
+                    &mut text,
+                    out,
+                    capacity,
+                    total,
+                )
+            }
+        })?;
+        if text.data.is_null() {
+            return None;
+        }
+        // SAFETY: the text is `size` bytes the scene keeps until the next
+        // ghost_layer.
+        let bytes = unsafe { std::slice::from_raw_parts(text.data.cast::<u8>(), text.size) };
+        Some((
+            String::from_utf8_lossy(bytes).into_owned(),
+            meshes.into_iter().map(PathId).collect(),
+        ))
+    }
+
+    fn overriding(&self) -> bool {
+        self.overriding
     }
 
     fn rigs(&self) -> Vec<PathId> {
@@ -744,6 +931,7 @@ impl Scene for NativeScene {
     }
 
     fn set_edit_target(&mut self, layer: u32) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain value call on a live scene.
         check(
             unsafe { sys::ovrig_scene_set_edit_target(self.raw, layer) },
@@ -752,6 +940,7 @@ impl Scene for NativeScene {
     }
 
     fn apply(&mut self, transaction: &Transaction) -> Result<()> {
+        self.authored += 1;
         let mut edit = std::ptr::null_mut();
         // SAFETY: the label is borrowed for the call; edit is owned below.
         check(
@@ -775,12 +964,18 @@ impl Scene for NativeScene {
         check(unsafe { sys::ovrig_edit_commit(edit) }, "commit")
     }
 
+    fn authored(&self) -> u64 {
+        self.authored
+    }
+
     fn undo(&mut self) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain call on a live scene.
         check(unsafe { sys::ovrig_scene_undo(self.raw) }, "undo")
     }
 
     fn redo(&mut self) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain call on a live scene.
         check(unsafe { sys::ovrig_scene_redo(self.raw) }, "redo")
     }
@@ -879,6 +1074,7 @@ impl Scene for NativeScene {
     }
 
     fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
+        self.overriding = !values.is_empty();
         let mut raw = Vec::with_capacity(values.len());
         for (id, v) in values {
             raw.push(sys::ovrig_value_override_t {
@@ -923,21 +1119,54 @@ impl Scene for NativeScene {
         })
         .unwrap_or_default()
         .iter()
-        .map(|raw| Key {
-            time: raw.time,
-            value: raw.value,
-            pre_value: raw.pre_value,
-            pre_slope: raw.pre_slope,
-            post_slope: raw.post_slope,
-            pre_width: raw.pre_width,
-            post_width: raw.post_width,
-            next_interp: interp(raw.next_interp),
-            dual: raw.dual != 0,
-            pre_auto: raw.pre_auto != 0,
-            post_auto: raw.post_auto != 0,
-            broken: raw.broken != 0,
-        })
+        .map(key_from)
         .collect()
+    }
+
+    fn curve_preview(
+        &self,
+        attribute: PathId,
+        edit: &CurveEdit,
+        start: f64,
+        end: f64,
+        count: u32,
+    ) -> Option<(Vec<Key>, Vec<f64>)> {
+        if !(2..=4096).contains(&count) {
+            return None;
+        }
+        let mut raw = raw_curve_op(edit);
+        let op = raw.wired("curve_preview").ok()?;
+        let mut values = vec![f64::NAN; count as usize];
+        // An insert adds a key; anything else leaves as many or fewer.
+        let mut keys = vec![sys::ovrig_key_t::default(); 64];
+        loop {
+            let capacity = u32::try_from(keys.len()).unwrap_or(u32::MAX);
+            let mut total = 0;
+            // SAFETY: values holds count slots and keys holds capacity; op
+            // and what it points to live in `raw` for the call.
+            let status = unsafe {
+                sys::ovrig_scene_curve_preview(
+                    self.raw,
+                    attribute.0,
+                    op,
+                    start,
+                    end,
+                    count,
+                    values.as_mut_ptr(),
+                    keys.as_mut_ptr(),
+                    capacity,
+                    &mut total,
+                )
+            };
+            if status != 0 {
+                return None;
+            }
+            if total <= capacity {
+                keys.truncate(total as usize);
+                return Some((keys.iter().map(key_from).collect(), values));
+            }
+            keys.resize(total as usize, sys::ovrig_key_t::default());
+        }
     }
 
     fn curve_values(&self, attribute: PathId, start: f64, end: f64, count: u32) -> Vec<f64> {
@@ -1026,6 +1255,7 @@ impl Scene for NativeScene {
     }
 
     fn set_layer_muted(&mut self, layer: u32, muted: bool) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain value call on a live scene.
         check(
             unsafe { sys::ovrig_scene_set_layer_muted(self.raw, layer, muted) },
@@ -1138,6 +1368,7 @@ impl Scene for NativeScene {
     }
 
     fn set_controls_visible(&mut self, scope: PathId, visible: bool) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain call on a live scene.
         check(
             unsafe { sys::ovrig_scene_set_controls_visible(self.raw, scope.0, visible) },
@@ -1180,6 +1411,13 @@ impl Scene for NativeScene {
                 hi: raw.hi,
             })
             .collect()
+    }
+
+    fn bounds(&mut self) -> Option<(math::Vec3, math::Vec3)> {
+        let mut bounds = sys::ovrig_bounds_t::default();
+        // SAFETY: bounds is a valid out pointer that outlives the call.
+        let status = unsafe { sys::ovrig_scene_bounds(self.raw, &mut bounds) };
+        (status == 0).then_some((bounds.lo, bounds.hi))
     }
 
     fn touch_cast(&mut self, origin: math::Vec3, direction: math::Vec3) -> Option<TouchHit> {
@@ -1500,6 +1738,7 @@ impl Scene for NativeScene {
     }
 
     fn set_deformers_enabled(&mut self, toggles: &[(PathId, bool)]) -> Result<()> {
+        self.authored += 1;
         let movers: Vec<sys::ovrig_path_id_t> = toggles.iter().map(|(m, _)| m.0).collect();
         let enabled: Vec<bool> = toggles.iter().map(|(_, on)| *on).collect();
         // SAFETY: both arrays hold count entries and outlive the call.
@@ -1517,6 +1756,7 @@ impl Scene for NativeScene {
     }
 
     fn reset_deformers(&mut self) -> Result<()> {
+        self.authored += 1;
         // SAFETY: plain call on a live scene.
         check(
             unsafe { sys::ovrig_scene_reset_deformers(self.raw) },

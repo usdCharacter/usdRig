@@ -1,0 +1,46 @@
+# Motion trails draw a selected control's path, and its dots edit it.
+#
+#   ovrig --layer examples/biped/Biped_walk_anim.usda --size 1600x900 \
+#         --script ovrig/checks/motion_trails.script
+#
+# The left foot's trail at frame 49, twelve frames each way: a dot a frame.
+# The places are the dots of frames 40 and 44, where the foot swings.
+wait 20
+click 0.5 1.012
+wait 10
+key f
+wait 10
+select L_LegIK
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+expect tool onion_skin trails=off samples=0
+command onion_skin.trails
+wait 80
+expect tool onion_skin onion=off trails=on samples=25 dots=25 edit=none
+
+# A touch on a dot goes to its frame.
+click 0.5513 0.6654
+wait 20
+expect tool onion_skin edit=40
+click 0.5244 0.6953
+wait 20
+expect tool onion_skin edit=44
+expect value L_LegIK avars:ty 8.6933 0.01
+keep ankle_l_def
+
+# A drag on a dot moves the control at that frame and keys it on release.
+drag 0.5244 0.6953 0.5244 0.6353 12
+wait 20
+expect tool onion_skin edit=44 drag=off
+expect moved ankle_l_def 3
+key ctrl+z
+wait 20
+expect same ankle_l_def 0.01
+expect value L_LegIK avars:ty 8.6933 0.01
+
+command onion_skin.trails
+wait 5
+expect tool onion_skin trails=off samples=0

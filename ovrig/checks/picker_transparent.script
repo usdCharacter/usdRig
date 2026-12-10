@@ -1,0 +1,28 @@
+# The hover picker draws its buttons straight over the scene, with no
+# background behind them.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --script ovrig/checks/picker_transparent.script
+#
+# Two spots inside the face tab that no button covers (between the brows,
+# and beside the Zero Ctrls button) must show the scene exactly as they do
+# with the picker closed. Two spots on buttons (the face plate and Zero
+# Ctrls) must not, which shows the tab is open and where the script thinks.
+
+wait 10
+sample gap_brows 0.2669 0.1169
+sample gap_low 0.2556 0.3706
+sample plate 0.2344 0.2736
+sample zero 0.2213 0.3744
+
+key p
+wait 4
+expect colour gap_brows 0.2669 0.1169 same 2
+expect colour gap_low 0.2556 0.3706 same 2
+expect colour plate 0.2344 0.2736 differs 12
+expect colour zero 0.2213 0.3744 differs 12
+
+# Closed again, everything is as it was.
+key p
+wait 4
+expect colour plate 0.2344 0.2736 same 2
+expect colour zero 0.2213 0.3744 same 2

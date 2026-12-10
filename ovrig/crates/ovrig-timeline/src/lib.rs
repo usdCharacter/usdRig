@@ -80,6 +80,14 @@ const LABEL_SPACING: f32 = 44.0;
 
 /// Key tick colour: red, as in Maya and the usdview time slider.
 pub const KEY: Rgba = Rgba::new(0.93, 0.33, 0.31, 1.0);
+/// The dark edge around a key, which keeps it apart from the playhead.
+pub const KEY_OUTLINE: Rgba = Rgba::new(0.08, 0.08, 0.08, 1.0);
+/// Half the width of a key's diamond. Wider than the playhead, so a key
+/// under it (where a key just set always is) still shows on both sides.
+pub const KEY_REACH: f32 = 5.0;
+/// Space kept clear at each end of the frame axis, so a key on the first
+/// or the last frame is drawn whole instead of half off the pane.
+pub const EDGE: f32 = 12.0;
 
 /// The cache strip's colour for a frame state: cached green, evaluating
 /// blue, stale red, not evaluated dark grey.
@@ -123,7 +131,8 @@ impl Timeline {
     /// Frame under an x position.
     pub fn frame_at(&self, session: &Session, x: f32) -> f64 {
         let range = session.range;
-        let t = ((x - self.rect.min.x) / self.rect.width().max(1.0)).clamp(0.0, 1.0) as f64;
+        let (left, width) = self.axis();
+        let t = ((x - left) / width).clamp(0.0, 1.0) as f64;
         (range.start + t * (range.end - range.start)).round()
     }
 
@@ -131,7 +140,15 @@ impl Timeline {
     pub fn x_at(&self, session: &Session, frame: f64) -> f32 {
         let range = session.range;
         let span = (range.end - range.start).max(1.0);
-        self.rect.min.x + ((frame - range.start) / span) as f32 * self.rect.width()
+        let (left, width) = self.axis();
+        left + ((frame - range.start) / span) as f32 * width
+    }
+
+    /// The frame axis: where the first frame sits, and the width to the
+    /// last. It is inset from the pane by [`EDGE`] at both ends.
+    fn axis(&self) -> (f32, f32) {
+        let width = (self.rect.width() - 2.0 * EDGE).max(1.0);
+        (self.rect.min.x + EDGE, width)
     }
 
     /// The range bar along the bottom.
@@ -321,8 +338,17 @@ impl Timeline {
                     };
                     for key in keys {
                         let x = self.x_at(session, *key);
-                        let tick = Rect::from_xywh(x - 1.5, y + 3.0, 3.0, LANE - 6.0);
-                        list.rect(tick, 0.0, colour, theme::NONE, 2);
+                        // A diamond, above the playhead: the key under
+                        // the playhead is the one just set.
+                        let mid = y + LANE * 0.5;
+                        let reach = KEY_REACH.min(LANE * 0.5 - 1.0);
+                        let diamond = [
+                            Vec2::new(x, mid - reach),
+                            Vec2::new(x + reach, mid),
+                            Vec2::new(x, mid + reach),
+                            Vec2::new(x - reach, mid),
+                        ];
+                        list.polygon(&diamond, colour, KEY_OUTLINE, 4);
                     }
                     if let Lane::AnimLayer { name, .. } = lane {
                         let at = Vec2::new(self.rect.min.x + 4.0, y);
@@ -487,14 +513,21 @@ mod tests {
         let mut timeline = Timeline::new(Rect::from_xywh(0.0, 600.0, 1000.0, 80.0));
         let bar = timeline.range_bar().min.y + 4.0;
         // Pull the start handle to frame 21 and the end handle to 61.
-        drag(&mut timeline, &mut session, bar, 1.0, 200.0);
-        drag(&mut timeline, &mut session, bar, 999.0, 600.0);
+        let x = |timeline: &Timeline, session: &Session, frame: f64| timeline.x_at(session, frame);
+        let (first, last) = (x(&timeline, &session, 1.0), x(&timeline, &session, 101.0));
+        // The axis is inset, so the end frames are whole on the pane.
+        assert_eq!((first, last), (EDGE, 1000.0 - EDGE));
+        let to = x(&timeline, &session, 21.0);
+        drag(&mut timeline, &mut session, bar, first + 1.0, to);
+        let to = x(&timeline, &session, 61.0);
+        drag(&mut timeline, &mut session, bar, last - 1.0, to);
         assert_eq!(session.play_range(), (21.0, 61.0));
         // Grab the middle and slide by 10 frames.
-        drag(&mut timeline, &mut session, bar, 400.0, 500.0);
+        let (from, to) = (x(&timeline, &session, 41.0), x(&timeline, &session, 51.0));
+        drag(&mut timeline, &mut session, bar, from, to);
         assert_eq!(session.play_range(), (31.0, 71.0));
         // Sliding stops at the scene's end without shrinking.
-        drag(&mut timeline, &mut session, bar, 500.0, 1000.0);
+        drag(&mut timeline, &mut session, bar, to, 1000.0);
         assert_eq!(session.play_range(), (61.0, 101.0));
         // The range bar never scrubs.
         assert_eq!(session.time(), 1.0);
@@ -541,7 +574,18 @@ mod tests {
         let mut list = DrawList::default();
         timeline.draw(&session, &mut list);
         assert!(list.prims.iter().any(|p| p.stroke == theme::ACTIVE));
-        assert!(list.prims.iter().any(|p| p.fill == KEY));
+        // Three keys, each a diamond wider than the playhead and above it.
+        let playhead = list.prims.iter().find(|p| p.stroke == theme::ACTIVE);
+        let keys: Vec<_> = list.prims.iter().filter(|p| p.fill == KEY).collect();
+        assert_eq!(keys.len(), 3);
+        for key in &keys {
+            assert!(key.bounds[2] > 2.0 * playhead.unwrap().radius_or_width);
+            assert!(key.layer > playhead.unwrap().layer);
+            assert!(
+                key.bounds[0] >= timeline.rect.min.x
+                    && key.bounds[0] + key.bounds[2] <= timeline.rect.max.x
+            );
+        }
         assert!(list
             .prims
             .iter()

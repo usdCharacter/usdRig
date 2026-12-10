@@ -19,6 +19,7 @@ use ovrig_types::{PointerSample, Rect, Result};
 use ovrig_viewport::Viewport;
 use ovrig_workspace::Host;
 
+pub mod script;
 #[cfg(feature = "window")]
 pub mod shell;
 
@@ -42,6 +43,8 @@ pub struct Options {
     pub window_frames: Option<u32>,
     /// Compare a GPU-presented frame with the CPU composite, then close.
     pub check_present: bool,
+    /// Input to play into the window after the warm-up ([`script`]).
+    pub script: Option<String>,
 }
 
 /// How the window shows the viewport.
@@ -65,6 +68,7 @@ impl Default for Options {
             vsync: true,
             window_frames: None,
             check_present: false,
+            script: None,
         }
     }
 }
@@ -72,7 +76,7 @@ impl Default for Options {
 impl Options {
     /// Parses `--layer`, `--backend`, `--size WxH`, `--workspace`,
     /// `--present gpu|d3d12|vulkan|cpu`, `--no-vsync`, `--window-frames N` and
-    /// `--check-present`.
+    /// `--check-present` and `--script FILE`.
     pub fn parse(args: impl IntoIterator<Item = String>) -> std::result::Result<Options, String> {
         let mut options = Options::default();
         let mut args = args.into_iter();
@@ -111,11 +115,22 @@ impl Options {
                     options.window_frames = Some(value()?.parse().map_err(|_| "bad frame count")?)
                 }
                 "--check-present" => options.check_present = true,
+                "--script" => options.script = Some(value()?),
                 other => return Err(format!("unknown argument {other}")),
             }
         }
         Ok(options)
     }
+}
+
+/// Writes an image as a binary PPM.
+pub fn write_ppm(image: &Image, path: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut bytes = format!("P6\n{} {}\n255\n", image.width, image.height).into_bytes();
+    for pixel in &image.pixels {
+        bytes.extend_from_slice(&[(pixel >> 16) as u8, (pixel >> 8) as u8, *pixel as u8]);
+    }
+    std::fs::File::create(path)?.write_all(&bytes)
 }
 
 /// Height of the timeline pane.
@@ -134,6 +149,8 @@ pub struct App {
     /// The workspaces and tools.
     pub host: Host,
     recognizer: GestureRecognizer,
+    /// Where the pointer last was, which is where the wheel scrolls.
+    pointer_at: ovrig_types::Vec2,
     input_map: InputMap,
     /// Why the requested renderer was not used, for the status corner.
     pub renderer_note: Option<String>,
@@ -181,7 +198,7 @@ impl App {
             view_height,
             options.layer.as_deref().unwrap_or(""),
         );
-        let mut session = Session::new(scene.time_range());
+        let mut session = Session::new(scene.time_range().working());
         let mut host = Host::new(scene.as_ref())?;
         host.switch(&mut session, &options.workspace)?;
         let timeline = Timeline::new(timeline_rect(width, height));
@@ -194,12 +211,76 @@ impl App {
             timeline,
             host,
             recognizer: GestureRecognizer::default(),
+            pointer_at: ovrig_types::Vec2::new(0.0, 0.0),
             input_map: InputMap::default(),
             renderer_note,
             size: (width, height),
             view_image: Image::default(),
             timeline_list: DrawList::default(),
         })
+    }
+
+    /// The viewport's size in pixels: the window above the timeline.
+    pub fn view_size(&self) -> (u32, u32) {
+        (self.size.0, view_height(self.size.1))
+    }
+
+    /// One line on the state a script checks: the time, the workspace and
+    /// the selection by prim name.
+    pub fn report(&self) -> String {
+        let selected = self.selected_names();
+        format!(
+            "time {}, workspace {}, {} selected [{}]",
+            self.session.time(),
+            self.session.workspace,
+            selected.len(),
+            selected.join(", ")
+        )
+    }
+
+    /// The selection by prim name, in the order it was made.
+    pub fn selected_names(&self) -> Vec<String> {
+        self.session
+            .selection
+            .items()
+            .iter()
+            .map(|id| {
+                self.scene.path_text(*id).map_or_else(
+                    |_| format!("{id:?}"),
+                    |path| path.rsplit('/').next().unwrap_or("").to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// Whether the last frame's camera stands outside the box around
+    /// everything drawn with every corner of the box in the viewport: what
+    /// it saw when so, and what is wrong otherwise.
+    pub fn framed(&mut self) -> std::result::Result<String, String> {
+        let (lo, hi) = self.scene.bounds().ok_or("the scene draws nothing")?;
+        let view = self.viewport.view().clone();
+        let eye = view.eye();
+        if (0..3).all(|k| lo[k] <= eye[k] && eye[k] <= hi[k]) {
+            return Err(format!(
+                "the camera at {eye:.2?} is inside {lo:.2?}..{hi:.2?}"
+            ));
+        }
+        for corner in 0..8 {
+            let pick = |k: usize| if corner >> k & 1 == 0 { lo[k] } else { hi[k] };
+            let at = [pick(0), pick(1), pick(2)];
+            let seen = view.project(at).is_some_and(|p| view.rect.contains(p));
+            if !seen {
+                return Err(format!("the corner {at:.2?} is out of view"));
+            }
+        }
+        let size = ovrig_types::math::length(ovrig_types::math::sub(hi, lo));
+        let away = ovrig_types::math::length(ovrig_types::math::sub(
+            eye,
+            ovrig_types::math::scaled(ovrig_types::math::add(lo, hi), 0.5),
+        ));
+        Ok(format!(
+            "framed: {size:.2} across, seen from {away:.2} away"
+        ))
     }
 
     /// The window size the panes are laid out in.
@@ -220,6 +301,10 @@ impl App {
 
     /// Feeds one key press from the shell. Returns whether it was bound.
     pub fn key(&mut self, chord: &KeyChord) -> Result<bool> {
+        // Escape puts a menu away before it means anything else.
+        if *chord == KeyChord::plain("escape") && self.viewport.close_menu() {
+            return Ok(true);
+        }
         let Some(action) = self.input_map.action_for_key(chord).cloned() else {
             return Ok(false);
         };
@@ -245,11 +330,27 @@ impl App {
         )
     }
 
-    /// A scroll wheel or trackpad scroll over the viewport: lines up dolly in.
-    pub fn scroll(&mut self, lines: f32) {
-        if lines != 0.0 {
+    /// A scroll wheel or trackpad scroll. A panel under the pointer that
+    /// scrolls takes it; over the scene, lines up dolly in. An open menu
+    /// holds the view still.
+    pub fn scroll(&mut self, lines: f32) -> Result<()> {
+        if lines == 0.0 || self.viewport.menu_open() {
+            return Ok(());
+        }
+        let wheel = Gesture::Scroll {
+            position: self.pointer_at,
+            lines,
+        };
+        let declined = self.host.dispatch(
+            vec![ovrig_viewport::ViewportEvent::Gesture(wheel)],
+            &mut self.session,
+            self.scene.as_mut(),
+            self.viewport.view(),
+        )?;
+        if !declined.is_empty() {
             self.viewport.camera.dolly(1.1f32.powf(lines));
         }
+        Ok(())
     }
 
     /// Composes the window's pixels: the viewport's frame above, the
@@ -299,9 +400,70 @@ impl App {
             .present_window((0, 0), &self.timeline_list, read_back)
     }
 
+    /// The frames in the timeline's key lane, or none when the workspace
+    /// has no such lane.
+    pub fn lane_keys(&self) -> Vec<f64> {
+        self.timeline
+            .lanes
+            .iter()
+            .find_map(|lane| match lane {
+                ovrig_timeline::Lane::Keys(keys) => Some(keys.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     /// What the last [`App::present_window`] with `read_back` showed.
     pub fn read_presented(&mut self, image: &mut Image) -> Result<()> {
         self.viewport.renderer_mut().read_presented(image)
+    }
+
+    /// Runs a tool or menu command by id, as its hotkey or marking-menu item
+    /// would (`gizmo.rotate`, `workspace.rig.rig`, `playback.play`).
+    pub fn command(&mut self, id: &str) -> Result<()> {
+        self.run_action(&Action::Tool(id.to_string()))
+    }
+
+    /// Mover prims whose name is `name`, in every rig.
+    pub fn movers_named(&self, name: &str) -> Vec<ovrig_types::PathId> {
+        let mut found = Vec::new();
+        for rig in self.scene.rigs() {
+            for mover in self.scene.movers(rig) {
+                let named = self
+                    .scene
+                    .path_text(mover.prim)
+                    .is_ok_and(|path| path.rsplit('/').next() == Some(name));
+                if named && !found.contains(&mover.prim) {
+                    found.push(mover.prim);
+                }
+            }
+        }
+        found
+    }
+
+    /// The world position of the first mover named `name`, from the newest
+    /// published pose.
+    pub fn probe(&self, name: &str) -> Option<[f64; 3]> {
+        let prim = *self.movers_named(name).first()?;
+        let world = match self.scene.control_frame(prim) {
+            Ok(frame) => frame.world,
+            Err(_) => *self.viewport.view().world.get(&prim)?,
+        };
+        Some(ovrig_types::math::translation(&world))
+    }
+
+    /// An attribute's value at the current time, previews included: of the
+    /// first mover named `prim`, or of the prim at `prim` when that is a
+    /// path. `None` when there is no such attribute or it is not numeric.
+    pub fn value(&mut self, prim: &str, attribute: &str) -> Option<Vec<f64>> {
+        let path = if prim.starts_with('/') {
+            prim.to_string()
+        } else {
+            let mover = *self.movers_named(prim).first()?;
+            self.scene.path_text(mover).ok()?
+        };
+        let id = self.scene.path_id(&format!("{path}.{attribute}")).ok()?;
+        self.scene.attribute_value(id)
     }
 
     fn run_action(&mut self, action: &Action) -> Result<()> {
@@ -349,8 +511,16 @@ impl App {
                     self.viewport.view(),
                 )?;
                 if !taken {
-                    self.viewport.frame_selection(&self.session);
+                    self.viewport
+                        .frame_selection(self.scene.as_mut(), &self.session);
                 }
+            }
+            Action::WorkspaceRing => {
+                // The hotkey steps round the ring, as a flick on it would.
+                let ids: Vec<&'static str> = self.host.workspaces().iter().map(|w| w.id).collect();
+                let at = ids.iter().position(|id| *id == self.session.workspace);
+                let next = ids[at.map_or(0, |i| (i + 1) % ids.len())];
+                self.host.switch(&mut self.session, next)?;
             }
             Action::Tool(command) => {
                 self.host.dispatch(
@@ -367,6 +537,7 @@ impl App {
 
     /// Feeds one pointer sample from the shell.
     pub fn pointer(&mut self, sample: &PointerSample) -> Result<()> {
+        self.pointer_at = sample.position;
         let gestures = self.recognizer.feed(sample);
         self.route(gestures)
     }
@@ -381,9 +552,22 @@ impl App {
             if !self.viewport.menu_open() && self.timeline.handle(&gesture, &mut self.session) {
                 continue;
             }
+            // A menu is about what the pen is over when it opens.
+            let aimed = match &gesture {
+                Gesture::MenuOpen { position, .. } if self.viewport.offers_menu(*position) => {
+                    Some(self.aim_menu(*position))
+                }
+                _ => None,
+            };
             let host = &self.host;
             let menu = |session: &Session| host.menu(session);
             let events = self.viewport.handle(&gesture, &self.session, &menu)?;
+            if let Some((title, kept)) = aimed {
+                self.viewport.title_menu(&title);
+                if let Some(selection) = kept {
+                    self.session.selection = selection;
+                }
+            }
             let declined = self.host.dispatch(
                 events,
                 &mut self.session,
@@ -395,6 +579,88 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// The control under a window position, picked as a click there picks:
+    /// the control whose touch region on the character is under it. Only
+    /// off every region is it the nearest control whose origin is drawn
+    /// within reach, since an origin near the pen can belong to a control
+    /// buried in the limb, or to one behind it.
+    pub fn control_under(&mut self, position: ovrig_types::Vec2) -> Option<ovrig_types::PathId> {
+        const REACH: f32 = 28.0;
+        let view = self.viewport.view().clone();
+        let (origin, direction) = view.ray(position);
+        if let Some(hit) = self.scene.touch_cast(origin, direction) {
+            let regions = self.scene.touch_regions();
+            let touched = regions
+                .iter()
+                .find(|r| r.region == hit.region)
+                .map(|r| r.control)
+                .filter(|c| c.is_valid() && !self.session.hidden.contains(c));
+            if touched.is_some() {
+                return touched;
+            }
+        }
+        let mut best: Option<(f32, ovrig_types::PathId)> = None;
+        for rig in self.scene.rigs() {
+            for mover in self.scene.movers(rig) {
+                if mover.role != ovrig_types::RigRole::Control
+                    || self.session.hidden.contains(&mover.prim)
+                {
+                    continue;
+                }
+                let Some(world) = view.world.get(&mover.prim) else {
+                    continue;
+                };
+                let origin = ovrig_types::math::translation(world);
+                let Some(at) = view.project(origin) else {
+                    continue;
+                };
+                let far = at.distance(position);
+                if far <= REACH
+                    && !best.is_some_and(|(d, _)| far >= d)
+                    && self.scene.control_drawn(mover.prim)
+                {
+                    best = Some((far, mover.prim));
+                }
+            }
+        }
+        best.map(|(_, prim)| prim)
+    }
+
+    /// Aims the menu about to open at what is under `position`. Over a
+    /// control the menu is that control's: it becomes the selection unless
+    /// it is already part of it, so the menu acts on what it was opened on.
+    /// Over anything else the menu is the scene's, and the selection is
+    /// set aside while the items are gathered; it is handed back to put in
+    /// place again. Returns the menu's title too.
+    fn aim_menu(&mut self, position: ovrig_types::Vec2) -> (String, Option<ovrig_core::Selection>) {
+        match self.control_under(position) {
+            Some(control) => {
+                if !self.session.selection.items().contains(&control) {
+                    self.session
+                        .selection
+                        .apply(ovrig_core::SelectMode::Replace, &[control]);
+                }
+                let name = self
+                    .scene
+                    .path_text(control)
+                    .ok()
+                    .and_then(|path| path.rsplit('/').next().map(str::to_string))
+                    .unwrap_or_default();
+                let more = self.session.selection.items().len().saturating_sub(1);
+                let title = if more > 0 {
+                    format!("{name} +{more}")
+                } else {
+                    name
+                };
+                (title, None)
+            }
+            None => {
+                let kept = std::mem::take(&mut self.session.selection);
+                ("Scene".to_string(), Some(kept))
+            }
+        }
     }
 
     /// Advances time and renders one frame.
@@ -577,6 +843,113 @@ mod tests {
         assert!(app.session.selection.is_empty());
     }
 
+    /// Presses and lets go of the right button at one spot.
+    fn open_menu(app: &mut App, at: ovrig_types::Vec2) {
+        for phase in [PointerPhase::Down, PointerPhase::Up] {
+            let mut sample = PointerSample::new(PointerDevice::Mouse, phase, 0, 0.0, at.x, at.y);
+            sample.buttons.primary = false;
+            sample.buttons.secondary = phase == PointerPhase::Down;
+            app.pointer(&sample).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_menu_is_about_the_control_under_the_pen() {
+        use ovrig_core::SelectMode;
+        let mut app = null_app("animate");
+        app.frame(0.0, 0.0).unwrap();
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let world = app.viewport.view().world[&hand];
+        let on_hand = app
+            .viewport
+            .view()
+            .project(ovrig_types::math::translation(&world))
+            .unwrap();
+        assert_eq!(app.control_under(on_hand), Some(hand));
+        // Over the control: it becomes the selection and titles the menu.
+        open_menu(&mut app, on_hand);
+        assert!(app.viewport.menu_open());
+        assert_eq!(app.session.selection.items(), &[hand]);
+        let mut list = DrawList::default();
+        app.viewport.draw_menu(&mut list);
+        assert!(
+            list.text.contains("hand_ctl"),
+            "the wheel names its control"
+        );
+        assert!(app.key(&KeyChord::plain("escape")).unwrap());
+        assert!(!app.viewport.menu_open(), "Escape puts the menu away");
+        // Over nothing: the scene's menu, and the selection is left alone.
+        let corner = ovrig_types::Vec2::new(3.0, 3.0);
+        assert_eq!(app.control_under(corner), None);
+        app.session.selection.apply(SelectMode::Replace, &[hand]);
+        open_menu(&mut app, corner);
+        assert!(app.viewport.menu_open());
+        assert_eq!(app.session.selection.items(), &[hand]);
+        let mut list = DrawList::default();
+        app.viewport.draw_menu(&mut list);
+        assert!(list.text.contains("Scene"));
+    }
+
+    #[test]
+    fn a_menu_picks_the_touched_control_not_the_nearest_origin() {
+        use ovrig_types::math;
+        let mut app = null_app("animate");
+        app.frame(0.0, 0.0).unwrap();
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        let root = app.scene.path_id("/Rig/Root_ctl").unwrap();
+        let at = |app: &App, id| math::translation(&app.viewport.view().world[&id]);
+        let (hand_at, root_at) = (at(&app, hand), at(&app, root));
+        // Look at the root's origin through the hand's touch box, a little
+        // off the hand's own origin: the root is the origin nearest the
+        // middle of the pane, and the hand is what the pen is on.
+        let through = math::add(hand_at, [0.0, 0.2, 0.0]);
+        let back = math::sub(through, root_at);
+        let reach = math::length(back);
+        assert!(reach > 1.0, "the demo's hand is away from its root");
+        let back = math::scaled(back, 1.0 / reach);
+        app.viewport.camera.target = root_at;
+        app.viewport.camera.yaw = back[0].atan2(back[2]).to_degrees();
+        app.viewport.camera.pitch = back[1].asin().to_degrees();
+        app.viewport.camera.distance = reach + 4.0;
+        app.frame(0.0, 0.0).unwrap();
+        let view = app.viewport.view().clone();
+        let middle = view.project(root_at).unwrap();
+        let hand_px = view.project(hand_at).unwrap();
+        assert!(
+            middle.distance(hand_px) > 1.0,
+            "the root's origin is nearer"
+        );
+        // A click there selects the hand...
+        let (origin, direction) = view.ray(middle);
+        let hit = app.scene.touch_cast(origin, direction).unwrap();
+        let clicked = app
+            .scene
+            .touch_regions()
+            .into_iter()
+            .find(|r| r.region == hit.region)
+            .unwrap()
+            .control;
+        assert_eq!(clicked, hand);
+        // ...and so the menu opened there is the hand's.
+        assert_eq!(app.control_under(middle), Some(hand));
+        open_menu(&mut app, middle);
+        assert_eq!(app.session.selection.items(), &[hand]);
+        let mut list = DrawList::default();
+        app.viewport.draw_menu(&mut list);
+        assert!(list.text.contains("hand_ctl"));
+    }
+
+    #[test]
+    fn tab_steps_round_the_workspaces() {
+        let mut app = null_app("animate");
+        let ids: Vec<&str> = app.host.workspaces().iter().map(|w| w.id).collect();
+        for expected in ids.iter().cycle().skip(1).take(ids.len()) {
+            assert!(app.key(&KeyChord::plain("tab")).unwrap());
+            assert_eq!(app.session.workspace, *expected);
+        }
+        assert_eq!(app.session.workspace, "animate");
+    }
+
     #[test]
     fn keys_step_and_jump_between_keys() {
         use ovrig_core::SelectMode;
@@ -646,11 +1019,86 @@ mod tests {
     }
 
     #[test]
+    fn a_script_checks_what_it_did() {
+        use crate::script::{Check, Ledger};
+        use ovrig_core::SelectMode;
+        let mut app = null_app("animate");
+        app.frame(0.0, 0.0).unwrap();
+        let mut ledger = Ledger::default();
+        let value = |value: f64| Check::Value {
+            prim: "hand_ctl".into(),
+            attribute: "avars:tx".into(),
+            value,
+            tolerance: 1e-3,
+        };
+        assert_eq!(app.value("hand_ctl", "avars:tx"), None);
+        let tx = app.scene.path_id("/Rig/Arm_L/hand_ctl.avars:tx").unwrap();
+        app.scene.set_overrides(&[(tx, vec![2.5])]).unwrap();
+        let at = app.value("hand_ctl", "avars:tx").unwrap()[0];
+        assert_eq!(at, 2.5);
+        assert!(ledger.check(&mut app, &value(at)).is_ok());
+        assert!(ledger.check(&mut app, &value(at + 1.0)).is_err());
+        assert!(ledger.keep(&app, "hand_ctl"));
+        assert!(ledger
+            .check(&mut app, &Check::Same("hand_ctl".into(), 1e-6))
+            .is_ok());
+        assert!(ledger
+            .check(&mut app, &Check::Moved("hand_ctl".into(), 0.1))
+            .is_err());
+        assert!(ledger
+            .check(&mut app, &Check::Same("nobody".into(), 1.0))
+            .is_err());
+        assert!(!ledger.keep(&app, "nobody"));
+        let at = |position, tolerance| Check::At {
+            name: "hand_ctl".into(),
+            position,
+            tolerance,
+        };
+        let hand_at = app.probe("hand_ctl").unwrap();
+        assert!(ledger.check(&mut app, &at(hand_at, 1e-9)).is_ok());
+        let off = ovrig_types::math::add(hand_at, [0.0, 0.5, 0.0]);
+        assert!(ledger.check(&mut app, &at(off, 0.6)).is_ok());
+        assert!(ledger.check(&mut app, &at(off, 0.4)).is_err());
+        let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        app.session.selection.apply(SelectMode::Replace, &[hand]);
+        let selected =
+            |names: &[&str]| Check::Selected(names.iter().map(|n| n.to_string()).collect());
+        assert!(ledger.check(&mut app, &selected(&["hand_ctl"])).is_ok());
+        assert!(ledger.check(&mut app, &selected(&[])).is_err());
+        // The demo scene draws nothing, so nothing is framed.
+        assert!(ledger.check(&mut app, &Check::Framed).is_err());
+        assert_eq!(ledger.failed, 7);
+    }
+
+    #[test]
     fn scrolling_dollies_in() {
         let mut app = null_app("animate");
         let before = app.viewport.camera.distance;
-        app.scroll(2.0);
+        app.scroll(2.0).unwrap();
         assert!(app.viewport.camera.distance < before);
+    }
+
+    #[test]
+    fn the_wheel_over_the_deformer_panel_scrolls_it_and_not_the_camera() {
+        use ovrig_core::SelectMode;
+        let mut app = null_app("rig.rig");
+        let smooth = app.scene.path_id("/Rig/Deform/smooth").unwrap();
+        app.session.selection.apply(SelectMode::Replace, &[smooth]);
+        app.frame(0.0, 0.0).unwrap();
+        let hover = |app: &mut App, x: f32, y: f32| {
+            let sample =
+                PointerSample::new(PointerDevice::Mouse, PointerPhase::Hover, 0, 0.0, x, y);
+            app.pointer(&sample).unwrap();
+        };
+        let before = app.viewport.camera.distance;
+        // On the panel, at the left of the viewport: the camera stays put.
+        hover(&mut app, 60.0, 80.0);
+        app.scroll(-2.0).unwrap();
+        assert_eq!(app.viewport.camera.distance, before);
+        // Off it, the wheel dollies as it always did.
+        hover(&mut app, 900.0, 300.0);
+        app.scroll(-2.0).unwrap();
+        assert!(app.viewport.camera.distance > before);
     }
 
     #[test]

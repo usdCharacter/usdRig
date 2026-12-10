@@ -10,9 +10,9 @@ use ovrig_core::{Command, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
-    CompositionArc, ControlFrame, CurveInfo, CurveSource, Deformer, Error, ExecKind, ExecOp,
-    FrameState, Generation, Interp, Key, LayerInfo, Limb, Matrix4, MoverInfo, NewArc, Opinion,
-    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
+    CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
+    ExecOp, FrameState, Generation, Interp, Key, LayerInfo, Limb, Matrix4, MoverInfo, NewArc,
+    Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
     PoseInterpolator, PoseReader, PoseType, ProfileOp, ProfileReport, ProfileScope, Result, Rgba,
     RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
 };
@@ -122,6 +122,11 @@ impl AvarIds {
     }
 }
 
+/// True when a guide's three scales are all authored and all zero.
+fn guide_collapsed(scales: [Option<f64>; 3]) -> bool {
+    scales.iter().all(|scale| *scale == Some(0.0))
+}
+
 /// The scene interface. All edits go through [`Scene::apply`], one
 /// transaction per undo step.
 pub trait Scene {
@@ -135,6 +140,23 @@ pub trait Scene {
     fn set_time(&mut self, time: f64) -> Result<()>;
     /// The newest evaluated pose, if a newer one than the last taken exists.
     fn take_pose(&mut self) -> Option<PosePacket>;
+    /// The pose at another time, with the overrides in force. The current
+    /// time and its pose are untouched, and the packet's generation is 0.
+    fn pose_at(&mut self, _time: f64) -> Option<PosePacket> {
+        None
+    }
+    /// A usda layer of ghosts for an onion skin, and the meshes it copies:
+    /// under its default prim, ghost `i` of the mesh at `n` in that list is
+    /// `g{i}/m{n}`, shaded in `tints[i]`, with the mesh's topology and no
+    /// points yet. `None` where there is no stage to copy from.
+    fn ghost_layer(&mut self, _tints: &[Rgba]) -> Option<(String, Vec<PathId>)> {
+        None
+    }
+    /// Whether [`Scene::set_overrides`] values are in force, so the pose is
+    /// a preview of an edit and not what the stage holds.
+    fn overriding(&self) -> bool {
+        false
+    }
     /// Rig roots on the stage.
     fn rigs(&self) -> Vec<PathId>;
     /// A rig's authoring movers, in evaluation order.
@@ -150,6 +172,14 @@ pub trait Scene {
     fn undo(&mut self) -> Result<()>;
     /// Redoes one step.
     fn redo(&mut self) -> Result<()>;
+    /// How many times the stage has been written to: a transaction, an
+    /// undo or redo, the edit target, a mute, or a session-layer switch.
+    /// Nothing may raise it while a pointer is moving or a frame is drawn;
+    /// the shell checks that. Previews (overrides, curve previews) do not
+    /// count: they author nothing.
+    fn authored(&self) -> u64 {
+        0
+    }
     /// Change notices since the last poll.
     fn poll_changes(&mut self) -> Vec<Change>;
     /// Cache state per frame for the timeline's cache strip.
@@ -193,6 +223,22 @@ pub trait Scene {
         Vec::new()
     }
 
+    /// What `edit` would make of the curve, without editing anything: its
+    /// keys, and its values as [`Scene::curve_values`] spreads them
+    /// (`ovrig_scene_curve_preview`). `None` when the edit does not apply.
+    /// The graph editor draws a drag with it before the drag is committed.
+    fn curve_preview(
+        &self,
+        attribute: PathId,
+        edit: &CurveEdit,
+        start: f64,
+        end: f64,
+        count: u32,
+    ) -> Option<(Vec<Key>, Vec<f64>)> {
+        let _ = (attribute, edit, start, end, count);
+        None
+    }
+
     /// Replaces the interactive previews: values RigExec evaluates with but
     /// never authors (a gizmo drag before release). An empty set clears them.
     fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
@@ -220,6 +266,26 @@ pub trait Scene {
     fn controls(&mut self, scope: PathId) -> Vec<PathId> {
         let _ = scope;
         Vec::new()
+    }
+
+    /// Whether a control has a shape to draw and pick. A rig's helper
+    /// controls (constraint targets, followers, bend offsets) are controls
+    /// by schema but author a guide of no size, `guide:scaleX`, `Y` and `Z`
+    /// all zero: nothing an animator sees or poses. A control that authors
+    /// no guide scale counts as drawn.
+    fn control_drawn(&mut self, control: PathId) -> bool {
+        let Ok(path) = self.path_text(control) else {
+            return false;
+        };
+        let mut scales = [None; 3];
+        for (scale, axis) in scales.iter_mut().zip(["X", "Y", "Z"]) {
+            *scale = self
+                .path_id(&format!("{path}.guide:scale{axis}"))
+                .ok()
+                .and_then(|id| self.attribute_value(id))
+                .and_then(|value| value.first().copied());
+        }
+        !guide_collapsed(scales)
     }
 
     /// A control's or joint's pose channels: its rig-namespace attributes
@@ -366,6 +432,14 @@ pub trait Scene {
     /// pose draws them.
     fn touch_regions(&mut self) -> Vec<TouchRegion> {
         Vec::new()
+    }
+
+    /// The world box, low corner then high, around everything drawn at the
+    /// scene time, rig-moved points included. `None` when nothing is drawn,
+    /// or the scene cannot tell. A camera frames this: the posed transforms
+    /// are only controls and joints, which can all sit inside the mesh.
+    fn bounds(&mut self) -> Option<(math::Vec3, math::Vec3)> {
+        None
     }
 
     /// The meshes the touch regions sit on, with their posed world bounds.
@@ -526,6 +600,7 @@ pub struct NullScene {
     exec: Vec<ExecOp>,
     profiles: HashMap<PathId, ProfileReport>,
     profile_serial: u64,
+    drawn: Option<(math::Vec3, math::Vec3)>,
 }
 
 /// A demo animation layer: its prim, colour, blend and movers.
@@ -555,6 +630,19 @@ struct Snapshot {
     value_layers: HashMap<PathId, u32>,
     prims: Vec<(String, String)>,
     arcs: Vec<(PathId, CompositionArc)>,
+}
+
+/// Held samples as the graph editor's keys.
+fn held_keys(keys: &[(f64, f64)]) -> Vec<Key> {
+    keys.iter()
+        .map(|&(time, value)| Key {
+            time,
+            value,
+            pre_value: value,
+            next_interp: Interp::Held,
+            ..Key::default()
+        })
+        .collect()
 }
 
 fn time_key(time: f64) -> u64 {
@@ -600,6 +688,7 @@ impl NullScene {
             exec: Vec::new(),
             profiles: HashMap::new(),
             profile_serial: 0,
+            drawn: None,
         };
         scene.rig = scene.intern("/Rig");
         let clavicle = scene.intern("/Rig/Clavicle_L");
@@ -631,6 +720,25 @@ impl NullScene {
         scene.demo_interpolators();
         scene.demo_exec();
         scene
+    }
+
+    /// The movers' world frames at the scene's time.
+    fn posed(&self) -> PosePacket {
+        let xforms = self
+            .movers
+            .iter()
+            .map(|mover| {
+                let world = math::mul(&self.avars(mover).matrix(), &self.channel_space(mover));
+                (mover.prim, world)
+            })
+            .collect();
+        PosePacket {
+            generation: 0,
+            time: self.time,
+            xforms,
+            points: Vec::new(),
+            primvars: Vec::new(),
+        }
     }
 
     /// The demo rig's execution stack: four compiled entries, the arm's IK
@@ -1113,6 +1221,12 @@ impl NullScene {
         }
     }
 
+    /// Gives the scene drawn geometry filling the box from `lo` to `hi`,
+    /// which [`Scene::bounds`] then answers with.
+    pub fn draw_box(&mut self, lo: math::Vec3, hi: math::Vec3) {
+        self.drawn = Some((lo, hi));
+    }
+
     /// Sets what the demo limb's match publishes for one of its outputs,
     /// standing in for the solve the demo rig does not have.
     pub fn publish(&mut self, property: PathId, values: Vec<f64>) {
@@ -1548,20 +1662,21 @@ impl Scene for NullScene {
         self.generation += 1;
         self.cache
             .insert(self.time.round() as i64, FrameState::Cached);
-        let xforms = self
-            .movers
-            .iter()
-            .map(|mover| {
-                let world = math::mul(&self.avars(mover).matrix(), &self.channel_space(mover));
-                (mover.prim, world)
-            })
-            .collect();
         Some(PosePacket {
             generation: self.generation,
-            time: self.time,
-            xforms,
-            points: Vec::new(),
+            ..self.posed()
         })
+    }
+
+    fn pose_at(&mut self, time: f64) -> Option<PosePacket> {
+        let shown = std::mem::replace(&mut self.time, time);
+        let pose = self.posed();
+        self.time = shown;
+        Some(pose)
+    }
+
+    fn overriding(&self) -> bool {
+        !self.overrides.is_empty()
     }
 
     fn rigs(&self) -> Vec<PathId> {
@@ -1892,16 +2007,30 @@ impl Scene for NullScene {
     }
 
     fn curve_keys(&self, attribute: PathId) -> Vec<Key> {
-        self.demo_keys(attribute)
-            .into_iter()
-            .map(|(time, value)| Key {
-                time,
-                value,
-                pre_value: value,
-                next_interp: Interp::Held,
-                ..Key::default()
+        held_keys(&self.demo_keys(attribute))
+    }
+
+    fn curve_preview(
+        &self,
+        attribute: PathId,
+        edit: &CurveEdit,
+        start: f64,
+        end: f64,
+        count: u32,
+    ) -> Option<(Vec<Key>, Vec<f64>)> {
+        if !(2..=4096).contains(&count) || !self.is_attribute(attribute) {
+            return None;
+        }
+        let mut keys = self.demo_keys(attribute);
+        let fallback = self.current(attribute).unwrap_or(0.0);
+        sampled::apply(&mut keys, edit, fallback).ok()?;
+        let values = (0..count)
+            .map(|i| {
+                let t = start + (end - start) * f64::from(i) / f64::from(count - 1);
+                sampled::value_at(&keys, t).unwrap_or(f64::NAN)
             })
-            .collect()
+            .collect();
+        Some((held_keys(&keys), values))
     }
 
     fn curve_values(&self, attribute: PathId, start: f64, end: f64, count: u32) -> Vec<f64> {
@@ -2130,6 +2259,10 @@ impl Scene for NullScene {
 
     fn touch_regions(&mut self) -> Vec<TouchRegion> {
         self.touch_regions.clone()
+    }
+
+    fn bounds(&mut self) -> Option<(math::Vec3, math::Vec3)> {
+        self.drawn
     }
 
     fn touch_meshes(&mut self) -> Vec<TouchMesh> {
@@ -2670,6 +2803,21 @@ impl NullScene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guide_of_no_size_is_not_drawn() {
+        assert!(guide_collapsed([Some(0.0); 3]));
+        assert!(!guide_collapsed([Some(0.0), Some(0.0), Some(1.5)]));
+        assert!(
+            !guide_collapsed([None; 3]),
+            "no guide scale authored: drawn"
+        );
+        assert!(!guide_collapsed([Some(0.0), None, Some(0.0)]));
+        let mut scene = NullScene::new();
+        let hand = scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
+        assert!(scene.control_drawn(hand));
+        assert!(!scene.control_drawn(PathId::default()), "no such control");
+    }
 
     #[test]
     fn poses_follow_time_with_increasing_generations() {

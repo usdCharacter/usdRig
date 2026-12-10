@@ -22,7 +22,7 @@ use ovrig_overlay::{layers, theme, MenuItem, TextField, TextOutcome};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::math;
-use ovrig_types::{Channel, ChannelType, PathId, Rect, Result, Rgba, Status, Vec2};
+use ovrig_types::{font, Channel, ChannelType, PathId, Rect, Result, Rgba, Status, Vec2};
 use ovrig_viewport::{ViewState, Viewport};
 
 /// The tool's catalogue entry.
@@ -36,8 +36,8 @@ pub const INFO: ToolInfo = ToolInfo {
 };
 
 const ROW: f32 = 22.0;
-const WIDTH: f32 = 260.0;
-const NAME_WIDTH: f32 = 62.0;
+const WIDTH: f32 = 300.0;
+const NAME_WIDTH: f32 = 102.0;
 const VALUE_WIDTH: f32 = 70.0;
 const UNIT_WIDTH: f32 = 34.0;
 /// How far right of the control the HUD starts: clear of the gizmo at its
@@ -165,11 +165,8 @@ pub fn scrubbed(channel: &Channel, start: f64, dx: f32, fine: bool) -> f64 {
         }
     }
     let raw = start + dx as f64 * per_pixel;
-    let mut value = (raw / step).round() * step;
-    if channel.limited {
-        value = value.clamp(channel.minimum, channel.maximum);
-    }
-    channel.coerce(value)
+    let value = (raw / step).round() * step;
+    channel.coerce(channel.limit(value))
 }
 
 /// The time an edit is written at: rest values in the rig workspaces, a
@@ -411,10 +408,8 @@ impl AvarHud {
         };
         match channel.parse(typing.field.text()) {
             Err(why) => typing.note = Some(why),
-            Ok(mut value) => {
-                if channel.limited {
-                    value = value.clamp(channel.minimum, channel.maximum);
-                }
+            Ok(value) => {
+                let value = channel.limit(value);
                 let row = typing.row;
                 self.typing = None;
                 let label = self.label(ctx.scene, row);
@@ -450,7 +445,7 @@ impl AvarHud {
                 Vec2::new(row.min.x + 8.0, y),
                 13.0,
                 name_colour,
-                channel.short_name(),
+                &font::fit(channel.short_name(), NAME_WIDTH - 14.0, 13.0),
                 LAYER + 1,
             );
             let value_colour = if channel.driven {
@@ -739,6 +734,15 @@ mod tests {
             maximum,
             ..Channel::default()
         }
+    }
+
+    #[test]
+    fn long_channel_names_are_cut_to_their_column() {
+        assert_eq!(font::fit("tx", NAME_WIDTH - 14.0, 13.0), "tx");
+        let cut = font::fit("unitScaleFactor", NAME_WIDTH - 14.0, 13.0);
+        assert!(cut.ends_with('\u{2026}') && cut.starts_with("unitSc"));
+        assert!(font::width(&cut, 13.0) <= NAME_WIDTH - 14.0);
+        assert_eq!(font::fit("autoClav", NAME_WIDTH - 14.0, 13.0), "autoClav");
     }
 
     #[test]

@@ -31,7 +31,7 @@ use ovrig_input::{Gesture, TextInput};
 use ovrig_overlay::{layers, theme, FieldHit, MenuItem, TextField, TextOutcome};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{ExecKind, ExecOp, PathId, Rect, Result, Rgba, Vec2};
+use ovrig_types::{font, ExecKind, ExecOp, PathId, Rect, Result, Rgba, Vec2};
 use ovrig_viewport::Viewport;
 
 /// The tool's catalogue entry.
@@ -551,7 +551,8 @@ impl ExecStack {
         let panel = self.panel(pane);
         list.rect(panel, 6.0, theme::PANEL, theme::LINE, LAYER);
         let at = Vec2::new(panel.min.x + 8.0, panel.min.y + 4.0);
-        list.text(at, 12.0, DIM, &self.summary(), LAYER + 2);
+        let summary = font::fit(&self.summary(), WIDTH - 16.0, 12.0);
+        list.text(at, 12.0, DIM, &summary, LAYER + 2);
         self.draw_bar(list, pane);
         let top = self.list_top(pane);
         let visible = self.visible();
@@ -567,11 +568,15 @@ impl ExecStack {
             let slot = row.slot();
             list.text(Vec2::new(x + 8.0, y + 3.0), 11.0, DIM, &slot, LAYER + 2);
             let at = Vec2::new(x + TYPE_X, y + 3.0);
-            list.text(at, 12.0, colour, &row.kind_name, LAYER + 2);
+            // Each column's text is cut where the next column starts.
+            let kind = font::fit(&row.kind_name, NAME_X - TYPE_X - 8.0, 12.0);
+            list.text(at, 12.0, colour, &kind, LAYER + 2);
             let at = Vec2::new(x + NAME_X, y + 3.0);
-            list.text(at, 12.0, colour, &row.name, LAYER + 2);
+            let name = font::fit(&row.name, WRITES_X - NAME_X - 8.0, 12.0);
+            list.text(at, 12.0, colour, &name, LAYER + 2);
             let at = Vec2::new(x + WRITES_X, y + 4.0);
-            list.text(at, 11.0, DIM, &row.writes_text(), LAYER + 2);
+            let writes = font::fit(&row.writes_text(), TIME_X - WRITES_X - 8.0, 11.0);
+            list.text(at, 11.0, DIM, &writes, LAYER + 2);
             if let Some(ms) = row.ms {
                 let at = Vec2::new(x + TIME_X, y + 4.0);
                 list.text(at, 11.0, theme::TEXT, &ms_text(ms), LAYER + 2);

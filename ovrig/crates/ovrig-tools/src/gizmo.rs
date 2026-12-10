@@ -8,6 +8,11 @@
 //! undo step. Escape, or the platform cancelling the stroke, drops the
 //! preview.
 //!
+//! The rotate handles are three axis rings, a view ring around them and
+//! the ball they enclose. A ring within reach of the pointer wins, then the
+//! view ring; a drag from anywhere else inside turns the controls freely,
+//! as a ball under the pointer.
+//!
 //! Step snap is a toggle (`J`, or the menu) and, for a pen, pressing firmly:
 //! the pen's answer to holding `J` during the drag. A drag that starts off
 //! the handles draws a marquee that selects the controls whose origins fall
@@ -27,8 +32,8 @@ use ovrig_scene::{AvarIds, Scene};
 use ovrig_types::draw::DrawList;
 use ovrig_types::math::{self, Avars, Vec3};
 use ovrig_types::{
-    ControlFrame, Matrix4, Modifiers, PathId, PointerDevice, Rect, Result, Rgba, Status, Vec2,
-    IDENTITY,
+    ControlFrame, Matrix4, Modifiers, PathId, PointerDevice, Rect, Result, Rgba, RigRole, Status,
+    Vec2, IDENTITY,
 };
 use ovrig_viewport::{ViewState, Viewport};
 
@@ -165,6 +170,9 @@ const TOLERANCE: f32 = 8.0;
 const CENTRE_BOX: f32 = 10.0;
 /// The view ring's radius relative to the handle length.
 const VIEW_RING: f32 = 1.2;
+/// The free-rotation ball inside the rings, at rest and under the pointer.
+const BALL: Rgba = Rgba::new(0.6, 0.6, 0.6, 0.12);
+const BALL_ACTIVE: Rgba = Rgba::new(0.6, 0.6, 0.6, 0.3);
 /// Points on a drawn ring.
 const RING_POINTS: usize = 48;
 
@@ -179,6 +187,9 @@ pub enum Handle {
     Centre,
     /// Rotate about the view direction.
     ViewRing,
+    /// Rotate freely, as a ball under the pointer: the inside of the
+    /// rotation rings.
+    Free,
 }
 
 /// The handles' placement this frame.
@@ -214,6 +225,9 @@ enum Motion {
     },
     /// Scale by the cursor-distance ratio from the pivot.
     Scale { axis: Option<usize>, start: f32 },
+    /// Turned as a ball: where the pointer last was, and the world
+    /// rotation since the press.
+    Trackball { last: Vec2, rotation: Matrix4 },
 }
 
 #[derive(Clone, Debug)]
@@ -244,6 +258,20 @@ pub struct Gizmo {
     hover: Option<Handle>,
     drag: Option<Drag>,
     marquee: Option<Marquee>,
+    // Where the handles were last drawn: their centre and the rings'
+    // radius, in pixels of the viewport.
+    drawn: Option<(Vec2, f32)>,
+}
+
+fn handle_word(handle: Option<Handle>) -> String {
+    match handle {
+        None => "none".into(),
+        Some(Handle::Axis(i)) => format!("axis{i}"),
+        Some(Handle::Plane(i)) => format!("plane{i}"),
+        Some(Handle::Centre) => "centre".into(),
+        Some(Handle::ViewRing) => "view".into(),
+        Some(Handle::Free) => "free".into(),
+    }
 }
 
 fn select_mode(device: PointerDevice, modifiers: Modifiers) -> SelectMode {
@@ -373,7 +401,7 @@ fn plane_quad(view: &ViewState, g: &GizmoFrame, normal: usize) -> Option<Vec<Vec
     ])
 }
 
-fn toward_eye(view: &ViewState, p: Vec3) -> Vec3 {
+pub(crate) fn toward_eye(view: &ViewState, p: Vec3) -> Vec3 {
     math::normalize(math::sub(view.eye(), p))
 }
 
@@ -437,13 +465,44 @@ pub fn handle_at(mode: Mode, g: &GizmoFrame, view: &ViewState, p: Vec2) -> Optio
             if d <= TOLERANCE && !matches!(best, Some((b, _)) if b <= d) {
                 best = Some((d, Handle::ViewRing));
             }
+            // A ring within reach wins; the rest of the inside is the ball.
+            if best.is_none() && p.distance(centre) <= size as f32 {
+                return Some(Handle::Free);
+            }
             best.map(|(_, h)| h)
         }
     }
 }
 
+/// The unit axis and the angle in degrees, 0 to 180, of a rotation matrix.
+/// A rotation of nothing has no axis of its own and gives x.
+pub fn axis_angle(rotation: &Matrix4) -> (Vec3, f64) {
+    let m = |r: usize, c: usize| rotation[r * 4 + c];
+    let cos = ((m(0, 0) + m(1, 1) + m(2, 2) - 1.0) * 0.5).clamp(-1.0, 1.0);
+    let angle = cos.acos().to_degrees();
+    // Rows are the turned axes, so the off-diagonal differences read
+    // transposed from the column-vector form.
+    let axis = [m(1, 2) - m(2, 1), m(2, 0) - m(0, 2), m(0, 1) - m(1, 0)];
+    if math::length(axis) > 1e-9 {
+        return (math::normalize(axis), angle);
+    }
+    if angle < 90.0 {
+        return ([1.0, 0.0, 0.0], 0.0);
+    }
+    // Half a turn: the axis is the column of R + I with the most in it.
+    let i = (0..3)
+        .max_by(|a, b| m(*a, *a).total_cmp(&m(*b, *b)))
+        .unwrap_or(0);
+    let column = [
+        m(0, i) + f64::from(u8::from(i == 0)),
+        m(1, i) + f64::from(u8::from(i == 1)),
+        m(2, i) + f64::from(u8::from(i == 2)),
+    ];
+    (math::normalize(column), angle)
+}
+
 /// Where a ray meets a plane.
-fn ray_plane(ray: (Vec3, Vec3), point: Vec3, normal: Vec3) -> Option<Vec3> {
+pub(crate) fn ray_plane(ray: (Vec3, Vec3), point: Vec3, normal: Vec3) -> Option<Vec3> {
     let denom = math::dot(ray.1, normal);
     if denom.abs() < 1e-6 {
         return None;
@@ -629,6 +688,10 @@ impl Gizmo {
                     screen,
                 }
             }
+            (Mode::Rotate, Handle::Free) => Motion::Trackball {
+                last: position,
+                rotation: IDENTITY,
+            },
             (Mode::Rotate, _) => Motion::Ring {
                 axis: toward_eye(view, g.pivot),
                 angle: 0.0,
@@ -736,6 +799,50 @@ impl Gizmo {
                 };
                 drag.readout = format!("{turned:+.1} deg");
                 let rotation = math::axis_rotation(*axis, turned);
+                drag.targets
+                    .iter()
+                    .map(|t| {
+                        let pivot = if individual {
+                            math::translation(&t.frame.world)
+                        } else {
+                            g.pivot
+                        };
+                        rotated(&t.frame, &t.avars, pivot, &rotation)
+                    })
+                    .collect()
+            }
+            Motion::Trackball { last, rotation } => {
+                // The pointer's move, in the plane through the pivot that
+                // faces the camera, turns the ball about the axis across
+                // it: half a turn for a drag as long as the ball is wide.
+                let eye = toward_eye(view, g.pivot);
+                let on_plane = |p: Vec2| ray_plane(view.ray(p), g.pivot, eye);
+                let travel = f64::from(position.distance(*last));
+                if let (true, Some(from), Some(to)) =
+                    (travel > 0.0, on_plane(*last), on_plane(position))
+                {
+                    let motion = math::sub(to, from);
+                    let axis = math::cross(motion, math::scaled(eye, -1.0));
+                    let radius = g.length / view.units_per_pixel(g.pivot);
+                    if math::length(axis) > 1e-12 && radius > 0.0 {
+                        let degrees = travel / (2.0 * radius) * 180.0;
+                        let step = math::axis_rotation(math::normalize(axis), degrees);
+                        *rotation = math::mul(rotation, &step);
+                    }
+                }
+                *last = position;
+                let (axis, angle) = axis_angle(rotation);
+                let turned = if snapping {
+                    snap(angle, settings.angle_step)
+                } else {
+                    angle
+                };
+                drag.readout = format!("{turned:.1} deg");
+                let rotation = if snapping {
+                    math::axis_rotation(axis, turned)
+                } else {
+                    *rotation
+                };
                 drag.targets
                     .iter()
                     .map(|t| {
@@ -861,7 +968,10 @@ impl Gizmo {
         let mut hits = Vec::new();
         for rig in ctx.scene.rigs() {
             for mover in ctx.scene.movers(rig) {
-                if ctx.session.hidden.contains(&mover.prim) {
+                // Only what an animator poses: a marquee over a skinned
+                // character would otherwise take every joint, solver and
+                // deformer whose origin it covers.
+                if mover.role != RigRole::Control || ctx.session.hidden.contains(&mover.prim) {
                     continue;
                 }
                 let origin = match ctx.scene.control_frame(mover.prim) {
@@ -871,7 +981,11 @@ impl Gizmo {
                         None => continue,
                     },
                 };
-                if ctx.view.project(origin).is_some_and(|p| rect.contains(p)) {
+                // And of those only the ones with a shape: a rig's helper
+                // controls have none and are not for posing.
+                if ctx.view.project(origin).is_some_and(|p| rect.contains(p))
+                    && ctx.scene.control_drawn(mover.prim)
+                {
                     hits.push(mover.prim);
                 }
             }
@@ -882,6 +996,15 @@ impl Gizmo {
             }
         }
         ctx.session.selection.apply(m.mode, &hits);
+        if ctx.session.workspace == "animate" {
+            // As a touch does: a limb whose other half was picked goes to
+            // that half, matched. See `ikfk::present`.
+            let picked: Vec<PathId> = hits
+                .into_iter()
+                .filter(|c| ctx.session.selection.items().contains(c))
+                .collect();
+            let _ = crate::ikfk::present(ctx.scene, ctx.session, &picked);
+        }
     }
 
     fn draw_handles(&self, list: &mut DrawList, g: &GizmoFrame, view: &ViewState) {
@@ -927,6 +1050,15 @@ impl Gizmo {
                 list.rect(boxed, 0.0, theme::NONE, c, layers::HANDLES);
             }
             Mode::Rotate => {
+                // The ball: the inside of the rings, lit while it is under
+                // the pointer or being turned.
+                let inside = (g.length / view.units_per_pixel(g.pivot)) as f32;
+                let fill = if active == Some(Handle::Free) {
+                    BALL_ACTIVE
+                } else {
+                    BALL
+                };
+                list.disc(centre, inside, fill, layers::HANDLES);
                 for (i, base) in AXIS_COLOURS.iter().enumerate() {
                     let ring = ring_points(view, g, i);
                     list.polyline(&ring, 2.0, colour(Handle::Axis(i), *base), layers::HANDLES);
@@ -1075,10 +1207,32 @@ impl Tool for Gizmo {
             let fill = Rgba::new(theme::ACTIVE.r, theme::ACTIVE.g, theme::ACTIVE.b, 0.12);
             list.rect(marquee_rect(m), 0.0, fill, theme::ACTIVE, layers::HANDLES);
         }
+        self.drawn = None;
         if let Some(g) = self.placement(ctx.scene, ctx.session, ctx.view) {
             self.draw_handles(list, &g, ctx.view);
+            let radius = (g.length / ctx.view.units_per_pixel(g.pivot)) as f32;
+            self.drawn = ctx.view.project(g.pivot).map(|centre| (centre, radius));
         }
         Ok(())
+    }
+
+    fn describe(&self) -> Option<String> {
+        let mode = match self.mode {
+            Mode::Select => "select",
+            Mode::Translate => "translate",
+            Mode::Rotate => "rotate",
+            Mode::Scale => "scale",
+        };
+        let mut words = vec![
+            format!("mode={mode}"),
+            format!("hover={}", handle_word(self.hover)),
+            format!("drag={}", handle_word(self.drag.as_ref().map(|d| d.handle))),
+        ];
+        if let Some((centre, radius)) = self.drawn {
+            words.push(format!("centre={:.0},{:.0}", centre.x, centre.y));
+            words.push(format!("radius={radius:.0}"));
+        }
+        Some(words.join(" "))
     }
 }
 
@@ -1162,6 +1316,14 @@ mod tests {
             point: point(at),
         };
         assert!(gizmo.on_gesture(&mut ctx, &end).unwrap());
+    }
+
+    fn ctx(r: &mut Rig) -> ToolContext<'_> {
+        ToolContext {
+            session: &mut r.session,
+            scene: &mut r.scene,
+            view: &r.view,
+        }
     }
 
     fn origin(r: &Rig) -> Vec3 {
@@ -1337,6 +1499,23 @@ mod tests {
     }
 
     #[test]
+    fn a_marquee_over_everything_takes_controls_and_no_joints() {
+        let mut r = rig();
+        let mut gizmo = Gizmo {
+            mode: Mode::Select,
+            ..Gizmo::default()
+        };
+        let (from, to) = (Vec2::new(-1.0e4, -1.0e4), Vec2::new(1.0e4, 1.0e4));
+        drag(&mut gizmo, &mut r, from, to, Modifiers::default());
+        release(&mut gizmo, &mut r, to);
+        let clavicle = r.scene.path_id("/Rig/Clavicle_L").unwrap();
+        let solver = r.scene.path_id("/Rig/Arm_L/ik").unwrap();
+        let selected = r.session.selection.items().to_vec();
+        assert!(selected.contains(&r.hand));
+        assert!(!selected.contains(&clavicle) && !selected.contains(&solver));
+    }
+
+    #[test]
     fn world_edits_land_in_the_channel_space() {
         // A channel space turned 90 degrees about z and moved.
         let channel_space = math::mul(
@@ -1370,5 +1549,161 @@ mod tests {
         for (a, b) in world.iter().zip(expected.iter()) {
             assert!((a - b).abs() < 1e-9, "{world:?} vs {expected:?}");
         }
+    }
+
+    #[test]
+    fn a_rotation_gives_back_its_axis_and_angle() {
+        let axis = math::normalize([1.0, 2.0, -0.5]);
+        for degrees in [0.5, 30.0, 90.0, 179.0, 180.0] {
+            let (found, angle) = axis_angle(&math::axis_rotation(axis, degrees));
+            assert!((angle - degrees).abs() < 1e-6, "{angle} vs {degrees}");
+            let off = math::length(math::sub(found, axis));
+            // Half a turn is the same about an axis and about its opposite.
+            let flipped = math::length(math::add(found, axis));
+            assert!(off < 1e-6 || (degrees == 180.0 && flipped < 1e-6));
+        }
+        assert_eq!(axis_angle(&IDENTITY).1, 0.0);
+    }
+
+    #[test]
+    fn the_inside_of_the_rings_is_the_free_rotation_ball() {
+        let r = rig();
+        let gizmo = Gizmo {
+            mode: Mode::Rotate,
+            ..Gizmo::default()
+        };
+        let g = handles(&gizmo, &r);
+        let centre = r.view.project(g.pivot).unwrap();
+        let size = gizmo.settings.size;
+        // Clear of every ring by more than the pick tolerance.
+        let rings: Vec<Vec2> = (0..3).flat_map(|i| ring_points(&r.view, &g, i)).collect();
+        let inside = (0..360)
+            .step_by(5)
+            .map(|a| {
+                let a = (a as f32).to_radians();
+                Vec2::new(
+                    centre.x + 0.45 * size * a.cos(),
+                    centre.y + 0.45 * size * a.sin(),
+                )
+            })
+            .find(|p| rings.iter().all(|q| q.distance(*p) > TOLERANCE * 2.0))
+            .expect("a spot inside the rings and off them");
+        assert_eq!(
+            handle_at(Mode::Rotate, &g, &r.view, inside),
+            Some(Handle::Free)
+        );
+        // A ring within reach still wins over the ball it crosses.
+        let on_ring = ring_points(&r.view, &g, 1)[3];
+        assert_eq!(
+            handle_at(Mode::Rotate, &g, &r.view, on_ring),
+            Some(Handle::Axis(1))
+        );
+        // Past the view ring there is nothing, and a drag draws a marquee.
+        let outside = Vec2::new(centre.x + (VIEW_RING * size + 30.0), centre.y);
+        assert_eq!(handle_at(Mode::Rotate, &g, &r.view, outside), None);
+        // The ball is the rotate gizmo's alone.
+        assert_ne!(
+            handle_at(Mode::Translate, &g, &r.view, inside),
+            Some(Handle::Free)
+        );
+    }
+
+    #[test]
+    fn a_drag_inside_the_rings_turns_the_control_as_a_ball() {
+        let mut r = rig();
+        let mut gizmo = Gizmo {
+            mode: Mode::Rotate,
+            ..Gizmo::default()
+        };
+        let g = handles(&gizmo, &r);
+        let centre = r.view.project(g.pivot).unwrap();
+        let size = gizmo.settings.size;
+        let before = r.scene.control_frame(r.hand).unwrap();
+        // The ball's radius to the right: a quarter turn about the screen's
+        // up, the near side going with the pointer.
+        let from = Vec2::new(centre.x - size * 0.5, centre.y + 3.0);
+        let to = Vec2::new(from.x + size, from.y);
+        gizmo
+            .begin(
+                &mut ctx(&mut r),
+                Handle::Free,
+                g,
+                from,
+                Modifiers::default(),
+                false,
+            )
+            .unwrap();
+        // In steps, as a pointer moves.
+        for i in 1..=10 {
+            let at = Vec2::new(from.x + size * i as f32 / 10.0, from.y);
+            gizmo.preview(&mut ctx(&mut r), at, 0.5).unwrap();
+        }
+        gizmo.commit(&mut ctx(&mut r), to, 0.5).unwrap();
+        let after = r.scene.control_frame(r.hand).unwrap();
+        let turn = math::mul(
+            &math::inverse(&math::rotation_only(&before.world)).unwrap(),
+            &math::rotation_only(&after.world),
+        );
+        let (axis, angle) = axis_angle(&turn);
+        assert!((angle - 90.0).abs() < 0.5, "{angle}");
+        // The screen's up, in the world: from the pivot to the point drawn
+        // right above it.
+        let eye = toward_eye(&r.view, g.pivot);
+        let above = ray_plane(
+            r.view.ray(Vec2::new(centre.x, centre.y - 50.0)),
+            g.pivot,
+            eye,
+        )
+        .unwrap();
+        let up = math::normalize(math::sub(above, g.pivot));
+        assert!(math::dot(axis, up) > 0.999, "{axis:?} vs {up:?}");
+        // The pivot stays put, and it is one undo step.
+        let moved = math::sub(
+            math::translation(&after.world),
+            math::translation(&before.world),
+        );
+        assert!(math::length(moved) < 1e-6);
+        r.scene.undo().unwrap();
+        let undone = r.scene.control_frame(r.hand).unwrap();
+        assert!(
+            math::length(math::sub(
+                math::axis(&undone.world, 0),
+                math::axis(&before.world, 0)
+            )) < 1e-9
+        );
+    }
+
+    #[test]
+    fn a_snapped_ball_turns_in_steps() {
+        let mut r = rig();
+        let mut gizmo = Gizmo {
+            mode: Mode::Rotate,
+            ..Gizmo::default()
+        };
+        gizmo.settings.snap = true;
+        let g = handles(&gizmo, &r);
+        let centre = r.view.project(g.pivot).unwrap();
+        let size = gizmo.settings.size;
+        let before = r.scene.control_frame(r.hand).unwrap();
+        let from = Vec2::new(centre.x, centre.y + 2.0);
+        // 0.37 of the radius is 33.3 degrees: the step below is 30.
+        let to = Vec2::new(from.x, from.y - size * 0.37);
+        gizmo
+            .begin(
+                &mut ctx(&mut r),
+                Handle::Free,
+                g,
+                from,
+                Modifiers::default(),
+                false,
+            )
+            .unwrap();
+        gizmo.commit(&mut ctx(&mut r), to, 0.5).unwrap();
+        let after = r.scene.control_frame(r.hand).unwrap();
+        let turn = math::mul(
+            &math::inverse(&math::rotation_only(&before.world)).unwrap(),
+            &math::rotation_only(&after.world),
+        );
+        assert!((axis_angle(&turn).1 - 30.0).abs() < 1e-6);
     }
 }

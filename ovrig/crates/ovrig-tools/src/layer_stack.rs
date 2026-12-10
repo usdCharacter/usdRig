@@ -18,7 +18,7 @@ use ovrig_input::Gesture;
 use ovrig_overlay::{layers, theme, Anchor, Hud, MenuItem};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{LayerInfo, Rect, Result, Rgba, Vec2};
+use ovrig_types::{font, LayerInfo, Rect, Result, Rgba, Vec2};
 use ovrig_viewport::Viewport;
 
 /// The tool's catalogue entry.
@@ -177,9 +177,12 @@ impl LayerStack {
             };
             let origin = Vec2::new(dot.x + DOT + 8.0, row.min.y + 6.0);
             let colour = if layer.active() { theme::TEXT } else { DIM };
+            // A deep sublayer's name is cut at the panel's edge, with room
+            // left for the unsaved dot.
+            let text = font::fit(&text, row.max.x - origin.x - 16.0, 14.0);
             list.text(origin, 14.0, colour, &text, LAYER + 2);
             if layer.dirty {
-                let x = origin.x + 7.5 * text.chars().count() as f32 + 6.0;
+                let x = origin.x + font::width(&text, 14.0) + 6.0;
                 list.disc(Vec2::new(x, dot.y), 3.0, theme::ACTIVE, LAYER + 2);
             }
         }

@@ -6,8 +6,9 @@
 //! and the overlay draw list in layer order. Pixels are `0x00RRGGBB`, the
 //! layout window surfaces take.
 
+use crate::font_data;
 use ovrig_types::draw::{DrawList, Prim, PrimKind};
-use ovrig_types::{Camera, Projection, Rgba};
+use ovrig_types::{font, Camera, Projection, Rgba};
 
 /// An image the renderer reads its frame into.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,14 +50,56 @@ impl Image {
         [(p >> 16) as u8, (p >> 8) as u8, p as u8]
     }
 
+    /// The whole image, to draw into.
+    fn canvas(&mut self) -> Canvas<'_> {
+        Canvas {
+            width: self.width,
+            height: self.height,
+            first: 0,
+            pixels: &mut self.pixels,
+        }
+    }
+
+    #[cfg(test)]
     fn blend(&mut self, x: i64, y: i64, color: Rgba, coverage: f32) {
-        if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {
+        self.canvas().blend(x, y, color, coverage);
+    }
+
+    fn fill_span(&mut self, bounds: [f32; 4], coverage: impl Fn(f32, f32) -> f32, color: Rgba) {
+        self.canvas().fill_span(bounds, coverage, color);
+    }
+}
+
+/// Some whole rows of an image, to draw into. Drawing addresses pixels as
+/// the image does and leaves out what falls on other rows, so an image
+/// can be cut into bands that are each drawn on their own thread
+/// ([`draw`]).
+struct Canvas<'a> {
+    /// The image's width.
+    width: u32,
+    /// The image's height, not the band's.
+    height: u32,
+    /// The image row the band starts at.
+    first: u32,
+    /// The band's rows.
+    pixels: &'a mut [u32],
+}
+
+impl Canvas<'_> {
+    /// The image row after the band's last.
+    fn end(&self) -> i64 {
+        i64::from(self.first) + (self.pixels.len() / self.width.max(1) as usize) as i64
+    }
+
+    fn blend(&mut self, x: i64, y: i64, color: Rgba, coverage: f32) {
+        if x < 0 || x >= i64::from(self.width) || y < i64::from(self.first) || y >= self.end() {
             return;
         }
         let a = (color.a * coverage).clamp(0.0, 1.0);
         if a <= 0.0 {
             return;
         }
+        let y = y - i64::from(self.first);
         let i = y as usize * self.width as usize + x as usize;
         let p = self.pixels[i];
         let mix = |shift: u32, c: f32| -> u32 {
@@ -69,9 +112,12 @@ impl Image {
 
     fn fill_span(&mut self, bounds: [f32; 4], coverage: impl Fn(f32, f32) -> f32, color: Rgba) {
         let x0 = bounds[0].floor().max(0.0) as i64;
-        let y0 = bounds[1].floor().max(0.0) as i64;
-        let x1 = (bounds[2].ceil() as i64).min(self.width as i64);
-        let y1 = (bounds[3].ceil() as i64).min(self.height as i64);
+        let y0 = (bounds[1].floor().max(0.0) as i64).max(i64::from(self.first));
+        let x1 = (bounds[2].ceil() as i64).min(i64::from(self.width));
+        let y1 = (bounds[3].ceil() as i64).min(self.end());
+        if color.a <= 0.0 {
+            return;
+        }
         for y in y0..y1 {
             for x in x0..x1 {
                 let c = coverage(x as f32 + 0.5, y as f32 + 0.5);
@@ -81,6 +127,71 @@ impl Image {
             }
         }
     }
+
+    /// Blends `color` at full coverage over the pixels `[x0, x1) x [y0, y1)`,
+    /// as [`Canvas::blend`] would one at a time. Neighbours under a panel
+    /// are mostly the same colour, so a pixel like the last one takes its
+    /// result.
+    fn fill_solid(&mut self, x: (i64, i64), y: (i64, i64), color: Rgba) {
+        let x0 = x.0.max(0);
+        let x1 = x.1.min(i64::from(self.width));
+        let y0 = y.0.max(i64::from(self.first));
+        let y1 = y.1.min(self.end());
+        let a = color.a.clamp(0.0, 1.0);
+        if a <= 0.0 || x0 >= x1 {
+            return;
+        }
+        let mix = |p: u32, shift: u32, c: f32| -> u32 {
+            let d = ((p >> shift) & 0xff) as f32 / 255.0;
+            let v = d + (c.clamp(0.0, 1.0) - d) * a;
+            ((v * 255.0).round() as u32) << shift
+        };
+        let over = |p: u32| mix(p, 16, color.r) | mix(p, 8, color.g) | mix(p, 0, color.b);
+        let width = self.width as usize;
+        for row in y0..y1 {
+            let at = (row - i64::from(self.first)) as usize * width;
+            let mut last: Option<(u32, u32)> = None;
+            for pixel in &mut self.pixels[at + x0 as usize..at + x1 as usize] {
+                let out = match last {
+                    Some((from, to)) if from == *pixel => to,
+                    _ => over(*pixel),
+                };
+                last = Some((*pixel, out));
+                *pixel = out;
+            }
+        }
+    }
+}
+
+/// The rim of a rectangle `[x, y, w, h]`, `inset` pixels deep and one out,
+/// as four spans that do not overlap, and the whole pixels inside it. None
+/// when the rectangle is too small to have an inside, or is not finite.
+/// Antialiasing and corner radii only matter on the rim; the inside is
+/// covered in full, or not at all by a stroke.
+#[allow(clippy::type_complexity)]
+fn rim_and_inside(b: [f32; 4], inset: f32) -> Option<([[f32; 4]; 4], (i64, i64), (i64, i64))> {
+    if !b.iter().all(|v| v.is_finite()) || b[2] < 2.0 * inset + 4.0 || b[3] < 2.0 * inset + 4.0 {
+        return None;
+    }
+    let (x0, y0, x1, y1) = (b[0], b[1], b[0] + b[2], b[1] + b[3]);
+    // Whole pixels at least `inset` inside every edge.
+    let ix0 = (x0 + inset).ceil();
+    let iy0 = (y0 + inset).ceil();
+    let ix1 = (x1 - inset).floor();
+    let iy1 = (y1 - inset).floor();
+    if ix1 <= ix0 || iy1 <= iy0 || x0.abs() > 1e7 || y0.abs() > 1e7 || b[2] > 1e7 || b[3] > 1e7 {
+        return None;
+    }
+    Some((
+        [
+            [x0 - 1.0, y0 - 1.0, x1 + 1.0, iy0],
+            [x0 - 1.0, iy1, x1 + 1.0, y1 + 1.0],
+            [x0 - 1.0, iy0, ix0, iy1],
+            [ix1, iy0, x1 + 1.0, iy1],
+        ],
+        (ix0 as i64, ix1 as i64),
+        (iy0 as i64, iy1 as i64),
+    ))
 }
 
 /// The backdrop: a vertical gradient in the viewport's neutral greys.
@@ -271,6 +382,10 @@ fn segment_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
 
 /// An antialiased line of the given width.
 pub fn line(image: &mut Image, a: [f32; 2], b: [f32; 2], width: f32, color: Rgba) {
+    line_on(&mut image.canvas(), a, b, width, color);
+}
+
+fn line_on(image: &mut Canvas<'_>, a: [f32; 2], b: [f32; 2], width: f32, color: Rgba) {
     let half = width.max(1.0) * 0.5;
     // Keep far-off endpoints from making the bounding box enormous.
     let limit = (image.width.max(image.height) as f32) * 4.0;
@@ -326,11 +441,19 @@ fn clip_segment(a: [f32; 2], b: [f32; 2], limit: f32) -> Option<([f32; 2], [f32;
     Some((at(t0), at(t1)))
 }
 
+/// Coverage of a pixel centre by a rect `[x, y, width, height]`. A negative
+/// size or a non-finite value is an empty rect: a stroke's inner rect goes
+/// negative on a rect under 2 px, such as the marquee of a straight drag, and
+/// `f32::clamp` panics when its bounds cross.
 fn rounded_rect_coverage(x: f32, y: f32, r: [f32; 4], radius: f32) -> f32 {
+    if !(r.iter().all(|v| v.is_finite()) && r[2] >= 0.0 && r[3] >= 0.0) {
+        return 0.0;
+    }
     let (x0, y0, x1, y1) = (r[0], r[1], r[0] + r[2], r[1] + r[3]);
     let radius = radius.min(r[2] * 0.5).min(r[3] * 0.5).max(0.0);
-    let cx = x.clamp(x0 + radius, x1 - radius);
-    let cy = y.clamp(y0 + radius, y1 - radius);
+    // max then min, not clamp: these never panic, even on NaN bounds.
+    let cx = x.max(x0 + radius).min(x1 - radius);
+    let cy = y.max(y0 + radius).min(y1 - radius);
     let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
     if radius > 0.0 {
         (radius + 0.5 - d).clamp(0.0, 1.0)
@@ -356,7 +479,7 @@ fn inside_polygon(points: &[f32], x: f32, y: f32) -> bool {
     inside
 }
 
-fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
+fn draw_prim(image: &mut Canvas<'_>, list: &DrawList, prim: &Prim) {
     let b = prim.bounds;
     match prim.kind {
         PrimKind::Rect | PrimKind::RoundedRect => {
@@ -366,26 +489,33 @@ fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
                 0.0
             };
             let span = [b[0] - 1.0, b[1] - 1.0, b[0] + b[2] + 1.0, b[1] + b[3] + 1.0];
-            image.fill_span(
-                span,
-                |x, y| rounded_rect_coverage(x, y, b, radius),
-                prim.fill,
-            );
-            if prim.stroke.a > 0.0 {
-                image.fill_span(
-                    span,
-                    |x, y| {
-                        let outer = rounded_rect_coverage(x, y, b, radius);
-                        let inner = rounded_rect_coverage(
-                            x,
-                            y,
-                            [b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0],
-                            (radius - 1.0).max(0.0),
-                        );
-                        (outer - inner).max(0.0)
-                    },
-                    prim.stroke,
+            let fill = |x: f32, y: f32| rounded_rect_coverage(x, y, b, radius);
+            let stroke = |x: f32, y: f32| {
+                let outer = rounded_rect_coverage(x, y, b, radius);
+                let inner = rounded_rect_coverage(
+                    x,
+                    y,
+                    [b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0],
+                    (radius - 1.0).max(0.0),
                 );
+                (outer - inner).max(0.0)
+            };
+            // A panel is mostly inside: only its rim needs the coverage
+            // worked out, a pixel at a time.
+            match rim_and_inside(b, radius.max(0.0).ceil() + 2.0) {
+                Some((rim, xs, ys)) if radius.is_finite() => {
+                    for part in rim {
+                        image.fill_span(part, fill, prim.fill);
+                    }
+                    image.fill_solid(xs, ys, prim.fill);
+                    for part in rim {
+                        image.fill_span(part, stroke, prim.stroke);
+                    }
+                }
+                _ => {
+                    image.fill_span(span, fill, prim.fill);
+                    image.fill_span(span, stroke, prim.stroke);
+                }
             }
         }
         PrimKind::Disc => {
@@ -449,7 +579,7 @@ fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
             };
             for i in 1..count {
                 let (a, b) = (2 * (i - 1), 2 * i);
-                line(
+                line_on(
                     image,
                     [points[a], points[a + 1]],
                     [points[b], points[b + 1]],
@@ -482,7 +612,7 @@ fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
             if prim.stroke.a > 0.0 {
                 for i in 0..count {
                     let j = (i + 1) % count;
-                    line(
+                    line_on(
                         image,
                         [points[2 * i], points[2 * i + 1]],
                         [points[2 * j], points[2 * j + 1]],
@@ -497,7 +627,7 @@ fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
             let Some(text) = list.text.get(first..first + prim.count as usize) else {
                 return;
             };
-            text_run(image, [b[0], b[1]], prim.extra, text, prim.fill);
+            text_on(image, [b[0], b[1]], prim.extra, text, prim.fill);
         }
         PrimKind::Icon => {
             // The icon atlas arrives with the tools that use it; a placeholder
@@ -511,39 +641,158 @@ fn draw_prim(image: &mut Image, list: &DrawList, prim: &Prim) {
     }
 }
 
-/// Advance per character, as a fraction of the text size. Matches the
-/// estimate `DrawList::text` uses for its bounds.
-pub const TEXT_ADVANCE: f32 = 0.55;
+/// The text atlas: Poppins Medium as a multi-channel distance field, three
+/// bytes a texel, top row first.
+static FONT_ATLAS: &[u8] = include_bytes!("../assets/fonts/poppins_medium_msdf.rgb");
 
-/// Draws a run of text with an 8x8 bitmap font, scaled to `size` pixels high.
+/// The atlas's signed distance at a point in texels, bilinearly filtered:
+/// the median of the three channels, 0.5 on the outline.
+fn font_distance(u: f32, v: f32) -> f32 {
+    let (w, h) = (font_data::ATLAS_WIDTH, font_data::ATLAS_HEIGHT);
+    let (u, v) = (u - 0.5, v - 0.5);
+    let (fx, fy) = (u.floor(), v.floor());
+    let (tx, ty) = (u - fx, v - fy);
+    let texel = |x: f32, y: f32| -> [f32; 3] {
+        let x = (x.max(0.0) as usize).min(w - 1);
+        let y = (y.max(0.0) as usize).min(h - 1);
+        let at = (y * w + x) * 3;
+        match FONT_ATLAS.get(at..at + 3) {
+            Some(t) => [f32::from(t[0]), f32::from(t[1]), f32::from(t[2])],
+            None => [0.0; 3],
+        }
+    };
+    let (a, b) = (texel(fx, fy), texel(fx + 1.0, fy));
+    let (c, d) = (texel(fx, fy + 1.0), texel(fx + 1.0, fy + 1.0));
+    let mut rgb = [0.0f32; 3];
+    for (i, out) in rgb.iter_mut().enumerate() {
+        let top = a[i] + (b[i] - a[i]) * tx;
+        let bottom = c[i] + (d[i] - c[i]) * tx;
+        *out = (top + (bottom - top) * ty) / 255.0;
+    }
+    // The median of three.
+    rgb[0].min(rgb[1]).max(rgb[0].max(rgb[1]).min(rgb[2]))
+}
+
+/// A distance-field sample as coverage: the distance scaled to screen
+/// pixels, a pixel-wide ramp across the outline, then a gamma lift so thin
+/// strokes keep their weight on a dark panel.
+fn font_coverage(distance: f32, px_range: f32) -> f32 {
+    let alpha = (px_range * (distance - 0.5) + 0.5).clamp(0.0, 1.0);
+    if alpha <= 0.0 || alpha >= 1.0 {
+        alpha
+    } else {
+        alpha.powf(1.0 / 2.2)
+    }
+}
+
+/// Coverage of the marks the font lacks and the panels use, in a unit box
+/// with y down: a dot, a diamond and two small triangles.
+fn mark_coverage(ch: char, x: f32, y: f32, px: f32) -> Option<f32> {
+    let (dx, dy) = (x - 0.5, y - 0.5);
+    let d = match ch {
+        '\u{25cf}' => (dx * dx + dy * dy).sqrt() - 0.3,
+        '\u{25c6}' => (dx.abs() + dy.abs() - 0.36) * std::f32::consts::FRAC_1_SQRT_2,
+        // Pointing right, then pointing down: the same triangle turned.
+        '\u{25b8}' => triangle_distance(dx, dy),
+        '\u{25be}' => triangle_distance(dy, dx),
+        _ => return None,
+    };
+    Some((0.5 - d * px).clamp(0.0, 1.0))
+}
+
+/// Signed distance, roughly, to a triangle pointing along +a.
+fn triangle_distance(a: f32, b: f32) -> f32 {
+    let back = -0.22 - a;
+    let slope = (a - 0.26) * 0.6 + b.abs() * 0.8;
+    back.max(slope)
+}
+
+/// Draws a run of text with its top-left at `origin`, `size` pixels to the
+/// em, from the distance-field atlas. Advances are `ovrig_types::font`'s, so
+/// the run is as wide as layout measured it. A character the font lacks
+/// draws as `?`.
 pub fn text_run(image: &mut Image, origin: [f32; 2], size: f32, text: &str, color: Rgba) {
-    use font8x8::UnicodeFonts;
-    let advance = size * TEXT_ADVANCE;
-    let scale_y = size / 8.0;
-    for (i, ch) in text.chars().enumerate() {
-        let glyph = font8x8::BASIC_FONTS
-            .get(ch)
-            .or_else(|| font8x8::BASIC_FONTS.get('?'));
-        let Some(glyph) = glyph else { continue };
-        let left = origin[0] + i as f32 * advance;
-        let x0 = left.floor() as i64;
-        let x1 = (left + advance).ceil() as i64;
-        let y0 = origin[1].floor() as i64;
-        let y1 = (origin[1] + size).ceil() as i64;
-        for y in y0..y1 {
-            let gy = (((y as f32 + 0.5) - origin[1]) / scale_y).floor();
-            if !(0.0..8.0).contains(&gy) {
-                continue;
+    text_on(&mut image.canvas(), origin, size, text, color);
+}
+
+fn text_on(image: &mut Canvas<'_>, origin: [f32; 2], size: f32, text: &str, color: Rgba) {
+    if !(origin[0].is_finite() && origin[1].is_finite() && size.is_finite()) || size <= 0.0 {
+        return;
+    }
+    let baseline = origin[1] + size * font::BASELINE;
+    // Atlas texels per screen pixel, and the distance range in screen pixels.
+    let scale = font_data::EM / size;
+    let px_range = (font_data::RANGE / scale).max(1.0);
+    let mut pen = origin[0];
+    for ch in text.chars() {
+        let left = pen;
+        pen += font::advance(ch) * size;
+        if pen < 0.0 || left >= image.width as f32 {
+            continue;
+        }
+        if ch == '\u{2026}' {
+            let step = font::advance('.') * size;
+            for i in 0..3 {
+                glyph(
+                    image,
+                    [left + step * i as f32, baseline],
+                    size,
+                    '.',
+                    color,
+                    scale,
+                    px_range,
+                );
             }
-            let row = glyph[gy as usize];
-            for x in x0..x1 {
-                let gx = (((x as f32 + 0.5) - left) / advance * 8.0).floor();
-                if (0.0..8.0).contains(&gx) && row & (1 << gx as u8) != 0 {
-                    image.blend(x, y, color, 1.0);
-                }
-            }
+        } else if mark_coverage(ch, 0.0, 0.0, 1.0).is_some() {
+            let side = font::advance(ch) * size;
+            let top = baseline - size * 0.36 - side * 0.5;
+            image.fill_span(
+                [left, top, left + side, top + side],
+                |x, y| mark_coverage(ch, (x - left) / side, (y - top) / side, side).unwrap_or(0.0),
+                color,
+            );
+        } else {
+            glyph(image, [left, baseline], size, ch, color, scale, px_range);
         }
     }
+}
+
+/// One glyph with its pen position on the baseline.
+fn glyph(
+    image: &mut Canvas<'_>,
+    pen: [f32; 2],
+    size: f32,
+    ch: char,
+    color: Rgba,
+    scale: f32,
+    px_range: f32,
+) {
+    let index = match ch {
+        ' '..='~' => ch as usize - 32,
+        _ => '?' as usize - 32,
+    };
+    let Some((plane, at)) = font_data::GLYPHS[index] else {
+        return;
+    };
+    let x0 = pen[0] + plane[0] * size;
+    let y0 = pen[1] - plane[3] * size;
+    let x1 = pen[0] + plane[2] * size;
+    let y1 = pen[1] - plane[1] * size;
+    let (ax, ay) = (f32::from(at[0]), f32::from(at[1]));
+    // The cell's extent in texels, so a sample never reads a neighbour.
+    let (cw, ch_) = (
+        (plane[2] - plane[0]) * font_data::EM,
+        (plane[3] - plane[1]) * font_data::EM,
+    );
+    image.fill_span(
+        [x0, y0, x1, y1],
+        |x, y| {
+            let u = ((x - x0) * scale).max(0.5).min(cw - 0.5);
+            let v = ((y - y0) * scale).max(0.5).min(ch_ - 0.5);
+            font_coverage(font_distance(ax + u, ay + v), px_range)
+        },
+        color,
+    );
 }
 
 /// Composites a frame: backdrop, ground grid, the scene dim, then the overlay
@@ -578,14 +827,54 @@ pub fn from_rgba8(image: &mut Image, width: u32, height: u32, rgba: &[u8]) {
     }
 }
 
+/// The fewest pixels worth cutting into bands: below it, starting the
+/// threads costs more than the drawing.
+const BAND_PIXELS: usize = 256 * 256;
+/// The most bands an image is cut into.
+const MAX_BANDS: usize = 16;
+
 /// Draws a list's prims over what is in the image, in layer order
 /// (submission order within a layer). Ignores `dim_scene`.
+///
+/// A large image is cut into bands of rows, each drawn on its own thread.
+/// Every band draws every prim in the same order and keeps only its own
+/// rows, so the picture is the one a single pass draws. A full-window
+/// editor overlay that changes every frame of a drag is the case this is
+/// for: one thread took 60 ms a frame at 1600x900.
 pub fn draw(image: &mut Image, list: &DrawList) {
     let mut order: Vec<usize> = (0..list.prims.len()).collect();
     order.sort_by_key(|&i| list.prims[i].layer);
-    for i in order {
-        draw_prim(image, list, &list.prims[i]);
+    let (width, height) = (image.width, image.height);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let bands = if order.is_empty() || image.pixels.len() < BAND_PIXELS {
+        1
+    } else {
+        threads.min(MAX_BANDS).min(height as usize)
+    };
+    if bands <= 1 {
+        let mut canvas = image.canvas();
+        for i in order {
+            draw_prim(&mut canvas, list, &list.prims[i]);
+        }
+        return;
     }
+    let rows = (height as usize).div_ceil(bands);
+    let order = &order;
+    std::thread::scope(|scope| {
+        for (band, pixels) in image.pixels.chunks_mut(rows * width as usize).enumerate() {
+            scope.spawn(move || {
+                let mut canvas = Canvas {
+                    width,
+                    height,
+                    first: (band * rows) as u32,
+                    pixels,
+                };
+                for &i in order {
+                    draw_prim(&mut canvas, list, &list.prims[i]);
+                }
+            });
+        }
+    });
 }
 
 /// Images reused between [`layer`] calls.
@@ -593,6 +882,72 @@ pub fn draw(image: &mut Image, list: &DrawList) {
 pub struct LayerScratch {
     view: [Image; 2],
     window: [Image; 2],
+    // The window with the overlay and no chrome, for [`relayer_chrome`].
+    base: [Image; 2],
+    // The rows the last chrome drew in, end exclusive.
+    chrome_rows: Option<(u32, u32)>,
+}
+
+/// The rows of a `height`-row image that `list` can draw in, end exclusive,
+/// or none when it draws nothing. Generous by a few pixels: strokes, edge
+/// coverage and glyphs reach past a prim's nominal bounds.
+fn rows_touched(list: &DrawList, height: u32) -> Option<(u32, u32)> {
+    let mut lo = f32::INFINITY;
+    let mut hi = f32::NEG_INFINITY;
+    for prim in &list.prims {
+        let b = prim.bounds;
+        let (top, bottom, pad) = match prim.kind {
+            PrimKind::Arc => (b[1] - b[3], b[1] + b[3], 0.0),
+            PrimKind::Polyline | PrimKind::Polygon => {
+                let first = prim.first as usize * 2;
+                let count = prim.count as usize;
+                let Some(points) = list.points.get(first..first + count * 2) else {
+                    continue;
+                };
+                let ys = points.iter().skip(1).step_by(2);
+                let top = ys.clone().fold(f32::INFINITY, |a, &y| a.min(y));
+                let bottom = ys.fold(f32::NEG_INFINITY, |a, &y| a.max(y));
+                (top, bottom, prim.radius_or_width.max(0.0))
+            }
+            // Ascenders and descenders reach past the line the origin names.
+            PrimKind::Text => (
+                b[1],
+                b[1] + prim.extra.max(b[3]),
+                prim.extra.max(b[3]) * 0.4,
+            ),
+            _ => (b[1], b[1] + b[3], 0.0),
+        };
+        if top.is_finite() && bottom.is_finite() {
+            lo = lo.min(top - pad);
+            hi = hi.max(bottom + pad);
+        }
+    }
+    if lo > hi {
+        return None;
+    }
+    let first = (lo - 3.0).floor().max(0.0).min(height as f32) as u32;
+    let end = (hi + 4.0).ceil().max(0.0).min(height as f32) as u32;
+    (first < end).then_some((first, end))
+}
+
+fn premultiply_rows(black: &Image, white: &Image, rows: (u32, u32), rgba: &mut [u8]) {
+    let width = black.width as usize;
+    let span = rows.0 as usize * width..rows.1 as usize * width;
+    for i in span {
+        let (b, w) = (black.pixels[i], white.pixels[i]);
+        let channel = |shift: u32| ((b >> shift) & 0xff, (w >> shift) & 0xff);
+        let (rb, rw) = channel(16);
+        let (gb, gw) = channel(8);
+        let (bb, bw) = channel(0);
+        let through =
+            (rw.saturating_sub(rb) + gw.saturating_sub(gb) + bw.saturating_sub(bb) + 1) / 3;
+        rgba[i * 4..i * 4 + 4].copy_from_slice(&[
+            rb as u8,
+            gb as u8,
+            bb as u8,
+            (255 - through.min(255)) as u8,
+        ]);
+    }
 }
 
 /// The overlay as a premultiplied 8-bit RGBA layer for a presenter that
@@ -618,24 +973,49 @@ pub fn layer(
         view.resize(scene.0, scene.1);
         view.pixels.fill(fill);
         draw(view, overlay);
+        let base = &mut scratch.base[i];
+        base.resize(window.0, window.1);
+        base.pixels.fill(fill);
+        blit(base, view, origin.0, origin.1);
         let target = &mut scratch.window[i];
-        target.resize(window.0, window.1);
-        target.pixels.fill(fill);
-        blit(target, view, origin.0, origin.1);
+        target.clone_from(base);
         draw(target, chrome);
     }
+    scratch.chrome_rows = rows_touched(chrome, window.1);
     let [black, white] = &scratch.window;
     rgba.clear();
-    rgba.reserve(black.pixels.len() * 4);
-    for (&b, &w) in black.pixels.iter().zip(&white.pixels) {
-        let channel = |shift: u32| ((b >> shift) & 0xff, (w >> shift) & 0xff);
-        let (rb, rw) = channel(16);
-        let (gb, gw) = channel(8);
-        let (bb, bw) = channel(0);
-        let through =
-            (rw.saturating_sub(rb) + gw.saturating_sub(gb) + bw.saturating_sub(bb) + 1) / 3;
-        rgba.extend_from_slice(&[rb as u8, gb as u8, bb as u8, (255 - through.min(255)) as u8]);
+    rgba.resize(black.pixels.len() * 4, 0);
+    premultiply_rows(black, white, (0, window.1), rgba);
+}
+
+/// Redraws only the chrome of the last [`layer`]: the rows the old and the
+/// new chrome draw in are restored from the overlay and drawn again, so
+/// playback, where only the timeline moves, does not redraw the window.
+/// Returns false, changing nothing, when there was no [`layer`] for this
+/// `rgba`; build one then.
+pub fn relayer_chrome(chrome: &DrawList, scratch: &mut LayerScratch, rgba: &mut [u8]) -> bool {
+    let (width, height) = (scratch.base[0].width, scratch.base[0].height);
+    if width == 0 || rgba.len() != width as usize * height as usize * 4 {
+        return false;
     }
+    let new = rows_touched(chrome, height);
+    let rows = match (scratch.chrome_rows, new) {
+        (Some(a), Some(b)) => (a.0.min(b.0), a.1.max(b.1)),
+        (a, b) => match a.or(b) {
+            Some(rows) => rows,
+            None => return true,
+        },
+    };
+    let span = rows.0 as usize * width as usize..rows.1 as usize * width as usize;
+    for i in 0..2 {
+        let (base, target) = (&scratch.base[i], &mut scratch.window[i]);
+        target.pixels[span.clone()].copy_from_slice(&base.pixels[span.clone()]);
+        draw(target, chrome);
+    }
+    scratch.chrome_rows = new;
+    let [black, white] = &scratch.window;
+    premultiply_rows(black, white, rows, rgba);
+    true
 }
 
 /// The window [`layer`] describes over `scene` at `origin` darkened by
@@ -697,6 +1077,92 @@ pub fn blit(target: &mut Image, source: &Image, x: u32, y: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redrawing_only_the_chrome_matches_a_full_layer() {
+        let (w, h, view_h) = (80, 60, 44);
+        let mut overlay = DrawList::default();
+        overlay.rect(
+            ovrig_types::Rect::from_xywh(6.0, 6.0, 40.0, 30.0),
+            4.0,
+            Rgba::new(0.2, 0.6, 0.9, 0.5),
+            Rgba::new(1.0, 1.0, 0.0, 0.8),
+            1,
+        );
+        let timeline = |playhead: f32| {
+            let mut chrome = DrawList::default();
+            chrome.rect(
+                ovrig_types::Rect::from_xywh(0.0, 44.0, 80.0, 16.0),
+                0.0,
+                Rgba::new(0.1, 0.1, 0.12, 1.0),
+                Rgba::new(0.0, 0.0, 0.0, 0.0),
+                0,
+            );
+            chrome.polyline(
+                &[
+                    ovrig_types::Vec2::new(playhead, 40.0),
+                    ovrig_types::Vec2::new(playhead, 60.0),
+                ],
+                2.0,
+                Rgba::new(1.0, 0.6, 0.1, 1.0),
+                1,
+            );
+            chrome.text(
+                ovrig_types::Vec2::new(playhead + 2.0, 46.0),
+                10.0,
+                Rgba::new(1.0, 1.0, 1.0, 1.0),
+                "12",
+                2,
+            );
+            chrome
+        };
+        let mut scratch = LayerScratch::default();
+        let mut rgba = Vec::new();
+        assert!(!relayer_chrome(&timeline(5.0), &mut scratch, &mut rgba));
+        let args = ((w, h), (0, 0), (w, view_h));
+        layer(
+            args.0,
+            args.1,
+            args.2,
+            &overlay,
+            &timeline(5.0),
+            &mut scratch,
+            &mut rgba,
+        );
+        for playhead in [30.0, 70.0, 12.0] {
+            assert!(relayer_chrome(&timeline(playhead), &mut scratch, &mut rgba));
+            let mut full = Vec::new();
+            let mut fresh = LayerScratch::default();
+            layer(
+                args.0,
+                args.1,
+                args.2,
+                &overlay,
+                &timeline(playhead),
+                &mut fresh,
+                &mut full,
+            );
+            assert!(rgba == full, "playhead {playhead}");
+        }
+        // No chrome at all clears what the last one drew.
+        assert!(relayer_chrome(
+            &DrawList::default(),
+            &mut scratch,
+            &mut rgba
+        ));
+        let mut full = Vec::new();
+        let none = DrawList::default();
+        layer(
+            args.0,
+            args.1,
+            args.2,
+            &overlay,
+            &none,
+            &mut LayerScratch::default(),
+            &mut full,
+        );
+        assert!(rgba == full);
+    }
 
     #[test]
     fn a_layer_over_the_scene_matches_the_cpu_composite() {
@@ -776,6 +1242,39 @@ mod tests {
     const NONE: Rgba = Rgba::new(0.0, 0.0, 0.0, 0.0);
 
     #[test]
+    fn thin_and_empty_stroked_rects_draw_without_panicking() {
+        // A straight drag gives a marquee 0 or 1 px wide; its stroke's inner
+        // rect is then negative, which once panicked in f32::clamp.
+        let mut list = DrawList::default();
+        let fill = Rgba::new(1.0, 1.0, 1.0, 0.1);
+        for (w, h) in [
+            (0.0, 30.0),
+            (1.0, 30.0),
+            (30.0, 0.0),
+            (0.0, 0.0),
+            (-4.0, 5.0),
+        ] {
+            for radius in [0.0, 4.0] {
+                let rect = Rect {
+                    min: Vec2::new(10.0, 10.0),
+                    max: Vec2::new(10.0 + w, 10.0 + h),
+                };
+                list.rect(rect, radius, fill, RED, 0);
+            }
+        }
+        let mut image = Image::new(64, 64);
+        draw(&mut image, &list);
+        assert_eq!(
+            rounded_rect_coverage(5.0, 5.0, [5.0, 5.0, f32::NAN, 2.0], 0.0),
+            0.0
+        );
+        assert_eq!(
+            rounded_rect_coverage(5.0, 5.0, [f32::NAN, 5.0, 1.0, 2.0], 0.0),
+            0.0
+        );
+    }
+
+    #[test]
     fn far_off_lines_are_clipped_or_dropped() {
         let mut image = Image::new(10, 10);
         // Entirely outside on one axis, parallel to it: dropped, and once
@@ -801,7 +1300,7 @@ mod tests {
         let mut image = black(20, 20);
         let mut list = DrawList::default();
         list.rect(Rect::from_xywh(5.0, 5.0, 10.0, 10.0), 0.0, RED, NONE, 0);
-        draw_prim(&mut image, &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
         assert_eq!(image.rgb(10, 10), [255, 0, 0]);
         assert_eq!(image.rgb(2, 2), [0, 0, 0]);
         assert_eq!(image.rgb(16, 10), [0, 0, 0]);
@@ -818,7 +1317,7 @@ mod tests {
             Vec2::new(5.0, 35.0),
         ];
         list.polygon(&points, RED, NONE, 0);
-        draw_prim(&mut image, &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
         assert_eq!(image.rgb(20, 25), [255, 0, 0]);
         // Inside the bounding box, outside the triangle.
         assert_eq!(image.rgb(7, 8), [0, 0, 0]);
@@ -838,7 +1337,7 @@ mod tests {
         let mut image = black(40, 40);
         let mut list = DrawList::default();
         list.disc(Vec2::new(20.0, 20.0), 10.0, RED, 0);
-        draw_prim(&mut image, &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
         assert_eq!(image.rgb(20, 20), [255, 0, 0]);
         assert_eq!(image.rgb(20, 12), [255, 0, 0]);
         // The bounding box's corner is outside the circle.
@@ -860,7 +1359,7 @@ mod tests {
             0,
         );
         list.prims[0].stroke = NONE;
-        draw_prim(&mut image, &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
         assert_eq!(image.rgb(42, 42), [255, 0, 0]);
         assert_eq!(image.rgb(18, 18), [0, 0, 0]);
         assert_eq!(image.rgb(30, 30), [0, 0, 0], "inside the inner radius");
@@ -876,7 +1375,7 @@ mod tests {
             Vec2::new(27.0, 27.0),
         ];
         list.polyline(&points, 2.0, RED, 0);
-        draw_prim(&mut image, &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
         assert_eq!(image.rgb(15, 2)[0], 255);
         assert_eq!(image.rgb(27, 15)[0], 255);
         assert_eq!(image.rgb(10, 20), [0, 0, 0]);
@@ -890,6 +1389,97 @@ mod tests {
         assert!(lit > 10, "the I glyph lit {lit} pixels");
         // Nothing beyond the first character's advance.
         assert!((10..40).all(|x| (0..20).all(|y| image.at(x, y) == 0)));
+    }
+
+    /// Red coverage of a white-on-black run, column by column.
+    fn columns(image: &Image) -> Vec<u32> {
+        (0..image.width)
+            .map(|x| {
+                (0..image.height)
+                    .map(|y| u32::from(image.rgb(x, y)[0]))
+                    .sum()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn text_is_smooth_solid_and_as_wide_as_it_measures() {
+        let white = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        for size in [11.0f32, 13.0, 24.0] {
+            let mut image = black(200, 40);
+            text_run(&mut image, [4.0, 4.0], size, "Hm", white);
+            let reds: Vec<u8> = (0..40)
+                .flat_map(|y| (0..200).map(move |x| (x, y)))
+                .map(|(x, y)| image.rgb(x, y)[0])
+                .collect();
+            assert!(reds.contains(&255), "stems are solid at {size}");
+            assert!(
+                reds.iter().any(|&r| r > 40 && r < 215),
+                "edges are smoothed at {size}"
+            );
+            let cols = columns(&image);
+            let last = cols.iter().rposition(|&c| c > 0).unwrap() as f32;
+            let end = 4.0 + font::width("Hm", size);
+            assert!(
+                last < end + 1.0 && last > end - size * 0.3,
+                "{last} against {end}"
+            );
+            // The H has two stems with a gap between them.
+            let first = cols.iter().position(|&c| c > 0).unwrap();
+            let gap = first + (font::advance('H') * size * 0.5) as usize;
+            assert!(
+                cols[first + 1] > cols[gap] * 2,
+                "the H's stem outweighs its bar"
+            );
+        }
+    }
+
+    #[test]
+    fn text_sits_on_its_baseline_with_descenders_below() {
+        let white = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        let rows = |text: &str| -> (u32, u32) {
+            let mut image = black(60, 60);
+            text_run(&mut image, [4.0, 10.0], 20.0, text, white);
+            let lit = |y: u32| (0..60).any(|x| image.rgb(x, y)[0] > 128);
+            let top = (0..60).find(|&y| lit(y)).unwrap();
+            let bottom = (0..60).rev().find(|&y| lit(y)).unwrap();
+            (top, bottom)
+        };
+        let baseline = (10.0 + 20.0 * font::BASELINE) as u32;
+        let (top, bottom) = rows("H");
+        assert!(
+            bottom.abs_diff(baseline) <= 1,
+            "H stands on {baseline}, ends at {bottom}"
+        );
+        assert!(top >= 10, "a capital stays inside its line");
+        assert!(rows("g").1 > baseline + 2, "a g hangs below");
+    }
+
+    #[test]
+    fn odd_text_draws_without_panicking() {
+        let white = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        let mut image = black(80, 30);
+        text_run(
+            &mut image,
+            [2.0, 2.0],
+            14.0,
+            "\u{25cf}\u{25c6}\u{25b8}\u{25be}\u{2026}\u{e9}",
+            white,
+        );
+        assert!(image.pixels.iter().any(|p| *p != 0));
+        let before = image.pixels.clone();
+        for (origin, size) in [
+            ([f32::NAN, 0.0], 12.0),
+            ([0.0, 0.0], 0.0),
+            ([0.0, 0.0], f32::INFINITY),
+            ([-500.0, -500.0], 12.0),
+            ([1.0e9, 1.0e9], 12.0),
+        ] {
+            text_run(&mut image, origin, size, "text", white);
+        }
+        assert_eq!(image.pixels, before, "none of those reach the image");
+        text_run(&mut image, [2.0, 2.0], 0.5, "tiny", white);
+        text_run(&mut image, [2.0, 2.0], 400.0, "W", white);
     }
 
     #[test]
@@ -970,5 +1560,130 @@ mod tests {
         };
         composite(&mut dimmed, &Camera::default(), &list);
         assert!(dimmed.rgb(0, 0)[0] < plain.rgb(0, 0)[0]);
+    }
+}
+
+#[cfg(test)]
+mod band_tests {
+    use super::*;
+
+    /// A large image is drawn in bands on threads; the picture must be the
+    /// one a single pass draws, prims that cross bands included.
+    #[test]
+    fn bands_draw_what_one_pass_draws() {
+        let mut list = DrawList::default();
+        let red = Rgba::new(1.0, 0.2, 0.1, 0.7);
+        let blue = Rgba::new(0.1, 0.3, 1.0, 0.5);
+        list.rect(
+            ovrig_types::Rect::from_xywh(0.0, 0.0, 640.0, 480.0),
+            0.0,
+            blue,
+            red,
+            0,
+        );
+        let wave: Vec<ovrig_types::Vec2> = (0..200)
+            .map(|i| ovrig_types::Vec2::new(i as f32 * 3.2, 240.0 + 230.0 * (i as f32 * 0.2).sin()))
+            .collect();
+        list.polyline(&wave, 1.5, red, 3);
+        list.disc(ovrig_types::Vec2::new(320.0, 240.0), 200.0, blue, 2);
+        list.text(ovrig_types::Vec2::new(20.0, 100.0), 180.0, red, "Bands", 4);
+        list.polygon(&wave[..40], blue, red, 1);
+
+        let mut banded = Image::new(640, 480);
+        assert!(banded.pixels.len() >= BAND_PIXELS);
+        draw(&mut banded, &list);
+
+        let mut single = Image::new(640, 480);
+        let mut order: Vec<usize> = (0..list.prims.len()).collect();
+        order.sort_by_key(|&i| list.prims[i].layer);
+        let mut canvas = single.canvas();
+        for i in order {
+            draw_prim(&mut canvas, &list, &list.prims[i]);
+        }
+        assert!(single.pixels.iter().any(|p| *p != 0));
+        assert_eq!(banded, single);
+    }
+
+    /// A big rectangle works out coverage on its rim only and fills its
+    /// inside in one go; the picture must be the one that asks every pixel.
+    #[test]
+    fn a_big_rectangle_is_what_every_pixel_would_give() {
+        let noisy = || {
+            let mut image = Image::new(200, 120);
+            for (i, p) in image.pixels.iter_mut().enumerate() {
+                *p = ((i as u32).wrapping_mul(2_654_435_761) >> 8) & 0x00ff_ffff;
+                if i % 7 < 4 {
+                    *p = 0x0020_4060;
+                }
+            }
+            image
+        };
+        let fill = Rgba::new(0.08, 0.5, 0.9, 0.82);
+        let stroke = Rgba::new(1.0, 1.0, 1.0, 0.4);
+        for (b, radius) in [
+            ([10.3f32, 7.6, 150.2, 90.9], 0.0f32),
+            ([-20.0, -10.0, 400.0, 300.0], 0.0),
+            ([12.0, 9.0, 120.0, 80.0], 9.5),
+            ([30.5, 20.25, 60.0, 40.0], 30.0),
+        ] {
+            let mut list = DrawList::default();
+            let rect = ovrig_types::Rect::from_xywh(b[0], b[1], b[2], b[3]);
+            list.rect(rect, radius, fill, stroke, 0);
+            let prim = list.prims[0];
+            let b = prim.bounds;
+            let mut fast = noisy();
+            draw_prim(&mut fast.canvas(), &list, &prim);
+
+            let mut slow = noisy();
+            let r = if prim.kind == PrimKind::RoundedRect {
+                prim.radius_or_width
+            } else {
+                0.0
+            };
+            let inner = [b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0];
+            for pass in 0..2 {
+                for y in 0..120i64 {
+                    for x in 0..200i64 {
+                        let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                        let outer = rounded_rect_coverage(fx, fy, b, r);
+                        let (c, colour) = if pass == 0 {
+                            (outer, fill)
+                        } else {
+                            let within = rounded_rect_coverage(fx, fy, inner, (r - 1.0).max(0.0));
+                            ((outer - within).max(0.0), stroke)
+                        };
+                        if c > 0.0 {
+                            slow.blend(x, y, colour, c);
+                        }
+                    }
+                }
+            }
+            assert_eq!(fast, slow, "{b:?} radius {radius}");
+        }
+    }
+
+    #[test]
+    fn a_band_keeps_to_its_rows() {
+        let mut image = Image::new(8, 8);
+        {
+            let (_, rest) = image.pixels.split_at_mut(16);
+            let mut canvas = Canvas {
+                width: 8,
+                height: 8,
+                first: 2,
+                pixels: &mut rest[..24],
+            };
+            canvas.fill_span(
+                [0.0, 0.0, 8.0, 8.0],
+                |_, _| 1.0,
+                Rgba::new(1.0, 1.0, 1.0, 1.0),
+            );
+            canvas.blend(0, 0, Rgba::new(1.0, 1.0, 1.0, 1.0), 1.0);
+            canvas.blend(0, 7, Rgba::new(1.0, 1.0, 1.0, 1.0), 1.0);
+        }
+        for y in 0..8 {
+            let lit = (2..5).contains(&y);
+            assert!((0..8).all(|x| (image.at(x, y) != 0) == lit), "row {y}");
+        }
     }
 }

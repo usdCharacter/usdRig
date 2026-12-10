@@ -11,6 +11,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -33,7 +34,7 @@ static_assert(sizeof(ovrig_pose_reader_t) == 72, "ovrig_pose_reader_t layout");
 static_assert(sizeof(ovrig_anim_layer_t) == 56, "ovrig_anim_layer_t layout");
 static_assert(sizeof(ovrig_curve_info_t) == 24, "ovrig_curve_info_t layout");
 static_assert(sizeof(ovrig_key_t) == 64, "ovrig_key_t layout");
-static_assert(sizeof(void *) != 8 || sizeof(ovrig_curve_op_t) == 72,
+static_assert(sizeof(void *) != 8 || sizeof(ovrig_curve_op_t) == 96,
               "ovrig_curve_op_t layout");
 
 namespace {
@@ -265,6 +266,7 @@ CheckCurves(const char *layer)
 
     // A move stops short of a key that stays.
     const double ten = 10.0;
+    const double one_frame = 1.0;
     op = CurveOp(OVRIG_CURVE_MOVE_KEYS, &ten, 1);
     op.dt = -12.0;
     op.snap = true;
@@ -278,6 +280,99 @@ CheckCurves(const char *layer)
     op = CurveOp(OVRIG_CURVE_DELETE_KEYS, &nowhere, 1);
     Check(EditCurve(scene, rz, op) == OVRIG_INVALID_ARGUMENT,
           "a time with no key is refused");
+
+    // A dragged handle: one side's slope and length. The preview shows it
+    // without authoring; the edit authors the same thing.
+    const std::vector<ovrig_key_t> eased = CurveKeys(scene, rz);
+    op = CurveOp(OVRIG_CURVE_SET_TANGENT, &one_frame, 1);
+    op.side = OVRIG_SIDE_OUT;
+    op.value = 5.0;
+    op.width = 2.0;
+    double shown[10];
+    ovrig_key_t previewed[4];
+    uint32_t previewed_count = 0;
+    Check(ovrig_scene_curve_preview(scene, rz, &op, 1.0, 10.0, 10, shown,
+                                    previewed, 4,
+                                    &previewed_count) == OVRIG_OK &&
+              previewed_count == 2 && previewed[0].post_slope == 5.0 &&
+              previewed[0].post_width == 2.0 && !previewed[0].post_auto,
+          "a preview gives the keys the edit would make");
+    Check(CurveKeys(scene, rz)[0].post_auto &&
+              ovrig_scene_curve_values(scene, rz, 1.0, 10.0, 10, values) ==
+                  OVRIG_OK &&
+              shown[0] == values[0] && std::abs(shown[1] - values[1]) > 1e-6,
+          "a preview authors nothing, and its curve differs");
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "a tangent sets");
+    keys = CurveKeys(scene, rz);
+    Check(keys[0].post_slope == 5.0 && keys[0].post_width == 2.0 &&
+              !keys[0].post_auto && keys[0].pre_slope == 5.0 &&
+              !keys[0].pre_auto && !keys[0].broken,
+          "a unified key's other side takes the slope");
+    Check(ovrig_scene_curve_values(scene, rz, 1.0, 10.0, 10, values) ==
+                  OVRIG_OK &&
+              std::abs(values[1] - shown[1]) < 1e-9 &&
+              std::abs(values[5] - shown[5]) < 1e-9,
+          "the edit draws what the preview drew");
+    op.value = 3.0;
+    op.width = std::numeric_limits<double>::quiet_NaN();
+    Check(EditCurve(scene, rz, op) == OVRIG_OK &&
+              CurveKeys(scene, rz)[0].post_slope == 3.0 &&
+              CurveKeys(scene, rz)[0].post_width == 2.0,
+          "a slope alone keeps the length");
+    op = CurveOp(OVRIG_CURVE_BREAK, &one_frame, 1);
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "the key breaks");
+    op = CurveOp(OVRIG_CURVE_SET_TANGENT, &one_frame, 1);
+    op.side = OVRIG_SIDE_IN;
+    op.value = -1.0;
+    op.width = 0.5;
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "the in side sets");
+    keys = CurveKeys(scene, rz);
+    Check(keys[0].pre_slope == -1.0 && keys[0].pre_width == 0.5 &&
+              keys[0].post_slope == 3.0 && keys[0].post_width == 2.0 &&
+              keys[0].broken,
+          "a broken key's sides move apart");
+    op.side = OVRIG_SIDE_BOTH;
+    Check(EditCurve(scene, rz, op) == OVRIG_INVALID_ARGUMENT,
+          "a handle is one side's");
+
+    // Dual-valued keys: arrive at one value, leave at another.
+    op = CurveOp(OVRIG_CURVE_SET_PRE_VALUE, &ten, 1);
+    op.value = 7.0;
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "a pre-value sets");
+    keys = CurveKeys(scene, rz);
+    Check(keys[1].dual && keys[1].pre_value == 7.0 && keys[1].value == 20.0,
+          "the key arrives at 7 and leaves at 20");
+    Check(ovrig_scene_curve_values(scene, rz, 9.999, 10.0, 2, values) ==
+                  OVRIG_OK &&
+              std::abs(values[0] - 7.0) < 0.1 && values[1] == 20.0,
+          "the curve arrives at the pre-value");
+    op = CurveOp(OVRIG_CURVE_MOVE_PRE, &ten, 1);
+    op.dv = 1.5;
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "the pre-value moves");
+    keys = CurveKeys(scene, rz);
+    Check(keys[1].pre_value == 8.5 && keys[1].value == 20.0 &&
+              keys[1].time == 10.0,
+          "only the arriving value moved");
+    op = CurveOp(OVRIG_CURVE_SINGLE, &ten, 1);
+    Check(EditCurve(scene, rz, op) == OVRIG_OK &&
+              !CurveKeys(scene, rz)[1].dual &&
+              CurveKeys(scene, rz)[1].pre_value == 20.0,
+          "single makes it one value again");
+
+    // Replace puts a whole curve back, as swapping a buffer curve does.
+    op = CurveOp(OVRIG_CURVE_REPLACE);
+    op.keys = eased.data();
+    op.key_count = uint32_t(eased.size());
+    Check(EditCurve(scene, rz, op) == OVRIG_OK, "the curve is replaced");
+    keys = CurveKeys(scene, rz);
+    Check(keys.size() == 2 && keys[0].post_auto && keys[0].pre_auto &&
+              !keys[0].broken && keys[1].value == 20.0 && !keys[1].dual &&
+              keys[0].next_interp == OVRIG_INTERP_CURVE,
+          "the replaced curve is the one that was kept");
+    ovrig_key_t unordered[2] = {eased[1], eased[0]};
+    op.keys = unordered;
+    Check(EditCurve(scene, rz, op) == OVRIG_INVALID_ARGUMENT,
+          "keys out of order are refused");
 
     // Tangents: flat, broken and unified again.
     op = CurveOp(OVRIG_CURVE_TANGENTS, &ten, 1);
@@ -336,6 +431,10 @@ CheckCurves(const char *layer)
     op = CurveOp(OVRIG_CURVE_TANGENTS, &five, 1);
     Check(EditCurve(scene, ty, op) == OVRIG_INVALID_ARGUMENT,
           "samples take no tangents");
+    op = CurveOp(OVRIG_CURVE_SET_PRE_VALUE, &five, 1);
+    op.value = 2.0;
+    Check(EditCurve(scene, ty, op) == OVRIG_INVALID_ARGUMENT,
+          "samples arrive and leave at one value");
     op = CurveOp(OVRIG_CURVE_MOVE_KEYS, &five, 1);
     op.dt = 2.0;
     op.dv = 1.0;
@@ -1771,6 +1870,29 @@ main(int argc, char **argv)
     ovrig_scene_release_pose(scene, &packet);
     Check(ovrig_scene_acquire_pose(scene, &packet) == OVRIG_PENDING,
           "nothing new, nothing to acquire");
+
+    // What a camera frames: the box around the drawn mesh, which reaches
+    // past the controls and joints inside it.
+    {
+        ovrig_bounds_t bounds;
+        Check(ovrig_scene_bounds(scene, &bounds) == OVRIG_OK,
+              "the stage draws something");
+        bool boxed = true;
+        for (int k = 0; k < 3; ++k) {
+            boxed = boxed && std::isfinite(bounds.lo[k]) &&
+                    std::isfinite(bounds.hi[k]) && bounds.lo[k] < bounds.hi[k];
+            boxed = boxed && bounds.lo[k] <= before[12 + k] &&
+                    before[12 + k] <= bounds.hi[k] &&
+                    bounds.lo[k] <= joint[12 + k] &&
+                    joint[12 + k] <= bounds.hi[k];
+        }
+        Check(boxed, "the bounds are a box that holds the shoulder");
+        Check(ovrig_scene_bounds(scene, nullptr) == OVRIG_INVALID_ARGUMENT &&
+                  ovrig_scene_bounds(nullptr, &bounds) ==
+                      OVRIG_INVALID_ARGUMENT,
+              "bounds need a scene and somewhere to write");
+    }
+    static_assert(sizeof(ovrig_bounds_t) == 48, "ovrig_bounds_t layout");
 
     ovrig_frame_state_t state = OVRIG_FRAME_EMPTY;
     Check(ovrig_scene_frame_states(scene, packet.time, 1.0, &state, 1) ==

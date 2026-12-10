@@ -32,6 +32,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -141,6 +142,8 @@ ViewLayer(uint32_t width, uint32_t height)
            ")\n"
            "        rel orderedVars = [</OvRig/View/LdrColor>]\n"
            "        token omni:rtx:rendermode = \"RealTimePathTracing\"\n"
+           "        uint omni:rtx:rtpt:extraSpecularAndTransmissiveBounces = "
+           "24\n"
            "        uint[] deviceIds = [0]\n\n"
            "        def RenderVar \"LdrColor\"\n        {\n"
            "            uniform string sourceName = \"LdrColor\"\n"
@@ -152,6 +155,7 @@ ViewLayer(uint32_t width, uint32_t height)
 // Lighting for a stage with none of its own, in ovrtx's physical units: a
 // sky and a key light from above and to the side.
 constexpr const char *kDefaultLightsPath = "/OvRig/DefaultLights";
+constexpr const char *kGhostsPath = "/OvRig/Ghosts";
 constexpr const char *kDefaultLights = R"(#usda 1.0
 (
     defaultPrim = "DefaultLights"
@@ -277,6 +281,7 @@ Dtype(uint8_t code, uint8_t bits, uint16_t lanes)
 
 const DLDataType kMatrix4d = Dtype(kDLFloat, 64, 16);
 const DLDataType kFloat3 = Dtype(kDLFloat, 32, 3);
+const DLDataType kFloat4 = Dtype(kDLFloat, 32, 4);
 const DLDataType kFloat2 = Dtype(kDLFloat, 32, 2);
 const DLDataType kFloat = Dtype(kDLFloat, 32, 1);
 const DLDataType kInt2 = Dtype(kDLInt, 32, 2);
@@ -468,52 +473,128 @@ public:
     ovrig_status_t PublishPose(const ovrig_pose_packet_t &packet,
                                const PathTable &paths) override
     {
-        if (packet.xform_count > 0) {
-            std::vector<std::string> prims;
-            prims.reserve(packet.xform_count);
-            for (uint32_t i = 0; i < packet.xform_count; ++i) {
-                prims.push_back(paths.at(packet.xform_prims[i]));
+        const ovrig_status_t placed =
+            WriteXforms(packet.xform_prims, packet.xform_matrices,
+                        packet.xform_count, paths);
+        if (placed != OVRIG_OK) {
+            return placed;
+        }
+        const ovrig_status_t moved =
+            WritePoints(packet.points, packet.points_count, paths);
+        if (moved != OVRIG_OK) {
+            return moved;
+        }
+        // A material reads a constant primvar one float4 at a time, so
+        // value i of a primvar goes to `primvars:NAMEi`.
+        bool joined = false;
+        for (uint32_t i = 0; i < packet.primvar_count; ++i) {
+            const ovrig_primvar_span_t &span = packet.primvars[i];
+            if (span.components != 4 || !span.values) {
+                continue;
             }
-            Query *query = QueryFor(prims, /*worldXforms=*/true);
+            joined |= _shaded.insert(paths.at(span.prim)).second;
+            Query *query =
+                QueryFor({paths.at(span.prim)}, /*worldXforms=*/false);
             if (!query) {
                 return OVRIG_ERROR;
             }
-            const ovrig_status_t status =
-                Write(query->handle, "omni:xform", packet.xform_matrices,
-                      packet.xform_count, kMatrix4d, OVSTAGE_SEMANTIC_MATRIX);
+            const std::string name =
+                "primvars:" + std::string(span.name.data, span.name.size);
+            for (uint32_t value = 0; value < span.value_count; ++value) {
+                const ovrig_status_t status = Write(
+                    query->handle, (name + std::to_string(value)).c_str(),
+                    span.values + 4 * value, 1, kFloat4, OVSTAGE_SEMANTIC_NONE);
+                if (status != OVRIG_OK) {
+                    return status;
+                }
+            }
+        }
+        return joined && _hasCamera ? WriteViewer() : OVRIG_OK;
+    }
+
+    ovrig_status_t WriteXforms(const ovrig_path_id_t *prims,
+                               const double *matrices, uint32_t count,
+                               const PathTable &paths) override
+    {
+        if (count == 0) {
+            return OVRIG_OK;
+        }
+        std::vector<std::string> names;
+        names.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            names.push_back(paths.at(prims[i]));
+        }
+        Query *query = QueryFor(names, /*worldXforms=*/true);
+        if (!query) {
+            return OVRIG_ERROR;
+        }
+        return Write(query->handle, "omni:xform", matrices, count, kMatrix4d,
+                     OVSTAGE_SEMANTIC_MATRIX);
+    }
+
+    ovrig_status_t WritePoints(const ovrig_points_span_t *points,
+                               uint32_t count, const PathTable &paths) override
+    {
+        if (count == 0) {
+            return OVRIG_OK;
+        }
+        std::vector<std::string> prims;
+        std::vector<int64_t> counts;
+        prims.reserve(count);
+        counts.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            prims.push_back(paths.at(points[i].prim));
+            counts.push_back(points[i].point_count);
+        }
+        Query *query = QueryFor(prims, /*worldXforms=*/false);
+        if (!query) {
+            return OVRIG_ERROR;
+        }
+        // One tensor per prim: the meshes have different point counts.
+        std::vector<DLTensor> tensors;
+        tensors.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            tensors.push_back(CpuTensor(points[i].points, &counts[i], kFloat3));
+        }
+        return WriteTensors(query->handle, "points", tensors, true,
+                            OVSTAGE_SEMANTIC_POINT);
+    }
+
+    // The ghosts are a layer of their own beside the stage's, so they come
+    // and go without touching it.
+    ovrig_status_t SetGhosts(const std::string &usda) override
+    {
+        if (!_hasGhosts && usda.empty()) {
+            return OVRIG_OK;
+        }
+        const int64_t ordinal = NextOrdinal();
+        // The queries name prims by path, and these prims are about to go.
+        for (auto &entry : _queries) {
+            ReleaseQuery(&entry.second);
+        }
+        _queries.clear();
+        if (_hasGhosts) {
+            _hasGhosts = false;
+            const ovrig_status_t status = WaitPopulation(
+                ovstage_population_remove_usd_reference(_stage, _ghosts),
+                "remove the ghosts");
             if (status != OVRIG_OK) {
                 return status;
             }
         }
-        if (packet.points_count > 0) {
-            std::vector<std::string> prims;
-            std::vector<int64_t> counts;
-            prims.reserve(packet.points_count);
-            counts.reserve(packet.points_count);
-            for (uint32_t i = 0; i < packet.points_count; ++i) {
-                prims.push_back(paths.at(packet.points[i].prim));
-                counts.push_back(packet.points[i].point_count);
-            }
-            Query *query = QueryFor(prims, /*worldXforms=*/false);
-            if (!query) {
-                return OVRIG_ERROR;
-            }
-            // One tensor per prim: the meshes have different point counts.
-            std::vector<DLTensor> tensors;
-            tensors.reserve(packet.points_count);
-            for (uint32_t i = 0; i < packet.points_count; ++i) {
-                tensors.push_back(
-                    CpuTensor(packet.points[i].points, &counts[i], kFloat3));
-            }
-            const ovrig_status_t status = WriteTensors(
-                query->handle, "points", tensors, true, OVSTAGE_SEMANTIC_POINT);
+        if (!usda.empty()) {
+            const ovrig_status_t status = WaitPopulation(
+                ovstage_population_add_usd_reference_from_string(
+                    _stage, Ovx(usda), Ovx(kGhostsPath), &_ghosts),
+                "add the ghosts");
             if (status != OVRIG_OK) {
                 return status;
             }
+            _hasGhosts = true;
         }
-        // Display primvars (weights, heat) wait for a material that reads
-        // them; the pose itself is complete without them.
-        return OVRIG_OK;
+        return WaitPopulation(
+            ovstage_population_apply_usd_changes(_stage, ordinal),
+            "apply the ghosts");
     }
 
     ovrig_status_t NotifyEdits(const std::vector<std::string> &primPaths,
@@ -1304,7 +1385,39 @@ private:
             status = Write(_camera.handle, "clippingRange", clipping, 1,
                            kFloat2, OVSTAGE_SEMANTIC_NONE);
         }
+        if (status == OVRIG_OK) {
+            status = WriteViewer();
+        }
         return status;
+    }
+
+    // A material is not told where it is seen from, so the meshes whose
+    // shaders take rig primvars get it as one too: `primvars:viewer0` is
+    // the camera's position with w 1, or the direction toward an
+    // orthographic camera with w 0.
+    ovrig_status_t WriteViewer()
+    {
+        if (_shaded.empty()) {
+            return OVRIG_OK;
+        }
+        const bool ortho =
+            _cameraState.projection == OVRIG_PROJECTION_ORTHOGRAPHIC;
+        const double *row = _cameraState.world_from_camera + (ortho ? 8 : 12);
+        const float viewer[4] = {float(row[0]), float(row[1]), float(row[2]),
+                                 ortho ? 0.0f : 1.0f};
+        for (const std::string &prim : _shaded) {
+            Query *query = QueryFor({prim}, /*worldXforms=*/false);
+            if (!query) {
+                return OVRIG_ERROR;
+            }
+            const ovrig_status_t status =
+                Write(query->handle, "primvars:viewer0", viewer, 1, kFloat4,
+                      OVSTAGE_SEMANTIC_NONE);
+            if (status != OVRIG_OK) {
+                return status;
+            }
+        }
+        return OVRIG_OK;
     }
 
     ovrig_status_t
@@ -1569,6 +1682,10 @@ private:
     ovrig_camera_t _cameraState{};
     bool _hasCamera = false;
     bool _cameraWorld = false;
+    // Meshes that have been sent rig primvars.
+    std::set<std::string> _shaded;
+    ovstage_population_usd_reference_handle_t _ghosts{};
+    bool _hasGhosts = false;
     std::map<std::pair<bool, std::vector<std::string>>, Query> _queries;
     std::map<uint32_t, std::vector<std::string>> _selection;
     std::deque<Pick> _pickQueue;

@@ -74,6 +74,7 @@ pub fn builtin() -> Vec<Workspace> {
                 "ikfk",
                 "touch_pose",
                 "anim_layers",
+                "onion_skin",
                 "graph_editor",
                 "playblast",
                 "deformer_toggles",
@@ -456,6 +457,14 @@ impl Host {
         self.tools
             .iter()
             .any(|t| active.tools.contains(&t.info().id) && t.wants_text())
+    }
+
+    /// A tool's line on its own state ([`Tool::describe`]), by its id.
+    pub fn describe(&self, id: &str) -> Option<String> {
+        self.tools
+            .iter()
+            .find(|t| t.info().id == id)
+            .and_then(|t| t.describe())
     }
 
     /// Sends a text edit to the active tool whose field is open. Returns

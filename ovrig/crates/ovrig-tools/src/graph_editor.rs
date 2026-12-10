@@ -1,9 +1,11 @@
 //! Graph editor.
 //!
 //! The selected controls' animation curves over the whole viewport, the
-//! scene dimmed beneath and the timeline still live below. Each animated
-//! channel draws in its axis colour (x red, y green, z blue, rspin yellow)
-//! with its keys; selected keys show their tangents. G opens and closes it.
+//! scene dimmed beneath and the timeline still live below; docked, in a
+//! lane along the viewport's bottom on the timeline's own frame axis, the
+//! scene lit above. Each animated channel draws in its axis colour (x red,
+//! y green, z blue, rspin yellow) with its keys; selected keys show their
+//! tangent handles. G opens and closes it.
 //!
 //! A tap selects a key (Shift toggles, Ctrl or the eraser removes); a drag
 //! from a key moves the selected keys, on whole frames unless Ctrl is held,
@@ -15,6 +17,19 @@
 //! flat, step; both sides, in or out), breaks and unifies them, and sets
 //! what each curve does before its first key and after its last.
 //!
+//! A drag on a handle's end turns the tangent and, with weighted handles,
+//! sets its length; a unified key's other side turns too, and Shift holds
+//! the handle to 45-degree steps. The Frame, Value and Pre fields along the
+//! top show what the selected keys share and take a typed number. A key
+//! with a Pre value is dual-valued: it draws a second mark for the value it
+//! arrives with, which drags on its own. A drag draws what it would do and
+//! authors once, when it is let go.
+//!
+//! The Options ring switches weighted handles, the active animation
+//! layer's curves in place of the blended channels, and docking. Buffer
+//! curves keep each curve as it was before its first edit here: shown,
+//! they draw grey beneath the curves, and Swap exchanges the two.
+//!
 //! Splines keep tangents and extrapolation; time samples move, key and
 //! delete but have neither, and stay samples ([`Scene::curve`]).
 //!
@@ -22,13 +37,13 @@
 
 use crate::{picker, Tool, ToolContext, ToolInfo};
 use ovrig_core::{Command, SelectMode, Session, Transaction};
-use ovrig_input::Gesture;
-use ovrig_overlay::{layers, theme, MenuItem};
+use ovrig_input::{Gesture, TextInput};
+use ovrig_overlay::{layers, theme, MenuItem, TextField, TextOutcome};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{
-    ChannelType, CurveEdit, CurveInfo, CurveSource, Extrapolation, Interp, Key, KeySide, PathId,
-    Rect, Result, Rgba, Tangent, Vec2,
+    font, AnimLayer, ChannelType, CurveEdit, CurveInfo, CurveSource, Extrapolation, Interp, Key,
+    KeySide, PathId, Rect, Result, Rgba, Tangent, Vec2,
 };
 use ovrig_viewport::Viewport;
 
@@ -37,7 +52,7 @@ pub const INFO: ToolInfo = ToolInfo {
     id: "graph_editor",
     name: "Graph editor",
     workspaces: &["animate"],
-    surface: "Full-viewport overlay over the dimmed scene, with the timeline live below; a Graph ring on the marking menu",
+    surface: "Full-viewport overlay over the dimmed scene, or a lane docked on the timeline; a Graph ring on the marking menu",
     milestone: 4,
     replaces:
         "graphEditorModel, graphEditorUI, graphModel, graphCanvas, graphScreen, pathCurveModel",
@@ -58,13 +73,30 @@ pub const RIGHT: f32 = 12.0;
 pub const BOTTOM: f32 = 24.0;
 /// How near a key a tap has to land, in pixels.
 pub const KEY_REACH: f32 = 10.0;
-/// Length of a drawn tangent, in pixels.
-pub const TANGENT_LENGTH: f32 = 36.0;
+/// How near a tangent handle's end a press has to land, in pixels.
+pub const HANDLE_REACH: f32 = 10.0;
+/// The side of the box on a tangent handle's end, in pixels.
+pub const HANDLE_BOX: f32 = 5.0;
+/// The shortest a tangent handle gets, in frames.
+pub const MIN_TANGENT_TIME: f64 = 1e-3;
+/// The docked editor's height, in pixels; never over half the viewport.
+pub const DOCK_HEIGHT: f32 = 240.0;
+/// How many frames the editor goes without reading its curves again when
+/// nothing it knows of has changed them.
+pub const STALE_FRAMES: u32 = 30;
+/// A typed field's width, in pixels.
+pub const FIELD_WIDTH: f32 = 104.0;
+/// A typed field's height, in pixels.
+pub const FIELD_HEIGHT: f32 = 20.0;
+/// The width of the panel a field is typed into, in pixels.
+pub const TYPING_WIDTH: f32 = 240.0;
 
 const LAYER: u32 = layers::EDITOR;
 const GRID: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.07);
 const AXIS: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.2);
 const DIM: Rgba = Rgba::new(0.55, 0.56, 0.6, 1.0);
+const HANDLE: Rgba = Rgba::new(0.77, 0.77, 0.77, 1.0);
+const BUFFER: Rgba = Rgba::new(0.62, 0.63, 0.66, 0.55);
 const MARQUEE: Rgba = Rgba::new(0.95, 0.62, 0.18, 0.12);
 const RED: Rgba = Rgba::new(0.92, 0.35, 0.35, 1.0);
 const GREEN: Rgba = Rgba::new(0.45, 0.85, 0.4, 1.0);
@@ -230,6 +262,66 @@ impl Curve {
     }
 }
 
+/// A tangent handle's end in graph space, when its side has a handle.
+pub type HandleEnd = Option<(f64, f64)>;
+
+/// The ends of a key's two tangent handles in graph space, in then out. A
+/// side has a handle only where its segment is curved: the in side when
+/// the key before leaves on a curve, the out side when this key does and
+/// is not the last. A handle is as long as its tangent is wide, so its end
+/// is a point the curve's control polygon really has; a tangent with no
+/// width of its own (an eased one can have none) shows a third of its
+/// segment, the length Ts gives it.
+pub fn handle_ends(keys: &[Key], k: usize) -> (HandleEnd, HandleEnd) {
+    let Some(key) = keys.get(k) else {
+        return (None, None);
+    };
+    let width = |own: f64, span: f64| {
+        if own >= MIN_TANGENT_TIME {
+            own
+        } else {
+            span / 3.0
+        }
+    };
+    let inn = (k > 0 && keys[k - 1].next_interp == Interp::Curve).then(|| {
+        let w = width(key.pre_width, key.time - keys[k - 1].time);
+        (key.time - w, key.pre_value - w * key.pre_slope)
+    });
+    let out = (k + 1 < keys.len() && key.next_interp == Interp::Curve).then(|| {
+        let w = width(key.post_width, keys[k + 1].time - key.time);
+        (key.time + w, key.value + w * key.post_slope)
+    });
+    (inn, out)
+}
+
+/// The slope and the length a handle end gives its side of a key at
+/// `anchor`, both in graph space. A handle never points backwards: it
+/// keeps at least [`MIN_TANGENT_TIME`] of length.
+pub fn tangent_from_handle(anchor: (f64, f64), handle: (f64, f64), side: KeySide) -> (f64, f64) {
+    let (mut dt, mut dv) = (handle.0 - anchor.0, handle.1 - anchor.1);
+    if side == KeySide::In {
+        dt = -dt;
+        dv = -dv;
+    }
+    let dt = dt.max(MIN_TANGENT_TIME);
+    (dv / dt, dt)
+}
+
+/// A dragged handle end held to 45-degree steps from the angle it had at
+/// the press, on screen, about its key at `anchor`. Its length is the
+/// drag's reach along that direction, never negative.
+pub fn snap_handle(anchor: Vec2, start: Vec2, now: Vec2) -> Vec2 {
+    let base = (start.y - anchor.y).atan2(start.x - anchor.x);
+    let (dx, dy) = (now.x - anchor.x, now.y - anchor.y);
+    let step = std::f32::consts::FRAC_PI_4;
+    let angle = base + ((dy.atan2(dx) - base) / step).round() * step;
+    let length = (dx * angle.cos() + dy * angle.sin()).max(0.0);
+    Vec2::new(
+        anchor.x + length * angle.cos(),
+        anchor.y + length * angle.sin(),
+    )
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Drag {
     Move {
@@ -237,6 +329,23 @@ enum Drag {
         now: Vec2,
         snap: bool,
         constrain: bool,
+        // Only the values dual keys arrive with move, and every key's time.
+        pre_only: bool,
+    },
+    Tangent {
+        attribute: PathId,
+        time: f64,
+        side: KeySide,
+        // The key's mark the handle hangs off, and the handle's end at
+        // the press, on screen.
+        anchor: Vec2,
+        start: Vec2,
+        // From the press to the handle's end, kept through the drag.
+        grab: Vec2,
+        // The handle's end now.
+        now: Vec2,
+        // Shift: held to 45-degree steps.
+        stepped: bool,
     },
     Marquee {
         start: Vec2,
@@ -252,6 +361,62 @@ enum Drag {
     },
 }
 
+/// A typed field of the key row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    /// The selected keys' frame.
+    Time,
+    /// The value they leave with.
+    Value,
+    /// The value dual-valued keys arrive with.
+    Pre,
+}
+
+impl Field {
+    const ALL: [Field; 3] = [Field::Time, Field::Value, Field::Pre];
+
+    fn label(self) -> &'static str {
+        match self {
+            Field::Time => "Frame",
+            Field::Value => "Value",
+            Field::Pre => "Pre",
+        }
+    }
+}
+
+struct Typing {
+    field: Field,
+    text: TextField,
+}
+
+/// A curve as it was, kept to compare against and to swap back in.
+#[derive(Clone, Debug, PartialEq)]
+struct Buffer {
+    attribute: PathId,
+    keys: Vec<Key>,
+    pre: Extrapolation,
+    post: Extrapolation,
+}
+
+/// A curve's values across the plot, kept until the curve or the view
+/// changes.
+#[derive(Clone, Debug, PartialEq)]
+struct Samples {
+    attribute: PathId,
+    span: (f64, f64, u32),
+    values: Vec<f64>,
+}
+
+/// What a drag would make of a curve, drawn until the drag is let go.
+#[derive(Clone, Debug, PartialEq)]
+struct Preview {
+    attribute: PathId,
+    keys: Vec<Key>,
+    values: Vec<f64>,
+    // The keys the drag moves, by their places: keys keep their order.
+    moved: Vec<usize>,
+}
+
 /// The graph editor.
 #[derive(Default)]
 pub struct GraphEditor {
@@ -262,7 +427,29 @@ pub struct GraphEditor {
     selected: Vec<(PathId, f64)>,
     drag: Option<Drag>,
     note: Option<String>,
+    // A handle drag turns the handle only, and leaves its length alone.
+    fixed_length: bool,
+    // Shows and edits the active animation layer's curves.
+    active_layer: bool,
+    // Channels the active layer has no curve for.
+    missing: usize,
+    // Sits in a lane on the timeline's frame axis and leaves the scene.
+    docked: bool,
+    buffers: Vec<Buffer>,
+    show_buffers: bool,
+    samples: Vec<Samples>,
+    buffer_samples: Vec<Samples>,
+    preview: Vec<Preview>,
+    typing: Option<Typing>,
+    // What the curves were last read for, and how many frames ago.
+    seen: Option<Stamp>,
+    age: u32,
 }
+
+/// What the curves on show depend on that is cheap to compare: the
+/// selection, how often the undo history has moved, and whose curves are
+/// asked for.
+type Stamp = (Vec<PathId>, u64, bool);
 
 fn plot_of(pane: Rect) -> Rect {
     Rect::from_xywh(
@@ -271,6 +458,26 @@ fn plot_of(pane: Rect) -> Rect {
         (pane.width() - LEFT - RIGHT).max(10.0),
         (pane.height() - TOP - BOTTOM).max(10.0),
     )
+}
+
+/// The docked editor's pane: a lane along the bottom of the viewport, on
+/// top of the timeline.
+pub fn dock_pane(view: Rect) -> Rect {
+    let height = DOCK_HEIGHT.min(view.height() * 0.5);
+    Rect {
+        min: Vec2::new(view.min.x, view.max.y - height),
+        max: view.max,
+    }
+}
+
+/// The docked editor's plot. Its frame axis is the timeline's: the first
+/// and the last frame of the scene sit [`ovrig_timeline::EDGE`] in from
+/// the pane's sides, so a key is right above its mark in the key lane.
+pub fn dock_plot(pane: Rect) -> Rect {
+    Rect {
+        min: Vec2::new(pane.min.x + ovrig_timeline::EDGE, pane.min.y + TOP),
+        max: Vec2::new(pane.max.x - ovrig_timeline::EDGE, pane.max.y - 6.0),
+    }
 }
 
 fn span(a: Vec2, b: Vec2) -> Rect {
@@ -317,6 +524,42 @@ fn bounds<'a>(keys: impl Iterator<Item = &'a Key>) -> Option<Bounds> {
         })
 }
 
+/// How many values a curve is drawn from: one about every other pixel.
+fn sample_count(plot: Rect) -> u32 {
+    ((plot.width() / 2.0) as u32).clamp(2, 4096)
+}
+
+/// The attribute that holds a channel's curve on an animation layer:
+/// `<layer>/<prim path under the rig, slashes as underscores>__<avar>`,
+/// the name the anim layer tools give the layer's mover, and its
+/// `inputs:value`. `None` when the channel is not under the rig.
+pub fn layer_curve_path(rig: &str, layer: &str, attribute: &str) -> Option<String> {
+    let (prim, name) = attribute.rsplit_once('.')?;
+    let under = prim.strip_prefix(rig)?.strip_prefix('/')?;
+    let leaf = name.rsplit(':').next()?;
+    let mover: String = format!("{}__{leaf}", under.replace('/', "_"))
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    Some(format!("{layer}/{mover}.inputs:value"))
+}
+
+fn number_field(value: f64) -> String {
+    let text = format!("{value:.4}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        "0".into()
+    } else {
+        text.to_string()
+    }
+}
+
 impl GraphEditor {
     fn on(session: &Session) -> bool {
         INFO.workspaces.contains(&session.workspace)
@@ -325,6 +568,11 @@ impl GraphEditor {
     /// Whether the editor is open.
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// Whether it is docked on the timeline.
+    pub fn is_docked(&self) -> bool {
+        self.docked
     }
 
     /// The selected controls' editable channels, animated or not.
@@ -347,38 +595,129 @@ impl GraphEditor {
         self.note.as_deref()
     }
 
+    /// The editor's pane and the plot in it, for a viewport `view`.
+    pub fn layout(&self, view: Rect) -> (Rect, Rect) {
+        if self.docked {
+            let pane = dock_pane(view);
+            (pane, dock_plot(pane))
+        } else {
+            (view, plot_of(view))
+        }
+    }
+
+    /// The active layer's curve for a channel, when the channel's rig has
+    /// animation layers: `None` when it has none, `Some(None)` when the
+    /// active layer does not animate the channel yet.
+    fn layer_curve(
+        scene: &mut dyn Scene,
+        layers: &[AnimLayer],
+        attribute: PathId,
+    ) -> Option<Option<(PathId, String)>> {
+        let path = scene.path_text(attribute).ok()?;
+        for layer in layers.iter().filter(|l| l.active) {
+            // The stack sits under the rig: `<rig>/AnimLayers/<layer>`.
+            let layer_path = scene.path_text(layer.layer).ok()?;
+            let stack = scene.path_text(layer.stack).ok()?;
+            let Some((rig, _)) = stack.rsplit_once('/') else {
+                continue;
+            };
+            let Some(curve) = layer_curve_path(rig, &layer_path, &path) else {
+                continue;
+            };
+            let name = layer_path.rsplit('/').next().unwrap_or("").to_string();
+            let found = scene
+                .path_id(&curve)
+                .ok()
+                .filter(|id| scene.curve(*id).is_some_and(|info| info.editable));
+            return Some(found.map(|id| (id, name)));
+        }
+        None
+    }
+
+    /// Reads the curves again when something they depend on has moved.
+    /// Reading them is the dear part of an open editor (every channel of
+    /// every selected control, and all their keys), so a frame on which
+    /// nothing changed does not. An edit the undo history never saw is
+    /// picked up within [`STALE_FRAMES`].
+    fn refresh_if_stale(&mut self, session: &Session, scene: &mut dyn Scene) {
+        self.age += 1;
+        let fresh = self.age < STALE_FRAMES
+            && self.seen.as_ref().is_some_and(|(items, changes, layer)| {
+                items == session.selection.items()
+                    && *changes == session.history.changes()
+                    && *layer == self.active_layer
+            });
+        if !fresh {
+            self.refresh(session, scene);
+        }
+    }
+
     fn refresh(&mut self, session: &Session, scene: &mut dyn Scene) {
+        self.seen = Some((
+            session.selection.items().to_vec(),
+            session.history.changes(),
+            self.active_layer,
+        ));
+        self.age = 0;
+        let layers = if self.active_layer {
+            scene.anim_layers()
+        } else {
+            Vec::new()
+        };
         let mut curves = Vec::new();
+        let mut missing = 0;
         for &prim in session.selection.items() {
             let path = scene.path_text(prim).unwrap_or_default();
             let short = path.rsplit('/').next().unwrap_or("").to_string();
             for (index, channel) in scene.channels(prim).into_iter().enumerate() {
-                if channel.config || channel.driven || channel.value_type != ChannelType::Float {
+                if channel.config || channel.value_type != ChannelType::Float {
                     continue;
                 }
-                let Some(info) = scene.curve(channel.attribute) else {
+                let leaf = channel.name.rsplit(':').next().unwrap_or(&channel.name);
+                // A channel a layer animates is driven by the layer stack,
+                // and its curve is the layer's.
+                let (attribute, name) = match Self::layer_curve(scene, &layers, channel.attribute) {
+                    Some(Some((id, layer))) => (id, format!("{short} {leaf} ({layer})")),
+                    _ if channel.driven => continue,
+                    None => (channel.attribute, format!("{short} {leaf}")),
+                    Some(None) => {
+                        missing += 1;
+                        continue;
+                    }
+                };
+                let Some(info) = scene.curve(attribute) else {
                     continue;
                 };
                 if !info.editable {
                     continue;
                 }
-                let leaf = channel.name.rsplit(':').next().unwrap_or(&channel.name);
                 curves.push(Curve {
-                    attribute: channel.attribute,
-                    name: format!("{short} {leaf}"),
+                    attribute,
+                    name,
                     colour: colour_of(&channel.name, index),
-                    keys: scene.curve_keys(channel.attribute),
+                    keys: scene.curve_keys(attribute),
                     info,
                 });
             }
         }
-        self.curves = curves;
+        self.missing = missing;
+        if curves != self.curves {
+            // A curve is its keys and its ends: the same ones draw the same.
+            self.samples.clear();
+            self.curves = curves;
+        }
         let curves = &self.curves;
         self.selected.retain(|(attribute, time)| {
             curves
                 .iter()
                 .any(|c| c.attribute == *attribute && c.keys.iter().any(|k| k.time == *time))
         });
+        let before = self.buffers.len();
+        self.buffers
+            .retain(|b| curves.iter().any(|c| c.attribute == b.attribute));
+        if self.buffers.len() != before {
+            self.buffer_samples.clear();
+        }
         let shown: Vec<PathId> = self
             .curves
             .iter()
@@ -420,25 +759,83 @@ impl GraphEditor {
         if self.frame.is_none() {
             self.frame_all(session);
         }
-        self.frame
-            .unwrap_or_else(|| Frame::around(0.0, 1.0, -1.0, 1.0))
+        let mut frame = self
+            .frame
+            .unwrap_or_else(|| Frame::around(0.0, 1.0, -1.0, 1.0));
+        if self.docked {
+            // Docked, the frames across are the timeline's, always.
+            frame.t0 = session.range.start;
+            frame.t1 = session.range.end.max(session.range.start + 1.0);
+            self.frame = Some(frame);
+        }
+        frame
     }
 
-    /// The key nearest `point` within reach, by curve and key index.
-    fn hit(&self, frame: &Frame, plot: Rect, point: Vec2) -> Option<(usize, usize)> {
-        let mut best: Option<(f32, usize, usize)> = None;
+    /// The key nearest `point` within reach: its curve and key index, how
+    /// far it is, and whether the mark it arrives at (a dual key's) is
+    /// nearer than the one it leaves from.
+    fn hit(&self, frame: &Frame, plot: Rect, point: Vec2) -> Option<(usize, usize, f32, bool)> {
+        let mut best: Option<(f32, usize, usize, bool)> = None;
         for (c, curve) in self.curves.iter().enumerate().filter(|(_, c)| c.shown()) {
             for (k, key) in curve.keys.iter().enumerate() {
                 if !key.value.is_finite() {
                     continue;
                 }
-                let d = frame.to_screen(plot, key.time, key.value).distance(point);
+                let mut d = frame.to_screen(plot, key.time, key.value).distance(point);
+                let mut pre = false;
+                if key.dual && key.pre_value.is_finite() {
+                    let to_pre = frame
+                        .to_screen(plot, key.time, key.pre_value)
+                        .distance(point);
+                    if to_pre < d {
+                        d = to_pre;
+                        pre = true;
+                    }
+                }
                 if d <= KEY_REACH && !best.is_some_and(|b| b.0 <= d) {
-                    best = Some((d, c, k));
+                    best = Some((d, c, k, pre));
                 }
             }
         }
-        best.map(|(_, c, k)| (c, k))
+        best.map(|(d, c, k, pre)| (c, k, d, pre))
+    }
+
+    /// The handles on show: the selected keys' on spline curves, each with
+    /// its curve and key index, its side and its end in graph space.
+    fn handles(&self) -> Vec<(usize, usize, KeySide, (f64, f64))> {
+        let mut found = Vec::new();
+        for (c, curve) in self.curves.iter().enumerate() {
+            if !(curve.shown() && curve.info.tangents) {
+                continue;
+            }
+            for (k, key) in curve.keys.iter().enumerate() {
+                if !self.selected.contains(&(curve.attribute, key.time)) {
+                    continue;
+                }
+                let (inn, out) = handle_ends(&curve.keys, k);
+                found.extend(inn.map(|end| (c, k, KeySide::In, end)));
+                found.extend(out.map(|end| (c, k, KeySide::Out, end)));
+            }
+        }
+        found
+    }
+
+    /// The handle end nearest `point` within reach: its curve and key
+    /// index, its side, where it is on screen and how far.
+    fn hit_handle(
+        &self,
+        frame: &Frame,
+        plot: Rect,
+        point: Vec2,
+    ) -> Option<(usize, usize, KeySide, Vec2, f32)> {
+        self.handles()
+            .into_iter()
+            .map(|(c, k, side, (t, v))| {
+                let at = frame.to_screen(plot, t, v);
+                (c, k, side, at, at.distance(point))
+            })
+            .filter(|h| h.4 <= HANDLE_REACH)
+            .min_by(|a, b| a.4.total_cmp(&b.4))
     }
 
     fn select(&mut self, mode: SelectMode, keys: &[(PathId, f64)]) {
@@ -476,33 +873,63 @@ impl GraphEditor {
             .collect()
     }
 
-    /// Applies one curve edit per curve `make` gives one for, as one undo
-    /// step. Returns whether anything was applied.
-    fn edit(
+    /// The selected keys themselves.
+    fn selected_keys(&self) -> Vec<&Key> {
+        self.curves
+            .iter()
+            .flat_map(|c| {
+                c.keys
+                    .iter()
+                    .filter(move |k| self.selected.contains(&(c.attribute, k.time)))
+            })
+            .collect()
+    }
+
+    /// Keeps a curve as its buffer curve. One it already has stays, unless
+    /// `replace` asks for a fresh one.
+    fn keep_buffer(&mut self, attribute: PathId, replace: bool) {
+        let Some(curve) = self.curves.iter().find(|c| c.attribute == attribute) else {
+            return;
+        };
+        let buffer = Buffer {
+            attribute,
+            keys: curve.keys.clone(),
+            pre: curve.info.pre_extrapolation,
+            post: curve.info.post_extrapolation,
+        };
+        match self.buffers.iter_mut().find(|b| b.attribute == attribute) {
+            Some(kept) if replace => *kept = buffer,
+            Some(_) => return,
+            None => self.buffers.push(buffer),
+        }
+        self.buffer_samples.clear();
+    }
+
+    /// Applies curve edits as one undo step. Returns whether they applied.
+    /// A curve edited for the first time is kept as its buffer curve.
+    fn apply_edits(
         &mut self,
         ctx: &mut ToolContext<'_>,
         label: &str,
-        mut make: impl FnMut(&Curve, Vec<f64>) -> Option<CurveEdit>,
+        edits: Vec<(PathId, CurveEdit)>,
     ) -> bool {
-        let commands: Vec<Command> = self
-            .curves
-            .iter()
-            .filter_map(|curve| {
-                make(curve, self.selected_times(curve.attribute)).map(|edit| Command::EditCurve {
-                    attribute: curve.attribute,
-                    edit,
-                })
-            })
-            .collect();
-        if commands.is_empty() {
+        if edits.is_empty() {
             return false;
         }
+        let edited: Vec<PathId> = edits.iter().map(|(attribute, _)| *attribute).collect();
+        let commands = edits
+            .into_iter()
+            .map(|(attribute, edit)| Command::EditCurve { attribute, edit })
+            .collect();
         let result = ctx.scene.apply(&Transaction {
             label: label.to_string(),
             commands,
         });
         match result {
             Ok(()) => {
+                for attribute in edited {
+                    self.keep_buffer(attribute, false);
+                }
                 ctx.session.history.record(label);
                 self.note = None;
                 true
@@ -514,11 +941,29 @@ impl GraphEditor {
         }
     }
 
-    fn move_selected(&mut self, ctx: &mut ToolContext<'_>, dt: f64, dv: f64, snap: bool) {
-        // Keys keep their order, so the moved keys are found again by their
-        // places on each curve.
-        let places: Vec<(PathId, Vec<usize>)> = self
+    /// Applies one curve edit per curve `make` gives one for, as one undo
+    /// step. Returns whether anything was applied.
+    fn edit(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        label: &str,
+        mut make: impl FnMut(&Curve, Vec<f64>) -> Option<CurveEdit>,
+    ) -> bool {
+        let edits: Vec<(PathId, CurveEdit)> = self
             .curves
+            .iter()
+            .filter_map(|curve| {
+                make(curve, self.selected_times(curve.attribute))
+                    .map(|edit| (curve.attribute, edit))
+            })
+            .collect();
+        self.apply_edits(ctx, label, edits)
+    }
+
+    /// Where the selected keys sit on their curves. Keys keep their order,
+    /// so keys an edit moves are found again by their places.
+    fn selected_places(&self) -> Vec<(PathId, Vec<usize>)> {
+        self.curves
             .iter()
             .map(|c| {
                 let times = self.selected_times(c.attribute);
@@ -532,17 +977,46 @@ impl GraphEditor {
                 (c.attribute, places)
             })
             .filter(|(_, places)| !places.is_empty())
-            .collect();
-        let moved = self.edit(ctx, "Move keys", |_, times| {
-            (!times.is_empty()).then_some(CurveEdit::MoveKeys {
+            .collect()
+    }
+
+    fn move_edit(times: Vec<f64>, dt: f64, dv: f64, snap: bool, pre_only: bool) -> CurveEdit {
+        if pre_only {
+            CurveEdit::MovePre {
                 times,
                 dt,
                 dv,
                 snap,
-            })
+            }
+        } else {
+            CurveEdit::MoveKeys {
+                times,
+                dt,
+                dv,
+                snap,
+            }
+        }
+    }
+
+    fn move_selected(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        dt: f64,
+        dv: f64,
+        snap: bool,
+        pre_only: bool,
+    ) -> bool {
+        let places = self.selected_places();
+        let label = if pre_only {
+            "Move pre-values"
+        } else {
+            "Move keys"
+        };
+        let moved = self.edit(ctx, label, |_, times| {
+            (!times.is_empty()).then(|| Self::move_edit(times, dt, dv, snap, pre_only))
         });
         if !moved {
-            return;
+            return false;
         }
         self.refresh(ctx.session, ctx.scene);
         self.selected.clear();
@@ -555,6 +1029,7 @@ impl GraphEditor {
                 }
             }
         }
+        true
     }
 
     fn insert(&mut self, ctx: &mut ToolContext<'_>) {
@@ -656,20 +1131,309 @@ impl GraphEditor {
         }
     }
 
-    fn commit_drag(&mut self, ctx: &mut ToolContext<'_>, drag: Drag) {
-        let plot = plot_of(ctx.view.rect);
-        let frame = self.frame_or_default(ctx.session);
+    /// Makes the selected dual-valued keys single-valued again.
+    fn make_single(&mut self, ctx: &mut ToolContext<'_>) {
+        let applied = self.edit(ctx, "Make single", |curve, times| {
+            let dual: Vec<f64> = curve
+                .keys
+                .iter()
+                .filter(|k| k.dual && times.contains(&k.time))
+                .map(|k| k.time)
+                .collect();
+            (curve.info.tangents && !dual.is_empty()).then_some(CurveEdit::Single { times: dual })
+        });
+        if !applied && self.note.is_none() {
+            self.note = Some("No selected key arrives at a value of its own".into());
+        }
+    }
+
+    /// Swaps each buffer curve with the curve it was kept from: the curve
+    /// takes the buffer's keys and the buffer takes the curve's. With keys
+    /// selected, only their curves swap.
+    fn swap_buffers(&mut self, ctx: &mut ToolContext<'_>) {
+        let picked: Vec<PathId> = self.selected.iter().map(|(a, _)| *a).collect();
+        let edits: Vec<(PathId, CurveEdit)> = self
+            .buffers
+            .iter()
+            .filter(|b| picked.is_empty() || picked.contains(&b.attribute))
+            .map(|b| {
+                (
+                    b.attribute,
+                    CurveEdit::Replace {
+                        keys: b.keys.clone(),
+                        pre: Some(b.pre),
+                        post: Some(b.post),
+                    },
+                )
+            })
+            .collect();
+        if edits.is_empty() {
+            self.note = Some("No buffer curve to swap: edit a curve or snapshot it first".into());
+            return;
+        }
+        // What the curves are now becomes their buffers.
+        let swapped: Vec<PathId> = edits.iter().map(|(attribute, _)| *attribute).collect();
+        let before = self.curves.clone();
+        if self.apply_edits(ctx, "Swap buffer curves", edits) {
+            for curve in before.iter().filter(|c| swapped.contains(&c.attribute)) {
+                if let Some(buffer) = self
+                    .buffers
+                    .iter_mut()
+                    .find(|b| b.attribute == curve.attribute)
+                {
+                    buffer.keys = curve.keys.clone();
+                    buffer.pre = curve.info.pre_extrapolation;
+                    buffer.post = curve.info.post_extrapolation;
+                }
+            }
+            self.buffer_samples.clear();
+            self.selected.clear();
+        }
+    }
+
+    /// What a typed field shows: the selected keys' frame, value or
+    /// arriving value when they all agree, and nothing when they differ
+    /// (or, for the arriving value, when one of them is not dual-valued).
+    pub fn field_text(&self, field: Field) -> String {
+        let keys = self.selected_keys();
+        let Some(first) = keys.first() else {
+            return String::new();
+        };
+        let all = |of: &dyn Fn(&Key) -> f64| {
+            let value = of(first);
+            keys.iter()
+                .all(|k| (of(k) - value).abs() < 1e-12)
+                .then_some(value)
+        };
+        let shown = match field {
+            Field::Time => all(&|k| k.time),
+            Field::Value => all(&|k| k.value),
+            Field::Pre => all(&|k| k.pre_value).filter(|_| keys.iter().all(|k| k.dual)),
+        };
+        shown.map(number_field).unwrap_or_default()
+    }
+
+    /// Where the three typed fields sit along the pane's top.
+    fn field_rects(pane: Rect, plot: Rect) -> [(Field, Rect); 3] {
+        let mut x = plot.max.x - 3.0 * (FIELD_WIDTH + 6.0) + 6.0;
+        Field::ALL.map(|field| {
+            let rect = Rect::from_xywh(x, pane.min.y + 5.0, FIELD_WIDTH, FIELD_HEIGHT);
+            x += FIELD_WIDTH + 6.0;
+            (field, rect)
+        })
+    }
+
+    fn typing_origin(pane: Rect, plot: Rect, field: Field) -> Vec2 {
+        let rect = Self::field_rects(pane, plot)
+            .iter()
+            .find(|(f, _)| *f == field)
+            .map_or(pane, |(_, r)| *r);
+        Vec2::new(
+            (rect.max.x - TYPING_WIDTH).max(pane.min.x),
+            rect.max.y + 4.0,
+        )
+    }
+
+    /// Opens a typed field on the selected keys.
+    fn open_field(&mut self, field: Field) {
+        if self.selected.is_empty() {
+            self.note = Some("Select keys to type their frame or value".into());
+            return;
+        }
+        let prompt = match field {
+            Field::Time => "Frame of the selected keys",
+            Field::Value => "Value of the selected keys",
+            Field::Pre => "Value the selected keys arrive with",
+        };
+        // The field opens empty, so what is typed is the whole number; what
+        // the keys have now is in the prompt.
+        let now = self.field_text(field);
+        let prompt = if now.is_empty() {
+            prompt.to_string()
+        } else {
+            format!("{prompt} (now {now})")
+        };
+        self.typing = Some(Typing {
+            field,
+            text: TextField::new(&prompt, ""),
+        });
+    }
+
+    /// Gives the selected keys a typed frame, value or arriving value.
+    fn submit_field(&mut self, ctx: &mut ToolContext<'_>, field: Field, text: &str) {
+        let number = match text.trim().parse::<f64>() {
+            Ok(number) if number.is_finite() => number,
+            _ => {
+                self.note = Some(format!("{} must be a finite number", field.label()));
+                return;
+            }
+        };
+        if self.selected.is_empty() {
+            self.note = Some("Select keys first".into());
+            return;
+        }
+        match field {
+            Field::Time => {
+                // The earliest selected key lands on the frame; the rest
+                // keep their distance from it.
+                let earliest = self
+                    .selected
+                    .iter()
+                    .map(|(_, t)| *t)
+                    .fold(f64::INFINITY, f64::min);
+                let dt = number - earliest;
+                if dt.abs() < 1e-12 {
+                    return;
+                }
+                let taken = self.curves.iter().find_map(|c| {
+                    let times = self.selected_times(c.attribute);
+                    times.iter().map(|t| t + dt).find(|target| {
+                        c.keys
+                            .iter()
+                            .any(|k| (k.time - target).abs() < 1e-9 && !times.contains(&k.time))
+                    })
+                });
+                if let Some(frame) = taken {
+                    self.note = Some(format!(
+                        "Frame {} already has a key; nothing moved",
+                        number_field(frame)
+                    ));
+                    return;
+                }
+                self.move_selected(ctx, dt, 0.0, false, false);
+            }
+            Field::Value => {
+                self.edit(ctx, "Set key value", |_, times| {
+                    (!times.is_empty()).then_some(CurveEdit::SetValue {
+                        times,
+                        value: number,
+                    })
+                });
+            }
+            Field::Pre => {
+                let applied = self.edit(ctx, "Set key pre-value", |curve, times| {
+                    (curve.info.tangents && !times.is_empty()).then_some(CurveEdit::SetPreValue {
+                        times,
+                        value: number,
+                    })
+                });
+                if !applied && self.note.is_none() {
+                    self.note = Some("An arriving value does not apply to time samples".into());
+                }
+            }
+        }
+        self.refresh(ctx.session, ctx.scene);
+    }
+
+    /// The curve edits a drag stands for, with its undo label.
+    fn drag_edits(
+        &self,
+        drag: &Drag,
+        frame: &Frame,
+        plot: Rect,
+    ) -> (&'static str, Vec<(PathId, CurveEdit)>) {
+        match *drag {
+            Drag::Move {
+                start,
+                now,
+                snap,
+                constrain,
+                pre_only,
+            } => {
+                let (dt, dv) = move_delta(frame, plot, start, now, constrain);
+                let label = if pre_only {
+                    "Move pre-values"
+                } else {
+                    "Move keys"
+                };
+                if dt == 0.0 && dv == 0.0 {
+                    return (label, Vec::new());
+                }
+                let edits = self
+                    .curves
+                    .iter()
+                    .filter_map(|c| {
+                        let times = self.selected_times(c.attribute);
+                        (!times.is_empty())
+                            .then(|| (c.attribute, Self::move_edit(times, dt, dv, snap, pre_only)))
+                    })
+                    .collect();
+                (label, edits)
+            }
+            Drag::Tangent {
+                attribute,
+                time,
+                side,
+                anchor,
+                now,
+                ..
+            } => {
+                let (slope, width) = tangent_from_handle(
+                    frame.to_graph(plot, anchor),
+                    frame.to_graph(plot, now),
+                    side,
+                );
+                let edit = CurveEdit::SetTangent {
+                    times: vec![time],
+                    side,
+                    slope,
+                    width: (!self.fixed_length).then_some(width),
+                };
+                ("Edit tangent", vec![(attribute, edit)])
+            }
+            Drag::Marquee { .. } | Drag::Pan { .. } | Drag::Zoom { .. } => ("", Vec::new()),
+        }
+    }
+
+    /// Works out what the drag would make of the curves it edits, to draw
+    /// until it is let go. Nothing is authored.
+    fn preview_drag(&mut self, scene: &dyn Scene, frame: &Frame, plot: Rect) {
+        self.preview.clear();
+        let Some(drag) = self.drag else {
+            return;
+        };
+        let (_, edits) = self.drag_edits(&drag, frame, plot);
+        let places = self.selected_places();
+        let count = sample_count(plot);
+        for (attribute, edit) in edits {
+            let Some((keys, values)) =
+                scene.curve_preview(attribute, &edit, frame.t0, frame.t1, count)
+            else {
+                continue;
+            };
+            let moved = places
+                .iter()
+                .find(|(a, _)| *a == attribute)
+                .map(|(_, p)| p.clone())
+                .unwrap_or_default();
+            self.preview.push(Preview {
+                attribute,
+                keys,
+                values,
+                moved,
+            });
+        }
+    }
+
+    fn commit_drag(&mut self, ctx: &mut ToolContext<'_>, drag: Drag, frame: Frame, plot: Rect) {
+        self.preview.clear();
         match drag {
             Drag::Move {
                 start,
                 now,
                 snap,
                 constrain,
+                pre_only,
             } => {
                 let (dt, dv) = move_delta(&frame, plot, start, now, constrain);
                 if dt != 0.0 || dv != 0.0 {
-                    self.move_selected(ctx, dt, dv, snap);
+                    self.move_selected(ctx, dt, dv, snap, pre_only);
                 }
+            }
+            Drag::Tangent { .. } => {
+                let (label, edits) = self.drag_edits(&drag, &frame, plot);
+                self.apply_edits(ctx, label, edits);
+                self.refresh(ctx.session, ctx.scene);
             }
             Drag::Marquee { start, now, mode } => {
                 let area = span(start, now);
@@ -693,7 +1457,7 @@ impl GraphEditor {
         }
     }
 
-    fn draw_grid(list: &mut DrawList, frame: &Frame, pane: Rect, plot: Rect) {
+    fn draw_grid(list: &mut DrawList, frame: &Frame, pane: Rect, plot: Rect, docked: bool) {
         let t_step = nice_step(frame.t1 - frame.t0, f64::from(plot.width() / 80.0), 1.0);
         let mut t = (frame.t0 / t_step).ceil() * t_step;
         while t <= frame.t1 {
@@ -704,8 +1468,11 @@ impl GraphEditor {
                 GRID,
                 LAYER + 1,
             );
-            let at = Vec2::new(x + 2.0, plot.max.y + 4.0);
-            list.text(at, 11.0, DIM, &number_text(t, t_step), LAYER + 2);
+            // Docked, the timeline's ruler right below names the frames.
+            if !docked {
+                let at = Vec2::new(x + 2.0, plot.max.y + 4.0);
+                list.text(at, 11.0, DIM, &number_text(t, t_step), LAYER + 2);
+            }
             t += t_step;
         }
         let v_step = nice_step(frame.v1 - frame.v0, f64::from(plot.height() / 50.0), 0.0);
@@ -719,21 +1486,101 @@ impl GraphEditor {
                 colour,
                 LAYER + 1,
             );
-            let at = Vec2::new(pane.min.x + 6.0, y - 7.0);
+            let x = if docked {
+                plot.min.x + 4.0
+            } else {
+                pane.min.x + 6.0
+            };
+            let at = Vec2::new(x, y - 7.0);
             list.text(at, 11.0, DIM, &number_text(v, v_step), LAYER + 2);
             v += v_step;
         }
     }
 
-    fn draw_graph(&self, scene: &dyn Scene, session: &Session, list: &mut DrawList, pane: Rect) {
+    /// Fills in the values each shown curve draws from, keeping the ones
+    /// that are still good: a curve's values hold until its keys or the
+    /// view change, so an editor left open costs no sampling.
+    fn resample(&mut self, scene: &dyn Scene, frame: &Frame, plot: Rect) {
+        let span = (frame.t0, frame.t1, sample_count(plot));
+        self.samples.retain(|s| s.span == span);
+        self.buffer_samples.retain(|s| s.span == span);
+        for curve in self.curves.iter().filter(|c| c.shown()) {
+            if !self.samples.iter().any(|s| s.attribute == curve.attribute) {
+                self.samples.push(Samples {
+                    attribute: curve.attribute,
+                    span,
+                    values: scene.curve_values(curve.attribute, span.0, span.1, span.2),
+                });
+            }
+        }
+        if !self.show_buffers {
+            return;
+        }
+        for buffer in &self.buffers {
+            if self
+                .buffer_samples
+                .iter()
+                .any(|s| s.attribute == buffer.attribute)
+            {
+                continue;
+            }
+            let replace = CurveEdit::Replace {
+                keys: buffer.keys.clone(),
+                pre: Some(buffer.pre),
+                post: Some(buffer.post),
+            };
+            if let Some((_, values)) =
+                scene.curve_preview(buffer.attribute, &replace, span.0, span.1, span.2)
+            {
+                self.buffer_samples.push(Samples {
+                    attribute: buffer.attribute,
+                    span,
+                    values,
+                });
+            }
+        }
+    }
+
+    fn draw_values(
+        list: &mut DrawList,
+        frame: &Frame,
+        plot: Rect,
+        values: &[f64],
+        stroke: (f32, Rgba),
+        layer: u32,
+    ) {
+        let count = values.len().max(2);
+        let mut run: Vec<Vec2> = Vec::new();
+        for (i, value) in values.iter().enumerate() {
+            if value.is_finite() {
+                let t = frame.t0 + (frame.t1 - frame.t0) * i as f64 / (count - 1) as f64;
+                let point = frame.to_screen(plot, t, *value);
+                run.push(Vec2::new(
+                    point.x,
+                    point.y.clamp(plot.min.y - 1000.0, plot.max.y + 1000.0),
+                ));
+            } else {
+                if run.len() > 1 {
+                    list.polyline(&run, stroke.0, stroke.1, layer);
+                }
+                run.clear();
+            }
+        }
+        if run.len() > 1 {
+            list.polyline(&run, stroke.0, stroke.1, layer);
+        }
+    }
+
+    fn draw_graph(&self, session: &Session, list: &mut DrawList, pane: Rect, plot: Rect) {
         let Some(frame) = self.frame else {
             return;
         };
-        let plot = plot_of(pane);
-        list.dim_scene = list.dim_scene.max(0.6);
+        if !self.docked {
+            list.dim_scene = list.dim_scene.max(0.6);
+        }
         list.rect(pane, 0.0, theme::PANEL, theme::NONE, LAYER);
         list.rect(plot, 0.0, theme::NONE, theme::LINE, LAYER + 1);
-        Self::draw_grid(list, &frame, pane, plot);
+        Self::draw_grid(list, &frame, pane, plot, self.docked);
         // The current frame.
         let now = session.time();
         if now >= frame.t0 && now <= frame.t1 {
@@ -748,66 +1595,79 @@ impl GraphEditor {
         let shown: Vec<&Curve> = self.curves.iter().filter(|c| c.shown()).collect();
         if shown.is_empty() {
             let text = if session.selection.items().is_empty() {
-                "Select controls to see their curves"
+                "Select controls to see their curves".to_string()
+            } else if self.missing > 0 {
+                format!(
+                    "{} channels are not on the active layer yet: key them in the viewport",
+                    self.missing
+                )
             } else {
-                "No keys on the selection yet: I keys its channels here"
+                "No keys on the selection yet: I keys its channels here".to_string()
             };
             let at = Vec2::new(plot.min.x + 12.0, plot.min.y + 12.0);
-            list.text(at, 13.0, DIM, text, LAYER + 3);
+            list.text(at, 13.0, DIM, &text, LAYER + 3);
         }
-        // The curves, sampled about every other pixel.
-        let count = ((plot.width() / 2.0) as u32).clamp(2, 4096);
-        for curve in &shown {
-            let values = scene.curve_values(curve.attribute, frame.t0, frame.t1, count);
-            let mut run: Vec<Vec2> = Vec::new();
-            for (i, value) in values.iter().enumerate() {
-                if value.is_finite() {
-                    let t = frame.t0 + (frame.t1 - frame.t0) * i as f64 / f64::from(count - 1);
-                    let point = frame.to_screen(plot, t, *value);
-                    run.push(Vec2::new(
-                        point.x,
-                        point.y.clamp(plot.min.y - 1000.0, plot.max.y + 1000.0),
-                    ));
-                } else {
-                    if run.len() > 1 {
-                        list.polyline(&run, 1.5, curve.colour, LAYER + 3);
-                    }
-                    run.clear();
-                }
-            }
-            if run.len() > 1 {
-                list.polyline(&run, 1.5, curve.colour, LAYER + 3);
+        // Buffer curves, beneath the curves they were kept from.
+        if self.show_buffers {
+            for samples in &self.buffer_samples {
+                let stroke = (1.0, BUFFER);
+                Self::draw_values(list, &frame, plot, &samples.values, stroke, LAYER + 2);
             }
         }
-        // The keys; keys being moved draw where they will land.
-        let offset = match self.drag {
-            Some(Drag::Move {
-                start,
-                now,
-                constrain,
-                ..
-            }) => Some(move_delta(&frame, plot, start, now, constrain)),
-            _ => None,
-        };
+        // The curves; one a drag is editing draws as the drag would leave
+        // it.
         for curve in &shown {
-            for key in curve.keys.iter().filter(|k| k.value.is_finite()) {
-                let selected = self.selected.contains(&(curve.attribute, key.time));
-                let (dt, dv) = match (selected, offset) {
-                    (true, Some(o)) => o,
-                    _ => (0.0, 0.0),
-                };
-                let at = frame.to_screen(plot, key.time + dt, key.value + dv);
-                if !plot.contains(at) {
+            let preview = self.preview.iter().find(|p| p.attribute == curve.attribute);
+            let values = match preview {
+                Some(preview) => Some(&preview.values),
+                None => self
+                    .samples
+                    .iter()
+                    .find(|s| s.attribute == curve.attribute)
+                    .map(|s| &s.values),
+            };
+            if let Some(values) = values {
+                let stroke = (1.5, curve.colour);
+                Self::draw_values(list, &frame, plot, values, stroke, LAYER + 3);
+            }
+        }
+        // The keys.
+        for curve in &shown {
+            let preview = self.preview.iter().find(|p| p.attribute == curve.attribute);
+            let keys = preview.map_or(&curve.keys, |p| &p.keys);
+            for (k, key) in keys.iter().enumerate() {
+                if !key.value.is_finite() {
                     continue;
                 }
-                if selected && curve.info.tangents && offset.is_none() {
-                    draw_tangents(list, &frame, plot, key, curve.colour);
+                let selected = match preview {
+                    Some(preview) if !preview.moved.is_empty() => preview.moved.contains(&k),
+                    _ => self.selected.contains(&(curve.attribute, key.time)),
+                };
+                let at = frame.to_screen(plot, key.time, key.value);
+                if selected && curve.info.tangents {
+                    draw_handles(list, &frame, plot, keys, k);
                 }
                 let (fill, radius) = if selected {
                     (theme::ACTIVE, 4.5)
                 } else {
                     (curve.colour, 3.5)
                 };
+                if key.dual && key.pre_value.is_finite() {
+                    // The value it arrives with: a ring in the same column,
+                    // joined to the mark it leaves from.
+                    let pre = frame.to_screen(plot, key.time, key.pre_value);
+                    if plot.contains(pre) || plot.contains(at) {
+                        list.polyline(&[pre, at], 1.0, fill, LAYER + 4);
+                    }
+                    if plot.contains(pre) {
+                        list.disc(pre, radius + 1.0, theme::PANEL, LAYER + 4);
+                        list.disc(pre, radius, fill, LAYER + 5);
+                        list.disc(pre, radius - 2.0, theme::PANEL, LAYER + 5);
+                    }
+                }
+                if !plot.contains(at) {
+                    continue;
+                }
                 list.disc(at, radius + 1.0, theme::PANEL, LAYER + 4);
                 list.disc(at, radius, fill, LAYER + 5);
             }
@@ -815,11 +1675,13 @@ impl GraphEditor {
         if let Some(Drag::Marquee { start, now, .. }) = self.drag {
             list.rect(span(start, now), 0.0, MARQUEE, theme::ACTIVE, LAYER + 6);
         }
-        // The names, in their colours, across the top.
-        let mut x = plot.min.x;
+        // The names, in their colours, across the top, up to the fields.
+        let fields = Self::field_rects(pane, plot);
+        let limit = fields[0].1.min.x - 16.0;
+        let mut x = plot.min.x.max(pane.min.x + 8.0);
         for (n, curve) in shown.iter().enumerate() {
-            let width = 7.0 * curve.name.chars().count() as f32 + 14.0;
-            if x + width > plot.max.x - 60.0 {
+            let width = font::width(&curve.name, 12.0) + 14.0;
+            if x + width > limit - 40.0 {
                 let more = format!("+{}", shown.len() - n);
                 list.text(Vec2::new(x, pane.min.y + 8.0), 12.0, DIM, &more, LAYER + 2);
                 break;
@@ -828,15 +1690,49 @@ impl GraphEditor {
             list.text(at, 12.0, curve.colour, &curve.name, LAYER + 2);
             x += width;
         }
-        if let Some(note) = &self.note {
-            let x = plot.max.x - 7.0 * note.chars().count() as f32;
-            list.text(
-                Vec2::new(x, pane.min.y + 8.0),
-                12.0,
-                theme::ACTIVE,
-                note,
-                LAYER + 2,
+        // The typed fields: the selected keys' frame, value and arriving
+        // value.
+        for (field, rect) in fields {
+            let open = self.typing.as_ref().is_some_and(|t| t.field == field);
+            let edge = if open { theme::ACTIVE } else { theme::LINE };
+            list.rect(rect, 4.0, theme::PANEL, edge, LAYER + 2);
+            let at = Vec2::new(rect.min.x + 6.0, rect.min.y + 4.0);
+            list.text(at, 11.0, DIM, field.label(), LAYER + 3);
+            let text = self.field_text(field);
+            let at = Vec2::new(
+                rect.max.x - 6.0 - font::width(&text, 11.0),
+                rect.min.y + 4.0,
             );
+            list.text(at, 11.0, theme::TEXT, &text, LAYER + 3);
+        }
+        if let Some(typing) = &self.typing {
+            let origin = Self::typing_origin(pane, plot, typing.field);
+            let layout = typing.text.layout(origin, TYPING_WIDTH);
+            typing.text.draw(list, &layout, LAYER + 7);
+        }
+        // What is on that a glance at the curves does not show, or the
+        // last thing that went wrong.
+        let mut flags = Vec::new();
+        if self.active_layer {
+            flags.push(if self.missing > 0 {
+                format!("Active layer ({} channels not on it yet)", self.missing)
+            } else {
+                "Active layer".to_string()
+            });
+        }
+        if self.fixed_length {
+            flags.push("Handles turn only".into());
+        }
+        if self.show_buffers {
+            flags.push(format!("{} buffer curves", self.buffers.len()));
+        }
+        let (status, colour) = match &self.note {
+            Some(note) => (note.clone(), theme::ACTIVE),
+            None => (flags.join("   "), DIM),
+        };
+        if !status.is_empty() {
+            let at = Vec2::new(plot.min.x + 60.0, plot.max.y - 18.0);
+            list.text(at, 12.0, colour, &status, LAYER + 3);
         }
     }
 
@@ -846,31 +1742,114 @@ impl GraphEditor {
                 start,
                 snap,
                 constrain,
+                pre_only,
                 ..
             } => Drag::Move {
                 start,
                 now: at,
                 snap,
                 constrain,
+                pre_only,
             },
+            Drag::Tangent {
+                attribute,
+                time,
+                side,
+                anchor,
+                start,
+                grab,
+                stepped,
+                ..
+            } => {
+                let end = Vec2::new(at.x + grab.x, at.y + grab.y);
+                Drag::Tangent {
+                    attribute,
+                    time,
+                    side,
+                    anchor,
+                    start,
+                    grab,
+                    stepped,
+                    now: if stepped {
+                        snap_handle(anchor, start, end)
+                    } else {
+                        end
+                    },
+                }
+            }
             Drag::Marquee { start, mode, .. } => Drag::Marquee {
                 start,
                 now: at,
                 mode,
             },
             Drag::Pan { last } => {
-                frame.pan(plot, Vec2::new(at.x - last.x, at.y - last.y));
+                // Docked, the frames across are the timeline's to move.
+                let across = if self.docked { 0.0 } else { at.x - last.x };
+                frame.pan(plot, Vec2::new(across, at.y - last.y));
                 self.frame = Some(*frame);
                 Drag::Pan { last: at }
             }
             Drag::Zoom { start, last } => {
-                let time_scale = (-f64::from(at.x - last.x) * 0.01).exp();
+                let time_scale = if self.docked {
+                    1.0
+                } else {
+                    (-f64::from(at.x - last.x) * 0.01).exp()
+                };
                 let value_scale = (f64::from(at.y - last.y) * 0.01).exp();
                 frame.zoom(plot, start, time_scale, value_scale);
                 self.frame = Some(*frame);
                 Drag::Zoom { start, last: at }
             }
         }
+    }
+
+    /// One line on the editor's state, for `--script` checks: what is on,
+    /// what is selected and what the typed fields show.
+    fn summary(&self) -> String {
+        let keys: usize = self.curves.iter().map(|c| c.keys.len()).sum();
+        let selected = self.selected_keys();
+        let all =
+            |of: &dyn Fn(&Key) -> bool| !selected.is_empty() && selected.iter().all(|k| of(k));
+        let names: Vec<&str> = self
+            .curves
+            .iter()
+            .filter(|c| c.shown())
+            .map(|c| c.name.as_str())
+            .collect();
+        let typing = self.typing.as_ref().map_or("none", |t| t.field.label());
+        let mut words = vec![
+            if self.open { "open" } else { "closed" }.to_string(),
+            if self.docked { "docked" } else { "floating" }.to_string(),
+            format!("curves={}", names.len()),
+            format!("keys={keys}"),
+            format!("selected={}", selected.len()),
+            format!("handles={}", self.handles().len()),
+            format!("frame={}", self.field_text(Field::Time)),
+            format!("value={}", self.field_text(Field::Value)),
+            format!("pre={}", self.field_text(Field::Pre)),
+            format!("dual={}", all(&|k| k.dual)),
+            format!("broken={}", all(&|k| k.broken)),
+            format!("auto={}", all(&|k| k.pre_auto && k.post_auto)),
+            format!("weighted={}", !self.fixed_length),
+            format!("layer={}", self.active_layer),
+            format!("missing={}", self.missing),
+            format!("buffers={}", self.buffers.len()),
+            format!("buffers_shown={}", self.show_buffers),
+            format!("typing={typing}"),
+            format!("names=[{}]", names.join(",")),
+        ];
+        // One key's tangents, to two places: a handle drag is checked by
+        // them.
+        if let [key] = selected[..] {
+            words.push(format!("in={:.2}", key.pre_slope));
+            words.push(format!("out={:.2}", key.post_slope));
+            words.push(format!("in_width={:.2}", key.pre_width));
+            words.push(format!("out_width={:.2}", key.post_width));
+        }
+        if let Some(note) = &self.note {
+            words.push(format!("note=[{note}]"));
+        }
+        words.join(" ")
     }
 }
 
@@ -890,30 +1869,29 @@ fn move_delta(frame: &Frame, plot: Rect, start: Vec2, now: Vec2, constrain: bool
     (dx * ft, -dy * fv)
 }
 
-/// A selected key's tangents, as short lines along their slopes.
-fn draw_tangents(list: &mut DrawList, frame: &Frame, plot: Rect, key: &Key, colour: Rgba) {
-    let at = frame.to_screen(plot, key.time, key.value);
-    let pre = frame.to_screen(plot, key.time, key.pre_value);
-    let (ft, fv) = frame.per_pixel(plot);
-    let handle = |from: Vec2, slope: f64, sign: f32| {
-        // One frame along the slope, in pixels, scaled to the length.
-        let dx = (1.0 / ft) as f32;
-        let dy = -(slope / fv) as f32;
-        let length = (dx * dx + dy * dy).sqrt().max(1e-6);
-        Vec2::new(
-            from.x + sign * dx / length * TANGENT_LENGTH,
-            from.y + sign * dy / length * TANGENT_LENGTH,
-        )
+/// A selected key's tangent handles: a line to each handle's end and a box
+/// on it, hollow while the tangent eases by itself and filled once it is
+/// an authored one.
+fn draw_handles(list: &mut DrawList, frame: &Frame, plot: Rect, keys: &[Key], k: usize) {
+    let key = &keys[k];
+    let (inn, out) = handle_ends(keys, k);
+    let mut one = |end: Option<(f64, f64)>, from_value: f64, auto: bool| {
+        let Some((t, v)) = end else {
+            return;
+        };
+        let from = frame.to_screen(plot, key.time, from_value);
+        let to = frame.to_screen(plot, t, v);
+        if !(to.x.is_finite() && to.y.is_finite()) {
+            return;
+        }
+        list.polyline(&[from, to], 1.0, HANDLE, LAYER + 4);
+        let half = HANDLE_BOX * 0.5;
+        let square = Rect::from_xywh(to.x - half, to.y - half, HANDLE_BOX, HANDLE_BOX);
+        let fill = if auto { theme::PANEL } else { HANDLE };
+        list.rect(square, 0.0, fill, HANDLE, LAYER + 6);
     };
-    let tint = Rgba::new(colour.r, colour.g, colour.b, 0.8);
-    if key.next_interp == Interp::Curve {
-        let out = handle(at, key.post_slope, 1.0);
-        list.polyline(&[at, out], 1.0, tint, LAYER + 4);
-        list.disc(out, 2.5, tint, LAYER + 4);
-    }
-    let inn = handle(pre, key.pre_slope, -1.0);
-    list.polyline(&[pre, inn], 1.0, tint, LAYER + 4);
-    list.disc(inn, 2.5, tint, LAYER + 4);
+    one(inn, key.pre_value, key.pre_auto);
+    one(out, key.value, key.post_auto);
 }
 
 fn tangent_items(prefix: &str) -> Vec<MenuItem> {
@@ -977,6 +1955,9 @@ impl Tool for GraphEditor {
                 "Tangents",
                 tangents,
             ));
+            if self.selected_keys().iter().any(|k| k.dual) {
+                items.push(MenuItem::new("graph_editor.single", "Make single"));
+            }
         }
         items.push(MenuItem::submenu(
             "graph_editor.pre",
@@ -987,6 +1968,37 @@ impl Tool for GraphEditor {
             "graph_editor.post",
             "After last key",
             extrapolation_items("post"),
+        ));
+        let pick = |on: bool, yes: &'static str, no: &'static str| if on { yes } else { no };
+        items.push(MenuItem::submenu(
+            "graph_editor.buffer",
+            "Buffer curves",
+            vec![
+                MenuItem::new(
+                    "graph_editor.buffer.show",
+                    pick(self.show_buffers, "Hide", "Show"),
+                ),
+                MenuItem::new("graph_editor.buffer.snapshot", "Snapshot"),
+                MenuItem::new("graph_editor.buffer.swap", "Swap"),
+            ],
+        ));
+        items.push(MenuItem::submenu(
+            "graph_editor.options",
+            "Options",
+            vec![
+                MenuItem::new(
+                    "graph_editor.weighted",
+                    pick(self.fixed_length, "Weighted handles", "Handles turn only"),
+                ),
+                MenuItem::new(
+                    "graph_editor.active_layer",
+                    pick(self.active_layer, "Blended curves", "Active layer"),
+                ),
+                MenuItem::new(
+                    "graph_editor.dock",
+                    pick(self.docked, "Float over the scene", "Dock on the timeline"),
+                ),
+            ],
         ));
         items.push(MenuItem::new("graph_editor.toggle", "Close graph editor"));
         vec![MenuItem::submenu("graph_editor", "Graph", items)]
@@ -1004,6 +2016,8 @@ impl Tool for GraphEditor {
             self.drag = None;
             self.note = None;
             self.frame = None;
+            self.typing = None;
+            self.preview.clear();
             self.framed_for.clear();
             return Ok(true);
         }
@@ -1035,6 +2049,39 @@ impl Tool for GraphEditor {
                     };
                     self.extrapolate(ctx, group == "pre", mode);
                 }
+                "buffer" => match id {
+                    "show" => {
+                        self.show_buffers = !self.show_buffers;
+                        self.buffer_samples.clear();
+                    }
+                    "snapshot" => {
+                        // The curves with a selected key, or every curve
+                        // on show when no key is selected.
+                        let picked: Vec<PathId> = self.selected.iter().map(|(a, _)| *a).collect();
+                        let targets: Vec<PathId> = self
+                            .curves
+                            .iter()
+                            .filter(|c| c.shown())
+                            .map(|c| c.attribute)
+                            .filter(|a| picked.is_empty() || picked.contains(a))
+                            .collect();
+                        for attribute in targets {
+                            self.keep_buffer(attribute, true);
+                        }
+                        self.show_buffers = true;
+                    }
+                    "swap" => self.swap_buffers(ctx),
+                    _ => return Ok(false),
+                },
+                "field" => {
+                    let Some(field) = Field::ALL
+                        .into_iter()
+                        .find(|f| f.label().eq_ignore_ascii_case(id))
+                    else {
+                        return Ok(false);
+                    };
+                    self.open_field(field);
+                }
                 _ => return Ok(false),
             }
             self.refresh(ctx.session, ctx.scene);
@@ -1053,6 +2100,21 @@ impl Tool for GraphEditor {
             }
             "break" => self.break_or_unify(ctx, false),
             "unify" => self.break_or_unify(ctx, true),
+            "single" => self.make_single(ctx),
+            "weighted" => self.fixed_length = !self.fixed_length,
+            "active_layer" => {
+                self.active_layer = !self.active_layer;
+                self.selected.clear();
+            }
+            "dock" => {
+                self.docked = !self.docked;
+                self.drag = None;
+                self.typing = None;
+                self.frame = None;
+                self.preview.clear();
+                self.samples.clear();
+                self.buffer_samples.clear();
+            }
             _ => return Ok(false),
         }
         self.refresh(ctx.session, ctx.scene);
@@ -1063,9 +2125,13 @@ impl Tool for GraphEditor {
         if !Self::on(ctx.session) || !self.open {
             return Ok(false);
         }
-        let pane = ctx.view.rect;
-        let plot = plot_of(pane);
-        self.refresh(ctx.session, ctx.scene);
+        let (pane, plot) = self.layout(ctx.view.rect);
+        // Nothing but this drag changes the curves while it lasts, so the
+        // scene is not asked for them again on every move of the pen.
+        let moving = self.drag.is_some() && matches!(gesture, Gesture::Drag { .. });
+        if !moving {
+            self.refresh(ctx.session, ctx.scene);
+        }
         let mut frame = self.frame_or_default(ctx.session);
         match gesture {
             Gesture::Tap {
@@ -1073,12 +2139,27 @@ impl Tool for GraphEditor {
                 device,
                 modifiers,
             } => {
+                if let Some(typing) = &self.typing {
+                    let origin = Self::typing_origin(pane, plot, typing.field);
+                    let layout = typing.text.layout(origin, TYPING_WIDTH);
+                    if layout.panel.contains(*position) {
+                        return Ok(true);
+                    }
+                    self.typing = None;
+                }
                 if !pane.contains(*position) {
                     return Ok(false);
                 }
+                if let Some((field, _)) = Self::field_rects(pane, plot)
+                    .into_iter()
+                    .find(|(_, rect)| rect.contains(*position))
+                {
+                    self.open_field(field);
+                    return Ok(true);
+                }
                 let mode = picker::select_mode(*device, *modifiers);
                 match self.hit(&frame, plot, *position) {
-                    Some((c, k)) => {
+                    Some((c, k, _, _)) => {
                         let key = (self.curves[c].attribute, self.curves[c].keys[k].time);
                         self.select(mode, &[key]);
                     }
@@ -1097,6 +2178,13 @@ impl Tool for GraphEditor {
                 if !pane.contains(at) {
                     return Ok(false);
                 }
+                self.typing = None;
+                let key = self.hit(&frame, plot, at);
+                // A handle is taken only when it is nearer than every key:
+                // one with no length sits on its key.
+                let handle = self
+                    .hit_handle(&frame, plot, at)
+                    .filter(|h| !key.is_some_and(|k| k.2 <= h.4));
                 self.drag = Some(if buttons.tertiary || modifiers.alt {
                     if modifiers.shift {
                         Drag::Zoom {
@@ -1106,7 +2194,24 @@ impl Tool for GraphEditor {
                     } else {
                         Drag::Pan { last: at }
                     }
-                } else if let Some((c, k)) = self.hit(&frame, plot, at) {
+                } else if let Some((c, k, side, end, _)) = handle {
+                    let key = &self.curves[c].keys[k];
+                    let from = if side == KeySide::In {
+                        key.pre_value
+                    } else {
+                        key.value
+                    };
+                    Drag::Tangent {
+                        attribute: self.curves[c].attribute,
+                        time: key.time,
+                        side,
+                        anchor: frame.to_screen(plot, key.time, from),
+                        start: end,
+                        grab: Vec2::new(end.x - at.x, end.y - at.y),
+                        now: end,
+                        stepped: modifiers.shift,
+                    }
+                } else if let Some((c, k, _, pre)) = key {
                     let key = (self.curves[c].attribute, self.curves[c].keys[k].time);
                     if !self.selected.contains(&key) {
                         let mode = if modifiers.shift {
@@ -1121,6 +2226,7 @@ impl Tool for GraphEditor {
                         now: at,
                         snap: !modifiers.ctrl,
                         constrain: modifiers.shift,
+                        pre_only: pre,
                     }
                 } else {
                     Drag::Marquee {
@@ -1138,9 +2244,10 @@ impl Tool for GraphEditor {
                 let drag = self.update_drag(drag, point.position, &mut frame, plot);
                 if matches!(gesture, Gesture::DragEnd { .. }) {
                     self.drag = None;
-                    self.commit_drag(ctx, drag);
+                    self.commit_drag(ctx, drag, frame, plot);
                 } else {
                     self.drag = Some(drag);
+                    self.preview_drag(ctx.scene, &frame, plot);
                 }
                 Ok(true)
             }
@@ -1150,13 +2257,21 @@ impl Tool for GraphEditor {
                 if !pane.contains(*center) {
                     return Ok(false);
                 }
-                frame.pan(plot, *pan);
                 let s = 1.0 / f64::from(scale.max(0.01));
-                frame.zoom(plot, *center, s, s);
+                if self.docked {
+                    frame.pan(plot, Vec2::new(0.0, pan.y));
+                    frame.zoom(plot, *center, 1.0, s);
+                } else {
+                    frame.pan(plot, *pan);
+                    frame.zoom(plot, *center, s, s);
+                }
                 self.frame = Some(frame);
                 Ok(true)
             }
-            Gesture::Cancel => Ok(self.drag.take().is_some()),
+            Gesture::Cancel => {
+                self.preview.clear();
+                Ok(self.drag.take().is_some())
+            }
             _ => Ok(false),
         }
     }
@@ -1164,14 +2279,46 @@ impl Tool for GraphEditor {
     fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
         if !Self::on(ctx.session) || !self.open {
             self.drag = None;
+            self.typing = None;
+            self.preview.clear();
             return Ok(());
         }
-        self.refresh(ctx.session, ctx.scene);
-        self.frame_or_default(ctx.session);
-        let pane = ctx.view.rect;
-        self.draw_graph(ctx.scene, ctx.session, &mut viewport.editor_overlay, pane);
+        // A drag holds the curves still: see `on_gesture`.
+        if self.drag.is_none() {
+            self.refresh_if_stale(ctx.session, ctx.scene);
+        }
+        let frame = self.frame_or_default(ctx.session);
+        let (pane, plot) = self.layout(ctx.view.rect);
+        self.resample(ctx.scene, &frame, plot);
+        self.draw_graph(ctx.session, &mut viewport.editor_overlay, pane, plot);
         viewport.claims.push(pane);
         Ok(())
+    }
+
+    fn wants_text(&self) -> bool {
+        self.typing.is_some()
+    }
+
+    fn on_text(&mut self, ctx: &mut ToolContext<'_>, input: &TextInput) -> Result<bool> {
+        let Some(typing) = self.typing.as_mut() else {
+            return Ok(false);
+        };
+        let field = typing.field;
+        match typing.text.apply(input) {
+            TextOutcome::Editing => self.note = None,
+            TextOutcome::Submitted(text) => {
+                self.typing = None;
+                self.note = None;
+                self.refresh(ctx.session, ctx.scene);
+                self.submit_field(ctx, field, &text);
+            }
+            TextOutcome::Cancelled => self.typing = None,
+        }
+        Ok(true)
+    }
+
+    fn describe(&self) -> Option<String> {
+        Some(self.summary())
     }
 }
 
@@ -1270,6 +2417,9 @@ mod tests {
                     }],
                 })
                 .unwrap();
+            // As whatever keys a control in the app does: the editor reads
+            // its curves again when the history has moved.
+            r.session.history.record("Key");
         }
         drawn(&mut tool, r);
         (tool, attribute)
@@ -1426,5 +2576,229 @@ mod tests {
         assert_eq!(number_text(12.0, 2.0), "12");
         assert_eq!(colour_of("avars:rspin", 0), YELLOW);
         assert_eq!(colour_of("avars:rz", 0), BLUE);
+    }
+
+    fn curve_key(time: f64, value: f64) -> Key {
+        Key {
+            time,
+            value,
+            pre_value: value,
+            next_interp: Interp::Curve,
+            ..Key::default()
+        }
+    }
+
+    #[test]
+    fn handles_are_as_long_as_their_tangents_and_only_on_curved_sides() {
+        let mut keys = [
+            curve_key(0.0, 0.0),
+            curve_key(9.0, 3.0),
+            curve_key(21.0, 0.0),
+        ];
+        keys[1].pre_slope = 0.5;
+        keys[1].pre_width = 2.0;
+        keys[1].post_slope = -1.0;
+        // The first key has no segment before it, the last none after.
+        assert_eq!(handle_ends(&keys, 0).0, None);
+        assert_eq!(handle_ends(&keys, 2).1, None);
+        // A handle ends where its tangent does; one with no width of its
+        // own shows a third of its segment.
+        let (inn, out) = handle_ends(&keys, 1);
+        assert_eq!(inn, Some((7.0, 2.0)));
+        assert_eq!(out, Some((13.0, -1.0)));
+        // A dual key's in handle hangs off the value it arrives with.
+        keys[1].dual = true;
+        keys[1].pre_value = 1.0;
+        assert_eq!(handle_ends(&keys, 1).0, Some((7.0, 0.0)));
+        // A held or a linear segment has no handles at its ends.
+        keys[0].next_interp = Interp::Linear;
+        keys[1].next_interp = Interp::Held;
+        assert_eq!(handle_ends(&keys, 1), (None, None));
+        assert_eq!(handle_ends(&keys, 7), (None, None));
+    }
+
+    #[test]
+    fn a_handle_end_gives_its_side_a_slope_and_a_length() {
+        let out = tangent_from_handle((10.0, 1.0), (14.0, 3.0), KeySide::Out);
+        assert_eq!(out, (0.5, 4.0));
+        let inn = tangent_from_handle((10.0, 1.0), (8.0, 2.0), KeySide::In);
+        assert_eq!(inn, (-0.5, 2.0));
+        // Dragged past its key, a handle keeps the least length there is.
+        let (slope, width) = tangent_from_handle((10.0, 1.0), (9.0, 1.0), KeySide::Out);
+        assert_eq!((slope, width), (0.0, MIN_TANGENT_TIME));
+    }
+
+    #[test]
+    fn a_stepped_handle_turns_in_eighths_from_where_it_was() {
+        let anchor = Vec2::new(100.0, 100.0);
+        let start = Vec2::new(150.0, 100.0);
+        // Nearly straight down the screen's diagonal: held to 45 degrees.
+        let end = snap_handle(anchor, start, Vec2::new(160.0, 150.0));
+        assert!((end.x - anchor.x - (end.y - anchor.y)).abs() < 1e-3);
+        assert!((end.x - 155.0).abs() < 1e-3);
+        // A small turn stays on the angle it had, at the drag's reach.
+        let end = snap_handle(anchor, start, Vec2::new(180.0, 110.0));
+        assert!((end.y - 100.0).abs() < 1e-3 && (end.x - 180.0).abs() < 1e-3);
+        // Behind the key along that angle there is no length to have.
+        let end = snap_handle(anchor, start, Vec2::new(60.0, 101.0));
+        assert!(end.distance(Vec2::new(60.0, 100.0)) < 1e-3 || end.distance(anchor) < 1e-3);
+    }
+
+    #[test]
+    fn a_layer_curve_is_named_as_the_layer_tools_name_its_mover() {
+        assert_eq!(
+            layer_curve_path(
+                "/Shot/Arm/Rig",
+                "/Shot/Arm/Rig/AnimLayers/Wave",
+                "/Shot/Arm/Rig/Controls/ElbowFK.avars:rz"
+            )
+            .as_deref(),
+            Some("/Shot/Arm/Rig/AnimLayers/Wave/Controls_ElbowFK__rz.inputs:value")
+        );
+        // A channel that is not under the rig has no curve on its layers.
+        assert_eq!(
+            layer_curve_path("/Shot/Arm/Rig", "/L", "/Shot/Other/Ctl.avars:rz"),
+            None
+        );
+        assert_eq!(layer_curve_path("/Rig", "/L", "/Rigged/Ctl.avars:rz"), None);
+    }
+
+    #[test]
+    fn a_field_shows_a_number_as_it_would_be_typed() {
+        assert_eq!(number_field(1024.0), "1024");
+        assert_eq!(number_field(2.5), "2.5");
+        assert_eq!(number_field(-0.00001), "0");
+        assert_eq!(number_field(0.12345), "0.1235");
+    }
+
+    #[test]
+    fn docked_it_shares_the_timelines_frame_axis_and_leaves_the_scene() {
+        let mut r = rig();
+        let (mut tool, _) = keyed(&mut r);
+        assert!(command(&mut tool, &mut r, "graph_editor.dock"));
+        let viewport = drawn(&mut tool, &mut r);
+        assert!(tool.is_docked());
+        assert_eq!(viewport.editor_overlay.dim_scene, 0.0);
+        let (pane, plot) = tool.layout(r.view.rect);
+        assert_eq!(pane.max, r.view.rect.max);
+        assert!(pane.height() <= r.view.rect.height() * 0.5 + 0.01);
+        // The scene's first and last frame, the timeline's inset in.
+        let frame = tool.frame().unwrap();
+        assert_eq!(
+            (frame.t0, frame.t1),
+            (r.session.range.start, r.session.range.end)
+        );
+        let first = frame.to_screen(plot, frame.t0, 0.0).x;
+        let last = frame.to_screen(plot, frame.t1, 0.0).x;
+        assert!((first - (pane.min.x + ovrig_timeline::EDGE)).abs() < 1e-3);
+        assert!((last - (pane.max.x - ovrig_timeline::EDGE)).abs() < 1e-3);
+        assert!(command(&mut tool, &mut r, "graph_editor.dock"));
+        assert!(drawn(&mut tool, &mut r).editor_overlay.dim_scene > 0.0);
+    }
+
+    fn typed(tool: &mut GraphEditor, r: &mut Rig, field: &str, text: &str) {
+        assert!(command(tool, r, &format!("graph_editor.field.{field}")));
+        assert!(tool.wants_text());
+        let insert = TextInput::Insert(text.to_string());
+        assert!(tool.on_text(&mut ctx(r), &insert).unwrap());
+        assert!(tool.on_text(&mut ctx(r), &TextInput::Submit).unwrap());
+        assert!(!tool.wants_text());
+    }
+
+    #[test]
+    fn typed_fields_set_the_selected_keys_frame_and_value() {
+        let mut r = rig();
+        let (mut tool, attribute) = keyed(&mut r);
+        // With nothing selected there is nothing to type.
+        assert!(command(&mut tool, &mut r, "graph_editor.field.value"));
+        assert!(!tool.wants_text() && tool.note().is_some());
+        tool.select(SelectMode::Replace, &[(attribute, 10.0)]);
+        assert_eq!(tool.field_text(Field::Time), "10");
+        assert_eq!(tool.field_text(Field::Value), "5");
+        assert_eq!(tool.field_text(Field::Pre), "");
+        typed(&mut tool, &mut r, "value", "7.25");
+        assert_eq!(tool.field_text(Field::Value), "7.25");
+        assert_eq!(r.session.history.undo(), Some("Set key value"));
+        r.session.history.redo();
+        typed(&mut tool, &mut r, "frame", "6.5");
+        assert_eq!(tool.selected(), &[(attribute, 6.5)]);
+        assert_eq!(tool.field_text(Field::Time), "6.5");
+        // A frame another key holds is refused, and nothing moves.
+        typed(&mut tool, &mut r, "frame", "1");
+        assert_eq!(tool.selected(), &[(attribute, 6.5)]);
+        assert!(tool.note().unwrap().contains("already has a key"));
+        // Not a number.
+        typed(&mut tool, &mut r, "value", "up");
+        assert!(tool.note().unwrap().contains("finite number"));
+        assert_eq!(tool.field_text(Field::Value), "7.25");
+        // Time samples arrive at the value they leave with.
+        typed(&mut tool, &mut r, "pre", "2");
+        assert!(tool.note().is_some());
+        assert_eq!(tool.field_text(Field::Pre), "");
+    }
+
+    #[test]
+    fn an_edit_keeps_a_buffer_curve_and_swap_brings_it_back() {
+        let mut r = rig();
+        let (mut tool, attribute) = keyed(&mut r);
+        assert!(tool.describe().unwrap().contains(" buffers=0 "));
+        tool.select(SelectMode::Replace, &[(attribute, 10.0)]);
+        typed(&mut tool, &mut r, "value", "9");
+        let line = tool.describe().unwrap();
+        assert!(line.contains(" buffers=1 ") && line.contains(" value=9 "));
+        assert!(command(&mut tool, &mut r, "graph_editor.buffer.show"));
+        assert!(tool.describe().unwrap().contains(" buffers_shown=true "));
+        // The curve takes the keys it had, and the buffer the edited ones.
+        assert!(command(&mut tool, &mut r, "graph_editor.buffer.swap"));
+        assert_eq!(r.session.history.undo_depth(), 4);
+        let values = |tool: &GraphEditor| -> Vec<f64> {
+            tool.curves()[0].keys.iter().map(|k| k.value).collect()
+        };
+        assert_eq!(values(&tool), [0.0, 5.0]);
+        assert!(command(&mut tool, &mut r, "graph_editor.buffer.swap"));
+        assert_eq!(values(&tool), [0.0, 9.0]);
+        // A snapshot replaces the buffer with the curve as it is.
+        assert!(command(&mut tool, &mut r, "graph_editor.buffer.snapshot"));
+        assert!(command(&mut tool, &mut r, "graph_editor.buffer.swap"));
+        assert_eq!(values(&tool), [0.0, 9.0]);
+    }
+
+    #[test]
+    fn a_drag_shows_what_it_would_do_and_authors_only_when_let_go() {
+        let mut r = rig();
+        let (mut tool, attribute) = keyed(&mut r);
+        let from = key_screen(&tool, &r, 10.0, 5.0);
+        let (ft, fv) = tool.frame().unwrap().per_pixel(plot_of(r.view.rect));
+        let to = Vec2::new(from.x - (3.0 / ft) as f32, from.y - (1.0 / fv) as f32);
+        let begin = Gesture::DragBegin {
+            device: PointerDevice::Pen,
+            point: point(from),
+            modifiers: Modifiers::default(),
+            buttons: Buttons {
+                primary: true,
+                ..Buttons::default()
+            },
+        };
+        assert!(tool.on_gesture(&mut ctx(&mut r), &begin).unwrap());
+        let moved = Gesture::Drag {
+            device: PointerDevice::Pen,
+            point: point(to),
+        };
+        assert!(tool.on_gesture(&mut ctx(&mut r), &moved).unwrap());
+        // The scene still has the key where it was; the preview has moved.
+        assert_eq!(r.scene.curve_keys(attribute)[1].time, 10.0);
+        assert_eq!(tool.preview.len(), 1);
+        assert_eq!(tool.preview[0].keys[1].time, 7.0);
+        assert!((tool.preview[0].keys[1].value - 6.0).abs() < 1e-3);
+        drawn(&mut tool, &mut r);
+        assert_eq!(tool.curves()[0].keys[1].time, 10.0);
+        let end = Gesture::DragEnd {
+            device: PointerDevice::Pen,
+            point: point(to),
+        };
+        assert!(tool.on_gesture(&mut ctx(&mut r), &end).unwrap());
+        assert!(tool.preview.is_empty());
+        assert_eq!(r.scene.curve_keys(attribute)[1].time, 7.0);
+        assert_eq!(tool.selected(), &[(attribute, 7.0)]);
     }
 }

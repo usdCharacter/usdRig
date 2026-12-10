@@ -69,6 +69,38 @@ ovrig_scene_acquire_pose(ovrig_scene_t *scene, ovrig_pose_packet_t *out_packet);
 OVRIG_API void ovrig_scene_release_pose(ovrig_scene_t *scene,
                                         const ovrig_pose_packet_t *packet);
 
+/* The pose at another time, as ovrig_scene_acquire_pose would give it there,
+ * with the overrides in force. The displayed time, its packet and its
+ * generation are untouched; the packet's generation is 0. It stays valid
+ * until the next ovrig_scene_pose_at. */
+OVRIG_API ovrig_status_t ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
+                                             ovrig_pose_packet_t *out_packet);
+
+/* A usda layer of ghosts for an onion skin: under its default prim `Ghosts`,
+ * `count` copies `g0`, `g1`, ... of every mesh the displayed pose moves, as
+ * `m0`, `m1`, ... in the order of out_meshes, each placed by its mesh's
+ * world transform and shaded in its ghost's colour and opacity (`rgba`, four
+ * floats a ghost). The copies have their mesh's topology and every point at
+ * the origin, so a ghost draws nothing until it is given points. The text
+ * stays valid until the next call. *out_count as for ovrig_scene_controls. */
+OVRIG_API ovrig_status_t
+ovrig_scene_ghost_layer(ovrig_scene_t *scene, const float *rgba, uint32_t count,
+                        ovrig_str_t *out_text, ovrig_path_id_t *out_meshes,
+                        uint32_t capacity, uint32_t *out_count);
+
+/* The world box around everything drawn at the displayed time: every active,
+ * visible boundable prim that is not guide purpose, with a rig's moved points
+ * in place of the stage's. This is what a camera frames, where the posed
+ * transforms are only the controls and joints. NOT_FOUND when nothing is
+ * drawn. */
+typedef struct ovrig_bounds {
+    double lo[3];
+    double hi[3];
+} ovrig_bounds_t;
+
+OVRIG_API ovrig_status_t ovrig_scene_bounds(ovrig_scene_t *scene,
+                                            ovrig_bounds_t *out_bounds);
+
 /* Display-time values that are not authored (gizmo drags, touchPose):
  * RigExec interactive overrides, replaced as a set on every call. */
 typedef struct ovrig_value_override {
@@ -1075,7 +1107,24 @@ typedef enum ovrig_curve_op_kind {
     OVRIG_CURVE_UNIFY = 6,
     /* Sets the extrapolation before and after the keys; a side whose value
      * is OVRIG_EXTRAP_OTHER is left as it is. Splines only. */
-    OVRIG_CURVE_EXTRAPOLATE = 7
+    OVRIG_CURVE_EXTRAPOLATE = 7,
+    /* Gives the `side` (in or out, not both) of the keys at `times` the
+     * slope `value` and, when `width` is finite, that length in frames; a
+     * NaN `width` keeps the length. The side becomes an authored tangent.
+     * While the key's tangents are unified the other side takes the slope
+     * too and keeps its length. Splines only. */
+    OVRIG_CURVE_SET_TANGENT = 8,
+    /* Makes the keys at `times` arrive at `value` and leave at the value
+     * they have: dual-valued keys. Splines only. */
+    OVRIG_CURVE_SET_PRE_VALUE = 9,
+    /* Makes the keys at `times` single-valued again. Splines only. */
+    OVRIG_CURVE_SINGLE = 10,
+    /* Moves the keys at `times` by `dt` frames as MOVE_KEYS does, and the
+     * value the dual-valued ones arrive with by `dv`. */
+    OVRIG_CURVE_MOVE_PRE = 11,
+    /* Replaces every key with `keys`, earliest first, and sets the
+     * extrapolation as EXTRAPOLATE does. No keys clears the animation. */
+    OVRIG_CURVE_REPLACE = 12
 } ovrig_curve_op_kind_t;
 
 typedef enum ovrig_tangent {
@@ -1104,8 +1153,12 @@ typedef struct ovrig_curve_op {
     double time;                             /* INSERT_KEY */
     ovrig_extrapolation_t pre_extrapolation; /* EXTRAPOLATE */
     ovrig_extrapolation_t post_extrapolation;
-    bool snap; /* MOVE_KEYS: whole frames */
+    bool snap; /* MOVE_KEYS, MOVE_PRE: whole frames */
     uint8_t reserved[7];
+    double width;            /* SET_TANGENT: frames, or NaN to keep */
+    const ovrig_key_t *keys; /* REPLACE */
+    uint32_t key_count;
+    uint32_t reserved2;
 } ovrig_curve_op_t;
 
 /* Edits an attribute's curve in the edit target, as part of the edit. A
@@ -1118,6 +1171,17 @@ typedef struct ovrig_curve_op {
 OVRIG_API ovrig_status_t ovrig_edit_curve(ovrig_edit_t *edit,
                                           ovrig_path_id_t attribute,
                                           const ovrig_curve_op_t *op);
+
+/* What `op` would make of an attribute's curve, without editing anything:
+ * its keys and its value at `count` times spread evenly from `start` to
+ * `end`, as ovrig_scene_curve_keys and ovrig_scene_curve_values give them
+ * for the curve as it is. The graph editor draws a drag with it before the
+ * drag is committed. `out_keys` may be null with a zero `capacity`.
+ * Statuses are ovrig_edit_curve's. */
+OVRIG_API ovrig_status_t ovrig_scene_curve_preview(
+    ovrig_scene_t *scene, ovrig_path_id_t attribute, const ovrig_curve_op_t *op,
+    double start, double end, uint32_t count, double *out_values,
+    ovrig_key_t *out_keys, uint32_t capacity, uint32_t *out_count);
 
 /* ---- Change notices ---------------------------------------------------- */
 

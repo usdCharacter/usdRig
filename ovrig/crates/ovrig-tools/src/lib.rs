@@ -26,6 +26,7 @@ pub mod ikfk;
 pub mod layer_opinions;
 pub mod layer_stack;
 pub mod noodles;
+pub mod onion_skin;
 pub mod picker;
 pub mod playblast;
 pub mod profiler;
@@ -98,6 +99,12 @@ pub trait Tool {
     fn on_text(&mut self, _ctx: &mut ToolContext<'_>, _input: &TextInput) -> Result<bool> {
         Ok(false)
     }
+
+    /// One line on the tool's state, in `key=value` words, for `--script`
+    /// checks to read. `None` when the tool has nothing to say.
+    fn describe(&self) -> Option<String> {
+        None
+    }
 }
 
 /// A tool whose behaviour has not landed yet: it carries its catalogue
@@ -113,17 +120,24 @@ impl Tool for Planned {
 /// Every tool, in routing order: gestures go to the first tool that takes
 /// them, so the graph editor, which covers the whole viewport while it is
 /// open, comes first, then the picker, the avar HUD and the layer stack,
-/// whose panels sit over the scene, then touch posing, which takes taps on
-/// the character and watches drags start, then the shape editor's list,
-/// then the gizmo, which turns any other drag into a marquee.
+/// whose panels sit over the scene, then the motion trails, whose dots
+/// are small things in front of the character, then touch posing, which takes taps on
+/// the character and watches drags start, then the lists a drag scrolls
+/// (the shape editor's, the exec stack's, the deformers' and the
+/// profiler's), then the gizmo, which turns any other drag into a marquee
+/// and so has to come after every panel a drag can start on.
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
         graph_editor::tool(),
         picker::tool(),
         avar::tool(),
         anim_layers::tool(),
+        onion_skin::tool(),
         touch_pose::tool(),
         shape_editor::tool(),
+        exec_stack::tool(),
+        deformer_toggles::tool(),
+        profiler::tool(),
         gizmo::tool(),
         playblast::tool(),
         ikfk::tool(),
@@ -131,10 +145,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         layer_stack::tool(),
         layer_opinions::tool(),
         composition_arcs::tool(),
-        exec_stack::tool(),
-        deformer_toggles::tool(),
         weights::tool(),
-        profiler::tool(),
         assistant::tool(),
         noodles::tool(),
     ]
@@ -144,6 +155,16 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn a_list_a_drag_scrolls_is_offered_the_drag_before_the_gizmo() {
+        // The gizmo takes every drag it is offered, as a marquee.
+        let order: Vec<&str> = catalogue().iter().map(|t| t.info().id).collect();
+        let at = |id: &str| order.iter().position(|o| *o == id).unwrap();
+        for list in ["shape_editor", "exec_stack", "deformer_toggles", "profiler"] {
+            assert!(at(list) < at("gizmo"), "{list} comes before the gizmo");
+        }
+    }
 
     #[test]
     fn catalogue_ids_are_unique_and_every_tool_has_a_workspace() {

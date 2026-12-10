@@ -9,6 +9,9 @@
 use ovrig_types::{ArcArm, ArcKind, Change, CurveEdit, NewArc, OpinionKind, PathId, TimeRange};
 use std::collections::{BTreeSet, VecDeque};
 
+pub mod onion;
+pub use onion::{OnionSkin, PoseCache};
+
 /// What is selected, in pick order. The first entry is the lead.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
@@ -188,6 +191,7 @@ pub struct Transaction {
 pub struct UndoHistory {
     done: Vec<String>,
     undone: Vec<String>,
+    changes: u64,
 }
 
 impl UndoHistory {
@@ -195,12 +199,14 @@ impl UndoHistory {
     pub fn record(&mut self, label: impl Into<String>) {
         self.done.push(label.into());
         self.undone.clear();
+        self.changes += 1;
     }
 
     /// Moves one step back; returns the label to show.
     pub fn undo(&mut self) -> Option<&str> {
         let label = self.done.pop()?;
         self.undone.push(label);
+        self.changes += 1;
         self.undone.last().map(String::as_str)
     }
 
@@ -208,6 +214,7 @@ impl UndoHistory {
     pub fn redo(&mut self) -> Option<&str> {
         let label = self.undone.pop()?;
         self.done.push(label);
+        self.changes += 1;
         self.done.last().map(String::as_str)
     }
 
@@ -219,6 +226,13 @@ impl UndoHistory {
     /// Steps that can be redone.
     pub fn redo_depth(&self) -> usize {
         self.undone.len()
+    }
+
+    /// How many times the history has moved: a step recorded, undone or
+    /// redone. A view of the scene that is the same number old is not
+    /// stale by anything the history knows of.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 }
 
@@ -287,6 +301,10 @@ pub struct Session {
     /// Bumped whenever prims or rigs are added, removed or recomposed, so
     /// tools that cache what they read from the stage know to read again.
     pub structure_epoch: u64,
+    /// Onion skin and motion trail settings.
+    pub onion: OnionSkin,
+    /// Poses at other frames, for the ghosts and the trails.
+    pub poses: PoseCache,
 }
 
 impl Session {
@@ -308,6 +326,8 @@ impl Session {
             history: UndoHistory::default(),
             changes: ChangeBus::default(),
             structure_epoch: 0,
+            onion: OnionSkin::default(),
+            poses: PoseCache::default(),
         }
     }
 

@@ -1,0 +1,39 @@
+# The graph editor on the active animation layer.
+#
+#   ovrig --layer ovrig/checks/anim_layers_arm.usda --script ovrig/checks/graph_layer.script
+#
+# ElbowFK avars:rz is driven by the layer stack: Base holds it at 20 and
+# Wave, the active layer, adds 40. The blended channel has no curve of its
+# own to edit; the active layer's is Wave/Controls_ElbowFK__rz.inputs:value.
+
+WAVE = /Shot/HeroArm/Rig/AnimLayers/Wave/Controls_ElbowFK__rz
+wait 10
+select ElbowFK
+wait 3
+key g
+wait 5
+expect tool graph_editor open layer=false curves=0 missing=0
+
+# On the active layer the channel Wave moves is there to key, and the nine
+# it does not move yet are counted.
+command graph_editor.active_layer
+wait 2
+expect tool graph_editor layer=true missing=9 curves=0
+key i
+wait 2
+expect tool graph_editor layer=true curves=1 keys=1 selected=1 value=40 names=[ElbowFK rz (Wave)]
+
+# A typed value goes to the layer's curve, and the rig blends it in.
+command graph_editor.field.value
+type 55
+wait 2
+expect tool graph_editor value=55
+expect value $WAVE inputs:value 55
+key ctrl+z
+wait 2
+expect value $WAVE inputs:value 40
+
+# Back on the blended channels the layer's curve is not shown.
+command graph_editor.active_layer
+wait 2
+expect tool graph_editor layer=false curves=0 missing=0

@@ -17,8 +17,14 @@
 //! are outlined in their colour. The tool stands down during a drag and
 //! while playing.
 //!
-//! Still to come: painting and saving regions, the marking menu on a
-//! region, region heat through ovrig-deform, and push-to-talk voice.
+//! Touching a control of the half its limb is not driving with switches the
+//! limb to that half, matched, as an undo step of its own
+//! ([`crate::ikfk::present`]): touch the hand of an arm in FK and the arm
+//! goes to IK without moving. A marquee over regions does the same. The
+//! marking menu on a touched control offers the switch back.
+//!
+//! Still to come: painting and saving regions, region heat through
+//! ovrig-deform, and push-to-talk voice.
 //!
 //! Replaces: touchPoseModel, touchPoseUI, touchPoseNative, touchPoseUsdview, touchpose/, touchPoseVoice.
 
@@ -110,6 +116,12 @@ impl TouchPose {
                     return true;
                 }
                 ctx.session.selection.apply(mode, &[control]);
+                if ctx.session.selection.items().contains(&control) {
+                    // The control touched is the one that should move the
+                    // limb. A limb with nothing to match from stays as it
+                    // is, and the control is selected all the same.
+                    let _ = crate::ikfk::present(ctx.scene, ctx.session, &[control]);
+                }
             }
             None => {
                 if mode == SelectMode::Replace {
@@ -502,5 +514,41 @@ mod tests {
         assert_eq!(all.len(), 3);
         r.session.workspace = "rig";
         assert!(controls_in_rect(&mut r.scene, &r.session, &r.view, r.view.rect).is_empty());
+    }
+
+    #[test]
+    fn touching_the_other_halfs_control_switches_the_limb() {
+        let mut r = rig();
+        let mut tool = TouchPose::default();
+        let limb = r.scene.limbs().remove(0);
+        // The demo arm starts in IK and the hand is its IK control: put it
+        // in FK, then touch the hand.
+        let t = r.session.time();
+        r.scene
+            .apply(&ovrig_core::Transaction {
+                label: "FK".into(),
+                commands: vec![ovrig_core::Command::SetValues {
+                    attribute: limb.switch_attribute,
+                    time: t,
+                    values: vec![limb.fk_value()],
+                }],
+            })
+            .unwrap();
+        assert!(!crate::ikfk::is_ik(&r.scene, &limb));
+        let hand_at = region_pixel(&mut r, "Hand_touch");
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(hand_at, Modifiers::default()))
+            .unwrap());
+        assert_eq!(r.session.selection.items(), [r.hand]);
+        assert!(crate::ikfk::is_ik(&r.scene, &limb));
+        assert_eq!(r.session.history.undo(), Some("Switch ik to IK"));
+        // Taking a control out of the selection switches nothing.
+        r.session.history.redo();
+        let depth = r.session.history.undo_depth();
+        assert!(tool
+            .on_gesture(&mut ctx(&mut r), &tap(hand_at, shift()))
+            .unwrap());
+        assert!(r.session.selection.is_empty());
+        assert_eq!(r.session.history.undo_depth(), depth);
     }
 }

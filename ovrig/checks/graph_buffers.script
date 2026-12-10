@@ -1,0 +1,51 @@
+# Buffer curves: the graph editor keeps a curve as it was before its first
+# edit, shows it grey beneath the curve, and swaps the two.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --script ovrig/checks/graph_buffers.script
+#
+# See graph_tangents.script for where keys fall. HandIK ty runs straight
+# from 0 at 1001 to 3 at 1024, through 1012.5, 1.5 at 0.2955 0.3483.
+
+KEY = 0.5046 0.115
+ON = 0.2955 0.3483
+wait 10
+select HandIK
+wait 3
+key g
+wait 5
+expect tool graph_editor open buffers=0 buffers_shown=false
+sample curve $ON
+
+# Drag the key at 1024 down to 1: the curve leaves that spot, and the
+# curve as it was is kept.
+click $KEY
+drag $KEY 0.5046 0.42595 20
+expect tool graph_editor selected=1 frame=1024 value=1 buffers=1
+sample left $ON
+expect colour curve $ON differs 30
+
+# Shown, the buffer curve draws where the curve was.
+command graph_editor.buffer.show
+wait 2
+expect tool graph_editor buffers_shown=true buffers=1
+expect colour left $ON differs 12
+command graph_editor.buffer.show
+wait 2
+expect colour left $ON same
+
+# Swap: the curve is back as it was, and the buffer holds the edit.
+command graph_editor.buffer.swap
+wait 2
+expect colour curve $ON same 12
+click $KEY
+expect tool graph_editor selected=1 frame=1024 value=3 buffers=1
+command graph_editor.buffer.swap
+wait 2
+click 0.5046 0.426
+expect tool graph_editor selected=1 frame=1024 value=1
+
+# A swap is one undo step.
+key ctrl+z
+wait 2
+click $KEY
+expect tool graph_editor selected=1 frame=1024 value=3

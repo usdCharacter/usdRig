@@ -80,8 +80,13 @@ no OpenUSD. The `native` Cargo feature switches the app to the C++ libraries.
 
 Third-party crates are kept to what the shell needs, each permissively
 licensed: `winit` (Apache-2.0) for the window and platform input,
-`softbuffer` (MIT or Apache-2.0) for presenting CPU pixels, and `font8x8`
-(MIT) for the compositor's text. `check_layers.py` checks only edges between
+`softbuffer` (MIT or Apache-2.0) for presenting CPU pixels. The compositor's
+text is Poppins Medium (SIL Open Font License 1.1), drawn from a
+multi-channel distance-field atlas the way noodles draws its text: the median
+of the three channels, scaled to screen pixels, with a gamma lift. The atlas
+in `ovrig-render/assets/fonts` is cut down from the noodles one by
+`build_atlas.py` beside it, and `ovrig_types::font` holds the advances so
+panels measure text as it will be drawn. `check_layers.py` checks only edges between
 ovRig's own crates.
 
 ### The shell
@@ -145,8 +150,10 @@ evaluators and the authoring path.
 | | |
 |---|---|
 | Rigs | Every prim with a `RigExecRoot` gets a `RigExecRigEvaluator`. Movers come from the rig's prims and its mover order, each with a role (control, joint, solver, constraint, mover, weights) and the rigExec space it is authored in: `rigExec:channelSpaces` for controls, `rigExec:space` or `rigExec:transformSpace` for compiled movers. |
-| Evaluation | `acquire_pose` evaluates every rig at the scene time when something changed, shares the frame, and fills one packet: control and joint frames as world matrices (asset space times the rig parent's local-to-world) and moved `points`. It returns `PENDING` when nothing is newer than the last packet. Evaluation never writes to the stage. |
+| Evaluation | `acquire_pose` evaluates every rig at the scene time when something changed, shares the frame, and fills one packet: control and joint frames as world matrices (asset space times the rig parent's local-to-world), moved `points`, and the matrices a rig computes for a mesh's shader (`primvars:` values such as an eye projector's frame, taken to world space, and its dials). It returns `PENDING` when nothing is newer than the last packet. Evaluation never writes to the stage. |
+| Bounds | `ovrig_scene_bounds` gives the world box around everything drawn at the scene time: every active, visible boundable prim that is not guide purpose, with a rig's moved points in place of the stage's. The viewport frames this box, on F with nothing selected and when a stage opens. The posed transforms are only controls and joints, which can all sit inside the mesh they move, so a camera aimed at their origins can end up inside it. |
 | Control frames | `control_frame` returns a control's world matrix, its channel space and its channel values (translate, rotate, scale, spin, rotation order and signs), which is all the gizmo needs. |
+| Other frames | `pose_at` evaluates the rigs at another time into a packet of its own and puts the displayed pose, its time and its generation back, so nothing the viewport holds changes. `ghost_layer` writes a usda layer of the rig's meshes, once per tint, for the renderer to draw those poses with. Onion skin fills a cache of such poses a frame or two at a time. |
 | Overrides | `set_overrides` hands values to RigExec's interactive overrides. They change the next pose and author nothing; clearing them restores the authored pose. A bad override fails the whole call. |
 | Edits | An edit is a transaction of value, target, define and remove operations, applied through the edit target. A failing commit rolls back what it applied. Every commit is one undo step that records each touched field or time sample (and a copy of a removed prim), so undo and redo restore exactly what was there. |
 | Layers | `ovrig_scene_layers` reads the root layer's sublayer tree, strongest first, with each layer's file name, parent, muted and hidden state, unsaved edits and whether it is the edit target. Muted layers stay in the tree, read on their own, so a layer index never moves; the edit target and muting take that index. Muting is session state, not an undo step: the muted layers stay open so their unsaved edits survive, and an edit target that muting turns off moves to the root layer. |
@@ -161,7 +168,7 @@ evaluators and the authoring path.
 | Pose readers | `ovrig_scene_pose_readers` gives each of an interpolator's poses what it measures: the frame (the driver's parent), the twist axis and a side vector across it in that frame, carried by the driver's `rest:space` rotation and then the pose's `rigExec:rotation` (RigExec's own convention: a pose sits at the rest local rotation times its delta), the twist axis in the driver's own frame, `rigExec:rotationRadius`, `rigExec:falloff`, the pose type and its switch. Nothing is evaluated: the viewport carries the frame with the published world matrices. |
 | Exec stack | `ovrig_scene_exec_stack` lists the rig's operations in the order its compile settled on: the compiled movers and constraints by stack slot (`GetMoverOrder`), then every `RigExec*` prim under the rig with a `rigExec:joints` relationship that the compile did not order (the solvers, scheduled by dependency, with the joints they declare), then the operations the compile set aside with its reason. `ovrig_scene_exec_targets` gives one entry's targets. Nothing is evaluated or inferred from a type. |
 | Profiling | `ovrig_scene_profile` times a rig on demand: the shown frame evaluated again with nothing changed, then frames spread across the time range, with RigExec's profiler and operation timing on for both and restored after. It reads the compiled program's shape (`GetOpGraph`: operations, longest dependency chain, clusters), the profiler's scopes (`Summarize`) and each operation's last-run time (`GetLastOpTrace`), averaged over the runs that executed it and tied to the prim its label names. Nothing is authored; the shown frame is evaluated again on the next pose. `ovrig_scene_profile_write_trace` saves the Chrome trace. |
-| Animation curves | `ovrig_scene_curve` says where an attribute's animation comes from: a spline, time samples (value clips count, and stay samples), or nothing, with its key count, extrapolation, whether the edit target can take edits and whether it has tangents. `ovrig_scene_curve_keys` gives each key's time, values (both sides of a dual-valued key), slopes and widths, interpolation to the next key, and whether its tangents are auto or broken; a sample is a held or linear key. `ovrig_scene_curve_values` draws the curve at evenly spread times. `ovrig_edit_curve` moves keys (on whole frames, never past a still key), sets their value, inserts a key where the curve already is, deletes keys, sets tangents on either side, breaks or unifies them and sets the extrapolation, as one undo step written to the edit target; samples stay samples and refuse what they cannot hold. |
+| Animation curves | `ovrig_scene_curve` says where an attribute's animation comes from: a spline, time samples (value clips count, and stay samples), or nothing, with its key count, extrapolation, whether the edit target can take edits and whether it has tangents. `ovrig_scene_curve_keys` gives each key's time, values (both sides of a dual-valued key), slopes and widths, interpolation to the next key, and whether its tangents are auto or broken; a sample is a held or linear key. `ovrig_scene_curve_values` draws the curve at evenly spread times. `ovrig_edit_curve` moves keys (on whole frames, never past a still key), sets their value, inserts a key where the curve already is, deletes keys, sets tangents on either side, sets one side's slope and length (a handle drag), breaks or unifies them, sets or drops the value a dual-valued key arrives with, moves those values alone, replaces every key at once (a buffer curve swapped in) and sets the extrapolation, as one undo step written to the edit target; samples stay samples and refuse what they cannot hold. `ovrig_scene_curve_preview` applies one such edit to a copy of the curve and gives back its keys and values, authoring nothing: it is what a drag draws until it is let go. |
 | Animation layers | `ovrig_scene_anim_layers` lists every `RigExecAnimLayer`, stack by stack, top first, with its stack, rig root, blend, colour, influence at the scene time (and whether it is keyed), mute, solo, lock, mover count and whether it is the stack's active layer (the one its `usdRigAnimLayers:active` customData names, else the bottom one). `ovrig_scene_anim_layer_movers` lists a layer's `RigExecFloatMathMover` children. Edits to a layer's settings and its movers' `inputs:enabled` are ordinary value edits. |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
 | Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
@@ -195,7 +202,9 @@ other hosts; ovRig does not link it.
 | `ovrig_render_create` | once per process: `ovstage_initialize`, `ovrtx_register_schema_paths`, `ovrtx_initialize`; then `ovstage_create_instance`, `ovrtx_create_renderer`, `ovrtx_attach_ovstage`; the root layer is opened into ovstage and a small layer of ours adds `/OvRig/Camera` and the `/OvRig/View` RenderProduct with an `LdrColor` var; a stage with no UsdLux light (an `ovstage_query` on `usd-prim-type`) also gets `/OvRig/DefaultLights`, a dome and a distant light |
 | `ovrig_render_bind_paths` | records each path id's prim path, resolved to ovstage prims once; `publish_pose` refuses an id that was never bound |
 | `ovrig_render_set_camera` / `resize` / `set_mode` | `ovstage_write_attribute` on the camera (`omni:xform`, projection, focal length, apertures, clipping range) and the RenderProduct (`resolution`, `omni:rtx:rendermode`) |
-| `ovrig_render_publish_pose` | `ovstage_write_attribute` of world-space `omni:xform` matrices (`float64` 4x4, with `omni:resetXformStack` set once per prim) and per-prim `points` arrays, one query per distinct prim list |
+| `ovrig_render_publish_pose` | `ovstage_write_attribute` of world-space `omni:xform` matrices (`float64` 4x4, with `omni:resetXformStack` set once per prim) and per-prim `points` arrays, one query per distinct prim list. A rig's shader primvars go out as constant `float4` attributes, value `i` of `NAME` as `primvars:NAMEi`, which is how an MDL material reads them (`scene::data_lookup_float4`); the meshes that get them also get `primvars:viewer0`, the camera's position, with each camera change, because MDL does not tell a material where it is seen from and ovrtx allows its `__view_direction` lookup in emission only |
+| `ovrig_render_set_ghosts` | `ovstage_population_add_usd_reference_from_string` of the ghost layer at `/OvRig/Ghosts`, replacing the last one; an empty string removes it |
+| `ovrig_render_write_points` / `write_xforms` | the two halves of `publish_pose` on their own: points and world matrices for prims outside the pose packet, which is how the ghosts are posed and set back from the eye |
 | `ovrig_render_map_points` / `unmap_points` | map: `ovstage_read_attributes` seeds a buffer of ours with the prim's points, in host memory or a CUDA allocation (driver API, loaded at run time); unmap: `ovstage_write_attribute` from that buffer, synced on the caller's CUDA stream. ovstage 0.4 maps arrays only on the host (`map_attribute_on_device` answers `OVSTAGE_ERROR_NOT_SUPPORTED` for them), so a mapping is ours, not ovstage's. Mapping seals pending writes first, since reads see sealed data only |
 | `ovrig_render_frame` | `ovstage_advance_write_floor` to the newest ordinal, `ovrtx_update_from_stage`, `ovrtx_step_with_stage`, `ovrtx_fetch_results`, then `LdrColor` mapped to the CPU for `read_color` (skipped while a presenter takes the colour without `keep_cpu_color`) |
 | `ovrig_render_read_color` | the last frame's `LdrColor` as 8-bit RGBA rows; `OVRIG_UNAVAILABLE` while a presenter takes the colour without `keep_cpu_color` |
@@ -443,10 +452,12 @@ come next.
 ## Deformer toggles
 
 In Rig: Rig, selecting a mesh or one of its deformers makes
-`ovrig-tools::deformer_toggles` draw the mesh's deformers at the right of
+`ovrig-tools::deformer_toggles` draw the mesh's deformers at the left of
 the viewport. The dot on a row turns a deformer on or off, the rest of the
 row solos it, and the buttons turn the mesh's deformers all on, all off,
-invert them or reset every toggle on the stage. Toggles live in the session
+invert them or reset every toggle on the stage. A list longer than the pane
+scrolls: the wheel over the panel moves it three rows a notch, and a drag on
+it with the mouse, a finger or the pen pulls it along. Toggles live in the session
 layer, so the asset never changes and closing the stage throws them away.
 While any toggle is held, Rig: Rig and Animate show a badge counting them
 and the marking menu offers the reset.
@@ -503,6 +514,31 @@ routing order while open, so the gizmo's marquee and touch posing stay out
 of its way. Splines carry tangents and extrapolation; time samples move, key
 and delete and stay samples.
 
+Selected keys on spline curves show their tangent handles, each as long as
+its tangent is wide, so a handle's end is a point of the curve's own
+control polygon. A drag on an end sets the side's slope and, with weighted
+handles on (the default), its length; a unified key's other side turns with
+it, and Shift holds the handle to 45-degree steps on screen. The key row's
+Frame, Value and Pre fields show what the selected keys share and take a
+typed number; Pre makes keys dual-valued, and a dual key draws a second
+mark for the value it arrives with, which drags on its own.
+
+A drag authors nothing until it is let go: each move asks
+`Scene::curve_preview` what the edit would make of the curve and draws that,
+and the release applies the same edit as one undo step. The editor reads
+its curves when the selection or the undo history moves (and every
+`STALE_FRAMES` frames, for an edit the history never saw), not every frame,
+and keeps each curve's sampled values until the curve or the view changes.
+
+With Active layer on, a channel is replaced by the curve the active
+animation layer holds for it (`layer_curve_path`: the layer's mover for
+that avar, `inputs:value`), so keys land on the layer and not on the
+blended result. Buffer curves keep each curve as it was before the editor
+first changed it; they draw grey beneath the curves and Swap exchanges the
+two (`CurveEdit::Replace`). Docked, the editor is a lane along the
+viewport's bottom whose frame axis is the timeline's (`dock_plot`), and the
+scene stays lit above it.
+
 ## Input
 
 `ovrig-input` turns every device into pointer samples carrying position,
@@ -523,6 +559,12 @@ pressure, tilt, twist, hover and contact id, then into gestures:
 
 Tools receive gestures, never raw devices, so a tool written once works with
 all three.
+
+The wheel is a gesture too. `App::scroll` offers `Gesture::Scroll`, at the
+pointer's last position, to the workspace's tools, and a panel that scrolls
+takes it; when no tool does, the wheel dollies the camera. Tools are offered
+a gesture in catalogue order, and the gizmo takes every drag it is offered
+as a marquee, so the lists a drag scrolls come before it.
 
 ### Text entry
 
@@ -553,7 +595,7 @@ default value.
 |---|---|
 | Modes | Select only, Move, Rotate, Scale: Q, W, E, R, or the marking menu's Gizmo ring |
 | Move | Axis arrows, plane squares and a screen-plane centre box; Ctrl on an axis moves in the plane across it |
-| Rotate | Axis rings and a view ring; the angle accumulates, so a drag can wind past half a turn |
+| Rotate | Axis rings and a view ring; the angle accumulates, so a drag can wind past half a turn. The inside of the rings is a ball: a drag there turns the controls about the axis across the pointer's move, half a turn for a drag as long as the ball is wide, composed in world space from the pose at the press; step snap rounds the whole turn's angle |
 | Scale | Axis boxes and a uniform centre box, by the cursor's distance ratio from the pivot; negative scale is prevented by default |
 | Orientation | World, Object (the lead control) or Parent (its channel space): L cycles |
 | Group pivot | Centre, Lead or Individual origins: Shift+P cycles |
@@ -594,6 +636,7 @@ ovrig/
   CMakeLists.txt          C++ libraries and their tests (added from the root CMakeLists)
   Cargo.toml              Rust workspace
   docs/                   this plan and the parity map
+  checks/                 `--script` checks run on real rigs, and the layered arm they use
   libs/
     ovrigAbi/include/ovrig/abi.h
     ovrigScene/           include/ovrig/scene.h, src/

@@ -4,12 +4,11 @@
 //! `--frames N`) plays frames without a window and prints what it wired,
 //! which is how CI runs it.
 
-use ovrig_app::{App, Options};
+use ovrig_app::{write_ppm, App, Options};
 use ovrig_render::Image;
-use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: ovrig [--layer FILE] [--backend null|ovrtx|metal] [--size WxH] [--workspace ID] [--present gpu|d3d12|vulkan|cpu] [--no-vsync] [--window-frames N] [--check-present] [--headless] [--frames N] [--save FILE.ppm]";
+const USAGE: &str = "usage: ovrig [--layer FILE] [--backend null|ovrtx|metal] [--size WxH] [--workspace ID] [--present gpu|d3d12|vulkan|cpu] [--no-vsync] [--window-frames N] [--check-present] [--script FILE] [--headless] [--frames N] [--save FILE.ppm]";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -95,15 +94,6 @@ fn run_headless(mut app: App, frames: u32, save: Option<&str>) -> ExitCode {
         app.session.time()
     );
     ExitCode::SUCCESS
-}
-
-/// Writes the composed window as a binary PPM.
-fn write_ppm(image: &Image, path: &str) -> std::io::Result<()> {
-    let mut bytes = format!("P6\n{} {}\n255\n", image.width, image.height).into_bytes();
-    for pixel in &image.pixels {
-        bytes.extend_from_slice(&[(pixel >> 16) as u8, (pixel >> 8) as u8, *pixel as u8]);
-    }
-    std::fs::File::create(path)?.write_all(&bytes)
 }
 
 #[cfg(feature = "window")]

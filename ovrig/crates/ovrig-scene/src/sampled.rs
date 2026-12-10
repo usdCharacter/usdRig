@@ -121,13 +121,36 @@ pub fn apply(keys: &mut Vec<(f64, f64)>, edit: &CurveEdit, fallback: f64) -> Res
         CurveEdit::Tangents { .. }
         | CurveEdit::Break { .. }
         | CurveEdit::Unify { .. }
+        | CurveEdit::SetTangent { .. }
         | CurveEdit::Extrapolate { .. } => {
             return Err(Error::new(
                 Status::InvalidArgument,
                 "is animated by time samples, which have no tangents or extrapolation",
             ))
         }
+        CurveEdit::SetPreValue { .. } | CurveEdit::Single { .. } => {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                "is animated by time samples, which arrive and leave at one value",
+            ))
+        }
+        CurveEdit::Replace { keys: new, .. } => {
+            let ordered = new.windows(2).all(|pair| pair[0].time < pair[1].time);
+            if !ordered
+                || new
+                    .iter()
+                    .any(|k| !(k.time.is_finite() && k.value.is_finite()))
+            {
+                return Err(Error::new(
+                    Status::InvalidArgument,
+                    "needs finite keys in order, each at its own time",
+                ));
+            }
+            *keys = new.iter().map(|k| (k.time, k.value)).collect();
+            return Ok(());
+        }
         CurveEdit::MoveKeys { times, .. }
+        | CurveEdit::MovePre { times, .. }
         | CurveEdit::SetValue { times, .. }
         | CurveEdit::DeleteKeys { times } => times,
     };
@@ -144,6 +167,13 @@ pub fn apply(keys: &mut Vec<(f64, f64)>, edit: &CurveEdit, fallback: f64) -> Res
                 return Err(Error::new(Status::InvalidArgument, "needs a finite move"));
             }
             move_keys(keys, &indices, *dt, *dv, *snap);
+        }
+        // Samples have no arriving value of their own to move.
+        CurveEdit::MovePre { dt, dv, snap, .. } => {
+            if !dt.is_finite() || !dv.is_finite() {
+                return Err(Error::new(Status::InvalidArgument, "needs a finite move"));
+            }
+            move_keys(keys, &indices, *dt, 0.0, *snap);
         }
         CurveEdit::SetValue { value, .. } => {
             for i in indices {

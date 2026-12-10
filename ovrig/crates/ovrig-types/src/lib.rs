@@ -1074,6 +1074,54 @@ pub enum CurveEdit {
         /// After the last key; `None` leaves it.
         post: Option<Extrapolation>,
     },
+    /// Gives one side of keys a slope and, with `width`, a length: what a
+    /// dragged tangent handle does. The side becomes an authored tangent,
+    /// and while a key's tangents are unified the other side takes the
+    /// slope too. Splines only.
+    SetTangent {
+        /// The keys.
+        times: Vec<f64>,
+        /// In or out; not both.
+        side: KeySide,
+        /// Value units per frame.
+        slope: f64,
+        /// The handle's length in frames; `None` keeps it.
+        width: Option<f64>,
+    },
+    /// Makes keys arrive at one value and leave at the one they have:
+    /// dual-valued keys. Splines only.
+    SetPreValue {
+        /// The keys.
+        times: Vec<f64>,
+        /// The value they arrive with.
+        value: f64,
+    },
+    /// Makes keys single-valued again. Splines only.
+    Single {
+        /// The keys.
+        times: Vec<f64>,
+    },
+    /// Moves keys in time as [`CurveEdit::MoveKeys`] does, and the value
+    /// the dual-valued ones arrive with by `dv`.
+    MovePre {
+        /// The keys.
+        times: Vec<f64>,
+        /// Frames to move by.
+        dt: f64,
+        /// What to add to the arriving values.
+        dv: f64,
+        /// Lands times on whole frames.
+        snap: bool,
+    },
+    /// Replaces every key, as swapping a buffer curve in does.
+    Replace {
+        /// The new keys, earliest first.
+        keys: Vec<Key>,
+        /// Before the first key; `None` leaves it.
+        pre: Option<Extrapolation>,
+        /// After the last key; `None` leaves it.
+        post: Option<Extrapolation>,
+    },
 }
 
 /// What a channel moves (`ovrig_channel_kind_t`), in the order the avar
@@ -1190,6 +1238,21 @@ impl Channel {
             (_, ChannelKind::Scale | ChannelKind::Custom) => 0.01,
             _ => 0.1,
         }
+    }
+
+    /// `value` held inside the channel's limits when it is limited. Limits
+    /// come from the rig as authored, so reversed ones are put in order and a
+    /// NaN one is ignored rather than handed to `f64::clamp`, which panics.
+    pub fn limit(&self, value: f64) -> f64 {
+        if !self.limited {
+            return value;
+        }
+        let (low, high) = if self.minimum <= self.maximum {
+            (self.minimum, self.maximum)
+        } else {
+            (self.maximum, self.minimum)
+        };
+        value.max(low).min(high)
     }
 
     /// `value` as the channel holds it: rounded for an int, 0 or 1 for a
@@ -1835,6 +1898,20 @@ impl TimeRange {
         t.max(self.start).min(self.end)
     }
 
+    /// The range to work in: this one, or 120 frames from its start when it
+    /// holds a single frame. A rig with no shot around it authors no range,
+    /// and a one-frame timeline leaves nowhere to set a second key.
+    pub fn working(&self) -> TimeRange {
+        if self.end > self.start {
+            *self
+        } else {
+            TimeRange {
+                end: self.start + 119.0,
+                ..*self
+            }
+        }
+    }
+
     /// Number of whole frames, both ends included.
     pub fn frame_count(&self) -> u64 {
         if self.end < self.start {
@@ -1881,6 +1958,7 @@ impl FrameState {
     }
 }
 
+pub mod font;
 pub mod math;
 
 /// What the gizmo needs to edit a control: where it is, the space its
@@ -2089,12 +2167,7 @@ pub mod draw {
             self.text.push_str(text);
             self.prims.push(Prim {
                 kind: PrimKind::Text,
-                bounds: [
-                    origin.x,
-                    origin.y,
-                    size * 0.55 * text.chars().count() as f32,
-                    size,
-                ],
+                bounds: [origin.x, origin.y, crate::font::width(text, size), size],
                 radius_or_width: 0.0,
                 extra: size,
                 fill: color,
@@ -2119,6 +2192,22 @@ pub struct PosePacket {
     pub xforms: Vec<(PathId, Matrix4)>,
     /// Deformed points, xyz triples.
     pub points: Vec<(PathId, Vec<f32>)>,
+    /// Values a rig computes for a mesh's shader.
+    pub primvars: Vec<Primvar>,
+}
+
+/// One primvar of a [`PosePacket`]: `values` holds whole values of
+/// `components` floats. A matrix is four values of four, its rows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Primvar {
+    /// The mesh it is on.
+    pub prim: PathId,
+    /// Without the `primvars:` prefix.
+    pub name: String,
+    /// Floats in one value.
+    pub components: u32,
+    /// Whole values, one after another.
+    pub values: Vec<f32>,
 }
 
 #[cfg(test)]
@@ -2190,6 +2279,23 @@ mod tests {
     }
 
     #[test]
+    fn a_one_frame_range_opens_out_to_work_in() {
+        let rig = TimeRange {
+            start: 1.0,
+            end: 1.0,
+            fps: 24.0,
+        };
+        assert_eq!(rig.working().frame_count(), 120);
+        assert_eq!(rig.working().start, 1.0);
+        let shot = TimeRange {
+            start: 1001.0,
+            end: 1048.0,
+            fps: 24.0,
+        };
+        assert_eq!(shot.working(), shot, "an authored range is kept");
+    }
+
+    #[test]
     fn time_range_counts_both_ends() {
         let range = TimeRange {
             start: 1.0,
@@ -2198,6 +2304,18 @@ mod tests {
         };
         assert_eq!(range.frame_count(), 24);
         assert_eq!(range.clamp(30.0), 24.0);
+        let mut channel = Channel {
+            limited: true,
+            minimum: 2.0,
+            maximum: -1.0,
+            ..Channel::default()
+        };
+        assert_eq!(channel.limit(5.0), 2.0);
+        assert_eq!(channel.limit(-5.0), -1.0);
+        channel.maximum = f64::NAN;
+        assert_eq!(channel.limit(5.0), 2.0);
+        channel.limited = false;
+        assert_eq!(channel.limit(5.0), 5.0);
     }
     #[test]
     fn arcs_read_the_way_usda_writes_them() {

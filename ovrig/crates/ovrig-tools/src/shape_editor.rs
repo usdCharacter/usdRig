@@ -43,7 +43,7 @@ use ovrig_input::{Gesture, TextInput};
 use ovrig_overlay::{layers, theme, FieldHit, MenuItem, TextField, TextOutcome};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{PathId, Pose, PoseInterpolator, PoseReader, Rect, Result, Rgba, Vec2};
+use ovrig_types::{font, PathId, Pose, PoseInterpolator, PoseReader, Rect, Result, Rgba, Vec2};
 use ovrig_viewport::{ViewState, Viewport};
 use std::collections::HashSet;
 
@@ -81,6 +81,10 @@ const SWITCH: f32 = 22.0;
 const BAR_X: f32 = 150.0;
 const BAR_WIDTH: f32 = 60.0;
 const TARGET_X: f32 = 250.0;
+/// Room left above the panel for the edit-layer badge in the same corner.
+const BADGE: f32 = 48.0;
+/// Where an interpolator row's driver starts.
+const NOTE_X: f32 = TARGET_X - 40.0;
 const FIND_WIDTH: f32 = 200.0;
 const DIM: Rgba = Rgba::new(0.55, 0.56, 0.6, 1.0);
 const BAR: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.12);
@@ -416,7 +420,7 @@ impl ShapeEditor {
         let height = ROW + self.bar_height() + ROW * lines as f32 + 6.0;
         Rect::from_xywh(
             pane.max.x - MARGIN - WIDTH,
-            pane.min.y + MARGIN,
+            pane.min.y + MARGIN + BADGE,
             WIDTH,
             height,
         )
@@ -520,16 +524,21 @@ impl ShapeEditor {
             Vec2::new(x + 22.0, y + 4.0),
             13.0,
             color,
-            &entry.name,
+            &font::fit(&entry.name, NOTE_X - 28.0, 13.0),
             LAYER + 2,
         );
+        // The driver is cut to leave the firing count readable, and both
+        // stop short of the switch.
+        let room = SWITCH_X - NOTE_X - 6.0;
         let firing = entry.poses.iter().filter(|p| p.firing()).count();
         let note = if firing > 0 {
-            format!("{}  {firing} firing", entry.driver)
+            let count = format!("  {firing} firing");
+            let driver = font::fit(&entry.driver, room - font::width(&count, 11.0), 11.0);
+            format!("{driver}{count}")
         } else {
-            entry.driver.clone()
+            font::fit(&entry.driver, room, 11.0)
         };
-        let at = Vec2::new(x + TARGET_X - 40.0, y + 5.0);
+        let at = Vec2::new(x + NOTE_X, y + 5.0);
         list.text(at, 11.0, DIM, &note, LAYER + 2);
         entry.interpolator.enabled
     }
@@ -547,7 +556,7 @@ impl ShapeEditor {
             Vec2::new(x + 34.0, y + 4.0),
             12.0,
             color,
-            &row.name,
+            &font::fit(&row.name, BAR_X - 40.0, 12.0),
             LAYER + 2,
         );
         let bar = Rect::from_xywh(x + BAR_X, y + 7.0, BAR_WIDTH, 8.0);
@@ -566,7 +575,8 @@ impl ShapeEditor {
             LAYER + 2,
         );
         let at = Vec2::new(x + TARGET_X + 16.0, y + 5.0);
-        list.text(at, 11.0, DIM, &row.target, LAYER + 2);
+        let target = font::fit(&row.target, SWITCH_X - TARGET_X - 22.0, 11.0);
+        list.text(at, 11.0, DIM, &target, LAYER + 2);
         row.pose.enabled
     }
 
@@ -574,7 +584,8 @@ impl ShapeEditor {
         let panel = self.panel(pane);
         list.rect(panel, 6.0, theme::PANEL, theme::LINE, LAYER);
         let at = Vec2::new(panel.min.x + 8.0, panel.min.y + 4.0);
-        list.text(at, 12.0, DIM, &self.summary(), LAYER + 2);
+        let summary = font::fit(&self.summary(), WIDTH - 16.0, 12.0);
+        list.text(at, 12.0, DIM, &summary, LAYER + 2);
         self.draw_bar(list, pane);
         let top = self.list_top(pane);
         for (row, line) in self.shown().into_iter().enumerate() {

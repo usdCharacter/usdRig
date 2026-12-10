@@ -75,8 +75,11 @@
 #include "pxr/usd/usd/resolveInfo.h"
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/variantSets.h"
+#include "pxr/usd/usdGeom/boundable.h"
 #include "pxr/usd/usdGeom/imageable.h"
+#include "pxr/usd/usdGeom/mesh.h"
 #include "pxr/usd/usdGeom/metrics.h"
+#include "pxr/usd/usdGeom/pointBased.h"
 #include "pxr/usd/usdGeom/tokens.h"
 #include "pxr/usd/usdGeom/xformCache.h"
 
@@ -714,7 +717,37 @@ struct ovrig_scene : public TfWeakBase {
     std::vector<double> xformMatrices;
     std::vector<VtVec3fArray> pointArrays;
     std::vector<ovrig_points_span_t> pointSpans;
+    std::vector<std::array<float, 16>> primvarValues;
+    std::vector<std::string> primvarNames;
+    std::vector<ovrig_primvar_span_t> primvarSpans;
     double packetTime = 0.0;
+
+    // A packet's arrays, parked: ovrig_scene_pose_at's result, and the
+    // displayed packet while that is being evaluated.
+    struct Packet {
+        std::vector<ovrig_path_id_t> xformPrims;
+        std::vector<double> xformMatrices;
+        std::vector<VtVec3fArray> pointArrays;
+        std::vector<ovrig_points_span_t> pointSpans;
+        std::vector<std::array<float, 16>> primvarValues;
+        std::vector<std::string> primvarNames;
+        std::vector<ovrig_primvar_span_t> primvarSpans;
+    };
+    Packet other;
+    std::string ghostText;
+
+    // Trades the displayed packet's arrays with a parked one's. The spans
+    // point into heap storage, which moves with its vector.
+    void SwapPacket(Packet *parked)
+    {
+        xformPrims.swap(parked->xformPrims);
+        xformMatrices.swap(parked->xformMatrices);
+        pointArrays.swap(parked->pointArrays);
+        pointSpans.swap(parked->pointSpans);
+        primvarValues.swap(parked->primvarValues);
+        primvarNames.swap(parked->primvarNames);
+        primvarSpans.swap(parked->primvarSpans);
+    }
 
     std::map<SdfPath, std::vector<double>> overrides;
     std::map<long long, ovrig_frame_state_t> frames;
@@ -880,6 +913,9 @@ struct ovrig_scene : public TfWeakBase {
         xformMatrices.clear();
         pointArrays.clear();
         pointSpans.clear();
+        primvarValues.clear();
+        primvarNames.clear();
+        primvarSpans.clear();
         UsdGeomXformCache xforms{UsdTimeCode(time)};
         std::string problems;
         for (Rig &rig : rigs) {
@@ -921,8 +957,34 @@ struct ovrig_scene : public TfWeakBase {
             }
             const auto moved = rigExec::RigExecFrameDomain::MovedProperty;
             const size_t count = rig.frame->GetCount(moved);
+            const std::vector<SdfPath> projectors =
+                rig.evaluator->GetSurfaceProjectorTargets();
             for (size_t i = 0; i < count; ++i) {
                 const SdfPath &path = rig.frame->GetPath(moved, i);
+                // A matrix the rig computes for a mesh's shader: a
+                // projector's frame is local to the mesh, the rest are
+                // plain numbers.
+                GfMatrix4d matrix;
+                if (TfStringStartsWith(path.GetName(), "primvars:") &&
+                    rig.frame->GetMovedValue(i, &matrix)) {
+                    if (std::find(projectors.begin(), projectors.end(), path) !=
+                        projectors.end()) {
+                        const UsdPrim mesh =
+                            stage->GetPrimAtPath(path.GetPrimPath());
+                        if (mesh) {
+                            matrix *= xforms.GetLocalToWorldTransform(mesh);
+                        }
+                    }
+                    std::array<float, 16> values;
+                    for (size_t k = 0; k < 16; ++k) {
+                        values[k] = float(matrix.GetArray()[k]);
+                    }
+                    primvarValues.push_back(values);
+                    primvarNames.push_back(path.GetName().substr(9));
+                    primvarSpans.push_back(ovrig_primvar_span_t{
+                        InternPath(path.GetPrimPath()), {}, nullptr, 4, 4});
+                    continue;
+                }
                 if (path.GetNameToken() != UsdGeomTokens->points) {
                     continue;
                 }
@@ -939,6 +1001,11 @@ struct ovrig_scene : public TfWeakBase {
         for (size_t i = 0; i < pointSpans.size(); ++i) {
             pointSpans[i].points =
                 reinterpret_cast<const float *>(pointArrays[i].cdata());
+        }
+        for (size_t i = 0; i < primvarSpans.size(); ++i) {
+            primvarSpans[i].name =
+                ovrig_str_t{primvarNames[i].data(), primvarNames[i].size()};
+            primvarSpans[i].values = primvarValues[i].data();
         }
         packetTime = time;
         ++generation;
@@ -2869,6 +2936,8 @@ ovrig_scene_acquire_pose(ovrig_scene_t *scene, ovrig_pose_packet_t *out_packet)
     out_packet->xform_matrices = scene->xformMatrices.data();
     out_packet->points_count = uint32_t(scene->pointSpans.size());
     out_packet->points = scene->pointSpans.data();
+    out_packet->primvar_count = uint32_t(scene->primvarSpans.size());
+    out_packet->primvars = scene->primvarSpans.data();
     return OVRIG_OK;
 }
 
@@ -2876,6 +2945,240 @@ void
 ovrig_scene_release_pose(ovrig_scene_t *, const ovrig_pose_packet_t *)
 {
     // The scene keeps the storage until it evaluates again.
+}
+
+ovrig_status_t
+ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
+                    ovrig_pose_packet_t *out_packet)
+{
+    if (!scene || !out_packet) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_pose_at: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    // Evaluate fills the displayed packet, so that one steps aside and
+    // everything Evaluate moves is put back after.
+    std::vector<std::pair<rigExec::RigExecSharedFrame, GfMatrix4d>> shown;
+    shown.reserve(scene->rigs.size());
+    for (const Rig &rig : scene->rigs) {
+        shown.emplace_back(rig.frame, rig.assetToWorld);
+    }
+    const double shownTime = scene->time;
+    const double shownPacketTime = scene->packetTime;
+    const ovrig_generation_t generation = scene->generation;
+    const auto frames = scene->frames;
+    const std::string lastError = tLastError;
+
+    scene->SwapPacket(&scene->other);
+    scene->time = time;
+    scene->Evaluate();
+    scene->SwapPacket(&scene->other);
+
+    for (size_t i = 0; i < scene->rigs.size(); ++i) {
+        scene->rigs[i].frame = shown[i].first;
+        scene->rigs[i].assetToWorld = shown[i].second;
+    }
+    scene->time = shownTime;
+    scene->packetTime = shownPacketTime;
+    scene->generation = generation;
+    scene->frames = frames;
+    scene->dirty = false;
+    tLastError = lastError;
+
+    const ovrig_scene::Packet &other = scene->other;
+    *out_packet = ovrig_pose_packet_t{};
+    out_packet->time = time;
+    out_packet->xform_count = uint32_t(other.xformPrims.size());
+    out_packet->xform_prims = other.xformPrims.data();
+    out_packet->xform_matrices = other.xformMatrices.data();
+    out_packet->points_count = uint32_t(other.pointSpans.size());
+    out_packet->points = other.pointSpans.data();
+    out_packet->primvar_count = uint32_t(other.primvarSpans.size());
+    out_packet->primvars = other.primvarSpans.data();
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_ghost_layer(ovrig_scene_t *scene, const float *rgba, uint32_t count,
+                        ovrig_str_t *out_text, ovrig_path_id_t *out_meshes,
+                        uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_text || !out_count || (count && !rgba) ||
+        (capacity && !out_meshes)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_ghost_layer: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    const UsdTimeCode time(scene->packetTime);
+    UsdGeomXformCache xforms{time};
+    std::ostringstream text;
+    text.precision(17);
+    text << "#usda 1.0\n(\n    defaultPrim = \"Ghosts\"\n)\n\n"
+         << "def Scope \"Ghosts\"\n{\n    class \"proto\"\n    {\n";
+    uint32_t meshes = 0;
+    for (const ovrig_points_span_t &span : scene->pointSpans) {
+        SdfPath path;
+        if (!scene->Path(span.prim, &path)) {
+            continue;
+        }
+        const UsdGeomMesh mesh(scene->stage->GetPrimAtPath(path));
+        VtIntArray counts, indices;
+        if (!mesh || !mesh.GetFaceVertexCountsAttr().Get(&counts, time) ||
+            !mesh.GetFaceVertexIndicesAttr().Get(&indices, time)) {
+            continue;
+        }
+        TfToken scheme = UsdGeomTokens->none;
+        mesh.GetSubdivisionSchemeAttr().Get(&scheme);
+        text << "        def Mesh \"m" << meshes << "\"\n        {\n"
+             << "            int[] faceVertexCounts = [";
+        for (size_t i = 0; i < counts.size(); ++i) {
+            text << (i ? "," : "") << counts[i];
+        }
+        text << "]\n            int[] faceVertexIndices = [";
+        for (size_t i = 0; i < indices.size(); ++i) {
+            text << (i ? "," : "") << indices[i];
+        }
+        text << "]\n            point3f[] points = [";
+        for (uint32_t i = 0; i < span.point_count; ++i) {
+            text << (i ? "," : "") << "(0,0,0)";
+        }
+        text << "]\n            uniform token subdivisionScheme = \""
+             << scheme.GetString() << "\"\n"
+             << "            matrix4d xformOp:transform = "
+             << xforms.GetLocalToWorldTransform(mesh.GetPrim()) << "\n"
+             << "            uniform token[] xformOpOrder = "
+                "[\"xformOp:transform\"]\n        }\n";
+        if (meshes < capacity) {
+            out_meshes[meshes] = span.prim;
+        }
+        ++meshes;
+    }
+    text << "    }\n";
+    for (uint32_t ghost = 0; ghost < count; ++ghost) {
+        const float *tint = rgba + 4 * ghost;
+        const std::string root = "/Ghosts/g" + std::to_string(ghost);
+        text << "    def Xform \"g" << ghost << "\"\n    {\n"
+             << "        def Material \"tint\"\n        {\n"
+             << "            token outputs:surface.connect = <" << root
+             << "/tint/surface.outputs:surface>\n"
+             << "            def Shader \"surface\"\n            {\n"
+             << "                uniform token info:id = "
+                "\"UsdPreviewSurface\"\n"
+             << "                color3f inputs:diffuseColor = (" << tint[0]
+             << ", " << tint[1] << ", " << tint[2] << ")\n"
+             << "                float inputs:opacity = " << tint[3] << "\n"
+             << "                float inputs:roughness = 1\n"
+             << "                float inputs:ior = 1\n"
+             << "                int inputs:useSpecularWorkflow = 1\n"
+             << "                color3f inputs:specularColor = (0, 0, 0)\n"
+             << "                token outputs:surface\n            }\n"
+             << "        }\n";
+        for (uint32_t mesh = 0; mesh < meshes; ++mesh) {
+            text << "        def \"m" << mesh
+                 << "\" (\n            references = </Ghosts/proto/m" << mesh
+                 << ">\n        )\n        {\n"
+                 << "            rel material:binding = <" << root
+                 << "/tint>\n        }\n";
+        }
+        text << "    }\n";
+    }
+    text << "}\n";
+    scene->ghostText = text.str();
+    *out_text = ovrig_str_t{scene->ghostText.data(), scene->ghostText.size()};
+    *out_count = meshes;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_bounds(ovrig_scene_t *scene, ovrig_bounds_t *out_bounds)
+{
+    if (!scene || !out_bounds) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_bounds: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    std::map<SdfPath, size_t> moved;
+    for (size_t i = 0; i < scene->pointSpans.size(); ++i) {
+        SdfPath path;
+        if (scene->Path(scene->pointSpans[i].prim, &path)) {
+            moved.emplace(path, i);
+        }
+    }
+    const UsdTimeCode time(scene->packetTime);
+    UsdGeomXformCache xforms{time};
+    GfVec3d lo(std::numeric_limits<double>::infinity());
+    GfVec3d hi(-std::numeric_limits<double>::infinity());
+    bool any = false;
+    const auto grow = [&](const GfVec3d &world) {
+        for (int k = 0; k < 3; ++k) {
+            if (!std::isfinite(world[k])) {
+                return;
+            }
+        }
+        for (int k = 0; k < 3; ++k) {
+            lo[k] = std::min(lo[k], world[k]);
+            hi[k] = std::max(hi[k], world[k]);
+        }
+        any = true;
+    };
+    UsdPrimRange range =
+        UsdPrimRange::Stage(scene->stage, UsdTraverseInstanceProxies());
+    for (auto it = range.begin(); it != range.end(); ++it) {
+        const UsdGeomImageable imageable(*it);
+        if (!imageable) {
+            continue;
+        }
+        // Visibility and guide purpose are inherited, so neither needs its
+        // subtree looked at.
+        TfToken visibility;
+        imageable.GetVisibilityAttr().Get(&visibility, time);
+        TfToken purpose;
+        imageable.GetPurposeAttr().Get(&purpose);
+        if (visibility == UsdGeomTokens->invisible ||
+            purpose == UsdGeomTokens->guide) {
+            it.PruneChildren();
+            continue;
+        }
+        const UsdGeomBoundable boundable(*it);
+        if (!boundable) {
+            continue;
+        }
+        const GfMatrix4d world = xforms.GetLocalToWorldTransform(*it);
+        const auto posed = moved.find(it->GetPath());
+        VtVec3fArray points;
+        if (posed != moved.end()) {
+            for (const GfVec3f &p : scene->pointArrays[posed->second]) {
+                grow(world.Transform(GfVec3d(p)));
+            }
+        } else if (const UsdGeomPointBased based{*it}) {
+            based.GetPointsAttr().Get(&points, time);
+            for (const GfVec3f &p : points) {
+                grow(world.Transform(GfVec3d(p)));
+            }
+        } else {
+            VtVec3fArray extent;
+            if (UsdGeomBoundable::ComputeExtentFromPlugins(boundable, time,
+                                                           &extent) &&
+                extent.size() == 2) {
+                for (int corner = 0; corner < 8; ++corner) {
+                    grow(world.Transform(GfVec3d(
+                        extent[corner & 1][0], extent[(corner >> 1) & 1][1],
+                        extent[(corner >> 2) & 1][2])));
+                }
+            }
+        }
+    }
+    if (!any) {
+        return OVRIG_NOT_FOUND;
+    }
+    for (int k = 0; k < 3; ++k) {
+        out_bounds->lo[k] = lo[k];
+        out_bounds->hi[k] = hi[k];
+    }
+    return OVRIG_OK;
 }
 
 ovrig_status_t
@@ -3186,6 +3489,51 @@ ovrig_scene_curve_values(ovrig_scene_t *scene, ovrig_path_id_t attribute,
         const double t = start + (end - start) * double(i) / double(count - 1);
         out_values[i] = ovrig::AttributeNumber(attr, t);
     }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_curve_preview(ovrig_scene_t *scene, ovrig_path_id_t attribute,
+                          const ovrig_curve_op_t *raw, double start, double end,
+                          uint32_t count, double *out_values,
+                          ovrig_key_t *out_keys, uint32_t capacity,
+                          uint32_t *out_count)
+{
+    UsdAttribute attr;
+    if (const ovrig_status_t s = NeedAttribute(scene, attribute, &attr,
+                                               "ovrig_scene_curve_preview")) {
+        return s;
+    }
+    ovrig::CurveOp op;
+    if (!out_values || !out_count || (capacity && !out_keys) || count < 2 ||
+        count > 4096 || !std::isfinite(start) || !std::isfinite(end) ||
+        !ovrig::ReadCurveOp(raw, &op)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_curve_preview: needs a curve edit and 2 to "
+                    "4096 values between finite times");
+    }
+    if (!ovrig::IsCurveAttribute(attr)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_curve_preview: " + attr.GetPath().GetString() +
+                        " is not an animatable float, double or half");
+    }
+    TsSpline spline = ovrig::CurveSpline(attr);
+    std::string why;
+    if (const ovrig_status_t status =
+            ovrig::ApplyCurveOp(&spline, ovrig::IsSampledCurve(attr), op,
+                                ovrig::AttributeNumber(attr, op.time), &why)) {
+        return Fail(status, "ovrig_scene_curve_preview: " +
+                                attr.GetPath().GetString() + " " + why);
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        const double t = start + (end - start) * double(i) / double(count - 1);
+        out_values[i] = ovrig::CurveValue(spline, t);
+    }
+    std::vector<ovrig_key_t> keys;
+    ovrig::CurveKeys(spline, &keys);
+    *out_count = uint32_t(keys.size());
+    std::copy_n(keys.begin(), std::min<size_t>(keys.size(), capacity),
+                out_keys);
     return OVRIG_OK;
 }
 
@@ -4820,13 +5168,12 @@ ovrig_edit_curve(ovrig_edit_t *edit, ovrig_path_id_t attribute,
                  const ovrig_curve_op_t *curve)
 {
     PendingOp op;
-    if (!edit || !curve || (curve->time_count && !curve->times) ||
-        !edit->scene->Path(attribute, &op.path) || !op.path.IsPropertyPath()) {
+    if (!edit || !curve || !edit->scene->Path(attribute, &op.path) ||
+        !op.path.IsPropertyPath()) {
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_curve: not an attribute");
     }
-    if (curve->kind < OVRIG_CURVE_MOVE_KEYS ||
-        curve->kind > OVRIG_CURVE_EXTRAPOLATE) {
+    if (!ovrig::ReadCurveOp(curve, &op.curve)) {
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_curve: names no curve edit");
     }
@@ -4838,17 +5185,6 @@ ovrig_edit_curve(ovrig_edit_t *edit, ovrig_path_id_t attribute,
     }
     op.kind = PendingOp::Curve;
     ovrig::CurveOp &c = op.curve;
-    c.kind = curve->kind;
-    c.tangent = curve->tangent;
-    c.side = curve->side;
-    c.times.assign(curve->times, curve->times + curve->time_count);
-    c.dt = curve->dt;
-    c.dv = curve->dv;
-    c.value = curve->value;
-    c.time = curve->time;
-    c.pre = curve->pre_extrapolation;
-    c.post = curve->post_extrapolation;
-    c.snap = curve->snap;
     // Try it now, on a copy, so a call that cannot apply says so here and
     // not at the commit; an earlier op of this edit on the same curve can
     // make the keys it names, so then only the commit can tell.

@@ -257,6 +257,52 @@ ovrig_render_publish_pose(ovrig_renderer_t *renderer,
 }
 
 ovrig_status_t
+ovrig_render_set_ghosts(ovrig_renderer_t *renderer, ovrig_str_t usda)
+{
+    if (!renderer || (usda.size && !usda.data)) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    return renderer->backend->SetGhosts(
+        usda.size ? std::string(usda.data, usda.size) : std::string());
+}
+
+ovrig_status_t
+ovrig_render_write_points(ovrig_renderer_t *renderer,
+                          const ovrig_points_span_t *points, uint32_t count)
+{
+    if (!renderer || (count && !points)) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!renderer->paths.count(points[i].prim) ||
+            (points[i].point_count && !points[i].points)) {
+            SetLastError("ovrig_render_write_points: a prim id is not bound "
+                         "or has no points");
+            return OVRIG_NOT_FOUND;
+        }
+    }
+    return renderer->backend->WritePoints(points, count, renderer->paths);
+}
+
+ovrig_status_t
+ovrig_render_write_xforms(ovrig_renderer_t *renderer,
+                          const ovrig_path_id_t *prims, const double *matrices,
+                          uint32_t count)
+{
+    if (!renderer || (count && (!prims || !matrices))) {
+        return OVRIG_INVALID_ARGUMENT;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!renderer->paths.count(prims[i])) {
+            SetLastError("ovrig_render_write_xforms: a prim id is not bound");
+            return OVRIG_NOT_FOUND;
+        }
+    }
+    return renderer->backend->WriteXforms(prims, matrices, count,
+                                          renderer->paths);
+}
+
+ovrig_status_t
 ovrig_render_published_generation(const ovrig_renderer_t *renderer,
                                   ovrig_generation_t *out_generation)
 {

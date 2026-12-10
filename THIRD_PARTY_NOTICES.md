@@ -39,10 +39,20 @@ license, whose text is `LICENSE.txt` beside the sources, and is not
 relicensed under the root MIT. The distribution [NOTICE](NOTICE) records
 these component boundaries.
 
-The Squarebit Eye shader, `examples/biped/shaders/sbe_eye.glslfx`, is
+ovRig draws its text in [Poppins](https://github.com/itfoundry/Poppins)
+Medium, Copyright 2020 The Poppins Project Authors, under the SIL Open Font
+License 1.1. `ovrig/crates/ovrig-render/assets/fonts/poppins_medium_msdf.rgb`
+is a distance-field atlas of its printable ASCII glyphs, cut down from the
+atlas noodles distributes, and `ovrig/crates/ovrig-render/src/font_data.rs`
+and `ovrig/crates/ovrig-types/src/font_advances.rs` are that atlas's glyph
+boxes and advances. They keep the Open Font License, whose text is `OFL.txt`
+beside the atlas, and are not relicensed under MIT.
+
+The Squarebit Eye shader, `examples/biped/shaders/sbe_eye.glslfx`, and
+`examples/biped/shaders/sbe_eye.mdl`, a port of it to MDL, are
 licensed under the
 [Squarebit Eye End User License Agreement](https://www.squarebitstudios.com/squarebit-eye/eula),
-as its header states. It is not relicensed under MIT.
+as their headers state. They are not relicensed under MIT.
 
 `libs/rigExecMath/rbfMethodKernel.h`, `libs/rigExecMath/mlpKernel.h` and
 `libs/rigExecMath/conditionalTableKernel.h` port algorithms from Epic Games

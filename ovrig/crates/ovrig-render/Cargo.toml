@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 ovrig-types = { path = "../ovrig-types" }
 ovrig-sys = { path = "../ovrig-sys" }
-font8x8 = { version = "0.3", default-features = false, features = ["unicode"] }
 
 [lints]
 workspace = true

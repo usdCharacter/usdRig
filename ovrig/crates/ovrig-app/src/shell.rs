@@ -10,7 +10,8 @@
 //! The translation is kept in plain functions over winit's value types so
 //! the tests can run them without a display.
 
-use crate::{App, Options, Present};
+use crate::script::{self, Step};
+use crate::{write_ppm, App, Options, Present};
 use ovrig_input::{KeyChord, TextInput};
 use ovrig_render::{raster, Image, NativeWindow, PresentOptions};
 use ovrig_types::{Buttons, Modifiers, PointerDevice, PointerPhase, PointerSample, Vec2};
@@ -283,6 +284,18 @@ struct Timings {
     present: f64,
 }
 
+/// The frames since a script's last `lap`.
+#[derive(Debug, Default)]
+struct Lap {
+    frames: u32,
+    total: f64,
+    worst: f64,
+    // Of the total: the script step's input, and the app's frame. The
+    // rest is the present.
+    input: f64,
+    frame: f64,
+}
+
 struct Shell {
     app: App,
     options: Options,
@@ -298,6 +311,21 @@ struct Shell {
     held: ModifiersState,
     ime: bool,
     error: Option<String>,
+    // `--script`: the steps and the next one to play.
+    script: Option<(Vec<Step>, usize)>,
+    // What the script has kept and how its checks went.
+    ledger: script::Ledger,
+    lap: Lap,
+}
+
+/// What a script step wants of the frame it is played in, once presented.
+enum Shot {
+    /// Save it to a PPM file.
+    Save(String),
+    /// Remember the colour at a viewport fraction, under a name.
+    Sample(String, f32, f32),
+    /// Run a colour check.
+    Check(script::Check),
 }
 
 impl Shell {
@@ -310,9 +338,16 @@ impl Shell {
         event_loop.exit();
     }
 
-    fn pointer(&mut self, event_loop: &ActiveEventLoop, sample: PointerSample) {
-        if let Err(error) = self.app.pointer(&sample) {
-            self.fail(event_loop, error);
+    fn pointer(&mut self, sample: PointerSample) {
+        declined(self.app.pointer(&sample));
+    }
+
+    /// Holds the rule that the stage is written to only once an
+    /// interaction is over: never by a pointer move, never by a frame.
+    fn unauthored(&mut self, before: u64, what: &str) {
+        if self.app.scene.authored() != before {
+            println!("ovrig: FAILED: {what} wrote to the stage");
+            self.ledger.failed += 1;
         }
     }
 
@@ -320,11 +355,23 @@ impl Shell {
         let now = self.now();
         let dt = (now - self.last).clamp(0.0, 0.25);
         self.last = now;
+        let began = Instant::now();
+        let save = match self.play_step(now) {
+            Ok(save) => save,
+            Err(error) => {
+                eprintln!("ovrig: script: {error}");
+                None
+            }
+        };
         let started = Instant::now();
+        let authored = self.app.scene.authored();
         if let Err(error) = self.app.frame(now, dt) {
             return self.fail(event_loop, error);
         }
+        self.unauthored(authored, "a frame");
         let framed = Instant::now();
+        self.lap.input += (started - began).as_secs_f64();
+        self.lap.frame += (framed - started).as_secs_f64();
         if self.options.check_present && self.timings.drawn == WARM_UP_FRAMES {
             return self.check_present(event_loop);
         }
@@ -332,12 +379,34 @@ impl Shell {
             if let Some(window) = &self.window {
                 window.pre_present_notify();
             }
-            self.app.present_window(false).map_err(|e| e.to_string())
+            self.app
+                .present_window(save.is_some())
+                .map_err(|e| e.to_string())
         } else {
             self.present_cpu()
         };
         if let Err(error) = presented {
             return self.fail(event_loop, error);
+        }
+        // A lap times the step's input, the frame and its present, and
+        // leaves out reading the window back.
+        let took = began.elapsed().as_secs_f64();
+        self.lap.frames += 1;
+        self.lap.total += took;
+        self.lap.worst = self.lap.worst.max(took);
+        if let Some(shot) = save {
+            if let Err(error) = self.shoot(&shot) {
+                return self.fail(event_loop, format!("reading the window: {error}"));
+            }
+        }
+        if let Some((steps, at)) = &self.script {
+            if *at >= steps.len() && self.timings.drawn >= WARM_UP_FRAMES {
+                println!("ovrig: script done");
+                if self.ledger.failed > 0 {
+                    self.error = Some(format!("{} script checks failed", self.ledger.failed));
+                }
+                return event_loop.exit();
+            }
         }
         self.timings.drawn += 1;
         if self.timings.drawn <= WARM_UP_FRAMES {
@@ -359,6 +428,164 @@ impl Shell {
             );
             event_loop.exit();
         }
+    }
+
+    /// Plays the script's next step, once the warm-up is over. Returns the
+    /// file to save this frame to, for a `save` step.
+    fn play_step(&mut self, now: f64) -> Result<Option<Shot>, String> {
+        if self.timings.drawn < WARM_UP_FRAMES {
+            return Ok(None);
+        }
+        let Some((steps, at)) = self.script.as_mut() else {
+            return Ok(None);
+        };
+        let Some(step) = steps.get(*at).cloned() else {
+            return Ok(None);
+        };
+        *at += 1;
+        match step {
+            Step::Wait => {}
+            Step::Pointer {
+                phase,
+                x,
+                y,
+                modifiers,
+                menu,
+            } => {
+                let (width, height) = self.app.view_size();
+                let mut sample = PointerSample::new(
+                    PointerDevice::Mouse,
+                    phase,
+                    0,
+                    now,
+                    x * width as f32,
+                    y * height as f32,
+                );
+                sample.modifiers = modifiers;
+                if menu {
+                    sample.buttons.primary = false;
+                    sample.buttons.secondary = phase != PointerPhase::Up;
+                }
+                let authored = self.app.scene.authored();
+                self.app.pointer(&sample).map_err(|e| e.to_string())?;
+                if phase == PointerPhase::Move {
+                    self.unauthored(authored, "a pointer move");
+                }
+            }
+            Step::Scroll(lines) => self.app.scroll(lines).map_err(|e| e.to_string())?,
+            Step::Key(chord) => {
+                self.app.key(&chord).map_err(|e| e.to_string())?;
+            }
+            Step::Text(input) => {
+                self.app.text(&input).map_err(|e| e.to_string())?;
+            }
+            Step::Command(id) => self.app.command(&id).map_err(|e| e.to_string())?,
+            Step::Resize(width, height) => {
+                if let Some(window) = &self.window {
+                    let _ = window.request_inner_size(PhysicalSize::new(width, height));
+                }
+            }
+            Step::Probe(name) => match self.app.probe(&name) {
+                Some([x, y, z]) => println!("ovrig: probe {name}: {x:.4} {y:.4} {z:.4}"),
+                None => println!("ovrig: probe {name}: not found"),
+            },
+            Step::Value(prim, attribute) => match self.app.value(&prim, &attribute) {
+                Some(values) => {
+                    let text: Vec<String> = values.iter().map(|v| format!("{v:.4}")).collect();
+                    println!("ovrig: value {prim}.{attribute}: {}", text.join(" "));
+                }
+                None => println!("ovrig: value {prim}.{attribute}: not found"),
+            },
+            Step::Select(names) => {
+                let prims: Vec<_> = names
+                    .iter()
+                    .flat_map(|name| self.app.movers_named(name))
+                    .collect();
+                self.app
+                    .session
+                    .selection
+                    .apply(ovrig_core::SelectMode::Replace, &prims);
+            }
+            Step::Keep(name) => {
+                if self.ledger.keep(&self.app, &name) {
+                    println!("ovrig: kept {name}");
+                } else {
+                    println!("ovrig: FAILED: no mover named {name} to keep");
+                }
+            }
+            Step::Expect(check @ script::Check::Colour { .. }) => {
+                return Ok(Some(Shot::Check(check)))
+            }
+            Step::Lap(label) => {
+                let lap = std::mem::take(&mut self.lap);
+                if let Some(label) = label {
+                    let mean = lap.total / f64::from(lap.frames.max(1)) * 1e3;
+                    self.ledger.lap_ms = Some(mean);
+                    let each = |sum: f64| sum / f64::from(lap.frames.max(1)) * 1e3;
+                    println!(
+                        "ovrig: lap {label}: {} frames, {mean:.2} ms each, worst {:.2} ms \
+                         ({:.2} ms input, {:.2} ms frame, {:.2} ms present)",
+                        lap.frames,
+                        lap.worst * 1e3,
+                        each(lap.input),
+                        each(lap.frame),
+                        each(lap.total - lap.input - lap.frame),
+                    );
+                }
+            }
+            Step::Sample(name, x, y) => return Ok(Some(Shot::Sample(name, x, y))),
+            Step::Expect(check) => match self.ledger.check(&mut self.app, &check) {
+                Ok(found) => println!("ovrig: ok: {found}"),
+                Err(why) => println!("ovrig: FAILED: {why}"),
+            },
+            Step::Report => println!("ovrig: report: {}", self.app.report()),
+            Step::Save(path) => return Ok(Some(Shot::Save(path))),
+        }
+        Ok(None)
+    }
+
+    /// Reads the window as the last present showed it, and saves it,
+    /// samples it or checks a colour in it.
+    fn shoot(&mut self, shot: &Shot) -> Result<(), String> {
+        let mut shown = Image::default();
+        if self.gpu {
+            self.app
+                .read_presented(&mut shown)
+                .map_err(|e| e.to_string())?;
+        } else {
+            shown = self.image.clone();
+        }
+        // A viewport fraction, as the pointer steps take it.
+        let (width, height) = self.app.view_size();
+        let colour = |x: f32, y: f32| -> Result<[u8; 3], String> {
+            let (px, py) = ((x * width as f32) as u32, (y * height as f32) as u32);
+            if px >= shown.width || py >= shown.height {
+                return Err(format!("{x} {y} is outside the window"));
+            }
+            let pixel = shown.pixels[(py * shown.width + px) as usize];
+            Ok([(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8])
+        };
+        match shot {
+            Shot::Save(path) => {
+                write_ppm(&shown, path).map_err(|e| e.to_string())?;
+                println!("ovrig: saved {path}");
+            }
+            Shot::Sample(name, x, y) => {
+                let found = colour(*x, *y)?;
+                self.ledger.sample(name, found);
+                println!("ovrig: sampled {name}: {found:?}");
+            }
+            Shot::Check(check) => {
+                let script::Check::Colour { x, y, .. } = check else {
+                    return Ok(());
+                };
+                match self.ledger.check_colour(check, colour(*x, *y)?) {
+                    Ok(found) => println!("ovrig: ok: {found}"),
+                    Err(why) => println!("ovrig: FAILED: {why}"),
+                }
+            }
+        }
+        Ok(())
     }
 
     fn present_cpu(&mut self) -> Result<(), String> {
@@ -422,6 +649,16 @@ impl Shell {
             }
         }
         event_loop.exit();
+    }
+}
+
+/// Reports an input the app could not carry out and carries on. A command
+/// that fails (an edit target that is muted, a switch with nothing to switch)
+/// leaves the stage as it was; it is no reason to close the window, which only
+/// a failed frame or present is.
+fn declined<T>(result: ovrig_types::Result<T>) {
+    if let Err(error) = result {
+        eprintln!("ovrig: {error}");
     }
 }
 
@@ -502,35 +739,31 @@ impl ApplicationHandler for Shell {
                     None
                 };
                 if let Some(input) = typed {
-                    if let Err(error) = self.app.text(&input) {
-                        self.fail(event_loop, error);
-                    }
+                    declined(self.app.text(&input));
                 } else if !event.repeat {
                     if let Some(chord) = chord(&event.logical_key, self.held) {
-                        if let Err(error) = self.app.key(&chord) {
-                            self.fail(event_loop, error);
-                        }
+                        declined(self.app.key(&chord));
                     }
                 }
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
                 if self.app.wants_text() {
-                    if let Err(error) = self.app.text(&TextInput::Insert(text)) {
-                        self.fail(event_loop, error);
-                    }
+                    declined(self.app.text(&TextInput::Insert(text)));
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = Vec2::new(position.x as f32, position.y as f32);
                 let sample = self.mouse.moved(p, time, held);
-                self.pointer(event_loop, sample);
+                self.pointer(sample);
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 if let Some(sample) = self.mouse.button(button, state, time, held) {
-                    self.pointer(event_loop, sample);
+                    self.pointer(sample);
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => self.app.scroll(scroll_lines(delta)),
+            WindowEvent::MouseWheel { delta, .. } => {
+                declined(self.app.scroll(scroll_lines(delta)));
+            }
             WindowEvent::Touch(Touch {
                 phase,
                 location,
@@ -540,7 +773,7 @@ impl ApplicationHandler for Shell {
             }) => {
                 let p = Vec2::new(location.x as f32, location.y as f32);
                 let sample = touch_sample(phase, id, p, force, time, held);
-                self.pointer(event_loop, sample);
+                self.pointer(sample);
             }
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
@@ -565,6 +798,13 @@ impl ApplicationHandler for Shell {
 
 /// Opens the window and runs until it closes.
 pub fn run(app: App, options: &Options) -> Result<(), String> {
+    let script = match &options.script {
+        Some(path) => {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+            Some((script::parse(&text).map_err(|e| format!("{path}: {e}"))?, 0))
+        }
+        None => None,
+    };
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut shell = Shell {
@@ -581,6 +821,9 @@ pub fn run(app: App, options: &Options) -> Result<(), String> {
         held: ModifiersState::empty(),
         ime: false,
         error: None,
+        script,
+        ledger: script::Ledger::default(),
+        lap: Lap::default(),
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
     match shell.error {

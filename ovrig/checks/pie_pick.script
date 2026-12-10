@@ -1,0 +1,69 @@
+# The pie menu is about the control a click at the same place selects.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/pie_pick.script
+#
+# Along the biped's left forearm and hand, as the stage opens. Each place is
+# clicked, then cleared, then the menu is opened there: both pick the control
+# whose touch region is under the pointer, not the control whose origin is
+# drawn nearest (over the wrist that was L_ArmBend4, buried in the forearm).
+
+wait 10
+expect framed
+
+click 0.584 0.478
+wait 4
+expect selected L_ArmIK
+click 0.2 0.2
+wait 3
+expect selected
+menu 0.584 0.478
+wait 4
+expect selected L_ArmIK
+key escape
+wait 2
+
+click 0.2 0.2
+wait 3
+click 0.580 0.470
+wait 4
+expect selected L_Hand
+click 0.2 0.2
+wait 3
+menu 0.580 0.470
+wait 4
+expect selected L_Hand
+key escape
+wait 2
+
+click 0.2 0.2
+wait 3
+click 0.576 0.460
+wait 4
+expect selected L_LoArm
+click 0.2 0.2
+wait 3
+menu 0.576 0.460
+wait 4
+expect selected L_LoArm
+key escape
+wait 2
+
+click 0.2 0.2
+wait 3
+click 0.590 0.500
+wait 4
+expect selected L_IndexMeta
+click 0.2 0.2
+wait 3
+menu 0.590 0.500
+wait 4
+expect selected L_IndexMeta
+key escape
+wait 2
+
+# Off the character the menu is the scene's and leaves the selection alone.
+menu 0.2 0.2
+wait 4
+expect selected L_IndexMeta
+key escape
