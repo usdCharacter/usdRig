@@ -23,6 +23,7 @@
 //! key a dragged dot leaves and the tangents a dragged handle sets.
 
 use crate::gizmo::{ray_plane, toward_eye, translated};
+use crate::graph_editor::tangent_id;
 use crate::{Tool, ToolContext, ToolInfo};
 use ovrig_core::onion::{MAX_GHOSTS, MAX_STEP, MAX_TRAIL_SAMPLES, MAX_TRAIL_SAMPLES_DRAGGING};
 use ovrig_core::{Command, Session, Transaction};
@@ -31,7 +32,7 @@ use ovrig_overlay::{layers, MenuItem};
 use ovrig_scene::AvarIds;
 use ovrig_types::math::{self, Vec3};
 use ovrig_types::{
-    ControlFrame, CurveEdit, Key, KeySide, Matrix4, PathId, Result, Rgba, Vec2, IDENTITY,
+    ControlFrame, CurveEdit, Key, KeySide, Matrix4, PathId, Result, Rgba, Tangent, Vec2, IDENTITY,
 };
 use ovrig_viewport::Viewport;
 
@@ -501,6 +502,68 @@ impl OnionSkinTool {
         }
     }
 
+    /// Sets the tangents of the trail knot's key, the picked knot's or else
+    /// the playhead's, on every spline curve of the selected controls keyed
+    /// there: to `tangent`, or broken and unified in turn without one.
+    /// Returns whether there was such a key on a shown trail.
+    fn shape_knot(ctx: &mut ToolContext<'_>, tangent: Option<Tangent>) -> bool {
+        if !ctx.session.onion.trails {
+            return false;
+        }
+        let frame = ctx.session.edit_frame.unwrap_or(ctx.session.time());
+        let controls: Vec<PathId> = ctx
+            .session
+            .selection
+            .items()
+            .iter()
+            .copied()
+            .take(MAX_TRAILS)
+            .collect();
+        let mut keyed: Vec<(PathId, Key)> = Vec::new();
+        for control in controls {
+            let Ok(ids) = AvarIds::of(ctx.scene, control) else {
+                continue;
+            };
+            for attribute in ids.translate.into_iter().chain(ids.rotate).chain(ids.scale) {
+                if !ctx.scene.curve(attribute).is_some_and(|c| c.tangents) {
+                    continue;
+                }
+                let keys = ctx.scene.curve_keys(attribute);
+                if let Some(key) = keys.iter().find(|k| (k.time - frame).abs() <= 1e-6) {
+                    keyed.push((attribute, *key));
+                }
+            }
+        }
+        if keyed.is_empty() {
+            return false;
+        }
+        let times = vec![frame];
+        let (label, edit) = match tangent {
+            Some(tangent) => (
+                "Set Tangents",
+                CurveEdit::Tangents {
+                    times,
+                    tangent,
+                    side: KeySide::Both,
+                },
+            ),
+            None if keyed.iter().any(|(_, key)| key.broken) => {
+                ("Unify Tangents", CurveEdit::Unify { times })
+            }
+            None => ("Break Tangents", CurveEdit::Break { times }),
+        };
+        let commands = keyed
+            .into_iter()
+            .map(|(attribute, _)| Command::EditCurve {
+                attribute,
+                edit: edit.clone(),
+            })
+            .collect();
+        let label = label.to_string();
+        ctx.session.commit(Transaction { label, commands }, false);
+        true
+    }
+
     /// Picks the knot at `frame` for editing: the gizmo goes to it.
     fn pick(&mut self, session: &mut Session, frame: f64) {
         session.edit_frame = Some(frame);
@@ -648,6 +711,15 @@ impl Tool for OnionSkinTool {
         let Some(command) = command.strip_prefix("onion_skin.") else {
             return Ok(false);
         };
+        if command == "break_toggle" {
+            return Ok(Self::shape_knot(ctx, None));
+        }
+        if let Some(id) = command.strip_prefix("tangent.") {
+            let Some(tangent) = Tangent::ALL.into_iter().find(|t| tangent_id(*t) == id) else {
+                return Ok(false);
+            };
+            return Ok(Self::shape_knot(ctx, Some(tangent)));
+        }
         let onion = &mut ctx.session.onion;
         match command {
             "toggle" => onion.enabled = !onion.enabled,
