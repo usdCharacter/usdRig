@@ -1,5 +1,6 @@
 // Runtime adapter for the shared readiness and value propagation loop.
 #include "rigExecEvalCore/closure.h"
+#include "rigExecBinary/format.h"
 #include "rigExecMath/realMath.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecRuntime/labels.h"
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace rigExec {
@@ -936,6 +938,11 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
             if (keys != step.semanticPredecessorKeys)
                 return invalid("semantic keys differ from solver requirements");
         }
+        // Step labels key the steps without a descriptor: index the file's
+        // tables once rather than per label (RrStepLabel scans them).
+        std::unique_ptr<RigExecFormatStepLabeler> labeler;
+        if (p->file)
+            labeler = std::make_unique<RigExecFormatStepLabeler>(*p->file);
         const bool compiled = RigExecOpCompileAdapter(
             *p->steps, [](const auto &r) { return uint32_t(r.domain()); },
             [](const auto &r) { return r.begin(); },
@@ -943,9 +950,9 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
             [&](const auto &step) {
                 const auto i = size_t(&step - p->steps->data());
                 return step.descriptorKey.empty()
-                           ? RrStepLabel(*p, i) + "/" +
-                                 std::to_string(uint32_t(step.kind)) + "/" +
-                                 std::to_string(step.part)
+                           ? (labeler ? (*labeler)(i) : RrStepLabel(*p, i)) +
+                                 "/" + std::to_string(uint32_t(step.kind)) +
+                                 "/" + std::to_string(step.part)
                            : step.descriptorKey;
             },
             [p](uint32_t domain, uint32_t slot) {

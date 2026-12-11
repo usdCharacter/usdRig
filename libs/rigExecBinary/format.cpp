@@ -3025,8 +3025,9 @@ private:
     /// "step N (<label>)", the program's name for a step in its refusals.
     std::string _StepName(size_t step) const
     {
-        return "step " + _N(step) + " (" + RigExecFormatStepLabel(_f, step) +
-               ")";
+        if (!_labeler)
+            _labeler = std::make_unique<RigExecFormatStepLabeler>(_f);
+        return "step " + _N(step) + " (" + (*_labeler)(step) + ")";
     }
 
     /// The volume slot the VolumePlacement node op step \p step runs
@@ -9339,6 +9340,8 @@ private:
     std::vector<std::vector<std::vector<char>>> _groupWritten;
     std::vector<std::vector<std::vector<int>>> _groupEntering;
     const RigExecWireFile &_f;
+    /// _StepName's labels: built on the first name a check asks for.
+    mutable std::unique_ptr<RigExecFormatStepLabeler> _labeler;
     std::vector<size_t> _propertyChainOf, _propertyPartOf;
     /// Per op node: the volume slot it places (-1 for none), whether its
     /// base placement, and the lookup its frame input reads (-1 for none).
@@ -9861,9 +9864,28 @@ _StepKindName(fb::StepKind kind)
 
 /// The text after the kind: the path of the object \p step works on, in
 /// StepLabel's words. False when an index is past its table.
+/// Each op node's host outputs in table order, and the property node parts:
+/// what _StepObject would otherwise rebuild from the whole file per label.
+struct _StepLabelTables {
+    using HostOutput = std::remove_reference_t<
+        decltype(*std::declval<fb::RigExecWireOpGraph>().hostOutputs.front())>;
+    std::vector<std::vector<const HostOutput *>> byNode;
+    _PropertyNodeParts parts;
+
+    explicit _StepLabelTables(const RigExecWireFile &file) : parts(file)
+    {
+        if (!file.opGraph)
+            return;
+        byNode.resize(file.opGraph->nodes.size());
+        for (const auto &output : file.opGraph->hostOutputs)
+            if (output && output->node < byNode.size())
+                byNode[size_t(output->node)].push_back(output.get());
+    }
+};
+
 bool
 _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
-            std::string *out)
+            std::string *out, const _StepLabelTables *tables = nullptr)
 {
     const auto text = [&file](uint32_t id) {
         return RigExecFormatPathText(file, id);
@@ -9881,9 +9903,12 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
         std::vector<const std::remove_reference_t<
             decltype(*file.opGraph->hostOutputs.front())> *>
             nodeOutputs;
-        for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node == uint64_t(object))
-                nodeOutputs.push_back(output.get());
+        if (tables)
+            nodeOutputs = tables->byNode[size_t(object)];
+        else
+            for (const auto &output : file.opGraph->hostOutputs)
+                if (output && output->node == uint64_t(object))
+                    nodeOutputs.push_back(output.get());
         for (const auto *output : nodeOutputs) {
             if (!output || output->node != uint64_t(object))
                 continue;
@@ -10059,7 +10084,10 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                     return true;
                 }
         size_t chain = 0, part = 0;
-        *out = _PropertyNodeParts(file).Of(object, &chain, &part)
+        const bool property =
+            tables ? tables->parts.Of(object, &chain, &part)
+                   : _PropertyNodeParts(file).Of(object, &chain, &part);
+        *out = property
                    ? text(file.propertyChains[chain].revisions[part - 1].mover)
                    : "op node " + std::to_string(object);
         return true;
@@ -10092,6 +10120,32 @@ RigExecFormatStepLabel(const fb::RigExecWireFile &file, size_t step)
     const fb::RigExecWireStep &wire = file.steps[step];
     std::string object;
     if (!_StepObject(file, wire, &object)) {
+        object = std::to_string(wire.object);
+    }
+    return std::string(_StepKindName(wire.kind)) + " " + object;
+}
+
+struct RigExecFormatStepLabeler::_Tables : _StepLabelTables {
+    using _StepLabelTables::_StepLabelTables;
+};
+
+RigExecFormatStepLabeler::RigExecFormatStepLabeler(
+    const fb::RigExecWireFile &file)
+    : _file(file), _tables(std::make_unique<_Tables>(file))
+{
+}
+
+RigExecFormatStepLabeler::~RigExecFormatStepLabeler() = default;
+
+std::string
+RigExecFormatStepLabeler::operator()(size_t step) const
+{
+    if (step >= _file.steps.size()) {
+        return std::to_string(step);
+    }
+    const fb::RigExecWireStep &wire = _file.steps[step];
+    std::string object;
+    if (!_StepObject(_file, wire, &object, _tables.get())) {
         object = std::to_string(wire.object);
     }
     return std::string(_StepKindName(wire.kind)) + " " + object;

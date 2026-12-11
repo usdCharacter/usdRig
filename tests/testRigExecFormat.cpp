@@ -3206,6 +3206,11 @@ TestStepLabels()
     const RigExecWireFile volume = _VolumeFile();
     CHECK(RigExecFormatStepLabel(volume, _RegionBegin(volume) + 1) ==
           "OpNode /Rig/Ctl");
+    for (const RigExecWireFile *f : {&rich, &volume}) {
+        const RigExecFormatStepLabeler labeler(*f);
+        for (size_t s = 0; s <= f->steps.size(); ++s)
+            CHECK(labeler(s) == RigExecFormatStepLabel(*f, s));
+    }
 
     size_t checked = 3;
     const auto label =
@@ -3218,6 +3223,8 @@ TestStepLabels()
                 RigExecFormatStepLabel(file, _RegionBegin(file));
             ++checked;
             CHECK(got == want);
+            // The indexed labeler spells every label the same way.
+            CHECK(RigExecFormatStepLabeler(file)(_RegionBegin(file)) == got);
             if (got != want) {
                 std::printf("  label '%s', expected '%s'\n", got.c_str(), want);
             }

@@ -691,6 +691,28 @@ std::string RigExecFormatPathText(const fb::RigExecWireFile &file, uint32_t id);
 std::string RigExecFormatStepLabel(const fb::RigExecWireFile &file,
                                    size_t step);
 
+/// RigExecFormatStepLabel for many steps of one file: the same strings,
+/// with the tables a label reads (each op node's host outputs, the property
+/// node parts) indexed once at construction instead of scanned per label,
+/// which makes labelling every step linear instead of steps x host outputs.
+/// Holds a reference: \p file must outlive it and stay unchanged.
+class RigExecFormatStepLabeler {
+public:
+    explicit RigExecFormatStepLabeler(const fb::RigExecWireFile &file);
+    ~RigExecFormatStepLabeler();
+    RigExecFormatStepLabeler(const RigExecFormatStepLabeler &) = delete;
+    RigExecFormatStepLabeler &
+    operator=(const RigExecFormatStepLabeler &) = delete;
+
+    /// Equal to RigExecFormatStepLabel(file, step).
+    std::string operator()(size_t step) const;
+
+private:
+    struct _Tables;
+    const fb::RigExecWireFile &_file;
+    std::unique_ptr<_Tables> _tables;
+};
+
 } // namespace rigExec
 
 #endif // RIGEXEC_BINARY_FORMAT_H
