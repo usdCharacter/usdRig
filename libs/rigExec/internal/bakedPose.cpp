@@ -605,15 +605,22 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
             s.splineEndRest = s.end >= 0
                                   ? RigExecToGf(B.restFrames[foldRest(s.end)])
                                   : RigExecPointFrame();
-            s.splineRest = RigExecSplineIkMakeRest(
-                restJoints,
-                s.root >= 0 ? RigExecToGf(B.restFrames[foldRest(s.root)])
-                            : RigExecPointFrame(),
-                s.mid >= 0 ? RigExecToGf(B.restFrames[foldRest(s.mid)])
-                           : RigExecPointFrame(),
+            // foldRest records each slot in s.restSlots, so the order of
+            // these three reads is part of the baked file. They are
+            // sequenced end, mid, root: the order GCC gave the former
+            // in-argument calls, which the existing bakes hold (clang
+            // evaluated them root first and wrote a different file).
+            const RigExecPointFrame endRest =
                 s.end >= 0 ? RigExecToGf(B.restFrames[foldRest(s.end)])
-                           : RigExecPointFrame(),
-                weights,
+                           : RigExecPointFrame();
+            const RigExecPointFrame midRest =
+                s.mid >= 0 ? RigExecToGf(B.restFrames[foldRest(s.mid)])
+                           : RigExecPointFrame();
+            const RigExecPointFrame rootRest =
+                s.root >= 0 ? RigExecToGf(B.restFrames[foldRest(s.root)])
+                            : RigExecPointFrame();
+            s.splineRest = RigExecSplineIkMakeRest(
+                restJoints, rootRest, midRest, endRest, weights,
                 restTok == SchemaValueText::chain
                     ? RigExecSplineIkRestLength::Chain
                     : RigExecSplineIkRestLength::Curve);
