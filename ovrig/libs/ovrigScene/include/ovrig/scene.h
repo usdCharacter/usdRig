@@ -466,6 +466,14 @@ typedef struct ovrig_touch_region {
     float color[4];          /* rigExec:touch:color, else the scope's palette
                                 in turn; alpha is the scope's
                                 rigExec:touch:alpha */
+    float hover[3];          /* lit with this while hovered: the scope's
+                                palette at rigExec:touch:hilight, else the
+                                region's colour, brightest channel at 1 */
+    float lead[3];           /* ... while its control leads the selection:
+                                the scope's rigExec:touch:leadColor at 0.95 */
+    float selected[3];       /* ... while its control is selected: the
+                                scope's rigExec:touch:selectedColor at 0.62 */
+    float reserved;
 } ovrig_touch_region_t;
 
 /* The stage's face regions, scope by scope in stage order, each scope's in
@@ -527,6 +535,14 @@ OVRIG_API ovrig_status_t ovrig_scene_touch_cast(ovrig_scene_t *scene,
                                                 const double origin[3],
                                                 const double direction[3],
                                                 ovrig_touch_hit_t *out_hit);
+
+/* A region's faces in world space: each face's vertex count, then every
+ * face's vertices in turn, three floats each. *out_faces and *out_points
+ * are the totals, which may exceed the capacities. */
+OVRIG_API ovrig_status_t ovrig_scene_touch_polygons(
+    ovrig_scene_t *scene, ovrig_path_id_t region, uint32_t *out_counts,
+    uint32_t face_capacity, uint32_t *out_faces, float *out_xyz,
+    uint32_t point_capacity, uint32_t *out_points);
 
 /* For each of count world points (xyz triples), whether a touch mesh lies
  * between the eye and the point: out_hidden[i] is 1 when it does. A point

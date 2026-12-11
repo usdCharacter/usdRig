@@ -620,6 +620,10 @@ pub struct ovrig_touch_region_t {
     pub mesh: ovrig_path_id_t,
     pub control: ovrig_path_id_t,
     pub color: [f32; 4],
+    pub hover: [f32; 3],
+    pub lead: [f32; 3],
+    pub selected: [f32; 3],
+    pub reserved: f32,
 }
 
 /// A mesh with touch regions and its posed world bounds
@@ -1484,6 +1488,16 @@ extern "C" {
         direction: *const f64,
         out_hit: *mut ovrig_touch_hit_t,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_touch_polygons(
+        scene: *mut ovrig_scene_t,
+        region: ovrig_path_id_t,
+        out_counts: *mut u32,
+        face_capacity: u32,
+        out_faces: *mut u32,
+        out_xyz: *mut f32,
+        point_capacity: u32,
+        out_points: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_touch_occluded(
         scene: *mut ovrig_scene_t,
         eye: *const f64,
@@ -1843,7 +1857,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_prim_info_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_property_info_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_deformer_t>(), 40);
-        assert_eq!(std::mem::size_of::<ovrig_touch_region_t>(), 40);
+        assert_eq!(std::mem::size_of::<ovrig_touch_region_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_touch_mesh_t>(), 56);
         assert_eq!(std::mem::size_of::<ovrig_guide_line_t>(), 32);
         assert_eq!(std::mem::size_of::<ovrig_touch_hit_t>(), 24);

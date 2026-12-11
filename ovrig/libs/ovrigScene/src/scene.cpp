@@ -4113,6 +4113,11 @@ ovrig_scene_touch_regions(ovrig_scene_t *scene,
         for (int k = 0; k < 4; ++k) {
             raw.color[k] = region.color[k];
         }
+        for (int k = 0; k < 3; ++k) {
+            raw.hover[k] = region.hover[k];
+            raw.lead[k] = region.lead[k];
+            raw.selected[k] = region.selected[k];
+        }
         scene->touchRegions.push_back(raw);
     }
     *out_count = uint32_t(scene->touchRegions.size());
@@ -4221,6 +4226,39 @@ ovrig_scene_touch_cast(ovrig_scene_t *scene, const double origin[3],
                           ? OVRIG_INVALID_PATH_ID
                           : scene->InternPath(touch.Regions()[region].region);
     out_hit->distance = distance;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_touch_polygons(ovrig_scene_t *scene, ovrig_path_id_t region,
+                           uint32_t *out_counts, uint32_t face_capacity,
+                           uint32_t *out_faces, float *out_xyz,
+                           uint32_t point_capacity, uint32_t *out_points)
+{
+    SdfPath path;
+    if (!scene || !out_faces || !out_points || (face_capacity && !out_counts) ||
+        (point_capacity && !out_xyz) || !scene->Path(region, &path)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_touch_polygons: null");
+    }
+    const ovrig::TouchIndex &touch = scene->Touch();
+    const int index = touch.Find(path);
+    if (index < 0) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_touch_polygons: not a touch region");
+    }
+    std::vector<uint32_t> counts;
+    std::vector<GfVec3f> points;
+    touch.Polygons(index, &counts, &points);
+    *out_faces = uint32_t(counts.size());
+    *out_points = uint32_t(points.size());
+    std::copy_n(counts.begin(), std::min<size_t>(counts.size(), face_capacity),
+                out_counts);
+    for (size_t i = 0; i < std::min<size_t>(points.size(), point_capacity);
+         ++i) {
+        for (int k = 0; k < 3; ++k) {
+            out_xyz[3 * i + k] = points[i][k];
+        }
+    }
     return OVRIG_OK;
 }
 

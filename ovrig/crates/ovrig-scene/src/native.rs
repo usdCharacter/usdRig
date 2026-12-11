@@ -1524,6 +1524,9 @@ impl Scene for NativeScene {
                 mesh: PathId(raw.mesh),
                 control: PathId(raw.control),
                 color: Rgba::new(raw.color[0], raw.color[1], raw.color[2], raw.color[3]),
+                hover: Rgba::new(raw.hover[0], raw.hover[1], raw.hover[2], 1.0),
+                lead: Rgba::new(raw.lead[0], raw.lead[1], raw.lead[2], 1.0),
+                selected: Rgba::new(raw.selected[0], raw.selected[1], raw.selected[2], 1.0),
             })
             .collect()
     }
@@ -1604,6 +1607,54 @@ impl Scene for NativeScene {
             region: PathId(hit.region),
             distance: hit.distance,
         })
+    }
+
+    fn touch_polygons(&mut self, region: PathId) -> Vec<Vec<math::Vec3>> {
+        let (mut faces, mut points) = (0_u32, 0_u32);
+        let mut counts: Vec<u32> = Vec::new();
+        let mut xyz: Vec<f32> = Vec::new();
+        // The first pass asks for the sizes, the second fills.
+        for _ in 0..2 {
+            counts.resize(faces as usize, 0);
+            xyz.resize(points as usize * 3, 0.0);
+            let (face_capacity, point_capacity) = (faces, points);
+            // SAFETY: counts holds face_capacity entries and xyz
+            // point_capacity triples; the totals outlive the call.
+            let status = unsafe {
+                sys::ovrig_scene_touch_polygons(
+                    self.raw,
+                    region.0,
+                    counts.as_mut_ptr(),
+                    face_capacity,
+                    &mut faces,
+                    xyz.as_mut_ptr(),
+                    point_capacity,
+                    &mut points,
+                )
+            };
+            if status != 0 {
+                return Vec::new();
+            }
+        }
+        if counts.len() != faces as usize || xyz.len() != points as usize * 3 {
+            return Vec::new();
+        }
+        let mut next = 0;
+        let mut polygons = Vec::with_capacity(counts.len());
+        for count in counts {
+            let end = next + count as usize * 3;
+            let Some(floats) = xyz.get(next..end) else {
+                break;
+            };
+            polygons.push(
+                floats
+                    .chunks(3)
+                    .map(|p| [p[0] as f64, p[1] as f64, p[2] as f64])
+                    .collect(),
+            );
+            next = end;
+        }
+        polygons
     }
 
     fn touch_occluded(&mut self, eye: math::Vec3, points: &[math::Vec3]) -> Vec<bool> {

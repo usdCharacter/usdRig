@@ -22,7 +22,7 @@ static_assert(sizeof(void *) != 8 || sizeof(ovrig_new_arc_t) == 80,
               "ovrig_new_arc_t layout");
 static_assert(sizeof(void *) != 8 || sizeof(ovrig_channel_t) == 80,
               "ovrig_channel_t layout");
-static_assert(sizeof(ovrig_touch_region_t) == 40,
+static_assert(sizeof(ovrig_touch_region_t) == 80,
               "ovrig_touch_region_t layout");
 static_assert(sizeof(ovrig_touch_mesh_t) == 56, "ovrig_touch_mesh_t layout");
 static_assert(sizeof(ovrig_touch_hit_t) == 24, "ovrig_touch_hit_t layout");
@@ -1521,7 +1521,40 @@ CheckTouch(const char *layer)
         Check(regions[1].region == sides && regions[1].control == sideCtl &&
                   regions[1].color[1] == 1.0f && regions[1].color[0] == 0.0f,
               "a region with no colour takes the palette's in turn");
+        const float *hover = regions[1].hover;
+        Check(std::max({hover[0], hover[1], hover[2]}) == 1.0f,
+              "a region's hover colour has its brightest channel at one");
+        Check(std::fabs(regions[0].lead[1] - 0.95f) < 1e-6f &&
+                  regions[0].lead[0] < 0.2f &&
+                  std::fabs(regions[0].selected[0] - 0.62f) < 1e-6f &&
+                  regions[0].selected[0] == regions[0].selected[2],
+              "the lead is the scope's green and the selected its grey");
     }
+
+    uint32_t counts[2], faceCount = 0, pointCount = 0;
+    float corners[12];
+    Check(ovrig_scene_touch_polygons(scene, top, counts, 2, &faceCount, corners,
+                                     4, &pointCount) == OVRIG_OK &&
+              faceCount == 1 && pointCount == 4 && counts[0] == 4 &&
+              std::fabs(corners[2] - 1.0f) < 1e-6f &&
+              std::fabs(corners[0] - 10.0f) <= 1.0f,
+          "the top region is one posed quad");
+    Check(ovrig_scene_touch_polygons(scene, sides, nullptr, 0, &faceCount,
+                                     nullptr, 0, &pointCount) == OVRIG_OK &&
+              faceCount == 3 && pointCount == 12,
+          "a call with no room reports the sizes");
+    Check(ovrig_scene_touch_polygons(scene, box, nullptr, 0, &faceCount,
+                                     nullptr, 0,
+                                     &pointCount) == OVRIG_NOT_FOUND,
+          "a mesh is not a region");
+
+    const double eye[3] = {10, 0, 5};
+    const double probes[9] = {10, 0, 3, 10, 0, 1, 10, 0, -3};
+    uint8_t hidden[3] = {9, 9, 9};
+    Check(ovrig_scene_touch_occluded(scene, eye, probes, 3, hidden) ==
+                  OVRIG_OK &&
+              hidden[0] == 0 && hidden[1] == 0 && hidden[2] == 1,
+          "the cube hides a point under it, not one on or above its top");
 
     ovrig_touch_mesh_t meshes[2];
     Check(ovrig_scene_touch_meshes(scene, meshes, 2, &n) == OVRIG_OK &&

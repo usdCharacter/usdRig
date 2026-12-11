@@ -498,6 +498,13 @@ pub trait Scene {
         None
     }
 
+    /// A region's faces in world space, each its vertices in winding
+    /// order. Empty for a prim that is not a region.
+    fn touch_polygons(&mut self, region: PathId) -> Vec<Vec<math::Vec3>> {
+        let _ = region;
+        Vec::new()
+    }
+
     /// For each world point, whether a touch mesh lies between the eye and
     /// it. A point on the surface counts as seen.
     fn touch_occluded(&mut self, eye: math::Vec3, points: &[math::Vec3]) -> Vec<bool> {
@@ -1227,6 +1234,9 @@ impl NullScene {
                 mesh: self.touch_mesh,
                 control,
                 color,
+                hover: Rgba::new(color.r, color.g, color.b, 1.0),
+                lead: Rgba::new(0.122, 0.95, 0.423, 1.0),
+                selected: Rgba::new(0.62, 0.62, 0.62, 1.0),
             });
         }
         self.touch_skin = self.intern("/Rig/Clavicle_L");
@@ -2714,6 +2724,35 @@ impl Scene for NullScene {
                     center: math::add(c, math::scaled(normal, TOUCH_HALF)),
                     normal,
                 });
+            }
+        }
+        faces
+    }
+
+    fn touch_polygons(&mut self, region: PathId) -> Vec<Vec<math::Vec3>> {
+        let Some(c) = self.touch_box_of(region) else {
+            return Vec::new();
+        };
+        let mut faces = Vec::new();
+        for k in 0..3 {
+            let (u, v) = ((k + 1) % 3, (k + 2) % 3);
+            for sign in [-1.0, 1.0] {
+                // Wound so the normal points out of the box.
+                let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+                let mut face: Vec<math::Vec3> = corners
+                    .iter()
+                    .map(|(a, b)| {
+                        let mut p = c;
+                        p[k] += sign * TOUCH_HALF;
+                        p[u] += a * TOUCH_HALF;
+                        p[v] += b * TOUCH_HALF;
+                        p
+                    })
+                    .collect();
+                if sign < 0.0 {
+                    face.reverse();
+                }
+                faces.push(face);
             }
         }
         faces

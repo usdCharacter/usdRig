@@ -576,6 +576,12 @@ pub struct TouchRegion {
     pub control: PathId,
     /// Its colour, alpha from its scope.
     pub color: Rgba,
+    /// What its faces are lit with while hovered.
+    pub hover: Rgba,
+    /// ... while its control leads the selection.
+    pub lead: Rgba,
+    /// ... while its control is selected.
+    pub selected: Rgba,
 }
 
 /// A mesh with touch regions and its posed bounds in world space

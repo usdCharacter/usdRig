@@ -54,6 +54,22 @@ Uniform(const UsdPrim &prim, const char *name, const T &fallback)
     return value;
 }
 
+// The colour with its brightest channel at value: hue and saturation kept,
+// black becomes grey.
+GfVec3f
+ScaledTo(const GfVec3f &color, float value)
+{
+    const float top = std::max({color[0], color[1], color[2]});
+    if (top <= 0.0f) {
+        return GfVec3f(value);
+    }
+    GfVec3f out = color * (value / top);
+    for (int k = 0; k < 3; ++k) {
+        out[k] = std::clamp(out[k], 0.0f, 1.0f);
+    }
+    return out;
+}
+
 } // namespace
 
 void
@@ -71,6 +87,14 @@ TouchIndex::Build(const UsdStageRefPtr &stage)
             Uniform<float>(scope, "rigExec:touch:alpha", 0.5f), 0.0f, 1.0f);
         const VtVec3fArray palette =
             Uniform<VtVec3fArray>(scope, "rigExec:touch:palette", {});
+        const GfVec3f lead =
+            ScaledTo(Uniform<GfVec3f>(scope, "rigExec:touch:leadColor",
+                                      GfVec3f(0.054f, 0.42f, 0.187f)),
+                     0.95f);
+        const GfVec3f selected =
+            ScaledTo(Uniform<GfVec3f>(scope, "rigExec:touch:selectedColor",
+                                      GfVec3f(0.277f)),
+                     0.62f);
         size_t mesh = size_t(-1);
         if (!meshPath.IsEmpty()) {
             auto found = meshOf.find(meshPath);
@@ -127,6 +151,17 @@ TouchIndex::Build(const UsdStageRefPtr &stage)
                 own.Get(&rgb);
             }
             region.color = GfVec4f(rgb[0], rgb[1], rgb[2], alpha);
+            GfVec3f hover(1.0f, 0.6f, 0.0f);
+            if (!palette.empty()) {
+                const int hilight =
+                    Uniform<int>(child, "rigExec:touch:hilight", 0);
+                hover = palette[size_t(std::max(hilight, 0)) % palette.size()];
+            } else if (own) {
+                own.Get(&hover);
+            }
+            region.hover = ScaledTo(hover, 1.0f);
+            region.lead = lead;
+            region.selected = selected;
             const VtIntArray faces =
                 Uniform<VtIntArray>(child, "rigExec:touch:faces", {});
             if (mesh != size_t(-1) && _meshes[mesh]->valid) {
@@ -270,6 +305,37 @@ TouchIndex::Faces(int region, std::vector<GfVec3f> *centers,
         centers->push_back(GfVec3f(sum / double(count)));
         normals->push_back(length > 0.0 ? GfVec3f(normal / length)
                                         : GfVec3f(0.0f));
+    }
+}
+
+void
+TouchIndex::Polygons(int region, std::vector<uint32_t> *counts,
+                     std::vector<GfVec3f> *points) const
+{
+    counts->clear();
+    points->clear();
+    if (region < 0 || size_t(region) >= _regions.size()) {
+        return;
+    }
+    const TouchRegion &r = _regions[region];
+    if (r.meshIndex >= _meshes.size()) {
+        return;
+    }
+    const TouchMesh &mesh = *_meshes[r.meshIndex];
+    if (!mesh.valid || !mesh.geometry.HasPoints()) {
+        return;
+    }
+    for (int face : r.faces) {
+        const int start = mesh.starts[face];
+        const int count = std::max(mesh.counts[face], 0);
+        if (count < 3) {
+            continue;
+        }
+        counts->push_back(uint32_t(count));
+        for (int k = 0; k < count; ++k) {
+            points->push_back(
+                GfVec3f(_WorldPoint(mesh, mesh.indices[start + k])));
+        }
     }
 }
 
