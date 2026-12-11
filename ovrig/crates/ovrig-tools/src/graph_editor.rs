@@ -476,6 +476,7 @@ type Stamp = (Vec<PathId>, u64, bool);
 /// A button of the tangent bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum BarButton {
+    Layers,
     CurveType,
     Type(Tangent),
     Side,
@@ -671,7 +672,7 @@ impl GraphEditor {
     /// The active layer's curve for a channel, when the channel's rig has
     /// animation layers: `None` when it has none, `Some(None)` when the
     /// active layer does not animate the channel yet.
-    fn layer_curve(
+    pub fn layer_curve(
         scene: &mut dyn Scene,
         layers: &[AnimLayer],
         attribute: PathId,
@@ -1407,8 +1408,11 @@ impl GraphEditor {
     /// Where the tangent bar's buttons sit: in the plot's top right corner,
     /// under the fields.
     fn bar_rects(plot: Rect) -> Vec<(BarButton, Rect)> {
-        // The curve type comes first, so the buttons after it stay put.
-        let mut buttons = vec![(BarButton::CurveType, BAR_BUTTON + 12.0)];
+        // New buttons go in front, so the buttons after them stay put.
+        let mut buttons = vec![
+            (BarButton::Layers, BAR_BUTTON + 44.0),
+            (BarButton::CurveType, BAR_BUTTON + 12.0),
+        ];
         buttons.extend(
             Tangent::ALL
                 .into_iter()
@@ -1510,6 +1514,10 @@ impl GraphEditor {
 
     fn press_bar(&mut self, ctx: &mut ToolContext<'_>, button: BarButton) {
         match button {
+            BarButton::Layers => {
+                self.active_layer = !self.active_layer;
+                self.selected.clear();
+            }
             BarButton::CurveType => self.flip_curve_type(ctx),
             BarButton::Type(tangent) => self.tangents(ctx, tangent, self.side),
             BarButton::Side => {
@@ -1542,6 +1550,8 @@ impl GraphEditor {
         let ink = if keys.is_empty() { DIM } else { theme::TEXT };
         for (button, rect) in Self::bar_rects(plot) {
             let (label, lit) = match button {
+                BarButton::Layers if self.active_layer => ("Active layer", true),
+                BarButton::Layers => ("All layers", false),
                 BarButton::CurveType => match self.shared_hermite() {
                     Some(true) => ("Hermite", false),
                     Some(false) => ("Bezier", false),
@@ -1558,6 +1568,11 @@ impl GraphEditor {
                 rect.min.x + (rect.width() - font::width(label, 11.0)) * 0.5,
                 rect.min.y + 4.0,
             );
+            let ink = if button == BarButton::Layers {
+                theme::TEXT
+            } else {
+                ink
+            };
             list.text(at, 11.0, ink, label, LAYER + 7);
         }
     }
@@ -2355,7 +2370,7 @@ impl Tool for GraphEditor {
                 ),
                 MenuItem::new(
                     "graph_editor.active_layer",
-                    pick(self.active_layer, "Blended curves", "Active layer"),
+                    pick(self.active_layer, "All layers' curves", "Active layer only"),
                 ),
                 MenuItem::new(
                     "graph_editor.dock",
@@ -2469,10 +2484,7 @@ impl Tool for GraphEditor {
             "curve_type" => self.flip_curve_type(ctx),
             "single" => self.make_single(ctx),
             "weighted" => self.fixed_length = !self.fixed_length,
-            "active_layer" => {
-                self.active_layer = !self.active_layer;
-                self.selected.clear();
-            }
+            "active_layer" => self.press_bar(ctx, BarButton::Layers),
             "dock" => {
                 self.docked = !self.docked;
                 self.drag = None;
@@ -2963,7 +2975,7 @@ mod tests {
         tool.select(SelectMode::Replace, &[(attribute, 1.0)]);
         let plot = plot_of(r.view.rect);
         let bar = GraphEditor::bar_rects(plot);
-        assert_eq!(bar.len(), Tangent::ALL.len() + 3);
+        assert_eq!(bar.len(), Tangent::ALL.len() + 4);
         let centre = |button: BarButton| {
             let rect = bar.iter().find(|(b, _)| *b == button).unwrap().1;
             Vec2::new(

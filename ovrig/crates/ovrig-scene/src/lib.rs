@@ -2240,6 +2240,7 @@ impl Scene for NullScene {
     }
 
     fn key_times(&self, prims: &[PathId]) -> Vec<f64> {
+        // A prim's attributes, or the attribute itself.
         let prefixes: Vec<String> = prims
             .iter()
             .filter_map(|p| self.path_text(*p).ok())
@@ -2249,9 +2250,11 @@ impl Scene for NullScene {
             .values
             .keys()
             .filter(|(id, _)| {
-                self.path_text(*id)
-                    .map(|path| prefixes.iter().any(|p| path.starts_with(p)))
-                    .unwrap_or(false)
+                prims.contains(id)
+                    || self
+                        .path_text(*id)
+                        .map(|path| prefixes.iter().any(|p| path.starts_with(p)))
+                        .unwrap_or(false)
             })
             .map(|(_, key)| f64::from_bits(*key))
             .filter(|t| !t.is_nan())

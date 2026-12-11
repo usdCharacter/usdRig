@@ -1,0 +1,57 @@
+# The timeline's key lane and key drags keep to the active animation layer.
+#
+#   ovrig --layer ovrig/checks/anim_layers_arm.usda --size 1600x900 \
+#         --script ovrig/checks/timeline_layer.script
+#
+# The arm's stack is Wave, Lift and Base from the top, with Wave active.
+# No layer is keyed. A key set with one layer active shows in the lane
+# while that layer is active and not under another, a middle drag moves
+# the active layer's key alone, and the graph editor's layer button shows
+# the active layer's curves alone.
+
+ROW = 1.0373
+F1 = 0.0075 $ROW
+F5 = 0.1788 $ROW
+F10 = 0.3929 1.012
+
+wait 10
+select ElbowFK
+wait 3
+expect tool anim_layers layers=3
+expect keys
+
+# A key on Wave at frame 1.
+key s
+wait 4
+expect keys 1
+
+# Base is not keyed; a key on it at frame 10 is the lane's only one.
+command anim_layers.active.2
+wait 4
+expect keys
+click $F10
+wait 2
+key s
+wait 4
+expect keys 10
+
+# Back on Wave its key shows, and a middle drag moves it and not Base's.
+command anim_layers.active.0
+wait 4
+expect keys 1
+drag $F1 $F5 8 middle
+wait 4
+expect keys 5
+command anim_layers.active.2
+wait 4
+expect keys 10
+command anim_layers.active.0
+wait 4
+
+# The graph editor shows every layer's curves, or the active layer's.
+key g
+wait 5
+expect tool graph_editor layer=false curves=18
+command graph_editor.active_layer
+wait 3
+expect tool graph_editor layer=true curves=9

@@ -619,8 +619,8 @@ only: per-point kernels split their work inside one scope.
 on the marking menu), the scene dimmed beneath and the timeline live below.
 It shows the editable channels of the selected controls that have keys, each
 in its axis colour, and with each the curve every animation layer keys the
-channel with, named for the layer (Options can show the active layer's
-curves alone), sampled from the engine (`Scene::curve_values`) so what
+channel with, named for the layer (the first button of the bar, All layers
+or Active layer, and Options show the active layer's curves alone), sampled from the engine (`Scene::curve_values`) so what
 it draws is what USD evaluates. Taps select keys, drags move them on whole
 frames, a drag from empty space draws a marquee, two fingers or Alt pan and
 zoom; A and F frame, I keys, Delete removes. A second tap on a curve keys
@@ -744,7 +744,11 @@ handles on the range bar along the timeline's bottom (Maya's range slider):
 | Measured rate | While playing, the ruler shows the rate playback reaches beside the scene's rate |
 
 The timeline's lanes come from the active workspace. The key lane shows the
-selection's keys from `Scene::key_times`; the cache strip shows
+selection's keys from `Scene::key_times`, on the active animation layer
+alone where the rig has layers (`key_shift::LaneKeys`: the avars' own keys
+and the other layers' are left out, and a channel the active layer does not
+move yet has none), which is also what the key jumps and the key drags
+keep to; the cache strip shows
 `Scene::frame_states` per frame in the old cache strip's colours: cached
 green, evaluating blue, stale red, not evaluated grey. Setting a key writes
 every transform avar of the selected controls at the current frame as one
@@ -757,7 +761,7 @@ middle drag that starts in a span holding keys moves those keys, one that
 starts on a key mark moves that key, and any other scrubs and keeps the
 span. Shift at the press makes it a copy. The timeline only reports the
 drag (`take_key_move`); `ovrig-tools::key_shift` applies it to every curve
-of the selection as one undo step, Move Keys or Copy Keys, with each key's
+the lane shows as one undo step, Move Keys or Copy Keys, with each key's
 value and tangents kept. It is all or nothing: a moved key may land on a
 frame another moved key leaves but on no other key, a copy on no key at
 all, and a refusal names the frame. A span moves with its keys. Pen and

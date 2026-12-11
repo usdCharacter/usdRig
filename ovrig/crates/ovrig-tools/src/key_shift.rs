@@ -1,8 +1,8 @@
 //! Moving and copying keys in time, as a middle drag on the timeline asks.
 //!
-//! The keys are those the timeline's key lane shows: every key of the
-//! selected controls' channels at the given frames, on the avars and on
-//! the animation layers. A key keeps its value and tangents. Nothing moves
+//! The keys are those the timeline's key lane shows: the keys of the
+//! selected controls' channels at the given frames on the active animation
+//! layer, or on the avars themselves where the rig has no layers. A key keeps its value and tangents. Nothing moves
 //! unless everything can: a key that would land on one that stays refuses
 //! the whole edit, as the usdview timeline did.
 //!
@@ -44,24 +44,73 @@ pub fn shifted(
     Some(Ok(out))
 }
 
-/// The curves the key lane's keys are on: the selected controls' number
-/// channels, and the curve each animation layer keys them with.
-fn curves(scene: &mut dyn Scene, session: &Session) -> Vec<PathId> {
-    let layers = scene.anim_layers();
-    let mut out = Vec::new();
-    for &prim in session.selection.items() {
-        for channel in scene.channels(prim) {
-            if channel.config || channel.value_type != ChannelType::Float {
-                continue;
+/// What the timeline's key lane shows and its drags move: the keys of the
+/// selected controls on the active animation layer, and on the avars
+/// themselves where a rig has no layers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LaneKeys {
+    /// What to ask the scene's key times of: a control of a rig without
+    /// layers whole, and for the others the active layer's curves.
+    pub timed: Vec<PathId>,
+    /// The curves a key drag edits.
+    pub curves: Vec<PathId>,
+    seen: Option<(Vec<PathId>, u64)>,
+    age: u32,
+}
+
+/// Frames before the lane's curves are looked up again with nothing in
+/// the undo history to say they moved.
+const STALE_FRAMES: u32 = 30;
+
+impl LaneKeys {
+    /// The lane's curves for a selection, read now.
+    pub fn read(scene: &mut dyn Scene, selection: &[PathId]) -> Self {
+        let layers = scene.anim_layers();
+        let mut out = Self::default();
+        for &prim in selection {
+            let (mut own, mut layer, mut layered) = (Vec::new(), Vec::new(), false);
+            for channel in scene.channels(prim) {
+                if channel.config || channel.value_type != ChannelType::Float {
+                    continue;
+                }
+                match GraphEditor::layer_curve(scene, &layers, channel.attribute) {
+                    None if channel.driven => {}
+                    None => own.push(channel.attribute),
+                    Some(found) => {
+                        layered = true;
+                        layer.extend(found.map(|(id, _)| id));
+                    }
+                }
             }
-            if !channel.driven {
-                out.push(channel.attribute);
+            if layered {
+                out.timed.extend(&layer);
+                out.curves.extend(layer);
+            } else {
+                out.timed.push(prim);
+                out.curves.extend(own);
             }
-            let layered = GraphEditor::layer_curves(scene, &layers, channel.attribute);
-            out.extend(layered.into_iter().map(|(id, _)| id));
+        }
+        out
+    }
+
+    /// Reads the curves again when the selection or the undo history has
+    /// moved, or it has been a while. Finding them is too dear for every
+    /// frame (each channel of each selected control).
+    pub fn refresh(&mut self, scene: &mut dyn Scene, session: &Session) {
+        self.age += 1;
+        let fresh = self.age < STALE_FRAMES
+            && self.seen.as_ref().is_some_and(|(items, changes)| {
+                items == session.selection.items() && *changes == session.history.changes()
+            });
+        if !fresh {
+            let seen = Some((
+                session.selection.items().to_vec(),
+                session.history.changes(),
+            ));
+            *self = Self::read(scene, session.selection.items());
+            self.seen = seen;
         }
     }
-    out
 }
 
 /// Moves, or copies, the selection's keys at `frames` by `delta` frames as
@@ -77,7 +126,7 @@ pub fn shift_keys(
         return Ok(false);
     }
     let mut commands = Vec::new();
-    for attribute in curves(scene, session) {
+    for attribute in LaneKeys::read(scene, session.selection.items()).curves {
         if !scene.curve(attribute).is_some_and(|info| info.editable) {
             continue;
         }
