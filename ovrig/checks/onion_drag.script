@@ -7,7 +7,8 @@
 # trail's dot at 44 previews a key there with the playhead still on 49, and
 # the other frames show what that key would do to them before it lands:
 # frame 41, the trail's first, moves on screen during the drag to where it
-# is after it.
+# is after it. The picked knot has the gizmo on it, so the drag is the
+# gizmo's centre handle, editing at the knot's frame.
 wait 20
 click 0.5 1.012
 wait 10
@@ -29,7 +30,8 @@ move 0.5244 0.68
 move 0.5244 0.66
 move 0.5244 0.6353
 wait 40
-expect tool onion_skin drag=on ghosts=4 drawn=4 samples=17 previewed=17 first=865,536
+expect tool gizmo drag=centre
+expect tool onion_skin edit=44 ghosts=4 drawn=4 samples=17 previewed=17 first=865,536
 release 0.5244 0.6353
 wait 40
 expect tool onion_skin drag=off previewed=0 samples=17 first=865,536
