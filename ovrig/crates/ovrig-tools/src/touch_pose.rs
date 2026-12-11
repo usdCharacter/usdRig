@@ -19,8 +19,9 @@
 //! the pointer takes its hover colour, the region of the control that
 //! leads the selection the lead colour (green unless the scope says
 //! otherwise) and the regions of the other selected controls the selected
-//! colour (grey), hover over lead over selected. Each face is filled with
-//! `colour * (0.45 + 0.55 * |N.V|)` at [`OPACITY`], faces turned away or
+//! colour (grey), hover over lead over selected. The faces that show are
+//! filled as one shape with `colour * (0.45 + 0.55 * |N.V|)`, the facing
+//! averaged over them, at the scope's `rigExec:touch:alpha`, faces turned away or
 //! behind the character are left out, and there are no fades. Everything
 //! goes dark during a drag and while playing.
 //!
@@ -43,6 +44,7 @@ use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{math, PathId, Rect, Result, Rgba, TouchRegion, Vec2};
 use ovrig_viewport::{ViewState, Viewport};
+use std::collections::HashMap;
 
 /// The tool's catalogue entry.
 pub const INFO: ToolInfo = ToolInfo {
@@ -60,8 +62,11 @@ pub fn tool() -> Box<dyn Tool> {
     Box::new(TouchPose::default())
 }
 
-/// How strongly a lit region tints the skin.
-pub const OPACITY: f32 = 0.30;
+/// The faintest a lit region tints the skin, whatever its scope says.
+pub const MIN_OPACITY: f32 = 0.05;
+
+/// A projected face corner, by the bits of its pixel.
+type Corner = (u32, u32);
 
 /// The fills sit under the gizmo and the control wires.
 const FILL_LAYER: u32 = layers::HANDLES - 1;
@@ -171,6 +176,7 @@ impl TouchPose {
         view: &ViewState,
         region: PathId,
         colour: Rgba,
+        opacity: f32,
     ) -> usize {
         let eye = view.eye();
         let mut faces: Vec<(Vec<math::Vec3>, f64)> = Vec::new();
@@ -200,7 +206,11 @@ impl TouchPose {
             faces.push((polygon, toward.min(1.0)));
         }
         let hidden = scene.touch_occluded(eye, &centres);
-        let mut filled = 0;
+        // The faces that show are filled as one shape, so no seam runs
+        // between two of them: an edge two faces share is crossed twice
+        // and the even-odd fill drops it.
+        let mut edges: HashMap<(Corner, Corner), (Vec2, Vec2)> = HashMap::new();
+        let (mut filled, mut shade) = (0, 0.0_f32);
         for (i, (polygon, facing)) in faces.iter().enumerate() {
             if hidden.get(i).copied().unwrap_or(false) {
                 continue;
@@ -212,16 +222,51 @@ impl TouchPose {
             else {
                 continue;
             };
-            let shade = 0.45 + 0.55 * *facing as f32;
-            let fill = Rgba::new(
-                colour.r * shade,
-                colour.g * shade,
-                colour.b * shade,
-                OPACITY,
-            );
-            list.polygon(&points, fill, Rgba::new(0.0, 0.0, 0.0, 0.0), FILL_LAYER);
+            let key = |p: Vec2| (p.x.to_bits(), p.y.to_bits());
+            for (n, a) in points.iter().enumerate() {
+                let b = points[(n + 1) % points.len()];
+                if edges.remove(&(key(b), key(*a))).is_none() {
+                    edges.insert((key(*a), key(b)), (*a, b));
+                }
+            }
+            shade += 0.45 + 0.55 * *facing as f32;
             filled += 1;
         }
+        if filled == 0 {
+            return 0;
+        }
+        let shade = shade / filled as f32;
+        // Each border loop goes out from one anchor and back, which the
+        // fill also drops.
+        let mut next: HashMap<Corner, Vec<(Vec2, Vec2)>> = HashMap::new();
+        let mut order: Vec<Corner> = Vec::new();
+        for ((from, _), edge) in &edges {
+            next.entry(*from).or_default().push(*edge);
+            order.push(*from);
+        }
+        order.sort_unstable();
+        let key = |p: Vec2| (p.x.to_bits(), p.y.to_bits());
+        let mut outline: Vec<Vec2> = Vec::new();
+        let mut anchor = None;
+        for start in order {
+            while let Some((a, mut b)) = next.get_mut(&start).and_then(Vec::pop) {
+                let anchor = *anchor.get_or_insert(a);
+                outline.push(anchor);
+                outline.push(a);
+                while let Some((_, c)) = next.get_mut(&key(b)).and_then(Vec::pop) {
+                    outline.push(b);
+                    b = c;
+                }
+                outline.push(b);
+            }
+        }
+        let fill = Rgba::new(
+            colour.r * shade,
+            colour.g * shade,
+            colour.b * shade,
+            opacity,
+        );
+        list.polygon(&outline, fill, Rgba::new(0.0, 0.0, 0.0, 0.0), FILL_LAYER);
         filled
     }
 }
@@ -361,7 +406,8 @@ impl Tool for TouchPose {
             } else {
                 continue;
             };
-            faces += Self::fill(list, ctx.scene, ctx.view, region.region, colour);
+            let opacity = region.color.a.clamp(MIN_OPACITY, 1.0);
+            faces += Self::fill(list, ctx.scene, ctx.view, region.region, colour, opacity);
             let name = ctx.scene.path_text(region.region).unwrap_or_default();
             let name = name.rsplit('/').next().unwrap_or_default();
             self.lit.push_str(&format!("{state}:{name} "));
@@ -560,10 +606,14 @@ mod tests {
         let mut viewport = new_viewport();
         tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
         let hovered = viewport.editor_overlay.prims.len();
-        assert!((1..=3).contains(&hovered), "{hovered}");
-        assert_eq!(tool.lit, format!("hover:Hand_touch faces={hovered}"));
+        assert_eq!(hovered, 1);
+        assert!(
+            tool.lit.starts_with("hover:Hand_touch faces="),
+            "{}",
+            tool.lit
+        );
         let fill = viewport.editor_overlay.prims[0].fill;
-        assert_eq!(fill.a, OPACITY);
+        assert_eq!(fill.a, 0.5);
 
         let root = r.root;
         r.session.selection.apply(SelectMode::Replace, &[root]);

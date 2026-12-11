@@ -516,10 +516,12 @@ selection the scope's lead colour (brightest channel at 0.95, green by
 default) and the regions of the other selected controls its selected colour
 (0.62, grey by default); hover wins over lead and lead over selected. usdview
 mixed the tint into the skin's shader. ovRig's renderer takes no shader, so
-the tool fills each face of the region in the overlay with
-`colour * (0.45 + 0.55 * |N.V|)` at 30%, the same blend, from the posed
-faces (`ovrig_scene_touch_polygons`), leaving out faces turned away and
-faces the character hides (`ovrig_scene_touch_occluded`). There are no
+the tool fills the region in the overlay from its posed faces
+(`ovrig_scene_touch_polygons`), leaving out faces turned away and faces the
+character hides (`ovrig_scene_touch_occluded`). The faces that show are one
+even-odd shape, so no seam runs between them, filled with
+`colour * (0.45 + 0.55 * |N.V|)`, the facing averaged over the region, at
+the scope's `rigExec:touch:alpha`. There are no
 fades, and everything goes dark during a drag and while playing. Hidden
 controls take no taps. Region painting and saving, select all, clear and
 invert, the opacity and colour controls, the pointing-hand cursor, the
