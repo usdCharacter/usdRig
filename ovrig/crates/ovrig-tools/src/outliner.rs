@@ -22,7 +22,9 @@ use ovrig_overlay::text::{TextField, TextOutcome};
 use ovrig_overlay::{layers, theme};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{font, PathId, PrimInfo, PropertyInfo, Rect, Result, Rgba, ValueSource, Vec2};
+use ovrig_types::{
+    font, PathId, PointerDevice, PrimInfo, PropertyInfo, Rect, Result, Rgba, ValueSource, Vec2,
+};
 use ovrig_viewport::Viewport;
 use std::collections::HashSet;
 
@@ -699,6 +701,57 @@ struct Scrub {
     fine: bool,
 }
 
+/// Prims being dragged to a new place among their siblings.
+#[derive(Clone, Debug)]
+struct Reorder {
+    /// The moved prims, in the order they stand in.
+    prims: Vec<PathId>,
+    /// The first one's name.
+    name: String,
+    /// The row the drag began on.
+    from: usize,
+    /// The sibling they would land beside, its name, and whether after it.
+    drop: Option<(PathId, String, bool)>,
+}
+
+/// The row of the prim that holds row `index`; none for a root prim.
+fn parent_row(rows: &[Row], index: usize) -> Option<usize> {
+    let depth = rows.get(index)?.depth();
+    (0..index)
+        .rev()
+        .find(|&i| matches!(&rows[i], Row::Prim { depth: d, .. } if *d + 1 == depth))
+}
+
+/// Where prims dragged from row `from` would land for a pointer at `point`:
+/// beside the sibling under it, before it from the row's upper half and
+/// after it from the lower.
+fn drop_place(
+    pane: Rect,
+    rows: &[Row],
+    top: usize,
+    from: usize,
+    moved: &[PathId],
+    point: Vec2,
+) -> Option<(PathId, String, bool)> {
+    let panel = panel_rect(pane);
+    if !panel.contains(point) {
+        return None;
+    }
+    let line = (0..room(panel)).find(|&line| row_rect(panel, line).contains(point))?;
+    let index = top + line;
+    let Row::Prim { prim, depth, .. } = rows.get(index)? else {
+        return None;
+    };
+    if moved.contains(&prim.path)
+        || *depth != rows[from].depth()
+        || parent_row(rows, index) != parent_row(rows, from)
+    {
+        return None;
+    }
+    let after = point.y >= row_rect(panel, line).min.y + ROW * 0.5;
+    Some((prim.path, prim.name.clone(), after))
+}
+
 /// A value being typed.
 struct Typing {
     property: PropertyInfo,
@@ -724,6 +777,7 @@ struct Outliner {
     drag: Option<(f32, usize)>,
     typing: Option<Typing>,
     scrub: Option<Scrub>,
+    reorder: Option<Reorder>,
     /// Prims whose attributes were opened by their toggle.
     pinned: HashSet<PathId>,
     /// Prims whose attributes were closed by their toggle; a selected prim
@@ -908,6 +962,79 @@ impl Outliner {
                 prim: prim.path,
                 active,
             }],
+        })?;
+        ctx.session.history.record(label);
+        self.stamp = None;
+        Ok(())
+    }
+
+    /// Starts moving the prim on row `index`, with the selected siblings
+    /// when it is one of the selection.
+    fn begin_reorder(&mut self, index: usize, selection: &[PathId]) -> bool {
+        let Some(Row::Prim { prim, depth, .. }) = self.rows.get(index) else {
+            return false;
+        };
+        let parent = parent_row(&self.rows, index);
+        let mut prims = vec![prim.path];
+        if selection.contains(&prim.path) {
+            prims = self
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(i, row)| match row {
+                    Row::Prim { prim, depth: d, .. }
+                        if d == depth
+                            && selection.contains(&prim.path)
+                            && parent_row(&self.rows, i) == parent =>
+                    {
+                        Some(prim.path)
+                    }
+                    _ => None,
+                })
+                .collect();
+        }
+        self.reorder = Some(Reorder {
+            prims,
+            name: prim.name.clone(),
+            from: index,
+            drop: None,
+        });
+        true
+    }
+
+    fn end_reorder(&mut self, ctx: &mut ToolContext<'_>) -> Result<()> {
+        let Some(reorder) = self.reorder.take() else {
+            return Ok(());
+        };
+        let Some((beside, sibling, after)) = reorder.drop else {
+            return Ok(());
+        };
+        let what = match reorder.prims.len() {
+            1 => reorder.name.clone(),
+            count => format!("{count} prims"),
+        };
+        let label = format!(
+            "Move {what} {} {sibling}",
+            if after { "after" } else { "before" }
+        );
+        // Each one lands after the one before it, so they keep their order.
+        let mut place = (beside, after);
+        let commands = reorder
+            .prims
+            .iter()
+            .map(|&prim| {
+                let command = Command::MoveChild {
+                    prim,
+                    beside: Some(place.0),
+                    after: place.1,
+                };
+                place = (prim, true);
+                command
+            })
+            .collect();
+        ctx.scene.apply(&Transaction {
+            label: label.clone(),
+            commands,
         })?;
         ctx.session.history.record(label);
         self.stamp = None;
@@ -1146,6 +1273,28 @@ impl Outliner {
                 LAYER + 2,
             );
         }
+        if let Some(reorder) = &self.reorder {
+            for line in 0..room {
+                let Some(Row::Prim { prim, .. }) = self.rows.get(self.top + line) else {
+                    continue;
+                };
+                let rect = row_rect(panel, line);
+                if reorder.prims.contains(&prim.path) {
+                    list.rect(rect, 0.0, theme::NONE, theme::ACTIVE, LAYER + 3);
+                }
+                if let Some((beside, _, after)) = &reorder.drop {
+                    if *beside == prim.path {
+                        let y = if *after { rect.max.y } else { rect.min.y };
+                        list.polyline(
+                            &[Vec2::new(panel.min.x + CHECK, y), Vec2::new(value, y)],
+                            2.0,
+                            theme::ACTIVE,
+                            LAYER + 4,
+                        );
+                    }
+                }
+            }
+        }
         if self.rows.len() > room {
             let track = panel.height() - ROW - 12.0;
             let size = (track * room as f32 / self.rows.len() as f32).max(18.0);
@@ -1181,19 +1330,55 @@ impl Tool for Outliner {
                 Ok(true)
             }
             Gesture::DragBegin {
-                point, modifiers, ..
+                device,
+                point,
+                modifiers,
+                ..
             } => {
                 if !panel_rect(pane).contains(point.position) {
                     return Ok(false);
                 }
                 self.refresh(ctx.scene, ctx.session, pane);
-                if let Some(Hit::Value(row)) = hit(pane, &self.rows, self.top, point.position) {
-                    self.typing = None;
-                    if self.begin_scrub(row, point.position.x, modifiers.shift, pane) {
-                        return Ok(true);
+                match hit(pane, &self.rows, self.top, point.position) {
+                    Some(Hit::Value(row)) => {
+                        self.typing = None;
+                        if self.begin_scrub(row, point.position.x, modifiers.shift, pane) {
+                            return Ok(true);
+                        }
                     }
+                    // A finger on the names scrolls them; a mouse or a pen
+                    // has the wheel for that and picks the prim up.
+                    Some(Hit::Row(row)) if *device != PointerDevice::Touch => {
+                        self.typing = None;
+                        if self.begin_reorder(row, ctx.session.selection.items()) {
+                            return Ok(true);
+                        }
+                    }
+                    _ => {}
                 }
                 self.drag = Some((point.position.y, self.top));
+                Ok(true)
+            }
+            Gesture::Drag { point, .. } if self.reorder.is_some() => {
+                self.refresh(ctx.scene, ctx.session, pane);
+                if let Some(reorder) = self.reorder.as_mut() {
+                    reorder.drop = (reorder.from < self.rows.len())
+                        .then(|| {
+                            drop_place(
+                                pane,
+                                &self.rows,
+                                self.top,
+                                reorder.from,
+                                &reorder.prims,
+                                point.position,
+                            )
+                        })
+                        .flatten();
+                }
+                Ok(true)
+            }
+            Gesture::DragEnd { .. } if self.reorder.is_some() => {
+                self.end_reorder(ctx)?;
                 Ok(true)
             }
             Gesture::Drag { point, .. } if self.scrub.is_some() => {
@@ -1218,6 +1403,9 @@ impl Tool for Outliner {
             Gesture::Cancel => {
                 if self.scrub.take().is_some() {
                     let _ = ctx.scene.set_overrides(&[]);
+                    return Ok(true);
+                }
+                if self.reorder.take().is_some() {
                     return Ok(true);
                 }
                 Ok(self.drag.take().is_some())
@@ -1309,6 +1497,7 @@ impl Tool for Outliner {
             self.rows.clear();
             self.typing = None;
             self.drag = None;
+            self.reorder = None;
             self.revealed = None;
             return Ok(());
         }
@@ -1391,6 +1580,39 @@ impl Tool for Outliner {
             format!("properties={}", properties.len()),
             format!("top={}", self.top),
         ];
+        // The lead selection among its siblings, as they stand.
+        let lead = self
+            .rows
+            .iter()
+            .position(|r| matches!(r, Row::Prim { prim, .. } if Some(prim.path) == self.revealed));
+        if let Some(lead) = lead {
+            let parent = parent_row(&self.rows, lead);
+            let depth = self.rows[lead].depth();
+            let siblings: Vec<&str> = self
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(i, row)| match row {
+                    Row::Prim { prim, depth: d, .. }
+                        if *d == depth && parent_row(&self.rows, i) == parent =>
+                    {
+                        Some(prim.name.as_str())
+                    }
+                    _ => None,
+                })
+                .collect();
+            words.push(format!("order={}", siblings.join(",")));
+        }
+        if let Some(reorder) = &self.reorder {
+            words.push(match &reorder.drop {
+                Some((_, sibling, after)) => format!(
+                    "moving:{}:{}:{sibling}",
+                    reorder.name,
+                    if *after { "after" } else { "before" }
+                ),
+                None => format!("moving:{}", reorder.name),
+            });
+        }
         words.extend(pictures.iter().map(|p| format!("picture:{p}")));
         for property in properties {
             words.push(format!(
@@ -1665,6 +1887,88 @@ mod tests {
                 point,
             },
         }
+    }
+
+    #[test]
+    fn a_prim_dragged_onto_a_sibling_moves_before_or_after_it_in_one_undo_step() {
+        let (mut scene, mut session) = setup();
+        let mut tool = tool();
+        draw(&mut tool, &mut scene, &mut session);
+        let panel = panel_rect(pane());
+        let x = panel.min.x + 200.0;
+        let view = view();
+        // The rig's arrow opens it.
+        let arrow = Vec2::new(
+            arrow_x(panel, 0) + 4.0,
+            row_rect(panel, 0).min.y + ROW * 0.5,
+        );
+        tool.on_gesture(
+            &mut ToolContext {
+                session: &mut session,
+                scene: &mut scene,
+                view: &view,
+            },
+            &tap(arrow),
+        )
+        .unwrap();
+        draw(&mut tool, &mut scene, &mut session);
+        let rig = scene.path_id("/Rig").unwrap();
+        let before: Vec<String> = scene
+            .prim_children(Some(rig))
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert!(before.len() >= 3, "{before:?}");
+        let mut send = |scene: &mut NullScene, session: &mut Session, gesture: Gesture| {
+            tool.on_gesture(
+                &mut ToolContext {
+                    session,
+                    scene,
+                    view: &view,
+                },
+                &gesture,
+            )
+            .unwrap()
+        };
+        // The first child, dropped on the lower half of the third.
+        let row = |line: usize, part: f32| Vec2::new(x, row_rect(panel, line).min.y + ROW * part);
+        assert!(send(&mut scene, &mut session, stroke(0, row(1, 0.5))));
+        assert!(send(&mut scene, &mut session, stroke(1, row(3, 0.8))));
+        assert!(send(&mut scene, &mut session, stroke(2, row(3, 0.8))));
+        let after: Vec<String> = scene
+            .prim_children(Some(rig))
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        let mut want = before.clone();
+        let moved = want.remove(0);
+        want.insert(2, moved);
+        assert_eq!(after, want);
+        assert_eq!(
+            session.history.undo(),
+            Some(format!("Move {} after {}", before[0], before[2]).as_str())
+        );
+        // Back before the first, from the upper half of its row.
+        assert!(send(&mut scene, &mut session, stroke(0, row(3, 0.5))));
+        assert!(send(&mut scene, &mut session, stroke(1, row(1, 0.2))));
+        assert!(send(&mut scene, &mut session, stroke(2, row(1, 0.2))));
+        let back: Vec<String> = scene
+            .prim_children(Some(rig))
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(back, before);
+        // Dropped on the rig, which is no sibling, it stays; a finger scrolls.
+        assert!(send(&mut scene, &mut session, stroke(0, row(1, 0.5))));
+        assert!(send(&mut scene, &mut session, stroke(1, row(0, 0.5))));
+        assert!(send(&mut scene, &mut session, stroke(2, row(0, 0.5))));
+        scene.undo().unwrap();
+        let undone: Vec<String> = scene
+            .prim_children(Some(rig))
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(undone, want);
     }
 
     #[test]
