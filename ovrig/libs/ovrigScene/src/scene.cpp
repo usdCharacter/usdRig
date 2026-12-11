@@ -806,6 +806,7 @@ struct ovrig_scene : public TfWeakBase {
     std::vector<Picker> pickers;
     bool pickersStale = true;
     std::set<SdfPath> driven;
+    std::string displayName;   // ovrig_scene_display_name's last answer
     std::set<SdfPath> layered; // avars an animation layer's mover moves
     bool drivenStale = true;
     std::vector<ovrig_limb_t> limbs;
@@ -1994,6 +1995,18 @@ ApplyAnimLayer(ovrig_scene &scene, const PendingOp &op,
         break;
     case OVRIG_ANIM_LAYER_BLEND:
         done = ovrig::SetAnimLayerBlend(prim, op.text == "replace", &why);
+        break;
+    case OVRIG_ANIM_LAYER_RENAME:
+        done = ovrig::RenameAnimLayer(prim, op.text, &why);
+        break;
+    case OVRIG_ANIM_LAYER_COLOR:
+        done = ovrig::SetAnimLayerColor(prim, op.text, &why);
+        break;
+    case OVRIG_ANIM_LAYER_DUPLICATE:
+        done = ovrig::DuplicateAnimLayer(prim, &why);
+        break;
+    case OVRIG_ANIM_LAYER_MERGE_DOWN:
+        done = ovrig::MergeAnimLayerDown(prim, &why);
         break;
     }
     if (!done) {
@@ -3571,13 +3584,29 @@ ovrig_scene_key_times(ovrig_scene_t *scene, const ovrig_path_id_t *prims,
         if (!scene->Path(prims[i], &path)) {
             continue;
         }
+        // An avar is keyed on its layers too.
+        const auto layers = [&](const UsdAttribute &attr) {
+            if (!scene->Layered(attr.GetPath())) {
+                return;
+            }
+            for (const SdfPath &value : ovrig::LayerMoverValues(attr)) {
+                if (UsdAttribute keyed =
+                        scene->stage->GetAttributeAtPath(value)) {
+                    add(keyed);
+                }
+            }
+        };
         if (path.IsPropertyPath()) {
             if (UsdAttribute attr = scene->stage->GetAttributeAtPath(path)) {
                 add(attr);
+                layers(attr);
             }
         } else if (UsdPrim prim = scene->stage->GetPrimAtPath(path)) {
-            for (const UsdAttribute &attr : prim.GetAuthoredAttributes()) {
-                add(attr);
+            for (const UsdAttribute &attr : prim.GetAttributes()) {
+                if (attr.IsAuthored()) {
+                    add(attr);
+                }
+                layers(attr);
             }
         }
     }
@@ -4572,6 +4601,27 @@ ovrig_scene_anim_layers(ovrig_scene_t *scene, ovrig_anim_layer_t *out_layers,
     *out_count = uint32_t(layers.size());
     std::copy_n(layers.begin(), std::min<size_t>(layers.size(), capacity),
                 out_layers);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_display_name(ovrig_scene_t *scene, ovrig_path_id_t prim,
+                         ovrig_str_t *out_name)
+{
+    SdfPath path;
+    if (const ovrig_status_t s =
+            NeedPath(scene, prim, &path, "ovrig_scene_display_name");
+        s != OVRIG_OK) {
+        return s;
+    }
+    const UsdPrim usdPrim =
+        path.IsPrimPath() ? scene->stage->GetPrimAtPath(path) : UsdPrim();
+    if (!out_name || !usdPrim) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_display_name: no prim " + path.GetString());
+    }
+    scene->displayName = ovrig::AnimLayerName(usdPrim);
+    *out_name = View(scene->displayName);
     return OVRIG_OK;
 }
 
@@ -5726,7 +5776,7 @@ ovrig_edit_anim_layer(ovrig_edit_t *edit, ovrig_path_id_t target,
     PendingOp pending;
     if (!edit || !edit->scene->Path(target, &pending.path) ||
         !pending.path.IsPrimPath() || op < OVRIG_ANIM_LAYER_ADD ||
-        op > OVRIG_ANIM_LAYER_BLEND) {
+        op > OVRIG_ANIM_LAYER_MERGE_DOWN) {
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_anim_layer: not a prim and a stack edit");
     }

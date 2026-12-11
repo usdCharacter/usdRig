@@ -166,6 +166,37 @@ pub struct CommitLog {
     pub longest: f64,
 }
 
+/// How long a note about a declined input stays up, in seconds.
+pub const NOTICE_SECONDS: f64 = 5.0;
+
+/// A declined input's message as the viewport shows it: the reason
+/// without the status and the calls it came through, cut to one line.
+fn notice_text(error: &str) -> String {
+    let mut text = error.to_string();
+    for lead in [
+        "InvalidArgument: ",
+        "NotFound: ",
+        "Error: ",
+        "commit: ",
+        "edit: ",
+    ] {
+        text = text.replace(lead, "");
+    }
+    // A path is its last prim and property: the rest is in the log.
+    text = text
+        .split(' ')
+        .map(|word| match word.rsplit_once('/') {
+            Some((_, last)) if word.starts_with('/') => last,
+            _ => word,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if text.chars().count() > 150 {
+        text = text.chars().take(147).collect::<String>() + "...";
+    }
+    text
+}
+
 /// The running app.
 pub struct App {
     /// The scene. While a commit has it this is a stand-in that knows
@@ -196,6 +227,9 @@ pub struct App {
     size: (u32, u32),
     view_image: Image,
     timeline_list: DrawList,
+    /// The last input the app declined and when the note about it goes.
+    notice: Option<(String, f64)>,
+    clock: f64,
 }
 
 fn timeline_rect(width: u32, height: u32) -> Rect {
@@ -261,6 +295,8 @@ impl App {
             size: (width, height),
             view_image: Image::default(),
             timeline_list: DrawList::default(),
+            notice: None,
+            clock: 0.0,
         })
     }
 
@@ -335,7 +371,7 @@ impl App {
                     self.commits.landed += 1;
                 }
                 Err(error) => {
-                    eprintln!("ovrig: {label}: {error}");
+                    self.note(&format!("{label}: {error}"));
                     self.commits.refused += 1;
                 }
             }
@@ -348,11 +384,53 @@ impl App {
                 Held::Scroll(lines) => self.scroll(lines),
                 Held::Command(id) => self.command(&id),
             };
-            if let Err(error) = played {
-                eprintln!("ovrig: {error}");
-            }
+            self.declined(played);
         }
         Ok(())
+    }
+
+    /// Reports an input the app could not carry out and carries on: on
+    /// stderr, and for [`NOTICE_SECONDS`] at the top of the viewport. A
+    /// command that fails (a key no layer can take, an edit target that
+    /// is muted) leaves the stage as it was.
+    pub fn declined<T>(&mut self, result: Result<T>) {
+        if let Err(error) = result {
+            self.note(&error.to_string());
+        }
+    }
+
+    fn note(&mut self, text: &str) {
+        eprintln!("ovrig: {text}");
+        self.notice = Some((notice_text(text), self.clock + NOTICE_SECONDS));
+    }
+
+    /// The note on show about a declined input.
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_ref().map(|(text, _)| text.as_str())
+    }
+
+    fn draw_notice(&mut self) {
+        let Some((text, until)) = &self.notice else {
+            return;
+        };
+        if self.clock > *until {
+            self.notice = None;
+            return;
+        }
+        let pane = self.viewport.view().rect;
+        let width = (text.chars().count() as f32 * 7.0 + 24.0).min(pane.max.x - pane.min.x - 32.0);
+        let rect = ovrig_types::Rect::from_xywh(
+            (pane.min.x + pane.max.x - width) / 2.0,
+            pane.min.y + 12.0,
+            width,
+            26.0,
+        );
+        let list = &mut self.viewport.editor_overlay;
+        let line = ovrig_types::Rgba::new(0.85, 0.37, 0.42, 1.0);
+        let layer = ovrig_overlay::layers::HUD + 20;
+        list.rect(rect, 6.0, ovrig_overlay::theme::PANEL, line, layer);
+        let at = ovrig_types::Vec2::new(rect.min.x + 12.0, rect.min.y + 6.0);
+        list.text(at, 13.0, ovrig_overlay::theme::TEXT, text, layer + 1);
     }
 
     /// Waits for the commits in flight and the ones waiting to land. For
@@ -871,6 +949,7 @@ impl App {
 
     /// Advances time and renders one frame.
     pub fn frame(&mut self, now: f64, dt: f64) -> Result<()> {
+        self.clock = now;
         self.land()?;
         if self.busy() {
             self.commits.held_frames += 1;
@@ -882,6 +961,7 @@ impl App {
         self.timeline.observe(now, &self.session);
         self.host
             .draw(&mut self.session, self.scene.as_mut(), &mut self.viewport)?;
+        self.draw_notice();
         let events = self
             .viewport
             .frame(self.scene.as_mut(), &mut self.session)?;
@@ -913,6 +993,25 @@ impl App {
 mod tests {
     use super::*;
     use ovrig_types::{PointerDevice, PointerPhase};
+
+    #[test]
+    fn a_notice_is_the_reason_without_the_plumbing() {
+        assert_eq!(
+            notice_text(
+                "Set rz on ElbowFK: InvalidArgument: commit: edit: /Shot/Rig/Controls/ElbowFK.avars:rz is not keyed: layer Base is locked"
+            ),
+            "Set rz on ElbowFK: ElbowFK.avars:rz is not keyed: layer Base is locked"
+        );
+        let mut app = null_app("animate");
+        assert_eq!(app.notice(), None);
+        app.declined::<()>(Err(Error::new(Status::InvalidArgument, "no such thing")));
+        assert_eq!(app.notice(), Some("no such thing"));
+        app.frame(1.0, 1.0 / 60.0).unwrap();
+        assert!(app.notice().is_some());
+        app.frame(1.0 + NOTICE_SECONDS, 1.0 / 60.0).unwrap();
+        app.frame(2.0 + NOTICE_SECONDS, 1.0 / 60.0).unwrap();
+        assert_eq!(app.notice(), None);
+    }
 
     fn null_app(workspace: &str) -> App {
         let options = Options {

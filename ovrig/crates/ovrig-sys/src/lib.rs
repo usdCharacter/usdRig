@@ -320,6 +320,14 @@ pub const OVRIG_ANIM_LAYER_LOWER: ovrig_anim_layer_op_t = 3;
 pub const OVRIG_ANIM_LAYER_ACTIVATE: ovrig_anim_layer_op_t = 4;
 /// Sets a layer's blend.
 pub const OVRIG_ANIM_LAYER_BLEND: ovrig_anim_layer_op_t = 5;
+/// Sets the name a layer shows.
+pub const OVRIG_ANIM_LAYER_RENAME: ovrig_anim_layer_op_t = 6;
+/// Sets a layer's colour.
+pub const OVRIG_ANIM_LAYER_COLOR: ovrig_anim_layer_op_t = 7;
+/// Copies a layer.
+pub const OVRIG_ANIM_LAYER_DUPLICATE: ovrig_anim_layer_op_t = 8;
+/// Bakes a layer into the one below.
+pub const OVRIG_ANIM_LAYER_MERGE_DOWN: ovrig_anim_layer_op_t = 9;
 /// A field of the prim spec.
 pub const OVRIG_OPINION_METADATA: ovrig_opinion_kind_t = 0;
 /// An attribute's default and time samples.
@@ -1349,6 +1357,11 @@ extern "C" {
         scene: *mut ovrig_scene_t,
         path: ovrig_str_t,
         out: *mut ovrig_path_id_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_display_name(
+        scene: *mut ovrig_scene_t,
+        prim: ovrig_path_id_t,
+        out: *mut ovrig_str_t,
     ) -> ovrig_status_t;
     pub fn ovrig_scene_path_text(
         scene: *mut ovrig_scene_t,

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <set>
 
 namespace ovrig {
@@ -467,20 +468,43 @@ LayeredValue(const UsdAttribute &avar, double time, double base, double *out)
     return any;
 }
 
+namespace {
+
 SdfPathVector
-LayerMoverWeights(const UsdAttribute &avar)
+MoverProperties(const UsdAttribute &avar, const TfToken &name)
 {
-    SdfPathVector weights;
+    SdfPathVector paths;
     AnimLayerStack stack;
     if (!IsLayerable(avar) || !ReadAnimLayerStack(avar.GetPrim(), &stack)) {
-        return weights;
+        return paths;
     }
     for (const AnimLayerInfo &layer : stack.layers) {
         if (const UsdPrim mover = MoverOf(layer.prim, avar.GetPath())) {
-            weights.push_back(mover.GetPath().AppendProperty(T().weight));
+            paths.push_back(mover.GetPath().AppendProperty(name));
         }
     }
-    return weights;
+    return paths;
+}
+
+} // namespace
+
+SdfPathVector
+LayerMoverWeights(const UsdAttribute &avar)
+{
+    return MoverProperties(avar, T().weight);
+}
+
+SdfPathVector
+LayerMoverValues(const UsdAttribute &avar)
+{
+    return MoverProperties(avar, T().value);
+}
+
+std::string
+AnimLayerName(const UsdPrim &layer)
+{
+    const std::string shown = layer.GetDisplayName();
+    return shown.empty() ? layer.GetName().GetString() : shown;
 }
 
 LayerKeyPlan
@@ -583,6 +607,116 @@ AnimLayerScopePath(const UsdPrim &rig)
     return scope ? scope.GetPath() : rig.GetPath().AppendChild(T().scope);
 }
 
+namespace {
+
+// A new empty layer named `label` at place `at` of the stack's order (top
+// first), made active.
+UsdPrim
+NewLayer(const AnimLayerStack &stack, UsdPrim scope, const std::string &label,
+         size_t at, bool replace, const GfVec3f &color)
+{
+    const UsdStagePtr stage = scope.GetStage();
+    const std::string stem = TfMakeValidIdentifier(label);
+    std::string key = stem;
+    for (int n = 2; scope.GetChild(TfToken(key)); ++n) {
+        key = stem + std::to_string(n);
+    }
+    const UsdPrim layer = stage->DefinePrim(
+        scope.GetPath().AppendChild(TfToken(key)), T().layerType);
+    if (!layer) {
+        return layer;
+    }
+    layer.SetDisplayName(label);
+    layer
+        .CreateAttribute(T().blend, SdfValueTypeNames->Token, false,
+                         SdfVariabilityUniform)
+        .Set(replace ? T().replace : T().combine);
+    layer
+        .CreateAttribute(T().color, SdfValueTypeNames->Color3f, false,
+                         SdfVariabilityUniform)
+        .Set(color);
+    layer.CreateAttribute(T().influence, SdfValueTypeNames->Float, false)
+        .Set(1.0f);
+    for (const TfToken &flag : {T().mute, T().solo, T().lock}) {
+        layer
+            .CreateAttribute(flag, SdfValueTypeNames->Bool, false,
+                             SdfVariabilityUniform)
+            .Set(false);
+    }
+    TfTokenVector order = Order(stack);
+    order.insert(order.begin() + std::ptrdiff_t(std::min(at, order.size())),
+                 TfToken(key));
+    scope.SetChildrenReorder(order);
+    scope.SetCustomDataByKey(T().activeKey, VtValue(key));
+    return layer;
+}
+
+// Every opinion on `from`, default, samples or spline, authored on `to`.
+void
+CopyValue(const UsdAttribute &from, const UsdAttribute &to)
+{
+    if (!from || !to) {
+        return;
+    }
+    if (from.GetResolveInfo().GetSource() == UsdResolveInfoSourceSpline) {
+        to.SetSpline(from.GetSpline());
+        return;
+    }
+    VtValue value;
+    if (from.Get(&value)) {
+        to.Set(value);
+    }
+    std::vector<double> times;
+    from.GetTimeSamples(&times);
+    for (const double t : times) {
+        if (from.Get(&value, UsdTimeCode(t))) {
+            to.Set(value, UsdTimeCode(t));
+        }
+    }
+}
+
+// The layer's mover for the avar, made empty if it has none.
+UsdPrim
+EnsureMover(const AnimLayerStack &stack, const AnimLayerInfo &layer,
+            const SdfPath &avar)
+{
+    if (const UsdPrim mover = MoverOf(layer.prim, avar)) {
+        return mover;
+    }
+    LayerKey key;
+    key.layer = layer.prim;
+    key.moverPath =
+        layer.prim.GetPath().AppendChild(TfToken(MoverName(stack.rig, avar)));
+    key.operation = Operation(layer.replace, avar.GetNameToken());
+    key.enabled = layer.audible;
+    const UsdStagePtr stage = layer.prim.GetStage();
+    return CreateLayerMover(stage, key, avar)
+               ? stage->GetPrimAtPath(key.moverPath)
+               : UsdPrim();
+}
+
+// The avars a layer's movers move, each with its mover.
+std::vector<std::pair<SdfPath, UsdPrim>>
+MoversOf(const UsdPrim &layer)
+{
+    std::vector<std::pair<SdfPath, UsdPrim>> movers;
+    for (const UsdPrim &child : layer.GetChildren()) {
+        if (child.GetTypeName() != T().moverType) {
+            continue;
+        }
+        SdfPathVector targets;
+        if (const UsdRelationship rel = child.GetRelationship(T().moves)) {
+            rel.GetTargets(&targets);
+        }
+        if (!targets.empty()) {
+            movers.emplace_back(targets[0], child);
+        }
+    }
+    return movers;
+}
+
+} // namespace
+
 bool
 AddAnimLayer(const UsdPrim &rig, const std::string &name, std::string *why)
 {
@@ -592,54 +726,25 @@ AddAnimLayer(const UsdPrim &rig, const std::string &name, std::string *why)
         *why = "not a rig root";
         return false;
     }
-    const UsdStagePtr stage = rig.GetStage();
     UsdPrim scope = stack.scope;
     if (!scope) {
-        scope = stage->DefinePrim(AnimLayerScopePath(rig), T().scopeType);
+        scope =
+            rig.GetStage()->DefinePrim(AnimLayerScopePath(rig), T().scopeType);
     }
     if (!scope) {
         *why = "could not make the rig's AnimLayers scope";
         return false;
     }
     const size_t count = stack.layers.size();
-    const std::string label =
-        name.empty() ? "Layer" + std::to_string(count + 1) : name;
-    const std::string stem = TfMakeValidIdentifier(label);
-    std::string key = stem;
-    for (int n = 2; scope.GetChild(TfToken(key)); ++n) {
-        key = stem + std::to_string(n);
-    }
-    const UsdPrim layer = stage->DefinePrim(
-        scope.GetPath().AppendChild(TfToken(key)), T().layerType);
-    if (!layer) {
+    const float *rgb = kColors[count % (sizeof(kColors) / sizeof(kColors[0]))];
+    // Above the active layer, or on top.
+    const size_t at = stack.active < 0 ? 0 : count - 1 - size_t(stack.active);
+    if (!NewLayer(stack, scope,
+                  name.empty() ? "Layer" + std::to_string(count + 1) : name, at,
+                  count == 0, GfVec3f(rgb[0], rgb[1], rgb[2]))) {
         *why = "could not make the layer";
         return false;
     }
-    layer.SetDisplayName(label);
-    const float *rgb = kColors[count % (sizeof(kColors) / sizeof(kColors[0]))];
-    layer
-        .CreateAttribute(T().blend, SdfValueTypeNames->Token, false,
-                         SdfVariabilityUniform)
-        .Set(count == 0 ? T().replace : T().combine);
-    layer
-        .CreateAttribute(T().color, SdfValueTypeNames->Color3f, false,
-                         SdfVariabilityUniform)
-        .Set(GfVec3f(rgb[0], rgb[1], rgb[2]));
-    layer.CreateAttribute(T().influence, SdfValueTypeNames->Float, false)
-        .Set(1.0f);
-    for (const TfToken &flag : {T().mute, T().solo, T().lock}) {
-        layer
-            .CreateAttribute(flag, SdfValueTypeNames->Bool, false,
-                             SdfVariabilityUniform)
-            .Set(false);
-    }
-    // Above the active layer, or on top.
-    TfTokenVector order = Order(stack);
-    const size_t at =
-        stack.active < 0 ? 0 : order.size() - 1 - size_t(stack.active);
-    order.insert(order.begin() + std::ptrdiff_t(at), TfToken(key));
-    scope.SetChildrenReorder(order);
-    scope.SetCustomDataByKey(T().activeKey, VtValue(key));
     return true;
 }
 
@@ -725,6 +830,191 @@ SetAnimLayerBlend(const UsdPrim &layer, bool replace, std::string *why)
                          SdfVariabilityUniform)
         .Set(replace ? T().replace : T().combine);
     Refresh(stack.rig);
+    return true;
+}
+
+bool
+RenameAnimLayer(const UsdPrim &layer, const std::string &name, std::string *why)
+{
+    AnimLayerStack stack;
+    int index = -1;
+    if (!StackOfLayer(layer, &stack, &index, why)) {
+        return false;
+    }
+    const std::string trimmed = TfStringTrim(name);
+    if (trimmed.empty()) {
+        *why = "a layer needs a name";
+        return false;
+    }
+    return layer.SetDisplayName(trimmed);
+}
+
+bool
+SetAnimLayerColor(const UsdPrim &layer, const std::string &color,
+                  std::string *why)
+{
+    AnimLayerStack stack;
+    int index = -1;
+    if (!StackOfLayer(layer, &stack, &index, why)) {
+        return false;
+    }
+    unsigned int r = 0, g = 0, b = 0;
+    if (color.size() != 7 || color[0] != '#' ||
+        color.find_first_not_of("0123456789abcdefABCDEF", 1) !=
+            std::string::npos ||
+        std::sscanf(color.c_str(), "#%02x%02x%02x", &r, &g, &b) != 3) {
+        *why = "a colour is #rrggbb";
+        return false;
+    }
+    return layer
+        .CreateAttribute(T().color, SdfValueTypeNames->Color3f, false,
+                         SdfVariabilityUniform)
+        .Set(GfVec3f(float(r) / 255.0f, float(g) / 255.0f, float(b) / 255.0f));
+}
+
+bool
+DuplicateAnimLayer(const UsdPrim &layer, std::string *why)
+{
+    AnimLayerStack stack;
+    int index = -1;
+    if (!StackOfLayer(layer, &stack, &index, why)) {
+        return false;
+    }
+    const AnimLayerInfo &source = stack.layers[size_t(index)];
+    const size_t at = stack.layers.size() - 1 - size_t(index);
+    const UsdPrim copy = NewLayer(
+        stack, stack.scope, AnimLayerName(layer) + " copy", at, source.replace,
+        Read(layer, T().color, GfVec3f(0.5f, 0.5f, 0.5f)));
+    if (!copy) {
+        *why = "could not make the copy";
+        return false;
+    }
+    copy.GetAttribute(T().mute).Set(Read(layer, T().mute, false));
+    copy.GetAttribute(T().lock).Set(source.lock);
+    CopyValue(layer.GetAttribute(T().influence),
+              copy.GetAttribute(T().influence));
+    AnimLayerInfo made = source;
+    made.prim = copy;
+    for (const auto &entry : MoversOf(layer)) {
+        const UsdPrim mover = EnsureMover(stack, made, entry.first);
+        if (!mover) {
+            *why = "could not copy a mover";
+            return false;
+        }
+        CopyValue(entry.second.GetAttribute(T().value),
+                  mover.GetAttribute(T().value));
+    }
+    Refresh(stack.rig);
+    return true;
+}
+
+bool
+MergeAnimLayerDown(const UsdPrim &layer, std::string *why)
+{
+    AnimLayerStack stack;
+    int index = -1;
+    if (!StackOfLayer(layer, &stack, &index, why)) {
+        return false;
+    }
+    if (index == 0) {
+        *why = "the bottom layer has nothing to merge into";
+        return false;
+    }
+    const AnimLayerInfo upper = stack.layers[size_t(index)];
+    AnimLayerInfo lower = stack.layers[size_t(index) - 1];
+    if (Read(upper.prim, T().mute, false) ||
+        Read(lower.prim, T().mute, false)) {
+        *why = "unmute both layers before merging them";
+        return false;
+    }
+    if (lower.lock) {
+        *why = "layer " + AnimLayerName(lower.prim) + " is locked";
+        return false;
+    }
+    // What the two show together, with everything under them and no solo
+    // in the way, at every time either is keyed.
+    AnimLayerStack below = stack;
+    below.layers.resize(size_t(index) + 1);
+    for (AnimLayerInfo &info : below.layers) {
+        info.audible = !Read(info.prim, T().mute, false);
+    }
+    std::set<SdfPath> avars;
+    for (const UsdPrim &prim : {upper.prim, lower.prim}) {
+        for (const auto &entry : MoversOf(prim)) {
+            avars.insert(entry.first);
+        }
+    }
+    const UsdStagePtr stage = layer.GetStage();
+    std::vector<std::pair<SdfPath, std::vector<std::pair<double, double>>>>
+        baked;
+    for (const SdfPath &path : avars) {
+        const UsdAttribute avar = stage->GetAttributeAtPath(path);
+        if (!avar) {
+            continue;
+        }
+        std::set<double> times;
+        for (const double t : KeyTimes(avar)) {
+            times.insert(t);
+        }
+        for (const UsdPrim &prim : {upper.prim, lower.prim}) {
+            for (const double t : KeyTimes(prim.GetAttribute(T().influence))) {
+                times.insert(t);
+            }
+            const UsdPrim mover = MoverOf(prim, path);
+            for (const double t : KeyTimes(mover.GetAttribute(T().value))) {
+                times.insert(t);
+            }
+        }
+        if (!times.empty() && stage->HasAuthoredTimeCodeRange()) {
+            // Two curves do not mix to one through their keys alone: every
+            // whole frame of the range is baked too.
+            for (double t = std::floor(stage->GetStartTimeCode());
+                 t <= std::ceil(stage->GetEndTimeCode()); t += 1.0) {
+                times.insert(t);
+            }
+        }
+        if (times.empty()) {
+            times.insert(UsdTimeCode::EarliestTime().GetValue());
+        }
+        std::vector<std::pair<double, double>> samples;
+        for (const double t : times) {
+            samples.emplace_back(t, Mix(below, path, t, Base(avar, t), 0,
+                                        below.layers.size(), -1));
+        }
+        baked.emplace_back(path, std::move(samples));
+    }
+    lower.prim
+        .CreateAttribute(T().blend, SdfValueTypeNames->Token, false,
+                         SdfVariabilityUniform)
+        .Set(T().replace);
+    const UsdAttribute influence = lower.prim.GetAttribute(T().influence);
+    influence.Clear();
+    influence.Set(1.0f);
+    lower.replace = true;
+    for (const auto &entry : baked) {
+        const UsdPrim mover = EnsureMover(stack, lower, entry.first);
+        const UsdAttribute value = mover.GetAttribute(T().value);
+        if (!value) {
+            *why = "could not make a mover on the lower layer";
+            return false;
+        }
+        value.Clear();
+        if (entry.second.size() == 1) {
+            value.Set(float(entry.second[0].second));
+            continue;
+        }
+        for (const auto &sample : entry.second) {
+            value.Set(float(sample.second), UsdTimeCode(sample.first));
+        }
+    }
+    const std::string lowerName = lower.prim.GetName().GetString();
+    const UsdPrim scope = stack.scope;
+    const UsdPrim rig = stack.rig;
+    if (!RemoveAnimLayer(upper.prim, why)) {
+        return false;
+    }
+    scope.SetCustomDataByKey(T().activeKey, VtValue(lowerName));
+    Refresh(rig);
     return true;
 }
 

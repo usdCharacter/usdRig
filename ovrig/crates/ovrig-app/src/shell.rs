@@ -341,7 +341,10 @@ impl Shell {
     }
 
     fn pointer(&mut self, sample: PointerSample) {
-        declined(self.app.pointer(&sample));
+        {
+            let result = self.app.pointer(&sample);
+            self.app.declined(result);
+        }
     }
 
     /// Holds the rule that the stage is written to only once an
@@ -694,16 +697,6 @@ impl Shell {
     }
 }
 
-/// Reports an input the app could not carry out and carries on. A command
-/// that fails (an edit target that is muted, a switch with nothing to switch)
-/// leaves the stage as it was; it is no reason to close the window, which only
-/// a failed frame or present is.
-fn declined<T>(result: ovrig_types::Result<T>) {
-    if let Err(error) = result {
-        eprintln!("ovrig: {error}");
-    }
-}
-
 /// Frames that open and frame the stage before the check or the timings.
 const WARM_UP_FRAMES: u32 = 30;
 /// Rounding: the CPU blends in 8-bit steps, the GPU in float.
@@ -781,16 +774,25 @@ impl ApplicationHandler for Shell {
                     None
                 };
                 if let Some(input) = typed {
-                    declined(self.app.text(&input));
+                    {
+                        let result = self.app.text(&input);
+                        self.app.declined(result);
+                    }
                 } else if !event.repeat {
                     if let Some(chord) = chord(&event.logical_key, self.held) {
-                        declined(self.app.key(&chord));
+                        {
+                            let result = self.app.key(&chord);
+                            self.app.declined(result);
+                        }
                     }
                 }
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
                 if self.app.wants_text() {
-                    declined(self.app.text(&TextInput::Insert(text)));
+                    {
+                        let result = self.app.text(&TextInput::Insert(text));
+                        self.app.declined(result);
+                    }
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -804,7 +806,8 @@ impl ApplicationHandler for Shell {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                declined(self.app.scroll(scroll_lines(delta)));
+                let result = self.app.scroll(scroll_lines(delta));
+                self.app.declined(result);
             }
             WindowEvent::Touch(Touch {
                 phase,

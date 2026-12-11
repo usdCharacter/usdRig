@@ -65,6 +65,9 @@
 //! expect keys                          # ... is empty
 //! expect tool graph_editor open keys=3 # a tool's line on its own state has
 //!                                      # each of these words
+//! expect notice locked                 # the note about a declined input has
+//!                                      # each of these words
+//! expect notice                        # ... no note is up
 //! sample bare 0.17 0.07                # remember the window's colour there
 //! expect colour bare 0.17 0.07 same    # the colour there now is that one,
 //!                                      # within 8 of 255 a channel
@@ -145,6 +148,9 @@ pub enum Check {
     Keys(Vec<f64>),
     /// A tool's line on its state has every one of these words.
     Tool(String, Vec<String>),
+    /// The note about a declined input has every one of these words; with
+    /// none, no note is up.
+    Notice(Vec<String>),
     /// The window's colour at a viewport fraction, against a `sample`.
     Colour {
         /// The sample's name.
@@ -354,6 +360,14 @@ impl Ledger {
                     Ok(format!("key lane holds {keys:?}"))
                 } else {
                     Err(format!("key lane holds {keys:?}, not {frames:?}"))
+                }
+            }
+            Check::Notice(words) => {
+                let line = app.notice().unwrap_or("");
+                match words.iter().find(|w| !line.contains(w.as_str())) {
+                    None if !words.is_empty() || line.is_empty() => Ok(format!("notice: {line}")),
+                    None => Err(format!("a notice is up: {line}")),
+                    Some(word) => Err(format!("the notice has no {word}: {line}")),
                 }
             }
             Check::Tool(id, words) => {
@@ -746,6 +760,7 @@ fn expectation(words: &[&str]) -> Result<Check, String> {
         ["keys", frames @ ..] => Ok(Check::Keys(
             frames.iter().map(|f| number(f)).collect::<Result<_, _>>()?,
         )),
+        ["notice", words @ ..] => Ok(Check::Notice(words.iter().map(|w| w.to_string()).collect())),
         ["tool", id, words @ ..] if !words.is_empty() => Ok(Check::Tool(
             id.to_string(),
             words.iter().map(|w| w.to_string()).collect(),

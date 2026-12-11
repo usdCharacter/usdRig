@@ -1809,6 +1809,84 @@ CheckAnimLayers(const char *layer)
               ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
               n == 2 && near(number(tx), 2.0),
           "undo puts the layer back, movers and all");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 2 && layers[0].blend == OVRIG_ANIM_BLEND_COMBINE &&
+              (layers[0].flags & OVRIG_ANIM_LAYER_ACTIVE) &&
+              near(number(tx), 8.5),
+          "two more undos put the blend and the active layer back");
+
+    // A name is the displayName; the path stays.
+    const auto shown = [scene](ovrig_path_id_t prim) {
+        ovrig_str_t text{};
+        ovrig_scene_display_name(scene, prim, &text);
+        return std::string(text.data, text.size);
+    };
+    Check(shown(fix) == "Fix" &&
+              stackEdit(fix, OVRIG_ANIM_LAYER_RENAME, "Hand fix") == OVRIG_OK &&
+              shown(fix) == "Hand fix" &&
+              stackEdit(fix, OVRIG_ANIM_LAYER_RENAME, "  ") ==
+                  OVRIG_INVALID_ARGUMENT,
+          "a layer is renamed by its displayName");
+    Check(stackEdit(fix, OVRIG_ANIM_LAYER_COLOR, "#ff8000") == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              near(layers[0].color[0], 1.0) &&
+              std::abs(layers[0].color[1] - 128.0 / 255.0) < 1e-4 &&
+              stackEdit(fix, OVRIG_ANIM_LAYER_COLOR, "orange") ==
+                  OVRIG_INVALID_ARGUMENT,
+          "a layer takes a #rrggbb colour");
+
+    // A copy goes above its source with the same keys, so Fix counts
+    // twice: 6.5 + 2 + 2.
+    Check(stackEdit(fix, OVRIG_ANIM_LAYER_DUPLICATE, "") == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 3 && shown(layers[0].layer) == "Hand fix copy" &&
+              (layers[0].flags & OVRIG_ANIM_LAYER_ACTIVE) &&
+              layers[0].movers == layers[1].movers && layers[1].layer == fix &&
+              (layers[0].flags & OVRIG_ANIM_LAYER_KEYED) &&
+              near(number(tx), 10.5),
+          "a layer is duplicated above itself, keys and all");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 2 && near(number(tx), 8.5),
+          "undo takes the copy");
+
+    // Merged down, Base holds what Fix and it showed, at every frame.
+    Check(stackEdit(base, OVRIG_ANIM_LAYER_MERGE_DOWN, "") ==
+              OVRIG_INVALID_ARGUMENT,
+          "the bottom layer has nothing to merge into");
+    Check(stackEdit(fix, OVRIG_ANIM_LAYER_MERGE_DOWN, "") == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 1 && layers[0].layer == base &&
+              layers[0].blend == OVRIG_ANIM_BLEND_REPLACE &&
+              near(layers[0].influence, 1.0) && near(number(tx), 8.5),
+          "merging down keeps the pose on one replace layer");
+    ovrig_scene_set_time(scene, 5.5);
+    // Base 4.5 halved toward 4, plus Fix's 2 at half influence.
+    Check(std::abs(number(tx) - 5.25) < 1e-4,
+          "the merged layer follows the mix between keys");
+    ovrig_scene_set_time(scene, 10.0);
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 2 && layers[1].blend == OVRIG_ANIM_BLEND_REPLACE &&
+              near(layers[1].influence, 0.5) && near(number(tx), 8.5),
+          "undo unmerges");
+
+    // A control's key times take in the keys its layers hold.
+    const ovrig_path_id_t ctrl = Id(scene, "/LayerAsset/Rig/Controls/Ctrl");
+    double times[8];
+    ovrig_edit_t *e = nullptr;
+    const double four = 4.0;
+    const ovrig_path_id_t fixTy = Id(
+        scene, "/LayerAsset/Rig/AnimLayers/Fix/Controls_Ctrl__ty.inputs:value");
+    ovrig_scene_begin_edit(scene, Str("Key"), &e);
+    ovrig_edit_set_doubles(e, fixTy, 7.0, &four, 1);
+    Check(ovrig_edit_commit(e) == OVRIG_OK &&
+              ovrig_scene_key_times(scene, &ctrl, 1, times, 8, &n) ==
+                  OVRIG_OK &&
+              n == 3 && times[0] == 1.0 && times[1] == 7.0 && times[2] == 10.0,
+          "a control's key times include its layers' keys");
     ovrig_scene_close(scene);
 }
 

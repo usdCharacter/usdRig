@@ -741,6 +741,10 @@ impl NativeScene {
                     AnimLayerEdit::Blend(AnimBlend::Combine) => {
                         (sys::OVRIG_ANIM_LAYER_BLEND, "combine")
                     }
+                    AnimLayerEdit::Rename { name } => (sys::OVRIG_ANIM_LAYER_RENAME, name.as_str()),
+                    AnimLayerEdit::Color(color) => (sys::OVRIG_ANIM_LAYER_COLOR, color.as_str()),
+                    AnimLayerEdit::Duplicate => (sys::OVRIG_ANIM_LAYER_DUPLICATE, ""),
+                    AnimLayerEdit::MergeDown => (sys::OVRIG_ANIM_LAYER_MERGE_DOWN, ""),
                 };
                 // SAFETY: as above; the text is borrowed for the call.
                 unsafe {
@@ -1766,6 +1770,16 @@ impl Scene for NativeScene {
                 active: raw.flags & sys::OVRIG_ANIM_LAYER_ACTIVE != 0,
             })
             .collect()
+    }
+
+    fn display_name(&self, prim: PathId) -> String {
+        let mut text = empty_str();
+        // SAFETY: the returned view lives until the next call; copied at once.
+        let status = unsafe { sys::ovrig_scene_display_name(self.raw, prim.0, &mut text) };
+        if check(status, "display_name").is_err() {
+            return String::new();
+        }
+        unsafe { text.to_string_lossy() }
     }
 
     fn anim_layer_movers(&mut self, layer: PathId) -> Vec<PathId> {

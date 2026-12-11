@@ -49,6 +49,12 @@ bool LayeredValue(const UsdAttribute &avar, double time, double base,
 // The inputs:defaultWeight of every mover on the avar.
 SdfPathVector LayerMoverWeights(const UsdAttribute &avar);
 
+// The inputs:value of every mover on the avar: where its layers key it.
+SdfPathVector LayerMoverValues(const UsdAttribute &avar);
+
+// A layer's name as the stack shows it: its displayName, else its name.
+std::string AnimLayerName(const UsdPrim &layer);
+
 // A key on an avar, routed to a layer.
 struct LayerKey {
     UsdPrim layer;
@@ -85,6 +91,19 @@ bool RemoveAnimLayer(const UsdPrim &layer, std::string *why);
 bool MoveAnimLayer(const UsdPrim &layer, bool up, std::string *why);
 bool ActivateAnimLayer(const UsdPrim &layer, std::string *why);
 bool SetAnimLayerBlend(const UsdPrim &layer, bool replace, std::string *why);
+// Sets the layer's displayName. The prim keeps its name, and so its path.
+bool RenameAnimLayer(const UsdPrim &layer, const std::string &name,
+                     std::string *why);
+// `color` is #rrggbb.
+bool SetAnimLayerColor(const UsdPrim &layer, const std::string &color,
+                       std::string *why);
+// A copy directly above the layer, made active.
+bool DuplicateAnimLayer(const UsdPrim &layer, std::string *why);
+// Bakes the layer into the one below: at every time either is keyed, what
+// the two show together becomes the lower layer's value, the lower layer
+// becomes a full-influence replace layer and is made active, and this
+// layer leaves the stack.
+bool MergeAnimLayerDown(const UsdPrim &layer, std::string *why);
 
 } // namespace ovrig
 
