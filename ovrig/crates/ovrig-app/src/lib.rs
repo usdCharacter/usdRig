@@ -928,6 +928,10 @@ impl App {
             for gesture in &declined {
                 self.viewport.decline(gesture)?;
             }
+            if self.viewport.menu_stale() {
+                let items = self.host.menu(&self.session);
+                self.viewport.relabel_menu(items);
+            }
         }
         Ok(())
     }
@@ -1404,10 +1408,6 @@ mod tests {
     }
 
     #[test]
-    fn keys_step_and_jump_between_keys() {
-        use ovrig_core::SelectMode;
-        use ovrig_timeline::Lane;
-    #[test]
     fn shift_tab_steps_round_the_workspaces_through_the_node_graph() {
         let mut app = null_app("animate");
         let shift_tab = KeyChord {
@@ -1422,6 +1422,10 @@ mod tests {
         }
     }
 
+    #[test]
+    fn keys_step_and_jump_between_keys() {
+        use ovrig_core::SelectMode;
+        use ovrig_timeline::Lane;
         let mut app = null_app("animate");
         let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
         app.session.selection.apply(SelectMode::Replace, &[hand]);

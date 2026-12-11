@@ -45,6 +45,8 @@ pub struct MenuItem {
     pub icon: Icon,
     /// Nested ring.
     pub children: Vec<MenuItem>,
+    /// A setting: choosing it leaves the menu open on its ring.
+    pub stays: bool,
 }
 
 impl MenuItem {
@@ -55,7 +57,14 @@ impl MenuItem {
             label: label.to_string(),
             icon: Icon::for_command(id),
             children: Vec::new(),
+            stays: false,
         }
+    }
+
+    /// The item as a setting, whose choice leaves the menu open.
+    pub fn staying(mut self) -> MenuItem {
+        self.stays = true;
+        self
     }
 
     /// The item with another icon than its command id suggests.
@@ -71,6 +80,7 @@ impl MenuItem {
             label: label.to_string(),
             icon: Icon::for_command(id),
             children,
+            stays: false,
         }
     }
 }
@@ -82,6 +92,9 @@ pub enum MenuOutcome {
     Open,
     /// An item was chosen.
     Chosen(String),
+    /// A setting was chosen: the menu is still open, pinned, and its labels
+    /// are due a [`MarkingMenu::relabel`].
+    Applied(String),
     /// Closed without a choice (released in the dead zone).
     Dismissed,
 }
@@ -176,9 +189,28 @@ impl MarkingMenu {
         self.pointer.distance(self.center) > self.radius + 40.0
     }
 
+    /// The items again, as they read after a setting changed. The menu stays
+    /// on its ring while that ring is still there.
+    pub fn relabel(&mut self, items: Vec<MenuItem>) {
+        self.root = folded(items);
+        let mut ring: &[MenuItem] = &self.root;
+        let mut kept = 0;
+        for index in &self.path {
+            match ring.get(*index) {
+                Some(item) if !item.children.is_empty() => ring = &item.children,
+                _ => break,
+            }
+            kept += 1;
+        }
+        self.path.truncate(kept);
+    }
+
     /// Picks the highlighted wedge, or opens its ring where the menu is.
     fn pick(&mut self, index: usize) -> MenuOutcome {
-        if self.ring()[index].children.is_empty() {
+        if self.ring()[index].stays {
+            self.pinned = true;
+            MenuOutcome::Applied(self.ring()[index].id.clone())
+        } else if self.ring()[index].children.is_empty() {
             MenuOutcome::Chosen(self.ring()[index].id.clone())
         } else {
             self.path.push(index);
@@ -204,9 +236,7 @@ impl MarkingMenu {
             Gesture::MenuRelease { position } => {
                 self.pointer = *position;
                 match self.highlighted() {
-                    Some(index) if self.ring()[index].children.is_empty() => {
-                        MenuOutcome::Chosen(self.ring()[index].id.clone())
-                    }
+                    Some(index) if self.ring()[index].children.is_empty() => self.pick(index),
                     // Let go on the hub of the first ring: stay open.
                     None if self.path.is_empty() && !self.pinned => {
                         self.pinned = true;
@@ -565,6 +595,36 @@ mod tests {
             position: Vec2::new(330.0, 150.0),
         });
         assert_eq!(outcome, MenuOutcome::Chosen("space.world".into()));
+    }
+
+    #[test]
+    fn a_setting_leaves_the_menu_open_and_takes_new_labels() {
+        let items = |on: bool| {
+            vec![
+                MenuItem::new("key", "Key"),
+                MenuItem::new("whole", if on { "Whole: on" } else { "Whole: off" }).staying(),
+            ]
+        };
+        let mut m = MarkingMenu::open(items(false), Vec2::new(200.0, 200.0));
+        // Two wedges: the second is straight down.
+        let down = Vec2::new(200.0, 260.0);
+        m.handle(&Gesture::MenuTrack { position: down });
+        assert_eq!(
+            m.handle(&Gesture::MenuRelease { position: down }),
+            MenuOutcome::Applied("whole".into())
+        );
+        assert!(m.pinned());
+        m.relabel(items(true));
+        let mut list = DrawList::default();
+        m.draw(&mut list, 0);
+        assert!(list.text.contains("Whole: on"));
+        // Still open: a tap on the other wedge chooses it and closes.
+        let up = Gesture::Tap {
+            device: ovrig_types::PointerDevice::Mouse,
+            position: Vec2::new(200.0, 150.0),
+            modifiers: Default::default(),
+        };
+        assert_eq!(m.handle(&up), MenuOutcome::Chosen("key".into()));
     }
 
     #[test]

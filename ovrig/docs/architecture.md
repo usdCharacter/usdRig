@@ -316,7 +316,10 @@ by `ovrig-overlay` into the overlay draw list and composited by the renderer:
 
 * Marking menus (radial, flick-selectable, nested) are the main command
   surface. Pen barrel press, a touch long-press or a held hotkey opens one at
-  the pointer.
+  the pointer. An item that is a setting (`MenuItem::staying`: the onion
+  skin's toggles and counts) leaves the menu open on its ring, pinned, with
+  its labels read again, so a setting can be flipped or stepped several
+  times; a tap outside closes it.
 * Contextual HUDs follow the selection: the avar HUD beside a control, a
   space-switch chip on a mover, a layer badge on a prim with stronger opinions
   elsewhere.

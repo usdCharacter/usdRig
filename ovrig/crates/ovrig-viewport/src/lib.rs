@@ -262,6 +262,8 @@ pub struct Viewport {
     /// Pane rectangle in window pixels.
     pub rect: Rect,
     menu: Option<MarkingMenu>,
+    /// A setting was chosen from the open menu: its labels are out of date.
+    menu_stale: bool,
     /// HUDs drawn this frame; tools and workspaces push them.
     pub huds: Vec<Hud>,
     /// Dims the scene under a full-viewport editor, 0..1.
@@ -308,6 +310,7 @@ impl Viewport {
             camera: OrbitCamera::default(),
             rect: Rect::from_xywh(0.0, 0.0, width as f32, height as f32),
             menu: None,
+            menu_stale: false,
             huds: Vec::new(),
             dim_scene: 0.0,
             editor_overlay: DrawList::default(),
@@ -491,6 +494,20 @@ impl Viewport {
         self.menu.take().is_some()
     }
 
+    /// Whether the open menu's labels are out of date, a setting having been
+    /// chosen from it.
+    pub fn menu_stale(&self) -> bool {
+        self.menu_stale && self.menu.is_some()
+    }
+
+    /// Gives the open menu its items as they now read.
+    pub fn relabel_menu(&mut self, items: Vec<MenuItem>) {
+        self.menu_stale = false;
+        if let Some(menu) = &mut self.menu {
+            menu.relabel(items);
+        }
+    }
+
     /// Names what the open menu is about.
     pub fn title_menu(&mut self, title: &str) {
         if let Some(menu) = &mut self.menu {
@@ -579,6 +596,10 @@ impl Viewport {
                 MenuOutcome::Open => {}
                 MenuOutcome::Chosen(id) => {
                     self.menu = None;
+                    events.push(ViewportEvent::MenuChosen(id));
+                }
+                MenuOutcome::Applied(id) => {
+                    self.menu_stale = true;
                     events.push(ViewportEvent::MenuChosen(id));
                 }
                 MenuOutcome::Dismissed => self.menu = None,
@@ -948,6 +969,41 @@ mod tests {
             .unwrap();
         assert_eq!(events, vec![ViewportEvent::MenuChosen("key".into())]);
         assert!(!viewport.menu_open());
+    }
+
+    #[test]
+    fn a_setting_chosen_from_the_menu_leaves_it_open_for_new_labels() {
+        let scene = NullScene::new();
+        let session = Session::new(scene.time_range());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        let settings = |_: &Session| vec![MenuItem::new("whole", "Whole: off").staying()];
+        let at = Vec2::new(300.0, 200.0);
+        viewport
+            .handle(
+                &Gesture::MenuOpen {
+                    device: PointerDevice::Mouse,
+                    position: at,
+                },
+                &session,
+                &settings,
+            )
+            .unwrap();
+        let events = viewport
+            .handle(
+                &Gesture::MenuRelease {
+                    position: Vec2::new(300.0, 120.0),
+                },
+                &session,
+                &settings,
+            )
+            .unwrap();
+        assert_eq!(events, vec![ViewportEvent::MenuChosen("whole".into())]);
+        assert!(viewport.menu_open() && viewport.menu_stale());
+        viewport.relabel_menu(vec![MenuItem::new("whole", "Whole: on").staying()]);
+        assert!(viewport.menu_open() && !viewport.menu_stale());
+        let mut list = DrawList::default();
+        viewport.draw_menu(&mut list);
+        assert!(list.text.contains("Whole: on"));
     }
 
     fn drag(viewport: &mut Viewport, session: &Session, begin: Gesture, to: Vec2) {
