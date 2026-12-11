@@ -305,6 +305,10 @@ name or a fixed hierarchy.
 
 ## In-viewport UI
 
+The window's icon, in the title bar and the taskbar, is the rig's pink
+axolotl on a dark tile, drawn in code (`ovrig-app::icon`) so no image file
+ships.
+
 There are two panes: the viewport and the timeline. Everything else is drawn
 by `ovrig-overlay` into the overlay draw list and composited by the renderer:
 
