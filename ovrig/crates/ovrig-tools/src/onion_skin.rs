@@ -759,6 +759,9 @@ impl Tool for OnionSkinTool {
                 }
                 Ok(true)
             }
+            // The gizmo's handle over a dot or a tangent's end is what the
+            // drag is for.
+            Gesture::DragBegin { .. } if ctx.session.over_handle => Ok(false),
             Gesture::DragBegin { point, buttons, .. } if buttons.primary => {
                 if let Some(shown) = self.nearest_handle(point.position) {
                     self.begin_tangent(ctx, shown, point.position);

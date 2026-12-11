@@ -370,6 +370,9 @@ impl Session {
     /// A session on the Animate workspace at the start of the range.
     pub fn new(range: TimeRange) -> Session {
         Session {
+    /// The drag now beginning started on a manipulator's handle
+    /// (`Tool::grabs`), which comes before whatever is drawn under it.
+    pub over_handle: bool,
             range,
             time: range.start,
             playing: false,
@@ -398,6 +401,7 @@ impl Session {
     /// step is recorded once it has landed.
     pub fn commit(&mut self, transaction: Transaction, release: bool) {
         self.outbox.push(Commit {
+            over_handle: false,
             transaction,
             release,
         });

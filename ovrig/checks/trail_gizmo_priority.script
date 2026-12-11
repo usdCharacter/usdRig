@@ -1,0 +1,40 @@
+# A gizmo handle that lies over a motion trail takes the drag.
+#
+#   ovrig --layer docs/examples/tutorial_rolling_ball.usda --size 1600x900 \
+#         --script ovrig/checks/trail_gizmo_priority.script
+#
+# The ball's Move control rolls along x, so its trail runs under the
+# gizmo's x arrow: with the playhead on 1025 the gizmo is at 800,434 and the
+# trail's dot for 1029 at 819,437, on the arrow. A drag from there moves the
+# control along x at the playhead and leaves the knot at 1029 unkeyed.
+
+wait 20
+click 0.5 1.012
+wait 5
+select Move
+wait 5
+command gizmo.translate
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.trails
+wait 80
+expect tool gizmo centre=800,434
+expect tool onion_skin trails=on dots=17 edit=none
+expect keys 1001 1049
+
+press 0.5119 0.5435
+move 0.52 0.545
+wait 2
+expect tool gizmo drag=axis0
+expect tool onion_skin drag=off
+move 0.5369 0.551
+release 0.5369 0.551
+wait 20
+expect tool gizmo drag=none centre=839,440
+expect tool onion_skin edit=none
+expect keys 1001 1025 1049
+expect value Move avars:tx 5.36 0.05
+expect value Move avars:ty 0 0.01
+
+# Off the gizmo the trail's dots are still picked: see trail_knot_gizmo.script.

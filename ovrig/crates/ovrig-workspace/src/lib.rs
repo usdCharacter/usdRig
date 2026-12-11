@@ -424,6 +424,17 @@ impl Host {
                         scene: &mut *scene,
                         view,
                     };
+                    if let Gesture::DragBegin { point, .. } = &gesture {
+                        let mut over = false;
+                        for tool in self
+                            .tools
+                            .iter_mut()
+                            .filter(|t| active.tools.contains(&t.info().id))
+                        {
+                            over = over || tool.grabs(&mut ctx, point.position);
+                        }
+                        ctx.session.over_handle = over;
+                    }
                     let mut taken = false;
                     for tool in self
                         .tools

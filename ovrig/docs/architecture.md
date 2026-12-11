@@ -697,7 +697,12 @@ The wheel is a gesture too. `App::scroll` offers `Gesture::Scroll`, at the
 pointer's last position, to the workspace's tools, and a panel that scrolls
 takes it; when no tool does, the wheel dollies the camera. Tools are offered
 a gesture in catalogue order, and the gizmo takes every drag it is offered
-as a marquee, so the lists a drag scrolls come before it.
+as a marquee, so the lists a drag scrolls come before it. Before a drag is
+offered, the host asks each active tool whether a handle of its own is under
+the pointer (`Tool::grabs`) and notes the answer in `Session::over_handle`:
+the gizmo answers for its axes, planes, rings and centre, and the motion
+trails, which come before it, leave such a drag to it. The free-rotate ball
+is no answer, so a trail dot inside it is still picked.
 
 ### Text entry
 
