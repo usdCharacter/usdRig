@@ -78,6 +78,33 @@ TouchIndex::Build(const UsdStageRefPtr &stage)
     _regions.clear();
     _meshes.clear();
     std::map<SdfPath, size_t> meshOf;
+    const auto add = [&](const SdfPath &meshPath, bool touched) {
+        auto entry = std::make_unique<TouchMesh>();
+        entry->path = meshPath;
+        entry->touched = touched;
+        const UsdGeomMesh geom(stage->GetPrimAtPath(meshPath));
+        VtVec3fArray rest;
+        if (geom) {
+            geom.GetFaceVertexCountsAttr().Get(&entry->counts);
+            geom.GetFaceVertexIndicesAttr().Get(&entry->indices);
+            geom.GetPointsAttr().Get(&rest);
+            entry->varying = geom.GetPointsAttr().ValueMightBeTimeVarying();
+            entry->valid = entry->geometry.SetTopology(
+                entry->counts, entry->indices, rest.size());
+        }
+        if (entry->valid) {
+            int start = 0;
+            entry->starts.reserve(entry->counts.size());
+            for (int c : entry->counts) {
+                entry->starts.push_back(start);
+                start += std::max(c, 0);
+            }
+        }
+        const size_t index = _meshes.size();
+        meshOf.emplace(meshPath, index);
+        _meshes.push_back(std::move(entry));
+        return index;
+    };
     for (const UsdPrim &scope : stage->Traverse()) {
         if (scope.GetTypeName() != rigExec::SchemaType::RigExecTouchRegions) {
             continue;
@@ -97,31 +124,8 @@ TouchIndex::Build(const UsdStageRefPtr &stage)
                      0.62f);
         size_t mesh = size_t(-1);
         if (!meshPath.IsEmpty()) {
-            auto found = meshOf.find(meshPath);
-            if (found == meshOf.end()) {
-                auto entry = std::make_unique<TouchMesh>();
-                entry->path = meshPath;
-                const UsdGeomMesh geom(stage->GetPrimAtPath(meshPath));
-                VtVec3fArray rest;
-                if (geom) {
-                    geom.GetFaceVertexCountsAttr().Get(&entry->counts);
-                    geom.GetFaceVertexIndicesAttr().Get(&entry->indices);
-                    geom.GetPointsAttr().Get(&rest);
-                    entry->valid = entry->geometry.SetTopology(
-                        entry->counts, entry->indices, rest.size());
-                }
-                if (entry->valid) {
-                    int start = 0;
-                    entry->starts.reserve(entry->counts.size());
-                    for (int c : entry->counts) {
-                        entry->starts.push_back(start);
-                        start += std::max(c, 0);
-                    }
-                }
-                found = meshOf.emplace(meshPath, _meshes.size()).first;
-                _meshes.push_back(std::move(entry));
-            }
-            mesh = found->second;
+            const auto found = meshOf.find(meshPath);
+            mesh = found == meshOf.end() ? add(meshPath, true) : found->second;
         }
         size_t nth = 0;
         for (const UsdPrim &child : scope.GetChildren()) {
@@ -176,6 +180,20 @@ TouchIndex::Build(const UsdStageRefPtr &stage)
             ++nth;
         }
     }
+    // Every other mesh the stage draws hides what is behind it.
+    for (const UsdPrim &prim : stage->Traverse()) {
+        const UsdGeomMesh geom(prim);
+        if (!geom || meshOf.count(prim.GetPath())) {
+            continue;
+        }
+        const TfToken purpose = geom.ComputePurpose();
+        if (purpose == UsdGeomTokens->guide ||
+            purpose == UsdGeomTokens->proxy ||
+            geom.ComputeVisibility() == UsdGeomTokens->invisible) {
+            continue;
+        }
+        add(prim.GetPath(), false);
+    }
     for (size_t m = 0; m < _meshes.size(); ++m) {
         TouchMesh &mesh = *_meshes[m];
         if (!mesh.valid) {
@@ -212,10 +230,12 @@ TouchIndex::Pose(const UsdStageRefPtr &stage, UsdTimeCode time,
         }
         if (const VtVec3fArray *points = moved ? moved(mesh.path) : nullptr) {
             mesh.geometry.SetPoints(*points);
-        } else {
+            mesh.posed = false;
+        } else if (!mesh.posed || mesh.varying) {
             VtVec3fArray stagePoints;
             UsdGeomMesh(prim).GetPointsAttr().Get(&stagePoints, time);
             mesh.geometry.SetPoints(stagePoints);
+            mesh.posed = true;
         }
         mesh.geometry.SetTransform(xforms.GetLocalToWorldTransform(prim));
     }
@@ -234,14 +254,15 @@ TouchIndex::Find(const SdfPath &region) const
 
 bool
 TouchIndex::Cast(const GfVec3d &origin, const GfVec3d &direction, size_t *mesh,
-                 int *region, double *distance) const
+                 int *region, double *distance, bool drawn) const
 {
     const GfVec3d unit = direction.GetNormalized();
     bool hit = false;
     double best = 0.0;
     for (size_t m = 0; m < _meshes.size(); ++m) {
         const TouchMesh &entry = *_meshes[m];
-        if (!entry.valid || !entry.geometry.HasPoints()) {
+        if (!entry.valid || !entry.geometry.HasPoints() ||
+            !(entry.touched || drawn)) {
             continue;
         }
         double t = 0.0;

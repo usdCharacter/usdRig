@@ -520,12 +520,13 @@ The tool places each line with the control's posed world matrix, so the
 wires follow the pose. It claims taps over each wire's padded screen bounds
 ahead of touch posing: a tap within 6 px of a wire selects the nearest
 control by the picker's rules, and any other tap goes on to touch posing
-and the viewport. Selected wires are drawn wider and lighter. The character
+and the viewport. Selected wires are drawn wider and lighter. The scene
 occludes the wires: each segment's middle is tested with a ray from the eye
-against the posed touch meshes (`ovrig_scene_touch_occluded`), and a hidden
+against the posed meshes the stage draws (`ovrig_scene_touch_occluded`):
+the touch meshes and every other visible mesh of the default or render
+purpose, a rig's in its pose. A hidden
 segment is neither drawn nor picked. The rays are cast again only when the
-camera, the wires or the published pose change. A rig with no touch meshes
-shows every wire.
+camera, the wires or the published pose change.
 
 ## Touch Pose
 

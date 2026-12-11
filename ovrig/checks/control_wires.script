@@ -13,8 +13,8 @@ POLE = 0.458 0.6455
 
 wait 10
 # 261 controls have a wire; from the front the body hides 15 of them
-# whole and 1611 segments in all.
-expect tool control_wires wires=246 covered=1611
+# whole and, with the meshes no touch scope names, 1619 segments in all.
+expect tool control_wires wires=246 covered=1619
 click $MAIN
 wait 3
 expect selected Main

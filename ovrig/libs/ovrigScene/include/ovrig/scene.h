@@ -555,9 +555,10 @@ OVRIG_API ovrig_status_t ovrig_scene_touch_polygons(
     uint32_t face_capacity, uint32_t *out_faces, float *out_xyz,
     uint32_t point_capacity, uint32_t *out_points);
 
-/* For each of count world points (xyz triples), whether a touch mesh lies
- * between the eye and the point: out_hidden[i] is 1 when it does. A point
- * on the surface counts as seen. */
+/* For each of count world points (xyz triples), whether a mesh the stage
+ * draws lies between the eye and the point: out_hidden[i] is 1 when it
+ * does. Touch meshes count, and so does every other visible mesh of the
+ * default or render purpose. A point on the surface counts as seen. */
 OVRIG_API ovrig_status_t ovrig_scene_touch_occluded(ovrig_scene_t *scene,
                                                     const double eye[3],
                                                     const double *xyz,
