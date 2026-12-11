@@ -1,0 +1,42 @@
+# Touch Pose lights regions as usdview did: a tint on the skin, hover over
+# lead over selected, nothing at rest and no outlines.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/touch_pose_look.script
+#
+# Heights are a share of the 804 px viewport. The places are on the 4090
+# at the startup framing: the right upper arm (left on screen), the right
+# shin, which is clear of the avar panel, and empty space.
+
+ARM = 0.455 0.40
+OTHER = 0.49 0.62
+AWAY = 0.2 0.2
+
+wait 10
+expect tool touch_pose faces=0
+sample arm $ARM
+hover $ARM
+wait 4
+expect tool touch_pose hover:R_ArmBend2_touch faces=28
+expect colour arm $ARM differs 4
+hover $AWAY
+wait 4
+expect tool touch_pose faces=0
+expect colour arm $ARM same
+
+click $ARM
+wait 4
+hover $AWAY
+wait 4
+expect selected R_ArmBend2
+expect tool touch_pose lead:R_ArmBend2_touch faces=28
+click $OTHER shift
+wait 4
+hover $AWAY
+wait 4
+expect selected R_ArmBend2 R_LoLeg
+expect tool touch_pose selected:R_ArmBend2_touch
+expect tool touch_pose lead:R_LoLeg_touch
+hover $ARM
+wait 4
+expect tool touch_pose hover:R_ArmBend2_touch
