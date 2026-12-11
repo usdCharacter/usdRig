@@ -1,0 +1,60 @@
+# Tangent handles on motion trails: the playhead on a key of a spline
+# translate curve gives the key's trail dot an in and an out handle, and a
+# drag on a handle's end sets those slopes on the curves, one undo step.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/trail_tangents.script
+#
+# HandIK ty is keyed 0, 3, 1 at 1001, 1024, 1048 on straight segments; the
+# graph editor's auto tangents make the key at 1024 a curve both ways (see
+# graph_tangents.script for its place in the editor).
+
+KEY = 0.5046 0.115
+wait 10
+select HandIK
+wait 3
+key g
+wait 5
+click $KEY
+command graph_editor.tangent.auto
+wait 2
+expect tool graph_editor handles=2 auto=true
+# Tilt it down, as graph_tangents.script does: -0.10 a frame both ways, so
+# the trail's handles have length (a flat tangent's sit on the dot).
+drag 0.6502 0.115 0.6502 0.24 20
+expect tool graph_editor in=-0.10 out=-0.10
+key g
+wait 5
+
+# Trails off, no handles; on, at the key, two.
+expect tool onion_skin trails=off handles=0
+command onion_skin.trails
+key home
+key .
+wait 40
+expect tool onion_skin trails=on handles=2 tangent_drag=off out=0.00,-0.10,0.00 in=0.00,-0.10,0.00
+
+# A frame off the key has none.
+key right
+wait 10
+expect tool onion_skin handles=0
+key left
+wait 10
+expect tool onion_skin handles=2
+
+# The out handle's end is printed as out_at=x,y in pixels by the line above.
+# HANDLE is that place as a fraction of the 1600x900 window; UP is 60 px
+# above it. Pulling the end up raises ty's out slope, and the key is unified,
+# so the in side takes it too; one undo puts both back.
+# HANDLE = <out_at x / 1600> <out_at y / 900>
+# UP = <out_at x / 1600> <(out_at y - 60) / 900>
+# drag $HANDLE $UP 20
+# wait 10
+# expect tool onion_skin tangent_drag=off handles=2
+# key ctrl+z
+# wait 10
+# expect tool onion_skin out=0.00,-0.10,0.00 in=0.00,-0.10,0.00
+
+command onion_skin.trails
+wait 5
+expect tool onion_skin trails=off handles=0

@@ -8,12 +8,20 @@
 //! on each key. Tapping a dot goes to its frame; dragging one moves the
 //! control at that frame and keys it on release.
 //!
+//! When the playhead is on a key of a control's spline translate curves,
+//! that key's dot gets tangent handles: the in and out tangents of the
+//! three curves together, drawn as where the control would be after a
+//! handle's length in frames along them. Dragging a handle's end sets those
+//! slopes on the three curves, as the graph editor's handles do, one undo
+//! step; the handles keep their lengths.
+//!
 //! Both read poses at other frames from the session's pose cache, which
 //! fills a few evaluations a frame, so ghosts and trails arrive over the
 //! first frames after they are asked for. Nothing here is authored but the
-//! key a dragged dot leaves.
+//! key a dragged dot leaves and the tangents a dragged handle sets.
 
 use crate::gizmo::{ray_plane, toward_eye, translated};
+use crate::graph_editor::handle_ends;
 use crate::{Tool, ToolContext, ToolInfo};
 use ovrig_core::onion::{MAX_GHOSTS, MAX_STEP, MAX_TRAIL_SAMPLES, MAX_TRAIL_SAMPLES_DRAGGING};
 use ovrig_core::{Command, Session, Transaction};
@@ -21,7 +29,9 @@ use ovrig_input::Gesture;
 use ovrig_overlay::{layers, MenuItem};
 use ovrig_scene::AvarIds;
 use ovrig_types::math::{self, Vec3};
-use ovrig_types::{ControlFrame, PathId, Result, Rgba, Vec2};
+use ovrig_types::{
+    ControlFrame, CurveEdit, Key, KeySide, Matrix4, PathId, Result, Rgba, Vec2, IDENTITY,
+};
 use ovrig_viewport::Viewport;
 
 /// The tool's catalogue entry.
@@ -48,7 +58,19 @@ const EDIT_COLOUR: Rgba = Rgba {
     b: 0.2,
     a: 1.0,
 };
-/// How near a dot a tap or a press has to land, in pixels.
+const HANDLE_WIDTH: f32 = 1.5;
+const HANDLE_END: f32 = 3.5;
+const HANDLE_COLOUR: Rgba = Rgba {
+    r: 0.35,
+    g: 0.85,
+    b: 1.0,
+    a: 1.0,
+};
+/// A handle's end nearer its dot than this, in pixels, is left to the dot:
+/// a press there moves the control, and a flat tangent is set in the graph
+/// editor.
+const SHORTEST_HANDLE: f32 = 12.0;
+/// How near a dot or a handle's end a tap or a press has to land, in pixels.
 const REACH: f32 = 8.0;
 /// A trail over the whole timeline stays at least this visible.
 const WHOLE_TIMELINE_FLOOR: f32 = 0.35;
@@ -66,6 +88,122 @@ struct Dot {
     world: Vec3,
 }
 
+/// One side of a key's trail tangent handle, in world space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrailHandle {
+    /// Which side of the key.
+    pub side: KeySide,
+    /// The handle's end: where the control would be after `width` frames
+    /// along the side's tangents (before the key, for the in side).
+    pub end: Vec3,
+    /// Its length in frames: the shortest of the three curves' handles on
+    /// that side.
+    pub width: f64,
+    /// The curves, of tx, ty and tz, that have a handle on that side.
+    pub axes: [bool; 3],
+    /// The side's slopes on the three curves, in value units a frame; 0
+    /// where a curve has no handle.
+    pub slopes: Vec3,
+}
+
+/// A key's trail tangent handles, in then out, for a control whose translate
+/// curves (tx, ty, tz) are `curves`, keyed at `frame`, at `anchor` in world
+/// space. `channel_space` takes a translate offset to world space, as the
+/// control's frame gives it. A side has a handle when at least one curve has
+/// one there (see [`handle_ends`]); a curve without one counts as still.
+pub fn trail_handles(
+    curves: &[Vec<Key>; 3],
+    frame: f64,
+    channel_space: &Matrix4,
+    anchor: Vec3,
+) -> Vec<TrailHandle> {
+    let mut out = Vec::new();
+    for side in [KeySide::In, KeySide::Out] {
+        let mut axes = [false; 3];
+        let mut slopes = [0.0; 3];
+        let mut width = f64::INFINITY;
+        for (axis, keys) in curves.iter().enumerate() {
+            let Some(k) = keys.iter().position(|key| (key.time - frame).abs() <= 1e-6) else {
+                continue;
+            };
+            let key = keys[k];
+            let (inn, after) = handle_ends(keys, k);
+            let (end, slope) = match side {
+                KeySide::Out => (after, key.post_slope),
+                _ => (inn, key.pre_slope),
+            };
+            let Some(end) = end else {
+                continue;
+            };
+            axes[axis] = true;
+            slopes[axis] = slope;
+            width = width.min((end.0 - key.time).abs());
+        }
+        if !axes.contains(&true) || !width.is_finite() {
+            continue;
+        }
+        let local = math::scaled(slopes, width);
+        let reach = math::transform_vector(channel_space, local);
+        let end = match side {
+            KeySide::Out => math::add(anchor, reach),
+            _ => math::sub(anchor, reach),
+        };
+        out.push(TrailHandle {
+            side,
+            end,
+            width,
+            axes,
+            slopes,
+        });
+    }
+    out
+}
+
+/// The slopes a trail handle's end at `end` gives its side's curves: the
+/// way back from [`trail_handles`]. Curves without a handle keep theirs.
+pub fn handle_slopes(
+    handle: &TrailHandle,
+    anchor: Vec3,
+    end: Vec3,
+    channel_space: &Matrix4,
+) -> Vec3 {
+    let inverse = math::inverse(channel_space).unwrap_or(IDENTITY);
+    let mut reach = math::transform_vector(&inverse, math::sub(end, anchor));
+    if handle.side == KeySide::In {
+        reach = math::scaled(reach, -1.0);
+    }
+    let mut slopes = handle.slopes;
+    for (axis, slope) in slopes.iter_mut().enumerate() {
+        if handle.axes[axis] && handle.width > 0.0 {
+            *slope = reach[axis] / handle.width;
+        }
+    }
+    slopes
+}
+
+/// A handle drawn this frame.
+#[derive(Clone, Copy, Debug)]
+struct Shown {
+    control: PathId,
+    frame: f64,
+    attributes: [PathId; 3],
+    handle: TrailHandle,
+    anchor: Vec3,
+    channel_space: Matrix4,
+    at: Vec2,
+    // The key's dot on screen.
+    dot: Vec2,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct TangentDrag {
+    shown: Shown,
+    normal: Vec3,
+    // From the press to the handle's end, kept through the drag.
+    grab: Vec3,
+    end: Vec3,
+}
+
 #[derive(Clone, Debug)]
 struct Drag {
     control: PathId,
@@ -81,7 +219,9 @@ struct Drag {
 #[derive(Debug, Default)]
 pub struct OnionSkinTool {
     dots: Vec<Dot>,
+    handles: Vec<Shown>,
     drag: Option<Drag>,
+    tangent: Option<TangentDrag>,
     edit_frame: Option<f64>,
     samples: usize,
     current: Option<Vec2>,
@@ -112,6 +252,130 @@ impl OnionSkinTool {
             .filter(|(distance, _)| *distance <= REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, d)| *d)
+    }
+
+    fn nearest_handle(&self, position: Vec2) -> Option<Shown> {
+        self.handles
+            .iter()
+            .filter(|h| h.at.distance(h.dot) >= SHORTEST_HANDLE)
+            .map(|h| (h.at.distance(position), h))
+            .filter(|(distance, _)| *distance <= REACH)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, h)| *h)
+    }
+
+    fn begin_tangent(&mut self, ctx: &ToolContext<'_>, shown: Shown, position: Vec2) {
+        let end = shown.handle.end;
+        let normal = toward_eye(ctx.view, end);
+        let hit = ray_plane(ctx.view.ray(position), end, normal).unwrap_or(end);
+        self.tangent = Some(TangentDrag {
+            shown,
+            normal,
+            grab: math::sub(end, hit),
+            end,
+        });
+    }
+
+    fn track_tangent(&mut self, ctx: &ToolContext<'_>, position: Vec2) {
+        let Some(drag) = self.tangent.as_mut() else {
+            return;
+        };
+        if let Some(hit) = ray_plane(ctx.view.ray(position), drag.end, drag.normal) {
+            drag.end = math::add(hit, drag.grab);
+        }
+    }
+
+    fn commit_tangent(&mut self, ctx: &mut ToolContext<'_>) {
+        let Some(drag) = self.tangent.take() else {
+            return;
+        };
+        let shown = drag.shown;
+        let slopes = handle_slopes(&shown.handle, shown.anchor, drag.end, &shown.channel_space);
+        let commands: Vec<Command> = (0..3)
+            .filter(|&axis| shown.handle.axes[axis])
+            .filter(|&axis| (slopes[axis] - shown.handle.slopes[axis]).abs() > 1e-9)
+            .map(|axis| Command::EditCurve {
+                attribute: shown.attributes[axis],
+                edit: CurveEdit::SetTangent {
+                    times: vec![shown.frame],
+                    side: shown.handle.side,
+                    slope: slopes[axis],
+                    width: None,
+                },
+            })
+            .collect();
+        if commands.is_empty() {
+            return;
+        }
+        let path = ctx.scene.path_text(shown.control).unwrap_or_default();
+        let name = path.rsplit('/').next().unwrap_or("control");
+        let label = format!("Edit {name} tangent at frame {}", shown.frame);
+        ctx.session.commit(Transaction { label, commands }, false);
+    }
+
+    /// The trail tangent handles of `control`'s key at `frame`, where it is
+    /// at `anchor`, when its translate curves are splines keyed there.
+    fn key_handles(
+        ctx: &mut ToolContext<'_>,
+        control: PathId,
+        frame: f64,
+        anchor: Vec3,
+    ) -> Vec<Shown> {
+        let Ok(ids) = AvarIds::of(ctx.scene, control) else {
+            return Vec::new();
+        };
+        let curves = ids.translate.map(|attribute| {
+            if ctx.scene.curve(attribute).is_some_and(|c| c.tangents) {
+                ctx.scene.curve_keys(attribute)
+            } else {
+                Vec::new()
+            }
+        });
+        if curves.iter().all(Vec::is_empty) {
+            return Vec::new();
+        }
+        let Ok(control_frame) = ctx.scene.control_frame(control) else {
+            return Vec::new();
+        };
+        let channel_space = control_frame.channel_space;
+        let dot = ctx.view.project(anchor);
+        trail_handles(&curves, frame, &channel_space, anchor)
+            .into_iter()
+            .filter_map(|handle| {
+                Some(Shown {
+                    control,
+                    frame,
+                    attributes: ids.translate,
+                    handle,
+                    anchor,
+                    channel_space,
+                    at: ctx.view.project(handle.end)?,
+                    dot: dot?,
+                })
+            })
+            .collect()
+    }
+
+    /// Draws this frame's tangent handles: a line from the key's dot to each
+    /// handle's end and a dot on the end. A dragged one follows the pointer.
+    fn draw_handles(&mut self, ctx: &ToolContext<'_>, viewport: &mut Viewport) {
+        let list = &mut viewport.editor_overlay;
+        for shown in &mut self.handles {
+            if let Some(drag) = self.tangent.filter(|d| {
+                d.shown.control == shown.control && d.shown.handle.side == shown.handle.side
+            }) {
+                if let Some(at) = ctx.view.project(drag.end) {
+                    shown.at = at;
+                }
+            }
+            list.polyline(
+                &[shown.dot, shown.at],
+                HANDLE_WIDTH,
+                HANDLE_COLOUR,
+                layers::HANDLES,
+            );
+            list.disc(shown.at, HANDLE_END, HANDLE_COLOUR, layers::HANDLES);
+        }
     }
 
     fn begin(&mut self, ctx: &mut ToolContext<'_>, dot: Dot, position: Vec2) -> Result<()> {
@@ -266,10 +530,27 @@ impl Tool for OnionSkinTool {
                 Ok(true)
             }
             Gesture::DragBegin { point, buttons, .. } if buttons.primary => {
+                if let Some(shown) = self.nearest_handle(point.position) {
+                    self.begin_tangent(ctx, shown, point.position);
+                    return Ok(true);
+                }
                 let Some(dot) = self.nearest(point.position) else {
                     return Ok(false);
                 };
                 self.begin(ctx, dot, point.position)?;
+                Ok(true)
+            }
+            Gesture::Drag { point, .. } if self.tangent.is_some() => {
+                self.track_tangent(ctx, point.position);
+                Ok(true)
+            }
+            Gesture::DragEnd { point, .. } if self.tangent.is_some() => {
+                self.track_tangent(ctx, point.position);
+                self.commit_tangent(ctx);
+                Ok(true)
+            }
+            Gesture::Cancel if self.tangent.is_some() => {
+                self.tangent = None;
                 Ok(true)
             }
             Gesture::Drag { point, .. } if self.drag.is_some() => {
@@ -287,6 +568,7 @@ impl Tool for OnionSkinTool {
 
     fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
         self.dots.clear();
+        self.handles.clear();
         self.samples = 0;
         self.current = None;
         self.settings = summary(ctx.session);
@@ -310,7 +592,6 @@ impl Tool for OnionSkinTool {
         } else {
             MAX_TRAIL_SAMPLES
         };
-        let list = &mut viewport.editor_overlay;
         for control in controls {
             let keys = ctx.scene.key_times(&[control]);
             let frames = onion.trail_frames(now, play, &keys, most);
@@ -336,6 +617,7 @@ impl Tool for OnionSkinTool {
                 }
             }
             self.samples += path.len();
+            let list = &mut viewport.editor_overlay;
             let colour = |frame: f64| {
                 let offset = frame - now;
                 let base = if offset < 0.0 {
@@ -397,11 +679,42 @@ impl Tool for OnionSkinTool {
                     world: *world,
                 });
             }
+            // Tangent handles on the current frame's key.
+            let keyed_now = keys.iter().any(|k| (k - now).abs() <= 1e-6);
+            if let (true, Some(anchor)) = (keyed_now, here) {
+                let shown = Self::key_handles(ctx, control, now, anchor);
+                self.handles.extend(shown);
+            }
         }
+        self.draw_handles(ctx, viewport);
         Ok(())
     }
 
     fn describe(&self) -> Option<String> {
+        let handles = self
+            .handles
+            .iter()
+            .filter(|h| self.handles.first().is_some_and(|f| f.control == h.control))
+            .map(|h| {
+                let slopes = match self.tangent {
+                    Some(d)
+                        if d.shown.control == h.control && d.shown.handle.side == h.handle.side =>
+                    {
+                        handle_slopes(&h.handle, h.anchor, d.end, &h.channel_space)
+                    }
+                    _ => h.handle.slopes,
+                };
+                format!(
+                    "{side}={:.2},{:.2},{:.2} {side}_at={:.0},{:.0}",
+                    slopes[0],
+                    slopes[1],
+                    slopes[2],
+                    h.at.x,
+                    h.at.y,
+                    side = side_name(h.handle.side),
+                )
+            })
+            .collect::<Vec<_>>();
         let place =
             |p: Option<Vec2>| p.map_or("none".to_string(), |p| format!("{:.0},{:.0}", p.x, p.y));
         let key = self
@@ -411,16 +724,27 @@ impl Tool for OnionSkinTool {
             .collect::<Vec<_>>()
             .join(";");
         Some(format!(
-            "{} samples={} dots={} drag={} edit={} current={} at={}",
+            "{} samples={} dots={} drag={} tangent_drag={} handles={}{}{} edit={} current={} at={}",
             self.settings,
             self.samples,
             self.dots.len(),
             on_off(self.drag.is_some()),
+            on_off(self.tangent.is_some()),
+            handles.len(),
+            if handles.is_empty() { "" } else { " " },
+            handles.join(" "),
             self.edit_frame
                 .map_or("none".to_string(), |f| format!("{f}")),
             place(self.current),
             if key.is_empty() { "none".into() } else { key },
         ))
+    }
+}
+
+fn side_name(side: KeySide) -> &'static str {
+    match side {
+        KeySide::In => "in",
+        _ => "out",
     }
 }
 
@@ -447,8 +771,9 @@ pub fn summary(session: &Session) -> String {
 mod tests {
     use super::*;
     use ovrig_core::SelectMode;
+    use ovrig_input::StrokePoint;
     use ovrig_scene::{NullScene, Scene};
-    use ovrig_types::{Rect, TimeRange};
+    use ovrig_types::{Buttons, Interp, Modifiers, PointerDevice, Rect, TimeRange};
     use ovrig_viewport::ViewState;
 
     struct Rig {
@@ -512,6 +837,224 @@ mod tests {
             .unwrap());
         assert!(!tool.on_command(&mut ctx(&mut r), "gizmo.rotate").unwrap());
         assert!(summary(&r.session).contains("onion=on before=10 after=0 step=1"));
+    }
+
+    fn key(time: f64, value: f64, pre_slope: f64, post_slope: f64, next: Interp) -> Key {
+        Key {
+            time,
+            value,
+            pre_value: value,
+            pre_slope,
+            post_slope,
+            next_interp: next,
+            ..Key::default()
+        }
+    }
+
+    // Turns a quarter about Z and doubles: local x goes to world y.
+    const TURNED: Matrix4 = [
+        0.0, 2.0, 0.0, 0.0, //
+        -2.0, 0.0, 0.0, 0.0, //
+        0.0, 0.0, 2.0, 0.0, //
+        0.0, 0.0, 0.0, 1.0,
+    ];
+
+    fn curves() -> [Vec<Key>; 3] {
+        [
+            // tx: a spline through frame 10, easing a third of each segment.
+            vec![
+                key(0.0, 0.0, 0.0, 0.0, Interp::Curve),
+                key(10.0, 5.0, 0.5, 0.2, Interp::Curve),
+                key(20.0, 6.0, 0.0, 0.0, Interp::Curve),
+            ],
+            // ty: straight segments have no handles.
+            vec![
+                key(0.0, 0.0, 0.0, 0.0, Interp::Linear),
+                key(10.0, 1.0, 0.0, 0.0, Interp::Linear),
+            ],
+            // tz: not keyed at frame 10.
+            vec![key(0.0, 0.0, 0.0, 0.0, Interp::Curve)],
+        ]
+    }
+
+    fn near(a: Vec3, b: Vec3) -> bool {
+        (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9)
+    }
+
+    #[test]
+    fn a_keys_trail_handles_follow_its_translate_tangents_into_world_space() {
+        let anchor = [1.0, 2.0, 3.0];
+        let handles = trail_handles(&curves(), 10.0, &TURNED, anchor);
+        assert_eq!(handles.len(), 2);
+        let (inn, out) = (handles[0], handles[1]);
+        assert_eq!(inn.side, KeySide::In);
+        assert_eq!(out.side, KeySide::Out);
+        assert_eq!(out.axes, [true, false, false]);
+        // A third of ten frames at 0.2 a frame along local x, doubled onto
+        // world y; the in side reaches back at 0.5 a frame.
+        let third = 10.0 / 3.0;
+        assert!((out.width - third).abs() < 1e-9);
+        assert!(near(out.end, [1.0, 2.0 + 2.0 * 0.2 * third, 3.0]));
+        assert!(near(inn.end, [1.0, 2.0 - 2.0 * 0.5 * third, 3.0]));
+        // The way back gives the slopes the handles came from.
+        for h in &handles {
+            assert!(near(handle_slopes(h, anchor, h.end, &TURNED), h.slopes));
+        }
+        // Two world units further up is one local unit over a third of ten
+        // frames: 0.3 more a frame. Off-axis pulls leave the other curves.
+        let up = math::add(out.end, [0.0, 2.0, 0.0]);
+        let slopes = handle_slopes(&out, anchor, up, &TURNED);
+        assert!(near(slopes, [0.5, 0.0, 0.0]));
+        let across = math::add(out.end, [5.0, 0.0, 0.0]);
+        assert!(near(
+            handle_slopes(&out, anchor, across, &TURNED),
+            out.slopes
+        ));
+        // The in side turns the other way: pulling it up flattens it.
+        let slopes = handle_slopes(&inn, anchor, math::add(inn.end, [0.0, 2.0, 0.0]), &TURNED);
+        assert!(near(slopes, [0.5 - 0.3, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn keys_without_curved_segments_have_no_trail_handles() {
+        let anchor = [0.0; 3];
+        // The last key has no out side, and no curve is keyed at frame 5.
+        assert_eq!(trail_handles(&curves(), 20.0, &IDENTITY, anchor).len(), 1);
+        assert!(trail_handles(&curves(), 5.0, &IDENTITY, anchor).is_empty());
+        let held = [
+            vec![
+                key(0.0, 0.0, 0.0, 0.0, Interp::Held),
+                key(10.0, 1.0, 0.0, 0.0, Interp::Held),
+            ],
+            Vec::new(),
+            Vec::new(),
+        ];
+        assert!(trail_handles(&held, 0.0, &IDENTITY, anchor).is_empty());
+        assert!(trail_handles(&held, 10.0, &IDENTITY, anchor).is_empty());
+    }
+
+    #[test]
+    fn time_samples_give_a_trail_no_handles() {
+        let mut r = rig();
+        let mut tool = OnionSkinTool::default();
+        r.session.onion.trails = true;
+        let now = r.session.time();
+        let keyed = r.scene.key_times(&[r.hand]);
+        if let Some(k) = keyed.first() {
+            r.session.set_time(*k);
+        }
+        let mut viewport = ovrig_viewport::Viewport::new(
+            Box::new(ovrig_render::NullRenderer::new(800, 450)),
+            800,
+            450,
+        );
+        tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
+        assert!(tool.handles.is_empty());
+        let line = tool.describe().unwrap();
+        assert!(line.split(' ').any(|w| w == "handles=0"), "{line}");
+        r.session.set_time(now);
+    }
+
+    #[test]
+    fn a_dragged_handle_sets_its_sides_slopes_as_one_step() {
+        let mut r = rig();
+        let mut tool = OnionSkinTool::default();
+        let anchor = math::translation(&r.view.world[&r.hand]);
+        let ids = AvarIds::of(&mut r.scene, r.hand).unwrap();
+        let channel_space = r.scene.control_frame(r.hand).unwrap().channel_space;
+        let frame = r.session.time();
+        let handle = trail_handles(&curves(), 10.0, &channel_space, anchor)[1];
+        let at = r.view.project(handle.end).unwrap();
+        tool.handles.push(Shown {
+            control: r.hand,
+            frame,
+            attributes: ids.translate,
+            handle,
+            anchor,
+            channel_space,
+            at,
+            dot: r.view.project(anchor).unwrap(),
+        });
+        let buttons = Buttons {
+            primary: true,
+            ..Buttons::default()
+        };
+        let begin = Gesture::DragBegin {
+            device: PointerDevice::Mouse,
+            point: point(at),
+            modifiers: Modifiers::default(),
+            buttons,
+        };
+        assert!(tool.on_gesture(&mut ctx(&mut r), &begin).unwrap());
+        let to = Vec2::new(at.x + 15.0, at.y - 40.0);
+        let moved = Gesture::Drag {
+            device: PointerDevice::Mouse,
+            point: point(to),
+        };
+        assert!(tool.on_gesture(&mut ctx(&mut r), &moved).unwrap());
+        assert!(tool.describe().unwrap().contains("tangent_drag=on"));
+        assert!(r.session.outbox.is_empty());
+        let end = Gesture::DragEnd {
+            device: PointerDevice::Mouse,
+            point: point(to),
+        };
+        assert!(tool.on_gesture(&mut ctx(&mut r), &end).unwrap());
+        assert_eq!(r.session.outbox.len(), 1);
+        let commit = &r.session.outbox[0];
+        assert!(!commit.release);
+        assert!(commit
+            .transaction
+            .label
+            .starts_with("Edit hand_ctl tangent"));
+        // Only tx has a handle, so only tx changes, and the length stays.
+        let [Command::EditCurve { attribute, edit }] = commit.transaction.commands.as_slice()
+        else {
+            panic!("{:?}", commit.transaction.commands);
+        };
+        assert_eq!(*attribute, ids.translate[0]);
+        let CurveEdit::SetTangent {
+            times,
+            side,
+            slope,
+            width,
+        } = edit
+        else {
+            panic!("{edit:?}");
+        };
+        assert_eq!(times, &vec![frame]);
+        assert_eq!(*side, KeySide::Out);
+        assert!(width.is_none());
+        assert!((slope - 0.2).abs() > 1e-3);
+
+        // A cancelled drag leaves nothing.
+        r.session.outbox.clear();
+        assert!(tool.on_gesture(&mut ctx(&mut r), &begin).unwrap());
+        assert!(tool.on_gesture(&mut ctx(&mut r), &moved).unwrap());
+        assert!(tool.on_gesture(&mut ctx(&mut r), &Gesture::Cancel).unwrap());
+        assert!(r.session.outbox.is_empty());
+        assert!(tool.describe().unwrap().contains("tangent_drag=off"));
+
+        // A handle that sits on its dot is left to the dot.
+        let shown = tool.handles[0];
+        tool.handles[0].at = Vec2::new(shown.dot.x + 4.0, shown.dot.y);
+        let on_dot = Gesture::DragBegin {
+            device: PointerDevice::Mouse,
+            point: point(tool.handles[0].at),
+            modifiers: Modifiers::default(),
+            buttons,
+        };
+        assert!(!tool.on_gesture(&mut ctx(&mut r), &on_dot).unwrap());
+        assert!(tool.describe().unwrap().contains("tangent_drag=off"));
+    }
+
+    fn point(position: Vec2) -> StrokePoint {
+        StrokePoint {
+            position,
+            pressure: 0.5,
+            tilt: Vec2::default(),
+            contact_size: 0.0,
+            time: 0.0,
+        }
     }
 
     #[test]
