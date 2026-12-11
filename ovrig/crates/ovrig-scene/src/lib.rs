@@ -13,8 +13,9 @@ use ovrig_types::{
     CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
     ExecOp, FrameState, Generation, Interp, Key, LayerInfo, Limb, Matrix4, MoverInfo, NewArc,
     Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
-    PoseInterpolator, PoseReader, PoseType, ProfileOp, ProfileReport, ProfileScope, Result, Rgba,
-    RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit, TouchMesh, TouchRegion, Vec2,
+    PoseInterpolator, PoseReader, PoseType, PrimInfo, ProfileOp, ProfileReport, ProfileScope,
+    PropertyInfo, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit,
+    TouchMesh, TouchRegion, ValueSource, Vec2,
 };
 use std::collections::HashMap;
 
@@ -406,6 +407,39 @@ pub trait Scene {
         Vec::new()
     }
 
+    /// A prim's children in namespace order, or the stage's root prims
+    /// with `None`. Inactive children and `over`s are listed too; a class
+    /// is not.
+    fn prim_children(&mut self, parent: Option<PathId>) -> Vec<PrimInfo> {
+        let _ = parent;
+        Vec::new()
+    }
+
+    /// One prim, or `None` when there is none at the path.
+    fn prim_info(&mut self, prim: PathId) -> Option<PrimInfo> {
+        let _ = prim;
+        None
+    }
+
+    /// A prim's properties, a schema's in its order and then the rest by
+    /// name, with each attribute's value at the scene's time.
+    fn properties(&mut self, prim: PathId) -> Vec<PropertyInfo> {
+        let _ = prim;
+        Vec::new()
+    }
+
+    /// What a property points at: an attribute's connections or a
+    /// relationship's targets, in order.
+    fn property_links(&mut self, property: PathId) -> Vec<PathId> {
+        let _ = property;
+        Vec::new()
+    }
+
+    /// The concrete prim types a new prim can be given, by name.
+    fn prim_types(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The composition arcs a prim's specs author in the layers of the tree,
     /// strongest layer first; in a layer, references, payloads, inherits,
     /// specializes, then variant sets, each in list-op order. Arcs in the
@@ -683,6 +717,9 @@ pub struct NullScene {
     values: HashMap<(PathId, u64), Vec<f64>>,
     value_layers: HashMap<PathId, u32>,
     prims: Vec<(String, String)>,
+    targets: HashMap<PathId, Vec<PathId>>,
+    declared: Vec<(PathId, String)>,
+    inactive: Vec<PathId>,
     edit_target: u32,
     muted: Vec<bool>,
     undo: Vec<(String, Snapshot)>,
@@ -738,6 +775,9 @@ struct Snapshot {
     value_layers: HashMap<PathId, u32>,
     prims: Vec<(String, String)>,
     arcs: Vec<(PathId, CompositionArc)>,
+    targets: HashMap<PathId, Vec<PathId>>,
+    declared: Vec<(PathId, String)>,
+    inactive: Vec<PathId>,
 }
 
 /// Held samples as the graph editor's keys.
@@ -771,6 +811,9 @@ impl NullScene {
             values: HashMap::new(),
             value_layers: HashMap::new(),
             prims: Vec::new(),
+            targets: HashMap::new(),
+            declared: Vec::new(),
+            inactive: Vec::new(),
             edit_target: 0,
             muted: vec![false; DEMO_LAYERS.len()],
             undo: Vec::new(),
@@ -1461,6 +1504,17 @@ impl NullScene {
         }
     }
 
+    /// Every prim the demo stage holds: the rig, its movers and the prims
+    /// edits defined.
+    fn demo_prim_paths(&self) -> Vec<String> {
+        let mut paths: Vec<String> = std::iter::once(self.rig)
+            .chain(self.movers.iter().map(|m| m.prim))
+            .filter_map(|id| self.path_text(id).ok())
+            .collect();
+        paths.extend(self.prims.iter().map(|(p, _)| p.clone()));
+        paths
+    }
+
     fn intern(&mut self, path: &str) -> PathId {
         if let Some(id) = self.ids.get(path) {
             return *id;
@@ -1477,6 +1531,9 @@ impl NullScene {
             value_layers: self.value_layers.clone(),
             prims: self.prims.clone(),
             arcs: self.arcs.clone(),
+            targets: self.targets.clone(),
+            declared: self.declared.clone(),
+            inactive: self.inactive.clone(),
         }
     }
 
@@ -1492,6 +1549,9 @@ impl NullScene {
         self.value_layers = snapshot.value_layers;
         self.prims = snapshot.prims;
         self.arcs = snapshot.arcs;
+        self.targets = snapshot.targets;
+        self.declared = snapshot.declared;
+        self.inactive = snapshot.inactive;
         self.pending = true;
         self.invalidate();
         self.changes.push(Change {
@@ -1893,7 +1953,11 @@ impl Scene for NullScene {
                         prim: *attribute,
                     });
                 }
-                Command::SetTargets { relationship, .. } => {
+                Command::SetTargets {
+                    relationship,
+                    targets,
+                } => {
+                    self.targets.insert(*relationship, targets.clone());
                     changes.push(Change {
                         kind: ChangeKind::Rig,
                         prim: *relationship,
@@ -2001,6 +2065,37 @@ impl Scene for NullScene {
                         }
                     };
                     self.prims.retain(|(p, _)| *p != path);
+                    changes.push(Change {
+                        kind: ChangeKind::Structure,
+                        prim: *prim,
+                    });
+                }
+                Command::CreateAttribute {
+                    prim,
+                    name,
+                    type_name,
+                } => {
+                    let path = match self.path_text(*prim) {
+                        Ok(path) => path,
+                        Err(error) => {
+                            self.restore_silently(before);
+                            return Err(error);
+                        }
+                    };
+                    let attribute = self.intern(&format!("{path}.{name}"));
+                    if !self.declared.iter().any(|(a, _)| *a == attribute) {
+                        self.declared.push((attribute, type_name.clone()));
+                    }
+                    changes.push(Change {
+                        kind: ChangeKind::Structure,
+                        prim: *prim,
+                    });
+                }
+                Command::SetActive { prim, active } => {
+                    self.inactive.retain(|p| p != prim);
+                    if !*active {
+                        self.inactive.push(*prim);
+                    }
                     changes.push(Change {
                         kind: ChangeKind::Structure,
                         prim: *prim,
@@ -2267,6 +2362,139 @@ impl Scene for NullScene {
 
     fn opinions(&mut self, prim: PathId) -> Vec<Opinion> {
         self.demo_opinions(prim)
+    }
+
+    fn prim_children(&mut self, parent: Option<PathId>) -> Vec<PrimInfo> {
+        let parent = match parent {
+            Some(id) => match self.path_text(id) {
+                Ok(path) => path,
+                Err(_) => return Vec::new(),
+            },
+            None => String::new(),
+        };
+        let prefix = format!("{parent}/");
+        let mut names: Vec<String> = Vec::new();
+        for path in self.demo_prim_paths() {
+            if let Some(rest) = path.strip_prefix(&prefix) {
+                let name = rest.split('/').next().unwrap_or(rest).to_string();
+                if !name.is_empty() && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        names
+            .iter()
+            .filter_map(|name| {
+                let id = self.intern(&format!("{prefix}{name}"));
+                self.prim_info(id)
+            })
+            .collect()
+    }
+
+    fn prim_info(&mut self, prim: PathId) -> Option<PrimInfo> {
+        let path = self.path_text(prim).ok()?;
+        let paths = self.demo_prim_paths();
+        let below = format!("{path}/");
+        if !paths.iter().any(|p| *p == path || p.starts_with(&below)) {
+            return None;
+        }
+        let mut children: Vec<&str> = paths
+            .iter()
+            .filter_map(|p| p.strip_prefix(&below))
+            .map(|rest| rest.split('/').next().unwrap_or(rest))
+            .collect();
+        children.sort_unstable();
+        children.dedup();
+        let type_name = if prim == self.rig {
+            "RigExecRig".to_string()
+        } else if let Some(mover) = self.movers.iter().find(|m| m.prim == prim) {
+            match mover.role {
+                RigRole::Solver => "RigExecTwoBoneIKSolver",
+                RigRole::Joint => "RigExecJoint",
+                _ => "RigExecControl",
+            }
+            .to_string()
+        } else {
+            self.prims
+                .iter()
+                .find(|(p, _)| *p == path)
+                .map(|(_, t)| t.clone())
+                .unwrap_or_else(|| "Scope".to_string())
+        };
+        Some(PrimInfo {
+            path: prim,
+            name: path.rsplit('/').next().unwrap_or("").to_string(),
+            type_name,
+            kind: String::new(),
+            children: children.len() as u32,
+            active: !self.inactive.contains(&prim),
+            defined: true,
+            instance: false,
+            arcs: self.arcs.iter().any(|(p, _)| *p == prim),
+            rig: prim == self.rig,
+        })
+    }
+
+    fn properties(&mut self, prim: PathId) -> Vec<PropertyInfo> {
+        let Ok(path) = self.path_text(prim) else {
+            return Vec::new();
+        };
+        let prefix = format!("{path}.");
+        let mut found: Vec<(String, PathId)> = self
+            .values
+            .keys()
+            .map(|(id, _)| *id)
+            .chain(self.declared.iter().map(|(id, _)| *id))
+            .chain(self.targets.keys().copied())
+            .filter_map(|id| {
+                let text = self.path_text(id).ok()?;
+                text.strip_prefix(&prefix)
+                    .map(|name| (name.to_string(), id))
+            })
+            .collect();
+        found.sort();
+        found.dedup();
+        found
+            .into_iter()
+            .map(|(name, id)| {
+                let keys = self.demo_keys(id);
+                let value = self.current(id);
+                let declared = self.declared.iter().find(|(a, _)| *a == id);
+                let links = self.targets.get(&id).map_or(0, |t| t.len() as u32);
+                let relationship = links > 0 && value.is_none() && declared.is_none();
+                PropertyInfo {
+                    path: id,
+                    name,
+                    type_name: if relationship {
+                        "rel".to_string()
+                    } else {
+                        declared.map_or_else(|| "double".to_string(), |(_, t)| t.clone())
+                    },
+                    value: value.map(|v| format!("{v}")).unwrap_or_default(),
+                    source: match (value, keys.is_empty()) {
+                        (None, _) => ValueSource::None,
+                        (Some(_), true) => ValueSource::Default,
+                        (Some(_), false) => ValueSource::Samples,
+                    },
+                    relationship,
+                    custom: false,
+                    authored: true,
+                    links,
+                    components: u32::from(!relationship),
+                }
+            })
+            .collect()
+    }
+
+    fn property_links(&mut self, property: PathId) -> Vec<PathId> {
+        self.targets.get(&property).cloned().unwrap_or_default()
+    }
+
+    fn prim_types(&mut self) -> Vec<String> {
+        ["Scope", "Xform", "RigExecControl", "RigExecJoint"]
+            .iter()
+            .map(|t| t.to_string())
+            .collect()
     }
 
     fn arcs(&mut self, prim: PathId) -> Vec<CompositionArc> {
@@ -2741,6 +2969,9 @@ impl NullScene {
         self.value_layers = snapshot.value_layers;
         self.prims = snapshot.prims;
         self.arcs = snapshot.arcs;
+        self.targets = snapshot.targets;
+        self.declared = snapshot.declared;
+        self.inactive = snapshot.inactive;
     }
 
     /// One list op's items: a prim's arcs of one kind in one layer, by arm.

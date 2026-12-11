@@ -27,6 +27,7 @@ pub mod layer_opinions;
 pub mod layer_stack;
 pub mod noodles;
 pub mod onion_skin;
+pub mod outliner;
 pub mod picker;
 pub mod playblast;
 pub mod profiler;
@@ -123,8 +124,8 @@ impl Tool for Planned {
 /// whose panels sit over the scene, then the motion trails, whose dots
 /// are small things in front of the character, then touch posing, which takes taps on
 /// the character and watches drags start, then the lists a drag scrolls
-/// (the shape editor's, the exec stack's, the deformers' and the
-/// profiler's), then the gizmo, which turns any other drag into a marquee
+/// (the shape editor's, the exec stack's, the deformers', the profiler's
+/// and the outliner's), then the gizmo, which turns any other drag into a marquee
 /// and so has to come after every panel a drag can start on.
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
@@ -138,6 +139,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         exec_stack::tool(),
         deformer_toggles::tool(),
         profiler::tool(),
+        outliner::tool(),
         gizmo::tool(),
         playblast::tool(),
         ikfk::tool(),
@@ -161,7 +163,13 @@ mod tests {
         // The gizmo takes every drag it is offered, as a marquee.
         let order: Vec<&str> = catalogue().iter().map(|t| t.info().id).collect();
         let at = |id: &str| order.iter().position(|o| *o == id).unwrap();
-        for list in ["shape_editor", "exec_stack", "deformer_toggles", "profiler"] {
+        for list in [
+            "shape_editor",
+            "exec_stack",
+            "deformer_toggles",
+            "profiler",
+            "outliner",
+        ] {
             assert!(at(list) < at("gizmo"), "{list} comes before the gizmo");
         }
     }

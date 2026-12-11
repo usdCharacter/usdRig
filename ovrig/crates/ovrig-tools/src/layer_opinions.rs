@@ -89,8 +89,10 @@ fn room(pane: Rect) -> usize {
 
 /// Where the panel sits in a pane.
 pub fn panel_rect(pane: Rect, lines: usize) -> Rect {
+    // Left of the outliner, which has the pane's right edge.
+    let pane = crate::outliner::beside(pane);
     Rect::from_xywh(
-        pane.max.x - 16.0 - WIDTH,
+        pane.max.x - 8.0 - WIDTH,
         pane.min.y + 48.0,
         WIDTH,
         ROW * lines as f32 + 12.0,

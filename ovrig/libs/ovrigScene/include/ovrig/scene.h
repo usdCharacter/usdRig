@@ -872,6 +872,79 @@ OVRIG_API ovrig_status_t ovrig_scene_opinions(ovrig_scene_t *scene,
                                               uint32_t capacity,
                                               uint32_t *out_count);
 
+/* ---- Prims and properties ---------------------------------------------- */
+
+/* A prim, as an outliner row or a graph node shows it. */
+typedef struct ovrig_prim_info {
+    ovrig_path_id_t path;
+    ovrig_str_t name;
+    ovrig_str_t type_name; /* empty for an untyped prim */
+    ovrig_str_t kind;      /* the model kind; empty with none */
+    uint32_t child_count;
+    bool active;
+    bool defined; /* not an over or a class */
+    bool instance;
+    bool arcs; /* carries references, payloads, inherits, specializes or
+                      variant sets */
+    bool rig;  /* a rig root the evaluator compiles, or the prim that
+                  holds one: a character */
+} ovrig_prim_info_t;
+
+/* A prim's children in namespace order, or the stage's root prims for
+ * OVRIG_INVALID_PATH_ID. Inactive prims and overs are listed; classes are
+ * not. Strings stay valid until the next call into the scene. */
+OVRIG_API ovrig_status_t ovrig_scene_prim_children(ovrig_scene_t *scene,
+                                                   ovrig_path_id_t parent,
+                                                   ovrig_prim_info_t *out_prims,
+                                                   uint32_t capacity,
+                                                   uint32_t *out_count);
+/* One prim; OVRIG_NOT_FOUND with none at the path. */
+OVRIG_API ovrig_status_t ovrig_scene_prim_info(ovrig_scene_t *scene,
+                                               ovrig_path_id_t prim,
+                                               ovrig_prim_info_t *out_prim);
+
+typedef enum ovrig_value_source {
+    OVRIG_VALUE_NONE = 0,
+    OVRIG_VALUE_FALLBACK = 1,
+    OVRIG_VALUE_DEFAULT = 2,
+    OVRIG_VALUE_SAMPLES = 3,
+    OVRIG_VALUE_SPLINE = 4,
+    OVRIG_VALUE_CLIPS = 5
+} ovrig_value_source_t;
+
+typedef struct ovrig_property_info {
+    ovrig_path_id_t path;
+    ovrig_str_t name;      /* namespaces included */
+    ovrig_str_t type_name; /* an attribute's value type; "rel" */
+    ovrig_str_t value;     /* one line, clipped, at the scene's time */
+    ovrig_value_source_t source;
+    bool relationship;
+    bool custom;
+    bool authored;
+    uint32_t link_count; /* connections, or a relationship's targets */
+    uint32_t components; /* numbers in a value ovrig_edit_set_doubles takes,
+                            up to 4; else 0 */
+} ovrig_property_info_t;
+
+/* A prim's properties in the order USD lists them. Strings stay valid until
+ * the next call into the scene. */
+OVRIG_API ovrig_status_t
+ovrig_scene_properties(ovrig_scene_t *scene, ovrig_path_id_t prim,
+                       ovrig_property_info_t *out_properties, uint32_t capacity,
+                       uint32_t *out_count);
+/* An attribute's connections or a relationship's targets, in order. */
+OVRIG_API ovrig_status_t ovrig_scene_property_links(ovrig_scene_t *scene,
+                                                    ovrig_path_id_t property,
+                                                    ovrig_path_id_t *out_paths,
+                                                    uint32_t capacity,
+                                                    uint32_t *out_count);
+/* The concrete prim types a new prim can be given, by name. Strings stay
+ * valid until the next call into the scene. */
+OVRIG_API ovrig_status_t ovrig_scene_prim_types(ovrig_scene_t *scene,
+                                                ovrig_str_t *out_types,
+                                                uint32_t capacity,
+                                                uint32_t *out_count);
+
 /* An edit is one undoable transaction. Nothing reaches the layer until
  * commit; cancel drops it. */
 OVRIG_API ovrig_status_t ovrig_scene_begin_edit(ovrig_scene_t *scene,
@@ -906,6 +979,16 @@ OVRIG_API ovrig_status_t ovrig_edit_define_prim(ovrig_edit_t *edit,
                                                 ovrig_str_t type_name);
 OVRIG_API ovrig_status_t ovrig_edit_remove_prim(ovrig_edit_t *edit,
                                                 ovrig_path_id_t prim);
+/* Declares an attribute on a prim in the edit target; one that is there
+ * already is left as it is. */
+OVRIG_API ovrig_status_t ovrig_edit_create_attribute(ovrig_edit_t *edit,
+                                                     ovrig_path_id_t prim,
+                                                     ovrig_str_t name,
+                                                     ovrig_str_t type_name);
+/* Activates or deactivates a prim in the edit target. */
+OVRIG_API ovrig_status_t ovrig_edit_set_active(ovrig_edit_t *edit,
+                                               ovrig_path_id_t prim,
+                                               bool active);
 OVRIG_API ovrig_status_t ovrig_edit_commit(ovrig_edit_t *edit);
 OVRIG_API void ovrig_edit_cancel(ovrig_edit_t *edit);
 

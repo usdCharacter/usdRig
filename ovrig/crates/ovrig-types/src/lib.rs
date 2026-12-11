@@ -1678,6 +1678,94 @@ impl Opinion {
     }
 }
 
+/// A prim, as an outliner row or a graph node shows it
+/// (`ovrig_prim_info_t`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrimInfo {
+    /// The prim.
+    pub path: PathId,
+    /// Its name, the last element of its path.
+    pub name: String,
+    /// Its schema type; empty for an untyped prim.
+    pub type_name: String,
+    /// Its model kind (`component`, `assembly`...); empty with none.
+    pub kind: String,
+    /// How many children it has.
+    pub children: u32,
+    /// Whether it is active.
+    pub active: bool,
+    /// Whether it is defined rather than an `over` or a `class`.
+    pub defined: bool,
+    /// Whether it is an instance.
+    pub instance: bool,
+    /// Whether it carries composition arcs.
+    pub arcs: bool,
+    /// Whether it is a rig, the root the evaluator compiles, or the prim
+    /// that holds one: a character.
+    pub rig: bool,
+}
+
+/// Where a property's value comes from (`ovrig_value_source_t`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ValueSource {
+    /// No value at all.
+    #[default]
+    None,
+    /// The schema's fallback.
+    Fallback,
+    /// An authored default.
+    Default,
+    /// Time samples.
+    Samples,
+    /// A spline.
+    Spline,
+    /// Value clips.
+    Clips,
+}
+
+impl ValueSource {
+    /// How the outliner's "Set Type" column names it.
+    pub fn label(self) -> &'static str {
+        match self {
+            ValueSource::None => "",
+            ValueSource::Fallback => "fallback",
+            ValueSource::Default => "default",
+            ValueSource::Samples => "keyed",
+            ValueSource::Spline => "spline",
+            ValueSource::Clips => "clips",
+        }
+    }
+}
+
+/// A property of a prim (`ovrig_property_info_t`): an attribute with its
+/// value at the scene's time, or a relationship.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PropertyInfo {
+    /// The property.
+    pub path: PathId,
+    /// Its name, namespaces included (`inputs:weight`).
+    pub name: String,
+    /// An attribute's value type (`double`, `float3`); `rel` for a
+    /// relationship.
+    pub type_name: String,
+    /// One line, clipped: the value at the scene's time; empty with none.
+    pub value: String,
+    /// Where the value comes from.
+    pub source: ValueSource,
+    /// Whether it is a relationship.
+    pub relationship: bool,
+    /// Whether it is custom rather than a schema's.
+    pub custom: bool,
+    /// Whether any layer authors it.
+    pub authored: bool,
+    /// How many connections (an attribute) or targets (a relationship) it
+    /// has.
+    pub links: u32,
+    /// How many numbers its value holds, for an attribute a scrub can
+    /// edit; 0 otherwise.
+    pub components: u32,
+}
+
 /// One space a control can be switched to and matched in, from a
 /// `RigExecSpaceSwitch` (`ovrig_space_switch_t`). Every evaluation the rig
 /// publishes, on the control, [`SpaceSwitch::MATCH_VALUES`]: six values

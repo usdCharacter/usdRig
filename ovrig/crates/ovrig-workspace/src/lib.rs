@@ -89,6 +89,7 @@ pub fn builtin() -> Vec<Workspace> {
             name: "Rig: Prim and Layer",
             focus: Focus::PrimAndLayer,
             tools: vec![
+                "outliner",
                 "layer_stack",
                 "layer_opinions",
                 "composition_arcs",
@@ -118,7 +119,7 @@ pub fn builtin() -> Vec<Workspace> {
             id: "rig.graph",
             name: "Rig: Graph",
             focus: Focus::Graph,
-            tools: vec!["noodles", "layer_stack", "assistant"],
+            tools: vec!["noodles", "outliner", "layer_stack", "assistant"],
             lanes: vec![],
             indexes_mover_space: true,
         },

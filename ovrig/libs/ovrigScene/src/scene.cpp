@@ -65,6 +65,7 @@
 #include "pxr/usd/sdf/variantSetSpec.h"
 #include "pxr/usd/sdf/variantSpec.h"
 #include "pxr/usd/usd/attribute.h"
+#include "pxr/base/plug/registry.h"
 #include "pxr/usd/usd/editContext.h"
 #include "pxr/usd/usd/editTarget.h"
 #include "pxr/usd/usd/notice.h"
@@ -73,7 +74,10 @@
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/resolveInfo.h"
+#include "pxr/usd/usd/schemaRegistry.h"
+#include "pxr/usd/usd/modelAPI.h"
 #include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usd/typed.h"
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/boundable.h"
 #include "pxr/usd/usdGeom/gprim.h"
@@ -164,7 +168,7 @@ struct PrimSnapshot {
     static PrimSnapshot Take(const SdfLayerHandle &layer, const SdfPath &path)
     {
         PrimSnapshot snapshot;
-        if (layer && layer->GetPrimAtPath(path)) {
+        if (layer && layer->GetObjectAtPath(path)) {
             snapshot.copy = SdfLayer::CreateAnonymous("ovrigUndo");
             Copy(layer, snapshot.copy, path);
         }
@@ -176,7 +180,12 @@ struct PrimSnapshot {
         if (!layer) {
             return;
         }
-        if (SdfPrimSpecHandle existing = layer->GetPrimAtPath(path)) {
+        if (SdfPropertySpecHandle property = layer->GetPropertyAtPath(path)) {
+            if (SdfPrimSpecHandle owner =
+                    layer->GetPrimAtPath(path.GetPrimPath())) {
+                owner->RemoveProperty(property);
+            }
+        } else if (SdfPrimSpecHandle existing = layer->GetPrimAtPath(path)) {
             if (SdfPrimSpecHandle parent = existing->GetNameParent()) {
                 parent->RemoveNameChild(existing);
             } else {
@@ -234,6 +243,8 @@ struct PendingOp {
         Targets,
         Define,
         Remove,
+        CreateAttribute,
+        SetActive,
         Clear,
         ClearOpinion,
         AddArc,
@@ -260,6 +271,7 @@ struct PendingOp {
     ovrig_arc_arm_t arm = OVRIG_ARC_PREPEND;
     uint32_t index = 0;
     bool stronger = false;
+    bool active = true; // SetActive
     std::string asset;
     SdfPath arcTarget;
     SdfLayerOffset offset;
@@ -771,6 +783,18 @@ struct ovrig_scene : public TfWeakBase {
         std::string layerName, key, value;
     };
     std::vector<Opinion> opinions;
+    // The last prim and property answers and the strings they point into.
+    struct PrimRow {
+        ovrig_prim_info_t raw{};
+        std::string name, type, kind;
+    };
+    std::vector<PrimRow> primRows;
+    struct PropertyRow {
+        ovrig_property_info_t raw{};
+        std::string name, type, value;
+    };
+    std::vector<PropertyRow> propertyRows;
+    std::vector<std::string> primTypes;
     TfNotice::Key noticeKey;
     std::vector<Picker> pickers;
     bool pickersStale = true;
@@ -1950,6 +1974,52 @@ ApplyPrim(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
     return OVRIG_OK;
 }
 
+// Declares op.path, an attribute, in the edit target. The change is the
+// attribute's own spec, so undo takes away only what this added.
+ovrig_status_t
+ApplyCreateAttribute(ovrig_scene &scene, const PendingOp &op,
+                     const SdfLayerHandle &layer, const SdfPath &spec,
+                     Change *out)
+{
+    const UsdPrim prim = scene.stage->GetPrimAtPath(op.path.GetPrimPath());
+    const SdfValueTypeName type =
+        SdfSchema::GetInstance().FindType(op.typeName);
+    if (!prim || !type) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "edit: cannot declare " +
+                                                op.path.GetString() + " as " +
+                                                op.typeName.GetString());
+    }
+    out->prim = true;
+    out->layer = layer;
+    out->primPath = spec;
+    out->primBefore = PrimSnapshot::Take(layer, spec);
+    if (!prim.GetAttribute(op.path.GetNameToken()) &&
+        !prim.CreateAttribute(op.path.GetNameToken(), type, false)) {
+        return Fail(OVRIG_ERROR,
+                    "edit: could not declare " + op.path.GetString());
+    }
+    out->primAfter = PrimSnapshot::Take(layer, spec);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ApplySetActive(ovrig_scene &scene, const PendingOp &op,
+               const SdfLayerHandle &layer, const SdfPath &spec, Change *out)
+{
+    const UsdPrim prim = scene.stage->GetPrimAtPath(op.path);
+    if (!prim) {
+        return Fail(OVRIG_NOT_FOUND, "edit: no prim " + op.path.GetString());
+    }
+    out->field = FieldOpinion{layer, spec, SdfFieldKeys->Active};
+    out->before = out->field.Read();
+    if (!prim.SetActive(op.active)) {
+        return Fail(OVRIG_ERROR,
+                    "edit: could not set active on " + op.path.GetString());
+    }
+    out->after = out->field.Read();
+    return OVRIG_OK;
+}
+
 ovrig_status_t
 ApplyClear(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
            const SdfPath &spec, Change *out)
@@ -2498,6 +2568,10 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
     case PendingOp::Define:
     case PendingOp::Remove:
         return ApplyPrim(scene, op, layer, spec, out);
+    case PendingOp::CreateAttribute:
+        return ApplyCreateAttribute(scene, op, layer, spec, out);
+    case PendingOp::SetActive:
+        return ApplySetActive(scene, op, layer, spec, out);
     case PendingOp::Clear:
         return ApplyClear(scene, op, layer, spec, out);
     case PendingOp::AddArc:
@@ -5359,6 +5433,300 @@ ovrig_edit_remove_prim(ovrig_edit_t *edit, ovrig_path_id_t prim)
     }
     op.kind = PendingOp::Remove;
     edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_create_attribute(ovrig_edit_t *edit, ovrig_path_id_t prim,
+                            ovrig_str_t name, ovrig_str_t type_name)
+{
+    PendingOp op;
+    SdfPath path;
+    const std::string property = Text(name);
+    if (!edit || !edit->scene->Path(prim, &path) || !path.IsPrimPath() ||
+        !SdfPath::IsValidNamespacedIdentifier(property)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_create_attribute: not a prim and a name");
+    }
+    op.kind = PendingOp::CreateAttribute;
+    op.path = path.AppendProperty(TfToken(property));
+    op.typeName = TfToken(Text(type_name));
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_set_active(ovrig_edit_t *edit, ovrig_path_id_t prim, bool active)
+{
+    PendingOp op;
+    if (!edit || !edit->scene->Path(prim, &op.path) || !op.path.IsPrimPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_set_active: not a prim");
+    }
+    op.kind = PendingOp::SetActive;
+    op.active = active;
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+} // extern "C"
+
+namespace {
+
+ovrig_scene::PrimRow
+MakePrimRow(ovrig_scene &scene, const UsdPrim &prim)
+{
+    ovrig_scene::PrimRow row;
+    row.name = prim.GetName().GetString();
+    row.type = prim.GetTypeName().GetString();
+    TfToken kind;
+    if (UsdModelAPI(prim).GetKind(&kind)) {
+        row.kind = kind.GetString();
+    }
+    row.raw.path = scene.InternPath(prim.GetPath());
+    uint32_t children = 0;
+    for (const UsdPrim &child : prim.GetFilteredChildren(!UsdPrimIsAbstract)) {
+        (void)child;
+        ++children;
+    }
+    row.raw.child_count = children;
+    row.raw.active = prim.IsActive();
+    row.raw.defined = prim.IsDefined();
+    row.raw.instance = prim.IsInstance();
+    row.raw.arcs = prim.HasAuthoredReferences() || prim.HasAuthoredPayloads() ||
+                   prim.HasAuthoredInherits() ||
+                   prim.HasAuthoredSpecializes() || prim.HasVariantSets();
+    row.raw.rig = std::any_of(
+        scene.rigs.begin(), scene.rigs.end(), [&prim](const Rig &rig) {
+            return rig.path == prim.GetPath() ||
+                   rig.path.GetParentPath() == prim.GetPath();
+        });
+    return row;
+}
+
+ovrig_prim_info_t
+Raw(const ovrig_scene::PrimRow &row)
+{
+    ovrig_prim_info_t raw = row.raw;
+    raw.name = View(row.name);
+    raw.type_name = View(row.type);
+    raw.kind = View(row.kind);
+    return raw;
+}
+
+} // namespace
+
+extern "C" {
+
+ovrig_status_t
+ovrig_scene_prim_children(ovrig_scene_t *scene, ovrig_path_id_t parent,
+                          ovrig_prim_info_t *out_prims, uint32_t capacity,
+                          uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_prims)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_prim_children: null");
+    }
+    SdfPath path = SdfPath::AbsoluteRootPath();
+    if (parent != OVRIG_INVALID_PATH_ID) {
+        if (const ovrig_status_t status =
+                NeedPath(scene, parent, &path, "ovrig_scene_prim_children");
+            status != OVRIG_OK) {
+            return status;
+        }
+    }
+    const UsdPrim prim = path.IsAbsoluteRootOrPrimPath()
+                             ? scene->stage->GetPrimAtPath(path)
+                             : UsdPrim();
+    if (!prim) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_scene_prim_children: no prim at " +
+                                         path.GetString());
+    }
+    auto &rows = scene->primRows;
+    rows.clear();
+    for (const UsdPrim &child : prim.GetFilteredChildren(!UsdPrimIsAbstract)) {
+        rows.push_back(MakePrimRow(*scene, child));
+    }
+    *out_count = uint32_t(rows.size());
+    for (size_t i = 0; i < std::min<size_t>(rows.size(), capacity); ++i) {
+        out_prims[i] = Raw(rows[i]);
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_prim_info(ovrig_scene_t *scene, ovrig_path_id_t prim,
+                      ovrig_prim_info_t *out_prim)
+{
+    if (!scene || !out_prim) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_prim_info: null");
+    }
+    SdfPath path;
+    if (const ovrig_status_t status =
+            NeedPath(scene, prim, &path, "ovrig_scene_prim_info");
+        status != OVRIG_OK) {
+        return status;
+    }
+    const UsdPrim usdPrim =
+        path.IsPrimPath() ? scene->stage->GetPrimAtPath(path) : UsdPrim();
+    if (!usdPrim) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_prim_info: no prim at " + path.GetString());
+    }
+    scene->primRows.clear();
+    scene->primRows.push_back(MakePrimRow(*scene, usdPrim));
+    *out_prim = Raw(scene->primRows.front());
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_properties(ovrig_scene_t *scene, ovrig_path_id_t prim,
+                       ovrig_property_info_t *out_properties, uint32_t capacity,
+                       uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_properties)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_properties: null");
+    }
+    SdfPath path;
+    if (const ovrig_status_t status =
+            NeedPath(scene, prim, &path, "ovrig_scene_properties");
+        status != OVRIG_OK) {
+        return status;
+    }
+    const UsdPrim usdPrim =
+        path.IsPrimPath() ? scene->stage->GetPrimAtPath(path) : UsdPrim();
+    if (!usdPrim) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_properties: no prim at " + path.GetString());
+    }
+    auto &rows = scene->propertyRows;
+    rows.clear();
+    for (const UsdProperty &property : usdPrim.GetProperties()) {
+        ovrig_scene::PropertyRow row;
+        row.name = property.GetName().GetString();
+        row.raw.path = scene->InternPath(property.GetPath());
+        row.raw.custom = property.IsCustom();
+        row.raw.authored = property.IsAuthored();
+        SdfPathVector links;
+        if (const UsdRelationship rel = property.As<UsdRelationship>()) {
+            row.type = "rel";
+            row.raw.relationship = true;
+            rel.GetTargets(&links);
+            row.value = OneLine(Items(links));
+        } else if (const UsdAttribute attr = property.As<UsdAttribute>()) {
+            row.type = attr.GetTypeName().GetAsToken().GetString();
+            if (attr.HasAuthoredConnections()) {
+                attr.GetConnections(&links);
+            }
+            switch (attr.GetResolveInfo(UsdTimeCode(scene->time)).GetSource()) {
+            case UsdResolveInfoSourceFallback:
+                row.raw.source = OVRIG_VALUE_FALLBACK;
+                break;
+            case UsdResolveInfoSourceDefault:
+                row.raw.source = OVRIG_VALUE_DEFAULT;
+                break;
+            case UsdResolveInfoSourceTimeSamples:
+                row.raw.source = OVRIG_VALUE_SAMPLES;
+                break;
+            case UsdResolveInfoSourceSpline:
+                row.raw.source = OVRIG_VALUE_SPLINE;
+                break;
+            case UsdResolveInfoSourceValueClips:
+                row.raw.source = OVRIG_VALUE_CLIPS;
+                break;
+            default:
+                row.raw.source = OVRIG_VALUE_NONE;
+                break;
+            }
+            VtValue value;
+            const auto held = scene->overrides.find(property.GetPath());
+            if (held != scene->overrides.end()) {
+                ToValue(attr.GetTypeName(), held->second.data(),
+                        uint32_t(held->second.size()), &value);
+            } else {
+                attr.Get(&value, UsdTimeCode(scene->time));
+            }
+            if (!value.IsEmpty()) {
+                row.value = OneLine(Describe(value).text);
+                std::vector<double> numbers;
+                if (!value.IsArrayValued() && FromValue(value, &numbers) &&
+                    numbers.size() <= 4) {
+                    row.raw.components = uint32_t(numbers.size());
+                }
+            }
+        }
+        row.raw.link_count = uint32_t(links.size());
+        rows.push_back(std::move(row));
+    }
+    *out_count = uint32_t(rows.size());
+    for (size_t i = 0; i < std::min<size_t>(rows.size(), capacity); ++i) {
+        ovrig_property_info_t raw = rows[i].raw;
+        raw.name = View(rows[i].name);
+        raw.type_name = View(rows[i].type);
+        raw.value = View(rows[i].value);
+        out_properties[i] = raw;
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_property_links(ovrig_scene_t *scene, ovrig_path_id_t property,
+                           ovrig_path_id_t *out_paths, uint32_t capacity,
+                           uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_paths)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_property_links: null");
+    }
+    SdfPath path;
+    if (const ovrig_status_t status =
+            NeedPath(scene, property, &path, "ovrig_scene_property_links");
+        status != OVRIG_OK) {
+        return status;
+    }
+    SdfPathVector links;
+    if (!path.IsPropertyPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_property_links: not a property");
+    }
+    if (const UsdRelationship rel = scene->stage->GetRelationshipAtPath(path)) {
+        rel.GetTargets(&links);
+    } else if (const UsdAttribute attr =
+                   scene->stage->GetAttributeAtPath(path)) {
+        attr.GetConnections(&links);
+    } else {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_property_links: no " + path.GetString());
+    }
+    *out_count = uint32_t(links.size());
+    for (size_t i = 0; i < std::min<size_t>(links.size(), capacity); ++i) {
+        out_paths[i] = scene->InternPath(links[i]);
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_prim_types(ovrig_scene_t *scene, ovrig_str_t *out_types,
+                       uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_types)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_prim_types: null");
+    }
+    auto &types = scene->primTypes;
+    if (types.empty()) {
+        std::set<TfType> derived;
+        PlugRegistry::GetAllDerivedTypes(TfType::Find<UsdTyped>(), &derived);
+        for (const TfType &type : derived) {
+            const TfToken name =
+                UsdSchemaRegistry::GetConcreteSchemaTypeName(type);
+            if (!name.IsEmpty()) {
+                types.push_back(name.GetString());
+            }
+        }
+        std::sort(types.begin(), types.end());
+    }
+    *out_count = uint32_t(types.size());
+    for (size_t i = 0; i < std::min<size_t>(types.size(), capacity); ++i) {
+        out_types[i] = View(types[i]);
+    }
     return OVRIG_OK;
 }
 
