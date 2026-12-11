@@ -1,0 +1,73 @@
+# The mesh the renderer is given follows a control drag and playback.
+#
+#   ovrig --layer examples/biped/Biped_walk_anim.usda --size 1600x900 \
+#         --script ovrig/checks/mesh_deforms.script
+#
+# The other checks ask where a joint is; this one compares the points
+# published for every mesh, so a rig that poses its joints and leaves the
+# skin behind fails it. The places are commit_away.script's.
+wait 20
+select L_UpArm
+wait 4
+command gizmo.rotate
+wait 4
+keep points
+
+# While the drag previews.
+press 0.5519 0.3022
+move 0.5619 0.3022
+move 0.5769 0.3022
+move 0.5969 0.3022
+move 0.6169 0.3022
+wait 3
+expect points moved 1
+keep points
+
+# Once its edit has landed, the skin is where the preview left it.
+release 0.6169 0.3022
+wait 6
+expect points same 0.01
+expect commit away
+
+# Playing.
+key space
+wait 20
+key space
+wait 4
+expect points moved 1
+keep points
+
+# As a hand does it: several samples between two frames, the next drag
+# begun while the last one's edit still has the scene.
+live on
+press 0.5519 0.3022
+together 4
+move 0.5619 0.3022
+move 0.5719 0.3022
+move 0.5819 0.3022
+move 0.5919 0.3022
+together 4
+move 0.6019 0.3022
+move 0.6119 0.3022
+move 0.6219 0.3022
+move 0.6319 0.3022
+together 3
+release 0.6319 0.3022
+hover 0.6339 0.3022
+press 0.6319 0.3022
+together 4
+move 0.6219 0.3122
+move 0.6119 0.3222
+move 0.6019 0.3322
+release 0.6019 0.3322
+live off
+wait 10
+expect points moved 1
+keep points
+
+# And it still plays after.
+key space
+wait 20
+key space
+wait 4
+expect points moved 1
