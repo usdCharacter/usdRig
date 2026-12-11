@@ -1,0 +1,16 @@
+# Screen points for the storyboards, as fractions of the viewport (0..1 from
+# its top left; y above 1 is the timeline), in a 1600x900 window after F has
+# framed the starter shot. Placeholders: every value below must be measured
+# on HiveMind with tools/calibrate.story before recording (see HIVEMIND.md).
+HAND = 0.62 0.45          # the HandIK cube's wire, at rest
+ORBIT = 0.30 0.60         # an empty spot to start the Alt orbit
+GY_REST = 0.62 0.38       # tip of the move gizmo's up arrow, HandIK at rest, frame 1024
+GX_UP = 0.69 0.27         # tip of the sideways arrow after the hand was lifted, frame 1048
+RANGE_END = 0.9925 1.10   # the playback range's right handle on the range bar
+RANGE_END_IN = 0.7425 1.10 # the same handle after it was dragged in by 0.25
+GE_KEY = 0.5046 0.115     # the up-down curve's key at 1024 in the graph editor after A
+GE_HANDLE = 0.6502 0.115  # the out handle's end of that key once it has flat tangents
+GE_HANDLE_MOVED = 0.6502 0.195 # the same handle end after the first handle drag
+GE_EMPTY = 0.30 0.70      # empty space inside the graph editor
+GY_1036 = 0.66 0.30       # tip of the up arrow at frame 1036 (lesson 4)
+GE_KEY_1036 = 0.75 0.10   # the up-down curve's new key at 1036 in the graph editor
