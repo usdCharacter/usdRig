@@ -1,0 +1,46 @@
+# Animation layers: a rig's first layer, and the key that fills it.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/anim_layer_first.script
+#
+# The arm has no layers, so the stack panel is its header alone, at the
+# bottom left. HandIK ty is keyed 0, 3, 1 at 1001, 1024, 1048 on the avar
+# itself.
+
+wait 10
+expect framed
+L = /Shot/HeroArm/Rig/AnimLayers
+expect tool anim_layers layers=0 []
+
+# + makes the stack and its first layer, which replaces and is active.
+click 0.14125 0.9652
+wait 4
+expect tool anim_layers layers=1 [*Layer1:R:0]
+
+# Scrub ty in the avar HUD at 1001. The key goes to the layer, whose new
+# mover also takes in the avar's keys at 1024 and 1048, so the rest of the
+# curve is not flattened.
+select HandIK
+wait 4
+drag 0.9294 0.4005 0.9450 0.4005
+wait 4
+expect value HandIK avars:ty 16.6
+expect value $L/Layer1/Controls_HandIK__ty inputs:value 16.6
+expect tool anim_layers layers=1 [*Layer1:R:1]
+key end
+wait 6
+expect value HandIK avars:ty 1
+expect value $L/Layer1/Controls_HandIK__ty inputs:value 1
+key home
+
+# Undo takes the key and its mover, then the layer and the stack.
+key ctrl+z
+wait 4
+expect value HandIK avars:ty 0
+expect tool anim_layers layers=1 [*Layer1:R:0]
+key ctrl+z
+wait 4
+expect tool anim_layers layers=0 []
+key ctrl+shift+z
+wait 4
+expect tool anim_layers layers=1 [*Layer1:R:0]
