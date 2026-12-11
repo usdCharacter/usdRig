@@ -1398,6 +1398,17 @@ OVRIG_API ovrig_status_t ovrig_scene_curve_preview(
     double start, double end, uint32_t count, double *out_values,
     ovrig_key_t *out_keys, uint32_t capacity, uint32_t *out_count);
 
+/* Shows curves as edits in progress would leave them, without editing
+ * anything: until the next call the rigs read each attribute `attributes`
+ * names from its curve with its `ops` entry applied, at the scene time and
+ * at the times ovrig_scene_pose_at is asked for, so the pose, the ghosts
+ * and the trails follow a tangent or a key being dragged. Edits of one
+ * attribute apply in order. A count of zero ends the preview. An attribute
+ * with an override shows the override. Statuses are ovrig_edit_curve's. */
+OVRIG_API ovrig_status_t ovrig_scene_preview_curves(
+    ovrig_scene_t *scene, const ovrig_path_id_t *attributes,
+    const ovrig_curve_op_t *ops, uint32_t count);
+
 /* ---- Change notices ---------------------------------------------------- */
 
 typedef enum ovrig_change_kind {

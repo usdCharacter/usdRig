@@ -85,7 +85,7 @@ const DOUBLE_TAP_SLOP: f32 = 6.0;
 /// How near a key a tap has to land, in pixels.
 pub const KEY_REACH: f32 = 10.0;
 /// How near a tangent handle's end a press has to land, in pixels.
-pub const HANDLE_REACH: f32 = 10.0;
+pub const HANDLE_REACH: f32 = 6.0;
 /// The side of the box on a tangent handle's end, in pixels.
 pub const HANDLE_BOX: f32 = 5.0;
 /// The shortest a tangent handle gets, in frames.
@@ -1048,7 +1048,8 @@ impl GraphEditor {
             .map(|(attribute, edit)| Command::EditCurve { attribute, edit })
             .collect();
         let label = label.to_string();
-        ctx.session.commit(Transaction { label, commands }, false);
+        // The drag's pose preview goes as its edit lands.
+        ctx.session.commit(Transaction { label, commands }, true);
         self.note = None;
     }
 
@@ -1727,26 +1728,34 @@ impl GraphEditor {
                     frame.to_graph(plot, now),
                     side,
                 );
+                // A Hermite curve's handles have no length of their own.
+                let hermite = self
+                    .curves
+                    .iter()
+                    .any(|c| c.attribute == attribute && c.info.hermite);
                 let edit = CurveEdit::SetTangent {
                     times: vec![time],
                     side,
                     slope,
-                    width: (!self.fixed_length).then_some(width),
+                    width: (!self.fixed_length && !hermite).then_some(width),
                 };
-                ("Edit tangent", vec![(attribute, edit)])
+                ("Edit Tangent", vec![(attribute, edit)])
             }
             Drag::Marquee { .. } | Drag::Pan { .. } | Drag::Zoom { .. } => ("", Vec::new()),
         }
     }
 
     /// Works out what the drag would make of the curves it edits, to draw
-    /// until it is let go. Nothing is authored.
-    fn preview_drag(&mut self, scene: &dyn Scene, frame: &Frame, plot: Rect) {
+    /// until it is let go, and has the scene pose with them. Nothing is
+    /// authored.
+    fn preview_drag(&mut self, scene: &mut dyn Scene, frame: &Frame, plot: Rect) {
         self.preview.clear();
         let Some(drag) = self.drag else {
             return;
         };
         let (_, edits) = self.drag_edits(&drag, frame, plot);
+        // A scene without curve previews draws the curves alone.
+        let _ = scene.preview_curves(&edits);
         let places = self.selected_places();
         let count = sample_count(plot);
         for (attribute, edit) in edits {
@@ -1771,6 +1780,15 @@ impl GraphEditor {
 
     fn commit_drag(&mut self, ctx: &mut ToolContext<'_>, drag: Drag, frame: Frame, plot: Rect) {
         self.preview.clear();
+        let waiting = ctx.session.outbox.len();
+        self.finish_drag(ctx, drag, frame, plot);
+        if ctx.session.outbox.len() == waiting {
+            // Nothing was left to land and take the pose preview with it.
+            let _ = ctx.scene.preview_curves(&[]);
+        }
+    }
+
+    fn finish_drag(&mut self, ctx: &mut ToolContext<'_>, drag: Drag, frame: Frame, plot: Rect) {
         match drag {
             Drag::Move {
                 start,
@@ -1784,10 +1802,13 @@ impl GraphEditor {
                     self.leave_move(ctx, dt, dv, snap, pre_only);
                 }
             }
-            Drag::Tangent { .. } => {
-                let (label, edits) = self.drag_edits(&drag, &frame, plot);
-                self.leave_edits(ctx, label, edits);
-                self.refresh(ctx.session, ctx.scene);
+            Drag::Tangent { start, now, .. } => {
+                // A handle let go where it was taken is no edit.
+                if now != start {
+                    let (label, edits) = self.drag_edits(&drag, &frame, plot);
+                    self.leave_edits(ctx, label, edits);
+                    self.refresh(ctx.session, ctx.scene);
+                }
             }
             Drag::Marquee { start, now, mode } => {
                 let area = span(start, now);
@@ -2672,6 +2693,7 @@ impl Tool for GraphEditor {
             }
             Gesture::Cancel => {
                 self.preview.clear();
+                let _ = ctx.scene.preview_curves(&[]);
                 Ok(self.drag.take().is_some())
             }
             _ => Ok(false),
@@ -2680,7 +2702,9 @@ impl Tool for GraphEditor {
 
     fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
         if !Self::on(ctx.session) || !self.open {
-            self.drag = None;
+            if self.drag.take().is_some() {
+                let _ = ctx.scene.preview_curves(&[]);
+            }
             self.typing = None;
             self.preview.clear();
             return Ok(());
@@ -3289,8 +3313,16 @@ mod tests {
         assert_eq!(tool.preview.len(), 1);
         assert_eq!(tool.preview[0].keys[1].time, 7.0);
         assert!((tool.preview[0].keys[1].value - 6.0).abs() < 1e-3);
+        // The scene poses with the dragged curve too.
+        assert_eq!(r.scene.curve_previews.len(), 1);
+        assert_eq!(r.scene.curve_previews[0].0, attribute);
         drawn(&mut tool, &mut r);
         assert_eq!(tool.curves()[0].keys[1].time, 10.0);
+        // A cancelled drag takes its pose preview away.
+        assert!(tool.on_gesture(&mut ctx(&mut r), &Gesture::Cancel).unwrap());
+        assert!(r.scene.curve_previews.is_empty() && r.session.outbox.is_empty());
+        assert!(tool.on_gesture(&mut ctx(&mut r), &begin).unwrap());
+        assert!(tool.on_gesture(&mut ctx(&mut r), &moved).unwrap());
         let end = Gesture::DragEnd {
             device: PointerDevice::Pen,
             point: point(to),
@@ -3299,9 +3331,12 @@ mod tests {
         assert!(tool.preview.is_empty());
         // Let go, the move is left for the scene.
         assert_eq!(r.scene.curve_keys(attribute)[1].time, 10.0);
+        assert!(r.session.outbox[0].release);
         ovrig_scene::land_here(&mut r.scene, &mut r.session).unwrap();
         drawn(&mut tool, &mut r);
         assert_eq!(r.scene.curve_keys(attribute)[1].time, 7.0);
         assert_eq!(tool.selected(), &[(attribute, 7.0)]);
+        // The pose preview went as the move landed.
+        assert!(r.scene.curve_previews.is_empty());
     }
 }
