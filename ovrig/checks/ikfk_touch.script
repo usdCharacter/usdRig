@@ -14,7 +14,7 @@ keep wrist_l_def
 keep elbow_l_def
 
 # The IK hand, on an arm in FK: the arm goes to IK and stays where it is.
-click 0.584 0.478
+click 0.582 0.474
 wait 4
 expect selected L_ArmIK
 expect value L_Arm avars:ikfk 1
@@ -22,7 +22,7 @@ expect same wrist_l_def 0.01
 expect same elbow_l_def 0.01
 
 # Touched again, it is already on its half.
-click 0.584 0.478
+click 0.582 0.474
 wait 4
 expect value L_Arm avars:ikfk 1
 

@@ -29,6 +29,7 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `graph_layer.script` | `ovrig/checks/anim_layers_arm.usda` | The graph editor keys and edits the active animation layer's curve |
 | `graph_drag_perf.script` | `examples/biped/Biped_stack_anim.usda` | An open graph editor costs no frame time, and a key drag on 13 curves stays under 90 ms a frame |
 | `gizmo_free_rotate.script` | `examples/biped/Biped_stack.usda` | A drag inside the rotate rings turns the control as a ball; rings and the view ring still win under the pointer |
+| `control_wires.script` | `examples/biped/Biped_stack.usda` | Animate draws the control wires, hidden where the body is in front; clicking a wire selects its control, Shift toggles it, and a click on empty space clears |
 | `ikfk_touch.script` | `examples/biped/Biped_stack.usda` | Touching the IK hand of an arm in FK switches it to IK in place, and an FK control switches it back; one undo step each |
 | `eye_material.script` | `examples/biped/Biped_stack.usda` | The eyes are drawn by the MDL port of the eye shader (pupil, iris and white differ), and turning an eye control moves the iris |
 | `onion_skin.script` | `examples/biped/Biped_walk_anim.usda` | Onion skin draws the walk's frames before and after, takes more and fewer, follows the playhead, and leaves the frame as it was when off |
