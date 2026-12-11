@@ -28,6 +28,8 @@
 //! menu 0.5 0.5 0.5 0.4    # right button: open the pie menu, let go on a wedge
 //! menu 0.5 0.5            # ... let go on the spot, which pins the menu open
 //! key p                   # a key chord: p, shift+p, ctrl+z, space, escape
+//! keydown x               # a key going down and staying down (a held
+//! keyup x                 # snap key), and coming up again
 //! type 12.5               # text into the open field, then Enter
 //! type 12.5 nosubmit      # ... without Enter
 //! command gizmo.rotate    # a tool or menu command, as its hotkey or menu item runs it
@@ -479,8 +481,12 @@ pub enum Step {
     },
     /// The wheel turned this many lines where the pointer is.
     Scroll(f32),
-    /// A key chord.
+    /// A key chord pressed and let go.
     Key(KeyChord),
+    /// A key chord going down, to hold.
+    KeyDown(KeyChord),
+    /// A held key coming up, by its name.
+    KeyUp(String),
     /// Text for the open field.
     Text(TextInput),
     /// A tool or menu command by id.
@@ -675,6 +681,14 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
         "key" => {
             let chord = words.get(1).ok_or("key needs a chord")?;
             steps.push(Step::Key(chord_from(chord)?));
+        }
+        "keydown" => {
+            let chord = words.get(1).ok_or("keydown needs a chord")?;
+            steps.push(Step::KeyDown(chord_from(chord)?));
+        }
+        "keyup" => {
+            let chord = chord_from(words.get(1).ok_or("keyup needs a key")?)?;
+            steps.push(Step::KeyUp(chord.key));
         }
         "type" => {
             let text = words.get(1).ok_or("type needs text")?;

@@ -712,6 +712,18 @@ insert. Ctrl and Alt chords, and keys that type nothing, stay hotkeys, so undo
 still works mid-edit. When no field is open, every key is a hotkey as before.
 
 ## Gizmos
+The hotkeys are the usdview plugin's where it had one. Undo is Ctrl+Z and
+redo Ctrl+Shift+Z, Shift+Z or Ctrl+Y. A binding can be a hold
+(`Action::Hold`): the shell reports the key coming up as well as going down
+(`App::key_up`), the session's `Holds` say what is held, and losing the
+keyboard lets go of them all; J (step snap) and X (grid snap) are holds. A
+key can also mean one thing in an open editor and another in the viewport
+(`Action::Tools`, the first command a tool takes): 1 to 5 make tangents
+auto, spline, linear, flat or stepped and T breaks or unifies them, on the
+graph editor's selected keys while it is open and else on the motion
+trail knot's key, the picked knot's or the playhead's, of every spline
+curve the selected controls have keyed there.
+
 
 The gizmo (`ovrig-tools::gizmo`) works on the selected controls' avars, never
 on raw transforms. `Scene::control_frame` gives a control's world matrix, its

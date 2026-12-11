@@ -516,7 +516,12 @@ impl Shell {
             Step::Scroll(lines) => self.app.scroll(lines).map_err(|e| e.to_string())?,
             Step::Key(chord) => {
                 self.app.key(&chord).map_err(|e| e.to_string())?;
+                self.app.key_up(&chord.key);
             }
+            Step::KeyDown(chord) => {
+                self.app.key(&chord).map_err(|e| e.to_string())?;
+            }
+            Step::KeyUp(key) => self.app.key_up(&key),
             Step::Text(input) => {
                 self.app.text(&input).map_err(|e| e.to_string())?;
             }
@@ -776,8 +781,12 @@ impl ApplicationHandler for Shell {
                 }
             }
             WindowEvent::ModifiersChanged(state) => self.held = state.state(),
+            WindowEvent::Focused(false) => self.app.release_holds(),
             WindowEvent::KeyboardInput { event, .. } => {
                 if event.state != ElementState::Pressed {
+                    if let Some(name) = key_name(&event.logical_key) {
+                        self.app.key_up(&name);
+                    }
                     return;
                 }
                 // While a field is open, keys that type go to it and repeat;
