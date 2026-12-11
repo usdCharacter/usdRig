@@ -3,10 +3,11 @@
 #   ovrig --layer examples/biped/Biped_walk_anim.usda --size 1600x900 \
 #         --script ovrig/checks/onion_drag.script
 #
-# The left foot's trail and four ghosts around frame 44. A drag on the
-# trail's dot there previews a key at 44, and the other frames show what
-# that key would do to them before it lands: frame 36 moves on screen
-# during the drag to where it is after it.
+# The left foot's trail and four ghosts around frame 49. A drag on the
+# trail's dot at 44 previews a key there with the playhead still on 49, and
+# the other frames show what that key would do to them before it lands:
+# frame 41, the trail's first, moves on screen during the drag to where it
+# is after it.
 wait 20
 click 0.5 1.012
 wait 10
@@ -21,35 +22,35 @@ command onion_skin.trails
 wait 80
 click 0.5244 0.6953
 wait 40
-expect tool onion_skin onion=on trails=on ghosts=4 samples=17 previewed=0 edit=44 first=895,540
+expect tool onion_skin onion=on trails=on ghosts=4 samples=17 previewed=0 edit=44 first=873,538
 
 press 0.5244 0.6953
 move 0.5244 0.68
 move 0.5244 0.66
 move 0.5244 0.6353
 wait 40
-expect tool onion_skin drag=on ghosts=4 drawn=4 samples=17 previewed=17 first=888,538
+expect tool onion_skin drag=on ghosts=4 drawn=4 samples=17 previewed=17 first=865,536
 release 0.5244 0.6353
 wait 40
-expect tool onion_skin drag=off previewed=0 samples=17 first=888,538
+expect tool onion_skin drag=off previewed=0 samples=17 first=865,536
 
 # A drag let go where it began keys nothing and the previews go.
 key ctrl+z
 wait 40
-expect tool onion_skin previewed=0 first=895,540
+expect tool onion_skin previewed=0 first=873,538
 
 # The same for a control dragged by its gizmo, with only the ghosts on.
 command onion_skin.trails
 wait 20
 expect tool onion_skin trails=off previewed=0
 keep ankle_l_def
-press 0.5244 0.6953
-move 0.5244 0.68
-move 0.5244 0.66
-move 0.5244 0.6353
+press 0.4994 0.7562
+move 0.4994 0.74
+move 0.4994 0.72
+move 0.4994 0.6962
 wait 20
 expect tool onion_skin ghosts=4 drawn=4 previewed=5
-release 0.5244 0.6353
+release 0.4994 0.6962
 wait 40
 expect tool onion_skin previewed=0 drawn=4
 expect moved ankle_l_def 1

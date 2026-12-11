@@ -1190,6 +1190,10 @@ impl Scene for NativeScene {
     }
 
     fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
+        self.set_overrides_keyed(values, f64::NAN)
+    }
+
+    fn set_overrides_keyed(&mut self, values: &[(PathId, Vec<f64>)], key_time: f64) -> Result<()> {
         self.overriding = !values.is_empty();
         let mut raw = Vec::with_capacity(values.len());
         for (id, v) in values {
@@ -1203,7 +1207,7 @@ impl Scene for NativeScene {
         // SAFETY: raw and the vectors it points into outlive the call; the
         // library copies the values.
         check(
-            unsafe { sys::ovrig_scene_set_overrides(self.raw, raw.as_ptr(), n) },
+            unsafe { sys::ovrig_scene_set_overrides_keyed(self.raw, raw.as_ptr(), n, key_time) },
             "set_overrides",
         )
     }

@@ -1392,6 +1392,12 @@ extern "C" {
         time: f64,
         out: *mut ovrig_pose_packet_t,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_set_overrides_keyed(
+        scene: *mut ovrig_scene_t,
+        overrides: *const ovrig_value_override_t,
+        count: u32,
+        key_time: f64,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_pose_keyed(
         scene: *mut ovrig_scene_t,
         time: f64,

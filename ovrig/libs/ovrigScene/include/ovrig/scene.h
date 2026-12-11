@@ -81,7 +81,8 @@ OVRIG_API ovrig_status_t ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
  * once it lands. A one-number override goes through its attribute's spline
  * or samples, or through the animation layer mover that would take the key;
  * one that would not be keyed, or would need a mover made first, is left
- * out. Other overrides hold as they are. A NaN `key_time` is
+ * out. Other overrides hold as they are. Overrides set with a key time of
+ * their own (ovrig_scene_set_overrides_keyed) keep it. A NaN `key_time` is
  * ovrig_scene_pose_at. The packet stays valid until the next of either. */
 OVRIG_API ovrig_status_t
 ovrig_scene_pose_keyed(ovrig_scene_t *scene, double time, double key_time,
@@ -123,6 +124,15 @@ typedef struct ovrig_value_override {
 OVRIG_API ovrig_status_t ovrig_scene_set_overrides(
     ovrig_scene_t *scene, const ovrig_value_override_t *overrides,
     uint32_t count);
+
+/* Overrides that preview a key at `key_time` and not a value held at every
+ * time: the displayed pose, and ovrig_scene_pose_at, show what keying them
+ * there leaves at the time evaluated (see ovrig_scene_pose_keyed), so an
+ * edit at another frame is previewed without moving the scene time. A NaN
+ * `key_time` is ovrig_scene_set_overrides. */
+OVRIG_API ovrig_status_t ovrig_scene_set_overrides_keyed(
+    ovrig_scene_t *scene, const ovrig_value_override_t *overrides,
+    uint32_t count, double key_time);
 
 /* Frame-cache state for the timeline's cache strip. */
 typedef enum ovrig_frame_state {

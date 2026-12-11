@@ -250,6 +250,15 @@ pub trait Scene {
         None
     }
 
+    /// [`Scene::set_overrides`] for values that preview a key at `key_time`
+    /// and not a value held at every time: the pose shows what keying them
+    /// there leaves at the time evaluated, so an edit at another frame is
+    /// previewed without moving the scene time. A scene without curves
+    /// holds them.
+    fn set_overrides_keyed(&mut self, values: &[(PathId, Vec<f64>)], _key_time: f64) -> Result<()> {
+        self.set_overrides(values)
+    }
+
     /// Replaces the interactive previews: values RigExec evaluates with but
     /// never authors (a gizmo drag before release). An empty set clears them.
     fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
