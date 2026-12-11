@@ -44,6 +44,10 @@ const CHECK: f32 = 24.0;
 const VALUE: f32 = 150.0;
 const SET: f32 = 76.0;
 const TYPE: f32 = 140.0;
+const TOGGLE: f32 = 16.0;
+/// How far a scrub moves a value per pixel, as a share of its size (or of
+/// one, for a small value); Shift makes it a tenth of that.
+const SCRUB_RATE: f64 = 0.005;
 /// A level's indent, and how much of the panel all the levels may take: a
 /// deep row's levels narrow so its name still has room.
 const INDENT: f32 = 12.0;
@@ -112,8 +116,10 @@ pub enum Row {
         prim: PrimInfo,
         /// Whether its children are shown.
         open: bool,
+        /// Whether its properties are shown.
+        attributes: bool,
     },
-    /// A property of the selected prim.
+    /// A property of a prim whose attributes are shown.
     Property {
         /// One below its prim.
         depth: u32,
@@ -131,16 +137,17 @@ impl Row {
 }
 
 /// The tree as rows: every root prim, the children of each prim in
-/// `expanded`, and the properties of `selected` right under it.
+/// `expanded`, and the properties of each prim in `attributes` right under
+/// it.
 pub fn rows(
     scene: &mut dyn Scene,
     expanded: &HashSet<PathId>,
-    selected: Option<PathId>,
+    attributes: &HashSet<PathId>,
 ) -> Vec<Row> {
     fn walk(
         scene: &mut dyn Scene,
         expanded: &HashSet<PathId>,
-        selected: Option<PathId>,
+        attributes: &HashSet<PathId>,
         parent: Option<PathId>,
         depth: u32,
         out: &mut Vec<Row>,
@@ -148,8 +155,14 @@ pub fn rows(
         for prim in scene.prim_children(parent) {
             let path = prim.path;
             let open = prim.children > 0 && expanded.contains(&path);
-            out.push(Row::Prim { depth, prim, open });
-            if selected == Some(path) {
+            let shown = attributes.contains(&path);
+            out.push(Row::Prim {
+                depth,
+                prim,
+                open,
+                attributes: shown,
+            });
+            if shown {
                 for property in scene.properties(path) {
                     out.push(Row::Property {
                         depth: depth + 1,
@@ -158,12 +171,12 @@ pub fn rows(
                 }
             }
             if open {
-                walk(scene, expanded, selected, Some(path), depth + 1, out);
+                walk(scene, expanded, attributes, Some(path), depth + 1, out);
             }
         }
     }
     let mut out = Vec::new();
-    walk(scene, expanded, selected, None, 0, &mut out);
+    walk(scene, expanded, attributes, None, 0, &mut out);
     out
 }
 
@@ -182,6 +195,12 @@ fn columns(panel: Rect) -> (f32, f32, f32) {
     (kind - SET - VALUE, kind - SET, kind)
 }
 
+/// The left edge of a prim row's attributes toggle, at the end of the Name
+/// column.
+fn toggle_x(panel: Rect) -> f32 {
+    columns(panel).0 - TOGGLE - 4.0
+}
+
 fn arrow_x(panel: Rect, depth: u32) -> f32 {
     let depth = depth as f32;
     panel.min.x + CHECK + 4.0 + (INDENT * depth).min(INDENT_ROOM + depth * 3.0)
@@ -195,6 +214,8 @@ pub enum Hit {
     Check(usize),
     /// The arrow that opens a prim.
     Arrow(usize),
+    /// The toggle that shows or hides a prim's attributes.
+    Attributes(usize),
     /// A property's value.
     Value(usize),
     /// Anywhere else on a row.
@@ -225,6 +246,8 @@ pub fn hit(pane: Rect, rows: &[Row], top: usize, point: Vec2) -> Option<Hit> {
                     Hit::Check(index)
                 } else if prim.children > 0 && point.x >= arrow - 2.0 && point.x < arrow + 14.0 {
                     Hit::Arrow(index)
+                } else if point.x >= toggle_x(panel) - 2.0 && point.x < value {
+                    Hit::Attributes(index)
                 } else {
                     Hit::Row(index)
                 }
@@ -602,6 +625,78 @@ pub fn parse_numbers(text: &str, components: u32) -> std::result::Result<Vec<f64
     }
 }
 
+/// Whether a property's value can be scrubbed: a number, or a vector of up
+/// to four, that nothing drives.
+pub fn scrubbable(property: &PropertyInfo) -> bool {
+    let t = property.type_name.as_str();
+    let numeric = ["double", "float", "half", "int", "uint"]
+        .iter()
+        .any(|kind| t.starts_with(kind))
+        || t.starts_with("vector3")
+        || t.starts_with("point3")
+        || t.starts_with("normal3")
+        || t.starts_with("color3")
+        || t.starts_with("texCoord");
+    numeric
+        && !t.ends_with("[]")
+        && !property.relationship
+        && property.links == 0
+        && (1..=4).contains(&property.components)
+}
+
+/// A scrubbed number: `dx` pixels from `start`, a share of its size per
+/// pixel, `fine` for a tenth of that; whole for an integer type.
+pub fn scrubbed(start: f64, dx: f32, fine: bool, integer: bool) -> f64 {
+    let mut rate = start.abs().max(1.0) * SCRUB_RATE;
+    if fine {
+        rate *= 0.1;
+    }
+    let value = start + dx as f64 * rate;
+    if integer {
+        value.round()
+    } else {
+        (value * 1000.0).round() / 1000.0
+    }
+}
+
+/// Values as the Value column prints them while they are scrubbed.
+pub fn format_values(values: &[f64]) -> String {
+    let one = |v: &f64| {
+        let text = format!("{v:.3}");
+        let text = text.trim_end_matches('0').trim_end_matches('.');
+        if text == "-0" {
+            "0".to_string()
+        } else {
+            text.to_string()
+        }
+    };
+    match values {
+        [v] => one(v),
+        many => format!("({})", many.iter().map(one).collect::<Vec<_>>().join(", ")),
+    }
+}
+
+/// When an edit of a property is written: a key at the current time when
+/// the value is animated, the default otherwise.
+fn edit_time(source: &ValueSource, session: &Session) -> f64 {
+    if matches!(source, ValueSource::Samples | ValueSource::Spline) {
+        session.time()
+    } else {
+        f64::NAN
+    }
+}
+
+/// A value being scrubbed.
+#[derive(Clone, Debug)]
+struct Scrub {
+    property: PropertyInfo,
+    component: usize,
+    start_x: f32,
+    start: Vec<f64>,
+    values: Vec<f64>,
+    fine: bool,
+}
+
 /// A value being typed.
 struct Typing {
     property: PropertyInfo,
@@ -626,6 +721,12 @@ struct Outliner {
     revealed: Option<PathId>,
     drag: Option<(f32, usize)>,
     typing: Option<Typing>,
+    scrub: Option<Scrub>,
+    /// Prims whose attributes were opened by their toggle.
+    pinned: HashSet<PathId>,
+    /// Prims whose attributes were closed by their toggle; a selected prim
+    /// shows its attributes unless it is here.
+    hidden: HashSet<PathId>,
 }
 
 impl Outliner {
@@ -662,7 +763,8 @@ impl Outliner {
     }
 
     fn read(&mut self, scene: &mut dyn Scene, session: &Session) {
-        self.rows = rows(scene, &self.expanded, session.selection.lead());
+        let attributes = self.attributes(session);
+        self.rows = rows(scene, &self.expanded, &attributes);
         self.stamp = Some(self.stamp_for(scene, session));
     }
 
@@ -687,6 +789,96 @@ impl Outliner {
                 }
             }
         }
+    }
+
+    /// The prims whose attributes are shown: those opened by their toggle,
+    /// and the lead selection unless its toggle closed it.
+    fn attributes(&self, session: &Session) -> HashSet<PathId> {
+        let mut shown = self.pinned.clone();
+        if let Some(lead) = session.selection.lead() {
+            if !self.hidden.contains(&lead) {
+                shown.insert(lead);
+            }
+        }
+        shown
+    }
+
+    fn toggle_attributes(&mut self, prim: PathId, shown: bool) {
+        if shown {
+            self.pinned.remove(&prim);
+            self.hidden.insert(prim);
+        } else {
+            self.hidden.remove(&prim);
+            self.pinned.insert(prim);
+        }
+        self.opened += 1;
+    }
+
+    fn begin_scrub(&mut self, row: usize, x: f32, fine: bool, pane: Rect) -> bool {
+        let Some(Row::Property { property, .. }) = self.rows.get(row) else {
+            return false;
+        };
+        if !scrubbable(property) {
+            return false;
+        }
+        let Ok(start) = parse_numbers(&property.value, property.components) else {
+            return false;
+        };
+        let (value, set, _) = columns(panel_rect(pane));
+        let share = ((x - value) / (set - value)).clamp(0.0, 0.999);
+        self.scrub = Some(Scrub {
+            property: property.clone(),
+            component: (share * start.len() as f32) as usize,
+            start_x: x,
+            values: start.clone(),
+            start,
+            fine,
+        });
+        true
+    }
+
+    fn move_scrub(&mut self, scene: &mut dyn Scene, x: f32) -> Result<()> {
+        let Some(scrub) = self.scrub.as_mut() else {
+            return Ok(());
+        };
+        let integer = scrub.property.type_name.contains("int");
+        let at = scrub.component;
+        scrub.values[at] = scrubbed(scrub.start[at], x - scrub.start_x, scrub.fine, integer);
+        let values = scrub.values.clone();
+        match scene.set_overrides(&[(scrub.property.path, values)]) {
+            Err(e) if e.status != ovrig_types::Status::Unavailable => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// Ends a scrub: the edit goes to the scene once the gesture is over,
+    /// as one undo step, keyed at the current time when the value is
+    /// animated and as the default otherwise.
+    fn end_scrub(&mut self, ctx: &mut ToolContext<'_>, x: f32) -> Result<()> {
+        self.move_scrub(ctx.scene, x)?;
+        let Some(scrub) = self.scrub.take() else {
+            return Ok(());
+        };
+        if scrub.values == scrub.start {
+            return match ctx.scene.set_overrides(&[]) {
+                Err(e) if e.status != ovrig_types::Status::Unavailable => Err(e),
+                _ => Ok(()),
+            };
+        }
+        let time = edit_time(&scrub.property.source, ctx.session);
+        ctx.session.commit(
+            Transaction {
+                label: format!("Set {}", scrub.property.name),
+                commands: vec![Command::SetValues {
+                    attribute: scrub.property.path,
+                    time,
+                    values: scrub.values,
+                }],
+            },
+            true,
+        );
+        self.stamp = None;
+        Ok(())
     }
 
     fn toggle_open(&mut self, prim: PathId) {
@@ -735,13 +927,15 @@ impl Outliner {
             Err(why) => typing.note = Some(why),
             Ok(values) => {
                 let label = format!("Set {}", typing.property.name);
+                let typing_source = typing.property.source;
                 let attribute = typing.property.path;
                 self.typing = None;
+                let time = edit_time(&typing_source, ctx.session);
                 ctx.scene.apply(&Transaction {
                     label: label.clone(),
                     commands: vec![Command::SetValues {
                         attribute,
-                        time: f64::NAN,
+                        time,
                         values,
                     }],
                 })?;
@@ -790,7 +984,30 @@ impl Outliner {
             let x = arrow_x(panel, row.depth());
             let name_room = |from: f32| (value - from - 6.0).max(20.0);
             match row {
-                Row::Prim { prim, open, .. } => {
+                Row::Prim {
+                    prim,
+                    open,
+                    attributes,
+                    ..
+                } => {
+                    let left = toggle_x(panel);
+                    let mark = if *attributes { theme::ACTIVE } else { DIM };
+                    let mark = if picked { ON_SELECTED } else { mark };
+                    for bar in 0..3 {
+                        let y = rect.min.y + 6.5 + bar as f32 * 4.5;
+                        list.polyline(
+                            &[Vec2::new(left + 2.0, y), Vec2::new(left + 4.0, y)],
+                            1.6,
+                            mark,
+                            LAYER + 3,
+                        );
+                        list.polyline(
+                            &[Vec2::new(left + 6.0, y), Vec2::new(left + TOGGLE - 2.0, y)],
+                            1.6,
+                            mark,
+                            LAYER + 3,
+                        );
+                    }
                     let tick = Rect::from_xywh(rect.min.x + 6.0, rect.min.y + 5.0, 12.0, 12.0);
                     list.rect(tick, 2.0, theme::NONE, text(DIM), LAYER + 2);
                     if prim.active {
@@ -839,7 +1056,7 @@ impl Outliner {
                         Vec2::new(from, y),
                         SIZE,
                         text(colour),
-                        &font::fit(&prim.name, name_room(from), SIZE),
+                        &font::fit(&prim.name, name_room(from) - TOGGLE - 4.0, SIZE),
                         LAYER + 2,
                     );
                     list.text(
@@ -877,11 +1094,28 @@ impl Outliner {
                         &font::fit(&property.name, name_room(from), SIZE),
                         LAYER + 2,
                     );
+                    let scrubbing = self
+                        .scrub
+                        .as_ref()
+                        .filter(|scrub| scrub.property.path == property.path);
+                    let shown = match scrubbing {
+                        Some(scrub) => format_values(&scrub.values),
+                        None => property.value.clone(),
+                    };
+                    if scrubbing.is_some() {
+                        list.rect(
+                            Rect::from_xywh(value + 1.0, rect.min.y + 1.0, VALUE - 2.0, ROW - 2.0),
+                            3.0,
+                            theme::NONE,
+                            theme::ACTIVE,
+                            LAYER + 2,
+                        );
+                    }
                     list.text(
                         Vec2::new(value + 6.0, y),
                         SIZE,
                         value_colour(property),
-                        &font::fit(&property.value, VALUE - 10.0, SIZE),
+                        &font::fit(&shown, VALUE - 10.0, SIZE),
                         LAYER + 2,
                     );
                     list.text(
@@ -944,11 +1178,28 @@ impl Tool for Outliner {
                 self.scroll_by(pane, (-lines * WHEEL).round() as i64);
                 Ok(true)
             }
-            Gesture::DragBegin { point, .. } => {
+            Gesture::DragBegin {
+                point, modifiers, ..
+            } => {
                 if !panel_rect(pane).contains(point.position) {
                     return Ok(false);
                 }
+                self.refresh(ctx.scene, ctx.session, pane);
+                if let Some(Hit::Value(row)) = hit(pane, &self.rows, self.top, point.position) {
+                    self.typing = None;
+                    if self.begin_scrub(row, point.position.x, modifiers.shift, pane) {
+                        return Ok(true);
+                    }
+                }
                 self.drag = Some((point.position.y, self.top));
+                Ok(true)
+            }
+            Gesture::Drag { point, .. } if self.scrub.is_some() => {
+                self.move_scrub(ctx.scene, point.position.x)?;
+                Ok(true)
+            }
+            Gesture::DragEnd { point, .. } if self.scrub.is_some() => {
+                self.end_scrub(ctx, point.position.x)?;
                 Ok(true)
             }
             Gesture::Drag { point, .. } | Gesture::DragEnd { point, .. } => {
@@ -962,7 +1213,13 @@ impl Tool for Outliner {
                 }
                 Ok(true)
             }
-            Gesture::Cancel => Ok(self.drag.take().is_some()),
+            Gesture::Cancel => {
+                if self.scrub.take().is_some() {
+                    let _ = ctx.scene.set_overrides(&[]);
+                    return Ok(true);
+                }
+                Ok(self.drag.take().is_some())
+            }
             Gesture::Tap {
                 position,
                 modifiers,
@@ -1000,6 +1257,15 @@ impl Tool for Outliner {
                         if let Some(Row::Prim { prim, .. }) = self.rows.get(i) {
                             let prim = prim.path;
                             self.toggle_open(prim);
+                        }
+                    }
+                    Hit::Attributes(i) => {
+                        if let Some(Row::Prim {
+                            prim, attributes, ..
+                        }) = self.rows.get(i)
+                        {
+                            let (prim, shown) = (prim.path, *attributes);
+                            self.toggle_attributes(prim, shown);
                         }
                     }
                     Hit::Value(i) => {
@@ -1141,6 +1407,23 @@ impl Tool for Outliner {
         if self.typing.is_some() {
             words.push("typing".to_string());
         }
+        if let Some(scrub) = &self.scrub {
+            words.push(format!(
+                "scrubbing:{}={}",
+                scrub.property.name,
+                format_values(&scrub.values).replace(' ', "")
+            ));
+        }
+        for row in &self.rows {
+            if let Row::Prim {
+                prim,
+                attributes: true,
+                ..
+            } = row
+            {
+                words.push(format!("attributes:{}", prim.name));
+            }
+        }
         Some(words.join(" "))
     }
 }
@@ -1221,10 +1504,10 @@ mod tests {
             .unwrap();
 
         let mut open = HashSet::new();
-        assert_eq!(names(&rows(&mut scene, &open, None)), ["0:Rig"]);
+        assert_eq!(names(&rows(&mut scene, &open, &HashSet::new())), ["0:Rig"]);
         open.insert(rig);
         open.insert(arm);
-        let all = rows(&mut scene, &open, Some(hand));
+        let all = rows(&mut scene, &open, &HashSet::from([hand]));
         assert_eq!(
             names(&all),
             [
@@ -1351,6 +1634,143 @@ mod tests {
         assert!(!tool
             .on_gesture(&mut ctx, &tap(Vec2::new(100.0, 400.0)))
             .unwrap());
+    }
+
+    fn stroke(kind: u8, at: Vec2) -> Gesture {
+        let point = ovrig_input::StrokePoint {
+            position: at,
+            pressure: 1.0,
+            tilt: Vec2::new(0.0, 0.0),
+            contact_size: 0.0,
+            time: 0.0,
+        };
+        match kind {
+            0 => Gesture::DragBegin {
+                device: PointerDevice::Mouse,
+                point,
+                modifiers: Modifiers::default(),
+                buttons: ovrig_types::Buttons {
+                    primary: true,
+                    ..Default::default()
+                },
+            },
+            1 => Gesture::Drag {
+                device: PointerDevice::Mouse,
+                point,
+            },
+            _ => Gesture::DragEnd {
+                device: PointerDevice::Mouse,
+                point,
+            },
+        }
+    }
+
+    #[test]
+    fn a_prims_attributes_open_and_close_by_its_toggle_and_a_value_scrubs() {
+        let (mut scene, mut session) = setup();
+        let root = scene.path_id("/Rig/Root_ctl").unwrap();
+        let tx = scene.path_id("/Rig/Root_ctl.avars:tx").unwrap();
+        scene
+            .apply(&Transaction {
+                label: "Set".into(),
+                commands: vec![Command::SetValues {
+                    attribute: tx,
+                    time: f64::NAN,
+                    values: vec![1.0],
+                }],
+            })
+            .unwrap();
+        session.selection.apply(SelectMode::Replace, &[root]);
+        let mut tool = tool();
+        draw(&mut tool, &mut scene, &mut session);
+        let panel = panel_rect(pane());
+        let at = |line: usize, x: f32| Vec2::new(x, row_rect(panel, line).min.y + ROW * 0.5);
+        let view = view();
+        let said = tool.describe().unwrap();
+        assert!(said.contains("attributes:Root_ctl"), "{said}");
+        assert!(said.contains("avars:tx=1 "), "{said}");
+
+        // The selected prim's toggle closes its attributes, and they stay
+        // closed while it is selected; the rig's opens the rig's too.
+        let toggle = toggle_x(panel) + TOGGLE * 0.5;
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool.on_gesture(&mut ctx, &tap(at(1, toggle))).unwrap());
+        draw(&mut tool, &mut scene, &mut session);
+        let said = tool.describe().unwrap();
+        assert!(!said.contains("attributes:Root_ctl"), "{said}");
+        assert!(said.contains("properties=0 "), "{said}");
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool.on_gesture(&mut ctx, &tap(at(1, toggle))).unwrap());
+        assert!(tool.on_gesture(&mut ctx, &tap(at(0, toggle))).unwrap());
+        draw(&mut tool, &mut scene, &mut session);
+        let said = tool.describe().unwrap();
+        assert!(said.contains("attributes:Root_ctl"), "{said}");
+        assert!(said.contains("attributes:Rig"), "{said}");
+
+        // A drag across the value scrubs it, previewed, and leaves one edit
+        // for the scene when it ends.
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool.on_gesture(&mut ctx, &tap(at(0, toggle))).unwrap());
+        draw(&mut tool, &mut scene, &mut session);
+        let (value, _, _) = columns(panel);
+        let from = at(2, value + 20.0);
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool.on_gesture(&mut ctx, &stroke(0, from)).unwrap());
+        let to = Vec2::new(from.x + 100.0, from.y);
+        assert!(tool.on_gesture(&mut ctx, &stroke(1, to)).unwrap());
+        assert!(tool.describe().unwrap().contains("scrubbing:avars:tx=1.5"));
+        assert!(scene.overriding());
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool.on_gesture(&mut ctx, &stroke(2, to)).unwrap());
+        assert_eq!(session.outbox.len(), 1);
+        let commit = &session.outbox[0];
+        assert_eq!(commit.transaction.label, "Set avars:tx");
+        assert!(matches!(
+            &commit.transaction.commands[..],
+            [Command::SetValues { attribute, time, values }]
+                if *attribute == tx && time.is_nan() && *values == vec![1.5]
+        ));
+    }
+
+    #[test]
+    fn scrubs_scale_with_the_value_and_whole_types_stay_whole() {
+        assert_eq!(scrubbed(1.0, 100.0, false, false), 1.5);
+        assert_eq!(scrubbed(100.0, 10.0, false, false), 105.0);
+        assert_eq!(scrubbed(1.0, 100.0, true, false), 1.05);
+        assert_eq!(scrubbed(3.0, 30.0, false, true), 3.0);
+        assert_eq!(scrubbed(3.0, 200.0, false, true), 6.0);
+        assert_eq!(format_values(&[1.5, -0.0, 2.0]), "(1.5, 0, 2)");
+        let mut property = PropertyInfo {
+            type_name: "double3".into(),
+            components: 3,
+            ..Default::default()
+        };
+        assert!(scrubbable(&property));
+        property.links = 1;
+        assert!(!scrubbable(&property));
+        property.links = 0;
+        property.type_name = "token".into();
+        assert!(!scrubbable(&property));
     }
 
     #[test]

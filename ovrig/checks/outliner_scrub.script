@@ -1,0 +1,40 @@
+# A prim row's attributes open and close by the toggle at the end of its
+# name, and a numeric value scrubs by a drag across it.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/outliner_scrub.script
+#
+# Selecting L_Arm opens the tree to it with its row tenth from the top
+# and its attributes under it; avars:softStretch is the tenth of those.
+# Script heights count from the top of the viewport, 804 px over the
+# timeline. A drag of 100 px moves a value under one by half a unit.
+
+wait 10
+workspace rig.prim_layer
+wait 4
+select L_Arm
+wait 4
+expect tool outliner attributes:L_Arm avars:softStretch=0.2 top=38
+
+# The toggle closes the selected prim's attributes, and opens them again.
+click 0.754 0.352
+wait 3
+expect selected L_Arm
+expect tool outliner properties=0
+click 0.754 0.352
+wait 3
+expect tool outliner attributes:L_Arm avars:softStretch=0.2
+
+# Half a unit to the right: one edit, one undo step.
+drag 0.775 0.6256 0.8375 0.6256
+wait 6
+expect value L_Arm avars:softStretch 0.7
+expect tool outliner avars:softStretch=0.7
+key ctrl+z
+wait 6
+expect value L_Arm avars:softStretch 0.2
+
+# A drag down the names still scrolls the list, seven rows.
+drag 0.6 0.6 0.6 0.4
+wait 3
+expect tool outliner top=45
