@@ -5,8 +5,9 @@
 //! then the rig's own dials, then config. Each row shows the value at the
 //! current time, previews included, its unit and where it sits in its
 //! range. A drag along a row scrubs the value, previewed while the pen is
-//! down and keyed at the current time on release as one undo step; shift
-//! scrubs ten times finer. A tap on the value types one in, and a tap on a
+//! down and keyed at the current time on release as one undo step; Ctrl
+//! scrubs ten times finer and Ctrl+Shift ten times faster, as the usdview
+//! plugin's fields did. A tap on the value types one in, and a tap on a
 //! switch turns it on or off. Rows a mover drives, config channels and
 //! values that are not numbers are drawn dimmed and do not take edits.
 //!
@@ -27,7 +28,9 @@ use ovrig_overlay::{layers, theme, MenuItem, TextField, TextOutcome};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::math;
-use ovrig_types::{font, Channel, ChannelType, PathId, Rect, Result, Rgba, Status, Vec2};
+use ovrig_types::{
+    font, Channel, ChannelType, Modifiers, PathId, Rect, Result, Rgba, Status, Vec2,
+};
 use ovrig_viewport::{ViewState, Viewport};
 
 /// The tool's catalogue entry.
@@ -192,18 +195,26 @@ pub fn hit(panel: Rect, rows: usize, point: Vec2) -> Option<Hit> {
     Some(Hit::Panel)
 }
 
+/// How much faster a scrub goes for the keys held at its press: a tenth
+/// with Ctrl, ten times with Ctrl and Shift.
+pub fn scrub_scale(modifiers: Modifiers) -> f64 {
+    match (modifiers.ctrl, modifiers.shift) {
+        (true, false) => 0.1,
+        (true, true) => 10.0,
+        _ => 1.0,
+    }
+}
+
 /// The value a scrub reaches: the start moved by `dx` pixels across the
-/// channel's range, ten times finer with `fine`, snapped to the channel's
-/// step and kept inside the rig's own limits.
-pub fn scrubbed(channel: &Channel, start: f64, dx: f32, fine: bool) -> f64 {
+/// channel's range times `scale` (see [`scrub_scale`]), snapped to the
+/// channel's step, which a finer scrub makes finer, and kept inside the
+/// rig's own limits.
+pub fn scrubbed(channel: &Channel, start: f64, dx: f32, scale: f64) -> f64 {
     let (low, high) = channel.range(start);
-    let mut per_pixel = (high - low) / SCRUB_PIXELS as f64;
+    let per_pixel = (high - low) / SCRUB_PIXELS as f64 * scale;
     let mut step = channel.step();
-    if fine {
-        per_pixel *= 0.1;
-        if channel.value_type == ChannelType::Float {
-            step *= 0.1;
-        }
+    if scale < 1.0 && channel.value_type == ChannelType::Float {
+        step *= scale;
     }
     let raw = start + dx as f64 * per_pixel;
     let value = (raw / step).round() * step;
@@ -302,7 +313,7 @@ struct Scrub {
     start_x: f32,
     start: f64,
     value: f64,
-    fine: bool,
+    scale: f64,
 }
 
 /// A drag that moves the HUD: where the pointer and the offset began.
@@ -422,7 +433,7 @@ impl AvarHud {
         format!("Set {} on {prim}", self.channels[row].short_name())
     }
 
-    fn begin_scrub(&mut self, scene: &dyn Scene, row: usize, x: f32, fine: bool) {
+    fn begin_scrub(&mut self, scene: &dyn Scene, row: usize, x: f32, scale: f64) {
         let Some(channel) = self.channels.get(row) else {
             return;
         };
@@ -436,7 +447,7 @@ impl AvarHud {
             start_x: x,
             start,
             value: start,
-            fine,
+            scale,
         });
     }
 
@@ -445,7 +456,7 @@ impl AvarHud {
             return Ok(());
         };
         let channel = &self.channels[scrub.row];
-        scrub.value = scrubbed(channel, scrub.start, x - scrub.start_x, scrub.fine);
+        scrub.value = scrubbed(channel, scrub.start, x - scrub.start_x, scrub.scale);
         tolerate_unavailable(scene.set_overrides(&[(channel.attribute, vec![scrub.value])]))
     }
 
@@ -722,7 +733,7 @@ impl Tool for AvarHud {
             Gesture::Tap { position, .. } => (*position, None),
             Gesture::DragBegin {
                 point, modifiers, ..
-            } => (point.position, Some(modifiers.shift)),
+            } => (point.position, Some(scrub_scale(*modifiers))),
             _ => return Ok(false),
         };
         self.refresh(ctx.scene, ctx.session);
@@ -760,8 +771,8 @@ impl Tool for AvarHud {
                 self.typing = None;
                 self.moving = Some(grabbed);
             }
-            (Hit::Value(row) | Hit::Row(row), Some(fine)) => {
-                self.begin_scrub(ctx.scene, row, position.x, fine);
+            (Hit::Value(row) | Hit::Row(row), Some(scale)) => {
+                self.begin_scrub(ctx.scene, row, position.x, scale);
             }
             (Hit::Value(row), None) => self.tap_value(ctx, row)?,
             _ => {}
@@ -845,7 +856,7 @@ mod tests {
     use ovrig_input::StrokePoint;
     use ovrig_render::NullRenderer;
     use ovrig_scene::NullScene;
-    use ovrig_types::{Buttons, ChannelKind, Modifiers, PointerDevice};
+    use ovrig_types::{Buttons, ChannelKind, PointerDevice};
 
     fn pane() -> Rect {
         Rect::from_xywh(0.0, 0.0, 1200.0, 800.0)
@@ -957,19 +968,30 @@ mod tests {
     #[test]
     fn a_scrub_covers_the_range_in_steps_and_keeps_to_limits() {
         let rotate = channel(ChannelKind::Rotate, -180.0, 180.0);
-        assert_eq!(scrubbed(&rotate, 0.0, 100.0, false), 120.0);
-        assert_eq!(scrubbed(&rotate, 0.0, 100.0, true), 12.0);
-        assert_eq!(scrubbed(&rotate, 10.0, 0.4, false), 10.0);
+        assert_eq!(scrubbed(&rotate, 0.0, 100.0, 1.0), 120.0);
+        assert_eq!(scrubbed(&rotate, 0.0, 100.0, 0.1), 12.0);
+        assert_eq!(scrubbed(&rotate, 0.0, 10.0, 10.0), 120.0);
+        assert_eq!(scrubbed(&rotate, 10.0, 0.4, 1.0), 10.0);
+        // Ctrl is the fine scrub, Ctrl+Shift the fast one; Shift alone is
+        // neither.
+        let held = |shift, ctrl| Modifiers {
+            shift,
+            ctrl,
+            ..Modifiers::default()
+        };
+        assert_eq!(scrub_scale(held(false, true)), 0.1);
+        assert_eq!(scrub_scale(held(true, true)), 10.0);
+        assert_eq!(scrub_scale(held(true, false)), 1.0);
         let limited = Channel {
             limited: true,
             ..channel(ChannelKind::Custom, 0.0, 1.0)
         };
-        assert_eq!(scrubbed(&limited, 0.5, 1000.0, false), 1.0);
+        assert_eq!(scrubbed(&limited, 0.5, 1000.0, 1.0), 1.0);
         let int = Channel {
             value_type: ChannelType::Int,
             ..channel(ChannelKind::Custom, 0.0, 10.0)
         };
-        assert_eq!(scrubbed(&int, 2.0, 50.0, false), 4.0);
+        assert_eq!(scrubbed(&int, 2.0, 50.0, 1.0), 4.0);
         assert!(!takes_edits(&Channel {
             config: true,
             ..Channel::default()

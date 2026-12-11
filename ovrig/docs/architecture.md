@@ -432,7 +432,8 @@ of rows beside it, clear of its gizmo (to the left near the right edge), or at
 the right middle of the viewport when the control is off screen. Each row shows the value at the current time with previews, its
 unit and a range bar. A drag along a row's value or bar scrubs the value through
 `set_overrides` and keys it at the current time on release as one undo step
-(rest values in the Rig workspaces); Shift scrubs ten times finer and the
+(rest values in the Rig workspaces); Ctrl scrubs ten times finer and
+Ctrl+Shift ten times faster, as the usdview plugin's fields did, and the
 rig's own limits clamp it. A tap on a value opens a text field, as Text entry
 describes, and a tap on a switch flips it. Driven channels, config channels
 and values that are not numbers are drawn dimmed and take no edits. A drag
@@ -723,8 +724,8 @@ graph editor's selected keys while it is open and else on the motion
 trail knot's key, the picked knot's or the playhead's, of every spline
 curve the selected controls have keyed there.
 
-
 ## Gizmos
+
 The gizmo (`ovrig-tools::gizmo`) works on the selected controls' avars, never
 on raw transforms. `Scene::control_frame` gives a control's world matrix, its
 rigExec channel space and its channel values; the gizmo turns a world-space
@@ -747,9 +748,9 @@ default value.
 | Grid snap | While X is held a move lands the pivot on the world grid (1 unit): an arrow along a world axis rounds that coordinate, a plane facing one rounds the other two, halves away from zero, and handles that are not the world's step the travel instead. It comes before step snap; rotating and scaling have no grid |
 | Handle size | + and - step it a tenth, between 20 and 400 px from 90 |
 | Cancel | Escape, or the platform cancelling the stroke, drops the preview |
-| Marquee | A drag that starts off the handles selects the controls whose origins fall inside, and in Animate the controls of the touch regions it covers; Shift adds, Ctrl or the eraser removes |
+| Marquee | A drag that starts off the handles selects the controls whose origins fall inside, and in Animate the controls of the touch regions it covers; Shift toggles, Ctrl or the eraser removes |
 
-Grid, point, edge and surface snapping, pivot editing, gimbal rotation and
+Point, edge and surface snapping, pivot editing, gimbal rotation and
 Preserve Children follow once `ovrigScene` exposes evaluated geometry and
 rest spaces.
 
