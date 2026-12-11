@@ -26,6 +26,12 @@ namespace rigExec {
 /// Everything the steps of RigExecRigEvaluator::_CompileRigAttempt hand to
 /// one another. Members are declared in the order the steps fill them, so
 /// they are destroyed in the reverse of that order.
+struct RigExecRigEvaluator::_CompileCaptureCarry {
+    std::unique_ptr<RigExecSceneDescriptors> scene;
+    /// The stage edit serial the capture started from.
+    uint64_t serial = 0;
+};
+
 struct RigExecRigEvaluator::_CompileAttempt {
     _CompileAttempt(RigExecRigEvaluator &evaluator,
                     std::vector<std::string> *errors, _CompileFailure *failure,

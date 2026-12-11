@@ -254,13 +254,21 @@ RigExecRigEvaluator::_CompilePoseInterpolators(
                                    return _IsSkippedOperation(path);
                                }),
                 paths.end());
-    if (paths.empty())
+    if (paths.empty()) {
+        // No capture: a carried one handed in (_CompileCaptureCarry) is
+        // dropped, so the caller sees what it sees without one.
+        if (capturedScene)
+            *capturedScene = RigExecSceneDescriptors();
         return true;
+    }
     phases.Next("Compile.PoseInterpolators.SceneCapture");
     RigExecSceneDescriptors localScene;
     RigExecSceneDescriptors &scene =
         capturedScene ? *capturedScene : localScene;
-    if (!RigExecDispatchCaptureSceneDescriptors(
+    // \p capturedScene may already hold this stage's Default capture,
+    // carried from a refused attempt of the same compile.
+    if (scene.rigRoot != _rigPath &&
+        !RigExecDispatchCaptureSceneDescriptors(
             _stage, _rigPath, {UsdTimeCode::Default()}, &scene, error))
         return false;
     phases.Next("Compile.PoseInterpolators.Translation");

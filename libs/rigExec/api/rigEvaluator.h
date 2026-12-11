@@ -838,6 +838,14 @@ private:
     /// The state one compile attempt's steps share.
     struct _CompileAttempt;
 
+    /// A refused attempt's Default scene capture, handed to the next
+    /// attempt of the same _CompileRig: the capture reads only the stage
+    /// and the rig root, so on an unedited stage a retry that sets an
+    /// operation aside does not capture the scene again. Null outside
+    /// _CompileRig.
+    struct _CompileCaptureCarry;
+    _CompileCaptureCarry *_compileCaptureCarry = nullptr;
+
     // The steps of _CompileRigAttempt, in the order it runs them. A step
     // that returns false has recorded the attempt's failure.
     void _CompileRetireProgram(_CompileAttempt &attempt);

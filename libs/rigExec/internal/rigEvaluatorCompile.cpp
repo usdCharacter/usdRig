@@ -120,6 +120,9 @@ RigExecRigEvaluator::_CompileRig(std::vector<std::string> *errors)
 
     _skippedOperations.clear();
     std::vector<std::string> attempt;
+    _CompileCaptureCarry carry;
+    _compileCaptureCarry = &carry;
+    TfScoped<> releaseCarry([this] { _compileCaptureCarry = nullptr; });
     for (;;) {
         attempt.clear();
         _CompileFailure failure;
@@ -172,6 +175,20 @@ RigExecRigEvaluator::_CompileRigAttempt(std::vector<std::string> *errors,
     const uint64_t compileSerial = _stageEditSerial;
     TF_PY_ALLOW_THREADS_IN_SCOPE();
     _CompileAttempt attempt(*this, errors, failure, compileSerial);
+    // A refused attempt leaves its Default capture for the retry
+    // (_CompileCaptureCarry); a committed one keeps it.
+    bool committing = false;
+    TfScoped<> carryCapture([this, &attempt, &committing] {
+        if (committing || !_compileCaptureCarry || !attempt.compileScene ||
+            !attempt.compileSceneReusable ||
+            attempt.compileSceneStage != UsdStageWeakPtr(_stage) ||
+            attempt.compileScene->rigRoot != _rigPath ||
+            attempt.compileScene->identities.size() != 1 ||
+            attempt.compileScene->identities[0] != UsdTimeCode::Default())
+            return;
+        _compileCaptureCarry->scene = std::move(attempt.compileScene);
+        _compileCaptureCarry->serial = attempt.compileSceneSerial;
+    });
     _CompileRetireProgram(attempt);
     attempt.StampCompileRegion("Compile.Prologue");
     _CompileDeriveStartFrames(attempt);
@@ -268,6 +285,7 @@ RigExecRigEvaluator::_CompileRigAttempt(std::vector<std::string> *errors,
     attempt.StampCompileRegion("Compile.ChainOrderValidate");
     _CompilePublish(attempt);
     attempt.StampCompileRegion("Compile.Commit");
+    committing = true;
     return _CompileCommit(attempt);
 }
 
@@ -492,8 +510,15 @@ RigExecRigEvaluator::_CompileDiscoverProviders(_CompileAttempt &attempt)
     {
         RIGEXEC_PROFILE_SCOPE_CAT(
             _profiler, "Compile.Providers.PoseInterpolators", "compile");
-        compileScene = std::make_unique<RigExecSceneDescriptors>();
-        const uint64_t before = GetStageEditSerial();
+        uint64_t before = GetStageEditSerial();
+        // A retry on an unedited stage takes the refused attempt's capture
+        // (_CompilePoseInterpolators then does not capture again).
+        if (_compileCaptureCarry && _compileCaptureCarry->scene &&
+            _compileCaptureCarry->serial == before) {
+            compileScene = std::move(_compileCaptureCarry->scene);
+        } else {
+            compileScene = std::make_unique<RigExecSceneDescriptors>();
+        }
         std::string interpolatorError;
         SdfPath interpolatorOperation;
         if (!_CompilePoseInterpolators(
