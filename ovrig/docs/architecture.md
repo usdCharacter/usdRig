@@ -506,12 +506,24 @@ tap on a region selects the region's control by the picker's rules (Shift
 toggles, Ctrl or the eraser removes), a tap on the skin off every region
 clears the selection, and a tap that misses the character goes back to the
 viewport, which picks as usual. The gizmo's marquee also takes the controls
-of the regions it covers whose faces look toward the camera. Hovering lights
-the region under the pen or mouse, regions whose controls are selected are
-outlined in their colour, and the tool stands down during a drag and while
-playing. Hidden controls take no taps. Region painting and saving, select
-all, clear and invert, the marking menu on a region, region heat and voice
-come next.
+of the regions it covers whose faces look toward the camera.
+
+Regions are lit as usdview lit them: a tint on the skin, never an outline,
+and nothing at rest. The region under the pen or mouse takes its hover
+colour (the scope's palette at `rigExec:touch:hilight`, else the region's
+colour, brightest channel at 1), the region of the control that leads the
+selection the scope's lead colour (brightest channel at 0.95, green by
+default) and the regions of the other selected controls its selected colour
+(0.62, grey by default); hover wins over lead and lead over selected. usdview
+mixed the tint into the skin's shader. ovRig's renderer takes no shader, so
+the tool fills each face of the region in the overlay with
+`colour * (0.45 + 0.55 * |N.V|)` at 30%, the same blend, from the posed
+faces (`ovrig_scene_touch_polygons`), leaving out faces turned away and
+faces the character hides (`ovrig_scene_touch_occluded`). There are no
+fades, and everything goes dark during a drag and while playing. Hidden
+controls take no taps. Region painting and saving, select all, clear and
+invert, the opacity and colour controls, the pointing-hand cursor, the
+hover label, region heat and voice come next.
 
 ## Deformer toggles
 
