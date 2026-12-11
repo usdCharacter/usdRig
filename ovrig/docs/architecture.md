@@ -294,7 +294,7 @@ press-and-flick, or a two-finger swipe on the workspace ring.
 | Animate | Animation authoring in the viewport | gizmos, picker and hover picker, avar HUD, IK/FK and space match, touchPose, keying, animation layers, graph editor (overlay, or docked on the timeline), cache strip, playblast, onion skins, view cube and axis |
 | Rig: Prim and Layer | Prim and layer authoring | layer stack, layer opinions, composition arcs, prim outliner overlay, edit-target switcher |
 | Rig: Rig | Rig authoring | mover and solver authoring, volume weights and weight painting, shapeEditor and pose readers, deformer toggles, exec stack, profiler |
-| Rig: Graph | Graph authoring | the usdNoodles graph rebuilt on `ovrigGraph` as a full-viewport overlay |
+| Rig: Graph | Graph authoring | the usdNoodles graph rebuilt on `ovrigGraph` as an overlay beside the outliner: prims as nodes, properties as pins, connections and relationship targets as wires; Tab makes a node |
 
 Mover-space indexing: in a Rig workspace, picking a mover makes its rigExec
 space the workspace's frame. Gizmos orient to that space, the view can frame
