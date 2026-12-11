@@ -4476,7 +4476,8 @@ ovrig_scene_touch_meshes(ovrig_scene_t *scene, ovrig_touch_mesh_t *out_meshes,
     uint32_t n = 0;
     for (const auto &mesh : touch.Meshes()) {
         GfVec3d lo, hi;
-        if (!mesh->valid || !mesh->geometry.GetWorldBounds(&lo, &hi)) {
+        if (!mesh->valid || !mesh->touched ||
+            !mesh->geometry.GetWorldBounds(&lo, &hi)) {
             continue;
         }
         if (n < capacity) {
@@ -4572,9 +4573,10 @@ ovrig_scene_touch_occluded(ovrig_scene_t *scene, const double eye[3],
         size_t mesh = 0;
         int region = -1;
         double distance = 0.0;
-        out_hidden[i] = away > 0.0 &&
-                        touch.Cast(origin, to, &mesh, &region, &distance) &&
-                        distance < away * (1.0 - 1e-3);
+        out_hidden[i] =
+            away > 0.0 &&
+            touch.Cast(origin, to, &mesh, &region, &distance, true) &&
+            distance < away * (1.0 - 1e-3);
     }
     return OVRIG_OK;
 }

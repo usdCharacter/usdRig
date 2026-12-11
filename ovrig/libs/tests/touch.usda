@@ -20,6 +20,30 @@ def Xform "Touch"
         }
     }
 
+    # Meshes no touch scope names: a floor that is drawn, and so hides what
+    # is under it, and a guide that is not.
+    def Xform "Props"
+    {
+        def Mesh "floor"
+        {
+            double3 xformOp:translate = (-20, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        }
+
+        def Mesh "hint"
+        {
+            uniform token purpose = "guide"
+            double3 xformOp:translate = (-40, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        }
+    }
+
     def Scope "Rig"
     {
         def Scope "TopCtl"

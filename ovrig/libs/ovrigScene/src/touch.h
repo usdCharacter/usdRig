@@ -48,6 +48,13 @@ struct TouchMesh {
     std::vector<int> starts; // first index of each face
     rigExec::RigExecTouchPoseMesh geometry;
     bool valid = false;
+    // Named by a touch scope. The rest are the stage's other drawn meshes,
+    // which only hide what is behind them.
+    bool touched = true;
+    // Whether the stage's points can change with time, and whether the
+    // mesh has been given any.
+    bool varying = true;
+    bool posed = false;
 };
 
 // Posed points for a mesh prim, or null when no rig moves its points.
@@ -56,7 +63,8 @@ using MovedPoints = std::function<const VtVec3fArray *(const SdfPath &)>;
 class TouchIndex {
 public:
     // Finds every RigExecTouchRegions scope and its regions, and reads the
-    // topology of the meshes they name.
+    // topology of the meshes they name and of every other mesh the stage
+    // draws.
     void Build(const UsdStageRefPtr &stage);
 
     // Puts each mesh in the pose: the rig's points when it moves them, the
@@ -78,8 +86,9 @@ public:
 
     // The nearest face along a world ray over every mesh: the mesh's index
     // and the face's region index (-1 for none). False when nothing is hit.
+    // `drawn` takes in the meshes no touch scope names.
     bool Cast(const GfVec3d &origin, const GfVec3d &direction, size_t *mesh,
-              int *region, double *distance) const;
+              int *region, double *distance, bool drawn = false) const;
 
     // A region's faces in world space: centroid and unit normal.
     void Faces(int region, std::vector<GfVec3f> *centers,

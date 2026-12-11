@@ -1628,6 +1628,17 @@ CheckTouch(const char *layer)
                   OVRIG_OK &&
               hidden[0] == 0 && hidden[1] == 0 && hidden[2] == 1,
           "the cube hides a point under it, not one on or above its top");
+    const double over[3] = {-20, 0, 5};
+    const double under[6] = {-20, 0, -3, -40, 0, -3};
+    Check(ovrig_scene_touch_occluded(scene, over, under, 1, hidden) ==
+                  OVRIG_OK &&
+              hidden[0] == 1,
+          "a drawn mesh no touch scope names hides what is under it");
+    const double aside[3] = {-40, 0, 5};
+    Check(ovrig_scene_touch_occluded(scene, aside, under + 3, 1, hidden) ==
+                  OVRIG_OK &&
+              hidden[0] == 0,
+          "a guide hides nothing");
 
     ovrig_touch_mesh_t meshes[2];
     Check(ovrig_scene_touch_meshes(scene, meshes, 2, &n) == OVRIG_OK &&
