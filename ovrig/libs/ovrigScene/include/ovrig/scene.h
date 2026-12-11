@@ -587,7 +587,7 @@ typedef enum ovrig_anim_blend {
 
 /* ovrig_anim_layer_t.flags */
 enum {
-    OVRIG_ANIM_LAYER_KEYED = 1u << 0,  /* rigExec:influence has time samples */
+    OVRIG_ANIM_LAYER_KEYED = 1u << 0,  /* rigExec:influence is keyed */
     OVRIG_ANIM_LAYER_ACTIVE = 1u << 1, /* the stack's active layer */
 };
 
@@ -623,6 +623,39 @@ OVRIG_API ovrig_status_t ovrig_scene_anim_layers(ovrig_scene_t *scene,
 OVRIG_API ovrig_status_t ovrig_scene_anim_layer_movers(
     ovrig_scene_t *scene, ovrig_path_id_t layer, ovrig_path_id_t *out_movers,
     uint32_t capacity, uint32_t *out_count);
+
+/* A stack edit. */
+typedef enum ovrig_anim_layer_op {
+    OVRIG_ANIM_LAYER_ADD = 0,      /* target: the rig root; text: a name, or
+                                     empty for Layer<n> */
+    OVRIG_ANIM_LAYER_REMOVE = 1,   /* target: the layer; never the last one */
+    OVRIG_ANIM_LAYER_RAISE = 2,    /* target: the layer, one place up */
+    OVRIG_ANIM_LAYER_LOWER = 3,    /* ... or down */
+    OVRIG_ANIM_LAYER_ACTIVATE = 4, /* target: the layer keys go to */
+    OVRIG_ANIM_LAYER_BLEND = 5     /* target: the layer; text: replace or
+                                     combine */
+} ovrig_anim_layer_op_t;
+
+/* Edits a rig's layer stack, in the edit target. The stack is the Scope
+ * AnimLayers under the rig root, made by the first add: that layer
+ * replaces, later ones combine and go above the active layer, and a new
+ * layer becomes the active one. Removing the active layer makes the one
+ * below it active. A blend change re-authors the operation of the layer's
+ * movers.
+ *
+ * While a rig has layers, a keyed ovrig_edit_set_doubles on a control's
+ * scalar avar goes to the active layer (the only layer, when there is
+ * one): the layer's mover for the avar is made if need be and keyed with
+ * the value that makes the stack show the number given. The commit fails
+ * with OVRIG_INVALID_ARGUMENT when no value can: the layer is locked,
+ * muted, silenced by a solo or at no influence, or a full-influence
+ * replace layer above animates the avar. ovrig_scene_attribute_value on
+ * such an avar is the stack's mix, and an override on it holds the avar's
+ * movers at no weight, so a drag shows the value it sets. */
+OVRIG_API ovrig_status_t ovrig_edit_anim_layer(ovrig_edit_t *edit,
+                                               ovrig_path_id_t target,
+                                               ovrig_anim_layer_op_t op,
+                                               ovrig_str_t text);
 
 /* ---- Pose interpolators ------------------------------------------------ */
 

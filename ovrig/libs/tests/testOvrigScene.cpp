@@ -1706,6 +1706,109 @@ CheckAnimLayers(const char *layer)
               ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
               n == 2 && layers[0].mute == 0,
           "undo unmutes");
+
+    // At frame 10 Fix is at full influence: tx is lerp(9, 4, 0.5) + 2.
+    const ovrig_path_id_t tx =
+        Id(scene, "/LayerAsset/Rig/Controls/Ctrl.avars:tx");
+    const ovrig_path_id_t ty =
+        Id(scene, "/LayerAsset/Rig/Controls/Ctrl.avars:ty");
+    const auto number = [scene](ovrig_path_id_t attribute) {
+        double value = std::nan("");
+        uint32_t count = 0;
+        ovrig_scene_attribute_value(scene, attribute, &value, 1, &count);
+        return value;
+    };
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-5; };
+    const auto key = [scene](ovrig_path_id_t attribute, double value) {
+        ovrig_edit_t *e = nullptr;
+        ovrig_scene_begin_edit(scene, Str("Key"), &e);
+        ovrig_edit_set_doubles(e, attribute, 10.0, &value, 1);
+        return ovrig_edit_commit(e);
+    };
+    const auto stackEdit = [scene](ovrig_path_id_t target,
+                                   ovrig_anim_layer_op_t op, const char *text) {
+        ovrig_edit_t *e = nullptr;
+        ovrig_scene_begin_edit(scene, Str("Layers"), &e);
+        const ovrig_status_t queued =
+            ovrig_edit_anim_layer(e, target, op, Str(text));
+        if (queued != OVRIG_OK) {
+            ovrig_edit_cancel(e);
+            return queued;
+        }
+        return ovrig_edit_commit(e);
+    };
+    ovrig_scene_set_time(scene, 10.0);
+    Check(near(number(tx), 8.5), "a layered avar reads as the stack's mix");
+
+    // A key goes to the active layer, Fix, solved over Base's 6.5.
+    Check(key(tx, 10.0) == OVRIG_OK && near(number(tx), 10.0),
+          "a key on a layered avar shows the value set");
+    Check(near(number(Id(scene, "/LayerAsset/Rig/AnimLayers/Fix/"
+                                "Controls_Ctrl__tx.inputs:value")),
+               3.5),
+          "the active layer's mover takes what the layers below do not give");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK && near(number(tx), 8.5),
+          "undo takes the layer key back");
+
+    // A new layer goes above the active one, combines and is active.
+    Check(stackEdit(rig, OVRIG_ANIM_LAYER_ADD, "Polish") == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 3 &&
+              layers[0].layer ==
+                  Id(scene, "/LayerAsset/Rig/AnimLayers/Polish") &&
+              (layers[0].flags & OVRIG_ANIM_LAYER_ACTIVE) &&
+              layers[0].blend == OVRIG_ANIM_BLEND_COMBINE &&
+              layers[0].movers == 0 && layers[1].layer == fix,
+          "a layer is added above the active one and made active");
+    Check(key(ty, 5.0) == OVRIG_OK && near(number(ty), 5.0) &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              layers[0].movers == 1 &&
+              near(number(Id(scene, "/LayerAsset/Rig/AnimLayers/Polish/"
+                                    "Controls_Ctrl__ty.inputs:value")),
+                   5.0),
+          "a layer's first key on an avar makes its mover");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK && near(number(ty), 0.0) &&
+              ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 2 && (layers[0].flags & OVRIG_ANIM_LAYER_ACTIVE),
+          "undo takes the mover, then the layer");
+
+    // Fix under Base: Base now halves the way from 9 + 2 to its 4.
+    Check(stackEdit(fix, OVRIG_ANIM_LAYER_LOWER, "") == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 2 && layers[0].layer == base && near(number(tx), 7.5),
+          "lowering a layer changes the mix");
+    Check(stackEdit(fix, OVRIG_ANIM_LAYER_LOWER, "") == OVRIG_INVALID_ARGUMENT,
+          "the bottom layer does not go lower");
+    Check(stackEdit(fix, OVRIG_ANIM_LAYER_RAISE, "") == OVRIG_OK &&
+              near(number(tx), 8.5),
+          "raising it puts the mix back");
+
+    // A replace layer above at full influence hides the layers below.
+    Check(stackEdit(base, OVRIG_ANIM_LAYER_ACTIVATE, "") == OVRIG_OK &&
+              stackEdit(fix, OVRIG_ANIM_LAYER_BLEND, "replace") == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              layers[0].blend == OVRIG_ANIM_BLEND_REPLACE &&
+              (layers[1].flags & OVRIG_ANIM_LAYER_ACTIVE) &&
+              near(number(tx), 2.0),
+          "a blend change re-authors the movers");
+    Check(key(tx, 10.0) == OVRIG_INVALID_ARGUMENT && near(number(tx), 2.0),
+          "a key under a full replace layer is refused");
+    Check(stackEdit(fix, OVRIG_ANIM_LAYER_BLEND, "mix") ==
+              OVRIG_INVALID_ARGUMENT,
+          "a blend is replace or combine");
+
+    Check(stackEdit(fix, OVRIG_ANIM_LAYER_REMOVE, "") == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 1 && layers[0].layer == base && near(number(tx), 6.5),
+          "a layer is removed");
+    Check(stackEdit(base, OVRIG_ANIM_LAYER_REMOVE, "") ==
+              OVRIG_INVALID_ARGUMENT,
+          "the stack keeps its last layer");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&
+              n == 2 && near(number(tx), 2.0),
+          "undo puts the layer back, movers and all");
     ovrig_scene_close(scene);
 }
 

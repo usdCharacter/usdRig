@@ -7,11 +7,11 @@ use ovrig_core::{Command, Transaction};
 use ovrig_sys as sys;
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
-    CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
-    ExecOp, Extrapolation, FrameState, GuideLine, Interp, Key, KeySide, LayerInfo, Limb, MoverInfo,
-    Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
-    PoseInterpolator, PoseReader, PoseType, PrimInfo, Primvar, ProfileOp, ProfileReport,
+    AnimBlend, AnimLayer, AnimLayerEdit, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind,
+    ChannelType, CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error,
+    ExecKind, ExecOp, Extrapolation, FrameState, GuideLine, Interp, Key, KeySide, LayerInfo, Limb,
+    MoverInfo, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
+    Pose, PoseInterpolator, PoseReader, PoseType, PrimInfo, Primvar, ProfileOp, ProfileReport,
     ProfileScope, PropertyInfo, Result, Rgba, RigRole, SpaceSwitch, Status, Tangent, TimeRange,
     TouchFace, TouchHit, TouchMesh, TouchRegion, ValueSource, Vec2, ABI_VERSION,
 };
@@ -728,6 +728,25 @@ impl NativeScene {
                     sys::ovrig_str_t::borrowed(type_name),
                 )
             },
+            Command::AnimLayer { target, edit: what } => {
+                let (op, text) = match what {
+                    AnimLayerEdit::Add { name } => (sys::OVRIG_ANIM_LAYER_ADD, name.as_str()),
+                    AnimLayerEdit::Remove => (sys::OVRIG_ANIM_LAYER_REMOVE, ""),
+                    AnimLayerEdit::Raise => (sys::OVRIG_ANIM_LAYER_RAISE, ""),
+                    AnimLayerEdit::Lower => (sys::OVRIG_ANIM_LAYER_LOWER, ""),
+                    AnimLayerEdit::Activate => (sys::OVRIG_ANIM_LAYER_ACTIVATE, ""),
+                    AnimLayerEdit::Blend(AnimBlend::Replace) => {
+                        (sys::OVRIG_ANIM_LAYER_BLEND, "replace")
+                    }
+                    AnimLayerEdit::Blend(AnimBlend::Combine) => {
+                        (sys::OVRIG_ANIM_LAYER_BLEND, "combine")
+                    }
+                };
+                // SAFETY: as above; the text is borrowed for the call.
+                unsafe {
+                    sys::ovrig_edit_anim_layer(edit, target.0, op, sys::ovrig_str_t::borrowed(text))
+                }
+            }
             // SAFETY: as above.
             Command::SetActive { prim, active } => unsafe {
                 sys::ovrig_edit_set_active(edit, prim.0, *active)

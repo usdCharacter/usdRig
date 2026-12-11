@@ -306,6 +306,20 @@ impl Default for ovrig_layer_info_t {
 
 /// `ovrig_opinion_kind_t`, a C enum: int-sized.
 pub type ovrig_opinion_kind_t = i32;
+/// `ovrig_anim_layer_op_t`: a stack edit.
+pub type ovrig_anim_layer_op_t = i32;
+/// A new layer on a rig root.
+pub const OVRIG_ANIM_LAYER_ADD: ovrig_anim_layer_op_t = 0;
+/// Removes a layer.
+pub const OVRIG_ANIM_LAYER_REMOVE: ovrig_anim_layer_op_t = 1;
+/// Moves a layer up.
+pub const OVRIG_ANIM_LAYER_RAISE: ovrig_anim_layer_op_t = 2;
+/// Moves a layer down.
+pub const OVRIG_ANIM_LAYER_LOWER: ovrig_anim_layer_op_t = 3;
+/// Makes a layer active.
+pub const OVRIG_ANIM_LAYER_ACTIVATE: ovrig_anim_layer_op_t = 4;
+/// Sets a layer's blend.
+pub const OVRIG_ANIM_LAYER_BLEND: ovrig_anim_layer_op_t = 5;
 /// A field of the prim spec.
 pub const OVRIG_OPINION_METADATA: ovrig_opinion_kind_t = 0;
 /// An attribute's default and time samples.
@@ -1739,6 +1753,12 @@ extern "C" {
         prim: ovrig_path_id_t,
         name: ovrig_str_t,
         type_name: ovrig_str_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_anim_layer(
+        edit: *mut ovrig_edit_t,
+        target: ovrig_path_id_t,
+        op: ovrig_anim_layer_op_t,
+        text: ovrig_str_t,
     ) -> ovrig_status_t;
     pub fn ovrig_edit_set_active(
         edit: *mut ovrig_edit_t,

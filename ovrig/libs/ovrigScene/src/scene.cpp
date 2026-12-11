@@ -14,6 +14,7 @@
 // on RigExec's background scheduler. Until then a frame is ready once it has
 // been displayed, and goes stale on an edit.
 #include "ovrig/scene.h"
+#include "animLayers.h"
 #include "curves.h"
 #include "guides.h"
 #include "touch.h"
@@ -251,7 +252,8 @@ struct PendingOp {
         AddArc,
         RemoveArc,
         MoveArc,
-        Curve
+        Curve,
+        AnimLayer // index: the ovrig_anim_layer_op_t; text: its text
     } kind = Doubles;
     SdfPath path;
     TfToken field; // Clear, ClearOpinion: the field it erases
@@ -804,6 +806,7 @@ struct ovrig_scene : public TfWeakBase {
     std::vector<Picker> pickers;
     bool pickersStale = true;
     std::set<SdfPath> driven;
+    std::set<SdfPath> layered; // avars an animation layer's mover moves
     bool drivenStale = true;
     std::vector<ovrig_limb_t> limbs;
     bool limbsStale = true;
@@ -1344,6 +1347,28 @@ struct ovrig_scene : public TfWeakBase {
                 }
             }
         }
+        // An overridden avar shows the override: its layers' movers are
+        // held at no weight for as long.
+        for (const auto &entry : overrides) {
+            if (!Layered(entry.first)) {
+                continue;
+            }
+            const UsdAttribute attr = stage->GetAttributeAtPath(entry.first);
+            for (const SdfPath &weight : ovrig::LayerMoverWeights(attr)) {
+                if (overrides.count(weight)) {
+                    continue;
+                }
+                for (size_t r = 0; r < rigs.size(); ++r) {
+                    if (weight.HasPrefix(rigs[r].path)) {
+                        rigExec::RigExecValueOverride item;
+                        item.prim = weight.GetPrimPath();
+                        item.attribute = weight.GetNameToken();
+                        item.value = VtValue(0.0f);
+                        lists[r].push_back(std::move(item));
+                    }
+                }
+            }
+        }
         for (size_t r = 0; r < rigs.size(); ++r) {
             if (lists[r].empty()) {
                 rigs[r].evaluator->ClearInteractiveOverrides();
@@ -1358,28 +1383,41 @@ struct ovrig_scene : public TfWeakBase {
     // An avar's value at the displayed time, its override first.
     // Property paths some mover writes through rigExec:moves, read again
     // after structural changes. A pose channel a mover recomputes is not one
-    // an animator poses, so zeroing leaves it alone.
+    // an animator poses, so zeroing leaves it alone. An animation layer's
+    // movers are how the animator's own keys reach an avar, so they do not
+    // count.
     const std::set<SdfPath> &Driven()
     {
         if (drivenStale) {
             static const TfToken kMoves("rigExec:moves");
+            static const TfToken kAnimLayer("RigExecAnimLayer");
             driven.clear();
+            layered.clear();
             for (const UsdPrim &prim : stage->TraverseAll()) {
                 const UsdRelationship moves = prim.GetRelationship(kMoves);
                 if (!moves) {
                     continue;
                 }
+                const bool layer = prim.GetParent().GetTypeName() == kAnimLayer;
                 SdfPathVector targets;
                 moves.GetTargets(&targets);
                 for (const SdfPath &target : targets) {
                     if (target.IsPropertyPath()) {
-                        driven.insert(target);
+                        (layer ? layered : driven).insert(target);
                     }
                 }
             }
             drivenStale = false;
         }
         return driven;
+    }
+
+    // Whether an animation layer animates the avar, so that its value is
+    // the stack's mix. Read with Driven's set: most avars are not.
+    bool Layered(const SdfPath &avar)
+    {
+        Driven();
+        return layered.count(avar) != 0;
     }
 
     // The attribute a property reads through its one connection, or empty.
@@ -1850,16 +1888,20 @@ struct ovrig_scene : public TfWeakBase {
         return b;
     }
 
-    double Avar(const UsdPrim &prim, const char *name, double fallback) const
+    double Avar(const UsdPrim &prim, const char *name, double fallback)
     {
         const TfToken token(name);
-        const auto it = overrides.find(prim.GetPath().AppendProperty(token));
+        const SdfPath path = prim.GetPath().AppendProperty(token);
+        const auto it = overrides.find(path);
         if (it != overrides.end() && it->second.size() == 1) {
             return it->second[0];
         }
         double value = fallback;
         if (UsdAttribute attr = prim.GetAttribute(token)) {
             attr.Get(&value, UsdTimeCode(time));
+            if (Layered(path)) {
+                ovrig::LayeredValue(attr, time, value, &value);
+            }
         }
         return value;
     }
@@ -1872,6 +1914,94 @@ struct ovrig_edit {
 };
 
 namespace {
+
+ovrig_status_t ApplyValue(ovrig_scene &scene, const PendingOp &op,
+                          const SdfLayerHandle &layer, const SdfPath &spec,
+                          Change *out);
+
+// A key on an avar that an animation layer takes: on the layer's mover for
+// the avar, which is made first if the layer has none.
+ovrig_status_t
+ApplyLayerKey(ovrig_scene &scene, const PendingOp &op,
+              const ovrig::LayerKey &key, const SdfLayerHandle &layer,
+              Change *out)
+{
+    const UsdEditTarget target = scene.stage->GetEditTarget();
+    const SdfPath valuePath =
+        key.moverPath.AppendProperty(TfToken("inputs:value"));
+    if (key.mover) {
+        PendingOp own;
+        own.kind = PendingOp::Doubles;
+        own.path = valuePath;
+        own.time = op.time;
+        own.values = {key.keys.back().second};
+        return ApplyValue(scene, own, layer, target.MapToSpecPath(valuePath),
+                          out);
+    }
+    out->prim = true;
+    out->layer = layer;
+    out->primPath = target.MapToSpecPath(key.moverPath);
+    out->primBefore = PrimSnapshot::Take(layer, out->primPath);
+    if (!ovrig::CreateLayerMover(scene.stage, key, op.path)) {
+        return Fail(OVRIG_ERROR,
+                    "edit: could not make " + key.moverPath.GetString());
+    }
+    const UsdAttribute value = scene.stage->GetAttributeAtPath(valuePath);
+    TsSpline spline = ovrig::CurveSpline(value);
+    for (const auto &entry : key.keys) {
+        ovrig::AuthorKey(&spline, entry.first, entry.second);
+    }
+    if (!ovrig::WriteCurve(value, false, spline)) {
+        return Fail(OVRIG_ERROR,
+                    "edit: could not key " + valuePath.GetString());
+    }
+    out->primAfter = PrimSnapshot::Take(layer, out->primPath);
+    return OVRIG_OK;
+}
+
+// A stack edit. The change is the stack's own spec, layers and all.
+ovrig_status_t
+ApplyAnimLayer(ovrig_scene &scene, const PendingOp &op,
+               const SdfLayerHandle &layer, Change *out)
+{
+    const UsdPrim prim = scene.stage->GetPrimAtPath(op.path);
+    ovrig::AnimLayerStack stack;
+    if (!prim || !ovrig::ReadAnimLayerStack(prim, &stack)) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "edit: " + op.path.GetString() + " is not in a rig");
+    }
+    out->prim = true;
+    out->layer = layer;
+    out->primPath = scene.stage->GetEditTarget().MapToSpecPath(
+        ovrig::AnimLayerScopePath(stack.rig));
+    out->primBefore = PrimSnapshot::Take(layer, out->primPath);
+    std::string why;
+    bool done = false;
+    switch (ovrig_anim_layer_op_t(op.index)) {
+    case OVRIG_ANIM_LAYER_ADD:
+        done = ovrig::AddAnimLayer(prim, op.text, &why);
+        break;
+    case OVRIG_ANIM_LAYER_REMOVE:
+        done = ovrig::RemoveAnimLayer(prim, &why);
+        break;
+    case OVRIG_ANIM_LAYER_RAISE:
+    case OVRIG_ANIM_LAYER_LOWER:
+        done = ovrig::MoveAnimLayer(prim, op.index == OVRIG_ANIM_LAYER_RAISE,
+                                    &why);
+        break;
+    case OVRIG_ANIM_LAYER_ACTIVATE:
+        done = ovrig::ActivateAnimLayer(prim, &why);
+        break;
+    case OVRIG_ANIM_LAYER_BLEND:
+        done = ovrig::SetAnimLayerBlend(prim, op.text == "replace", &why);
+        break;
+    }
+    if (!done) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "edit: animation layers: " + why);
+    }
+    out->primAfter = PrimSnapshot::Take(layer, out->primPath);
+    return OVRIG_OK;
+}
 
 ovrig_status_t
 ApplyValue(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
@@ -1900,6 +2030,20 @@ ApplyValue(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
                     "edit: " + op.path.GetString() + " does not take text");
     }
     const bool sample = !std::isnan(op.time);
+    if (sample && op.kind == PendingOp::Doubles && op.values.size() == 1) {
+        ovrig::LayerKey key;
+        std::string why;
+        switch (ovrig::PlanLayerKey(attr, op.time, op.values[0], &key, &why)) {
+        case ovrig::LayerKeyPlan::Unlayered:
+            break;
+        case ovrig::LayerKeyPlan::Blocked:
+            return Fail(OVRIG_INVALID_ARGUMENT,
+                        "edit: " + op.path.GetString() +
+                            " is not keyed on an animation layer: " + why);
+        case ovrig::LayerKeyPlan::Planned:
+            return ApplyLayerKey(scene, op, key, layer, out);
+        }
+    }
     if (sample && op.kind == PendingOp::Doubles &&
         ovrig::IsCurveAttribute(attr) &&
         attr.GetResolveInfo().GetSource() == UsdResolveInfoSourceSpline) {
@@ -2584,6 +2728,8 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
         return ApplyAddArc(op, layer, spec, out);
     case PendingOp::Curve:
         return ApplyCurve(scene, op, layer, spec, out);
+    case PendingOp::AnimLayer:
+        return ApplyAnimLayer(scene, op, layer, out);
     case PendingOp::ClearOpinion:
     case PendingOp::RemoveArc:
     case PendingOp::MoveArc:
@@ -3471,6 +3617,9 @@ ovrig_scene_attribute_value(ovrig_scene_t *scene, ovrig_path_id_t attribute,
             return Fail(OVRIG_NOT_FOUND,
                         "ovrig_scene_attribute_value: " + path.GetString() +
                             " has no numeric value");
+        }
+        if (values.size() == 1 && scene->Layered(path)) {
+            ovrig::LayeredValue(attr, scene->time, values[0], &values[0]);
         }
     }
     *out_count = uint32_t(values.size());
@@ -4374,7 +4523,7 @@ ovrig_scene_anim_layers(ovrig_scene_t *scene, ovrig_anim_layer_t *out_layers,
         if (UsdAttribute attr =
                 prim.GetAttribute(TfToken("rigExec:influence"))) {
             attr.Get(&influence, time);
-            if (attr.GetNumTimeSamples() > 0) {
+            if (attr.GetNumTimeSamples() > 0 || attr.HasSpline()) {
                 raw.flags |= OVRIG_ANIM_LAYER_KEYED;
             }
         }
@@ -5567,6 +5716,29 @@ ovrig_edit_create_attribute(ovrig_edit_t *edit, ovrig_path_id_t prim,
     op.path = path.AppendProperty(TfToken(property));
     op.typeName = TfToken(Text(type_name));
     edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_anim_layer(ovrig_edit_t *edit, ovrig_path_id_t target,
+                      ovrig_anim_layer_op_t op, ovrig_str_t text)
+{
+    PendingOp pending;
+    if (!edit || !edit->scene->Path(target, &pending.path) ||
+        !pending.path.IsPrimPath() || op < OVRIG_ANIM_LAYER_ADD ||
+        op > OVRIG_ANIM_LAYER_BLEND) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_anim_layer: not a prim and a stack edit");
+    }
+    pending.kind = PendingOp::AnimLayer;
+    pending.index = uint32_t(op);
+    pending.text = Text(text);
+    if (op == OVRIG_ANIM_LAYER_BLEND && pending.text != "replace" &&
+        pending.text != "combine") {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_anim_layer: a blend is replace or combine");
+    }
+    edit->ops.push_back(std::move(pending));
     return OVRIG_OK;
 }
 

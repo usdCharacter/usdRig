@@ -638,6 +638,28 @@ pub enum AnimBlend {
     Combine,
 }
 
+/// An edit of a rig's layer stack (`ovrig_anim_layer_op_t`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnimLayerEdit {
+    /// A new layer on the rig root the command targets, above the active
+    /// layer and made active. An empty name is `Layer<n>`. The first
+    /// layer of a rig replaces, later ones combine.
+    Add {
+        /// Its name.
+        name: String,
+    },
+    /// Removes the layer. A stack keeps its last one.
+    Remove,
+    /// Moves the layer one place up the stack.
+    Raise,
+    /// Moves the layer one place down the stack.
+    Lower,
+    /// Makes the layer the one keys go to.
+    Activate,
+    /// Sets how the layer meets what is below it.
+    Blend(AnimBlend),
+}
+
 /// One animation layer (`ovrig_anim_layer_t`): a `RigExecAnimLayer` in a
 /// rig's stack. Stacks list their top layer first.
 #[derive(Clone, Debug, PartialEq)]

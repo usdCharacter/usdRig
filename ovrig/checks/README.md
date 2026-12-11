@@ -46,6 +46,8 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `outliner_scrub.script` | `examples/biped/Biped_stack.usda` | A prim row's toggle closes and opens its attributes, a drag across a number scrubs it as one undo step, and a drag down the names still scrolls |
 | `ikfk_switch_time.script` | `examples/biped/Biped_stack.usda` | Switching an arm that is already keyed between IK and FK edits a key and does not rebuild the rig: no frame over a second |
 | `anim_layers.script` | `ovrig/checks/anim_layers_arm.usda` | Mute, solo, lock and influence on a three-layer stack give the wrist the mix says |
+| `anim_layer_authoring.script` | `ovrig/checks/anim_layers_arm.usda` | A layer is added, keyed, raised, lowered and removed; a key is solved under the layers above it and refused under a full replace layer |
+| `anim_layer_first.script` | `examples/ArmShotAnim.usda` | A rig's first layer makes its stack, and its first key takes in the avar's own keys |
 
 ```
 ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 --script ovrig/checks/ikfk_match.script
