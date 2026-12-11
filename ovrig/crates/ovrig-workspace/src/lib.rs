@@ -335,11 +335,13 @@ fn playback_command(session: &mut Session, scene: &mut dyn Scene, id: &str) -> R
 }
 
 impl Host {
-    /// Opens the timeline lanes the active workspace wants.
+    /// Opens the timeline lanes the active workspace wants. The key lane
+    /// shows the key times of `keyed`.
     pub fn configure_timeline(
         &self,
         session: &Session,
         scene: &dyn Scene,
+        keyed: &[PathId],
         timeline: &mut Timeline,
     ) {
         timeline.lanes = self
@@ -347,7 +349,7 @@ impl Host {
             .lanes
             .iter()
             .map(|lane| match lane {
-                LaneKind::Keys => Lane::Keys(scene.key_times(session.selection.items())),
+                LaneKind::Keys => Lane::Keys(scene.key_times(keyed)),
                 LaneKind::AnimLayers => Lane::AnimLayer {
                     name: "base".into(),
                     weight: 1.0,
@@ -676,7 +678,7 @@ mod tests {
             .unwrap();
         session.selection.apply(SelectMode::Replace, &[hand]);
         let mut timeline = Timeline::new(ovrig_types::Rect::from_xywh(0.0, 0.0, 100.0, 96.0));
-        host.configure_timeline(&session, &scene, &mut timeline);
+        host.configure_timeline(&session, &scene, session.selection.items(), &mut timeline);
         assert!(timeline.lanes.contains(&Lane::Keys(vec![10.0])));
 
         let menu = host.menu(&session);

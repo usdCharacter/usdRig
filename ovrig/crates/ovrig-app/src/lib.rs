@@ -216,6 +216,8 @@ pub struct App {
     pub viewport: Viewport,
     /// The timeline pane.
     pub timeline: Timeline,
+    // What the key lane shows of the selection.
+    key_lane: ovrig_tools::key_shift::LaneKeys,
     /// The workspaces and tools.
     pub host: Host,
     recognizer: GestureRecognizer,
@@ -287,6 +289,7 @@ impl App {
             session,
             viewport,
             timeline,
+            key_lane: Default::default(),
             host,
             recognizer: GestureRecognizer::default(),
             pointer_at: ovrig_types::Vec2::new(0.0, 0.0),
@@ -759,7 +762,11 @@ impl App {
                 self.session.set_time(self.session.play_range().1);
             }
             Action::NextKey | Action::PrevKey => {
-                let keys = self.scene.key_times(self.session.selection.items());
+                // A scene away on a commit has no layers to tell of.
+                if !self.busy() {
+                    self.key_lane.refresh(self.scene.as_mut(), &self.session);
+                }
+                let keys = self.scene.key_times(&self.key_lane.timed);
                 let now = self.session.time();
                 let next = if *action == Action::NextKey {
                     keys.iter().copied().find(|k| *k > now + 1e-6)
@@ -992,8 +999,16 @@ impl App {
             self.scene.as_mut(),
             self.viewport.view(),
         )?;
-        self.host
-            .configure_timeline(&self.session, self.scene.as_ref(), &mut self.timeline);
+        // A scene away on a commit has no layers to tell of.
+        if !self.busy() {
+            self.key_lane.refresh(self.scene.as_mut(), &self.session);
+        }
+        self.host.configure_timeline(
+            &self.session,
+            self.scene.as_ref(),
+            &self.key_lane.timed,
+            &mut self.timeline,
+        );
         self.launch()?;
         Ok(())
     }
@@ -1339,6 +1354,38 @@ mod tests {
         app.key(&KeyChord::plain("s")).unwrap();
         assert_eq!(app.session.history.undo_depth(), 2);
         app.frame(0.0, 0.0).unwrap();
+        // The rig has layers and the active one, Base, does not move the
+        // hand: the avars' own keys are not the lane's.
+        assert!(app.timeline.lanes.contains(&Lane::Keys(Vec::new())));
+        // Polish does, and its keys are.
+        let polish = app
+            .scene
+            .path_id("/Rig/AnimLayers/Polish/Arm_L_hand_ctl__tx.inputs:value")
+            .unwrap();
+        for time in [first, first + 10.0] {
+            app.session.commit(
+                ovrig_core::Transaction {
+                    label: "Key".into(),
+                    commands: vec![ovrig_core::Command::SetValues {
+                        attribute: polish,
+                        time,
+                        values: vec![1.0],
+                    }],
+                },
+                false,
+            );
+        }
+        let settle = |app: &mut App| {
+            app.frame(0.0, 0.0).unwrap();
+            while app.busy() {
+                std::thread::yield_now();
+                app.frame(0.0, 0.0).unwrap();
+            }
+        };
+        settle(&mut app);
+        app.command("anim_layers.active.0").unwrap();
+        settle(&mut app);
+        app.frame(0.0, 0.0).unwrap();
         assert!(app
             .timeline
             .lanes
@@ -1349,9 +1396,11 @@ mod tests {
         assert_eq!(app.session.time(), first + 10.0);
         app.key(&KeyChord::plain("end")).unwrap();
         assert_eq!(app.session.time(), app.session.play_range().1);
+        // Back on Base the lane is empty again.
         app.key(&KeyChord::ctrl("z")).unwrap();
+        settle(&mut app);
         app.frame(0.0, 0.0).unwrap();
-        assert!(app.timeline.lanes.contains(&Lane::Keys(vec![first])));
+        assert!(app.timeline.lanes.contains(&Lane::Keys(Vec::new())));
     }
 
     #[test]
