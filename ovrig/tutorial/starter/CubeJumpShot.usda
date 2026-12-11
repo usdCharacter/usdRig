@@ -2,7 +2,7 @@
 (
     """
     Lesson 5 of the ovRig beginner course, the practice exercise: the cube
-    on a floor with a platform to jump onto, as in Ryan King Art's
+    character on a floor with a platform to jump onto, as in Ryan King Art's
     exercise scene. Frames 1 to 215 at 24 per second, his end frame. Open
     it from the repository root:
 
@@ -47,6 +47,28 @@ def Xform "Shot"
                     double avars:ty.spline = {
                     }
                     double avars:tz.spline = {
+                    }
+
+                    over "Squash"
+                    {
+                        double avars:rx.spline = {
+                        }
+                        double avars:ry.spline = {
+                        }
+                        double avars:rz.spline = {
+                        }
+                        double avars:sx.spline = {
+                        }
+                        double avars:sy.spline = {
+                        }
+                        double avars:sz.spline = {
+                        }
+                        double avars:tx.spline = {
+                        }
+                        double avars:ty.spline = {
+                        }
+                        double avars:tz.spline = {
+                        }
                     }
                 }
             }

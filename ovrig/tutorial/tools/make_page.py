@@ -13,12 +13,13 @@ import json
 import os
 
 MAP = [
-    ("The default cube", "The cube rig in the starter shot", "One control, Cube, with Blender's nine channels: location, rotation and scale on X, Y and Z."),
+    ("The cube with eyes", "The cube rig in the starter shot", "Its Cube control has Blender's nine channels: location, rotation and scale on X, Y and Z. The eyes ride along."),
+    ("Squash and stretch by scaling the cube", "Scale the Squash arrow above the cube's head in Y", "The rig widens or thins the cube and its eyes to keep the volume, and the squash pivots at the cube's base."),
     ("Click the cube to select it", "Click the cube's wire box", "You select the rig's control, which carries the mesh."),
     ("I: Location, Rotation and Scale", "S: set a key on all nine channels", "No auto keying yet: press S after each pose."),
     ("G: move", "W, then drag the gizmo's centre square or an arrow", "Q goes back to plain selecting."),
     ("R: rotate", "E, then drag a ring", "The outer ring turns the cube in the view's plane."),
-    ("S: scale", "R, then drag", "S is taken by setting keys."),
+    ("S: scale", "R, then drag a handle", "S is taken by setting keys."),
     ("Numpad side and front views", "Alt-drag to orbit; F frames the shot", "No preset views yet."),
     ("Drag in the timeline to scrub", "Drag along the timeline's top row", ""),
     ("Space: play and stop", "Space", ""),
@@ -139,7 +140,7 @@ footer{{padding:28px 20px 48px;color:var(--soft);font-size:14px}}
 <header><div class="hero">
  <div><h1>Animate in ovRig: a beginner's course</h1>
  <p>The 80.lv pick of Blender's best course for complete beginners, redone for ovRig: keyframes, the timeline and the graph editor, in {length}.</p>
- <p>You'll animate a cube, as the Blender course does. In ovRig it's a cube rig: one control with the same nine channels as Blender's cube.</p>{note}</div>
+ <p>You'll animate a cube with two eyes, as the Blender course does, and give it squash and stretch. In ovRig it's a cube rig: a Cube control with the same nine channels as Blender's cube, and a Squash control for squash and stretch.</p>{note}</div>
  <svg class="tl" viewBox="0 0 520 300" role="img" aria-label="A curve through three keys over a timeline">
   <rect x="0" y="0" width="520" height="300" rx="14" fill="#0c3242"/>
   <g stroke="#174a5e">{''.join(f'<line x1="{30+i*46}" y1="30" x2="{30+i*46}" y2="230"/>' for i in range(11))}</g>
@@ -160,7 +161,7 @@ footer{{padding:28px 20px 48px;color:var(--soft);font-size:14px}}
 <p><code>ovrig --layer ovrig/tutorial/starter/CubeFirstShot.usda --workspace animate</code></p>
 <p>It holds the cube on a floor, with a wall for lesson 3, and runs from frame 1 to 250 at 24 frames a second, like a new Blender file. The exercise has its own shot with a platform to jump onto, frames 1 to 215:</p>
 <p><code>ovrig --layer ovrig/tutorial/starter/CubeJumpShot.usda --workspace animate</code></p>
-<p>The cube rig is <code>CubeRig.usda</code>: one control, Cube, whose location, rotation and scale carry a 2 by 2 by 2 cube, the size of Blender's default cube.</p></section>
+<p>The cube rig is <code>CubeRig.usda</code>: a 2 by 2 by 2 cube, the size of Blender's default cube, with two eyes on its front. The Cube control's location, rotation and scale carry it. The blue arrow above its head is the Squash control: scale it in Y and the cube and its eyes squash or stretch from the base, getting wider or thinner to keep their volume.</p></section>
 {body}
 <section id="map"><h2>Blender to ovRig</h2>
 <table class="stack"><thead><tr><th>In Blender</th><th>In ovRig</th><th>Note</th></tr></thead><tbody>{rows}</tbody></table></section>

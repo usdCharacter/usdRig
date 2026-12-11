@@ -13,7 +13,7 @@ The course follows Ryan King Art's beginner Blender tutorial (featured by
 
 | Path | What it is |
 | --- | --- |
-| `starter/CubeRig.usda` | The cube rig: one control, `Cube`, with avars tx ty tz, rx ry rz, sx sy sz (Blender's Location, Rotation and Scale), carrying a 2 x 2 x 2 cube through a matrix mover |
+| `starter/CubeRig.usda` | The cube character: a 2 x 2 x 2 cube with two eyes on its front. Control `Cube` has avars tx ty tz, rx ry rz, sx sy sz (Blender's Location, Rotation and Scale). Its child `Squash`, the blue arrow above the head, squashes and stretches the cube with its sy (0.2 to 2), keeping the volume, through blend shapes on the body and eyes |
 | `starter/CubeFirstShot.usda` | Lessons 0 to 3: the cube on a floor with a wall to its right, frames 1 to 250 at 24 fps, no keys |
 | `starter/CubeJumpShot.usda` | Lesson 4, the exercise: the cube, a floor and a platform, frames 1 to 215 |
 | `storyboards/0*.story` | The five lessons: ovRig script commands, cube and timeline commands, and `say:` narration |
@@ -24,8 +24,8 @@ The course follows Ryan King Art's beginner Blender tutorial (featured by
 | `tools/assemble.py` | Frames + track + WAVs to one MP4 per lesson (Pillow, ffmpeg) |
 | `tools/make_page.py` | The tutorial page, with videos once they exist |
 
-Both shots author empty curves on the cube's nine avars, so S writes curve
-keys the timeline and graph editor show, not time samples.
+Both shots author empty curves on the nine avars of `Cube` and of `Squash`,
+so S writes curve keys the timeline and graph editor show, not time samples.
 
 ## How the storyboards find things on screen
 
@@ -67,7 +67,7 @@ can be overridden in `calib.txt`.
    ovrig --layer KIT/starter/CubeFirstShot.usda --size 1600x900 --workspace animate --script KIT/build/course.script
    ovrig --layer KIT/starter/CubeJumpShot.usda --size 1600x900 --workspace animate --script KIT/build/exercise.script
    ```
-   About 2,400 frames of 1600x900 PPM, near 10 GB. Check that each drag
+   About 3,100 frames of 1600x900 PPM, near 13 GB. Check that each drag
    moved the cube where the narration says before going on.
 4. **Narrate.** `python KIT/tools/narrate.py --engine sapi KIT/build/narration.json KIT/build/voice`
    (or `--engine kokoro` on the GPU once Kokoro is installed).
@@ -83,3 +83,15 @@ can be overridden in `calib.txt`.
   the lesson still works if the click lands on the mesh.
 - New frames past the last key are assumed to hold the last key's pose
   (USD's held extrapolation); `expand.py` tracks the cube that way.
+- The squash and stretch has not run in the real app yet. On the first run
+  of lesson 4, check that scaling the blue arrow in Y squashes the body and
+  the eyes together about the base, and that the cube keeps its rest shape
+  while the arrow's Y scale is 1. If the shapes don't move, the blend inputs'
+  connection to `Squash.avars:sy` is the place to look.
+- `clicksquash` clicks the middle of the arrow and then selects `Squash` by
+  name. `squashto V` starts its drag 60 px up the scale gizmo's Y handle,
+  which pivots at the cube's base; the cube's place on each squash frame is
+  given by `cubeat` in the storyboard.
+- Lesson 4's squash pass at frame 29 assumes the cube is about halfway
+  between its keys on 24 and 34 (x near 4.5). A few pixels off there do not
+  change the squash amount much.

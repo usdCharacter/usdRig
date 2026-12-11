@@ -28,6 +28,10 @@ script.rs) plus these directives:
                                    (orbitfront) it places the cube on screen
     range: START END               the shot's frame range, for frame/slidekey
     cube: X Y                      where the cube's centre is now (world units)
+    cubeat X Y RZ                  the cube's centre and Z turn on the current
+                                   frame, when a later pass comes back to it
+    squashat V                     the Squash control's Y scale on the current
+                                   frame, so squashto knows where it starts
 
 Cube and timeline commands, worked out from view:, range: and calib.txt:
 
@@ -44,6 +48,12 @@ Cube and timeline commands, worked out from view:, range: and calib.txt:
     slidekey A B [copy]            middle-drags the key mark at frame A to B
                                    (copy holds Shift, so it copies)
     rangeend N                     drags the playback range's end to frame N
+    hoversquash                    points at the Squash arrow above the cube
+    clicksquash                    clicks the Squash arrow above the cube and
+                                   selects the Squash control
+    squashto V                     drags the scale gizmo's Y handle so the
+                                   Squash control's Y scale becomes V (press R
+                                   first); it pivots at the cube's base
 
 $NAME stands for a point from the calibration file (NAME = x y); a single
 number is read the same way (NAME = x).
@@ -82,6 +92,8 @@ DEFAULTS = {
     "RANGE_Y": 1.1095,     # middle of the 16 px range bar at the bottom
     "VIEW_RING": 96.0,     # rotate gizmo's view ring radius, px (1.2 x 80)
     "WIRE": 1.15,          # the cube control's wire box, half-size in units
+    "GIZMO": 80.0,         # gizmo handle length, px (Settings::size)
+    "ARROW": 2.65,         # the Squash arrow's middle, units above the base
 }
 
 
@@ -125,6 +137,7 @@ class Course:
         self.view = None
         self.frames = None
         self.cube = None         # [x, y, rz] of the cube's centre, world units
+        self.squash = 1.0        # the Squash control's Y scale now
         self.range_end = None
 
     def use_run(self, name):
@@ -156,6 +169,13 @@ class Course:
         py = h / 2 - (y - c[1]) * ppu
         fx, fy = self.points.get("CUBE_FIX", (0.0, 0.0))
         return px / w + fx, py / h + fy
+
+    def base(self):
+        """The Squash control's pivot: the cube's base, one unit below the
+        centre in the cube's own frame."""
+        cx, cy, rz = self.cube
+        a = math.radians(rz)
+        return cx + math.sin(a), cy - math.cos(a)
 
     def pixels(self, dx, dy):
         return dx / self.num("VIEW_W"), dy / self.num("VIEW_H")
@@ -363,6 +383,38 @@ class Course:
             end = self.range_end if self.range_end is not None else self.frames[1]
             self.drag(self.frame_x(end), y, self.frame_x(n), y, 30, [])
             self.range_end = n
+        elif head == "cubeat":
+            self.cube = [float(words[1]), float(words[2]), float(words[3])]
+        elif head == "squashat":
+            self.squash = float(words[1])
+        elif head == "clicksquash":
+            bx, by = self.base()
+            a = math.radians(self.cube[2])
+            up = self.num("ARROW") * self.squash
+            x, y = self.to_screen(bx - math.sin(a) * up, by + math.cos(a) * up)
+            self.pointer("press", x, y, [])
+            self.pointer("release", x, y, [])
+            self.emit("select Squash")
+            self.emit("wait 1")
+        elif head == "hoversquash":
+            bx, by = self.base()
+            a = math.radians(self.cube[2])
+            up = self.num("ARROW") * self.squash
+            x, y = self.to_screen(bx - math.sin(a) * up, by + math.cos(a) * up)
+            self.cursor = [x, y]
+            self.emit(f"hover {self.fmt(x, y)}")
+        elif head == "squashto":
+            # Scale handles: the factor is the cursor's distance from the
+            # pivot over its distance when the drag began (gizmo.rs), and
+            # the world-oriented Y handle scales the sy avar.
+            v = float(words[1])
+            px, py = self.to_screen(*self.base())
+            reach = 0.75 * self.num("GIZMO")
+            factor = v / self.squash
+            _, y1 = self.pixels(0, -reach)
+            _, y2 = self.pixels(0, -reach * factor)
+            self.drag(px, py + y1, px, py + y2, 20, [])
+            self.squash = v
         elif head in ("command", "select", "workspace", "type", "report", "probe", "value", "expect", "keep", "resize"):
             self.emit(line)
         else:
@@ -392,6 +444,7 @@ class Course:
                     self.range_end = None
                 elif kind == "cube":
                     self.cube = [float(v) for v in text.split()][:2] + [0.0]
+                    self.squash = 1.0
                 elif kind == "say":
                     cue = {"id": f"{self.seg}_{len(meta['cues']):02d}", "text": text}
                     meta["cues"].append(cue)
