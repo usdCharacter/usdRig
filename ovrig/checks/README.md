@@ -34,6 +34,8 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `onion_skin.script` | `examples/biped/Biped_walk_anim.usda` | Onion skin draws the walk's frames before and after, takes more and fewer, follows the playhead, and leaves the frame as it was when off |
 | `motion_trails.script` | `examples/biped/Biped_walk_anim.usda` | The left foot's trail has a dot a frame; a touch on a dot goes to its frame, a drag moves the foot there and keys it, and undo puts it back |
 | `commit_away.script` | `examples/biped/Biped_stack.usda` | A gizmo drag ends with nothing written on the drawing thread and no frame over 60 ms; undo, redo and a key pressed while the scene is away still do what they did |
+| `mesh_deforms.script` | `examples/biped/Biped_walk_anim.usda` | The mesh points the renderer is given move while a control drag previews, stay there once its edit lands, and move in playback; the same with several samples a frame and a drag begun while the last edit still has the scene |
+| `mesh_deforms_arm.script` | `examples/ArmShotAnim.usda` | The arm's mesh points move in playback and under a drag of the IK hand, and still play after |
 | `anim_layers.script` | `ovrig/checks/anim_layers_arm.usda` | Mute, solo, lock and influence on a three-layer stack give the wrist the mix says |
 
 ```

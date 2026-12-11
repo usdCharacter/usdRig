@@ -623,6 +623,19 @@ impl App {
         Some(ovrig_types::math::translation(&world))
     }
 
+    /// Every mesh's points as the renderer was last given them, for a
+    /// script to check that a rig still deforms what is drawn.
+    pub fn shown_points(&self) -> Vec<(ovrig_types::PathId, Vec<f32>)> {
+        let mut meshes: Vec<_> = self
+            .viewport
+            .shown_points()
+            .iter()
+            .map(|(id, points)| (*id, points.clone()))
+            .collect();
+        meshes.sort_by_key(|(id, _)| id.0);
+        meshes
+    }
+
     /// An attribute's value at the current time, previews included: of the
     /// first mover named `prim`, or of the prim at `prim` when that is a
     /// path. `None` when there is no such attribute or it is not numeric.
