@@ -33,6 +33,7 @@ struct CurveOp {
     ovrig_extrapolation_t pre = OVRIG_EXTRAP_OTHER;
     ovrig_extrapolation_t post = OVRIG_EXTRAP_OTHER;
     bool snap = false;
+    bool hermite = false;
     double width = 0.0;
     std::vector<ovrig_key_t> keys;
 };

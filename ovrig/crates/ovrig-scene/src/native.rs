@@ -325,6 +325,11 @@ fn raw_curve_op(edit: &CurveEdit) -> RawCurveOp<'_> {
             op.kind = sys::OVRIG_CURVE_SINGLE;
             times
         }
+        CurveEdit::CurveType { hermite } => {
+            op.kind = sys::OVRIG_CURVE_SET_TYPE;
+            op.hermite = u8::from(*hermite);
+            &[]
+        }
         CurveEdit::MovePre {
             times,
             dt,
@@ -1212,6 +1217,7 @@ impl Scene for NativeScene {
             post_extrapolation: extrapolation(raw.post_extrapolation),
             editable: raw.editable != 0,
             tangents: raw.tangents != 0,
+            hermite: raw.hermite != 0,
         })
     }
 

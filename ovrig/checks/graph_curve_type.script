@@ -1,0 +1,47 @@
+# The graph editor switches a curve between Bezier and Hermite, and a double
+# click on a curve keys it there.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/graph_curve_type.script
+#
+# Heights are a share of the 804 px viewport. The curve type is the first
+# button of the bar in the plot's top right corner.
+
+TYPE = 0.7306 0.0547
+ON_TY = 0.2865 0.3583
+OFF = 0.2865 0.8
+
+wait 10
+select HandIK
+wait 3
+key g
+wait 5
+expect tool graph_editor keys=9 selected=0 type=bezier
+
+# One click on a curve keys nothing; the second does, on the whole frame.
+click $ON_TY
+expect tool graph_editor keys=9
+click $ON_TY
+wait 3
+expect tool graph_editor keys=10 selected=1 frame=1012
+expect keys 1001 1012 1024 1048
+key ctrl+z
+wait 3
+expect tool graph_editor keys=9
+
+# Off every curve two clicks key nothing.
+click $OFF
+click $OFF
+wait 3
+expect tool graph_editor keys=9
+
+# The type button flips the shown curves, and undoes.
+click $TYPE
+wait 3
+expect tool graph_editor type=hermite
+command graph_editor.curve_type
+wait 3
+expect tool graph_editor type=bezier
+key ctrl+z
+wait 3
+expect tool graph_editor type=hermite

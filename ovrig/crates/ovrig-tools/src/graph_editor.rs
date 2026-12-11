@@ -79,6 +79,9 @@ pub const RIGHT: f32 = 12.0;
 pub const BOTTOM: f32 = 24.0;
 /// Width of a tangent bar button, in pixels.
 pub const BAR_BUTTON: f32 = 50.0;
+/// Two taps this close in time and place are a double tap.
+const DOUBLE_TAP_SECONDS: f32 = 0.4;
+const DOUBLE_TAP_SLOP: f32 = 6.0;
 /// How near a key a tap has to land, in pixels.
 pub const KEY_REACH: f32 = 10.0;
 /// How near a tangent handle's end a press has to land, in pixels.
@@ -456,6 +459,8 @@ pub struct GraphEditor {
     buffer_samples: Vec<Samples>,
     preview: Vec<Preview>,
     typing: Option<Typing>,
+    // The last tap off every key, for telling a second one.
+    tapped: Option<(Vec2, std::time::Instant)>,
     // The side the tangent bar's types and T go to.
     side: KeySide,
     // What the curves were last read for, and how many frames ago.
@@ -471,6 +476,7 @@ type Stamp = (Vec<PathId>, u64, bool);
 /// A button of the tangent bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum BarButton {
+    CurveType,
     Type(Tangent),
     Side,
     Break,
@@ -1358,10 +1364,13 @@ impl GraphEditor {
     /// Where the tangent bar's buttons sit: in the plot's top right corner,
     /// under the fields.
     fn bar_rects(plot: Rect) -> Vec<(BarButton, Rect)> {
-        let mut buttons: Vec<(BarButton, f32)> = Tangent::ALL
-            .into_iter()
-            .map(|t| (BarButton::Type(t), BAR_BUTTON))
-            .collect();
+        // The curve type comes first, so the buttons after it stay put.
+        let mut buttons = vec![(BarButton::CurveType, BAR_BUTTON + 12.0)];
+        buttons.extend(
+            Tangent::ALL
+                .into_iter()
+                .map(|t| (BarButton::Type(t), BAR_BUTTON)),
+        );
         buttons.push((BarButton::Side, BAR_BUTTON));
         buttons.push((BarButton::Break, BAR_BUTTON + 6.0));
         let total: f32 = buttons.iter().map(|(_, w)| w + 4.0).sum();
@@ -1383,8 +1392,82 @@ impl GraphEditor {
         !keys.is_empty() && keys.iter().all(|k| k.broken)
     }
 
+    /// Whether the curves a shaping edit goes to are Hermite: `None` when
+    /// there are none or they differ.
+    fn shared_hermite(&self) -> Option<bool> {
+        let targets = self.shaping_targets();
+        let mut types = self
+            .curves
+            .iter()
+            .filter(|c| targets.contains(&c.attribute))
+            .map(|c| c.info.hermite);
+        let first = types.next()?;
+        types.all(|t| t == first).then_some(first)
+    }
+
+    /// Makes the selected keys' curves, or every shown spline, Hermite, or
+    /// Bezier again once they all are Hermite.
+    fn flip_curve_type(&mut self, ctx: &mut ToolContext<'_>) {
+        let targets = self.shaping_targets();
+        let hermite = self.shared_hermite() != Some(true);
+        let label = if hermite {
+            "Hermite curve"
+        } else {
+            "Bezier curve"
+        };
+        let applied = self.edit(ctx, label, |curve, _| {
+            (targets.contains(&curve.attribute) && curve.info.hermite != hermite)
+                .then_some(CurveEdit::CurveType { hermite })
+        });
+        if !applied && self.note.is_none() {
+            self.note = Some("Time samples have no curve type".into());
+        }
+    }
+
+    /// The shown curve within reach of a point, and the whole frame there.
+    fn curve_at(&self, frame: &Frame, plot: Rect, point: Vec2) -> Option<(PathId, f64)> {
+        const REACH: f32 = 10.0;
+        if !plot.contains(point) {
+            return None;
+        }
+        let (time, _) = frame.to_graph(plot, point);
+        let mut best: Option<(f32, PathId)> = None;
+        for samples in &self.samples {
+            let (t0, t1, count) = samples.span;
+            if count < 2 || samples.values.len() != count as usize || t1 <= t0 {
+                continue;
+            }
+            let at = ((time - t0) / (t1 - t0) * f64::from(count - 1)).round();
+            let Some(value) = samples.values.get(at.max(0.0) as usize) else {
+                continue;
+            };
+            if !value.is_finite() {
+                continue;
+            }
+            let away = (frame.to_screen(plot, time, *value).y - point.y).abs();
+            if away <= REACH && !matches!(best, Some((d, _)) if d <= away) {
+                best = Some((away, samples.attribute));
+            }
+        }
+        best.map(|(_, attribute)| (attribute, time.round()))
+    }
+
+    /// Keys the curve under a point at the whole frame there and selects
+    /// the key: what a second tap on a curve does.
+    fn insert_at(&mut self, ctx: &mut ToolContext<'_>, frame: &Frame, plot: Rect, point: Vec2) {
+        let Some((attribute, time)) = self.curve_at(frame, plot, point) else {
+            return;
+        };
+        let edits = vec![(attribute, CurveEdit::InsertKey { time })];
+        if self.apply_edits(ctx, "Insert key", edits) {
+            self.refresh(ctx.session, ctx.scene);
+            self.select(SelectMode::Replace, &[(attribute, time)]);
+        }
+    }
+
     fn press_bar(&mut self, ctx: &mut ToolContext<'_>, button: BarButton) {
         match button {
+            BarButton::CurveType => self.flip_curve_type(ctx),
             BarButton::Type(tangent) => self.tangents(ctx, tangent, self.side),
             BarButton::Side => {
                 self.side = match self.side {
@@ -1416,6 +1499,11 @@ impl GraphEditor {
         let ink = if keys.is_empty() { DIM } else { theme::TEXT };
         for (button, rect) in Self::bar_rects(plot) {
             let (label, lit) = match button {
+                BarButton::CurveType => match self.shared_hermite() {
+                    Some(true) => ("Hermite", false),
+                    Some(false) => ("Bezier", false),
+                    None => ("Curve", false),
+                },
                 BarButton::Type(t) => (t.label(), shared == Some(t)),
                 BarButton::Side => (side_label(self.side), false),
                 BarButton::Break if self.offers_unify() => ("Unify", false),
@@ -2044,6 +2132,14 @@ impl GraphEditor {
             format!("weighted={}", !self.fixed_length),
             format!("side={}", side_label(self.side).to_lowercase()),
             format!(
+                "type={}",
+                match self.shared_hermite() {
+                    Some(true) => "hermite",
+                    Some(false) => "bezier",
+                    None => "none",
+                }
+            ),
+            format!(
                 "tangent={}",
                 shared_tangent(&selected, self.side).map_or("custom", tangent_id)
             ),
@@ -2207,6 +2303,14 @@ impl Tool for GraphEditor {
                     pick(self.fixed_length, "Weighted handles", "Handles turn only"),
                 ),
                 MenuItem::new(
+                    "graph_editor.curve_type",
+                    pick(
+                        self.shared_hermite() == Some(true),
+                        "Bezier curve",
+                        "Hermite curve",
+                    ),
+                ),
+                MenuItem::new(
                     "graph_editor.active_layer",
                     pick(self.active_layer, "Blended curves", "Active layer"),
                 ),
@@ -2319,6 +2423,7 @@ impl Tool for GraphEditor {
             "break_toggle" => self.press_bar(ctx, BarButton::Break),
             "tangent_cycle" => self.cycle_tangent(ctx),
             "side" => self.press_bar(ctx, BarButton::Side),
+            "curve_type" => self.flip_curve_type(ctx),
             "single" => self.make_single(ctx),
             "weighted" => self.fixed_length = !self.fixed_length,
             "active_layer" => {
@@ -2392,8 +2497,21 @@ impl Tool for GraphEditor {
                         let key = (self.curves[c].attribute, self.curves[c].keys[k].time);
                         self.select(mode, &[key]);
                     }
-                    None if mode == SelectMode::Replace => self.selected.clear(),
-                    None => {}
+                    None => {
+                        // A second tap in the same place keys the curve there.
+                        let again = self.tapped.take().is_some_and(|(at, when)| {
+                            when.elapsed().as_secs_f32() <= DOUBLE_TAP_SECONDS
+                                && (at.x - position.x).hypot(at.y - position.y) <= DOUBLE_TAP_SLOP
+                        });
+                        if again && mode == SelectMode::Replace {
+                            self.insert_at(ctx, &frame, plot, *position);
+                            return Ok(true);
+                        }
+                        self.tapped = Some((*position, std::time::Instant::now()));
+                        if mode == SelectMode::Replace {
+                            self.selected.clear();
+                        }
+                    }
                 }
                 Ok(true)
             }
@@ -2702,6 +2820,42 @@ mod tests {
     }
 
     #[test]
+    fn a_second_tap_on_a_curve_keys_it_there() {
+        let mut r = rig();
+        let (mut tool, attribute) = keyed(&mut r);
+        drawn(&mut tool, &mut r);
+        // Held samples: between the keys at 1 and 10 the curve is at 0.
+        let at = key_screen(&tool, &r, 6.2, 0.0);
+        let tap = Gesture::Tap {
+            device: PointerDevice::Mouse,
+            position: at,
+            modifiers: Modifiers::default(),
+        };
+        assert!(tool.on_gesture(&mut ctx(&mut r), &tap).unwrap());
+        assert_eq!(r.scene.curve_keys(attribute).len(), 2);
+        assert!(tool.on_gesture(&mut ctx(&mut r), &tap).unwrap());
+        let keys = r.scene.curve_keys(attribute);
+        assert_eq!(keys.len(), 3);
+        assert_eq!(keys[1].time, 6.0);
+        assert_eq!(tool.selected(), &[(attribute, 6.0)]);
+        assert_eq!(r.session.history.undo(), Some("Insert key"));
+        // Off every curve two taps key nothing.
+        drawn(&mut tool, &mut r);
+        let off = Vec2::new(at.x, at.y - 60.0);
+        let tap = Gesture::Tap {
+            device: PointerDevice::Mouse,
+            position: off,
+            modifiers: Modifiers::default(),
+        };
+        assert!(tool.on_gesture(&mut ctx(&mut r), &tap).unwrap());
+        assert!(tool.on_gesture(&mut ctx(&mut r), &tap).unwrap());
+        assert_eq!(r.scene.curve_keys(attribute).len(), 3);
+        // Samples have no curve type to change.
+        assert!(command(&mut tool, &mut r, "graph_editor.curve_type"));
+        assert!(tool.summary().contains("type=none"));
+    }
+
+    #[test]
     fn a_tap_selects_a_key_and_a_drag_moves_it_on_whole_frames() {
         let mut r = rig();
         let (mut tool, attribute) = keyed(&mut r);
@@ -2766,7 +2920,7 @@ mod tests {
         tool.select(SelectMode::Replace, &[(attribute, 1.0)]);
         let plot = plot_of(r.view.rect);
         let bar = GraphEditor::bar_rects(plot);
-        assert_eq!(bar.len(), Tangent::ALL.len() + 2);
+        assert_eq!(bar.len(), Tangent::ALL.len() + 3);
         let centre = |button: BarButton| {
             let rect = bar.iter().find(|(b, _)| *b == button).unwrap().1;
             Vec2::new(
