@@ -19,6 +19,10 @@
 //! move 0.4 0.5            # ... the pointer moves with it held,
 //! release 0.4 0.5         # ... and it comes up, each in a frame of its own
 //! hover 0.5 0.5           # move without a button
+//! together 4              # the next 4 steps in one frame, as a hand sends
+//!                         # several samples between two frames
+//! live on                 # steps play while a commit has the scene, as a
+//!                         # hand keeps moving; `live off` waits for it again
 //! scroll 0.1 0.3 -3       # turn the wheel there: 3 lines toward the user
 //! menu 0.5 0.5 0.5 0.4    # right button: open the pie menu, let go on a wedge
 //! menu 0.5 0.5            # ... let go on the spot, which pins the menu open
@@ -43,6 +47,11 @@
 //! keep wrist_l_def                     # remember a mover's world position
 //! expect same wrist_l_def 0.01         # ... it is still within 0.01 of that
 //! expect moved wrist_l_def 5           # ... it is at least 5 from that
+//! keep points                          # remember every mesh point the
+//!                                      # renderer was last given
+//! expect points moved 0.5              # ... one of them is at least 0.5
+//!                                      # from that
+//! expect points same 0.001             # ... all are within 0.001 of that
 //! expect at Wrist 3.46 16 0            # a mover's world position, within 0.001
 //! expect at Wrist 3.46 16 0 0.01       # ... within 0.01
 //! expect value L_Arm avars:ikfk 1      # an attribute's value, within 0.001
@@ -119,6 +128,12 @@ pub enum Check {
     /// The camera is outside the box around everything drawn, and every
     /// corner of the box is in the viewport.
     Framed,
+    /// Some point of a mesh the renderer was given is at least this far
+    /// from where `keep points` saw it.
+    PointsMoved(f64),
+    /// Every point the renderer was given is within this distance of
+    /// where `keep points` saw it.
+    PointsSame(f64),
     /// The last lap's mean frame took less than this many milliseconds.
     Lap(f64),
     /// The last lap's slowest frame took less than this many milliseconds.
@@ -149,6 +164,7 @@ pub enum Check {
 #[derive(Debug, Default)]
 pub struct Ledger {
     kept: HashMap<String, math::Vec3>,
+    points: Vec<(ovrig_types::PathId, Vec<f32>)>,
     colours: HashMap<String, [u8; 3]>,
     /// The mean frame time of the last `lap`, in milliseconds.
     pub lap_ms: Option<f64>,
@@ -224,6 +240,40 @@ impl Ledger {
             (true, false) => Err(format!("{found}, more than {tolerance}")),
             (false, true) => Err(format!("{found}, not more than {tolerance}")),
         }
+    }
+
+    /// Remembers every mesh point the renderer was last given. Returns
+    /// how many there are.
+    pub fn keep_points(&mut self, app: &App) -> usize {
+        self.points = app.shown_points();
+        self.points.iter().map(|(_, p)| p.len() / 3).sum()
+    }
+
+    /// How far the mesh point that moved most is from where `keep_points`
+    /// saw it, and how many points were compared.
+    fn points_travelled(&self, app: &App) -> Result<(f64, usize), String> {
+        if self.points.is_empty() {
+            return Err("no mesh points were kept".into());
+        }
+        let now = app.shown_points();
+        let (mut far, mut count) = (0.0f64, 0);
+        for (id, kept) in &self.points {
+            let shown = now
+                .iter()
+                .find(|(other, _)| other == id)
+                .map(|(_, points)| points)
+                .filter(|points| points.len() == kept.len())
+                .ok_or("a kept mesh is no longer drawn with the same points")?;
+            for (a, b) in kept.chunks(3).zip(shown.chunks(3)) {
+                let d = (0..3)
+                    .map(|k| f64::from(a[k] - b[k]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                far = far.max(d);
+                count += 1;
+            }
+        }
+        Ok((far, count))
     }
 
     fn travelled(&self, app: &App, name: &str) -> Result<f64, String> {
@@ -327,6 +377,26 @@ impl Ledger {
                     ))
                 }
             }
+            Check::PointsMoved(least) => {
+                let (far, count) = self.points_travelled(app)?;
+                if far >= *least {
+                    Ok(format!("of {count} mesh points one moved {far:.4}"))
+                } else {
+                    Err(format!(
+                        "of {count} mesh points none moved more than {far:.5}, less than {least}"
+                    ))
+                }
+            }
+            Check::PointsSame(within) => {
+                let (far, count) = self.points_travelled(app)?;
+                if far <= *within {
+                    Ok(format!(
+                        "{count} mesh points are where they were (moved {far:.5})"
+                    ))
+                } else {
+                    Err(format!("a mesh point moved {far:.5}, more than {within}"))
+                }
+            }
             Check::Worst(below) => {
                 let worst = self.worst_ms.ok_or("no lap was timed")?;
                 if worst < *below {
@@ -367,6 +437,12 @@ impl Ledger {
 pub enum Step {
     /// Nothing; a frame goes by.
     Wait,
+    /// The next steps of this count are played in one frame, as a hand
+    /// sends several samples between two frames.
+    Together(u32),
+    /// Whether steps are played while a commit has the scene, as a hand
+    /// keeps moving, and not held until it is back.
+    Live(bool),
     /// A mouse sample at a viewport fraction.
     Pointer {
         /// Down, move or up.
@@ -400,6 +476,8 @@ pub enum Step {
     Select(Vec<String>),
     /// Remember a mover's world position.
     Keep(String),
+    /// Remember every mesh point the renderer was last given.
+    KeepPoints,
     /// Check something, and count it against the run when it does not hold.
     Expect(Check),
     /// Print the frame times since the last lap under this label, or just
@@ -491,6 +569,19 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
                 .map_err(|_| "bad frame count")?;
             steps.extend((0..frames).map(|_| Step::Wait));
         }
+        "together" => {
+            let count: u32 = words
+                .get(1)
+                .ok_or("together needs a step count")?
+                .parse()
+                .map_err(|_| "bad step count")?;
+            steps.push(Step::Together(count));
+        }
+        "live" => match words.get(1) {
+            Some(&"on") => steps.push(Step::Live(true)),
+            Some(&"off") => steps.push(Step::Live(false)),
+            _ => return Err("live needs on or off".into()),
+        },
         "click" => {
             let p = numbers(1, 2)?;
             let held = modifiers(3)?;
@@ -598,6 +689,7 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
         "select" => steps.push(Step::Select(
             words.iter().skip(1).map(|w| w.to_string()).collect(),
         )),
+        "keep" if words.get(1) == Some(&"points") => steps.push(Step::KeepPoints),
         "keep" => steps.push(Step::Keep(
             words.get(1).ok_or("keep needs a name")?.to_string(),
         )),
@@ -647,6 +739,8 @@ fn expectation(words: &[&str]) -> Result<Check, String> {
         )),
         ["framed"] => Ok(Check::Framed),
         ["lap", below] => Ok(Check::Lap(number(below)?)),
+        ["points", "moved", least] => Ok(Check::PointsMoved(number(least)?)),
+        ["points", "same", within] => Ok(Check::PointsSame(number(within)?)),
         ["worst", below] => Ok(Check::Worst(number(below)?)),
         ["commit", "away"] => Ok(Check::CommitAway),
         ["keys", frames @ ..] => Ok(Check::Keys(
@@ -879,6 +973,23 @@ mod tests {
             ]
         );
         assert!(parse("menu 0.5").is_err());
+    }
+
+    #[test]
+    fn a_hand_sends_several_samples_a_frame_and_does_not_wait() {
+        assert_eq!(
+            parse("live on\ntogether 2\nlive off\nkeep points\nexpect points moved 1\nexpect points same 0.5").unwrap(),
+            vec![
+                Step::Live(true),
+                Step::Together(2),
+                Step::Live(false),
+                Step::KeepPoints,
+                Step::Expect(Check::PointsMoved(1.0)),
+                Step::Expect(Check::PointsSame(0.5)),
+            ]
+        );
+        assert!(parse("live").is_err());
+        assert!(parse("together").is_err());
     }
 
     #[test]

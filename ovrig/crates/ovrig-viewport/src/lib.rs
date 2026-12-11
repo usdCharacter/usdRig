@@ -255,6 +255,8 @@ pub type MenuSource<'a> = &'a dyn Fn(&Session) -> Vec<MenuItem>;
 /// The viewport pane.
 pub struct Viewport {
     renderer: Box<dyn Renderer>,
+    /// Each mesh's points as last published to the renderer.
+    shown_points: HashMap<PathId, Vec<f32>>,
     /// The camera.
     pub camera: OrbitCamera,
     /// Pane rectangle in window pixels.
@@ -302,6 +304,7 @@ impl Viewport {
     pub fn new(renderer: Box<dyn Renderer>, width: u32, height: u32) -> Viewport {
         Viewport {
             renderer,
+            shown_points: HashMap::new(),
             camera: OrbitCamera::default(),
             rect: Rect::from_xywh(0.0, 0.0, width as f32, height as f32),
             menu: None,
@@ -439,6 +442,11 @@ impl Viewport {
                 layers::HUD,
             );
         }
+    }
+
+    /// Each mesh's points as last published to the renderer, xyz triples.
+    pub fn shown_points(&self) -> &HashMap<PathId, Vec<f32>> {
+        &self.shown_points
     }
 
     /// The renderer, for the status HUD.
@@ -681,6 +689,9 @@ impl Viewport {
             pose.as_ref(),
             math::translation(&self.camera.world_from_camera()),
         );
+        if let Some(pose) = pose {
+            self.shown_points.extend(pose.points);
+        }
         let changes = scene.poll_changes();
         if !changes.is_empty() {
             session.changes.push(changes);

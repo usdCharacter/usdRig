@@ -317,6 +317,7 @@ struct Shell {
     ledger: script::Ledger,
     lap: Lap,
     lapped: bool,
+    live: bool,
 }
 
 /// What a script step wants of the frame it is played in, once presented.
@@ -435,25 +436,48 @@ impl Shell {
         }
     }
 
-    /// Plays the script's next step, once the warm-up is over. Returns the
-    /// file to save this frame to, for a `save` step.
+    /// Plays the script's next step, once the warm-up is over: one a
+    /// frame, or the several a `together` step gathers. Returns the file to
+    /// save this frame to, for a `save` step.
     fn play_step(&mut self, now: f64) -> Result<Option<Shot>, String> {
         if self.timings.drawn < WARM_UP_FRAMES {
             return Ok(None);
         }
-        // A step sees the scene, so it waits for a commit to bring it back.
-        if self.app.busy() {
-            return Ok(None);
+        let mut left = 1;
+        while left > 0 {
+            left -= 1;
+            // A step sees the scene, so it waits for a commit to bring it
+            // back, unless the script plays on as a hand would.
+            if self.app.busy() && !self.live {
+                return Ok(None);
+            }
+            let Some((steps, at)) = self.script.as_mut() else {
+                return Ok(None);
+            };
+            let Some(step) = steps.get(*at).cloned() else {
+                return Ok(None);
+            };
+            *at += 1;
+            match step {
+                Step::Together(count) => left += count,
+                Step::Live(on) => {
+                    self.live = on;
+                    left += 1;
+                }
+                step => {
+                    let shot = self.play_one(now, step)?;
+                    if shot.is_some() {
+                        return Ok(shot);
+                    }
+                }
+            }
         }
-        let Some((steps, at)) = self.script.as_mut() else {
-            return Ok(None);
-        };
-        let Some(step) = steps.get(*at).cloned() else {
-            return Ok(None);
-        };
-        *at += 1;
+        Ok(None)
+    }
+
+    fn play_one(&mut self, now: f64, step: Step) -> Result<Option<Shot>, String> {
         match step {
-            Step::Wait => {}
+            Step::Wait | Step::Together(_) | Step::Live(_) => {}
             Step::Pointer {
                 phase,
                 x,
@@ -522,6 +546,13 @@ impl Shell {
                     println!("ovrig: FAILED: no mover named {name} to keep");
                 }
             }
+            Step::KeepPoints => match self.ledger.keep_points(&self.app) {
+                0 => {
+                    println!("ovrig: FAILED: no mesh points are drawn to keep");
+                    self.ledger.failed += 1;
+                }
+                count => println!("ovrig: kept {count} mesh points"),
+            },
             Step::Expect(check @ script::Check::Colour { .. }) => {
                 return Ok(Some(Shot::Check(check)))
             }
@@ -836,6 +867,7 @@ pub fn run(app: App, options: &Options) -> Result<(), String> {
         ledger: script::Ledger::default(),
         lap: Lap::default(),
         lapped: false,
+        live: false,
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
     match shell.error {
