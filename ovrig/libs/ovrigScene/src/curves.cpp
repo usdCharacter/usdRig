@@ -819,6 +819,7 @@ CurveInfo(const UsdAttribute &attr, ovrig_curve_info_t *out)
     }
     out->source = spline.IsEmpty() ? OVRIG_CURVE_NONE : OVRIG_CURVE_SPLINE;
     out->tangents = true;
+    out->hermite = spline.GetCurveType() == TsCurveTypeHermite;
     out->pre_extrapolation = Extrapolation(spline.GetPreExtrapolation());
     out->post_extrapolation = Extrapolation(spline.GetPostExtrapolation());
 }
@@ -885,7 +886,7 @@ ReadCurveOp(const ovrig_curve_op_t *raw, CurveOp *out)
 {
     if (!raw || (raw->time_count && !raw->times) ||
         (raw->key_count && !raw->keys) || raw->kind < OVRIG_CURVE_MOVE_KEYS ||
-        raw->kind > OVRIG_CURVE_REPLACE) {
+        raw->kind > OVRIG_CURVE_SET_TYPE) {
         return false;
     }
     out->kind = raw->kind;
@@ -899,6 +900,7 @@ ReadCurveOp(const ovrig_curve_op_t *raw, CurveOp *out)
     out->pre = raw->pre_extrapolation;
     out->post = raw->post_extrapolation;
     out->snap = raw->snap;
+    out->hermite = raw->hermite;
     out->width = raw->width;
     out->keys.assign(raw->keys, raw->keys + raw->key_count);
     return true;
@@ -911,7 +913,7 @@ ApplyCurveOp(TsSpline *spline, bool sampled, const CurveOp &op, double fallback,
     const bool shaping =
         op.kind == OVRIG_CURVE_TANGENTS || op.kind == OVRIG_CURVE_BREAK ||
         op.kind == OVRIG_CURVE_UNIFY || op.kind == OVRIG_CURVE_EXTRAPOLATE ||
-        op.kind == OVRIG_CURVE_SET_TANGENT;
+        op.kind == OVRIG_CURVE_SET_TANGENT || op.kind == OVRIG_CURVE_SET_TYPE;
     if (sampled && shaping) {
         *why = "is animated by time samples, which have no tangents or "
                "extrapolation";
@@ -925,6 +927,11 @@ ApplyCurveOp(TsSpline *spline, bool sampled, const CurveOp &op, double fallback,
     }
     if (op.kind == OVRIG_CURVE_REPLACE) {
         return ReplaceKeys(spline, op, why) ? OVRIG_OK : OVRIG_INVALID_ARGUMENT;
+    }
+    if (op.kind == OVRIG_CURVE_SET_TYPE) {
+        spline->SetCurveType(op.hermite ? TsCurveTypeHermite
+                                        : TsCurveTypeBezier);
+        return OVRIG_OK;
     }
     if (op.kind == OVRIG_CURVE_EXTRAPOLATE) {
         TsExtrapMode mode;
@@ -1072,6 +1079,7 @@ ApplyCurveOp(TsSpline *spline, bool sampled, const CurveOp &op, double fallback,
     case OVRIG_CURVE_INSERT_KEY:
     case OVRIG_CURVE_EXTRAPOLATE:
     case OVRIG_CURVE_REPLACE:
+    case OVRIG_CURVE_SET_TYPE:
         break; // handled above
     }
     *why = "names no curve edit";

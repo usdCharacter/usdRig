@@ -1228,7 +1228,9 @@ typedef struct ovrig_curve_info {
     ovrig_extrapolation_t post_extrapolation;
     bool editable; /* a varying float, double or half attribute */
     bool tangents; /* a spline: tangents and extrapolation can change */
-    uint8_t reserved[6];
+    bool hermite;  /* a spline of Hermite segments: tangents have slopes
+                      and no lengths. False for a Bezier spline. */
+    uint8_t reserved[5];
 } ovrig_curve_info_t;
 
 /* One key of a curve. Slopes are value units per frame and widths are
@@ -1309,7 +1311,10 @@ typedef enum ovrig_curve_op_kind {
     OVRIG_CURVE_MOVE_PRE = 11,
     /* Replaces every key with `keys`, earliest first, and sets the
      * extrapolation as EXTRAPOLATE does. No keys clears the animation. */
-    OVRIG_CURVE_REPLACE = 12
+    OVRIG_CURVE_REPLACE = 12,
+    /* Makes the spline's segments Hermite (`hermite`) or Bezier. Splines
+     * only. */
+    OVRIG_CURVE_SET_TYPE = 13
 } ovrig_curve_op_kind_t;
 
 typedef enum ovrig_tangent {
@@ -1338,8 +1343,9 @@ typedef struct ovrig_curve_op {
     double time;                             /* INSERT_KEY */
     ovrig_extrapolation_t pre_extrapolation; /* EXTRAPOLATE */
     ovrig_extrapolation_t post_extrapolation;
-    bool snap; /* MOVE_KEYS, MOVE_PRE: whole frames */
-    uint8_t reserved[7];
+    bool snap;    /* MOVE_KEYS, MOVE_PRE: whole frames */
+    bool hermite; /* SET_TYPE */
+    uint8_t reserved[6];
     double width;            /* SET_TANGENT: frames, or NaN to keep */
     const ovrig_key_t *keys; /* REPLACE */
     uint32_t key_count;

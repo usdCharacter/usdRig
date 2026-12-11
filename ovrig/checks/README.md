@@ -22,6 +22,7 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `ikfk_match.script` | `examples/biped/Biped_stack.usda` | Switching a posed arm FK to IK and back leaves the wrist and elbow in place |
 | `picker_transparent.script` | `examples/biped/Biped_stack.usda` | The hover picker's tab has no background: the scene shows between its buttons |
 | `timeline_keys.script` | `examples/ArmShotAnim.usda` | The key lane shows the selected controls' keys, whole on the end frames and over the playhead |
+| `graph_curve_type.script` | `examples/ArmShotAnim.usda` | A double click on a curve keys it at that frame and one off every curve does not; the bar's first button switches the curves between Bezier and Hermite, and undoes |
 | `graph_tangent_bar.script` | `examples/ArmShotAnim.usda` | The tangent bar sets a selected key's type, T steps it to the next, B and the bar break and unify it, and the side button sends a type to one side |
 | `graph_tangents.script` | `examples/ArmShotAnim.usda` | A drag on a tangent handle turns it and sets its length; unified, broken, turn-only and Shift-stepped handles |
 | `graph_fields.script` | `examples/ArmShotAnim.usda` | The graph editor's typed Frame, Value and Pre fields, dual-valued keys and Make single |

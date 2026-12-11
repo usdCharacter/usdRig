@@ -925,7 +925,8 @@ pub struct ovrig_curve_info_t {
     pub post_extrapolation: ovrig_extrapolation_t,
     pub editable: u8,
     pub tangents: u8,
-    pub reserved: [u8; 6],
+    pub hermite: u8,
+    pub reserved: [u8; 5],
 }
 
 /// One key of a curve (`ovrig_key_t`).
@@ -974,6 +975,8 @@ pub const OVRIG_CURVE_SINGLE: ovrig_curve_op_kind_t = 10;
 pub const OVRIG_CURVE_MOVE_PRE: ovrig_curve_op_kind_t = 11;
 /// Replaces every key.
 pub const OVRIG_CURVE_REPLACE: ovrig_curve_op_kind_t = 12;
+/// Hermite or Bezier segments.
+pub const OVRIG_CURVE_SET_TYPE: ovrig_curve_op_kind_t = 13;
 
 /// `ovrig_tangent_t`, a C enum: int-sized.
 pub type ovrig_tangent_t = i32;
@@ -1013,7 +1016,8 @@ pub struct ovrig_curve_op_t {
     pub pre_extrapolation: ovrig_extrapolation_t,
     pub post_extrapolation: ovrig_extrapolation_t,
     pub snap: u8,
-    pub reserved: [u8; 7],
+    pub hermite: u8,
+    pub reserved: [u8; 6],
     pub width: f64,
     pub keys: *const ovrig_key_t,
     pub key_count: u32,
@@ -1035,7 +1039,8 @@ impl Default for ovrig_curve_op_t {
             pre_extrapolation: OVRIG_EXTRAP_OTHER,
             post_extrapolation: OVRIG_EXTRAP_OTHER,
             snap: 0,
-            reserved: [0; 7],
+            hermite: 0,
+            reserved: [0; 6],
             width: f64::NAN,
             keys: std::ptr::null(),
             key_count: 0,

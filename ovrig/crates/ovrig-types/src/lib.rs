@@ -986,6 +986,9 @@ pub struct CurveInfo {
     pub editable: bool,
     /// A spline: tangents and extrapolation can change.
     pub tangents: bool,
+    /// A spline of Hermite segments, whose tangents have slopes and no
+    /// lengths; false for a Bezier spline.
+    pub hermite: bool,
 }
 
 /// One key of a curve (`ovrig_key_t`). Slopes are value units per frame
@@ -1108,6 +1111,11 @@ pub enum CurveEdit {
         tangent: Tangent,
         /// Which side.
         side: KeySide,
+    },
+    /// Makes the spline's segments Hermite or Bezier. Splines only.
+    CurveType {
+        /// Hermite, else Bezier.
+        hermite: bool,
     },
     /// Unlocks keys' tangents, curve unchanged. Splines only.
     Break {

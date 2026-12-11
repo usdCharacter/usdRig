@@ -122,6 +122,7 @@ pub fn apply(keys: &mut Vec<(f64, f64)>, edit: &CurveEdit, fallback: f64) -> Res
         | CurveEdit::Break { .. }
         | CurveEdit::Unify { .. }
         | CurveEdit::SetTangent { .. }
+        | CurveEdit::CurveType { .. }
         | CurveEdit::Extrapolate { .. } => {
             return Err(Error::new(
                 Status::InvalidArgument,

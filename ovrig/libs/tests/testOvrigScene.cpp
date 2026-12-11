@@ -335,6 +335,27 @@ CheckCurves(const char *layer)
     Check(EditCurve(scene, rz, op) == OVRIG_INVALID_ARGUMENT,
           "a handle is one side's");
 
+    // The curve type: Hermite drops the handle lengths, Bezier keeps them.
+    Check(!Curve(scene, rz).hermite, "a new spline is Bezier");
+    double bezier[10];
+    ovrig_scene_curve_values(scene, rz, 1.0, 10.0, 10, bezier);
+    op = CurveOp(OVRIG_CURVE_SET_TYPE);
+    op.hermite = true;
+    Check(EditCurve(scene, rz, op) == OVRIG_OK && Curve(scene, rz).hermite,
+          "the curve turns Hermite");
+    Check(ovrig_scene_curve_values(scene, rz, 1.0, 10.0, 10, values) ==
+                  OVRIG_OK &&
+              values[0] == bezier[0] && std::abs(values[1] - bezier[1]) > 1e-6,
+          "a Hermite curve ignores the handle lengths");
+    Check(CurveKeys(scene, rz).size() == 2 &&
+              CurveKeys(scene, rz)[0].post_slope == 3.0,
+          "the keys and slopes stay");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK && !Curve(scene, rz).hermite &&
+              ovrig_scene_curve_values(scene, rz, 1.0, 10.0, 10, values) ==
+                  OVRIG_OK &&
+              std::abs(values[1] - bezier[1]) < 1e-9,
+          "the type undoes");
+
     // Dual-valued keys: arrive at one value, leave at another.
     op = CurveOp(OVRIG_CURVE_SET_PRE_VALUE, &ten, 1);
     op.value = 7.0;
@@ -431,6 +452,10 @@ CheckCurves(const char *layer)
     op = CurveOp(OVRIG_CURVE_TANGENTS, &five, 1);
     Check(EditCurve(scene, ty, op) == OVRIG_INVALID_ARGUMENT,
           "samples take no tangents");
+    op = CurveOp(OVRIG_CURVE_SET_TYPE);
+    op.hermite = true;
+    Check(EditCurve(scene, ty, op) == OVRIG_INVALID_ARGUMENT,
+          "samples have no curve type");
     op = CurveOp(OVRIG_CURVE_SET_PRE_VALUE, &five, 1);
     op.value = 2.0;
     Check(EditCurve(scene, ty, op) == OVRIG_INVALID_ARGUMENT,
