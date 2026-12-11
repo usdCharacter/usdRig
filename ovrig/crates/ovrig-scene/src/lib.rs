@@ -9,13 +9,13 @@
 use ovrig_core::{Command, Commit, Session, Transaction};
 use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
-    AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
-    CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
-    ExecOp, FrameState, Generation, GuideLine, Interp, Key, LayerInfo, Limb, Matrix4, MoverInfo,
-    NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
-    Pose, PoseInterpolator, PoseReader, PoseType, PrimInfo, ProfileOp, ProfileReport, ProfileScope,
-    PropertyInfo, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit,
-    TouchMesh, TouchRegion, ValueSource, Vec2,
+    AnimBlend, AnimLayer, AnimLayerEdit, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind,
+    ChannelType, CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error,
+    ExecKind, ExecOp, FrameState, Generation, GuideLine, Interp, Key, LayerInfo, Limb, Matrix4,
+    MoverInfo, NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind,
+    PickerPanel, Pose, PoseInterpolator, PoseReader, PoseType, PrimInfo, ProfileOp, ProfileReport,
+    ProfileScope, PropertyInfo, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace,
+    TouchHit, TouchMesh, TouchRegion, ValueSource, Vec2,
 };
 use std::collections::HashMap;
 
@@ -769,6 +769,7 @@ pub struct NullScene {
     touch_regions: Vec<TouchRegion>,
     touch_skin: PathId,
     anim_layers: Vec<DemoAnimLayer>,
+    anim_active: Option<PathId>,
     interpolators: Vec<DemoInterpolator>,
     exec: Vec<ExecOp>,
     profiles: HashMap<PathId, ProfileReport>,
@@ -806,6 +807,8 @@ struct Snapshot {
     targets: HashMap<PathId, Vec<PathId>>,
     declared: Vec<(PathId, String)>,
     inactive: Vec<PathId>,
+    anim_layers: Vec<DemoAnimLayer>,
+    anim_active: Option<PathId>,
 }
 
 /// Held samples as the graph editor's keys.
@@ -864,6 +867,7 @@ impl NullScene {
             touch_regions: Vec::new(),
             touch_skin: PathId::INVALID,
             anim_layers: Vec::new(),
+            anim_active: None,
             interpolators: Vec::new(),
             exec: Vec::new(),
             profiles: HashMap::new(),
@@ -1566,6 +1570,8 @@ impl NullScene {
             targets: self.targets.clone(),
             declared: self.declared.clone(),
             inactive: self.inactive.clone(),
+            anim_layers: self.anim_layers.clone(),
+            anim_active: self.anim_active,
         }
     }
 
@@ -1584,6 +1590,8 @@ impl NullScene {
         self.targets = snapshot.targets;
         self.declared = snapshot.declared;
         self.inactive = snapshot.inactive;
+        self.anim_layers = snapshot.anim_layers;
+        self.anim_active = snapshot.anim_active;
         self.pending = true;
         self.invalidate();
         self.changes.push(Change {
@@ -2125,6 +2133,16 @@ impl Scene for NullScene {
                     changes.push(Change {
                         kind: ChangeKind::Structure,
                         prim: *prim,
+                    });
+                }
+                Command::AnimLayer { target, edit } => {
+                    if let Err(error) = self.edit_anim_layer(*target, edit) {
+                        self.restore_silently(before);
+                        return Err(error);
+                    }
+                    changes.push(Change {
+                        kind: ChangeKind::Structure,
+                        prim: *target,
                     });
                 }
                 Command::SetActive { prim, active } => {
@@ -2802,7 +2820,7 @@ impl Scene for NullScene {
 
     fn anim_layers(&mut self) -> Vec<AnimLayer> {
         let stack = self.path_id("/Rig/AnimLayers").unwrap_or(PathId::INVALID);
-        let bottom = self.anim_layers.last().map(|l| l.layer);
+        let active = self.anim_active_index().map(|i| self.anim_layers[i].layer);
         let mut layers = Vec::new();
         for demo in &self.anim_layers {
             let setting = |name: &str| self.anim_setting(demo.layer, name).unwrap_or(0.0);
@@ -2827,7 +2845,7 @@ impl Scene for NullScene {
                 mute: setting("mute") != 0.0,
                 solo: setting("solo") != 0.0,
                 lock: setting("lock") != 0.0,
-                active: Some(demo.layer) == bottom,
+                active: Some(demo.layer) == active,
             });
         }
         layers
@@ -3065,6 +3083,99 @@ impl NullScene {
         self.targets = snapshot.targets;
         self.declared = snapshot.declared;
         self.inactive = snapshot.inactive;
+        self.anim_layers = snapshot.anim_layers;
+        self.anim_active = snapshot.anim_active;
+    }
+
+    /// A stack edit on the demo stack, as the native scene makes it.
+    fn edit_anim_layer(&mut self, target: PathId, edit: &AnimLayerEdit) -> Result<()> {
+        const COLORS: [Rgba; 3] = [
+            Rgba::new(0.357, 0.553, 0.937, 1.0),
+            Rgba::new(0.910, 0.639, 0.239, 1.0),
+            Rgba::new(0.345, 0.702, 0.408, 1.0),
+        ];
+        let invalid = |what: &str| Error::new(Status::InvalidArgument, what);
+        if let AnimLayerEdit::Add { name } = edit {
+            if target != self.rig {
+                return Err(invalid("not a rig root"));
+            }
+            let count = self.anim_layers.len();
+            let stem = if name.is_empty() {
+                format!("Layer{}", count + 1)
+            } else {
+                name.clone()
+            };
+            let mut key = stem.clone();
+            let mut n = 2;
+            while self.ids.contains_key(&format!("/Rig/AnimLayers/{key}")) {
+                key = format!("{stem}{n}");
+                n += 1;
+            }
+            let path = format!("/Rig/AnimLayers/{key}");
+            self.intern("/Rig/AnimLayers");
+            let layer = self.intern(&path);
+            for (attribute, value) in [
+                ("influence", 1.0),
+                ("mute", 0.0),
+                ("solo", 0.0),
+                ("lock", 0.0),
+            ] {
+                let id = self.intern(&format!("{path}.rigExec:{attribute}"));
+                self.values.insert((id, time_key(f64::NAN)), vec![value]);
+            }
+            let at = self.anim_active_index().unwrap_or(0);
+            self.anim_layers.insert(
+                at,
+                DemoAnimLayer {
+                    layer,
+                    color: COLORS[count % COLORS.len()],
+                    blend: if count == 0 {
+                        AnimBlend::Replace
+                    } else {
+                        AnimBlend::Combine
+                    },
+                    movers: Vec::new(),
+                },
+            );
+            self.anim_active = Some(layer);
+            return Ok(());
+        }
+        let Some(index) = self.anim_layers.iter().position(|l| l.layer == target) else {
+            return Err(invalid("not an animation layer of a rig"));
+        };
+        match edit {
+            AnimLayerEdit::Add { .. } => {}
+            AnimLayerEdit::Remove => {
+                if self.anim_layers.len() == 1 {
+                    return Err(invalid("the stack keeps at least one layer"));
+                }
+                let active = self.anim_active_index() == Some(index);
+                self.anim_layers.remove(index);
+                if active {
+                    let below = index.min(self.anim_layers.len() - 1);
+                    self.anim_active = Some(self.anim_layers[below].layer);
+                }
+            }
+            AnimLayerEdit::Raise | AnimLayerEdit::Lower => {
+                let up = *edit == AnimLayerEdit::Raise;
+                if (up && index == 0) || (!up && index + 1 == self.anim_layers.len()) {
+                    return Err(invalid("the layer is already there"));
+                }
+                let other = if up { index - 1 } else { index + 1 };
+                self.anim_layers.swap(index, other);
+            }
+            AnimLayerEdit::Activate => self.anim_active = Some(target),
+            AnimLayerEdit::Blend(blend) => self.anim_layers[index].blend = *blend,
+        }
+        Ok(())
+    }
+
+    /// The active demo layer's place in the stack: the one chosen, else
+    /// the bottom one.
+    fn anim_active_index(&self) -> Option<usize> {
+        self.anim_active
+            .and_then(|a| self.anim_layers.iter().position(|l| l.layer == a))
+            .or(self.anim_layers.len().checked_sub(1))
     }
 
     /// One list op's items: a prim's arcs of one kind in one layer, by arm.

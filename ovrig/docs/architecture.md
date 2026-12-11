@@ -195,7 +195,7 @@ evaluators and the authoring path.
 | Exec stack | `ovrig_scene_exec_stack` lists the rig's operations in the order its compile settled on: the compiled movers and constraints by stack slot (`GetMoverOrder`), then every `RigExec*` prim under the rig with a `rigExec:joints` relationship that the compile did not order (the solvers, scheduled by dependency, with the joints they declare), then the operations the compile set aside with its reason. `ovrig_scene_exec_targets` gives one entry's targets. Nothing is evaluated or inferred from a type. |
 | Profiling | `ovrig_scene_profile` times a rig on demand: the shown frame evaluated again with nothing changed, then frames spread across the time range, with RigExec's profiler and operation timing on for both and restored after. It reads the compiled program's shape (`GetOpGraph`: operations, longest dependency chain, clusters), the profiler's scopes (`Summarize`) and each operation's last-run time (`GetLastOpTrace`), averaged over the runs that executed it and tied to the prim its label names. Nothing is authored; the shown frame is evaluated again on the next pose. `ovrig_scene_profile_write_trace` saves the Chrome trace. |
 | Animation curves | `ovrig_scene_curve` says where an attribute's animation comes from: a spline, time samples (value clips count, and stay samples), or nothing, with its key count, extrapolation, whether the edit target can take edits and whether it has tangents. `ovrig_scene_curve_keys` gives each key's time, values (both sides of a dual-valued key), slopes and widths, interpolation to the next key, and whether its tangents are auto or broken; a sample is a held or linear key. `ovrig_scene_curve_values` draws the curve at evenly spread times. `ovrig_edit_curve` moves keys (on whole frames, never past a still key), sets their value, inserts a key where the curve already is, deletes keys, sets tangents on either side, sets one side's slope and length (a handle drag), breaks or unifies them, sets or drops the value a dual-valued key arrives with, moves those values alone, replaces every key at once (a buffer curve swapped in) and sets the extrapolation, as one undo step written to the edit target; samples stay samples and refuse what they cannot hold. `ovrig_scene_curve_preview` applies one such edit to a copy of the curve and gives back its keys and values, authoring nothing: it is what a drag draws until it is let go. |
-| Animation layers | `ovrig_scene_anim_layers` lists every `RigExecAnimLayer`, stack by stack, top first, with its stack, rig root, blend, colour, influence at the scene time (and whether it is keyed), mute, solo, lock, mover count and whether it is the stack's active layer (the one its `usdRigAnimLayers:active` customData names, else the bottom one). `ovrig_scene_anim_layer_movers` lists a layer's `RigExecFloatMathMover` children. Edits to a layer's settings and its movers' `inputs:enabled` are ordinary value edits. |
+| Animation layers | `ovrig_scene_anim_layers` lists every `RigExecAnimLayer`, stack by stack, top first, with its stack, rig root, blend, colour, influence at the scene time (and whether it is keyed), mute, solo, lock, mover count and whether it is the stack's active layer (the one its `usdRigAnimLayers:active` customData names, else the bottom one). `ovrig_scene_anim_layer_movers` lists a layer's `RigExecFloatMathMover` children. Edits to a layer's settings and its movers' `inputs:enabled` are ordinary value edits. `ovrig_edit_anim_layer` edits the stack itself (add, remove, raise, lower, activate, blend), one snapshot of the stack's spec an undo step. While a rig has layers a keyed `ovrig_edit_set_doubles` on a control's scalar avar is routed to the active layer's mover, made if need be; `ovrig_scene_attribute_value` and the control frame read such an avar as the stack's mix; and an override on it holds its movers at no weight (`libs/ovrigScene/src/animLayers.cpp`). |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
 | Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
 
@@ -440,17 +440,35 @@ a drag on it scrubs instead of starting a marquee.
 In Animate, `ovrig-tools::anim_layers` draws the stack of the rig the
 selection belongs to at the bottom left of the viewport, top layer at the
 top: colour, name, blend, Mute, Solo and Lock, and an influence bar with a
-diamond when the influence is keyed. A tap on a name makes the layer active;
+diamond when the influence is keyed. Above the rows a header has four
+buttons: + adds a layer above the active one and makes it active, - removes
+the active layer (a stack keeps its last), and the arrows move it up and
+down. A rig with no layers shows the header alone; its first layer makes
+the stack, a Scope named AnimLayers under the rig root, and replaces, where
+later layers combine. A tap on a name makes the layer active, which the
+stack's customData keeps; a tap on the blend letter changes the blend;
 a tap on a switch flips it as one undo step, and mute and solo also set the
 layers' movers' `inputs:enabled` so RigExec's live blend follows (a muted
 layer is off; while an unmuted layer is soloed only soloed layers play). A
 drag on the bar previews the influence and writes it on release as one undo
 step, keyed at the current frame when the influence is keyed. The marking
 menu's Layers ring offers the same. The stack routes gestures before touch
-posing and the gizmo, so a drag on it never starts a marquee. Keys from the
-gizmo and the avar HUD still land on the avar; sending them to the active
-layer, and the stack edits (add, duplicate, reorder, delete, merge), come
-next.
+posing and the gizmo, so a drag on it never starts a marquee.
+
+Keys go to the active layer. The scene does it, so every tool that keys an
+avar is covered: a keyed write to a control's scalar avar on a rig with
+layers becomes a key on the active layer's mover for that avar, whose value
+is solved so that the stack, with the layers above and below, shows the
+number that was set. A layer's first key on an avar makes the mover, and a
+replace layer's first key also takes in what the avar shows at every time it
+is keyed below, so one key does not flatten the curve. The key is refused,
+with the reason, when no value can show the pose: the layer is locked,
+muted, silenced by a solo or at no influence, or a full-influence replace
+layer above animates the avar. The avar's own value is what the stack
+blends over; rest values (the rig workspaces) still write it. A drag
+previews through the avar's override with its movers held at no weight, so
+the viewport shows the value the release will key. Duplicating, merging,
+renaming and recolouring layers come next.
 
 ## Shape editor
 

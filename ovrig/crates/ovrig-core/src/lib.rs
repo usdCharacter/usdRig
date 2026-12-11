@@ -6,7 +6,9 @@
 //! scene applies it as one transaction (`ovrig_scene_begin_edit` ...
 //! `ovrig_edit_commit`), so undo and redo stay the scene's.
 
-use ovrig_types::{ArcArm, ArcKind, Change, CurveEdit, NewArc, OpinionKind, PathId, TimeRange};
+use ovrig_types::{
+    AnimLayerEdit, ArcArm, ArcKind, Change, CurveEdit, NewArc, OpinionKind, PathId, TimeRange,
+};
 use std::collections::{BTreeSet, VecDeque};
 
 pub mod onion;
@@ -185,7 +187,14 @@ pub enum Command {
         /// Its value type (`float2`, `double`).
         type_name: String,
     },
-    /// Activate or deactivate a prim in the edit target
+    /// Edits a rig's animation layer stack (`ovrig_edit_anim_layer`).
+    AnimLayer {
+        /// The rig root for an add, else the layer.
+        target: PathId,
+        /// What to do.
+        edit: AnimLayerEdit,
+    },
+    /// Activates or deactivates a prim in the edit target
     /// (`ovrig_edit_set_active`).
     SetActive {
         /// The prim.

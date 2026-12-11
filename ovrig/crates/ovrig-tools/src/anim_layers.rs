@@ -7,23 +7,32 @@
 //! [`Scene::anim_layers`].
 //!
 //! In Animate the stack of the rig the selection belongs to (or the first
-//! rig with one) is drawn at the bottom left of the viewport, top layer at
-//! the top. Each row shows the layer's colour, name, blend (R for replace,
+//! rig with one, or the first rig) is drawn at the bottom left of the
+//! viewport, top layer at the top, under a header with four buttons: +
+//! adds a layer above the active one and makes it active, - removes the
+//! active layer, and the two arrows move it up and down the stack. A rig
+//! with no layers shows the header alone, and its first layer makes the
+//! stack. Each row shows the layer's colour, name, blend (R for replace,
 //! C for combine), its Mute, Solo and Lock switches and its influence bar,
 //! with a diamond when the influence is keyed. A tap on the name makes the
-//! layer active; a tap on a switch flips it as one undo step. Mute and solo
+//! layer active, which the stack keeps; a tap on the blend letter changes
+//! the blend; a tap on a switch flips it. Each is one undo step.
+//!
+//! While a rig has layers, a key on one of its controls' avars goes to the
+//! active layer, wherever the key comes from: the scene solves the value
+//! the layer needs for the stack to show the pose that was set, and
+//! refuses the key when no value can (`ovrig_edit_anim_layer`). Mute and solo
 //! also switch the layers' movers on or off (`inputs:enabled`), so the mix
 //! follows: a muted layer is off, and while any unmuted layer is soloed
 //! only soloed layers play. A drag along the influence bar previews the
 //! influence and writes it on release as one undo step, keyed at the
 //! current frame when the influence is keyed; Shift drags ten times finer
 //! and Escape drops the preview. The marking menu's Layers ring picks the
-//! active layer, flips the active layer's switches and hides the stack.
+//! active layer, adds, removes and moves layers, flips the active layer's
+//! blend and switches and hides the stack.
 //!
-//! Still to come: keys from the gizmo and the avar HUD landing on the
-//! active layer, adding, duplicating, reordering, deleting and merging
-//! layers, saving the active layer in the stack's customData, renaming,
-//! colours and blend changes, and the graph editor's active-layer view.
+//! Still to come: duplicating and merging layers, renaming, colours, and
+//! the graph editor's active-layer view.
 //!
 //! Replaces: animLayerModel, animLayerMath, animLayerScrub, animLayersUI, mungLadder.
 
@@ -33,9 +42,8 @@ use ovrig_input::Gesture;
 use ovrig_overlay::{layers, theme, MenuItem};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{AnimBlend, AnimLayer, PathId, Rect, Result, Rgba, Vec2};
+use ovrig_types::{AnimBlend, AnimLayer, AnimLayerEdit, PathId, Rect, Result, Rgba, Vec2};
 use ovrig_viewport::Viewport;
-use std::collections::HashMap;
 
 /// The tool's catalogue entry.
 pub const INFO: ToolInfo = ToolInfo {
@@ -63,6 +71,7 @@ pub const INFLUENCE_PIXELS: f32 = 200.0;
 
 const LAYER: u32 = layers::HUD;
 const SWITCH: f32 = 20.0;
+const BLEND_X: f32 = 118.0;
 const MUTE_X: f32 = 150.0;
 const BAR_X: f32 = 226.0;
 const BAR_WIDTH: f32 = 64.0;
@@ -138,6 +147,122 @@ pub enum Part {
     Switch(usize, Switch),
     /// A layer's influence bar.
     Influence(usize),
+    /// A layer's blend letter: a tap changes the blend.
+    Blend(usize),
+    /// A header button.
+    Button(StackEdit),
+    /// The header, off its buttons.
+    Header,
+}
+
+/// A header button: an edit of the stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StackEdit {
+    /// A new layer above the active one.
+    Add,
+    /// Removes the active layer.
+    Remove,
+    /// Moves the active layer up.
+    Raise,
+    /// Moves the active layer down.
+    Lower,
+}
+
+impl StackEdit {
+    /// The buttons, left to right.
+    pub const ALL: [StackEdit; 4] = [
+        StackEdit::Add,
+        StackEdit::Remove,
+        StackEdit::Raise,
+        StackEdit::Lower,
+    ];
+
+    fn id(self) -> &'static str {
+        match self {
+            StackEdit::Add => "add",
+            StackEdit::Remove => "remove",
+            StackEdit::Raise => "raise",
+            StackEdit::Lower => "lower",
+        }
+    }
+}
+
+/// Edits the stack as one undo step: a new layer on `rig`, or the active
+/// layer of `stack` removed or moved.
+pub fn edit_stack(
+    scene: &mut dyn Scene,
+    session: &mut Session,
+    rig: PathId,
+    stack: &[AnimLayer],
+    what: StackEdit,
+) -> Result<()> {
+    let active = stack.iter().find(|l| l.active);
+    let (target, edit, label) = match (what, active) {
+        (StackEdit::Add, _) => (
+            rig,
+            AnimLayerEdit::Add {
+                name: String::new(),
+            },
+            "Add layer".to_string(),
+        ),
+        (_, None) => return Ok(()),
+        (StackEdit::Remove, Some(l)) => (
+            l.layer,
+            AnimLayerEdit::Remove,
+            format!("Remove layer {}", name_of(scene, l.layer)),
+        ),
+        (StackEdit::Raise, Some(l)) => (
+            l.layer,
+            AnimLayerEdit::Raise,
+            format!("Raise layer {}", name_of(scene, l.layer)),
+        ),
+        (StackEdit::Lower, Some(l)) => (
+            l.layer,
+            AnimLayerEdit::Lower,
+            format!("Lower layer {}", name_of(scene, l.layer)),
+        ),
+    };
+    commit(scene, session, target, edit, label)
+}
+
+fn commit(
+    scene: &mut dyn Scene,
+    session: &mut Session,
+    target: PathId,
+    edit: AnimLayerEdit,
+    label: String,
+) -> Result<()> {
+    scene.apply(&Transaction {
+        label: label.clone(),
+        commands: vec![Command::AnimLayer { target, edit }],
+    })?;
+    session.history.record(label);
+    Ok(())
+}
+
+/// Makes a layer the one keys go to, as one undo step.
+pub fn set_active(scene: &mut dyn Scene, session: &mut Session, layer: &AnimLayer) -> Result<()> {
+    if layer.active {
+        return Ok(());
+    }
+    let label = format!("Active layer {}", name_of(scene, layer.layer));
+    commit(scene, session, layer.layer, AnimLayerEdit::Activate, label)
+}
+
+/// Flips a layer's blend as one undo step.
+pub fn flip_blend(scene: &mut dyn Scene, session: &mut Session, layer: &AnimLayer) -> Result<()> {
+    let blend = match layer.blend {
+        AnimBlend::Replace => AnimBlend::Combine,
+        AnimBlend::Combine => AnimBlend::Replace,
+    };
+    let label = format!("{:?} layer {}", blend, name_of(scene, layer.layer));
+    commit(
+        scene,
+        session,
+        layer.layer,
+        AnimLayerEdit::Blend(blend),
+        label,
+    )
 }
 
 /// Whether a layer's movers play: a muted layer is off, and while any
@@ -248,8 +373,8 @@ struct Drag {
 pub struct AnimLayers {
     stack: Vec<AnimLayer>,
     names: Vec<String>,
-    /// Active layers chosen here, by stack.
-    active: HashMap<PathId, PathId>,
+    /// The rig the stack belongs to, or would.
+    rig: Option<PathId>,
     drag: Option<Drag>,
     hidden: bool,
 }
@@ -271,17 +396,15 @@ impl AnimLayers {
         });
         let rig = match rig {
             Some(rig) if all.iter().any(|l| l.rig == rig) => Some(rig),
-            _ => all.first().map(|l| l.rig),
+            _ => all
+                .first()
+                .map(|l| l.rig)
+                .or(rig)
+                .or_else(|| scene.rigs().first().copied()),
         };
+        self.rig = rig;
         let stack = rig.and_then(|r| all.iter().find(|l| l.rig == r).map(|l| l.stack));
         self.stack = all.into_iter().filter(|l| Some(l.stack) == stack).collect();
-        if let Some(chosen) = stack.and_then(|s| self.active.get(&s).copied()) {
-            if self.stack.iter().any(|l| l.layer == chosen) {
-                for l in &mut self.stack {
-                    l.active = l.layer == chosen;
-                }
-            }
-        }
         self.names = self.stack.iter().map(|l| name_of(scene, l.layer)).collect();
         if let Some(drag) = &self.drag {
             if let Some(layer) = self.stack.get_mut(drag.index) {
@@ -300,20 +423,10 @@ impl AnimLayers {
         self.stack.iter().position(|l| l.active)
     }
 
-    fn make_active(&mut self, index: usize) {
-        let Some(layer) = self.stack.get(index) else {
-            return;
-        };
-        let (stack, chosen) = (layer.stack, layer.layer);
-        self.active.insert(stack, chosen);
-        for l in &mut self.stack {
-            l.active = l.layer == chosen;
-        }
-    }
-
-    /// The stack panel, at the bottom left of the pane.
+    /// The stack panel, at the bottom left of the pane: the header, then
+    /// a row a layer.
     pub fn panel(&self, pane: Rect) -> Rect {
-        let height = ROW * self.stack.len() as f32;
+        let height = ROW * (self.stack.len() + 1) as f32;
         Rect::from_xywh(
             pane.min.x + MARGIN,
             pane.max.y - MARGIN - height,
@@ -325,11 +438,23 @@ impl AnimLayers {
     /// What is under a window point.
     pub fn hit(&self, pane: Rect, p: Vec2) -> Option<Part> {
         let panel = self.panel(pane);
-        if self.stack.is_empty() || !panel.contains(p) {
+        if self.rig.is_none() || !panel.contains(p) {
             return None;
         }
-        let index = (((p.y - panel.min.y) / ROW) as usize).min(self.stack.len() - 1);
+        let row = ((p.y - panel.min.y) / ROW) as usize;
+        if row == 0 {
+            return Some(
+                StackEdit::ALL
+                    .into_iter()
+                    .find(|b| Self::button(panel, *b).contains(p))
+                    .map_or(Part::Header, Part::Button),
+            );
+        }
+        let index = (row - 1).min(self.stack.len().saturating_sub(1));
         let x = p.x - panel.min.x;
+        if (BLEND_X..MUTE_X - 4.0).contains(&x) {
+            return Some(Part::Blend(index));
+        }
         for (k, switch) in Switch::ALL.into_iter().enumerate() {
             let left = MUTE_X + k as f32 * (SWITCH + 4.0);
             if x >= left && x < left + SWITCH {
@@ -342,11 +467,66 @@ impl AnimLayers {
         Some(Part::Name(index))
     }
 
+    /// A header button's rectangle.
+    pub fn button(panel: Rect, button: StackEdit) -> Rect {
+        let k = StackEdit::ALL
+            .iter()
+            .position(|b| *b == button)
+            .unwrap_or(0);
+        let left = panel.max.x - 8.0 - (4 - k) as f32 * (SWITCH + 4.0) + 4.0;
+        Rect::from_xywh(left, panel.min.y + 3.0, SWITCH, ROW - 6.0)
+    }
+
+    /// Whether a header button does anything now.
+    fn offers(&self, button: StackEdit) -> bool {
+        let active = self.active_index();
+        match button {
+            StackEdit::Add => true,
+            StackEdit::Remove => self.stack.len() > 1,
+            StackEdit::Raise => active.is_some_and(|i| i > 0),
+            StackEdit::Lower => active.is_some_and(|i| i + 1 < self.stack.len()),
+        }
+    }
+
     fn draw_stack(&self, list: &mut DrawList, pane: Rect) {
         let panel = self.panel(pane);
         list.rect(panel, 6.0, theme::PANEL, theme::LINE, LAYER);
+        let title = Vec2::new(panel.min.x + 8.0, panel.min.y + 5.0);
+        list.text(title, 13.0, DIM, "Layers", LAYER + 2);
+        for button in StackEdit::ALL {
+            let rect = Self::button(panel, button);
+            list.rect(rect, 3.0, BAR, theme::NONE, LAYER + 2);
+            let text = if self.offers(button) {
+                theme::TEXT
+            } else {
+                DIM
+            };
+            let mid = Vec2::new(
+                (rect.min.x + rect.max.x) / 2.0,
+                (rect.min.y + rect.max.y) / 2.0,
+            );
+            let bar =
+                |dx: f32, dy: f32| Rect::from_xywh(mid.x - dx, mid.y - dy, 2.0 * dx, 2.0 * dy);
+            // Up is -1: the arrow's point is above its base.
+            let arrow = |up: f32| {
+                [
+                    Vec2::new(mid.x, mid.y + 4.0 * up),
+                    Vec2::new(mid.x + 4.5, mid.y - 3.0 * up),
+                    Vec2::new(mid.x - 4.5, mid.y - 3.0 * up),
+                ]
+            };
+            match button {
+                StackEdit::Add => {
+                    list.rect(bar(4.5, 1.0), 0.0, text, theme::NONE, LAYER + 3);
+                    list.rect(bar(1.0, 4.5), 0.0, text, theme::NONE, LAYER + 3);
+                }
+                StackEdit::Remove => list.rect(bar(4.5, 1.0), 0.0, text, theme::NONE, LAYER + 3),
+                StackEdit::Raise => list.polygon(&arrow(-1.0), text, theme::NONE, LAYER + 3),
+                StackEdit::Lower => list.polygon(&arrow(1.0), text, theme::NONE, LAYER + 3),
+            }
+        }
         for (i, layer) in self.stack.iter().enumerate() {
-            let y = panel.min.y + i as f32 * ROW;
+            let y = panel.min.y + (i + 1) as f32 * ROW;
             if layer.active {
                 let row = Rect::from_xywh(panel.min.x, y, WIDTH, ROW);
                 let fill = Rgba::new(theme::ACTIVE.r, theme::ACTIVE.g, theme::ACTIVE.b, 0.18);
@@ -420,7 +600,7 @@ impl Tool for AnimLayers {
     }
 
     fn menu_items(&self, session: &Session) -> Vec<MenuItem> {
-        if !Self::on(session) || self.stack.is_empty() {
+        if !Self::on(session) || self.rig.is_none() {
             return Vec::new();
         }
         let mut items: Vec<MenuItem> = self
@@ -435,7 +615,29 @@ impl Tool for AnimLayers {
                 )
             })
             .collect();
+        items.push(MenuItem::new("anim_layers.add", "Add layer"));
         if let Some(i) = self.active_index() {
+            let name = &self.names[i];
+            for (edit, label) in [
+                (StackEdit::Remove, "Remove"),
+                (StackEdit::Raise, "Raise"),
+                (StackEdit::Lower, "Lower"),
+            ] {
+                if self.offers(edit) {
+                    items.push(MenuItem::new(
+                        &format!("anim_layers.{}", edit.id()),
+                        &format!("{label} {name}"),
+                    ));
+                }
+            }
+            let blend = match self.stack[i].blend {
+                AnimBlend::Replace => "Combine",
+                AnimBlend::Combine => "Replace",
+            };
+            items.push(MenuItem::new(
+                "anim_layers.blend",
+                &format!("{blend} with {name}"),
+            ));
             for switch in Switch::ALL {
                 let on = !switch.get(&self.stack[i]);
                 items.push(MenuItem::new(
@@ -464,8 +666,20 @@ impl Tool for AnimLayers {
             return Ok(true);
         }
         if let Some(index) = rest.strip_prefix("active.") {
-            if let Ok(index) = index.parse::<usize>() {
-                self.make_active(index);
+            if let Some(layer) = index.parse::<usize>().ok().and_then(|i| self.stack.get(i)) {
+                set_active(ctx.scene, ctx.session, layer)?;
+            }
+            return Ok(true);
+        }
+        if let Some(edit) = StackEdit::ALL.into_iter().find(|e| e.id() == rest) {
+            if let Some(rig) = self.rig {
+                edit_stack(ctx.scene, ctx.session, rig, &self.stack, edit)?;
+            }
+            return Ok(true);
+        }
+        if rest == "blend" {
+            if let Some(layer) = self.active_index().map(|i| &self.stack[i]) {
+                flip_blend(ctx.scene, ctx.session, layer)?;
             }
             return Ok(true);
         }
@@ -490,9 +704,20 @@ impl Tool for AnimLayers {
         match gesture {
             Gesture::Tap { position, .. } => match self.hit(pane, *position) {
                 Some(Part::Name(i)) => {
-                    self.make_active(i);
+                    set_active(ctx.scene, ctx.session, &self.stack[i])?;
                     Ok(true)
                 }
+                Some(Part::Blend(i)) => {
+                    flip_blend(ctx.scene, ctx.session, &self.stack[i])?;
+                    Ok(true)
+                }
+                Some(Part::Button(edit)) => {
+                    if let (Some(rig), true) = (self.rig, self.offers(edit)) {
+                        edit_stack(ctx.scene, ctx.session, rig, &self.stack, edit)?;
+                    }
+                    Ok(true)
+                }
+                Some(Part::Header) => Ok(true),
                 Some(Part::Switch(i, switch)) => {
                     let on = !switch.get(&self.stack[i]);
                     set_switch(ctx.scene, ctx.session, &self.stack, i, switch, on)?;
@@ -550,13 +775,30 @@ impl Tool for AnimLayers {
             return Ok(());
         }
         self.refresh(ctx.scene, ctx.session);
-        if self.stack.is_empty() {
+        if self.rig.is_none() {
             return Ok(());
         }
         let pane = ctx.view.rect;
         self.draw_stack(&mut viewport.editor_overlay, pane);
         viewport.claims.push(self.panel(pane));
         Ok(())
+    }
+
+    fn describe(&self) -> Option<String> {
+        let names: Vec<String> = self
+            .stack
+            .iter()
+            .zip(&self.names)
+            .map(|(l, name)| {
+                let blend = match l.blend {
+                    AnimBlend::Replace => "R",
+                    AnimBlend::Combine => "C",
+                };
+                let mark = if l.active { "*" } else { "" };
+                format!("{mark}{name}:{blend}:{}", l.movers)
+            })
+            .collect();
+        Some(format!("layers={} [{}]", self.stack.len(), names.join(" ")))
     }
 }
 
@@ -607,7 +849,7 @@ mod tests {
     /// The centre of a part of a row.
     fn at(tool: &AnimLayers, r: &Rig, row: usize, x: f32) -> Vec2 {
         let panel = tool.panel(r.view.rect);
-        Vec2::new(panel.min.x + x, panel.min.y + (row as f32 + 0.5) * ROW)
+        Vec2::new(panel.min.x + x, panel.min.y + (row as f32 + 1.5) * ROW)
     }
 
     fn switch_x(switch: Switch) -> f32 {
@@ -664,7 +906,6 @@ mod tests {
         drawn(&mut tool, &mut r);
         let name = at(&tool, &r, 0, 40.0);
         assert!(tool.on_gesture(&mut ctx(&mut r), &tap(name)).unwrap());
-        assert_eq!(tool.active_index(), Some(0));
         drawn(&mut tool, &mut r);
         assert_eq!(tool.active_index(), Some(0));
         let menu = tool.menu_items(&r.session);
@@ -674,7 +915,50 @@ mod tests {
         assert!(tool
             .on_command(&mut ctx(&mut r), "anim_layers.active.1")
             .unwrap());
+        drawn(&mut tool, &mut r);
         assert_eq!(tool.active_index(), Some(1));
+        r.scene.undo().unwrap();
+        drawn(&mut tool, &mut r);
+        assert_eq!(tool.active_index(), Some(0));
+    }
+
+    fn press(tool: &mut AnimLayers, r: &mut Rig, button: StackEdit) {
+        let panel = tool.panel(r.view.rect);
+        let rect = AnimLayers::button(panel, button);
+        let middle = Vec2::new((rect.min.x + rect.max.x) / 2.0, rect.min.y + 6.0);
+        assert!(tool.on_gesture(&mut ctx(r), &tap(middle)).unwrap());
+        drawn(tool, r);
+    }
+
+    #[test]
+    fn the_header_adds_moves_and_removes_the_active_layer() {
+        let mut r = rig();
+        let mut tool = AnimLayers::default();
+        drawn(&mut tool, &mut r);
+        // Base, the bottom layer, is active: the new one goes above it.
+        press(&mut tool, &mut r, StackEdit::Add);
+        assert_eq!(tool.names, ["Polish", "Layer3", "Base"]);
+        assert_eq!(tool.active_index(), Some(1));
+        assert_eq!(tool.stack()[1].blend, AnimBlend::Combine);
+        press(&mut tool, &mut r, StackEdit::Raise);
+        assert_eq!(tool.names, ["Layer3", "Polish", "Base"]);
+        // Already on top: the button does nothing.
+        press(&mut tool, &mut r, StackEdit::Raise);
+        assert_eq!(tool.names, ["Layer3", "Polish", "Base"]);
+        press(&mut tool, &mut r, StackEdit::Lower);
+        assert_eq!(tool.names, ["Polish", "Layer3", "Base"]);
+        let blend = at(&tool, &r, 1, BLEND_X + 8.0);
+        assert!(tool.on_gesture(&mut ctx(&mut r), &tap(blend)).unwrap());
+        drawn(&mut tool, &mut r);
+        assert_eq!(tool.stack()[1].blend, AnimBlend::Replace);
+        press(&mut tool, &mut r, StackEdit::Remove);
+        assert_eq!(tool.names, ["Polish", "Base"]);
+        assert_eq!(tool.active_index(), Some(1));
+        r.scene.undo().unwrap();
+        drawn(&mut tool, &mut r);
+        assert_eq!(tool.names, ["Polish", "Layer3", "Base"]);
+        assert_eq!(tool.active_index(), Some(1));
+        assert!(tool.describe().unwrap().contains("*Layer3:R:0"));
     }
 
     #[test]
