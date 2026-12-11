@@ -128,6 +128,53 @@ impl Canvas<'_> {
         }
     }
 
+    /// Fills a closed outline of xy pairs, even-odd, four samples a pixel.
+    /// Each sample row is crossed with the outline once, so the cost is
+    /// rows times edges and not pixels times edges.
+    fn fill_polygon(&mut self, points: &[f32], bounds: [f32; 4], color: Rgba) {
+        let x0 = bounds[0].floor().max(0.0) as i64;
+        let y0 = (bounds[1].floor().max(0.0) as i64).max(i64::from(self.first));
+        let x1 = (bounds[2].ceil() as i64).min(i64::from(self.width));
+        let y1 = (bounds[3].ceil() as i64).min(self.end());
+        if color.a <= 0.0 || x0 >= x1 {
+            return;
+        }
+        let n = points.len() / 2;
+        let width = (x1 - x0) as usize;
+        let mut hits = vec![0.0_f32; width];
+        let mut crossings: Vec<f32> = Vec::new();
+        for y in y0..y1 {
+            hits.iter_mut().for_each(|h| *h = 0.0);
+            for dy in [0.25, 0.75] {
+                let sy = y as f32 + dy;
+                crossings.clear();
+                let mut j = n.wrapping_sub(1);
+                for i in 0..n {
+                    let (xi, yi) = (points[2 * i], points[2 * i + 1]);
+                    let (xj, yj) = (points[2 * j], points[2 * j + 1]);
+                    if (yi > sy) != (yj > sy) {
+                        crossings.push((xj - xi) * (sy - yi) / (yj - yi) + xi);
+                    }
+                    j = i;
+                }
+                crossings.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                for pair in crossings.chunks(2).filter(|pair| pair.len() == 2) {
+                    // Samples sit at a quarter and three quarters of a pixel.
+                    let index = |x: f32| ((x - x0 as f32 - 0.25) / 0.5).ceil().max(0.0) as usize;
+                    let (from, to) = (index(pair[0]), index(pair[1]).min(width * 2));
+                    for sample in from..to {
+                        hits[sample / 2] += 0.25;
+                    }
+                }
+            }
+            for (i, coverage) in hits.iter().enumerate() {
+                if *coverage > 0.0 {
+                    self.blend(x0 + i as i64, y, color, *coverage);
+                }
+            }
+        }
+    }
+
     /// Blends `color` at full coverage over the pixels `[x0, x1) x [y0, y1)`,
     /// as [`Canvas::blend`] would one at a time. Neighbours under a panel
     /// are mostly the same colour, so a pixel like the last one takes its
@@ -463,22 +510,6 @@ fn rounded_rect_coverage(x: f32, y: f32, r: [f32; 4], radius: f32) -> f32 {
     }
 }
 
-/// Even-odd containment of a point in a closed outline of xy pairs.
-fn inside_polygon(points: &[f32], x: f32, y: f32) -> bool {
-    let n = points.len() / 2;
-    let mut inside = false;
-    let mut j = n.wrapping_sub(1);
-    for i in 0..n {
-        let (xi, yi) = (points[2 * i], points[2 * i + 1]);
-        let (xj, yj) = (points[2 * j], points[2 * j + 1]);
-        if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
-            inside = !inside;
-        }
-        j = i;
-    }
-    inside
-}
-
 fn draw_prim(image: &mut Canvas<'_>, list: &DrawList, prim: &Prim) {
     let b = prim.bounds;
     match prim.kind {
@@ -595,20 +626,7 @@ fn draw_prim(image: &mut Canvas<'_>, list: &DrawList, prim: &Prim) {
                 return;
             };
             let span = [b[0] - 1.0, b[1] - 1.0, b[0] + b[2] + 1.0, b[1] + b[3] + 1.0];
-            // Four samples a pixel, even-odd.
-            image.fill_span(
-                span,
-                |x, y| {
-                    let mut hits = 0.0;
-                    for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
-                        if inside_polygon(points, x + dx, y + dy) {
-                            hits += 0.25;
-                        }
-                    }
-                    hits
-                },
-                prim.fill,
-            );
+            image.fill_polygon(points, span, prim.fill);
             if prim.stroke.a > 0.0 {
                 for i in 0..count {
                     let j = (i + 1) % count;
