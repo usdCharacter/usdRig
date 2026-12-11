@@ -22,8 +22,33 @@ script.rs) plus these directives:
                                    runs on the wall clock, which saving every
                                    frame would make uneven, so it is stepped
 
-$NAME stands for a point from the calibration file (NAME = x y).
+    run: NAME                      the lessons after this go into build/NAME.script
+                                   (one run of the app per starter shot)
+    view: X0 Y0 Z0 X1 Y1 Z1        the shot's bounding box; with the front view
+                                   (orbitfront) it places the cube on screen
+    range: START END               the shot's frame range, for frame/slidekey
+    cube: X Y                      where the cube's centre is now (world units)
+
+Cube and timeline commands, worked out from view:, range: and calib.txt:
+
+    orbitfront                     Alt-drag that turns the default camera
+                                   (yaw 30, pitch 15) to a straight front view
+    clickcube                      clicks the cube control's wire and selects it
+    hovercube                      points at the cube control's wire
+    scrub A B [N]                  drags along the ruler from frame A to B
+    moveto X Y                     drags the move gizmo's centre box so the
+                                   cube's centre goes to X, Y (press W first)
+    turn D                         drags the rotate gizmo's view ring D degrees,
+                                   counterclockwise on screen (press E first)
+    frame N                        clicks frame N on the timeline's ruler
+    slidekey A B [copy]            middle-drags the key mark at frame A to B
+                                   (copy holds Shift, so it copies)
+    rangeend N                     drags the playback range's end to frame N
+
+$NAME stands for a point from the calibration file (NAME = x y); a single
+number is read the same way (NAME = x).
 """
+import math
 import argparse
 import json
 import os
@@ -43,6 +68,22 @@ KEY_LABELS = {
 }
 MODS = {"shift", "ctrl", "alt", "middle"}
 
+# Layout numbers read from the ovRig source; calib.txt can override any of
+# them once they have been measured on the real window.
+DEFAULTS = {
+    "VIEW_W": 1600.0,      # viewport pixels across (the window's width)
+    "VIEW_H": 804.0,       # viewport pixels down: 900 less the 96 px timeline
+    "FOV": 35.0,           # OrbitCamera's vertical field of view, degrees
+    "ORBIT_RATE": 0.3,     # degrees of yaw or pitch per pixel of Alt-drag
+    "TL_X0": 0.0075,       # the ruler's first frame: the 12 px EDGE inset
+    "TL_X1": 0.9925,       # the ruler's last frame
+    "RULER_Y": 1.0137,     # middle of the 22 px ruler under the viewport
+    "LANE_Y": 1.0373,      # middle of the first 16 px key lane
+    "RANGE_Y": 1.1095,     # middle of the 16 px range bar at the bottom
+    "VIEW_RING": 96.0,     # rotate gizmo's view ring radius, px (1.2 x 80)
+    "WIRE": 1.15,          # the cube control's wire box, half-size in units
+}
+
 
 def load_calib(path):
     points = {}
@@ -52,10 +93,13 @@ def load_calib(path):
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
-        m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([-\d.]+)\s+([-\d.]+)$", line)
+        m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([-\d.]+)(?:\s+([-\d.]+))?$", line)
         if not m:
             sys.exit(f"calib: cannot read '{line}'")
-        points[m.group(1)] = (float(m.group(2)), float(m.group(3)))
+        if m.group(3) is None:
+            points[m.group(1)] = float(m.group(2))
+        else:
+            points[m.group(1)] = (float(m.group(2)), float(m.group(3)))
     return points
 
 
@@ -75,8 +119,54 @@ class Course:
         self.caption = None
         self.caption_left = 0
         self.pending_cues = []
+        self.runs = {}
+        self.run_name = None
+        self.use_run("course")
+        self.view = None
+        self.frames = None
+        self.cube = None         # [x, y, rz] of the cube's centre, world units
+        self.range_end = None
 
-    # -- helpers -------------------------------------------------------
+    def use_run(self, name):
+        self.run_name = name
+        self.lines = self.runs.setdefault(name, [])
+
+    def num(self, name):
+        v = self.points.get(name, DEFAULTS.get(name))
+        if v is None:
+            self.missing.add(name)
+            return 0.0
+        return v[0] if isinstance(v, tuple) else v
+
+    # -- the front view and the timeline -----------------------------
+    def to_screen(self, x, y):
+        """Viewport fractions of a point in the z = 0 plane, seen from the
+        front after ovRig framed the shot's box (frame_points_within)."""
+        if not self.view:
+            raise ValueError("view: is needed before cube commands")
+        lo, hi = self.view[:3], self.view[3:]
+        c = [(a + b) / 2 for a, b in zip(lo, hi)]
+        r = max(0.5, math.dist(lo, hi) / 2)
+        half = math.radians(self.num("FOV")) / 2
+        dist = r * 1.25 / math.sin(half)
+        w, h = self.num("VIEW_W"), self.num("VIEW_H")
+        focal = (h / 2) / math.tan(half)
+        ppu = focal / (dist - (0 - c[2]))
+        px = w / 2 + (x - c[0]) * ppu
+        py = h / 2 - (y - c[1]) * ppu
+        fx, fy = self.points.get("CUBE_FIX", (0.0, 0.0))
+        return px / w + fx, py / h + fy
+
+    def pixels(self, dx, dy):
+        return dx / self.num("VIEW_W"), dy / self.num("VIEW_H")
+
+    def frame_x(self, n):
+        if not self.frames:
+            raise ValueError("range: is needed before frame commands")
+        start, end = self.frames
+        x0, x1 = self.num("TL_X0"), self.num("TL_X1")
+        return x0 + (n - start) / max(1.0, end - start) * (x1 - x0)
+    # -- helpers ------------------------------------------------------
     def point(self, word):
         if word.startswith("$"):
             name = word[1:]
@@ -208,6 +298,71 @@ class Course:
                 self.emit("key right")
             self.set_caption("Space (stop)")
             self.emit("wait 1")
+        elif head == "orbitfront":
+            # OrbitCamera.orbit: yaw -= dx * rate, pitch += dy * rate.
+            rate = self.num("ORBIT_RATE")
+            dx, dy = self.pixels(30.0 / rate, -15.0 / rate)
+            x, y = self.points.get("ORBIT", (0.25, 0.75))
+            self.drag(x, y, x + dx, y + dy, 40, ["alt"])
+        elif head == "clickcube":
+            # The wire box's right edge at the cube's height, then a select
+            # by name so a click that lands on the mesh still picks the control.
+            cx, cy = self.cube[0], self.cube[1]
+            x, y = self.to_screen(cx + self.num("WIRE") * 0.97, cy)
+            self.pointer("press", x, y, [])
+            self.pointer("release", x, y, [])
+            self.emit("select Cube")
+            self.emit("wait 1")
+        elif head == "hovercube":
+            x, y = self.to_screen(self.cube[0] + self.num("WIRE") * 0.97, self.cube[1])
+            self.cursor = [x, y]
+            self.emit(f"hover {self.fmt(x, y)}")
+        elif head == "scrub":
+            a, b = float(words[1]), float(words[2])
+            count = int(words[3]) if len(words) > 3 else 40
+            y = self.num("RULER_Y")
+            self.drag(self.frame_x(a), y, self.frame_x(b), y, count, [])
+        elif head == "moveto":
+            tx, ty = float(words[1]), float(words[2])
+            x1, y1 = self.to_screen(self.cube[0], self.cube[1])
+            x2, y2 = self.to_screen(tx, ty)
+            steps = max(12, int(math.dist((x1, y1), (x2, y2)) * 120))
+            self.drag(x1, y1, x2, y2, steps, [])
+            self.cube[0], self.cube[1] = tx, ty
+        elif head == "turn":
+            deg = float(words[1])
+            cx, cy = self.to_screen(self.cube[0], self.cube[1])
+            ring = self.num("VIEW_RING")
+            def on_ring(a):
+                dx, dy = self.pixels(ring * math.cos(math.radians(a)),
+                                     -ring * math.sin(math.radians(a)))
+                return cx + dx, cy + dy
+            start = 60.0
+            steps = max(12, int(abs(deg) / 3))
+            self.pointer("press", *on_ring(start), [])
+            for i in range(1, steps + 1):
+                self.pointer("move", *on_ring(start + deg * i / steps), [])
+            self.pointer("release", *on_ring(start + deg), [])
+            self.emit("wait 1")
+            self.cube[2] += deg
+        elif head == "frame":
+            n = float(words[1])
+            x = self.frame_x(n)
+            self.set_caption(f"Frame {n:g}")
+            self.pointer("press", x, self.num("RULER_Y"), [])
+            self.pointer("release", x, self.num("RULER_Y"), [])
+            self.emit("wait 1")
+        elif head == "slidekey":
+            a, b = float(words[1]), float(words[2])
+            mods = ["middle"] + (["shift"] if "copy" in words[3:] else [])
+            y = self.num("LANE_Y")
+            self.drag(self.frame_x(a), y, self.frame_x(b), y, 20, mods)
+        elif head == "rangeend":
+            n = float(words[1])
+            y = self.num("RANGE_Y")
+            end = self.range_end if self.range_end is not None else self.frames[1]
+            self.drag(self.frame_x(end), y, self.frame_x(n), y, 30, [])
+            self.range_end = n
         elif head in ("command", "select", "workspace", "type", "report", "probe", "value", "expect", "keep", "resize"):
             self.emit(line)
         else:
@@ -219,15 +374,25 @@ class Course:
         self.rec = False
         self.cursor = None
         meta = {"id": self.seg, "cues": []}
-        self.lines.append(f"# ---- {self.seg}")
+        header_done = False
         for raw in open(path, encoding="utf-8"):
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
-            m = re.match(r"(title|blender|summary|say|caption):\s*(.*)$", line)
+            m = re.match(r"(title|blender|summary|say|caption|run|view|range|cube):\s*(.*)$", line)
             if m:
                 kind, text = m.groups()
-                if kind == "say":
+                if kind == "run":
+                    self.use_run(text.strip())
+                    meta["run"] = text.strip()
+                elif kind == "view":
+                    self.view = [float(v) for v in text.split()]
+                elif kind == "range":
+                    self.frames = [float(v) for v in text.split()]
+                    self.range_end = None
+                elif kind == "cube":
+                    self.cube = [float(v) for v in text.split()][:2] + [0.0]
+                elif kind == "say":
                     cue = {"id": f"{self.seg}_{len(meta['cues']):02d}", "text": text}
                     meta["cues"].append(cue)
                     self.pending_cues.append(cue["id"])
@@ -236,9 +401,12 @@ class Course:
                 else:
                     meta[kind] = text
                 continue
+            if not header_done:
+                self.lines.append(f"# ---- {self.seg}")
+                header_done = True
             try:
                 self.run(line)
-            except ValueError as e:
+            except (ValueError, TypeError) as e:
                 sys.exit(f"{path}: {line}: {e}")
         if self.pending_cues:
             self.emit("wait 1")
@@ -256,16 +424,22 @@ def main():
     for path in sorted(a.stories):
         course.lesson(path)
     os.makedirs(a.out, exist_ok=True)
-    with open(os.path.join(a.out, "course.script"), "w", encoding="utf-8") as f:
-        f.write("# Generated by tools/expand.py; run with --size 1600x900.\n")
-        f.write("\n".join(course.lines) + "\n")
+    lines = 0
+    for name, run in course.runs.items():
+        if not run:
+            continue
+        with open(os.path.join(a.out, f"{name}.script"), "w", encoding="utf-8") as f:
+            f.write("# Generated by tools/expand.py; run with --size 1600x900.\n")
+            f.write("\n".join(run) + "\n")
+        lines += len(run)
+        print(f"build/{name}.script: {len(run)} steps")
     with open(os.path.join(a.out, "track.json"), "w", encoding="utf-8") as f:
         json.dump(course.track, f)
     with open(os.path.join(a.out, "narration.json"), "w", encoding="utf-8") as f:
         json.dump(course.lessons, f, indent=1)
     frames = sum(len(v) for v in course.track.values())
     cues = sum(len(l["cues"]) for l in course.lessons)
-    print(f"{len(course.lines)} script lines, {frames} frames, {cues} narration cues")
+    print(f"{lines} script lines, {frames} frames, {cues} narration cues")
     for seg in course.track:
         dirs = os.path.join(a.frames, seg)
         print(f"  frames for {seg} go to {dirs} (make it before the run)")

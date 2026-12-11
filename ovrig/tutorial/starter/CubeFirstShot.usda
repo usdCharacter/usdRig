@@ -1,0 +1,82 @@
+#usda 1.0
+(
+    """
+    Lessons 1 to 4 of the ovRig beginner course: the cube on a floor, with
+    a wall to its right for the graph editor's hard stop. Frames 1 to 250
+    at 24 per second, Blender's defaults. Open it from the repository root:
+
+        ovrig --layer ovrig/tutorial/starter/CubeFirstShot.usda
+    """
+    defaultPrim = "Shot"
+    endTimeCode = 250
+    metersPerUnit = 0.01
+    startTimeCode = 1
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+def Xform "Shot"
+{
+    def Xform "CubeRig" (
+        prepend references = @./CubeRig.usda@</CubeAsset>
+    )
+    {
+        over "Rig"
+        {
+            over "Controls"
+            {
+                over "Cube"
+                {
+                    # Empty curves, so S keys the cube as curve keys the
+                    # graph editor can edit, not as time samples.
+                    double avars:rx.spline = {
+                    }
+                    double avars:ry.spline = {
+                    }
+                    double avars:rz.spline = {
+                    }
+                    double avars:sx.spline = {
+                    }
+                    double avars:sy.spline = {
+                    }
+                    double avars:sz.spline = {
+                    }
+                    double avars:tx.spline = {
+                    }
+                    double avars:ty.spline = {
+                    }
+                    double avars:tz.spline = {
+                    }
+                }
+            }
+        }
+    }
+
+    def Scope "Set"
+    {
+        def Mesh "Floor"
+        {
+            float3[] extent = [(-6, 0, -3), (6, 0, 3)]
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 3, 2, 1]
+            normal3f[] normals = [(0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0)] (
+                interpolation = "faceVarying"
+            )
+            point3f[] points = [(-6, 0, -3), (6, 0, -3), (6, 0, 3), (-6, 0, 3)]
+            color3f[] primvars:displayColor = [(0.45, 0.47, 0.5)]
+            uniform token subdivisionScheme = "none"
+        }
+        def Mesh "Wall"
+        {
+            float3[] extent = [(5, 0, -2), (5.5, 4, 2)]
+            int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+            int[] faceVertexIndices = [0, 1, 2, 3, 4, 7, 6, 5, 3, 2, 6, 7, 0, 4, 5, 1, 1, 5, 6, 2, 0, 3, 7, 4]
+            normal3f[] normals = [(0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0)] (
+                interpolation = "faceVarying"
+            )
+            point3f[] points = [(5, 0, -2), (5.5, 0, -2), (5.5, 0, 2), (5, 0, 2), (5, 4, -2), (5.5, 4, -2), (5.5, 4, 2), (5, 4, 2)]
+            color3f[] primvars:displayColor = [(0.62, 0.35, 0.3)]
+            uniform token subdivisionScheme = "none"
+        }
+    }
+}

@@ -1,0 +1,91 @@
+#usda 1.0
+(
+    """
+    The beginner course's cube: the usdRig twin of Blender's default cube.
+
+    In Blender you animate the cube object itself: its Location, Rotation
+    and Scale, nine channels in all. ovRig animates rig controls, so this
+    asset is the smallest rig that gives a cube exactly those nine
+    channels: one RigExecControl named Cube with avars tx ty tz (Location),
+    rx ry rz (Rotation, degrees, XYZ order like Blender's default) and
+    sx sy sz (Scale). A matrix mover carries the 2 x 2 x 2 mesh rigidly
+    with the control, so the pivot is the cube's centre, as Blender's
+    object origin is.
+
+    Units follow Blender's default cube: 2 units on a side. The cube rests
+    on the ground (centre at y = 1, Y up) where Blender's default cube is
+    centred on the origin, so the course's floor and platform sit at y = 0.
+
+    The control draws a wire box slightly larger than the mesh, so a click
+    on its edge selects the control rather than the mesh.
+    """
+    defaultPrim = "CubeAsset"
+    endTimeCode = 250
+    metersPerUnit = 0.01
+    startTimeCode = 1
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+def Xform "CubeAsset"
+{
+    def RigExecRoot "Rig"
+    {
+        uniform token rigExec:partition = "CubeAsset"
+
+        def Scope "Controls"
+        {
+            def RigExecControl "Cube" (
+                prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
+            )
+            {
+                double avars:rx = 0
+                double avars:ry = 0
+                double avars:rz = 0
+                double avars:sx = 1
+                double avars:sy = 1
+                double avars:sz = 1
+                double avars:tx = 0
+                double avars:ty = 0
+                double avars:tz = 0
+                double guide:scaleX = 1.15
+                double guide:scaleY = 1.15
+                double guide:scaleZ = 1.15
+                uniform token guide:shape = "cube"
+                matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) )
+                uniform asset ui:nodegraph:node:icon = @../../../icons/control.png@
+            }
+        }
+
+        def Scope "Movers"
+        {
+            def RigExecMatrixMover "CubeFollow" (
+                prepend apiSchemas = ["RigExecMoverAPI", "NodeGraphNodeAPI"]
+            )
+            {
+                float inputs:defaultWeight = 1
+                rel rigExec:moves = </CubeAsset/Geom/CubeMesh.points>
+                rel rigExec:transform = </CubeAsset/Rig/Controls/Cube> (
+                    rigExecReadPhase = "final"
+                )
+                uniform asset ui:nodegraph:node:icon = @../../../icons/matrix_mover.png@
+            }
+        }
+    }
+
+    def Scope "Geom"
+    {
+        def Mesh "CubeMesh"
+        {
+            float3[] extent = [(-1, 0, -1), (1, 2, 1)]
+            int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+            int[] faceVertexIndices = [0, 1, 2, 3, 4, 7, 6, 5, 3, 2, 6, 7, 0, 4, 5, 1, 1, 5, 6, 2, 0, 3, 7, 4]
+            normal3f[] normals = [(0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0)] (
+                interpolation = "faceVarying"
+            )
+            point3f[] points = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1), (-1, 2, -1), (1, 2, -1), (1, 2, 1), (-1, 2, 1)]
+            color3f[] primvars:displayColor = [(0.8, 0.8, 0.8)]
+            uniform token subdivisionScheme = "none"
+        }
+    }
+}

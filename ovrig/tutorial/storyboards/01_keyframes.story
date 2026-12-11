@@ -1,40 +1,35 @@
 title: Lesson 1: Your first keyframes
-blender: In Blender you select the cube, press I and choose Location to insert a keyframe, change frame, move the cube and press I again.
-summary: Select the hand control, move it with the gizmo and press S to set a key on three frames.
-wait 40
-key f
-wait 10
+blender: Ryan keys the cube on frame 1 with I and Location, Rotation and Scale, goes to frame 100, moves it with G, turns it with R and keys it again.
+summary: Select the cube, key it on frame 1, slide and turn it on frame 100, key it again, and play it back.
 rec on
 hold 15
-say: A keyframe stores where a control is at one moment in time. Give the computer a few of them, and it works out every frame in between.
-say: First, select the hand. Click right on its cube-shaped wire. The control turns highlighted, and its channels appear in the little panel beside it.
-click $HAND
+say: A keyframe stores where the cube is at one moment in time. Give ovRig a few of them, and it works out every frame in between.
+say: First, click the cube's wire box to select it. Its outline lights up.
+clickcube
 hold 20
-say: Press W for the move tool. Arrows appear on the control, one for each direction.
-key w
-hold 20
-say: We're on the first frame, 1001. Press S to set a key. A mark appears in the key lane on the timeline. That's your first keyframe. In Blender this is the I key.
+say: We're on frame 1. Press S to set a key. ovRig keys all nine channels at once, the same as Blender's Location, Rotation and Scale. A mark appears on the timeline. In Blender, this is the I key.
 key s
 hold 30
-say: Now click on the timeline at frame 1024, halfway through the shot.
-click 0.4895 1.012
+say: Now click frame 100 on the timeline.
+frame 100
 hold 15
-say: Drag the up arrow to lift the hand, then press S again.
-dragby $GY_REST 0.0 -0.18 30
+say: Press W for the move tool, which is G in Blender. Drag the small square in the middle of the arrows to slide the cube over to the wall.
+key w
 hold 10
+moveto 4 1
+hold 15
+say: Press E for the rotate tool, which is R in Blender. Drag the outer ring to tip the cube a quarter turn, as if it rolled there.
+key e
+hold 10
+turn -90
+hold 15
+say: Press S to key the new pose. One more key to remember: R is scale in ovRig, the job S does in Blender, because S is busy setting keys.
 key s
 hold 25
-say: Go to the last frame, 1048. Drag the sideways arrow to swing the hand across, and press S one more time.
-click 0.9925 1.012
-hold 15
-dragby $GX_UP -0.15 0.0 30
-hold 10
-key s
-hold 25
-say: Press Home to jump back to the start, then step through the shot with the right arrow key. ovRig fills in every frame between your three keys.
+say: Press Home to go back to frame 1, then play it. ovRig fills in every frame between your two keys.
 key home
 hold 10
-step 47
+play 99
 hold 20
-say: One difference from Blender: ovRig has no auto keying yet, so press S after every pose you want to keep.
+say: In Blender you can key a single channel, such as rotation only. In ovRig, S always keys all nine. To key one curve, use the I key in the graph editor, which comes in lesson 3.
 hold 20
