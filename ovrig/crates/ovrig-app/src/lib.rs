@@ -816,6 +816,26 @@ impl App {
         self.launch()
     }
 
+    /// Authors the key move a middle drag on the timeline finished with. A
+    /// selected span follows its keys; a refused move is noted.
+    fn move_timeline_keys(&mut self) {
+        let Some(moved) = self.timeline.take_key_move() else {
+            return;
+        };
+        let done = ovrig_tools::key_shift::shift_keys(
+            self.scene.as_mut(),
+            &mut self.session,
+            &moved.frames,
+            moved.delta,
+            moved.copy,
+        );
+        match done {
+            Ok(true) if moved.ranged => self.timeline.shift_span(moved.delta),
+            Ok(_) => {}
+            Err(error) => self.note(&error.to_string()),
+        }
+    }
+
     fn route(&mut self, gestures: Vec<Gesture>) -> Result<()> {
         for gesture in gestures {
             if let Some(action) = self.input_map.action_for_gesture(&gesture) {
@@ -824,6 +844,7 @@ impl App {
                 continue;
             }
             if !self.viewport.menu_open() && self.timeline.handle(&gesture, &mut self.session) {
+                self.move_timeline_keys();
                 continue;
             }
             // A menu is about what the pen is over when it opens.

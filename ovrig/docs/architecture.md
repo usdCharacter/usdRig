@@ -669,6 +669,8 @@ pressure, tilt, twist, hover and contact id, then into gestures:
 | Orbit, pan, zoom | drag from a navigation puck (bottom right) | two-finger rotate, pan, pinch, or the pucks | Alt with left, middle or right button; middle alone pans; wheel |
 | Frame selection | F | F | F |
 | Scrub time | drag on timeline | one finger on timeline | drag on timeline |
+| Select frames | not yet | not yet | Shift with a click or drag on the timeline |
+| Move or copy keys | not yet | not yet | middle drag in the selected frames or on a key; Shift copies |
 | Playback range | drag a range-bar handle, or its middle to slide it | one finger on the range bar | drag on the range bar |
 | Play, step, jump | Playback ring on the marking menu | Playback ring | Space; Left and Right step a frame; Home and End jump to the range ends; comma and full stop jump between keys |
 | Set key | Set key on the Playback ring | Set key on the Playback ring | S |
@@ -744,8 +746,21 @@ selection's keys from `Scene::key_times`; the cache strip shows
 `Scene::frame_states` per frame in the old cache strip's colours: cached
 green, evaluating blue, stale red, not evaluated grey. Setting a key writes
 every transform avar of the selected controls at the current frame as one
-undo step. Moving keys by dragging them, the outer handles that edit the
-scene's own range, and sound come with milestone 3.
+undo step.
+
+Frame selection and key drags follow rigExec's usdview timeline. Shift with
+a click or a drag selects a span of whole frames, both ends in it, and
+leaves the playhead alone; a plain press drops the span and scrubs. A
+middle drag that starts in a span holding keys moves those keys, one that
+starts on a key mark moves that key, and any other scrubs and keeps the
+span. Shift at the press makes it a copy. The timeline only reports the
+drag (`take_key_move`); `ovrig-tools::key_shift` applies it to every curve
+of the selection as one undo step, Move Keys or Copy Keys, with each key's
+value and tangents kept. It is all or nothing: a moved key may land on a
+frame another moved key leaves but on no other key, a copy on no key at
+all, and a refusal names the frame. A span moves with its keys. Pen and
+touch have no gesture for either yet. The outer handles that edit the
+scene's own range, and sound, come with milestone 3.
 
 ## Folder layout
 

@@ -1,0 +1,66 @@
+# The timeline's frame selection and key drags, as rigExec's usdview has them.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/timeline_select.script
+#
+# HandIK is keyed at 1001, 1024 and 1048. Shift and a drag select frames,
+# a middle drag in the selection moves its keys, a middle drag on a key
+# moves that key, and Shift with either copies. A key never lands on
+# another, and the playhead stays where it is through all of it.
+
+ROW = 1.0373
+F1010 = 0.1961 $ROW
+F1012 = 0.2380 $ROW
+F1020 = 0.4057 $ROW
+F1024 = 0.4895 $ROW
+F1030 = 0.6153 $ROW
+F1036 = 0.7410 $ROW
+F1040 = 0.8248 $ROW
+F1044 = 0.9087 $ROW
+F1048 = 0.9925 $ROW
+
+wait 10
+select HandIK
+wait 3
+expect keys 1001 1024 1048
+expect tool timeline span=none selected=0 drag=none time=1001
+
+# Shift and a drag: the frames between, both ends in, either way round.
+drag $F1030 $F1010 8 shift
+wait 2
+expect tool timeline span=1010..1030 selected=1 time=1001
+
+# A middle drag in the selection, off its key: the key goes four frames
+# on and the selection with it.
+press $F1020 middle
+move $F1024 middle
+expect tool timeline drag=move+4
+release $F1024 middle
+wait 3
+expect keys 1001 1028 1048
+expect tool timeline span=1014..1034 selected=1 drag=none time=1001
+key ctrl+z
+wait 3
+expect keys 1001 1024 1048
+
+# Shift and a middle drag on a key outside the selection copies that key.
+drag $F1048 $F1040 8 middle shift
+wait 3
+expect keys 1001 1024 1040 1048
+expect tool timeline span=1014..1034 time=1001
+
+# A key does not land on another: nothing moves, and the reason is said.
+drag $F1040 $F1048 8 middle
+wait 3
+expect keys 1001 1024 1040 1048
+expect notice Key not moved: frame 1048 already has a key.
+
+# A middle drag off every key and outside the selection scrubs, and the
+# selection stays; a plain click drops it.
+drag $F1044 $F1036 8 middle
+wait 2
+expect keys 1001 1024 1040 1048
+expect tool timeline span=1014..1034 time=1036
+click $F1012
+wait 2
+expect tool timeline span=none selected=0 time=1012

@@ -12,7 +12,8 @@
 //! ```text
 //! wait 30                 # let 30 frames go by
 //! click 0.5 0.4           # press and release the left button
-//! click 0.5 0.4 shift     # ... with Shift held (shift, ctrl, alt)
+//! click 0.5 0.4 shift     # ... with Shift held (shift, ctrl, alt), or the
+//!                         # middle button (middle)
 //! drag 0.2 0.2 0.6 0.7    # press, move in 12 steps, release
 //! drag 0.2 0.2 0.6 0.7 30 # ... in 30 steps
 //! press 0.2 0.2          # a drag a step at a time: the button goes down,
@@ -371,10 +372,13 @@ impl Ledger {
                 }
             }
             Check::Tool(id, words) => {
-                let line = app
-                    .host
-                    .describe(id)
-                    .ok_or(format!("the tool {id} says nothing about itself"))?;
+                let line = if id == "timeline" {
+                    format!("{} time={}", app.timeline.describe(), app.session.time())
+                } else {
+                    app.host
+                        .describe(id)
+                        .ok_or(format!("the tool {id} says nothing about itself"))?
+                };
                 let has: Vec<&str> = line.split(' ').collect();
                 match words.iter().find(|w| !has.contains(&w.as_str())) {
                     None => Ok(format!("{id}: {line}")),
@@ -470,6 +474,8 @@ pub enum Step {
         /// Whether it is the right button (the pen's barrel), which opens
         /// the menu, and not the left.
         menu: bool,
+        /// The middle button, and not the left.
+        middle: bool,
     },
     /// The wheel turned this many lines where the pointer is.
     Scroll(f32),
@@ -552,6 +558,7 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
         let mut held = Modifiers::default();
         for word in words.iter().skip(from) {
             match *word {
+                "middle" => {}
                 "shift" => held.shift = true,
                 "ctrl" => held.ctrl = true,
                 "alt" => held.alt = true,
@@ -560,12 +567,14 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
         }
         Ok(held)
     };
+    let middle = words.contains(&"middle");
     let pointer = |phase, x, y, modifiers| Step::Pointer {
         phase,
         x,
         y,
         modifiers,
         menu: false,
+        middle,
     };
     let barrel = |phase, x, y| Step::Pointer {
         phase,
@@ -573,6 +582,7 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
         y,
         modifiers: Modifiers::default(),
         menu: true,
+        middle: false,
     };
     match words[0] {
         "wait" => {

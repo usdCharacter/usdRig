@@ -487,6 +487,7 @@ impl Shell {
                 y,
                 modifiers,
                 menu,
+                middle,
             } => {
                 let (width, height) = self.app.view_size();
                 let mut sample = PointerSample::new(
@@ -501,6 +502,10 @@ impl Shell {
                 if menu {
                     sample.buttons.primary = false;
                     sample.buttons.secondary = phase != PointerPhase::Up;
+                }
+                if middle {
+                    sample.buttons.primary = false;
+                    sample.buttons.tertiary = phase != PointerPhase::Up;
                 }
                 let authored = self.app.authored_here();
                 self.app.pointer(&sample).map_err(|e| e.to_string())?;

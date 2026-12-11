@@ -6,6 +6,14 @@
 //! range bar, read like Maya's range slider: the scene's range at the outer
 //! ends, the playback range between two handles that a pen, a finger or the
 //! mouse drags, and a drag in the middle slides the playback range whole.
+//!
+//! Frames are selected and keys moved as on the usdview timeline it
+//! replaces. Shift and a drag select a span of frames, drawn as a band, and
+//! a plain press clears it. A middle drag that starts in a span with keys
+//! moves those keys, one that starts on a key mark moves that key, and any
+//! other scrubs; Shift held at the press copies. Keys land on whole frames
+//! and the playhead stays. The timeline only works out the move
+//! ([`Timeline::take_key_move`]); its owner authors it.
 //! It draws with the same overlay primitives as the viewport, into its own
 //! draw list.
 //!
@@ -47,6 +55,32 @@ enum Drag {
     RangeEnd,
     /// Slides the playback range; the offset from its start, in frames.
     RangeSlide(f64),
+    /// Selects the frames from the anchor to the pointer.
+    Select(f64),
+    /// Moves or copies keys; what and where is in the timeline's `keys`.
+    Keys,
+}
+
+/// Keys to move or copy in time, as a finished middle drag asks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeyMove {
+    /// The frames whose keys go.
+    pub frames: Vec<f64>,
+    /// How many frames they go by.
+    pub delta: f64,
+    /// Leaves the keys and makes copies.
+    pub copy: bool,
+    /// The keys are those of the selected span, which follows them.
+    pub ranged: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct KeyDrag {
+    source: f64,
+    target: f64,
+    frames: Vec<f64>,
+    copy: bool,
+    ranged: bool,
 }
 
 /// Measures the frame rate playback actually reaches.
@@ -65,6 +99,10 @@ pub struct Timeline {
     pub lanes: Vec<Lane>,
     drag: Option<Drag>,
     meter: Meter,
+    /// The selected span of frames, both ends in it.
+    span: Option<(f64, f64)>,
+    keys: Option<KeyDrag>,
+    moved: Option<KeyMove>,
 }
 
 /// Height of the ruler, pixels.
@@ -82,6 +120,17 @@ const LABEL_SPACING: f32 = 44.0;
 pub const KEY: Rgba = Rgba::new(0.93, 0.33, 0.31, 1.0);
 /// The dark edge around a key, which keeps it apart from the playhead.
 pub const KEY_OUTLINE: Rgba = Rgba::new(0.08, 0.08, 0.08, 1.0);
+/// A key in the selected span.
+pub const KEY_SELECTED: Rgba = Rgba::new(1.0, 0.902, 0.471, 1.0);
+/// A key that is being moved away, where it still is.
+pub const KEY_GHOST: Rgba = Rgba::new(0.886, 0.188, 0.188, 0.353);
+/// Where a dragged key would land.
+pub const KEY_DRAGGED: Rgba = Rgba::new(1.0, 0.769, 0.251, 1.0);
+/// The band over the selected span.
+pub const BAND: Rgba = Rgba::new(1.0, 0.769, 0.251, 0.275);
+/// The nearest and farthest a press may be from a key mark to take it: half
+/// a frame's width between them.
+const KEY_HIT: (f32, f32) = (4.0, 10.0);
 /// Half the width of a key's diamond. Wider than the playhead, so a key
 /// under it (where a key just set always is) still shows on both sides.
 pub const KEY_REACH: f32 = 5.0;
@@ -125,6 +174,9 @@ impl Timeline {
             lanes: Vec::new(),
             drag: None,
             meter: Meter::default(),
+            span: None,
+            keys: None,
+            moved: None,
         }
     }
 
@@ -187,6 +239,99 @@ impl Timeline {
         }
     }
 
+    /// The selected span of frames, both ends in it.
+    pub fn span(&self) -> Option<(f64, f64)> {
+        self.span
+    }
+
+    /// The key lane's frames.
+    fn key_frames(&self) -> &[f64] {
+        self.lanes
+            .iter()
+            .find_map(|lane| match lane {
+                Lane::Keys(keys) => Some(keys.as_slice()),
+                _ => None,
+            })
+            .unwrap_or(&[])
+    }
+
+    /// The keyed frames in the selected span.
+    pub fn selected_frames(&self) -> Vec<f64> {
+        let Some((low, high)) = self.span else {
+            return Vec::new();
+        };
+        self.key_frames()
+            .iter()
+            .copied()
+            .filter(|f| (low..=high).contains(f))
+            .collect()
+    }
+
+    /// The move a finished middle drag asked for, once.
+    pub fn take_key_move(&mut self) -> Option<KeyMove> {
+        self.moved.take()
+    }
+
+    /// Moves the selected span with keys that were moved or copied.
+    pub fn shift_span(&mut self, delta: f64) {
+        if let Some((low, high)) = self.span {
+            self.span = Some((low + delta, high + delta));
+        }
+    }
+
+    /// What a middle press at `p` takes hold of: the span's keys when it
+    /// lands in a span that has some, else the key mark under it.
+    fn grab_keys(&self, session: &Session, p: Vec2, copy: bool) -> Option<KeyDrag> {
+        let pressed = self.frame_at(session, p.x);
+        let selected = self.selected_frames();
+        if let (Some((low, high)), false) = (self.span, selected.is_empty()) {
+            if (low..=high).contains(&pressed) {
+                return Some(KeyDrag {
+                    source: pressed,
+                    target: pressed,
+                    frames: selected,
+                    copy,
+                    ranged: true,
+                });
+            }
+        }
+        let slot =
+            self.x_at(session, session.range.start + 1.0) - self.x_at(session, session.range.start);
+        let reach = (slot * 0.5).clamp(KEY_HIT.0, KEY_HIT.1);
+        let mut nearest: Option<(f32, f64)> = None;
+        for frame in self.key_frames() {
+            let away = (self.x_at(session, *frame) - p.x).abs();
+            if away <= reach && !nearest.is_some_and(|(best, _)| away >= best) {
+                nearest = Some((away, *frame));
+            }
+        }
+        nearest.map(|(_, frame)| KeyDrag {
+            source: frame,
+            target: frame,
+            frames: vec![frame],
+            copy,
+            ranged: false,
+        })
+    }
+
+    /// One line for `--script`: the span, its keys and a key drag.
+    pub fn describe(&self) -> String {
+        let span = self
+            .span
+            .map_or("none".to_string(), |(low, high)| format!("{low}..{high}"));
+        let drag = self.keys.as_ref().map_or("none".to_string(), |k| {
+            format!(
+                "{}{:+}",
+                if k.copy { "copy" } else { "move" },
+                k.target - k.source
+            )
+        });
+        format!(
+            "span={span} selected={} drag={drag}",
+            self.selected_frames().len()
+        )
+    }
+
     fn grab(&self, session: &Session, p: Vec2) -> Drag {
         if !self.range_bar().contains(p) {
             return Drag::Scrub;
@@ -212,6 +357,7 @@ impl Timeline {
         let (start, end) = session.play_range();
         match drag {
             Drag::Scrub => session.set_time(frame),
+            Drag::Select(_) | Drag::Keys => {}
             Drag::RangeStart => session.set_play_range(frame.min(end), end),
             Drag::RangeEnd => session.set_play_range(start, frame.max(start)),
             Drag::RangeSlide(offset) => {
@@ -229,14 +375,46 @@ impl Timeline {
     /// drag moves a playback-range handle or slides the range.
     pub fn handle(&mut self, gesture: &Gesture, session: &mut Session) -> bool {
         match gesture {
-            Gesture::Tap { position, .. } if self.rect.contains(*position) => {
+            Gesture::Tap {
+                position,
+                modifiers,
+                ..
+            } if self.rect.contains(*position) => {
                 if !self.range_bar().contains(*position) {
-                    session.set_time(self.frame_at(session, position.x));
+                    let frame = self.frame_at(session, position.x);
+                    if modifiers.shift {
+                        // One frame selected; the playhead stays.
+                        self.span = Some((frame, frame));
+                    } else {
+                        self.span = None;
+                        session.set_time(frame);
+                    }
                 }
                 true
             }
-            Gesture::DragBegin { point, .. } if self.rect.contains(point.position) => {
-                let drag = self.grab(session, point.position);
+            Gesture::DragBegin {
+                point,
+                modifiers,
+                buttons,
+                ..
+            } if self.rect.contains(point.position) => {
+                let mut drag = self.grab(session, point.position);
+                if drag == Drag::Scrub && !self.range_bar().contains(point.position) {
+                    let frame = self.frame_at(session, point.position.x);
+                    if buttons.tertiary {
+                        // Keys under a middle press go with it; with none
+                        // there it scrubs, and the span is kept.
+                        self.keys = self.grab_keys(session, point.position, modifiers.shift);
+                        if self.keys.is_some() {
+                            drag = Drag::Keys;
+                        }
+                    } else if modifiers.shift {
+                        self.span = Some((frame, frame));
+                        drag = Drag::Select(frame);
+                    } else {
+                        self.span = None;
+                    }
+                }
                 if drag == Drag::Scrub {
                     session.playing = false;
                     self.apply_drag(drag, session, point.position.x);
@@ -246,20 +424,47 @@ impl Timeline {
             }
             Gesture::Drag { point, .. } => match self.drag {
                 Some(drag) => {
-                    self.apply_drag(drag, session, point.position.x);
+                    self.track(drag, session, point.position.x);
                     true
                 }
                 None => false,
             },
             Gesture::DragEnd { point, .. } => match self.drag.take() {
                 Some(drag) => {
-                    self.apply_drag(drag, session, point.position.x);
+                    self.track(drag, session, point.position.x);
+                    if let Some(keys) = self.keys.take() {
+                        let delta = keys.target - keys.source;
+                        if delta != 0.0 {
+                            self.moved = Some(KeyMove {
+                                frames: keys.frames,
+                                delta,
+                                copy: keys.copy,
+                                ranged: keys.ranged,
+                            });
+                        }
+                    }
                     true
                 }
                 None => false,
             },
-            Gesture::Cancel => self.drag.take().is_some(),
+            Gesture::Cancel => {
+                self.keys = None;
+                self.drag.take().is_some()
+            }
             _ => false,
+        }
+    }
+
+    fn track(&mut self, drag: Drag, session: &mut Session, x: f32) {
+        let frame = self.frame_at(session, x);
+        match drag {
+            Drag::Select(anchor) => self.span = Some((anchor.min(frame), anchor.max(frame))),
+            Drag::Keys => {
+                if let Some(keys) = self.keys.as_mut() {
+                    keys.target = frame;
+                }
+            }
+            _ => self.apply_drag(drag, session, x),
         }
     }
 
@@ -323,6 +528,26 @@ impl Timeline {
             list.text(at, 10.0, theme::ACTIVE, &readout, 3);
         }
 
+        // The selected span: a band half a frame wider than its ends, which
+        // follows keys of its own while they are dragged.
+        let dragged = self.keys.as_ref().filter(|k| k.target != k.source);
+        if let Some((low, high)) = self.span {
+            let shift = dragged
+                .filter(|k| k.ranged)
+                .map_or(0.0, |k| k.target - k.source);
+            let (low, high) = (
+                (low + shift).max(range.start),
+                (high + shift).min(range.end),
+            );
+            if low <= high {
+                let band = Rect {
+                    min: Vec2::new(self.x_at(session, low - 0.5), self.rect.min.y),
+                    max: Vec2::new(self.x_at(session, high + 0.5), lanes_bottom),
+                };
+                list.rect(band, 0.0, BAND, theme::NONE, 2);
+            }
+        }
+
         // Lanes.
         let mut y = self.rect.min.y + RULER;
         for lane in &self.lanes {
@@ -331,17 +556,13 @@ impl Timeline {
             }
             match lane {
                 Lane::Keys(keys) | Lane::AnimLayer { keys, .. } => {
-                    let colour = if matches!(lane, Lane::Keys(_)) {
-                        KEY
-                    } else {
-                        theme::TEXT
-                    };
-                    for key in keys {
-                        let x = self.x_at(session, *key);
-                        // A diamond, above the playhead: the key under
-                        // the playhead is the one just set.
-                        let mid = y + LANE * 0.5;
-                        let reach = KEY_REACH.min(LANE * 0.5 - 1.0);
+                    let own = matches!(lane, Lane::Keys(_));
+                    let mid = y + LANE * 0.5;
+                    let reach = KEY_REACH.min(LANE * 0.5 - 1.0);
+                    // A diamond, above the playhead: the key under the
+                    // playhead is the one just set.
+                    let mut mark = |frame: f64, colour: Rgba| {
+                        let x = self.x_at(session, frame);
                         let diamond = [
                             Vec2::new(x, mid - reach),
                             Vec2::new(x + reach, mid),
@@ -349,6 +570,33 @@ impl Timeline {
                             Vec2::new(x - reach, mid),
                         ];
                         list.polygon(&diamond, colour, KEY_OUTLINE, 4);
+                    };
+                    let going = dragged.filter(|_| own);
+                    for key in keys {
+                        let leaving = going.is_some_and(|k| !k.copy && k.frames.contains(key));
+                        let selected = self
+                            .span
+                            .is_some_and(|(low, high)| (low..=high).contains(key));
+                        let colour = if !own {
+                            theme::TEXT
+                        } else if leaving {
+                            KEY_GHOST
+                        } else if selected {
+                            KEY_SELECTED
+                        } else {
+                            KEY
+                        };
+                        mark(*key, colour);
+                    }
+                    // Where the dragged keys would land.
+                    if let Some(k) = going {
+                        let delta = k.target - k.source;
+                        for frame in &k.frames {
+                            let at = frame + delta;
+                            if (range.start..=range.end).contains(&at) {
+                                mark(at, KEY_DRAGGED);
+                            }
+                        }
                     }
                     if let Lane::AnimLayer { name, .. } = lane {
                         let at = Vec2::new(self.rect.min.x + 4.0, y);
@@ -457,6 +705,141 @@ mod tests {
             point: point_at(to, y),
         };
         assert!(timeline.handle(&end, session));
+    }
+
+    /// A press at `from`, a move to `to` and a release, with the buttons
+    /// and modifiers a mouse would hold.
+    fn mouse(
+        timeline: &mut Timeline,
+        session: &mut Session,
+        from: f32,
+        to: f32,
+        middle: bool,
+        shift: bool,
+    ) {
+        let device = PointerDevice::Mouse;
+        let begin = Gesture::DragBegin {
+            device,
+            point: point(from),
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+            buttons: ovrig_types::Buttons {
+                primary: !middle,
+                tertiary: middle,
+                ..Default::default()
+            },
+        };
+        assert!(timeline.handle(&begin, session));
+        let moved = Gesture::Drag {
+            device,
+            point: point(to),
+        };
+        assert!(timeline.handle(&moved, session));
+        let end = Gesture::DragEnd {
+            device,
+            point: point(to),
+        };
+        assert!(timeline.handle(&end, session));
+    }
+
+    /// Frames 1 to 101 over a 1000 px pane with keys at 11, 21 and 61.
+    fn keyed() -> (Timeline, Session) {
+        let session = Session::new(TimeRange {
+            start: 1.0,
+            end: 101.0,
+            fps: 24.0,
+        });
+        let mut timeline = Timeline::new(Rect::from_xywh(0.0, 600.0, 1000.0, 80.0));
+        timeline.lanes = vec![Lane::Keys(vec![11.0, 21.0, 61.0])];
+        (timeline, session)
+    }
+
+    #[test]
+    fn shift_and_a_drag_select_frames_and_a_plain_press_clears_them() {
+        let (mut timeline, mut session) = keyed();
+        session.set_time(5.0);
+        let x = |timeline: &Timeline, session: &Session, f: f64| timeline.x_at(session, f);
+        let (a, b) = (x(&timeline, &session, 30.0), x(&timeline, &session, 8.0));
+        mouse(&mut timeline, &mut session, a, b, false, true);
+        // Either way round, both ends in it, and the playhead stays.
+        assert_eq!(timeline.span(), Some((8.0, 30.0)));
+        assert_eq!(timeline.selected_frames(), vec![11.0, 21.0]);
+        assert_eq!(session.time(), 5.0);
+        assert_eq!(timeline.describe(), "span=8..30 selected=2 drag=none");
+        // Shift and a click: one frame.
+        let tap = |x: f32, shift: bool| Gesture::Tap {
+            device: PointerDevice::Mouse,
+            position: Vec2::new(x, 610.0),
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+        };
+        let at = x(&timeline, &session, 61.0);
+        assert!(timeline.handle(&tap(at, true), &mut session));
+        assert_eq!(timeline.span(), Some((61.0, 61.0)));
+        assert_eq!(session.time(), 5.0);
+        assert!(timeline.handle(&tap(at, false), &mut session));
+        assert_eq!(timeline.span(), None);
+        assert_eq!(session.time(), 61.0);
+    }
+
+    #[test]
+    fn a_middle_drag_moves_the_spans_keys_or_the_key_under_it_or_scrubs() {
+        let (mut timeline, mut session) = keyed();
+        session.set_time(5.0);
+        let x = |timeline: &Timeline, session: &Session, f: f64| timeline.x_at(session, f);
+        let at = |f: f64| x(&keyed().0, &keyed().1, f);
+        mouse(&mut timeline, &mut session, at(8.0), at(30.0), false, true);
+        // In the span, off any key: its keys go, and the span with them.
+        mouse(&mut timeline, &mut session, at(15.0), at(19.0), true, false);
+        let moved = timeline.take_key_move().unwrap();
+        assert_eq!(
+            moved,
+            KeyMove {
+                frames: vec![11.0, 21.0],
+                delta: 4.0,
+                copy: false,
+                ranged: true,
+            }
+        );
+        assert_eq!(timeline.take_key_move(), None);
+        timeline.shift_span(moved.delta);
+        assert_eq!(timeline.span(), Some((12.0, 34.0)));
+        assert_eq!(session.time(), 5.0);
+        // On a key outside the span, with Shift: a copy of that key alone.
+        mouse(
+            &mut timeline,
+            &mut session,
+            at(61.0) + 3.0,
+            at(70.0),
+            true,
+            true,
+        );
+        assert_eq!(
+            timeline.take_key_move(),
+            Some(KeyMove {
+                frames: vec![61.0],
+                delta: 9.0,
+                copy: true,
+                ranged: false,
+            })
+        );
+        assert_eq!(timeline.span(), Some((12.0, 34.0)));
+        // Let go where it began: nothing to do.
+        mouse(&mut timeline, &mut session, at(61.0), at(61.0), true, false);
+        assert_eq!(timeline.take_key_move(), None);
+        // Off every key and outside the span it scrubs, and the span stays.
+        mouse(&mut timeline, &mut session, at(80.0), at(90.0), true, false);
+        assert_eq!(timeline.take_key_move(), None);
+        assert_eq!(session.time(), 90.0);
+        assert_eq!(timeline.span(), Some((12.0, 34.0)));
+        // A dragged key is drawn where it would land.
+        let mut list = DrawList::default();
+        timeline.draw(&session, &mut list);
+        assert!(!list.prims.is_empty());
     }
 
     #[test]
