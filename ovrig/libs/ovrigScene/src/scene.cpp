@@ -3401,7 +3401,7 @@ ovrig_scene_ghost_layer(ovrig_scene_t *scene, const float *rgba, uint32_t count,
         }
         text << "]\n            uniform token subdivisionScheme = \""
              << scheme.GetString() << "\"\n"
-             << "            uniform bool doubleSided = 0\n"
+             << "            uniform bool doubleSided = 1\n"
              << "            bool primvars:doNotCastShadows = 1\n"
              << "            matrix4d xformOp:transform = "
              << xforms.GetLocalToWorldTransform(mesh.GetPrim()) << "\n"
