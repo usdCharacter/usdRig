@@ -4,15 +4,15 @@
 #         --script ovrig/checks/gizmo_free_rotate.script
 #
 # With L_UpArm selected the handles are centred at 858, 273 px of the
-# 1600x804 viewport (0.5363 0.3396) and the rings are 80 px in radius, the
-# view ring 96.
+# 1600x804 viewport (0.5363 0.3396) and the rings are 90 px in radius, the
+# view ring 108.
 
 wait 20
 select L_UpArm
 wait 4
 command gizmo.rotate
 wait 4
-expect tool gizmo mode=rotate hover=none centre=858,273 radius=80
+expect tool gizmo mode=rotate hover=none centre=858,273 radius=90
 keep wrist_l_def
 
 # Inside the rings and off every wire is the ball; a ring under the
@@ -20,19 +20,19 @@ keep wrist_l_def
 hover 0.5519 0.3022
 wait 2
 expect tool gizmo hover=free
-hover 0.5363 0.2400
+hover 0.5363 0.2276
 wait 2
 expect tool gizmo hover=axis0
-hover 0.5363 0.2201
+hover 0.5363 0.2052
 wait 2
 expect tool gizmo hover=view
 hover 0.62 0.34
 wait 2
 expect tool gizmo hover=none
 
-# A drag from the ball turns the arm as a ball under the pointer: 40 px,
+# A drag from the ball turns the arm as a ball under the pointer: 45 px,
 # half the radius, is 45 degrees about the screen's up.
-drag 0.5519 0.3022 0.5769 0.3022 10
+drag 0.5519 0.3022 0.5800 0.3022 10
 wait 3
 expect selected L_UpArm
 expect value L_UpArm avars:rx -31.81 0.05

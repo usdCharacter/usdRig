@@ -16,14 +16,14 @@ wait 4
 keep wrist_l_def
 
 press 0.5519 0.3022
-move 0.5569 0.3022
-move 0.5619 0.3022
-move 0.5669 0.3022
-move 0.5719 0.3022
-move 0.5769 0.3022
+move 0.5575 0.3022
+move 0.5631 0.3022
+move 0.5688 0.3022
+move 0.5744 0.3022
+move 0.5800 0.3022
 wait 3
 lap
-release 0.5769 0.3022
+release 0.5800 0.3022
 lap release
 expect worst 60
 expect commit away
@@ -42,9 +42,9 @@ expect value L_UpArm avars:rx -31.81 0.05
 # A key pressed while the scene is away waits for it: the undo comes
 # after the commit it undoes, and leaves the arm where the redo put it.
 press 0.5519 0.3022
-move 0.5619 0.3022
-move 0.5769 0.3022
-release 0.5769 0.3022
+move 0.5631 0.3022
+move 0.5800 0.3022
+release 0.5800 0.3022
 key ctrl+z
 wait 4
 expect value L_UpArm avars:rx -31.81 0.05
