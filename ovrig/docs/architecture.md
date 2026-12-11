@@ -652,7 +652,10 @@ mark for the value it arrives with, which drags on its own.
 
 A drag authors nothing until it is let go: each move asks
 `Scene::curve_preview` what the edit would make of the curve and draws that,
-and the release applies the same edit as one undo step. The editor reads
+and hands the same edits to `Scene::preview_curves`, so the rigs read the
+edited curves at every time and the pose, the ghosts and the trails follow
+the drag; the release applies the edit as one undo step and drops the
+preview as it lands. A motion trail's tangent handles preview the same way. The editor reads
 its curves when the selection or the undo history moves (and every
 `STALE_FRAMES` frames, for an edit the history never saw), not every frame,
 and keeps each curve's sampled values until the curve or the view changes.
