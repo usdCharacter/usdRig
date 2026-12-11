@@ -763,6 +763,19 @@ impl NativeScene {
                 sys::ovrig_edit_set_active(edit, prim.0, *active)
             },
             // SAFETY: as above.
+            Command::MoveChild {
+                prim,
+                beside,
+                after,
+            } => unsafe {
+                sys::ovrig_edit_move_child(
+                    edit,
+                    prim.0,
+                    beside.map_or(PathId::INVALID.0, |p| p.0),
+                    *after,
+                )
+            },
+            // SAFETY: as above.
             Command::Clear { attribute } => unsafe { sys::ovrig_edit_clear(edit, attribute.0) },
             // SAFETY: as above; the key is borrowed for the call.
             Command::ClearOpinion {

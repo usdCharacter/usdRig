@@ -1303,6 +1303,57 @@ CheckPrims(const char *layer)
               info.active,
           "and undo activates it again");
 
+    const ovrig_path_id_t rigPrim = Id(scene, "/Biped/Rig");
+    auto order = [&] {
+        std::vector<std::string> names;
+        for (const auto &child : children(rigPrim)) {
+            names.push_back(child.first);
+        }
+        return names;
+    };
+    const std::vector<std::string> stood = order();
+    if (stood.size() >= 3) {
+        const ovrig_path_id_t first =
+            Id(scene, ("/Biped/Rig/" + stood[0]).c_str());
+        const ovrig_path_id_t last =
+            Id(scene, ("/Biped/Rig/" + stood.back()).c_str());
+        std::vector<std::string> want(stood.begin(), stood.end() - 1);
+        want.insert(want.begin(), stood.back());
+        edit = nullptr;
+        Check(ovrig_scene_begin_edit(scene, Str("Move"), &edit) == OVRIG_OK &&
+                  ovrig_edit_move_child(edit, last, first, false) == OVRIG_OK &&
+                  ovrig_edit_commit(edit) == OVRIG_OK && order() == want,
+              "a prim moves before a sibling");
+        Check(ovrig_scene_undo(scene) == OVRIG_OK && order() == stood,
+              "undo puts it back");
+        Check(ovrig_scene_redo(scene) == OVRIG_OK && order() == want,
+              "and redo moves it again");
+        edit = nullptr;
+        Check(ovrig_scene_begin_edit(scene, Str("Move"), &edit) == OVRIG_OK &&
+                  ovrig_edit_move_child(edit, last, OVRIG_INVALID_PATH_ID,
+                                        false) == OVRIG_OK &&
+                  ovrig_edit_commit(edit) == OVRIG_OK && order() == stood,
+              "with no sibling it moves to the end");
+        edit = nullptr;
+        Check(ovrig_scene_begin_edit(scene, Str("Move"), &edit) == OVRIG_OK &&
+                  ovrig_edit_move_child(edit, last, rigPrim, false) ==
+                      OVRIG_INVALID_ARGUMENT &&
+                  ovrig_edit_move_child(edit, last, last, false) ==
+                      OVRIG_INVALID_ARGUMENT,
+              "only beside a sibling");
+        ovrig_edit_cancel(edit);
+        edit = nullptr;
+        Check(ovrig_scene_set_edit_target(scene, 1) == OVRIG_OK &&
+                  ovrig_scene_begin_edit(scene, Str("Move"), &edit) ==
+                      OVRIG_OK &&
+                  ovrig_edit_move_child(edit, last, first, false) == OVRIG_OK &&
+                  ovrig_edit_commit(edit) == OVRIG_ERROR && order() == stood,
+              "an order a stronger layer masks is refused");
+        ovrig_scene_set_edit_target(scene, 0);
+    } else {
+        Check(false, "the rig has three children to reorder");
+    }
+
     uint32_t typeCount = 0;
     ovrig_scene_prim_types(scene, nullptr, 0, &typeCount);
     std::vector<ovrig_str_t> types(typeCount);

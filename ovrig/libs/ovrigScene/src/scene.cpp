@@ -247,6 +247,7 @@ struct PendingOp {
         Remove,
         CreateAttribute,
         SetActive,
+        MoveChild,
         Clear,
         ClearOpinion,
         AddArc,
@@ -275,6 +276,8 @@ struct PendingOp {
     uint32_t index = 0;
     bool stronger = false;
     bool active = true; // SetActive
+    // MoveChild: `path` is the parent, `text` the child, `key` the sibling it
+    // lands beside (empty: the end) and `append` whether after it.
     std::string asset;
     SdfPath arcTarget;
     SdfLayerOffset offset;
@@ -2246,6 +2249,53 @@ ApplySetActive(ovrig_scene &scene, const PendingOp &op,
 }
 
 ovrig_status_t
+ApplyMoveChild(ovrig_scene &scene, const PendingOp &op,
+               const SdfLayerHandle &layer, const SdfPath &spec, Change *out)
+{
+    const UsdPrim parent = scene.stage->GetPrimAtPath(op.path);
+    if (!parent) {
+        return Fail(OVRIG_NOT_FOUND, "edit: no prim " + op.path.GetString());
+    }
+    const TfToken child(op.text);
+    TfTokenVector order = parent.GetAllChildrenNames();
+    const auto moved = std::find(order.begin(), order.end(), child);
+    if (moved == order.end()) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "edit: no child " + op.text + " of " + op.path.GetString());
+    }
+    order.erase(moved);
+    auto at = order.end();
+    if (!op.key.IsEmpty()) {
+        at = std::find(order.begin(), order.end(), op.key);
+        if (at == order.end()) {
+            return Fail(OVRIG_NOT_FOUND, "edit: no child " +
+                                             op.key.GetString() + " of " +
+                                             op.path.GetString());
+        }
+        if (op.append) {
+            ++at;
+        }
+    }
+    order.insert(at, child);
+    out->field = FieldOpinion{layer, spec, SdfFieldKeys->PrimOrder};
+    out->before = out->field.Read();
+    if (op.path.IsAbsoluteRootPath()) {
+        layer->SetRootPrimOrder(order);
+    } else {
+        parent.SetChildrenReorder(order);
+    }
+    if (parent.GetAllChildrenNames() != order) {
+        out->field.Write(out->before);
+        return Fail(OVRIG_ERROR,
+                    "edit: a stronger layer orders the children of " +
+                        op.path.GetString() + "; edit that layer to move " +
+                        op.text);
+    }
+    out->after = out->field.Read();
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ApplyClear(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
            const SdfPath &spec, Change *out)
 {
@@ -2797,6 +2847,8 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
         return ApplyCreateAttribute(scene, op, layer, spec, out);
     case PendingOp::SetActive:
         return ApplySetActive(scene, op, layer, spec, out);
+    case PendingOp::MoveChild:
+        return ApplyMoveChild(scene, op, layer, spec, out);
     case PendingOp::Clear:
         return ApplyClear(scene, op, layer, spec, out);
     case PendingOp::AddArc:
@@ -6088,6 +6140,33 @@ ovrig_edit_set_active(ovrig_edit_t *edit, ovrig_path_id_t prim, bool active)
     }
     op.kind = PendingOp::SetActive;
     op.active = active;
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_move_child(ovrig_edit_t *edit, ovrig_path_id_t prim,
+                      ovrig_path_id_t beside, bool after)
+{
+    SdfPath child;
+    if (!edit || !edit->scene->Path(prim, &child) || !child.IsPrimPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_move_child: not a prim");
+    }
+    PendingOp op;
+    op.kind = PendingOp::MoveChild;
+    op.path = child.GetParentPath();
+    op.text = child.GetName();
+    if (beside != OVRIG_INVALID_PATH_ID) {
+        SdfPath sibling;
+        if (!edit->scene->Path(beside, &sibling) || !sibling.IsPrimPath() ||
+            sibling.GetParentPath() != op.path || sibling == child) {
+            return Fail(OVRIG_INVALID_ARGUMENT,
+                        "ovrig_edit_move_child: not a sibling");
+        }
+        op.key = sibling.GetNameToken();
+        op.append = after;
+    }
     edit->ops.push_back(std::move(op));
     return OVRIG_OK;
 }

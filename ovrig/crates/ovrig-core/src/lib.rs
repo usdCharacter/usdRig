@@ -202,6 +202,16 @@ pub enum Command {
         /// Whether it is active.
         active: bool,
     },
+    /// Moves a prim among its siblings by writing the parent's `primOrder`
+    /// in the edit target (`ovrig_edit_move_child`).
+    MoveChild {
+        /// The prim.
+        prim: PathId,
+        /// The sibling it lands beside; none moves it to the end.
+        beside: Option<PathId>,
+        /// Whether it lands after that sibling and not before it.
+        after: bool,
+    },
 }
 
 /// A labelled group of commands: one undo step.
@@ -360,6 +370,9 @@ pub struct Session {
     pub edit_frame: Option<f64>,
     /// The keys held down that change a drag while they are.
     pub holds: Holds,
+    /// The drag now beginning started on a manipulator's handle
+    /// (`Tool::grabs`), which comes before whatever is drawn under it.
+    pub over_handle: bool,
     /// Poses at other frames, for the ghosts and the trails.
     pub poses: PoseCache,
     /// Commits waiting for the scene to take them.
@@ -370,9 +383,6 @@ impl Session {
     /// A session on the Animate workspace at the start of the range.
     pub fn new(range: TimeRange) -> Session {
         Session {
-    /// The drag now beginning started on a manipulator's handle
-    /// (`Tool::grabs`), which comes before whatever is drawn under it.
-    pub over_handle: bool,
             range,
             time: range.start,
             playing: false,
@@ -391,6 +401,7 @@ impl Session {
             onion: OnionSkin::default(),
             edit_frame: None,
             holds: Holds::default(),
+            over_handle: false,
             poses: PoseCache::default(),
             outbox: Vec::new(),
         }
@@ -401,7 +412,6 @@ impl Session {
     /// step is recorded once it has landed.
     pub fn commit(&mut self, transaction: Transaction, release: bool) {
         self.outbox.push(Commit {
-            over_handle: false,
             transaction,
             release,
         });
