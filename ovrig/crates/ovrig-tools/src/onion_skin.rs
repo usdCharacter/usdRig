@@ -47,8 +47,8 @@ pub const INFO: ToolInfo = ToolInfo {
 /// The most controls that get a trail.
 pub const MAX_TRAILS: usize = 16;
 
-const SEGMENT_WIDTH: f32 = 2.0;
-const FRAME_DOT: f32 = 2.0;
+const SEGMENT_WIDTH: f32 = 2.5;
+const FRAME_DOT: f32 = 2.5;
 const KEY_DOT: f32 = 4.5;
 const CURRENT_DOT: f32 = 3.5;
 const EDIT_RING: f32 = 7.0;
@@ -72,8 +72,6 @@ const HANDLE_COLOUR: Rgba = Rgba {
 const SHORTEST_HANDLE: f32 = 12.0;
 /// How near a dot or a handle's end a tap or a press has to land, in pixels.
 const REACH: f32 = 8.0;
-/// A trail over the whole timeline stays at least this visible.
-const WHOLE_TIMELINE_FLOOR: f32 = 0.35;
 
 /// The tool.
 pub fn tool() -> Box<dyn Tool> {
@@ -625,12 +623,7 @@ impl Tool for OnionSkinTool {
                 } else {
                     onion.after_color
                 };
-                let fade = if onion.trails_whole_timeline {
-                    onion.trail_fade(offset).max(WHOLE_TIMELINE_FLOOR)
-                } else {
-                    onion.trail_fade(offset)
-                };
-                Rgba::new(base[0], base[1], base[2], fade)
+                Rgba::new(base[0], base[1], base[2], onion.trail_fade(offset))
             };
             for pair in path.windows(2) {
                 // A segment takes the side and the fade of its far end.
