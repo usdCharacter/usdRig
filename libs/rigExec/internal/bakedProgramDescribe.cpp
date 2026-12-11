@@ -161,7 +161,7 @@ RigExecBakedProgram::DescribeWeightFieldFacts(
         // it at every evaluation time.
         const auto noteAnimated = [&](const UsdAttribute &a) {
             if (facts->timeVarying.IsEmpty() && a &&
-                (a.ValueMightBeTimeVarying() || a.GetNumTimeSamples() > 0)) {
+                RigExecVaryingOrSampled(a)) {
                 facts->timeVarying = a.GetPath();
             }
         };

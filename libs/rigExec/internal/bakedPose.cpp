@@ -718,8 +718,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                 VtVec3fArray rest;
                 readFact(s.ribbonPointsPath, UsdTimeCode::Default(), &rest);
                 s.ribbonRestPoints.assign(rest.cbegin(), rest.cend());
-                s.ribbonPointsVarying =
-                    a.ValueMightBeTimeVarying() || a.GetNumTimeSamples() > 0;
+                s.ribbonPointsVarying = RigExecVaryingOrSampled(a);
                 if (s.ribbonPointsVarying) {
                     s.ribbonPointsQuery = UsdAttributeQuery(a);
                 } else {

@@ -2709,7 +2709,7 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         bool has = false;
         slot.value = S.ReadSlot(a, slot.type, S.bakeTime, &has);
         slot.flags = s < listedCount ? _Bit(fb::InputSlotFlags::Listed) : 0;
-        if (a.ValueMightBeTimeVarying() || a.GetNumTimeSamples() > 0) {
+        if (RigExecVaryingOrSampled(a)) {
             slot.flags |= _Bit(fb::InputSlotFlags::Animated);
         }
         if (has) {

@@ -62,6 +62,23 @@
 
 namespace rigExec {
 
+/// attribute.ValueMightBeTimeVarying() || attribute.GetNumTimeSamples() > 0:
+/// whether a value can read differently at another time. Both halves are
+/// needed (a single time sample; a Ts spline). Answered from one value
+/// resolution (UsdAttributeQuery) instead of one per call: on a deep layer
+/// stack each resolution walks every layer.
+inline bool
+RigExecVaryingOrSampled(const UsdAttributeQuery &query)
+{
+    return query.ValueMightBeTimeVarying() || query.GetNumTimeSamples() > 0;
+}
+
+inline bool
+RigExecVaryingOrSampled(const UsdAttribute &attribute)
+{
+    return RigExecVaryingOrSampled(UsdAttributeQuery(attribute));
+}
+
 template <class T> class RigExecSharedConst {
 public:
     RigExecSharedConst() : _value(std::make_shared<T>())
@@ -1477,7 +1494,7 @@ struct RigExecBakedConstraintArray {
     bool Varies(size_t k) const
     {
         const UsdAttribute &a = attributes[k];
-        return a && (a.ValueMightBeTimeVarying() || a.GetNumTimeSamples() > 0);
+        return a && RigExecVaryingOrSampled(a);
     }
     /// The prologue's compiled rig state, owner thread only. Every channel is
     /// read again on a forced run and whenever the program stamp or

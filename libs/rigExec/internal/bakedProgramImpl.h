@@ -171,8 +171,7 @@ RigExecBakedAnimatedOrConnected(const UsdAttribute &attribute)
     // A single time sample counts as animated: it reads back at a numeric
     // time but not at Default, so capturing it would make the answer depend
     // on which time code the caller passed.
-    if (attribute.ValueMightBeTimeVarying() ||
-        attribute.GetNumTimeSamples() > 0) {
+    if (RigExecVaryingOrSampled(attribute)) {
         return true;
     }
     // A connection means the value comes from somewhere this check has not
@@ -193,7 +192,9 @@ RigExecBakedClassifyInput(const UsdAttribute &attribute, UsdTimeCode time,
                           SdfPathVector *walk = nullptr)
 {
     std::set<SdfPath> visiting;
-    std::vector<UsdAttribute> fallback;
+    // One UsdAttributeQuery per attribute of the walk: the varying test and
+    // the probes below then share a single value resolution.
+    std::vector<UsdAttributeQuery> fallback;
     UsdAttribute a = attribute;
     while (a && visiting.insert(a.GetPath()).second) {
         if (walk) {
@@ -212,10 +213,10 @@ RigExecBakedClassifyInput(const UsdAttribute &attribute, UsdTimeCode time,
         // USD build while it varies. This is the same predicate
         // RigExecBakedAnimatedOrConnected applies further down, for the
         // same reason.
-        if (a.ValueMightBeTimeVarying() || a.GetNumTimeSamples() > 0) {
+        fallback.emplace_back(a);
+        if (RigExecVaryingOrSampled(fallback.back())) {
             *varying = true;
         }
-        fallback.push_back(a);
         SdfPathVector connections;
         a.GetConnections(&connections);
         if (connections.size() != 1) {
@@ -231,7 +232,7 @@ RigExecBakedClassifyInput(const UsdAttribute &attribute, UsdTimeCode time,
         const bool keyed = it->GetNumTimeSamples() > 0 || it->HasSpline();
         if (it->Get(&probe, time) ||
             (keyed && it->Get(&probe, UsdTimeCode::EarliestTime()))) {
-            *selected = *it;
+            *selected = it->GetAttribute();
             return;
         }
     }

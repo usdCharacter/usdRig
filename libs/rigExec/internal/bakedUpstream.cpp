@@ -180,8 +180,7 @@ RigExecUpstreamDropReason(const UsdStageRefPtr &stage,
             RigExecUpstreamCountEntry &entry = (*memo)[path];
             // One time sample is not time-varying, yet Default and a
             // numeric time read different opinions of it.
-            entry.varying = attribute.ValueMightBeTimeVarying() ||
-                            attribute.GetNumTimeSamples() > 0;
+            entry.varying = RigExecVaryingOrSampled(attribute);
             entry.count = entry.varying ? 0 : count;
         }
     }

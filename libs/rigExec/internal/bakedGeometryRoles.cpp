@@ -339,7 +339,7 @@ struct RoleReads {
         }
         for (const SdfPath &hop : leaves.hops[size_t(k)]) {
             if (const UsdAttribute a = B.stage->GetAttributeAtPath(hop)) {
-                if (a.ValueMightBeTimeVarying() || a.GetNumTimeSamples() > 0) {
+                if (RigExecVaryingOrSampled(a)) {
                     return false;
                 }
             }

@@ -201,8 +201,7 @@ Varies(const UsdAttribute &attribute)
 {
     // The predicate RigExecBakedClassifyInput applies: neither half
     // implies the other (a single time sample; a Ts spline).
-    return attribute && (attribute.ValueMightBeTimeVarying() ||
-                         attribute.GetNumTimeSamples() > 0);
+    return attribute && RigExecVaryingOrSampled(attribute);
 }
 
 HeadType
