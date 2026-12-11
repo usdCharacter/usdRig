@@ -310,11 +310,15 @@ pub enum Picture {
 
 /// The picture for a prim, from what it is and the words in its type.
 pub fn picture(prim: &PrimInfo) -> Picture {
+    let t = prim.type_name.as_str();
+    // A transform is drawn as its axes whatever it holds or is tagged as.
+    if t == "Xform" {
+        return Picture::Xform;
+    }
     let kind = prim.kind.as_str();
     if prim.rig || matches!(kind, "component" | "assembly" | "model" | "group") {
         return Picture::Axolotl;
     }
-    let t = prim.type_name.as_str();
     let has = |word: &str| t.contains(word);
     if t.is_empty() || t == "Scope" {
         Picture::Folder
@@ -322,8 +326,6 @@ pub fn picture(prim: &PrimInfo) -> Picture {
         Picture::Axolotl
     } else if t == "Mesh" || has("Subset") {
         Picture::Mesh
-    } else if t == "Xform" {
-        Picture::Xform
     } else if has("Camera") {
         Picture::Camera
     } else if has("Light") {
@@ -1790,7 +1792,14 @@ mod tests {
                 ..Default::default()
             })
         };
-        assert_eq!(of("Xform", "component"), Picture::Axolotl);
+        assert_eq!(of("Xform", "component"), Picture::Xform);
+        assert_eq!(of("", "component"), Picture::Axolotl);
+        let holder = PrimInfo {
+            type_name: "Xform".into(),
+            rig: true,
+            ..Default::default()
+        };
+        assert_eq!(picture(&holder), Picture::Xform);
         assert_eq!(of("RigExecRig", ""), Picture::Axolotl);
         assert_eq!(of("Mesh", ""), Picture::Mesh);
         assert_eq!(of("Xform", ""), Picture::Xform);

@@ -382,7 +382,8 @@ epoch, since muting recomposes the stage.
 In Rig: Prim and Layer and Rig: Graph, `ovrig-tools::outliner` draws the
 stage's prims at the right edge of the viewport as a tree with four columns:
 name, value, set type and type. A row has a checkbox for the prim's active
-state, an arrow that opens it, and a picture for its type (a rig or model
+state, an arrow that opens it, and a picture for its type (an Xform is its
+axes; any other rig or model
 root is the axolotl). A prim's properties open under its row by the toggle at the end of
 its name, and the lead selection's open by themselves until its toggle
 closes them. Each shows its value at the current time and where the value
