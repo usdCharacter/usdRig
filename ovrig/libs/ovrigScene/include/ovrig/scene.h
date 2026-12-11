@@ -1115,6 +1115,14 @@ OVRIG_API ovrig_status_t ovrig_edit_create_attribute(ovrig_edit_t *edit,
 OVRIG_API ovrig_status_t ovrig_edit_set_active(ovrig_edit_t *edit,
                                                ovrig_path_id_t prim,
                                                bool active);
+/* Moves a prim among its siblings: before or after `beside`, or to the end
+ * when that is OVRIG_INVALID_PATH_ID. It writes the parent's primOrder in the
+ * edit target; the commit fails with OVRIG_ERROR when a stronger layer's
+ * primOrder keeps the prim where it was. */
+OVRIG_API ovrig_status_t ovrig_edit_move_child(ovrig_edit_t *edit,
+                                               ovrig_path_id_t prim,
+                                               ovrig_path_id_t beside,
+                                               bool after);
 OVRIG_API ovrig_status_t ovrig_edit_commit(ovrig_edit_t *edit);
 OVRIG_API void ovrig_edit_cancel(ovrig_edit_t *edit);
 

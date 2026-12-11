@@ -284,6 +284,34 @@ fn curve(from: Vec2, to: Vec2) -> Vec<Vec2> {
         .collect()
 }
 
+/// The part of `rect` inside `area`, if any.
+fn cut(rect: Rect, area: Rect) -> Option<Rect> {
+    let cut = Rect {
+        min: Vec2::new(rect.min.x.max(area.min.x), rect.min.y.max(area.min.y)),
+        max: Vec2::new(rect.max.x.min(area.max.x), rect.max.y.min(area.max.y)),
+    };
+    (cut.min.x < cut.max.x && cut.min.y < cut.max.y).then_some(cut)
+}
+
+/// The stretches of a line whose points are inside `area`.
+fn runs_inside(points: &[Vec2], area: Rect) -> Vec<Vec<Vec2>> {
+    let mut runs = Vec::new();
+    let mut run: Vec<Vec2> = Vec::new();
+    for point in points {
+        if area.contains(*point) {
+            run.push(*point);
+        } else if run.len() > 1 {
+            runs.push(std::mem::take(&mut run));
+        } else {
+            run.clear();
+        }
+    }
+    if run.len() > 1 {
+        runs.push(run);
+    }
+    runs
+}
+
 fn near_line(points: &[Vec2], point: Vec2, within: f32) -> bool {
     points.windows(2).any(|pair| {
         let (a, b) = (pair[0], pair[1]);
@@ -1110,6 +1138,10 @@ impl Noodles {
                 y += step;
             }
         }
+        // The list has no clipping, so a node that reaches past the pane is
+        // drawn as the part of it inside: its box cut to the pane, and the
+        // header, pins and wires that are in it. A node taller than the
+        // pane, as an expanded one zoomed in is, stays on screen.
         let inside = |rect: &Rect| {
             rect.min.x >= area.min.x
                 && rect.max.x <= area.max.x
@@ -1119,10 +1151,10 @@ impl Noodles {
         let seen: Vec<bool> = self
             .nodes
             .iter()
-            .map(|node| inside(&self.screen_rect(node.rect())))
+            .map(|node| cut(self.screen_rect(node.rect()), area).is_some())
             .collect();
         for (index, wire) in self.wires.iter().enumerate() {
-            if !seen[wire.from] || !seen[wire.to] {
+            if !seen[wire.from] && !seen[wire.to] {
                 continue;
             }
             let chosen = self.wire_selected == Some(index);
@@ -1133,12 +1165,9 @@ impl Noodles {
             } else {
                 ATTRIBUTE
             };
-            list.polyline(
-                &self.wire_points(wire),
-                if chosen { 3.0 } else { 2.0 },
-                colour,
-                LAYER + 1,
-            );
+            for run in runs_inside(&self.wire_points(wire), area) {
+                list.polyline(&run, if chosen { 3.0 } else { 2.0 }, colour, LAYER + 1);
+            }
         }
         let text = 12.0 * self.scale;
         for stub in &self.stubs {
@@ -1147,6 +1176,14 @@ impl Noodles {
             }
             let at = self.to_screen(self.nodes[stub.node].pin(true, stub.pin));
             let reach = 26.0 * self.scale;
+            if !inside(&Rect::from_xywh(
+                at.x - reach,
+                at.y - text,
+                reach,
+                2.0 * text,
+            )) {
+                continue;
+            }
             list.polyline(
                 &[Vec2::new(at.x - reach, at.y), at],
                 2.0,
@@ -1174,8 +1211,11 @@ impl Noodles {
             let live = if node.prim.active { 1.0 } else { 0.4 };
             let chosen = selected.contains(&node.prim.path);
             let radius = (6.0 * self.scale).max(1.0);
+            let Some(body) = cut(rect, area) else {
+                continue;
+            };
             list.rect(
-                rect,
+                body,
                 radius,
                 fade(BODY, live),
                 if chosen { theme::ACTIVE } else { theme::LINE },
@@ -1187,15 +1227,17 @@ impl Noodles {
                 rect.width() - 2.0,
                 HEADER * self.scale - 1.0,
             );
-            list.rect(
-                head,
-                radius,
-                fade(header(&node.prim.type_name), live),
-                theme::NONE,
-                LAYER + 2,
-            );
+            if let Some(head) = cut(head, area) {
+                list.rect(
+                    head,
+                    radius,
+                    fade(header(&node.prim.type_name), live),
+                    theme::NONE,
+                    LAYER + 2,
+                );
+            }
             let size = 13.0 * self.scale;
-            if size >= 7.0 {
+            if size >= 7.0 && inside(&head) {
                 let icon = 16.0 * self.scale;
                 outliner::draw_picture(
                     list,
@@ -1234,6 +1276,14 @@ impl Noodles {
             for (input, pins) in [(true, &node.inputs), (false, &node.outputs)] {
                 for (at, pin) in pins.iter().enumerate() {
                     let centre = self.to_screen(node.pin(input, at));
+                    let dot = (4.5 * self.scale).max(2.0);
+                    let row = Rect {
+                        min: Vec2::new(rect.min.x.min(centre.x - dot), centre.y - text * 0.6),
+                        max: Vec2::new(rect.max.x.max(centre.x + dot), centre.y + text * 0.6),
+                    };
+                    if !inside(&row) {
+                        continue;
+                    }
                     let colour = if !pin.linked {
                         OPEN_PIN
                     } else if pin.relationship {
@@ -1843,6 +1893,13 @@ impl Tool for Noodles {
             format!("in={}", if at.is_empty() { "/" } else { &at }),
             format!("nodes={}", self.nodes.len()),
             format!("wires={}", self.wires.len()),
+            format!(
+                "drawn={}",
+                self.nodes
+                    .iter()
+                    .filter(|n| cut(self.screen_rect(n.rect()), self.area).is_some())
+                    .count()
+            ),
             format!("zoom={:.0}", self.scale * 100.0),
             format!("pan={:.0},{:.0}", self.pan.x, self.pan.y),
         ];
@@ -2156,6 +2213,31 @@ mod tests {
         assert_eq!(rig.tool.container(), Some(root));
         assert!(rig.command("noodles.up"));
         assert_eq!(rig.tool.container(), None);
+    }
+
+    #[test]
+    fn a_node_reaching_past_the_pane_is_cut_to_it_and_not_dropped() {
+        let area = Rect::from_xywh(100.0, 100.0, 400.0, 300.0);
+        // Taller than the pane, as an expanded node zoomed in is.
+        let tall = Rect::from_xywh(200.0, 50.0, 120.0, 500.0);
+        assert_eq!(
+            cut(tall, area),
+            Some(Rect::from_xywh(200.0, 100.0, 120.0, 300.0))
+        );
+        assert_eq!(cut(Rect::from_xywh(600.0, 100.0, 50.0, 50.0), area), None);
+        // A wire keeps the stretches of it that are in the pane.
+        let wire = [
+            Vec2::new(50.0, 200.0),
+            Vec2::new(150.0, 200.0),
+            Vec2::new(250.0, 200.0),
+            Vec2::new(250.0, 450.0),
+            Vec2::new(300.0, 300.0),
+            Vec2::new(350.0, 300.0),
+        ];
+        let runs = runs_inside(&wire, area);
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0], wire[1..3].to_vec());
+        assert_eq!(runs[1], wire[4..6].to_vec());
     }
 
     #[test]

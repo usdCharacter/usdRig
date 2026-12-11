@@ -87,6 +87,14 @@ pub trait Tool {
         Ok(false)
     }
 
+    /// Whether a drag begun at `position` would take one of the tool's own
+    /// manipulator handles. The host asks every tool before it routes the
+    /// drag and puts the answer in `Session::over_handle`, so a tool
+    /// earlier in the order can leave what it draws under a handle alone.
+    fn grabs(&mut self, _ctx: &mut ToolContext<'_>, _position: ovrig_types::Vec2) -> bool {
+        false
+    }
+
     /// Draws HUDs and overlays for this frame.
     fn draw(&mut self, _ctx: &mut ToolContext<'_>, _viewport: &mut Viewport) -> Result<()> {
         Ok(())

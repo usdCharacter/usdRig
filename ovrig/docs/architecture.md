@@ -396,7 +396,15 @@ relationship shows its targets. A tap selects; a tap on a numeric value
 opens a field, and a drag across one scrubs it under a preview override,
 the edit leaving for the scene when the drag ends. Either is one undo step,
 a key at the current time when the value is animated and the default
-otherwise. The wheel or a drag down the names scrolls.
+otherwise. The wheel scrolls, and so does a drag that starts on a property's
+row, under the last row, or from a finger. A mouse or pen drag that starts
+on a prim's row picks the prim up, with the selected siblings when it is one
+of the selection: dropped on the upper half of a sibling's row it lands
+before it and on the lower half after it, as `Command::MoveChild`
+(`ovrig_edit_move_child`), which writes the parent's `primOrder` in the edit
+target as one undo step named "Move X before Y" or "Move X after Y". A drop
+anywhere else leaves it, and when a stronger layer's `primOrder` keeps the
+prim where it was the edit is refused and the layer left as it was.
 The scene side is `prim_children`, `prim_info`, `properties`,
 `property_links` and `prim_types` on the `Scene` trait, backed by
 `ovrig_scene_prim_children` and its siblings in `ovrig/scene.h`.
@@ -697,7 +705,12 @@ The wheel is a gesture too. `App::scroll` offers `Gesture::Scroll`, at the
 pointer's last position, to the workspace's tools, and a panel that scrolls
 takes it; when no tool does, the wheel dollies the camera. Tools are offered
 a gesture in catalogue order, and the gizmo takes every drag it is offered
-as a marquee, so the lists a drag scrolls come before it.
+as a marquee, so the lists a drag scrolls come before it. Before a drag is
+offered, the host asks each active tool whether a handle of its own is under
+the pointer (`Tool::grabs`) and notes the answer in `Session::over_handle`:
+the gizmo answers for its axes, planes, rings and centre, and the motion
+trails, which come before it, leave such a drag to it. The free-rotate ball
+is no answer, so a trail dot inside it is still picked.
 
 ### Text entry
 

@@ -787,6 +787,7 @@ pub struct NullScene {
     targets: HashMap<PathId, Vec<PathId>>,
     declared: Vec<(PathId, String)>,
     inactive: Vec<PathId>,
+    orders: HashMap<String, Vec<String>>,
     edit_target: u32,
     muted: Vec<bool>,
     undo: Vec<(String, Snapshot)>,
@@ -850,6 +851,7 @@ struct Snapshot {
     targets: HashMap<PathId, Vec<PathId>>,
     declared: Vec<(PathId, String)>,
     inactive: Vec<PathId>,
+    orders: HashMap<String, Vec<String>>,
     anim_layers: Vec<DemoAnimLayer>,
     anim_active: Option<PathId>,
 }
@@ -889,6 +891,7 @@ impl NullScene {
             targets: HashMap::new(),
             declared: Vec::new(),
             inactive: Vec::new(),
+            orders: HashMap::new(),
             edit_target: 0,
             muted: vec![false; DEMO_LAYERS.len()],
             undo: Vec::new(),
@@ -1615,6 +1618,7 @@ impl NullScene {
             targets: self.targets.clone(),
             declared: self.declared.clone(),
             inactive: self.inactive.clone(),
+            orders: self.orders.clone(),
             anim_layers: self.anim_layers.clone(),
             anim_active: self.anim_active,
         }
@@ -1635,6 +1639,7 @@ impl NullScene {
         self.targets = snapshot.targets;
         self.declared = snapshot.declared;
         self.inactive = snapshot.inactive;
+        self.orders = snapshot.orders;
         self.anim_layers = snapshot.anim_layers;
         self.anim_active = snapshot.anim_active;
         self.pending = true;
@@ -2190,6 +2195,20 @@ impl Scene for NullScene {
                         prim: *target,
                     });
                 }
+                Command::MoveChild {
+                    prim,
+                    beside,
+                    after,
+                } => {
+                    if let Err(error) = self.move_child(*prim, *beside, *after) {
+                        self.restore_silently(before);
+                        return Err(error);
+                    }
+                    changes.push(Change {
+                        kind: ChangeKind::Structure,
+                        prim: *prim,
+                    });
+                }
                 Command::SetActive { prim, active } => {
                     self.inactive.retain(|p| p != prim);
                     if !*active {
@@ -2491,6 +2510,9 @@ impl Scene for NullScene {
                     names.push(name);
                 }
             }
+        }
+        if let Some(order) = self.orders.get(&parent) {
+            names.sort_by_key(|name| order.iter().position(|n| n == name));
         }
         names
             .iter()
@@ -3141,6 +3163,40 @@ impl Scene for NullScene {
 }
 
 impl NullScene {
+    fn move_child(&mut self, prim: PathId, beside: Option<PathId>, after: bool) -> Result<()> {
+        let path = self.path_text(prim)?;
+        let (parent, name) = path
+            .rsplit_once('/')
+            .ok_or_else(|| Error::new(Status::InvalidArgument, format!("{path} is not a prim")))?;
+        let parent_id = (!parent.is_empty()).then(|| self.intern(parent));
+        let mut order: Vec<String> = self
+            .prim_children(parent_id)
+            .into_iter()
+            .map(|child| child.name)
+            .filter(|n| n != name)
+            .collect();
+        let at = match beside {
+            Some(beside) => {
+                let sibling = self.path_text(beside)?;
+                let found = sibling
+                    .rsplit_once('/')
+                    .filter(|(p, _)| *p == parent)
+                    .and_then(|(_, n)| order.iter().position(|o| o == n))
+                    .ok_or_else(|| {
+                        Error::new(
+                            Status::InvalidArgument,
+                            format!("{sibling} is not a sibling of {path}"),
+                        )
+                    })?;
+                found + usize::from(after)
+            }
+            None => order.len(),
+        };
+        order.insert(at, name.to_string());
+        self.orders.insert(parent.to_string(), order);
+        Ok(())
+    }
+
     fn restore_silently(&mut self, snapshot: Snapshot) {
         self.values = snapshot.values;
         self.value_layers = snapshot.value_layers;
@@ -3149,6 +3205,7 @@ impl NullScene {
         self.targets = snapshot.targets;
         self.declared = snapshot.declared;
         self.inactive = snapshot.inactive;
+        self.orders = snapshot.orders;
         self.anim_layers = snapshot.anim_layers;
         self.anim_active = snapshot.anim_active;
     }

@@ -47,3 +47,16 @@ expect tool noodles nodes=7 Xform1@580,630
 key ctrl+z
 wait 6
 expect tool noodles nodes=6
+
+# Zoomed in until nodes run off the pane, the ones still partly on it are
+# drawn, cut at its edge.
+scroll 0.3 0.5 6
+wait 3
+expect tool noodles zoom=114 drawn=4
+
+# F frames the selection in the graph, entering the scope that holds it.
+select HandIK
+wait 5
+key f
+wait 10
+expect tool noodles in=/Shot/HeroArm/Rig/Controls zoom=100 pan=242,-359 drawn=3

@@ -1305,6 +1305,15 @@ impl Tool for Gizmo {
         Ok(true)
     }
 
+    // The ball inside the rotate rings is not a handle to reach for: it
+    // covers everything near the control, so what is drawn there keeps its
+    // own drags.
+    fn grabs(&mut self, ctx: &mut ToolContext<'_>, position: Vec2) -> bool {
+        self.placement(ctx.scene, ctx.session, ctx.view)
+            .and_then(|g| handle_at(self.mode, &g, ctx.view, position))
+            .is_some_and(|handle| handle != Handle::Free)
+    }
+
     fn on_gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
         match gesture {
             Gesture::Hover { position, .. } => {

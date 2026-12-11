@@ -34,7 +34,7 @@ key ctrl+z
 wait 6
 expect value L_Arm avars:softStretch 0.2
 
-# A drag down the names still scrolls the list, seven rows.
+# A drag down the property rows still scrolls the list, seven rows.
 drag 0.6 0.6 0.6 0.4
 wait 3
 expect tool outliner top=45

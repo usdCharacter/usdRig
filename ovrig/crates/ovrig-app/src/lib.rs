@@ -810,13 +810,18 @@ impl App {
                 }
             }
             Action::FrameSelection => {
-                // The graph editor frames its selected keys while it is open.
-                let taken = self.host.command(
-                    "graph_editor.frame_selected",
-                    &mut self.session,
-                    self.scene.as_mut(),
-                    self.viewport.view(),
-                )?;
+                // The graph editor frames its selected keys while it is
+                // open, and the node graph its selected nodes.
+                let mut taken = false;
+                for command in ["graph_editor.frame_selected", "noodles.frame_selected"] {
+                    taken = taken
+                        || self.host.command(
+                            command,
+                            &mut self.session,
+                            self.scene.as_mut(),
+                            self.viewport.view(),
+                        )?;
+                }
                 if !taken {
                     self.viewport
                         .frame_selection(self.scene.as_mut(), &self.session);
