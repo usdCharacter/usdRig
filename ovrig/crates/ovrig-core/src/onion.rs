@@ -9,6 +9,8 @@ use std::rc::Rc;
 pub const MAX_GHOSTS: u32 = 10;
 /// The widest spacing of ghosts, in frames.
 pub const MAX_STEP: u32 = 10;
+/// The least a motion trail fades to at its ends.
+pub const TRAIL_FLOOR: f32 = 0.45;
 /// The most frames a motion trail samples.
 pub const MAX_TRAIL_SAMPLES: usize = 96;
 /// ... while something is being dragged.
@@ -94,20 +96,18 @@ impl OnionSkin {
     }
 
     /// How strongly a trail is drawn `offset` frames from the current one:
-    /// full at it, the ghosts' opacity one step away, fading out to the
-    /// last ghost's frame.
+    /// full at it, fading evenly to [`TRAIL_FLOOR`] at the last ghost's
+    /// frame and staying there beyond it, so the whole arc reads as
+    /// usdview's trails do.
     pub fn trail_fade(&self, offset: f64) -> f32 {
         let count = if offset < 0.0 {
             self.frames_before
         } else {
             self.frames_after
         };
-        let d = (offset.abs() / self.frame_step.max(1) as f64) as f32;
-        if d <= 1.0 {
-            1.0 + (self.opacity - 1.0) * d
-        } else {
-            (self.opacity * (1.0 - (d - 1.0) / count.max(1) as f32)).max(0.0)
-        }
+        let reach = (count.max(1) * self.frame_step.max(1)) as f64;
+        let d = (offset.abs() / reach).min(1.0) as f32;
+        1.0 + (TRAIL_FLOOR - 1.0) * d
     }
 
     /// The first and last frame a trail covers at `now`.
@@ -267,9 +267,9 @@ mod tests {
     fn a_trail_fades_from_the_current_frame_to_the_last_ghost() {
         let onion = OnionSkin::default();
         assert_eq!(onion.trail_fade(0.0), 1.0);
-        assert!((onion.trail_fade(1.0) - 0.35).abs() < 1e-6);
-        assert!((onion.trail_fade(-2.0) - 0.175).abs() < 1e-6);
-        assert_eq!(onion.trail_fade(3.0), 0.0);
+        assert!((onion.trail_fade(1.0) - 0.725).abs() < 1e-6);
+        assert!((onion.trail_fade(-2.0) - TRAIL_FLOOR).abs() < 1e-6);
+        assert!((onion.trail_fade(30.0) - TRAIL_FLOOR).abs() < 1e-6);
     }
 
     #[test]

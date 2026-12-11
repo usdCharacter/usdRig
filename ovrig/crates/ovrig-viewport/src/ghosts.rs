@@ -37,20 +37,26 @@ pub(crate) struct Ghosts {
     shown: Vec<Shown>,
     /// The eye the ghosts were last set back from.
     eye: Option<Vec3>,
+    /// The character's centre and size at a time (its bits), which the
+    /// set-back is measured by.
+    extent: Option<(u64, Vec3, f64)>,
 }
 
-/// How much farther from the eye a ghost is drawn for each step it is from
-/// the current frame, as a fraction of its distance.
+/// The least a ghost is set back for each step it is from the current
+/// frame, as a fraction of its distance from the eye.
 const SET_BACK: f64 = 0.002;
 
-/// A ghost is drawn a little farther from the eye than it is, scaled about
-/// the eye so it stays where it is on screen. Where it coincides with the
-/// character, or with a nearer ghost, it is then behind and not fighting
-/// for the same pixels; where the pose differs it shows.
-fn set_back(eye: Vec3, offset: i32, step: u32) -> Matrix4 {
+/// A ghost is drawn farther from the eye than it is, scaled about the eye
+/// so it stays where it is on screen: each step from the current frame
+/// one character's depth (`depth`, as a fraction of the character's
+/// distance), the ghosts after half a depth more than those before. The
+/// character then draws in front of every ghost and each ghost in front
+/// of the ghosts farther from it in time, as usdview's onion skin reads,
+/// and no two of them fight for the same pixels.
+fn set_back(eye: Vec3, offset: i32, step: u32, depth: f64) -> Matrix4 {
     let rank = (offset.abs() / step.max(1) as i32).max(1) as f64;
-    let after = if offset > 0 { 0.25 } else { 0.0 };
-    let s = 1.0 + SET_BACK * (rank + after);
+    let after = if offset > 0 { 0.5 } else { 0.0 };
+    let s = 1.0 + SET_BACK.max(depth) * (rank + after);
     let mut m = [0.0; 16];
     m[0] = s;
     m[5] = s;
@@ -214,13 +220,33 @@ impl Ghosts {
             self.layer = Some(wanted);
         }
 
+        let at = now.to_bits();
+        if self.extent.map(|(t, _, _)| t) != Some(at) && !previewing && !session.playing {
+            if let Some((lo, hi)) = scene.bounds() {
+                let size = (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f64>().sqrt();
+                let centre = [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5);
+                self.extent = Some((at, centre, size));
+                self.eye = None;
+            }
+        }
         if self.eye != Some(eye) {
             let step = session.onion.frame_step;
+            let depth = self.extent.map_or(0.0, |(_, centre, size)| {
+                let away = (0..3)
+                    .map(|k| (centre[k] - eye[k]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                if away > size {
+                    size / (away - size * 0.5)
+                } else {
+                    0.0
+                }
+            });
             let placed: Vec<(PathId, Matrix4)> = self
                 .roots
                 .iter()
                 .zip(&offsets)
-                .map(|(root, offset)| (*root, set_back(eye, *offset, step)))
+                .map(|(root, offset)| (*root, set_back(eye, *offset, step, depth)))
                 .collect();
             renderer.write_xforms(&placed)?;
             self.eye = Some(eye);

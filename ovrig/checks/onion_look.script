@@ -1,0 +1,29 @@
+# Onion skin ghosts sit behind the character, as usdview's do: with them
+# on, the character at the current frame keeps its own colour where a
+# ghost is nearer the eye, and the ghosts still show beside it.
+#
+#   ovrig --layer examples/biped/Biped_walk_anim.usda --size 1600x900 \
+#         --script ovrig/checks/onion_look.script
+#
+# At frame 49, framed, the walk's next ghosts are between the eye and the
+# chest (0.494 0.348); beside the character (0.44 0.6) is the backdrop.
+
+wait 20
+click 0.5 1.012
+wait 10
+key f
+wait 10
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+wait 10
+sample chest 0.494 0.348
+sample beside 0.44 0.6
+command onion_skin.toggle
+wait 60
+expect tool onion_skin onion=on before=2 after=2 step=4 ghosts=4 drawn=4
+expect colour chest 0.494 0.348 same
+expect colour beside 0.44 0.6 differs 10
+command onion_skin.toggle
+wait 10
+expect colour beside 0.44 0.6 same
