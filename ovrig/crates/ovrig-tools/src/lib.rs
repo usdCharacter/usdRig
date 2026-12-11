@@ -24,6 +24,7 @@ pub mod exec_stack;
 pub mod gizmo;
 pub mod graph_editor;
 pub mod ikfk;
+pub mod key_shift;
 pub mod layer_opinions;
 pub mod layer_stack;
 pub mod noodles;
