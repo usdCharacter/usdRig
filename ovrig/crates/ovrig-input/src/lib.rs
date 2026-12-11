@@ -552,14 +552,18 @@ impl Default for InputMap {
             Action::Tool("gizmo.pivot".into()),
         );
         // The graph editor's: G opens and closes it; while it is open, A
-        // frames every curve, I keys them at the current frame and Delete
-        // removes the selected keys (F frames them through FrameSelection).
+        // frames every curve, I keys them at the current frame, Delete
+        // removes the selected keys (F frames them through FrameSelection),
+        // T steps their tangents to the next type and B breaks or unifies
+        // them.
         for (key, command) in [
             ("g", "graph_editor.toggle"),
             ("a", "graph_editor.frame_all"),
             ("i", "graph_editor.insert"),
             ("delete", "graph_editor.delete"),
             ("backspace", "graph_editor.delete"),
+            ("t", "graph_editor.tangent_cycle"),
+            ("b", "graph_editor.break_toggle"),
         ] {
             keys.insert(KeyChord::plain(key), Action::Tool(command.into()));
         }

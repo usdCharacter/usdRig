@@ -17,6 +17,12 @@
 //! flat, step; both sides, in or out), breaks and unifies them, and sets
 //! what each curve does before its first key and after its last.
 //!
+//! The same tangent edits sit on a bar at the plot's top right: a button
+//! a type, a side button that steps through both sides, in and out, and
+//! Break or Unify, whichever the selected keys are not. The bar's types
+//! go to the side it shows. T steps the selected keys to the next type and
+//! B breaks or unifies them.
+//!
 //! A drag on a handle's end turns the tangent and, with weighted handles,
 //! sets its length; a unified key's other side turns too, and Shift holds
 //! the handle to 45-degree steps. The Frame, Value and Pre fields along the
@@ -71,6 +77,8 @@ pub const TOP: f32 = 30.0;
 pub const RIGHT: f32 = 12.0;
 /// Room below the plot for frame labels, in pixels.
 pub const BOTTOM: f32 = 24.0;
+/// Width of a tangent bar button, in pixels.
+pub const BAR_BUTTON: f32 = 50.0;
 /// How near a key a tap has to land, in pixels.
 pub const KEY_REACH: f32 = 10.0;
 /// How near a tangent handle's end a press has to land, in pixels.
@@ -448,6 +456,8 @@ pub struct GraphEditor {
     buffer_samples: Vec<Samples>,
     preview: Vec<Preview>,
     typing: Option<Typing>,
+    // The side the tangent bar's types and T go to.
+    side: KeySide,
     // What the curves were last read for, and how many frames ago.
     seen: Option<Stamp>,
     age: u32,
@@ -457,6 +467,46 @@ pub struct GraphEditor {
 /// selection, how often the undo history has moved, and whose curves are
 /// asked for.
 type Stamp = (Vec<PathId>, u64, bool);
+
+/// A button of the tangent bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum BarButton {
+    Type(Tangent),
+    Side,
+    Break,
+}
+
+/// The type the keys' tangents share, where the keys say: a custom slope
+/// is no type.
+fn shared_tangent(keys: &[&Key], side: KeySide) -> Option<Tangent> {
+    let of = |key: &Key| {
+        let (auto, flat) = match side {
+            KeySide::In => (key.pre_auto, key.pre_slope == 0.0),
+            KeySide::Out => (key.post_auto, key.post_slope == 0.0),
+            KeySide::Both => (
+                key.pre_auto && key.post_auto,
+                key.pre_slope == 0.0 && key.post_slope == 0.0,
+            ),
+        };
+        match key.next_interp {
+            Interp::Held if side != KeySide::In => Some(Tangent::Step),
+            Interp::Linear if side != KeySide::In => Some(Tangent::Linear),
+            _ if auto => Some(Tangent::Auto),
+            _ if flat => Some(Tangent::Flat),
+            _ => None,
+        }
+    };
+    let first = of(keys.first()?)?;
+    keys.iter().all(|k| of(k) == Some(first)).then_some(first)
+}
+
+fn side_label(side: KeySide) -> &'static str {
+    match side {
+        KeySide::Both => "Both",
+        KeySide::In => "In",
+        KeySide::Out => "Out",
+    }
+}
 
 fn plot_of(pane: Rect) -> Rect {
     Rect::from_xywh(
@@ -1305,6 +1355,82 @@ impl GraphEditor {
         })
     }
 
+    /// Where the tangent bar's buttons sit: in the plot's top right corner,
+    /// under the fields.
+    fn bar_rects(plot: Rect) -> Vec<(BarButton, Rect)> {
+        let mut buttons: Vec<(BarButton, f32)> = Tangent::ALL
+            .into_iter()
+            .map(|t| (BarButton::Type(t), BAR_BUTTON))
+            .collect();
+        buttons.push((BarButton::Side, BAR_BUTTON));
+        buttons.push((BarButton::Break, BAR_BUTTON + 6.0));
+        let total: f32 = buttons.iter().map(|(_, w)| w + 4.0).sum();
+        let mut x = (plot.max.x - total).max(plot.min.x);
+        buttons
+            .into_iter()
+            .map(|(button, width)| {
+                let rect = Rect::from_xywh(x, plot.min.y + 4.0, width, FIELD_HEIGHT);
+                x += width + 4.0;
+                (button, rect)
+            })
+            .collect()
+    }
+
+    /// Whether Break (false) or Unify (true) is what the bar offers: Unify
+    /// once every selected key is broken.
+    fn offers_unify(&self) -> bool {
+        let keys = self.selected_keys();
+        !keys.is_empty() && keys.iter().all(|k| k.broken)
+    }
+
+    fn press_bar(&mut self, ctx: &mut ToolContext<'_>, button: BarButton) {
+        match button {
+            BarButton::Type(tangent) => self.tangents(ctx, tangent, self.side),
+            BarButton::Side => {
+                self.side = match self.side {
+                    KeySide::Both => KeySide::In,
+                    KeySide::In => KeySide::Out,
+                    KeySide::Out => KeySide::Both,
+                }
+            }
+            BarButton::Break => {
+                let unify = self.offers_unify();
+                self.break_or_unify(ctx, unify);
+            }
+        }
+    }
+
+    /// Steps the selected keys to the type after the one they share.
+    fn cycle_tangent(&mut self, ctx: &mut ToolContext<'_>) {
+        let now = shared_tangent(&self.selected_keys(), self.side);
+        let next = match now.and_then(|t| Tangent::ALL.iter().position(|a| *a == t)) {
+            Some(at) => Tangent::ALL[(at + 1) % Tangent::ALL.len()],
+            None => Tangent::ALL[0],
+        };
+        self.tangents(ctx, next, self.side);
+    }
+
+    fn draw_bar(&self, list: &mut DrawList, plot: Rect) {
+        let keys = self.selected_keys();
+        let shared = shared_tangent(&keys, self.side);
+        let ink = if keys.is_empty() { DIM } else { theme::TEXT };
+        for (button, rect) in Self::bar_rects(plot) {
+            let (label, lit) = match button {
+                BarButton::Type(t) => (t.label(), shared == Some(t)),
+                BarButton::Side => (side_label(self.side), false),
+                BarButton::Break if self.offers_unify() => ("Unify", false),
+                BarButton::Break => ("Break", false),
+            };
+            let edge = if lit { theme::ACTIVE } else { theme::LINE };
+            list.rect(rect, 4.0, theme::PANEL, edge, LAYER + 6);
+            let at = Vec2::new(
+                rect.min.x + (rect.width() - font::width(label, 11.0)) * 0.5,
+                rect.min.y + 4.0,
+            );
+            list.text(at, 11.0, ink, label, LAYER + 7);
+        }
+    }
+
     fn typing_origin(pane: Rect, plot: Rect, field: Field) -> Vec2 {
         let rect = Self::field_rects(pane, plot)
             .iter()
@@ -1787,6 +1913,9 @@ impl GraphEditor {
             );
             list.text(at, 11.0, theme::TEXT, &text, LAYER + 3);
         }
+        if !self.docked {
+            self.draw_bar(list, plot);
+        }
         if let Some(typing) = &self.typing {
             let origin = Self::typing_origin(pane, plot, typing.field);
             let layout = typing.text.layout(origin, TYPING_WIDTH);
@@ -1913,6 +2042,11 @@ impl GraphEditor {
             format!("broken={}", all(&|k| k.broken)),
             format!("auto={}", all(&|k| k.pre_auto && k.post_auto)),
             format!("weighted={}", !self.fixed_length),
+            format!("side={}", side_label(self.side).to_lowercase()),
+            format!(
+                "tangent={}",
+                shared_tangent(&selected, self.side).map_or("custom", tangent_id)
+            ),
             format!("layer={}", self.active_layer),
             format!("missing={}", self.missing),
             format!("buffers={}", self.buffers.len()),
@@ -2182,6 +2316,9 @@ impl Tool for GraphEditor {
             }
             "break" => self.break_or_unify(ctx, false),
             "unify" => self.break_or_unify(ctx, true),
+            "break_toggle" => self.press_bar(ctx, BarButton::Break),
+            "tangent_cycle" => self.cycle_tangent(ctx),
+            "side" => self.press_bar(ctx, BarButton::Side),
             "single" => self.make_single(ctx),
             "weighted" => self.fixed_length = !self.fixed_length,
             "active_layer" => {
@@ -2238,6 +2375,16 @@ impl Tool for GraphEditor {
                 {
                     self.open_field(field);
                     return Ok(true);
+                }
+                if !self.docked {
+                    if let Some((button, _)) = Self::bar_rects(plot)
+                        .into_iter()
+                        .find(|(_, rect)| rect.contains(*position))
+                    {
+                        self.press_bar(ctx, button);
+                        self.refresh(ctx.session, ctx.scene);
+                        return Ok(true);
+                    }
                 }
                 let mode = picker::select_mode(*device, *modifiers);
                 match self.hit(&frame, plot, *position) {
@@ -2610,6 +2757,65 @@ mod tests {
         assert!(tool.selected().is_empty());
         r.scene.undo().unwrap();
         assert_eq!(r.scene.curve_keys(attribute).len(), 2);
+    }
+
+    #[test]
+    fn the_tangent_bar_steps_its_side_and_reads_the_shared_type() {
+        let mut r = rig();
+        let (mut tool, attribute) = keyed(&mut r);
+        tool.select(SelectMode::Replace, &[(attribute, 1.0)]);
+        let plot = plot_of(r.view.rect);
+        let bar = GraphEditor::bar_rects(plot);
+        assert_eq!(bar.len(), Tangent::ALL.len() + 2);
+        let centre = |button: BarButton| {
+            let rect = bar.iter().find(|(b, _)| *b == button).unwrap().1;
+            Vec2::new(
+                (rect.min.x + rect.max.x) * 0.5,
+                (rect.min.y + rect.max.y) * 0.5,
+            )
+        };
+        let tap = |position| Gesture::Tap {
+            device: PointerDevice::Mouse,
+            position,
+            modifiers: Modifiers::default(),
+        };
+        for side in [KeySide::In, KeySide::Out, KeySide::Both] {
+            assert!(tool
+                .on_gesture(&mut ctx(&mut r), &tap(centre(BarButton::Side)))
+                .unwrap());
+            assert_eq!(tool.side, side);
+        }
+        // The key stays selected, and samples say why nothing changed.
+        assert!(tool
+            .on_gesture(
+                &mut ctx(&mut r),
+                &tap(centre(BarButton::Type(Tangent::Flat)))
+            )
+            .unwrap());
+        assert_eq!(tool.selected().len(), 1);
+        assert_eq!(tool.note(), Some("Time samples have no tangents"));
+        assert!(command(&mut tool, &mut r, "graph_editor.tangent_cycle"));
+        assert!(command(&mut tool, &mut r, "graph_editor.break_toggle"));
+
+        let key = |pre_auto, post_auto, slope: f64, next_interp| Key {
+            pre_auto,
+            post_auto,
+            pre_slope: slope,
+            post_slope: slope,
+            next_interp,
+            ..Key::default()
+        };
+        let auto = key(true, true, 0.5, Interp::Curve);
+        let flat = key(false, false, 0.0, Interp::Curve);
+        let step = key(false, false, 0.0, Interp::Held);
+        let custom = key(false, false, 0.5, Interp::Curve);
+        assert_eq!(shared_tangent(&[&auto], KeySide::Both), Some(Tangent::Auto));
+        assert_eq!(shared_tangent(&[&flat], KeySide::Both), Some(Tangent::Flat));
+        assert_eq!(shared_tangent(&[&step], KeySide::Out), Some(Tangent::Step));
+        assert_eq!(shared_tangent(&[&step], KeySide::In), Some(Tangent::Flat));
+        assert_eq!(shared_tangent(&[&custom], KeySide::Both), None);
+        assert_eq!(shared_tangent(&[&auto, &flat], KeySide::Both), None);
+        assert_eq!(shared_tangent(&[], KeySide::Both), None);
     }
 
     #[test]

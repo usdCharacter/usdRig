@@ -586,7 +586,10 @@ It shows the editable channels of the selected controls that have keys, each
 in its axis colour, sampled from the engine (`Scene::curve_values`) so what
 it draws is what USD evaluates. Taps select keys, drags move them on whole
 frames, a drag from empty space draws a marquee, two fingers or Alt pan and
-zoom; A and F frame, I keys, Delete removes. The Graph ring sets tangents,
+zoom; A and F frame, I keys, Delete removes. A bar at the plot's top right
+sets the selected keys' tangent type, the side a type goes to (both, in or
+out) and breaks or unifies them; T steps to the next type and B breaks or
+unifies. The Graph ring sets tangents,
 breaks and unifies them and sets extrapolation. It comes first in the
 routing order while open, so the gizmo's marquee and touch posing stay out
 of its way. Splines carry tangents and extrapolation; time samples move, key

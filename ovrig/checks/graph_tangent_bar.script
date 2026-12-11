@@ -1,0 +1,57 @@
+# The graph editor's tangent bar and its keys change a key's tangents.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/graph_tangent_bar.script
+#
+# Heights are a share of the 804 px viewport. The bar is in the plot's top
+# right corner: Auto, Spline, Linear, Flat, Step, the side, Break or Unify.
+
+KEY = 0.5046 0.115
+AUTO = 0.7681 0.0547
+LINEAR = 0.8356 0.0547
+FLAT = 0.8694 0.0547
+SIDE = 0.9369 0.0547
+BREAK = 0.9725 0.0547
+
+wait 10
+select HandIK
+wait 3
+key g
+wait 5
+click $KEY
+wait 2
+expect tool graph_editor selected=1 side=both tangent=linear handles=0
+
+click $AUTO
+wait 3
+expect tool graph_editor selected=1 auto=true tangent=auto handles=2
+click $FLAT
+wait 3
+expect tool graph_editor auto=false tangent=flat handles=2
+
+# T steps to the next type: step, then round to auto.
+key t
+wait 3
+expect tool graph_editor tangent=step handles=0
+key t
+wait 3
+expect tool graph_editor tangent=auto handles=2
+
+# B breaks; the bar then offers Unify.
+key b
+wait 3
+expect tool graph_editor broken=true
+click $BREAK
+wait 3
+expect tool graph_editor broken=false
+
+# The side button steps to In, and a type then goes to that side only.
+click $SIDE
+wait 2
+expect tool graph_editor side=in
+click $LINEAR
+wait 3
+expect tool graph_editor selected=1 handles=1
+key ctrl+z
+wait 3
+expect tool graph_editor handles=2
