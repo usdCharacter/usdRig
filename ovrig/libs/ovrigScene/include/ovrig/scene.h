@@ -617,6 +617,12 @@ OVRIG_API ovrig_status_t ovrig_scene_anim_layers(ovrig_scene_t *scene,
                                                  uint32_t capacity,
                                                  uint32_t *out_count);
 
+/* The name a prim shows: its displayName, else its name. The view lasts
+ * until the next call. */
+OVRIG_API ovrig_status_t ovrig_scene_display_name(ovrig_scene_t *scene,
+                                                  ovrig_path_id_t prim,
+                                                  ovrig_str_t *out_name);
+
 /* A layer's RigExecFloatMathMover children, in child order: one per avar
  * the layer animates. OVRIG_NOT_FOUND for a prim that is not an animation
  * layer. *out_count as for ovrig_scene_controls. */
@@ -626,14 +632,26 @@ OVRIG_API ovrig_status_t ovrig_scene_anim_layer_movers(
 
 /* A stack edit. */
 typedef enum ovrig_anim_layer_op {
-    OVRIG_ANIM_LAYER_ADD = 0,      /* target: the rig root; text: a name, or
+    OVRIG_ANIM_LAYER_ADD = 0,       /* target: the rig root; text: a name, or
                                      empty for Layer<n> */
-    OVRIG_ANIM_LAYER_REMOVE = 1,   /* target: the layer; never the last one */
-    OVRIG_ANIM_LAYER_RAISE = 2,    /* target: the layer, one place up */
-    OVRIG_ANIM_LAYER_LOWER = 3,    /* ... or down */
-    OVRIG_ANIM_LAYER_ACTIVATE = 4, /* target: the layer keys go to */
-    OVRIG_ANIM_LAYER_BLEND = 5     /* target: the layer; text: replace or
+    OVRIG_ANIM_LAYER_REMOVE = 1,    /* target: the layer; never the last one */
+    OVRIG_ANIM_LAYER_RAISE = 2,     /* target: the layer, one place up */
+    OVRIG_ANIM_LAYER_LOWER = 3,     /* ... or down */
+    OVRIG_ANIM_LAYER_ACTIVATE = 4,  /* target: the layer keys go to */
+    OVRIG_ANIM_LAYER_BLEND = 5,     /* target: the layer; text: replace or
                                      combine */
+    OVRIG_ANIM_LAYER_RENAME = 6,    /* target: the layer; text: the name it
+                                     shows (its displayName; the prim and
+                                     its path stay) */
+    OVRIG_ANIM_LAYER_COLOR = 7,     /* target: the layer; text: #rrggbb */
+    OVRIG_ANIM_LAYER_DUPLICATE = 8, /* target: the layer; the copy goes
+                                       above it and is made active */
+    OVRIG_ANIM_LAYER_MERGE_DOWN = 9 /* target: the layer, baked into the
+                                       one below, which becomes a replace
+                                       layer at full influence and active;
+                                       refused for the bottom layer, a
+                                       muted one of the two, or a locked
+                                       lower one */
 } ovrig_anim_layer_op_t;
 
 /* Edits a rig's layer stack, in the edit target. The stack is the Scope
