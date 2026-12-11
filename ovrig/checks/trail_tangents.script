@@ -45,17 +45,45 @@ expect tool onion_skin handles=2
 # The out handle's end is printed as out_at=x,y in pixels by the line above:
 # 872,268 on the 4090. HANDLE is that place as a fraction of the viewport,
 # 1600 wide and 804 high over the timeline; UP is 60 px above it. Pulling
-# the end up raises ty's out slope, and the key is unified, so the in side
-# takes it too; one undo puts both back.
+# the end up raises the out slopes of every curve keyed there, and the key
+# is unified, so the in side takes them too; one undo puts both back.
 HANDLE = 0.545 0.3333
 UP = 0.545 0.2587
 drag $HANDLE $UP 20
 wait 10
-expect tool onion_skin tangent_drag=off handles=2
-expect tool onion_skin out=0.00,-0.02,0.00 in=0.00,-0.02,0.00
+expect tool onion_skin tangent_drag=off handles=2 broken=off
+expect tool onion_skin out=-0.01,-0.02,-0.01 in=-0.01,-0.02,-0.01
 key ctrl+z
 wait 10
 expect tool onion_skin out=0.00,-0.10,0.00 in=0.00,-0.10,0.00
+
+# A press let go where it landed is no edit.
+press $HANDLE
+release $HANDLE
+wait 5
+expect tool onion_skin tangent_drag=off out=0.00,-0.10,0.00
+
+# The pose follows a drag before it is let go. The knot at 1024 is picked
+# (its dot is printed as 1024:874,192) and the playhead goes two frames on,
+# where the control sits on the curve the handle bends.
+click 0.5463 0.2388
+key right
+key right
+wait 20
+expect tool onion_skin handles=2 edit=1024 current=905,210
+press $HANDLE
+move 0.545 0.31
+move 0.545 0.28
+move $UP
+wait 10
+expect tool onion_skin tangent_drag=on out=-0.01,-0.02,-0.01
+expect tool onion_skin current=905,198
+release $UP
+wait 10
+expect tool onion_skin tangent_drag=off current=905,198
+key ctrl+z
+wait 10
+expect tool onion_skin current=905,210 out=0.00,-0.10,0.00
 
 command onion_skin.trails
 wait 5
