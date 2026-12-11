@@ -1,0 +1,28 @@
+# Switching a limb that is already keyed does not rebuild the rig.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/ikfk_switch_time.script
+#
+# The places are ikfk_touch.script's. The first switch each way keys the
+# arm's switch avars for the first time, which makes them animated and is a
+# rebuild; every switch after edits a key that is there. Before that was a
+# value edit each one took 2 to 3.5 s on the biped.
+
+wait 10
+expect value L_Arm avars:ikfk 0
+click 0.584 0.478
+wait 6
+expect value L_Arm avars:ikfk 1
+click 0.576 0.460
+wait 6
+expect value L_Arm avars:ikfk 0
+
+lap
+click 0.584 0.478
+wait 6
+expect value L_Arm avars:ikfk 1
+click 0.576 0.460
+wait 6
+expect value L_Arm avars:ikfk 0
+lap switches
+expect worst 1000
