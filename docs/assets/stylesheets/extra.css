@@ -1,55 +1,63 @@
 /* usdRig documentation theme on top of Material for MkDocs.
  *
- * Calm and precise: one deep teal for the chrome, one cyan accent for
- * what can be acted on, neutral surfaces, and the work -- diagrams, GIFs,
- * screenshots -- in focus. Colour carries meaning; nothing is decorative.
+ * Neon on ink, from the usdRig artwork: dark chrome, a cyan-violet-magenta
+ * gradient for emphasis, and the work -- diagrams, GIFs, screenshots -- in
+ * focus.
  */
 
 /* -- palette ------------------------------------------------------------ */
 
+/* Neon on ink, taken from the usdRig artwork: cyan to violet to magenta. */
 :root {
-  --rx-teal-900: #0b2026;
-  --rx-teal-800: #0f2a31;
-  --rx-teal-700: #17333b;
-  --rx-cyan-400: #5fd3e6;
-  --rx-cyan-500: #2fb6cc;
-  --rx-cyan-600: #1d8fa3;
-  --rx-radius: 10px;
+  --rx-ink-950: #07060d;
+  --rx-ink-900: #0d0b18;
+  --rx-ink-800: #141127;
+  --rx-ink-700: #1d1836;
+  --rx-cyan: #4fc8ff;
+  --rx-violet: #8b6cff;
+  --rx-magenta: #e45ad8;
+  --rx-gradient: linear-gradient(90deg, var(--rx-cyan), var(--rx-violet) 50%, var(--rx-magenta));
+  --rx-radius: 12px;
 }
 
 [data-md-color-scheme="slate"] {
-  --md-primary-fg-color: var(--rx-teal-800);
-  --md-primary-fg-color--light: var(--rx-teal-700);
-  --md-primary-fg-color--dark: var(--rx-teal-900);
-  --md-primary-bg-color: #e8f6f8;
-  --md-accent-fg-color: var(--rx-cyan-400);
-  --md-accent-fg-color--transparent: rgba(95, 211, 230, 0.12);
-  --md-typeset-a-color: var(--rx-cyan-400);
-  --md-default-bg-color: #12171a;
-  --md-default-fg-color--light: rgba(226, 236, 240, 0.72);
-  --md-code-bg-color: #1a2125;
-  --rx-surface: #171e22;
-  --rx-surface-raised: #1c252a;
-  --rx-border: rgba(255, 255, 255, 0.08);
-  --rx-border-strong: rgba(95, 211, 230, 0.35);
-  --rx-hero-glow: rgba(47, 182, 204, 0.18);
-  --rx-hero-title: #f2f8fa;
+  --md-hue: 252;
+  --md-primary-fg-color: var(--rx-ink-900);
+  --md-primary-fg-color--light: var(--rx-ink-800);
+  --md-primary-fg-color--dark: var(--rx-ink-950);
+  --md-primary-bg-color: #efeaff;
+  --md-accent-fg-color: #f07ae6;
+  --md-accent-fg-color--transparent: rgba(228, 90, 216, 0.12);
+  --md-typeset-a-color: #7fd0ff;
+  --md-default-bg-color: #0a0913;
+  --md-default-fg-color--light: rgba(232, 228, 245, 0.72);
+  --md-code-bg-color: #141224;
+  --rx-surface: #110f1e;
+  --rx-surface-raised: #161329;
+  --rx-border: rgba(180, 160, 255, 0.10);
+  --rx-border-strong: rgba(139, 108, 255, 0.45);
+  --rx-glow: rgba(139, 108, 255, 0.28);
+  --rx-hero-glow: rgba(228, 90, 216, 0.16);
+  --rx-hero-title: #f6f3ff;
+  --rx-dots: rgba(160, 140, 255, 0.07);
 }
 
 [data-md-color-scheme="default"] {
-  --md-primary-fg-color: var(--rx-teal-700);
-  --md-primary-fg-color--light: #23474f;
-  --md-primary-fg-color--dark: var(--rx-teal-800);
+  --md-primary-fg-color: var(--rx-ink-800);
+  --md-primary-fg-color--light: var(--rx-ink-700);
+  --md-primary-fg-color--dark: var(--rx-ink-900);
   --md-primary-bg-color: #ffffff;
-  --md-accent-fg-color: var(--rx-cyan-600);
-  --md-accent-fg-color--transparent: rgba(29, 143, 163, 0.10);
-  --md-typeset-a-color: var(--rx-cyan-600);
-  --rx-surface: #f6f9fa;
+  --md-accent-fg-color: #b4319f;
+  --md-accent-fg-color--transparent: rgba(180, 49, 159, 0.10);
+  --md-typeset-a-color: #4a46d6;
+  --rx-surface: #f7f5fc;
   --rx-surface-raised: #ffffff;
-  --rx-border: rgba(15, 42, 49, 0.10);
-  --rx-border-strong: rgba(29, 143, 163, 0.45);
-  --rx-hero-glow: rgba(29, 143, 163, 0.10);
-  --rx-hero-title: var(--rx-teal-800);
+  --rx-border: rgba(40, 30, 90, 0.10);
+  --rx-border-strong: rgba(110, 80, 230, 0.45);
+  --rx-glow: rgba(110, 80, 230, 0.16);
+  --rx-hero-glow: rgba(180, 49, 159, 0.10);
+  --rx-hero-title: var(--rx-ink-800);
+  --rx-dots: rgba(80, 60, 180, 0.06);
 }
 
 /* -- type --------------------------------------------------------------- */
@@ -73,6 +81,16 @@
   border-top: 1px solid var(--rx-border);
 }
 
+.md-typeset h2::before {
+  content: "";
+  display: block;
+  width: 2.4rem;
+  height: 3px;
+  margin: -0.6em 0 0.6em;
+  border-radius: 3px;
+  background: var(--rx-gradient);
+}
+
 .md-typeset h3 {
   font-weight: 600;
 }
@@ -87,6 +105,26 @@
 .md-header,
 .md-tabs {
   background-color: var(--md-primary-fg-color);
+}
+
+.md-tabs {
+  border-bottom: 2px solid transparent;
+  border-image: var(--rx-gradient) 1;
+}
+
+.md-header__button.md-logo img {
+  height: 1.8rem;
+  filter: drop-shadow(0 0 6px rgba(139, 108, 255, 0.55));
+}
+
+/* A faint constellation behind the pages, echoing the artwork. */
+.md-main {
+  background-image: radial-gradient(var(--rx-dots) 1px, transparent 1.4px);
+  background-size: 22px 22px;
+}
+
+.md-nav__item .md-nav__link--active {
+  color: var(--md-accent-fg-color);
 }
 
 .md-tabs__link {
@@ -179,8 +217,8 @@
 .md-typeset .grid.cards > ul > li:hover,
 .md-typeset .grid > .card:hover {
   border-color: var(--rx-border-strong);
-  transform: translateY(-1px);
-  box-shadow: none;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 30px -12px var(--rx-glow);
 }
 
 .md-typeset .grid.cards > ul > li > p:first-child strong {
@@ -188,7 +226,15 @@
 }
 
 .md-typeset .grid.cards .lg {
-  color: var(--md-accent-fg-color);
+  color: var(--rx-violet);
+}
+
+.md-typeset .grid.cards > ul > li:nth-child(3n + 1) .lg {
+  color: var(--rx-cyan);
+}
+
+.md-typeset .grid.cards > ul > li:nth-child(3n + 3) .lg {
+  color: var(--rx-magenta);
 }
 
 /* -- landing page ------------------------------------------------------- */
@@ -200,7 +246,8 @@
   border: 1px solid var(--rx-border);
   border-radius: 16px;
   background:
-    radial-gradient(1200px 380px at 85% -10%, var(--rx-hero-glow), transparent 60%),
+    radial-gradient(900px 340px at 90% -10%, var(--rx-hero-glow), transparent 60%),
+    radial-gradient(700px 300px at 0% 110%, rgba(79, 200, 255, 0.10), transparent 60%),
     var(--rx-surface);
   overflow: hidden;
 }
@@ -258,9 +305,14 @@
 }
 
 .md-typeset .rx-hero .md-button--primary {
-  background-color: var(--md-accent-fg-color);
-  border-color: var(--md-accent-fg-color);
-  color: var(--rx-teal-900);
+  background: var(--rx-gradient);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 22px -8px var(--rx-glow);
+}
+
+.md-typeset .rx-hero .md-button--primary:hover {
+  filter: brightness(1.1);
 }
 
 /* A strip of node GIFs: the evaluator at work. */
@@ -291,6 +343,7 @@
 
 .rx-strip a:hover {
   border-color: var(--rx-border-strong);
+  box-shadow: 0 8px 26px -10px var(--rx-glow);
   color: var(--md-accent-fg-color);
 }
 
