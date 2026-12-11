@@ -28,7 +28,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::raw_window_handle::{
     HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
-use winit::window::{Window, WindowId};
+use winit::window::{Icon, Window, WindowId};
 
 /// Scroll pixels that count as one wheel line.
 const PIXELS_PER_LINE: f64 = 40.0;
@@ -713,9 +713,18 @@ impl ApplicationHandler for Shell {
             return;
         }
         let (width, height) = self.app.size();
+        // A small picture for the title bar and a larger one where the
+        // desktop shows the app among others.
+        let icon = |size| Icon::from_rgba(crate::icon::rgba(size), size, size).ok();
         let attributes = Window::default_attributes()
             .with_title("ovRig")
+            .with_window_icon(icon(32))
             .with_inner_size(PhysicalSize::new(width, height));
+        #[cfg(target_os = "windows")]
+        let attributes = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attributes.with_taskbar_icon(icon(256))
+        };
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Rc::new(window),
             Err(error) => return self.fail(event_loop, error),

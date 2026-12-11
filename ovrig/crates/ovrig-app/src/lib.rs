@@ -19,6 +19,7 @@ use ovrig_types::{Error, PointerSample, Rect, Result, Status};
 use ovrig_viewport::Viewport;
 use ovrig_workspace::Host;
 
+pub mod icon;
 pub mod script;
 #[cfg(feature = "window")]
 pub mod shell;
