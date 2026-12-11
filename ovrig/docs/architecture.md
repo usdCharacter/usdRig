@@ -616,7 +616,9 @@ only: per-point kernels split their work inside one scope.
 `graph_editor` opens over the whole viewport in Animate (G, or Graph editor
 on the marking menu), the scene dimmed beneath and the timeline live below.
 It shows the editable channels of the selected controls that have keys, each
-in its axis colour, sampled from the engine (`Scene::curve_values`) so what
+in its axis colour, and with each the curve every animation layer keys the
+channel with, named for the layer (Options can show the active layer's
+curves alone), sampled from the engine (`Scene::curve_values`) so what
 it draws is what USD evaluates. Taps select keys, drags move them on whole
 frames, a drag from empty space draws a marquee, two fingers or Alt pan and
 zoom; A and F frame, I keys, Delete removes. A second tap on a curve keys
