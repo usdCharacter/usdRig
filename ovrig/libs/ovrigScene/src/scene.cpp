@@ -3180,32 +3180,43 @@ extern "C++" {
 namespace {
 
 // What `attr` reads at `time` once `value` is keyed on it at `keyTime`, as
-// ApplyValue keys it: on its spline, else as a time sample.
+// ApplyValue keys it: on its spline, else as a time sample. A key made away
+// from `holdTime`, the playhead, comes with one there that holds what the
+// attribute reads now, so the pose being looked at stays as it is.
 double
 KeyedNumberAt(const UsdAttribute &attr, double keyTime, double value,
-              double time)
+              double time, double holdTime)
 {
     if (time == keyTime) {
         return value;
     }
+    const bool hold = std::isfinite(holdTime) && holdTime != keyTime;
     const UsdResolveInfoSource source = attr.GetResolveInfo().GetSource();
     if (source == UsdResolveInfoSourceSpline && ovrig::IsCurveAttribute(attr)) {
         TsSpline spline = ovrig::CurveSpline(attr);
+        if (hold) {
+            const double held = ovrig::CurveValue(spline, holdTime);
+            if (!std::isnan(held)) {
+                ovrig::AuthorKey(&spline, holdTime, held);
+            }
+        }
         ovrig::AuthorKey(&spline, keyTime, value);
         const double keyed = ovrig::CurveValue(spline, time);
         return std::isnan(keyed) ? value : keyed;
     }
-    if (source != UsdResolveInfoSourceTimeSamples &&
-        source != UsdResolveInfoSourceValueClips) {
-        return value;
-    }
-    // The samples either side of `time`, the new one among them.
+    // The samples either side of `time`, the new ones among them. An
+    // attribute with a default alone has only the new ones.
     std::vector<double> times;
-    attr.GetTimeSamples(&times);
-    double lower =
-        keyTime < time ? keyTime : std::numeric_limits<double>::quiet_NaN();
-    double upper =
-        keyTime > time ? keyTime : std::numeric_limits<double>::quiet_NaN();
+    if (source == UsdResolveInfoSourceTimeSamples ||
+        source == UsdResolveInfoSourceValueClips) {
+        attr.GetTimeSamples(&times);
+    }
+    times.push_back(keyTime);
+    if (hold) {
+        times.push_back(holdTime);
+    }
+    double lower = std::numeric_limits<double>::quiet_NaN();
+    double upper = std::numeric_limits<double>::quiet_NaN();
     for (const double t : times) {
         if (t <= time && !(lower >= t)) {
             lower = t;
@@ -3233,7 +3244,8 @@ KeyedNumberAt(const UsdAttribute &attr, double keyTime, double value,
 // The overrides as keying them at `keyTime` leaves them at `time`. A
 // one-number override goes through its attribute's curve, or through the
 // animation layer mover that would take the key; one that would not be
-// keyed, or would need a mover made first, is left out.
+// keyed, or would need a mover made first, is left out. A key away from
+// the scene's time holds what is there (see KeyedNumberAt).
 std::map<SdfPath, std::vector<double>>
 KeyedOverrides(ovrig_scene &scene, double keyTime, double time)
 {
@@ -3250,15 +3262,16 @@ KeyedOverrides(ovrig_scene &scene, double keyTime, double time)
         const ovrig::LayerKeyPlan plan =
             ovrig::PlanLayerKey(attr, keyTime, value, &key, &why);
         if (plan == ovrig::LayerKeyPlan::Unlayered) {
-            keyed[entry.first] = {KeyedNumberAt(attr, keyTime, value, time)};
+            keyed[entry.first] = {
+                KeyedNumberAt(attr, keyTime, value, time, scene.time)};
         } else if (plan == ovrig::LayerKeyPlan::Planned && key.mover &&
                    !key.keys.empty()) {
             const SdfPath path =
                 key.moverPath.AppendProperty(TfToken("inputs:value"));
             if (const UsdAttribute mover =
                     scene.stage->GetAttributeAtPath(path)) {
-                keyed[path] = {KeyedNumberAt(mover, keyTime,
-                                             key.keys.back().second, time)};
+                keyed[path] = {KeyedNumberAt(
+                    mover, keyTime, key.keys.back().second, time, scene.time)};
             }
         }
     }

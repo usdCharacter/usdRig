@@ -305,17 +305,17 @@ CheckCurves(const char *layer)
               "between the keys the curve carries part of it");
         Check(ovrig_scene_acquire_pose(scene, &shown) == OVRIG_PENDING,
               "the displayed preview is not disturbed");
-        // The same key previewed from another frame: the displayed pose
-        // is what the key leaves there.
+        // The same key previewed from another frame: the pose there, the
+        // one being looked at, is held as it is.
         ovrig_scene_set_overrides(scene, nullptr, 0);
         ovrig_scene_set_time(scene, 5.0);
         Check(ovrig_scene_set_overrides_keyed(scene, &over, 1, 10.0) ==
                       OVRIG_OK &&
                   ovrig_scene_acquire_pose(scene, &shown) == OVRIG_OK &&
-                  shown.xform_count * 16 == keyedMiddle.size() &&
-                  Near(shown.xform_matrices, keyedMiddle.data(),
-                       int(keyedMiddle.size()), 1e-9),
-              "overrides keyed at 10 show at 5 what the key leaves there");
+                  shown.xform_count * 16 == middle.size() &&
+                  Near(shown.xform_matrices, middle.data(), int(middle.size()),
+                       1e-9),
+              "overrides keyed at 10 leave the pose at 5, the scene's time");
         ovrig_scene_release_pose(scene, &shown);
         const std::vector<double> farFirst = at(1.0, nan);
         Check(Near(farFirst.data(), first.data(), int(first.size()), 1e-9),

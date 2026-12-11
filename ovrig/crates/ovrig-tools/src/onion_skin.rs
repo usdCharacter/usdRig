@@ -214,6 +214,8 @@ struct Drag {
     delta: Vec3,
     // Where the control was at the frame when the drag began.
     origin: Vec3,
+    // The translate avars at the playhead, which the edit holds.
+    held: [f64; 3],
 }
 
 /// The tool's state.
@@ -223,7 +225,10 @@ pub struct OnionSkinTool {
     handles: Vec<Shown>,
     drag: Option<Drag>,
     tangent: Option<TangentDrag>,
-    edit_frame: Option<f64>,
+    // The selection the knot in `Session::edit_frame` was picked on.
+    picked_on: Vec<PathId>,
+    // The picked knot's frame as last drawn, for `describe`.
+    edit_shown: Option<f64>,
     samples: usize,
     current: Option<Vec2>,
     settings: String,
@@ -379,6 +384,12 @@ impl OnionSkinTool {
         }
     }
 
+    /// Picks the knot at `frame` for editing: the gizmo goes to it.
+    fn pick(&mut self, session: &mut Session, frame: f64) {
+        session.edit_frame = Some(frame);
+        self.picked_on = session.selection.items().to_vec();
+    }
+
     fn begin(&mut self, ctx: &mut ToolContext<'_>, dot: Dot, position: Vec2) -> Result<()> {
         // The control is moved where it is at the dot's frame. The scene
         // is read there and put back; the playhead stays where it is.
@@ -386,10 +397,11 @@ impl OnionSkinTool {
         let control_frame = ctx.scene.control_frame(dot.control);
         ctx.scene.set_time(ctx.session.time())?;
         let control_frame = control_frame?;
+        let held = ctx.scene.control_frame(dot.control)?.avars.translate;
         let ids = AvarIds::of(ctx.scene, dot.control)?;
         let normal = toward_eye(ctx.view, dot.world);
         let start = ray_plane(ctx.view.ray(position), dot.world, normal).unwrap_or(dot.world);
-        self.edit_frame = Some(dot.frame);
+        self.pick(ctx.session, dot.frame);
         self.drag = Some(Drag {
             control: dot.control,
             frame: dot.frame,
@@ -399,6 +411,7 @@ impl OnionSkinTool {
             start,
             delta: [0.0; 3],
             origin: dot.world,
+            held,
         });
         Ok(())
     }
@@ -433,19 +446,33 @@ impl OnionSkinTool {
             return Ok(());
         };
         let before = drag.control_frame.avars.translate;
-        let commands: Vec<Command> = Self::values(&drag)
+        let changed: Vec<((PathId, f64), f64)> = Self::values(&drag)
             .into_iter()
+            .zip(drag.held)
             .zip(before)
-            .filter(|((_, new), old)| (new - old).abs() > 1e-9)
-            .map(|((attribute, new), _)| Command::SetValues {
-                attribute,
-                time: drag.frame,
-                values: vec![new],
-            })
+            .filter(|(((_, new), _), old)| (new - old).abs() > 1e-9)
+            .map(|(pair, _)| pair)
             .collect();
-        if commands.is_empty() {
+        if changed.is_empty() {
             return ctx.scene.set_overrides(&[]);
         }
+        // Away from the playhead the pose there is held, as the preview
+        // showed it.
+        let now = ctx.session.time();
+        let mut commands = Vec::new();
+        if (drag.frame - now).abs() > 1e-6 {
+            let held: Vec<(PathId, f64)> = changed.iter().map(|((id, _), h)| (*id, *h)).collect();
+            commands = crate::gizmo::hold_keys(&held, now);
+        }
+        commands.extend(
+            changed
+                .iter()
+                .map(|((attribute, new), _)| Command::SetValues {
+                    attribute: *attribute,
+                    time: drag.frame,
+                    values: vec![*new],
+                }),
+        );
         let path = ctx.scene.path_text(drag.control).unwrap_or_default();
         let name = path.rsplit('/').next().unwrap_or("control");
         let label = format!("Move {name} at frame {}", drag.frame);
@@ -529,8 +556,14 @@ impl Tool for OnionSkinTool {
                 let Some(dot) = self.nearest(*position) else {
                     return Ok(false);
                 };
-                // The knot is picked for editing; the playhead stays.
-                self.edit_frame = Some(dot.frame);
+                // The knot is picked for editing, and a second tap lets it
+                // go; the playhead stays.
+                let picked = ctx.session.edit_frame;
+                if picked.is_some_and(|f| (f - dot.frame).abs() <= 1e-6) {
+                    ctx.session.edit_frame = None;
+                } else {
+                    self.pick(ctx.session, dot.frame);
+                }
                 Ok(true)
             }
             Gesture::DragBegin { point, buttons, .. } if buttons.primary => {
@@ -577,6 +610,13 @@ impl Tool for OnionSkinTool {
         self.current = None;
         self.settings = summary(ctx.session);
         let onion = ctx.session.onion.clone();
+        // A knot is picked on a selection's trails: without them it goes.
+        if !onion.trails || self.picked_on != ctx.session.selection.items() {
+            ctx.session.edit_frame = None;
+            self.picked_on.clear();
+        }
+        let edit_frame = ctx.session.edit_frame;
+        self.edit_shown = edit_frame;
         if !onion.trails {
             return Ok(());
         }
@@ -669,7 +709,7 @@ impl Tool for OnionSkinTool {
                     c.a = c.a.max(0.2);
                     list.disc(*at, radius, c, layers::HANDLES);
                 }
-                if self.edit_frame.is_some_and(|e| (e - frame).abs() <= 1e-6) {
+                if edit_frame.is_some_and(|e| (e - frame).abs() <= 1e-6) {
                     let ring: Vec<Vec2> = (0..=24)
                         .map(|i| {
                             let a = i as f32 / 24.0 * std::f32::consts::TAU;
@@ -678,6 +718,12 @@ impl Tool for OnionSkinTool {
                         .collect();
                     list.polyline(&ring, 1.5, EDIT_COLOUR, layers::HANDLES);
                 }
+                // A tap on a dot is the trail's, not a pick of what is
+                // behind it.
+                viewport.tap_claims.push(ovrig_types::Rect {
+                    min: Vec2::new(at.x - REACH, at.y - REACH),
+                    max: Vec2::new(at.x + REACH, at.y + REACH),
+                });
                 self.dots.push(Dot {
                     control,
                     frame: *frame,
@@ -693,8 +739,7 @@ impl Tool for OnionSkinTool {
                     .find(|(f, _, _)| (f - frame).abs() <= 1e-6)
                     .map(|(_, world, _)| *world)
             };
-            let picked = self
-                .edit_frame
+            let picked = edit_frame
                 .filter(|f| keyed(*f))
                 .and_then(|f| Some((f, place(f)?)));
             let current = if keyed(now) {
@@ -754,7 +799,7 @@ impl Tool for OnionSkinTool {
             handles.len(),
             if handles.is_empty() { "" } else { " " },
             handles.join(" "),
-            self.edit_frame
+            self.edit_shown
                 .map_or("none".to_string(), |f| format!("{f}")),
             place(self.current),
             place(self.dots.first().map(|d| d.at)),

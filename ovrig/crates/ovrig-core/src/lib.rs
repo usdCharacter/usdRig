@@ -344,6 +344,10 @@ pub struct Session {
     pub structure_epoch: u64,
     /// Onion skin and motion trail settings.
     pub onion: OnionSkin,
+    /// The frame of the motion trail knot picked for editing. While it is
+    /// not the playhead's, the gizmo sits on the control where it is at
+    /// that frame and keys there; the playhead stays where it is.
+    pub edit_frame: Option<f64>,
     /// Poses at other frames, for the ghosts and the trails.
     pub poses: PoseCache,
     /// Commits waiting for the scene to take them.
@@ -370,6 +374,7 @@ impl Session {
             changes: ChangeBus::default(),
             structure_epoch: 0,
             onion: OnionSkin::default(),
+            edit_frame: None,
             poses: PoseCache::default(),
             outbox: Vec::new(),
         }
