@@ -426,14 +426,17 @@ the keyboard while it is open, as Text entry describes.
 In Animate, `ovrig-tools::avar` draws the lead control's channels as a column
 of rows beside it, clear of its gizmo (to the left near the right edge), or at
 the right middle of the viewport when the control is off screen. Each row shows the value at the current time with previews, its
-unit and a range bar. A drag along a row scrubs the value through
+unit and a range bar. A drag along a row's value or bar scrubs the value through
 `set_overrides` and keys it at the current time on release as one undo step
 (rest values in the Rig workspaces); Shift scrubs ten times finer and the
 rig's own limits clamp it. A tap on a value opens a text field, as Text entry
 describes, and a tap on a switch flips it. Driven channels, config channels
-and values that are not numbers are drawn dimmed and take no edits. The
+and values that are not numbers are drawn dimmed and take no edits. A drag
+that starts where nothing is edited (a channel's name, a dimmed row, the
+panel's edge) moves the HUD; it keeps that offset from the control, for
+every control after, inside the viewport. The
 marking menu's Avars ring resets the control to its rest values as one undo
-step and hides or shows the HUD. The HUD routes gestures before the gizmo, so
+step, hides or shows the HUD and puts a moved HUD back. The HUD routes gestures before the gizmo, so
 a drag on it scrubs instead of starting a marquee.
 
 ## Animation layers

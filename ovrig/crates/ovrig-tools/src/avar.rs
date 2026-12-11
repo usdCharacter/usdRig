@@ -10,8 +10,13 @@
 //! switch turns it on or off. Rows a mover drives, config channels and
 //! values that are not numbers are drawn dimmed and do not take edits.
 //!
+//! A drag that starts where nothing is edited, on a channel's name, a
+//! dimmed row or the panel's edge, moves the HUD. It keeps that offset from
+//! the control, for every control after, until the marking menu puts it
+//! back.
+//!
 //! The marking menu resets the control's avars to their rest values, as one
-//! undo step, and hides or shows the HUD.
+//! undo step, hides or shows the HUD and puts a moved HUD back.
 //!
 //! Replaces: avarEditorModel, avarEditorUI, avarDock, avarWidgets.
 
@@ -82,6 +87,11 @@ fn room(pane: Rect) -> usize {
 /// so it never covers the control or its gizmo; at the right middle of the
 /// pane when the control is not on screen. Always inside the pane.
 pub fn panel_rect(pane: Rect, anchor: Option<Vec2>, rows: usize) -> Rect {
+    placed(pane, anchor, rows, Vec2::new(0.0, 0.0))
+}
+
+/// [`panel_rect`] moved by `offset`, still inside the pane.
+pub fn placed(pane: Rect, anchor: Option<Vec2>, rows: usize, offset: Vec2) -> Rect {
     let height = rows as f32 * ROW + 8.0;
     let (x, y) = match anchor {
         Some(p) if pane.contains(p) => {
@@ -101,6 +111,12 @@ pub fn panel_rect(pane: Rect, anchor: Option<Vec2>, rows: usize) -> Rect {
     };
     let x = x.min(pane.max.x - MARGIN - WIDTH).max(pane.min.x + MARGIN);
     let y = y.min(pane.max.y - MARGIN - height).max(pane.min.y + MARGIN);
+    let x = (x + offset.x)
+        .min(pane.max.x - MARGIN - WIDTH)
+        .max(pane.min.x + MARGIN);
+    let y = (y + offset.y)
+        .min(pane.max.y - MARGIN - height)
+        .max(pane.min.y + MARGIN);
     Rect::from_xywh(x, y, WIDTH, height)
 }
 
@@ -264,6 +280,13 @@ struct Scrub {
     fine: bool,
 }
 
+/// A drag that moves the HUD: where the pointer and the offset began.
+#[derive(Clone, Copy, Debug)]
+struct Moving {
+    from: Vec2,
+    offset: Vec2,
+}
+
 struct Typing {
     row: usize,
     field: TextField,
@@ -278,6 +301,9 @@ pub struct AvarHud {
     hidden: bool,
     scrub: Option<Scrub>,
     typing: Option<Typing>,
+    /// How far the HUD has been dragged from where it would sit.
+    offset: Vec2,
+    moving: Option<Moving>,
 }
 
 impl AvarHud {
@@ -310,7 +336,37 @@ impl AvarHud {
     }
 
     fn panel(&self, view: &ViewState) -> Rect {
-        panel_rect(view.rect, self.anchor(view), self.rows(view.rect))
+        placed(
+            view.rect,
+            self.anchor(view),
+            self.rows(view.rect),
+            self.offset,
+        )
+    }
+
+    /// Whether a drag from `found` moves the HUD and edits nothing.
+    fn moves(&self, found: Hit, panel: Rect, x: f32) -> bool {
+        match found {
+            Hit::Panel => true,
+            Hit::Value(row) | Hit::Row(row) => {
+                x < panel.min.x + NAME_WIDTH || !self.channels.get(row).is_some_and(takes_edits)
+            }
+        }
+    }
+
+    /// Follows the pointer, and keeps only as much offset as the pane has
+    /// room for, so a drag back starts moving at once.
+    fn track_move(&mut self, view: &ViewState, at: Vec2) {
+        let Some(moving) = self.moving else {
+            return;
+        };
+        self.offset = Vec2::new(
+            moving.offset.x + at.x - moving.from.x,
+            moving.offset.y + at.y - moving.from.y,
+        );
+        let home = panel_rect(view.rect, self.anchor(view), self.rows(view.rect));
+        let now = self.panel(view);
+        self.offset = Vec2::new(now.min.x - home.min.x, now.min.y - home.min.y);
     }
 
     fn label(&self, scene: &dyn Scene, row: usize) -> String {
@@ -515,6 +571,7 @@ impl Tool for AvarHud {
             vec![
                 MenuItem::new("avar.reset", "Reset avars"),
                 MenuItem::new("avar.toggle", toggle),
+                MenuItem::new("avar.home", "Put avars back"),
             ],
         )]
     }
@@ -525,6 +582,11 @@ impl Tool for AvarHud {
                 self.hidden = !self.hidden;
                 self.scrub = None;
                 self.typing = None;
+                Ok(true)
+            }
+            "avar.home" => {
+                self.offset = Vec2::new(0.0, 0.0);
+                self.moving = None;
                 Ok(true)
             }
             "avar.reset" => {
@@ -543,6 +605,19 @@ impl Tool for AvarHud {
             return Ok(false);
         }
         match gesture {
+            Gesture::Drag { point, .. } if self.moving.is_some() => {
+                self.track_move(ctx.view, point.position);
+                return Ok(true);
+            }
+            Gesture::DragEnd { point, .. } if self.moving.is_some() => {
+                self.track_move(ctx.view, point.position);
+                self.moving = None;
+                return Ok(true);
+            }
+            Gesture::Cancel if self.moving.is_some() => {
+                self.offset = self.moving.take().map_or(self.offset, |m| m.offset);
+                return Ok(true);
+            }
             Gesture::Drag { point, .. } if self.scrub.is_some() => {
                 self.preview(ctx.scene, point.position.x)?;
                 return Ok(true);
@@ -583,6 +658,13 @@ impl Tool for AvarHud {
             return Ok(false);
         };
         match (found, drag) {
+            (found, Some(_)) if self.moves(found, panel, position.x) => {
+                self.typing = None;
+                self.moving = Some(Moving {
+                    from: position,
+                    offset: self.offset,
+                });
+            }
             (Hit::Value(row) | Hit::Row(row), Some(fine)) => {
                 self.begin_scrub(ctx.scene, row, position.x, fine);
             }
@@ -628,6 +710,16 @@ impl Tool for AvarHud {
         }
         viewport.editor_overlay = list;
         Ok(())
+    }
+
+    fn describe(&self) -> Option<String> {
+        Some(format!(
+            "rows={} offset={:.0},{:.0} moving={}",
+            self.channels.len(),
+            self.offset.x,
+            self.offset.y,
+            if self.moving.is_some() { "on" } else { "off" },
+        ))
     }
 
     fn wants_text(&self) -> bool {
@@ -856,6 +948,63 @@ mod tests {
         assert_eq!(ctx.session.history.undo(), Some("Set rz on hand_ctl"));
         assert_eq!(scene.value(attribute, 10.0), Some(&[30.0][..]));
         assert_eq!(scene.value(attribute, f64::NAN), None);
+    }
+
+    #[test]
+    fn a_drag_on_a_name_moves_the_hud_and_the_offset_stays() {
+        let (mut scene, mut session, hand) = hand();
+        let home = panel(&mut scene, hand);
+        let rz = row_of(&mut scene, hand, "avars:rz");
+        let mut tool = tool();
+        let view = view();
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        let row = row_rect(home, rz);
+        let from = Vec2::new(row.min.x + 20.0, row.min.y + 10.0);
+        assert!(tool.on_gesture(&mut ctx, &begin(from, false)).unwrap());
+        let to = Vec2::new(from.x - 200.0, from.y + 60.0);
+        let drag = Gesture::Drag {
+            device: PointerDevice::Pen,
+            point: point(to),
+        };
+        assert!(tool.on_gesture(&mut ctx, &drag).unwrap());
+        assert!(tool.describe().unwrap().contains("moving=on"));
+        let end = Gesture::DragEnd {
+            device: PointerDevice::Pen,
+            point: point(to),
+        };
+        assert!(tool.on_gesture(&mut ctx, &end).unwrap());
+        // Nothing was scrubbed or keyed, and the HUD is where it was put.
+        assert!(!ctx.scene.overriding());
+        assert_eq!(ctx.session.history.undo_depth(), 0);
+        assert!(tool
+            .describe()
+            .unwrap()
+            .contains("offset=-200,60 moving=off"));
+        // A scrub starts where the row now is.
+        let moved = Vec2::new(row.max.x - 30.0 - 200.0, row.min.y + 10.0 + 60.0);
+        assert!(tool.on_gesture(&mut ctx, &begin(moved, false)).unwrap());
+        assert!(tool.describe().unwrap().contains("moving=off"));
+        assert!(tool.on_gesture(&mut ctx, &Gesture::Cancel).unwrap());
+        // Dragged past the pane's edge it stops there, and keeps no more.
+        assert!(tool
+            .on_gesture(&mut ctx, &begin(Vec2::new(to.x, to.y), false))
+            .unwrap());
+        let far = Gesture::DragEnd {
+            device: PointerDevice::Pen,
+            point: point(Vec2::new(to.x - 5000.0, to.y)),
+        };
+        assert!(tool.on_gesture(&mut ctx, &far).unwrap());
+        let kept = MARGIN - home.min.x;
+        assert!(tool
+            .describe()
+            .unwrap()
+            .contains(&format!("offset={kept:.0},60")));
+        assert!(tool.on_command(&mut ctx, "avar.home").unwrap());
+        assert!(tool.describe().unwrap().contains("offset=0,0"));
     }
 
     #[test]

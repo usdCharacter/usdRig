@@ -1,0 +1,34 @@
+# The avar HUD is moved by a drag on a channel's name and keeps its place.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/avar_drag.script
+#
+# Heights are a share of the 804 px viewport. HandIK's HUD sits at the
+# right edge; ty is its second row, with its name at 0.82 and its bar at
+# 0.9294.
+wait 10
+select HandIK
+wait 4
+expect tool avar offset=0,0 moving=off
+
+# A drag from the name moves the panel 320 px left and 80 down, and edits
+# nothing.
+drag 0.82 0.4005 0.62 0.5
+wait 4
+expect tool avar offset=-320,80 moving=off
+expect value HandIK avars:ty 0
+
+# The rows are where the panel now is: a drag on ty's bar there scrubs it.
+drag 0.7294 0.5 0.7450 0.5
+wait 4
+expect value HandIK avars:ty 16.6
+key ctrl+z
+wait 4
+
+# Another control's HUD keeps the offset; the menu's command puts it back.
+select ElbowFK
+wait 4
+expect tool avar offset=-320,80
+command avar.home
+wait 2
+expect tool avar offset=0,0
