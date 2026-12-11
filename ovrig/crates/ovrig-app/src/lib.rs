@@ -928,6 +928,10 @@ impl App {
             for gesture in &declined {
                 self.viewport.decline(gesture)?;
             }
+            if self.viewport.menu_stale() {
+                let items = self.host.menu(&self.session);
+                self.viewport.relabel_menu(items);
+            }
         }
         Ok(())
     }
@@ -1401,6 +1405,21 @@ mod tests {
             assert_eq!(app.session.workspace, *expected);
         }
         assert_eq!(app.session.workspace, "animate");
+    }
+
+    #[test]
+    fn shift_tab_steps_round_the_workspaces_through_the_node_graph() {
+        let mut app = null_app("animate");
+        let shift_tab = KeyChord {
+            shift: true,
+            ..KeyChord::plain("tab")
+        };
+        let ids: Vec<&str> = app.host.workspaces().iter().map(|w| w.id).collect();
+        assert!(ids.contains(&"rig.graph"));
+        for expected in ids.iter().cycle().skip(1).take(ids.len()) {
+            assert!(app.key(&shift_tab).unwrap());
+            assert_eq!(app.session.workspace, *expected);
+        }
     }
 
     #[test]

@@ -703,7 +703,11 @@ impl Tool for OnionSkinTool {
                     "onion_skin.hide_playback",
                     &format!("Hide in playback: {}", on_off(onion.hide_during_playback)),
                 ),
-            ],
+            ]
+            .into_iter()
+            // Settings: the menu stays open on them.
+            .map(MenuItem::staying)
+            .collect(),
         )]
     }
 

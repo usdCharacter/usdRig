@@ -545,9 +545,16 @@ impl Default for InputMap {
         keys.insert(KeyChord::plain(","), Action::PrevKey);
         keys.insert(KeyChord::plain("f"), Action::FrameSelection);
         keys.insert(KeyChord::plain("tab"), Action::WorkspaceRing);
-        // Tab makes a node in the node graph, so Ctrl+Tab steps the ring
-        // from every workspace.
+        // Tab makes a node in the node graph, so Shift+Tab and Ctrl+Tab step
+        // the ring from every workspace.
         keys.insert(KeyChord::ctrl("tab"), Action::WorkspaceRing);
+        keys.insert(
+            KeyChord {
+                shift: true,
+                ..KeyChord::plain("tab")
+            },
+            Action::WorkspaceRing,
+        );
         // P shows or hides the picker, as the usdview plugin's shortcut did.
         keys.insert(KeyChord::plain("p"), Action::Tool("picker.toggle".into()));
         // The gizmo's keys, the usdview plugin's: select, move, rotate,
