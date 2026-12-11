@@ -1,0 +1,98 @@
+# The usdview plugin's hotkeys: handle size, world and local axes, the held
+# snap keys, redo three ways and the trail knot's tangent keys.
+#
+#   ovrig --layer docs/examples/tutorial_rolling_ball.usda --size 1600x900 \
+#         --script ovrig/checks/hotkeys.script
+#
+# The ball's Move control rolls along x, a sixth of a unit a frame from
+# 1001, so at 1033 it is at 5.33: off the world grid.
+
+wait 20
+click 0.6686 1.012
+wait 5
+select Move
+wait 5
+command gizmo.translate
+wait 20
+expect tool timeline time=1033
+expect value Move avars:tx 5.333 0.01
+
+# + and - step the handles a tenth; + is Shift and = on the keyboard.
+expect tool gizmo mode=translate orient=World size=90
+key shift+=
+expect tool gizmo size=99
+key -
+expect tool gizmo size=90
+
+# L goes between the world's axes and the control's own.
+key l
+expect tool gizmo orient=Object
+key l
+expect tool gizmo orient=World
+
+# The x arrow pulled 0.4 of a unit along. Unheld the ball goes with it.
+ARROW = 0.5550 0.5572
+ALONG = 0.5625 0.5597
+drag $ARROW $ALONG 8
+wait 20
+expect value Move avars:tx 5.73 0.08
+key ctrl+z
+wait 20
+expect value Move avars:tx 5.333 0.01
+
+# J held snaps the travel to whole units: 0.4 is none.
+keydown j
+drag $ARROW $ALONG 8
+keyup j
+wait 20
+expect value Move avars:tx 5.333 0.01
+
+# X held puts the ball on the world grid: 5.73 lands on 6.
+keydown x
+drag $ARROW $ALONG 8
+keyup x
+wait 20
+expect value Move avars:tx 6 0.001
+
+# Let go, the keys snap nothing.
+key ctrl+z
+wait 20
+expect value Move avars:tx 5.333 0.01
+drag $ARROW $ALONG 8
+wait 20
+expect value Move avars:tx 5.73 0.08
+key ctrl+z
+wait 20
+
+# Redo is Ctrl+Shift+Z, Shift+Z and Ctrl+Y.
+key shift+z
+wait 20
+expect value Move avars:tx 5.73 0.08
+key ctrl+z
+wait 20
+expect value Move avars:tx 5.333 0.01
+key ctrl+y
+wait 20
+expect value Move avars:tx 5.73 0.08
+
+# The trail knot's tangent keys. The playhead's key at 1033 is the knot:
+# 4 flattens it, 2 gives it the slope through its neighbours (8 units over
+# 48 frames), T breaks it and T again unifies it.
+command onion_skin.trails
+wait 40
+expect tool onion_skin trails=on handles=2 broken=off
+key 4
+wait 20
+expect tool onion_skin out=0.00,0.00,0.00 in=0.00,0.00,0.00
+key 2
+wait 20
+expect tool onion_skin out=0.17,0.00,0.00 in=0.17,0.00,0.00
+key t
+wait 20
+expect tool onion_skin broken=on
+key t
+wait 20
+expect tool onion_skin broken=off
+key ctrl+z
+wait 20
+expect tool onion_skin broken=on
