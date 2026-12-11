@@ -1045,6 +1045,153 @@ CheckOpinions(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// examples/biped/Biped_stack.usda as an outliner and a node graph read it:
+// the prim tree, a prim's properties, and the two edits they make.
+void
+CheckPrims(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the biped opens for its prims");
+        return;
+    }
+    auto children = [&](ovrig_path_id_t parent) {
+        std::vector<std::pair<std::string, ovrig_prim_info_t>> out;
+        uint32_t count = 0;
+        if (ovrig_scene_prim_children(scene, parent, nullptr, 0, &count) !=
+            OVRIG_OK) {
+            return out;
+        }
+        std::vector<ovrig_prim_info_t> raw(count);
+        ovrig_scene_prim_children(scene, parent, raw.data(), count, &count);
+        for (const ovrig_prim_info_t &prim : raw) {
+            out.emplace_back(Of(prim.name), prim);
+        }
+        return out;
+    };
+    struct Property {
+        std::string name, type, value;
+        ovrig_property_info_t raw;
+    };
+    auto properties = [&](ovrig_path_id_t prim) {
+        std::vector<Property> out;
+        uint32_t count = 0;
+        if (ovrig_scene_properties(scene, prim, nullptr, 0, &count) !=
+            OVRIG_OK) {
+            return out;
+        }
+        std::vector<ovrig_property_info_t> raw(count);
+        ovrig_scene_properties(scene, prim, raw.data(), count, &count);
+        for (const ovrig_property_info_t &p : raw) {
+            out.push_back({Of(p.name), Of(p.type_name), Of(p.value), p});
+        }
+        return out;
+    };
+    auto find = [](const std::vector<Property> &all, const char *name) {
+        for (const Property &p : all) {
+            if (p.name == name) {
+                return &p;
+            }
+        }
+        return static_cast<const Property *>(nullptr);
+    };
+
+    const auto roots = children(OVRIG_INVALID_PATH_ID);
+    Check(roots.size() == 1 && roots[0].first == "Biped" &&
+              roots[0].second.rig && roots[0].second.active &&
+              roots[0].second.child_count > 0,
+          "the stage's root prim holds the rig");
+    const ovrig_path_id_t rig = Id(scene, "/Biped/Rig");
+    ovrig_prim_info_t info;
+    Check(ovrig_scene_prim_info(scene, rig, &info) == OVRIG_OK && info.rig &&
+              Of(info.type_name) == "RigExecRoot" && Of(info.name) == "Rig",
+          "the rig root is a rig");
+    Check(ovrig_scene_prim_info(scene, Id(scene, "/Biped/NoSuchPrim"), &info) ==
+              OVRIG_NOT_FOUND,
+          "a prim that is not there has no info");
+    bool solversListed = false;
+    for (const auto &[name, prim] : children(rig)) {
+        solversListed = solversListed ||
+                        (name == "Solvers" && Of(prim.type_name) == "Scope");
+    }
+    Check(solversListed, "the rig's children are listed with their types");
+
+    const ovrig_path_id_t solvers = Id(scene, "/Biped/Rig/Solvers");
+    const auto before = properties(solvers);
+    const Property *hidden = find(before, "visibility");
+    Check(hidden && hidden->value == "\"invisible\"" &&
+              hidden->type == "token" &&
+              hidden->raw.source == OVRIG_VALUE_DEFAULT && hidden->raw.authored,
+          "a property reads with its value and where it comes from");
+
+    // A graph node's place: declared, set and connected in one step.
+    const ovrig_path_id_t pos =
+        Id(scene, "/Biped/Rig/Solvers.ui:nodegraph:node:pos");
+    const ovrig_path_id_t other = Id(scene, "/Biped/Rig/Solvers.ovrig:probe");
+    const double place[2] = {1.5, -2.0};
+    ovrig_edit_t *edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Place"), &edit) == OVRIG_OK &&
+              ovrig_edit_create_attribute(edit, solvers,
+                                          Str("ui:nodegraph:node:pos"),
+                                          Str("float2")) == OVRIG_OK &&
+              ovrig_edit_create_attribute(edit, solvers, Str("ovrig:probe"),
+                                          Str("float2")) == OVRIG_OK &&
+              ovrig_edit_set_doubles(edit, pos,
+                                     std::numeric_limits<double>::quiet_NaN(),
+                                     place, 2) == OVRIG_OK &&
+              ovrig_edit_set_targets(edit, other, &pos, 1) == OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK,
+          "an attribute is declared, set and connected");
+    auto after = properties(solvers);
+    const Property *placed = find(after, "ui:nodegraph:node:pos");
+    const Property *probe = find(after, "ovrig:probe");
+    Check(placed && placed->value == "(1.5, -2)" &&
+              placed->raw.components == 2 && placed->type == "float2",
+          "the declared attribute reads back");
+    ovrig_path_id_t link = OVRIG_INVALID_PATH_ID;
+    uint32_t links = 0;
+    Check(probe && probe->raw.link_count == 1 &&
+              ovrig_scene_property_links(scene, other, &link, 1, &links) ==
+                  OVRIG_OK &&
+              links == 1 && link == pos,
+          "and its connection is listed");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              !find(properties(solvers), "ui:nodegraph:node:pos") &&
+              !find(properties(solvers), "ovrig:probe"),
+          "undo takes the declared attributes away");
+    Check(ovrig_scene_redo(scene) == OVRIG_OK &&
+              find(properties(solvers), "ui:nodegraph:node:pos"),
+          "redo brings them back");
+
+    edit = nullptr;
+    Check(ovrig_scene_begin_edit(scene, Str("Deactivate"), &edit) == OVRIG_OK &&
+              ovrig_edit_set_active(edit, solvers, false) == OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK &&
+              ovrig_scene_prim_info(scene, solvers, &info) == OVRIG_OK &&
+              !info.active,
+          "a prim deactivates");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              ovrig_scene_prim_info(scene, solvers, &info) == OVRIG_OK &&
+              info.active,
+          "and undo activates it again");
+
+    uint32_t typeCount = 0;
+    ovrig_scene_prim_types(scene, nullptr, 0, &typeCount);
+    std::vector<ovrig_str_t> types(typeCount);
+    ovrig_scene_prim_types(scene, types.data(), typeCount, &typeCount);
+    bool scope = false, mesh = false;
+    for (const ovrig_str_t &type : types) {
+        scope = scope || Of(type) == "Scope";
+        mesh = mesh || Of(type) == "Mesh";
+    }
+    Check(scope && mesh, "the concrete prim types are listed");
+    ovrig_scene_close(scene);
+}
+
 // docs/examples/space_switch.usda: the hand switches between world and the
 // cart. At 1012 the cart has driven 2.4 away with the hand left in world;
 // the cart row of the published match keeps the hand still in cart space.
@@ -2024,6 +2171,7 @@ main(int argc, char **argv)
         CheckLimbs(argv[3]);
         CheckLayers(argv[3]);
         CheckOpinions(argv[3]);
+        CheckPrims(argv[3]);
     }
     if (argc >= 5) {
         CheckSpaces(argv[4]);

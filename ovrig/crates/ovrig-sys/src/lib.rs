@@ -315,6 +315,97 @@ pub const OVRIG_OPINION_CONNECTION: ovrig_opinion_kind_t = 2;
 /// A relationship's targets.
 pub const OVRIG_OPINION_RELATIONSHIP: ovrig_opinion_kind_t = 3;
 
+/// A prim (`ovrig_prim_info_t`). The strings stay valid until the next
+/// call into the scene.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_prim_info_t {
+    pub path: ovrig_path_id_t,
+    pub name: ovrig_str_t,
+    pub type_name: ovrig_str_t,
+    pub kind: ovrig_str_t,
+    pub child_count: u32,
+    pub active: bool,
+    pub defined: bool,
+    pub instance: bool,
+    pub arcs: bool,
+    pub rig: bool,
+}
+
+impl Default for ovrig_prim_info_t {
+    fn default() -> Self {
+        let empty = ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        ovrig_prim_info_t {
+            path: 0,
+            name: empty,
+            type_name: empty,
+            kind: empty,
+            child_count: 0,
+            active: false,
+            defined: false,
+            instance: false,
+            arcs: false,
+            rig: false,
+        }
+    }
+}
+
+/// `ovrig_value_source_t`, a C enum: int-sized.
+pub type ovrig_value_source_t = i32;
+/// No value.
+pub const OVRIG_VALUE_NONE: ovrig_value_source_t = 0;
+/// The schema's fallback.
+pub const OVRIG_VALUE_FALLBACK: ovrig_value_source_t = 1;
+/// An authored default.
+pub const OVRIG_VALUE_DEFAULT: ovrig_value_source_t = 2;
+/// Time samples.
+pub const OVRIG_VALUE_SAMPLES: ovrig_value_source_t = 3;
+/// A spline.
+pub const OVRIG_VALUE_SPLINE: ovrig_value_source_t = 4;
+/// Value clips.
+pub const OVRIG_VALUE_CLIPS: ovrig_value_source_t = 5;
+
+/// A property of a prim (`ovrig_property_info_t`). The strings stay valid
+/// until the next call into the scene.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ovrig_property_info_t {
+    pub path: ovrig_path_id_t,
+    pub name: ovrig_str_t,
+    pub type_name: ovrig_str_t,
+    pub value: ovrig_str_t,
+    pub source: ovrig_value_source_t,
+    pub relationship: bool,
+    pub custom: bool,
+    pub authored: bool,
+    pub link_count: u32,
+    pub components: u32,
+}
+
+impl Default for ovrig_property_info_t {
+    fn default() -> Self {
+        let empty = ovrig_str_t {
+            data: std::ptr::null(),
+            size: 0,
+        };
+        ovrig_property_info_t {
+            path: 0,
+            name: empty,
+            type_name: empty,
+            value: empty,
+            source: OVRIG_VALUE_NONE,
+            relationship: false,
+            custom: false,
+            authored: false,
+            link_count: 0,
+            components: 0,
+        }
+    }
+}
+
 /// One layer's opinion on a prim (`ovrig_opinion_t`). The strings stay
 /// valid until the next call into the scene.
 #[repr(C)]
@@ -1600,6 +1691,49 @@ extern "C" {
     ) -> ovrig_status_t;
     pub fn ovrig_edit_remove_prim(edit: *mut ovrig_edit_t, prim: ovrig_path_id_t)
         -> ovrig_status_t;
+    pub fn ovrig_edit_create_attribute(
+        edit: *mut ovrig_edit_t,
+        prim: ovrig_path_id_t,
+        name: ovrig_str_t,
+        type_name: ovrig_str_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_edit_set_active(
+        edit: *mut ovrig_edit_t,
+        prim: ovrig_path_id_t,
+        active: bool,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_prim_children(
+        scene: *mut ovrig_scene_t,
+        parent: ovrig_path_id_t,
+        out_prims: *mut ovrig_prim_info_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_prim_info(
+        scene: *mut ovrig_scene_t,
+        prim: ovrig_path_id_t,
+        out_prim: *mut ovrig_prim_info_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_properties(
+        scene: *mut ovrig_scene_t,
+        prim: ovrig_path_id_t,
+        out_properties: *mut ovrig_property_info_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_property_links(
+        scene: *mut ovrig_scene_t,
+        property: ovrig_path_id_t,
+        out_paths: *mut ovrig_path_id_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_prim_types(
+        scene: *mut ovrig_scene_t,
+        out_types: *mut ovrig_str_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_arcs(
         scene: *mut ovrig_scene_t,
         prim: ovrig_path_id_t,
@@ -1677,6 +1811,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_space_switch_t>(), 96);
         assert_eq!(std::mem::size_of::<ovrig_layer_info_t>(), 48);
         assert_eq!(std::mem::size_of::<ovrig_opinion_t>(), 72);
+        assert_eq!(std::mem::size_of::<ovrig_prim_info_t>(), 72);
+        assert_eq!(std::mem::size_of::<ovrig_property_info_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_deformer_t>(), 40);
         assert_eq!(std::mem::size_of::<ovrig_touch_region_t>(), 40);
         assert_eq!(std::mem::size_of::<ovrig_touch_mesh_t>(), 56);

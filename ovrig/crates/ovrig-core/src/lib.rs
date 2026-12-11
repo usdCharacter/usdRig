@@ -174,6 +174,25 @@ pub enum Command {
         /// The edit.
         edit: CurveEdit,
     },
+    /// Declare an attribute on a prim in the edit target, as a graph node's
+    /// place is before its first move (`ovrig_edit_create_attribute`). One
+    /// that is there already is left as it is.
+    CreateAttribute {
+        /// The prim.
+        prim: PathId,
+        /// The attribute's name, namespaces included.
+        name: String,
+        /// Its value type (`float2`, `double`).
+        type_name: String,
+    },
+    /// Activate or deactivate a prim in the edit target
+    /// (`ovrig_edit_set_active`).
+    SetActive {
+        /// The prim.
+        prim: PathId,
+        /// Whether it is active.
+        active: bool,
+    },
 }
 
 /// A labelled group of commands: one undo step.

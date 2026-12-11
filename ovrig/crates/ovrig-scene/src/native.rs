@@ -11,9 +11,9 @@ use ovrig_types::{
     CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
     ExecOp, Extrapolation, FrameState, Interp, Key, KeySide, LayerInfo, Limb, MoverInfo, Opinion,
     OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
-    PoseInterpolator, PoseReader, PoseType, Primvar, ProfileOp, ProfileReport, ProfileScope,
-    Result, Rgba, RigRole, SpaceSwitch, Status, Tangent, TimeRange, TouchFace, TouchHit, TouchMesh,
-    TouchRegion, Vec2, ABI_VERSION,
+    PoseInterpolator, PoseReader, PoseType, PrimInfo, Primvar, ProfileOp, ProfileReport,
+    ProfileScope, PropertyInfo, Result, Rgba, RigRole, SpaceSwitch, Status, Tangent, TimeRange,
+    TouchFace, TouchHit, TouchMesh, TouchRegion, ValueSource, Vec2, ABI_VERSION,
 };
 
 fn last_error(context: &str) -> String {
@@ -483,6 +483,46 @@ fn arc(raw: &sys::ovrig_arc_t) -> CompositionArc {
     }
 }
 
+fn prim_info(raw: &sys::ovrig_prim_info_t) -> PrimInfo {
+    PrimInfo {
+        path: PathId(raw.path),
+        // SAFETY: the views stay valid until the next call into the scene;
+        // they are copied here.
+        name: unsafe { raw.name.to_string_lossy() },
+        type_name: unsafe { raw.type_name.to_string_lossy() },
+        kind: unsafe { raw.kind.to_string_lossy() },
+        children: raw.child_count,
+        active: raw.active,
+        defined: raw.defined,
+        instance: raw.instance,
+        arcs: raw.arcs,
+        rig: raw.rig,
+    }
+}
+
+fn property_info(raw: &sys::ovrig_property_info_t) -> PropertyInfo {
+    PropertyInfo {
+        path: PathId(raw.path),
+        // SAFETY: as in prim_info.
+        name: unsafe { raw.name.to_string_lossy() },
+        type_name: unsafe { raw.type_name.to_string_lossy() },
+        value: unsafe { raw.value.to_string_lossy() },
+        source: match raw.source {
+            sys::OVRIG_VALUE_FALLBACK => ValueSource::Fallback,
+            sys::OVRIG_VALUE_DEFAULT => ValueSource::Default,
+            sys::OVRIG_VALUE_SAMPLES => ValueSource::Samples,
+            sys::OVRIG_VALUE_SPLINE => ValueSource::Spline,
+            sys::OVRIG_VALUE_CLIPS => ValueSource::Clips,
+            _ => ValueSource::None,
+        },
+        relationship: raw.relationship,
+        custom: raw.custom,
+        authored: raw.authored,
+        links: raw.link_count,
+        components: raw.components,
+    }
+}
+
 fn opinion(raw: &sys::ovrig_opinion_t) -> Opinion {
     Opinion {
         layer: (raw.layer != u32::MAX).then_some(raw.layer as usize),
@@ -675,6 +715,23 @@ impl NativeScene {
             },
             // SAFETY: as above.
             Command::RemovePrim { prim } => unsafe { sys::ovrig_edit_remove_prim(edit, prim.0) },
+            // SAFETY: as above; the strings are borrowed for the call.
+            Command::CreateAttribute {
+                prim,
+                name,
+                type_name,
+            } => unsafe {
+                sys::ovrig_edit_create_attribute(
+                    edit,
+                    prim.0,
+                    sys::ovrig_str_t::borrowed(name),
+                    sys::ovrig_str_t::borrowed(type_name),
+                )
+            },
+            // SAFETY: as above.
+            Command::SetActive { prim, active } => unsafe {
+                sys::ovrig_edit_set_active(edit, prim.0, *active)
+            },
             // SAFETY: as above.
             Command::Clear { attribute } => unsafe { sys::ovrig_edit_clear(edit, attribute.0) },
             // SAFETY: as above; the key is borrowed for the call.
@@ -1321,6 +1378,59 @@ impl Scene for NativeScene {
                 .collect()),
             None => check(status, "arc_targets").map(|()| Vec::new()),
         }
+    }
+
+    fn prim_children(&mut self, parent: Option<PathId>) -> Vec<PrimInfo> {
+        let parent = parent.map_or(PathId::INVALID.0, |p| p.0);
+        let raws = filled(sys::ovrig_prim_info_t::default(), |out, capacity, total| {
+            // SAFETY: out holds capacity prims; total outlives the call.
+            unsafe { sys::ovrig_scene_prim_children(self.raw, parent, out, capacity, total) }
+        })
+        .unwrap_or_default();
+        raws.iter().map(prim_info).collect()
+    }
+
+    fn prim_info(&mut self, prim: PathId) -> Option<PrimInfo> {
+        let mut raw = sys::ovrig_prim_info_t::default();
+        // SAFETY: raw outlives the call.
+        let status = unsafe { sys::ovrig_scene_prim_info(self.raw, prim.0, &mut raw) };
+        (status == 0).then(|| prim_info(&raw))
+    }
+
+    fn properties(&mut self, prim: PathId) -> Vec<PropertyInfo> {
+        let raws = filled(
+            sys::ovrig_property_info_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity properties; total outlives the
+                // call.
+                unsafe { sys::ovrig_scene_properties(self.raw, prim.0, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        raws.iter().map(property_info).collect()
+    }
+
+    fn property_links(&mut self, property: PathId) -> Vec<PathId> {
+        filled(0u64, |out, capacity, total| {
+            // SAFETY: out holds capacity ids; total outlives the call.
+            unsafe { sys::ovrig_scene_property_links(self.raw, property.0, out, capacity, total) }
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathId)
+        .collect()
+    }
+
+    fn prim_types(&mut self) -> Vec<String> {
+        filled(empty_str(), |out, capacity, total| {
+            // SAFETY: out holds capacity views; total outlives the call.
+            unsafe { sys::ovrig_scene_prim_types(self.raw, out, capacity, total) }
+        })
+        .unwrap_or_default()
+        .iter()
+        // SAFETY: the views stay valid until the next call into the scene.
+        .map(|t| unsafe { t.to_string_lossy() })
+        .collect()
     }
 
     fn opinions(&mut self, prim: PathId) -> Vec<Opinion> {
