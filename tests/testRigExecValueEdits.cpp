@@ -607,6 +607,64 @@ TestARetargetedWalkRebuildsBeforeItsUpstreamEdit(const std::string &examplesDir)
                   stale);
 }
 
+// A keyed driver read through one connection is where the input's query is
+// pinned. A sample edited there is answered by that query, as it is for an
+// unconnected keyed input; taking its samples away is what re-decides the
+// walk.
+void
+TestAKeyedDriverSampleBehindAConnectionEdits(const std::string &examplesDir)
+{
+    const SdfPath drivers = kAimRig.AppendChild(TfToken("Drivers"));
+    const SdfPath driver = drivers.AppendProperty(TfToken("drv:a"));
+    UsdStageRefPtr stage = UsdStage::Open(AimStage(examplesDir));
+    const UsdAttribute a =
+        stage->DefinePrim(drivers, TfToken("Scope"))
+            .CreateAttribute(TfToken("drv:a"), SdfValueTypeNames->Float);
+    CHECK(a.Set(0.9f, UsdTimeCode(1.0)));
+    CHECK(a.Set(0.3f, UsdTimeCode(100.0)));
+    CHECK(stage->GetPrimAtPath(kAim)
+              .CreateAttribute(TfToken("inputs:defaultWeight"),
+                               SdfValueTypeNames->Float)
+              .SetConnections({driver}));
+    RigExecRigEvaluator evaluator(stage, kAimRig);
+    CHECK(evaluator.Compile());
+    const UsdTimeCode time(50.0);
+    CHECK(evaluator.Evaluate(time).valid);
+    CHECK(evaluator.Evaluate(time).valid);
+    const size_t builds = evaluator.GetBakedProgramBuildCount();
+    CHECK(rigExec::RigExecBakedProgramAccess::StepGraph(
+              *evaluator.GetBakedProgram())
+              .pinnedQueryPaths.count(driver) == 1);
+
+    _InvalidationProbe probe;
+    probe.evaluator = &evaluator;
+    TfNotice::Key key =
+        TfNotice::Register(TfCreateWeakPtr(&probe), &_InvalidationProbe::Handle,
+                           UsdStageWeakPtr(stage));
+    CHECK(a.Set(0.05f, UsdTimeCode(100.0)));
+    CHECK(!probe.invalidated);
+    CHECK(evaluator.GetLastNoticeDisposition() ==
+          RigExecNoticeDisposition::Edited);
+    const RigExecRigPose edited = evaluator.Evaluate(time);
+    CHECK(edited.comparisonMismatches == 0);
+    CHECK(evaluator.GetBakedProgramBuildCount() == builds);
+    CheckSamePose("keyed driver behind a connection",
+                  FreshPose(stage, kAimRig, time), edited);
+
+    CHECK(a.Set(0.6f));
+    probe.invalidated = false;
+    CHECK(a.ClearAtTime(UsdTimeCode(1.0)));
+    CHECK(!probe.invalidated);
+    CHECK(a.ClearAtTime(UsdTimeCode(100.0)));
+    TfNotice::Revoke(key);
+    CHECK(probe.invalidated);
+    const RigExecRigPose unkeyed = evaluator.Evaluate(time);
+    CHECK(unkeyed.comparisonMismatches == 0);
+    CHECK(evaluator.GetBakedProgramBuildCount() == builds + 1);
+    CheckSamePose("driver unkeyed behind a connection",
+                  FreshPose(stage, kAimRig, time), unkeyed);
+}
+
 // Layer metadata is read by every time conversion and indexed nowhere. The
 // `/` path is in the program's rebuild set, so IsInvalidatedBy answers it
 // (Stale) before the value-edit routing is asked, and the next generation
@@ -786,6 +844,7 @@ main(int argc, char **argv)
         TestAnUnreadValueOutsideTheRigRunsNothing(examplesDir);
         TestAConstraintInputSampleRunsItsCone(examplesDir);
         TestARetargetedWalkRebuildsBeforeItsUpstreamEdit(examplesDir);
+        TestAKeyedDriverSampleBehindAConnectionEdits(examplesDir);
         TestLayerMetadataRebuilds(examplesDir);
         TestANamedInputNoStepDeclaresBumpsTheStamp(examplesDir);
         TestAConnectedChainSourceIsReported(examplesDir);

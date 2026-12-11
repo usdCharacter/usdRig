@@ -1985,6 +1985,11 @@ struct RigExecBakedProgramImpl {
     // dial, and the undo that takes it away -- is a value edit, routed like
     // one (_LiveInputResync), not a change of structure.
     std::set<SdfPath> liveInputPaths;
+    // The keyed attribute a connected input's query is pinned to. A time
+    // sample edit that leaves it keyed is answered by the query, as it is
+    // for an unconnected keyed input; any other change to it re-decides
+    // the walk.
+    std::set<SdfPath> pinnedQueryPaths;
     std::set<SdfPath> sourceBackedPaths;
     std::set<SdfPath> named;
     std::set<SdfPath> prims;
@@ -3193,12 +3198,16 @@ struct RigExecBakedProgramSink {
     {
         program->liveInputPaths.insert(path);
     }
+    void Pinned(const SdfPath &path)
+    {
+        program->pinnedQueryPaths.insert(path);
+    }
 };
 
 /// The parallel sink: one chunk's facts, gathered on whichever thread runs
 /// the chunk and touching nothing shared.
 struct RigExecBakedCommitShard {
-    SdfPathVector prims, named, rebuild, folded, live;
+    SdfPathVector prims, named, rebuild, folded, live, pinned;
     /// (path, number RELATIVE to the chunk's first) per overridable walk
     /// step, in the order the program sink would have appended them.
     std::vector<std::pair<SdfPath, int>> overridable;
@@ -3239,6 +3248,10 @@ struct RigExecBakedCommitShard {
     void Live(const SdfPath &path)
     {
         live.push_back(path);
+    }
+    void Pinned(const SdfPath &path)
+    {
+        pinned.push_back(path);
     }
 
     /// Sorts and dedups the four path vectors, and sorts `overridable` by
@@ -3321,8 +3334,15 @@ RigExecBakedRecordBind(Sink *sink, const UsdPrim &prim, const TfToken &name,
         }
         return;
     }
+    const SdfPath pinned = input->varying && input->query.IsValid()
+                               ? input->query.GetAttribute().GetPath()
+                               : SdfPath();
     for (const SdfPath &path : walk) {
-        sink->Rebuild(path);
+        if (path == pinned) {
+            sink->Pinned(path);
+        } else {
+            sink->Rebuild(path);
+        }
     }
 }
 

@@ -76,6 +76,7 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/boundable.h"
+#include "pxr/usd/usdGeom/gprim.h"
 #include "pxr/usd/usdGeom/imageable.h"
 #include "pxr/usd/usdGeom/mesh.h"
 #include "pxr/usd/usdGeom/metrics.h"
@@ -3142,7 +3143,9 @@ ovrig_scene_bounds(ovrig_scene_t *scene, ovrig_bounds_t *out_bounds)
             it.PruneChildren();
             continue;
         }
-        const UsdGeomBoundable boundable(*it);
+        // Only drawn geometry frames the view: a rig control is boundable too,
+        // once its schema is loaded, and its shape is not in the picture.
+        const UsdGeomGprim boundable(*it);
         if (!boundable) {
             continue;
         }
