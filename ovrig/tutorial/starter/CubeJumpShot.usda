@@ -2,16 +2,17 @@
 (
     """
     Lesson 5 of the ovRig beginner course, the practice exercise: the cube
-    character on a floor with a platform to jump onto, as in Ryan King Art's
-    exercise scene. Frames 1 to 215 at 24 per second, his end frame. Open
-    it from the repository root:
+    character on an open floor, as in Ryan King Art's exercise, where it
+    makes three hops and a spin. The blocking runs to frame 108, so the
+    range is 0 to 110; the lesson trims the end to 100, as the video does.
+    Open it from the repository root:
 
         ovrig --layer ovrig/tutorial/starter/CubeJumpShot.usda
     """
     defaultPrim = "Shot"
-    endTimeCode = 215
+    endTimeCode = 110
     metersPerUnit = 0.01
-    startTimeCode = 1
+    startTimeCode = 0
     timeCodesPerSecond = 24
     upAxis = "Y"
 )
@@ -48,28 +49,6 @@ def Xform "Shot"
                     }
                     double avars:tz.spline = {
                     }
-
-                    over "Squash"
-                    {
-                        double avars:rx.spline = {
-                        }
-                        double avars:ry.spline = {
-                        }
-                        double avars:rz.spline = {
-                        }
-                        double avars:sx.spline = {
-                        }
-                        double avars:sy.spline = {
-                        }
-                        double avars:sz.spline = {
-                        }
-                        double avars:tx.spline = {
-                        }
-                        double avars:ty.spline = {
-                        }
-                        double avars:tz.spline = {
-                        }
-                    }
                 }
             }
         }
@@ -87,18 +66,6 @@ def Xform "Shot"
             )
             point3f[] points = [(-3, 0, -4), (17, 0, -4), (17, 0, 4), (-3, 0, 4)]
             color3f[] primvars:displayColor = [(0.45, 0.47, 0.5)]
-            uniform token subdivisionScheme = "none"
-        }
-        def Mesh "Platform"
-        {
-            float3[] extent = [(9, 0, -2.5), (14, 2, 2.5)]
-            int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
-            int[] faceVertexIndices = [0, 1, 2, 3, 4, 7, 6, 5, 3, 2, 6, 7, 0, 4, 5, 1, 1, 5, 6, 2, 0, 3, 7, 4]
-            normal3f[] normals = [(0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0)] (
-                interpolation = "faceVarying"
-            )
-            point3f[] points = [(9, 0, -2.5), (14, 0, -2.5), (14, 0, 2.5), (9, 0, 2.5), (9, 2, -2.5), (14, 2, -2.5), (14, 2, 2.5), (9, 2, 2.5)]
-            color3f[] primvars:displayColor = [(0.3, 0.45, 0.62)]
             uniform token subdivisionScheme = "none"
         }
     }

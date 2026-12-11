@@ -27,11 +27,11 @@ script.rs) plus these directives:
     view: X0 Y0 Z0 X1 Y1 Z1        the shot's bounding box; with the front view
                                    (orbitfront) it places the cube on screen
     range: START END               the shot's frame range, for frame/slidekey
-    cube: X Y                      where the cube's centre is now (world units)
-    cubeat X Y RZ                  the cube's centre and Z turn on the current
+    cube: X Y                      where the cube's pivot, the middle of its
+                                   base, is now (world units); upright, scale 1
+    cubeat X Y RZ [RY W H]         the cube's pivot, Z turn, Y turn, width
+                                   (sx = sz) and height (sy) on the current
                                    frame, when a later pass comes back to it
-    squashat V                     the Squash control's Y scale on the current
-                                   frame, so squashto knows where it starts
 
 Cube and timeline commands, worked out from view:, range: and calib.txt:
 
@@ -41,19 +41,22 @@ Cube and timeline commands, worked out from view:, range: and calib.txt:
     hovercube                      points at the cube control's wire
     scrub A B [N]                  drags along the ruler from frame A to B
     moveto X Y                     drags the move gizmo's centre box so the
-                                   cube's centre goes to X, Y (press W first)
+                                   cube's pivot goes to X, Y (press W first)
     turn D                         drags the rotate gizmo's view ring D degrees,
                                    counterclockwise on screen (press E first)
+    spin D                         drags across the rotate gizmo's ball, clear of
+                                   its rings, so the trackball turns the cube D
+                                   degrees about the vertical (press E first)
+    scaleto W H                    drags the scale gizmo's centre box, then its
+                                   Y handle, so the cube's width becomes W and
+                                   its height H (press R first); key l, the
+                                   gizmo's orientation, is tracked, so the Y
+                                   handle is found along the cube's own up in
+                                   Object orientation
     frame N                        clicks frame N on the timeline's ruler
     slidekey A B [copy]            middle-drags the key mark at frame A to B
                                    (copy holds Shift, so it copies)
     rangeend N                     drags the playback range's end to frame N
-    hoversquash                    points at the Squash arrow above the cube
-    clicksquash                    clicks the Squash arrow above the cube and
-                                   selects the Squash control
-    squashto V                     drags the scale gizmo's Y handle so the
-                                   Squash control's Y scale becomes V (press R
-                                   first); it pivots at the cube's base
 
 $NAME stands for a point from the calibration file (NAME = x y); a single
 number is read the same way (NAME = x).
@@ -74,7 +77,7 @@ KEY_LABELS = {
     "ctrl+shift+z": "Ctrl+Shift+Z", "s": "S (set key)", "w": "W (move)",
     "e": "E (rotate)", "r": "R (scale)", "f": "F (frame)", "g": "G (graph editor)",
     "a": "A (frame all)", "t": "T (next tangent type)", "b": "B (break / unify)",
-    "i": "I (insert key)",
+    "i": "I (insert key)", "l": "L (gizmo orientation)",
 }
 MODS = {"shift", "ctrl", "alt", "middle"}
 
@@ -92,9 +95,11 @@ DEFAULTS = {
     "RANGE_Y": 1.1095,     # middle of the 16 px range bar at the bottom
     "VIEW_RING": 96.0,     # rotate gizmo's view ring radius, px (1.2 x 80)
     "WIRE": 1.15,          # the cube control's wire box, half-size in units
-    "GIZMO": 80.0,         # gizmo handle length, px (Settings::size)
-    "ARROW": 2.65,         # the Squash arrow's middle, units above the base
+    "GIZMO": 80.0,         # gizmo handle length and ball radius, px
+    "CENTRE_BOX": 10.0,    # the gizmo's centre box, half-size in px
+    "TOLERANCE": 8.0,      # how near a handle or ring a press must be, px
 }
+ORIENTATIONS = ["World", "Object", "Parent"]
 
 
 def load_calib(path):
@@ -136,8 +141,8 @@ class Course:
         self.use_run("course")
         self.view = None
         self.frames = None
-        self.cube = None         # [x, y, rz] of the cube's centre, world units
-        self.squash = 1.0        # the Squash control's Y scale now
+        self.cube = None         # the cube's pose: see set_cube
+        self.orient = {}         # gizmo orientation per run of the app
         self.range_end = None
 
     def use_run(self, name):
@@ -170,12 +175,37 @@ class Course:
         fx, fy = self.points.get("CUBE_FIX", (0.0, 0.0))
         return px / w + fx, py / h + fy
 
-    def base(self):
-        """The Squash control's pivot: the cube's base, one unit below the
-        centre in the cube's own frame."""
-        cx, cy, rz = self.cube
-        a = math.radians(rz)
-        return cx + math.sin(a), cy - math.cos(a)
+    def set_cube(self, x, y, rz=0.0, ry=0.0, w=1.0, h=1.0):
+        """The cube's pivot (the middle of its base), its Z and Y turns in
+        degrees, its width (sx = sz) and its height (sy)."""
+        self.cube = {"x": x, "y": y, "rz": rz, "ry": ry, "w": w, "h": h}
+
+    def up(self):
+        """The cube's own up in the front view, world units, y up."""
+        a = math.radians(self.cube["rz"])
+        return -math.sin(a), math.cos(a)
+
+    def centre(self):
+        """The middle of the body: one unit times the height up from the
+        pivot, along the cube's own up."""
+        ux, uy = self.up()
+        h = self.cube["h"]
+        return self.cube["x"] + ux * h, self.cube["y"] + uy * h
+
+    def wire_point(self):
+        """A point on the wire box's right side, level with its middle."""
+        c = self.cube
+        cx, cy = self.centre()
+        b = math.radians(c["ry"])
+        half = self.num("WIRE") * c["w"] * (abs(math.cos(b)) + abs(math.sin(b))) * 0.97
+        a = math.radians(c["rz"])
+        return cx + half * math.cos(a), cy + half * math.sin(a)
+
+    def pivot_screen(self):
+        return self.to_screen(self.cube["x"], self.cube["y"])
+
+    def orientation(self):
+        return self.orient.get(self.run_name, "World")
 
     def pixels(self, dx, dy):
         return dx / self.num("VIEW_W"), dy / self.num("VIEW_H")
@@ -240,6 +270,72 @@ class Course:
     @staticmethod
     def fmt(x, y):
         return f"{x:.4f} {y:.4f}"
+
+    # -- the gizmo's handles -------------------------------------------
+    def rings(self):
+        """The rotate gizmo's axis rings in the front view, as ellipses
+        about the pivot: (half-width, half-height) in px. A ring seen edge
+        on is a line, half-width or half-height 0."""
+        size = self.num("GIZMO")
+        b = math.radians(self.cube["ry"]) if self.orientation() != "World" else 0.0
+        return [(size * abs(math.sin(b)), size),   # X ring
+                (size, 0.0),                       # Y ring, edge on
+                (size * abs(math.cos(b)), size)]   # Z ring
+
+    @staticmethod
+    def ellipse_distance(p, a, b):
+        best = float("inf")
+        for i in range(720):
+            t = math.radians(i / 2)
+            best = min(best, math.dist(p, (a * math.cos(t), b * math.sin(t))))
+        return best
+
+    def spin_start(self):
+        """A press point in px from the pivot, inside the ball and well
+        clear of every ring and of the view ring."""
+        tol = self.num("TOLERANCE")
+        size = self.num("GIZMO")
+        best, where = -1.0, None
+        for dx in range(-50, 51, 5):
+            for dy in range(-60, -14, 5):
+                p = (dx, dy)
+                if math.hypot(*p) > size * 0.8:
+                    continue
+                clear = min(self.ellipse_distance(p, a, b) for a, b in self.rings())
+                if clear > best:
+                    best, where = clear, p
+        if best < tol * 2:
+            raise ValueError("no clear place on the trackball")
+        return where
+
+    def handle_dir(self):
+        """The scale gizmo's Y handle on screen, px per px, y down."""
+        if self.orientation() == "World":
+            return 0.0, -1.0
+        ux, uy = self.up()
+        return ux, -uy
+
+    def scale_to(self, w, h):
+        """The centre box scales all three channels by one factor, the
+        cursor's distance from the pivot over its distance at the press;
+        the Y handle then scales sy alone (gizmo.rs)."""
+        px, py = self.pivot_screen()
+        c = self.cube
+        f = w / c["w"]
+        if abs(f - 1) > 0.005:
+            off = self.num("CENTRE_BOX") * 0.8
+            dx1, dy1 = self.pixels(off, -off)
+            dx2, dy2 = self.pixels(off * f, -off * f)
+            self.drag(px + dx1, py + dy1, px + dx2, py + dy2, 12, [])
+            c["w"], c["h"] = c["w"] * f, c["h"] * f
+        g = h / c["h"]
+        if abs(g - 1) > 0.005:
+            hx, hy = self.handle_dir()
+            reach = 0.75 * self.num("GIZMO")
+            dx1, dy1 = self.pixels(hx * reach, hy * reach)
+            dx2, dy2 = self.pixels(hx * reach * g, hy * reach * g)
+            self.drag(px + dx1, py + dy1, px + dx2, py + dy2, 16, [])
+            c["h"] = h
 
     # -- commands ------------------------------------------------------
     def pointer(self, phase, x, y, mods):
@@ -309,6 +405,9 @@ class Course:
                 self.set_caption(KEY_LABELS.get(chord, chord.upper()))
             self.emit(f"key {chord}")
             self.emit("wait 1")
+            if chord == "l":
+                now = ORIENTATIONS.index(self.orientation())
+                self.orient[self.run_name] = ORIENTATIONS[(now + 1) % 3]
         elif head == "step":
             for _ in range(int(words[1])):
                 self.emit("key right")
@@ -327,14 +426,13 @@ class Course:
         elif head == "clickcube":
             # The wire box's right edge at the cube's height, then a select
             # by name so a click that lands on the mesh still picks the control.
-            cx, cy = self.cube[0], self.cube[1]
-            x, y = self.to_screen(cx + self.num("WIRE") * 0.97, cy)
+            x, y = self.to_screen(*self.wire_point())
             self.pointer("press", x, y, [])
             self.pointer("release", x, y, [])
             self.emit("select Cube")
             self.emit("wait 1")
         elif head == "hovercube":
-            x, y = self.to_screen(self.cube[0] + self.num("WIRE") * 0.97, self.cube[1])
+            x, y = self.to_screen(*self.wire_point())
             self.cursor = [x, y]
             self.emit(f"hover {self.fmt(x, y)}")
         elif head == "scrub":
@@ -344,14 +442,14 @@ class Course:
             self.drag(self.frame_x(a), y, self.frame_x(b), y, count, [])
         elif head == "moveto":
             tx, ty = float(words[1]), float(words[2])
-            x1, y1 = self.to_screen(self.cube[0], self.cube[1])
+            x1, y1 = self.pivot_screen()
             x2, y2 = self.to_screen(tx, ty)
             steps = max(12, int(math.dist((x1, y1), (x2, y2)) * 120))
             self.drag(x1, y1, x2, y2, steps, [])
-            self.cube[0], self.cube[1] = tx, ty
+            self.cube["x"], self.cube["y"] = tx, ty
         elif head == "turn":
             deg = float(words[1])
-            cx, cy = self.to_screen(self.cube[0], self.cube[1])
+            cx, cy = self.pivot_screen()
             ring = self.num("VIEW_RING")
             def on_ring(a):
                 dx, dy = self.pixels(ring * math.cos(math.radians(a)),
@@ -364,7 +462,22 @@ class Course:
                 self.pointer("move", *on_ring(start + deg * i / steps), [])
             self.pointer("release", *on_ring(start + deg), [])
             self.emit("wait 1")
-            self.cube[2] += deg
+            self.cube["rz"] += deg
+        elif head == "spin":
+            # A press inside the ball and clear of every ring is the free
+            # trackball; a sideways drag turns about the screen's vertical,
+            # travel / (2 x radius) x 180 degrees (gizmo.rs).
+            deg = float(words[1])
+            px, py = self.pivot_screen()
+            sx, sy = self.spin_start()
+            travel = deg / 180.0 * 2.0 * self.num("GIZMO")
+            dx, dy = self.pixels(sx, sy)
+            ex, _ = self.pixels(sx + travel, sy)
+            steps = max(12, int(abs(travel) / 3))
+            self.drag(px + dx, py + dy, px + ex, py + dy, steps, [])
+            self.cube["ry"] += deg
+        elif head == "scaleto":
+            self.scale_to(float(words[1]), float(words[2]))
         elif head == "frame":
             n = float(words[1])
             x = self.frame_x(n)
@@ -384,37 +497,7 @@ class Course:
             self.drag(self.frame_x(end), y, self.frame_x(n), y, 30, [])
             self.range_end = n
         elif head == "cubeat":
-            self.cube = [float(words[1]), float(words[2]), float(words[3])]
-        elif head == "squashat":
-            self.squash = float(words[1])
-        elif head == "clicksquash":
-            bx, by = self.base()
-            a = math.radians(self.cube[2])
-            up = self.num("ARROW") * self.squash
-            x, y = self.to_screen(bx - math.sin(a) * up, by + math.cos(a) * up)
-            self.pointer("press", x, y, [])
-            self.pointer("release", x, y, [])
-            self.emit("select Squash")
-            self.emit("wait 1")
-        elif head == "hoversquash":
-            bx, by = self.base()
-            a = math.radians(self.cube[2])
-            up = self.num("ARROW") * self.squash
-            x, y = self.to_screen(bx - math.sin(a) * up, by + math.cos(a) * up)
-            self.cursor = [x, y]
-            self.emit(f"hover {self.fmt(x, y)}")
-        elif head == "squashto":
-            # Scale handles: the factor is the cursor's distance from the
-            # pivot over its distance when the drag began (gizmo.rs), and
-            # the world-oriented Y handle scales the sy avar.
-            v = float(words[1])
-            px, py = self.to_screen(*self.base())
-            reach = 0.75 * self.num("GIZMO")
-            factor = v / self.squash
-            _, y1 = self.pixels(0, -reach)
-            _, y2 = self.pixels(0, -reach * factor)
-            self.drag(px, py + y1, px, py + y2, 20, [])
-            self.squash = v
+            self.set_cube(*[float(w) for w in words[1:7]])
         elif head in ("command", "select", "workspace", "type", "report", "probe", "value", "expect", "keep", "resize"):
             self.emit(line)
         else:
@@ -443,8 +526,8 @@ class Course:
                     self.frames = [float(v) for v in text.split()]
                     self.range_end = None
                 elif kind == "cube":
-                    self.cube = [float(v) for v in text.split()][:2] + [0.0]
-                    self.squash = 1.0
+                    x, y = [float(v) for v in text.split()][:2]
+                    self.set_cube(x, y)
                 elif kind == "say":
                     cue = {"id": f"{self.seg}_{len(meta['cues']):02d}", "text": text}
                     meta["cues"].append(cue)

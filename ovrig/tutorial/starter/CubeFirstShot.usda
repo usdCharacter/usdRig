@@ -47,28 +47,6 @@ def Xform "Shot"
                     }
                     double avars:tz.spline = {
                     }
-
-                    over "Squash"
-                    {
-                        double avars:rx.spline = {
-                        }
-                        double avars:ry.spline = {
-                        }
-                        double avars:rz.spline = {
-                        }
-                        double avars:sx.spline = {
-                        }
-                        double avars:sy.spline = {
-                        }
-                        double avars:sz.spline = {
-                        }
-                        double avars:tx.spline = {
-                        }
-                        double avars:ty.spline = {
-                        }
-                        double avars:tz.spline = {
-                        }
-                    }
                 }
             }
         }

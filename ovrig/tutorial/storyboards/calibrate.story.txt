@@ -2,14 +2,14 @@
 # Expand it alone:  python3 tools/expand.py --frames FRAMES --out calib_build storyboards/calibrate.story.txt
 # then run build... calib_build/course.script on CubeFirstShot.usda. Look at the
 # saved frames: c00 the opened shot, c01 the front view, c02 the cube selected
-# with the move tool (its centre square should sit on the cube's centre),
+# with the move tool (its centre square should sit on the middle of the cube's base),
 # c03 the rotate tool (the view ring is the outer circle), c04 frame 100
 # picked on the ruler, c05 the graph editor after A with the frame 100 key.
 title: calibration
 run: course
 view: -6 0 -3 6 4 3
 range: 1 250
-cube: 0 1
+cube: 0 0
 wait 40
 rec on
 hold 1
@@ -23,7 +23,7 @@ hold 1
 key w quiet
 key s quiet
 frame 100
-moveto 4 1
+moveto 3 0
 key s quiet
 hold 1
 key g

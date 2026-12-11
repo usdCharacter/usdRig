@@ -13,12 +13,12 @@ hold 30
 say: Now click frame 100 on the timeline.
 frame 100
 hold 15
-say: Press W for the move tool, which is G in Blender. Drag the small square in the middle of the arrows to slide the cube over to the wall.
+say: Press W for the move tool, which is G in Blender. The small square in the middle of the arrows sits at the middle of the cube's base, which is its pivot. Drag it up a little and over toward the wall, so the cube has room to tip over next to it.
 key w
 hold 10
-moveto 4 1
+moveto 3 1
 hold 15
-say: Press E for the rotate tool, which is R in Blender. Drag the outer ring to tip the cube a quarter turn, as if it rolled there.
+say: Press E for the rotate tool, which is R in Blender. Drag the outer ring to tip the cube a quarter turn onto its side, as if it rolled there. It turns about the middle of its base, like Ryan's cube.
 key e
 hold 10
 turn -90
