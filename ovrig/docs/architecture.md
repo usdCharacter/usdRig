@@ -377,6 +377,21 @@ Layers ring does the same for pen and touch. Every other workspace shows a
 badge naming the edit target. A layer change bumps the session's structure
 epoch, since muting recomposes the stage.
 
+## Prim outliner
+
+In Rig: Prim and Layer and Rig: Graph, `ovrig-tools::outliner` draws the
+stage's prims at the right edge of the viewport as a tree with four columns:
+name, value, set type and type. A row has a checkbox for the prim's active
+state, an arrow that opens it, and a picture for its type (a rig or model
+root is the axolotl). The selected prims open to their properties, each
+with its value at the current time and where the value comes from
+(fallback, default, samples, spline, clips); a connection or relationship
+shows its targets. A tap selects, a tap on a numeric value opens a field
+that sets the default as one undo step, and the wheel or a drag scrolls.
+The scene side is `prim_children`, `prim_info`, `properties`,
+`property_links` and `prim_types` on the `Scene` trait, backed by
+`ovrig_scene_prim_children` and its siblings in `ovrig/scene.h`.
+
 ## Layer opinions
 
 In Rig: Prim and Layer, `ovrig-tools::layer_opinions` draws the lead

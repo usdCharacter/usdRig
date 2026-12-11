@@ -1,0 +1,40 @@
+# The prim outliner in the Rig: Prim and Layer workspace.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/outliner.script
+#
+# The tree opens on the stage's root prim, which holds the rig and so is
+# drawn as an axolotl. A selection made elsewhere is opened to, with the
+# prim's properties under it. Rows are 22 pixels from 74 down the pane; the
+# places below are rows of the tree scrolled to its top.
+
+wait 10
+workspace rig.prim_layer
+wait 4
+expect tool outliner open prims=1 properties=0 picture:axolotl
+
+# Selected by name: its ancestors open and its properties are listed.
+select L_Arm
+wait 4
+expect selected L_Arm
+expect tool outliner avars:ikfk=0 picture:control picture:folder
+
+# Wheeled back to the top, the third row is the rig's Movers scope: a touch
+# on the row selects it, and its properties replace the arm's.
+scroll 0.85 0.5 60
+wait 3
+expect tool outliner top=0
+click 0.66 0.159
+wait 4
+expect selected Movers
+expect tool outliner visibility:fallback
+
+# Its arrow opens it: the movers under it join the tree.
+click 0.589 0.159
+wait 4
+expect tool outliner picture:mover
+
+# Off the panel a touch is the scene's.
+click 0.3 0.9
+wait 3
+expect selected
