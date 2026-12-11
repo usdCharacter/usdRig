@@ -13,7 +13,7 @@ The course follows Ryan King Art's beginner Blender tutorial (featured by
 
 | Path | What it is |
 | --- | --- |
-| `starter/CubeRig.usda` | The cube character: a 2 x 2 x 2 cube with two eyes on its front. One control, `Cube`, with avars tx ty tz, rx ry rz, sx sy sz (Blender's Location, Rotation and Scale) and its pivot at the middle of the base, like Ryan's cube origin. Squash and stretch is its scale, as in the video |
+| `starter/CubeRig.usda` | The cube character, built to look like Ryan's: a red 2 x 2 x 2 cube with bevelled edges and two big white oval eyes with black pupils on its front. One control, `Cube`, with avars tx ty tz, rx ry rz, sx sy sz (Blender's Location, Rotation and Scale) and its pivot at the middle of the base, like Ryan's cube origin. Squash and stretch is its scale, as in the video |
 | `starter/CubeFirstShot.usda` | Lessons 0 to 3: the cube on a floor with a wall to its right, frames 1 to 250 at 24 fps, no keys |
 | `starter/CubeJumpShot.usda` | Lesson 4, the exercise: the cube on an open floor, frames 0 to 110 (the lesson trims the end to 100) |
 | `storyboards/0*.story` | The five lessons: ovRig script commands, cube and timeline commands, and `say:` narration |

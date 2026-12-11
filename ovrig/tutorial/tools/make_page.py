@@ -13,7 +13,7 @@ import json
 import os
 
 MAP = [
-    ("The cube character", "The cube rig in the starter shot", "Its one control, Cube, has Blender's nine channels: location, rotation and scale on X, Y and Z. The eyes ride along."),
+    ("The red cube with eyes", "The cube rig in the starter shot", "Its one control, Cube, has Blender's nine channels: location, rotation and scale on X, Y and Z. The eyes ride along."),
     ("The cube's origin at its base", "The Cube control's pivot is at the middle of its base", "It turns about its feet and scales from the floor."),
     ("Squash and stretch: S Z, then S Shift+Z", "R, then drag the Y handle; drag the centre box for the other two axes", "The centre box scales all three axes at once, so set the width with it first, then the height."),
     ("Alt+S: clear scale", "R, then drag the centre box and the Y handle back to 1", "No clear-scale key yet; the drag's readout shows the factor."),
@@ -44,7 +44,7 @@ MISSING = [
     ("Keying one channel, such as Rotation only", "S always keys all nine channels. The graph editor's I key adds a key to one curve."),
     ("Typing values in the Transform panel", "No panel for typing a control's values yet. Move it with the gizmo."),
     ("Animating a material", "ovRig has no material editor, so the course skips that part of the video."),
-    ("Adding objects, Bevel and smooth shading", "ovRig doesn't build scenes. The floor and wall come ready-made in the starter shots."),
+    ("Adding objects, Bevel and smooth shading", "ovRig doesn't build scenes. The cube comes already bevelled, and the floor and wall come ready-made in the starter shots."),
     ("Animating the camera", "ovRig's viewport camera isn't a scene camera you can key, so the exercise has no camera move."),
     ("Render Animation and the Video Sequencer", "Not in ovRig yet. Playblast is planned for a later milestone; this course's videos were captured with ovRig's own script runner."),
 ]
@@ -165,7 +165,7 @@ footer{{padding:28px 20px 48px;color:var(--soft);font-size:14px}}
 <p><code>ovrig --layer ovrig/tutorial/starter/CubeFirstShot.usda --workspace animate</code></p>
 <p>It holds the cube on a floor, with a wall for lesson 3, and runs from frame 1 to 250 at 24 frames a second, like a new Blender file. The exercise has its own shot, an open floor for the cube's hops, frames 0 to 110:</p>
 <p><code>ovrig --layer ovrig/tutorial/starter/CubeJumpShot.usda --workspace animate</code></p>
-<p>The cube rig is <code>CubeRig.usda</code>: a 2 by 2 by 2 cube, the size of Blender's default cube, with two eyes on its front. Its one control, Cube, carries the body and the eyes. Its pivot is the middle of the cube's base, where Ryan put his cube's origin, so it turns about its feet and squashes and stretches from the floor when you scale it.</p></section>
+<p>The cube rig is <code>CubeRig.usda</code>: a red 2 by 2 by 2 cube, the size of Blender's default cube, with bevelled edges and two big oval eyes on its front, like Ryan's. Its one control, Cube, carries the body and the eyes. Its pivot is the middle of the cube's base, where Ryan put his cube's origin, so it turns about its feet and squashes and stretches from the floor when you scale it.</p></section>
 {body}
 <section id="map"><h2>Blender to ovRig</h2>
 <table class="stack"><thead><tr><th>In Blender</th><th>In ovRig</th><th>Note</th></tr></thead><tbody>{rows}</tbody></table></section>

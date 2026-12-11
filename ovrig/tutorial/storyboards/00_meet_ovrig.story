@@ -11,7 +11,7 @@ rec on
 hold 20
 say: Welcome to ovRig. In this short course you'll make your first animation the same way Ryan King Art's beginner Blender tutorial does: by making a simple cube move.
 say: The big area is the viewport, and the strip along the bottom is the timeline. Everything in this course happens in those two places.
-say: Ryan's tutorial animates a little cube character. ovRig animates rigs, so this shot opens with the same cube as a rig. The wire box around it is its one control, called Cube. Selecting it is like selecting Ryan's cube object.
+say: Ryan's tutorial animates a little red cube character with two big eyes. ovRig animates rigs, so this shot opens with the same cube as a rig. The wire box around it is its one control, called Cube. Selecting it is like selecting Ryan's cube object.
 hovercube
 hold 25
 say: Like Blender's cube, the Cube control has nine channels: location, rotation and scale, each along X, Y and Z. Those are the channels you'll key.
