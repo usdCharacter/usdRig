@@ -1407,6 +1407,21 @@ mod tests {
     fn keys_step_and_jump_between_keys() {
         use ovrig_core::SelectMode;
         use ovrig_timeline::Lane;
+    #[test]
+    fn shift_tab_steps_round_the_workspaces_through_the_node_graph() {
+        let mut app = null_app("animate");
+        let shift_tab = KeyChord {
+            shift: true,
+            ..KeyChord::plain("tab")
+        };
+        let ids: Vec<&str> = app.host.workspaces().iter().map(|w| w.id).collect();
+        assert!(ids.contains(&"rig.graph"));
+        for expected in ids.iter().cycle().skip(1).take(ids.len()) {
+            assert!(app.key(&shift_tab).unwrap());
+            assert_eq!(app.session.workspace, *expected);
+        }
+    }
+
         let mut app = null_app("animate");
         let hand = app.scene.path_id("/Rig/Arm_L/hand_ctl").unwrap();
         app.session.selection.apply(SelectMode::Replace, &[hand]);

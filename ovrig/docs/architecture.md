@@ -286,8 +286,10 @@ registered GPU backend, not in ovRig.
 
 A workspace is a saved viewport mode: which tools are on the marking menus,
 which overlays and HUDs show, which timeline lanes are open, and how the
-camera and selection filters behave. Switching is a hotkey, a pen barrel
-press-and-flick, or a two-finger swipe on the workspace ring.
+camera and selection filters behave. Switching is a hotkey (Tab, or
+Shift+Tab and Ctrl+Tab, which also step on from Rig: Graph, where Tab makes a
+node), a pen barrel press-and-flick, or a two-finger swipe on the workspace
+ring.
 
 | Workspace | Focus | Tools (see the [parity map](parity.md)) |
 |---|---|---|
