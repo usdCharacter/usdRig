@@ -1,0 +1,49 @@
+# The node graph of Rig: Graph pans, zooms, makes a node from Tab and
+# authors a node's place, each edit one undo step.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/noodles.script
+#
+# Heights are a share of the 804 px viewport. The graph has the pane left
+# of the outliner; the places are in its lower left, clear of the nodes.
+
+EMPTY = 0.3 0.85
+
+wait 10
+workspace rig.graph
+wait 10
+expect tool noodles open in=/Shot/HeroArm/Rig nodes=6 wires=0 zoom=48 pan=-83,-808
+expect tool noodles Controls@1160,0 Joints@0,0
+
+# Alt and a drag pan the graph; a plain drag over nothing is a marquee.
+drag $EMPTY 0.4 0.75 10 alt
+wait 3
+expect tool noodles pan=-415,-642
+drag $EMPTY 0.2 0.75 10
+wait 3
+expect tool noodles pan=-415,-642
+scroll 0.3 0.5 3
+wait 3
+expect tool noodles zoom=64
+
+# Tab opens the type-ahead under the pointer and Enter makes the prim
+# there. The nodes the layout placed stay where they were.
+hover $EMPTY
+key tab
+wait 3
+expect tool noodles creating
+type Xform
+wait 6
+expect tool noodles nodes=7 Xform1@580,630
+expect tool noodles Controls@1160,0 Joints@0,0
+expect selected Xform1
+
+drag 0.343 0.865 0.25 0.6 10
+wait 6
+expect tool noodles Xform1@348,298
+key ctrl+z
+wait 6
+expect tool noodles nodes=7 Xform1@580,630
+key ctrl+z
+wait 6
+expect tool noodles nodes=6

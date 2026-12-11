@@ -741,6 +741,7 @@ pub struct NullScene {
     time: f64,
     generation: Generation,
     pending: bool,
+    writes: u64,
     values: HashMap<(PathId, u64), Vec<f64>>,
     value_layers: HashMap<PathId, u32>,
     prims: Vec<(String, String)>,
@@ -835,6 +836,7 @@ impl NullScene {
             time: TimeRange::default().start,
             generation: 0,
             pending: true,
+            writes: 0,
             values: HashMap::new(),
             value_layers: HashMap::new(),
             prims: Vec::new(),
@@ -1961,6 +1963,10 @@ impl Scene for NullScene {
         Ok(())
     }
 
+    fn authored(&self) -> u64 {
+        self.writes
+    }
+
     fn apply(&mut self, transaction: &Transaction) -> Result<()> {
         let before = self.snapshot();
         let mut changes = Vec::new();
@@ -2136,6 +2142,7 @@ impl Scene for NullScene {
         self.undo.push((transaction.label.clone(), before));
         self.redo.clear();
         self.changes.extend(changes);
+        self.writes += 1;
         self.pending = true;
         self.invalidate();
         Ok(())
@@ -2149,6 +2156,7 @@ impl Scene for NullScene {
         let current = self.snapshot();
         self.redo.push((label, current));
         self.restore(snapshot);
+        self.writes += 1;
         Ok(())
     }
 
@@ -2160,6 +2168,7 @@ impl Scene for NullScene {
         let current = self.snapshot();
         self.undo.push((label, current));
         self.restore(snapshot);
+        self.writes += 1;
         Ok(())
     }
 
@@ -2500,7 +2509,14 @@ impl Scene for NullScene {
                     } else {
                         declared.map_or_else(|| "double".to_string(), |(_, t)| t.clone())
                     },
-                    value: value.map(|v| format!("{v}")).unwrap_or_default(),
+                    value: match self.values.get(&(id, time_key(f64::NAN))) {
+                        // A tuple prints as the stage prints one.
+                        Some(tuple) if tuple.len() > 1 => {
+                            let parts: Vec<String> = tuple.iter().map(|v| format!("{v}")).collect();
+                            format!("({})", parts.join(", "))
+                        }
+                        _ => value.map(|v| format!("{v}")).unwrap_or_default(),
+                    },
                     source: match (value, keys.is_empty()) {
                         (None, _) => ValueSource::None,
                         (Some(_), true) => ValueSource::Default,

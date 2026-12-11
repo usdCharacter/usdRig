@@ -120,8 +120,8 @@ impl Tool for Planned {
 }
 
 /// Every tool, in routing order: gestures go to the first tool that takes
-/// them, so the graph editor, which covers the whole viewport while it is
-/// open, comes first, then the picker, the avar HUD and the layer stack,
+/// them, so the graph editor and the node graph, which cover the viewport
+/// while they are open, come first, then the picker, the avar HUD and the layer stack,
 /// whose panels sit over the scene, then the motion trails, whose dots
 /// are small things in front of the character, then the control wires,
 /// which take taps on a wire, then touch posing, which takes taps on
@@ -132,6 +132,7 @@ impl Tool for Planned {
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
         graph_editor::tool(),
+        noodles::tool(),
         picker::tool(),
         avar::tool(),
         anim_layers::tool(),
@@ -152,7 +153,6 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         composition_arcs::tool(),
         weights::tool(),
         assistant::tool(),
-        noodles::tool(),
     ]
 }
 

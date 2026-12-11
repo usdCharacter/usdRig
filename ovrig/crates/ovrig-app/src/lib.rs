@@ -460,8 +460,15 @@ impl App {
         if *chord == KeyChord::plain("escape") && self.viewport.close_menu() {
             return Ok(true);
         }
-        let Some(action) = self.input_map.action_for_key(chord).cloned() else {
-            return Ok(false);
+        // In the node graph Tab makes a node, as it did in UsdNoodles.
+        let creates = *chord == KeyChord::plain("tab") && self.session.workspace == "rig.graph";
+        let action = if creates {
+            ovrig_input::Action::Tool("noodles.create".into())
+        } else {
+            let Some(action) = self.input_map.action_for_key(chord).cloned() else {
+                return Ok(false);
+            };
+            action
         };
         // Nothing to undo is not an error worth stopping the frame.
         let _ = self.run_action(&action);
@@ -1186,11 +1193,11 @@ mod tests {
     }
 
     #[test]
-    fn tab_steps_round_the_workspaces() {
+    fn ctrl_tab_steps_round_the_workspaces() {
         let mut app = null_app("animate");
         let ids: Vec<&str> = app.host.workspaces().iter().map(|w| w.id).collect();
         for expected in ids.iter().cycle().skip(1).take(ids.len()) {
-            assert!(app.key(&KeyChord::plain("tab")).unwrap());
+            assert!(app.key(&KeyChord::ctrl("tab")).unwrap());
             assert_eq!(app.session.workspace, *expected);
         }
         assert_eq!(app.session.workspace, "animate");
