@@ -7,6 +7,11 @@
 //! evaluation each, so they are made a few a frame and kept in the
 //! session's [`PoseCache`](ovrig_core::PoseCache) until an edit; a ghost
 //! shows nothing until its pose has arrived.
+//!
+//! While an edit is dragged the displayed pose is a preview of it. The
+//! ghosts and trails then follow as previews too, each what the edit would
+//! show at its frame once keyed, remade one a frame, the stalest first, so
+//! the drag itself is never held up.
 
 use ovrig_core::Session;
 use ovrig_render::{Renderer, GHOSTS_ROOT};
@@ -40,6 +45,8 @@ pub(crate) struct Ghosts {
     /// The character's centre and size at a time (its bits), which the
     /// set-back is measured by.
     extent: Option<(u64, Vec3, f64)>,
+    /// How many previews of an edit have been displayed.
+    previews: u64,
 }
 
 /// The least a ghost is set back for each step it is from the current
@@ -128,13 +135,22 @@ impl Ghosts {
             return self.detach(renderer);
         }
 
-        // A pose that previews an edit is not what the stage holds, so
-        // nothing is kept or made while one is in force; the ghosts and
-        // trails catch up when the edit lands.
+        // A pose that previews an edit is not what the stage holds, so it
+        // is kept apart, as a preview that ends with the drag.
         let now = session.time();
         let previewing = scene.overriding();
-        if let (Some(pose), false) = (current, previewing) {
-            session.poses.insert(pose.time, pose.clone(), true);
+        if !previewing {
+            session.poses.end_preview();
+        }
+        if let Some(pose) = current {
+            if previewing {
+                self.previews += 1;
+                session
+                    .poses
+                    .insert_preview(pose.time, pose.clone(), true, self.previews);
+            } else {
+                session.poses.insert(pose.time, pose.clone(), true);
+            }
         }
         let offsets = if shown {
             session.onion.offsets()
@@ -156,6 +172,36 @@ impl Ghosts {
         } else {
             Vec::new()
         };
+        if previewing {
+            // One preview a frame: the one made longest ago, the nearest
+            // frame first among equals. In Animate the edit lands as a key
+            // at the current frame; a rest pose edit holds at every frame.
+            let key_time = if session.workspace.starts_with("rig") {
+                f64::NAN
+            } else {
+                now
+            };
+            let ghosts = times.iter().skip(1).map(|t| (*t, true));
+            let trails = trail.iter().map(|t| (*t, false));
+            let stale = ghosts
+                .chain(trails)
+                .map(|(time, full)| (session.poses.previewed(time, full), time, full))
+                .filter(|(made, _, _)| *made != Some(self.previews))
+                .min_by(|a, b| {
+                    a.0.cmp(&b.0)
+                        .then((a.1 - now).abs().total_cmp(&(b.1 - now).abs()))
+                });
+            if let Some((_, time, full)) = stale {
+                if let Some(mut pose) = scene.pose_keyed(time, key_time) {
+                    if !full {
+                        pose.points = Vec::new();
+                    }
+                    session
+                        .poses
+                        .insert_preview(time, pose, full, self.previews);
+                }
+            }
+        }
         for time in times {
             if budget > 0 && session.poses.full(time).is_none() {
                 if let Some(pose) = scene.pose_at(time) {
@@ -264,8 +310,12 @@ impl Ghosts {
             // A ghost that sits exactly on the character would only fight
             // it for the same pixels.
             let apart = here.as_ref().is_some_and(|here| here.points != pose.points);
+            let made = session.poses.previewed(time, true).map_or(0, |n| n + 1);
             let want = if apart {
-                Shown::Pose(time.to_bits(), stamp)
+                Shown::Pose(
+                    time.to_bits(),
+                    stamp.wrapping_add(made.wrapping_mul(0x9E37_79B9_7F4A_7C15)),
+                )
             } else {
                 Shown::Nothing
             };

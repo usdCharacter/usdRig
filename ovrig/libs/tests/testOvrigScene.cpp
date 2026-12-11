@@ -264,6 +264,54 @@ CheckCurves(const char *layer)
               OVRIG_INVALID_ARGUMENT,
           "one value is not a curve");
 
+    // A previewed edit at other frames: held as it is, or keyed where the
+    // playhead is so the curve carries it there.
+    {
+        const auto at = [&](double time, double keyTime) {
+            ovrig_pose_packet_t packet{};
+            Check(ovrig_scene_pose_keyed(scene, time, keyTime, &packet) ==
+                      OVRIG_OK,
+                  "a keyed pose evaluates");
+            return std::vector<double>(packet.xform_matrices,
+                                       packet.xform_matrices +
+                                           packet.xform_count * 16);
+        };
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const auto differ = [](const std::vector<double> &a,
+                               const std::vector<double> &b) {
+            return a.size() == b.size() && !a.empty() &&
+                   !Near(a.data(), b.data(), a.size(), 1e-6);
+        };
+        ovrig_scene_set_time(scene, 10.0);
+        ovrig_pose_packet_t shown{};
+        ovrig_scene_acquire_pose(scene, &shown);
+        ovrig_scene_release_pose(scene, &shown);
+        const std::vector<double> first = at(1.0, nan);
+        const std::vector<double> middle = at(5.0, nan);
+        const double sixty = 60.0;
+        const ovrig_value_override_t over{rz, &sixty, 1};
+        Check(ovrig_scene_set_overrides(scene, &over, 1) == OVRIG_OK &&
+                  ovrig_scene_acquire_pose(scene, &shown) == OVRIG_OK,
+              "the drag previews");
+        ovrig_scene_release_pose(scene, &shown);
+        Check(differ(at(1.0, nan), first),
+              "a held override shows at every frame");
+        const std::vector<double> keyedFirst = at(1.0, 10.0);
+        Check(keyedFirst.size() == first.size() &&
+                  Near(keyedFirst.data(), first.data(), first.size(), 1e-9),
+              "keyed at 10 it leaves the key at 1 alone");
+        const std::vector<double> keyedMiddle = at(5.0, 10.0);
+        Check(differ(keyedMiddle, middle) && differ(keyedMiddle, at(5.0, nan)),
+              "between the keys the curve carries part of it");
+        Check(ovrig_scene_acquire_pose(scene, &shown) == OVRIG_PENDING,
+              "the displayed preview is not disturbed");
+        ovrig_scene_set_overrides(scene, nullptr, 0);
+        const std::vector<double> after = at(5.0, 10.0);
+        Check(Near(after.data(), middle.data(), middle.size(), 1e-9) &&
+                  Keys(scene, rz) == std::vector<double>{1.0, 10.0},
+              "nothing was authored");
+    }
+
     // A move stops short of a key that stays.
     const double ten = 10.0;
     const double one_frame = 1.0;

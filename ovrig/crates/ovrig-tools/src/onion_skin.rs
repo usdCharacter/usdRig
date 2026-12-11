@@ -585,7 +585,7 @@ impl Tool for OnionSkinTool {
             .collect();
         let now = ctx.session.time();
         let play = ctx.session.play_range();
-        let most = if self.drag.is_some() {
+        let most = if self.drag.is_some() || ctx.scene.overriding() {
             MAX_TRAIL_SAMPLES_DRAGGING
         } else {
             MAX_TRAIL_SAMPLES
@@ -717,7 +717,7 @@ impl Tool for OnionSkinTool {
             .collect::<Vec<_>>()
             .join(";");
         Some(format!(
-            "{} samples={} dots={} drag={} tangent_drag={} handles={}{}{} edit={} current={} at={}",
+            "{} samples={} dots={} drag={} tangent_drag={} handles={}{}{} edit={} current={} first={} at={}",
             self.settings,
             self.samples,
             self.dots.len(),
@@ -729,6 +729,7 @@ impl Tool for OnionSkinTool {
             self.edit_frame
                 .map_or("none".to_string(), |f| format!("{f}")),
             place(self.current),
+            place(self.dots.first().map(|d| d.at)),
             if key.is_empty() { "none".into() } else { key },
         ))
     }
@@ -742,11 +743,12 @@ fn side_name(side: KeySide) -> &'static str {
 }
 
 /// The settings half of the tool's `--script` line: what the session's
-/// onion skin holds and how many ghosts the viewport has drawn.
+/// onion skin holds, how many ghosts the viewport has drawn and how many
+/// frames show a preview of an edit being dragged.
 pub fn summary(session: &Session) -> String {
     let onion = &session.onion;
     format!(
-        "onion={} before={} after={} step={} opacity={:.2} ghosts={} drawn={} trails={} whole={} hide={}",
+        "onion={} before={} after={} step={} opacity={:.2} ghosts={} drawn={} trails={} whole={} hide={} previewed={}",
         on_off(onion.enabled),
         onion.frames_before,
         onion.frames_after,
@@ -757,6 +759,7 @@ pub fn summary(session: &Session) -> String {
         on_off(onion.trails),
         on_off(onion.trails_whole_timeline),
         on_off(onion.hide_during_playback),
+        session.poses.previews(),
     )
 }
 

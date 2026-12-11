@@ -3187,16 +3187,14 @@ ovrig_scene_release_pose(ovrig_scene_t *, const ovrig_pose_packet_t *)
     // The scene keeps the storage until it evaluates again.
 }
 
-ovrig_status_t
-ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
-                    ovrig_pose_packet_t *out_packet)
+namespace {
+
+// Evaluates at `time` into the scene's other packet and puts the displayed
+// one back as it was.
+void
+EvaluateAside(ovrig_scene_t *scene, double time,
+              ovrig_pose_packet_t *out_packet)
 {
-    if (!scene || !out_packet) {
-        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_pose_at: null");
-    }
-    if (scene->dirty) {
-        scene->Evaluate();
-    }
     // Evaluate fills the displayed packet, so that one steps aside and
     // everything Evaluate moves is put back after.
     std::vector<std::pair<rigExec::RigExecSharedFrame, GfMatrix4d>> shown;
@@ -3236,7 +3234,124 @@ ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
     out_packet->points = other.pointSpans.data();
     out_packet->primvar_count = uint32_t(other.primvarSpans.size());
     out_packet->primvars = other.primvarSpans.data();
+}
+
+// What `attr` reads at `time` once `value` is keyed on it at `keyTime`, as
+// ApplyValue keys it: on its spline, else as a time sample.
+double
+KeyedNumberAt(const UsdAttribute &attr, double keyTime, double value,
+              double time)
+{
+    if (time == keyTime) {
+        return value;
+    }
+    const UsdResolveInfoSource source = attr.GetResolveInfo().GetSource();
+    if (source == UsdResolveInfoSourceSpline && ovrig::IsCurveAttribute(attr)) {
+        TsSpline spline = ovrig::CurveSpline(attr);
+        ovrig::AuthorKey(&spline, keyTime, value);
+        const double keyed = ovrig::CurveValue(spline, time);
+        return std::isnan(keyed) ? value : keyed;
+    }
+    if (source != UsdResolveInfoSourceTimeSamples &&
+        source != UsdResolveInfoSourceValueClips) {
+        return value;
+    }
+    // The samples either side of `time`, the new one among them.
+    std::vector<double> times;
+    attr.GetTimeSamples(&times);
+    double lower =
+        keyTime < time ? keyTime : std::numeric_limits<double>::quiet_NaN();
+    double upper =
+        keyTime > time ? keyTime : std::numeric_limits<double>::quiet_NaN();
+    for (const double t : times) {
+        if (t <= time && !(lower >= t)) {
+            lower = t;
+        }
+        if (t >= time && !(upper <= t)) {
+            upper = t;
+        }
+    }
+    const auto at = [&](double t) {
+        const double held =
+            t == keyTime ? value : ovrig::AttributeNumber(attr, t);
+        return std::isnan(held) ? value : held;
+    };
+    if (std::isnan(lower)) {
+        return at(upper);
+    }
+    if (std::isnan(upper) || upper == lower ||
+        attr.GetStage()->GetInterpolationType() == UsdInterpolationTypeHeld) {
+        return at(lower);
+    }
+    const double u = (time - lower) / (upper - lower);
+    return at(lower) + (at(upper) - at(lower)) * u;
+}
+
+} // namespace
+
+ovrig_status_t
+ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
+                    ovrig_pose_packet_t *out_packet)
+{
+    if (!scene || !out_packet) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_pose_at: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    EvaluateAside(scene, time, out_packet);
     return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_pose_keyed(ovrig_scene_t *scene, double time, double key_time,
+                       ovrig_pose_packet_t *out_packet)
+{
+    if (std::isnan(key_time) || !scene || scene->overrides.empty()) {
+        return ovrig_scene_pose_at(scene, time, out_packet);
+    }
+    if (!out_packet) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_pose_keyed: null");
+    }
+    if (scene->dirty) {
+        scene->Evaluate();
+    }
+    std::map<SdfPath, std::vector<double>> keyed;
+    for (const auto &entry : scene->overrides) {
+        const UsdAttribute attr = scene->stage->GetAttributeAtPath(entry.first);
+        if (!attr || entry.second.size() != 1) {
+            keyed.insert(entry);
+            continue;
+        }
+        const double value = entry.second[0];
+        ovrig::LayerKey key;
+        std::string why;
+        const ovrig::LayerKeyPlan plan =
+            ovrig::PlanLayerKey(attr, key_time, value, &key, &why);
+        if (plan == ovrig::LayerKeyPlan::Unlayered) {
+            keyed[entry.first] = {KeyedNumberAt(attr, key_time, value, time)};
+        } else if (plan == ovrig::LayerKeyPlan::Planned && key.mover &&
+                   !key.keys.empty()) {
+            const SdfPath path =
+                key.moverPath.AppendProperty(TfToken("inputs:value"));
+            if (const UsdAttribute mover =
+                    scene->stage->GetAttributeAtPath(path)) {
+                keyed[path] = {KeyedNumberAt(mover, key_time,
+                                             key.keys.back().second, time)};
+            }
+        }
+    }
+    // The rigs take the keyed set for this one evaluation. The displayed
+    // pose was made under the set they get back, so it stays good.
+    std::swap(keyed, scene->overrides);
+    ovrig_status_t status = scene->ApplyOverrides();
+    if (status == OVRIG_OK) {
+        EvaluateAside(scene, time, out_packet);
+    }
+    std::swap(keyed, scene->overrides);
+    const ovrig_status_t restored = scene->ApplyOverrides();
+    scene->dirty = restored != OVRIG_OK;
+    return status != OVRIG_OK ? status : restored;
 }
 
 ovrig_status_t

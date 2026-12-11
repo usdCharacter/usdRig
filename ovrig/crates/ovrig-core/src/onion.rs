@@ -167,6 +167,10 @@ fn key(time: f64) -> i64 {
 #[derive(Debug, Default)]
 pub struct PoseCache {
     poses: HashMap<i64, (Rc<PosePacket>, bool)>,
+    /// Poses that preview an edit not yet landed, each with the count of
+    /// previews it was made at. They stand in front of the kept ones while
+    /// the edit is dragged.
+    previews: HashMap<i64, (Rc<PosePacket>, bool, u64)>,
     stamp: u64,
     wanted: Vec<f64>,
     /// How many ghosts are asked for and how many are drawn, for a tool to
@@ -183,21 +187,55 @@ impl PoseCache {
         if stamp != self.stamp {
             self.stamp = stamp;
             self.poses.clear();
+            self.previews.clear();
         }
     }
 
     /// The pose at `time`, if it has arrived. Its points may have been left
     /// out; [`PoseCache::full`] is the one with them.
     pub fn get(&self, time: f64) -> Option<&Rc<PosePacket>> {
-        self.poses.get(&key(time)).map(|(pose, _)| pose)
+        let previewed = self.previews.get(&key(time)).map(|(pose, _, _)| pose);
+        previewed.or_else(|| self.poses.get(&key(time)).map(|(pose, _)| pose))
     }
 
     /// The pose at `time` with its points.
     pub fn full(&self, time: f64) -> Option<&Rc<PosePacket>> {
-        self.poses
+        let previewed = self
+            .previews
             .get(&key(time))
-            .filter(|(_, full)| *full)
-            .map(|(pose, _)| pose)
+            .filter(|(_, full, _)| *full)
+            .map(|(pose, _, _)| pose);
+        previewed.or_else(|| {
+            self.poses
+                .get(&key(time))
+                .filter(|(_, full)| *full)
+                .map(|(pose, _)| pose)
+        })
+    }
+
+    /// Keeps `pose` as the preview at `time`, made at preview `count`.
+    pub fn insert_preview(&mut self, time: f64, pose: PosePacket, full: bool, count: u64) {
+        self.previews
+            .insert(key(time), (Rc::new(pose), full, count));
+    }
+
+    /// The preview count the preview at `time` was made at; with `full`,
+    /// only if its points are in it.
+    pub fn previewed(&self, time: f64, full: bool) -> Option<u64> {
+        self.previews
+            .get(&key(time))
+            .filter(|(_, has, _)| *has || !full)
+            .map(|(_, _, count)| *count)
+    }
+
+    /// How many frames hold a preview.
+    pub fn previews(&self) -> usize {
+        self.previews.len()
+    }
+
+    /// Drops the previews: the edit landed or was let go.
+    pub fn end_preview(&mut self) {
+        self.previews.clear();
     }
 
     /// Keeps `pose` for `time`; `full` says its points are in it.
@@ -301,5 +339,29 @@ mod tests {
         assert!(cache.full(4.0).is_some());
         cache.validate(2);
         assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn a_preview_stands_in_front_of_the_kept_pose_until_it_ends() {
+        let at = |generation| PosePacket {
+            generation,
+            ..PosePacket::default()
+        };
+        let mut cache = PoseCache::default();
+        cache.validate(1);
+        cache.insert(4.0, at(1), true);
+        assert_eq!(cache.previewed(4.0, false), None);
+        cache.insert_preview(4.0, at(2), false, 7);
+        assert_eq!(cache.get(4.0).unwrap().generation, 2);
+        // Without its points the preview is no ghost's pose.
+        assert_eq!(cache.full(4.0).unwrap().generation, 1);
+        assert_eq!(cache.previewed(4.0, false), Some(7));
+        assert_eq!(cache.previewed(4.0, true), None);
+        cache.insert_preview(4.0, at(3), true, 8);
+        assert_eq!(cache.full(4.0).unwrap().generation, 3);
+        assert_eq!(cache.previewed(4.0, true), Some(8));
+        cache.end_preview();
+        assert_eq!(cache.get(4.0).unwrap().generation, 1);
+        assert_eq!(cache.previewed(4.0, false), None);
     }
 }

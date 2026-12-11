@@ -930,6 +930,14 @@ impl Scene for NativeScene {
         (status == 0).then(|| copy_packet(&packet))
     }
 
+    fn pose_keyed(&mut self, time: f64, key_time: f64) -> Option<PosePacket> {
+        // SAFETY: a zeroed packet is a valid out-parameter.
+        let mut packet: sys::ovrig_pose_packet_t = unsafe { std::mem::zeroed() };
+        // SAFETY: packet outlives the call.
+        let status = unsafe { sys::ovrig_scene_pose_keyed(self.raw, time, key_time, &mut packet) };
+        (status == 0).then(|| copy_packet(&packet))
+    }
+
     fn ghost_layer(&mut self, tints: &[Rgba]) -> Option<(String, Vec<PathId>)> {
         let rgba: Vec<f32> = tints.iter().flat_map(|t| [t.r, t.g, t.b, t.a]).collect();
         let ghosts = u32::try_from(tints.len()).ok()?;
