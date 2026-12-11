@@ -1685,6 +1685,12 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_preview_curves(
+        scene: *mut ovrig_scene_t,
+        attributes: *const ovrig_path_id_t,
+        ops: *const ovrig_curve_op_t,
+        count: u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_profile(
         scene: *mut ovrig_scene_t,
         rig_root: ovrig_path_id_t,

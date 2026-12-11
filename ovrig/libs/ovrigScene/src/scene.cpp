@@ -775,6 +775,9 @@ struct ovrig_scene : public TfWeakBase {
     // keying them at overrideKey leaves at the scene time.
     double overrideKey = std::numeric_limits<double>::quiet_NaN();
     std::map<SdfPath, std::vector<double>> applied;
+    // Curves shown as an edit in progress would leave them
+    // (ovrig_scene_preview_curves).
+    std::map<SdfPath, TsSpline> curvePreviews;
     std::map<long long, ovrig_frame_state_t> frames;
     std::deque<ovrig_change_t> changes;
     std::vector<Step> undo;
@@ -1328,9 +1331,10 @@ struct ovrig_scene : public TfWeakBase {
         }
     }
 
-    // Hands the rigs `set` as their interactive overrides.
+    // Hands the rigs `set` as their interactive overrides, and with it what
+    // the previewed curves read at `at`.
     ovrig_status_t
-    ApplyOverrides(const std::map<SdfPath, std::vector<double>> &set)
+    ApplyOverrides(const std::map<SdfPath, std::vector<double>> &set, double at)
     {
         // Check every value before handing any rig a new set.
         std::vector<std::vector<rigExec::RigExecValueOverride>> lists(
@@ -1374,6 +1378,29 @@ struct ovrig_scene : public TfWeakBase {
                         item.value = VtValue(0.0f);
                         lists[r].push_back(std::move(item));
                     }
+                }
+            }
+        }
+        // A previewed curve stands in for its attribute's own animation,
+        // so the layers over it stay as they are.
+        for (const auto &entry : curvePreviews) {
+            if (set.count(entry.first)) {
+                continue;
+            }
+            const UsdAttribute attr = stage->GetAttributeAtPath(entry.first);
+            const double number = ovrig::CurveValue(entry.second, at);
+            VtValue value;
+            if (!attr || std::isnan(number) ||
+                !ToValue(attr.GetTypeName(), &number, 1, &value)) {
+                continue;
+            }
+            for (size_t r = 0; r < rigs.size(); ++r) {
+                if (entry.first.GetPrimPath().HasPrefix(rigs[r].path)) {
+                    rigExec::RigExecValueOverride item;
+                    item.prim = entry.first.GetPrimPath();
+                    item.attribute = entry.first.GetNameToken();
+                    item.value = value;
+                    lists[r].push_back(std::move(item));
                 }
             }
         }
@@ -3283,10 +3310,10 @@ ovrig_status_t
 ApplySceneOverrides(ovrig_scene &scene)
 {
     if (std::isnan(scene.overrideKey) || scene.overrides.empty()) {
-        return scene.ApplyOverrides(scene.overrides);
+        return scene.ApplyOverrides(scene.overrides, scene.time);
     }
     return scene.ApplyOverrides(
-        KeyedOverrides(scene, scene.overrideKey, scene.time));
+        KeyedOverrides(scene, scene.overrideKey, scene.time), scene.time);
 }
 
 } // namespace
@@ -3302,7 +3329,9 @@ ovrig_scene_set_time(ovrig_scene_t *scene, double time)
     if (time != scene->time) {
         scene->time = time;
         scene->dirty = true;
-        if (!scene->overrides.empty() && !std::isnan(scene->overrideKey)) {
+        const bool keyed =
+            !scene->overrides.empty() && !std::isnan(scene->overrideKey);
+        if (keyed || !scene->curvePreviews.empty()) {
             return ApplySceneOverrides(*scene);
         }
     }
@@ -3405,14 +3434,16 @@ ovrig_scene_pose_keyed(ovrig_scene_t *scene, double time, double key_time,
     // The scene's own key time comes first: the overrides are keyed there.
     const double key =
         std::isnan(scene->overrideKey) ? key_time : scene->overrideKey;
-    if (std::isnan(key) || scene->overrides.empty()) {
+    const bool held = std::isnan(key) || scene->overrides.empty();
+    if (held && scene->curvePreviews.empty()) {
         EvaluateAside(scene, time, out_packet);
         return OVRIG_OK;
     }
-    // The rigs take the keyed set for this one evaluation. The displayed
-    // pose was made under the set they get back, so it stays good.
-    const ovrig_status_t status =
-        scene->ApplyOverrides(KeyedOverrides(*scene, key, time));
+    // The rigs take the set as it is at `time` for this one evaluation. The
+    // displayed pose was made under the set they get back, so it stays
+    // good.
+    const ovrig_status_t status = scene->ApplyOverrides(
+        held ? scene->overrides : KeyedOverrides(*scene, key, time), time);
     if (status == OVRIG_OK) {
         EvaluateAside(scene, time, out_packet);
     }
@@ -4004,6 +4035,53 @@ ovrig_scene_curve_preview(ovrig_scene_t *scene, ovrig_path_id_t attribute,
     std::copy_n(keys.begin(), std::min<size_t>(keys.size(), capacity),
                 out_keys);
     return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_preview_curves(ovrig_scene_t *scene,
+                           const ovrig_path_id_t *attributes,
+                           const ovrig_curve_op_t *ops, uint32_t count)
+{
+    if (!scene || (count && (!attributes || !ops))) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_preview_curves: null");
+    }
+    std::map<SdfPath, TsSpline> next;
+    for (uint32_t i = 0; i < count; ++i) {
+        UsdAttribute attr;
+        if (const ovrig_status_t s = NeedAttribute(
+                scene, attributes[i], &attr, "ovrig_scene_preview_curves")) {
+            return s;
+        }
+        ovrig::CurveOp op;
+        if (!ovrig::ReadCurveOp(&ops[i], &op) ||
+            !ovrig::IsCurveAttribute(attr)) {
+            return Fail(
+                OVRIG_INVALID_ARGUMENT,
+                "ovrig_scene_preview_curves: " + attr.GetPath().GetString() +
+                    " needs a curve edit of an animatable float, "
+                    "double or half");
+        }
+        const auto made = next.find(attr.GetPath());
+        TsSpline spline =
+            made != next.end() ? made->second : ovrig::CurveSpline(attr);
+        std::string why;
+        if (const ovrig_status_t status = ovrig::ApplyCurveOp(
+                &spline, ovrig::IsSampledCurve(attr), op,
+                ovrig::AttributeNumber(attr, op.time), &why)) {
+            return Fail(status, "ovrig_scene_preview_curves: " +
+                                    attr.GetPath().GetString() + " " + why);
+        }
+        next[attr.GetPath()] = spline;
+    }
+    if (next.empty() && scene->curvePreviews.empty()) {
+        return OVRIG_OK;
+    }
+    std::swap(next, scene->curvePreviews);
+    const ovrig_status_t status = ApplySceneOverrides(*scene);
+    if (status != OVRIG_OK) {
+        std::swap(next, scene->curvePreviews);
+    }
+    return status;
 }
 
 ovrig_status_t

@@ -259,6 +259,20 @@ pub trait Scene {
         self.set_overrides(values)
     }
 
+    /// Shows curves as `edits` would leave them, without editing anything
+    /// (`ovrig_scene_preview_curves`): the pose here and at other times
+    /// follows a tangent or a key being dragged. Each call replaces the
+    /// last; an empty one ends the preview.
+    fn preview_curves(&mut self, edits: &[(PathId, CurveEdit)]) -> Result<()> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        Err(Error::new(
+            Status::Unavailable,
+            "curve previews arrive with ovrigScene over RigExec",
+        ))
+    }
+
     /// Replaces the interactive previews: values RigExec evaluates with but
     /// never authors (a gizmo drag before release). An empty set clears them.
     fn set_overrides(&mut self, values: &[(PathId, Vec<f64>)]) -> Result<()> {
@@ -631,7 +645,10 @@ pub fn land(scene: &mut dyn Scene, commits: Vec<Commit>) -> Vec<(String, Result<
         .map(|commit| {
             let released = if commit.release {
                 // A backend without overrides had nothing to drop.
-                match scene.set_overrides(&[]) {
+                match scene
+                    .set_overrides(&[])
+                    .and_then(|()| scene.preview_curves(&[]))
+                {
                     Err(e) if e.status != Status::Unavailable => Err(e),
                     _ => Ok(()),
                 }
@@ -778,6 +795,8 @@ pub struct NullScene {
     rig: PathId,
     movers: Vec<MoverInfo>,
     overrides: HashMap<PathId, Vec<f64>>,
+    /// The curve edits being previewed ([`Scene::preview_curves`]).
+    pub curve_previews: Vec<(PathId, CurveEdit)>,
     cache: HashMap<i64, FrameState>,
     pickers: Vec<Picker>,
     hidden: bool,
@@ -878,6 +897,7 @@ impl NullScene {
             rig: PathId::INVALID,
             movers: Vec::new(),
             overrides: HashMap::new(),
+            curve_previews: Vec::new(),
             cache: HashMap::new(),
             pickers: Vec::new(),
             hidden: false,
@@ -1909,7 +1929,7 @@ impl Scene for NullScene {
     }
 
     fn overriding(&self) -> bool {
-        !self.overrides.is_empty()
+        !self.overrides.is_empty() || !self.curve_previews.is_empty()
     }
 
     fn rigs(&self) -> Vec<PathId> {
@@ -2270,6 +2290,11 @@ impl Scene for NullScene {
         }
         self.overrides = values.iter().cloned().collect();
         self.pending = true;
+        Ok(())
+    }
+
+    fn preview_curves(&mut self, edits: &[(PathId, CurveEdit)]) -> Result<()> {
+        self.curve_previews = edits.to_vec();
         Ok(())
     }
 

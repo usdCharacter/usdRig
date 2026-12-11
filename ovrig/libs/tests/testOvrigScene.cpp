@@ -366,6 +366,41 @@ CheckCurves(const char *layer)
                   OVRIG_OK &&
               shown[0] == values[0] && std::abs(shown[1] - values[1]) > 1e-6,
           "a preview authors nothing, and its curve differs");
+    // The same edit shown in the pose: every frame reads the edited curve.
+    {
+        const auto at = [&](double time) {
+            ovrig_pose_packet_t packet{};
+            Check(ovrig_scene_pose_at(scene, time, &packet) == OVRIG_OK,
+                  "a pose evaluates under a curve preview");
+            return std::vector<double>(packet.xform_matrices,
+                                       packet.xform_matrices +
+                                           packet.xform_count * 16);
+        };
+        const auto same = [](const std::vector<double> &a,
+                             const std::vector<double> &b) {
+            return a.size() == b.size() && !a.empty() &&
+                   Near(a.data(), b.data(), a.size(), 1e-9);
+        };
+        const std::vector<double> key = at(1.0);
+        const std::vector<double> between = at(3.0);
+        Check(ovrig_scene_preview_curves(scene, &rz, &op, 1) == OVRIG_OK,
+              "a curve edit previews");
+        Check(same(at(1.0), key) && !same(at(3.0), between),
+              "the previewed tangent moves the pose between the keys only");
+        ovrig_scene_set_time(scene, 3.0);
+        ovrig_pose_packet_t shown{};
+        Check(ovrig_scene_acquire_pose(scene, &shown) == OVRIG_OK &&
+                  shown.xform_count * 16 == between.size() &&
+                  !Near(shown.xform_matrices, between.data(),
+                        int(between.size()), 1e-9),
+              "the displayed pose follows the preview to another time");
+        ovrig_scene_release_pose(scene, &shown);
+        Check(ovrig_scene_preview_curves(scene, nullptr, nullptr, 0) ==
+                      OVRIG_OK &&
+                  same(at(3.0), between) && CurveKeys(scene, rz)[0].post_auto,
+              "ending the preview leaves the curve as it was");
+        ovrig_scene_set_time(scene, 10.0);
+    }
     Check(EditCurve(scene, rz, op) == OVRIG_OK, "a tangent sets");
     keys = CurveKeys(scene, rz);
     Check(keys[0].post_slope == 5.0 && keys[0].post_width == 2.0 &&

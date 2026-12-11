@@ -649,6 +649,7 @@ pub struct NativeScene {
     profile_serial: u64,
     authored: u64,
     overriding: bool,
+    previewing: bool,
 }
 
 impl NativeScene {
@@ -670,6 +671,7 @@ impl NativeScene {
             profile_serial: 0,
             authored: 0,
             overriding: false,
+            previewing: false,
         };
         let mut range = sys::ovrig_time_range_t::default();
         // SAFETY: range outlives the call.
@@ -973,7 +975,7 @@ impl Scene for NativeScene {
     }
 
     fn overriding(&self) -> bool {
-        self.overriding
+        self.overriding || self.previewing
     }
 
     fn rigs(&self) -> Vec<PathId> {
@@ -1210,6 +1212,24 @@ impl Scene for NativeScene {
             unsafe { sys::ovrig_scene_set_overrides_keyed(self.raw, raw.as_ptr(), n, key_time) },
             "set_overrides",
         )
+    }
+
+    fn preview_curves(&mut self, edits: &[(PathId, CurveEdit)]) -> Result<()> {
+        let mut raws: Vec<RawCurveOp<'_>> = edits.iter().map(|(_, e)| raw_curve_op(e)).collect();
+        let mut ops = Vec::with_capacity(raws.len());
+        for raw in &mut raws {
+            ops.push(*raw.wired("preview_curves")?);
+        }
+        let attributes: Vec<u64> = edits.iter().map(|(id, _)| id.0).collect();
+        let n = count(ops.len(), "preview_curves")?;
+        // SAFETY: both arrays hold n entries, and the ops point into `raws`
+        // and `edits`, which outlive the call; the library copies the curves.
+        let status = unsafe {
+            sys::ovrig_scene_preview_curves(self.raw, attributes.as_ptr(), ops.as_ptr(), n)
+        };
+        check(status, "preview_curves")?;
+        self.previewing = !edits.is_empty();
+        Ok(())
     }
 
     fn curve(&self, attribute: PathId) -> Option<CurveInfo> {
