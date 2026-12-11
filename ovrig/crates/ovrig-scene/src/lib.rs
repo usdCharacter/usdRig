@@ -539,6 +539,13 @@ pub trait Scene {
         Vec::new()
     }
 
+    /// The name a prim shows: its displayName, else its name
+    /// (`ovrig_scene_display_name`).
+    fn display_name(&self, prim: PathId) -> String {
+        let path = self.path_text(prim).unwrap_or_default();
+        path.rsplit('/').next().unwrap_or_default().to_string()
+    }
+
     /// A layer's `RigExecFloatMathMover` children, one per avar it
     /// animates, in child order (`ovrig_scene_anim_layer_movers`).
     fn anim_layer_movers(&mut self, layer: PathId) -> Vec<PathId> {
@@ -781,6 +788,8 @@ pub struct NullScene {
 #[derive(Clone, Debug)]
 struct DemoAnimLayer {
     layer: PathId,
+    /// The name it shows, when it was renamed.
+    name: Option<String>,
     color: Rgba,
     blend: AnimBlend,
     movers: Vec<PathId>,
@@ -1199,6 +1208,7 @@ impl NullScene {
                 .collect();
             self.anim_layers.push(DemoAnimLayer {
                 layer,
+                name: None,
                 color,
                 blend,
                 movers,
@@ -2851,6 +2861,19 @@ impl Scene for NullScene {
         layers
     }
 
+    fn display_name(&self, prim: PathId) -> String {
+        if let Some(name) = self
+            .anim_layers
+            .iter()
+            .find(|l| l.layer == prim)
+            .and_then(|l| l.name.clone())
+        {
+            return name;
+        }
+        let path = self.path_text(prim).unwrap_or_default();
+        path.rsplit('/').next().unwrap_or_default().to_string()
+    }
+
     fn anim_layer_movers(&mut self, layer: PathId) -> Vec<PathId> {
         self.anim_layers
             .iter()
@@ -3128,6 +3151,7 @@ impl NullScene {
                 at,
                 DemoAnimLayer {
                     layer,
+                    name: None,
                     color: COLORS[count % COLORS.len()],
                     blend: if count == 0 {
                         AnimBlend::Replace
@@ -3166,6 +3190,51 @@ impl NullScene {
             }
             AnimLayerEdit::Activate => self.anim_active = Some(target),
             AnimLayerEdit::Blend(blend) => self.anim_layers[index].blend = *blend,
+            AnimLayerEdit::Rename { name } => {
+                if name.trim().is_empty() {
+                    return Err(invalid("a layer needs a name"));
+                }
+                self.anim_layers[index].name = Some(name.trim().to_string());
+            }
+            AnimLayerEdit::Color(color) => {
+                let channel = |at: usize| {
+                    color
+                        .get(at..at + 2)
+                        .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+                        .map(|c| f32::from(c) / 255.0)
+                };
+                match (color.len(), channel(1), channel(3), channel(5)) {
+                    (7, Some(r), Some(g), Some(b)) if color.starts_with('#') => {
+                        self.anim_layers[index].color = Rgba::new(r, g, b, 1.0);
+                    }
+                    _ => return Err(invalid("a colour is #rrggbb")),
+                }
+            }
+            AnimLayerEdit::Duplicate => {
+                let mut copy = self.anim_layers[index].clone();
+                let shown = self.display_name(target);
+                let path = format!("/Rig/AnimLayers/{}_copy", shown.replace(' ', "_"));
+                copy.layer = self.intern(&path);
+                copy.name = Some(format!("{shown} copy"));
+                copy.movers.clear();
+                for attribute in ["influence", "mute", "solo", "lock"] {
+                    let from = self.anim_setting(target, attribute).unwrap_or(0.0);
+                    let id = self.intern(&format!("{path}.rigExec:{attribute}"));
+                    self.values.insert((id, time_key(f64::NAN)), vec![from]);
+                }
+                self.anim_active = Some(copy.layer);
+                self.anim_layers.insert(index, copy);
+            }
+            AnimLayerEdit::MergeDown => {
+                if index + 1 == self.anim_layers.len() {
+                    return Err(invalid("the bottom layer has nothing to merge into"));
+                }
+                let upper = self.anim_layers.remove(index);
+                let lower = &mut self.anim_layers[index];
+                lower.blend = AnimBlend::Replace;
+                lower.movers.extend(upper.movers);
+                self.anim_active = Some(lower.layer);
+            }
         }
         Ok(())
     }

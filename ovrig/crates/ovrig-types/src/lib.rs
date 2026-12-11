@@ -658,6 +658,18 @@ pub enum AnimLayerEdit {
     Activate,
     /// Sets how the layer meets what is below it.
     Blend(AnimBlend),
+    /// Sets the name the layer shows. Its prim and path stay.
+    Rename {
+        /// The name.
+        name: String,
+    },
+    /// Sets the layer's colour, as `#rrggbb`.
+    Color(String),
+    /// A copy directly above the layer, made active.
+    Duplicate,
+    /// Bakes the layer into the one below, which becomes a replace layer
+    /// at full influence, and removes it.
+    MergeDown,
 }
 
 /// One animation layer (`ovrig_anim_layer_t`): a `RigExecAnimLayer` in a

@@ -31,15 +31,19 @@
 //! active layer, adds, removes and moves layers, flips the active layer's
 //! blend and switches and hides the stack.
 //!
-//! Still to come: duplicating and merging layers, renaming, colours, and
-//! the graph editor's active-layer view.
+//! A tap on a layer's swatch gives it the next colour of the palette. The
+//! Layers ring also renames the active layer (a field opens over the
+//! panel; Enter takes the name, which is the layer's displayName, so its
+//! path stays), duplicates it above itself, and merges it down: the layer
+//! below takes what the two show together at every frame, becomes a
+//! replace layer at full influence, and the merged layer goes.
 //!
 //! Replaces: animLayerModel, animLayerMath, animLayerScrub, animLayersUI, mungLadder.
 
 use crate::{Tool, ToolContext, ToolInfo};
 use ovrig_core::{Command, Session, Transaction};
-use ovrig_input::Gesture;
-use ovrig_overlay::{layers, theme, MenuItem};
+use ovrig_input::{Gesture, TextInput};
+use ovrig_overlay::{layers, theme, MenuItem, TextField, TextOutcome};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{AnimBlend, AnimLayer, AnimLayerEdit, PathId, Rect, Result, Rgba, Vec2};
@@ -149,6 +153,8 @@ pub enum Part {
     Influence(usize),
     /// A layer's blend letter: a tap changes the blend.
     Blend(usize),
+    /// A layer's colour swatch: a tap takes the next colour.
+    Swatch(usize),
     /// A header button.
     Button(StackEdit),
     /// The header, off its buttons.
@@ -274,8 +280,31 @@ pub fn plays(stack: &[AnimLayer], layer: &AnimLayer) -> bool {
 
 /// The last part of a prim's path.
 fn name_of(scene: &dyn Scene, prim: PathId) -> String {
-    let path = scene.path_text(prim).unwrap_or_default();
-    path.rsplit('/').next().unwrap_or("layer").to_string()
+    scene.display_name(prim)
+}
+
+/// The colours a tap on a layer's swatch steps through.
+pub const COLORS: [&str; 8] = [
+    "#5b8def", "#e8a33d", "#58b368", "#d95f6a", "#9b6fd6", "#3fb6b2", "#c9c14a", "#e27fbf",
+];
+
+fn hex(color: Rgba) -> String {
+    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        byte(color.r),
+        byte(color.g),
+        byte(color.b)
+    )
+}
+
+/// Gives a layer the palette colour after its own, as one undo step.
+pub fn next_color(scene: &mut dyn Scene, session: &mut Session, layer: &AnimLayer) -> Result<()> {
+    let now = hex(layer.color);
+    let at = COLORS.iter().position(|c| *c == now).map_or(0, |i| i + 1);
+    let label = format!("Colour layer {}", name_of(scene, layer.layer));
+    let edit = AnimLayerEdit::Color(COLORS[at % COLORS.len()].to_string());
+    commit(scene, session, layer.layer, edit, label)
 }
 
 /// A property of a prim, by name.
@@ -375,6 +404,8 @@ pub struct AnimLayers {
     names: Vec<String>,
     /// The rig the stack belongs to, or would.
     rig: Option<PathId>,
+    /// The rename field, while it is open, and the layer it names.
+    naming: Option<(PathId, TextField)>,
     drag: Option<Drag>,
     hidden: bool,
 }
@@ -454,6 +485,9 @@ impl AnimLayers {
         let x = p.x - panel.min.x;
         if (BLEND_X..MUTE_X - 4.0).contains(&x) {
             return Some(Part::Blend(index));
+        }
+        if x < 22.0 {
+            return Some(Part::Swatch(index));
         }
         for (k, switch) in Switch::ALL.into_iter().enumerate() {
             let left = MUTE_X + k as f32 * (SWITCH + 4.0);
@@ -638,6 +672,20 @@ impl Tool for AnimLayers {
                 "anim_layers.blend",
                 &format!("{blend} with {name}"),
             ));
+            items.push(MenuItem::new(
+                "anim_layers.rename",
+                &format!("Rename {name}"),
+            ));
+            items.push(MenuItem::new(
+                "anim_layers.duplicate",
+                &format!("Duplicate {name}"),
+            ));
+            if i + 1 < self.stack.len() {
+                items.push(MenuItem::new(
+                    "anim_layers.merge_down",
+                    &format!("Merge {name} down"),
+                ));
+            }
             for switch in Switch::ALL {
                 let on = !switch.get(&self.stack[i]);
                 items.push(MenuItem::new(
@@ -683,6 +731,24 @@ impl Tool for AnimLayers {
             }
             return Ok(true);
         }
+        if rest == "rename" {
+            if let Some(i) = self.active_index() {
+                let field = TextField::new("Layer name", &self.names[i]);
+                self.naming = Some((self.stack[i].layer, field));
+            }
+            return Ok(true);
+        }
+        if let Some((edit, verb)) = match rest {
+            "duplicate" => Some((AnimLayerEdit::Duplicate, "Duplicate")),
+            "merge_down" => Some((AnimLayerEdit::MergeDown, "Merge down")),
+            _ => None,
+        } {
+            if let Some(i) = self.active_index() {
+                let label = format!("{verb} layer {}", self.names[i]);
+                commit(ctx.scene, ctx.session, self.stack[i].layer, edit, label)?;
+            }
+            return Ok(true);
+        }
         let Some(switch) = Switch::ALL.into_iter().find(|s| s.attribute() == rest) else {
             return Ok(false);
         };
@@ -709,6 +775,10 @@ impl Tool for AnimLayers {
                 }
                 Some(Part::Blend(i)) => {
                     flip_blend(ctx.scene, ctx.session, &self.stack[i])?;
+                    Ok(true)
+                }
+                Some(Part::Swatch(i)) => {
+                    next_color(ctx.scene, ctx.session, &self.stack[i])?;
                     Ok(true)
                 }
                 Some(Part::Button(edit)) => {
@@ -780,8 +850,41 @@ impl Tool for AnimLayers {
         }
         let pane = ctx.view.rect;
         self.draw_stack(&mut viewport.editor_overlay, pane);
-        viewport.claims.push(self.panel(pane));
+        let panel = self.panel(pane);
+        if let Some((_, field)) = &self.naming {
+            let origin = Vec2::new(panel.min.x, panel.min.y - 58.0);
+            let layout = field.layout(origin, WIDTH);
+            field.draw(&mut viewport.editor_overlay, &layout, LAYER + 6);
+        }
+        viewport.claims.push(panel);
         Ok(())
+    }
+
+    fn wants_text(&self) -> bool {
+        self.naming.is_some()
+    }
+
+    fn on_text(&mut self, ctx: &mut ToolContext<'_>, input: &TextInput) -> Result<bool> {
+        let Some((layer, field)) = self.naming.as_mut() else {
+            return Ok(false);
+        };
+        let layer = *layer;
+        match field.apply(input) {
+            TextOutcome::Editing => {}
+            TextOutcome::Cancelled => self.naming = None,
+            TextOutcome::Submitted(name) => {
+                self.naming = None;
+                let label = format!("Rename layer {}", name_of(ctx.scene, layer));
+                commit(
+                    ctx.scene,
+                    ctx.session,
+                    layer,
+                    AnimLayerEdit::Rename { name },
+                    label,
+                )?;
+            }
+        }
+        Ok(true)
     }
 
     fn describe(&self) -> Option<String> {
@@ -795,10 +898,15 @@ impl Tool for AnimLayers {
                     AnimBlend::Combine => "C",
                 };
                 let mark = if l.active { "*" } else { "" };
-                format!("{mark}{name}:{blend}:{}", l.movers)
+                format!("{mark}{}:{blend}:{}", name.replace(' ', "_"), l.movers)
             })
             .collect();
-        Some(format!("layers={} [{}]", self.stack.len(), names.join(" ")))
+        let naming = if self.naming.is_some() { " naming" } else { "" };
+        Some(format!(
+            "layers={} [{}]{naming}",
+            self.stack.len(),
+            names.join(" ")
+        ))
     }
 }
 
@@ -928,6 +1036,45 @@ mod tests {
         let middle = Vec2::new((rect.min.x + rect.max.x) / 2.0, rect.min.y + 6.0);
         assert!(tool.on_gesture(&mut ctx(r), &tap(middle)).unwrap());
         drawn(tool, r);
+    }
+
+    #[test]
+    fn the_ring_renames_recolours_duplicates_and_merges_the_active_layer() {
+        let mut r = rig();
+        let mut tool = AnimLayers::default();
+        drawn(&mut tool, &mut r);
+        let top = at(&tool, &r, 0, 40.0);
+        assert!(tool.on_gesture(&mut ctx(&mut r), &tap(top)).unwrap());
+        drawn(&mut tool, &mut r);
+        assert!(tool
+            .on_command(&mut ctx(&mut r), "anim_layers.rename")
+            .unwrap());
+        assert!(tool.wants_text());
+        for input in [TextInput::Insert(" 2".into()), TextInput::Submit] {
+            assert!(tool.on_text(&mut ctx(&mut r), &input).unwrap());
+        }
+        drawn(&mut tool, &mut r);
+        assert!(!tool.wants_text());
+        assert_eq!(tool.names, ["Polish 2", "Base"]);
+        let before = tool.stack()[0].color;
+        let swatch = at(&tool, &r, 0, 12.0);
+        assert!(tool.on_gesture(&mut ctx(&mut r), &tap(swatch)).unwrap());
+        drawn(&mut tool, &mut r);
+        assert_ne!(tool.stack()[0].color, before);
+        assert_eq!(hex(tool.stack()[0].color), COLORS[2]);
+        assert!(tool
+            .on_command(&mut ctx(&mut r), "anim_layers.duplicate")
+            .unwrap());
+        drawn(&mut tool, &mut r);
+        assert_eq!(tool.names, ["Polish 2 copy", "Polish 2", "Base"]);
+        assert_eq!(tool.active_index(), Some(0));
+        assert!(tool
+            .on_command(&mut ctx(&mut r), "anim_layers.merge_down")
+            .unwrap());
+        drawn(&mut tool, &mut r);
+        assert_eq!(tool.names, ["Polish 2", "Base"]);
+        assert_eq!(tool.stack()[0].blend, AnimBlend::Replace);
+        assert!(tool.describe().unwrap().contains("*Polish_2:R:1"));
     }
 
     #[test]
