@@ -128,7 +128,9 @@ OVRIG_API ovrig_status_t ovrig_scene_set_overrides(
 /* Overrides that preview a key at `key_time` and not a value held at every
  * time: the displayed pose, and ovrig_scene_pose_at, show what keying them
  * there leaves at the time evaluated (see ovrig_scene_pose_keyed), so an
- * edit at another frame is previewed without moving the scene time. A NaN
+ * edit at another frame is previewed without moving the scene time. The key
+ * comes with one at the scene time that holds what is there, so the pose
+ * being looked at does not move; the edit that lands has to key both. A NaN
  * `key_time` is ovrig_scene_set_overrides. */
 OVRIG_API ovrig_status_t ovrig_scene_set_overrides_keyed(
     ovrig_scene_t *scene, const ovrig_value_override_t *overrides,

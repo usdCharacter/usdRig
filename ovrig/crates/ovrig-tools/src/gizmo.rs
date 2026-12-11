@@ -208,6 +208,8 @@ struct Target {
     ids: AvarIds,
     frame: ControlFrame,
     avars: Avars,
+    // The avars at the playhead, which an edit at another frame holds.
+    held: Avars,
 }
 
 #[derive(Clone, Debug)]
@@ -239,6 +241,45 @@ struct Drag {
     targets: Vec<Target>,
     pen: bool,
     readout: String,
+    // The picked knot's frame, when the edit keys there and not at the
+    // playhead.
+    knot: Option<f64>,
+}
+
+/// The controls as they are at a picked knot's frame, read once and kept
+/// until something they depend on moves.
+#[derive(Clone, Debug)]
+struct Knot {
+    frame: f64,
+    time: f64,
+    items: Vec<PathId>,
+    changes: u64,
+    frames: Vec<(PathId, ControlFrame)>,
+}
+
+/// The frame of the picked motion trail knot, when edits go there: in the
+/// animate workspace, with the playhead on another frame.
+pub fn knot_frame(session: &Session) -> Option<f64> {
+    if session.workspace.starts_with("rig") {
+        return None;
+    }
+    session
+        .edit_frame
+        .filter(|frame| (frame - session.time()).abs() > 1e-6)
+}
+
+/// What keys the playhead's values on the channels an edit at another
+/// frame changes, so the pose being looked at stays as it is. They go
+/// before the edit's own keys, in the same undo step.
+pub fn hold_keys(changed: &[(PathId, f64)], now: f64) -> Vec<Command> {
+    changed
+        .iter()
+        .map(|(attribute, value)| Command::SetValues {
+            attribute: *attribute,
+            time: now,
+            values: vec![*value],
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -258,6 +299,7 @@ pub struct Gizmo {
     hover: Option<Handle>,
     drag: Option<Drag>,
     marquee: Option<Marquee>,
+    knot: Option<Knot>,
     // Where the handles were last drawn: their centre and the rings'
     // radius, in pixels of the viewport.
     drawn: Option<(Vec2, f32)>,
@@ -628,13 +670,47 @@ fn marquee_rect(m: &Marquee) -> Rect {
 }
 
 impl Gizmo {
+    /// The selected controls' frames: at the playhead, or at the picked
+    /// knot's frame. Reading another frame evaluates the rig there, so it
+    /// is kept between edits; a drag reads it every time, to follow.
+    fn frames(&mut self, scene: &mut dyn Scene, session: &Session) -> Vec<(PathId, ControlFrame)> {
+        let Some(frame) = knot_frame(session) else {
+            self.knot = None;
+            return selected_frames(scene, session);
+        };
+        let time = session.time();
+        let settled = !scene.overriding();
+        if let Some(knot) = self.knot.as_ref().filter(|k| {
+            settled
+                && k.frame == frame
+                && k.time == time
+                && k.items == session.selection.items()
+                && k.changes == session.history.changes()
+        }) {
+            return knot.frames.clone();
+        }
+        if scene.set_time(frame).is_err() {
+            return Vec::new();
+        }
+        let frames = selected_frames(scene, session);
+        let _ = scene.set_time(time);
+        self.knot = (settled && !frames.is_empty()).then(|| Knot {
+            frame,
+            time,
+            items: session.selection.items().to_vec(),
+            changes: session.history.changes(),
+            frames: frames.clone(),
+        });
+        frames
+    }
+
     fn placement(
-        &self,
-        scene: &dyn Scene,
+        &mut self,
+        scene: &mut dyn Scene,
         session: &Session,
         view: &ViewState,
     ) -> Option<GizmoFrame> {
-        let frames = frames_only(selected_frames(scene, session));
+        let frames = frames_only(self.frames(scene, session));
         gizmo_frame(&frames, &self.settings, view)
     }
 
@@ -706,13 +782,19 @@ impl Gizmo {
                 start: position.distance(centre).max(4.0),
             },
         };
+        let knot = knot_frame(ctx.session);
         let mut targets = Vec::new();
-        for (id, frame) in selected_frames(ctx.scene, ctx.session) {
+        for (id, frame) in self.frames(ctx.scene, ctx.session) {
             let ids = AvarIds::of(ctx.scene, id)?;
+            let held = match knot {
+                Some(_) => ctx.scene.control_frame(id)?.avars,
+                None => frame.avars,
+            };
             targets.push(Target {
                 ids,
                 avars: frame.avars,
                 frame,
+                held,
             });
         }
         self.drag = Some(Drag {
@@ -723,6 +805,7 @@ impl Gizmo {
             targets,
             pen,
             readout: String::new(),
+            knot,
         });
         Ok(())
     }
@@ -898,7 +981,11 @@ impl Gizmo {
             .flat_map(|(t, a)| t.ids.values(a))
             .map(|(id, v)| (id, vec![v]))
             .collect();
-        tolerate_unavailable(ctx.scene.set_overrides(&values))
+        // At a picked knot the edit is a key there, seen from the playhead.
+        tolerate_unavailable(match drag.knot {
+            Some(frame) => ctx.scene.set_overrides_keyed(&values, frame),
+            None => ctx.scene.set_overrides(&values),
+        })
     }
 
     fn commit(&mut self, ctx: &mut ToolContext<'_>, position: Vec2, pressure: f32) -> Result<()> {
@@ -910,13 +997,18 @@ impl Gizmo {
         let time = if ctx.session.workspace.starts_with("rig") {
             f64::NAN
         } else {
-            ctx.session.time()
+            drag.knot.unwrap_or(ctx.session.time())
         };
         let mut commands = Vec::new();
+        let mut held = Vec::new();
         for (target, avars) in drag.targets.iter().zip(&solved) {
             let before = target.ids.values(&target.avars);
-            for ((id, old), (_, new)) in before.iter().zip(target.ids.values(avars)) {
+            let at_playhead = target.ids.values(&target.held);
+            for (((id, old), (_, new)), (_, hold)) in
+                before.iter().zip(target.ids.values(avars)).zip(at_playhead)
+            {
                 if (new - old).abs() > 1e-9 {
+                    held.push((*id, hold));
                     commands.push(Command::SetValues {
                         attribute: *id,
                         time,
@@ -924,6 +1016,11 @@ impl Gizmo {
                     });
                 }
             }
+        }
+        if drag.knot.is_some() {
+            let mut keys = hold_keys(&held, ctx.session.time());
+            keys.append(&mut commands);
+            commands = keys;
         }
         if commands.is_empty() {
             return tolerate_unavailable(ctx.scene.set_overrides(&[]));
