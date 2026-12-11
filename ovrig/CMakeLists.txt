@@ -147,6 +147,7 @@ if (RIGEXEC_WITH_USD)
     set(_ovrig_touch_mesh ${rigExec_SOURCE_DIR}/libs/rigExecImaging/touchPoseMesh.cpp)
     ovrig_library(ovrigScene
         libs/ovrigScene/src/scene.cpp
+        libs/ovrigScene/src/animLayers.cpp
         libs/ovrigScene/src/curves.cpp
         libs/ovrigScene/src/guides.cpp
         libs/ovrigScene/src/touch.cpp
