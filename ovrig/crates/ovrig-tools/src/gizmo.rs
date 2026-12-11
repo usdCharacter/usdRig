@@ -13,11 +13,12 @@
 //! view ring; a drag from anywhere else inside turns the controls freely,
 //! as a ball under the pointer.
 //!
-//! Step snap is a toggle (`J`, or the menu) and, for a pen, pressing firmly:
-//! the pen's answer to holding `J` during the drag. A drag that starts off
+//! Step snap is in force while `J` is held, when the menu switches it on
+//! and, for a pen, while it is pressed firmly. While `X` is held a move
+//! lands the pivot on the world grid instead. A drag that starts off
 //! the handles draws a marquee that selects the controls whose origins fall
 //! inside it, and in the animate workspace the controls of the touch
-//! regions it covers: Shift adds, Ctrl or the eraser removes.
+//! regions it covers: Shift toggles, Ctrl or the eraser removes.
 //!
 //! In the animate workspace an edit keys the current frame; in the rig
 //! workspaces it sets the default (rest) value.
@@ -25,7 +26,7 @@
 //! Replaces: gizmoModel, gizmoUI, gizmoDrag, gizmoFrames, gizmoRotation, gizmoScreen, gizmoSnap, gizmoTargets, gizmoSettings, gizmoPreview, gizmoPerformance, gizmoWidgets, gizmoIcons, gizmoMarquee.
 
 use crate::{Tool, ToolContext, ToolInfo};
-use ovrig_core::{Command, SelectMode, Session, Transaction};
+use ovrig_core::{Command, Holds, SelectMode, Session, Transaction};
 use ovrig_input::Gesture;
 use ovrig_overlay::{layers, theme, MenuItem};
 use ovrig_scene::{AvarIds, Scene};
@@ -141,6 +142,8 @@ pub struct Settings {
     pub angle_step: f64,
     /// Scale step, as a factor.
     pub scale_step: f64,
+    /// The world grid's spacing, which a move snaps to while X is held.
+    pub grid_size: f64,
     /// Handle length in pixels.
     pub size: f32,
     /// Keeps scale avars positive.
@@ -153,10 +156,11 @@ impl Default for Settings {
             orientation: Orientation::World,
             pivot: GroupPivot::Center,
             snap: false,
-            translate_step: 0.1,
+            translate_step: 1.0,
             angle_step: 15.0,
-            scale_step: 0.1,
-            size: 80.0,
+            scale_step: 1.0,
+            grid_size: 1.0,
+            size: 90.0,
             prevent_negative_scale: true,
         }
     }
@@ -320,7 +324,7 @@ fn select_mode(device: PointerDevice, modifiers: Modifiers) -> SelectMode {
     if device == PointerDevice::Eraser || modifiers.ctrl {
         SelectMode::Remove
     } else if modifiers.shift {
-        SelectMode::Add
+        SelectMode::Toggle
     } else {
         SelectMode::Replace
     }
@@ -588,6 +592,56 @@ fn wrap(mut degrees: f64) -> f64 {
     degrees
 }
 
+/// The world axis `direction` lies along, either way round.
+fn world_axis(direction: Vec3) -> Option<usize> {
+    let unit = math::normalize(direction);
+    (0..3).find(|&i| (unit[i].abs() - 1.0).abs() <= 1e-6)
+}
+
+/// A point moved along `axis` from `pivot` put on the world grid: its
+/// coordinate along a world axis lands on a grid line; an axis that is not
+/// the world's has none, so the travel from the pivot is stepped instead.
+/// Returns the travel.
+fn grid_along(pivot: Vec3, axis: Vec3, travel: f64, grid: f64) -> f64 {
+    if world_axis(axis).is_none() {
+        return snap(travel, grid);
+    }
+    let along = math::dot(math::add(pivot, math::scaled(axis, travel)), axis);
+    travel + snap(along, grid) - along
+}
+
+/// A point moved by `delta` from `pivot` in the plane across `normal` put on
+/// the world grid: facing a world axis, its other two coordinates land on
+/// grid lines; else its travel along two directions in the plane is
+/// stepped. Returns the move.
+fn grid_in_plane(pivot: Vec3, normal: Vec3, delta: Vec3, grid: f64) -> Vec3 {
+    if let Some(facing) = world_axis(normal) {
+        let mut at = math::add(pivot, delta);
+        for (i, c) in at.iter_mut().enumerate() {
+            if i != facing {
+                *c = snap(*c, grid);
+            }
+        }
+        return math::sub(at, pivot);
+    }
+    let n = math::normalize(normal);
+    // The world axis least along the normal, X before Y before Z.
+    let mut pick = 0;
+    for i in 1..3 {
+        if n[i].abs() < n[pick].abs() - 1e-12 {
+            pick = i;
+        }
+    }
+    let mut e = [0.0; 3];
+    e[pick] = 1.0;
+    let u = math::normalize(math::sub(e, math::scaled(n, math::dot(e, n))));
+    let v = math::normalize(math::cross(n, u));
+    math::add(
+        math::scaled(u, snap(math::dot(delta, u), grid)),
+        math::scaled(v, snap(math::dot(delta, v), grid)),
+    )
+}
+
 fn snap(value: f64, step: f64) -> f64 {
     if step > 0.0 {
         (value / step).round() * step
@@ -811,12 +865,20 @@ impl Gizmo {
     }
 
     /// The avars every target would get for the pointer at `position`.
-    fn solve(&mut self, view: &ViewState, position: Vec2, pressure: f32) -> Vec<Avars> {
+    fn solve(
+        &mut self,
+        view: &ViewState,
+        position: Vec2,
+        pressure: f32,
+        holds: Holds,
+    ) -> Vec<Avars> {
         let settings = self.settings;
         let Some(drag) = self.drag.as_mut() else {
             return Vec::new();
         };
-        let snapping = settings.snap || (drag.pen && pressure >= SNAP_PRESSURE);
+        let snapping = settings.snap || holds.step || (drag.pen && pressure >= SNAP_PRESSURE);
+        // The grid is for moves, and comes before the steps.
+        let grid = holds.grid && settings.grid_size > 0.0;
         let g = drag.gizmo;
         let ray = view.ray(position);
         let centre = view.project(g.pivot).unwrap_or(position);
@@ -824,7 +886,9 @@ impl Gizmo {
         match &mut drag.motion {
             Motion::Axis { axis, start } => {
                 let s = closest_on_axis(ray, g.pivot, *axis).unwrap_or(*start) - *start;
-                let s = if snapping {
+                let s = if grid {
+                    grid_along(g.pivot, *axis, s, settings.grid_size)
+                } else if snapping {
                     snap(s, settings.translate_step)
                 } else {
                     s
@@ -839,7 +903,9 @@ impl Gizmo {
             Motion::Plane { normal, start } => {
                 let hit = ray_plane(ray, g.pivot, *normal).unwrap_or(*start);
                 let mut delta = math::sub(hit, *start);
-                if snapping {
+                if grid {
+                    delta = grid_in_plane(g.pivot, *normal, delta, settings.grid_size);
+                } else if snapping {
                     let mut snapped = [0.0; 3];
                     for a in g.axes {
                         let c = snap(math::dot(delta, a), settings.translate_step);
@@ -970,7 +1036,7 @@ impl Gizmo {
     }
 
     fn preview(&mut self, ctx: &mut ToolContext<'_>, position: Vec2, pressure: f32) -> Result<()> {
-        let solved = self.solve(ctx.view, position, pressure);
+        let solved = self.solve(ctx.view, position, pressure, ctx.session.holds);
         let Some(drag) = self.drag.as_ref() else {
             return Ok(());
         };
@@ -989,7 +1055,7 @@ impl Gizmo {
     }
 
     fn commit(&mut self, ctx: &mut ToolContext<'_>, position: Vec2, pressure: f32) -> Result<()> {
-        let solved = self.solve(ctx.view, position, pressure);
+        let solved = self.solve(ctx.view, position, pressure, ctx.session.holds);
         let Some(drag) = self.drag.take() else {
             return Ok(());
         };
@@ -1220,10 +1286,17 @@ impl Tool for Gizmo {
             "rotate" => self.mode = Mode::Rotate,
             "scale" => self.mode = Mode::Scale,
             "orient" => self.settings.orientation = self.settings.orientation.next(),
+            // Between the world's axes and the control's own.
+            "space" => {
+                self.settings.orientation = match self.settings.orientation {
+                    Orientation::World => Orientation::Object,
+                    _ => Orientation::World,
+                }
+            }
             "pivot" => self.settings.pivot = self.settings.pivot.next(),
             "snap" => self.settings.snap = !self.settings.snap,
-            "bigger" => self.settings.size = (self.settings.size * 1.25).min(400.0),
-            "smaller" => self.settings.size = (self.settings.size / 1.25).max(24.0),
+            "bigger" => self.settings.size = (self.settings.size * 1.1).min(400.0),
+            "smaller" => self.settings.size = (self.settings.size / 1.1).max(20.0),
             "cancel" => {
                 self.cancel(ctx.scene)?;
             }
@@ -1319,6 +1392,8 @@ impl Tool for Gizmo {
         };
         let mut words = vec![
             format!("mode={mode}"),
+            format!("orient={}", self.settings.orientation.label()),
+            format!("size={:.0}", self.settings.size),
             format!("hover={}", handle_word(self.hover)),
             format!("drag={}", handle_word(self.drag.as_ref().map(|d| d.handle))),
         ];
@@ -1453,7 +1528,7 @@ mod tests {
             .view
             .project(math::add(g.pivot, math::scaled(g.axes[1], g.length)))
             .unwrap();
-        assert!((end.distance(centre) - 80.0).abs() < 4.0);
+        assert!((end.distance(centre) - gizmo.settings.size).abs() < 4.0);
         let far = Vec2::new(centre.x + 300.0, centre.y + 200.0);
         assert_eq!(handle_at(Mode::Translate, &g, &r.view, far), None);
         assert_eq!(handle_at(Mode::Select, &g, &r.view, centre), None);
@@ -1487,6 +1562,76 @@ mod tests {
         r.scene.undo().unwrap();
         let undone = origin(&r);
         assert!((undone[0] - before[0]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_grid_snap_puts_the_pivot_on_world_grid_lines() {
+        let pivot = [0.3, 1.7, -0.2];
+        // Along world X the coordinate lands on a line, not the travel.
+        let s = grid_along(pivot, [1.0, 0.0, 0.0], 0.9, 1.0);
+        assert!((pivot[0] + s - 1.0).abs() < 1e-9);
+        // The other way round it still does, and a half goes away from zero.
+        let s = grid_along(pivot, [-1.0, 0.0, 0.0], 0.9, 1.0);
+        assert!((pivot[0] - s + 1.0).abs() < 1e-9);
+        assert_eq!(snap(0.5, 1.0), 1.0);
+        assert_eq!(snap(-0.5, 1.0), -1.0);
+        // An axis that is not the world's steps the travel.
+        let slanted = math::normalize([1.0, 1.0, 0.0]);
+        assert!((grid_along(pivot, slanted, 1.4, 0.5) - 1.5).abs() < 1e-9);
+        // In a plane facing world Y, X and Z land on lines and Y stays.
+        let moved = grid_in_plane(pivot, [0.0, 1.0, 0.0], [0.9, 0.0, 0.9], 1.0);
+        let at = math::add(pivot, moved);
+        assert!((at[0] - 1.0).abs() < 1e-9 && (at[2] - 1.0).abs() < 1e-9);
+        assert!((at[1] - pivot[1]).abs() < 1e-9);
+        // A slanted plane steps the travel along two directions in it.
+        let n = math::normalize([1.0, 1.0, 1.0]);
+        let moved = grid_in_plane(pivot, n, [0.3, -0.3, 0.0], 0.25);
+        assert!(math::dot(moved, n).abs() < 1e-9);
+    }
+
+    #[test]
+    fn keys_step_the_size_and_flip_between_world_and_local_axes() {
+        let mut r = rig();
+        let mut gizmo = Gizmo::default();
+        assert_eq!(gizmo.settings.size, 90.0);
+        let mut ctx = ctx(&mut r);
+        assert!(gizmo.on_command(&mut ctx, "gizmo.bigger").unwrap());
+        assert!((gizmo.settings.size - 99.0).abs() < 1e-4);
+        for _ in 0..40 {
+            gizmo.on_command(&mut ctx, "gizmo.smaller").unwrap();
+        }
+        assert_eq!(gizmo.settings.size, 20.0);
+        assert!(gizmo.on_command(&mut ctx, "gizmo.space").unwrap());
+        assert_eq!(gizmo.settings.orientation, Orientation::Object);
+        gizmo.on_command(&mut ctx, "gizmo.orient").unwrap();
+        assert_eq!(gizmo.settings.orientation, Orientation::Parent);
+        gizmo.on_command(&mut ctx, "gizmo.space").unwrap();
+        assert_eq!(gizmo.settings.orientation, Orientation::World);
+    }
+
+    #[test]
+    fn a_held_step_key_snaps_as_the_setting_does() {
+        let mut r = rig();
+        let mut gizmo = Gizmo {
+            mode: Mode::Rotate,
+            ..Gizmo::default()
+        };
+        r.session.holds.step = true;
+        let g = handles(&gizmo, &r);
+        let centre = r.view.project(g.pivot).unwrap();
+        let radius = VIEW_RING * gizmo.settings.size;
+        let from = Vec2::new(centre.x + radius, centre.y);
+        let to = Vec2::new(centre.x + 8.0, centre.y - radius);
+        drag(&mut gizmo, &mut r, from, to, Modifiers::default());
+        release(&mut gizmo, &mut r, to);
+        let frame = r.scene.control_frame(r.hand).unwrap();
+        let x = math::normalize(math::axis(&frame.world, 0));
+        let eye = toward_eye(&r.view, g.pivot);
+        let expected = math::transform_vector(&math::axis_rotation(eye, 90.0), [1.0, 0.0, 0.0]);
+        assert!(
+            math::length(math::sub(x, expected)) < 1e-6,
+            "{x:?} vs {expected:?}"
+        );
     }
 
     #[test]
@@ -1577,7 +1722,7 @@ mod tests {
         let selected = r.session.selection.items().to_vec();
         assert!(selected.contains(&root) && selected.contains(&spine));
         assert!(!selected.contains(&r.hand));
-        // Shift adds the hand back.
+        // Shift toggles: the hand comes back, and goes again.
         let h = at(&r, r.hand);
         let shift = Modifiers {
             shift: true,
@@ -1590,6 +1735,10 @@ mod tests {
         drag(&mut gizmo, &mut r, from, to, shift);
         release(&mut gizmo, &mut r, to);
         assert!(r.session.selection.items().contains(&r.hand));
+        assert!(r.session.selection.items().contains(&root));
+        drag(&mut gizmo, &mut r, from, to, shift);
+        release(&mut gizmo, &mut r, to);
+        assert!(!r.session.selection.items().contains(&r.hand));
         assert!(r.session.selection.items().contains(&root));
     }
 

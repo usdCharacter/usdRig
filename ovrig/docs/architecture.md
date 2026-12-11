@@ -711,7 +711,6 @@ device shows its on-screen keyboard and committed IME text arrives as an
 insert. Ctrl and Alt chords, and keys that type nothing, stay hotkeys, so undo
 still works mid-edit. When no field is open, every key is a hotkey as before.
 
-## Gizmos
 The hotkeys are the usdview plugin's where it had one. Undo is Ctrl+Z and
 redo Ctrl+Shift+Z, Shift+Z or Ctrl+Y. A binding can be a hold
 (`Action::Hold`): the shell reports the key coming up as well as going down
@@ -725,6 +724,7 @@ trail knot's key, the picked knot's or the playhead's, of every spline
 curve the selected controls have keyed there.
 
 
+## Gizmos
 The gizmo (`ovrig-tools::gizmo`) works on the selected controls' avars, never
 on raw transforms. `Scene::control_frame` gives a control's world matrix, its
 rigExec channel space and its channel values; the gizmo turns a world-space
@@ -741,10 +741,11 @@ default value.
 | Move | Axis arrows, plane squares and a screen-plane centre box; Ctrl on an axis moves in the plane across it |
 | Rotate | Axis rings and a view ring; the angle accumulates, so a drag can wind past half a turn. The inside of the rings is a ball: a drag there turns the controls about the axis across the pointer's move, half a turn for a drag as long as the ball is wide, composed in world space from the pose at the press; step snap rounds the whole turn's angle |
 | Scale | Axis boxes and a uniform centre box, by the cursor's distance ratio from the pivot; negative scale is prevented by default |
-| Orientation | World, Object (the lead control) or Parent (its channel space): L cycles |
+| Orientation | World, Object (the lead control) or Parent (its channel space): L goes between World and Object, as the usdview plugin's L went between Global and Local, and the menu cycles all three |
 | Group pivot | Centre, Lead or Individual origins: Shift+P cycles |
-| Step snap | J toggles it; a pen pressed firmly (pressure 0.9 and up) snaps for that drag |
-| Handle size | + and - |
+| Step snap | In force while J is held, or switched on in the menu; a pen pressed firmly (pressure 0.9 and up) snaps for that drag. Steps are 1 unit, 15 degrees and a factor of 1, the plugin's |
+| Grid snap | While X is held a move lands the pivot on the world grid (1 unit): an arrow along a world axis rounds that coordinate, a plane facing one rounds the other two, halves away from zero, and handles that are not the world's step the travel instead. It comes before step snap; rotating and scaling have no grid |
+| Handle size | + and - step it a tenth, between 20 and 400 px from 90 |
 | Cancel | Escape, or the platform cancelling the stroke, drops the preview |
 | Marquee | A drag that starts off the handles selects the controls whose origins fall inside, and in Animate the controls of the touch regions it covers; Shift adds, Ctrl or the eraser removes |
 
