@@ -42,18 +42,20 @@ key left
 wait 10
 expect tool onion_skin handles=2
 
-# The out handle's end is printed as out_at=x,y in pixels by the line above.
-# HANDLE is that place as a fraction of the 1600x900 window; UP is 60 px
-# above it. Pulling the end up raises ty's out slope, and the key is unified,
-# so the in side takes it too; one undo puts both back.
-# HANDLE = <out_at x / 1600> <out_at y / 900>
-# UP = <out_at x / 1600> <(out_at y - 60) / 900>
-# drag $HANDLE $UP 20
-# wait 10
-# expect tool onion_skin tangent_drag=off handles=2
-# key ctrl+z
-# wait 10
-# expect tool onion_skin out=0.00,-0.10,0.00 in=0.00,-0.10,0.00
+# The out handle's end is printed as out_at=x,y in pixels by the line above:
+# 872,268 on the 4090. HANDLE is that place as a fraction of the viewport,
+# 1600 wide and 804 high over the timeline; UP is 60 px above it. Pulling
+# the end up raises ty's out slope, and the key is unified, so the in side
+# takes it too; one undo puts both back.
+HANDLE = 0.545 0.3333
+UP = 0.545 0.2587
+drag $HANDLE $UP 20
+wait 10
+expect tool onion_skin tangent_drag=off handles=2
+expect tool onion_skin out=0.00,-0.02,0.00 in=0.00,-0.02,0.00
+key ctrl+z
+wait 10
+expect tool onion_skin out=0.00,-0.10,0.00 in=0.00,-0.10,0.00
 
 command onion_skin.trails
 wait 5
