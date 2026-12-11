@@ -434,7 +434,10 @@ describes, and a tap on a switch flips it. Driven channels, config channels
 and values that are not numbers are drawn dimmed and take no edits. A drag
 that starts where nothing is edited (a channel's name, a dimmed row, the
 panel's edge) moves the HUD; it keeps that offset from the control, for
-every control after, inside the viewport. The
+every control after, inside the viewport. The pin, a tab under the panel's
+bottom right corner, holds the HUD to its place on screen instead, whatever
+is selected and wherever the control goes; a drag then moves that place and
+a second tap on the pin lets the HUD follow the control again. The
 marking menu's Avars ring resets the control to its rest values as one undo
 step, hides or shows the HUD and puts a moved HUD back. The HUD routes gestures before the gizmo, so
 a drag on it scrubs instead of starting a marquee.

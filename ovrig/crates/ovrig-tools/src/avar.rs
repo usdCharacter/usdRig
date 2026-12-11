@@ -49,6 +49,8 @@ const UNIT_WIDTH: f32 = 34.0;
 /// default size, view ring included.
 const GAP: f32 = 140.0;
 const MARGIN: f32 = 16.0;
+const PIN_WIDTH: f32 = 20.0;
+const PIN_HEIGHT: f32 = 15.0;
 const FIELD_WIDTH: f32 = 260.0;
 const FIELD_HEIGHT: f32 = 56.0;
 /// Pixels a drag travels to cover a channel's whole range.
@@ -118,6 +120,29 @@ pub fn placed(pane: Rect, anchor: Option<Vec2>, rows: usize, offset: Vec2) -> Re
         .min(pane.max.y - MARGIN - height)
         .max(pane.min.y + MARGIN);
     Rect::from_xywh(x, y, WIDTH, height)
+}
+
+/// The HUD with its corner at `at`, a place on screen, still inside the
+/// pane.
+pub fn pinned_rect(pane: Rect, at: Vec2, rows: usize) -> Rect {
+    let height = rows as f32 * ROW + 8.0;
+    let x =
+        at.x.min(pane.max.x - MARGIN - WIDTH)
+            .max(pane.min.x + MARGIN);
+    let y =
+        at.y.min(pane.max.y - MARGIN - height)
+            .max(pane.min.y + MARGIN);
+    Rect::from_xywh(x, y, WIDTH, height)
+}
+
+/// The pin: a tab that hangs from the panel's bottom right corner.
+pub fn pin_rect(panel: Rect) -> Rect {
+    Rect::from_xywh(
+        panel.max.x - PIN_WIDTH - 6.0,
+        panel.max.y,
+        PIN_WIDTH,
+        PIN_HEIGHT,
+    )
 }
 
 fn row_rect(panel: Rect, n: usize) -> Rect {
@@ -303,6 +328,9 @@ pub struct AvarHud {
     typing: Option<Typing>,
     /// How far the HUD has been dragged from where it would sit.
     offset: Vec2,
+    /// Where on screen the HUD is pinned: it stays there, whatever is
+    /// selected and wherever the control goes.
+    pinned: Option<Vec2>,
     moving: Option<Moving>,
 }
 
@@ -336,6 +364,9 @@ impl AvarHud {
     }
 
     fn panel(&self, view: &ViewState) -> Rect {
+        if let Some(at) = self.pinned {
+            return pinned_rect(view.rect, at, self.rows(view.rect));
+        }
         placed(
             view.rect,
             self.anchor(view),
@@ -354,12 +385,29 @@ impl AvarHud {
         }
     }
 
+    /// Pins the HUD where it is, or lets it follow the control again.
+    fn flip_pin(&mut self, view: &ViewState) {
+        self.pinned = match self.pinned {
+            Some(_) => None,
+            None => Some(self.panel(view).min),
+        };
+        self.moving = None;
+    }
+
     /// Follows the pointer, and keeps only as much offset as the pane has
     /// room for, so a drag back starts moving at once.
     fn track_move(&mut self, view: &ViewState, at: Vec2) {
         let Some(moving) = self.moving else {
             return;
         };
+        if self.pinned.is_some() {
+            let at = Vec2::new(
+                moving.offset.x + at.x - moving.from.x,
+                moving.offset.y + at.y - moving.from.y,
+            );
+            self.pinned = Some(pinned_rect(view.rect, at, self.rows(view.rect)).min);
+            return;
+        }
         self.offset = Vec2::new(
             moving.offset.x + at.x - moving.from.x,
             moving.offset.y + at.y - moving.from.y,
@@ -489,6 +537,24 @@ impl AvarHud {
         Vec2::new(panel.min.x, y.max(pane.min.y))
     }
 
+    /// The pin's tab: a pushpin, lit and upright once the HUD is pinned.
+    fn draw_pin(&self, list: &mut DrawList, tab: Rect) {
+        let pinned = self.pinned.is_some();
+        let (edge, ink) = if pinned {
+            (theme::ACTIVE, theme::ACTIVE)
+        } else {
+            (theme::NONE, DIM)
+        };
+        list.rect(tab, 4.0, theme::PANEL, edge, LAYER);
+        let c = Vec2::new((tab.min.x + tab.max.x) * 0.5, tab.min.y + 5.0);
+        // Leaning while free, straight down once it is in.
+        let lean = if pinned { 0.0 } else { 3.0 };
+        let head = Vec2::new(c.x + lean, c.y);
+        let tip = Vec2::new(c.x - lean, tab.max.y - 2.0);
+        list.polyline(&[head, tip], 1.5, ink, LAYER + 1);
+        list.disc(head, 3.0, ink, LAYER + 1);
+    }
+
     fn draw_rows(&self, list: &mut DrawList, scene: &dyn Scene, panel: Rect, rows: usize) {
         list.rect(panel, 8.0, theme::PANEL, theme::NONE, LAYER);
         for (n, channel) in self.channels.iter().take(rows).enumerate() {
@@ -571,6 +637,14 @@ impl Tool for AvarHud {
             vec![
                 MenuItem::new("avar.reset", "Reset avars"),
                 MenuItem::new("avar.toggle", toggle),
+                MenuItem::new(
+                    "avar.pin",
+                    if self.pinned.is_some() {
+                        "Unpin avars"
+                    } else {
+                        "Pin avars here"
+                    },
+                ),
                 MenuItem::new("avar.home", "Put avars back"),
             ],
         )]
@@ -586,7 +660,13 @@ impl Tool for AvarHud {
             }
             "avar.home" => {
                 self.offset = Vec2::new(0.0, 0.0);
+                self.pinned = None;
                 self.moving = None;
+                Ok(true)
+            }
+            "avar.pin" => {
+                self.refresh(ctx.scene, ctx.session);
+                self.flip_pin(ctx.view);
                 Ok(true)
             }
             "avar.reset" => {
@@ -615,7 +695,12 @@ impl Tool for AvarHud {
                 return Ok(true);
             }
             Gesture::Cancel if self.moving.is_some() => {
-                self.offset = self.moving.take().map_or(self.offset, |m| m.offset);
+                let before = self.moving.take().map_or(self.offset, |m| m.offset);
+                if self.pinned.is_some() {
+                    self.pinned = Some(before);
+                } else {
+                    self.offset = before;
+                }
                 return Ok(true);
             }
             Gesture::Drag { point, .. } if self.scrub.is_some() => {
@@ -654,16 +739,26 @@ impl Tool for AvarHud {
                 return Ok(true);
             }
         }
+        let grabbed = Moving {
+            from: position,
+            offset: self.pinned.unwrap_or(self.offset),
+        };
+        if pin_rect(panel).contains(position) {
+            // A tap pins or frees; a drag from the pin moves the HUD.
+            self.typing = None;
+            match drag {
+                None => self.flip_pin(ctx.view),
+                Some(_) => self.moving = Some(grabbed),
+            }
+            return Ok(true);
+        }
         let Some(found) = hit(panel, self.rows(pane), position) else {
             return Ok(false);
         };
         match (found, drag) {
             (found, Some(_)) if self.moves(found, panel, position.x) => {
                 self.typing = None;
-                self.moving = Some(Moving {
-                    from: position,
-                    offset: self.offset,
-                });
+                self.moving = Some(grabbed);
             }
             (Hit::Value(row) | Hit::Row(row), Some(fine)) => {
                 self.begin_scrub(ctx.scene, row, position.x, fine);
@@ -691,7 +786,9 @@ impl Tool for AvarHud {
         let panel = self.panel(ctx.view);
         let mut list = std::mem::take(&mut viewport.editor_overlay);
         self.draw_rows(&mut list, ctx.scene, panel, rows);
+        self.draw_pin(&mut list, pin_rect(panel));
         viewport.claims.push(panel);
+        viewport.claims.push(pin_rect(panel));
         if let Some(typing) = &self.typing {
             let layout = typing
                 .field
@@ -714,11 +811,13 @@ impl Tool for AvarHud {
 
     fn describe(&self) -> Option<String> {
         Some(format!(
-            "rows={} offset={:.0},{:.0} moving={}",
+            "rows={} offset={:.0},{:.0} moving={} pinned={}",
             self.channels.len(),
             self.offset.x,
             self.offset.y,
             if self.moving.is_some() { "on" } else { "off" },
+            self.pinned
+                .map_or("off".to_string(), |at| format!("{:.0},{:.0}", at.x, at.y)),
         ))
     }
 
@@ -890,7 +989,7 @@ mod tests {
         };
         let mut viewport = Viewport::new(Box::new(NullRenderer::new(1200, 800)), 1200, 800);
         tool.draw(&mut ctx, &mut viewport).unwrap();
-        assert_eq!(viewport.claims, vec![expected]);
+        assert_eq!(viewport.claims, vec![expected, pin_rect(expected)]);
         assert!(!viewport.editor_overlay.prims.is_empty());
         let menu = tool.menu_items(ctx.session);
         assert_eq!(menu[0].label, "Avars");
@@ -1005,6 +1104,49 @@ mod tests {
             .contains(&format!("offset={kept:.0},60")));
         assert!(tool.on_command(&mut ctx, "avar.home").unwrap());
         assert!(tool.describe().unwrap().contains("offset=0,0"));
+    }
+
+    #[test]
+    fn the_pin_holds_the_hud_to_a_place_on_screen() {
+        let (mut scene, mut session, hand) = hand();
+        let home = panel(&mut scene, hand);
+        let mut tool = tool();
+        let mut view = view();
+        let pin = centre(pin_rect(home));
+        {
+            let mut ctx = ToolContext {
+                session: &mut session,
+                scene: &mut scene,
+                view: &view,
+            };
+            assert!(tool.describe().unwrap().contains("pinned=off"));
+            assert!(tool.on_gesture(&mut ctx, &tap(pin)).unwrap());
+            let at = format!("pinned={:.0},{:.0}", home.min.x, home.min.y);
+            assert!(tool.describe().unwrap().contains(&at));
+            assert_eq!(ctx.session.history.undo_depth(), 0);
+        }
+        // The control goes elsewhere on screen; the HUD does not.
+        view.world.clear();
+        {
+            let mut ctx = ToolContext {
+                session: &mut session,
+                scene: &mut scene,
+                view: &view,
+            };
+            // A drag from the pin moves the pinned place.
+            assert!(tool.on_gesture(&mut ctx, &begin(pin, false)).unwrap());
+            let to = Vec2::new(pin.x - 100.0, pin.y + 40.0);
+            let end = Gesture::DragEnd {
+                device: PointerDevice::Pen,
+                point: point(to),
+            };
+            assert!(tool.on_gesture(&mut ctx, &end).unwrap());
+            let at = format!("pinned={:.0},{:.0}", home.min.x - 100.0, home.min.y + 40.0);
+            assert!(tool.describe().unwrap().contains(&at));
+            // A tap on the pin where it now is frees it.
+            assert!(tool.on_gesture(&mut ctx, &tap(to)).unwrap());
+            assert!(tool.describe().unwrap().contains("pinned=off"));
+        }
     }
 
     #[test]
