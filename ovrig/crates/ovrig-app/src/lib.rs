@@ -771,13 +771,23 @@ impl App {
     }
 
     /// The control under a window position, picked as a click there picks:
-    /// the control whose touch region on the character is under it. Only
+    /// the control whose wire is under it, then the control whose touch
+    /// region on the character is under it. Only
     /// off every region is it the nearest control whose origin is drawn
     /// within reach, since an origin near the pen can belong to a control
     /// buried in the limb, or to one behind it.
     pub fn control_under(&mut self, position: ovrig_types::Vec2) -> Option<ovrig_types::PathId> {
         const REACH: f32 = 28.0;
         let view = self.viewport.view().clone();
+        let wired = ovrig_tools::control_wires::control_at(
+            self.scene.as_mut(),
+            &self.session,
+            &view,
+            position,
+        );
+        if wired.is_some() {
+            return wired;
+        }
         let (origin, direction) = view.ray(position);
         if let Some(hit) = self.scene.touch_cast(origin, direction) {
             let regions = self.scene.touch_regions();

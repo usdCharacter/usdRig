@@ -479,6 +479,25 @@ default; the Shapes ring switches them to firing interpolators, all or none,
 and they stay drawn while the list is hidden. Sculpting correctives comes
 next.
 
+## Control wires
+
+In Animate, `ovrig-tools::control_wires` draws every visible control's wire
+guide over the scene and makes the wires a picker. The guides are read from
+the `guide:*` attributes of each `RigExecControl` by `ovrigScene`
+(`ovrig_scene_guide_lines`, `ovrig_scene_guide_points`): the unit shape,
+plane normal, scale, orient and offset are baked into control-local points,
+and colour and opacity are read at the scene time, following connections.
+The tool places each line with the control's posed world matrix, so the
+wires follow the pose. It claims taps over each wire's padded screen bounds
+ahead of touch posing: a tap within 6 px of a wire selects the nearest
+control by the picker's rules, and any other tap goes on to touch posing
+and the viewport. Selected wires are drawn wider and lighter. The character
+occludes the wires: each segment's middle is tested with a ray from the eye
+against the posed touch meshes (`ovrig_scene_touch_occluded`), and a hidden
+segment is neither drawn nor picked. The rays are cast again only when the
+camera, the wires or the published pose change. A rig with no touch meshes
+shows every wire.
+
 ## Touch Pose
 
 In Animate, `ovrig-tools::touch_pose` makes the character itself a picker.
