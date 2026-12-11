@@ -540,6 +540,8 @@ PlanLayerKey(const UsdAttribute &avar, double time, double value, LayerKey *out,
                                       TfToken(MoverName(stack.rig, path)));
     out->operation = Operation(own.replace, avar.GetName());
     out->enabled = own.audible;
+    out->off =
+        out->mover && !Read(out->mover, T().enabled, true, UsdTimeCode(time));
     out->keys.clear();
     if (!out->mover && own.replace) {
         // One key must not flatten the curve below: the new mover takes
@@ -598,6 +600,16 @@ CreateLayerMover(const UsdStagePtr &stage, const LayerKey &key,
            mover.CreateAttribute(T().enabled, SdfValueTypeNames->Bool, false)
                .Set(key.enabled) &&
            mover.CreateRelationship(T().moves, false).SetTargets({avar});
+}
+
+bool
+EnableLayerMover(const LayerKey &key, double time)
+{
+    return key.mover &&
+           key.mover
+               .CreateAttribute(T().enabled, SdfValueTypeNames->Bool, false)
+               .Set(true) &&
+           Read(key.mover, T().enabled, true, UsdTimeCode(time));
 }
 
 SdfPath

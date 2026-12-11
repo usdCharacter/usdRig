@@ -62,6 +62,9 @@ struct LayerKey {
     SdfPath moverPath; // where it is, or goes
     TfToken operation; // a new mover's rigExec:operation
     bool enabled = true;
+    // The layer's mover is there but turned off at the key's time: the key
+    // turns it on, or it would not show.
+    bool off = false;
     // (time, value) for the mover's inputs:value. A new replace mover also
     // takes in what the avar shows at each time it is keyed below.
     std::vector<std::pair<double, double>> keys;
@@ -79,6 +82,10 @@ LayerKeyPlan PlanLayerKey(const UsdAttribute &avar, double time, double value,
 // Authors the plan's mover, without its keys, in the edit target.
 bool CreateLayerMover(const UsdStagePtr &stage, const LayerKey &key,
                       const SdfPath &avar);
+
+// Turns the plan's mover on in the edit target. False when it stays off at
+// `time`, which a stronger layer or a keyed inputs:enabled can do.
+bool EnableLayerMover(const LayerKey &key, double time);
 
 // Where the rig's stack is, or would be made.
 SdfPath AnimLayerScopePath(const UsdPrim &rig);

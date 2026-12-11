@@ -1850,6 +1850,31 @@ CheckAnimLayers(const char *layer)
     Check(ovrig_scene_undo(scene) == OVRIG_OK && near(number(tx), 8.5),
           "undo takes the layer key back");
 
+    // A mover that was turned off is turned on by a key on it.
+    {
+        const ovrig_path_id_t enabled =
+            Id(scene, "/LayerAsset/Rig/AnimLayers/Fix/"
+                      "Controls_Ctrl__tx.inputs:enabled");
+        const double off = 0.0;
+        ovrig_edit_t *e = nullptr;
+        Check(ovrig_scene_begin_edit(scene, Str("Off"), &e) == OVRIG_OK &&
+                  ovrig_edit_set_doubles(e, enabled, std::nan(""), &off, 1) ==
+                      OVRIG_OK &&
+                  ovrig_edit_commit(e) == OVRIG_OK && near(number(tx), 6.5),
+              "a mover turned off gives the avar nothing");
+        Check(key(tx, 10.0) == OVRIG_OK && near(number(tx), 10.0) &&
+                  near(number(enabled), 1.0),
+              "a key on a mover that is off turns it on");
+        Check(ovrig_scene_undo(scene) == OVRIG_OK && near(number(tx), 6.5) &&
+                  near(number(enabled), 0.0),
+              "undo takes the key back and turns the mover off again");
+        Check(ovrig_scene_redo(scene) == OVRIG_OK && near(number(tx), 10.0),
+              "redo keys it and turns it on");
+        Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+                  ovrig_scene_undo(scene) == OVRIG_OK && near(number(tx), 8.5),
+              "and the mover is back as it was");
+    }
+
     // A new layer goes above the active one, combines and is active.
     Check(stackEdit(rig, OVRIG_ANIM_LAYER_ADD, "Polish") == OVRIG_OK &&
               ovrig_scene_anim_layers(scene, layers, 4, &n) == OVRIG_OK &&

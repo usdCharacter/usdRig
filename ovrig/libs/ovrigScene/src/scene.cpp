@@ -1944,8 +1944,35 @@ ApplyLayerKey(ovrig_scene &scene, const PendingOp &op,
         own.path = valuePath;
         own.time = op.time;
         own.values = {key.keys.back().second};
-        return ApplyValue(scene, own, layer, target.MapToSpecPath(valuePath),
-                          out);
+        if (!key.off) {
+            return ApplyValue(scene, own, layer,
+                              target.MapToSpecPath(valuePath), out);
+        }
+        // A mover that was turned off is turned on with its key, the two
+        // as one change of its spec.
+        const SdfPath primPath = target.MapToSpecPath(key.moverPath);
+        const PrimSnapshot before = PrimSnapshot::Take(layer, primPath);
+        Change keyed;
+        ovrig_status_t status = OVRIG_OK;
+        if (!ovrig::EnableLayerMover(key, op.time)) {
+            status = Fail(OVRIG_INVALID_ARGUMENT,
+                          "edit: " + key.moverPath.GetString() +
+                              " is turned off where this layer cannot "
+                              "turn it on");
+        } else {
+            status = ApplyValue(scene, own, layer,
+                                target.MapToSpecPath(valuePath), &keyed);
+        }
+        if (status != OVRIG_OK) {
+            before.Restore(layer, primPath);
+            return status;
+        }
+        out->prim = true;
+        out->layer = layer;
+        out->primPath = primPath;
+        out->primBefore = before;
+        out->primAfter = PrimSnapshot::Take(layer, primPath);
+        return OVRIG_OK;
     }
     out->prim = true;
     out->layer = layer;

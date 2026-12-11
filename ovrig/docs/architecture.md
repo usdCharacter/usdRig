@@ -465,7 +465,9 @@ layers becomes a key on the active layer's mover for that avar, whose value
 is solved so that the stack, with the layers above and below, shows the
 number that was set. A layer's first key on an avar makes the mover, and a
 replace layer's first key also takes in what the avar shows at every time it
-is keyed below, so one key does not flatten the curve. The key is refused,
+is keyed below, so one key does not flatten the curve. A mover that was
+turned off (`inputs:enabled`) is turned on by its key, in the same undo
+step, or the key would not show. The key is refused,
 with the reason, when no value can show the pose: the layer is locked,
 muted, silenced by a solo or at no influence, or a full-influence replace
 layer above animates the avar. The avar's own value is what the stack
