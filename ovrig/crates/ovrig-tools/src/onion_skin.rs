@@ -5,11 +5,12 @@
 //! (`ovrig-viewport::ghosts`). This tool owns those settings and draws the
 //! motion trails: the path each selected control's origin takes through
 //! the frames around the current one, with a dot a frame and a larger one
-//! on each key. Tapping a dot goes to its frame; dragging one moves the
-//! control at that frame and keys it on release.
+//! on each key. Tapping a dot picks its knot, and the playhead stays where
+//! it is; dragging one moves the control at that frame and keys it there on
+//! release, previewed as a key at that frame (`set_overrides_keyed`).
 //!
-//! When the playhead is on a key of a control's spline translate curves,
-//! that key's dot gets tangent handles: the in and out tangents of the
+//! The picked knot, or the playhead's when none is picked, gets tangent
+//! handles when it is a key of the control's spline translate curves: the in and out tangents of the
 //! three curves together, drawn as where the control would be after a
 //! handle's length in frames along them. Dragging a handle's end sets those
 //! slopes on the three curves, as the graph editor's handles do, one undo
@@ -211,6 +212,8 @@ struct Drag {
     normal: Vec3,
     start: Vec3,
     delta: Vec3,
+    // Where the control was at the frame when the drag began.
+    origin: Vec3,
 }
 
 /// The tool's state.
@@ -377,23 +380,25 @@ impl OnionSkinTool {
     }
 
     fn begin(&mut self, ctx: &mut ToolContext<'_>, dot: Dot, position: Vec2) -> Result<()> {
-        // The control is moved where it is at the dot's frame, so the
-        // playhead goes there first.
-        ctx.session.set_time(dot.frame);
+        // The control is moved where it is at the dot's frame. The scene
+        // is read there and put back; the playhead stays where it is.
+        ctx.scene.set_time(dot.frame)?;
+        let control_frame = ctx.scene.control_frame(dot.control);
         ctx.scene.set_time(ctx.session.time())?;
-        let control_frame = ctx.scene.control_frame(dot.control)?;
+        let control_frame = control_frame?;
         let ids = AvarIds::of(ctx.scene, dot.control)?;
         let normal = toward_eye(ctx.view, dot.world);
         let start = ray_plane(ctx.view.ray(position), dot.world, normal).unwrap_or(dot.world);
         self.edit_frame = Some(dot.frame);
         self.drag = Some(Drag {
             control: dot.control,
-            frame: ctx.session.time(),
+            frame: dot.frame,
             ids,
             control_frame,
             normal,
             start,
             delta: [0.0; 3],
+            origin: dot.world,
         });
         Ok(())
     }
@@ -419,7 +424,8 @@ impl OnionSkinTool {
             .into_iter()
             .map(|(id, v)| (id, vec![v]))
             .collect();
-        ctx.scene.set_overrides(&values)
+        // A preview of the key at the dot's frame, wherever the playhead is.
+        ctx.scene.set_overrides_keyed(&values, drag.frame)
     }
 
     fn commit(&mut self, ctx: &mut ToolContext<'_>) -> Result<()> {
@@ -523,8 +529,8 @@ impl Tool for OnionSkinTool {
                 let Some(dot) = self.nearest(*position) else {
                     return Ok(false);
                 };
+                // The knot is picked for editing; the playhead stays.
                 self.edit_frame = Some(dot.frame);
-                ctx.session.set_time(dot.frame);
                 Ok(true)
             }
             Gesture::DragBegin { point, buttons, .. } if buttons.primary => {
@@ -600,7 +606,14 @@ impl Tool for OnionSkinTool {
             // Where the control is at each frame that has arrived.
             let mut path: Vec<(f64, Vec3, Vec2)> = Vec::new();
             for frame in &frames {
-                let world = if (frame - now).abs() <= 1e-6 {
+                let dragged = self
+                    .drag
+                    .as_ref()
+                    .filter(|d| d.control == control && (d.frame - frame).abs() <= 1e-6);
+                let world = if let Some(drag) = dragged {
+                    // The knot under the pen follows it at once.
+                    Some(math::add(drag.origin, drag.delta))
+                } else if (frame - now).abs() <= 1e-6 {
                     here
                 } else {
                     ctx.session.poses.get(*frame).and_then(|pose| {
@@ -672,10 +685,25 @@ impl Tool for OnionSkinTool {
                     world: *world,
                 });
             }
-            // Tangent handles on the current frame's key.
-            let keyed_now = keys.iter().any(|k| (k - now).abs() <= 1e-6);
-            if let (true, Some(anchor)) = (keyed_now, here) {
-                let shown = Self::key_handles(ctx, control, now, anchor);
+            // Tangent handles on the picked knot's key, else on the current
+            // frame's.
+            let keyed = |frame: f64| keys.iter().any(|k| (k - frame).abs() <= 1e-6);
+            let place = |frame: f64| {
+                path.iter()
+                    .find(|(f, _, _)| (f - frame).abs() <= 1e-6)
+                    .map(|(_, world, _)| *world)
+            };
+            let picked = self
+                .edit_frame
+                .filter(|f| keyed(*f))
+                .and_then(|f| Some((f, place(f)?)));
+            let current = if keyed(now) {
+                here.map(|w| (now, w))
+            } else {
+                None
+            };
+            if let Some((frame, anchor)) = picked.or(current) {
+                let shown = Self::key_handles(ctx, control, frame, anchor);
                 self.handles.extend(shown);
             }
         }

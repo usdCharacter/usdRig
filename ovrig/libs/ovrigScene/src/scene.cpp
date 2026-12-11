@@ -770,6 +770,11 @@ struct ovrig_scene : public TfWeakBase {
     }
 
     std::map<SdfPath, std::vector<double>> overrides;
+    // When the overrides would be keyed; NaN while they hold at every
+    // time. The rigs have `applied`: the overrides themselves, or what
+    // keying them at overrideKey leaves at the scene time.
+    double overrideKey = std::numeric_limits<double>::quiet_NaN();
+    std::map<SdfPath, std::vector<double>> applied;
     std::map<long long, ovrig_frame_state_t> frames;
     std::deque<ovrig_change_t> changes;
     std::vector<Step> undo;
@@ -1323,12 +1328,14 @@ struct ovrig_scene : public TfWeakBase {
         }
     }
 
-    ovrig_status_t ApplyOverrides()
+    // Hands the rigs `set` as their interactive overrides.
+    ovrig_status_t
+    ApplyOverrides(const std::map<SdfPath, std::vector<double>> &set)
     {
         // Check every value before handing any rig a new set.
         std::vector<std::vector<rigExec::RigExecValueOverride>> lists(
             rigs.size());
-        for (const auto &entry : overrides) {
+        for (const auto &entry : set) {
             const UsdAttribute attr = stage->GetAttributeAtPath(entry.first);
             VtValue value;
             if (!attr || !ToValue(attr.GetTypeName(), entry.second.data(),
@@ -1350,13 +1357,13 @@ struct ovrig_scene : public TfWeakBase {
         }
         // An overridden avar shows the override: its layers' movers are
         // held at no weight for as long.
-        for (const auto &entry : overrides) {
+        for (const auto &entry : set) {
             if (!Layered(entry.first)) {
                 continue;
             }
             const UsdAttribute attr = stage->GetAttributeAtPath(entry.first);
             for (const SdfPath &weight : ovrig::LayerMoverWeights(attr)) {
-                if (overrides.count(weight)) {
+                if (set.count(weight)) {
                     continue;
                 }
                 for (size_t r = 0; r < rigs.size(); ++r) {
@@ -1377,6 +1384,7 @@ struct ovrig_scene : public TfWeakBase {
                 rigs[r].evaluator->SetInteractiveOverrides(std::move(lists[r]));
             }
         }
+        applied = set;
         dirty = true;
         return OVRIG_OK;
     }
@@ -1893,8 +1901,8 @@ struct ovrig_scene : public TfWeakBase {
     {
         const TfToken token(name);
         const SdfPath path = prim.GetPath().AppendProperty(token);
-        const auto it = overrides.find(path);
-        if (it != overrides.end() && it->second.size() == 1) {
+        const auto it = applied.find(path);
+        if (it != applied.end() && it->second.size() == 1) {
             return it->second[0];
         }
         double value = fallback;
@@ -3141,6 +3149,109 @@ ovrig_scene_time_range(ovrig_scene_t *scene, ovrig_time_range_t *out_range)
     return OVRIG_OK;
 }
 
+extern "C++" {
+namespace {
+
+// What `attr` reads at `time` once `value` is keyed on it at `keyTime`, as
+// ApplyValue keys it: on its spline, else as a time sample.
+double
+KeyedNumberAt(const UsdAttribute &attr, double keyTime, double value,
+              double time)
+{
+    if (time == keyTime) {
+        return value;
+    }
+    const UsdResolveInfoSource source = attr.GetResolveInfo().GetSource();
+    if (source == UsdResolveInfoSourceSpline && ovrig::IsCurveAttribute(attr)) {
+        TsSpline spline = ovrig::CurveSpline(attr);
+        ovrig::AuthorKey(&spline, keyTime, value);
+        const double keyed = ovrig::CurveValue(spline, time);
+        return std::isnan(keyed) ? value : keyed;
+    }
+    if (source != UsdResolveInfoSourceTimeSamples &&
+        source != UsdResolveInfoSourceValueClips) {
+        return value;
+    }
+    // The samples either side of `time`, the new one among them.
+    std::vector<double> times;
+    attr.GetTimeSamples(&times);
+    double lower =
+        keyTime < time ? keyTime : std::numeric_limits<double>::quiet_NaN();
+    double upper =
+        keyTime > time ? keyTime : std::numeric_limits<double>::quiet_NaN();
+    for (const double t : times) {
+        if (t <= time && !(lower >= t)) {
+            lower = t;
+        }
+        if (t >= time && !(upper <= t)) {
+            upper = t;
+        }
+    }
+    const auto at = [&](double t) {
+        const double held =
+            t == keyTime ? value : ovrig::AttributeNumber(attr, t);
+        return std::isnan(held) ? value : held;
+    };
+    if (std::isnan(lower)) {
+        return at(upper);
+    }
+    if (std::isnan(upper) || upper == lower ||
+        attr.GetStage()->GetInterpolationType() == UsdInterpolationTypeHeld) {
+        return at(lower);
+    }
+    const double u = (time - lower) / (upper - lower);
+    return at(lower) + (at(upper) - at(lower)) * u;
+}
+
+// The overrides as keying them at `keyTime` leaves them at `time`. A
+// one-number override goes through its attribute's curve, or through the
+// animation layer mover that would take the key; one that would not be
+// keyed, or would need a mover made first, is left out.
+std::map<SdfPath, std::vector<double>>
+KeyedOverrides(ovrig_scene &scene, double keyTime, double time)
+{
+    std::map<SdfPath, std::vector<double>> keyed;
+    for (const auto &entry : scene.overrides) {
+        const UsdAttribute attr = scene.stage->GetAttributeAtPath(entry.first);
+        if (!attr || entry.second.size() != 1) {
+            keyed.insert(entry);
+            continue;
+        }
+        const double value = entry.second[0];
+        ovrig::LayerKey key;
+        std::string why;
+        const ovrig::LayerKeyPlan plan =
+            ovrig::PlanLayerKey(attr, keyTime, value, &key, &why);
+        if (plan == ovrig::LayerKeyPlan::Unlayered) {
+            keyed[entry.first] = {KeyedNumberAt(attr, keyTime, value, time)};
+        } else if (plan == ovrig::LayerKeyPlan::Planned && key.mover &&
+                   !key.keys.empty()) {
+            const SdfPath path =
+                key.moverPath.AppendProperty(TfToken("inputs:value"));
+            if (const UsdAttribute mover =
+                    scene.stage->GetAttributeAtPath(path)) {
+                keyed[path] = {KeyedNumberAt(mover, keyTime,
+                                             key.keys.back().second, time)};
+            }
+        }
+    }
+    return keyed;
+}
+
+// Gives the rigs the overrides as the scene time shows them.
+ovrig_status_t
+ApplySceneOverrides(ovrig_scene &scene)
+{
+    if (std::isnan(scene.overrideKey) || scene.overrides.empty()) {
+        return scene.ApplyOverrides(scene.overrides);
+    }
+    return scene.ApplyOverrides(
+        KeyedOverrides(scene, scene.overrideKey, scene.time));
+}
+
+} // namespace
+} // extern "C++"
+
 ovrig_status_t
 ovrig_scene_set_time(ovrig_scene_t *scene, double time)
 {
@@ -3151,6 +3262,9 @@ ovrig_scene_set_time(ovrig_scene_t *scene, double time)
     if (time != scene->time) {
         scene->time = time;
         scene->dirty = true;
+        if (!scene->overrides.empty() && !std::isnan(scene->overrideKey)) {
+            return ApplySceneOverrides(*scene);
+        }
     }
     return OVRIG_OK;
 }
@@ -3236,122 +3350,43 @@ EvaluateAside(ovrig_scene_t *scene, double time,
     out_packet->primvars = other.primvarSpans.data();
 }
 
-// What `attr` reads at `time` once `value` is keyed on it at `keyTime`, as
-// ApplyValue keys it: on its spline, else as a time sample.
-double
-KeyedNumberAt(const UsdAttribute &attr, double keyTime, double value,
-              double time)
-{
-    if (time == keyTime) {
-        return value;
-    }
-    const UsdResolveInfoSource source = attr.GetResolveInfo().GetSource();
-    if (source == UsdResolveInfoSourceSpline && ovrig::IsCurveAttribute(attr)) {
-        TsSpline spline = ovrig::CurveSpline(attr);
-        ovrig::AuthorKey(&spline, keyTime, value);
-        const double keyed = ovrig::CurveValue(spline, time);
-        return std::isnan(keyed) ? value : keyed;
-    }
-    if (source != UsdResolveInfoSourceTimeSamples &&
-        source != UsdResolveInfoSourceValueClips) {
-        return value;
-    }
-    // The samples either side of `time`, the new one among them.
-    std::vector<double> times;
-    attr.GetTimeSamples(&times);
-    double lower =
-        keyTime < time ? keyTime : std::numeric_limits<double>::quiet_NaN();
-    double upper =
-        keyTime > time ? keyTime : std::numeric_limits<double>::quiet_NaN();
-    for (const double t : times) {
-        if (t <= time && !(lower >= t)) {
-            lower = t;
-        }
-        if (t >= time && !(upper <= t)) {
-            upper = t;
-        }
-    }
-    const auto at = [&](double t) {
-        const double held =
-            t == keyTime ? value : ovrig::AttributeNumber(attr, t);
-        return std::isnan(held) ? value : held;
-    };
-    if (std::isnan(lower)) {
-        return at(upper);
-    }
-    if (std::isnan(upper) || upper == lower ||
-        attr.GetStage()->GetInterpolationType() == UsdInterpolationTypeHeld) {
-        return at(lower);
-    }
-    const double u = (time - lower) / (upper - lower);
-    return at(lower) + (at(upper) - at(lower)) * u;
-}
-
 } // namespace
-
-ovrig_status_t
-ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
-                    ovrig_pose_packet_t *out_packet)
-{
-    if (!scene || !out_packet) {
-        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_pose_at: null");
-    }
-    if (scene->dirty) {
-        scene->Evaluate();
-    }
-    EvaluateAside(scene, time, out_packet);
-    return OVRIG_OK;
-}
 
 ovrig_status_t
 ovrig_scene_pose_keyed(ovrig_scene_t *scene, double time, double key_time,
                        ovrig_pose_packet_t *out_packet)
 {
-    if (std::isnan(key_time) || !scene || scene->overrides.empty()) {
-        return ovrig_scene_pose_at(scene, time, out_packet);
-    }
-    if (!out_packet) {
+    if (!scene || !out_packet) {
         return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_pose_keyed: null");
     }
     if (scene->dirty) {
         scene->Evaluate();
     }
-    std::map<SdfPath, std::vector<double>> keyed;
-    for (const auto &entry : scene->overrides) {
-        const UsdAttribute attr = scene->stage->GetAttributeAtPath(entry.first);
-        if (!attr || entry.second.size() != 1) {
-            keyed.insert(entry);
-            continue;
-        }
-        const double value = entry.second[0];
-        ovrig::LayerKey key;
-        std::string why;
-        const ovrig::LayerKeyPlan plan =
-            ovrig::PlanLayerKey(attr, key_time, value, &key, &why);
-        if (plan == ovrig::LayerKeyPlan::Unlayered) {
-            keyed[entry.first] = {KeyedNumberAt(attr, key_time, value, time)};
-        } else if (plan == ovrig::LayerKeyPlan::Planned && key.mover &&
-                   !key.keys.empty()) {
-            const SdfPath path =
-                key.moverPath.AppendProperty(TfToken("inputs:value"));
-            if (const UsdAttribute mover =
-                    scene->stage->GetAttributeAtPath(path)) {
-                keyed[path] = {KeyedNumberAt(mover, key_time,
-                                             key.keys.back().second, time)};
-            }
-        }
+    // The scene's own key time comes first: the overrides are keyed there.
+    const double key =
+        std::isnan(scene->overrideKey) ? key_time : scene->overrideKey;
+    if (std::isnan(key) || scene->overrides.empty()) {
+        EvaluateAside(scene, time, out_packet);
+        return OVRIG_OK;
     }
     // The rigs take the keyed set for this one evaluation. The displayed
     // pose was made under the set they get back, so it stays good.
-    std::swap(keyed, scene->overrides);
-    ovrig_status_t status = scene->ApplyOverrides();
+    const ovrig_status_t status =
+        scene->ApplyOverrides(KeyedOverrides(*scene, key, time));
     if (status == OVRIG_OK) {
         EvaluateAside(scene, time, out_packet);
     }
-    std::swap(keyed, scene->overrides);
-    const ovrig_status_t restored = scene->ApplyOverrides();
+    const ovrig_status_t restored = ApplySceneOverrides(*scene);
     scene->dirty = restored != OVRIG_OK;
     return status != OVRIG_OK ? status : restored;
+}
+
+ovrig_status_t
+ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
+                    ovrig_pose_packet_t *out_packet)
+{
+    return ovrig_scene_pose_keyed(
+        scene, time, std::numeric_limits<double>::quiet_NaN(), out_packet);
 }
 
 ovrig_status_t
@@ -3545,6 +3580,15 @@ ovrig_scene_set_overrides(ovrig_scene_t *scene,
                           const ovrig_value_override_t *overrides,
                           uint32_t count)
 {
+    return ovrig_scene_set_overrides_keyed(
+        scene, overrides, count, std::numeric_limits<double>::quiet_NaN());
+}
+
+ovrig_status_t
+ovrig_scene_set_overrides_keyed(ovrig_scene_t *scene,
+                                const ovrig_value_override_t *overrides,
+                                uint32_t count, double key_time)
+{
     if (!scene || (count && !overrides)) {
         return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_set_overrides: null");
     }
@@ -3563,14 +3607,21 @@ ovrig_scene_set_overrides(ovrig_scene_t *scene,
         next[path].assign(overrides[i].values,
                           overrides[i].values + overrides[i].value_count);
     }
-    if (next == scene->overrides) {
+    const double key =
+        next.empty() ? std::numeric_limits<double>::quiet_NaN() : key_time;
+    const bool sameKey = key == scene->overrideKey ||
+                         (std::isnan(key) && std::isnan(scene->overrideKey));
+    if (next == scene->overrides && sameKey) {
         return OVRIG_OK;
     }
     std::swap(next, scene->overrides);
-    const ovrig_status_t status = scene->ApplyOverrides();
+    const double keyBefore = scene->overrideKey;
+    scene->overrideKey = key;
+    const ovrig_status_t status = ApplySceneOverrides(*scene);
     if (status != OVRIG_OK) {
         // Keep the set the rigs still have.
         std::swap(next, scene->overrides);
+        scene->overrideKey = keyBefore;
     }
     return status;
 }
