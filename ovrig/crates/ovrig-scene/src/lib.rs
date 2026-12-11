@@ -146,6 +146,12 @@ pub trait Scene {
     fn pose_at(&mut self, _time: f64) -> Option<PosePacket> {
         None
     }
+    /// The pose at another time were the overrides keyed at `key_time` and
+    /// not held at every time: what an edit previewed there shows at `time`
+    /// once it lands. A NaN `key_time` is [`Scene::pose_at`].
+    fn pose_keyed(&mut self, time: f64, _key_time: f64) -> Option<PosePacket> {
+        self.pose_at(time)
+    }
     /// A usda layer of ghosts for an onion skin, and the meshes it copies:
     /// under its default prim, ghost `i` of the mesh at `n` in that list is
     /// `g{i}/m{n}`, shaded in `tints[i]`, with the mesh's topology and no

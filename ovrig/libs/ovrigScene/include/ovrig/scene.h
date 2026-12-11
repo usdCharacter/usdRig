@@ -76,6 +76,17 @@ OVRIG_API void ovrig_scene_release_pose(ovrig_scene_t *scene,
 OVRIG_API ovrig_status_t ovrig_scene_pose_at(ovrig_scene_t *scene, double time,
                                              ovrig_pose_packet_t *out_packet);
 
+/* The pose at another time were the overrides keyed at `key_time` and not
+ * held at every time: what an edit previewed at `key_time` shows at `time`
+ * once it lands. A one-number override goes through its attribute's spline
+ * or samples, or through the animation layer mover that would take the key;
+ * one that would not be keyed, or would need a mover made first, is left
+ * out. Other overrides hold as they are. A NaN `key_time` is
+ * ovrig_scene_pose_at. The packet stays valid until the next of either. */
+OVRIG_API ovrig_status_t
+ovrig_scene_pose_keyed(ovrig_scene_t *scene, double time, double key_time,
+                       ovrig_pose_packet_t *out_packet);
+
 /* A usda layer of ghosts for an onion skin: under its default prim `Ghosts`,
  * `count` copies `g0`, `g1`, ... of every mesh the displayed pose moves, as
  * `m0`, `m1`, ... in the order of out_meshes, each placed by its mesh's
