@@ -1,6 +1,6 @@
 // rigExecBake -- bake a rig to a .rigexec binary.
 //   rigExecBake <stage> [--rig <primPath>] [--time T]
-//               [--presentation <file.rexp>] [--report-static]
+//               [--presentation <file.rexp>] [--report-static] [--raw]
 //               -o <file.rigexec>
 // Where rigExecPose evaluates and prints, this compiles the compiled rig through
 // the baked program, runs it once at T (default: the stage's start time
@@ -8,7 +8,9 @@
 // with every input's value at T as its default. --presentation embeds a
 // REXP buffer whose controls name listed inputs. --report-static lists, after
 // the bake, every static datum whose source the stage animates, which the
-// binary holds at T only; it never changes the exit status.
+// binary holds at T only; it never changes the exit status. --raw writes the
+// FlatBuffer file unpacked and skips the re-open check (RigExecBakeOpts::raw),
+// for a consumer that loads the bytes at once; the program is the same.
 // Exit status is 2 on usage errors and 1 on compile, export or write failure.
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecBake/bake.h"
@@ -76,7 +78,7 @@ RunBake(int argc, char **argv)
 {
     if (argc < 2) {
         std::printf("usage: rigExecBake <stage> [--rig <primPath>] [--time T] "
-                    "[--presentation <file.rexp>] [--report-static] "
+                    "[--presentation <file.rexp>] [--report-static] [--raw] "
                     "-o <file.rigexec>\n");
         return 2;
     }
@@ -87,6 +89,7 @@ RunBake(int argc, char **argv)
     double time = std::nan("");
     bool haveTime = false;
     bool reportStatic = false;
+    bool raw = false;
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--rig" && i + 1 < argc) {
@@ -102,6 +105,8 @@ RunBake(int argc, char **argv)
             presentationPath = argv[++i];
         } else if (arg == "--report-static") {
             reportStatic = true;
+        } else if (arg == "--raw") {
+            raw = true;
         } else if (arg == "-o" && i + 1 < argc) {
             output = argv[++i];
         } else {
@@ -152,6 +157,7 @@ RunBake(int argc, char **argv)
     opts.time =
         haveTime ? time : rigExec::RigExecBakedProbeTime(stage).GetValue();
     opts.presentation = std::move(presentation);
+    opts.raw = raw;
     rigExec::RigExecBakeResult result;
     std::string error;
     if (!rigExec::RigExecBakeToBinary(evaluator, opts, &result, &error)) {

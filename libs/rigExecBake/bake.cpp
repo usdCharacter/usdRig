@@ -254,10 +254,12 @@ RigExecBakeToBinary(RigExecRigEvaluator &evaluator, const RigExecBakeOpts &opts,
     paths.MoveInto(&file);
     pools.MoveInto(&file);
     std::vector<uint8_t> bytes;
-    if (!RigExecFormatWrite(file, &bytes, &why)) {
+    if (!RigExecFormatWrite(file, &bytes, &why,
+                            opts.raw ? RigExecFormatPacking::Raw
+                                     : RigExecFormatPacking::Transport)) {
         return Fail("cannot write the .rigexec file: " + why);
     }
-    {
+    if (!opts.raw) {
         std::unique_ptr<fb::RigExecWireFile> reopened;
         if (!RigExecFormatOpen(bytes.data(), bytes.size(), &reopened, &why)) {
             return Fail("the written .rigexec file does not open: " + why);

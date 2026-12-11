@@ -32,13 +32,20 @@ struct RigExecBakeOpts {
     /// A REXP presentation buffer to embed, or empty. It must verify, and
     /// every control's input must name a listed input of the file.
     std::vector<uint8_t> presentation;
+    /// Raw, unchecked bytes for a consumer that opens them at once (an
+    /// in-app recompile, the web page): the FlatBuffer file without the
+    /// transport packing (RigExecFormatPacking::Raw) and without the
+    /// re-open check. The program is the same; the bytes are not those of
+    /// a default bake and are not meant to be stored.
+    bool raw = false;
 };
 
 /// What a bake produced.
 struct RigExecBakeResult {
     /// The .rigexec file bytes, ready to write: the FlatBuffer file,
     /// written through RigExecFormatWrite and opened again with
-    /// RigExecFormatOpen before the bake returns.
+    /// RigExecFormatOpen before the bake returns (neither packed nor
+    /// re-opened with RigExecBakeOpts::raw).
     std::vector<uint8_t> bytes;
     /// Sorted names of admitted upstream inputs standing on entry. Their
     /// file defaults remain stage-authored; callers retain the values.
@@ -70,9 +77,9 @@ struct RigExecBakeResult {
 /// evaluator's role mode are restored on every return; its next Evaluate
 /// rebuilds the program.
 bool RigExecBakeToBinary(RigExecRigEvaluator &evaluator,
-                         const RigExecBakeOpts &opts,
-                         RigExecBakeResult *result, std::string *error);
+                         const RigExecBakeOpts &opts, RigExecBakeResult *result,
+                         std::string *error);
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_BAKE_H
+#endif // RIGEXEC_BAKE_H

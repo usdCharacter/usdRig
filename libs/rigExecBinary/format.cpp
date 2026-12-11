@@ -9766,7 +9766,7 @@ RigExecFormatOpen(const uint8_t *bytes, size_t size,
 
 bool
 RigExecFormatWrite(const fb::RigExecWireFile &file, std::vector<uint8_t> *bytes,
-                   std::string *error)
+                   std::string *error, RigExecFormatPacking packing)
 {
     if (!bytes) {
         return _Fail(error, "no buffer to write into");
@@ -9792,7 +9792,8 @@ RigExecFormatWrite(const fb::RigExecWireFile &file, std::vector<uint8_t> *bytes,
             return _Fail(error,
                          "cannot write .rigexec: past the FlatBuffers limit");
         std::vector<uint8_t> candidate;
-        if (!transport::Encode(builder.GetBufferPointer(), builder.GetSize(),
+        if (packing == RigExecFormatPacking::Transport &&
+            !transport::Encode(builder.GetBufferPointer(), builder.GetSize(),
                                &candidate, error))
             return false;
         if (candidate.empty())

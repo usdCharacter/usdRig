@@ -672,11 +672,20 @@ bool RigExecFormatPropertyPart(const RigExecWireFile &file,
                                const RigExecWireStep &step, size_t *chain,
                                size_t *part);
 
+/// How RigExecFormatWrite stores the packed FlatBuffer: in the transport
+/// envelope (LZMA, the default and what every .rigexec on disk holds), or
+/// raw, the transport's own uncompressed form, which RigExecFormatOpen reads
+/// the same way. Raw skips the compression for a consumer that opens the
+/// bytes at once and never stores them.
+enum class RigExecFormatPacking { Transport, Raw };
+
 /// Validates \p file, refuses any format version but RigExecFormatVersion,
 /// then packs it with the file identifier. The bytes are a pure function of
-/// \p file.
-bool RigExecFormatWrite(const fb::RigExecWireFile &file,
-                        std::vector<uint8_t> *bytes, std::string *error);
+/// \p file and \p packing.
+bool RigExecFormatWrite(
+    const fb::RigExecWireFile &file, std::vector<uint8_t> *bytes,
+    std::string *error,
+    RigExecFormatPacking packing = RigExecFormatPacking::Transport);
 
 /// The text of path id \p id: "/A/B" for a prim, "/A/B.attr" for a
 /// property, the token itself for a token; "" for 0 or an id out of range.
