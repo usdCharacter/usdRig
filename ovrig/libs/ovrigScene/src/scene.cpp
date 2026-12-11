@@ -15,6 +15,7 @@
 // been displayed, and goes stale on an edit.
 #include "ovrig/scene.h"
 #include "curves.h"
+#include "guides.h"
 #include "touch.h"
 
 #include "rigExec/api/bakedProgram.h"
@@ -748,6 +749,10 @@ struct ovrig_scene : public TfWeakBase {
     };
     Packet other;
     std::string ghostText;
+    // Control wires, read again after any change.
+    ovrig::GuideIndex guides;
+    bool guidesStale = true;
+    std::vector<ovrig::GuideLine> guideLines;
 
     // Trades the displayed packet's arrays with a parked one's. The spans
     // point into heap storage, which moves with its vector.
@@ -891,6 +896,7 @@ struct ovrig_scene : public TfWeakBase {
     {
         MarkStale();
         pickersStale = true;
+        guidesStale = true;
         limbsStale = true;
         spaceSwitchesStale = true;
         static const TfToken kMoves("rigExec:moves");
@@ -4117,6 +4123,51 @@ ovrig_scene_touch_regions(ovrig_scene_t *scene,
 }
 
 ovrig_status_t
+ovrig_scene_guide_lines(ovrig_scene_t *scene, ovrig_guide_line_t *out_lines,
+                        uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_lines)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_guide_lines: null");
+    }
+    if (scene->guidesStale) {
+        std::vector<UsdPrim> controls;
+        scene->ControlsUnder(OVRIG_INVALID_PATH_ID, &controls);
+        scene->guides.Build(controls);
+        scene->guidesStale = false;
+    }
+    scene->guides.Lines(UsdTimeCode(scene->time), &scene->guideLines);
+    const std::vector<ovrig::GuideLine> &lines = scene->guideLines;
+    for (size_t i = 0; i < std::min<size_t>(lines.size(), capacity); ++i) {
+        ovrig_guide_line_t &raw = out_lines[i];
+        raw.control = scene->InternPath(lines[i].control);
+        for (int k = 0; k < 4; ++k) {
+            raw.rgba[k] = lines[i].rgba[k];
+        }
+        raw.first = lines[i].first;
+        raw.count = lines[i].count;
+    }
+    *out_count = uint32_t(lines.size());
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_guide_points(ovrig_scene_t *scene, float *out_xyz,
+                         uint32_t capacity, uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_xyz)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_guide_points: null");
+    }
+    const std::vector<GfVec3f> &points = scene->guides.Points();
+    for (size_t i = 0; i < std::min<size_t>(points.size(), capacity); ++i) {
+        for (int k = 0; k < 3; ++k) {
+            out_xyz[3 * i + k] = points[i][k];
+        }
+    }
+    *out_count = uint32_t(points.size());
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_scene_touch_meshes(ovrig_scene_t *scene, ovrig_touch_mesh_t *out_meshes,
                          uint32_t capacity, uint32_t *out_count)
 {
@@ -4170,6 +4221,30 @@ ovrig_scene_touch_cast(ovrig_scene_t *scene, const double origin[3],
                           ? OVRIG_INVALID_PATH_ID
                           : scene->InternPath(touch.Regions()[region].region);
     out_hit->distance = distance;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_touch_occluded(ovrig_scene_t *scene, const double eye[3],
+                           const double *xyz, uint32_t count,
+                           uint8_t *out_hidden)
+{
+    if (!scene || !eye || (count && (!xyz || !out_hidden))) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_touch_occluded: null");
+    }
+    const ovrig::TouchIndex &touch = scene->Touch();
+    const GfVec3d origin(eye[0], eye[1], eye[2]);
+    for (uint32_t i = 0; i < count; ++i) {
+        const GfVec3d to =
+            GfVec3d(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]) - origin;
+        const double away = to.GetLength();
+        size_t mesh = 0;
+        int region = -1;
+        double distance = 0.0;
+        out_hidden[i] = away > 0.0 &&
+                        touch.Cast(origin, to, &mesh, &region, &distance) &&
+                        distance < away * (1.0 - 1e-3);
+    }
     return OVRIG_OK;
 }
 

@@ -9,8 +9,8 @@ use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
     CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
-    ExecOp, Extrapolation, FrameState, Interp, Key, KeySide, LayerInfo, Limb, MoverInfo, Opinion,
-    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
+    ExecOp, Extrapolation, FrameState, GuideLine, Interp, Key, KeySide, LayerInfo, Limb, MoverInfo,
+    Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
     PoseInterpolator, PoseReader, PoseType, PrimInfo, Primvar, ProfileOp, ProfileReport,
     ProfileScope, PropertyInfo, Result, Rgba, RigRole, SpaceSwitch, Status, Tangent, TimeRange,
     TouchFace, TouchHit, TouchMesh, TouchRegion, ValueSource, Vec2, ABI_VERSION,
@@ -1528,6 +1528,45 @@ impl Scene for NativeScene {
             .collect()
     }
 
+    fn guide_lines(&mut self) -> Vec<GuideLine> {
+        let lines = filled(
+            sys::ovrig_guide_line_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity lines; total outlives the call.
+                unsafe { sys::ovrig_scene_guide_lines(self.raw, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        if lines.is_empty() {
+            return Vec::new();
+        }
+        let xyz = filled(0.0_f32, |out, capacity, total| {
+            // SAFETY: out holds capacity floats, which is capacity / 3
+            // points; total outlives the call.
+            let status =
+                unsafe { sys::ovrig_scene_guide_points(self.raw, out, capacity / 3, total) };
+            // SAFETY: total is a valid pointer the call just wrote.
+            unsafe { *total *= 3 };
+            status
+        })
+        .unwrap_or_default();
+        lines
+            .iter()
+            .filter_map(|raw| {
+                let (first, count) = (raw.first as usize, raw.count as usize);
+                let floats = xyz.get(3 * first..3 * (first + count))?;
+                Some(GuideLine {
+                    control: PathId(raw.control),
+                    colour: Rgba::new(raw.rgba[0], raw.rgba[1], raw.rgba[2], raw.rgba[3]),
+                    points: floats
+                        .chunks(3)
+                        .map(|p| [p[0] as f64, p[1] as f64, p[2] as f64])
+                        .collect(),
+                })
+            })
+            .collect()
+    }
+
     fn touch_meshes(&mut self) -> Vec<TouchMesh> {
         let raws = filled(
             sys::ovrig_touch_mesh_t::default(),
@@ -1565,6 +1604,29 @@ impl Scene for NativeScene {
             region: PathId(hit.region),
             distance: hit.distance,
         })
+    }
+
+    fn touch_occluded(&mut self, eye: math::Vec3, points: &[math::Vec3]) -> Vec<bool> {
+        let Ok(count) = u32::try_from(points.len()) else {
+            return vec![false; points.len()];
+        };
+        let xyz: Vec<f64> = points.iter().flatten().copied().collect();
+        let mut hidden = vec![0_u8; points.len()];
+        // SAFETY: eye holds three doubles, xyz count triples and hidden
+        // count bytes; all outlive the call.
+        let status = unsafe {
+            sys::ovrig_scene_touch_occluded(
+                self.raw,
+                eye.as_ptr(),
+                xyz.as_ptr(),
+                count,
+                hidden.as_mut_ptr(),
+            )
+        };
+        if status != 0 {
+            return vec![false; points.len()];
+        }
+        hidden.iter().map(|h| *h != 0).collect()
     }
 
     fn touch_faces(&mut self, region: PathId) -> Vec<TouchFace> {

@@ -148,6 +148,7 @@ if (RIGEXEC_WITH_USD)
     ovrig_library(ovrigScene
         libs/ovrigScene/src/scene.cpp
         libs/ovrigScene/src/curves.cpp
+        libs/ovrigScene/src/guides.cpp
         libs/ovrigScene/src/touch.cpp
         ${_ovrig_touch_mesh})
     # rigExecScene's interface source registers the USD scene translation in

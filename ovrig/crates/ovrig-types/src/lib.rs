@@ -590,6 +590,18 @@ pub struct TouchMesh {
     pub hi: math::Vec3,
 }
 
+/// One polyline of a control's wire guide, in the control's local frame
+/// (`ovrig_guide_line_t`): place it with the control's posed world matrix.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GuideLine {
+    /// The control.
+    pub control: PathId,
+    /// guide:displayColor and the opacity at the scene time.
+    pub colour: Rgba,
+    /// The points, control-local.
+    pub points: Vec<math::Vec3>,
+}
+
 /// The face a ray met first on a touch mesh (`ovrig_touch_hit_t`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TouchHit {

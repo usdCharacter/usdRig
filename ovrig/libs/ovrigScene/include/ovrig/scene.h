@@ -488,6 +488,32 @@ OVRIG_API ovrig_status_t
 ovrig_scene_touch_meshes(ovrig_scene_t *scene, ovrig_touch_mesh_t *out_meshes,
                          uint32_t capacity, uint32_t *out_count);
 
+/* One polyline of a control's wire guide (guide:shape and the rest of
+ * guide:*), in the control's local frame: place it with the control's posed
+ * world matrix. Controls that are invisible at the scene time are left out;
+ * rgba carries guide:displayColor and the opacity, a connected one
+ * followed to its source. */
+typedef struct ovrig_guide_line {
+    ovrig_path_id_t control;
+    float rgba[4];
+    uint32_t first; /* first point in ovrig_scene_guide_points */
+    uint32_t count;
+} ovrig_guide_line_t;
+
+/* Every visible control's wire lines, in stage order. *out_count as for
+ * ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_guide_lines(ovrig_scene_t *scene,
+                                                 ovrig_guide_line_t *out_lines,
+                                                 uint32_t capacity,
+                                                 uint32_t *out_count);
+
+/* The points the lines index, three floats each, as the last call to
+ * ovrig_scene_guide_lines read them. capacity and *out_count count points. */
+OVRIG_API ovrig_status_t ovrig_scene_guide_points(ovrig_scene_t *scene,
+                                                  float *out_xyz,
+                                                  uint32_t capacity,
+                                                  uint32_t *out_count);
+
 typedef struct ovrig_touch_hit {
     ovrig_path_id_t mesh;   /* the touch mesh the ray met first */
     ovrig_path_id_t region; /* the region of the face it met, or
@@ -501,6 +527,15 @@ OVRIG_API ovrig_status_t ovrig_scene_touch_cast(ovrig_scene_t *scene,
                                                 const double origin[3],
                                                 const double direction[3],
                                                 ovrig_touch_hit_t *out_hit);
+
+/* For each of count world points (xyz triples), whether a touch mesh lies
+ * between the eye and the point: out_hidden[i] is 1 when it does. A point
+ * on the surface counts as seen. */
+OVRIG_API ovrig_status_t ovrig_scene_touch_occluded(ovrig_scene_t *scene,
+                                                    const double eye[3],
+                                                    const double *xyz,
+                                                    uint32_t count,
+                                                    uint8_t *out_hidden);
 
 /* One face of a region in world space: its centroid and unit normal. */
 typedef struct ovrig_touch_face {
