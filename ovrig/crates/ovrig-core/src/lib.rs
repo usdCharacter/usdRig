@@ -310,6 +310,16 @@ pub enum PlaybackRate {
     EveryFrame,
 }
 
+/// Keys that change a drag for as long as they are held, as the usdview
+/// plugin's did: J snaps to steps and X to the world grid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Holds {
+    /// Step snap (J).
+    pub step: bool,
+    /// Grid snap (X).
+    pub grid: bool,
+}
+
 /// Everything the user is looking at and working on.
 #[derive(Debug)]
 pub struct Session {
@@ -348,6 +358,8 @@ pub struct Session {
     /// not the playhead's, the gizmo sits on the control where it is at
     /// that frame and keys there; the playhead stays where it is.
     pub edit_frame: Option<f64>,
+    /// The keys held down that change a drag while they are.
+    pub holds: Holds,
     /// Poses at other frames, for the ghosts and the trails.
     pub poses: PoseCache,
     /// Commits waiting for the scene to take them.
@@ -375,6 +387,7 @@ impl Session {
             structure_epoch: 0,
             onion: OnionSkin::default(),
             edit_frame: None,
+            holds: Holds::default(),
             poses: PoseCache::default(),
             outbox: Vec::new(),
         }

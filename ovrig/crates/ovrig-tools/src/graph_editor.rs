@@ -551,7 +551,7 @@ fn span(a: Vec2, b: Vec2) -> Rect {
     }
 }
 
-fn tangent_id(tangent: Tangent) -> &'static str {
+pub(crate) fn tangent_id(tangent: Tangent) -> &'static str {
     match tangent {
         Tangent::Auto => "auto",
         Tangent::Spline => "spline",

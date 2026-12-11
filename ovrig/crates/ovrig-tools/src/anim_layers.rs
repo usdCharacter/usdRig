@@ -26,8 +26,9 @@
 //! follows: a muted layer is off, and while any unmuted layer is soloed
 //! only soloed layers play. A drag along the influence bar previews the
 //! influence and writes it on release as one undo step, keyed at the
-//! current frame when the influence is keyed; Shift drags ten times finer
-//! and Escape drops the preview. The marking menu's Layers ring picks the
+//! current frame when the influence is keyed; Shift drags ten times faster
+//! and Ctrl ten times finer, as the usdview plugin's field did, and Escape
+//! drops the preview. The marking menu's Layers ring picks the
 //! active layer, adds, removes and moves layers, flips the active layer's
 //! blend and switches and hides the stack.
 //!
@@ -394,7 +395,8 @@ struct Drag {
     start_x: f32,
     start: f64,
     value: f64,
-    fine: bool,
+    // How much faster than a plain drag: Shift 10, Ctrl a tenth.
+    scale: f32,
 }
 
 /// The animation layers tool's state.
@@ -605,11 +607,7 @@ impl AnimLayers {
         let Some(drag) = self.drag.as_mut() else {
             return;
         };
-        let pixels = if drag.fine {
-            INFLUENCE_PIXELS * 10.0
-        } else {
-            INFLUENCE_PIXELS
-        };
+        let pixels = INFLUENCE_PIXELS / drag.scale;
         drag.value = (drag.start + f64::from((x - drag.start_x) / pixels)).clamp(0.0, 1.0);
         // A scene that cannot preview an influence still takes the value
         // on release; the bar shows the drag either way.
@@ -808,7 +806,11 @@ impl Tool for AnimLayers {
                         start_x: point.position.x,
                         start,
                         value: start,
-                        fine: modifiers.shift,
+                        scale: match (modifiers.shift, modifiers.ctrl) {
+                            (true, false) => 10.0,
+                            (false, true) => 0.1,
+                            _ => 1.0,
+                        },
                     });
                     Ok(true)
                 }

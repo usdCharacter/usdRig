@@ -534,6 +534,12 @@ impl App {
 
     /// Feeds one key press from the shell. Returns whether it was bound.
     pub fn key(&mut self, chord: &KeyChord) -> Result<bool> {
+        // A held key is in force at once, whatever else is going on.
+        if let Some(ovrig_input::Action::Hold(hold)) = self.input_map.action_for_key(chord) {
+            let hold = *hold;
+            self.hold(hold, true);
+            return Ok(true);
+        }
         if self.busy() {
             self.held.push(Held::Key(chord.clone()));
             return Ok(true);
@@ -556,6 +562,30 @@ impl App {
         let _ = self.run_action(&action);
         self.launch()?;
         Ok(true)
+    }
+
+    fn hold(&mut self, hold: ovrig_input::Hold, down: bool) {
+        match hold {
+            ovrig_input::Hold::StepSnap => self.session.holds.step = down,
+            ovrig_input::Hold::GridSnap => self.session.holds.grid = down,
+        }
+    }
+
+    /// A key let go, by its name: what it held is over. The modifiers it
+    /// went down with may have gone first, so they do not count.
+    pub fn key_up(&mut self, key: &str) {
+        if let Some(ovrig_input::Action::Hold(hold)) =
+            self.input_map.action_for_key(&KeyChord::plain(key))
+        {
+            let hold = *hold;
+            self.hold(hold, false);
+        }
+    }
+
+    /// Lets go of every held key: the window lost the keyboard and will
+    /// not hear them come up.
+    pub fn release_holds(&mut self) {
+        self.session.holds = ovrig_core::Holds::default();
     }
 
     /// Whether a tool has a text field open. The shell then sends the
@@ -806,6 +836,19 @@ impl App {
                     self.scene.as_mut(),
                     self.viewport.view(),
                 )?;
+            }
+            Action::Tools(commands) => {
+                for command in commands {
+                    let taken = self.host.command(
+                        command,
+                        &mut self.session,
+                        self.scene.as_mut(),
+                        self.viewport.view(),
+                    )?;
+                    if taken {
+                        break;
+                    }
+                }
             }
             _ => {}
         }
@@ -1223,7 +1266,7 @@ mod tests {
         };
         tap(&mut app, Modifiers::default());
         assert_eq!(app.session.selection.items(), [hand]);
-        // Shift toggles by the picker's rule; the viewport's own Shift adds.
+        // Shift toggles, in the picker and in the viewport alike.
         let shift = Modifiers {
             shift: true,
             ..Modifiers::default()
@@ -1240,6 +1283,22 @@ mod tests {
             sample.buttons.secondary = phase == PointerPhase::Down;
             app.pointer(&sample).unwrap();
         }
+    }
+
+    #[test]
+    fn a_snap_key_holds_while_it_is_down() {
+        let mut app = null_app("animate");
+        assert!(app.key(&KeyChord::plain("x")).unwrap());
+        assert!(app.session.holds.grid && !app.session.holds.step);
+        assert!(app.key(&KeyChord::plain("j")).unwrap());
+        app.key_up("x");
+        assert!(!app.session.holds.grid && app.session.holds.step);
+        // A key that holds nothing coming up changes nothing.
+        app.key_up("w");
+        assert!(app.session.holds.step);
+        // The window losing the keyboard lets go of them all.
+        app.release_holds();
+        assert_eq!(app.session.holds, ovrig_core::Holds::default());
     }
 
     #[test]

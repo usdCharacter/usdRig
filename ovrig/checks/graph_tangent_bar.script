@@ -29,16 +29,17 @@ click $FLAT
 wait 3
 expect tool graph_editor auto=false tangent=flat handles=2
 
-# T steps to the next type: step, then round to auto.
-key t
+# The number keys set the type, as on the usdview plugin's trails: 5 steps,
+# 1 is auto again.
+key 5
 wait 3
 expect tool graph_editor tangent=step handles=0
-key t
+key 1
 wait 3
 expect tool graph_editor tangent=auto handles=2
 
-# B breaks; the bar then offers Unify.
-key b
+# T breaks; the bar then offers Unify.
+key t
 wait 3
 expect tool graph_editor broken=true
 click $BREAK

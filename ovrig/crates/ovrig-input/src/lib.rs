@@ -458,6 +458,20 @@ pub enum Action {
     MarkingMenu,
     /// A tool's own action, by id.
     Tool(String),
+    /// The first of these tool actions that a tool takes: a key that means
+    /// one thing in an open editor and another in the viewport.
+    Tools(Vec<String>),
+    /// In force for as long as the key is down.
+    Hold(Hold),
+}
+
+/// What a held key turns on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Hold {
+    /// Drags snap to steps.
+    StepSnap,
+    /// Moves snap to the world grid.
+    GridSnap,
 }
 
 /// A key with modifiers, as the shell reports it.
@@ -511,6 +525,15 @@ impl Default for InputMap {
             },
             Action::Redo,
         );
+        // Shift+Z and Ctrl+Y redo too, as in the usdview plugin.
+        keys.insert(
+            KeyChord {
+                shift: true,
+                ..KeyChord::plain("z")
+            },
+            Action::Redo,
+        );
+        keys.insert(KeyChord::ctrl("y"), Action::Redo);
         keys.insert(KeyChord::plain("space"), Action::TogglePlay);
         keys.insert(KeyChord::plain("s"), Action::SetKey);
         // Frame stepping and key jumps, as in Maya and usdview.
@@ -527,23 +550,35 @@ impl Default for InputMap {
         keys.insert(KeyChord::ctrl("tab"), Action::WorkspaceRing);
         // P shows or hides the picker, as the usdview plugin's shortcut did.
         keys.insert(KeyChord::plain("p"), Action::Tool("picker.toggle".into()));
-        // The gizmo's keys: select, move, rotate, scale, orientation,
-        // Escape to cancel a drag, J for step snap, +/- for handle size and
-        // Shift+P to cycle the group pivot.
+        // The gizmo's keys, the usdview plugin's: select, move, rotate,
+        // scale, L between world and local axes, Escape to cancel a drag,
+        // +/- for handle size and Shift+P to cycle the group pivot. J held
+        // snaps a drag to steps and X held snaps a move to the world grid.
         for (key, command) in [
             ("q", "gizmo.select"),
             ("w", "gizmo.translate"),
             ("e", "gizmo.rotate"),
             ("r", "gizmo.scale"),
-            ("l", "gizmo.orient"),
+            ("l", "gizmo.space"),
             ("escape", "gizmo.cancel"),
-            ("j", "gizmo.snap"),
             ("=", "gizmo.bigger"),
             ("+", "gizmo.bigger"),
             ("-", "gizmo.smaller"),
         ] {
             keys.insert(KeyChord::plain(key), Action::Tool(command.into()));
         }
+        // A keyboard's + is Shift and =, which arrives either way.
+        for key in ["+", "="] {
+            keys.insert(
+                KeyChord {
+                    shift: true,
+                    ..KeyChord::plain(key)
+                },
+                Action::Tool("gizmo.bigger".into()),
+            );
+        }
+        keys.insert(KeyChord::plain("j"), Action::Hold(Hold::StepSnap));
+        keys.insert(KeyChord::plain("x"), Action::Hold(Hold::GridSnap));
         keys.insert(
             KeyChord {
                 shift: true,
@@ -552,20 +587,36 @@ impl Default for InputMap {
             Action::Tool("gizmo.pivot".into()),
         );
         // The graph editor's: G opens and closes it; while it is open, A
-        // frames every curve, I keys them at the current frame, Delete
-        // removes the selected keys (F frames them through FrameSelection),
-        // T steps their tangents to the next type and B breaks or unifies
-        // them.
+        // frames every curve, I keys them at the current frame and Delete
+        // removes the selected keys (F frames them through FrameSelection).
         for (key, command) in [
             ("g", "graph_editor.toggle"),
             ("a", "graph_editor.frame_all"),
             ("i", "graph_editor.insert"),
             ("delete", "graph_editor.delete"),
             ("backspace", "graph_editor.delete"),
-            ("t", "graph_editor.tangent_cycle"),
-            ("b", "graph_editor.break_toggle"),
         ] {
             keys.insert(KeyChord::plain(key), Action::Tool(command.into()));
+        }
+        // Tangents, as on the usdview plugin's motion trails: 1 to 5 make
+        // them auto, spline, linear, flat or stepped and T breaks or
+        // unifies them, on the graph editor's selected keys while it is
+        // open and else on the trail knot's key.
+        for (key, command) in [
+            ("1", "tangent.auto"),
+            ("2", "tangent.spline"),
+            ("3", "tangent.linear"),
+            ("4", "tangent.flat"),
+            ("5", "tangent.step"),
+            ("t", "break_toggle"),
+        ] {
+            keys.insert(
+                KeyChord::plain(key),
+                Action::Tools(vec![
+                    format!("graph_editor.{command}"),
+                    format!("onion_skin.{command}"),
+                ]),
+            );
         }
         InputMap { keys }
     }
@@ -830,6 +881,62 @@ mod tests {
         assert_eq!(
             map.action_for_key(&KeyChord::plain("p")),
             Some(&Action::Tool("picker.toggle".into()))
+        );
+    }
+
+    #[test]
+    fn the_usdview_plugins_keys_are_bound() {
+        let map = InputMap::default();
+        let shifted = |key: &str| KeyChord {
+            shift: true,
+            ..KeyChord::plain(key)
+        };
+        // Redo three ways.
+        for chord in [
+            shifted("z"),
+            KeyChord::ctrl("y"),
+            KeyChord {
+                shift: true,
+                ..KeyChord::ctrl("z")
+            },
+        ] {
+            assert_eq!(map.action_for_key(&chord), Some(&Action::Redo), "{chord:?}");
+        }
+        // J and X hold snaps; they toggle nothing.
+        assert_eq!(
+            map.action_for_key(&KeyChord::plain("j")),
+            Some(&Action::Hold(Hold::StepSnap))
+        );
+        assert_eq!(
+            map.action_for_key(&KeyChord::plain("x")),
+            Some(&Action::Hold(Hold::GridSnap))
+        );
+        // + is Shift and = on most keyboards.
+        for chord in [KeyChord::plain("="), shifted("="), shifted("+")] {
+            assert_eq!(
+                map.action_for_key(&chord),
+                Some(&Action::Tool("gizmo.bigger".into())),
+                "{chord:?}"
+            );
+        }
+        assert_eq!(
+            map.action_for_key(&KeyChord::plain("l")),
+            Some(&Action::Tool("gizmo.space".into()))
+        );
+        // Tangent keys go to the graph editor first, then the trail.
+        assert_eq!(
+            map.action_for_key(&KeyChord::plain("4")),
+            Some(&Action::Tools(vec![
+                "graph_editor.tangent.flat".into(),
+                "onion_skin.tangent.flat".into()
+            ]))
+        );
+        assert_eq!(
+            map.action_for_key(&KeyChord::plain("t")),
+            Some(&Action::Tools(vec![
+                "graph_editor.break_toggle".into(),
+                "onion_skin.break_toggle".into()
+            ]))
         );
     }
     #[test]
