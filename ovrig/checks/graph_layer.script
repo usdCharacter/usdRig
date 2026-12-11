@@ -33,7 +33,7 @@ key ctrl+z
 wait 2
 expect value $WAVE inputs:value 40
 
-# Back on the blended channels the layer's curve is not shown.
+# With every layer shown again the layer's curve stays, beside the avars'.
 command graph_editor.active_layer
 wait 2
-expect tool graph_editor layer=false curves=0 missing=0
+expect tool graph_editor layer=false curves=1 missing=0 names=[ElbowFK rz (Wave)]

@@ -39,6 +39,7 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `onion_skin.script` | `examples/biped/Biped_walk_anim.usda` | Onion skin draws the walk's frames before and after, takes more and fewer, follows the playhead, and leaves the frame as it was when off |
 | `onion_drag.script` | `examples/biped/Biped_walk_anim.usda` | Ghosts and trails follow an edit while it is dragged: a trail dot's drag and a gizmo drag preview the other frames as the key would leave them, and the previews go when the drag ends |
 | `avar_drag.script` | `examples/ArmShotAnim.usda` | A drag on a channel's name moves the avar HUD and edits nothing; the rows work where it now is, another control's HUD keeps the offset and the menu puts it back |
+| `graph_layer_curves.script` | `examples/ArmShotAnim.usda` | The graph editor shows a channel's keys on a new animation layer as a curve of their own beside the avar's |
 | `motion_trails.script` | `examples/biped/Biped_walk_anim.usda` | The left foot's trail has a dot a frame; a touch on a dot goes to its frame, a drag moves the foot there and keys it, and undo puts it back |
 | `onion_look.script` | `examples/biped/Biped_walk_anim.usda` | With onion skin on, the character at the current frame keeps its own colour where the next ghosts are nearer the eye, and the ghosts show beside it |
 | `trail_tangents.script` | `examples/ArmShotAnim.usda` | The hand's trail has tangent handles on the playhead's key and none off it, with the slopes the graph editor set; the drag steps wait on positions from a run |

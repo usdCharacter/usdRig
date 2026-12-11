@@ -697,6 +697,40 @@ impl GraphEditor {
         None
     }
 
+    /// The curves a channel has on its rig's animation layers, the top
+    /// layer first, each with its layer's name.
+    pub fn layer_curves(
+        scene: &mut dyn Scene,
+        layers: &[AnimLayer],
+        attribute: PathId,
+    ) -> Vec<(PathId, String)> {
+        let Ok(path) = scene.path_text(attribute) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for layer in layers {
+            let (Ok(layer_path), Ok(stack)) =
+                (scene.path_text(layer.layer), scene.path_text(layer.stack))
+            else {
+                continue;
+            };
+            let Some(curve) = stack
+                .rsplit_once('/')
+                .and_then(|(rig, _)| layer_curve_path(rig, &layer_path, &path))
+            else {
+                continue;
+            };
+            let Ok(id) = scene.path_id(&curve) else {
+                continue;
+            };
+            if scene.curve(id).is_some_and(|info| info.editable) {
+                let name = layer_path.rsplit('/').next().unwrap_or("").to_string();
+                found.push((id, name));
+            }
+        }
+        found
+    }
+
     /// Reads the curves again when something they depend on has moved.
     /// Reading them is the dear part of an open editor (every channel of
     /// every selected control, and all their keys), so a frame on which
@@ -722,11 +756,8 @@ impl GraphEditor {
             self.active_layer,
         ));
         self.age = 0;
-        let layers = if self.active_layer {
-            scene.anim_layers()
-        } else {
-            Vec::new()
-        };
+        let layers = scene.anim_layers();
+        let only_active = self.active_layer;
         let mut curves = Vec::new();
         let mut missing = 0;
         for &prim in session.selection.items() {
@@ -737,30 +768,42 @@ impl GraphEditor {
                     continue;
                 }
                 let leaf = channel.name.rsplit(':').next().unwrap_or(&channel.name);
-                // A channel a layer animates is driven by the layer stack,
-                // and its curve is the layer's.
-                let (attribute, name) = match Self::layer_curve(scene, &layers, channel.attribute) {
-                    Some(Some((id, layer))) => (id, format!("{short} {leaf} ({layer})")),
-                    _ if channel.driven => continue,
-                    None => (channel.attribute, format!("{short} {leaf}")),
-                    Some(None) => {
-                        missing += 1;
+                // The channel's own curve, then the one each animation
+                // layer keys it with. With only the active layer asked for,
+                // a channel a layer animates shows that layer's curve alone.
+                let mut shown: Vec<(PathId, String)> = Vec::new();
+                if only_active {
+                    match Self::layer_curve(scene, &layers, channel.attribute) {
+                        Some(Some((id, layer))) => {
+                            shown.push((id, format!("{short} {leaf} ({layer})")));
+                        }
+                        _ if channel.driven => {}
+                        None => shown.push((channel.attribute, format!("{short} {leaf}"))),
+                        Some(None) => missing += 1,
+                    }
+                } else {
+                    if !channel.driven {
+                        shown.push((channel.attribute, format!("{short} {leaf}")));
+                    }
+                    for (id, layer) in Self::layer_curves(scene, &layers, channel.attribute) {
+                        shown.push((id, format!("{short} {leaf} ({layer})")));
+                    }
+                }
+                for (attribute, name) in shown {
+                    let Some(info) = scene.curve(attribute) else {
+                        continue;
+                    };
+                    if !info.editable {
                         continue;
                     }
-                };
-                let Some(info) = scene.curve(attribute) else {
-                    continue;
-                };
-                if !info.editable {
-                    continue;
+                    curves.push(Curve {
+                        attribute,
+                        name,
+                        colour: colour_of(&channel.name, index),
+                        keys: scene.curve_keys(attribute),
+                        info,
+                    });
                 }
-                curves.push(Curve {
-                    attribute,
-                    name,
-                    colour: colour_of(&channel.name, index),
-                    keys: scene.curve_keys(attribute),
-                    info,
-                });
             }
         }
         self.missing = missing;
