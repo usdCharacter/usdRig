@@ -620,6 +620,10 @@ pub struct ovrig_touch_region_t {
     pub mesh: ovrig_path_id_t,
     pub control: ovrig_path_id_t,
     pub color: [f32; 4],
+    pub hover: [f32; 3],
+    pub lead: [f32; 3],
+    pub selected: [f32; 3],
+    pub reserved: f32,
 }
 
 /// A mesh with touch regions and its posed world bounds
@@ -630,6 +634,16 @@ pub struct ovrig_touch_mesh_t {
     pub mesh: ovrig_path_id_t,
     pub lo: [f64; 3],
     pub hi: [f64; 3],
+}
+
+/// One polyline of a control's wire (`ovrig_guide_line_t`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ovrig_guide_line_t {
+    pub control: ovrig_path_id_t,
+    pub rgba: [f32; 4],
+    pub first: u32,
+    pub count: u32,
 }
 
 /// The face a ray met first (`ovrig_touch_hit_t`).
@@ -1450,6 +1464,18 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_guide_lines(
+        scene: *mut ovrig_scene_t,
+        out_lines: *mut ovrig_guide_line_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_guide_points(
+        scene: *mut ovrig_scene_t,
+        out_xyz: *mut f32,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_touch_meshes(
         scene: *mut ovrig_scene_t,
         out_meshes: *mut ovrig_touch_mesh_t,
@@ -1461,6 +1487,23 @@ extern "C" {
         origin: *const f64,
         direction: *const f64,
         out_hit: *mut ovrig_touch_hit_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_touch_polygons(
+        scene: *mut ovrig_scene_t,
+        region: ovrig_path_id_t,
+        out_counts: *mut u32,
+        face_capacity: u32,
+        out_faces: *mut u32,
+        out_xyz: *mut f32,
+        point_capacity: u32,
+        out_points: *mut u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_scene_touch_occluded(
+        scene: *mut ovrig_scene_t,
+        eye: *const f64,
+        xyz: *const f64,
+        count: u32,
+        out_hidden: *mut u8,
     ) -> ovrig_status_t;
     pub fn ovrig_scene_touch_faces(
         scene: *mut ovrig_scene_t,
@@ -1814,8 +1857,9 @@ mod tests {
         assert_eq!(std::mem::size_of::<ovrig_prim_info_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_property_info_t>(), 72);
         assert_eq!(std::mem::size_of::<ovrig_deformer_t>(), 40);
-        assert_eq!(std::mem::size_of::<ovrig_touch_region_t>(), 40);
+        assert_eq!(std::mem::size_of::<ovrig_touch_region_t>(), 80);
         assert_eq!(std::mem::size_of::<ovrig_touch_mesh_t>(), 56);
+        assert_eq!(std::mem::size_of::<ovrig_guide_line_t>(), 32);
         assert_eq!(std::mem::size_of::<ovrig_touch_hit_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_touch_face_t>(), 24);
         assert_eq!(std::mem::size_of::<ovrig_anim_layer_t>(), 56);

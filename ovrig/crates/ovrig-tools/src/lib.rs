@@ -18,6 +18,7 @@ pub mod anim_layers;
 pub mod assistant;
 pub mod avar;
 pub mod composition_arcs;
+pub mod control_wires;
 pub mod deformer_toggles;
 pub mod exec_stack;
 pub mod gizmo;
@@ -122,7 +123,8 @@ impl Tool for Planned {
 /// them, so the graph editor, which covers the whole viewport while it is
 /// open, comes first, then the picker, the avar HUD and the layer stack,
 /// whose panels sit over the scene, then the motion trails, whose dots
-/// are small things in front of the character, then touch posing, which takes taps on
+/// are small things in front of the character, then the control wires,
+/// which take taps on a wire, then touch posing, which takes taps on
 /// the character and watches drags start, then the lists a drag scrolls
 /// (the shape editor's, the exec stack's, the deformers', the profiler's
 /// and the outliner's), then the gizmo, which turns any other drag into a marquee
@@ -134,6 +136,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         avar::tool(),
         anim_layers::tool(),
         onion_skin::tool(),
+        control_wires::tool(),
         touch_pose::tool(),
         shape_editor::tool(),
         exec_stack::tool(),

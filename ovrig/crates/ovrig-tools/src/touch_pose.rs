@@ -12,10 +12,18 @@
 //! it. A tap on the skin off every region clears the selection; a tap away
 //! from the character is left to the viewport, which picks as usual. A
 //! marquee drag (the gizmo's) also takes every region it covers whose faces
-//! look toward the camera, through [`controls_in_rect`]. Hovering lights
-//! the region under the pointer, and regions whose controls are selected
-//! are outlined in their colour. The tool stands down during a drag and
-//! while playing.
+//! look toward the camera, through [`controls_in_rect`].
+//!
+//! Regions are lit as usdview's Touch Pose lit them: as a tint on the skin
+//! itself, never as an outline. Nothing is lit at rest. The region under
+//! the pointer takes its hover colour, the region of the control that
+//! leads the selection the lead colour (green unless the scope says
+//! otherwise) and the regions of the other selected controls the selected
+//! colour (grey), hover over lead over selected. The faces that show are
+//! filled as one shape with `colour * (0.45 + 0.55 * |N.V|)`, the facing
+//! averaged over them, at the scope's `rigExec:touch:alpha`, faces turned away or
+//! behind the character are left out, and there are no fades. Everything
+//! goes dark during a drag and while playing.
 //!
 //! Touching a control of the half its limb is not driving with switches the
 //! limb to that half, matched, as an undo step of its own
@@ -36,6 +44,7 @@ use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{math, PathId, Rect, Result, Rgba, TouchRegion, Vec2};
 use ovrig_viewport::{ViewState, Viewport};
+use std::collections::HashMap;
 
 /// The tool's catalogue entry.
 pub const INFO: ToolInfo = ToolInfo {
@@ -53,11 +62,14 @@ pub fn tool() -> Box<dyn Tool> {
     Box::new(TouchPose::default())
 }
 
-/// Width of a hovered region's outline, in pixels.
-pub const HOVER_WIDTH: f32 = 2.5;
+/// The faintest a lit region tints the skin, whatever its scope says.
+pub const MIN_OPACITY: f32 = 0.05;
 
-/// Width of a selected region's outline, in pixels.
-pub const SELECTED_WIDTH: f32 = 1.5;
+/// A projected face corner, by the bits of its pixel.
+type Corner = (u32, u32);
+
+/// The fills sit under the gizmo and the control wires.
+const FILL_LAYER: u32 = layers::HANDLES - 1;
 
 /// Whether touch posing is on: it belongs to the animate workspace.
 fn active(session: &Session) -> bool {
@@ -71,6 +83,10 @@ pub struct TouchPose {
     epoch: Option<u64>,
     hover: Option<PathId>,
     busy: bool,
+    /// The region the last tap added to the selection.
+    lead: Option<PathId>,
+    /// What the last frame lit, for the script harness.
+    lit: String,
 }
 
 impl TouchPose {
@@ -117,6 +133,7 @@ impl TouchPose {
                 }
                 ctx.session.selection.apply(mode, &[control]);
                 if ctx.session.selection.items().contains(&control) {
+                    self.lead = Some(region.region);
                     // The control touched is the one that should move the
                     // limb. A limb with nothing to match from stays as it
                     // is, and the control is selected all the same.
@@ -132,24 +149,125 @@ impl TouchPose {
         true
     }
 
-    /// Outlines a region in its colour.
-    fn outline(
+    /// The region that leads the selection: the one the last tap added
+    /// while its control is still selected, else the first region of the
+    /// control selected last.
+    fn lead_region(&self, session: &Session) -> Option<PathId> {
+        let selected = session.selection.items();
+        let shown =
+            |control: PathId| selected.contains(&control) && !session.hidden.contains(&control);
+        if let Some(region) = self.lead.and_then(|l| self.region(l)) {
+            if shown(region.control) {
+                return Some(region.region);
+            }
+        }
+        let last = *selected.last()?;
+        self.regions
+            .iter()
+            .find(|r| r.control == last && shown(last))
+            .map(|r| r.region)
+    }
+
+    /// Tints a region's faces that look toward the camera and that the
+    /// character does not hide. Returns how many faces it filled.
+    fn fill(
         list: &mut DrawList,
         scene: &mut dyn Scene,
         view: &ViewState,
-        region: &TouchRegion,
-        width: f32,
-        alpha: f32,
-    ) {
-        let projector = view.projector();
-        let colour = Rgba::new(region.color.r, region.color.g, region.color.b, alpha);
-        let at =
-            |s: [f64; 2]| Vec2::new(s[0] as f32 + view.rect.min.x, s[1] as f32 + view.rect.min.y);
-        for (a, b) in scene.touch_outline(region.region) {
-            if let Some((p, q)) = projector.segment(a, b) {
-                list.polyline(&[at(p), at(q)], width, colour, layers::HANDLES);
+        region: PathId,
+        colour: Rgba,
+        opacity: f32,
+    ) -> usize {
+        let eye = view.eye();
+        let mut faces: Vec<(Vec<math::Vec3>, f64)> = Vec::new();
+        let mut centres: Vec<math::Vec3> = Vec::new();
+        for polygon in scene.touch_polygons(region) {
+            // Newell's normal, which holds for a face that is not flat.
+            let (mut sum, mut normal) = ([0.0; 3], [0.0; 3]);
+            let mut prev = polygon[polygon.len() - 1];
+            for p in &polygon {
+                sum = math::add(sum, *p);
+                normal[0] += (prev[1] - p[1]) * (prev[2] + p[2]);
+                normal[1] += (prev[2] - p[2]) * (prev[0] + p[0]);
+                normal[2] += (prev[0] - p[0]) * (prev[1] + p[1]);
+                prev = *p;
+            }
+            let centre = math::scaled(sum, 1.0 / polygon.len() as f64);
+            let (length, away) = (math::length(normal), math::sub(centre, eye));
+            let distance = math::length(away);
+            if length <= 0.0 || distance <= 0.0 {
+                continue;
+            }
+            let toward = -math::dot(normal, away) / (length * distance);
+            if toward <= 0.0 {
+                continue;
+            }
+            centres.push(centre);
+            faces.push((polygon, toward.min(1.0)));
+        }
+        let hidden = scene.touch_occluded(eye, &centres);
+        // The faces that show are filled as one shape, so no seam runs
+        // between two of them: an edge two faces share is crossed twice
+        // and the even-odd fill drops it.
+        let mut edges: HashMap<(Corner, Corner), (Vec2, Vec2)> = HashMap::new();
+        let (mut filled, mut shade) = (0, 0.0_f32);
+        for (i, (polygon, facing)) in faces.iter().enumerate() {
+            if hidden.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            let Some(points) = polygon
+                .iter()
+                .map(|p| view.project(*p))
+                .collect::<Option<Vec<Vec2>>>()
+            else {
+                continue;
+            };
+            let key = |p: Vec2| (p.x.to_bits(), p.y.to_bits());
+            for (n, a) in points.iter().enumerate() {
+                let b = points[(n + 1) % points.len()];
+                if edges.remove(&(key(b), key(*a))).is_none() {
+                    edges.insert((key(*a), key(b)), (*a, b));
+                }
+            }
+            shade += 0.45 + 0.55 * *facing as f32;
+            filled += 1;
+        }
+        if filled == 0 {
+            return 0;
+        }
+        let shade = shade / filled as f32;
+        // Each border loop goes out from one anchor and back, which the
+        // fill also drops.
+        let mut next: HashMap<Corner, Vec<(Vec2, Vec2)>> = HashMap::new();
+        let mut order: Vec<Corner> = Vec::new();
+        for ((from, _), edge) in &edges {
+            next.entry(*from).or_default().push(*edge);
+            order.push(*from);
+        }
+        order.sort_unstable();
+        let key = |p: Vec2| (p.x.to_bits(), p.y.to_bits());
+        let mut outline: Vec<Vec2> = Vec::new();
+        let mut anchor = None;
+        for start in order {
+            while let Some((a, mut b)) = next.get_mut(&start).and_then(Vec::pop) {
+                let anchor = *anchor.get_or_insert(a);
+                outline.push(anchor);
+                outline.push(a);
+                while let Some((_, c)) = next.get_mut(&key(b)).and_then(Vec::pop) {
+                    outline.push(b);
+                    b = c;
+                }
+                outline.push(b);
             }
         }
+        let fill = Rgba::new(
+            colour.r * shade,
+            colour.g * shade,
+            colour.b * shade,
+            opacity,
+        );
+        list.polygon(&outline, fill, Rgba::new(0.0, 0.0, 0.0, 0.0), FILL_LAYER);
+        filled
     }
 }
 
@@ -268,20 +386,38 @@ impl Tool for TouchPose {
                 viewport.tap_claims.push(rect);
             }
         }
+        self.lit.clear();
+        if self.busy || ctx.session.playing {
+            return Ok(());
+        }
         let list = &mut viewport.editor_overlay;
         let selected = ctx.session.selection.items().to_vec();
+        let lead = self.lead_region(ctx.session);
+        let mut faces = 0;
         for region in &self.regions {
-            if Some(region.region) == self.hover {
+            let chosen =
+                selected.contains(&region.control) && !ctx.session.hidden.contains(&region.control);
+            let (state, colour) = if Some(region.region) == self.hover {
+                ("hover", region.hover)
+            } else if Some(region.region) == lead {
+                ("lead", region.lead)
+            } else if chosen {
+                ("selected", region.selected)
+            } else {
                 continue;
-            }
-            if selected.contains(&region.control) && !ctx.session.hidden.contains(&region.control) {
-                Self::outline(list, ctx.scene, ctx.view, region, SELECTED_WIDTH, 0.8);
-            }
+            };
+            let opacity = region.color.a.clamp(MIN_OPACITY, 1.0);
+            faces += Self::fill(list, ctx.scene, ctx.view, region.region, colour, opacity);
+            let name = ctx.scene.path_text(region.region).unwrap_or_default();
+            let name = name.rsplit('/').next().unwrap_or_default();
+            self.lit.push_str(&format!("{state}:{name} "));
         }
-        if let Some(region) = self.hover.and_then(|h| self.region(h)).cloned() {
-            Self::outline(list, ctx.scene, ctx.view, &region, HOVER_WIDTH, 1.0);
-        }
+        self.lit.push_str(&format!("faces={faces}"));
         Ok(())
+    }
+
+    fn describe(&self) -> Option<String> {
+        Some(self.lit.clone())
     }
 }
 
@@ -449,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn hover_lights_a_region_and_selection_outlines_it() {
+    fn hover_and_selection_tint_the_faces_that_show() {
         let mut r = rig();
         let mut tool = TouchPose::default();
         let mut viewport = new_viewport();
@@ -470,13 +606,22 @@ mod tests {
         let mut viewport = new_viewport();
         tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
         let hovered = viewport.editor_overlay.prims.len();
-        assert_eq!(hovered, 12);
+        assert_eq!(hovered, 1);
+        assert!(
+            tool.lit.starts_with("hover:Hand_touch faces="),
+            "{}",
+            tool.lit
+        );
+        let fill = viewport.editor_overlay.prims[0].fill;
+        assert_eq!(fill.a, 0.5);
 
         let root = r.root;
         r.session.selection.apply(SelectMode::Replace, &[root]);
         let mut viewport = new_viewport();
         tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
-        assert_eq!(viewport.editor_overlay.prims.len(), hovered + 12);
+        assert!(viewport.editor_overlay.prims.len() > hovered);
+        assert!(tool.lit.contains("lead:Root_touch"), "{}", tool.lit);
+        assert!(tool.lit.contains("hover:Hand_touch"), "{}", tool.lit);
 
         // A drag stands the hover down until it ends.
         let begin = Gesture::DragBegin {
@@ -495,6 +640,9 @@ mod tests {
         assert!(tool.hover.is_none());
         assert!(!tool.on_gesture(&mut ctx(&mut r), &hover).unwrap());
         assert!(tool.hover.is_none());
+        let mut viewport = new_viewport();
+        tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
+        assert!(viewport.editor_overlay.prims.is_empty());
         assert!(!tool.on_gesture(&mut ctx(&mut r), &Gesture::Cancel).unwrap());
         tool.on_gesture(&mut ctx(&mut r), &hover).unwrap();
         assert!(tool.hover.is_some());

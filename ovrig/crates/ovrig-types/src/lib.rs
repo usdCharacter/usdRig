@@ -576,6 +576,12 @@ pub struct TouchRegion {
     pub control: PathId,
     /// Its colour, alpha from its scope.
     pub color: Rgba,
+    /// What its faces are lit with while hovered.
+    pub hover: Rgba,
+    /// ... while its control leads the selection.
+    pub lead: Rgba,
+    /// ... while its control is selected.
+    pub selected: Rgba,
 }
 
 /// A mesh with touch regions and its posed bounds in world space
@@ -588,6 +594,18 @@ pub struct TouchMesh {
     pub lo: math::Vec3,
     /// The high corner.
     pub hi: math::Vec3,
+}
+
+/// One polyline of a control's wire guide, in the control's local frame
+/// (`ovrig_guide_line_t`): place it with the control's posed world matrix.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GuideLine {
+    /// The control.
+    pub control: PathId,
+    /// guide:displayColor and the opacity at the scene time.
+    pub colour: Rgba,
+    /// The points, control-local.
+    pub points: Vec<math::Vec3>,
 }
 
 /// The face a ray met first on a touch mesh (`ovrig_touch_hit_t`).

@@ -32,6 +32,11 @@ struct TouchRegion {
     SdfPath mesh;
     SdfPath control; // empty when the region names none
     GfVec4f color{0.5f, 0.5f, 0.5f, 0.5f};
+    // What the region is lit with while hovered, while its control leads
+    // the selection and while its control is selected.
+    GfVec3f hover{1.0f, 0.6f, 0.0f};
+    GfVec3f lead{0.122f, 0.95f, 0.423f};
+    GfVec3f selected{0.62f, 0.62f, 0.62f};
     std::vector<int> faces; // valid faces of the mesh, in authored order
     size_t meshIndex = 0;   // into TouchIndex::Meshes(); npos when invalid
 };
@@ -79,6 +84,11 @@ public:
     // A region's faces in world space: centroid and unit normal.
     void Faces(int region, std::vector<GfVec3f> *centers,
                std::vector<GfVec3f> *normals) const;
+
+    // A region's faces in world space: each face's vertex count, and the
+    // vertices of every face in turn.
+    void Polygons(int region, std::vector<uint32_t> *counts,
+                  std::vector<GfVec3f> *points) const;
 
     // A region's border in world space, two points a segment.
     std::vector<GfVec3f> Outline(int region) const;

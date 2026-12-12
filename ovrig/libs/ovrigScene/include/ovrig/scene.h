@@ -466,6 +466,14 @@ typedef struct ovrig_touch_region {
     float color[4];          /* rigExec:touch:color, else the scope's palette
                                 in turn; alpha is the scope's
                                 rigExec:touch:alpha */
+    float hover[3];          /* lit with this while hovered: the scope's
+                                palette at rigExec:touch:hilight, else the
+                                region's colour, brightest channel at 1 */
+    float lead[3];           /* ... while its control leads the selection:
+                                the scope's rigExec:touch:leadColor at 0.95 */
+    float selected[3];       /* ... while its control is selected: the
+                                scope's rigExec:touch:selectedColor at 0.62 */
+    float reserved;
 } ovrig_touch_region_t;
 
 /* The stage's face regions, scope by scope in stage order, each scope's in
@@ -488,6 +496,32 @@ OVRIG_API ovrig_status_t
 ovrig_scene_touch_meshes(ovrig_scene_t *scene, ovrig_touch_mesh_t *out_meshes,
                          uint32_t capacity, uint32_t *out_count);
 
+/* One polyline of a control's wire guide (guide:shape and the rest of
+ * guide:*), in the control's local frame: place it with the control's posed
+ * world matrix. Controls that are invisible at the scene time are left out;
+ * rgba carries guide:displayColor and the opacity, a connected one
+ * followed to its source. */
+typedef struct ovrig_guide_line {
+    ovrig_path_id_t control;
+    float rgba[4];
+    uint32_t first; /* first point in ovrig_scene_guide_points */
+    uint32_t count;
+} ovrig_guide_line_t;
+
+/* Every visible control's wire lines, in stage order. *out_count as for
+ * ovrig_scene_controls. */
+OVRIG_API ovrig_status_t ovrig_scene_guide_lines(ovrig_scene_t *scene,
+                                                 ovrig_guide_line_t *out_lines,
+                                                 uint32_t capacity,
+                                                 uint32_t *out_count);
+
+/* The points the lines index, three floats each, as the last call to
+ * ovrig_scene_guide_lines read them. capacity and *out_count count points. */
+OVRIG_API ovrig_status_t ovrig_scene_guide_points(ovrig_scene_t *scene,
+                                                  float *out_xyz,
+                                                  uint32_t capacity,
+                                                  uint32_t *out_count);
+
 typedef struct ovrig_touch_hit {
     ovrig_path_id_t mesh;   /* the touch mesh the ray met first */
     ovrig_path_id_t region; /* the region of the face it met, or
@@ -501,6 +535,23 @@ OVRIG_API ovrig_status_t ovrig_scene_touch_cast(ovrig_scene_t *scene,
                                                 const double origin[3],
                                                 const double direction[3],
                                                 ovrig_touch_hit_t *out_hit);
+
+/* A region's faces in world space: each face's vertex count, then every
+ * face's vertices in turn, three floats each. *out_faces and *out_points
+ * are the totals, which may exceed the capacities. */
+OVRIG_API ovrig_status_t ovrig_scene_touch_polygons(
+    ovrig_scene_t *scene, ovrig_path_id_t region, uint32_t *out_counts,
+    uint32_t face_capacity, uint32_t *out_faces, float *out_xyz,
+    uint32_t point_capacity, uint32_t *out_points);
+
+/* For each of count world points (xyz triples), whether a touch mesh lies
+ * between the eye and the point: out_hidden[i] is 1 when it does. A point
+ * on the surface counts as seen. */
+OVRIG_API ovrig_status_t ovrig_scene_touch_occluded(ovrig_scene_t *scene,
+                                                    const double eye[3],
+                                                    const double *xyz,
+                                                    uint32_t count,
+                                                    uint8_t *out_hidden);
 
 /* One face of a region in world space: its centroid and unit normal. */
 typedef struct ovrig_touch_face {

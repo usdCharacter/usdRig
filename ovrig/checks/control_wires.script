@@ -1,0 +1,32 @@
+# Clicking a control's wire in Animate selects the control, and the
+# character hides the wires behind it.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/control_wires.script
+#
+# Heights are a share of the 804 px viewport. The places are on the 4090
+# at the startup framing: the front of the Main circle below the feet, and
+# the right leg's pole vector diamond beside the left shin on screen.
+
+MAIN = 0.5 0.9328
+POLE = 0.458 0.6455
+
+wait 10
+# 261 controls have a wire; from the front the body hides 15 of them
+# whole and 1611 segments in all.
+expect tool control_wires wires=246 covered=1611
+click $MAIN
+wait 3
+expect selected Main
+click $POLE
+wait 3
+expect selected R_LegPV
+click $MAIN shift
+wait 3
+expect selected R_LegPV Main
+click $POLE shift
+wait 3
+expect selected Main
+click 0.9 0.15
+wait 3
+expect selected

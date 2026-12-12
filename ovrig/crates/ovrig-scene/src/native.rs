@@ -9,8 +9,8 @@ use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
     CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
-    ExecOp, Extrapolation, FrameState, Interp, Key, KeySide, LayerInfo, Limb, MoverInfo, Opinion,
-    OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
+    ExecOp, Extrapolation, FrameState, GuideLine, Interp, Key, KeySide, LayerInfo, Limb, MoverInfo,
+    Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
     PoseInterpolator, PoseReader, PoseType, PrimInfo, Primvar, ProfileOp, ProfileReport,
     ProfileScope, PropertyInfo, Result, Rgba, RigRole, SpaceSwitch, Status, Tangent, TimeRange,
     TouchFace, TouchHit, TouchMesh, TouchRegion, ValueSource, Vec2, ABI_VERSION,
@@ -1524,6 +1524,48 @@ impl Scene for NativeScene {
                 mesh: PathId(raw.mesh),
                 control: PathId(raw.control),
                 color: Rgba::new(raw.color[0], raw.color[1], raw.color[2], raw.color[3]),
+                hover: Rgba::new(raw.hover[0], raw.hover[1], raw.hover[2], 1.0),
+                lead: Rgba::new(raw.lead[0], raw.lead[1], raw.lead[2], 1.0),
+                selected: Rgba::new(raw.selected[0], raw.selected[1], raw.selected[2], 1.0),
+            })
+            .collect()
+    }
+
+    fn guide_lines(&mut self) -> Vec<GuideLine> {
+        let lines = filled(
+            sys::ovrig_guide_line_t::default(),
+            |out, capacity, total| {
+                // SAFETY: out holds capacity lines; total outlives the call.
+                unsafe { sys::ovrig_scene_guide_lines(self.raw, out, capacity, total) }
+            },
+        )
+        .unwrap_or_default();
+        if lines.is_empty() {
+            return Vec::new();
+        }
+        let xyz = filled(0.0_f32, |out, capacity, total| {
+            // SAFETY: out holds capacity floats, which is capacity / 3
+            // points; total outlives the call.
+            let status =
+                unsafe { sys::ovrig_scene_guide_points(self.raw, out, capacity / 3, total) };
+            // SAFETY: total is a valid pointer the call just wrote.
+            unsafe { *total *= 3 };
+            status
+        })
+        .unwrap_or_default();
+        lines
+            .iter()
+            .filter_map(|raw| {
+                let (first, count) = (raw.first as usize, raw.count as usize);
+                let floats = xyz.get(3 * first..3 * (first + count))?;
+                Some(GuideLine {
+                    control: PathId(raw.control),
+                    colour: Rgba::new(raw.rgba[0], raw.rgba[1], raw.rgba[2], raw.rgba[3]),
+                    points: floats
+                        .chunks(3)
+                        .map(|p| [p[0] as f64, p[1] as f64, p[2] as f64])
+                        .collect(),
+                })
             })
             .collect()
     }
@@ -1565,6 +1607,77 @@ impl Scene for NativeScene {
             region: PathId(hit.region),
             distance: hit.distance,
         })
+    }
+
+    fn touch_polygons(&mut self, region: PathId) -> Vec<Vec<math::Vec3>> {
+        let (mut faces, mut points) = (0_u32, 0_u32);
+        let mut counts: Vec<u32> = Vec::new();
+        let mut xyz: Vec<f32> = Vec::new();
+        // The first pass asks for the sizes, the second fills.
+        for _ in 0..2 {
+            counts.resize(faces as usize, 0);
+            xyz.resize(points as usize * 3, 0.0);
+            let (face_capacity, point_capacity) = (faces, points);
+            // SAFETY: counts holds face_capacity entries and xyz
+            // point_capacity triples; the totals outlive the call.
+            let status = unsafe {
+                sys::ovrig_scene_touch_polygons(
+                    self.raw,
+                    region.0,
+                    counts.as_mut_ptr(),
+                    face_capacity,
+                    &mut faces,
+                    xyz.as_mut_ptr(),
+                    point_capacity,
+                    &mut points,
+                )
+            };
+            if status != 0 {
+                return Vec::new();
+            }
+        }
+        if counts.len() != faces as usize || xyz.len() != points as usize * 3 {
+            return Vec::new();
+        }
+        let mut next = 0;
+        let mut polygons = Vec::with_capacity(counts.len());
+        for count in counts {
+            let end = next + count as usize * 3;
+            let Some(floats) = xyz.get(next..end) else {
+                break;
+            };
+            polygons.push(
+                floats
+                    .chunks(3)
+                    .map(|p| [p[0] as f64, p[1] as f64, p[2] as f64])
+                    .collect(),
+            );
+            next = end;
+        }
+        polygons
+    }
+
+    fn touch_occluded(&mut self, eye: math::Vec3, points: &[math::Vec3]) -> Vec<bool> {
+        let Ok(count) = u32::try_from(points.len()) else {
+            return vec![false; points.len()];
+        };
+        let xyz: Vec<f64> = points.iter().flatten().copied().collect();
+        let mut hidden = vec![0_u8; points.len()];
+        // SAFETY: eye holds three doubles, xyz count triples and hidden
+        // count bytes; all outlive the call.
+        let status = unsafe {
+            sys::ovrig_scene_touch_occluded(
+                self.raw,
+                eye.as_ptr(),
+                xyz.as_ptr(),
+                count,
+                hidden.as_mut_ptr(),
+            )
+        };
+        if status != 0 {
+            return vec![false; points.len()];
+        }
+        hidden.iter().map(|h| *h != 0).collect()
     }
 
     fn touch_faces(&mut self, region: PathId) -> Vec<TouchFace> {

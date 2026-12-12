@@ -72,6 +72,7 @@ pub fn builtin() -> Vec<Workspace> {
                 "avar",
                 "space_switch",
                 "ikfk",
+                "control_wires",
                 "touch_pose",
                 "anim_layers",
                 "onion_skin",

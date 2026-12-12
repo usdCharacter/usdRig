@@ -11,9 +11,9 @@ use ovrig_types::math::{self, Avars, RotationOrder};
 use ovrig_types::{
     AnimBlend, AnimLayer, ArcArm, ArcKind, Change, ChangeKind, Channel, ChannelKind, ChannelType,
     CompositionArc, ControlFrame, CurveEdit, CurveInfo, CurveSource, Deformer, Error, ExecKind,
-    ExecOp, FrameState, Generation, Interp, Key, LayerInfo, Limb, Matrix4, MoverInfo, NewArc,
-    Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel, Pose,
-    PoseInterpolator, PoseReader, PoseType, PrimInfo, ProfileOp, ProfileReport, ProfileScope,
+    ExecOp, FrameState, Generation, GuideLine, Interp, Key, LayerInfo, Limb, Matrix4, MoverInfo,
+    NewArc, Opinion, OpinionKind, PathId, Picker, PickerButton, PickerButtonKind, PickerPanel,
+    Pose, PoseInterpolator, PoseReader, PoseType, PrimInfo, ProfileOp, ProfileReport, ProfileScope,
     PropertyInfo, Result, Rgba, RigRole, SpaceSwitch, Status, TimeRange, TouchFace, TouchHit,
     TouchMesh, TouchRegion, ValueSource, Vec2,
 };
@@ -485,11 +485,38 @@ pub trait Scene {
         Vec::new()
     }
 
+    /// The wire guides of the controls visible at the scene time, each line
+    /// in its control's local frame, in stage order.
+    fn guide_lines(&mut self) -> Vec<GuideLine> {
+        Vec::new()
+    }
+
     /// The touch mesh face a world ray meets first, either side of the
     /// surface; `None` when it meets no touch mesh.
     fn touch_cast(&mut self, origin: math::Vec3, direction: math::Vec3) -> Option<TouchHit> {
         let _ = (origin, direction);
         None
+    }
+
+    /// A region's faces in world space, each its vertices in winding
+    /// order. Empty for a prim that is not a region.
+    fn touch_polygons(&mut self, region: PathId) -> Vec<Vec<math::Vec3>> {
+        let _ = region;
+        Vec::new()
+    }
+
+    /// For each world point, whether a touch mesh lies between the eye and
+    /// it. A point on the surface counts as seen.
+    fn touch_occluded(&mut self, eye: math::Vec3, points: &[math::Vec3]) -> Vec<bool> {
+        points
+            .iter()
+            .map(|p| {
+                let to = math::sub(*p, eye);
+                let away = math::length(to);
+                self.touch_cast(eye, to)
+                    .is_some_and(|hit| hit.distance < away * (1.0 - 1e-3))
+            })
+            .collect()
     }
 
     /// A region's faces in world space, for a marquee to test which the
@@ -1207,6 +1234,9 @@ impl NullScene {
                 mesh: self.touch_mesh,
                 control,
                 color,
+                hover: Rgba::new(color.r, color.g, color.b, 1.0),
+                lead: Rgba::new(0.122, 0.95, 0.423, 1.0),
+                selected: Rgba::new(0.62, 0.62, 0.62, 1.0),
             });
         }
         self.touch_skin = self.intern("/Rig/Clavicle_L");
@@ -2601,6 +2631,24 @@ impl Scene for NullScene {
         self.drawn
     }
 
+    fn guide_lines(&mut self) -> Vec<GuideLine> {
+        // Each control a circle five across in its XZ plane.
+        self.movers
+            .iter()
+            .filter(|m| m.role == RigRole::Control)
+            .map(|m| GuideLine {
+                control: m.prim,
+                colour: Rgba::new(1.0, 0.85, 0.2, 1.0),
+                points: (0..=16)
+                    .map(|i| {
+                        let a = i as f64 / 16.0 * std::f64::consts::TAU;
+                        [2.5 * a.cos(), 0.0, 2.5 * a.sin()]
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
     fn touch_meshes(&mut self) -> Vec<TouchMesh> {
         let boxes = self.touch_boxes();
         if boxes.is_empty() {
@@ -2676,6 +2724,35 @@ impl Scene for NullScene {
                     center: math::add(c, math::scaled(normal, TOUCH_HALF)),
                     normal,
                 });
+            }
+        }
+        faces
+    }
+
+    fn touch_polygons(&mut self, region: PathId) -> Vec<Vec<math::Vec3>> {
+        let Some(c) = self.touch_box_of(region) else {
+            return Vec::new();
+        };
+        let mut faces = Vec::new();
+        for k in 0..3 {
+            let (u, v) = ((k + 1) % 3, (k + 2) % 3);
+            for sign in [-1.0, 1.0] {
+                // Wound so the normal points out of the box.
+                let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+                let mut face: Vec<math::Vec3> = corners
+                    .iter()
+                    .map(|(a, b)| {
+                        let mut p = c;
+                        p[k] += sign * TOUCH_HALF;
+                        p[u] += a * TOUCH_HALF;
+                        p[v] += b * TOUCH_HALF;
+                        p
+                    })
+                    .collect();
+                if sign < 0.0 {
+                    face.reverse();
+                }
+                faces.push(face);
             }
         }
         faces

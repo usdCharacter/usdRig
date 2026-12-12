@@ -10,7 +10,7 @@
 
 wait 10
 expect value L_Arm avars:ikfk 0
-click 0.584 0.478
+click 0.582 0.474
 wait 6
 expect value L_Arm avars:ikfk 1
 click 0.576 0.460
@@ -18,7 +18,7 @@ wait 6
 expect value L_Arm avars:ikfk 0
 
 lap
-click 0.584 0.478
+click 0.582 0.474
 wait 6
 expect value L_Arm avars:ikfk 1
 click 0.576 0.460

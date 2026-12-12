@@ -11,13 +11,13 @@
 wait 10
 expect framed
 
-click 0.584 0.478
+click 0.582 0.474
 wait 4
 expect selected L_ArmIK
 click 0.2 0.2
 wait 3
 expect selected
-menu 0.584 0.478
+menu 0.582 0.474
 wait 4
 expect selected L_ArmIK
 key escape
