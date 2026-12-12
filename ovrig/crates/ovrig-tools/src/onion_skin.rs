@@ -32,8 +32,8 @@ use ovrig_overlay::{layers, MenuItem};
 use ovrig_scene::{AvarIds, Scene};
 use ovrig_types::math::{self, Vec3};
 use ovrig_types::{
-    AnimLayer, ControlFrame, CurveEdit, Key, KeySide, Matrix4, PathId, Result, Rgba, Tangent, Vec2,
-    IDENTITY,
+    AnimLayer, ControlFrame, CurveEdit, Interp, Key, KeySide, Matrix4, PathId, Result, Rgba,
+    Tangent, Vec2, IDENTITY,
 };
 use ovrig_viewport::Viewport;
 
@@ -158,20 +158,29 @@ pub fn trail_handles(
     channel_space: &Matrix4,
     anchor: Vec3,
 ) -> Vec<TrailHandle> {
-    let keyed = curves
-        .iter()
-        .map(|keys| keys.iter().find(|key| (key.time - frame).abs() <= 1e-6));
     let mut axes = [false; 3];
     let mut pre = [0.0; 3];
     let mut post = [0.0; 3];
     let mut broken = false;
-    for (axis, key) in keyed.enumerate() {
-        let Some(key) = key else {
+    for (axis, keys) in curves.iter().enumerate() {
+        let Some(at) = keys.iter().position(|key| (key.time - frame).abs() <= 1e-6) else {
             continue;
         };
+        let key = &keys[at];
         axes[axis] = true;
-        pre[axis] = key.pre_slope;
-        post[axis] = key.post_slope;
+        // The slope the curve really has there: a tangent's on a curved
+        // segment, the line's on a straight one, none on a stepped one.
+        let line = |from: &Key, to: &Key| (to.pre_value - from.value) / (to.time - from.time);
+        pre[axis] = match at.checked_sub(1).map(|before| &keys[before]) {
+            Some(before) if before.next_interp == Interp::Linear => line(before, key),
+            Some(before) if before.next_interp == Interp::Held => 0.0,
+            _ => key.pre_slope,
+        };
+        post[axis] = match (key.next_interp, keys.get(at + 1)) {
+            (Interp::Linear, Some(after)) => line(key, after),
+            (Interp::Held, Some(_)) => 0.0,
+            _ => key.post_slope,
+        };
         broken |= key.broken;
     }
     if !axes.contains(&true) {
@@ -1210,7 +1219,7 @@ mod tests {
                 key(10.0, 5.0, 0.5, 0.2, Interp::Curve),
                 key(20.0, 6.0, 0.0, 0.0, Interp::Curve),
             ],
-            // ty: straight segments have no handles.
+            // ty: straight segments, whose slope is the line's.
             vec![
                 key(0.0, 0.0, 0.0, 0.0, Interp::Linear),
                 key(10.0, 1.0, 0.0, 0.0, Interp::Linear),
@@ -1240,7 +1249,11 @@ mod tests {
         let third = 10.0 / 3.0;
         assert!((out.width - third).abs() < 1e-9);
         assert!(near(out.end, [1.0, 2.0 + 2.0 * 0.2 * third, 3.0]));
-        assert!(near(inn.end, [1.0, 2.0 - 2.0 * 0.5 * third, 3.0]));
+        // ty arrives on a straight segment, at the line's 0.1 a frame.
+        assert!(near(
+            inn.end,
+            [1.0 + 2.0 * 0.1 * third, 2.0 - 2.0 * 0.5 * third, 3.0]
+        ));
         // The way back gives the slopes the handles came from.
         for h in &handles {
             assert!(near(handle_slopes(h, anchor, h.end, &TURNED), h.slopes));
@@ -1260,7 +1273,7 @@ mod tests {
         assert!(near(handle_slopes(&out, anchor, deep, &TURNED), out.slopes));
         // The in side turns the other way: pulling it up flattens it.
         let slopes = handle_slopes(&inn, anchor, math::add(inn.end, [0.0, 2.0, 0.0]), &TURNED);
-        assert!(near(slopes, [0.5 - 0.3, 0.0, 0.0]));
+        assert!(near(slopes, [0.5 - 0.3, 0.1, 0.0]));
     }
 
     #[test]
