@@ -1,0 +1,31 @@
+# Tangent handles on motion trails read the active animation layer.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/trail_tangents_layer.script
+#
+# A new layer and a scrub of ty in the avar HUD key HandIK's ty on the
+# layer (see graph_layer_curves.script). With the playhead on one of those
+# keys the trail's handles are the layer curve's.
+wait 10
+select HandIK
+wait 4
+click 0.14125 0.9652
+wait 4
+expect tool anim_layers layers=1 [*Layer1:R:0]
+drag 0.9294 0.4005 0.9450 0.4005
+wait 4
+expect tool anim_layers layers=1 [*Layer1:R:1]
+command onion_skin.trails
+key home
+key .
+wait 40
+expect tool onion_skin trails=on handles=2 out=0.00,-0.25,0.00 in=0.00,-0.25,0.00
+
+# Pulling the out handle's end (out_at=871,376 on the 4090) up 60 px edits
+# the layer's curve; one undo puts it back.
+drag 0.5444 0.4677 0.5444 0.3930 20
+wait 10
+expect tool onion_skin handles=2 out=0.00,-0.17,0.00 in=0.00,-0.17,0.00
+key ctrl+z
+wait 10
+expect tool onion_skin out=0.00,-0.25,0.00 in=0.00,-0.25,0.00
