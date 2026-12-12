@@ -2140,9 +2140,11 @@ ApplyValue(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
     }
     if (sample && op.kind == PendingOp::Doubles &&
         ovrig::IsCurveAttribute(attr) &&
-        attr.GetResolveInfo().GetSource() == UsdResolveInfoSourceSpline) {
-        // A spline stays a spline: the time keys it, as the graph editor
-        // would, rather than adding a sample the spline would hide.
+        (attr.GetResolveInfo().GetSource() == UsdResolveInfoSourceSpline ||
+         !ovrig::IsSampledCurve(attr))) {
+        // A key is a spline knot, as the graph editor would set it: on a
+        // spline, and on a curve with no key yet. Only a curve already
+        // held in time samples takes one more sample.
         double number = 0.0;
         if (op.values.size() != 1 || !std::isfinite(op.values[0])) {
             return Fail(OVRIG_INVALID_ARGUMENT, "edit: " + op.path.GetString() +
