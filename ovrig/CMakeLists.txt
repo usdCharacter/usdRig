@@ -151,6 +151,7 @@ if (RIGEXEC_WITH_USD)
         libs/ovrigScene/src/curves.cpp
         libs/ovrigScene/src/guides.cpp
         libs/ovrigScene/src/touch.cpp
+        libs/ovrigScene/src/warm.cpp
         ${_ovrig_touch_mesh})
     # rigExecScene's interface source registers the USD scene translation in
     # this library, so RigExec evaluates stage rigs here.
@@ -227,7 +228,8 @@ if (RIGEXEC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/libs/tests/arcs.usda"
             "${CMAKE_CURRENT_SOURCE_DIR}/libs/tests/touch.usda"
             "${rigExec_SOURCE_DIR}/tests/fixtures/anim_layers.usda"
-            "${rigExec_SOURCE_DIR}/docs/examples/pose_interpolator.usda")
+            "${rigExec_SOURCE_DIR}/docs/examples/pose_interpolator.usda"
+            "${rigExec_SOURCE_DIR}/examples/ArmShotAnim.usda")
     endif()
 
     # The root's labelling pass sees only its own directory's tests.

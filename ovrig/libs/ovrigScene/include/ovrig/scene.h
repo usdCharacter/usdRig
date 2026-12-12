@@ -148,6 +148,19 @@ OVRIG_API ovrig_status_t
 ovrig_scene_frame_states(ovrig_scene_t *scene, double start, double step,
                          ovrig_frame_state_t *out_states, uint32_t count);
 
+/* Warms the whole frames of [start, end] around the displayed time on
+ * background workers: call it once a frame from the owner thread. It never
+ * waits on a worker. It collects the frames that have come back, samples
+ * inputs for more for at most budget_ms, and does only the collecting while
+ * an override or a curve preview is held or the displayed pose is not yet
+ * evaluated. A warmed frame is shown without evaluating until the stage
+ * changes. out_warmed, when given, counts the frames workers have delivered
+ * since the scene opened. OVRIG_WARM_WORKERS (0 to 4) and
+ * OVRIG_WARM_CACHE_MB, read at open, size the workers and the cache. */
+OVRIG_API ovrig_status_t ovrig_scene_warm(ovrig_scene_t *scene, double start,
+                                          double end, double budget_ms,
+                                          uint64_t *out_warmed);
+
 /* A control's evaluated frame and its channel values at the displayed time,
  * overrides included, for the gizmo: world = avars * channel_space, with the
  * avars composed as S * R(order) * Rspin * T (row vectors). */

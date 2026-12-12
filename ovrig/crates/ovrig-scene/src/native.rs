@@ -1152,6 +1152,15 @@ impl Scene for NativeScene {
         raw.into_iter().map(FrameState::from_raw).collect()
     }
 
+    fn warm(&mut self, range: TimeRange, budget_ms: f64) -> u64 {
+        let mut warmed = 0u64;
+        // SAFETY: warmed outlives the call.
+        unsafe {
+            sys::ovrig_scene_warm(self.raw, range.start, range.end, budget_ms, &mut warmed);
+        }
+        warmed
+    }
+
     fn control_frame(&self, mover: PathId) -> Result<ControlFrame> {
         let mut frame = sys::ovrig_control_frame_t::default();
         // SAFETY: frame outlives the call.

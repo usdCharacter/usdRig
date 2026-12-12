@@ -197,7 +197,7 @@ evaluators and the authoring path.
 | Animation curves | `ovrig_scene_curve` says where an attribute's animation comes from: a spline, time samples (value clips count, and stay samples), or nothing, with its key count, extrapolation, whether the edit target can take edits and whether it has tangents and whether a spline is Hermite. `ovrig_scene_curve_keys` gives each key's time, values (both sides of a dual-valued key), slopes and widths, interpolation to the next key, and whether its tangents are auto or broken; a sample is a held or linear key. `ovrig_scene_curve_values` draws the curve at evenly spread times. `ovrig_edit_curve` moves keys (on whole frames, never past a still key), sets their value, inserts a key where the curve already is, deletes keys, sets tangents on either side, sets one side's slope and length (a handle drag), breaks or unifies them, sets or drops the value a dual-valued key arrives with, moves those values alone, replaces every key at once (a buffer curve swapped in), sets the curve type (Bezier or Hermite) and sets the extrapolation, as one undo step written to the edit target; samples stay samples and refuse what they cannot hold. `ovrig_scene_curve_preview` applies one such edit to a copy of the curve and gives back its keys and values, authoring nothing: it is what a drag draws until it is let go. `ovrig_scene_preview_curves` holds such edited copies for the rigs to read in place of the attributes' own animation, at the scene time and at the times `ovrig_scene_pose_at` evaluates, until it is called again; an attribute with an override shows the override. |
 | Animation layers | `ovrig_scene_anim_layers` lists every `RigExecAnimLayer`, stack by stack, top first, with its stack, rig root, blend, colour, influence at the scene time (and whether it is keyed), mute, solo, lock, mover count and whether it is the stack's active layer (the one its `usdRigAnimLayers:active` customData names, else the bottom one). `ovrig_scene_anim_layer_movers` lists a layer's `RigExecFloatMathMover` children. Edits to a layer's settings and its movers' `inputs:enabled` are ordinary value edits. `ovrig_edit_anim_layer` edits the stack itself (add, remove, raise, lower, activate, blend, rename, colour, duplicate, merge down), one snapshot of the stack's spec an undo step. While a rig has layers a keyed `ovrig_edit_set_doubles` on a control's scalar avar is routed to the active layer's mover, made if need be; `ovrig_scene_attribute_value` and the control frame read such an avar as the stack's mix; and an override on it holds its movers at no weight (`libs/ovrigScene/src/animLayers.cpp`). |
 | Notices | A `UsdNotice::ObjectsChanged` listener marks the frame cache stale and queues change records (values, structure, rig, layers) for `poll_changes`. |
-| Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, stale or ready. The background scheduler that warms frames ahead of the playhead comes with the next milestone; until then frames are evaluated when the viewport asks for them. |
+| Keys and frames | `key_times` lists the authored time samples on the given prims; `frame_states` reports each frame as empty, warming, stale or ready, and `warm` (`ovrig_scene_warm`), called once a frame, warms the timeline's frames around the playhead; see Background warming below. |
 
 ## Render path
 
@@ -795,6 +795,40 @@ keep to; the cache strip shows
 green, evaluating blue, stale red, not evaluated grey. Setting a key writes
 every transform avar of the selected controls at the current frame as one
 undo step.
+
+### Background warming
+
+`ovrigScene` keeps a frame per rig for every whole time it has evaluated
+with nothing held over the stage's values (no override, no curve preview),
+and shows a kept frame again without evaluating. `ovrig_scene_warm` fills
+that ahead of the playhead (`warm.h`): on the thread that owns the scene it
+freezes each rig's program (`RigExecFreezeProgram`), samples the inputs of
+the nearest frames not yet kept (`RigExecSampleFrameInputsWithBurstCache`,
+ahead before behind, until the call's budget is spent; the app gives it 2 ms
+a frame, and a sample that runs over, as a frame of the biped does at about
+6 ms, is paid off by the next calls sampling nothing), and
+hands the values to background workers, which evaluate them
+(`RigExecEvaluateFrozen`) on workspaces of their own, at below-normal
+priority, and hand the frames back. A worker never sees the stage or an
+evaluator, and a frame RigExec will not evaluate that way is left to be
+evaluated when it is shown.
+
+There are no locks in it: each worker has a single-producer,
+single-consumer ring in each direction, a job belongs to whichever side
+holds its pointer, and the owner never waits; it collects what has come
+back on its next call. Any stage change voids every kept frame and cancels
+the jobs in flight, whose results are dropped by their epoch; nothing warms
+while an override or a curve preview is held or a commit has the scene.
+After a stage change the program usually stands, and the snapshot is kept
+with the moved avar values carried as a patch
+(`RigExecCaptureFrozenAvarPatch`); the chain bindings and the burst sample
+cache are made again. That costs the owner one long frame (about 65 ms on
+the biped; about half a second the first time, when the program is frozen),
+so it waits until eight calls have passed with no further change, and
+freezes in one call and starts sampling in the next.
+`OVRIG_WARM_WORKERS` (0 to 4; by default a quarter of the cores, at least
+one) and `OVRIG_WARM_CACHE_MB` (1024 by default; the frames farthest from
+the playhead go first) are read when the scene opens.
 
 Frame selection and key drags follow rigExec's usdview timeline. Shift with
 a click or a drag selects a span of whole frames, both ends in it, and

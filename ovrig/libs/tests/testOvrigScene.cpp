@@ -7,12 +7,15 @@
 #include "ovrig/scene.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 // The Rust mirror in ovrig-sys asserts the same sizes.
@@ -1367,6 +1370,145 @@ CheckPrims(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// examples/ArmShotAnim.usda: the arm animated over 1001 to 1048. Its frames
+// warm on background workers without the owner waiting, a warmed frame is
+// the frame a scene with no workers evaluates, and an edit voids them.
+struct ShownFrame {
+    std::vector<double> xforms;
+    std::vector<float> points;
+};
+
+ShownFrame
+Shown(ovrig_scene_t *scene, double time)
+{
+    ShownFrame out;
+    ovrig_pose_packet_t packet;
+    if (ovrig_scene_set_time(scene, time) != OVRIG_OK ||
+        ovrig_scene_acquire_pose(scene, &packet) != OVRIG_OK) {
+        return out;
+    }
+    out.xforms.assign(packet.xform_matrices,
+                      packet.xform_matrices + size_t(packet.xform_count) * 16);
+    for (uint32_t i = 0; i < packet.points_count; ++i) {
+        out.points.insert(out.points.end(), packet.points[i].points,
+                          packet.points[i].points +
+                              size_t(packet.points[i].point_count) * 3);
+    }
+    ovrig_scene_release_pose(scene, &packet);
+    return out;
+}
+
+void
+CheckWarming(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the arm shot opens for warming");
+        return;
+    }
+    ovrig_time_range_t range;
+    ovrig_scene_time_range(scene, &range);
+    const uint32_t count = uint32_t(range.end - range.start) + 1;
+    std::vector<ovrig_frame_state_t> states(count);
+    const auto ready = [&] {
+        ovrig_scene_frame_states(scene, range.start, 1.0, states.data(), count);
+        return size_t(
+            std::count(states.begin(), states.end(), OVRIG_FRAME_READY));
+    };
+    uint64_t warmed = 0;
+    // Until every frame is ready, or half a minute.
+    const auto warm = [&] {
+        const auto began = std::chrono::steady_clock::now();
+        while (ready() < count && std::chrono::steady_clock::now() - began <
+                                      std::chrono::seconds(30)) {
+            ovrig_scene_warm(scene, range.start, range.end, 4.0, &warmed);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    };
+
+    Check(count == 48 &&
+              ovrig_scene_warm(scene, range.start, range.end, 4.0, &warmed) ==
+                  OVRIG_OK &&
+              warmed == 0 && ready() == 0,
+          "nothing warms before the displayed pose is evaluated");
+    const double first = range.start, mid = range.start + 23.0,
+                 last = range.end;
+    Shown(scene, first);
+    Check(ready() == 1, "the displayed frame is ready");
+    warm();
+    Check(ready() == count && warmed >= count - 1,
+          "the workers warm every other frame");
+    const uint64_t delivered = warmed;
+    const ShownFrame warmMid = Shown(scene, mid), warmLast = Shown(scene, last);
+    ovrig_scene_warm(scene, range.start, range.end, 4.0, &warmed);
+    Check(warmed == delivered && !warmMid.points.empty(),
+          "a warmed frame is shown and nothing is asked of the workers again");
+
+    // An edit voids the kept frames; they warm again as the stage now is.
+    const ovrig_path_id_t ty =
+        Id(scene, "/Shot/HeroArm/Rig/Controls/HandIK.avars:ty");
+    ovrig_edit_t *edit = nullptr;
+    const double raised = 2.5;
+    Check(ovrig_scene_begin_edit(scene, Str("Raise"), &edit) == OVRIG_OK &&
+              ovrig_edit_set_doubles(edit, ty, mid + 1.0, &raised, 1) ==
+                  OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK,
+          "a key lands");
+    Check(ready() == 0 &&
+              std::count(states.begin(), states.end(), OVRIG_FRAME_STALE) >= 1,
+          "the edit leaves no frame ready");
+    const ShownFrame editedMid = Shown(scene, mid);
+    warm();
+    Check(ready() == count && warmed > delivered, "and they warm again");
+    const ShownFrame editedNext = Shown(scene, mid + 1.0);
+    Check(ovrig_scene_undo(scene) == OVRIG_OK, "the key is undone");
+    Shown(scene, first);
+    warm();
+    const ShownFrame againMid = Shown(scene, mid),
+                     againLast = Shown(scene, last);
+    Check(againMid.points == warmMid.points &&
+              againMid.xforms == warmMid.xforms &&
+              againLast.points == warmLast.points,
+          "undone, the warmed frames are what they were");
+    ovrig_scene_close(scene);
+
+    // With no workers every frame is evaluated when it is shown.
+#ifdef _WIN32
+    _putenv_s("OVRIG_WARM_WORKERS", "0");
+#else
+    setenv("OVRIG_WARM_WORKERS", "0", 1);
+#endif
+    scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the arm shot opens again");
+        return;
+    }
+    Shown(scene, first);
+    warmed = 7;
+    ovrig_scene_warm(scene, range.start, range.end, 4.0, &warmed);
+    Check(warmed == 0 && ready() == 1, "no workers, nothing warms");
+    const ShownFrame liveMid = Shown(scene, mid), liveLast = Shown(scene, last);
+    Check(liveMid.points == warmMid.points &&
+              liveMid.xforms == warmMid.xforms &&
+              liveLast.points == warmLast.points &&
+              liveLast.xforms == warmLast.xforms,
+          "a warmed frame is the frame evaluated live, bit for bit");
+    Check(liveMid.points != liveLast.points &&
+              (editedMid.points != liveMid.points ||
+               editedNext.points != Shown(scene, mid + 1.0).points),
+          "the frames differ over time and the edit moved the pose");
+    ovrig_scene_close(scene);
+#ifdef _WIN32
+    _putenv_s("OVRIG_WARM_WORKERS", "");
+#else
+    unsetenv("OVRIG_WARM_WORKERS");
+#endif
+}
+
 // docs/examples/space_switch.usda: the hand switches between world and the
 // cart. At 1012 the cart has driven 2.4 away with the hand left in world;
 // the cart row of the published match keeps the hand still in cart space.
@@ -2612,6 +2754,9 @@ main(int argc, char **argv)
     }
     if (argc >= 9) {
         CheckPoseInterpolators(argv[8]);
+    }
+    if (argc >= 10) {
+        CheckWarming(argv[9]);
     }
     if (argc >= 3) {
         CheckPicker(argv[2]);

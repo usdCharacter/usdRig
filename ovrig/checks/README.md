@@ -53,6 +53,7 @@ The positions in the scripts are for a 1600x900 window, so pass
 | `mesh_deforms_arm.script` | `examples/ArmShotAnim.usda` | The arm's mesh points move in playback and under a drag of the IK hand, and still play after |
 | `outliner.script` | `examples/biped/Biped_stack.usda` | In Rig: Prim and Layer the outliner lists the stage's prims with their pictures, a control tapped in the scene is opened to with its properties and their set types, and a typed value is one undo step |
 | `outliner_scrub.script` | `examples/biped/Biped_stack.usda` | A prim row's toggle closes and opens its attributes, a drag across a number scrubs it as one undo step, and a drag down the property rows still scrolls |
+| `frame_cache.script` | `examples/ArmShotAnim.usda` | Every frame of the shot is ready soon after it opens, all but the shown one from the background workers; a key and its undo each void them and they warm again |
 | `outliner_reorder.script` | `examples/biped/Biped_stack.usda` | A prim's row dragged onto the lower or upper half of a sibling's row moves it after or before it, one undo step; a drop on a row that is no sibling leaves it |
 | `ikfk_switch_time.script` | `examples/biped/Biped_stack.usda` | Switching an arm that is already keyed between IK and FK edits a key and does not rebuild the rig: no frame over a second |
 | `anim_layers.script` | `ovrig/checks/anim_layers_arm.usda` | Mute, solo, lock and influence on a three-layer stack give the wrist the mix says |

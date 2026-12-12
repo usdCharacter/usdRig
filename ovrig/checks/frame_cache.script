@@ -1,0 +1,25 @@
+# The frames around the playhead warm on background workers.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/frame_cache.script
+#
+# The shot is 48 frames. Shortly after it opens every frame is ready, 47 of
+# them from the workers and one from being shown. A key set on the hand
+# voids them all, and they warm again as the stage now is.
+
+wait 40
+expect cached 48
+expect warmed 47
+
+select HandIK
+wait 3
+key s
+wait 40
+expect cached 48
+expect warmed 94
+
+# Undo is an edit too.
+key ctrl+z
+wait 40
+expect cached 48
+expect warmed 141
