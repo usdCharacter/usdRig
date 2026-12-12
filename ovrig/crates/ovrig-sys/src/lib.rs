@@ -1840,6 +1840,13 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_schema_properties(
+        scene: *mut ovrig_scene_t,
+        prim: ovrig_path_id_t,
+        out_paths: *mut ovrig_path_id_t,
+        capacity: u32,
+        out_count: *mut u32,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_prim_types(
         scene: *mut ovrig_scene_t,
         out_types: *mut ovrig_str_t,

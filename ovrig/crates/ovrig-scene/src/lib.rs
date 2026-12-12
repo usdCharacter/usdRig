@@ -464,6 +464,13 @@ pub trait Scene {
         Vec::new()
     }
 
+    /// The properties a prim's type and applied schemas declare, in the
+    /// order its definition lists them (`ovrig_scene_schema_properties`).
+    fn schema_properties(&mut self, prim: PathId) -> Vec<PathId> {
+        let _ = prim;
+        Vec::new()
+    }
+
     /// What a property points at: an attribute's connections or a
     /// relationship's targets, in order.
     fn property_links(&mut self, property: PathId) -> Vec<PathId> {
