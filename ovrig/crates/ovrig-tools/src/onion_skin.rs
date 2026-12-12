@@ -23,16 +23,17 @@
 //! key a dragged dot leaves and the tangents a dragged handle sets.
 
 use crate::gizmo::{ray_plane, toward_eye, translated};
-use crate::graph_editor::tangent_id;
+use crate::graph_editor::{layer_curve_path, tangent_id};
 use crate::{Tool, ToolContext, ToolInfo};
 use ovrig_core::onion::{MAX_GHOSTS, MAX_STEP, MAX_TRAIL_SAMPLES, MAX_TRAIL_SAMPLES_DRAGGING};
 use ovrig_core::{Command, Session, Transaction};
 use ovrig_input::Gesture;
 use ovrig_overlay::{layers, MenuItem};
-use ovrig_scene::AvarIds;
+use ovrig_scene::{AvarIds, Scene};
 use ovrig_types::math::{self, Vec3};
 use ovrig_types::{
-    ControlFrame, CurveEdit, Key, KeySide, Matrix4, PathId, Result, Rgba, Tangent, Vec2, IDENTITY,
+    AnimLayer, ControlFrame, CurveEdit, Key, KeySide, Matrix4, PathId, Result, Rgba, Tangent, Vec2,
+    IDENTITY,
 };
 use ovrig_viewport::Viewport;
 
@@ -233,6 +234,40 @@ pub fn handle_slopes(
     slopes
 }
 
+/// The curve that animates an avar, and how far a unit of it moves the avar:
+/// the avar's own, or on a rig with animation layers the active layer's
+/// curve for it, at the layer's influence. None where the active layer does
+/// not animate the avar yet.
+pub fn animating(
+    scene: &mut dyn Scene,
+    layers: &[AnimLayer],
+    attribute: PathId,
+) -> Option<(PathId, f64)> {
+    let Ok(path) = scene.path_text(attribute) else {
+        return Some((attribute, 1.0));
+    };
+    for layer in layers.iter().filter(|l| l.active) {
+        let (Ok(layer_path), Ok(stack)) =
+            (scene.path_text(layer.layer), scene.path_text(layer.stack))
+        else {
+            continue;
+        };
+        // The stack sits under the rig: `<rig>/AnimLayers/<layer>`.
+        let Some(curve) = stack
+            .rsplit_once('/')
+            .and_then(|(rig, _)| layer_curve_path(rig, &layer_path, &path))
+        else {
+            continue;
+        };
+        return scene
+            .path_id(&curve)
+            .ok()
+            .filter(|id| scene.curve(*id).is_some_and(|info| info.editable))
+            .map(|id| (id, if layer.mute { 0.0 } else { layer.influence }));
+    }
+    Some((attribute, 1.0))
+}
+
 /// A handle drawn this frame.
 #[derive(Clone, Copy, Debug)]
 struct Shown {
@@ -413,12 +448,15 @@ impl OnionSkinTool {
         let Ok(ids) = AvarIds::of(ctx.scene, control) else {
             return Vec::new();
         };
-        let curves = ids.translate.map(|attribute| {
-            if ctx.scene.curve(attribute).is_some_and(|c| c.tangents) {
+        let layers = ctx.scene.anim_layers();
+        let animated = ids
+            .translate
+            .map(|attribute| animating(ctx.scene, &layers, attribute));
+        let curves = animated.map(|curve| match curve {
+            Some((attribute, _)) if ctx.scene.curve(attribute).is_some_and(|c| c.tangents) => {
                 ctx.scene.curve_keys(attribute)
-            } else {
-                Vec::new()
             }
+            _ => Vec::new(),
         });
         if curves.iter().all(Vec::is_empty) {
             return Vec::new();
@@ -426,7 +464,22 @@ impl OnionSkinTool {
         let Ok(control_frame) = ctx.scene.control_frame(control) else {
             return Vec::new();
         };
-        let channel_space = control_frame.channel_space;
+        // A layer's curve moves the avar by its influence: the handles are
+        // that much shorter, and a drag on one that much more of a slope.
+        let gain = animated
+            .iter()
+            .flatten()
+            .map(|(_, gain)| *gain)
+            .next()
+            .unwrap_or(1.0);
+        if gain.abs() < 1e-6 {
+            return Vec::new();
+        }
+        let mut channel_space = control_frame.channel_space;
+        for i in [0, 1, 2, 4, 5, 6, 8, 9, 10] {
+            channel_space[i] *= gain;
+        }
+        let attributes = [0, 1, 2].map(|axis| animated[axis].map_or(ids.translate[axis], |c| c.0));
         let dot = ctx.view.project(anchor);
         let spans = neighbour_spans(key_times, frame);
         trail_handles(&curves, frame, spans, &channel_space, anchor)
@@ -435,7 +488,7 @@ impl OnionSkinTool {
                 Some(Shown {
                     control,
                     frame,
-                    attributes: ids.translate,
+                    attributes,
                     handle,
                     anchor,
                     channel_space,
@@ -519,12 +572,16 @@ impl OnionSkinTool {
             .copied()
             .take(MAX_TRAILS)
             .collect();
+        let layers = ctx.scene.anim_layers();
         let mut keyed: Vec<(PathId, Key)> = Vec::new();
         for control in controls {
             let Ok(ids) = AvarIds::of(ctx.scene, control) else {
                 continue;
             };
-            for attribute in ids.translate.into_iter().chain(ids.rotate).chain(ids.scale) {
+            for avar in ids.translate.into_iter().chain(ids.rotate).chain(ids.scale) {
+                let Some((attribute, _)) = animating(ctx.scene, &layers, avar) else {
+                    continue;
+                };
                 if !ctx.scene.curve(attribute).is_some_and(|c| c.tangents) {
                     continue;
                 }
@@ -837,8 +894,22 @@ impl Tool for OnionSkinTool {
         } else {
             MAX_TRAIL_SAMPLES
         };
+        let layers = ctx.scene.anim_layers();
         for control in controls {
-            let keys = ctx.scene.key_times(&[control]);
+            let mut keys = ctx.scene.key_times(&[control]);
+            // On a rig with layers the keys are the active layer's.
+            if let Ok(ids) = AvarIds::of(ctx.scene, control) {
+                for avar in ids.translate {
+                    match animating(ctx.scene, &layers, avar) {
+                        Some((curve, _)) if curve != avar => {
+                            keys.extend(ctx.scene.curve_keys(curve).iter().map(|k| k.time));
+                        }
+                        _ => {}
+                    }
+                }
+                keys.sort_by(f64::total_cmp);
+                keys.dedup_by(|a, b| (*a - *b).abs() <= 1e-6);
+            }
             let frames = onion.trail_frames(now, play, &keys, most);
             ctx.session
                 .poses
@@ -1238,6 +1309,25 @@ mod tests {
             at_least(dot, dot, 16.0, KeySide::Out),
             Vec2::new(116.0, 100.0)
         );
+    }
+
+    #[test]
+    fn a_layered_rigs_handles_are_its_active_layers() {
+        let mut r = rig();
+        let ids = AvarIds::of(&mut r.scene, r.hand).unwrap();
+        let tx = ids.translate[0];
+        // No layers: the avar's own curve, one for one.
+        assert_eq!(animating(&mut r.scene, &[], tx), Some((tx, 1.0)));
+        let mut layers = r.scene.anim_layers();
+        let active = layers.iter_mut().find(|l| l.active).unwrap();
+        active.influence = 0.5;
+        let layer = r.scene.path_text(active.layer).unwrap();
+        let (curve, gain) = animating(&mut r.scene, &layers, tx).unwrap();
+        assert_eq!(
+            r.scene.path_text(curve).unwrap(),
+            format!("{layer}/Arm_L_hand_ctl__tx.inputs:value")
+        );
+        assert_eq!(gain, 0.5);
     }
 
     #[test]
