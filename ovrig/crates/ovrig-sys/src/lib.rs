@@ -1425,6 +1425,13 @@ extern "C" {
         out: *mut ovrig_frame_state_t,
         count: u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_warm(
+        scene: *mut ovrig_scene_t,
+        start: f64,
+        end: f64,
+        budget_ms: f64,
+        out_warmed: *mut u64,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_control_frame(
         scene: *mut ovrig_scene_t,
         control: ovrig_path_id_t,

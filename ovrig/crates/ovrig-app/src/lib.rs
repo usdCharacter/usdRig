@@ -167,6 +167,10 @@ pub struct CommitLog {
     pub longest: f64,
 }
 
+/// The most a frame spends sampling inputs for the background workers that
+/// warm the frames around the playhead, in milliseconds.
+const WARM_BUDGET_MS: f64 = 2.0;
+
 /// How long a note about a declined input stays up, in seconds.
 pub const NOTICE_SECONDS: f64 = 5.0;
 
@@ -210,6 +214,8 @@ pub struct App {
     authored: u64,
     /// The edits the commit threads have made.
     authored_away: u64,
+    /// Frames the scene's background workers have delivered.
+    warmed: u64,
     commits: CommitLog,
     /// Session state.
     pub session: Session,
@@ -286,6 +292,7 @@ impl App {
             held: Vec::new(),
             authored: 0,
             authored_away: 0,
+            warmed: 0,
             commits: CommitLog::default(),
             session,
             viewport,
@@ -1055,6 +1062,7 @@ impl App {
         // A scene away on a commit has no layers to tell of.
         if !self.busy() {
             self.key_lane.refresh(self.scene.as_mut(), &self.session);
+            self.warmed = self.scene.warm(self.session.range, WARM_BUDGET_MS);
         }
         self.host.configure_timeline(
             &self.session,
@@ -1064,6 +1072,11 @@ impl App {
         );
         self.launch()?;
         Ok(())
+    }
+
+    /// How many frames the scene's background workers have warmed.
+    pub fn warmed(&self) -> u64 {
+        self.warmed
     }
 
     /// Runs `frames` frames at the scene's frame rate with playback on.

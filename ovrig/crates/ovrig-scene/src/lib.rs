@@ -195,6 +195,13 @@ pub trait Scene {
     fn poll_changes(&mut self) -> Vec<Change>;
     /// Cache state per frame for the timeline's cache strip.
     fn frame_states(&self, range: TimeRange) -> Vec<FrameState>;
+    /// Warms the frames of `range` around the current time on background
+    /// workers, spending at most `budget_ms` on this thread and never
+    /// waiting on a worker (`ovrig_scene_warm`). Called once a frame.
+    /// Answers how many frames the workers have delivered so far.
+    fn warm(&mut self, _range: TimeRange, _budget_ms: f64) -> u64 {
+        0
+    }
 
     /// A control's frame and channel values at the current time, for the
     /// gizmo. Previews set with [`Scene::set_overrides`] are included.

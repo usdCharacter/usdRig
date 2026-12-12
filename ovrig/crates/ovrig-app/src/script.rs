@@ -66,6 +66,10 @@
 //! expect keys 1001 1024 1048           # the timeline's key lane holds these
 //!                                      # frames and no others
 //! expect keys                          # ... is empty
+//! expect cached 48                     # this many of the timeline's frames
+//!                                      # are ready in the frame cache
+//! expect warmed 40                     # the background workers have
+//!                                      # delivered at least this many frames
 //! expect tool graph_editor open keys=3 # a tool's line on its own state has
 //!                                      # each of these words
 //! expect notice locked                 # the note about a declined input has
@@ -149,6 +153,10 @@ pub enum Check {
     CommitAway,
     /// The timeline's key lane holds exactly these frames.
     Keys(Vec<f64>),
+    /// Exactly this many frames of the timeline are ready in the cache.
+    Cached(usize),
+    /// The background workers have delivered at least this many frames.
+    Warmed(u64),
     /// A tool's line on its state has every one of these words.
     Tool(String, Vec<String>),
     /// The note about a declined input has every one of these words; with
@@ -363,6 +371,27 @@ impl Ledger {
                     Ok(format!("key lane holds {keys:?}"))
                 } else {
                     Err(format!("key lane holds {keys:?}, not {frames:?}"))
+                }
+            }
+            Check::Cached(count) => {
+                let ready = app
+                    .scene
+                    .frame_states(app.session.range)
+                    .iter()
+                    .filter(|s| **s == ovrig_types::FrameState::Cached)
+                    .count();
+                if ready == *count {
+                    Ok(format!("{ready} frames are cached"))
+                } else {
+                    Err(format!("{ready} frames are cached, not {count}"))
+                }
+            }
+            Check::Warmed(least) => {
+                let warmed = app.warmed();
+                if warmed >= *least {
+                    Ok(format!("{warmed} frames warmed"))
+                } else {
+                    Err(format!("{warmed} frames warmed, fewer than {least}"))
                 }
             }
             Check::Notice(words) => {
@@ -784,6 +813,8 @@ fn expectation(words: &[&str]) -> Result<Check, String> {
         ["keys", frames @ ..] => Ok(Check::Keys(
             frames.iter().map(|f| number(f)).collect::<Result<_, _>>()?,
         )),
+        ["cached", count] => Ok(Check::Cached(number(count)? as usize)),
+        ["warmed", least] => Ok(Check::Warmed(number(least)? as u64)),
         ["notice", words @ ..] => Ok(Check::Notice(words.iter().map(|w| w.to_string()).collect())),
         ["tool", id, words @ ..] if !words.is_empty() => Ok(Check::Tool(
             id.to_string(),
