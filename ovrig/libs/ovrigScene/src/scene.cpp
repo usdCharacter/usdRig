@@ -6458,6 +6458,44 @@ ovrig_scene_property_links(ovrig_scene_t *scene, ovrig_path_id_t property,
 }
 
 ovrig_status_t
+ovrig_scene_schema_properties(ovrig_scene_t *scene, ovrig_path_id_t prim,
+                              ovrig_path_id_t *out_paths, uint32_t capacity,
+                              uint32_t *out_count)
+{
+    if (!scene || !out_count || (capacity && !out_paths)) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_scene_schema_properties: null");
+    }
+    SdfPath path;
+    if (const ovrig_status_t status =
+            NeedPath(scene, prim, &path, "ovrig_scene_schema_properties");
+        status != OVRIG_OK) {
+        return status;
+    }
+    const UsdPrim usdPrim =
+        path.IsPrimPath() ? scene->stage->GetPrimAtPath(path) : UsdPrim();
+    if (!usdPrim) {
+        return Fail(OVRIG_NOT_FOUND,
+                    "ovrig_scene_schema_properties: no prim at " +
+                        path.GetString());
+    }
+    const UsdPrimDefinition &definition = usdPrim.GetPrimDefinition();
+    uint32_t count = 0;
+    for (const TfToken &name : definition.GetPropertyNames()) {
+        if (!definition.GetSchemaAttributeSpec(name) &&
+            !definition.GetSchemaRelationshipSpec(name)) {
+            continue;
+        }
+        if (count < capacity) {
+            out_paths[count] = scene->InternPath(path.AppendProperty(name));
+        }
+        ++count;
+    }
+    *out_count = count;
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_scene_prim_types(ovrig_scene_t *scene, ovrig_str_t *out_types,
                        uint32_t capacity, uint32_t *out_count)
 {

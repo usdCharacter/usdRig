@@ -1286,6 +1286,21 @@ CheckPrims(const char *layer)
                   OVRIG_OK &&
               links == 1 && link == pos,
           "and its connection is listed");
+    {
+        // What the schema declares is listed apart from what is authored.
+        std::vector<ovrig_path_id_t> declared(256);
+        uint32_t count = 0;
+        const bool ok = ovrig_scene_schema_properties(
+                            scene, solvers, declared.data(),
+                            uint32_t(declared.size()), &count) == OVRIG_OK &&
+                        count <= declared.size();
+        declared.resize(ok ? count : 0);
+        Check(ok &&
+                  std::find(declared.begin(), declared.end(), pos) ==
+                      declared.end() &&
+                  count < after.size(),
+              "schema properties leave the authored ones out");
+    }
     Check(ovrig_scene_undo(scene) == OVRIG_OK &&
               !find(properties(solvers), "ui:nodegraph:node:pos") &&
               !find(properties(solvers), "ovrig:probe"),

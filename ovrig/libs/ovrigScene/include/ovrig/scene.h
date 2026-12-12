@@ -1077,6 +1077,11 @@ OVRIG_API ovrig_status_t ovrig_scene_property_links(ovrig_scene_t *scene,
                                                     ovrig_path_id_t *out_paths,
                                                     uint32_t capacity,
                                                     uint32_t *out_count);
+/* The properties a prim's type and applied schemas declare, in the order
+ * its definition lists them. */
+OVRIG_API ovrig_status_t ovrig_scene_schema_properties(
+    ovrig_scene_t *scene, ovrig_path_id_t prim, ovrig_path_id_t *out_paths,
+    uint32_t capacity, uint32_t *out_count);
 /* The concrete prim types a new prim can be given, by name. Strings stay
  * valid until the next call into the scene. */
 OVRIG_API ovrig_status_t ovrig_scene_prim_types(ovrig_scene_t *scene,

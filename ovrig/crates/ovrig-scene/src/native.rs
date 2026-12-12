@@ -1493,6 +1493,17 @@ impl Scene for NativeScene {
         raws.iter().map(property_info).collect()
     }
 
+    fn schema_properties(&mut self, prim: PathId) -> Vec<PathId> {
+        filled(0u64, |out, capacity, total| {
+            // SAFETY: out holds capacity ids; total outlives the call.
+            unsafe { sys::ovrig_scene_schema_properties(self.raw, prim.0, out, capacity, total) }
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathId)
+        .collect()
+    }
+
     fn property_links(&mut self, property: PathId) -> Vec<PathId> {
         filled(0u64, |out, capacity, total| {
             // SAFETY: out holds capacity ids; total outlives the call.
