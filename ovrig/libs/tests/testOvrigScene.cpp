@@ -553,6 +553,47 @@ CheckCurves(const char *layer)
     Check(ovrig_scene_undo(scene) == OVRIG_OK &&
               Curve(scene, ty).source == OVRIG_CURVE_NONE,
           "and undoes to no animation");
+
+    // A key set on a straight segment curves through it; the segment's old
+    // ends still leave and arrive along the lines to the new key.
+    const double nine = 9.0, seven = 7.0, at1 = 1.0, at5 = 5.0;
+    edit = nullptr;
+    ovrig_scene_begin_edit(scene, Str("Key ty"), &edit);
+    ovrig_edit_set_doubles(edit, ty, 1.0, &one, 1);
+    ovrig_edit_set_doubles(edit, ty, 9.0, &nine, 1);
+    Check(ovrig_edit_commit(edit) == OVRIG_OK, "two keys commit");
+    op = CurveOp(OVRIG_CURVE_TANGENTS, &at1, 1);
+    op.tangent = OVRIG_TANGENT_LINEAR;
+    op.side = OVRIG_SIDE_OUT;
+    Check(EditCurve(scene, ty, op) == OVRIG_OK &&
+              CurveKeys(scene, ty)[0].next_interp == OVRIG_INTERP_LINEAR,
+          "the segment is made straight");
+    edit = nullptr;
+    ovrig_scene_begin_edit(scene, Str("Key ty"), &edit);
+    ovrig_edit_set_doubles(edit, ty, 5.0, &seven, 1);
+    Check(ovrig_edit_commit(edit) == OVRIG_OK, "a key between commits");
+    keys = CurveKeys(scene, ty);
+    Check(keys.size() == 3 && keys[0].next_interp == OVRIG_INTERP_CURVE &&
+              keys[1].next_interp == OVRIG_INTERP_CURVE &&
+              std::abs(keys[0].post_slope - 1.5) < 1e-9 &&
+              std::abs(keys[2].pre_slope - 0.5) < 1e-9 && keys[1].pre_auto &&
+              keys[1].post_auto,
+          "a key on a straight segment curves through it");
+    // A slope set on a straight side makes that side's segment a curve.
+    op = CurveOp(OVRIG_CURVE_TANGENTS, &at5, 1);
+    op.tangent = OVRIG_TANGENT_LINEAR;
+    op.side = OVRIG_SIDE_OUT;
+    EditCurve(scene, ty, op);
+    op = CurveOp(OVRIG_CURVE_SET_TANGENT, &at5, 1);
+    op.side = OVRIG_SIDE_OUT;
+    op.value = 2.0;
+    op.width = std::numeric_limits<double>::quiet_NaN();
+    Check(EditCurve(scene, ty, op) == OVRIG_OK, "a slope sets on a line");
+    keys = CurveKeys(scene, ty);
+    Check(keys[1].next_interp == OVRIG_INTERP_CURVE &&
+              keys[1].post_slope == 2.0 &&
+              std::abs(keys[2].pre_slope - 0.5) < 1e-9,
+          "and the line becomes a curve, straight at its far end");
     ovrig_scene_close(scene);
     scene = nullptr;
 

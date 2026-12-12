@@ -498,6 +498,56 @@ CatmullRomSlope(const TsSpline &spline, double time)
     return 0.0;
 }
 
+// Makes the straight segment from the knot at `from` to the one at `to` a
+// curve, with the tangent at the named ends lying along it: the end still
+// leaves or arrives as the line did, and the other end is free to turn.
+void
+CurveStraight(TsSpline *spline, double from, double to, bool fromEnd,
+              bool toEnd)
+{
+    TsKnot first, last;
+    const double span = to - from;
+    if (!(span > 0.0) || !spline->GetKnot(from, &first) ||
+        !spline->GetKnot(to, &last)) {
+        return;
+    }
+    const double arrives =
+        last.IsDualValued() ? KnotPreValue(last) : KnotValue(last);
+    const double chord = (arrives - KnotValue(first)) / span;
+    first.SetNextInterpolation(TsInterpCurve);
+    if (fromEnd) {
+        first.SetPostTanAlgorithm(TsTangentAlgorithmCustom);
+        SetPostSlope(&first, chord);
+        if (!(first.GetPostTanWidth() > 0.0)) {
+            first.SetPostTanWidth(span / 3.0);
+        }
+    }
+    spline->SetKnot(first);
+    if (toEnd && spline->GetKnot(to, &last)) {
+        last.SetPreTanAlgorithm(TsTangentAlgorithmCustom);
+        SetPreSlope(&last, chord);
+        if (!(last.GetPreTanWidth() > 0.0)) {
+            last.SetPreTanWidth(span / 3.0);
+        }
+        spline->SetKnot(last);
+    }
+}
+
+// The knots before and after `time`, where there are any.
+void
+Neighbours(const TsSpline &spline, double time, TsKnot *before, bool *hasBefore,
+           TsKnot *after, bool *hasAfter)
+{
+    const std::vector<double> times = KnotTimes(spline);
+    const auto at = std::lower_bound(times.begin(), times.end(), time);
+    *hasBefore = at != times.begin() && spline.GetKnot(*(at - 1), before);
+    auto next = at;
+    if (next != times.end() && *next == time) {
+        ++next;
+    }
+    *hasAfter = next != times.end() && spline.GetKnot(*next, after);
+}
+
 // Puts `mode` on the segments `side` names: a segment belongs to the knot
 // before it, so a key's in side is its previous key's segment.
 void
@@ -626,6 +676,28 @@ SetTangent(TsSpline *spline, double time, ovrig_key_side_t side, double slope,
     }
     const bool unified = IsUnified(knot);
     const bool in = side == OVRIG_SIDE_IN;
+    // A slope shapes a curve: the side's segment becomes one, a straight
+    // one still straight at its far end.
+    TsKnot before, after;
+    bool hasBefore = false, hasAfter = false;
+    Neighbours(*spline, time, &before, &hasBefore, &after, &hasAfter);
+    if (in && hasBefore && before.GetNextInterpolation() != TsInterpCurve) {
+        if (before.GetNextInterpolation() == TsInterpLinear) {
+            CurveStraight(spline, before.GetTime(), time, true, false);
+        } else {
+            before.SetNextInterpolation(TsInterpCurve);
+            spline->SetKnot(before);
+        }
+        spline->GetKnot(time, &knot);
+    }
+    if (!in && hasAfter && knot.GetNextInterpolation() != TsInterpCurve) {
+        if (knot.GetNextInterpolation() == TsInterpLinear) {
+            CurveStraight(spline, time, after.GetTime(), false, true);
+            spline->GetKnot(time, &knot);
+        } else {
+            knot.SetNextInterpolation(TsInterpCurve);
+        }
+    }
     const double preWidth = knot.GetPreTanWidth();
     const double postWidth = knot.GetPostTanWidth();
     const double length = std::isfinite(width) ? std::max(0.0, width) : kNaN;
@@ -870,15 +942,34 @@ void
 AuthorKey(TsSpline *spline, double time, double value)
 {
     TsKnot knot;
-    if (!FindKnot(*spline, time, &knot)) {
-        knot = TsKnot(spline->GetValueType());
-        knot.SetTime(time);
-        knot.SetNextInterpolation(TsInterpCurve);
-        knot.SetPreTanAlgorithm(TsTangentAlgorithmAutoEase);
-        knot.SetPostTanAlgorithm(TsTangentAlgorithmAutoEase);
+    if (FindKnot(*spline, time, &knot)) {
+        SetKnotValue(&knot, value);
+        spline->SetKnot(knot);
+        return;
     }
+    TsKnot before, after;
+    bool hasBefore = false, hasAfter = false;
+    Neighbours(*spline, time, &before, &hasBefore, &after, &hasAfter);
+    const bool straight =
+        hasBefore && before.GetNextInterpolation() == TsInterpLinear;
+    const bool held =
+        hasBefore && before.GetNextInterpolation() == TsInterpHeld;
+    knot = TsKnot(spline->GetValueType());
+    knot.SetTime(time);
+    // A key on a stepped segment steps; any other eases through.
+    knot.SetNextInterpolation(held ? TsInterpHeld : TsInterpCurve);
+    knot.SetPreTanAlgorithm(TsTangentAlgorithmAutoEase);
+    knot.SetPostTanAlgorithm(TsTangentAlgorithmAutoEase);
     SetKnotValue(&knot, value);
     spline->SetKnot(knot);
+    if (straight) {
+        // The straight segment it split still leaves and arrives straight
+        // at its old ends, and curves through the new key.
+        CurveStraight(spline, before.GetTime(), time, true, false);
+        if (hasAfter) {
+            CurveStraight(spline, time, after.GetTime(), false, true);
+        }
+    }
 }
 
 bool
