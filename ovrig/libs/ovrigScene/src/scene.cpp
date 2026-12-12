@@ -10,14 +10,16 @@
 // opinion it replaces in the edit target layer (a field, a time sample, or a
 // whole prim spec copied to an anonymous layer), and undo writes it back.
 //
-// Still to come (ovrig/docs/parity.md): warming frames around the playhead
-// on RigExec's background scheduler. Until then a frame is ready once it has
-// been displayed, and goes stale on an edit.
+// The frames around the playhead are warmed on background workers (warm.h)
+// from values sampled here, and a whole frame that has been evaluated, by a
+// worker or by being displayed, is kept and shown again without evaluating
+// until the stage changes.
 #include "ovrig/scene.h"
 #include "animLayers.h"
 #include "curves.h"
 #include "guides.h"
 #include "touch.h"
+#include "warm.h"
 
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/frameReader.h"
@@ -726,6 +728,7 @@ struct ovrig_scene : public TfWeakBase {
     std::unordered_map<std::string, ovrig_path_id_t> ids;
 
     std::vector<Rig> rigs;
+    ovrig::Warmer warmer;
     double time = 1.0;
     bool dirty = true;
     ovrig_generation_t generation = 0;
@@ -899,6 +902,7 @@ struct ovrig_scene : public TfWeakBase {
     void MarkStale()
     {
         dirty = true;
+        warmer.Invalidate();
         for (auto &entry : frames) {
             if (entry.second == OVRIG_FRAME_READY) {
                 entry.second = OVRIG_FRAME_STALE;
@@ -964,9 +968,21 @@ struct ovrig_scene : public TfWeakBase {
         primvarSpans.clear();
         UsdGeomXformCache xforms{UsdTimeCode(time)};
         std::string problems;
+        // A whole frame with nothing held over the stage's values is the
+        // one the warmer keeps.
+        const long long whole = std::llround(time);
+        const bool keepable = double(whole) == time && overrides.empty() &&
+                              applied.empty() && curvePreviews.empty();
         for (Rig &rig : rigs) {
-            rig.frame = rigExec::RigExecShareFrame(
-                rig.evaluator->Evaluate(UsdTimeCode(time)));
+            const size_t index = size_t(&rig - rigs.data());
+            rig.frame = keepable ? warmer.Find(whole, index) : nullptr;
+            if (!rig.frame) {
+                rig.frame = rigExec::RigExecShareFrame(
+                    rig.evaluator->Evaluate(UsdTimeCode(time)));
+                if (keepable && rig.frame && rig.frame->IsValid()) {
+                    warmer.Store(whole, index, rigs.size(), rig.frame);
+                }
+            }
             if (!rig.frame || !rig.frame->IsValid()) {
                 problems += rig.path.GetString() + ":";
                 const size_t n =
@@ -3757,9 +3773,45 @@ ovrig_scene_frame_states(ovrig_scene_t *scene, double start, double step,
         return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_frame_states: null");
     }
     for (uint32_t i = 0; i < count; ++i) {
-        const auto it = scene->frames.find(std::llround(start + i * step));
+        const long long frame = std::llround(start + i * step);
+        const auto it = scene->frames.find(frame);
         out_states[i] =
             it == scene->frames.end() ? OVRIG_FRAME_EMPTY : it->second;
+        if (scene->warmer.Ready(frame)) {
+            out_states[i] = OVRIG_FRAME_READY;
+        } else if (scene->warmer.Warming(frame)) {
+            out_states[i] = OVRIG_FRAME_WARMING;
+        }
+    }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_warm(ovrig_scene_t *scene, double start, double end,
+                 double budget_ms, uint64_t *out_warmed)
+{
+    if (!scene || !std::isfinite(start) || !std::isfinite(end)) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_warm: no range");
+    }
+    // The evaluators have to stand at the stage as it is, and a pose held
+    // over it by an override is not the one a kept frame would show.
+    const bool hold = scene->dirty || scene->generation == 0 ||
+                      !scene->overrides.empty() || !scene->applied.empty() ||
+                      !scene->curvePreviews.empty();
+    std::vector<rigExec::RigExecRigEvaluator *> rigs;
+    rigs.reserve(scene->rigs.size());
+    for (Rig &rig : scene->rigs) {
+        rigs.push_back(rig.evaluator.get());
+    }
+    size_t bytes = scene->xformMatrices.size() * sizeof(double);
+    for (const VtVec3fArray &points : scene->pointArrays) {
+        bytes += points.size() * sizeof(GfVec3f);
+    }
+    // A kept frame holds the whole pose, about twice what is shown of it.
+    scene->warmer.Service(rigs, scene->time, start, end, bytes * 2, budget_ms,
+                          hold);
+    if (out_warmed) {
+        *out_warmed = scene->warmer.Warmed();
     }
     return OVRIG_OK;
 }
