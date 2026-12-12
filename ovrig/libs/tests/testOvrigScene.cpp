@@ -220,11 +220,10 @@ CheckCurves(const char *layer)
         Check(false, "the arm rig opens for curves");
         return;
     }
-    const ovrig_path_id_t shoulder =
-        Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK");
+    ovrig_path_id_t shoulder = Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK");
     const ovrig_path_id_t rz =
         Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK.avars:rz");
-    const ovrig_path_id_t ty =
+    ovrig_path_id_t ty =
         Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK.avars:ty");
 
     ovrig_curve_info_t info = Curve(scene, rz);
@@ -539,13 +538,48 @@ CheckCurves(const char *layer)
     Check(ovrig_scene_undo(scene) == OVRIG_OK && Keys(scene, rz).size() == 2,
           "the delete undoes");
 
-    // Time samples stay samples.
-    const double one = 1.0, three = 3.0;
+    // A value set at a time on a channel with no key is a spline knot.
+    const double one = 1.0;
     edit = nullptr;
     ovrig_scene_begin_edit(scene, Str("Key ty"), &edit);
     ovrig_edit_set_doubles(edit, ty, 1.0, &one, 1);
-    ovrig_edit_set_doubles(edit, ty, 5.0, &three, 1);
-    Check(ovrig_edit_commit(edit) == OVRIG_OK, "two samples commit");
+    Check(ovrig_edit_commit(edit) == OVRIG_OK, "a first key commits");
+    info = Curve(scene, ty);
+    keys = CurveKeys(scene, ty);
+    Check(info.source == OVRIG_CURVE_SPLINE && info.tangents &&
+              keys.size() == 1 && keys[0].time == 1.0 && keys[0].value == 1.0 &&
+              keys[0].next_interp == OVRIG_INTERP_CURVE,
+          "a first key is a spline knot");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              Curve(scene, ty).source == OVRIG_CURVE_NONE,
+          "and undoes to no animation");
+    ovrig_scene_close(scene);
+    scene = nullptr;
+
+    // Time samples stay samples: the same rig under a layer that samples ty.
+    const char *sampled = "testOvrigScene_samples.usda";
+    std::string under(layer);
+    std::replace(under.begin(), under.end(), '\\', '/');
+    if (FILE *file = std::fopen(sampled, "wb")) {
+        std::fprintf(file,
+                     "#usda 1.0\n(\n    subLayers = [\n        @%s@\n    ]\n)\n"
+                     "over \"ArmAsset\"\n{\nover \"Rig\"\n{\n"
+                     "over \"Controls\"\n{\nover \"ShoulderFK\"\n{\n"
+                     "double avars:ty.timeSamples = {\n1: 1,\n5: 3,\n}\n"
+                     "}\n}\n}\n}\n",
+                     under.c_str());
+        std::fclose(file);
+    }
+    desc.root_layer = Str(sampled);
+    const bool opened =
+        ovrig_scene_open(&desc, &scene) == OVRIG_OK && scene != nullptr;
+    if (!opened) {
+        std::remove(sampled);
+        Check(false, "the sampled arm rig opens");
+        return;
+    }
+    shoulder = Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK");
+    ty = Id(scene, "/ArmAsset/Rig/Controls/ShoulderFK.avars:ty");
     info = Curve(scene, ty);
     Check(info.source == OVRIG_CURVE_SAMPLES && info.key_count == 2 &&
               !info.tangents,
@@ -580,6 +614,7 @@ CheckCurves(const char *layer)
           "a prim has no curve");
     ovrig_edit_cancel(edit);
     ovrig_scene_close(scene);
+    std::remove(sampled);
 }
 
 // docs/examples/picker.usda: one picker, one panel, nine buttons.
