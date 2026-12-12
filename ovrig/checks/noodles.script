@@ -12,19 +12,19 @@ EMPTY = 0.3 0.85
 wait 10
 workspace rig.graph
 wait 10
-expect tool noodles open in=/Shot/HeroArm/Rig nodes=6 wires=0 zoom=48 pan=-83,-808
-expect tool noodles Controls@1160,0 Joints@0,0
+expect tool noodles open in=/Shot/HeroArm/Rig nodes=6 wires=0 zoom=45 pan=-89,-821
+expect tool noodles Controls@1288,0 Joints@0,0
 
 # Alt and a drag pan the graph; a plain drag over nothing is a marquee.
 drag $EMPTY 0.4 0.75 10 alt
 wait 3
-expect tool noodles pan=-415,-642
+expect tool noodles pan=-445,-642
 drag $EMPTY 0.2 0.75 10
 wait 3
-expect tool noodles pan=-415,-642
+expect tool noodles pan=-445,-642
 scroll 0.3 0.5 3
 wait 3
-expect tool noodles zoom=64
+expect tool noodles zoom=60
 
 # Tab opens the type-ahead under the pointer and Enter makes the prim
 # there. The nodes the layout placed stay where they were.
@@ -34,16 +34,16 @@ wait 3
 expect tool noodles creating
 type Xform
 wait 6
-expect tool noodles nodes=7 Xform1@580,630
-expect tool noodles Controls@1160,0 Joints@0,0
+expect tool noodles nodes=7 Xform1@623,724
+expect tool noodles Controls@1288,0 Joints@0,0
 expect selected Xform1
 
 drag 0.343 0.865 0.25 0.6 10
 wait 6
-expect tool noodles Xform1@348,298
+expect tool noodles Xform1@374,368
 key ctrl+z
 wait 6
-expect tool noodles nodes=7 Xform1@580,630
+expect tool noodles nodes=7 Xform1@623,724
 key ctrl+z
 wait 6
 expect tool noodles nodes=6
@@ -52,11 +52,11 @@ expect tool noodles nodes=6
 # drawn, cut at its edge.
 scroll 0.3 0.5 6
 wait 3
-expect tool noodles zoom=114 drawn=4
+expect tool noodles zoom=106 drawn=3
 
 # F frames the selection in the graph, entering the scope that holds it.
 select HandIK
 wait 5
 key f
 wait 10
-expect tool noodles in=/Shot/HeroArm/Rig/Controls zoom=100 pan=242,-359 drawn=3
+expect tool noodles in=/Shot/HeroArm/Rig/Controls zoom=33 pan=-387,-212 drawn=5

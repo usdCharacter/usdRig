@@ -1,10 +1,11 @@
 //! The node graph of Rig: Graph: the UsdNoodles editor on the overlay.
 //!
 //! A node is a prim, the children of one container prim at a time. Its
-//! pins are its properties: `inputs:` attributes, relationships and anything
-//! connected on the left, `outputs:` attributes and anything a sibling
-//! reads on the right. A wire is an attribute connection or a relationship
-//! target. Node places are the `ui:nodegraph:node:pos` UsdNoodles authored,
+//! rows are its properties as UsdNoodles lists them, grouped under their
+//! namespaces: an attribute has a port on both edges and a relationship
+//! one on the right. A wire is an attribute connection, from a right port
+//! to a left one, or a relationship target, from the relationship's row to
+//! the property it names or onto the top of the prim. Node places are the `ui:nodegraph:node:pos` UsdNoodles authored,
 //! and a node without one is laid out by `ovrigGraph`.
 //!
 //! Everything it changes is one undo step on the scene: a node drag, a
@@ -23,7 +24,7 @@ use ovrig_overlay::text::{FieldHit, TextField, TextOutcome};
 use ovrig_overlay::{layers, theme, MenuItem};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
-use ovrig_types::{font, PathId, PointerDevice, PrimInfo, Rect, Result, Rgba, Vec2};
+use ovrig_types::{font, PathId, PointerDevice, PrimInfo, PropertyInfo, Rect, Result, Rgba, Vec2};
 use ovrig_viewport::Viewport;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -46,15 +47,24 @@ pub fn tool() -> Box<dyn Tool> {
 /// The attribute a node's place is kept in, as UsdNoodles and UsdUI do.
 pub const POSITION: &str = "ui:nodegraph:node:pos";
 
-const NODE_WIDTH: f32 = 200.0;
-const HEADER: f32 = 26.0;
-const PIN_ROW: f32 = 18.0;
-const FOOT: f32 = 6.0;
+/// The attribute UsdNoodles keeps a node's collapse in.
+pub const EXPANSION: &str = "ui:nodegraph:node:expansionState";
+
+// UsdNoodles' node metrics (its RenderConfig), at 0.36 of their size.
+const TITLE_FONT: f32 = 17.0;
+const PIN_FONT: f32 = 13.0;
+const TYPE_FONT: f32 = 9.5;
+const MARGIN_H: f32 = 11.0;
+const MARGIN_V: f32 = 7.0;
+const PORT_WIDTH: f32 = 14.0;
+const PIN_ROW: f32 = 31.0;
+const TITLE: f32 = 35.0;
+const SUBTITLE: f32 = 13.0;
+const ROW_ICON: f32 = 23.0;
+const MIN_WIDTH: f32 = 54.0;
 const PIN_REACH: f32 = 9.0;
-const MAX_PINS: usize = 12;
-const MAX_PINS_OPEN: usize = 40;
-const COLUMN_GAP: f32 = 90.0;
-const ROW_GAP: f32 = 24.0;
+const COLUMN_GAP: f32 = 160.0;
+const ROW_GAP: f32 = 70.0;
 const MAP: (f32, f32) = (170.0, 110.0);
 const LAYER: u32 = layers::EDITOR;
 
@@ -62,22 +72,228 @@ const BACK: Rgba = Rgba::new(0.075, 0.08, 0.09, 0.9);
 const GRID: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.035);
 const BODY: Rgba = Rgba::new(0.15, 0.16, 0.18, 0.97);
 const DIM: Rgba = Rgba::new(0.62, 0.64, 0.68, 1.0);
-const ATTRIBUTE: Rgba = Rgba::new(0.42, 0.72, 0.95, 0.95);
-const RELATIONSHIP: Rgba = Rgba::new(0.95, 0.7, 0.35, 0.95);
-const OPEN_PIN: Rgba = Rgba::new(0.55, 0.57, 0.6, 0.9);
+const ATTRIBUTE: Rgba = Rgba::new(0.31, 0.55, 0.86, 0.95);
+const RELATIONSHIP: Rgba = Rgba::new(0.78, 0.24, 0.24, 0.95);
+const PORT_ON: Rgba = Rgba::new(0.7, 0.8, 0.0, 1.0);
+const PORT_OFF: Rgba = Rgba::new(0.235, 0.235, 0.235, 1.0);
 
-/// One pin of a node.
+/// What a row of a node is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowKind {
+    /// A property outside any group.
+    Plain,
+    /// A group's header, its rows hidden.
+    Folded,
+    /// A group's header, its rows under it.
+    Unfolded,
+    /// A property under its group's header.
+    Child,
+}
+
+/// One row of a node: a property, or the header of a namespace group. An
+/// attribute has a port on both edges, a relationship one on the right.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Pin {
-    /// The property's name, or a path under the node for a pin that stands
-    /// for something inside it.
+pub struct Row {
+    /// The pin's name: the property's without its direction namespace, or
+    /// the group's for a header.
     pub name: String,
-    /// The property, when the pin is one of the node's own.
+    /// What is drawn: a child's name without its group.
+    pub label: String,
+    /// An attribute's value type.
+    pub type_name: String,
+    /// Plain, header or child.
+    pub kind: RowKind,
+    /// The property; none for a header.
     pub property: Option<PathId>,
     /// A relationship rather than an attribute.
     pub relationship: bool,
-    /// Whether a wire ends here.
-    pub linked: bool,
+    /// An `outputs:` attribute, labelled on the right.
+    pub output: bool,
+    /// Whether a wire ends at the left port.
+    pub linked_in: bool,
+    /// Whether a wire leaves the right port.
+    pub linked_out: bool,
+}
+
+/// The direction namespace of a property name, and the name without it:
+/// true for an output.
+pub fn direction(name: &str) -> Option<(bool, &str)> {
+    [
+        ("inputs:", false),
+        ("input:", false),
+        ("in:", false),
+        ("outputs:", true),
+        ("output:", true),
+        ("out:", true),
+    ]
+    .into_iter()
+    .find_map(|(prefix, output)| {
+        name.strip_prefix(prefix)
+            .filter(|rest| !rest.is_empty())
+            .map(|rest| (output, rest))
+    })
+}
+
+/// The header a property's row is listed under.
+fn group_of(name: &str) -> Option<String> {
+    match direction(name) {
+        Some((output, rest)) => Some(match rest.split_once(':') {
+            Some((group, _)) => group.to_string(),
+            None if output => "<output>".to_string(),
+            None => "<input>".to_string(),
+        }),
+        None => name.split_once(':').map(|(group, _)| group.to_string()),
+    }
+}
+
+/// A prim's properties in the order UsdNoodles lists them: the ones its
+/// schemas declare, as its definition orders them, each group followed by
+/// the authored properties that belong to it, then every other authored
+/// property.
+pub fn in_schema_order(listed: Vec<PropertyInfo>, schema: &[PathId]) -> Vec<PropertyInfo> {
+    let mut slots: Vec<Option<PropertyInfo>> = listed.into_iter().map(Some).collect();
+    let mut declared: Vec<PropertyInfo> = schema
+        .iter()
+        .filter_map(|path| {
+            slots
+                .iter_mut()
+                .find(|slot| slot.as_ref().is_some_and(|p| p.path == *path))
+                .and_then(Option::take)
+        })
+        .collect();
+    let mut last: HashMap<String, usize> = HashMap::new();
+    for (index, property) in declared.iter().enumerate() {
+        if let Some(group) = group_of(&property.name) {
+            last.insert(group, index);
+        }
+    }
+    let mut joined: HashMap<usize, Vec<PropertyInfo>> = HashMap::new();
+    let mut trailing = Vec::new();
+    for property in slots.into_iter().flatten() {
+        match group_of(&property.name).and_then(|group| last.get(&group)) {
+            Some(index) => joined.entry(*index).or_default().push(property),
+            None => trailing.push(property),
+        }
+    }
+    let mut ordered = Vec::new();
+    for (index, property) in declared.drain(..).enumerate() {
+        ordered.push(property);
+        ordered.extend(joined.remove(&index).unwrap_or_default());
+    }
+    ordered.extend(trailing);
+    ordered
+}
+
+/// The rows of a prim's properties as UsdNoodles lists them, and the row
+/// each property's wires end at: its own, or its group's header when that
+/// is folded. Every property is a row but `ui:` editor attributes; an
+/// attribute under a namespace sits one level under the namespace's
+/// header, and `inputs:`/`outputs:` attributes under theirs.
+pub fn rows_of(
+    properties: &[PropertyInfo],
+    folded: &dyn Fn(&str) -> bool,
+) -> (Vec<Row>, HashMap<PathId, usize>) {
+    struct Entry<'a> {
+        output: bool,
+        name: String,
+        group: Option<String>,
+        property: &'a PropertyInfo,
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for property in properties {
+        let (output, name, group) = if property.relationship {
+            let group = property.name.split_once(':').map(|(g, _)| g.to_string());
+            (true, property.name.clone(), group)
+        } else if let Some((output, rest)) = direction(&property.name) {
+            let group = match rest.split_once(':') {
+                Some((group, _)) => group,
+                None if output => "outputs",
+                None => "inputs",
+            };
+            (output, rest.to_string(), Some(group.to_string()))
+        } else if property.name.starts_with("ui:") {
+            continue;
+        } else {
+            let group = property.name.split_once(':').map(|(g, _)| g.to_string());
+            (false, property.name.clone(), group)
+        };
+        // A relationship takes the row of an attribute of the same name.
+        if let Some(same) = entries
+            .iter_mut()
+            .find(|e| e.output == output && e.name == name)
+        {
+            if property.relationship && !same.property.relationship {
+                same.property = property;
+            }
+            continue;
+        }
+        entries.push(Entry {
+            output,
+            name,
+            group,
+            property,
+        });
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    let mut ports = HashMap::new();
+    let mut headers: HashMap<String, usize> = HashMap::new();
+    for entry in entries {
+        let row = Row {
+            label: entry.name.clone(),
+            name: entry.name,
+            type_name: if entry.property.relationship {
+                String::new()
+            } else {
+                entry.property.type_name.clone()
+            },
+            kind: RowKind::Plain,
+            property: Some(entry.property.path),
+            relationship: entry.property.relationship,
+            output: entry.output,
+            linked_in: false,
+            linked_out: false,
+        };
+        let Some(group) = entry.group else {
+            ports.insert(entry.property.path, rows.len());
+            rows.push(row);
+            continue;
+        };
+        let closed = folded(&group);
+        let header = *headers.entry(group.clone()).or_insert_with(|| {
+            rows.push(Row {
+                name: group.clone(),
+                label: group.clone(),
+                type_name: String::new(),
+                kind: if closed {
+                    RowKind::Folded
+                } else {
+                    RowKind::Unfolded
+                },
+                property: None,
+                relationship: false,
+                output: false,
+                linked_in: false,
+                linked_out: false,
+            });
+            rows.len() - 1
+        });
+        if closed {
+            ports.insert(entry.property.path, header);
+            continue;
+        }
+        let prefix = format!("{group}:");
+        ports.insert(entry.property.path, rows.len());
+        rows.push(Row {
+            label: row
+                .name
+                .strip_prefix(&prefix)
+                .unwrap_or(&row.name)
+                .to_string(),
+            kind: RowKind::Child,
+            ..row
+        });
+    }
+    (rows, ports)
 }
 
 /// One node: a prim of the container.
@@ -87,10 +303,14 @@ pub struct Node {
     pub prim: PrimInfo,
     /// Its path.
     pub path: String,
-    /// Pins on the left.
-    pub inputs: Vec<Pin>,
-    /// Pins on the right.
-    pub outputs: Vec<Pin>,
+    /// Its rows, top to bottom.
+    pub rows: Vec<Row>,
+    /// The row each property's wires end at.
+    pub ports: HashMap<PathId, usize>,
+    /// Whether the title's caret has the rows put away.
+    pub collapsed: bool,
+    /// How wide its labels make it, in graph units.
+    pub width: f32,
     /// Top-left corner, in graph units.
     pub at: Vec2,
     /// Whether the place is authored rather than laid out.
@@ -98,9 +318,18 @@ pub struct Node {
 }
 
 impl Node {
+    fn title(&self) -> f32 {
+        if self.prim.type_name.is_empty() {
+            TITLE
+        } else {
+            TITLE + SUBTITLE
+        }
+    }
+
     fn size(&self) -> Vec2 {
-        let rows = self.inputs.len().max(self.outputs.len()).max(1);
-        Vec2::new(NODE_WIDTH, HEADER + rows as f32 * PIN_ROW + FOOT)
+        let rows = if self.collapsed { 0 } else { self.rows.len() };
+        let foot = if rows > 0 { MARGIN_V } else { 0.0 };
+        Vec2::new(self.width, self.title() + rows as f32 * PIN_ROW + foot)
     }
 
     fn rect(&self) -> Rect {
@@ -108,40 +337,88 @@ impl Node {
         Rect::from_xywh(self.at.x, self.at.y, size.x, size.y)
     }
 
-    fn pin(&self, input: bool, index: usize) -> Vec2 {
-        Vec2::new(
-            if input {
-                self.at.x
+    /// A row's port on the left or right edge; the title's for no row or
+    /// a collapsed node.
+    fn port(&self, input: bool, row: Option<usize>) -> Vec2 {
+        let x = if input {
+            self.at.x
+        } else {
+            self.at.x + self.width
+        };
+        match row.filter(|_| !self.collapsed) {
+            Some(row) => Vec2::new(x, self.at.y + self.title() + (row as f32 + 0.5) * PIN_ROW),
+            None => Vec2::new(x, self.at.y + self.title() * 0.5),
+        }
+    }
+
+    /// Where a relationship to the prim itself ends.
+    fn top(&self) -> Vec2 {
+        Vec2::new(self.at.x + self.width * 0.5, self.at.y)
+    }
+
+    fn row_at(&self, g: Vec2) -> Option<usize> {
+        if self.collapsed || g.y < self.at.y + self.title() {
+            return None;
+        }
+        let row = ((g.y - self.at.y - self.title()) / PIN_ROW) as usize;
+        (row < self.rows.len()).then_some(row)
+    }
+
+    fn measure(&mut self) {
+        let decor = TITLE_FONT * 2.0;
+        let mut title = font::width(&self.prim.name, TITLE_FONT) + decor;
+        if !self.prim.type_name.is_empty() {
+            title = title.max(font::width(&self.prim.type_name, TITLE_FONT * 0.65) + decor);
+        }
+        let (mut left, mut right) = (0.0_f32, 0.0_f32);
+        for row in &self.rows {
+            let mut wide = font::width(&row.label, PIN_FONT);
+            if !row.type_name.is_empty() {
+                wide = wide.max(font::width(&format!("({})", row.type_name), TYPE_FONT));
+            }
+            if row.kind == RowKind::Child {
+                wide += PORT_WIDTH;
+            }
+            if row.output && !row.relationship {
+                right = right.max(wide);
             } else {
-                self.at.x + NODE_WIDTH
-            },
-            self.at.y + HEADER + (index as f32 + 0.5) * PIN_ROW,
-        )
+                left = left.max(wide);
+            }
+        }
+        let pins = PORT_WIDTH * 2.0 + left + right + ROW_ICON * 2.0 + MARGIN_H * 2.0;
+        self.width = (title + MARGIN_H * 2.0).max(pins).max(MIN_WIDTH).ceil();
     }
 }
 
-/// A wire from an output pin to an input pin.
+/// A wire from a right port to a left port, or to a node's top.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wire {
     /// The node it leaves.
     pub from: usize,
-    /// That node's output pin.
-    pub out: usize,
+    /// That node's row; none for something inside it.
+    pub out: Option<usize>,
     /// The node it enters.
     pub to: usize,
-    /// That node's input pin.
-    pub pin: usize,
+    /// That node's row; none for the prim or something inside it.
+    pub pin: Option<usize>,
+    /// Ends on the node's top: a relationship to the prim.
+    pub top: bool,
     /// A relationship target rather than a connection.
     pub relationship: bool,
-    /// What the input's property points at.
+    /// The property that holds the link.
+    pub owner: PathId,
+    /// What it points at.
     pub target: PathId,
 }
 
 #[derive(Clone, Debug)]
 struct Stub {
     node: usize,
-    pin: usize,
+    pin: Option<usize>,
+    right: bool,
     label: String,
+    target: PathId,
+    count: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -189,6 +466,8 @@ enum Hit {
     Crumb(usize),
     Map,
     Pin(PinRef),
+    Caret(usize),
+    Header(usize, usize),
     Node(usize),
     Wire(usize),
 }
@@ -209,7 +488,11 @@ pub struct Noodles {
     views: HashMap<Option<PathId>, (Vec2, f32)>,
     frame_next: bool,
     started: bool,
-    open_pins: HashSet<PathId>,
+    /// Folded groups, by prim and group name.
+    folds: HashSet<(PathId, String)>,
+    /// Nodes whose collapse was toggled here, over what is authored.
+    collapsed: HashMap<PathId, bool>,
+    last_pin: Option<(PinRef, Instant)>,
     drag: Option<Drag>,
     wire_selected: Option<usize>,
     last_tap: Option<(PathId, Instant)>,
@@ -284,6 +567,45 @@ fn curve(from: Vec2, to: Vec2) -> Vec<Vec2> {
         .collect()
 }
 
+/// A wire that comes down onto a node's top.
+fn drop_curve(from: Vec2, to: Vec2) -> Vec<Vec2> {
+    let reach = (from.distance(to) * 0.4).max(30.0);
+    let (a, b) = (
+        Vec2::new(from.x + reach, from.y),
+        Vec2::new(to.x, to.y - reach),
+    );
+    (0..=18)
+        .map(|i| {
+            let t = i as f32 / 18.0;
+            let u = 1.0 - t;
+            let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+            Vec2::new(
+                w[0] * from.x + w[1] * a.x + w[2] * b.x + w[3] * to.x,
+                w[0] * from.y + w[1] * a.y + w[2] * b.y + w[3] * to.y,
+            )
+        })
+        .collect()
+}
+
+/// A fold caret: pointing right when shut, down when open.
+fn caret(list: &mut DrawList, at: Vec2, size: f32, shut: bool, colour: Rgba, layer: u32) {
+    let half = size * 0.5;
+    let points = if shut {
+        [
+            Vec2::new(at.x, at.y - half),
+            Vec2::new(at.x + size * 0.8, at.y),
+            Vec2::new(at.x, at.y + half),
+        ]
+    } else {
+        [
+            Vec2::new(at.x, at.y - half * 0.8),
+            Vec2::new(at.x + size, at.y - half * 0.8),
+            Vec2::new(at.x + half, at.y + half * 0.8),
+        ]
+    };
+    list.polygon(&points, colour, theme::NONE, layer);
+}
+
 /// The part of `rect` inside `area`, if any.
 fn cut(rect: Rect, area: Rect) -> Option<Rect> {
     let cut = Rect {
@@ -350,7 +672,9 @@ impl Noodles {
             frame_next: true,
             started: false,
             laid_for: None,
-            open_pins: HashSet::new(),
+            folds: HashSet::new(),
+            collapsed: HashMap::new(),
+            last_pin: None,
             drag: None,
             wire_selected: None,
             last_tap: None,
@@ -455,111 +779,166 @@ impl Noodles {
         self.read_crumbs(scene);
         self.wires.clear();
         self.stubs.clear();
-        let mut nodes = Vec::new();
-        let mut links: Vec<(usize, usize, Vec<PathId>)> = Vec::new();
+        let mut nodes: Vec<Node> = Vec::new();
+        let mut links = Vec::new();
         for prim in scene.prim_children(self.container) {
             let path = scene.path_text(prim.path)?;
-            let open = self.open_pins.contains(&prim.path);
-            let limit = if open { MAX_PINS_OPEN } else { MAX_PINS };
+            let schema = scene.schema_properties(prim.path);
+            let listed = in_schema_order(scene.properties(prim.path), &schema);
             let mut place = None;
-            let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
-            for property in scene.properties(prim.path) {
+            let mut closed = false;
+            for property in &listed {
                 if property.name == POSITION {
                     place = parse_place(&property.value);
-                    continue;
-                }
-                if property.name.starts_with("ui:") {
-                    continue;
-                }
-                let pin = Pin {
-                    name: property.name.clone(),
-                    property: Some(property.path),
-                    relationship: property.relationship,
-                    linked: property.links > 0,
-                };
-                if property.name.starts_with("outputs:") {
-                    outputs.push(pin);
-                } else if property.relationship
-                    || property.links > 0
-                    || property.name.starts_with("inputs:")
-                {
-                    inputs.push(pin);
-                } else if open {
-                    inputs.push(pin.clone());
-                    outputs.push(pin);
+                } else if property.name == EXPANSION {
+                    closed =
+                        property.value.contains("closed") || property.value.contains("minimized");
                 }
             }
-            inputs.sort_by_key(|pin: &Pin| !pin.linked);
-            inputs.truncate(limit);
-            outputs.truncate(limit);
-            let index = nodes.len();
-            for (at, pin) in inputs.iter().enumerate() {
-                if let (true, Some(property)) = (pin.linked, pin.property) {
-                    links.push((index, at, scene.property_links(property)));
+            let folds = &self.folds;
+            let (rows, ports) = rows_of(&listed, &|group| {
+                folds.contains(&(prim.path, group.to_string()))
+            });
+            for property in &listed {
+                if property.links > 0 && ports.contains_key(&property.path) {
+                    links.push((
+                        nodes.len(),
+                        property.path,
+                        property.relationship,
+                        direction(&property.name).map(|(output, _)| output),
+                        scene.property_links(property.path),
+                    ));
                 }
             }
             nodes.push(Node {
+                collapsed: self.collapsed.get(&prim.path).copied().unwrap_or(closed),
                 prim,
                 path,
-                inputs,
-                outputs,
+                rows,
+                ports,
+                width: MIN_WIDTH,
                 at: place.unwrap_or(Vec2::new(0.0, 0.0)),
                 placed: place.is_some(),
             });
         }
-        for (to, pin, targets) in links {
-            let relationship = nodes[to].inputs[pin].relationship;
+        for (node, owner, relationship, hint, targets) in links {
+            let own = nodes[node].ports.get(&owner).copied();
             for target in targets {
                 let text = scene.path_text(target)?;
                 let (prim, property) = match text.split_once('.') {
                     Some((prim, property)) => (prim, Some(property)),
                     None => (text.as_str(), None),
                 };
-                let from = nodes.iter().position(|node| {
-                    prim == node.path
+                let found = nodes.iter().position(|other| {
+                    prim == other.path
                         || prim
-                            .strip_prefix(node.path.as_str())
+                            .strip_prefix(other.path.as_str())
                             .is_some_and(|rest| rest.starts_with('/'))
                 });
-                let Some(from) = from.filter(|from| *from != to) else {
-                    if from.is_none() {
+                let Some(other) = found.filter(|other| *other != node) else {
+                    // Several targets elsewhere share one stub.
+                    let again = self
+                        .stubs
+                        .iter_mut()
+                        .find(|stub| stub.node == node && stub.pin == own && own.is_some());
+                    if let (None, Some(stub)) = (found, again) {
+                        stub.count += 1;
+                        stub.label = format!("{} elsewhere", stub.count);
+                    } else if found.is_none() {
                         self.stubs.push(Stub {
-                            node: to,
-                            pin,
+                            count: 1,
+                            node,
+                            pin: own,
+                            right: relationship,
                             label: short(&text),
+                            target,
                         });
                     }
                     continue;
                 };
-                let inside = &prim[nodes[from].path.len()..];
-                let name = match (inside.is_empty(), property) {
-                    (true, Some(property)) => property.to_string(),
-                    (true, None) => "(prim)".to_string(),
-                    (false, Some(property)) => format!("{}.{property}", &inside[1..]),
-                    (false, None) => inside[1..].to_string(),
+                let direct = prim == nodes[other].path;
+                let mut far = match (direct, property) {
+                    (true, Some(_)) => nodes[other].ports.get(&target).copied(),
+                    _ => None,
                 };
-                let out = match nodes[from].outputs.iter().position(|p| p.name == name) {
-                    Some(out) => out,
-                    None => {
-                        nodes[from].outputs.push(Pin {
-                            name,
-                            property: inside.is_empty().then_some(target),
-                            relationship,
-                            linked: true,
-                        });
-                        nodes[from].outputs.len() - 1
-                    }
+                if relationship {
+                    // A relationship leaves its row and ends at the
+                    // property it names, or on the top of the prim.
+                    let top = !far.is_some_and(|row| !nodes[other].rows[row].relationship);
+                    self.wires.push(Wire {
+                        from: node,
+                        out: own,
+                        to: other,
+                        pin: far.filter(|_| !top),
+                        top,
+                        relationship,
+                        owner,
+                        target,
+                    });
+                    continue;
+                }
+                // The end of a connection is a row whether or not the
+                // prim lists the property.
+                if let (None, true, Some(name)) = (far, direct, property) {
+                    let rows = &mut nodes[other].rows;
+                    rows.push(Row {
+                        name: name.to_string(),
+                        label: name.to_string(),
+                        type_name: String::new(),
+                        kind: RowKind::Plain,
+                        property: Some(target),
+                        relationship: false,
+                        output: false,
+                        linked_in: false,
+                        linked_out: false,
+                    });
+                    far = Some(rows.len() - 1);
+                    let last = rows.len() - 1;
+                    nodes[other].ports.insert(target, last);
+                }
+                // An input reads what it is connected to; any other
+                // attribute drives an input it names and reads the rest.
+                let names_input = property
+                    .and_then(direction)
+                    .is_some_and(|(output, _)| !output);
+                let reads = hint == Some(false) || !names_input;
+                let (from, out, to, pin) = if reads {
+                    (other, far, node, own)
+                } else {
+                    (node, own, other, far)
                 };
-                nodes[from].outputs[out].linked = true;
                 self.wires.push(Wire {
                     from,
                     out,
                     to,
                     pin,
+                    top: false,
                     relationship,
+                    owner,
                     target,
                 });
             }
+        }
+        for wire in &self.wires {
+            if let Some(row) = wire.out {
+                nodes[wire.from].rows[row].linked_out = true;
+            }
+            if let Some(row) = wire.pin {
+                nodes[wire.to].rows[row].linked_in = true;
+            }
+        }
+        for stub in &self.stubs {
+            if let Some(row) = stub.pin {
+                let row = &mut nodes[stub.node].rows[row];
+                if stub.right {
+                    row.linked_out = true;
+                } else {
+                    row.linked_in = true;
+                }
+            }
+        }
+        for node in &mut nodes {
+            node.measure();
         }
         // A node the layout placed stays where it was while its container
         // is shown, whatever is added beside it.
@@ -593,13 +972,26 @@ impl Noodles {
             return Ok(());
         }
         self.graph.clear();
+        // The layout knows a pin by its row.
+        let pin = |row: Option<usize>| row.map_or("node".to_string(), |row| row.to_string());
+        let pins = |node: &Node| -> Vec<String> {
+            (0..node.rows.len())
+                .map(|row| row.to_string())
+                .chain(["node".to_string()])
+                .collect()
+        };
+        let wide = self
+            .nodes
+            .iter()
+            .map(|node| node.width)
+            .fold(MIN_WIDTH, f32::max);
         for node in &self.nodes {
             let size = node.size();
             self.graph.set_node(&NodeSpec {
                 id: node.path.clone(),
                 type_name: node.prim.type_name.clone(),
-                inputs: node.inputs.iter().map(|p| p.name.clone()).collect(),
-                outputs: node.outputs.iter().map(|p| p.name.clone()).collect(),
+                inputs: pins(node),
+                outputs: pins(node),
                 size: (size.x, size.y),
             })?;
         }
@@ -609,9 +1001,9 @@ impl Noodles {
             // the node its column.
             let _ = self.graph.add_link(&Link {
                 source: from.path.clone(),
-                source_pin: from.outputs[wire.out].name.clone(),
+                source_pin: pin(wire.out),
                 target: to.path.clone(),
-                target_pin: to.inputs[wire.pin].name.clone(),
+                target_pin: pin(wire.pin),
                 relationship: wire.relationship,
             });
         }
@@ -620,6 +1012,22 @@ impl Noodles {
         for (index, node) in self.nodes.iter().enumerate() {
             let (x, y) = self.graph.position(&node.path)?;
             spots.push((x, y, index));
+        }
+        // Columns follow the wires: a node sits right of what is wired into
+        // it, so a wire runs left to right. A cycle stops at the last column.
+        let count = self.nodes.len();
+        let mut layer = vec![0_usize; count];
+        for _ in 0..count {
+            for wire in &self.wires {
+                if layer[wire.to] <= layer[wire.from] && layer[wire.from] + 1 < count {
+                    layer[wire.to] = layer[wire.from] + 1;
+                }
+            }
+        }
+        if !self.wires.is_empty() {
+            for spot in &mut spots {
+                spot.0 = layer[spot.2] as f64;
+            }
         }
         spots.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let linked: HashSet<usize> = self
@@ -636,14 +1044,14 @@ impl Noodles {
             }
             if x != last_x {
                 if !last_x.is_nan() {
-                    column += NODE_WIDTH + COLUMN_GAP;
+                    column += wide + COLUMN_GAP;
                 }
                 last_x = x;
                 y = 0.0;
             }
             // Unwired nodes of an unwired container wrap into a block.
             if self.wires.is_empty() && y > 900.0 {
-                column += NODE_WIDTH + COLUMN_GAP * 0.5;
+                column += wide + COLUMN_GAP * 0.5;
                 y = 0.0;
             }
             let height = self.nodes[index].size().y;
@@ -664,7 +1072,7 @@ impl Noodles {
         let (mut x, mut y, mut tall) = (0.0_f32, floor, 0.0_f32);
         for index in loose {
             let size = self.nodes[index].size();
-            if x > 0.0 && x + size.x > 6.0 * (NODE_WIDTH + COLUMN_GAP * 0.5) {
+            if x > 0.0 && x + size.x > 6.0 * (wide + COLUMN_GAP * 0.5) {
                 x = 0.0;
                 y += tall + ROW_GAP;
                 tall = 0.0;
@@ -771,28 +1179,80 @@ impl Noodles {
     }
 
     fn wire_points(&self, wire: &Wire) -> Vec<Vec2> {
-        curve(
-            self.to_screen(self.nodes[wire.from].pin(false, wire.out)),
-            self.to_screen(self.nodes[wire.to].pin(true, wire.pin)),
-        )
+        let from = self.to_screen(self.nodes[wire.from].port(false, wire.out));
+        if wire.top {
+            drop_curve(from, self.to_screen(self.nodes[wire.to].top()))
+        } else {
+            curve(
+                from,
+                self.to_screen(self.nodes[wire.to].port(true, wire.pin)),
+            )
+        }
     }
 
+    /// The port nearest a point, of the topmost node with one in reach.
     fn pin_at(&self, point: Vec2) -> Option<PinRef> {
         let reach = (PIN_REACH * self.scale).max(7.0);
         for (index, node) in self.nodes.iter().enumerate().rev() {
-            for (input, pins) in [(true, &node.inputs), (false, &node.outputs)] {
-                for pin in 0..pins.len() {
-                    if self.to_screen(node.pin(input, pin)).distance(point) <= reach {
-                        return Some(PinRef {
-                            node: index,
-                            pin,
-                            input,
-                        });
+            if node.collapsed {
+                continue;
+            }
+            let mut best: Option<(f32, PinRef)> = None;
+            for (pin, row) in node.rows.iter().enumerate() {
+                if row.kind == RowKind::Unfolded {
+                    continue;
+                }
+                for input in [true, false] {
+                    if input && row.relationship {
+                        continue;
+                    }
+                    let far = self.to_screen(node.port(input, Some(pin))).distance(point);
+                    if far <= reach && !best.is_some_and(|(nearest, _)| far >= nearest) {
+                        best = Some((
+                            far,
+                            PinRef {
+                                node: index,
+                                pin,
+                                input,
+                            },
+                        ));
                     }
                 }
             }
+            if let Some((_, pin)) = best {
+                return Some(pin);
+            }
         }
         None
+    }
+
+    /// The port of the row under a point in the outer tenth of its node,
+    /// where a wire starts or ends whether or not the port is drawn.
+    fn edge_port(&self, point: Vec2) -> Option<PinRef> {
+        let g = self.to_graph(point);
+        let index = self
+            .nodes
+            .iter()
+            .rposition(|node| node.rect().contains(g))?;
+        let node = &self.nodes[index];
+        let pin = node.row_at(g)?;
+        let row = &node.rows[pin];
+        let band = node.width * 0.1;
+        let input = if g.x <= node.at.x + band {
+            true
+        } else if g.x >= node.at.x + node.width - band {
+            false
+        } else {
+            return None;
+        };
+        if row.kind == RowKind::Unfolded || (input && row.relationship) {
+            return None;
+        }
+        Some(PinRef {
+            node: index,
+            pin,
+            input,
+        })
     }
 
     fn hit(&self, point: Vec2) -> Option<Hit> {
@@ -806,8 +1266,17 @@ impl Noodles {
             return Some(Hit::Pin(pin));
         }
         let g = self.to_graph(point);
-        if let Some(node) = self.nodes.iter().rposition(|node| node.rect().contains(g)) {
-            return Some(Hit::Node(node));
+        if let Some(index) = self.nodes.iter().rposition(|node| node.rect().contains(g)) {
+            let node = &self.nodes[index];
+            if g.y < node.at.y + node.title() && g.x < node.at.x + MARGIN_H + TITLE_FONT * 0.75 {
+                return Some(Hit::Caret(index));
+            }
+            if let Some(row) = node.row_at(g) {
+                if matches!(node.rows[row].kind, RowKind::Folded | RowKind::Unfolded) {
+                    return Some(Hit::Header(index, row));
+                }
+            }
+            return Some(Hit::Node(index));
         }
         self.wires
             .iter()
@@ -887,32 +1356,50 @@ impl Noodles {
     ) {
         let (out, input) = if from.input { (to, from) } else { (from, to) };
         if out.input || !input.input || out.node == input.node {
-            self.note = Some("a wire runs from an output to another node's input".to_string());
+            self.note = Some("a wire runs from a right port to another node's left".to_string());
             return;
         }
-        let into = self.nodes[input.node].inputs[input.pin].clone();
-        let source = &self.nodes[out.node].outputs[out.pin];
-        let Some(property) = into.property else {
+        let source = &self.nodes[out.node].rows[out.pin];
+        let into = &self.nodes[input.node].rows[input.pin];
+        let (Some(source_property), Some(into_property)) = (source.property, into.property) else {
+            self.note = Some("unfold the group to wire one of its pins".to_string());
             return;
         };
-        let target = match (source.property, into.relationship) {
-            (Some(target), _) => target,
-            (None, true) if source.name == "(prim)" => self.nodes[out.node].prim.path,
-            _ => {
-                self.note = Some(format!(
-                    "{} is inside the node: open it to wire it",
-                    source.name
-                ));
-                return;
-            }
+        // A relationship holds what it points at; an attribute what it
+        // reads.
+        let (owner, target, many, label) = if source.relationship {
+            (
+                source_property,
+                into_property,
+                true,
+                format!("Connect {}.{}", self.nodes[out.node].prim.name, source.name),
+            )
+        } else {
+            (
+                into_property,
+                source_property,
+                false,
+                format!("Connect {}.{}", self.nodes[input.node].prim.name, into.name),
+            )
         };
-        if source.relationship && !into.relationship {
-            self.note = Some("a relationship cannot drive an attribute".to_string());
-            return;
-        }
+        self.link(ctx, owner, target, many, detached, label);
+    }
+
+    /// Points `owner` at `target`: one more target for a relationship, the
+    /// one connection of an attribute. A wire pulled off somewhere else
+    /// leaves there in the same step.
+    fn link(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        owner: PathId,
+        target: PathId,
+        many: bool,
+        detached: Option<(PathId, PathId)>,
+        label: String,
+    ) {
         let mut commands = Vec::new();
         if let Some((old, gone)) = detached {
-            if old == property {
+            if old == owner {
                 if gone == target {
                     return;
                 }
@@ -925,13 +1412,13 @@ impl Noodles {
                 });
             }
         }
-        let mut targets = if into.relationship {
-            self.targets_of(ctx.scene, property)
+        let mut targets = if many {
+            self.targets_of(ctx.scene, owner)
         } else {
             Vec::new()
         };
         if let Some((old, gone)) = detached {
-            if old == property {
+            if old == owner {
                 targets.retain(|t| *t != gone);
             }
         }
@@ -939,13 +1426,9 @@ impl Noodles {
             targets.push(target);
         }
         commands.push(Command::SetTargets {
-            relationship: property,
+            relationship: owner,
             targets,
         });
-        let label = format!(
-            "Connect {}.{}",
-            self.nodes[input.node].prim.name, self.nodes[input.node].inputs[input.pin].name
-        );
         self.apply(ctx, label, commands);
     }
 
@@ -972,9 +1455,7 @@ impl Noodles {
 
     fn delete(&mut self, ctx: &mut ToolContext<'_>) -> bool {
         if let Some(wire) = self.wire_selected.and_then(|w| self.wires.get(w)).cloned() {
-            if let Some(input) = self.nodes[wire.to].inputs[wire.pin].property {
-                self.disconnect(ctx, input, wire.target);
-            }
+            self.disconnect(ctx, wire.owner, wire.target);
             return true;
         }
         let chosen = self.selected_nodes(ctx.session);
@@ -1169,32 +1650,69 @@ impl Noodles {
                 list.polyline(&run, if chosen { 3.0 } else { 2.0 }, colour, LAYER + 1);
             }
         }
-        let text = 12.0 * self.scale;
+        for (index, wire) in self.wires.iter().enumerate() {
+            // A relationship points at what it names.
+            if !wire.relationship || !seen[wire.to] {
+                continue;
+            }
+            let points = self.wire_points(wire);
+            let (Some(tip), Some(before)) = (points.last(), points.get(points.len() - 3)) else {
+                continue;
+            };
+            let along = *tip - *before;
+            let length = along.length();
+            if length < 0.5 || !area.contains(*tip) {
+                continue;
+            }
+            let (ux, uy) = (along.x / length, along.y / length);
+            let size = (12.0 * self.scale).max(5.0);
+            let back = Vec2::new(tip.x - ux * size, tip.y - uy * size);
+            let colour = if self.wire_selected == Some(index) {
+                theme::ACTIVE
+            } else {
+                RELATIONSHIP
+            };
+            list.polygon(
+                &[
+                    *tip,
+                    Vec2::new(back.x - uy * size * 0.5, back.y + ux * size * 0.5),
+                    Vec2::new(back.x + uy * size * 0.5, back.y - ux * size * 0.5),
+                ],
+                colour,
+                theme::NONE,
+                LAYER + 4,
+            );
+        }
+        let text = PIN_FONT * self.scale;
+        let small = TYPE_FONT * self.scale;
         for stub in &self.stubs {
             if !seen[stub.node] {
                 continue;
             }
-            let at = self.to_screen(self.nodes[stub.node].pin(true, stub.pin));
+            let at = self.to_screen(self.nodes[stub.node].port(!stub.right, stub.pin));
             let reach = 26.0 * self.scale;
+            let side = if stub.right { 1.0 } else { -1.0 };
+            let end = Vec2::new(at.x + side * reach, at.y);
             if !inside(&Rect::from_xywh(
-                at.x - reach,
+                at.x.min(end.x),
                 at.y - text,
                 reach,
                 2.0 * text,
             )) {
                 continue;
             }
-            list.polyline(
-                &[Vec2::new(at.x - reach, at.y), at],
-                2.0,
-                fade(RELATIONSHIP, 0.6),
-                LAYER + 1,
-            );
-            if text >= 8.0 {
+            let colour = if stub.right { RELATIONSHIP } else { ATTRIBUTE };
+            list.polyline(&[end, at], 2.0, fade(colour, 0.6), LAYER + 1);
+            if text >= 6.0 {
                 let width = font::width(&stub.label, text);
-                if at.x - reach - width - 4.0 > area.min.x {
+                let x = if stub.right {
+                    end.x + 4.0
+                } else {
+                    end.x - width - 4.0
+                };
+                if x > area.min.x && x + width < area.max.x {
                     list.text(
-                        Vec2::new(at.x - reach - width - 4.0, at.y - text * 0.6),
+                        Vec2::new(x, at.y - text * 0.6),
                         text,
                         DIM,
                         &stub.label,
@@ -1225,7 +1743,7 @@ impl Noodles {
                 rect.min.x + 1.0,
                 rect.min.y + 1.0,
                 rect.width() - 2.0,
-                HEADER * self.scale - 1.0,
+                node.title() * self.scale - 1.0,
             );
             if let Some(head) = cut(head, area) {
                 list.rect(
@@ -1236,86 +1754,168 @@ impl Noodles {
                     LAYER + 2,
                 );
             }
-            let size = 13.0 * self.scale;
+            let size = TITLE_FONT * self.scale;
+            let margin = MARGIN_H * self.scale;
             if size >= 7.0 && inside(&head) {
-                let icon = 16.0 * self.scale;
+                caret(
+                    list,
+                    Vec2::new(head.min.x + margin, head.min.y + TITLE * 0.5 * self.scale),
+                    size * 0.5,
+                    node.collapsed,
+                    fade(theme::TEXT, 0.8 * live),
+                    LAYER + 3,
+                );
+                let icon = size;
+                let after = head.min.x + margin + size * 0.65;
                 outliner::draw_picture(
                     list,
                     outliner::picture(&node.prim),
-                    Vec2::new(head.min.x + 5.0 * self.scale, head.min.y + 5.0 * self.scale),
+                    Vec2::new(after, head.min.y + (TITLE * self.scale - icon) * 0.5),
                     icon,
                     LAYER + 3,
                 );
-                let room = head.width() - icon - 14.0 * self.scale;
+                let room = head.max.x - margin - after - icon - size * 0.15;
                 let name = font::fit(&node.prim.name, room, size);
-                let used = font::width(&name, size);
                 list.text(
                     Vec2::new(
-                        head.min.x + icon + 9.0 * self.scale,
-                        head.min.y + 5.0 * self.scale,
+                        after + icon + size * 0.15,
+                        head.min.y + (TITLE * self.scale - size * 1.2) * 0.5,
                     ),
                     size,
                     fade(theme::TEXT, live),
                     &name,
                     LAYER + 3,
                 );
-                let kind = font::fit(&node.prim.type_name, room - used - 10.0, size * 0.8);
-                if kind.chars().count() > 3 {
+                // The schema type, under the title on the right.
+                let kind = font::fit(
+                    &node.prim.type_name,
+                    head.width() - 2.0 * margin,
+                    size * 0.65,
+                );
+                if !kind.is_empty() && size * 0.65 >= 6.0 {
                     list.text(
                         Vec2::new(
-                            head.max.x - font::width(&kind, size * 0.8) - 6.0 * self.scale,
-                            head.min.y + 7.0 * self.scale,
+                            head.max.x - margin - font::width(&kind, size * 0.65),
+                            head.min.y + (TITLE - 6.0) * self.scale,
                         ),
-                        size * 0.8,
+                        size * 0.65,
                         fade(theme::TEXT, 0.6 * live),
                         &kind,
                         LAYER + 3,
                     );
                 }
             }
-            for (input, pins) in [(true, &node.inputs), (false, &node.outputs)] {
-                for (at, pin) in pins.iter().enumerate() {
-                    let centre = self.to_screen(node.pin(input, at));
-                    let dot = (4.5 * self.scale).max(2.0);
-                    let row = Rect {
-                        min: Vec2::new(rect.min.x.min(centre.x - dot), centre.y - text * 0.6),
-                        max: Vec2::new(rect.max.x.max(centre.x + dot), centre.y + text * 0.6),
-                    };
-                    if !inside(&row) {
-                        continue;
+            let dot = (PORT_WIDTH * 0.32 * self.scale).max(2.0);
+            let pulled = |row: Option<usize>, input: bool| {
+                matches!(&self.drag, Some(Drag::Wire { from, .. })
+                    if from.node == index && Some(from.pin) == row && from.input == input)
+            };
+            if node.collapsed {
+                // Every wire of a collapsed node ends on its title.
+                for input in [true, false] {
+                    let linked =
+                        node.rows.iter().any(
+                            |row| {
+                                if input {
+                                    row.linked_in
+                                } else {
+                                    row.linked_out
+                                }
+                            },
+                        );
+                    let centre = self.to_screen(node.port(input, None));
+                    if linked && area.contains(centre) {
+                        list.disc(centre, dot, fade(PORT_ON, live), LAYER + 3);
                     }
-                    let colour = if !pin.linked {
-                        OPEN_PIN
-                    } else if pin.relationship {
-                        RELATIONSHIP
-                    } else {
-                        ATTRIBUTE
-                    };
-                    list.disc(
-                        centre,
-                        (4.5 * self.scale).max(2.0),
-                        fade(colour, live),
+                }
+                continue;
+            }
+            for (at, row) in node.rows.iter().enumerate() {
+                let left = self.to_screen(node.port(true, Some(at)));
+                let right = self.to_screen(node.port(false, Some(at)));
+                let half = PIN_ROW * 0.5 * self.scale;
+                let band = Rect {
+                    min: Vec2::new(left.x - dot, left.y - half),
+                    max: Vec2::new(right.x + dot, left.y + half),
+                };
+                if !inside(&band) {
+                    continue;
+                }
+                if row.relationship {
+                    // A relationship points out of the right edge.
+                    list.polygon(
+                        &[
+                            Vec2::new(right.x + dot, right.y),
+                            Vec2::new(right.x - dot, right.y - dot),
+                            Vec2::new(right.x - dot, right.y + dot),
+                        ],
+                        fade(if row.linked_out { PORT_ON } else { PORT_OFF }, live),
+                        fade(PORT_ON, live),
                         LAYER + 3,
                     );
-                    if text < 7.5 {
-                        continue;
+                } else if row.kind != RowKind::Unfolded {
+                    // An attribute's ports show once something is wired.
+                    if row.linked_in || pulled(Some(at), true) {
+                        list.disc(left, dot, fade(PORT_ON, live), LAYER + 3);
                     }
-                    let label = pin
-                        .name
-                        .strip_prefix("inputs:")
-                        .or_else(|| pin.name.strip_prefix("outputs:"))
-                        .unwrap_or(&pin.name);
-                    let label = font::fit(label, rect.width() * 0.5 - 12.0 * self.scale, text);
-                    let x = if input {
-                        centre.x + 9.0 * self.scale
-                    } else {
-                        centre.x - 9.0 * self.scale - font::width(&label, text)
-                    };
+                    if row.linked_out || pulled(Some(at), false) {
+                        list.disc(right, dot, fade(PORT_ON, live), LAYER + 3);
+                    }
+                }
+                if text < 6.0 {
+                    continue;
+                }
+                let start = rect.min.x + margin;
+                if matches!(row.kind, RowKind::Folded | RowKind::Unfolded) {
+                    caret(
+                        list,
+                        Vec2::new(start, left.y),
+                        text * 0.875,
+                        row.kind == RowKind::Folded,
+                        fade(theme::TEXT, 0.8 * live),
+                        LAYER + 3,
+                    );
+                    let label = font::fit(&row.label, rect.width() - 2.0 * margin - text, text);
                     list.text(
-                        Vec2::new(x, centre.y - text * 0.6),
+                        Vec2::new(start + text * 1.025, left.y - text * 0.6),
                         text,
-                        fade(DIM, live),
+                        fade(theme::TEXT, live),
                         &label,
+                        LAYER + 3,
+                    );
+                    continue;
+                }
+                let indent = if row.kind == RowKind::Child {
+                    PORT_WIDTH * self.scale
+                } else {
+                    0.0
+                };
+                let typed = !row.type_name.is_empty() && small >= 6.0;
+                let top = left.y - (text + if typed { small } else { 0.0 }) * 0.6;
+                let room = rect.width() - 2.0 * margin - ROW_ICON * self.scale - indent;
+                let label = font::fit(&row.label, room, text);
+                let kind = font::fit(&format!("({})", row.type_name), room, small);
+                let on_right = row.output && !row.relationship;
+                let place = |width: f32| {
+                    if on_right {
+                        rect.max.x - margin - indent - width
+                    } else {
+                        start + ROW_ICON * self.scale + indent
+                    }
+                };
+                list.text(
+                    Vec2::new(place(font::width(&label, text)), top),
+                    text,
+                    fade(DIM, live),
+                    &label,
+                    LAYER + 3,
+                );
+                if typed {
+                    list.text(
+                        Vec2::new(place(font::width(&kind, small)), top + text * 1.15),
+                        small,
+                        fade(DIM, 0.7 * live),
+                        &kind,
                         LAYER + 3,
                     );
                 }
@@ -1323,7 +1923,7 @@ impl Noodles {
         }
         match &self.drag {
             Some(Drag::Wire { from, at, .. }) => {
-                let pin = self.to_screen(self.nodes[from.node].pin(from.input, from.pin));
+                let pin = self.to_screen(self.nodes[from.node].port(from.input, Some(from.pin)));
                 let points = if from.input {
                     curve(*at, pin)
                 } else {
@@ -1469,11 +2069,43 @@ impl Noodles {
                 self.go(to);
             }
             Some(Hit::Map) => self.map_centre_on(position),
+            Some(Hit::Caret(index)) => {
+                let prim = self.nodes[index].prim.path;
+                self.toggle_collapsed(&[prim]);
+            }
+            Some(Hit::Header(index, row)) => self.toggle_fold(index, row),
             Some(Hit::Pin(pin)) => {
-                self.wire_selected = self
-                    .wires
-                    .iter()
-                    .position(|w| pin.input && w.to == pin.node && w.pin == pin.pin);
+                let again = self
+                    .last_pin
+                    .is_some_and(|(last, when)| last == pin && when.elapsed().as_millis() < 450);
+                self.last_pin = Some((pin, Instant::now()));
+                if again && !shift && !ctrl {
+                    self.last_pin = None;
+                    // A second tap opens a pin: its group when that is
+                    // folded, the prim it points at when that is elsewhere.
+                    if self.nodes[pin.node].rows[pin.pin].kind == RowKind::Folded {
+                        self.toggle_fold(pin.node, pin.pin);
+                        return;
+                    }
+                    let stub = self
+                        .stubs
+                        .iter()
+                        .find(|s| s.node == pin.node && s.pin == Some(pin.pin));
+                    if let Some(far) = stub.and_then(|s| ctx.scene.path_text(s.target).ok()) {
+                        let prim = far.split('.').next().unwrap_or(&far);
+                        if let Ok(prim) = ctx.scene.path_id(prim) {
+                            ctx.session.selection.apply(SelectMode::Replace, &[prim]);
+                        }
+                        return;
+                    }
+                }
+                self.wire_selected = self.wires.iter().position(|w| {
+                    if pin.input {
+                        !w.top && w.to == pin.node && w.pin == Some(pin.pin)
+                    } else {
+                        w.from == pin.node && w.out == Some(pin.pin)
+                    }
+                });
                 let prim = self.nodes[pin.node].prim.path;
                 ctx.session.selection.apply(SelectMode::Replace, &[prim]);
                 self.followed = Some(prim);
@@ -1489,7 +2121,7 @@ impl Noodles {
                     if self.nodes[index].prim.children > 0 {
                         self.go(Some(prim));
                     } else {
-                        self.toggle_pins(&[prim]);
+                        self.toggle_collapsed(&[prim]);
                     }
                     return;
                 }
@@ -1515,11 +2147,22 @@ impl Noodles {
         }
     }
 
-    fn toggle_pins(&mut self, prims: &[PathId]) {
+    fn toggle_collapsed(&mut self, prims: &[PathId]) {
         for prim in prims {
-            if !self.open_pins.remove(prim) {
-                self.open_pins.insert(*prim);
+            if let Some(node) = self.nodes.iter().find(|node| node.prim.path == *prim) {
+                self.collapsed.insert(*prim, !node.collapsed);
             }
+        }
+        self.stamp = None;
+    }
+
+    fn toggle_fold(&mut self, node: usize, row: usize) {
+        let key = (
+            self.nodes[node].prim.path,
+            self.nodes[node].rows[row].name.clone(),
+        );
+        if !self.folds.remove(&key) {
+            self.folds.insert(key);
         }
         self.stamp = None;
     }
@@ -1539,34 +2182,11 @@ impl Noodles {
                 self.map_centre_on(at);
                 Some(Drag::Map)
             }
-            Some(Hit::Pin(pin)) => {
-                let wire = self
-                    .wires
-                    .iter()
-                    .rev()
-                    .find(|w| pin.input && w.to == pin.node && w.pin == pin.pin);
-                match wire {
-                    // A wired input lets go of its wire, which follows the
-                    // pointer from the output it came from.
-                    Some(wire) => Some(Drag::Wire {
-                        from: PinRef {
-                            node: wire.from,
-                            pin: wire.out,
-                            input: false,
-                        },
-                        at,
-                        detached: self.nodes[pin.node].inputs[pin.pin]
-                            .property
-                            .map(|input| (input, wire.target)),
-                    }),
-                    None => Some(Drag::Wire {
-                        from: pin,
-                        at,
-                        detached: None,
-                    }),
-                }
+            Some(Hit::Pin(pin)) => Some(self.wire_from(pin, at)),
+            Some(Hit::Node(_)) | Some(Hit::Header(..)) if self.edge_port(at).is_some() => {
+                self.edge_port(at).map(|pin| self.wire_from(pin, at))
             }
-            Some(Hit::Node(index)) => {
+            Some(Hit::Node(index)) | Some(Hit::Caret(index)) | Some(Hit::Header(index, _)) => {
                 let prim = self.nodes[index].prim.path;
                 if !ctx.session.selection.items().contains(&prim) {
                     let mode = if shift {
@@ -1588,6 +2208,30 @@ impl Noodles {
                 to: at,
                 add: shift,
             }),
+        }
+    }
+
+    /// The wire a press on a port pulls: the one that ends there, let go
+    /// and following the pointer from where it came, or a new one.
+    fn wire_from(&self, pin: PinRef, at: Vec2) -> Drag {
+        let wire = self.wires.iter().rev().find(|w| {
+            pin.input && !w.top && w.to == pin.node && w.pin == Some(pin.pin) && w.out.is_some()
+        });
+        match wire {
+            Some(wire) => Drag::Wire {
+                from: PinRef {
+                    node: wire.from,
+                    pin: wire.out.unwrap_or(0),
+                    input: false,
+                },
+                at,
+                detached: Some((wire.owner, wire.target)),
+            },
+            None => Drag::Wire {
+                from: pin,
+                at,
+                detached: None,
+            },
         }
     }
 
@@ -1617,11 +2261,30 @@ impl Noodles {
                 ctx.session.selection.apply(mode, &inside);
                 self.followed = ctx.session.selection.lead();
             }
-            Drag::Wire { from, detached, .. } => match (self.pin_at(at), detached) {
-                (Some(to), _) => self.connect(ctx, from, to, detached),
-                (None, Some((input, target))) => self.disconnect(ctx, input, target),
-                (None, None) => {}
-            },
+            Drag::Wire { from, detached, .. } => {
+                let to = self.pin_at(at).or_else(|| self.edge_port(at));
+                let g = self.to_graph(at);
+                let over = self.nodes.iter().rposition(|node| node.rect().contains(g));
+                let source = self.nodes[from.node].rows[from.pin].clone();
+                match (to, over, detached) {
+                    (Some(to), _, _) => self.connect(ctx, from, to, detached),
+                    // A relationship let go over a node points at its prim.
+                    (None, Some(node), _)
+                        if source.relationship && !from.input && node != from.node =>
+                    {
+                        if let Some(owner) = source.property {
+                            let target = self.nodes[node].prim.path;
+                            let label = format!(
+                                "Connect {}.{}",
+                                self.nodes[from.node].prim.name, source.name
+                            );
+                            self.link(ctx, owner, target, true, detached, label);
+                        }
+                    }
+                    (None, _, Some((owner, target))) => self.disconnect(ctx, owner, target),
+                    _ => {}
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -1642,7 +2305,7 @@ impl Tool for Noodles {
         ];
         if !self.selected_nodes(session).is_empty() {
             items.push(MenuItem::new("noodles.enter", "Enter"));
-            items.push(MenuItem::new("noodles.pins", "All pins"));
+            items.push(MenuItem::new("noodles.collapse", "Collapse"));
             items.push(MenuItem::new("noodles.delete", "Deactivate"));
         } else if self.wire_selected.is_some() {
             items.push(MenuItem::new("noodles.delete", "Disconnect"));
@@ -1702,13 +2365,13 @@ impl Tool for Noodles {
                 }
                 Ok(true)
             }
-            "noodles.pins" => {
+            "noodles.collapse" => {
                 let chosen: Vec<PathId> = self
                     .selected_nodes(ctx.session)
                     .iter()
                     .map(|i| self.nodes[*i].prim.path)
                     .collect();
-                self.toggle_pins(&chosen);
+                self.toggle_collapsed(&chosen);
                 Ok(true)
             }
             "noodles.delete" | "graph_editor.delete" => Ok(self.delete(ctx)),
@@ -1921,13 +2584,30 @@ impl Tool for Noodles {
                 words.push(format!("off:{}", node.prim.name));
             }
         }
+        for node in &self.nodes {
+            words.push(format!("rows:{}={}", node.prim.name, node.rows.len()));
+            if node.collapsed {
+                words.push(format!("closed:{}", node.prim.name));
+            }
+            for row in &node.rows {
+                if row.kind == RowKind::Folded {
+                    words.push(format!("folded:{}.{}", node.prim.name, row.name));
+                }
+            }
+        }
+        let named = |node: &Node, row: Option<usize>, top: bool| match row {
+            Some(row) => node.rows[row].name.clone(),
+            None if top => "(prim)".to_string(),
+            None => "(inside)".to_string(),
+        };
         for wire in &self.wires {
+            let (from, to) = (&self.nodes[wire.from], &self.nodes[wire.to]);
             words.push(format!(
                 "{}.{}>{}.{}",
-                self.nodes[wire.from].prim.name,
-                self.nodes[wire.from].outputs[wire.out].name,
-                self.nodes[wire.to].prim.name,
-                self.nodes[wire.to].inputs[wire.pin].name
+                from.prim.name,
+                named(from, wire.out, false),
+                to.prim.name,
+                named(to, wire.pin, wire.top)
             ));
         }
         Some(words.join(" "))
@@ -2066,14 +2746,21 @@ mod tests {
         fn centre(&self, name: &str) -> Vec2 {
             let node = self.node(name);
             self.tool
-                .to_screen(Vec2::new(node.at.x + NODE_WIDTH * 0.5, node.at.y + 12.0))
+                .to_screen(Vec2::new(node.at.x + node.width * 0.5, node.at.y + 12.0))
         }
 
         fn pin(&self, name: &str, input: bool, pin: &str) -> Vec2 {
             let node = self.node(name);
-            let pins = if input { &node.inputs } else { &node.outputs };
-            let index = pins.iter().position(|p| p.name == pin).unwrap();
-            self.tool.to_screen(node.pin(input, index))
+            let property = format!("{}.{pin}", node.path);
+            let index = node
+                .rows
+                .iter()
+                .position(|row| {
+                    row.property
+                        .is_some_and(|p| self.scene.path_text(p).ok().as_deref() == Some(&property))
+                })
+                .unwrap();
+            self.tool.to_screen(node.port(input, Some(index)))
         }
 
         fn declare(&mut self, prim: &str, name: &str) -> PathId {
@@ -2213,6 +2900,139 @@ mod tests {
         assert_eq!(rig.tool.container(), Some(root));
         assert!(rig.command("noodles.up"));
         assert_eq!(rig.tool.container(), None);
+    }
+
+    #[test]
+    fn rows_are_listed_and_grouped_as_usdnoodles_does() {
+        let property = |index: u64, name: &str, relationship: bool| PropertyInfo {
+            path: PathId(index),
+            name: name.to_string(),
+            type_name: if relationship { "rel" } else { "double" }.to_string(),
+            relationship,
+            ..Default::default()
+        };
+        let listed = [
+            property(1, "points", false),
+            property(2, "inputs:a", false),
+            property(3, "outputs:r", false),
+            property(4, "xformOp:translate", false),
+            property(5, "ui:nodegraph:node:pos", false),
+            property(6, "xformOp:rotate", false),
+            property(7, "skel:skeleton", true),
+            property(8, "proxyPrim", true),
+        ];
+        let (rows, ports) = rows_of(&listed, &|_| false);
+        let seen: Vec<(&str, RowKind)> = rows.iter().map(|r| (r.label.as_str(), r.kind)).collect();
+        assert_eq!(
+            seen,
+            [
+                ("points", RowKind::Plain),
+                ("inputs", RowKind::Unfolded),
+                ("a", RowKind::Child),
+                ("outputs", RowKind::Unfolded),
+                ("r", RowKind::Child),
+                ("xformOp", RowKind::Unfolded),
+                ("translate", RowKind::Child),
+                ("rotate", RowKind::Child),
+                ("skel", RowKind::Unfolded),
+                ("skeleton", RowKind::Child),
+                ("proxyPrim", RowKind::Plain),
+            ]
+        );
+        // Only an outputs attribute is labelled on the right; a
+        // relationship is a right port and nothing on the left.
+        assert!(rows[4].output && !rows[4].relationship);
+        assert!(rows[9].relationship && rows[10].relationship);
+        assert!(!ports.contains_key(&PathId(5)));
+        // A folded group is its header, where its pins' wires end.
+        let (rows, ports) = rows_of(&listed, &|group| group == "xformOp");
+        assert_eq!(rows.len(), 9);
+        assert_eq!(rows[5].kind, RowKind::Folded);
+        assert_eq!(ports[&PathId(4)], 5);
+        assert_eq!(ports[&PathId(6)], 5);
+    }
+
+    #[test]
+    fn schema_properties_lead_and_authored_ones_join_their_group() {
+        let property = |index: u64, name: &str| PropertyInfo {
+            path: PathId(index),
+            name: name.to_string(),
+            ..Default::default()
+        };
+        let listed = vec![
+            property(1, "avars:smile"),
+            property(2, "avars:tx"),
+            property(3, "custom"),
+            property(4, "purpose"),
+            property(5, "visibility"),
+        ];
+        let schema = [PathId(4), PathId(2), PathId(5)];
+        let names: Vec<String> = in_schema_order(listed.clone(), &schema)
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["purpose", "avars:tx", "avars:smile", "visibility", "custom"]
+        );
+        // With nothing declared the order is the scene's.
+        assert_eq!(in_schema_order(listed.clone(), &[]), listed);
+    }
+
+    #[test]
+    fn a_header_folds_its_group_and_the_caret_collapses_the_node() {
+        let mut rig = Rig::new();
+        let (path, name) = (
+            rig.tool.nodes()[0].path.clone(),
+            rig.tool.nodes()[0].prim.name.clone(),
+        );
+        rig.declare(&path, "tune:a");
+        rig.declare(&path, "tune:b");
+        rig.draw();
+        rig.command("noodles.frame");
+        let header = |rig: &Rig| {
+            let node = rig.node(&name);
+            let row = node.rows.iter().position(|r| r.name == "tune").unwrap();
+            (row, node.rows[row].kind, node.rows.len())
+        };
+        let (row, kind, rows) = header(&rig);
+        assert_eq!(kind, RowKind::Unfolded);
+        let places = |rig: &Rig| -> Vec<(f32, f32)> {
+            rig.tool.nodes().iter().map(|n| (n.at.x, n.at.y)).collect()
+        };
+        let (still, view) = (places(&rig), (rig.tool.pan, rig.tool.scale));
+        // A tap on the header folds the group; a second tap on the folded
+        // header's port opens it again.
+        let node = rig.node(&name);
+        let middle = Vec2::new(node.at.x + node.width * 0.5, node.port(true, Some(row)).y);
+        let middle = rig.tool.to_screen(middle);
+        rig.tap(middle);
+        assert_eq!(header(&rig), (row, RowKind::Folded, rows - 2));
+        assert_eq!(places(&rig), still);
+        let port = rig.tool.to_screen(rig.node(&name).port(true, Some(row)));
+        rig.tap(port);
+        rig.tap(port);
+        assert_eq!(header(&rig), (row, RowKind::Unfolded, rows));
+        // The title's caret puts every row away.
+        let node = rig.node(&name);
+        let tall = node.size().y;
+        let caret = rig.tool.to_screen(Vec2::new(
+            node.at.x + MARGIN_H + 2.0,
+            node.at.y + TITLE * 0.5,
+        ));
+        rig.tap(caret);
+        assert!(rig.node(&name).collapsed);
+        assert!(rig.node(&name).size().y < tall);
+        assert!(rig
+            .tool
+            .describe()
+            .unwrap()
+            .contains(&format!("closed:{name}")));
+        rig.tap(caret);
+        assert!(!rig.node(&name).collapsed);
+        // Nothing moved under the pointer: not a node, not the view.
+        assert_eq!(places(&rig), still);
+        assert_eq!((rig.tool.pan, rig.tool.scale), view);
     }
 
     #[test]
