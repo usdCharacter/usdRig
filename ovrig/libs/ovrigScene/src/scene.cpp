@@ -5961,6 +5961,16 @@ ovrig_edit_curve(ovrig_edit_t *edit, ovrig_path_id_t attribute,
                     "ovrig_edit_curve: names no curve edit");
     }
     const UsdAttribute attr = edit->scene->stage->GetAttributeAtPath(op.path);
+    // A key earlier in this edit can make an animation layer's curve: one
+    // that is not there yet is for the commit to find.
+    if (!attr && std::any_of(edit->ops.begin(), edit->ops.end(),
+                             [](const PendingOp &earlier) {
+                                 return earlier.kind == PendingOp::Doubles;
+                             })) {
+        op.kind = PendingOp::Curve;
+        edit->ops.push_back(std::move(op));
+        return OVRIG_OK;
+    }
     if (!ovrig::IsCurveAttribute(attr)) {
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_curve: " + op.path.GetString() +
