@@ -9,6 +9,7 @@ members = [
     "crates/ovrig-sys",
     "crates/ovrig-core",
     "crates/ovrig-input",
+    "crates/ovrig-overlay",
 ]
 
 [workspace.package]
