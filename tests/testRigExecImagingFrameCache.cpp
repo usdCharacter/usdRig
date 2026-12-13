@@ -2128,9 +2128,10 @@ TestConnectedSpaceRigMemoizesResults()
         CHECK(warmStats.misses == coldStats.misses);
     }
 
-    // An edit retires the connected-space memos: the stage-edit serial folded into
-    // the digest moves at every frame, so the next visit evaluates live,
-    // serves the edited pose, and memoizes it again.
+    // An edit retires the connected-space memos: a sample keyed on the
+    // space other movers read through a connection is a value edit, so the
+    // times it reaches retire inside the standing generation, the next
+    // visit evaluates live, serves the edited pose, and memoizes it again.
     if (readsOn && !verify) {
         const RigExecFrameGeneration genBefore =
             registry->CurrentFrameGeneration(rig);
@@ -2141,7 +2142,7 @@ TestConnectedSpaceRigMemoizesResults()
         GfMatrix4d editedSpace(1.0);
         editedSpace.SetTranslate(GfVec3d(999.0, 0, 0));
         rootSpace.Set(editedSpace, UsdTimeCode(2.0));
-        CHECK(registry->CurrentFrameGeneration(rig) == genBefore + 1);
+        CHECK(registry->CurrentFrameGeneration(rig) == genBefore);
         // The edit re-evaluated live at the playhead (frame 4).
         CHECK(registry->GetSessionEvaluationCount(rig) == pullsBefore + 1);
         // A previously-visited frame evaluates live -- not a stale memo --
