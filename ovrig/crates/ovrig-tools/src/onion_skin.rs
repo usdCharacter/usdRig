@@ -111,6 +111,13 @@ pub struct TrailHandle {
     /// The curves among `axes` with no key at the frame yet: a drag keys
     /// them there first, so the handle can go where it is pulled.
     pub unkeyed: [bool; 3],
+    /// The curves among `axes` with no key at all: a drag keys them at the
+    /// frame and at the keys either side of it.
+    pub bare: [bool; 3],
+    /// The slopes the avars have on this side under the curves, in the
+    /// curves' units: what a layer's curve is mixed over. The handle shows
+    /// the two together.
+    pub under: Vec3,
 }
 
 /// The frames from `frame` to the keys before and after it among
@@ -137,14 +144,27 @@ fn handle_end(
     side: KeySide,
     anchor: Vec3,
     slopes: Vec3,
+    under: Vec3,
     width: f64,
     channel_space: &Matrix4,
 ) -> Vec3 {
-    let reach = math::transform_vector(channel_space, math::scaled(slopes, width));
+    let whole = math::add(slopes, under);
+    let reach = math::transform_vector(channel_space, math::scaled(whole, width));
     match side {
         KeySide::Out => math::add(anchor, reach),
         _ => math::sub(anchor, reach),
     }
+}
+
+/// What a key's trail handles take from beside the keys themselves.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Beside {
+    /// The slopes of the curves that pass the frame without a key there.
+    pub passing: Vec3,
+    /// The curves with no key at all that a drag may key.
+    pub bare: [bool; 3],
+    /// The slopes, in then out, of what the curves are mixed over.
+    pub under: [Vec3; 2],
 }
 
 /// A key's trail tangent handles, in then out, for a control whose translate
@@ -155,15 +175,22 @@ fn handle_end(
 /// frame gives it. A key has both handles whatever its segments are. A
 /// curve animated but not keyed at the frame passes through at its slope
 /// there, `passing`, so the handles lie along the trail; one with no key is not
-/// animated counts as still. None when no curve is keyed at the frame.
+/// animated counts as still. `bare` are the curves with no key that a
+/// drag may key, and `under` the slopes, in then out, of what the curves
+/// are mixed over. None when no curve is keyed at the frame.
 pub fn trail_handles(
     curves: &[Vec<Key>; 3],
-    passing: Vec3,
+    beside: &Beside,
     frame: f64,
     spans: (f64, f64),
     channel_space: &Matrix4,
     anchor: Vec3,
 ) -> Vec<TrailHandle> {
+    let Beside {
+        passing,
+        bare,
+        under,
+    } = *beside;
     let mut axes = [false; 3];
     let mut unkeyed = [false; 3];
     let mut pre = [0.0; 3];
@@ -171,8 +198,8 @@ pub fn trail_handles(
     let mut broken = false;
     for (axis, keys) in curves.iter().enumerate() {
         let Some(at) = keys.iter().position(|key| (key.time - frame).abs() <= 1e-6) else {
-            if !keys.is_empty() {
-                unkeyed[axis] = true;
+            if !keys.is_empty() || bare[axis] {
+                unkeyed[axis] = !keys.is_empty();
                 pre[axis] = passing[axis];
                 post[axis] = passing[axis];
             }
@@ -198,22 +225,25 @@ pub fn trail_handles(
     if !axes.contains(&true) {
         return Vec::new();
     }
-    for (axis, unkeyed) in axes.iter_mut().zip(unkeyed) {
-        *axis |= unkeyed;
+    let bare = [0, 1, 2].map(|axis| bare[axis] && curves[axis].is_empty());
+    for axis in 0..3 {
+        axes[axis] |= unkeyed[axis] || bare[axis];
     }
     [
-        (KeySide::In, pre, spans.0 / 3.0),
-        (KeySide::Out, post, spans.1 / 3.0),
+        (KeySide::In, pre, under[0], spans.0 / 3.0),
+        (KeySide::Out, post, under[1], spans.1 / 3.0),
     ]
     .into_iter()
-    .map(|(side, slopes, width)| TrailHandle {
+    .map(|(side, slopes, under, width)| TrailHandle {
         side,
-        end: handle_end(side, anchor, slopes, width, channel_space),
+        end: handle_end(side, anchor, slopes, under, width, channel_space),
         width,
         axes,
         slopes,
         broken,
         unkeyed,
+        bare,
+        under,
     })
     .collect()
 }
@@ -253,7 +283,7 @@ pub fn handle_slopes(
     let mut slopes = handle.slopes;
     for (axis, slope) in slopes.iter_mut().enumerate() {
         if handle.axes[axis] && handle.width > 0.0 {
-            *slope = reach[axis] / handle.width;
+            *slope = reach[axis] / handle.width - handle.under[axis];
         }
     }
     slopes
@@ -293,11 +323,67 @@ pub fn animating(
     Some((attribute, 1.0))
 }
 
+/// How an avar is animated where a trail's handles edit it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Channel {
+    /// The curve the handles turn: the avar's own, or the active layer's.
+    pub curve: PathId,
+    /// The curve is a layer's: a key on the avar is what makes it.
+    pub layered: bool,
+    /// How far a unit of the curve moves the avar.
+    pub gain: f64,
+    /// How much of the avar's own animation shows under a layer's curve.
+    pub under: f64,
+}
+
+/// The [`Channel`] of an avar: as [`animating`], and for a layer's curve
+/// that is not there yet too. None when the layer cannot hold the avar.
+pub fn channel(scene: &mut dyn Scene, layers: &[AnimLayer], attribute: PathId) -> Option<Channel> {
+    let own = Channel {
+        curve: attribute,
+        layered: false,
+        gain: 1.0,
+        under: 0.0,
+    };
+    let Ok(path) = scene.path_text(attribute) else {
+        return Some(own);
+    };
+    for layer in layers.iter().filter(|l| l.active) {
+        let (Ok(layer_path), Ok(stack)) =
+            (scene.path_text(layer.layer), scene.path_text(layer.stack))
+        else {
+            continue;
+        };
+        let Some(curve) = stack
+            .rsplit_once('/')
+            .and_then(|(rig, _)| layer_curve_path(rig, &layer_path, &path))
+        else {
+            continue;
+        };
+        let gain = if layer.mute { 0.0 } else { layer.influence };
+        return scene.path_id(&curve).ok().map(|curve| Channel {
+            curve,
+            layered: true,
+            gain,
+            under: match layer.blend {
+                ovrig_types::AnimBlend::Replace => 1.0 - gain,
+                ovrig_types::AnimBlend::Combine => 1.0,
+            },
+        });
+    }
+    Some(own)
+}
+
 /// A handle drawn this frame.
 #[derive(Clone, Copy, Debug)]
 struct Shown {
     control: PathId,
     frame: f64,
+    // The translate avars, and whether a key on one is what keys its curve.
+    avars: [PathId; 3],
+    through_avar: [bool; 3],
+    // The control's keys before and after the frame.
+    around: [Option<f64>; 2],
     attributes: [PathId; 3],
     handle: TrailHandle,
     anchor: Vec3,
@@ -315,24 +401,68 @@ struct TangentDrag {
     grab: Vec3,
     end: Vec3,
     moved: bool,
+    // The translate avars at the `around` keys and at the frame, for the
+    // curves keyed through their avars.
+    totals: [Vec3; 3],
 }
 
 impl TangentDrag {
+    // The frames a curve with no key is keyed at: the keys around, then
+    // the handle's own.
+    fn times(&self) -> impl Iterator<Item = (usize, f64)> {
+        let [before, after] = self.shown.around;
+        [before, after, Some(self.shown.frame)]
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, time)| Some((i, time?)))
+    }
+
+    /// The drag as commands: [`TangentDrag::edits`], and a layer's curve
+    /// that is not there yet keyed through its avar.
+    fn commands(&self) -> Vec<Command> {
+        let shown = &self.shown;
+        let mut commands = Vec::new();
+        for axis in (0..3).filter(|&axis| shown.handle.bare[axis] && shown.through_avar[axis]) {
+            commands.extend(self.times().map(|(i, time)| Command::SetValues {
+                attribute: shown.avars[axis],
+                time,
+                values: vec![self.totals[i][axis]],
+            }));
+        }
+        commands.extend(
+            self.edits(true)
+                .into_iter()
+                .map(|(attribute, edit)| Command::EditCurve { attribute, edit }),
+        );
+        commands
+    }
+
     fn slopes(&self) -> Vec3 {
         let shown = &self.shown;
         handle_slopes(&shown.handle, shown.anchor, self.end, &shown.channel_space)
     }
 
-    /// The edits the drag stands for: the side's slope on every animated
-    /// curve, one not keyed there yet keyed first. A unified key's other
-    /// side takes it too.
-    fn edits(&self) -> Vec<(PathId, CurveEdit)> {
+    /// The edits the drag stands for: the side's slope on every curve,
+    /// one not keyed there yet keyed first. A unified key's other side
+    /// takes it too. `all` counts the curves keyed through their avars,
+    /// which are there only once those keys are.
+    fn edits(&self, all: bool) -> Vec<(PathId, CurveEdit)> {
         let slopes = self.slopes();
         let handle = &self.shown.handle;
         let time = self.shown.frame;
         let mut edits = Vec::new();
         for axis in (0..3).filter(|&axis| handle.axes[axis]) {
             let attribute = self.shown.attributes[axis];
+            let through_avar = handle.bare[axis] && self.shown.through_avar[axis];
+            if through_avar && !all {
+                continue;
+            }
+            if handle.bare[axis] && !through_avar {
+                edits.extend(
+                    self.times()
+                        .map(|(_, time)| (attribute, CurveEdit::InsertKey { time })),
+                );
+            }
             if handle.unkeyed[axis] {
                 edits.push((attribute, CurveEdit::InsertKey { time }));
             }
@@ -414,7 +544,36 @@ impl OnionSkinTool {
             .map(|(_, h)| *h)
     }
 
-    fn begin_tangent(&mut self, ctx: &ToolContext<'_>, shown: Shown, position: Vec2) {
+    fn begin_tangent(&mut self, ctx: &mut ToolContext<'_>, mut shown: Shown, position: Vec2) {
+        // A curve keyed through its avar takes the avar's values at the
+        // frames it is keyed at: the scene is read there and put back.
+        let mut totals = [[0.0; 3]; 3];
+        if (0..3).any(|axis| shown.handle.bare[axis] && shown.through_avar[axis]) {
+            let [before, after] = shown.around;
+            let mut read = true;
+            for (i, time) in [before, after, Some(shown.frame)].into_iter().enumerate() {
+                let Some(time) = time else {
+                    continue;
+                };
+                let frame = ctx
+                    .scene
+                    .set_time(time)
+                    .and_then(|()| ctx.scene.control_frame(shown.control));
+                match frame {
+                    Ok(frame) => totals[i] = frame.avars.translate,
+                    Err(_) => read = false,
+                }
+            }
+            let _ = ctx.scene.set_time(ctx.session.time());
+            if !read {
+                for axis in 0..3 {
+                    if shown.handle.bare[axis] && shown.through_avar[axis] {
+                        shown.handle.bare[axis] = false;
+                        shown.handle.axes[axis] = false;
+                    }
+                }
+            }
+        }
         let end = shown.handle.end;
         let eye = toward_eye(ctx.view, end);
         // Two curves to turn give the handle a plane to stay in: dragged
@@ -445,6 +604,7 @@ impl OnionSkinTool {
             grab: math::sub(end, hit),
             end,
             moved: false,
+            totals,
         });
     }
 
@@ -464,7 +624,7 @@ impl OnionSkinTool {
         drag.end = end;
         drag.moved = true;
         // A scene without curve previews shows the handle alone.
-        let _ = ctx.scene.preview_curves(&drag.edits());
+        let _ = ctx.scene.preview_curves(&drag.edits(false));
     }
 
     fn commit_tangent(&mut self, ctx: &mut ToolContext<'_>) {
@@ -478,11 +638,7 @@ impl OnionSkinTool {
             let _ = ctx.scene.preview_curves(&[]);
             return;
         }
-        let commands = drag
-            .edits()
-            .into_iter()
-            .map(|(attribute, edit)| Command::EditCurve { attribute, edit })
-            .collect();
+        let commands = drag.commands();
         let label = "Move Tangent".to_string();
         ctx.session.commit(Transaction { label, commands }, true);
     }
@@ -501,12 +657,13 @@ impl OnionSkinTool {
             return Vec::new();
         };
         let layers = ctx.scene.anim_layers();
-        let animated = ids
+        let channels = ids
             .translate
-            .map(|attribute| animating(ctx.scene, &layers, attribute));
-        let curves = animated.map(|curve| match curve {
-            Some((attribute, _)) if ctx.scene.curve(attribute).is_some_and(|c| c.tangents) => {
-                ctx.scene.curve_keys(attribute)
+            .map(|attribute| channel(ctx.scene, &layers, attribute));
+        let info = channels.map(|c| c.and_then(|c| ctx.scene.curve(c.curve)));
+        let curves = [0, 1, 2].map(|axis| match (channels[axis], info[axis]) {
+            (Some(c), Some(info)) if info.editable && info.tangents => {
+                ctx.scene.curve_keys(c.curve)
             }
             _ => Vec::new(),
         });
@@ -518,10 +675,10 @@ impl OnionSkinTool {
         };
         // A layer's curve moves the avar by its influence: the handles are
         // that much shorter, and a drag on one that much more of a slope.
-        let gain = animated
+        let gain = channels
             .iter()
             .flatten()
-            .map(|(_, gain)| *gain)
+            .map(|c| c.gain)
             .next()
             .unwrap_or(1.0);
         if gain.abs() < 1e-6 {
@@ -531,41 +688,101 @@ impl OnionSkinTool {
         for i in [0, 1, 2, 4, 5, 6, 8, 9, 10] {
             channel_space[i] *= gain;
         }
-        let attributes = [0, 1, 2].map(|axis| animated[axis].map_or(ids.translate[axis], |c| c.0));
+        let attributes =
+            [0, 1, 2].map(|axis| channels[axis].map_or(ids.translate[axis], |c| c.curve));
+        // A curve with no key yet that a drag can key: an avar's own, or a
+        // layer's, which a key on the avar makes.
+        let through_avar = channels.map(|c| c.is_some_and(|c| c.layered));
+        let bare = [0, 1, 2].map(|axis| {
+            curves[axis].is_empty()
+                && match (channels[axis], info[axis]) {
+                    (Some(c), _) if c.layered => true,
+                    (Some(_), Some(info)) => info.editable && info.key_count == 0,
+                    _ => false,
+                }
+        });
         let dot = ctx.view.project(anchor);
         let spans = neighbour_spans(key_times, frame);
-        // The slope of a curve that only passes through the frame.
+        let around = [
+            key_times
+                .iter()
+                .copied()
+                .filter(|t| *t < frame - 1e-6)
+                .max_by(f64::total_cmp),
+            key_times
+                .iter()
+                .copied()
+                .filter(|t| *t > frame + 1e-6)
+                .min_by(f64::total_cmp),
+        ];
+        const H: f64 = 0.01;
+        // The slope of a curve that only passes through the frame, and of
+        // the avar's own animation under a layer's curve.
         let mut passing = [0.0; 3];
+        let mut under = [[0.0; 3]; 2];
         for axis in 0..3 {
+            let Some(c) = channels[axis] else {
+                continue;
+            };
+            let mut below = [0.0; 2];
+            if c.layered {
+                let near = ctx
+                    .scene
+                    .curve_values(ids.translate[axis], frame - H, frame + H, 3);
+                if let [before, at, after] = near[..] {
+                    if before.is_finite() && at.is_finite() && after.is_finite() {
+                        below = [(at - before) / H, (after - at) / H];
+                    }
+                }
+                under[0][axis] = c.under * below[0] / gain;
+                under[1][axis] = c.under * below[1] / gain;
+            }
             let keys = &curves[axis];
-            if keys.is_empty() || keys.iter().any(|k| (k.time - frame).abs() <= 1e-6) {
+            if keys.is_empty() {
+                // Not on the layer yet, the avar's own animation shows whole.
+                let mean = (below[0] + below[1]) / 2.0;
+                passing[axis] = (1.0 - c.under) * mean / gain;
                 continue;
             }
-            const H: f64 = 0.01;
-            let near = ctx
-                .scene
-                .curve_values(attributes[axis], frame - H, frame + H, 2);
+            if keys.iter().any(|k| (k.time - frame).abs() <= 1e-6) {
+                continue;
+            }
+            let near = ctx.scene.curve_values(c.curve, frame - H, frame + H, 2);
             if let [before, after] = near[..] {
                 if before.is_finite() && after.is_finite() {
                     passing[axis] = (after - before) / (2.0 * H);
                 }
             }
         }
-        trail_handles(&curves, passing, frame, spans, &channel_space, anchor)
-            .into_iter()
-            .filter_map(|handle| {
-                Some(Shown {
-                    control,
-                    frame,
-                    attributes,
-                    handle,
-                    anchor,
-                    channel_space,
-                    at: ctx.view.project(handle.end)?,
-                    dot: dot?,
-                })
+        trail_handles(
+            &curves,
+            &Beside {
+                passing,
+                bare,
+                under,
+            },
+            frame,
+            spans,
+            &channel_space,
+            anchor,
+        )
+        .into_iter()
+        .filter_map(|handle| {
+            Some(Shown {
+                control,
+                frame,
+                avars: ids.translate,
+                through_avar,
+                around,
+                attributes,
+                handle,
+                anchor,
+                channel_space,
+                at: ctx.view.project(handle.end)?,
+                dot: dot?,
             })
-            .collect()
+        })
+        .collect()
     }
 
     /// Draws this frame's tangent handles: a line from the key's dot to each
@@ -585,6 +802,7 @@ impl OnionSkinTool {
                     handle.side,
                     shown.anchor,
                     drag.slopes(),
+                    handle.under,
                     handle.width,
                     &shown.channel_space,
                 );
@@ -1296,7 +1514,18 @@ mod tests {
     #[test]
     fn a_keys_trail_handles_follow_its_translate_tangents_into_world_space() {
         let anchor = [1.0, 2.0, 3.0];
-        let handles = trail_handles(&curves(), [0.0; 3], 10.0, (10.0, 10.0), &TURNED, anchor);
+        let handles = trail_handles(
+            &curves(),
+            &Beside {
+                passing: [0.0; 3],
+                bare: [false; 3],
+                under: [[0.0; 3]; 2],
+            },
+            10.0,
+            (10.0, 10.0),
+            &TURNED,
+            anchor,
+        );
         assert_eq!(handles.len(), 2);
         let (inn, out) = (handles[0], handles[1]);
         assert_eq!(inn.side, KeySide::In);
@@ -1342,11 +1571,34 @@ mod tests {
         // The last key has both sides too; no curve is keyed at frame 5.
         let spans = neighbour_spans(&[0.0, 10.0, 20.0], 20.0);
         assert_eq!(spans, (10.0, DEFAULT_SPAN));
-        let last = trail_handles(&curves(), [0.0; 3], 20.0, spans, &IDENTITY, anchor);
+        let last = trail_handles(
+            &curves(),
+            &Beside {
+                passing: [0.0; 3],
+                bare: [false; 3],
+                under: [[0.0; 3]; 2],
+            },
+            20.0,
+            spans,
+            &IDENTITY,
+            anchor,
+        );
         assert_eq!(last.len(), 2);
         assert!((last[0].width - 10.0 / 3.0).abs() < 1e-9);
         assert!((last[1].width - DEFAULT_SPAN / 3.0).abs() < 1e-9);
-        assert!(trail_handles(&curves(), [0.0; 3], 5.0, (5.0, 5.0), &IDENTITY, anchor).is_empty());
+        assert!(trail_handles(
+            &curves(),
+            &Beside {
+                passing: [0.0; 3],
+                bare: [false; 3],
+                under: [[0.0; 3]; 2]
+            },
+            5.0,
+            (5.0, 5.0),
+            &IDENTITY,
+            anchor
+        )
+        .is_empty());
         let mut held = [
             vec![
                 key(0.0, 0.0, 0.0, 0.0, Interp::Held),
@@ -1356,12 +1608,35 @@ mod tests {
             Vec::new(),
         ];
         assert_eq!(
-            trail_handles(&held, [0.0; 3], 0.0, (4.0, 10.0), &IDENTITY, anchor).len(),
+            trail_handles(
+                &held,
+                &Beside {
+                    passing: [0.0; 3],
+                    bare: [false; 3],
+                    under: [[0.0; 3]; 2]
+                },
+                0.0,
+                (4.0, 10.0),
+                &IDENTITY,
+                anchor
+            )
+            .len(),
             2
         );
         // One broken curve breaks the handle.
         held[0][1].broken = true;
-        let broken = trail_handles(&held, [0.0; 3], 10.0, (10.0, 4.0), &IDENTITY, anchor);
+        let broken = trail_handles(
+            &held,
+            &Beside {
+                passing: [0.0; 3],
+                bare: [false; 3],
+                under: [[0.0; 3]; 2],
+            },
+            10.0,
+            (10.0, 4.0),
+            &IDENTITY,
+            anchor,
+        );
         assert!(broken.len() == 2 && broken[0].broken);
         assert_eq!(neighbour_spans(&[], 3.0), (DEFAULT_SPAN, DEFAULT_SPAN));
     }
@@ -1433,7 +1708,11 @@ mod tests {
         let anchor = [0.0; 3];
         let handles = trail_handles(
             &curves,
-            [0.4, 9.0, 9.0],
+            &Beside {
+                passing: [0.4, 9.0, 9.0],
+                bare: [false; 3],
+                under: [[0.0; 3]; 2],
+            },
             10.0,
             (10.0, 10.0),
             &IDENTITY,
@@ -1450,6 +1729,9 @@ mod tests {
             shown: Shown {
                 control: PathId(1),
                 frame: 10.0,
+                avars: [PathId(2), PathId(3), PathId(4)],
+                through_avar: [false; 3],
+                around: [Some(0.0), Some(20.0)],
                 attributes: [PathId(2), PathId(3), PathId(4)],
                 handle: out,
                 anchor,
@@ -1461,8 +1743,9 @@ mod tests {
             grab: [0.0; 3],
             end: [out.width * 0.6, out.end[1], 0.0],
             moved: true,
+            totals: [[0.0; 3]; 3],
         };
-        let edits = drag.edits();
+        let edits = drag.edits(false);
         assert_eq!(edits.len(), 3);
         assert_eq!(edits[0], (PathId(2), CurveEdit::InsertKey { time: 10.0 }));
         assert!(matches!(
@@ -1480,9 +1763,102 @@ mod tests {
     fn a_curve_with_one_key_elsewhere_is_a_handles_to_turn() {
         let mut curves = curves();
         curves[2] = vec![key(0.0, 0.0, 0.0, 0.0, Interp::Curve)];
-        let handles = trail_handles(&curves, [0.0; 3], 10.0, (10.0, 10.0), &IDENTITY, [0.0; 3]);
+        let handles = trail_handles(
+            &curves,
+            &Beside {
+                passing: [0.0; 3],
+                bare: [false; 3],
+                under: [[0.0; 3]; 2],
+            },
+            10.0,
+            (10.0, 10.0),
+            &IDENTITY,
+            [0.0; 3],
+        );
         assert_eq!(handles[1].axes, [true, true, true]);
         assert_eq!(handles[1].unkeyed, [false, false, true]);
+    }
+
+    #[test]
+    fn a_layers_handles_lie_on_what_is_under_it_and_key_what_it_lacks() {
+        // The layer keys ty alone; tx runs under it at 0.3 a frame, on no
+        // curve of the layer's, and tz is still.
+        let mut curves = curves();
+        curves[0].clear();
+        let anchor = [0.0; 3];
+        let under = [[0.3, 0.0, 0.0]; 2];
+        let handles = trail_handles(
+            &curves,
+            &Beside {
+                passing: [0.0; 3],
+                bare: [true, false, true],
+                under,
+            },
+            10.0,
+            (10.0, 10.0),
+            &IDENTITY,
+            anchor,
+        );
+        let out = handles[1];
+        assert_eq!(out.axes, [true, true, true]);
+        assert_eq!(out.bare, [true, false, true]);
+        assert_eq!(out.unkeyed, [false; 3]);
+        // The handle shows the layer's none and the 0.3 under it.
+        assert!((out.end[0] - 0.3 * out.width).abs() < 1e-9);
+        assert!(near(
+            handle_slopes(&out, anchor, out.end, &IDENTITY),
+            out.slopes
+        ));
+        let drag = TangentDrag {
+            shown: Shown {
+                control: PathId(1),
+                frame: 10.0,
+                avars: [PathId(2), PathId(3), PathId(4)],
+                through_avar: [true; 3],
+                around: [Some(0.0), None],
+                attributes: [PathId(12), PathId(13), PathId(14)],
+                handle: out,
+                anchor,
+                channel_space: IDENTITY,
+                at: Vec2::new(0.0, 0.0),
+                dot: Vec2::new(0.0, 0.0),
+            },
+            normal: [0.0, 0.0, 1.0],
+            grab: [0.0; 3],
+            end: [out.width * 0.5, out.end[1], 0.0],
+            moved: true,
+            totals: [[1.0, 0.0, 7.0], [0.0; 3], [4.0, 0.0, 7.0]],
+        };
+        // Shown, the drag turns the curve that is there.
+        let shown = drag.edits(false);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].0, PathId(13));
+        // Done, it keys tx and tz through their avars at the key before
+        // and at the frame, then turns all three: tx by what the 0.5 the
+        // handle shows is over the 0.3 under it.
+        let commands = drag.commands();
+        assert_eq!(commands.len(), 7);
+        assert_eq!(
+            commands[0],
+            Command::SetValues {
+                attribute: PathId(2),
+                time: 0.0,
+                values: vec![1.0]
+            }
+        );
+        assert_eq!(
+            commands[1],
+            Command::SetValues {
+                attribute: PathId(2),
+                time: 10.0,
+                values: vec![4.0]
+            }
+        );
+        assert!(matches!(
+            &commands[4],
+            Command::EditCurve { attribute: PathId(12), edit: CurveEdit::SetTangent { slope, .. } }
+                if (slope - 0.2).abs() < 1e-9
+        ));
     }
 
     #[test]
@@ -1495,7 +1871,11 @@ mod tests {
         let frame = r.session.time();
         let handle = trail_handles(
             &curves(),
-            [0.0; 3],
+            &Beside {
+                passing: [0.0; 3],
+                bare: [false; 3],
+                under: [[0.0; 3]; 2],
+            },
             10.0,
             (10.0, 10.0),
             &channel_space,
@@ -1505,6 +1885,9 @@ mod tests {
         tool.handles.push(Shown {
             control: r.hand,
             frame,
+            avars: ids.translate,
+            through_avar: [false; 3],
+            around: [None, None],
             attributes: ids.translate,
             handle,
             anchor,

@@ -27,7 +27,7 @@ expect tool onion_skin handles=2 in=0.17,0.00,0.00 out=0.17,0.00,0.00 broken=off
 # path barely turns it: the drag starts from the slope the handle shows.
 drag 0.5006 0.5398 0.4956 0.5388 4
 wait 10
-expect tool onion_skin tangent_drag=off handles=2 in=0.19,0.00,0.00 out=0.19,0.00,0.00
+expect tool onion_skin tangent_drag=off handles=2 in=0.19,-0.00,-0.01 out=0.19,-0.00,-0.01
 key ctrl+z
 wait 10
 expect tool onion_skin in=0.17,0.00,0.00 out=0.17,0.00,0.00
@@ -36,7 +36,7 @@ expect tool onion_skin in=0.17,0.00,0.00 out=0.17,0.00,0.00
 # undo puts the eased tangents back.
 drag 0.5006 0.5398 0.4881 0.5373 10
 wait 10
-expect tool onion_skin handles=2 in=0.23,0.00,0.00 out=0.23,0.00,0.00
+expect tool onion_skin handles=2 in=0.23,-0.01,-0.04 out=0.23,-0.01,-0.04
 key ctrl+z
 wait 10
 expect tool onion_skin in=0.17,0.00,0.00 out=0.17,0.00,0.00

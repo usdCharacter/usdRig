@@ -5,8 +5,9 @@
 #
 # A new layer and a scrub of ty in the avar HUD key HandIK's ty on the
 # layer (see graph_layer_curves.script). With the playhead on one of those
-# keys the trail's handles are the layer curve's.
-wait 10
+# keys the trail's handles are the layer curve's, over the 0.02 a frame
+# that tx and tz move under the layer.
+wait 40
 select HandIK
 wait 4
 click 0.14125 0.9652
@@ -19,13 +20,16 @@ command onion_skin.trails
 key home
 key .
 wait 40
-expect tool onion_skin trails=on handles=2 out=0.00,-0.25,0.00 in=0.00,-0.25,0.00
+expect tool onion_skin trails=on handles=2 out=0.02,-0.25,-0.02 in=0.02,-0.25,-0.02
 
-# Pulling the out handle's end (out_at=871,376 on the 4090) up 60 px edits
-# the layer's curve; one undo puts it back.
-drag 0.5444 0.4677 0.5444 0.3930 20
-wait 10
-expect tool onion_skin handles=2 out=0.00,-0.17,0.00 in=0.00,-0.17,0.00
+# Pulling the out handle's end (out_at=889,375 on the 4090) up 60 px edits
+# the layer's curve and puts tx and tz on the layer, keyed there and at
+# the keys around; one undo puts all of it back.
+drag 0.5556 0.4664 0.5556 0.3918 20
+wait 40
+expect tool onion_skin handles=2 out=0.01,-0.17,-0.04 in=0.01,-0.17,-0.04 out_at=889,315
+expect tool anim_layers layers=1 [*Layer1:R:3]
 key ctrl+z
-wait 10
-expect tool onion_skin out=0.00,-0.25,0.00 in=0.00,-0.25,0.00
+wait 40
+expect tool onion_skin out=0.02,-0.25,-0.02 in=0.02,-0.25,-0.02
+expect tool anim_layers layers=1 [*Layer1:R:1]
