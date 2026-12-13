@@ -34,6 +34,7 @@ pub mod profiler;
 pub mod shape_editor;
 pub mod space_switch;
 pub mod touch_pose;
+pub mod weights;
 
 /// A tool's catalogue entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,5 +157,6 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         layer_stack::tool(),
         layer_opinions::tool(),
         composition_arcs::tool(),
+        weights::tool(),
     ]
 }
