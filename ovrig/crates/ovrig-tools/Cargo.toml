@@ -1,0 +1,22 @@
+[package]
+name = "ovrig-tools"
+description = "The Tool trait and one module per retired usdview tool (rigExecUsdview, touchPose, shapeEditor, usdNoodles)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }
+ovrig-core = { path = "../ovrig-core" }
+ovrig-input = { path = "../ovrig-input" }
+ovrig-overlay = { path = "../ovrig-overlay" }
+ovrig-scene = { path = "../ovrig-scene" }
+ovrig-render = { path = "../ovrig-render" }
+ovrig-deform = { path = "../ovrig-deform" }
+ovrig-graph = { path = "../ovrig-graph" }
+ovrig-viewport = { path = "../ovrig-viewport" }
+ovrig-timeline = { path = "../ovrig-timeline" }
+
+[lints]
+workspace = true
