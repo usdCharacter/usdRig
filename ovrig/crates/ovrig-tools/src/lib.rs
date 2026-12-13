@@ -15,6 +15,7 @@ use ovrig_types::Result;
 use ovrig_viewport::{ViewState, Viewport};
 
 pub mod control_wires;
+pub mod gizmo;
 pub mod ikfk;
 pub mod picker;
 pub mod touch_pose;
@@ -124,6 +125,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         picker::tool(),
         control_wires::tool(),
         touch_pose::tool(),
+        gizmo::tool(),
         ikfk::tool(),
     ]
 }
