@@ -1,0 +1,42 @@
+# The node graph lists a prim's pins as UsdNoodles does: every property a
+# row, grouped under its namespace, relationships leaving the right edge.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/noodles_pins.script
+#
+# IKFKBlend's inputA and inputB relationships point at the FK and IK prims:
+# wires from its rows onto the tops of those nodes, which the layout puts
+# to its right. Framed, the node is at 100%; HEADER is its guide group's
+# header row, PORT that row's left port and CARET the title's caret.
+
+HEADER = 0.2738 0.2556
+PORT = 0.2081 0.2556
+CARET = 0.2163 0.1598
+
+wait 10
+workspace rig.graph
+wait 10
+select IKFKBlend
+wait 5
+key f
+wait 10
+expect tool noodles in=/Shot/HeroArm/Rig/Solvers wires=3 zoom=100 pan=-333,603
+expect tool noodles IKFKBlend@0,714 FK@418,0 IK@418,1366 rows:IKFKBlend=17
+expect tool noodles IKFKBlend.rigExec:inputA>FK.(prim) IKFKBlend.rigExec:inputB>IK.(prim)
+
+# A click on a group's header folds it. No node moves and the view stays.
+click $HEADER
+wait 4
+expect tool noodles folded:IKFKBlend.guide rows:IKFKBlend=14
+expect tool noodles zoom=100 pan=-333,603 IKFKBlend@0,714 FK@418,0 IK@418,1366
+
+# A double click on the folded header's pin opens it again.
+click $PORT
+click $PORT
+wait 4
+expect tool noodles rows:IKFKBlend=17 zoom=100 pan=-333,603 IKFKBlend@0,714
+
+# The title's caret puts the rows away; the wires stay on the title.
+click $CARET
+wait 4
+expect tool noodles closed:IKFKBlend wires=3 pan=-333,603 IKFKBlend@0,714 FK@418,0

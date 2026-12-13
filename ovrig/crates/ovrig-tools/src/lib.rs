@@ -26,6 +26,7 @@ pub mod ikfk;
 pub mod key_shift;
 pub mod layer_opinions;
 pub mod layer_stack;
+pub mod noodles;
 pub mod onion_skin;
 pub mod outliner;
 pub mod picker;
@@ -139,6 +140,7 @@ impl Tool for Planned {
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
         graph_editor::tool(),
+        noodles::tool(),
         picker::tool(),
         avar::tool(),
         anim_layers::tool(),
