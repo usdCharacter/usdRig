@@ -17,6 +17,7 @@ use ovrig_viewport::{ViewState, Viewport};
 pub mod avar;
 pub mod control_wires;
 pub mod gizmo;
+pub mod graph_editor;
 pub mod ikfk;
 pub mod picker;
 pub mod space_switch;
@@ -124,6 +125,7 @@ impl Tool for Planned {
 /// and so has to come after every panel a drag can start on.
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
+        graph_editor::tool(),
         picker::tool(),
         avar::tool(),
         control_wires::tool(),

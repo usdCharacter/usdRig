@@ -1,0 +1,26 @@
+# The graph editor shows a channel's keys on every animation layer.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/graph_layer_curves.script
+#
+# HandIK's translates are keyed at 1001, 1024 and 1048 on the avars: three
+# curves, nine keys. A new layer and a scrub of ty in the avar HUD key ty
+# on the layer, at 1001 and, as a replace layer's first key, at the avar's
+# own keys: a fourth curve, named for the layer, with three keys more.
+wait 10
+select HandIK
+wait 4
+key g
+wait 5
+expect tool graph_editor curves=3 keys=9 layer=false
+key g
+wait 3
+click 0.14125 0.9652
+wait 4
+expect tool anim_layers layers=1 [*Layer1:R:0]
+drag 0.9294 0.4005 0.9450 0.4005
+wait 4
+expect tool anim_layers layers=1 [*Layer1:R:1]
+key g
+wait 5
+expect tool graph_editor curves=4 keys=12 layer=false

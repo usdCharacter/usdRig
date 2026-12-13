@@ -1,0 +1,70 @@
+# The graph editor's typed fields and dual-valued keys.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --script ovrig/checks/graph_fields.script
+#
+# The fields sit along the editor's top right: Frame, Value, Pre. See
+# graph_tangents.script for where keys fall; HandIK tx, ty and tz are each
+# keyed at 1001, 1024 and 1048.
+
+KEY = 0.5046 0.115
+FRAME = 0.8225 0.0187
+VALUE = 0.89 0.0187
+wait 10
+select HandIK
+wait 3
+key g
+wait 5
+expect keys 1001 1024 1048
+click $KEY
+expect tool graph_editor selected=1 frame=1024 value=3 pre= typing=none
+
+# A tap on a field opens it; what is typed is the whole number.
+click $VALUE
+wait 2
+expect tool graph_editor typing=Value
+type 2.5
+wait 2
+expect tool graph_editor typing=none selected=1 frame=1024 value=2.5
+
+click $FRAME
+wait 2
+expect tool graph_editor typing=Frame
+type 1020
+wait 2
+expect tool graph_editor selected=1 frame=1020 value=2.5
+expect keys 1001 1020 1024 1048
+
+# A frame another key of the curve holds is refused, and nothing moves.
+click $FRAME
+type 1001
+wait 2
+expect tool graph_editor frame=1020 note=[Frame 1001 already
+expect keys 1001 1020 1024 1048
+
+# Not a number: nothing changes.
+click $VALUE
+type high
+wait 2
+expect tool graph_editor value=2.5 frame=1020
+
+# The Pre field gives the key a value to arrive with: it is dual-valued,
+# with a second mark in its column at 1020, 1 (0.4319 0.426).
+command graph_editor.field.pre
+type 1
+wait 2
+expect tool graph_editor dual=true pre=1 value=2.5 frame=1020
+
+# A drag from the arriving mark moves only that value: 40 px down is 0.32.
+drag 0.4319 0.426 0.4319 0.47575 20
+expect tool graph_editor dual=true value=2.5 frame=1020 pre=0.68
+key ctrl+z
+wait 2
+expect tool graph_editor dual=true pre=1 value=2.5
+
+# Make single drops the arriving value.
+command graph_editor.single
+wait 2
+expect tool graph_editor dual=false pre= value=2.5 frame=1020
+key ctrl+z
+wait 2
+expect tool graph_editor dual=true pre=1
