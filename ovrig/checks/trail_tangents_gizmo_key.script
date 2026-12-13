@@ -1,0 +1,42 @@
+# A key the gizmo sets is a spline key whose trail handles are the curve's
+# own tangents, and a drag on one starts from the slope it shows.
+#
+#   ovrig --layer docs/examples/tutorial_rolling_ball.usda --size 1600x900 \
+#         --script ovrig/checks/trail_tangents_gizmo_key.script
+#
+# Move's tx runs straight from 0 at 1001 to 8 at 1049. A gizmo drag at
+# 1025 keys 5.36 there: the straight segment becomes a curve through the
+# key, eased at 0.17 a frame on both sides, which is what the handles show.
+wait 20
+click 0.5 1.012
+wait 5
+select Move
+wait 5
+command gizmo.translate
+command onion_skin.trails
+wait 40
+press 0.5119 0.5435
+move 0.52 0.545
+move 0.5369 0.551
+release 0.5369 0.551
+wait 20
+expect keys 1001 1025 1049
+expect tool onion_skin handles=2 in=0.17,0.00,0.00 out=0.17,0.00,0.00 broken=off
+
+# The in handle's end is in_at=801,434. A drag of eight pixels along the
+# path barely turns it: the drag starts from the slope the handle shows.
+drag 0.5006 0.5398 0.4956 0.5388 4
+wait 10
+expect tool onion_skin tangent_drag=off handles=2 in=0.19,-0.00,-0.01 out=0.19,-0.00,-0.01
+key ctrl+z
+wait 10
+expect tool onion_skin in=0.17,0.00,0.00 out=0.17,0.00,0.00
+
+# Pulled further back it steepens both sides of the unified key, and one
+# undo puts the eased tangents back.
+drag 0.5006 0.5398 0.4881 0.5373 10
+wait 10
+expect tool onion_skin handles=2 in=0.23,-0.01,-0.04 out=0.23,-0.01,-0.04
+key ctrl+z
+wait 10
+expect tool onion_skin in=0.17,0.00,0.00 out=0.17,0.00,0.00
