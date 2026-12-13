@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "ovrig-core"
+version = "0.1.0"
+dependencies = [
+ "ovrig-types",
+]
+
+[[package]]
 name = "ovrig-sys"
 version = "0.1.0"
 dependencies = [
