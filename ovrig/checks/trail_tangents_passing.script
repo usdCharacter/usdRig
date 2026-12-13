@@ -1,0 +1,45 @@
+# A key on one channel has trail handles along the whole motion, and a drag
+# on one takes it where the pointer goes.
+#
+#   ovrig --layer docs/examples/tutorial_rolling_ball.usda --size 1600x900 \
+#         --script ovrig/checks/trail_tangents_passing.script
+#
+# Move's tx runs straight from 0 at 1001 to 8 at 1049. The gizmo's up arrow
+# at the knot on 1033 keys ty alone there, flat. The handles lie along the
+# trail all the same, at the 0.17 a frame tx passes the key at.
+KNOT = 0.5244 0.5473
+wait 20
+click 0.5 1.012
+wait 5
+select Move
+wait 5
+command gizmo.translate
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.trails
+wait 80
+click $KNOT
+wait 10
+drag 0.5244 0.4851 0.5244 0.40 12
+wait 20
+expect keys 1001 1025 1033 1049
+expect tool onion_skin handles=2 in=0.17,0.00,0.00 in_at=823,371 out=0.17,0.00,0.00
+
+# The in handle pulled back and down to 763,386 ends there: the drag keys
+# tx at 1033 too and turns both curves. tz is not animated and stays out
+# of it.
+press 0.5144 0.4614
+move 0.50 0.4614
+move 0.49 0.47
+move 0.4769 0.48
+wait 5
+expect tool onion_skin tangent_drag=on in=0.95,0.27,0.00 in_at=766,386
+release 0.4769 0.48
+wait 20
+expect tool onion_skin tangent_drag=off in=0.95,0.27,0.00 in_at=766,386 out=0.95,0.27,0.00
+
+# One undo takes the key on tx and both slopes back.
+key ctrl+z
+wait 20
+expect tool onion_skin in=0.17,0.00,0.00 in_at=823,371 out=0.17,0.00,0.00
