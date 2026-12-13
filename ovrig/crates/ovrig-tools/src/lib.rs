@@ -164,3 +164,61 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         assistant::tool(),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn a_list_a_drag_scrolls_is_offered_the_drag_before_the_gizmo() {
+        // The gizmo takes every drag it is offered, as a marquee.
+        let order: Vec<&str> = catalogue().iter().map(|t| t.info().id).collect();
+        let at = |id: &str| order.iter().position(|o| *o == id).unwrap();
+        for list in [
+            "shape_editor",
+            "exec_stack",
+            "deformer_toggles",
+            "profiler",
+            "outliner",
+        ] {
+            assert!(at(list) < at("gizmo"), "{list} comes before the gizmo");
+        }
+    }
+
+    #[test]
+    fn catalogue_ids_are_unique_and_every_tool_has_a_workspace() {
+        let tools = catalogue();
+        let ids: HashSet<_> = tools.iter().map(|t| t.info().id).collect();
+        assert_eq!(ids.len(), tools.len());
+        for tool in &tools {
+            assert!(
+                !tool.info().workspaces.is_empty(),
+                "{} has no workspace",
+                tool.info().id
+            );
+            assert!(
+                !tool.info().replaces.is_empty(),
+                "{} replaces nothing",
+                tool.info().id
+            );
+        }
+    }
+
+    #[test]
+    fn the_four_retired_plugins_are_covered() {
+        let replaced: String = catalogue()
+            .iter()
+            .map(|t| t.info().replaces)
+            .collect::<Vec<_>>()
+            .join(", ");
+        for module in [
+            "gizmoModel",
+            "touchPoseModel",
+            "shapeEditorModel",
+            "usdNoodles",
+        ] {
+            assert!(replaced.contains(module), "nothing replaces {module}");
+        }
+    }
+}
