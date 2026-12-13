@@ -18,6 +18,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ovrig-graph"
+version = "0.1.0"
+dependencies = [
+ "ovrig-sys",
+ "ovrig-types",
+]
+
+[[package]]
 name = "ovrig-input"
 version = "0.1.0"
 dependencies = [
