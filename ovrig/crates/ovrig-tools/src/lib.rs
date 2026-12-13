@@ -15,6 +15,7 @@ use ovrig_types::Result;
 use ovrig_viewport::{ViewState, Viewport};
 
 pub mod anim_layers;
+pub mod assistant;
 pub mod avar;
 pub mod composition_arcs;
 pub mod control_wires;
@@ -160,5 +161,6 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         layer_opinions::tool(),
         composition_arcs::tool(),
         weights::tool(),
+        assistant::tool(),
     ]
 }
