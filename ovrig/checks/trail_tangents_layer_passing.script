@@ -1,0 +1,54 @@
+# On an animation layer, a trail handle lies along the motion under the
+# layer and turns channels the layer does not hold yet.
+#
+#   ovrig --layer docs/examples/tutorial_rolling_ball.usda --size 1600x900 \
+#         --script ovrig/checks/trail_tangents_layer_passing.script
+#
+# Move's tx runs straight from 0 at 1001 to 8 at 1049, on the avar. On a
+# new layer the gizmo's up arrow keys ty at the playhead, 1025, and at the
+# knot on 1037: the layer holds ty alone. The knot's handles lie along the
+# 0.17 a frame of tx all the same.
+wait 20
+click 0.5 1.012
+wait 5
+select Move
+wait 5
+command anim_layers.add
+wait 10
+select Move
+wait 5
+command gizmo.translate
+command onion_skin.trails
+command onion_skin.trails.whole
+wait 80
+drag 0.5 0.4776 0.5 0.40 12
+wait 20
+expect tool onion_skin handles=2 in=0.17,0.00,0.00 in_at=762,367
+click 0.5369 0.4739
+wait 10
+expect tool gizmo centre=859,381
+drag 0.5369 0.4117 0.5369 0.36 8
+wait 20
+expect keys 1025 1037
+expect tool anim_layers layers=1 [*Layer1:R:1]
+expect tool onion_skin handles=2 in=0.17,0.00,0.00 in_at=839,338 out=0.17,0.00,0.00
+
+# The in handle pulled to 800,370 ends there, and stays there once let go:
+# the drag puts tx and tz on the layer, keyed at the knot and the key
+# before, and turns all three.
+press 0.5244 0.4204
+move 0.515 0.43
+move 0.50 0.4602
+wait 5
+expect tool onion_skin tangent_drag=on in_at=800,370
+release 0.50 0.4602
+wait 30
+expect tool onion_skin tangent_drag=off in=0.39,0.23,-0.18 in_at=800,370 out=0.39,0.23,-0.18
+expect tool anim_layers layers=1 [*Layer1:R:3]
+
+# One undo takes the layer's new channels and the slopes back.
+key ctrl+z
+wait 30
+expect tool onion_skin in=0.17,0.00,0.00 in_at=839,338 out=0.17,0.00,0.00
+expect tool anim_layers layers=1 [*Layer1:R:1]
+expect keys 1025 1037

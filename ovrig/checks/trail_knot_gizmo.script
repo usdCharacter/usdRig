@@ -1,0 +1,69 @@
+# A motion trail knot is picked and edited where it is, away from the
+# playhead.
+#
+#   ovrig --layer docs/examples/tutorial_rolling_ball.usda --size 1600x900 \
+#         --script ovrig/checks/trail_knot_gizmo.script
+#
+# The ball's Move control rolls along x from 1001 to 1049 on two keys; ty
+# and tz are not animated. With the playhead on 1025, a tap on the trail's
+# dot at 1033 picks that knot and not the ball behind it, and the gizmo
+# goes to where the control is at 1033. A drag on the dot, and then on the
+# gizmo, keys the control at 1033. The pose at the playhead does not move:
+# it is held by a key of its own.
+
+KNOT = 0.5244 0.5473
+wait 20
+click 0.5 1.012
+wait 5
+select Move
+wait 5
+command gizmo.translate
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.step.more
+command onion_skin.trails
+wait 80
+expect value Move avars:tx 4 0.01
+expect tool gizmo centre=800,434
+click $KNOT
+wait 10
+expect tool onion_skin edit=1033
+expect tool gizmo centre=839,440
+expect tool timeline time=1025
+expect keys 1001 1049
+
+# The dot, dragged up.
+drag $KNOT 0.5244 0.4726 12
+wait 20
+expect tool gizmo centre=839,380
+expect value Move avars:tx 4 0.01
+expect value Move avars:ty 0 0.01
+expect value Move avars:tz 0 0.01
+expect keys 1001 1025 1033 1049
+
+# The gizmo's up arrow, at the knot.
+drag 0.5244 0.4104 0.5244 0.3607 12
+wait 20
+expect tool gizmo centre=839,341
+expect tool timeline time=1025
+expect value Move avars:tx 4 0.01
+expect value Move avars:ty 0 0.01
+expect keys 1001 1025 1033 1049
+
+# Undo takes the gizmo's edit back, the knot's keys staying.
+key ctrl+z
+wait 20
+expect tool gizmo centre=839,380
+expect keys 1001 1025 1033 1049
+
+# A second tap on the knot lets it go, and the gizmo is back on the ball.
+click 0.5244 0.4726
+wait 10
+expect tool onion_skin edit=none
+expect tool gizmo centre=800,434
+
+# At 1033 the control is where the knot was put.
+click 0.6686 1.012
+wait 10
+expect tool timeline time=1033
+expect value Move avars:ty 1.75 0.3

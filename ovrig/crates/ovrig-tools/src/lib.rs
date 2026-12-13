@@ -21,6 +21,7 @@ pub mod gizmo;
 pub mod graph_editor;
 pub mod ikfk;
 pub mod key_shift;
+pub mod onion_skin;
 pub mod picker;
 pub mod space_switch;
 pub mod touch_pose;
@@ -131,6 +132,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         picker::tool(),
         avar::tool(),
         anim_layers::tool(),
+        onion_skin::tool(),
         control_wires::tool(),
         touch_pose::tool(),
         gizmo::tool(),
