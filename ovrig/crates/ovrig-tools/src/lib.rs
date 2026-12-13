@@ -14,6 +14,7 @@ use ovrig_scene::Scene;
 use ovrig_types::Result;
 use ovrig_viewport::{ViewState, Viewport};
 
+pub mod anim_layers;
 pub mod avar;
 pub mod control_wires;
 pub mod gizmo;
@@ -129,6 +130,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         graph_editor::tool(),
         picker::tool(),
         avar::tool(),
+        anim_layers::tool(),
         control_wires::tool(),
         touch_pose::tool(),
         gizmo::tool(),

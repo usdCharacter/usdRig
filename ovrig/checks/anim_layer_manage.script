@@ -1,0 +1,65 @@
+# Animation layers: renaming, recolouring, duplicating and merging down.
+#
+#   ovrig --layer ovrig/checks/anim_layers_arm.usda --size 1600x900 \
+#         --script ovrig/checks/anim_layer_manage.script
+#
+# The stack is Wave (active, adds 40 to the elbow's rz), Lift and Base
+# (holds the elbow at 20), so the elbow shows 60.
+
+wait 10
+expect framed
+L = /Shot/HeroArm/Rig/AnimLayers
+select ElbowFK
+wait 4
+expect notice
+
+# Rename: the field opens on the name, and Enter takes it.
+command anim_layers.rename
+wait 2
+expect tool anim_layers naming
+type Hero
+wait 4
+expect tool anim_layers layers=3 [*WaveHero:C:1 Lift:C:1 Base:R:1]
+
+# A tap on the swatch takes the next colour; undo gives the old one back.
+sample swatch 0.0181 0.9055
+click 0.0181 0.9055
+wait 4
+expect colour swatch 0.0181 0.9055 differs 20
+key ctrl+z
+wait 4
+expect colour swatch 0.0181 0.9055 same 4
+
+# The copy goes above and is active; its 40 counts as well.
+command anim_layers.duplicate
+wait 4
+expect tool anim_layers layers=4 [*WaveHero_copy:C:1 WaveHero:C:1 Lift:C:1 Base:R:1]
+expect value ElbowFK avars:rz 100
+
+# A key on the copy shows on the control's key lane.
+drag 0.80 0.689 0.825 0.689
+wait 4
+expect value ElbowFK avars:rz 148
+expect keys 1
+
+# Merged down, one replace layer shows what the two did.
+command anim_layers.merge_down
+wait 4
+expect tool anim_layers layers=3 [*WaveHero:R:1 Lift:C:1 Base:R:1]
+expect value ElbowFK avars:rz 148
+expect at Wrist -0.5335 12.1396 0 0.02
+
+# Base is now under a full replace layer: a key on it is refused, and the
+# viewport says why.
+click 0.03 0.9652
+wait 4
+drag 0.80 0.689 0.825 0.689
+wait 4
+expect notice replace layer above
+expect value ElbowFK avars:rz 148
+
+# Undo: the active layer, then the merge.
+key ctrl+z
+key ctrl+z
+wait 4
+expect tool anim_layers layers=4 [*WaveHero_copy:C:1 WaveHero:C:1 Lift:C:1 Base:R:1]
