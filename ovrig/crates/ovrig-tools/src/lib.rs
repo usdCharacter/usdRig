@@ -21,6 +21,7 @@ pub mod gizmo;
 pub mod graph_editor;
 pub mod ikfk;
 pub mod key_shift;
+pub mod layer_stack;
 pub mod onion_skin;
 pub mod outliner;
 pub mod picker;
@@ -142,5 +143,6 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         playblast::tool(),
         ikfk::tool(),
         space_switch::tool(),
+        layer_stack::tool(),
     ]
 }
