@@ -154,7 +154,7 @@ fn handle_end(
 /// `channel_space` takes a translate offset to world space, as the control's
 /// frame gives it. A key has both handles whatever its segments are. A
 /// curve animated but not keyed at the frame passes through at its slope
-/// there, `passing`, so the handles lie along the trail; one that is not
+/// there, `passing`, so the handles lie along the trail; one with no key is not
 /// animated counts as still. None when no curve is keyed at the frame.
 pub fn trail_handles(
     curves: &[Vec<Key>; 3],
@@ -171,7 +171,7 @@ pub fn trail_handles(
     let mut broken = false;
     for (axis, keys) in curves.iter().enumerate() {
         let Some(at) = keys.iter().position(|key| (key.time - frame).abs() <= 1e-6) else {
-            if keys.len() >= 2 {
+            if !keys.is_empty() {
                 unkeyed[axis] = true;
                 pre[axis] = passing[axis];
                 post[axis] = passing[axis];
@@ -538,7 +538,7 @@ impl OnionSkinTool {
         let mut passing = [0.0; 3];
         for axis in 0..3 {
             let keys = &curves[axis];
-            if keys.len() < 2 || keys.iter().any(|k| (k.time - frame).abs() <= 1e-6) {
+            if keys.is_empty() || keys.iter().any(|k| (k.time - frame).abs() <= 1e-6) {
                 continue;
             }
             const H: f64 = 0.01;
@@ -1284,8 +1284,8 @@ mod tests {
                 key(0.0, 0.0, 0.0, 0.0, Interp::Linear),
                 key(10.0, 1.0, 0.0, 0.0, Interp::Linear),
             ],
-            // tz: not keyed at frame 10.
-            vec![key(0.0, 0.0, 0.0, 0.0, Interp::Curve)],
+            // tz: not animated.
+            Vec::new(),
         ]
     }
 
@@ -1474,6 +1474,15 @@ mod tests {
             &edits[2],
             (PathId(3), CurveEdit::SetTangent { .. })
         ));
+    }
+
+    #[test]
+    fn a_curve_with_one_key_elsewhere_is_a_handles_to_turn() {
+        let mut curves = curves();
+        curves[2] = vec![key(0.0, 0.0, 0.0, 0.0, Interp::Curve)];
+        let handles = trail_handles(&curves, [0.0; 3], 10.0, (10.0, 10.0), &IDENTITY, [0.0; 3]);
+        assert_eq!(handles[1].axes, [true, true, true]);
+        assert_eq!(handles[1].unkeyed, [false, false, true]);
     }
 
     #[test]

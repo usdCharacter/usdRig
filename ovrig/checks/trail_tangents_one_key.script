@@ -1,0 +1,42 @@
+# A trail handle turns a channel that has a single key somewhere else.
+#
+#   ovrig --layer docs/examples/tutorial_rolling_ball.usda --size 1600x900 \
+#         --script ovrig/checks/trail_tangents_one_key.script
+#
+# The gizmo's up arrow at the playhead, 1025, gives ty its only key. Its
+# right arrow at the knot on 1037 then keys tx there and not ty. The
+# knot's handles lie along tx's 0.17 a frame.
+wait 20
+click 0.5 1.012
+wait 5
+select Move
+wait 5
+command gizmo.translate
+command onion_skin.trails
+command onion_skin.trails.whole
+wait 80
+drag 0.5 0.4776 0.5 0.40 12
+wait 20
+click 0.5369 0.4739
+wait 10
+expect tool gizmo centre=859,381
+drag 0.5681 0.4832 0.5869 0.4870 8
+wait 20
+expect keys 1001 1025 1037 1049
+expect tool onion_skin handles=2 in=0.17,0.00,0.00 in_at=867,382 out=0.17,0.00,0.00
+
+# The in handle pulled up to 840,350 ends there: the drag keys ty at 1037
+# and gives it a slope, the control now coming down into the key.
+press 0.5419 0.4751
+move 0.535 0.46
+move 0.525 0.4353
+wait 5
+expect tool onion_skin tangent_drag=on in=0.39,-0.21,0.00 in_at=840,350
+release 0.525 0.4353
+wait 20
+expect tool onion_skin tangent_drag=off in=0.39,-0.21,0.00 in_at=840,350 out=0.39,-0.21,0.00
+
+# One undo takes ty's key and both slopes back.
+key ctrl+z
+wait 20
+expect tool onion_skin in=0.17,0.00,0.00 in_at=867,382 out=0.17,0.00,0.00
