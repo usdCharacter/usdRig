@@ -105,3 +105,17 @@ dependencies = [
  "ovrig-scene",
  "ovrig-types",
 ]
+
+[[package]]
+name = "ovrig-workspace"
+version = "0.1.0"
+dependencies = [
+ "ovrig-core",
+ "ovrig-input",
+ "ovrig-overlay",
+ "ovrig-scene",
+ "ovrig-timeline",
+ "ovrig-tools",
+ "ovrig-types",
+ "ovrig-viewport",
+]
