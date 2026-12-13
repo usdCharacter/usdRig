@@ -75,6 +75,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ovrig-tools"
+version = "0.1.0"
+dependencies = [
+ "ovrig-core",
+ "ovrig-deform",
+ "ovrig-graph",
+ "ovrig-input",
+ "ovrig-overlay",
+ "ovrig-render",
+ "ovrig-scene",
+ "ovrig-timeline",
+ "ovrig-types",
+ "ovrig-viewport",
+]
+
+[[package]]
 name = "ovrig-types"
 version = "0.1.0"
 
