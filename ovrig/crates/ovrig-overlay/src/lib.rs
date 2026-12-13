@@ -192,17 +192,28 @@ impl MarkingMenu {
     /// The items again, as they read after a setting changed. The menu stays
     /// on its ring while that ring is still there.
     pub fn relabel(&mut self, items: Vec<MenuItem>) {
+        // The ring is found again by its items' ids: a changed setting can
+        // add or take wedges before it.
+        let mut ids = Vec::new();
+        let mut ring: &[MenuItem] = &self.root;
+        for index in &self.path {
+            ids.push(ring[*index].id.clone());
+            ring = &ring[*index].children;
+        }
         self.root = folded(items);
         let mut ring: &[MenuItem] = &self.root;
-        let mut kept = 0;
-        for index in &self.path {
-            match ring.get(*index) {
-                Some(item) if !item.children.is_empty() => ring = &item.children,
-                _ => break,
-            }
-            kept += 1;
+        let mut path = Vec::new();
+        for id in &ids {
+            let found = ring
+                .iter()
+                .position(|item| item.id == *id && !item.children.is_empty());
+            let Some(index) = found else {
+                break;
+            };
+            path.push(index);
+            ring = &ring[index].children;
         }
-        self.path.truncate(kept);
+        self.path = path;
     }
 
     /// Picks the highlighted wedge, or opens its ring where the menu is.
@@ -595,6 +606,35 @@ mod tests {
             position: Vec2::new(330.0, 150.0),
         });
         assert_eq!(outcome, MenuOutcome::Chosen("space.world".into()));
+    }
+
+    #[test]
+    fn a_ring_is_kept_when_its_wedge_moves_on_the_ring_before_it() {
+        let items = |on: bool| {
+            let trail = MenuItem::submenu(
+                "trail",
+                "Trail",
+                vec![
+                    MenuItem::new("trail.on", if on { "On" } else { "Off" }).staying(),
+                    MenuItem::new("trail.whole", "Whole").staying(),
+                ],
+            );
+            let other = MenuItem::submenu("other", "Other", vec![MenuItem::new("o", "O")]);
+            let mut root = vec![MenuItem::new("key", "Key"), trail, other];
+            if on {
+                root.insert(0, MenuItem::new("knot", "Knot"));
+            }
+            root
+        };
+        let mut m = MarkingMenu::open(items(false), Vec2::new(200.0, 200.0));
+        m.path = vec![1];
+        m.pinned = true;
+        m.relabel(items(true));
+        assert_eq!(m.path, vec![2]);
+        assert_eq!(m.ring()[0].label, "On");
+        // Gone altogether, the menu falls back to the ring before.
+        m.relabel(vec![MenuItem::new("key", "Key")]);
+        assert!(m.path.is_empty());
     }
 
     #[test]
