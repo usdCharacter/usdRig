@@ -28,6 +28,7 @@ pub mod onion_skin;
 pub mod outliner;
 pub mod picker;
 pub mod playblast;
+pub mod profiler;
 pub mod shape_editor;
 pub mod space_switch;
 pub mod touch_pose;
@@ -142,6 +143,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         control_wires::tool(),
         touch_pose::tool(),
         shape_editor::tool(),
+        profiler::tool(),
         outliner::tool(),
         gizmo::tool(),
         playblast::tool(),
