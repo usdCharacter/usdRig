@@ -1,0 +1,13 @@
+[package]
+name = "ovrig-input"
+description = "Pointer samples from mouse, pen, eraser and touch, gesture recognizers and the input map."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }
+
+[lints]
+workspace = true
