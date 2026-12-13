@@ -1,0 +1,52 @@
+# A prim dragged by its row in the outliner moves among its siblings.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/outliner_reorder.script
+#
+# Rows are 22 pixels from 74 down the pane. With the rig open and Movers
+# selected the rows are the root, the rig, Movers, its three properties and
+# IkFkMatch. A drop on the lower half of a sibling's row lands after it and
+# on the upper half before it; it writes the parent's primOrder in the edit
+# target, one undo step. The readout's order= is the selected prim among its
+# siblings.
+
+A = order=Movers,IkFkMatch,Main,Solvers,Weights,Curves,Shapes,PoseInterpolators,TouchPose,Uman,TouchPoseEyeL,TouchPoseEyeR,AutoClavicles,Spaces
+B = order=IkFkMatch,Movers,Main,Solvers,Weights,Curves,Shapes,PoseInterpolators,TouchPose,Uman,TouchPoseEyeL,TouchPoseEyeR,AutoClavicles,Spaces
+
+wait 10
+workspace rig.prim_layer
+wait 4
+select L_Arm
+wait 4
+scroll 0.85 0.5 60
+wait 3
+click 0.66 0.159
+wait 4
+expect selected Movers
+expect tool outliner $A
+
+# Held over the lower half of IkFkMatch, the place it would take is shown.
+press 0.66 0.159
+move 0.66 0.22
+move 0.66 0.2786
+wait 2
+expect tool outliner moving:Movers:after:IkFkMatch
+release 0.66 0.2786
+wait 6
+expect tool outliner $B
+
+# Back to the front, from the upper half of IkFkMatch's row.
+drag 0.66 0.1878 0.66 0.1517 10
+wait 6
+expect tool outliner $A
+key ctrl+z
+wait 6
+expect tool outliner $B
+
+# The rig's own row is no sibling: dropped there the prim stays.
+drag 0.66 0.1878 0.66 0.132 10
+wait 6
+expect tool outliner $B
+key ctrl+z
+wait 6
+expect tool outliner $A
