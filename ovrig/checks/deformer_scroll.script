@@ -1,0 +1,75 @@
+# The deformer panel scrolls, so every deformer of a body can be reached.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/deformer_scroll.script
+#
+# The biped's body_geo has 73 deformers and the pane has room for 28 rows.
+# Rows are 24 pixels: the first is at y 0.1119 of the viewport and the last
+# shown at 0.9179. The dot that turns a deformer on or off is at x 0.02.
+
+wait 10
+workspace rig.rig
+click 0.5 0.55
+wait 4
+expect selected body_geo
+keep wrist_l_def
+
+# The first row is the first deformer.
+click 0.02 0.1119
+wait 6
+expect value arm_l_curve_wire inputs:enabled 0
+click 0.02 0.1119
+wait 6
+expect value arm_l_curve_wire inputs:enabled 1
+
+# The wheel, a notch at a time and then far past the end: the last row is
+# the last deformer.
+scroll 0.1 0.4 -1
+scroll 0.1 0.4 -1
+scroll 0.1 0.4 -60
+wait 3
+click 0.02 0.9179
+wait 6
+expect value spine_curve_wire inputs:enabled 0
+click 0.02 0.9179
+wait 6
+expect value spine_curve_wire inputs:enabled 1
+
+# The wheel back to the very top.
+scroll 0.1 0.4 60
+wait 3
+click 0.02 0.1119
+wait 6
+expect value arm_l_curve_wire inputs:enabled 0
+click 0.02 0.1119
+wait 6
+expect value arm_l_curve_wire inputs:enabled 1
+
+# A drag pulls the list along with it, as a pen or a finger does, and does
+# not marquee the selection away. Up the panel by 24 rows (576 pixels),
+# twice, reaches the end from the top without the wheel.
+drag 0.1 0.85 0.1 0.1336
+drag 0.1 0.85 0.1 0.1336
+wait 3
+expect selected body_geo
+click 0.02 0.9179
+wait 6
+expect value spine_curve_wire inputs:enabled 0
+click 0.02 0.9179
+wait 6
+expect value spine_curve_wire inputs:enabled 1
+# And one drag down the panel by 24 rows leaves the list short of its top:
+# the first row is no longer the first deformer.
+drag 0.1 0.1336 0.1 0.85
+wait 3
+click 0.02 0.1119
+wait 6
+expect value arm_l_curve_wire inputs:enabled 1
+click 0.02 0.1119
+wait 6
+
+# Off the panel the wheel is still the camera's, and the rig has not moved.
+scroll 0.6 0.4 2
+wait 3
+expect selected body_geo
+expect same wrist_l_def 0.0001
