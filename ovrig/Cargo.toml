@@ -1,0 +1,20 @@
+# ovRig's Rust workspace. The crate graph and its allowed edges are listed in
+# docs/architecture.md and checked by tools/check_layers.py against
+# layers.json. Third-party crates are few and listed with their licences in
+# docs/architecture.md.
+[workspace]
+resolver = "2"
+members = [
+    "crates/ovrig-types",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+rust-version = "1.75"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
