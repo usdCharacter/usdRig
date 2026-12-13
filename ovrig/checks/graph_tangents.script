@@ -1,0 +1,52 @@
+# Tangent handles in the graph editor: a drag on a handle's end turns the
+# tangent and, weighted, sets its length.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --script ovrig/checks/graph_tangents.script
+#
+# HandIK ty is keyed 0, 3, 1 at 1001, 1024, 1048. The editor frames 998.18
+# to 1050.82 across 1532 px and -2.5 to 3.5 down 750 px, so a pixel is
+# 0.03436 frames wide and 0.008 high; the key at 1024 is at 0.5046 0.115.
+
+KEY = 0.5046 0.115
+wait 10
+select HandIK
+wait 3
+key g
+wait 5
+click $KEY
+expect tool graph_editor open selected=1 frame=1024 value=3 handles=0
+
+# The shot's segments are linear, which have no handles. Auto tangents
+# make them curves: a handle each side, a third of its segment long.
+command graph_editor.tangent.auto
+wait 2
+expect tool graph_editor handles=2 auto=true in=0.00 out=0.00 in_width=7.67 out_width=8.00
+
+# Pull the out handle's end 100 px down: 0.8 lower over 8 frames. The key
+# is unified, so the in side turns with it and keeps its own length.
+drag 0.6502 0.115 0.6502 0.24 20
+expect tool graph_editor selected=1 auto=false broken=false in=-0.10 out=-0.10 in_width=7.67 out_width=8.00
+
+# Weighted handles: pulling the end along the tangent makes it longer.
+drag 0.6502 0.24 0.7 0.24 20
+expect tool graph_editor weighted=true out=-0.07 in=-0.07 out_width=10.74 in_width=7.67
+
+# Handles that only turn keep their length.
+command graph_editor.weighted
+drag 0.7 0.24 0.7 0.115 20
+expect tool graph_editor weighted=false out=0.00 in=0.00 out_width=10.74
+command graph_editor.weighted
+
+# A broken key's sides turn on their own, and one undo puts the handle back.
+command graph_editor.break
+drag 0.7 0.115 0.7 0.24 20
+expect tool graph_editor broken=true out=-0.07 in=0.00 out_width=10.74
+key ctrl+z
+wait 2
+expect tool graph_editor broken=true out=0.00 in=0.00 out_width=10.74
+
+# Shift holds the handle to 45-degree steps on screen from the angle it
+# had: dragged 40 degrees down, it lands on 45, where a pixel across is a
+# pixel down (0.008 / 0.03436 a frame). Unheld it would have been -0.19.
+drag 0.7 0.115 0.7711 0.34 20 shift
+expect tool graph_editor out=-0.23 in=0.00
