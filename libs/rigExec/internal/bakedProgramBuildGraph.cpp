@@ -186,6 +186,7 @@ _PrintProgramDigest(const RigExecBakedProgramImpl &B)
     };
     table("rebuild").PathSet(B.rebuild);
     table("liveInputs").PathSet(B.liveInputPaths);
+    table("pinnedQueries").PathSet(B.pinnedQueryPaths);
     table("named").PathSet(B.named);
     table("prims").PathSet(B.prims);
     table("xformPrims").PathSet(B.xformPrims);
