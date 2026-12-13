@@ -15,6 +15,7 @@ use ovrig_types::Result;
 use ovrig_viewport::{ViewState, Viewport};
 
 pub mod ikfk;
+pub mod picker;
 
 /// A tool's catalogue entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +119,7 @@ impl Tool for Planned {
 /// and so has to come after every panel a drag can start on.
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
+        picker::tool(),
         ikfk::tool(),
     ]
 }
