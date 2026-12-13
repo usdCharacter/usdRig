@@ -215,6 +215,14 @@ starting its workflow, and keep this list current when adding or changing skills
   for the imaging library and the generated schema resources. Stock
   `usdview` with `bin/_env.sh` sourced shows rigs; there are no usdview
   editor plugins.
+- `ovrig`: ovRig, the standalone animation and rigging app that replaces the
+  retired usdview tooling. C++ libraries under `ovrig/libs` each publish one
+  C11 header (`ovrig/<name>.h`) and link only `ovrigAbi` plus private SDKs;
+  Rust crates under `ovrig/crates` reach them only through `ovrig-sys`, and
+  only `ovrig-sys` and the crates' `native.rs` files may use `unsafe`.
+  `ovrig/layers.json` lists the allowed edges and `ovrig/tools/check_layers.py`
+  (in `bin/lint`) holds the tree to it. `ovrigScene` is the only ovRig library
+  that links RigExec or OpenUSD. Read `ovrig/docs/architecture.md` first.
 - `tools`: the `rigExecPose`, `rigExecBake`, and `rigExecReplayInputs`
   command-line programs, the test selector behind `bin/test_changed.sh`, and
   `profilerModel.py`, the headless profile report behind
