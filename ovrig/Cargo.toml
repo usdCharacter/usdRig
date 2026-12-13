@@ -12,6 +12,7 @@ members = [
     "crates/ovrig-overlay",
     "crates/ovrig-scene",
     "crates/ovrig-render",
+    "crates/ovrig-deform",
 ]
 
 [workspace.package]
