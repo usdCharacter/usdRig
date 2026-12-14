@@ -1,0 +1,181 @@
+# File > Opinions: every opinion on the selected prim, strongest first.
+#
+#   ovrig --layer examples/simple_rig_anim.usd --size 1600x900 \
+#         --script ovrig/checks/opinions.script
+#
+# The stage is a copy of text_shot.usda under the system's temporary
+# directory, opened through File > Open; nothing in the repository is
+# written, and `require` ends the script should the copy ever fail to
+# open. Rows and buttons are tapped by name with `tap layer_opinions ...`:
+# `key:<property>` opens a property, `opinion:<layer>` picks one of its
+# opinions, and `show`, `clear` and `edit` are the picked opinion's buttons.
+#
+# The menu is opened at 0.15 0.5 of the viewport, where it is the scene's:
+# File is its third wedge, and Opinions the fifth of File's six, at 240
+# degrees from the top.
+
+D = $TMP/ovrig_opinions
+scratch $D
+scratch $D/examples
+scratch $D/ovrig
+scratch $D/ovrig/checks
+scratch $D_shots
+copy examples/ArmRig.usda $D/examples/ArmRig.usda
+copy ovrig/checks/text_shot.usda $D/ovrig/checks/text_shot.usda
+copy ovrig/checks/text_anim.usda $D/ovrig/checks/text_anim.usda
+
+wait 10
+
+# Animate has no opinions panel: the command does nothing there.
+command file.opinions
+wait 3
+expect tool layer_opinions panel=closed
+
+workspace rig.rig
+until tool file storage=ovstorage doc=simple_rig_anim.usd dirty=0
+
+# File > Open, on the copy.
+menu 0.15 0.5
+wait 3
+click 0.1757 0.5704
+wait 3
+click 0.15 0.4129
+until tool file panel=open listing=ready
+tap file address
+wait 2
+type $D/ovrig/checks
+until tool file at=checks listing=ready rows=2
+tap file row:text_shot.usda
+require tool file doc=text_shot.usda job=none panel=closed
+wait 20
+expect value ElbowFK avars:rz 45
+expect value WristFK guide:scaleX 2.5
+expect tool layer_opinions panel=closed
+
+# File > Opinions, with the elbow's control selected.
+select ElbowFK
+wait 4
+menu 0.15 0.5
+wait 3
+click 0.1757 0.5704
+wait 3
+save $D_shots/ring.ppm
+click 0.1121 0.5435
+require tool layer_opinions panel=open prim=ElbowFK
+
+# The avar has two opinions over the schema's fallback: the root layer
+# wins, and each weaker one says why it loses.
+tap layer_opinions key:avars:rz
+wait 3
+expect tool layer_opinions key=avars:rz order=text_shot.usda>text_anim.usda>fallback wins=text_shot.usda value=45
+expect tool layer_opinions why:text_anim.usda=Weaker_sublayer_than_text_shot.usda why:fallback=An_authored_value_is_stronger
+save $D_shots/stack.ppm
+
+# The fallback is nothing authored: it cannot be shown or cleared.
+tap layer_opinions opinion:fallback
+wait 3
+expect tool layer_opinions picked=fallback show=0 clear=0 edit=0
+save $D_shots/fallback.ppm
+
+# Show in text opens the editor on the weaker opinion's layer, at its line.
+tap layer_opinions opinion:text_anim.usda
+wait 3
+expect tool layer_opinions picked=text_anim.usda show=1 clear=1 edit=1
+tap layer_opinions show
+until tool file editor=open layer=text_anim.usda line=double_avars:rz_=_30
+expect tool file caret=19:21
+save $D_shots/show.ppm
+tap file text:close
+wait 2
+expect tool file editor=closed
+
+# Clear on the winner: the sublayer's opinion wins, as one undo step.
+tap layer_opinions opinion:text_shot.usda
+wait 3
+expect tool layer_opinions picked=text_shot.usda clear=1 edit=0
+tap layer_opinions clear
+wait 10
+expect value ElbowFK avars:rz 30
+expect tool layer_opinions order=text_anim.usda>fallback wins=text_anim.usda value=30
+save $D_shots/cleared.ppm
+key ctrl+z
+wait 10
+expect value ElbowFK avars:rz 45
+expect tool layer_opinions order=text_shot.usda>text_anim.usda>fallback wins=text_shot.usda
+
+# The panel follows the selection. The wrist's guide has a sublayer's
+# opinion over one that comes through the reference.
+select WristFK
+wait 6
+expect tool layer_opinions panel=open prim=WristFK
+tap layer_opinions key:guide:scaleX
+wait 3
+expect tool layer_opinions order=text_anim.usda>ArmRig.usda>fallback wins=text_anim.usda value=2.5
+expect tool layer_opinions arc:ArmRig.usda=reference_at_/Shot/HeroArm_in_text_shot.usda
+save $D_shots/reference.ppm
+
+# The referenced opinion is shown in its own layer's text.
+tap layer_opinions opinion:ArmRig.usda
+wait 3
+expect tool layer_opinions picked=ArmRig.usda
+tap layer_opinions show
+until tool file editor=open layer=ArmRig.usda line=double_guide:scaleX_=_1.8
+tap file text:close
+wait 2
+
+# Edit here makes the opinion's layer the edit target.
+tap layer_opinions opinion:text_anim.usda
+wait 3
+tap layer_opinions edit
+wait 6
+expect notice Edits go to text_anim.usda
+
+# Clear on it: the referenced value shows through.
+tap layer_opinions clear
+wait 10
+expect value WristFK guide:scaleX 1.8
+expect tool layer_opinions order=ArmRig.usda>fallback wins=ArmRig.usda value=1.8
+key ctrl+z
+wait 10
+expect value WristFK guide:scaleX 2.5
+
+# What a prim is made of is listed too: its specifier has an opinion in
+# each layer that mentions it.
+tap layer_opinions key:specifier
+wait 3
+expect tool layer_opinions key=specifier wins=ArmRig.usda value=def
+save $D_shots/prim.ppm
+
+# Rig: Prim and Layer has it beside the outliner.
+workspace rig.prim_layer
+wait 6
+select ElbowFK
+wait 6
+expect tool layer_opinions panel=open prim=ElbowFK
+save $D_shots/prim_layer.ppm
+
+# There the editor is narrower and the panel makes room beside it. The
+# specifier is closed again first, which leaves the avar the open key.
+tap layer_opinions key:specifier
+wait 3
+expect tool layer_opinions key=avars:rz
+tap layer_opinions opinion:text_shot.usda
+wait 3
+tap layer_opinions show
+until tool file editor=open layer=text_shot.usda line=double_avars:rz_=_45
+wait 3
+save $D_shots/prim_layer_text.ppm
+tap file text:close
+wait 3
+expect tool file editor=closed
+
+# With nothing selected the panel says so; its close button puts it away.
+workspace rig.rig
+wait 6
+select
+wait 4
+expect tool layer_opinions panel=open prim=none
+save $D_shots/nothing.ppm
+tap layer_opinions close
+wait 2
+expect tool layer_opinions panel=closed
