@@ -83,3 +83,15 @@ dependencies = [
 [[package]]
 name = "ovrig-types"
 version = "0.1.0"
+
+[[package]]
+name = "ovrig-viewport"
+version = "0.1.0"
+dependencies = [
+ "ovrig-core",
+ "ovrig-input",
+ "ovrig-overlay",
+ "ovrig-render",
+ "ovrig-scene",
+ "ovrig-types",
+]
