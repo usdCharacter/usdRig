@@ -14,6 +14,7 @@ use ovrig_scene::Scene;
 use ovrig_types::Result;
 use ovrig_viewport::{ViewState, Viewport};
 
+pub mod control_wires;
 pub mod ikfk;
 pub mod picker;
 pub mod touch_pose;
@@ -174,6 +175,7 @@ impl Tool for Planned {
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
         picker::tool(),
+        control_wires::tool(),
         touch_pose::tool(),
         ikfk::tool(),
     ]
