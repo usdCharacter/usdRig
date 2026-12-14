@@ -131,8 +131,9 @@ manifest, and the answered entries in `owner_questions`):
 The recorded evidence for these five is the owner's statement, not an
 independent chain of title; the `copyright-holder` question in
 `owner_questions` stays open for that reason. Two facts survive the answer:
-`examples/biped/shaders/sbe_eye.glslfx` is carved out to
-`squarebit-eye-shader` and keeps the Squarebit Eye EULA, because purchased
+`examples/biped/shaders/sbe_eye.glslfx` and its MDL port
+`examples/biped/shaders/sbe_eye.mdl` are carved out to
+`squarebit-eye-shader` and keep the Squarebit Eye EULA, because purchased
 third-party art is not ours to relicense, and the icon atlas still ships
 into installed resources with no notice beside it — the root MIT covers them,
 but an installed consumer sees nothing. That is the concrete distribution gap
