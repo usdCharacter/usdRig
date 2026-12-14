@@ -1,0 +1,185 @@
+# Weight nudge: points taken on the mesh, a falloff from them, and their
+# weights raised and lowered by a drag of the middle button.
+#
+#   ovrig --layer docs/examples/skin_mover.usda --size 1600x900 \
+#         --script ovrig/checks/weight_nudge.script
+#
+# Everything is a tap or a drag on the marking menu, the weights panel and
+# the viewport. The stage it edits is a copy under the system's temporary
+# directory, opened through File > Open; nothing in the repository is
+# written, and `require` ends the script should the copy ever fail to open.
+#
+# Two ribbons, each skinned to three joints. At frame 1006 the joints are
+# turned, so a change of weight moves points.
+
+D = $TMP/ovrig_weight_nudge
+scratch $D
+scratch $D_shots
+copy docs/examples/skin_mover.usda $D/nudge_copy.usda
+
+wait 10
+workspace rig.rig
+until tool file storage=ovstorage doc=skin_mover.usda dirty=0
+
+# File > Open, on the copy.
+menu 0.15 0.5
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open listing=ready
+tap file address
+wait 2
+type $D
+until tool file at=ovrig_weight_nudge listing=ready rows=1
+tap file row:nudge_copy.usda
+require tool file doc=nudge_copy.usda job=none panel=closed
+wait 20
+
+# Frame 1006, where the chain is bent.
+key right
+key right
+key right
+key right
+key right
+wait 6
+
+# The menu on the near ribbon lists its skin; Weights opens the panel.
+menu 0.42 0.49
+wait 4
+tap menu row:StripDqSkin
+wait 3
+tap menu row:Weights
+wait 8
+expect tool menu closed
+expect tool weights open=StripDqSkin influences=3 hand=paint select=off picked=0
+
+# The panel is moved off the ribbon by its header.
+pull weights header -0.21 0.12
+wait 3
+
+# The middle joint, and the hand that takes points in place of the brush.
+tap weights influence:Mid
+wait 4
+expect tool weights influence=Mid paint=on hand=paint
+tap weights select
+wait 3
+expect tool weights hand=select select=on paint=off picked=0 pick=new soften=none nudge=off
+save $D_shots/nudge_select.ppm
+
+# A tap takes the point nearest it; Shift adds one and Ctrl gives it back.
+click 0.45 0.478
+wait 3
+expect tool weights picked=1 reached=1
+click 0.50 0.435 shift
+wait 3
+expect tool weights picked=2
+click 0.50 0.435 ctrl
+wait 3
+expect tool weights picked=1
+save $D_shots/nudge_one.ppm
+
+# A drag takes what the brush reaches as it goes, and nothing is written.
+pull weights field:radius 0.03 0
+wait 2
+drag 0.42 0.485 0.50 0.435
+wait 4
+expect tool weights stroke=off nudge=off
+expect tool file dirty=0
+save $D_shots/nudge_stroke.ppm
+
+# A falloff along the surface: the points round the ones taken have a
+# share, shown by how far the colours dim.
+keep heat
+tap weights soften:surface
+wait 4
+expect tool weights soften=surface
+expect heat changed 0.05
+pull weights field:reach 0.04 0
+wait 4
+save $D_shots/nudge_surface.ppm
+tap weights soften:volume
+wait 4
+expect tool weights soften=volume
+save $D_shots/nudge_volume.ppm
+tap weights soften:surface
+wait 4
+
+# The middle button, dragged right: the weights rise as it goes, the
+# points stay, and nothing is written until it ends. Then it is one edit
+# made away from the drawing thread, and the ribbon moves.
+keep heat
+keep points
+press 0.60 0.75 middle
+move 0.62 0.75 middle
+move 0.65 0.75 middle
+wait 2
+expect tool weights nudge=+0.160 showing=influence
+expect heat changed 0.05
+expect points same 0.0001
+expect tool file dirty=0
+save $D_shots/nudge_drag.ppm
+move 0.70 0.75 middle
+release 0.70 0.75 middle
+until tool weights nudge=off
+wait 8
+expect commit away
+expect heat changed 0.05
+expect points moved 0.01
+expect tool weights influence=Mid hand=select
+save $D_shots/nudge_done.ppm
+
+# One undo takes the whole nudge back: the colours and the points.
+key ctrl+z
+wait 8
+expect heat same
+expect points same 0.0001
+
+# The strip in the panel does the same for a pen or a finger.
+keep heat
+keep points
+pull weights nudge -0.08 0
+wait 8
+expect heat changed 0.05
+expect points moved 0.005
+save $D_shots/nudge_strip.ppm
+key ctrl+z
+wait 8
+expect heat same
+expect points same 0.0001
+
+# A painted layer on the skin's envelope takes a nudge the same way, down
+# with a drag down.
+tap weights influence:envelope
+wait 3
+tap weights add:painted
+until tool weights nodes=1 kind=Painted
+wait 4
+expect tool weights hand=select select=on
+keep heat
+keep points
+drag 0.60 0.60 0.60 0.80 middle
+until tool weights nudge=off
+wait 8
+expect heat changed 0.05
+expect points moved 0.01
+save $D_shots/nudge_layer.ppm
+key ctrl+z
+wait 8
+expect heat same
+expect points same 0.0001
+
+# Clear gives every point back, and with none the middle button is the
+# camera's again. The brush comes back with Paint.
+tap weights clear
+wait 3
+expect tool weights picked=0 reached=0 nudge=off
+tap weights paint
+wait 3
+expect tool weights hand=paint select=off paint=on
+key ctrl+z
+until tool weights nodes=0
+tap weights close
+wait 5
+expect tool weights open=none
+expect heat off
