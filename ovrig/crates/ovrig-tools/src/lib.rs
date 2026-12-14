@@ -28,6 +28,7 @@ pub mod key_shift;
 pub mod layer_opinions;
 pub mod layer_stack;
 pub mod onion_skin;
+pub mod operators;
 pub mod outliner;
 pub mod picker;
 pub mod playblast;
@@ -201,6 +202,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         shape_editor::tool(),
         exec_stack::tool(),
         deformer_toggles::tool(),
+        operators::tool(),
         profiler::tool(),
         outliner::tool(),
         gizmo::tool(),
