@@ -16,6 +16,7 @@ use ovrig_viewport::{ViewState, Viewport};
 
 pub mod anim_layers;
 pub mod avar;
+pub mod composition_arcs;
 pub mod control_wires;
 pub mod gizmo;
 pub mod graph_editor;
@@ -199,5 +200,6 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         space_switch::tool(),
         layer_stack::tool(),
         layer_opinions::tool(),
+        composition_arcs::tool(),
     ]
 }
