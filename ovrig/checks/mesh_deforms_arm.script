@@ -1,0 +1,47 @@
+# The arm's mesh follows playback and a control drag.
+#
+#   ovrig --layer examples/ArmShotAnim.usda --size 1600x900 \
+#         --script ovrig/checks/mesh_deforms_arm.script
+#
+# mesh_deforms.script on the arm example: the points published for the
+# arm's meshes, not where a joint is. The drag is on the IK hand's
+# translate gizmo at frame 1024, along its up axis.
+wait 20
+keep points
+
+# Playing.
+key space
+wait 60
+key space
+wait 4
+expect points moved 1
+click 0.4895 1.012
+wait 2
+keep points
+
+# While the drag previews.
+select HandIK
+wait 4
+command gizmo.translate
+wait 6
+press 0.5456 0.1866
+move 0.5456 0.17
+move 0.5456 0.15
+move 0.5456 0.13
+move 0.5456 0.11
+wait 3
+expect points moved 0.2
+keep points
+
+# Once its edit has landed, the mesh is where the preview left it.
+release 0.5456 0.11
+wait 6
+expect points same 0.01
+expect commit away
+
+# And it still plays after.
+key space
+wait 30
+key space
+wait 4
+expect points moved 0.2
