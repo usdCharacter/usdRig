@@ -19,6 +19,7 @@ pub mod control_wires;
 pub mod gizmo;
 pub mod graph_editor;
 pub mod ikfk;
+pub mod key_shift;
 pub mod picker;
 pub mod space_switch;
 pub mod touch_pose;
