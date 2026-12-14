@@ -1,0 +1,35 @@
+# The biped's eyes are drawn by the MDL port of the Squarebit Eye, and the
+# iris follows the rig.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/eye_material.script
+#
+# A material the renderer cannot run is one flat colour, so the pupil, the
+# iris and the white differing is the shader running. The places are the
+# left eye's once both eye controls are framed.
+
+wait 20
+select L_Eye R_Eye
+key f
+wait 6
+scroll 0.5 0.5 6
+select
+wait 30
+sample pupil 0.5325 0.5274
+expect colour pupil 0.52 0.5473 differs 40
+expect colour pupil 0.56 0.5323 differs 150
+
+# Turning the eye control from inside the rotate gizmo moves the iris: the
+# projector's frame reaches the shader with each pose, and where the pupil
+# was is now the white of the eye.
+select L_Eye
+command gizmo.rotate
+wait 5
+drag 0.5456 0.5137 0.5706 0.5137 20
+select
+wait 20
+expect colour pupil 0.5325 0.5274 differs 150
+key ctrl+z
+wait 20
+expect colour pupil 0.5325 0.5274 same
+expect value L_Eye avars:ry 0
