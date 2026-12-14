@@ -25,6 +25,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ovrig-render"
+version = "0.1.0"
+dependencies = [
+ "ovrig-sys",
+ "ovrig-types",
+]
+
+[[package]]
 name = "ovrig-scene"
 version = "0.1.0"
 dependencies = [
