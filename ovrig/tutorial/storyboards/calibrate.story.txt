@@ -1,0 +1,16 @@
+# Not a lesson: a run that saves the stills needed to measure calib.txt.
+# Expand it alone:  python3 tools/expand.py --frames FRAMES --out calib_build storyboards/calibrate.story.txt
+title: calibration
+wait 40
+key f
+wait 10
+rec on
+hold 1
+select HandIK
+wait 3
+key w
+wait 3
+click 0.4895 1.012
+hold 1
+report
+probe HandIK
