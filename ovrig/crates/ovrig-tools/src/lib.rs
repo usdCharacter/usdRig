@@ -16,6 +16,7 @@ use ovrig_viewport::{ViewState, Viewport};
 
 pub mod ikfk;
 pub mod picker;
+pub mod touch_pose;
 
 /// A tool's catalogue entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,6 +174,7 @@ impl Tool for Planned {
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
         picker::tool(),
+        touch_pose::tool(),
         ikfk::tool(),
     ]
 }
