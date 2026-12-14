@@ -1,0 +1,772 @@
+# The rigging tutorial (docs/rigging-tutorial.md), done as it is written.
+#
+#   ovrig --layer examples/simple_rig_anim.usd --size 1600x900 \
+#         --script ovrig/checks/rigging_tutorial.script
+#
+# Every step is a hand's: a wedge of the marking menu, a row of its list,
+# a tap or a drag on a panel, the timeline or the viewport, the undo and
+# redo pucks, and text typed where the tutorial types (a folder's address,
+# a file's name, a subset's name, a value in the text editor). No hotkey,
+# no command and no selection is given from outside. The section numbers
+# are the tutorial's.
+#
+# The biped is opened from the repository and only looked at. Everything
+# that is edited is a copy under the system's temporary directory, opened
+# through File > Open; `require` ends the script should a copy ever fail
+# to open, so nothing in the repository is written.
+
+D = $TMP/ovrig_rigging_tutorial
+scratch $D
+scratch $D_shots
+copy docs/examples/skin_mover.usda $D/skin_mover.usda
+copy examples/11_VolumeWeights.usda $D/11_VolumeWeights.usda
+copy examples/04_BlendShapeFace.usda $D/04_BlendShapeFace.usda
+copy examples/ArmShotAnim.usda $D/ArmShotAnim.usda
+copy examples/ArmRig.usda $D/ArmRig.usda
+
+wait 10
+
+# 2. The workspace: the menu's Workspace wedge, then Rig: Rig. Animate's
+# menu has no File; Rig: Rig's has.
+menu 0.15 0.5
+wait 3
+expect tool menu pinned=true title=Scene wedges=graph_editor.toggle,picker,anim_layers,onion_skin,gizmo,playback,workspace
+tap menu wedge:workspace
+wait 3
+tap menu wedge:workspace.rig.rig
+wait 6
+expect tool menu closed
+until tool file storage=ovstorage doc=simple_rig_anim.usd dirty=0
+menu 0.15 0.5
+wait 3
+expect tool menu title=Scene wedges=inspect,gizmo,file,playback,workspace
+
+# 3. File > Open: the browser starts beside the open stage; two taps go
+# down to the biped.
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open at=examples listing=ready
+save $D_shots/03_browser.ppm
+tap file row:biped
+until tool file at=biped listing=ready
+tap file row:Biped_stack.usda
+require tool file doc=Biped_stack.usda job=none panel=closed dirty=0
+wait 30
+
+# 4. The menu on a mesh is that mesh's: its name, its wedges, and its
+# operators in a list under the wheel.
+menu 0.5 0.40
+wait 4
+expect selected body_geo
+expect tool menu title=body_geo pinned=true wedges=operators.add,shape_editor,inspect,deformer_toggles,gizmo,file,playback,workspace
+expect tool menu rows=75 row=Subsets:5 header=Operators_on_body_geo row=body_geo_shapes:BlendShape:on:shut row=body_geo_skin:Skin:on:shut
+save $D_shots/04_mesh_menu.ppm
+
+# A row selects the operator and opens it to its tools.
+tap menu row:body_geo_skin
+wait 3
+expect selected body_geo_skin
+expect tool menu row=body_geo_skin:Skin:on:open sub=Weights
+tap menu row:body_geo_skin
+wait 3
+expect tool menu rows=75 row=body_geo_skin:Skin:on:shut
+
+# Its dot turns it off and on: a session toggle, so no file is unsaved.
+keep points
+tap menu dot:body_geo_shapes
+until tool menu row=body_geo_shapes:BlendShape:off:shut
+wait 8
+expect points moved 0.001
+expect tool file dirty=0
+tap menu dot:body_geo_shapes
+until tool menu row=body_geo_shapes:BlendShape:on:shut
+wait 8
+expect points same 0.001
+
+# A blend shape's rows: Edit shapes lists the poses that drive its shapes,
+# Firing poses only those carrying weight.
+tap menu row:body_geo_shapes
+wait 3
+expect tool menu row=body_geo_shapes:BlendShape:on:open sub=Edit_shapes sub=Firing_poses sub=Weights
+tap menu row:Edit_shapes
+wait 6
+expect tool menu closed
+expect tool shape_editor shown=true operator=body_geo_shapes firing=false interpolators=52
+save $D_shots/04_edit_shapes.ppm
+menu 0.5 0.40
+wait 4
+tap menu row:Firing_poses
+wait 6
+expect tool shape_editor shown=true operator=body_geo_shapes firing=true
+save $D_shots/04_firing_poses.ppm
+
+# The Shapes wedge puts the list away.
+menu 0.5 0.40
+wait 4
+tap menu wedge:shape_editor
+wait 3
+tap menu wedge:shape_editor.toggle
+wait 4
+expect tool shape_editor shown=false
+
+# Inspect > Exec stack: the order the rig runs in.
+menu 0.5 0.40
+wait 4
+tap menu wedge:inspect
+wait 3
+tap menu wedge:exec_stack
+wait 3
+tap menu wedge:exec_stack.toggle
+wait 6
+expect tool exec_stack shown=true group=all
+save $D_shots/04_exec_stack.ppm
+menu 0.5 0.40
+wait 4
+tap menu wedge:inspect
+wait 3
+tap menu wedge:exec_stack
+wait 3
+tap menu wedge:exec_stack.toggle
+wait 4
+expect tool exec_stack shown=false
+
+# The Deformers panel is up beside the mesh; its wedge hides and shows it.
+expect tool deformer_toggles panel=shown deformers=153
+menu 0.5 0.40
+wait 4
+tap menu wedge:deformer_toggles
+wait 3
+tap menu wedge:deformer_toggles.panel
+wait 4
+expect tool deformer_toggles panel=hidden
+menu 0.5 0.40
+wait 4
+tap menu wedge:deformer_toggles
+wait 3
+tap menu wedge:deformer_toggles.panel
+wait 4
+expect tool deformer_toggles panel=shown
+
+# 5. The first rig to change: the copy of the skinned ribbons. The address
+# is typed once; later the browser opens in this folder.
+menu 0.15 0.5
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open at=biped listing=ready
+tap file address
+wait 2
+type $D
+until tool file at=ovrig_rigging_tutorial listing=ready rows=5
+tap file row:skin_mover.usda
+require tool file doc=skin_mover.usda job=none panel=closed dirty=0
+wait 20
+menu 0.4375 0.52
+wait 4
+expect tool menu title=StripDq wedges=operators.add,inspect,deformer_toggles,gizmo,file,playback,workspace
+expect tool menu rows=3 row=Subsets:none header=Operators_on_StripDq row=StripDqSkin:Skin:on:shut
+
+# Add operator: four families and Open graph. A Smooth from Relax lands on
+# the ribbon, as one step the undo puck takes back.
+tap menu wedge:operators.add
+wait 3
+save $D_shots/05_add_ring.ppm
+tap menu wedge:operators.family.relax
+wait 3
+tap menu wedge:operators.add.RigExecSmoothMover
+until tool operators added=1
+until tool deformer_toggles deformers=3
+until tool file dirty=1
+save $D_shots/05_smooth_added.ppm
+tap view undo
+until tool deformer_toggles deformers=2
+tap view redo
+until tool deformer_toggles deformers=3
+tap view undo
+until tool deformer_toggles deformers=2
+wait 6
+menu 0.4375 0.52
+wait 4
+expect tool menu title=StripDq rows=3 row=StripDqSkin:Skin:on:shut
+
+# Open graph is the node graph on the ribbon's operators; the Workspace
+# wedge comes back.
+tap menu wedge:operators.add
+wait 3
+tap menu wedge:operators.graph
+wait 10
+menu 0.5 0.5
+wait 4
+expect tool menu wedges=noodles.create,noodles.frame,noodles.layout,noodles.up,noodles.node,file,playback,workspace
+tap menu wedge:workspace
+wait 3
+tap menu wedge:workspace.rig.rig
+wait 8
+
+# 6. Joint weights. A tap on the timeline goes to frame 1007, where the
+# ribbon is bent and a weight shows as a moved point.
+click 0.545 1.012
+wait 8
+expect value Elbow avars:rz 25
+menu 0.40 0.495
+wait 4
+# The skin is still selected from the graph, and the menu on its own mesh
+# leaves it so and names both.
+expect tool menu title=StripDqSkin_on_StripDq row=StripDqSkin:Skin:on:shut
+tap menu row:StripDqSkin
+wait 3
+tap menu row:Weights
+until tool weights open=StripDqSkin influences=3 slots=2 influence=envelope paint=off
+expect tool menu closed
+expect heat on
+
+# The panel opens over the ribbon: a drag on its header moves it clear.
+pull weights header -0.21 0.42
+wait 3
+
+keep heat
+tap weights influence:Mid
+wait 4
+expect tool weights showing=influence influence=Mid paint=on normalise=on brush=add over=30
+expect heat changed 0.2
+pull weights field:radius 0.05 0
+wait 2
+hover 0.44 0.49
+wait 3
+save $D_shots/06_brush.ppm
+
+# A stroke previews as it goes and lands once, when it ends.
+keep heat
+keep points
+press 0.44 0.49
+move 0.47 0.475
+move 0.50 0.46
+wait 2
+expect tool weights stroke=on
+expect points same 0.0001
+move 0.53 0.42
+release 0.53 0.42
+until tool weights stroke=off
+wait 8
+expect heat changed 0.1
+expect points moved 0.01
+expect tool file dirty=1
+save $D_shots/06_painted.ppm
+
+# The pucks at the bottom right take it back and bring it on.
+tap view undo
+wait 10
+expect heat same
+expect points same 0.0001
+tap view redo
+wait 10
+expect heat changed 0.1
+expect points moved 0.01
+
+tap weights normalise
+wait 2
+expect tool weights normalise=off
+tap weights normalise
+wait 2
+expect tool weights normalise=on
+
+# 7. Select mode: points are taken by a tap and a brushed drag, softened
+# over the surface, and their weights nudged by the strip.
+tap weights select
+wait 3
+expect tool weights hand=select select=on paint=off picked=0 pick=new soften=none
+click 0.4375 0.491
+wait 3
+expect tool weights picked=1 reached=1
+tap weights pick:add
+wait 2
+expect tool weights pick=add
+drag 0.36 0.4975 0.4375 0.491
+wait 4
+expect tool weights stroke=off nudge=off
+keep heat
+tap weights soften:surface
+wait 4
+expect tool weights soften=surface
+pull weights field:reach 0.04 0
+wait 4
+expect heat changed 0.05
+tap weights soften:volume
+wait 4
+expect tool weights soften=volume
+tap weights soften:surface
+wait 4
+save $D_shots/07_selected.ppm
+keep heat
+keep points
+pull weights nudge 0.08 0
+until tool weights nudge=off
+wait 8
+expect heat changed 0.05
+expect points moved 0.005
+tap view undo
+wait 10
+expect heat same
+expect points same 0.0001
+tap view redo
+wait 10
+expect heat changed 0.05
+
+# With points taken a drag of the middle button anywhere does the same.
+keep heat
+drag 0.60 0.75 0.66 0.75 middle
+until tool weights nudge=off
+wait 8
+expect heat changed 0.02
+tap view undo
+wait 10
+expect heat same
+
+tap weights clear
+wait 3
+expect tool weights picked=0 reached=0
+tap weights paint
+wait 3
+expect tool weights hand=paint select=off paint=on
+tap weights close
+wait 5
+expect tool weights open=none
+expect heat off
+
+# 8. Subsets: a face, an edge and a point subset, named and tagged, on
+# the first frame, where the ribbon lies flat whatever its weights are.
+menu 0.80 0.80
+wait 3
+tap menu wedge:playback
+wait 3
+tap menu wedge:playback.first
+wait 8
+expect value Elbow avars:rz 0
+menu 0.4375 0.52
+wait 4
+expect tool menu title=StripDqSkin_on_StripDq row=Subsets:none
+tap menu row:Subsets
+until tool subsets open=StripDq subsets=0 active=none tags=off
+expect tool menu closed
+pull subsets header -0.21 0.42
+wait 3
+tap subsets add:face
+wait 3
+expect tool subsets naming=new
+type cap
+until tool subsets subsets=1 active=cap element=face count=0 tags=on
+click 0.4375 0.52
+until tool subsets count=1
+expect heat on
+press 0.36 0.496
+move 0.40 0.509
+move 0.4375 0.52
+move 0.47 0.529
+move 0.50 0.539
+release 0.50 0.539
+until tool subsets stroke=off
+until tool subsets count=13
+tap subsets mode:remove
+wait 2
+expect tool subsets mode=remove
+click 0.4375 0.52
+until tool subsets count=12
+tap subsets mode:add
+wait 2
+expect tool subsets mode=add
+save $D_shots/08_faces.ppm
+
+tap subsets add:edge
+wait 3
+type seam
+until tool subsets subsets=2 active=seam element=edge count=0
+click 0.4375 0.52
+until tool subsets count=1
+click 0.47 0.529
+until tool subsets count=2
+
+tap subsets add:point
+wait 3
+type pins
+until tool subsets subsets=3 active=pins element=point count=0
+pull subsets field:radius 0.03 0
+wait 2
+click 0.50 0.539
+until tool subsets count=1
+expect tool subsets subset=cap:face:12:shown subset=seam:edge:2:shown subset=pins:point:1:shown
+
+# The eye hides one; a family is named and its type set, and what is
+# wrong with it is said.
+tap subsets eye:cap
+wait 4
+expect tool subsets subset=cap:face:12:hidden
+tap subsets eye:cap
+wait 4
+expect tool subsets subset=cap:face:12:shown
+tap subsets row:cap
+wait 2
+tap subsets family
+wait 2
+expect tool subsets naming=family
+type sides
+until tool subsets active=cap family=sides type=unrestricted problem=none
+tap subsets type:partition
+until tool subsets type=partition problem=12_faces_are_in_no_subset_of_sides
+save $D_shots/08_family.ppm
+tap view undo
+until tool subsets type=unrestricted problem=none
+tap subsets close
+wait 4
+expect tool subsets open=none
+expect heat off
+
+# 9. Edit as text: find the elbow's key, type over it, Apply. The stage
+# follows, and the pucks undo and redo it as one step.
+click 0.545 1.012
+wait 8
+expect value Elbow avars:rz 25
+menu 0.80 0.80
+wait 3
+expect tool menu title=Scene
+tap menu wedge:file
+wait 3
+tap menu wedge:file.edit_text
+require tool file editor=open layer=skin_mover.usda unapplied=0 readonly=0 error=none
+tap file text:find
+wait 2
+expect tool file keys=find
+write 1006: 30
+wait 2
+expect tool file found=0/1
+tap file text:next
+wait 2
+expect tool file found=1/1
+tap file text:find
+wait 2
+expect tool file keys=editor found=off
+write 1006: 60
+wait 2
+expect tool file unapplied=1
+expect value Elbow avars:rz 25
+tap file text:apply
+until tool file unapplied=0 note=Applied:_1_spec_changed
+wait 6
+expect value Elbow avars:rz 50
+save $D_shots/09_applied.ppm
+tap view undo
+wait 10
+expect value Elbow avars:rz 25
+tap view redo
+wait 10
+expect value Elbow avars:rz 50
+
+# Text that does not parse changes nothing and names its place; Revert
+# takes the stage's text back.
+tap file text:line:30
+wait 2
+write oops = 3
+wait 2
+tap file text:apply
+until tool file error=30:2
+expect tool file unapplied=1
+expect value Elbow avars:rz 50
+save $D_shots/09_error.ppm
+tap file text:revert
+until tool file unapplied=0 error=none
+tap file text:close
+wait 3
+expect tool file editor=closed
+
+# 10. Save as, under a new name in the same folder.
+menu 0.80 0.80
+wait 3
+tap menu wedge:file
+wait 3
+save $D_shots/10_file_ring.ppm
+tap menu wedge:file.save_as
+require tool file panel=save_as at=ovrig_rigging_tutorial listing=ready name=skin_mover.usda
+tap file name
+wait 2
+type skin_mover_v2
+require tool file doc=skin_mover_v2.usda job=none panel=closed dirty=0
+expect notice Saved as skin_mover_v2.usda
+
+# 11. Volume weights, on the next copy: the browser opens in the folder.
+menu 0.80 0.80
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open at=ovrig_rigging_tutorial listing=ready rows=6
+tap file row:11_VolumeWeights.usda
+require tool file doc=11_VolumeWeights.usda job=none panel=closed dirty=0
+wait 20
+menu 0.5 0.5
+wait 4
+expect tool menu title=Strip row=MidMatrix:Matrix:on:shut
+tap menu row:MidMatrix
+wait 3
+tap menu row:Weights
+until tool weights open=MidMatrix nodes=3 selected=MidCombined kind=Combine mode=multiply
+expect tool weights node=0:Combine:MidCombined node=1:Sphere:MidBall node=1:Plane:MidPlane
+expect tool weights showing=all display=tint points=12 paint=off
+expect heat on
+
+# The display: heat, bands, tint.
+keep heat
+tap weights display:heatmap
+wait 3
+expect tool weights display=heatmap
+expect heat changed 0.2
+keep heat
+tap weights display:bands
+wait 3
+expect tool weights display=bands
+expect heat changed 0.05
+tap weights display:heatmap
+wait 3
+
+# A volume: its row selects it and draws it with a gizmo; a drag on a
+# field and a drag on the gizmo each move the field, one undo step each.
+tap weights row:MidBall
+wait 4
+expect tool weights selected=MidBall kind=Sphere
+expect selected MidBall
+keep heat
+pull weights field:falloff_max -0.02 0
+wait 8
+expect heat changed 0.02
+save $D_shots/11_volume.ppm
+keep heat
+drag 0.526 0.386 0.526 0.30
+wait 10
+expect heat changed 0.02
+tap view undo
+wait 8
+expect heat same
+
+# A combine's mode.
+tap weights row:MidCombined
+wait 3
+expect tool weights selected=MidCombined kind=Combine mode=multiply
+keep heat
+tap weights mode:max
+until tool weights mode=max
+expect heat changed 0.2
+tap view undo
+until tool weights mode=multiply
+expect heat same
+
+# Group wraps a node in a combine of its own; Ungroup, on that combine,
+# puts it back.
+tap weights row:MidBall
+wait 3
+tap weights group
+until tool weights nodes=4 node=1:Combine:MidMatrix_combine node=2:Sphere:MidBall
+tap weights row:MidMatrix_combine
+wait 3
+expect tool weights selected=MidMatrix_combine kind=Combine
+tap weights ungroup
+until tool weights nodes=3 node=1:Sphere:MidBall
+
+# A painted layer, shown alone and painted down.
+tap weights add:painted
+until tool weights nodes=4 selected=MidMatrix_painted kind=Painted paint=on
+tap weights show:layer
+wait 3
+expect tool weights showing=layer most=1.000 least=1.000
+tap weights brush:subtract
+pull weights field:radius 0.08 0
+wait 2
+expect tool weights brush=subtract
+keep heat
+press 0.525 0.30
+move 0.526 0.34
+move 0.527 0.38
+move 0.528 0.44
+move 0.529 0.50
+release 0.529 0.50
+until tool weights stroke=off
+wait 6
+expect heat changed 0.2
+save $D_shots/11_painted.ppm
+tap weights show:all
+wait 3
+expect tool weights showing=all
+tap weights close
+wait 5
+expect tool weights open=none
+
+# File > Save writes the copy.
+menu 0.80 0.80
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.save
+until notice Saved 1 layer
+until tool file job=none dirty=0
+
+# 12. A blend shape no pose drives: Edit shapes has nothing to list and
+# says so.
+menu 0.80 0.80
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open at=ovrig_rigging_tutorial listing=ready
+tap file row:04_BlendShapeFace.usda
+require tool file doc=04_BlendShapeFace.usda job=none panel=closed dirty=0
+wait 20
+menu 0.5 0.45
+wait 4
+expect tool menu title=FaceCard row=FaceShapes:BlendShape:on:shut
+tap menu row:FaceShapes
+wait 3
+expect tool menu row=FaceShapes:BlendShape:on:open sub=Edit_shapes sub=Firing_poses sub=Weights
+tap menu row:Edit_shapes
+wait 4
+expect notice No pose drives FaceShapes
+
+# 13. Opinions, on a shot that references its rig. An operator turned on
+# by its dot has a session opinion over the rig file's.
+menu 0.80 0.80
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open at=ovrig_rigging_tutorial listing=ready
+tap file row:ArmShotAnim.usda
+require tool file doc=ArmShotAnim.usda job=none panel=closed dirty=0
+wait 20
+menu 0.5 0.5
+wait 4
+expect tool menu title=ArmBody row=VolumeCorrect:VolumeCorrect:off:shut
+tap menu dot:VolumeCorrect
+until tool menu row=VolumeCorrect:VolumeCorrect:on:shut
+wait 8
+tap menu row:VolumeCorrect
+wait 3
+expect selected VolumeCorrect
+tap menu wedge:file
+wait 3
+tap menu wedge:file.opinions
+require tool layer_opinions panel=open prim=VolumeCorrect
+tap layer_opinions key:inputs:enabled
+wait 3
+expect tool layer_opinions key=inputs:enabled order=session>ArmRig.usda>fallback wins=session value=true
+expect tool layer_opinions why:fallback=An_authored_value_is_stronger
+save $D_shots/13_stack.ppm
+
+# The fallback is nothing authored; the rig file's opinion is shown in
+# its own text, at its line.
+tap layer_opinions opinion:fallback
+wait 3
+expect tool layer_opinions picked=fallback show=0 clear=0 edit=0
+tap layer_opinions opinion:ArmRig.usda
+wait 3
+expect tool layer_opinions picked=ArmRig.usda show=1
+tap layer_opinions show
+until tool file editor=open layer=ArmRig.usda line=bool_inputs:enabled_=_0
+tap file text:close
+wait 3
+expect tool file editor=closed
+
+# Rig: Prim and Layer has the panel beside the outliner, where a drag
+# across a number authors an opinion in the shot's own layer. The menu
+# is opened off the mesh, which keeps the operator selected.
+menu 0.15 0.5
+wait 4
+expect tool menu title=Scene
+tap menu wedge:workspace
+wait 3
+tap menu wedge:workspace.rig.prim_layer
+wait 10
+expect selected VolumeCorrect
+expect tool layer_opinions panel=open prim=VolumeCorrect
+expect tool outliner inputs:defaultWeight=0.25
+drag 0.775 0.378 0.80 0.378
+wait 8
+expect value VolumeCorrect inputs:defaultWeight 0.45
+until tool file dirty=1
+tap layer_opinions key:inputs:defaultWeight
+wait 3
+expect tool layer_opinions key=inputs:defaultWeight order=ArmShotAnim.usda>ArmRig.usda>fallback wins=ArmShotAnim.usda value=0.45
+save $D_shots/13_prim_layer.ppm
+
+# Edit here is for a layer that is not the target yet; Clear takes the
+# opinion out of its layer, and the rig file's value shows through.
+tap layer_opinions opinion:ArmShotAnim.usda
+wait 3
+expect tool layer_opinions picked=ArmShotAnim.usda show=1 clear=1 edit=0
+tap layer_opinions edit
+wait 4
+expect notice Edits already go to ArmShotAnim.usda
+tap layer_opinions clear
+wait 10
+expect value VolumeCorrect inputs:defaultWeight 0.25
+expect tool layer_opinions order=ArmRig.usda>fallback wins=ArmRig.usda value=0.25
+tap view undo
+wait 10
+expect value VolumeCorrect inputs:defaultWeight 0.45
+expect tool layer_opinions order=ArmShotAnim.usda>ArmRig.usda>fallback
+menu 0.12 0.6
+wait 4
+tap menu wedge:workspace
+wait 3
+tap menu wedge:workspace.rig.rig
+wait 8
+tap layer_opinions close
+wait 3
+expect tool layer_opinions panel=closed
+
+# 14. The saved rig again. Open asks about the shot's unsaved edit;
+# Discard leaves its file as it was.
+menu 0.80 0.80
+wait 3
+expect tool menu title=Scene wedges=inspect,deformer_toggles,gizmo,file,playback,workspace
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open at=ovrig_rigging_tutorial listing=ready rows=6
+tap file row:skin_mover_v2.usda
+until tool file question=unsaved
+save $D_shots/14_unsaved.ppm
+tap file answer:1
+require tool file doc=skin_mover_v2.usda job=none panel=closed dirty=0
+wait 20
+
+# The subsets are in it,
+menu 0.4375 0.52
+wait 4
+expect tool menu title=StripDq row=Subsets:3 row=StripDqSkin:Skin:on:shut
+tap menu row:Subsets
+until tool subsets open=StripDq subsets=3 family=sides
+expect tool subsets subset=cap:face:12:shown subset=seam:edge:2:shown subset=pins:point:1:shown
+tap subsets close
+wait 4
+
+# the text edit,
+click 0.545 1.012
+wait 8
+expect value Elbow avars:rz 50
+
+# and the painted and nudged weights: more points hold some of Mid than
+# the 30 the file came with.
+click 0.012 1.012
+wait 8
+menu 0.4375 0.52
+wait 4
+tap menu row:StripDqSkin
+wait 3
+tap menu row:Weights
+until tool weights open=StripDqSkin influences=3
+tap weights influence:Mid
+wait 4
+expect tool weights influence=Mid over=38
+save $D_shots/14_reopened.ppm
+tap weights close
+wait 5
+expect tool weights open=none
+expect tool file dirty=0
