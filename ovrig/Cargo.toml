@@ -7,6 +7,7 @@ resolver = "2"
 members = [
     "crates/ovrig-types",
     "crates/ovrig-sys",
+    "crates/ovrig-core",
 ]
 
 [workspace.package]

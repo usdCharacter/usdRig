@@ -1,0 +1,13 @@
+[package]
+name = "ovrig-core"
+description = "Session state: time, selection, edit target, commands, undo and the change bus."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }
+
+[lints]
+workspace = true
