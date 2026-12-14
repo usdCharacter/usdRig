@@ -37,6 +37,7 @@ pub mod playblast;
 pub mod profiler;
 pub mod shape_editor;
 pub mod space_switch;
+pub mod subsets;
 pub mod touch_pose;
 pub mod weights;
 
@@ -203,6 +204,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         control_wires::tool(),
         touch_pose::tool(),
         weights::tool(),
+        subsets::tool(),
         shape_editor::tool(),
         exec_stack::tool(),
         deformer_toggles::tool(),

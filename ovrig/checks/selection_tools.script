@@ -1,0 +1,276 @@
+# Selection tools: a lasso, grow and shrink, and mirror, for the points
+# taken in the weights panel and for the faces, edges and points tagged
+# in the subsets panel.
+#
+#   ovrig --layer docs/examples/skin_mover.usda --size 1600x900 \
+#         --script ovrig/checks/selection_tools.script
+#
+# Everything is a tap on the marking menu or a panel, a drag in the
+# viewport, text typed into a panel's field, and Escape. The stage it
+# edits is a copy under the system's temporary directory, opened through
+# File > Open; nothing in the repository is written, and `require` ends
+# the script should the copy ever fail to open.
+#
+# The near ribbon is 25 columns of two points with 24 faces between them,
+# the same either side of its middle. Every outline below begins in empty
+# space to the left of it and cuts it just short of its eighth column:
+# seven columns of points, seven faces by their middles, and the 21 edges
+# whose midpoints those are.
+
+D = $TMP/ovrig_selection_tools
+scratch $D
+scratch $D_shots
+copy docs/examples/skin_mover.usda $D/select_copy.usda
+
+wait 10
+workspace rig.rig
+until tool file storage=ovstorage doc=skin_mover.usda dirty=0
+
+# File > Open, on the copy.
+menu 0.15 0.5
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open listing=ready
+tap file address
+wait 2
+type $D
+until tool file at=ovrig_selection_tools listing=ready rows=1
+tap file row:select_copy.usda
+require tool file doc=select_copy.usda job=none panel=closed
+wait 20
+
+# The menu on the near ribbon lists its skin; Weights opens the panel on
+# the side of the pane the ribbon is not on.
+menu 0.42 0.49
+wait 4
+tap menu row:StripDqSkin
+wait 3
+tap menu row:Weights
+wait 8
+expect tool weights open=StripDqSkin influences=3 picked=0 lasso=off axis=x
+save $D_shots/select_panel.ppm
+tap weights influence:Mid
+wait 4
+tap weights select
+wait 3
+tap weights lasso
+wait 3
+expect tool weights hand=select lasso=on pick=new picked=0
+
+# An outline begun in empty space takes the points inside it when the
+# pen lifts. Nothing is taken or written while it is drawn.
+press 0.25 0.375
+move 0.4828 0.4494
+move 0.3309 0.5684
+wait 2
+expect tool weights lasso=drawing picked=0
+save $D_shots/select_outline.ppm
+move 0.25 0.5684
+release 0.25 0.5684
+wait 4
+expect tool weights lasso=on picked=14 reached=14
+expect tool file dirty=0
+save $D_shots/select_lasso.ppm
+
+# Grow takes the points an edge away, and Shrink gives them back.
+tap weights grow
+wait 3
+expect tool weights picked=16
+save $D_shots/select_grow.ppm
+tap weights shrink
+wait 3
+expect tool weights picked=14
+
+# Mirror takes the points across the ribbon's middle in place of these:
+# the same outline, taking away, finds none of them on this side.
+tap weights mirror
+wait 3
+expect tool weights picked=14 unmatched=0 axis=x
+save $D_shots/select_mirror.ppm
+tap weights pick:remove
+wait 2
+press 0.25 0.375
+move 0.4828 0.4494
+move 0.3309 0.5684
+move 0.25 0.5684
+release 0.25 0.5684
+wait 4
+expect tool weights picked=14 pick=remove
+
+# "+ Mirror" keeps them and adds the ones across.
+tap weights mirror:add
+wait 3
+expect tool weights picked=28
+save $D_shots/select_both.ppm
+
+# Escape drops an outline half drawn: nothing changes, and the lasso is
+# still armed for the next one.
+press 0.25 0.375
+move 0.4828 0.4494
+move 0.3309 0.5684
+wait 2
+expect tool weights lasso=drawing
+key escape
+wait 2
+expect tool weights lasso=on picked=28
+move 0.25 0.5684
+release 0.25 0.5684
+wait 3
+expect tool weights lasso=on picked=28
+
+# The outline, still taking away, gives its side back.
+press 0.25 0.375
+move 0.4828 0.4494
+move 0.3309 0.5684
+move 0.25 0.5684
+release 0.25 0.5684
+wait 4
+expect tool weights picked=14
+
+# Across Y every point of the flat ribbon is its own image.
+tap weights axis:y
+wait 2
+tap weights mirror
+wait 3
+expect tool weights axis=y picked=14
+tap weights axis:x
+wait 2
+
+# Frame 1006, where the chain is bent, and a nudge on the strip: the
+# weights of the points taken move, and so does the ribbon.
+key right
+key right
+key right
+key right
+key right
+wait 6
+keep heat
+keep points
+pull weights nudge 0.08 0
+until tool weights nudge=off
+wait 8
+expect commit away
+expect heat changed 0.05
+expect points moved 0.005
+save $D_shots/select_nudge.ppm
+key left
+key left
+key left
+key left
+key left
+wait 6
+
+# An armed lasso owns drags, not taps: a tap still takes the point under
+# it, here one more at the near end with Shift.
+click 0.42 0.49 shift
+wait 3
+expect tool weights picked=15 lasso=on
+tap weights close
+wait 5
+expect tool weights open=none
+
+# Subsets, on the same ribbon. The same outline tags the faces whose
+# middles are inside it: one edit.
+menu 0.42 0.49
+wait 4
+tap menu row:Subsets
+wait 8
+expect tool subsets open=StripDq subsets=0 lasso=off through=off axis=x
+tap subsets add:face
+wait 3
+type left
+until tool subsets subsets=1 active=left element=face count=0 tags=on
+tap subsets lasso
+wait 2
+expect tool subsets lasso=on
+press 0.25 0.375
+move 0.4828 0.4494
+move 0.3309 0.5684
+wait 2
+expect tool subsets lasso=drawing count=0
+save $D_shots/select_faces_outline.ppm
+move 0.25 0.5684
+release 0.25 0.5684
+until tool subsets count=7 lasso=on
+wait 6
+expect commit away
+save $D_shots/select_faces.ppm
+key ctrl+z
+until tool subsets count=0
+key ctrl+shift+z
+until tool subsets count=7
+
+# Grow and shrink by faces that share a point; mirror onto the other end.
+tap subsets grow
+until tool subsets count=8
+tap subsets shrink
+until tool subsets count=7
+tap subsets mirror:add
+until tool subsets count=14
+save $D_shots/select_faces_both.ppm
+key ctrl+z
+until tool subsets count=7
+tap subsets mirror
+wait 8
+expect tool subsets count=7
+
+# An armed lasso owns drags, not taps: a tap still tags the face under
+# it, here one at the near end. The outline, taking away, has that face
+# back and leaves the mirrored end as it was.
+click 0.42 0.49
+until tool subsets count=8 lasso=on
+tap subsets mode:remove
+wait 2
+press 0.25 0.375
+move 0.4828 0.4494
+move 0.3309 0.5684
+move 0.25 0.5684
+release 0.25 0.5684
+until tool subsets count=7 mode=remove
+tap subsets mode:add
+wait 2
+save $D_shots/select_faces_mirror.ppm
+
+# Edges are taken by their middles, points where they are.
+tap subsets add:edge
+wait 3
+type rim
+until tool subsets subsets=2 active=rim element=edge count=0
+press 0.25 0.375
+move 0.4828 0.4494
+move 0.3309 0.5684
+move 0.25 0.5684
+release 0.25 0.5684
+until tool subsets count=21
+wait 6
+save $D_shots/select_edges.ppm
+tap subsets mirror
+until tool subsets count=21
+tap subsets add:point
+wait 3
+type pins
+until tool subsets subsets=3 active=pins element=point count=0
+tap subsets through
+wait 2
+expect tool subsets through=on
+press 0.25 0.375
+move 0.4828 0.4494
+move 0.3309 0.5684
+move 0.25 0.5684
+release 0.25 0.5684
+until tool subsets count=14
+tap subsets grow
+until tool subsets count=16
+tap subsets shrink
+until tool subsets count=14
+wait 6
+save $D_shots/select_points.ppm
+tap subsets lasso
+wait 2
+expect tool subsets lasso=off
+tap subsets close
+wait 4
+expect tool subsets open=none
+expect heat off
