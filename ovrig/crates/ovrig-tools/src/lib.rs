@@ -18,6 +18,7 @@ pub mod anim_layers;
 pub mod avar;
 pub mod composition_arcs;
 pub mod control_wires;
+pub mod exec_stack;
 pub mod file;
 pub mod gizmo;
 pub mod graph_editor;
@@ -197,6 +198,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         control_wires::tool(),
         touch_pose::tool(),
         shape_editor::tool(),
+        exec_stack::tool(),
         profiler::tool(),
         outliner::tool(),
         gizmo::tool(),
