@@ -1,0 +1,195 @@
+# The rigging marking menu is about the mesh it is opened on.
+#
+#   ovrig --layer examples/biped/Biped_stack.usda --size 1600x900 \
+#         --script ovrig/checks/rig_menu.script
+#
+# The menu is opened on the biped's chest, at 0.5 0.40 of the viewport,
+# where its list has room under the wheel for ten lines. `tap menu` finds a
+# wedge, a row or a row's dot by name, as a hand finds it by reading, and
+# turns the list to a row that is out of view. Nothing is saved but
+# pictures, under the system's temporary directory.
+
+D = $TMP/ovrig_rig_menu
+scratch $D_shots
+
+wait 10
+
+# Animate's menu off every control is the scene's: no File wedge, no
+# Add operator, no list.
+menu 0.5 0.95
+wait 3
+expect tool menu title=Scene wedges=graph_editor.toggle,picker,anim_layers,onion_skin,gizmo,playback,workspace rows=0
+key escape
+wait 2
+
+# Rig: Rig. A click on the chest selects the body, so the menu there is the
+# body's: its name, Add operator and File on the wheel, and under it the
+# mesh's own row, Subsets, then the body's 73 operators under their header
+# and nothing else, as the deformer panel counts them.
+workspace rig.rig
+wait 3
+sample chest 0.5 0.33
+menu 0.5 0.40
+wait 4
+expect selected body_geo
+expect tool menu title=body_geo pinned=true wedges=operators.add,shape_editor,inspect,deformer_toggles,gizmo,file,playback,workspace
+expect tool menu rows=75 lines=75 top=0 shown=10 row=Subsets:5 header=Operators_on_body_geo row=body_geo_shapes:BlendShape:on:shut row=body_geo_skin:Skin:on:shut
+expect tool operators mesh=body_geo operators=73 open=none
+save $D_shots/rig_menu_list.ppm
+
+# A tap on an operator's row selects it and opens it: the tools that
+# operator supports are rows of its own, set in under it. A blend shape
+# mover has shapes, the poses that fire them and a weight.
+tap menu row:body_geo_shapes
+wait 3
+expect selected body_geo_shapes
+expect tool menu title=body_geo pinned=true rows=78 row=body_geo_shapes:BlendShape:on:open sub=Edit_shapes sub=Firing_poses sub=Weights
+expect tool operators open=body_geo_shapes
+save $D_shots/rig_menu_open.ppm
+
+# Edit shapes puts the menu away and opens the shape editor about that
+# operator: the poses that drive its shapes and no others.
+tap menu row:Edit_shapes
+wait 5
+expect tool menu closed
+expect tool shape_editor shown=true operator=body_geo_shapes firing=false
+save $D_shots/rig_menu_shapes.ppm
+menu 0.5 0.40
+wait 4
+expect tool menu rows=78 row=body_geo_shapes:BlendShape:on:open
+
+# One is open at a time: a cluster's row shuts the shapes' and shows a
+# matrix mover's, which has a weight and no shapes. A second tap shuts it.
+tap menu row:blinkLower_l_cluster
+wait 3
+expect selected blinkLower_l_cluster
+expect tool menu rows=76 row=body_geo_shapes:BlendShape:on:shut row=blinkLower_l_cluster:Matrix:on:open sub=Weights
+
+# Weights opens the weights panel on that operator, and the body is drawn
+# with the weight it binds. Closing the panel takes the colours off.
+tap menu row:Weights
+wait 8
+expect tool menu closed
+expect tool weights open=blinkLower_l_cluster showing=all points=26276
+expect heat on
+save $D_shots/rig_menu_weights.ppm
+tap weights close
+wait 3
+expect tool weights open=none
+expect heat off
+menu 0.5 0.40
+wait 4
+expect tool menu rows=76 row=blinkLower_l_cluster:Matrix:on:open
+tap menu row:blinkLower_l_cluster
+wait 3
+expect tool menu rows=75 row=blinkLower_l_cluster:Matrix:on:shut
+expect tool operators open=none
+
+# A tap on its dot turns an operator off, in the session layer: the
+# correctives it was adding go, and come back with a second tap.
+keep points
+tap menu dot:body_geo_shapes
+wait 8
+expect value body_geo_shapes inputs:enabled 0
+expect tool menu row=body_geo_shapes:BlendShape:off:shut
+expect points moved 0.001
+tap menu dot:body_geo_shapes
+wait 8
+expect value body_geo_shapes inputs:enabled 1
+expect tool menu row=body_geo_shapes:BlendShape:on:shut
+expect points same 0.0001
+
+# The wheel over the open menu moves the list three lines a notch, and a
+# drag on the list pulls it along.
+scroll 0.5 0.75 -1
+wait 2
+expect tool menu top=3
+drag 0.5 0.85 0.5 0.6411
+wait 2
+expect tool menu top=9
+scroll 0.5 0.75 60
+wait 2
+expect tool menu top=0
+
+# An operator opened on the list's last line brings its tools into view,
+# and the row itself stays in it.
+tap menu row:socketStretch_l_cluster
+wait 3
+expect tool menu rows=76 top=2 row=socketStretch_l_cluster:Matrix:on:open sub=Weights
+tap menu row:socketStretch_l_cluster
+wait 3
+expect tool menu rows=75
+
+# The deformer panel is on the wheel, under Deformers.
+tap menu wedge:deformer_toggles
+wait 3
+tap menu wedge:deformer_toggles.panel
+wait 3
+expect tool deformer_toggles panel=hidden
+menu 0.5 0.40
+wait 4
+tap menu wedge:deformer_toggles
+wait 3
+tap menu wedge:deformer_toggles.panel
+wait 3
+expect tool deformer_toggles panel=shown
+key escape
+wait 2
+
+# Add operator, by taps. Its ring is the families a rig's point movers
+# come in and one way into the graph for everything else; no ring has more
+# than eight wedges. One undo step adds a Smooth after every other operator
+# on the body, and selects it.
+menu 0.5 0.40
+wait 4
+tap menu wedge:operators.add
+wait 3
+save $D_shots/rig_menu_add.ppm
+tap menu wedge:operators.family.relax
+wait 3
+save $D_shots/rig_menu_relax.ppm
+tap menu wedge:operators.add.RigExecSmoothMover
+wait 40
+expect tool menu closed
+expect selected body_geo_smooth
+expect tool operators added=1
+expect value body_geo_smooth inputs:enabled 1
+expect colour chest 0.5 0.33 same
+menu 0.5 0.40
+wait 4
+expect selected body_geo_smooth
+expect tool menu title=body_geo_smooth_on_body_geo
+expect tool menu rows=76 row=body_geo_smooth:Smooth:on:shut
+expect tool operators operators=74
+key escape
+wait 2
+
+# Undo takes it away again.
+key ctrl+z
+wait 40
+menu 0.5 0.40
+wait 4
+expect tool menu rows=75
+expect tool operators operators=73
+
+# Open graph is Rig: Graph with the body's operators selected and framed.
+tap menu wedge:operators.add
+wait 3
+tap menu wedge:operators.graph
+wait 10
+expect tool menu closed
+expect tool noodles open
+save $D_shots/rig_menu_graph.ppm
+menu 0.5 0.95
+wait 3
+expect tool menu wedges=noodles.create,noodles.frame,noodles.layout,noodles.up,noodles.node,file,playback,workspace rows=0
+key escape
+wait 2
+
+# The prim and layer workspace carries File too.
+workspace rig.prim_layer
+wait 3
+menu 0.5 0.95
+wait 3
+expect tool menu title=Scene wedges=layer_stack,file,playback,workspace rows=0
+key escape
