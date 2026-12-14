@@ -1,0 +1,71 @@
+# File > Live session, with no Live Edit service to answer.
+#
+#   ovrig --layer examples/simple_rig_anim.usd --size 1600x900 \
+#         --script ovrig/checks/live_session.script
+#
+# Needs a build with OVRIG_WITH_OVLIVE; a build without it shows the panel
+# with `client=none`, and the first `require` ends the script there.
+#
+# What a joined session does (edits, keys and curves travelling, `curves=`
+# on the tool's line) needs a service and is the by-hand recipe in
+# README.md.
+#
+# The address typed is a port of this machine nothing listens on, so the
+# check needs no service and no network. It writes two pictures under the
+# system's temporary directory and nothing else: the address is remembered
+# only once a service has answered at it.
+#
+# The menu is opened at 0.15 0.5 of the viewport, where it is the scene's;
+# File is its third wedge and Live session the last of File's ring, at 300
+# degrees.
+
+SHOTS = $TMP/ovrig_live_session_shots
+scratch $SHOTS
+
+wait 10
+
+# Animate has no File, so no Live session: the command does nothing there.
+command file.live
+wait 3
+expect tool file storage=off panel=closed live=closed client=off
+
+workspace rig.rig
+until tool file storage=ovstorage doc=simple_rig_anim.usd dirty=0
+
+menu 0.15 0.5
+wait 3
+expect tool menu title=Scene wedges=inspect,gizmo,file,playback,workspace
+click 0.1757 0.5704
+wait 3
+click 0.1121 0.4565
+wait 3
+expect tool menu closed
+require tool file live=open client=ovlive conn=off joined=none token=no
+save $SHOTS/panel.ppm
+
+# A tap on the address takes the keyboard; what is typed replaces what was
+# there, and Enter connects.
+tap file live:endpoint
+wait 2
+expect tool file live_focus=endpoint
+type 127.0.0.1:59999
+until tool file conn=failed wait=none live_said=No_Live_Edit_service_answered_at_127.0.0.1:59999
+expect tool file live=open joined=none endpoint=127.0.0.1:59999 live_focus=none
+save $SHOTS/no_service.ppm
+
+# Connect again says the same, and Create has no service to ask.
+tap file live:connect
+until tool file conn=failed wait=none live_said=No_Live_Edit_service_answered_at_127.0.0.1:59999
+tap file live:create
+wait 3
+expect tool file conn=failed joined=none
+
+# Nothing else changed: the stage is the one opened, saved, in no session,
+# and Escape puts the panel away.
+expect tool file doc=simple_rig_anim.usd dirty=0 job=none panel=closed
+key escape
+wait 2
+expect tool file live=closed joined=none dirty=0
+command file.save
+wait 3
+expect notice Nothing to save
