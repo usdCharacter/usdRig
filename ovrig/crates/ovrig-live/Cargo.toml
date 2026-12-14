@@ -1,0 +1,17 @@
+[package]
+name = "ovrig-live"
+description = "Live sessions behind the Live trait: ovrigLive, or a scripted service for tests."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }
+ovrig-sys = { path = "../ovrig-sys" }
+
+[lints]
+workspace = true
+
+[features]
+native = ["ovrig-sys/native"]

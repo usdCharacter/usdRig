@@ -33,6 +33,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ovrig-live"
+version = "0.1.0"
+dependencies = [
+ "ovrig-sys",
+ "ovrig-types",
+]
+
+[[package]]
 name = "ovrig-overlay"
 version = "0.1.0"
 dependencies = [
