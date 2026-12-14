@@ -23,6 +23,7 @@ pub mod ikfk;
 pub mod key_shift;
 pub mod onion_skin;
 pub mod picker;
+pub mod playblast;
 pub mod space_switch;
 pub mod touch_pose;
 
@@ -189,6 +190,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         control_wires::tool(),
         touch_pose::tool(),
         gizmo::tool(),
+        playblast::tool(),
         ikfk::tool(),
         space_switch::tool(),
     ]
