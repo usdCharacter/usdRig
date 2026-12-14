@@ -1,0 +1,64 @@
+# Animation layers: mute, solo, lock and influence on a layered arm.
+#
+#   ovrig --layer ovrig/checks/anim_layers_arm.usda --size 1600x900 \
+#         --script ovrig/checks/anim_layers.script
+#
+# The stack is drawn at the bottom left of the Animate workspace, top layer
+# first: Wave, Lift, Base. The positions below are its switches and bars in
+# a 1600x900 window. The wrist is where the FK chain puts it for the layers
+# that play: the shoulder at (0, 10, 0), two bones of 4.
+
+wait 10
+expect framed
+L = /Shot/HeroArm/Rig/AnimLayers
+# Every layer plays: shoulder 0.5 * 60 = 30 degrees, elbow 20 + 40 = 60.
+expect at Elbow 3.4641 12 0
+expect at Wrist 3.4641 16 0
+
+# Mute Wave: the elbow keeps Base's 20. Its mover goes off with it.
+click 0.110 0.9055
+wait 4
+expect value $L/Wave rigExec:mute 1
+expect value $L/Wave/Controls_ElbowFK__rz inputs:enabled 0
+expect at Wrist 6.0353 15.0642 0
+# ... and back.
+click 0.110 0.9055
+wait 4
+expect value $L/Wave rigExec:mute 0
+expect value $L/Wave/Controls_ElbowFK__rz inputs:enabled 1
+expect at Wrist 3.4641 16 0
+
+# Solo Lift: only the shoulder's 30 degrees is left.
+click 0.125 0.9353
+wait 4
+expect value $L/Lift rigExec:solo 1
+expect value $L/Wave/Controls_ElbowFK__rz inputs:enabled 0
+expect value $L/Base/Controls_ElbowFK__rz inputs:enabled 0
+expect value $L/Lift/Controls_ShoulderFK__rz inputs:enabled 1
+expect at Wrist 6.9282 14 0
+click 0.125 0.9353
+wait 4
+expect value $L/Lift rigExec:solo 0
+expect at Wrist 3.4641 16 0
+
+# Lock Base: the flag is written and the mix does not change.
+click 0.140 0.9652
+wait 4
+expect value $L/Base rigExec:lock 1
+expect value $L/Base/Controls_ElbowFK__rz inputs:enabled 1
+expect at Wrist 3.4641 16 0
+click 0.140 0.9652
+wait 4
+expect value $L/Base rigExec:lock 0
+
+# Influence: 200 pixels is the whole range, so 100 to the left takes Lift
+# from 0.5 to 0 and the shoulder back to rest.
+drag 0.18125 0.9353 0.11875 0.9353
+wait 4
+expect value $L/Lift rigExec:influence 0 0.02
+expect at Wrist 6 13.4641 0 0.05
+# One undo step puts it back.
+key ctrl+z
+wait 4
+expect value $L/Lift rigExec:influence 0.5
+expect at Wrist 3.4641 16 0
