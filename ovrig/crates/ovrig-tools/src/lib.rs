@@ -14,6 +14,7 @@ use ovrig_scene::Scene;
 use ovrig_types::Result;
 use ovrig_viewport::{ViewState, Viewport};
 
+pub mod ikfk;
 
 /// A tool's catalogue entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,5 +171,6 @@ impl Tool for Planned {
 /// mesh, then its operators.
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
+        ikfk::tool(),
     ]
 }
