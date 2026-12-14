@@ -1,0 +1,85 @@
+# Animation layers: adding, keying, reordering and removing layers.
+#
+#   ovrig --layer ovrig/checks/anim_layers_arm.usda --size 1600x900 \
+#         --script ovrig/checks/anim_layer_authoring.script
+#
+# The stack is Wave (combine, adds 40 to the elbow's rz), Lift (combine,
+# half of 60 on the shoulder) and Base (replace, holds the elbow at 20), so
+# the elbow shows 60. The header is the row above the top layer; its
+# buttons are +, -, up and down. Every edit in Animate is a key.
+
+wait 10
+expect framed
+L = /Shot/HeroArm/Rig/AnimLayers
+M = Controls_ElbowFK__rz
+select ElbowFK
+wait 4
+
+# + adds a layer above the active one, Wave, and makes it active.
+click 0.14125 0.8757
+wait 4
+expect tool anim_layers layers=4 [*Layer4:C:0 Wave:C:1 Lift:C:1 Base:R:1]
+# Scrub rz to 108 in the avar HUD: the new layer takes the 48 that the
+# layers below do not give.
+drag 0.80 0.689 0.825 0.689
+wait 4
+expect value ElbowFK avars:rz 108
+expect value $L/Layer4/$M inputs:value 48
+expect at Wrist 0.4915 14.6765 0 0.01
+key ctrl+z
+wait 4
+expect value ElbowFK avars:rz 60
+expect tool anim_layers layers=4 [*Layer4:C:0 Wave:C:1 Lift:C:1 Base:R:1]
+
+# Base active: the key is solved under Wave's 40.
+click 0.03 0.9652
+wait 4
+expect tool anim_layers layers=4 [Layer4:C:0 Wave:C:1 Lift:C:1 *Base:R:1]
+drag 0.80 0.689 0.825 0.689
+wait 4
+expect value ElbowFK avars:rz 108
+expect value $L/Base/$M inputs:value 68
+expect value $L/Wave/$M inputs:value 40
+key ctrl+z
+wait 4
+expect value $L/Base/$M inputs:value 20
+
+# Wave's blend letter: as a replace layer at full influence it hides Base,
+# and a key on Base is refused.
+click 0.0888 0.9055
+wait 4
+expect tool anim_layers layers=4 [Layer4:C:0 Wave:R:1 Lift:C:1 *Base:R:1]
+expect value ElbowFK avars:rz 40
+drag 0.80 0.689 0.825 0.689
+wait 4
+expect value ElbowFK avars:rz 40
+expect value $L/Base/$M inputs:value 20
+key ctrl+z
+wait 4
+expect tool anim_layers layers=4 [Layer4:C:0 Wave:C:1 Lift:C:1 *Base:R:1]
+
+# Base up twice, above Wave: it now replaces Wave's 40 with its 20.
+click 0.17125 0.8458
+wait 4
+click 0.17125 0.8458
+wait 4
+expect tool anim_layers layers=4 [Layer4:C:0 *Base:R:1 Wave:C:1 Lift:C:1]
+expect value ElbowFK avars:rz 20
+expect at Wrist 6.0353 15.0642 0 0.01
+# ... and down again.
+click 0.18625 0.8458
+wait 4
+click 0.18625 0.8458
+wait 4
+expect tool anim_layers layers=4 [Layer4:C:0 Wave:C:1 Lift:C:1 *Base:R:1]
+expect value ElbowFK avars:rz 60
+
+# Removing the active layer makes the one below it active.
+click 0.03 0.8757
+wait 4
+click 0.15625 0.8458
+wait 4
+expect tool anim_layers layers=3 [*Wave:C:1 Lift:C:1 Base:R:1]
+key ctrl+z
+wait 4
+expect tool anim_layers layers=4 [*Layer4:C:0 Wave:C:1 Lift:C:1 Base:R:1]
