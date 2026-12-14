@@ -19,6 +19,7 @@ pub mod control_wires;
 pub mod gizmo;
 pub mod ikfk;
 pub mod picker;
+pub mod space_switch;
 pub mod touch_pose;
 
 /// A tool's catalogue entry.
@@ -182,5 +183,6 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         touch_pose::tool(),
         gizmo::tool(),
         ikfk::tool(),
+        space_switch::tool(),
     ]
 }
