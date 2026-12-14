@@ -17,6 +17,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ovrig-overlay"
+version = "0.1.0"
+dependencies = [
+ "ovrig-input",
+ "ovrig-types",
+]
+
+[[package]]
 name = "ovrig-sys"
 version = "0.1.0"
 dependencies = [
