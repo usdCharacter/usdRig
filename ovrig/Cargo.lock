@@ -58,6 +58,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ovrig-storage"
+version = "0.1.0"
+dependencies = [
+ "ovrig-sys",
+ "ovrig-types",
+]
+
+[[package]]
 name = "ovrig-sys"
 version = "0.1.0"
 dependencies = [
