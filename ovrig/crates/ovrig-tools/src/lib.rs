@@ -29,6 +29,7 @@ mod lasso;
 pub mod layer_opinions;
 pub mod layer_stack;
 mod mesh_marks;
+pub mod noodles;
 pub mod onion_skin;
 pub mod operators;
 pub mod outliner;
@@ -197,6 +198,7 @@ impl Tool for Planned {
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
         graph_editor::tool(),
+        noodles::tool(),
         picker::tool(),
         avar::tool(),
         anim_layers::tool(),
