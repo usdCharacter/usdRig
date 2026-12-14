@@ -25,8 +25,10 @@ pub mod gizmo;
 pub mod graph_editor;
 pub mod ikfk;
 pub mod key_shift;
+mod lasso;
 pub mod layer_opinions;
 pub mod layer_stack;
+mod mesh_marks;
 pub mod onion_skin;
 pub mod operators;
 pub mod outliner;
@@ -36,6 +38,7 @@ pub mod profiler;
 pub mod shape_editor;
 pub mod space_switch;
 pub mod touch_pose;
+pub mod weights;
 
 /// A tool's catalogue entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +202,7 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         onion_skin::tool(),
         control_wires::tool(),
         touch_pose::tool(),
+        weights::tool(),
         shape_editor::tool(),
         exec_stack::tool(),
         deformer_toggles::tool(),

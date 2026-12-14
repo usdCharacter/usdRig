@@ -1,0 +1,180 @@
+# Weights: a mover's weight composite, listed, drawn on the mesh and edited.
+#
+#   ovrig --layer examples/11_VolumeWeights.usda --size 1600x900 \
+#         --script ovrig/checks/weights.script
+#
+# Everything is a tap or a drag: the marking menu's rows, found by name
+# with `tap menu`, and the panel's rows, buttons and number fields, found
+# with `tap weights` and `pull weights`. The stage it edits is a copy under
+# the system's temporary directory, opened through File > Open; nothing in
+# the repository is written, and `require` ends the script should the copy
+# ever fail to open.
+#
+# The strip has twelve points, two apart, between 0.50 and 0.55 of the
+# viewport's width, so the brush is made wider before it paints.
+
+D = $TMP/ovrig_weights
+scratch $D
+scratch $D_shots
+copy examples/11_VolumeWeights.usda $D/weights_copy.usda
+
+wait 10
+
+# Animate has no weights panel: the command does nothing there.
+command weights.open.0
+wait 3
+expect tool weights open=none
+expect heat off
+
+workspace rig.rig
+until tool file storage=ovstorage doc=11_VolumeWeights.usda dirty=0
+
+# File > Open, on the copy.
+menu 0.15 0.5
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open listing=ready
+tap file address
+wait 2
+type $D
+until tool file at=ovrig_weights listing=ready rows=1
+tap file row:weights_copy.usda
+require tool file doc=weights_copy.usda job=none panel=closed
+wait 20
+
+# The menu on the strip lists its three movers. A mover's row opens to its
+# tools; Weights opens the panel on that mover and the menu goes.
+menu 0.5 0.5
+wait 4
+expect tool menu title=Strip row=MidMatrix:Matrix:on:shut
+tap menu row:MidMatrix
+wait 3
+expect tool menu row=MidMatrix:Matrix:on:open sub=Weights
+tap menu row:Weights
+wait 8
+expect tool menu closed
+
+# The panel lists the composite: a combine of a sphere and a plane. The
+# mesh is drawn with what the rig folds them to, in the colours the root's
+# guide asks for.
+expect tool weights open=MidMatrix nodes=3 selected=MidCombined kind=Combine mode=multiply
+expect tool weights node=0:Combine:MidCombined node=1:Sphere:MidBall node=1:Plane:MidPlane
+expect tool weights showing=all display=tint points=12 paint=off
+expect heat on
+save $D_shots/weights_open.ppm
+
+# The display is a choice of three, kept here and not authored.
+keep heat
+tap weights display:heatmap
+wait 3
+expect tool weights display=heatmap
+expect heat changed 0.2
+save $D_shots/weights_heatmap.ppm
+
+# A painted layer joins the combine where it changes nothing, is selected,
+# and arms the brush.
+keep heat
+tap weights add:painted
+until tool weights nodes=4 selected=MidMatrix_painted kind=Painted paint=on
+expect commit away
+expect heat same
+expect tool weights node=1:Painted:MidMatrix_painted
+
+# The layer alone, the brush widened by a drag on its radius and set to
+# take weight off.
+tap weights show:layer
+wait 3
+expect tool weights showing=layer most=1.000 least=1.000
+tap weights brush:subtract
+pull weights field:radius 0.08 0
+pull weights field:flow 0.05 0
+wait 2
+expect tool weights brush=subtract flow=0.900
+save $D_shots/weights_painted.ppm
+
+# A stroke down the strip. The colours follow it as it goes, nothing is
+# written until it ends, and then it is one edit made away from the
+# drawing thread. (`expect commit away` counts an undo as a write on this
+# thread, so it is asked only before the first one.)
+keep heat
+press 0.525 0.30
+move 0.526 0.34
+move 0.527 0.38
+wait 2
+expect tool weights stroke=on showing=layer
+expect heat changed 0.2
+move 0.528 0.44
+move 0.529 0.50
+release 0.529 0.50
+until tool weights stroke=off
+wait 6
+expect commit away
+expect heat changed 0.2
+expect tool weights showing=layer most=1.000
+save $D_shots/weights_stroke.ppm
+
+# Undo takes the whole stroke back, and redo puts it on again.
+key ctrl+z
+wait 8
+expect heat same
+expect tool weights least=1.000
+key ctrl+shift+z
+wait 8
+expect heat changed 0.2
+key ctrl+z
+wait 8
+expect heat same
+
+# A combine's mode is one undo step, and the field follows it both ways.
+tap weights show:all
+tap weights row:MidCombined
+wait 3
+expect tool weights selected=MidCombined kind=Combine mode=multiply showing=all paint=off
+keep heat
+tap weights mode:max
+until tool weights mode=max
+expect heat changed 0.2
+key ctrl+z
+until tool weights mode=multiply
+expect heat same
+
+# A sphere joins too, as large as the mesh so it changes nothing, and is
+# selected for the gizmo. Its shells are drawn in the scene.
+keep heat
+tap weights add:sphere
+until tool weights nodes=5 selected=MidMatrix_sphere kind=Sphere paint=off
+expect selected MidMatrix_sphere
+expect heat same
+save $D_shots/weights_sphere.ppm
+
+# Its falloff is a number a drag changes: one edit when the drag ends.
+pull weights field:falloff_min -0.1 0
+wait 8
+expect heat changed 0.1
+save $D_shots/weights_falloff.ppm
+key ctrl+z
+wait 8
+expect heat same
+
+# In Animate the field is put away; back in Rig: Rig it is drawn again.
+workspace animate
+wait 5
+expect heat off
+workspace rig.rig
+wait 5
+expect heat on
+
+# Undo takes the sphere and the layer back out, and closing the panel
+# takes the colours off the mesh and the brush with them.
+key ctrl+z
+until tool weights nodes=4
+key ctrl+z
+until tool weights nodes=3 selected=MidCombined
+expect heat same
+tap weights close
+wait 5
+expect tool weights open=none
+expect heat off
+save $D_shots/weights_closed.ppm
