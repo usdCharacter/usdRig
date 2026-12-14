@@ -11,6 +11,7 @@ members = [
     "crates/ovrig-input",
     "crates/ovrig-overlay",
     "crates/ovrig-scene",
+    "crates/ovrig-render",
 ]
 
 [workspace.package]
