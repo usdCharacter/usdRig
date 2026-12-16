@@ -10,6 +10,12 @@ members = [
     "crates/ovrig-core",
     "crates/ovrig-input",
     "crates/ovrig-overlay",
+    "crates/ovrig-scene",
+    "crates/ovrig-render",
+    "crates/ovrig-deform",
+    "crates/ovrig-graph",
+    "crates/ovrig-storage",
+    "crates/ovrig-live",
 ]
 
 [workspace.package]

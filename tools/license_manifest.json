@@ -279,7 +279,9 @@
       "precedence": 1,
       "category": "derived",
       "globs": [
+        "ovrig/crates/ovrig-render/assets/fonts/poppins_medium_msdf.rgb",
         "ovrig/crates/ovrig-render/assets/fonts/OFL.txt",
+        "ovrig/crates/ovrig-render/src/font_data.rs",
         "ovrig/crates/ovrig-types/src/font_advances.rs"
       ],
       "carve_outs": [],
@@ -301,7 +303,7 @@
       "destinations": {
         "cmake_install": "not installed by the root CMakeLists.txt; the atlas is compiled into the ovrig-render crate and OFL.txt stays beside it in the source tree"
       },
-      "matched_files": 2
+      "matched_files": 4
     },
     {
       "id": "flatbuffers-runtime",
@@ -436,7 +438,15 @@
           "handled_by": "original-documentation"
         },
         {
+          "glob": "ovrig/crates/ovrig-render/assets/fonts/poppins_medium_msdf.rgb",
+          "handled_by": "poppins-msdf-atlas"
+        },
+        {
           "glob": "ovrig/crates/ovrig-render/assets/fonts/OFL.txt",
+          "handled_by": "poppins-msdf-atlas"
+        },
+        {
+          "glob": "ovrig/crates/ovrig-render/src/font_data.rs",
           "handled_by": "poppins-msdf-atlas"
         },
         {
