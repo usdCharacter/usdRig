@@ -1,0 +1,158 @@
+# Joint weights: a skin mover's influences, painted one at a time.
+#
+#   ovrig --layer docs/examples/skin_mover.usda --size 1600x900 \
+#         --script ovrig/checks/joint_weights.script
+#
+# Everything is a tap or a drag on the marking menu and the weights panel.
+# The stage it edits is a copy under the system's temporary directory,
+# opened through File > Open; nothing in the repository is written, and
+# `require` ends the script should the copy ever fail to open.
+#
+# Two ribbons, each skinned to three joints with two slots a point. At
+# frame 1006 the joints are turned, so a change of weight moves points.
+# A ribbon's faces are a quarter wide and one and a half long, so the
+# brush is made wider than its first size before it paints.
+
+D = $TMP/ovrig_joint_weights
+scratch $D
+scratch $D_shots
+copy docs/examples/skin_mover.usda $D/skin_copy.usda
+
+wait 10
+workspace rig.rig
+until tool file storage=ovstorage doc=skin_mover.usda dirty=0
+
+# File > Open, on the copy.
+menu 0.15 0.5
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open listing=ready
+tap file address
+wait 2
+type $D
+until tool file at=ovrig_joint_weights listing=ready rows=1
+tap file row:skin_copy.usda
+require tool file doc=skin_copy.usda job=none panel=closed
+wait 20
+
+# Frame 1006, where the chain is bent.
+key right
+key right
+key right
+key right
+key right
+wait 6
+
+# The menu on the near ribbon lists its skin; Weights opens the panel.
+menu 0.42 0.49
+wait 4
+expect tool menu title=StripDq row=StripDqSkin:Skin:on:shut
+tap menu row:StripDqSkin
+wait 3
+expect tool menu row=StripDqSkin:Skin:on:open sub=Weights
+tap menu row:Weights
+wait 8
+expect tool menu closed
+
+# No envelope is bound, so the field is one everywhere. The joints are
+# listed under it with the slots a point has; none is chosen yet and the
+# brush is down.
+expect tool weights open=StripDqSkin nodes=0 showing=all points=50 least=1.000
+expect tool weights influences=3 slots=2 influence=envelope paint=off
+expect heat on
+save $D_shots/joints_open.ppm
+
+# Choosing a joint shows what it holds and arms the brush on it.
+keep heat
+tap weights influence:Mid
+wait 4
+expect tool weights showing=influence influence=Mid paint=on normalise=on brush=add
+expect tool weights most=1.000 least=0.000
+expect heat changed 0.2
+pull weights field:radius 0.05 0
+wait 2
+save $D_shots/joints_mid.ppm
+
+# The panel is moved off the ribbon by its header.
+pull weights header -0.21 0.12
+wait 3
+
+# The brush's reach is drawn on the ribbon where the pointer is.
+hover 0.37 0.485
+wait 3
+save $D_shots/joints_cursor.ppm
+
+# A stroke on the root's end, where every point already has the middle
+# joint in a slot. The colours follow it, the points do not move and
+# nothing is written until it ends; then it is one edit made away from
+# the drawing thread, and the ribbon moves with the new weights.
+keep heat
+keep points
+press 0.35 0.485
+move 0.36 0.485
+move 0.37 0.485
+wait 2
+expect tool weights stroke=on showing=influence
+expect heat changed 0.1
+expect points same 0.0001
+move 0.38 0.485
+release 0.38 0.485
+until tool weights stroke=off
+wait 8
+expect commit away
+expect tool weights influence=Mid paint=on slots=2 showing=influence
+expect heat changed 0.1
+expect points moved 0.01
+save $D_shots/joints_stroke.ppm
+
+# Undo takes the whole stroke back: the colours and the points.
+key ctrl+z
+wait 8
+expect heat same
+expect points same 0.0001
+expect tool weights influence=Mid slots=2
+
+# The tip has no slot on those points: the same stroke for it grows every
+# point to three slots, in the stroke's one undo step, and the panel says
+# so.
+tap weights influence:Tip
+wait 4
+expect tool weights influence=Tip paint=on slots=2
+keep heat
+keep points
+press 0.35 0.485
+move 0.36 0.485
+move 0.37 0.485
+move 0.38 0.485
+release 0.38 0.485
+until tool weights stroke=off
+until tool weights slots=3
+expect heat changed 0.1
+expect points moved 0.01
+save $D_shots/joints_grown.ppm
+key ctrl+z
+until tool weights slots=2
+wait 4
+expect heat same
+expect points same 0.0001
+
+# With the sums let go, the other joints keep what they had.
+tap weights normalise
+wait 2
+expect tool weights normalise=off
+tap weights normalise
+wait 2
+expect tool weights normalise=on
+
+# The envelope's row puts the brush down, and closing takes the colours
+# off the mesh.
+tap weights influence:envelope
+wait 3
+expect tool weights influence=envelope showing=all paint=off
+tap weights close
+wait 5
+expect tool weights open=none
+expect heat off
+save $D_shots/joints_closed.ppm

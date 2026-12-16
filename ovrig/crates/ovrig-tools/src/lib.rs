@@ -15,22 +15,33 @@ use ovrig_types::Result;
 use ovrig_viewport::{ViewState, Viewport};
 
 pub mod anim_layers;
+pub mod assistant;
 pub mod avar;
 pub mod composition_arcs;
 pub mod control_wires;
+pub mod deformer_toggles;
+pub mod exec_stack;
 pub mod file;
 pub mod gizmo;
 pub mod graph_editor;
 pub mod ikfk;
 pub mod key_shift;
+mod lasso;
 pub mod layer_opinions;
 pub mod layer_stack;
+mod mesh_marks;
+pub mod noodles;
 pub mod onion_skin;
+pub mod operators;
 pub mod outliner;
 pub mod picker;
 pub mod playblast;
+pub mod profiler;
+pub mod shape_editor;
 pub mod space_switch;
+pub mod subsets;
 pub mod touch_pose;
+pub mod weights;
 
 /// A tool's catalogue entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,12 +199,20 @@ impl Tool for Planned {
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
         graph_editor::tool(),
+        noodles::tool(),
         picker::tool(),
         avar::tool(),
         anim_layers::tool(),
         onion_skin::tool(),
         control_wires::tool(),
         touch_pose::tool(),
+        weights::tool(),
+        subsets::tool(),
+        shape_editor::tool(),
+        exec_stack::tool(),
+        deformer_toggles::tool(),
+        operators::tool(),
+        profiler::tool(),
         outliner::tool(),
         gizmo::tool(),
         playblast::tool(),
@@ -203,5 +222,64 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         layer_opinions::tool(),
         composition_arcs::tool(),
         file::tool(),
+        assistant::tool(),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn a_list_a_drag_scrolls_is_offered_the_drag_before_the_gizmo() {
+        // The gizmo takes every drag it is offered, as a marquee.
+        let order: Vec<&str> = catalogue().iter().map(|t| t.info().id).collect();
+        let at = |id: &str| order.iter().position(|o| *o == id).unwrap();
+        for list in [
+            "shape_editor",
+            "exec_stack",
+            "deformer_toggles",
+            "profiler",
+            "outliner",
+        ] {
+            assert!(at(list) < at("gizmo"), "{list} comes before the gizmo");
+        }
+    }
+
+    #[test]
+    fn catalogue_ids_are_unique_and_every_tool_has_a_workspace() {
+        let tools = catalogue();
+        let ids: HashSet<_> = tools.iter().map(|t| t.info().id).collect();
+        assert_eq!(ids.len(), tools.len());
+        for tool in &tools {
+            assert!(
+                !tool.info().workspaces.is_empty(),
+                "{} has no workspace",
+                tool.info().id
+            );
+            assert!(
+                !tool.info().replaces.is_empty(),
+                "{} replaces nothing",
+                tool.info().id
+            );
+        }
+    }
+
+    #[test]
+    fn the_four_retired_plugins_are_covered() {
+        let replaced: String = catalogue()
+            .iter()
+            .map(|t| t.info().replaces)
+            .collect::<Vec<_>>()
+            .join(", ");
+        for module in [
+            "gizmoModel",
+            "touchPoseModel",
+            "shapeEditorModel",
+            "usdNoodles",
+        ] {
+            assert!(replaced.contains(module), "nothing replaces {module}");
+        }
+    }
 }

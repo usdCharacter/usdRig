@@ -1,0 +1,226 @@
+# Subsets: a mesh's GeomSubsets, listed, drawn on the mesh and tagged.
+#
+#   ovrig --layer docs/examples/skin_mover.usda --size 1600x900 \
+#         --script ovrig/checks/subsets.script
+#
+# Everything is a tap or a drag on the marking menu, the subsets panel and
+# the viewport, and text typed into the panel's field. The stage it edits
+# is a copy under the system's temporary directory, opened through
+# File > Open; nothing in the repository is written, and `require` ends
+# the script should the copy ever fail to open.
+#
+# Two ribbons, each two rows of points with a row of faces between them.
+
+D = $TMP/ovrig_subsets
+scratch $D
+scratch $D_shots
+copy docs/examples/skin_mover.usda $D/subsets_copy.usda
+
+wait 10
+
+# Animate has no subsets panel: the command does nothing there.
+command subsets.open
+wait 3
+expect tool subsets open=none
+
+workspace rig.rig
+until tool file storage=ovstorage doc=skin_mover.usda dirty=0
+
+# File > Open, on the copy.
+menu 0.15 0.5
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open listing=ready
+tap file address
+wait 2
+type $D
+until tool file at=ovrig_subsets listing=ready rows=1
+tap file row:subsets_copy.usda
+require tool file doc=subsets_copy.usda job=none panel=closed
+wait 20
+
+# Frame 1006, where the ribbons are bent apart.
+key right
+key right
+key right
+key right
+key right
+wait 6
+
+# The menu on the near ribbon has a row for the mesh's subsets, of which
+# there are none; it opens the panel.
+menu 0.42 0.49
+wait 4
+expect tool menu title=StripDq row=Subsets:none
+tap menu row:Subsets
+wait 8
+expect tool menu closed
+expect tool subsets open=StripDq subsets=0 active=none tags=off
+expect heat off
+pull subsets header -0.21 0.12
+wait 3
+save $D_shots/subsets_open.ppm
+
+# A subset of faces, named as it is made: one edit, made away from the
+# drawing thread.
+tap subsets add:face
+wait 3
+expect tool subsets naming=new
+type cap
+until tool subsets subsets=1 active=cap element=face count=0 tags=on
+expect commit away
+expect tool subsets subset=cap:face:0:shown naming=off
+
+# A tap tags the face under it; a stroke tags what it passes over. The
+# faces fill with the subset's colour as it goes and nothing is written
+# until it ends.
+click 0.45 0.478
+until tool subsets count=1
+wait 6
+expect heat on
+keep heat
+press 0.42 0.485
+move 0.44 0.482
+move 0.46 0.47
+wait 2
+expect tool subsets stroke=on
+expect heat changed 0.2
+expect tool file dirty=1
+move 0.48 0.455
+move 0.50 0.435
+release 0.50 0.435
+until tool subsets stroke=off
+wait 8
+expect commit away
+save $D_shots/subsets_faces.ppm
+
+# One undo takes the stroke back, and redo puts it on again.
+key ctrl+z
+until tool subsets count=1
+key ctrl+shift+z
+wait 8
+expect heat changed 0.2
+
+# Remove takes faces out the same way.
+tap subsets mode:remove
+wait 2
+expect tool subsets mode=remove
+click 0.45 0.478
+wait 8
+tap subsets mode:add
+wait 2
+expect tool subsets mode=add
+
+# A subset of edges: a tap takes the nearest edge of the face under it.
+tap subsets add:edge
+wait 3
+type seam
+until tool subsets subsets=2 active=seam element=edge count=0
+click 0.45 0.470
+until tool subsets count=1
+click 0.47 0.462
+wait 8
+save $D_shots/subsets_edges.ppm
+
+# A subset of points, with a brush that reaches along the surface.
+tap subsets add:point
+wait 3
+type pins
+until tool subsets subsets=3 active=pins element=point count=0
+pull subsets field:radius 0.03 0
+wait 2
+click 0.50 0.435
+wait 8
+expect tool subsets active=pins element=point
+save $D_shots/subsets_points.ppm
+
+# The eye puts a subset away: its colour leaves the mesh.
+keep heat
+tap subsets eye:cap
+wait 4
+expect tool subsets subset=cap:face:5:hidden
+expect heat off
+save $D_shots/subsets_hidden.ppm
+tap subsets eye:cap
+wait 4
+expect heat on
+
+# A family: two face subsets that are to cover the mesh between them say
+# what they leave out.
+tap subsets row:cap
+wait 2
+tap subsets family
+wait 2
+expect tool subsets naming=family
+type sides
+until tool subsets active=cap family=sides type=unrestricted problem=none
+tap subsets type:partition
+until tool subsets type=partition
+save $D_shots/subsets_family.ppm
+key ctrl+z
+until tool subsets type=unrestricted
+
+# Rename and delete are one step each.
+tap subsets row:seam
+wait 2
+tap subsets rename
+wait 2
+type crease
+until tool subsets active=crease element=edge
+expect tool subsets subsets=3
+key ctrl+z
+until tool subsets active=none subsets=3
+key ctrl+shift+z
+wait 8
+tap subsets row:pins
+wait 2
+tap subsets delete
+until tool subsets subsets=2
+key ctrl+z
+until tool subsets subsets=3
+save $D_shots/subsets_all.ppm
+
+# Closing takes the colours off the mesh.
+tap subsets close
+wait 4
+expect tool subsets open=none
+expect heat off
+
+# Saved, the file holds GeomSubset prims: a copy of it opened as a stage
+# of its own lists them, each of the element it was made of.
+menu 0.15 0.5
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.save
+until tool file job=none dirty=0
+copy $D/subsets_copy.usda $D/subsets_saved.usda
+menu 0.15 0.5
+wait 3
+tap menu wedge:file
+wait 3
+tap menu wedge:file.open
+until tool file panel=open listing=ready rows=2
+tap file row:subsets_saved.usda
+require tool file doc=subsets_saved.usda job=none panel=closed
+wait 20
+key right
+key right
+key right
+key right
+key right
+wait 6
+menu 0.42 0.49
+wait 4
+expect tool menu title=StripDq row=Subsets:3
+tap menu row:Subsets
+wait 8
+expect tool subsets open=StripDq subsets=3 active=cap element=face count=5 family=sides
+expect tool subsets subset=cap:face:5:shown subset=crease:edge:2:shown subset=pins:point:1:shown
+expect heat on
+save $D_shots/subsets_reopened.ppm
+tap subsets close
+wait 4
+expect heat off
