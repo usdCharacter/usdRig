@@ -5846,8 +5846,12 @@ ovrig_scene_touch_cast(ovrig_scene_t *scene, const double origin[3],
     size_t mesh = 0;
     int region = -1;
     double distance = 0.0;
+    // Every drawn mesh takes part, so a prop, hair or a hand held up in
+    // front of the skin hides it: a ray whose first mesh has no touch
+    // regions touches nothing.
     if (!touch.Cast(GfVec3d(origin[0], origin[1], origin[2]), d, &mesh, &region,
-                    &distance)) {
+                    &distance, /*drawn=*/true) ||
+        !touch.Meshes()[mesh]->touched) {
         return OVRIG_NOT_FOUND;
     }
     *out_hit = ovrig_touch_hit_t{};

@@ -33,6 +33,17 @@ def Xform "Touch"
             point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
         }
 
+        # A prop held in front of part of the cube's top, clear of the
+        # other rays: a touch through it meets nothing.
+        def Mesh "visor"
+        {
+            double3 xformOp:translate = (9.4, -0.6, 3)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            point3f[] points = [(-0.3, -0.3, 0), (0.3, -0.3, 0), (0.3, 0.3, 0), (-0.3, 0.3, 0)]
+        }
+
         def Mesh "hint"
         {
             uniform token purpose = "guide"

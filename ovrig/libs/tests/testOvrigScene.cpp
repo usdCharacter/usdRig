@@ -3190,6 +3190,17 @@ CheckTouch(const char *layer)
     const double up[3] = {0, 0, 1};
     Check(ovrig_scene_touch_cast(scene, above, up, &hit) == OVRIG_NOT_FOUND,
           "a ray away from the cube meets nothing");
+    const double behind[3] = {9.4, -0.6, 5};
+    Check(ovrig_scene_touch_cast(scene, behind, down, &hit) == OVRIG_NOT_FOUND,
+          "a prop in front of the skin hides it from a touch");
+    ovrig_mesh_hit_t prop;
+    Check(ovrig_scene_mesh_cast(scene, behind, down, &prop) == OVRIG_OK &&
+              prop.mesh == Id(scene, "/Touch/Props/visor"),
+          "the ray meets the prop");
+    const double beside[3] = {9.4, 0.6, 5};
+    Check(ovrig_scene_touch_cast(scene, beside, down, &hit) == OVRIG_OK &&
+              hit.mesh == box && hit.region == top,
+          "beside the prop the top is touched");
 
     // The drawn mesh under a ray, touch scope or none: its face, and the
     // vertex of that face nearest the hit.

@@ -574,7 +574,8 @@ typedef struct ovrig_touch_hit {
 } ovrig_touch_hit_t;
 
 /* The nearest touch mesh face along a world ray, either side of the
- * surface. OVRIG_NOT_FOUND when the ray meets no touch mesh. */
+ * surface. OVRIG_NOT_FOUND when the ray meets no touch mesh, or meets a
+ * drawn mesh without touch regions first (a prop in front of the skin). */
 OVRIG_API ovrig_status_t ovrig_scene_touch_cast(ovrig_scene_t *scene,
                                                 const double origin[3],
                                                 const double direction[3],

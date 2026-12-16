@@ -327,6 +327,16 @@ mod tests {
     }
 
     #[test]
+    fn the_hover_picker_takes_a_press_before_any_marquee() {
+        // A press on a picker button, tab handle or opacity knob is the
+        // picker's: the gizmo and TouchPose would start a marquee with it.
+        let order: Vec<&str> = catalogue().iter().map(|t| t.info().id).collect();
+        let at = |id: &str| order.iter().position(|o| *o == id).unwrap();
+        assert!(at("picker") < at("gizmo"));
+        assert!(at("picker") < at("touch_pose"));
+    }
+
+    #[test]
     fn catalogue_ids_are_unique_and_every_tool_has_a_workspace() {
         let tools = catalogue();
         let ids: HashSet<_> = tools.iter().map(|t| t.info().id).collect();

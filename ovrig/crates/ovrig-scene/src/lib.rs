@@ -685,7 +685,8 @@ pub trait Scene {
     }
 
     /// The touch mesh face a world ray meets first, either side of the
-    /// surface; `None` when it meets no touch mesh.
+    /// surface; `None` when it meets no touch mesh, or a drawn mesh without
+    /// touch regions (a prop in front of the skin) first.
     fn touch_cast(&mut self, origin: math::Vec3, direction: math::Vec3) -> Option<TouchHit> {
         let _ = (origin, direction);
         None
