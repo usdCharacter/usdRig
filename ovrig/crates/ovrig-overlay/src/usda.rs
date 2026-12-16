@@ -405,6 +405,122 @@ pub fn lex_line(line: &str, state: LineState, first: bool, out: &mut Vec<Token>)
     scan(line, state, first, |token| out.push(token))
 }
 
+/// A bracketed block of usda text: a prim's body, a variant set, a
+/// dictionary, metadata in `( )` or an array in `[ ]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    /// The line it starts on: a prim's `def`, `over` or `class`, else the
+    /// line with the opening bracket.
+    pub line: usize,
+    /// The byte column of that start.
+    pub column: usize,
+    /// The line with the closing bracket; the last line when it is
+    /// never closed.
+    pub end: usize,
+    /// For a prim's body, its path in the layer (`/Root/Child`). A prim
+    /// inside a variant counts as a child of the prim holding the set.
+    pub prim: Option<String>,
+}
+
+/// Every block in a layer's text, in the order they open.
+pub fn outline<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<Block> {
+    struct Open {
+        index: usize,
+        bracket: u8,
+    }
+    let mut out: Vec<Block> = Vec::new();
+    let mut stack: Vec<Open> = Vec::new();
+    // A `def`, `over` or `class` waiting for its body: where it starts, its
+    // name once read, and how deep the stack was then, so the `{` of a
+    // dictionary in its metadata is not taken for the body.
+    let mut pending: Option<(usize, usize, Option<String>, usize)> = None;
+    let mut tokens = Vec::new();
+    let mut state = LineState::Normal;
+    let mut last = 0;
+    for (index, line) in lines.into_iter().enumerate() {
+        last = index;
+        tokens.clear();
+        state = lex_line(line, state, index == 0, &mut tokens);
+        for token in &tokens {
+            let text = &line[token.start..token.end];
+            match token.kind {
+                TokenKind::Keyword if matches!(text, "def" | "over" | "class") => {
+                    pending = Some((index, token.start, None, stack.len()));
+                }
+                TokenKind::PrimName => {
+                    if let Some(p) = pending.as_mut().filter(|p| p.2.is_none()) {
+                        p.2 = Some(text.trim_matches('"').to_string());
+                    }
+                }
+                TokenKind::Punct if matches!(text, "{" | "(" | "[") => {
+                    let bracket = text.as_bytes()[0];
+                    let body = bracket == b'{'
+                        && pending
+                            .as_ref()
+                            .is_some_and(|p| p.2.is_some() && p.3 == stack.len());
+                    let block = if body {
+                        let (line, column, name, _) = pending.take().unwrap_or_default();
+                        let parent = stack
+                            .iter()
+                            .rev()
+                            .find_map(|o| out[o.index].prim.clone())
+                            .unwrap_or_default();
+                        Block {
+                            line,
+                            column,
+                            end: index,
+                            prim: Some(format!("{parent}/{}", name.unwrap_or_default())),
+                        }
+                    } else {
+                        Block {
+                            line: index,
+                            column: token.start,
+                            end: index,
+                            prim: None,
+                        }
+                    };
+                    stack.push(Open {
+                        index: out.len(),
+                        bracket,
+                    });
+                    out.push(block);
+                }
+                TokenKind::Punct if matches!(text, "}" | ")" | "]") => {
+                    let want = match text {
+                        "}" => b'{',
+                        ")" => b'(',
+                        _ => b'[',
+                    };
+                    // A stray bracket closes nothing; a missing one is
+                    // closed with the one around it.
+                    if let Some(at) = stack.iter().rposition(|o| o.bracket == want) {
+                        for open in stack.drain(at..) {
+                            out[open.index].end = index;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    for open in stack {
+        out[open.index].end = last;
+    }
+    out
+}
+
+/// Where the spec of the prim at `path` starts in a layer's text: its
+/// line and byte column, both from 0.
+pub fn locate_prim<'a>(
+    lines: impl IntoIterator<Item = &'a str>,
+    path: &str,
+) -> Option<(usize, usize)> {
+    outline(lines)
+        .into_iter()
+        .find(|b| b.prim.as_deref() == Some(path))
+        .map(|b| (b.line, b.column))
+}
+
 /// The state a line leaves for the next, without its tokens.
 pub fn end_state(line: &str, state: LineState) -> LineState {
     // Most lines open nothing: only a quote, a slash or an asset can.
@@ -691,6 +807,61 @@ fn scan(line: &str, entry: LineState, first: bool, mut emit: impl FnMut(Token)) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NESTED: &str = r#"#usda 1.0
+(
+    defaultPrim = "Shot"
+)
+
+def Xform "Shot" (
+    customData = { string note = "a { brace" }
+)
+{
+    over "Arm"
+    {
+        double avars:rz = 45
+        float[] w = [
+            1, 2,
+        ]
+    }
+    variantSet "look" = {
+        "red" {
+            def "Hat" {
+            }
+        }
+    }
+}
+"#;
+
+    #[test]
+    fn the_outline_finds_prims_by_path_past_metadata_and_variants() {
+        let lines: Vec<&str> = NESTED.lines().collect();
+        let blocks = outline(lines.iter().copied());
+        let prims: Vec<(&str, usize, usize)> = blocks
+            .iter()
+            .filter_map(|b| b.prim.as_deref().map(|p| (p, b.line, b.end)))
+            .collect();
+        assert_eq!(
+            prims,
+            vec![
+                ("/Shot", 5, 22),
+                ("/Shot/Arm", 9, 15),
+                ("/Shot/Hat", 18, 19)
+            ]
+        );
+        assert_eq!(
+            locate_prim(lines.iter().copied(), "/Shot/Arm"),
+            Some((9, 4))
+        );
+        assert_eq!(locate_prim(lines.iter().copied(), "/Shot/Leg"), None);
+        // The layer's metadata and the array are blocks too.
+        assert!(blocks
+            .iter()
+            .any(|b| b.prim.is_none() && (b.line, b.end) == (1, 3)));
+        assert!(blocks
+            .iter()
+            .any(|b| b.prim.is_none() && (b.line, b.end) == (12, 14)));
+    }
 
     fn kinds(line: &str) -> Vec<(TokenKind, &str)> {
         let mut tokens = Vec::new();
