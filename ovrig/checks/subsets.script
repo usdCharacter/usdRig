@@ -57,8 +57,9 @@ expect tool menu title=StripDq row=Subsets:none
 tap menu row:Subsets
 wait 8
 expect tool menu closed
-expect tool subsets open=StripDq subsets=0 active=none tags=off
-expect heat off
+expect tool subsets open=StripDq subsets=0 active=none tags=off texture=off wire=off
+# The flat copy is on the mesh from the start, grey where no subset is.
+expect heat on
 pull subsets header -0.21 0.12
 wait 3
 save $D_shots/subsets_open.ppm
@@ -113,6 +114,59 @@ tap subsets mode:add
 wait 2
 expect tool subsets mode=add
 
+# A drag begun beside the mesh is a box: it tags every face any part of
+# which it reaches, as a lasso of its shape would, in one step.
+expect tool subsets count=5 box=off
+press 0.28 0.56
+move 0.34 0.50
+wait 2
+expect tool subsets box=on
+move 0.42 0.40
+release 0.42 0.40
+until tool subsets box=off count=13
+wait 8
+key ctrl+z
+until tool subsets count=5
+
+# Texture takes the flat copy off: the mesh shows as it is rendered, with
+# the subset's faces drawn over it. Wire outlines every face, over either.
+tap subsets texture
+wait 6
+expect tool subsets texture=on
+expect heat off
+save $D_shots/subsets_texture.ppm
+tap subsets wire
+wait 6
+expect tool subsets wire=on
+save $D_shots/subsets_wire.ppm
+tap subsets texture
+wait 6
+expect tool subsets texture=off wire=on
+expect heat on
+save $D_shots/subsets_wire_flat.ppm
+tap subsets wire
+wait 2
+expect tool subsets wire=off
+
+# A second tap where one has just landed takes the row of faces through
+# the one under it, which on the ribbon is all 24, as one step. > grows
+# what the subset holds by a ring, the face taken out of its middle
+# among them, and < shrinks it.
+click 0.48 0.455
+click 0.48 0.455
+until tool subsets count=24
+save $D_shots/subsets_loop.ppm
+key ctrl+z
+until tool subsets count=5
+key shift+.
+until tool subsets count=8
+key shift+,
+until tool subsets count=6
+key ctrl+z
+until tool subsets count=8
+key ctrl+z
+until tool subsets count=5
+
 # A subset of edges: a tap takes the nearest edge of the face under it.
 tap subsets add:edge
 wait 3
@@ -141,11 +195,45 @@ keep heat
 tap subsets eye:cap
 wait 4
 expect tool subsets subset=cap:face:5:hidden
-expect heat off
+expect heat changed 0.2
+expect heat on
 save $D_shots/subsets_hidden.ppm
 tap subsets eye:cap
 wait 4
 expect heat on
+
+# Invert puts the 19 faces cap does not hold in place of its five.
+tap subsets row:cap
+wait 2
+tap subsets invert
+until tool subsets active=cap count=19
+key ctrl+z
+until tool subsets count=5
+
+# A row dragged onto another of the same kind pours its subset into that
+# one: a new, empty face subset takes cap's five faces, and cap keeps
+# them. The row is the next one down the list.
+tap subsets add:face
+wait 3
+type brim
+until tool subsets subsets=4 active=brim element=face count=0
+pull subsets row:cap 0 0.0274
+until tool subsets active=brim count=5 carry=none
+expect tool subsets subset=cap:face:5:shown subset=brim:face:5:shown
+save $D_shots/subsets_poured.ppm
+# Onto a subset of points it is said and not done.
+pull subsets row:cap 0 -0.0274
+wait 3
+expect tool subsets said=cap_holds_faces_and_pins_holds_points
+
+# A second tap on a row opens its name to be typed over.
+tap subsets row:brim
+tap subsets row:brim
+until tool subsets naming=rename
+type rim
+until tool subsets active=rim naming=off subsets=4
+tap subsets delete
+until tool subsets subsets=3
 
 # A family: two face subsets that are to cover the mesh between them say
 # what they leave out.
@@ -181,6 +269,14 @@ until tool subsets subsets=2
 key ctrl+z
 until tool subsets subsets=3
 save $D_shots/subsets_all.ppm
+
+# F frames what the active subset holds: the points of cap's five faces.
+tap subsets row:cap
+wait 2
+key f
+wait 6
+expect tool subsets active=cap framed=14
+save $D_shots/subsets_framed.ppm
 
 # Closing takes the colours off the mesh.
 tap subsets close

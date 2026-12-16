@@ -89,7 +89,12 @@ multi-channel distance-field atlas the way noodles draws its text: the median
 of the three channels, scaled to screen pixels, with a gamma lift. The atlas
 in `ovrig-render/assets/fonts` is cut down from the noodles one by
 `build_atlas.py` beside it, and `ovrig_types::font` holds the advances so
-panels measure text as it will be drawn. `check_layers.py` checks only edges between
+panels measure text as it will be drawn. The view cube's face labels are
+outlines of Roboto Bold (Apache-2.0), the font usdview's stylesheet gives the
+plugin's cube, laid out by Qt as the plugin draws them and projected onto each
+face as a filled polygon (`ovrig-viewport/src/view_cube/labels.rs`, made by
+`build_labels.py` beside it).
+`check_layers.py` checks only edges between
 ovRig's own crates.
 
 ### The shell
@@ -474,6 +479,7 @@ other hosts; ovRig does not link it.
 | `ovrig_render_enqueue_pick` / `fetch_pick` | `ovrtx_enqueue_pick_query` with an NDC rectangle, then the `OVRTX_RENDER_VAR_PICK_HIT` output |
 | `ovrig_render_set_selection` | `ovrtx_set_selection_outline_group_strings`, `ovrtx_set_selection_group_styles` |
 | `ovrig_render_notify_edits` | `ovstage_population_apply_usd_changes` at a fresh ordinal; structural edits also drop the cached prim queries |
+| `ovrig_render_reload_stage` | ovstage reads the stage with a USD of its own, from disk, so edits held in the app's memory (a prim deleted in the text editor) never reach `apply_usd_changes`. On a structure or layer change the viewport sends the stage flattened (`ovrig_scene_flattened_text`); the backend runs `ovstage_population_reset_usd`, `apply_usd_changes`, `open_usd_from_string`, then adds the view, lights and ghost and heat layers again and rewrites the render mode, resolution and camera. The viewport then writes the shown pose back. |
 
 ovrtx is pre-release (0.7 at the time of writing) and licensed under NVIDIA's
 software license; ovRig loads it as an optional SDK (`OVRIG_WITH_OVRTX`) and
@@ -555,7 +561,13 @@ by `ovrig-overlay` into the overlay draw list and composited by the renderer:
   the pointer. An item that is a setting (`MenuItem::staying`: the onion
   skin's toggles and counts) leaves the menu open on its ring, pinned, with
   its labels read again, so a setting can be flipped or stepped several
-  times; a tap outside closes it.
+  times; a tap outside closes it. An item that holds more opens its
+  items as a second ring round the first, which stays in place with that
+  wedge marked and its own labels put away (the one under the pointer
+  shows over the wheel); a third ring opens round the second the same
+  way. A flick out through such a wedge opens its ring under the pointer;
+  coming back onto another wedge of an inner ring, or a tap on the open
+  wedge or the hub, closes the ring past it.
 * A marking menu can carry a list under its wheel, as a context menu
   carries its lines (`MenuRow`): what the menu is about, and what applies
   to it. A row has a label, a short detail at its right, and an on/off dot
@@ -818,7 +830,7 @@ In Rig: Prim and Layer, `ovrig-tools::layer_stack` draws the sublayer tree
 in the viewport, one row per layer indented under its parent. The dot at the
 left of a row mutes or unmutes the layer and everything it sublayers, and a
 tap on the rest of the row makes it the edit target; the marking menu's
-Layers ring does the same for pen and touch. Every other workspace shows a
+Anim Layers ring does the same for pen and touch. Every other workspace shows a
 badge naming the edit target. A layer change bumps the session's structure
 epoch, since muting recomposes the stage.
 
@@ -865,18 +877,23 @@ there are. A tap opens the key: every opinion strongest first, each with
 its layer, the arc that brought it and the prim that introduces the arc,
 its value, and "Wins" or the sentence that says what it loses to; the
 schema's fallback is the last row where it applies, and the edit target's
-layer is marked. A tap on an opinion shows its three buttons. Show in text
-opens the text editor on that layer with the caret on the spec's line
-(`Session::text_open`). Clear removes the opinion from its own layer,
-whatever the edit target, as one undo step through the outbox. Edit here
-makes its layer the edit target. A button that cannot act is dimmed and
-says why when tapped: a fallback is nothing authored, a layer reached
-through an arc cannot be the edit target, a specifier cannot be cleared.
-In Rig: Prim and Layer the marking menu's Opinions ring still clears the
-edit target's opinions.
+layer is marked. An x in front of each authored opinion clears it from its
+own layer, whatever the edit target, as one undo step through the outbox
+(`Command::Clear`); on a specifier's opinion the x removes the prim's spec
+from that layer instead (`Command::RemovePrimSpec`), and the x in front of
+the prim's name in the header removes its spec from the edit target. A tap
+on an opinion shows its two buttons: Show in text opens the text editor on
+that layer with the caret on the spec's line (`Session::text_open`), and
+Edit here makes its layer the edit target. An x or a button that cannot
+act is dimmed and says why when tapped: a fallback is nothing authored, the
+session layer and layers reached through an arc are not edited from here,
+a muted layer cannot be, and the edit target may have no spec for the
+prim. In Rig: Prim and Layer the marking menu's Opinions ring still clears
+the edit target's opinions.
 
 A script taps it by name: `tap layer_opinions key:avars:rz`, `opinion:<layer>`
-(or `opinion:fallback`), `show`, `clear`, `edit`, `close`.
+(or `opinion:fallback`), `x:<layer>` (or `x:<n>`, the opinion's place in the
+open key), `x:prim`, `show`, `edit`, `close`.
 
 ## Composition arcs
 
@@ -931,7 +948,7 @@ layers' movers' `inputs:enabled` so RigExec's live blend follows (a muted
 layer is off; while an unmuted layer is soloed only soloed layers play). A
 drag on the bar previews the influence and writes it on release as one undo
 step, keyed at the current frame when the influence is keyed. The marking
-menu's Layers ring offers the same. The stack routes gestures before touch
+menu's Anim Layers ring offers the same. The stack routes gestures before touch
 posing and the gizmo, so a drag on it never starts a marquee.
 
 Keys go to the active layer. The scene does it, so every tool that keys an
@@ -952,7 +969,7 @@ the viewport shows the value the release will key. A control's key times,
 which the timeline's key lane shows, take in the keys its layers hold.
 
 A tap on a layer's swatch gives it the next colour of the palette. The
-Layers ring renames the active layer through a text field (the name is the
+Anim Layers ring renames the active layer through a text field (the name is the
 prim's displayName, so paths and connections stay), duplicates it above
 itself, and merges it down: at every whole frame and every key the layer
 below takes what the two show together, becomes a replace layer at full
@@ -1051,7 +1068,8 @@ object is a tree: a `RigExecCombineWeight` folds its inputs, and the leaves
 are painted values (`RigExecStaticWeight`) or placed volumes (sphere, plane,
 curve). `ovrig-tools::weights` is the panel for that tree. It opens from an
 operator's Weights row on the rigging menu (`weights.open.<index>`), in Rig:
-Rig only, floats over the scene and moves by its header. It is a claim, so
+Rig only, floats over the scene and moves by its header, a label or any gap
+between its buttons. It is a claim, so
 the view cube steps aside for it.
 
 It opens where it is least in the way (`mesh_marks::clear_of`): of three
@@ -1275,6 +1293,21 @@ in two shown subsets has the later one's colour, or the active one's. Edges are 
 points are dots drawn over the scene from the posed points, dim where the
 mesh hides them. The eye on a row puts that subset away.
 
+The copy covers the mesh while the panel is open, grey where no shown
+face subset is, so the mesh's own material is not seen under it. The
+panel's first row changes that. Texture takes the copy off: the mesh
+shows as it is rendered, and the face subsets are drawn over it from the
+posed points, each face a see-through polygon in its subset's colour.
+Wire outlines every face over either. Both draw the faces the eye can
+see, a face being seen while the mesh hides not all of its corners (one
+ray a point, cast again when the eye or the pose changes), and neither
+is an edit. Frame, which is also F while the panel is open, aims the
+camera at what the active subset holds, or at the mesh while it holds
+nothing: the tool leaves the points in `Session::frame_points` and the
+viewport frames them when it next draws, as closely as they are small
+(`OrbitCamera::frame_points_close`), where selected prims are never
+taken to be under a unit across.
+
 A tap on a row makes it the active subset, and a tap or a stroke on the
 mesh then tags what is under the pointer into it, or out of it with
 Remove, Ctrl or an eraser. Faces and points are taken as far as Radius
@@ -1287,13 +1320,35 @@ faces in cap"). "Use N pts" tags from the points last taken in the weights
 panel: the points themselves, the faces all of whose points were taken, or
 the edges both of whose points were. Lasso, Grow, Shrink, Mirror and
 "+ Mirror" are the weights panel's (see Weights), on the active subset's
-elements: an outline takes the faces whose middle (the mean of their
-corners) is inside it, the edges whose midpoint is and the points
-themselves, the visible ones unless Through is on; it tags with Add and
-untags with Remove, Ctrl or an eraser, there being no New here. Each
+elements: an outline takes the faces and the edges any part of which is
+inside it on screen (a corner inside it, a side that crosses it, or the
+outline all within a face; `lasso::touched`) and the points themselves,
+the visible ones unless Through is on, a face or an edge being visible
+while the mesh hides not all of its points; it tags with Add and
+untags with Remove, Ctrl or an eraser, there being no New here. A drag
+begun beside the mesh, with Lasso off, is a box that takes what an outline
+of its shape would, where the gizmo's marquee over the prims used to be;
+Escape drops it. Each
 outline, ring and mirror is authored once as one undo step ("Tag 7 faces
 in cap by lasso", "by a ring", "across X"), and one that changes nothing
-authors nothing. Clear empties the subset. + Faces,
+authors nothing. Grow and Shrink are also > and <. A second tap where
+one has just landed, on the same face, edge or point within 0.45 s and
+8 px, takes the loop through it (`ovrig-tools::mesh_loops`, from the
+faces alone), into the subset or out of it as the tap would, as one
+step ("by a loop"): an edge's loop goes on through each point four
+edges meet at to the edge there that shares no face with it, and a
+border edge's is the border; a point's is the points of the loop of the
+edge by it; a face's is the row of four-sided faces across the edge
+nearest the pointer, or across the edge it shares with the face tapped
+before it when the two are side by side. Clear empties the subset and
+Invert puts what it does not hold in place of what it does ("by
+inverting"). A row dragged onto another row pours its subset into that
+one ("Tag 5 faces in brim from cap"), which becomes the active one, when
+the two hold the same kind of element and are in the same family or both
+in none, and says why not otherwise; in a family that keeps its members
+apart that takes the elements out of the first. The eye's column still
+drags the list along. A second tap on a row opens its name to be typed
+over, as Rename does. + Faces,
 + Edges and + Points make one, named in a field (blank for faces1, edges1,
 points1); Rename, Family and Delete act on the active one. A family is a
 name typed in; with one, the row of types (Partition, No overlap,
@@ -1351,7 +1406,9 @@ workspace is indexed off a rigExec space, the list keeps the entries authored
 in that space, the space itself and those writing under it. The type groups
 of the old panel come back as a filter chip, find keeps rows whose type, name
 or targets hold every word, and a tap on a row selects its prim so the other
-tools follow. The list reads the stack again when the stage's structure, the
+tools follow. A drag over the rows scrolls them; a drag from the summary
+line, or from the bar between the find box and the chip, moves the panel,
+which stays whole inside the pane. The list reads the stack again when the stage's structure, the
 undo history, the rig or the indexed space moves.
 
 ## Profiler
@@ -1426,7 +1483,7 @@ pressure, tilt, twist, hover and contact id, then into gestures:
 | Orbit, pan, zoom | drag from a navigation puck (bottom right) | two-finger rotate, pan, pinch, or the pucks | Alt with left, middle or right button; middle alone pans; wheel |
 | Undo, redo | the Undo and Redo pucks (bottom right, beside the navigation pucks) | the pucks, or a two-finger and a three-finger tap | Ctrl+Z; Shift+Z or Ctrl+Y; the pucks |
 | Go to a view | tap a face, edge or corner of the view cube (top right), or its house for home; drag on the cube to tumble | the same | the same; Shift+V hides the cube |
-| Frame selection | F | F | F |
+| Frame selection | F | F | F; with the subsets panel open, what the active subset holds |
 | Scrub time | drag on timeline | one finger on timeline | drag on timeline |
 | Select frames | not yet | not yet | Shift with a click or drag on the timeline |
 | Move or copy keys | not yet | not yet | middle drag in the selected frames or on a key; Shift copies |

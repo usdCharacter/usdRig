@@ -1,0 +1,182 @@
+# The text editor, the opinion debugger and the outliner leave the main
+# window for windows of their own, dragged out by the grip across their
+# top, are used there, and dock again: by closing the window, and by
+# carrying the window by its grip back onto its place. No panel has an
+# Undock or a Dock button.
+#
+#   ovrig --layer ovrig/checks/text_shot.usda --size 1600x900 \
+#         --script ovrig/checks/undock_panels.script
+#
+# Every such panel has a grip across its top, docked or not, the same in
+# both. A press on a docked panel's grip that does not move does nothing;
+# dragged, the panel comes away: a real window opens for it where it was,
+# under the pointer, and goes with it, and the viewport gets its room
+# back; taps, keys and the wheel in that window reach its panel alone; a
+# selection made in the outliner's window moves the text window's caret;
+# closing a window docks it with its text, caret and state as they were.
+# Carried by the grip across its top over its place in the main window, a
+# window lifts (smaller, no border, the place lit up); let go there it
+# flies in and docks, let go elsewhere it springs back. Opens and closes
+# windows of its own and writes pictures under the temporary directory.
+# Nothing is edited.
+
+wait 20
+workspace rig.prim_layer
+wait 6
+select ElbowFK
+wait 6
+command file.edit_text
+require tool file editor=open layer=text_shot.usda
+until tool file line=over_"ElbowFK"
+expect window text closed
+
+# The main window with all three docked.
+lap
+wait 60
+lap docked
+save $TMP/ovrig_undock_docked.ppm
+
+# No buttons: the grips undock.
+expect tool file editor=open
+tap file text:grip
+wait 3
+expect window text closed
+expect tool file window=off
+
+# Dragged out by its grip, each panel opens in a window of its own, and
+# the viewport has its room back.
+pull file text:grip 0.25 0.05
+wait 3
+expect window text open
+expect tool file editor=open window=on
+save $TMP/ovrig_grip_text_out.ppm
+pull layer_opinions grip -0.25 0.1
+wait 3
+expect window opinions open
+expect tool layer_opinions panel=open window=on
+pull outliner grip -0.45 0.1
+wait 3
+expect window outliner open
+expect tool outliner window=on
+expect tool file unapplied=0
+save $TMP/ovrig_undock_main.ppm
+
+# The main window with all three undocked and nothing changing in them.
+lap
+wait 60
+lap undocked
+expect lap 40
+
+# The outliner's window: a tap on a row selects it, and the text window
+# follows to its over in the layer that has one.
+window outliner
+tap outliner row:WristFK
+expect selected WristFK
+until tool file layer=text_anim.usda line=over_"WristFK"
+tap outliner row:ElbowFK
+expect selected ElbowFK
+until tool file line=over_"ElbowFK"
+scroll 0.5 0.5 -2
+wait 2
+save $TMP/ovrig_undock_outliner.ppm
+# Sized, the list fills the window.
+resize 900 520
+wait 6
+save $TMP/ovrig_undock_outliner_sized.ppm
+
+# The opinions' window: a key opens to its opinions.
+window opinions
+tap layer_opinions key:avars:rz
+wait 2
+expect tool layer_opinions key=avars:rz order=text_shot.usda>text_anim.usda>fallback wins=text_shot.usda
+save $TMP/ovrig_undock_opinions.ppm
+
+# The text window takes every key: typing there edits the text and shows
+# at once, and the main window's frames do not suffer for it.
+window text
+tap file text:line:3
+lap
+key end
+write x
+write y
+write z
+key left
+key backspace
+write Y
+lap typing
+expect latency 16
+expect tool file unapplied=1 keys=editor window=on
+save $TMP/ovrig_undock_text.ppm
+# A hotkey in the main window is the main window's: the editor keeps its
+# text.
+window main
+key space
+key space
+expect tool file unapplied=1
+
+# Dock: closing the text window docks the editor with its edit and caret.
+window text
+close
+expect window text closed
+expect tool file editor=open window=off unapplied=1
+# The opinions' window carried by its grip back onto its place docks it.
+window opinions
+save $TMP/ovrig_grip_opinions_window.ppm
+grab
+carry 0.4 0.2
+wait 12
+expect window opinions lifted
+drop
+wait 40
+expect window opinions closed
+expect tool layer_opinions panel=open key=avars:rz
+
+# The outliner's window, carried by its grip. Taken up on its place, it
+# does not lift until it has been off it.
+window outliner
+lap
+grab
+wait 2
+expect window outliner open
+carry 1.2 0.5
+wait 2
+expect window outliner open
+# Over the main window, its place shows faintly.
+carry 0.3 0.5
+wait 2
+window main
+save $TMP/ovrig_carry_hint.ppm
+# Over its place it lifts: smaller, no border, the place lit up.
+window outliner
+carry 0.75 0.45
+save $TMP/ovrig_carry_lifting.ppm
+expect window outliner lifted
+wait 12
+save $TMP/ovrig_carry_lifted.ppm
+window main
+save $TMP/ovrig_carry_place.ppm
+# Off it again, it springs back to its size and stays a window.
+window outliner
+carry 0.3 0.5
+wait 1
+save $TMP/ovrig_carry_spring.ppm
+wait 12
+expect window outliner open
+# Let go over its place, it flies in and docks.
+carry 0.75 0.45
+wait 12
+drop
+wait 1
+save $TMP/ovrig_carry_flight.ppm
+wait 40
+lap carrying
+expect window outliner closed
+expect tool outliner open
+save $TMP/ovrig_undock_redocked.ppm
+
+# Nothing is applied: the text goes back to the stage's.
+tap file text:revert
+until tool file unapplied=0
+tap file text:close
+wait 2
+expect tool file editor=closed

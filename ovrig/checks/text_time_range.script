@@ -1,0 +1,47 @@
+# Edit as text: startTimeCode and endTimeCode changed in the root layer's
+# text move the timeline with them, and an undo moves it back.
+#
+#   ovrig --layer ovrig/checks/text_shot.usda --size 1600x900 \
+#         --script ovrig/checks/text_time_range.script
+#
+# text_shot.usda runs from frame 1 to 24. The edits are applied to the
+# open stage and never saved, so nothing in the repository is written.
+
+wait 20
+expect range 1 24
+workspace rig.rig
+wait 6
+command file.edit_text
+require tool file editor=open layer=text_shot.usda unapplied=0 readonly=0 keys=editor error=none
+
+# A longer shot: the timeline and its play range run out to the new end.
+key ctrl+f
+write endTimeCode = 24
+key enter
+key escape
+wait 2
+write endTimeCode = 48
+key ctrl+enter
+until tool file editor=open unapplied=0 error=none
+until range 1 48
+
+# A later start: the timeline starts there.
+key ctrl+f
+write startTimeCode = 1
+key enter
+key escape
+wait 2
+write startTimeCode = 10
+key ctrl+enter
+until tool file editor=open unapplied=0 error=none
+until range 10 48
+
+# Undone in the viewport, the start goes back to frame 1.
+click 0.7 0.8
+wait 2
+key ctrl+z
+until range 1 48
+
+tap file text:close
+wait 2
+expect tool file editor=closed
