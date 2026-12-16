@@ -16,6 +16,9 @@ the architecture document.
   render decision (no Hydra), workspaces, input, build and milestones.
 - [Parity map](docs/parity.md): every retired usdview tool and where it lives
   in ovRig.
+- [Rigging with the menu](docs/rigging-tutorial.md): a first walk-through for
+  a rigger, from opening a file to a saved rig change, by the marking menu,
+  its panels and the viewport alone.
 
 ## Try it
 
