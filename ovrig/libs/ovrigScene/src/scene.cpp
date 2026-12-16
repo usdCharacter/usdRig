@@ -81,6 +81,7 @@
 #include "pxr/usd/sdf/variantSetSpec.h"
 #include "pxr/usd/sdf/variantSpec.h"
 #include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/attributeQuery.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/usd/usd/editContext.h"
 #include "pxr/usd/usd/editTarget.h"
@@ -3248,10 +3249,35 @@ ApplyCurve(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
     }
     TsSpline spline = ovrig::CurveSpline(attr);
     const double fallback = ovrig::AttributeNumber(attr, op.curve.time);
+    // What the channel shows now, before any key goes.
+    const double shown = ovrig::AttributeNumber(attr, scene.time);
     std::string why;
     if (const ovrig_status_t status =
             ovrig::ApplyCurveOp(&spline, sampled, op.curve, fallback, &why)) {
         return Fail(status, "edit: " + op.path.GetString() + " " + why);
+    }
+    // Every key gone from a curve another layer animates: clearing the
+    // edit target's animation would change nothing. Under a weaker layer's
+    // curve the channel is left unanimated at the value it shows, authored
+    // as the edit target's default, which outranks that curve; under a
+    // stronger layer's nothing the edit target holds can.
+    bool hold = false;
+    if (op.curve.kind == OVRIG_CURVE_DELETE_KEYS && spline.IsEmpty()) {
+        const SdfAttributeSpecHandle own = layer->GetAttributeAtPath(spec);
+        const bool animates = (own && own->HasSpline()) ||
+                              !layer->ListTimeSamplesForPath(spec).empty();
+        if (!animates) {
+            const UsdResolveTarget stronger =
+                attr.GetPrim().MakeResolveTargetStrongerThanEditTarget(
+                    scene.stage->GetEditTarget());
+            if (UsdAttributeQuery(attr, stronger).HasAuthoredValue() ||
+                !std::isfinite(shown)) {
+                return Fail(OVRIG_NOT_FOUND,
+                            "Nothing deleted: those keys come from another "
+                            "layer, not the edit target.");
+            }
+            hold = true;
+        }
     }
     SdfPath root = spec.GetPrimPath();
     while (!layer->GetPrimAtPath(root) &&
@@ -3264,6 +3290,18 @@ ApplyCurve(ovrig_scene &scene, const PendingOp &op, const SdfLayerHandle &layer,
     out->layer = layer;
     out->primPath = root;
     out->primBefore = PrimSnapshot::Take(layer, root);
+    if (hold) {
+        VtValue value;
+        UsdAttribute writable = attr;
+        if (!ToValue(attr.GetTypeName(), &shown, 1, &value) ||
+            !writable.Set(value)) {
+            return Fail(OVRIG_ERROR, "edit: could not hold the value of " +
+                                         op.path.GetString() + " in " +
+                                         layer->GetDisplayName());
+        }
+        out->primAfter = PrimSnapshot::Take(layer, root);
+        return OVRIG_OK;
+    }
     if (!ovrig::WriteCurve(attr, sampled, spline)) {
         return Fail(OVRIG_ERROR, "edit: could not write the curve of " +
                                      op.path.GetString() + " in " +

@@ -1175,6 +1175,79 @@ CheckLayers(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// Deleting every key of a curve another layer animates (the graph editor):
+// under a weaker layer's curve the channel holds the value it shows; under
+// a stronger layer's nothing is deleted.
+void
+CheckWeakerKeys(const char *scratchArg)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::u8path(scratchArg) / "weaker_keys";
+    std::error_code ignored;
+    fs::create_directories(dir, ignored);
+    const auto write = [](const fs::path &path, const char *text) {
+        std::ofstream(path) << text;
+    };
+    write(dir / "strong.usda", "#usda 1.0\n"
+                               "over \"A\"\n{\n"
+                               "    double avars:ty.timeSamples = {1: 0, 10: 9}\n"
+                               "}\n");
+    write(dir / "weak.usda", "#usda 1.0\n"
+                             "def Xform \"A\"\n{\n"
+                             "    double avars:tx.timeSamples = {1: 0, 10: 9}\n"
+                             "    double avars:ty = 0\n"
+                             "}\n");
+    write(dir / "root.usda", "#usda 1.0\n"
+                             "(\n    subLayers = [@strong.usda@, @weak.usda@]\n)\n");
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    const std::string root = (dir / "root.usda").u8string();
+    desc.root_layer = Str(root.c_str());
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the layered stage opens");
+        return;
+    }
+    const ovrig_path_id_t tx = Id(scene, "/A.avars:tx");
+    const ovrig_path_id_t ty = Id(scene, "/A.avars:ty");
+    const auto value = [&](ovrig_path_id_t attribute) {
+        double v = -1.0;
+        uint32_t n = 0;
+        ovrig_scene_attribute_value(scene, attribute, &v, 1, &n);
+        return n == 1 ? v : -1.0;
+    };
+    const double both[2] = {1.0, 10.0};
+    ovrig_scene_set_time(scene, 5.0);
+    Check(EditCurve(scene, tx, CurveOp(OVRIG_CURVE_DELETE_KEYS, both, 2)) ==
+                  OVRIG_OK &&
+              CurveKeys(scene, tx).empty() && value(tx) == 4.0,
+          "every key of a weaker layer's curve deleted leaves the channel "
+          "unanimated at the value it showed");
+    ovrig_scene_set_time(scene, 9.0);
+    Check(value(tx) == 4.0, "and it holds there at every time");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK &&
+              CurveKeys(scene, tx).size() == 2 && value(tx) == 8.0,
+          "one undo brings the weaker curve back");
+
+    uint32_t count = 0;
+    ovrig_scene_layers(scene, nullptr, 0, &count);
+    std::vector<ovrig_layer_info_t> layers(count);
+    ovrig_scene_layers(scene, layers.data(), count, &count);
+    uint32_t weak = UINT32_MAX;
+    for (uint32_t i = 0; i < count; ++i) {
+        weak = Of(layers[i].name) == "weak.usda" ? i : weak;
+    }
+    Check(weak != UINT32_MAX &&
+              ovrig_scene_set_edit_target(scene, weak) == OVRIG_OK,
+          "edits go to the weak layer");
+    Check(EditCurve(scene, ty, CurveOp(OVRIG_CURVE_DELETE_KEYS, both, 2)) ==
+                  OVRIG_NOT_FOUND &&
+              CurveKeys(scene, ty).size() == 2,
+          "a stronger layer's keys are not deleted from a weaker one");
+    ovrig_scene_close(scene);
+}
+
 // examples/biped/Biped_stack.usda: the root layer hides the solvers with an
 // over, and Biped_body_center.usda, two sublayers down, defines them.
 void
@@ -5755,6 +5828,7 @@ main(int argc, char **argv)
     }
     if (argc >= 11) {
         CheckLive(argv[10]);
+        CheckWeakerKeys(argv[10]);
     }
     {
         const std::string arm = argv[1];

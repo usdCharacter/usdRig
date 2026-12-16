@@ -1974,7 +1974,10 @@ typedef enum ovrig_curve_op_kind {
      * when it is not animated. A key already there stays as it is. */
     OVRIG_CURVE_INSERT_KEY = 2,
     /* Removes the keys at `times`. Removing the last key clears the edit
-     * target's animation, so a weaker layer's shows again. */
+     * target's animation, so a weaker layer's shows again. When every key
+     * is a weaker layer's, the channel is left unanimated at the value it
+     * shows at the scene's time, authored as the edit target's default;
+     * when they are a stronger layer's, OVRIG_NOT_FOUND. */
     OVRIG_CURVE_DELETE_KEYS = 3,
     /* Puts `tangent` on the `side` of the keys at `times`. Splines only. */
     OVRIG_CURVE_TANGENTS = 4,
