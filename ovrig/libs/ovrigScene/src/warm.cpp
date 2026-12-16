@@ -36,6 +36,11 @@ constexpr size_t kMaxWorkers = 4;
 // Calls to Service an edit is given to be followed by another before the
 // rigs are frozen and sampled again: that costs the owner a long frame, once.
 constexpr int kQuiet = 8;
+// Playback, read from how the shown frame moves between calls: a step of at
+// most kStride frames keeps a direction, and kStill calls on one frame (or a
+// jump) end it.
+constexpr long long kStride = 4;
+constexpr int kStill = 30;
 const std::vector<rigExec::RigExecValueOverride> kNone;
 
 // What a worker is handed and hands back. The side holding the pointer owns
@@ -206,6 +211,12 @@ struct Warmer::Impl {
     std::set<std::pair<long long, size_t>> declined;
     uint64_t warmed = 0;
     int quiet = 0;
+    // The frame shown at the last call, and the way it has been moving:
+    // 1 forward, -1 back, 0 standing or jumping.
+    long long lastHere = 0;
+    bool seen = false;
+    int direction = 0;
+    int still = 0;
     // Milliseconds sampling has run over its budget, paid off by calls
     // that sample nothing.
     double debt = 0.0;
@@ -358,13 +369,44 @@ struct Warmer::Impl {
         return job;
     }
 
+    // Follows playback: the direction the shown frame moves in.
+    void Track(double time)
+    {
+        const long long now = std::llround(time);
+        if (seen) {
+            const long long moved = now - lastHere;
+            if (moved == 0) {
+                if (++still > kStill) {
+                    direction = 0;
+                }
+            } else if (std::llabs(moved) <= kStride) {
+                direction = moved > 0 ? 1 : -1;
+                still = 0;
+            } else {
+                direction = 0; // a scrub or a jump
+                still = 0;
+            }
+        }
+        lastHere = now;
+        seen = true;
+    }
+
+    // How far a kept frame is from `frame`: frames behind the playhead
+    // count three times as far while it plays.
+    long long Distance(long long kept, long long frame) const
+    {
+        const long long d = kept - frame;
+        return direction != 0 && d * direction < 0 ? 3 * std::llabs(d)
+                                                   : std::llabs(d);
+    }
+
     // Drops the kept frames farthest from `frame` until `room` are left.
     void Trim(long long frame, size_t room)
     {
         while (kept.size() > room && !kept.empty()) {
             const long long first = kept.begin()->first;
             const long long last = std::prev(kept.end())->first;
-            if (std::llabs(first - frame) >= std::llabs(last - frame)) {
+            if (Distance(first, frame) >= Distance(last, frame)) {
                 kept.erase(kept.begin());
             } else {
                 kept.erase(std::prev(kept.end()));
@@ -424,6 +466,7 @@ Warmer::Service(const std::vector<rigExec::RigExecRigEvaluator *> &rigs,
 {
     Impl &impl = *_impl;
     impl.Collect();
+    impl.Track(time);
     if (hold || !Enabled() || rigs.empty() || !(end >= start)) {
         return;
     }
@@ -444,9 +487,30 @@ Warmer::Service(const std::vector<rigExec::RigExecRigEvaluator *> &rigs,
     const size_t room =
         std::max<size_t>(impl.cacheBytes / std::max<size_t>(frameBytes, 1), 2);
     impl.Trim(here, room);
-    // No farther out than the cache has room for, half each way.
-    const long long reach = std::min<long long>(
-        (long long)(room / 2), std::max(last - here, here - first));
+    // No farther out than the cache has room for: half each way standing,
+    // and while playing three quarters ahead of the playhead, all of them
+    // asked for before any behind it.
+    std::vector<long long> order;
+    const int dir = impl.direction;
+    if (dir == 0) {
+        const long long reach = std::min<long long>(
+            (long long)(room / 2), std::max(last - here, here - first));
+        for (long long step = 1; step <= reach; ++step) {
+            order.push_back(here + step);
+            order.push_back(here - step);
+        }
+    } else {
+        const long long ahead = std::min<long long>(
+            (long long)(room - room / 4), dir > 0 ? last - here : here - first);
+        const long long behind = std::min<long long>(
+            (long long)(room / 4), dir > 0 ? here - first : last - here);
+        for (long long step = 1; step <= ahead; ++step) {
+            order.push_back(here + dir * step);
+        }
+        for (long long step = 1; step <= behind; ++step) {
+            order.push_back(here - dir * step);
+        }
+    }
 
     const auto began = std::chrono::steady_clock::now();
     const auto spent = [&] {
@@ -454,8 +518,8 @@ Warmer::Service(const std::vector<rigExec::RigExecRigEvaluator *> &rigs,
                    std::chrono::steady_clock::now() - began)
             .count();
     };
-    for (long long step = 1; step <= reach; ++step) {
-        for (const long long frame : {here + step, here - step}) {
+    {
+        for (const long long frame : order) {
             if (frame < first || frame > last) {
                 continue;
             }

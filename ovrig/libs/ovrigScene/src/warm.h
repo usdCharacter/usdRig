@@ -39,7 +39,9 @@ public:
     void Invalidate();
 
     // Collects finished frames and queues more around `time`, nearest
-    // first and ahead before behind, inside [start, end]. `rigs` are the
+    // first and ahead before behind, inside [start, end]. While the shown
+    // time moves a frame or a few at a time (playback), the frames ahead of
+    // it in that direction are all asked for before any behind it. `rigs` are the
     // scene's evaluators, settled at the stage as it stands; `frameBytes`
     // is what one frame of all of them weighs. Sampling stops after
     // `budgetMs`. With `hold` it only collects.

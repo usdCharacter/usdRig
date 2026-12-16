@@ -1591,6 +1591,29 @@ CheckWarming(const char *layer)
           "undone, the warmed frames are what they were");
     ovrig_scene_close(scene);
 
+    // Playing forward, every frame asked for is ahead of the playhead.
+    scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the arm shot opens to play");
+        return;
+    }
+    size_t asked = 0, behind = 0;
+    for (int f = 0; f < 32 && asked == 0; ++f) {
+        const double now = first + f;
+        Shown(scene, now);
+        ovrig_scene_warm(scene, range.start, range.end, 4.0, &warmed);
+        ovrig_scene_frame_states(scene, range.start, 1.0, states.data(), count);
+        for (uint32_t i = 0; i < count; ++i) {
+            if (states[i] == OVRIG_FRAME_WARMING) {
+                ++asked;
+                behind += range.start + i < now ? 1 : 0;
+            }
+        }
+    }
+    Check(asked > 0 && behind == 0,
+          "playing forward, the frames ahead are warmed first");
+    ovrig_scene_close(scene);
+
     // With no workers every frame is evaluated when it is shown.
 #ifdef _WIN32
     _putenv_s("OVRIG_WARM_WORKERS", "0");
