@@ -351,6 +351,41 @@ pub fn compose(out: &mut Image, width: u32, height: u32, grip: &Image, body: &Im
     }
 }
 
+/// How the main window's strip is laid out: Windows' (the app's tab at the
+/// left, the minimize, maximize and close buttons in a notch at the right)
+/// or a Mac's (the close, minimize and zoom bubbles in a notch at the left,
+/// the app's tab hanging from the strip's middle).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// Windows' and Linux's.
+    #[default]
+    Windows,
+    /// A Mac's.
+    Mac,
+}
+
+impl Style {
+    /// The style of the system the app runs on.
+    pub const NATIVE: Style = if cfg!(target_os = "macos") {
+        Style::Mac
+    } else {
+        Style::Windows
+    };
+}
+
+/// How wide a Mac's bubble is, and how far apart their middles are.
+const BUBBLE: f32 = 12.0;
+const BUBBLE_STEP: f32 = 20.0;
+/// Where the first bubble's middle is from the window's left.
+const BUBBLE_FIRST: f32 = 18.0;
+/// How wide the notch holding a Mac's bubbles is.
+const BUBBLES: f32 = BUBBLE_FIRST + 2.0 * BUBBLE_STEP + 18.0;
+
+/// A Mac's bubble colours: close, minimize and zoom.
+const MAC_CLOSE: u32 = 0x00_ff_5f_57;
+const MAC_MINIMIZE: u32 = 0x00_fe_bc_2e;
+const MAC_ZOOM: u32 = 0x00_28_c8_40;
+
 /// A button of the main window's strip, in the notch at its right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -377,6 +412,24 @@ impl Button {
             Button::Minimize => "minimize",
             Button::Maximize => "maximize",
             Button::Close => "close",
+        }
+    }
+
+    /// Where it is in a window `width` across laid out in `style`: on a
+    /// Mac a bubble in the notch at the left (close, minimize, zoom), on
+    /// Windows a button in the notch at the right.
+    pub fn rect_in(self, width: u32, style: Style) -> Rect {
+        match style {
+            Style::Windows => self.rect(width),
+            Style::Mac => {
+                let index = match self {
+                    Button::Close => 0.0,
+                    Button::Minimize => 1.0,
+                    Button::Maximize => 2.0,
+                };
+                let centre = BUBBLE_FIRST + index * BUBBLE_STEP;
+                Rect::from_xywh(centre - BUBBLE_STEP / 2.0, 0.0, BUBBLE_STEP, TAB)
+            }
         }
     }
 
@@ -416,6 +469,34 @@ pub enum MainZone {
     Edge(Zone),
 }
 
+/// The app's tab hanging from the middle of a Mac's strip, `width` across:
+/// its left and right.
+fn mac_tab(width: f32) -> (f32, f32) {
+    let left = ((width - tab_width()) / 2.0).round();
+    (left, left + tab_width())
+}
+
+/// What is at `at` in the main window of `size` laid out in `style`. On a
+/// Mac the system sizes the window by its edges, so none is the strip's.
+pub fn main_zone_in(at: Vec2, size: (u32, u32), maximized: bool, style: Style) -> MainZone {
+    if style == Style::Windows {
+        return main_zone(at, size, maximized);
+    }
+    if let Some(button) = Button::ALL
+        .into_iter()
+        .find(|b| b.rect_in(size.0, style).contains(at))
+    {
+        return MainZone::Button(button);
+    }
+    let (left, right) = mac_tab(size.0 as f32);
+    let on_tab = at.y < TAB && (at.x < BUBBLES || (at.x >= left && at.x < right));
+    if at.y < TITLE as f32 || on_tab {
+        MainZone::Strip
+    } else {
+        MainZone::Room
+    }
+}
+
 /// What is at `at` in the main window of `size`. Maximized, it has no
 /// edges to size it by: the strip and the room reach the screen's edges.
 pub fn main_zone(at: Vec2, size: (u32, u32), maximized: bool) -> MainZone {
@@ -450,6 +531,8 @@ pub struct TitleLook {
     pub button: Option<Button>,
     /// The window fills the screen: the maximize button restores.
     pub maximized: bool,
+    /// Windows' layout or a Mac's.
+    pub style: Style,
 }
 
 /// The strip and the tabs hanging from it: the darkest of the chrome.
@@ -512,6 +595,9 @@ fn tab(left: f32, right: f32, side: f32) -> Vec<Vec2> {
 /// window's buttons at the right, their free corners round and curving
 /// back up into the rail.
 pub fn draw_title(list: &mut DrawList, look: &TitleLook) {
+    if look.style == Style::Mac {
+        return draw_title_mac(list, look);
+    }
     let none = ovrig_types::Rgba::new(0.0, 0.0, 0.0, 0.0);
     let width = look.width.max(1) as f32;
     let fill = grip::colour(RAIL);
@@ -521,8 +607,21 @@ pub fn draw_title(list: &mut DrawList, look: &TitleLook) {
     list.polygon(&tab(0.0, tab_width(), 1.0), fill, none, 0);
     let buttons = Button::Minimize.rect(look.width.max(1)).min.x;
     list.polygon(&tab(buttons, width, -1.0), fill, none, 0);
-    // The app's icon: the axolotl on its tile, as the taskbar shows it.
-    let tile = Rect::from_xywh(8.0, (TAB - 18.0) / 2.0, 18.0, 18.0);
+    // The app's icon, the axolotl on its tile as the taskbar shows it, and
+    // its name.
+    draw_app_tab(list, 0.0);
+    // The grip's pill, in the rail's middle.
+    grip::draw_pill(list, rail, look.hot, 1);
+    for button in Button::ALL {
+        draw_button(list, button, look, 1);
+    }
+}
+
+/// The app's icon (the axolotl on its tile, as the taskbar shows it) and
+/// name in a tab whose left is at `left`.
+fn draw_app_tab(list: &mut DrawList, left: f32) {
+    let none = ovrig_types::Rgba::new(0.0, 0.0, 0.0, 0.0);
+    let tile = Rect::from_xywh(left + 8.0, (TAB - 18.0) / 2.0, 18.0, 18.0);
     let shade = ovrig_types::Rgba::new(0.13, 0.14, 0.17, 1.0);
     list.rect(tile, 5.0, shade, none, 1);
     ovrig_tools::outliner::draw_picture(
@@ -533,11 +632,68 @@ pub fn draw_title(list: &mut DrawList, look: &TitleLook) {
         2,
     );
     let name = ovrig_types::Rgba::new(0.92, 0.93, 0.95, 0.85);
-    list.text(Vec2::new(30.0, (TAB - 12.0) / 2.0), 12.0, name, "ovRig", 2);
-    // The grip's pill, in the rail's middle.
-    grip::draw_pill(list, rail, look.hot, 1);
+    list.text(
+        Vec2::new(left + 30.0, (TAB - 12.0) / 2.0),
+        12.0,
+        name,
+        "ovRig",
+        2,
+    );
+}
+
+/// A Mac's strip: the same thin rail as Windows', with the close,
+/// minimize and zoom bubbles in a notch hanging at its left and the app's
+/// tab hanging from its middle, both ends of it curving back up into the
+/// rail. Over a bubble all three show what they do.
+fn draw_title_mac(list: &mut DrawList, look: &TitleLook) {
+    let none = ovrig_types::Rgba::new(0.0, 0.0, 0.0, 0.0);
+    let width = look.width.max(1) as f32;
+    let fill = grip::colour(RAIL);
+    list.clear();
+    let rail = Rect::from_xywh(0.0, 0.0, width, TITLE as f32);
+    list.rect(rail, 0.0, fill, none, 0);
+    list.polygon(&tab(0.0, BUBBLES, 1.0), fill, none, 0);
+    let (left, right) = mac_tab(width);
+    let middle = ((left + right) / 2.0).round();
+    // Two halves meeting in the middle, each end round.
+    list.polygon(&tab(left, middle + 1.0, -1.0), fill, none, 0);
+    list.polygon(&tab(middle - 1.0, right, 1.0), fill, none, 0);
+    draw_app_tab(list, left);
+    let shown = look.button.is_some();
     for button in Button::ALL {
-        draw_button(list, button, look, 1);
+        let rect = button.rect_in(look.width.max(1), Style::Mac);
+        let cx = rect.min.x + rect.width() / 2.0;
+        let cy = TAB / 2.0;
+        let colour = grip::colour(match button {
+            Button::Close => MAC_CLOSE,
+            Button::Minimize => MAC_MINIMIZE,
+            Button::Maximize => MAC_ZOOM,
+        });
+        let r = BUBBLE / 2.0;
+        list.rect(
+            Rect::from_xywh(cx - r, cy - r, BUBBLE, BUBBLE),
+            r,
+            colour,
+            none,
+            1,
+        );
+        if !shown {
+            continue;
+        }
+        let ink = ovrig_types::Rgba::new(0.0, 0.0, 0.0, 0.55);
+        let p = |x: f32, y: f32| Vec2::new(cx + x, cy + y);
+        let line = |list: &mut DrawList, points: &[Vec2]| list.polyline(points, 1.2, ink, 2);
+        match button {
+            Button::Close => {
+                line(list, &[p(-2.5, -2.5), p(2.5, 2.5)]);
+                line(list, &[p(2.5, -2.5), p(-2.5, 2.5)]);
+            }
+            Button::Minimize => line(list, &[p(-3.0, 0.0), p(3.0, 0.0)]),
+            Button::Maximize => {
+                line(list, &[p(-3.0, 0.0), p(3.0, 0.0)]);
+                line(list, &[p(0.0, -3.0), p(0.0, 3.0)]);
+            }
+        }
     }
 }
 
@@ -785,5 +941,21 @@ mod tests {
         let faded = GripLook { lift: 1.0, ..look };
         draw_grip(&mut grip, &mut list, &faded);
         assert_eq!(grip.at(10, 10), BACK);
+    }
+    #[test]
+    fn a_mac_strip_has_its_bubbles_at_the_left_and_the_app_in_the_middle() {
+        let size = (1000, 600);
+        let at = |x: f32, y: f32| main_zone_in(Vec2::new(x, y), size, false, Style::Mac);
+        assert_eq!(at(18.0, 13.0), MainZone::Button(Button::Close));
+        assert_eq!(at(38.0, 13.0), MainZone::Button(Button::Minimize));
+        assert_eq!(at(58.0, 13.0), MainZone::Button(Button::Maximize));
+        // The app's tab hangs from the middle and moves the window; the
+        // right of the strip has no buttons.
+        assert_eq!(at(500.0, 20.0), MainZone::Strip);
+        assert_eq!(at(950.0, 8.0), MainZone::Strip);
+        assert_eq!(at(950.0, 20.0), MainZone::Room);
+        // The system sizes a Mac's window: no edge is the strip's.
+        assert_eq!(at(2.0, 300.0), MainZone::Room);
+        assert_eq!(Style::NATIVE == Style::Mac, cfg!(target_os = "macos"));
     }
 }

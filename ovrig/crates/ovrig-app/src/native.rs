@@ -5,6 +5,10 @@
 //!
 //! Elsewhere the shell does without: it reckons the pointer from the
 //! window's place and moves and sizes a window in two steps.
+//!
+//! On macOS it asks Core Graphics which mouse buttons are down, since the
+//! system keeps a button's release to itself while it moves, zooms or
+//! sizes a window.
 
 use crate::chrome::Place;
 
@@ -137,4 +141,32 @@ pub fn border(hwnd: isize, on: bool) {
     );
     #[cfg(not(target_os = "windows"))]
     let _ = (hwnd, on);
+}
+
+/// The mouse buttons the system holds down now, as left, right and middle;
+/// `None` where it cannot say.
+#[cfg(target_os = "macos")]
+pub fn mouse_buttons() -> Option<[bool; 3]> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+    }
+    // kCGEventSourceStateCombinedSessionState; kCGMouseButtonLeft, Right
+    // and Center.
+    const COMBINED: i32 = 0;
+    // SAFETY: a pure query of the window server's button state.
+    Some(unsafe {
+        [
+            CGEventSourceButtonState(COMBINED, 0),
+            CGEventSourceButtonState(COMBINED, 1),
+            CGEventSourceButtonState(COMBINED, 2),
+        ]
+    })
+}
+
+/// The mouse buttons the system holds down now, as left, right and middle;
+/// `None` where it cannot say.
+#[cfg(not(target_os = "macos"))]
+pub fn mouse_buttons() -> Option<[bool; 3]> {
+    None
 }

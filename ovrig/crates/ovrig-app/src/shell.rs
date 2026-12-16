@@ -19,6 +19,12 @@
 //! shell hands the app pointer samples in the app's pixels, under the
 //! strip, and keeps the presses on the strip to itself.
 //!
+//! On a Mac the strip is laid out as a Mac's: the close, minimize and zoom
+//! bubbles in a notch at the left and the app's tab hanging from the
+//! middle. The window keeps a title bar from the system there, see-through
+//! and without its buttons, so the system minimizes, zooms and sizes it by
+//! its edges, none of which it does for a window without one.
+//!
 //! A panel in a window of its own ([`crate::panels`]) gets an OS window of
 //! its own: a top-level window owned by the main one (it stays in front
 //! of it and goes with it to the taskbar, and moves anywhere, to another
@@ -36,7 +42,9 @@
 //! The translation is kept in plain functions over winit's value types so
 //! the tests can run them without a display.
 
-use crate::chrome::{self, Button, Ease, GripLook, MainZone, Place, TitleLook, Tween, Zone, GRIP};
+use crate::chrome::{
+    self, Button, Ease, GripLook, MainZone, Place, Style, TitleLook, Tween, Zone, GRIP,
+};
 use crate::native as os;
 use crate::script::{self, Step, WindowState};
 use crate::{write_ppm, App, Options, Panel, PanelInput, Present};
@@ -181,6 +189,32 @@ impl MouseState {
             PointerPhase::Hover
         };
         self.sample(phase, time, held)
+    }
+
+    /// Lets go of the held buttons the system no longer holds (`down`: left,
+    /// right, middle), or of every one when `down` is `None`: the release
+    /// the system kept while it moved, zoomed or sized the window, or one
+    /// lost with the focus. The sample that ends the contact, if one did.
+    pub fn release_lost(
+        &mut self,
+        down: Option<[bool; 3]>,
+        time: f64,
+        held: Modifiers,
+    ) -> Option<PointerSample> {
+        let [left, right, middle] = down.unwrap_or([false; 3]);
+        let mut ended = None;
+        for (button, is_down, held_now) in [
+            (MouseButton::Left, left, self.buttons.primary),
+            (MouseButton::Right, right, self.buttons.secondary),
+            (MouseButton::Middle, middle, self.buttons.tertiary),
+        ] {
+            if held_now && !is_down {
+                ended = self
+                    .button(button, ElementState::Released, time, held)
+                    .or(ended);
+            }
+        }
+        ended
     }
 
     /// A button went down or up. Only the first button down starts a contact
@@ -1905,6 +1939,7 @@ impl Shell {
         let look = TitleLook {
             width: window.inner_size().width.max(1),
             maximized: window.is_maximized(),
+            style: Style::NATIVE,
             ..self.title
         };
         if look != self.title || self.title_list.prims.is_empty() {
@@ -1913,6 +1948,18 @@ impl Shell {
         }
         let set = self.app.set_strip(chrome::TITLE, &self.title_list);
         self.app.declined(set);
+    }
+
+    /// What is at `at` in the main window, laid out as the system lays a
+    /// window out.
+    fn zone(&self, window: &Window, at: Vec2) -> MainZone {
+        let size = window.inner_size();
+        chrome::main_zone_in(
+            at,
+            (size.width, size.height),
+            window.is_maximized(),
+            Style::NATIVE,
+        )
     }
 
     /// What a button of the strip does.
@@ -1946,8 +1993,7 @@ impl Shell {
         let Some(window) = &self.window else {
             return true;
         };
-        let size = window.inner_size();
-        let zone = chrome::main_zone(at, (size.width, size.height), window.is_maximized());
+        let zone = self.zone(window, at);
         let (hot, button) = match zone {
             MainZone::Strip => (true, None),
             MainZone::Button(button) => (false, Some(button)),
@@ -1975,8 +2021,7 @@ impl Shell {
         let Some(window) = self.window.clone() else {
             return false;
         };
-        let size = window.inner_size();
-        match chrome::main_zone(at, (size.width, size.height), window.is_maximized()) {
+        match self.zone(&window, at) {
             MainZone::Room => return false,
             MainZone::Button(button) => self.title_press = Some(button),
             MainZone::Strip => {
@@ -2006,8 +2051,7 @@ impl Shell {
         let Some(window) = &self.window else {
             return;
         };
-        let size = window.inner_size();
-        let zone = chrome::main_zone(at, (size.width, size.height), window.is_maximized());
+        let zone = self.zone(window, at);
         if zone == MainZone::Button(pressed) {
             self.title.button = None;
             self.title_button(pressed);
@@ -2020,8 +2064,7 @@ impl Shell {
         let Some(window) = &self.window else {
             return false;
         };
-        let size = window.inner_size();
-        chrome::main_zone(at, (size.width, size.height), window.is_maximized()) != MainZone::Room
+        self.zone(window, at) != MainZone::Room
     }
 
     /// A pointer sample in the main window's pixels, in the app's: under
@@ -2095,9 +2138,22 @@ impl ApplicationHandler for Shell {
         let attributes = Window::default_attributes()
             .with_title("ovRig")
             .with_window_icon(icon(32))
-            .with_decorations(false)
+            .with_decorations(cfg!(target_os = "macos"))
             .with_min_inner_size(PhysicalSize::new(MAIN_LEAST.0, MAIN_LEAST.1))
             .with_inner_size(PhysicalSize::new(width, height));
+        // On a Mac the window keeps a title bar from the system, see-through
+        // and without its buttons, so the system minimizes, zooms and sizes
+        // it (it does none of that for a window without one); the strip is
+        // drawn over it, and presses there still reach the window.
+        #[cfg(target_os = "macos")]
+        let attributes = {
+            use winit::platform::macos::WindowAttributesExtMacOS;
+            attributes
+                .with_titlebar_transparent(true)
+                .with_title_hidden(true)
+                .with_titlebar_buttons_hidden(true)
+                .with_fullsize_content_view(true)
+        };
         #[cfg(target_os = "windows")]
         let attributes = {
             use winit::platform::windows::WindowAttributesExtWindows;
@@ -2163,7 +2219,12 @@ impl ApplicationHandler for Shell {
                 }
             }
             WindowEvent::ModifiersChanged(state) => self.held = state.state(),
-            WindowEvent::Focused(false) => self.app.release_holds(),
+            WindowEvent::Focused(false) => {
+                self.app.release_holds();
+                if let Some(sample) = self.mouse.release_lost(None, time, held) {
+                    self.pointer(sample);
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if event.state != ElementState::Pressed {
                     if let Some(name) = key_name(&event.logical_key) {
@@ -2222,6 +2283,16 @@ impl ApplicationHandler for Shell {
             WindowEvent::CursorMoved { position, .. } => {
                 let p = Vec2::new(position.x as f32, position.y as f32);
                 self.window_pointer = p;
+                // A button the system let go of without telling the window
+                // (it kept the release while it moved or zoomed it) ends
+                // the drag it held, an orbit say, here.
+                if self.mouse.any() {
+                    if let Some(down) = os::mouse_buttons() {
+                        if let Some(sample) = self.mouse.release_lost(Some(down), time, held) {
+                            self.pointer(sample);
+                        }
+                    }
+                }
                 // Off the app's room, and with nothing held in it, the
                 // pointer is the strip's or an edge's.
                 if !self.mouse.any() && !self.title_hover(p) {
@@ -2452,6 +2523,31 @@ mod tests {
             .button(MouseButton::Left, ElementState::Released, 0.3, NONE)
             .unwrap();
         assert_eq!(up.phase, PointerPhase::Up);
+    }
+
+    #[test]
+    fn a_release_the_system_kept_ends_the_drag() {
+        // An orbit held when the system zoomed the window: the left button's
+        // release never came, and the system says it is up.
+        let mut mouse = MouseState::default();
+        mouse.button(MouseButton::Left, ElementState::Pressed, 0.0, NONE);
+        assert!(mouse
+            .release_lost(Some([true, false, false]), 0.1, NONE)
+            .is_none());
+        let up = mouse
+            .release_lost(Some([false, false, false]), 0.2, NONE)
+            .unwrap();
+        assert_eq!(up.phase, PointerPhase::Up);
+        assert!(up.buttons.primary);
+        assert!(!mouse.any());
+        assert_eq!(
+            mouse.moved(Vec2::new(5.0, 5.0), 0.3, NONE).phase,
+            PointerPhase::Hover
+        );
+        // Losing the focus lets go of every button.
+        mouse.button(MouseButton::Middle, ElementState::Pressed, 0.4, NONE);
+        assert!(mouse.release_lost(None, 0.5, NONE).is_some());
+        assert!(!mouse.any());
     }
 
     #[test]
