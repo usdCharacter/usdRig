@@ -21,14 +21,22 @@
 //!
 //! Leaving for Animate hides the panel and keeps its text, the unapplied
 //! edits too; it is as it was on the way back.
+//!
+//! A grip runs across the panel's top. Dragged off the panel's place it
+//! takes the panel to an OS window of its own, which it fills (see
+//! `ovrig-app`'s panels): the viewport gets its room back, and every key
+//! pressed in that window is the editor's while the main window's keys
+//! are its hotkeys again. That window's grip carried back onto the place,
+//! or closing the window, puts it back with its text, caret and folds as
+//! they were.
 
 use crate::ToolContext;
-use ovrig_core::{Session, TextOpen, TextReply, TextRequest};
+use ovrig_core::{Panel, Session, TextOpen, TextReply, TextRequest, Undocked};
 use ovrig_input::{Gesture, KeyChord, TextInput};
 use ovrig_overlay::code::{CodeEditor, CodeLayout, Pos};
-use ovrig_overlay::{layers, theme};
+use ovrig_overlay::{grip, layers, theme};
 use ovrig_types::draw::DrawList;
-use ovrig_types::{font, Rect, Rgba, TextError, TextLayer, Vec2};
+use ovrig_types::{font, PathId, Rect, Rgba, TextError, TextLayer, Vec2};
 
 const LAYER: u32 = layers::EDITOR + 2;
 /// Height of a button: a pen's or a finger's target.
@@ -40,6 +48,36 @@ const PICK_ROW: f32 = 40.0;
 const LOOK_EVERY: u32 = 10;
 /// How long after the last edit live apply waits, in seconds.
 const LIVE_DELAY: f64 = 0.6;
+
+/// The prim of a spec path: `/A/B.attr` is `/A/B`.
+fn prim_part(spec: &str) -> String {
+    let mut depth = 0;
+    for (at, c) in spec.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            '.' if depth == 0 => return spec[..at].to_string(),
+            _ => {}
+        }
+    }
+    spec.to_string()
+}
+
+/// A prim path with its variant selections taken out, as the text's
+/// outline names a prim inside a variant: `/A{look=red}/B` is `/A/B`.
+fn without_variants(spec: &str) -> String {
+    let mut out = String::with_capacity(spec.len());
+    let mut depth = 0;
+    for c in spec.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
 
 const BACK: Rgba = Rgba::new(0.07, 0.08, 0.09, 0.97);
 const DIM: Rgba = Rgba::new(0.55, 0.56, 0.6, 1.0);
@@ -148,6 +186,15 @@ pub struct TextPanel {
     /// here.
     pub system_clipboard: bool,
     clip: String,
+    /// The selection's lead the text last went to.
+    followed: Option<PathId>,
+    /// In a window of its own, which it fills, and not docked down the
+    /// left of the viewport.
+    undocked: bool,
+    /// Who had the keyboard when the panel's window lost it.
+    kept_keys: Keys,
+    /// The pointer is on the docked panel's grip, or holds it.
+    grip_hot: bool,
 }
 
 impl Default for TextPanel {
@@ -173,8 +220,12 @@ fn button(list: &mut DrawList, rect: Rect, label: &str, lit: bool, on: bool) {
 }
 
 /// Where everything is, for one frame.
+#[derive(Clone, Copy)]
 struct Layout {
+    /// The panel's room: its place under the grip when docked.
     panel: Rect,
+    /// The grip across the top of the docked panel's place.
+    grip: Option<Rect>,
     picker: Rect,
     close: Rect,
     apply: Rect,
@@ -217,6 +268,10 @@ impl TextPanel {
             started: std::time::Instant::now(),
             system_clipboard: !cfg!(test),
             clip: String::new(),
+            followed: None,
+            undocked: false,
+            kept_keys: Keys::Editor,
+            grip_hot: false,
         }
     }
 
@@ -239,8 +294,18 @@ impl TextPanel {
         self.started.elapsed().as_secs_f64()
     }
 
-    /// The panel's place: the left of the pane, its whole height.
+    /// The panel's place: the whole of its own window when undocked, else
+    /// docked down the left of the pane, its whole height.
     pub fn rect(&self, pane: Rect) -> Rect {
+        if self.undocked {
+            pane
+        } else {
+            self.docked(pane)
+        }
+    }
+
+    /// The panel's place in its dock.
+    fn docked(&self, pane: Rect) -> Rect {
         let mut width = (pane.width() * 0.45)
             .clamp(520.0, 760.0)
             .min(pane.width() - 80.0);
@@ -249,11 +314,26 @@ impl TextPanel {
             let room = crate::outliner::beside(pane).width() - 356.0;
             width = width.min(room.max(420.0));
         }
-        Rect::from_xywh(pane.min.x, pane.min.y, width, pane.height())
+        // Below the main window's tab, which hangs over the pane's corner.
+        let top = grip::TAB_DROP.min(pane.height() / 2.0);
+        Rect::from_xywh(pane.min.x, pane.min.y + top, width, pane.height() - top)
+    }
+
+    /// Whether the panel is in a window of its own.
+    pub fn undocked(&self) -> bool {
+        self.undocked
     }
 
     fn layout(&self, pane: Rect) -> Layout {
-        let panel = self.rect(pane);
+        let place = self.rect(pane);
+        // Docked, the grip is across the top of the place and the panel is
+        // under it; in its own window the window shell draws the grip.
+        let (grip, panel) = if self.undocked {
+            (None, place)
+        } else {
+            let (strip, room) = grip::split(place);
+            (Some(strip), room)
+        };
         let (x, y, w) = (
             panel.min.x + PAD,
             panel.min.y + PAD,
@@ -285,6 +365,7 @@ impl TextPanel {
         });
         Layout {
             panel,
+            grip,
             picker,
             close,
             apply,
@@ -443,6 +524,12 @@ impl TextPanel {
     pub fn open(&mut self, ctx: &mut ToolContext<'_>, target: Option<TextOpen>) {
         self.open = true;
         self.keys = Keys::Editor;
+        // A spec another tool asked for wins over the selection; with none,
+        // the text goes to the selection once it is read.
+        self.followed = match &target {
+            Some(t) if !t.spec.is_empty() => ctx.session.selection.lead(),
+            _ => None,
+        };
         self.layers = ctx.scene.text_layers();
         self.looked = 0;
         let wanted = target.as_ref().map(|t| t.layer.clone());
@@ -642,15 +729,17 @@ impl TextPanel {
     /// A tap or a drag began at `position`: off the panel, the keyboard
     /// goes back to the viewport and the panel stays.
     pub fn blur(&mut self, pane: Rect, position: Vec2) {
-        if self.open && !self.rect(pane).contains(position) {
+        // In its own window the window system says who has the keyboard.
+        if self.open && !self.undocked && !self.rect(pane).contains(position) {
             self.keys = Keys::None;
             self.picker = false;
         }
     }
 
-    /// A gesture. Returns whether the panel took it.
-    pub fn gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> bool {
-        if !self.open {
+    /// A gesture, in the viewport or, with `window`, in the panel's own
+    /// window. Returns whether the panel took it.
+    pub fn gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture, window: bool) -> bool {
+        if !self.open || window != self.undocked {
             return false;
         }
         let pane = ctx.view.rect;
@@ -867,11 +956,14 @@ impl TextPanel {
     /// Once a frame while a rigging workspace draws: the app's answers,
     /// the stage's changes and live apply.
     pub fn tick(&mut self, ctx: &mut ToolContext<'_>) -> Outcome {
-        self.narrow = ctx.session.workspace == "rig.prim_layer";
+        self.narrow = ctx.session.workspace == "rig.prim_layer"
+            && !ctx.session.undocked.contains(Panel::Outliner);
+        self.undocked = ctx.session.undocked.contains(Panel::Text);
         if let Some(target) = ctx.session.text_open.take() {
             self.open(ctx, Some(target));
         }
-        ctx.session.text_dock = match self.open {
+        // In its own window, the panel takes no room from the viewport.
+        ctx.session.text_dock = match self.open && !self.undocked {
             true => self.rect(ctx.view.rect).width(),
             false => 0.0,
         };
@@ -900,6 +992,9 @@ impl TextPanel {
             self.looked = 0;
             self.look(ctx);
         }
+        if self.pending.is_none() {
+            self.follow(ctx);
+        }
         if self.live && self.writable && self.unapplied() && self.pending.is_none() {
             let (version, now) = (self.editor.version(), self.now());
             if self.typed.0 != version {
@@ -909,6 +1004,63 @@ impl TextPanel {
             }
         }
         outcome
+    }
+
+    /// Goes to the selection: when its lead changes, the caret goes to the
+    /// spec that defines or overs it in the layer on show. A layer with no
+    /// spec for it gives way to the strongest layer that has one, unless
+    /// the text here has unapplied edits.
+    fn follow(&mut self, ctx: &mut ToolContext<'_>) {
+        let lead = ctx.session.selection.lead();
+        if lead == self.followed {
+            return;
+        }
+        self.followed = lead;
+        let (Some(prim), Some(layer)) = (lead, self.layer.clone()) else {
+            return;
+        };
+        let Ok(path) = ctx.scene.path_text(prim) else {
+            return;
+        };
+        // The prim's specs, strongest first: every spec has a specifier,
+        // `def` or `over`, so that key lists them all in order. Through a
+        // reference or a payload a layer holds it at a path of its own.
+        let mut specs: Vec<(String, String)> = Vec::new();
+        let opinions = ctx.scene.opinion_stacks(prim);
+        for opinion in opinions.into_iter().filter(|o| o.key == "specifier") {
+            let spec = prim_part(&opinion.spec_path);
+            if !opinion.layer_identifier.is_empty()
+                && !spec.is_empty()
+                && !specs.iter().any(|(l, _)| *l == opinion.layer_identifier)
+            {
+                specs.push((opinion.layer_identifier, spec));
+            }
+        }
+        let here = specs
+            .iter()
+            .find(|(l, _)| *l == layer)
+            .map_or(path.clone(), |(_, s)| without_variants(s));
+        let lines = (0..self.editor.line_count()).map(|i| self.editor.line(i));
+        if let Some((line, column)) = ovrig_overlay::usda::locate_prim(lines, &here) {
+            self.editor.jump(Pos::new(line, column));
+            return;
+        }
+        let elsewhere = specs.iter().find_map(|(id, spec)| {
+            let layer = self.layers.iter().find(|l| l.identifier == *id)?;
+            Some((layer.clone(), spec.clone()))
+        });
+        match elsewhere {
+            Some(_) if self.unapplied() => {
+                ctx.session.said = Some(format!(
+                    "{} has no spec for {path}; apply or revert to go to the layer that does",
+                    self.name
+                ));
+            }
+            Some((layer, spec)) => self.show(ctx.session, &layer, Some(spec)),
+            None => {
+                ctx.session.said = Some(format!("No layer has a spec for {path}"));
+            }
+        }
     }
 
     /// Reads which layers there are and whether this one changed.
@@ -940,14 +1092,77 @@ impl TextPanel {
         }
     }
 
-    /// Draws the panel and claims its place in the viewport.
-    pub fn draw(&mut self, list: &mut DrawList, pane: Rect, claims: &mut Vec<Rect>) {
-        if !self.open {
+    /// Draws the panel, its grip across the top, claims its place in the
+    /// viewport and says it is docked there, unless it is in a window of
+    /// its own.
+    pub fn draw(
+        &mut self,
+        list: &mut DrawList,
+        pane: Rect,
+        claims: &mut Vec<Rect>,
+        undocked: &mut Undocked,
+    ) {
+        if !self.open || self.undocked {
             return;
         }
+        self.grip_hot = undocked.hot == Some(Panel::Text);
         let layout = self.layout(pane);
-        claims.push(layout.panel);
+        let place = self.rect(pane);
+        claims.push(place);
+        undocked.show_docked(Panel::Text, place, place);
+        self.draw_panel(list, &layout);
+    }
+
+    /// Draws the panel over the whole of its own window.
+    pub fn draw_window(&mut self, list: &mut DrawList, rect: Rect) {
+        if !self.open || !self.undocked {
+            return;
+        }
+        let layout = self.layout(rect);
+        self.draw_panel(list, &layout);
+    }
+
+    /// The panel's window got or lost the keyboard: the caret shows which.
+    pub fn window_focus(&mut self, focused: bool) {
+        if focused {
+            if self.keys == Keys::None {
+                self.keys = self.kept_keys;
+            }
+        } else if self.keys != Keys::None {
+            self.kept_keys = self.keys;
+            self.keys = Keys::None;
+            self.picker = false;
+        }
+    }
+
+    /// A key in the panel's own window, which takes every key: one there
+    /// is the editor's even when nothing on the panel was tapped.
+    pub fn window_key(&mut self, ctx: &mut ToolContext<'_>, chord: &KeyChord) {
+        if self.keys == Keys::None {
+            self.keys = self.kept_keys;
+        }
+        self.key(ctx, chord);
+    }
+
+    /// What the keyboard typed in the panel's own window.
+    pub fn window_text(&mut self, ctx: &mut ToolContext<'_>, input: &TextInput) {
+        if self.keys == Keys::None {
+            self.keys = self.kept_keys;
+        }
+        self.text(ctx, input);
+    }
+
+    fn draw_panel(&mut self, list: &mut DrawList, layout: &Layout) {
+        let layout = *layout;
         list.rect(layout.panel, 0.0, BACK, theme::LINE, LAYER);
+        if let Some(strip) = layout.grip {
+            let look = grip::Look {
+                title: Panel::Text.title(),
+                hot: self.grip_hot,
+                lift: 0.0,
+            };
+            grip::draw(list, strip, 0.0, &look, LAYER + 1);
+        }
         let code = self.code_layout(&layout);
         let loading = matches!(self.pending, Some(Pending::Read { .. }));
         self.editor
@@ -1197,6 +1412,7 @@ impl TextPanel {
             "save" => layout.save,
             "live" => layout.live,
             "close" => layout.close,
+            "grip" => layout.grip?,
             "layer" => layout.picker,
             "query" => find?.0,
             "previous" => find?.1,
@@ -1249,7 +1465,7 @@ impl TextPanel {
             .map(|c| if c.is_whitespace() { '_' } else { c })
             .collect();
         format!(
-            "editor={state} layer={} unapplied={} readonly={} lines={} caret={}:{} keys={keys} error={error} ask={ask} found={found} live={} note={} line={line}",
+            "editor={state} layer={} unapplied={} readonly={} lines={} caret={}:{} keys={keys} error={error} ask={ask} found={found} live={} window={} note={} line={line}",
             self.name.replace(' ', "_"),
             u8::from(self.unapplied()),
             u8::from(!self.writable),
@@ -1257,6 +1473,7 @@ impl TextPanel {
             caret.line + 1,
             caret.col + 1,
             if self.live { "on" } else { "off" },
+            if self.undocked { "on" } else { "off" },
             self.note.replace(' ', "_"),
         )
     }
@@ -1340,7 +1557,8 @@ mod tests {
             }
             let mut list = DrawList::default();
             let mut claims = Vec::new();
-            self.panel.draw(&mut list, pane(), &mut claims);
+            self.panel
+                .draw(&mut list, pane(), &mut claims, &mut self.session.undocked);
             ovrig_scene::answer_text_here(&mut self.scene, &mut self.session);
         }
 
@@ -1377,7 +1595,7 @@ mod tests {
                 modifiers: Modifiers::default(),
             };
             let (panel, mut ctx) = self.ctx();
-            panel.gesture(&mut ctx, &tap)
+            panel.gesture(&mut ctx, &tap, false)
         }
 
         fn tap_on(&mut self, what: &str) {
@@ -1423,10 +1641,30 @@ mod tests {
         let rect = bench.panel.rect(pane());
         assert!(rect.width() >= 520.0 && rect.max.x < pane().max.x - 700.0);
         let mut claims = Vec::new();
-        bench
-            .panel
-            .draw(&mut DrawList::default(), pane(), &mut claims);
+        bench.panel.draw(
+            &mut DrawList::default(),
+            pane(),
+            &mut claims,
+            &mut bench.session.undocked,
+        );
         assert_eq!(claims, vec![rect], "the viewport's own HUDs step aside");
+        // Docked, it says where it is and where its grip is, across its
+        // top; no button undocks it.
+        let docked = bench.session.undocked.grip_at(
+            Vec2::new(rect.min.x + 100.0, rect.min.y + 10.0),
+            grip::HEIGHT,
+        );
+        assert_eq!(
+            docked.map(|d| (d.panel, d.place)),
+            Some((Panel::Text, rect))
+        );
+        assert!(bench.panel.target(pane(), "text:undock").is_none());
+        let at = bench.panel.target(pane(), "text:grip").unwrap();
+        assert!(at.y < rect.min.y + grip::HEIGHT);
+        assert!(
+            bench.panel.target(pane(), "text:apply").unwrap().y > rect.min.y + grip::HEIGHT,
+            "the toolbar is under the grip"
+        );
     }
 
     #[test]

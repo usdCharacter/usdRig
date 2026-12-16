@@ -11,6 +11,10 @@ use crate::ToolContext;
 use ovrig_types::math::Vec3;
 use ovrig_types::{PathId, Rect, Vec2};
 
+/// How long an answer for every point stands while the eye or the pose
+/// keeps changing.
+const HIDDEN_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// The points of one mesh and which marks the eye cannot see.
 #[derive(Debug, Default)]
 pub(crate) struct MeshMarks {
@@ -21,6 +25,10 @@ pub(crate) struct MeshMarks {
     pub(crate) points: Vec<Vec3>,
     /// What the hidden marks were worked out for, and the answer.
     hidden: Option<(u64, Vec<bool>)>,
+    /// The same for every point of the mesh, and when it was worked out.
+    all_hidden: Option<(u64, std::time::Instant, Vec<bool>)>,
+    /// What every point was last asked for.
+    all_asked: Option<u64>,
 }
 
 impl MeshMarks {
@@ -74,6 +82,37 @@ impl MeshMarks {
             self.hidden = Some((key, ctx.scene.touch_occluded(eye, positions)));
         }
         self.hidden.as_ref().map_or(&[], |h| h.1.as_slice())
+    }
+
+    /// Which of the mesh's own points the stage's meshes hide from the
+    /// eye, one answer a point. The rays are cast again when the eye or
+    /// the points change, but while they go on changing, as a camera
+    /// being turned does every frame, no more than a few times a second:
+    /// between those the last answer stands, and the first frame the
+    /// eye is still has a new one.
+    pub(crate) fn hidden_points(&mut self, ctx: &mut ToolContext<'_>) -> &[bool] {
+        use std::hash::{Hash, Hasher};
+        let eye = ctx.view.eye();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.key.hash(&mut hasher);
+        self.points.len().hash(&mut hasher);
+        for c in eye {
+            c.to_bits().hash(&mut hasher);
+        }
+        let key = hasher.finish();
+        let settled = self.all_asked.replace(key) == Some(key);
+        let stale = match &self.all_hidden {
+            Some((had, _, hidden)) if *had == key && hidden.len() == self.points.len() => false,
+            Some((_, when, hidden)) => {
+                settled || hidden.len() != self.points.len() || when.elapsed() >= HIDDEN_EVERY
+            }
+            None => true,
+        };
+        if stale {
+            let hidden = ctx.scene.touch_occluded(eye, &self.points);
+            self.all_hidden = Some((key, std::time::Instant::now(), hidden));
+        }
+        self.all_hidden.as_ref().map_or(&[], |h| h.2.as_slice())
     }
 }
 

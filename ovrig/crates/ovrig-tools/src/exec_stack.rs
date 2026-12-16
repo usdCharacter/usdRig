@@ -18,7 +18,8 @@
 //! A filter keeps one family (deformers, constraints, solvers, IK, FK,
 //! weights or plain movers; a type can be in more than one), and find keeps
 //! the rows whose type, name or targets hold every word. A tap on a row
-//! selects its prim, so the other tools follow; a drag scrolls. With more
+//! selects its prim, so the other tools follow; a drag over the rows
+//! scrolls and a drag from the summary line moves the panel. With more
 //! than one rig, the ring steps to the next. Once the profiler has measured
 //! the rig, each entry its operations name shows their mean time per run.
 //!
@@ -274,10 +275,14 @@ pub enum Part {
     Panel,
 }
 
+/// A drag begun on the panel.
 #[derive(Clone, Copy, Debug)]
-struct Scroll {
-    start_y: f32,
-    start: usize,
+enum PanelDrag {
+    /// Over the rows: the list scrolls.
+    Scroll { start_y: f32, start: usize },
+    /// Over the summary line or between parts: the panel moves. Holds
+    /// where the drag began and how far the panel sat from home then.
+    Move { from: Vec2, start: Vec2 },
 }
 
 /// What the rows were read at: the structure epoch, the undo and redo
@@ -297,7 +302,9 @@ pub struct ExecStack {
     field: Option<TextField>,
     shown: bool,
     top: usize,
-    scroll: Option<Scroll>,
+    drag: Option<PanelDrag>,
+    /// How far the panel has been dragged from the pane's bottom right.
+    moved: Vec2,
 }
 
 impl ExecStack {
@@ -440,16 +447,29 @@ impl ExecStack {
         }
     }
 
-    /// The panel, at the bottom right of the pane.
+    /// The panel: at the bottom right of the pane until it is dragged,
+    /// and always whole inside the pane.
     pub fn panel(&self, pane: Rect) -> Rect {
         let lines = self.lines().len().saturating_sub(self.top).min(ROWS);
         let height = ROW + self.bar_height() + ROW * lines.max(1) as f32 + 6.0;
+        let x = pane.max.x - MARGIN - WIDTH + self.moved.x;
+        let y = pane.max.y - MARGIN - height + self.moved.y;
         Rect::from_xywh(
-            pane.max.x - MARGIN - WIDTH,
-            pane.max.y - MARGIN - height,
+            x.min(pane.max.x - WIDTH).max(pane.min.x),
+            y.min(pane.max.y - height).max(pane.min.y),
             WIDTH,
             height,
         )
+    }
+
+    /// Whether a point of the panel is a grip that moves it: the summary
+    /// line, and anywhere that is not a part.
+    fn grips(&self, pane: Rect, p: Vec2) -> bool {
+        match self.hit(pane, p) {
+            Some(Part::Panel) => true,
+            Some(Part::Row(_)) | None => false,
+            Some(_) => p.y < self.panel(pane).min.y + ROW,
+        }
     }
 
     /// Where the first row starts.
@@ -692,7 +712,7 @@ impl Tool for ExecStack {
             "toggle" => {
                 self.shown = !self.shown;
                 self.field = None;
-                self.scroll = None;
+                self.drag = None;
             }
             "find" => {
                 self.shown = true;
@@ -739,26 +759,48 @@ impl Tool for ExecStack {
                 }
             },
             Gesture::DragBegin { point, .. } if self.hit(pane, point.position).is_some() => {
-                self.scroll = Some(Scroll {
-                    start_y: point.position.y,
-                    start: self.top,
+                let at = point.position;
+                self.drag = Some(if self.grips(pane, at) {
+                    // How far the panel sits from home now, not how far it
+                    // was asked to go: a drag out of an edge it was held
+                    // at starts at once.
+                    let panel = self.panel(pane);
+                    PanelDrag::Move {
+                        from: at,
+                        start: Vec2::new(
+                            panel.min.x - (pane.max.x - MARGIN - WIDTH),
+                            panel.max.y - (pane.max.y - MARGIN),
+                        ),
+                    }
+                } else {
+                    PanelDrag::Scroll {
+                        start_y: at.y,
+                        start: self.top,
+                    }
                 });
                 Ok(true)
             }
-            Gesture::Drag { point, .. } | Gesture::DragEnd { point, .. }
-                if self.scroll.is_some() =>
-            {
-                if let Some(scroll) = self.scroll {
-                    let rows = ((scroll.start_y - point.position.y) / ROW).round() as i64;
-                    self.top = (scroll.start as i64 + rows).max(0) as usize;
-                    self.clamp_top();
+            Gesture::Drag { point, .. } | Gesture::DragEnd { point, .. } if self.drag.is_some() => {
+                match self.drag {
+                    Some(PanelDrag::Scroll { start_y, start }) => {
+                        let rows = ((start_y - point.position.y) / ROW).round() as i64;
+                        self.top = (start as i64 + rows).max(0) as usize;
+                        self.clamp_top();
+                    }
+                    Some(PanelDrag::Move { from, start }) => {
+                        self.moved = Vec2::new(
+                            start.x + point.position.x - from.x,
+                            start.y + point.position.y - from.y,
+                        );
+                    }
+                    None => {}
                 }
                 if matches!(gesture, Gesture::DragEnd { .. }) {
-                    self.scroll = None;
+                    self.drag = None;
                 }
                 Ok(true)
             }
-            Gesture::Cancel => Ok(self.scroll.take().is_some()),
+            Gesture::Cancel => Ok(self.drag.take().is_some()),
             _ => Ok(false),
         }
     }
@@ -766,13 +808,13 @@ impl Tool for ExecStack {
     fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
         if !Self::on(ctx.session) {
             self.field = None;
-            self.scroll = None;
+            self.drag = None;
             return Ok(());
         }
         self.refresh(ctx.scene, ctx.session);
         if !self.shown || self.rigs.is_empty() {
             self.field = None;
-            self.scroll = None;
+            self.drag = None;
             return Ok(());
         }
         self.clamp_top();
@@ -977,6 +1019,69 @@ mod tests {
         // Off the panel goes on to the viewport.
         let off = tap(Vec2::new(10.0, 10.0));
         assert!(!tool.on_gesture(&mut ctx(&mut r), &off).unwrap());
+    }
+
+    #[test]
+    fn a_drag_from_the_summary_line_moves_the_panel_and_keeps_it_in_the_pane() {
+        let mut r = rig();
+        let mut tool = opened(&mut r);
+        drawn(&mut tool, &mut r);
+        let pane = r.view.rect;
+        let home = tool.panel(pane);
+        let point = |x: f32, y: f32| ovrig_input::StrokePoint {
+            position: Vec2::new(x, y),
+            pressure: 1.0,
+            tilt: Vec2::new(0.0, 0.0),
+            contact_size: 0.0,
+            time: 0.0,
+        };
+        let pull = |tool: &mut ExecStack, r: &mut Rig, from: Vec2, to: Vec2| {
+            let begin = Gesture::DragBegin {
+                point: point(from.x, from.y),
+                device: ovrig_types::PointerDevice::Mouse,
+                modifiers: Default::default(),
+                buttons: Default::default(),
+            };
+            assert!(tool.on_gesture(&mut ctx(r), &begin).unwrap());
+            let end = Gesture::DragEnd {
+                point: point(to.x, to.y),
+                device: ovrig_types::PointerDevice::Mouse,
+            };
+            assert!(tool.on_gesture(&mut ctx(r), &end).unwrap());
+        };
+        let grip = Vec2::new(home.min.x + 40.0, home.min.y + 6.0);
+        pull(
+            &mut tool,
+            &mut r,
+            grip,
+            Vec2::new(grip.x - 120.0, grip.y - 80.0),
+        );
+        let moved = tool.panel(pane);
+        assert!((moved.min.x - (home.min.x - 120.0)).abs() < 0.01);
+        assert!((moved.min.y - (home.min.y - 80.0)).abs() < 0.01);
+        // A drag over the rows still scrolls and leaves the panel alone.
+        let row = Vec2::new(moved.min.x + 60.0, tool.list_top(pane) + 0.5 * ROW);
+        pull(&mut tool, &mut r, row, Vec2::new(row.x + 50.0, row.y));
+        assert_eq!(tool.panel(pane).min, moved.min);
+        // Thrown past the corner it stops at the pane's edge, and the next
+        // drag starts from there.
+        let grip = Vec2::new(moved.min.x + 40.0, moved.min.y + 6.0);
+        pull(
+            &mut tool,
+            &mut r,
+            grip,
+            Vec2::new(grip.x - 9000.0, grip.y - 9000.0),
+        );
+        let held = tool.panel(pane);
+        assert_eq!(held.min, pane.min);
+        let grip = Vec2::new(held.min.x + 40.0, held.min.y + 6.0);
+        pull(
+            &mut tool,
+            &mut r,
+            grip,
+            Vec2::new(grip.x + 10.0, grip.y + 10.0),
+        );
+        assert!((tool.panel(pane).min.x - (pane.min.x + 10.0)).abs() < 0.01);
     }
 
     #[test]

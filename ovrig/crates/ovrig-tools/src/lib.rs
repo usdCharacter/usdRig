@@ -7,11 +7,11 @@
 //! `docs/parity.md` lists the same tools, and the workspace registry checks
 //! that every workspace's tools exist here.
 
-use ovrig_core::Session;
+use ovrig_core::{Panel, Session};
 use ovrig_input::{Gesture, KeyChord, TextInput};
 use ovrig_overlay::{MenuItem, MenuRow};
 use ovrig_scene::Scene;
-use ovrig_types::Result;
+use ovrig_types::{Rect, Result, Vec2};
 use ovrig_viewport::{ViewState, Viewport};
 
 pub mod anim_layers;
@@ -29,6 +29,7 @@ pub mod key_shift;
 mod lasso;
 pub mod layer_opinions;
 pub mod layer_stack;
+mod mesh_loops;
 mod mesh_marks;
 pub mod noodles;
 pub mod onion_skin;
@@ -170,6 +171,84 @@ pub trait Tool {
     /// One line on the tool's state, in `key=value` words, for `--script`
     /// checks to read. `None` when the tool has nothing to say.
     fn describe(&self) -> Option<String> {
+        None
+    }
+
+    // A panel in a window of its own ([`ovrig_core::Undocked`]). The calls
+    // below are that window's: `ctx.view.rect` is its client area, from
+    // (0, 0), which the panel fills, and nothing else in the view is
+    // meaningful. While a panel is in its window the tool neither draws it
+    // in the viewport nor claims room there, and leaves the viewport's
+    // gestures and keys alone.
+
+    /// The panels the tool can put in windows of their own.
+    fn windows(&self) -> &'static [Panel] {
+        &[]
+    }
+
+    /// Whether `panel`'s window has anything to show: the panel is open.
+    /// Its window hides while it does not.
+    fn window_shown(&self, _session: &Session, _panel: Panel) -> bool {
+        false
+    }
+
+    /// Draws `panel` over the whole of its window.
+    fn draw_window(
+        &mut self,
+        _ctx: &mut ToolContext<'_>,
+        _panel: Panel,
+        _list: &mut ovrig_types::draw::DrawList,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    /// A gesture in `panel`'s window. Returns true when consumed.
+    fn window_gesture(
+        &mut self,
+        _ctx: &mut ToolContext<'_>,
+        _panel: Panel,
+        _gesture: &Gesture,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Whether `panel`'s window takes every key, as a focused editor does.
+    fn window_keys(&self, _panel: Panel) -> bool {
+        false
+    }
+
+    /// Whether `panel`'s window has a text field open, which takes what
+    /// the keyboard types.
+    fn window_wants_text(&self, _panel: Panel) -> bool {
+        false
+    }
+
+    /// A key pressed in `panel`'s window. Returns whether the panel took
+    /// it; one it leaves is the main window's hotkey.
+    fn window_key(
+        &mut self,
+        _ctx: &mut ToolContext<'_>,
+        _panel: Panel,
+        _chord: &KeyChord,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// What the keyboard typed in `panel`'s window. Returns whether taken.
+    fn window_text(
+        &mut self,
+        _ctx: &mut ToolContext<'_>,
+        _panel: Panel,
+        _input: &TextInput,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// `panel`'s window got or lost the keyboard.
+    fn window_focus(&mut self, _panel: Panel, _focused: bool) {}
+
+    /// Where something on `panel` is in its window, as [`Tool::target`].
+    fn window_target(&mut self, _panel: Panel, _rect: Rect, _what: &str) -> Option<Vec2> {
         None
     }
 }

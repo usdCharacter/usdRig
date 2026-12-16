@@ -17,15 +17,18 @@
 //!
 //! The panel follows the selection and is not modal. It is open in Rig:
 //! Prim and Layer and opens in the other rigging workspaces from File >
-//! Opinions; Animate has none.
+//! Opinions; Animate has none. A grip runs across its top: dragged off the
+//! panel's place it takes the panel to an OS window of its own, which it
+//! fills; that window's grip carried back onto the place, or closing the
+//! window, puts it back.
 //!
 //! Replaces: layerOpinionsModel, layerOpinionsUI. Arcs are added, moved and
 //! removed by the composition arcs tool.
 
 use crate::{Tool, ToolContext, ToolInfo};
-use ovrig_core::{Command, Commit, Session, TextOpen, Transaction, WorkspaceId};
+use ovrig_core::{Command, Commit, Panel, Session, TextOpen, Transaction, WorkspaceId};
 use ovrig_input::Gesture;
-use ovrig_overlay::{layers, theme, MenuItem};
+use ovrig_overlay::{grip, layers, theme, MenuItem};
 use ovrig_types::draw::DrawList;
 use ovrig_types::{font, OpinionKind, PathId, Rect, Result, Rgba, StackArc, StackOpinion, Vec2};
 use ovrig_viewport::Viewport;
@@ -125,17 +128,36 @@ impl Row {
 pub enum Action {
     /// Open the text editor on its spec.
     Show,
-    /// Remove it from its layer.
+    /// Remove it from its layer: the x in front of it.
     Clear,
+    /// Remove the prim's spec from the opinion's layer: the x in front of
+    /// a specifier, which every spec has, and of the prim's name.
+    RemoveSpec,
     /// Make its layer the edit target.
     EditHere,
 }
 
-const ACTION_LIST: [(Action, &str); 3] = [
+/// The buttons under a picked opinion. Clearing it is the x in front of
+/// it.
+const ACTION_LIST: [(Action, &str); 2] = [
     (Action::Show, "Show in text"),
-    (Action::Clear, "Clear"),
     (Action::EditHere, "Edit here"),
 ];
+
+/// Whether an opinion is a prim spec's specifier: every spec has one, so
+/// its x removes the spec.
+fn is_spec(opinion: &StackOpinion) -> bool {
+    opinion.kind == OpinionKind::Metadata && opinion.key == "specifier"
+}
+
+/// What the x in front of an opinion does.
+pub fn x_action(opinion: &StackOpinion) -> Action {
+    if is_spec(opinion) {
+        Action::RemoveSpec
+    } else {
+        Action::Clear
+    }
+}
 
 /// Why an action cannot be done on an opinion, or `None` when it can.
 pub fn refusal(action: Action, opinion: &StackOpinion) -> Option<String> {
@@ -146,11 +168,8 @@ pub fn refusal(action: Action, opinion: &StackOpinion) -> Option<String> {
     if action == Action::Show {
         return None;
     }
-    if action == Action::Clear
-        && opinion.kind == OpinionKind::Metadata
-        && opinion.key == "specifier"
-    {
-        return Some("A prim spec keeps its specifier".into());
+    if action == Action::Clear && is_spec(opinion) {
+        return Some("A prim spec keeps its specifier: its x removes the spec".into());
     }
     if opinion.session {
         return Some("The session layer is not edited from here: use Show in text".into());
@@ -173,6 +192,32 @@ pub fn refusal(action: Action, opinion: &StackOpinion) -> Option<String> {
 /// The undo label for clearing an opinion.
 pub fn label(opinion: &StackOpinion) -> String {
     format!("Clear {} in {}", opinion.key, opinion.layer_name)
+}
+
+/// The undo label for removing a prim's spec from an opinion's layer.
+pub fn spec_label(prim: &str, opinion: &StackOpinion) -> String {
+    let name = prim.rsplit('/').next().unwrap_or(prim);
+    format!("Remove {name} from {}", opinion.layer_name)
+}
+
+/// The x in front of an opinion's row.
+fn x_rect(row: Rect) -> Rect {
+    Rect::from_xywh(row.min.x + 4.0, row.min.y + 2.0, 26.0, 26.0)
+}
+
+/// Draws an x in `rect`: bright when it can be used, faint when not.
+fn draw_x(list: &mut DrawList, rect: Rect, can: bool, layer: u32) {
+    let (fill, colour) = if can {
+        (BOX, theme::TEXT)
+    } else {
+        (Rgba::new(1.0, 1.0, 1.0, 0.03), FAINT)
+    };
+    list.rect(rect, 6.0, fill, theme::NONE, layer);
+    let at = Vec2::new(
+        rect.min.x + (rect.width() - font::width("x", 14.0)) / 2.0,
+        rect.min.y + (rect.height() - 14.0) / 2.0 - 2.0,
+    );
+    list.text(at, 14.0, colour, "x", layer + 1);
 }
 
 /// How an opinion's layer reaches the prim, in a few words.
@@ -224,6 +269,14 @@ struct LayerOpinions {
     /// The selection and the stage's count of edits as last read, and the
     /// frames since.
     read: (u64, u64, u32),
+    /// In a window of its own, which it fills, and not docked at the right
+    /// of the viewport.
+    undocked: bool,
+    /// The outliner is in a window of its own: its place at the right of
+    /// the viewport is free.
+    outliner_out: bool,
+    /// The pointer is on the docked panel's grip, or holds it.
+    grip_hot: bool,
 }
 
 impl LayerOpinions {
@@ -314,18 +367,31 @@ impl LayerOpinions {
         rows.max(SECTION)
     }
 
-    /// The panel's place: the right of the pane, left of the outliner
-    /// where there is one, as tall as its rows up to the pane's room.
+    /// The panel's room: the whole of its own window when undocked, whose
+    /// grip the window shell draws, else its dock under the grip.
     fn panel(&self, pane: Rect, workspace: &str) -> Rect {
+        if self.undocked {
+            pane
+        } else {
+            grip::split(self.docked(pane, workspace)).1
+        }
+    }
+
+    /// The panel's place in its dock, the grip across its top: the right
+    /// of the pane, left of the outliner where there is one, as tall as
+    /// its rows up to the pane's room.
+    fn docked(&self, pane: Rect, workspace: &str) -> Rect {
         // In Rig: Rig the edit target's readout is in the corner above.
         let (pane, top) = if workspace == "rig.rig" {
             let pane = Rect::from_xywh(pane.min.x, pane.min.y, pane.width() - 8.0, pane.height());
             (pane, 80.0)
+        } else if self.outliner_out {
+            (pane, 48.0)
         } else {
             (crate::outliner::beside(pane), 48.0)
         };
-        let room = (pane.height() - top - 72.0).max(HEADER + KEY);
-        let height = (HEADER + self.content() + PAD).min(room);
+        let room = (pane.height() - top - 72.0).max(grip::HEIGHT + HEADER + KEY);
+        let height = (grip::HEIGHT + HEADER + self.content() + PAD).min(room);
         // The text editor docked down the left has its part of the pane.
         let wide = (pane.width() - 16.0 - self.dock).max(300.0);
         let width = WIDTH.min(wide).min(pane.width() - 16.0);
@@ -358,12 +424,40 @@ impl LayerOpinions {
         )
     }
 
-    fn action_rects(row: Rect) -> [Rect; 3] {
+    /// The x in front of the prim's name in the header: it removes the
+    /// prim's spec from the edit target.
+    fn prim_x_rect(panel: Rect) -> Rect {
+        let x = panel.min.x + 14.0 + font::width("Opinions", 14.0) + 10.0;
+        Rect::from_xywh(x, panel.min.y + 9.0, 26.0, 26.0)
+    }
+
+    /// The opinion the prim's x removes the spec of: the edit target's,
+    /// or why there is none to remove.
+    fn target_spec(&self) -> std::result::Result<usize, String> {
+        let name = self.name.rsplit('/').next().unwrap_or("");
+        if self.prim.is_none() {
+            return Err("Select a prim first".into());
+        }
+        let here =
+            |o: &StackOpinion| o.edit_target && o.arc == StackArc::Local && o.layer.is_some();
+        let found = self
+            .opinions
+            .iter()
+            .position(|o| here(o) && is_spec(o))
+            .or_else(|| self.opinions.iter().position(here));
+        let index = found.ok_or_else(|| format!("The edit target has no spec for {name}"))?;
+        match refusal(Action::RemoveSpec, &self.opinions[index]) {
+            Some(why) => Err(why),
+            None => Ok(index),
+        }
+    }
+
+    fn action_rects(row: Rect) -> [Rect; 2] {
         // Narrower in a narrow panel, in the same proportions.
-        let room = row.width() - 30.0 - PAD;
-        let fit = (room / (124.0 + 84.0 + 104.0 + 2.0 * PAD)).min(1.0);
-        let widths = [124.0, 84.0, 104.0].map(|w: f32| (w * fit).floor());
-        let mut x = row.min.x + 30.0;
+        let room = row.width() - 44.0 - PAD;
+        let fit = (room / (124.0 + 104.0 + PAD)).min(1.0);
+        let widths = [124.0, 104.0].map(|w: f32| (w * fit).floor());
+        let mut x = row.min.x + 44.0;
         widths.map(|width| {
             let rect =
                 Rect::from_xywh(x, row.min.y + (ACTIONS - BUTTON) / 2.0 - 2.0, width, BUTTON);
@@ -404,6 +498,21 @@ impl LayerOpinions {
                     self.picked = None;
                 }
             }
+            Action::RemoveSpec => {
+                if let (Some(prim), Some(layer)) = (self.prim, opinion.layer) {
+                    ctx.session.outbox.push(Commit {
+                        transaction: Transaction {
+                            label: spec_label(&self.name, &opinion),
+                            commands: vec![Command::RemovePrimSpec {
+                                layer: layer as u32,
+                                prim,
+                            }],
+                        },
+                        release: false,
+                    });
+                    self.picked = None;
+                }
+            }
             Action::EditHere => {
                 if let Some(layer) = opinion.layer {
                     crate::layer_stack::target(ctx.scene, ctx.session, layer)?;
@@ -421,6 +530,13 @@ impl LayerOpinions {
             self.shown = Some(false);
             return Ok(());
         }
+        if Self::prim_x_rect(panel).contains(at) {
+            match self.target_spec() {
+                Ok(index) => self.act(ctx, Action::RemoveSpec, index)?,
+                Err(why) => ctx.session.said = Some(why),
+            }
+            return Ok(());
+        }
         if at.y < panel.min.y + HEADER {
             return Ok(());
         }
@@ -436,6 +552,12 @@ impl LayerOpinions {
                     self.open.retain(|k| *k != key);
                 } else {
                     self.open.push(key);
+                }
+            }
+            Row::Opinion(index) if x_rect(rect).contains(at) => {
+                let opinion = &self.opinions[index];
+                if opinion.arc != StackArc::Fallback {
+                    self.act(ctx, x_action(opinion), index)?;
                 }
             }
             Row::Opinion(index) => {
@@ -489,9 +611,15 @@ impl LayerOpinions {
             let band = Rect::from_xywh(rect.min.x + 6.0, rect.min.y, rect.width() - 12.0, OPINION);
             list.rect(band, 6.0, PICKED, theme::NONE, LAYER + 1);
         }
-        let x = rect.min.x + 30.0;
+        // The x in front removes it, or the prim's spec for a specifier; a
+        // schema fallback is in no layer and has none.
+        if opinion.arc != StackArc::Fallback {
+            let can = refusal(x_action(opinion), opinion).is_none();
+            draw_x(list, x_rect(rect), can, LAYER + 2);
+        }
+        let x = rect.min.x + 44.0;
         let colour = if opinion.winning { theme::TEXT } else { DIM };
-        let dot = Vec2::new(rect.min.x + 18.0, rect.min.y + 13.0);
+        let dot = Vec2::new(rect.min.x + 36.0, rect.min.y + 13.0);
         let dot_colour = if opinion.winning { WINS } else { FAINT };
         list.disc(dot, 3.5, dot_colour, LAYER + 2);
         let value = font::fit(&opinion.summary(), rect.width() * 0.36, 13.0);
@@ -523,11 +651,30 @@ impl LayerOpinions {
         list.text(Vec2::new(x, y + 20.0), 12.0, why_colour, &why, LAYER + 2);
     }
 
-    fn draw_panel(&self, list: &mut DrawList, panel: Rect) {
-        list.rect(panel, 8.0, theme::PANEL, theme::NONE, LAYER);
+    /// Draws the panel in `panel`, its room. Docked, `place` is its place
+    /// in the viewport, the grip across its top over the room.
+    fn draw_panel(&self, list: &mut DrawList, panel: Rect, place: Option<Rect>) {
+        match place {
+            Some(place) => {
+                list.rect(place, 8.0, theme::PANEL, theme::NONE, LAYER);
+                let look = grip::Look {
+                    title: Panel::Opinions.title(),
+                    hot: self.grip_hot,
+                    lift: 0.0,
+                };
+                grip::draw(list, grip::split(place).0, 8.0, &look, LAYER + 1);
+            }
+            None => list.rect(panel, 0.0, theme::PANEL, theme::NONE, LAYER),
+        }
         let title = Vec2::new(panel.min.x + 14.0, panel.min.y + 14.0);
         list.text(title, 14.0, ACCENT, "Opinions", LAYER + 3);
-        let name_x = title.x + font::width("Opinions", 14.0) + 12.0;
+        // The prim's x, in front of its name, removes its spec from the
+        // edit target.
+        let prim_x = Self::prim_x_rect(panel);
+        if self.prim.is_some() {
+            draw_x(list, prim_x, self.target_spec().is_ok(), LAYER + 3);
+        }
+        let name_x = prim_x.max.x + 8.0;
         let close = Self::close_rect(panel);
         let short = self.name.rsplit('/').next().unwrap_or("");
         let room = close.min.x - 8.0 - name_x;
@@ -609,6 +756,39 @@ impl LayerOpinions {
         }
     }
 
+    /// A gesture on the panel, laid out in `ctx.view.rect`: the viewport,
+    /// or its own window.
+    fn gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
+        let panel = self.panel(ctx.view.rect, ctx.session.workspace);
+        match gesture {
+            Gesture::Tap { position, .. } if panel.contains(*position) => {
+                self.tap(ctx, panel, *position)?;
+                Ok(true)
+            }
+            Gesture::Scroll { position, lines } if panel.contains(*position) => {
+                let most = self.max_scroll(panel);
+                self.scroll = (self.scroll - lines * KEY).clamp(0.0, most);
+                Ok(true)
+            }
+            Gesture::DragBegin { point, .. } if panel.contains(point.position) => {
+                self.drag = Some(point.position.y);
+                Ok(true)
+            }
+            Gesture::Drag { point, .. } => {
+                let Some(from) = self.drag else {
+                    return Ok(false);
+                };
+                let most = self.max_scroll(panel);
+                self.scroll = (self.scroll + from - point.position.y).clamp(0.0, most);
+                self.drag = Some(point.position.y);
+                Ok(true)
+            }
+            Gesture::DragEnd { .. } => Ok(self.drag.take().is_some()),
+            Gesture::Hover { position, .. } => Ok(panel.contains(*position)),
+            _ => Ok(false),
+        }
+    }
+
     /// The key whose opinions a script's checks read: the last one opened
     /// that the prim has.
     fn told(&self) -> Option<&Group> {
@@ -675,46 +855,73 @@ impl Tool for LayerOpinions {
     }
 
     fn on_gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
-        if !self.showing(ctx.session) || (self.opinions.is_empty() && self.shown != Some(true)) {
+        if self.undocked
+            || !self.showing(ctx.session)
+            || (self.opinions.is_empty() && self.shown != Some(true))
+        {
             return Ok(false);
         }
-        let panel = self.panel(ctx.view.rect, ctx.session.workspace);
-        match gesture {
-            Gesture::Tap { position, .. } if panel.contains(*position) => {
-                self.tap(ctx, panel, *position)?;
-                Ok(true)
-            }
-            Gesture::Scroll { position, lines } if panel.contains(*position) => {
-                let most = self.max_scroll(panel);
-                self.scroll = (self.scroll - lines * KEY).clamp(0.0, most);
-                Ok(true)
-            }
-            Gesture::DragBegin { point, .. } if panel.contains(point.position) => {
-                self.drag = Some(point.position.y);
-                Ok(true)
-            }
-            Gesture::Drag { point, .. } => {
-                let Some(from) = self.drag else {
-                    return Ok(false);
-                };
-                let most = self.max_scroll(panel);
-                self.scroll = (self.scroll + from - point.position.y).clamp(0.0, most);
-                self.drag = Some(point.position.y);
-                Ok(true)
-            }
-            Gesture::DragEnd { .. } => Ok(self.drag.take().is_some()),
-            Gesture::Hover { position, .. } => Ok(panel.contains(*position)),
-            _ => Ok(false),
-        }
+        self.gesture(ctx, gesture)
     }
 
     fn front(&self) -> bool {
-        self.shown != Some(false) && (!self.opinions.is_empty() || self.shown == Some(true))
+        !self.undocked
+            && self.shown != Some(false)
+            && (!self.opinions.is_empty() || self.shown == Some(true))
+    }
+
+    fn windows(&self) -> &'static [Panel] {
+        &[Panel::Opinions]
+    }
+
+    fn window_shown(&self, session: &Session, panel: Panel) -> bool {
+        panel == Panel::Opinions && self.showing(session)
+    }
+
+    fn draw_window(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        panel: Panel,
+        list: &mut DrawList,
+    ) -> Result<()> {
+        if panel == Panel::Opinions && self.undocked {
+            let panel = ctx.view.rect;
+            self.scroll = self.scroll.clamp(0.0, self.max_scroll(panel));
+            self.draw_panel(list, panel, None);
+        }
+        Ok(())
+    }
+
+    fn window_gesture(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        panel: Panel,
+        gesture: &Gesture,
+    ) -> Result<bool> {
+        if panel != Panel::Opinions || !self.undocked || !self.showing(ctx.session) {
+            return Ok(false);
+        }
+        self.gesture(ctx, gesture)
+    }
+
+    fn window_target(&mut self, panel: Panel, rect: Rect, what: &str) -> Option<Vec2> {
+        if panel != Panel::Opinions || !self.undocked {
+            return None;
+        }
+        self.find(rect, what)
     }
 
     fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
         self.workspace = ctx.session.workspace;
         self.dock = ctx.session.text_dock;
+        let undocked = ctx.session.undocked.contains(Panel::Opinions);
+        if undocked && !self.undocked {
+            // In a window the panel stays up with nothing selected.
+            self.shown = Some(true);
+        }
+        self.undocked = undocked;
+        self.grip_hot = ctx.session.undocked.hot == Some(Panel::Opinions);
+        self.outliner_out = ctx.session.undocked.contains(Panel::Outliner);
         if !self.showing(ctx.session) {
             self.prim = None;
             self.opinions.clear();
@@ -735,33 +942,77 @@ impl Tool for LayerOpinions {
         }
         // The Prim and Layer workspace's own panel is there when there is
         // something to say; one opened by hand says so when there is not.
-        if self.opinions.is_empty() && self.shown != Some(true) {
+        // In its own window it is drawn there.
+        if self.undocked || (self.opinions.is_empty() && self.shown != Some(true)) {
             return Ok(());
         }
-        let panel = self.panel(viewport.rect, ctx.session.workspace);
+        let place = self.docked(viewport.rect, ctx.session.workspace);
+        let panel = grip::split(place).1;
         self.scroll = self.scroll.clamp(0.0, self.max_scroll(panel));
         let mut list = std::mem::take(&mut viewport.editor_overlay);
-        self.draw_panel(&mut list, panel);
+        self.draw_panel(&mut list, panel, Some(place));
         viewport.editor_overlay = list;
-        viewport.claims.push(panel);
+        viewport.claims.push(place);
+        // Its window opens where it is, tall enough for a key's opinions
+        // whatever the rows the dock had room for.
+        let opens = Rect::from_xywh(
+            place.min.x,
+            place.min.y,
+            place.width(),
+            place.height().max(560.0),
+        );
+        ctx.session
+            .undocked
+            .show_docked(Panel::Opinions, place, opens);
         Ok(())
     }
 
     fn target(&mut self, pane: Rect, what: &str) -> Option<Vec2> {
+        // In its own window the panel is reached there.
+        if self.undocked {
+            return None;
+        }
+        self.find(pane, what)
+    }
+
+    fn describe(&self) -> Option<String> {
+        self.describe_panel()
+    }
+}
+
+impl LayerOpinions {
+    /// Where something on the panel is, laid out in `pane`: `close`,
+    /// `grip`, `x:prim` for the prim's x, `key:NAME`, `opinion:LAYER` and
+    /// `x:LAYER` (or `x:N`, its place) for an opinion of the key last
+    /// opened and its x, and `show` and `edit` under the picked opinion.
+    fn find(&mut self, pane: Rect, what: &str) -> Option<Vec2> {
         let panel = self.panel(pane, self.workspace);
         let middle = |r: Rect| Vec2::new((r.min.x + r.max.x) / 2.0, (r.min.y + r.max.y) / 2.0);
         if what == "close" {
             return Some(middle(Self::close_rect(panel)));
         }
+        if what == "grip" {
+            let place = self.docked(pane, self.workspace);
+            return (!self.undocked).then(|| grip::pill(place));
+        }
+        if what == "x:prim" {
+            return self.prim.map(|_| middle(Self::prim_x_rect(panel)));
+        }
+        let told = |index: usize| {
+            self.told()
+                .filter(|g| index >= g.first && index < g.first + g.count)
+                .map(|g| index - g.first)
+        };
         let wanted = |row: &Row| match (row, what.split_once(':')) {
             (Row::Key(index), Some(("key", key))) => self.groups[*index].key == key,
-            (Row::Opinion(index), Some(("opinion", layer))) => {
-                layer_word(&self.opinions[*index]) == layer
-                    && self
-                        .told()
-                        .is_some_and(|g| *index >= g.first && *index < g.first + g.count)
-            }
-            (Row::Actions(_), None) => matches!(what, "show" | "clear" | "edit"),
+            (Row::Opinion(index), Some(("opinion" | "x", layer))) => match told(*index) {
+                Some(place) => {
+                    layer_word(&self.opinions[*index]) == layer
+                        || layer.parse::<usize>() == Ok(place)
+                }
+                None => false,
+            },
+            (Row::Actions(_), None) => matches!(what, "show" | "edit"),
             _ => false,
         };
         let rows = self.placed(panel);
@@ -780,8 +1031,11 @@ impl Tool for LayerOpinions {
         let moved = self.scroll - before;
         let rect = Rect::from_xywh(rect.min.x, rect.min.y - moved, rect.width(), rect.height());
         if let Row::Actions(_) = row {
-            let which = ["show", "clear", "edit"].iter().position(|w| *w == what)?;
+            let which = ["show", "edit"].iter().position(|w| *w == what)?;
             return Some(middle(Self::action_rects(rect)[which]));
+        }
+        if what.starts_with("x:") {
+            return Some(middle(x_rect(rect)));
         }
         Some(Vec2::new(
             rect.min.x + 60.0,
@@ -789,7 +1043,7 @@ impl Tool for LayerOpinions {
         ))
     }
 
-    fn describe(&self) -> Option<String> {
+    fn describe_panel(&self) -> Option<String> {
         let word = |text: &str| text.replace(' ', "_");
         if self.opinions.is_empty() && self.shown != Some(true) {
             return Some("panel=closed".into());
@@ -839,11 +1093,18 @@ impl Tool for LayerOpinions {
                     " picked={} show={} clear={} edit={}",
                     word(layer_word(opinion)),
                     can(Action::Show),
-                    can(Action::Clear),
+                    // Its x: a clear, or the spec's removal.
+                    can(x_action(opinion)),
                     can(Action::EditHere)
                 ));
             }
             None => out.push_str(" picked=none"),
+        }
+        if self.prim.is_some() {
+            out.push_str(&format!(" prim_x={}", u8::from(self.target_spec().is_ok())));
+        }
+        if self.undocked {
+            out.push_str(" window=on");
         }
         Some(out)
     }
@@ -1043,7 +1304,10 @@ mod tests {
             ..local
         };
         assert!(refusal(Action::Clear, &specifier).is_some());
+        assert_eq!(x_action(&specifier), Action::RemoveSpec);
+        assert_eq!(refusal(Action::RemoveSpec, &specifier), None);
         assert_eq!(refusal(Action::EditHere, &specifier), None);
+        assert!(refusal(Action::RemoveSpec, &referenced).is_some());
     }
 
     #[test]
@@ -1101,7 +1365,7 @@ mod tests {
     }
 
     #[test]
-    fn an_opinions_actions_show_it_in_text_clear_it_and_retarget_edits() {
+    fn an_opinions_actions_show_it_in_text_its_x_clears_it_and_edit_here_retargets() {
         let mut bench = Bench::new();
         bench.scene.set_edit_target(0).unwrap();
         bench.session.edit_target = 0;
@@ -1127,11 +1391,13 @@ mod tests {
         bench.draw();
         assert!(bench.has("edit=0"), "{}", bench.line());
 
-        // Clear is one undo step, wherever edits go.
+        // There is no Clear button: the x in front of the opinion clears
+        // it, one undo step, wherever edits go.
+        assert!(bench.tool.target(pane(), "clear").is_none());
         bench.scene.set_edit_target(0).unwrap();
         bench.session.edit_target = 0;
         let steps = bench.session.history.undo_depth();
-        bench.tap_on("clear");
+        bench.tap_on("x:anim.usda");
         bench.draw();
         assert_eq!(bench.session.history.undo_depth(), steps + 1);
         assert!(bench
@@ -1155,12 +1421,49 @@ mod tests {
             "{}",
             bench.line()
         );
-        bench.tap_on("clear");
+        bench.tap_on("edit");
         assert_eq!(
             bench.session.said.as_deref(),
             Some("A schema fallback is in no layer")
         );
+        // It has no x: a tap there picks nothing and clears nothing.
+        bench.session.said = None;
+        let x = bench.tool.target(pane(), "x:fallback").unwrap();
+        assert!(bench.tap(x));
+        assert!(bench.session.said.is_none());
         assert!(bench.session.outbox.is_empty());
+    }
+
+    #[test]
+    fn the_prims_x_removes_its_spec_from_the_edit_target_as_one_undo_step() {
+        let mut bench = Bench::new();
+        bench.draw();
+        // anim.usda, the edit target, holds the tx: a spec for the prim.
+        assert!(
+            bench.has("prim=hand_ctl keys=2 prim_x=1"),
+            "{}",
+            bench.line()
+        );
+        let steps = bench.session.history.undo_depth();
+        bench.tap_on("x:prim");
+        bench.draw();
+        assert_eq!(bench.session.history.undo_depth(), steps + 1);
+        assert!(bench
+            .scene
+            .opinion_stacks(bench.hand)
+            .iter()
+            .all(|o| o.key != "avars:tx"));
+        assert!(bench.has("keys=1 prim_x=0"), "{}", bench.line());
+        // With no spec there, its x is dimmed and a tap says why.
+        bench.tap_on("x:prim");
+        assert_eq!(
+            bench.session.said.as_deref(),
+            Some("The edit target has no spec for hand_ctl")
+        );
+        assert!(bench.session.outbox.is_empty());
+        bench.scene.undo().unwrap();
+        bench.draw();
+        assert!(bench.has("keys=2 prim_x=1"), "{}", bench.line());
     }
 
     #[test]
