@@ -1250,6 +1250,15 @@ OVRIG_API ovrig_status_t ovrig_scene_layer_text(ovrig_scene_t *scene,
                                                 ovrig_str_t *out_text,
                                                 uint64_t *out_revision);
 
+/* The composed stage flattened into one layer, as usda text: references,
+ * payloads, sublayers and the selected variants folded in, asset paths
+ * anchored, deactivated prims left out. For a renderer that reads its own
+ * copy of the stage with a USD of its own, which cannot see the edits this
+ * stage holds in memory. It can be megabytes and takes as long as composing
+ * the stage again. It stays valid until the next call to this function. */
+OVRIG_API ovrig_status_t ovrig_scene_flattened_text(ovrig_scene_t *scene,
+                                                    ovrig_str_t *out_text);
+
 /* Where a spec starts in the text ovrig_scene_layer_text last returned,
  * which must have been for this layer: the line and the byte column, both
  * from 1. A prim is at its specifier, a property at the first statement
@@ -1732,6 +1741,15 @@ OVRIG_API ovrig_status_t ovrig_edit_define_prim(ovrig_edit_t *edit,
                                                 ovrig_str_t type_name);
 OVRIG_API ovrig_status_t ovrig_edit_remove_prim(ovrig_edit_t *edit,
                                                 ovrig_path_id_t prim);
+/* Removes the prim's spec, with everything under it, from the layer of the
+ * tree at layer_index (as ovrig_scene_layers lists it), whatever the edit
+ * target: the spec the prim's composition finds in that layer. The prim
+ * stays wherever other layers still say something of it. One undo step
+ * puts the spec back as it was. A muted or missing layer, or one with no
+ * spec for the prim, is refused. */
+OVRIG_API ovrig_status_t ovrig_edit_remove_prim_spec(ovrig_edit_t *edit,
+                                                     uint32_t layer_index,
+                                                     ovrig_path_id_t prim);
 /* Defines a point mover of type_name at path in the edit target, with the
  * mover API applied and rigExec:moves naming mesh's points, and everything
  * else at its schema default. `after` is the mover it is to run right

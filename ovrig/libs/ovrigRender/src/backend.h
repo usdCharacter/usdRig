@@ -35,6 +35,19 @@ public:
                                        const PathTable &paths) = 0;
     virtual ovrig_status_t
     NotifyEdits(const std::vector<std::string> &primPaths, bool structural) = 0;
+    // The application's stage flattened, for a backend with a USD of its
+    // own (ovrig_render_reload_stage). The defaults are for a backend that
+    // reads the application's stage itself.
+    virtual bool ReadsOwnStage() const
+    {
+        return false;
+    }
+    virtual ovrig_status_t ReloadStage(const std::string &usda)
+    {
+        (void)usda;
+        SetLastError("this backend reads the application's stage");
+        return OVRIG_UNAVAILABLE;
+    }
     // The onion skin's ghost layer (empty removes it), and points for bound
     // prims outside a pose. The defaults are for a backend that draws no
     // ghosts.

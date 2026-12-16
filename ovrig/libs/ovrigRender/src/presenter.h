@@ -69,6 +69,14 @@ public:
     uint32_t layerWidth = 0;
     uint32_t layerHeight = 0;
     bool layerDirty = false;
+    // The glass map under the layer, in window pixels; a present uploads it
+    // when dirty.
+    std::vector<uint8_t> glass;
+    int32_t glassX = 0;
+    int32_t glassY = 0;
+    uint32_t glassWidth = 0;
+    uint32_t glassHeight = 0;
+    bool glassDirty = false;
     // What the last present with read_back showed.
     std::vector<uint8_t> readBack;
     uint32_t readBackWidth = 0;

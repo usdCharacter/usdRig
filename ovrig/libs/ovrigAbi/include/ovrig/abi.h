@@ -140,7 +140,12 @@ typedef enum ovrig_overlay_prim_kind {
     OVRIG_OVERLAY_POLYLINE = 4, /* links, curves, outlines */
     OVRIG_OVERLAY_TEXT = 5,
     OVRIG_OVERLAY_ICON = 6,
-    OVRIG_OVERLAY_POLYGON = 7 /* filled outline (even-odd), stroked edges */
+    OVRIG_OVERLAY_POLYGON = 7, /* filled outline (even-odd), stroked edges */
+    /* Panes of glass: rounded rectangle, ring segment. The renderer does not
+     * draw these; the host rasterizes them and hands a presenter their map
+     * (ovrig_presenter_set_glass). */
+    OVRIG_OVERLAY_GLASS_RECT = 8,
+    OVRIG_OVERLAY_GLASS_ARC = 9
 } ovrig_overlay_prim_kind_t;
 
 /* One overlay primitive in viewport pixels, origin top-left. Polylines and

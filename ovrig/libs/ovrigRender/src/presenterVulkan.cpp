@@ -143,10 +143,13 @@ namespace {
 
 constexpr VkFormat kImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
+// Laid out as present.frag's Params.
 struct PushConstants {
     int32_t sceneOrigin[2];
     int32_t sceneSize[2];
     int32_t layerSize[2];
+    int32_t glassOrigin[2];
+    int32_t glassSize[2];
     float dim;
 };
 
@@ -188,6 +191,8 @@ public:
             DestroyImage(&_scene);
             DestroyImage(&_layer);
             DestroyBuffer(&_upload);
+            DestroyImage(&_glass);
+            DestroyBuffer(&_glassUpload);
             DestroyBuffer(&_readBack);
             for (VkSemaphore semaphore : {_acquired, _timeline}) {
                 if (semaphore) {
@@ -266,6 +271,9 @@ public:
         if (status == OVRIG_OK) {
             status = MakeLayer(1, 1);
         }
+        if (status == OVRIG_OK) {
+            status = MakeGlass(1, 1);
+        }
         if (status != OVRIG_OK) {
             return status;
         }
@@ -304,6 +312,13 @@ public:
                 return status;
             }
         }
+        if (glassDirty && glassWidth && glassHeight &&
+            (glassWidth != _glass.width || glassHeight != _glass.height)) {
+            status = MakeGlass(glassWidth, glassHeight);
+            if (status != OVRIG_OK) {
+                return status;
+            }
+        }
         uint32_t index = 0;
         VkResult result = vkAcquireNextImageKHR(
             _device, _swapchain, UINT64_MAX, _acquired, VK_NULL_HANDLE, &index);
@@ -326,6 +341,7 @@ public:
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         vkBeginCommandBuffer(_commands, &begin);
         status = UploadLayer();
+        UploadGlass();
         const bool readBack = params.read_back && EnsureReadBack();
         Record(index, params, readBack);
         vkEndCommandBuffer(_commands);
@@ -618,11 +634,13 @@ private:
     ovrig_status_t OpenPipeline()
     {
         VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-        sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
+        // Linear for the glass's reads of the scene; texelFetch, which
+        // reads everything else, ignores the filter.
+        sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
         sampler.addressModeU = sampler.addressModeV = sampler.addressModeW =
             VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        VkDescriptorSetLayoutBinding bindings[2] = {};
-        for (uint32_t i = 0; i < 2; ++i) {
+        VkDescriptorSetLayoutBinding bindings[3] = {};
+        for (uint32_t i = 0; i < 3; ++i) {
             bindings[i].binding = i;
             bindings[i].descriptorType =
                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -631,7 +649,7 @@ private:
         }
         VkDescriptorSetLayoutCreateInfo setLayout{
             VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        setLayout.bindingCount = 2;
+        setLayout.bindingCount = 3;
         setLayout.pBindings = bindings;
         VkPushConstantRange push{VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                  sizeof(PushConstants)};
@@ -652,7 +670,7 @@ private:
             return Fail("could not create the pipeline layout");
         }
         VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                      2};
+                                      3};
         VkDescriptorPoolCreateInfo pool{
             VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pool.maxSets = 1;
@@ -1236,51 +1254,85 @@ private:
 
     ovrig_status_t MakeLayer(uint32_t width, uint32_t height)
     {
+        return MakeUploaded(width, height, 1, &_layer, &_upload);
+    }
+
+    ovrig_status_t MakeGlass(uint32_t width, uint32_t height)
+    {
+        return MakeUploaded(width, height, 2, &_glass, &_glassUpload);
+    }
+
+    // An image the CPU uploads through `upload`, bound at `binding`;
+    // transparent until the first upload.
+    ovrig_status_t MakeUploaded(uint32_t width, uint32_t height,
+                                uint32_t binding, Image *image, Buffer *upload)
+    {
         vkDeviceWaitIdle(_device);
-        DestroyImage(&_layer);
-        DestroyBuffer(&_upload);
+        DestroyImage(image);
+        DestroyBuffer(upload);
         ovrig_status_t status = CreateImage(width, height, false,
                                             VK_IMAGE_USAGE_SAMPLED_BIT |
                                                 VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                                            &_layer);
+                                            image);
         if (status == OVRIG_OK) {
             status = CreateBuffer(VkDeviceSize(width) * height * 4,
-                                  VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &_upload);
+                                  VK_BUFFER_USAGE_TRANSFER_SRC_BIT, upload);
         }
         if (status != OVRIG_OK) {
             return status;
         }
-        // Transparent until the first upload.
         void *mapped = nullptr;
-        vkMapMemory(_device, _upload.memory, 0, _upload.size, 0, &mapped);
-        std::memset(mapped, 0, size_t(_upload.size));
-        vkUnmapMemory(_device, _upload.memory);
+        vkMapMemory(_device, upload->memory, 0, upload->size, 0, &mapped);
+        std::memset(mapped, 0, size_t(upload->size));
+        vkUnmapMemory(_device, upload->memory);
         Immediately([&] {
-            Barrier(_layer.image, VK_IMAGE_LAYOUT_UNDEFINED,
+            Barrier(image->image, VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
                     VK_ACCESS_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                     VK_PIPELINE_STAGE_TRANSFER_BIT);
-            CopyUpload();
-            Barrier(_layer.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            CopyUpload(*image, *upload);
+            Barrier(image->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                     VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
         });
-        WriteDescriptor(1, _layer.view,
+        WriteDescriptor(binding, image->view,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         return OVRIG_OK;
     }
 
-    void CopyUpload()
+    void CopyUpload(const Image &image, const Buffer &upload)
     {
         VkBufferImageCopy region{};
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        region.imageExtent = {_layer.width, _layer.height, 1};
-        vkCmdCopyBufferToImage(_commands, _upload.buffer, _layer.image,
+        region.imageExtent = {image.width, image.height, 1};
+        vkCmdCopyBufferToImage(_commands, upload.buffer, image.image,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                                &region);
+    }
+
+    // Records the copy of `pixels` into `image` through `upload`.
+    void RecordUpload(const Image &image, const Buffer &upload,
+                      const std::vector<uint8_t> &pixels)
+    {
+        void *mapped = nullptr;
+        vkMapMemory(_device, upload.memory, 0, upload.size, 0, &mapped);
+        std::memcpy(mapped, pixels.data(),
+                    std::min<size_t>(pixels.size(), size_t(upload.size)));
+        vkUnmapMemory(_device, upload.memory);
+        Barrier(image.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
+                VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT);
+        CopyUpload(image, upload);
+        Barrier(image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
     void WriteDescriptor(uint32_t binding, VkImageView view,
@@ -1339,24 +1391,25 @@ private:
             _layerShown = {0, 0};
             return OVRIG_OK;
         }
-        void *mapped = nullptr;
-        vkMapMemory(_device, _upload.memory, 0, _upload.size, 0, &mapped);
-        std::memcpy(mapped, layer.data(),
-                    std::min<size_t>(layer.size(), size_t(_upload.size)));
-        vkUnmapMemory(_device, _upload.memory);
-        Barrier(_layer.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
-                VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                VK_PIPELINE_STAGE_TRANSFER_BIT);
-        CopyUpload();
-        Barrier(_layer.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        RecordUpload(_layer, _upload, layer);
         _layerShown = {width, height};
         return OVRIG_OK;
+    }
+
+    void UploadGlass()
+    {
+        if (!glassDirty) {
+            return;
+        }
+        glassDirty = false;
+        if (glassWidth == 0 || glassHeight == 0 || glassWidth != _glass.width ||
+            glassHeight != _glass.height) {
+            _glassShown = {0, 0};
+            return;
+        }
+        RecordUpload(_glass, _glassUpload, glass);
+        _glassShown = {glassWidth, glassHeight};
+        _glassAt = {glassX, glassY};
     }
 
     void Record(uint32_t index, const ovrig_present_params_t &params,
@@ -1391,6 +1444,10 @@ private:
         push.sceneSize[1] = int32_t(_sceneHeight);
         push.layerSize[0] = int32_t(_layerShown.first);
         push.layerSize[1] = int32_t(_layerShown.second);
+        push.glassOrigin[0] = _glassAt.first;
+        push.glassOrigin[1] = _glassAt.second;
+        push.glassSize[0] = int32_t(_glassShown.first);
+        push.glassSize[1] = int32_t(_glassShown.second);
         push.dim = std::clamp(params.dim, 0.0f, 1.0f);
         vkCmdPushConstants(_commands, _pipelineLayout,
                            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push),
@@ -1508,6 +1565,10 @@ private:
     Image _layer;
     Buffer _upload;
     std::pair<uint32_t, uint32_t> _layerShown{0, 0};
+    Image _glass;
+    Buffer _glassUpload;
+    std::pair<uint32_t, uint32_t> _glassShown{0, 0};
+    std::pair<int32_t, int32_t> _glassAt{0, 0};
     Buffer _readBack;
     uint32_t _readBackWidth = 0;
     uint32_t _readBackHeight = 0;
