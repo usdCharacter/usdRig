@@ -283,6 +283,14 @@ _IsInvalidatedBy(const RigExecBakedProgramImpl &B,
         if (B.rebuild.count(path) || _ComposesJudgedXform(B, path)) {
             return true;
         }
+        if (B.pinnedQueryPaths.count(path)) {
+            const UsdAttribute pinned = B.stage->GetAttributeAtPath(path);
+            if (!pinned || pinned.GetNumTimeSamples() == 0)
+                return true;
+            for (const TfToken &field : notice.GetChangedFields(path))
+                if (field != kTimeSamples)
+                    return true;
+        }
         // Anything but a value on a property the bake asked about by name:
         // a connection or a target retargeted, or metadata that changes how
         // the value is read. The walk the bake recorded for that property

@@ -144,7 +144,8 @@ RigExecBakedBuildContext::Fold(const UsdPrim &prim, const TfToken &name)
 void
 RigExecBakedCommitShard::Seal()
 {
-    for (SdfPathVector *paths : {&prims, &named, &rebuild, &folded, &live}) {
+    for (SdfPathVector *paths :
+         {&prims, &named, &rebuild, &folded, &live, &pinned}) {
         std::sort(paths->begin(), paths->end());
         paths->erase(std::unique(paths->begin(), paths->end()), paths->end());
     }
@@ -187,6 +188,7 @@ RigExecBakedMergeCommitShards(RigExecBakedProgramImpl *program,
         insertSorted(&B.rebuild, shard.rebuild);
         insertSorted(&B.folded, shard.folded);
         insertSorted(&B.liveInputPaths, shard.live);
+        insertSorted(&B.pinnedQueryPaths, shard.pinned);
     }
     // In chunk order and, inside a shard, by (path, number): every number
     // shard k hands out is below every number shard k+1 does, and every
