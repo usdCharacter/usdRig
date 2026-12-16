@@ -1,0 +1,29 @@
+#usda 1.0
+(
+    """
+    The animation sublayer of text_shot.usda: the weaker opinion on the
+    elbow's avar, and the stronger one on the wrist's guide.
+    """
+)
+
+over "Shot"
+{
+    over "HeroArm"
+    {
+        over "Rig"
+        {
+            over "Controls"
+            {
+                over "ElbowFK"
+                {
+                    double avars:rz = 30
+                }
+
+                over "WristFK"
+                {
+                    double guide:scaleX = 2.5
+                }
+            }
+        }
+    }
+}

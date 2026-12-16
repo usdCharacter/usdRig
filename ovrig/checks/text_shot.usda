@@ -1,0 +1,46 @@
+#usda 1.0
+(
+    """
+    The arm example under a shot layer and an animation sublayer that both
+    have a say on the same avar, for checking the text editor and the
+    opinion debugger in ovRig. Driven by text_editor.script and
+    opinions.script, which work on copies of it.
+
+      text_shot.usda (this layer)   ElbowFK avars:rz = 45
+      text_anim.usda (sublayer)     ElbowFK avars:rz = 30, WristFK guide:scaleX = 2.5
+      ArmRig.usda (reference)       WristFK guide:scaleX = 1.8
+
+    So avars:rz has two opinions and the schema's fallback under them, and
+    guide:scaleX has a sublayer's opinion over a referenced one.
+    """
+    defaultPrim = "Shot"
+    endTimeCode = 24
+    startTimeCode = 1
+    subLayers = [
+        @./text_anim.usda@
+    ]
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+def Xform "Shot"
+{
+    def Xform "HeroArm" (
+        prepend references = @../../examples/ArmRig.usda@</ArmAsset>
+        variants = {
+            string rigComplexity = "animation"
+        }
+    )
+    {
+        over "Rig"
+        {
+            over "Controls"
+            {
+                over "ElbowFK"
+                {
+                    double avars:rz = 45
+                }
+            }
+        }
+    }
+}

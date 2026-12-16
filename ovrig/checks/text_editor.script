@@ -1,0 +1,196 @@
+# File > Edit as text: a layer's text beside the stage it changes.
+#
+#   ovrig --layer examples/simple_rig_anim.usd --size 1600x900 \
+#         --script ovrig/checks/text_editor.script
+#
+# The stage it edits is a copy of text_shot.usda under the system's
+# temporary directory, opened through File > Open; nothing in the
+# repository is written, and `require` ends the script should the copy
+# ever fail to open. Buttons are tapped by name with `tap file text:...`,
+# and `write` types a line's worth of text, spaces and all.
+#
+# The menu is opened at 0.15 0.5 of the viewport, where it is the scene's:
+# File is its third wedge, and File's ring has Open at the top and Edit as
+# text at the bottom. The editor then covers that place, so the menu is
+# used before it opens.
+
+D = $TMP/ovrig_text_editor
+scratch $D
+scratch $D/examples
+scratch $D/ovrig
+scratch $D/ovrig/checks
+scratch $D_shots
+copy examples/ArmRig.usda $D/examples/ArmRig.usda
+copy ovrig/checks/text_shot.usda $D/ovrig/checks/text_shot.usda
+copy ovrig/checks/text_anim.usda $D/ovrig/checks/text_anim.usda
+
+wait 10
+
+# Animate has no text editor: the command does nothing there.
+command file.edit_text
+wait 3
+expect tool file editor=closed
+
+workspace rig.rig
+until tool file storage=ovstorage doc=simple_rig_anim.usd dirty=0
+
+# File > Open, on the copy.
+menu 0.15 0.5
+wait 3
+click 0.1757 0.5704
+wait 3
+click 0.15 0.4129
+until tool file panel=open listing=ready
+tap file address
+wait 2
+type $D/ovrig/checks
+until tool file at=checks listing=ready rows=2
+tap file row:text_shot.usda
+require tool file doc=text_shot.usda job=none panel=closed
+wait 20
+expect value ElbowFK avars:rz 45
+
+# File > Edit as text: the edit target's text, with the keyboard.
+menu 0.15 0.5
+wait 3
+click 0.1757 0.5704
+wait 3
+click 0.15 0.5871
+require tool file editor=open layer=text_shot.usda unapplied=0 readonly=0 keys=editor error=none
+expect tool file lines=48 caret=1:1
+save $D_shots/editor.ppm
+
+# Find takes the keyboard and counts as it is typed; Enter goes to the
+# match, and Escape closes find alone and leaves the match selected.
+key ctrl+f
+wait 2
+expect tool file keys=find
+write double avars:rz = 45
+wait 2
+expect tool file found=0/1
+key enter
+wait 2
+expect tool file found=1/1
+save $D_shots/find.ppm
+key escape
+wait 2
+expect tool file editor=open keys=editor found=off
+
+# Typed over the match, the text is unapplied and the stage is as it was.
+write double avars:rz = 60
+wait 2
+expect tool file unapplied=1 line=double_avars:rz_=_60
+expect value ElbowFK avars:rz 45
+
+# Ctrl+Enter applies it: one spec changed.
+key ctrl+enter
+until tool file editor=open unapplied=0 note=Applied:_1_spec_changed
+wait 6
+expect value ElbowFK avars:rz 60
+save $D_shots/applied.ppm
+
+# A tap on the viewport takes the keyboard back, and Ctrl+Z there undoes
+# the apply as one step; the text follows the stage.
+click 0.7 0.8
+wait 2
+expect tool file editor=open keys=none
+key ctrl+z
+wait 10
+expect value ElbowFK avars:rz 45
+tap file text:line:41
+wait 2
+expect tool file keys=editor unapplied=0 line=double_avars:rz_=_45
+
+# Text that does not parse changes nothing: the line is marked and named.
+write oops = 3
+wait 2
+key ctrl+enter
+until tool file editor=open error=41:21
+expect tool file unapplied=1 caret=41:21
+expect value ElbowFK avars:rz 45
+save $D_shots/error.ppm
+
+# Escape asks before it drops unapplied text; Keep editing stays.
+key escape
+wait 2
+expect tool file editor=open ask=close
+save $D_shots/ask_close.ppm
+tap file text:keep_editing
+wait 2
+expect tool file editor=open ask=none unapplied=1
+
+# Revert puts the stage's text back.
+tap file text:revert
+until tool file editor=open unapplied=0 error=none
+tap file text:line:41
+wait 2
+expect tool file line=double_avars:rz_=_45
+
+# The stage changes under text that is being edited: Ctrl+Shift+Z in the
+# viewport redoes the apply, and the editor asks which to keep.
+write mine
+wait 2
+expect tool file unapplied=1
+click 0.7 0.8
+wait 2
+key ctrl+shift+z
+wait 10
+expect value ElbowFK avars:rz 60
+until tool file ask=conflict
+save $D_shots/conflict.ppm
+tap file text:take
+until tool file editor=open ask=none unapplied=0
+tap file text:line:41
+wait 2
+expect tool file line=double_avars:rz_=_60
+
+# Live apply: a pause in the typing applies it.
+tap file text:live
+wait 2
+expect tool file live=on
+key backspace
+key backspace
+write 75
+until tool file unapplied=0 note=Applied:_1_spec_changed
+wait 6
+expect value ElbowFK avars:rz 75
+tap file text:live
+wait 2
+expect tool file live=off
+
+# Ctrl+S applies and then saves the layer's file.
+key backspace
+key backspace
+write 50
+wait 2
+expect tool file unapplied=1 dirty=1
+key ctrl+s
+until notice Saved 1 layer
+until tool file job=none dirty=0 unapplied=0
+expect value ElbowFK avars:rz 50
+
+# The layer picker lists the stage's layers; the sublayer's text has its
+# own opinion.
+tap file text:layer
+wait 3
+save $D_shots/picker.ppm
+tap file text:layer:text_anim.usda
+until tool file editor=open layer=text_anim.usda unapplied=0
+key ctrl+f
+write avars:rz
+key enter
+key escape
+wait 2
+expect tool file line=double_avars:rz_=_30
+
+# Left for Animate and come back to, the editor is as it was.
+workspace animate
+wait 6
+workspace rig.rig
+wait 6
+expect tool file editor=open layer=text_anim.usda line=double_avars:rz_=_30
+
+# Close puts it away.
+tap file text:close
+wait 2
+expect tool file editor=closed

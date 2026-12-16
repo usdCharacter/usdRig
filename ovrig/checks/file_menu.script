@@ -1,0 +1,231 @@
+# File: open, save and save as, from the marking menu and the file browser.
+#
+#   ovrig --layer examples/simple_rig_anim.usd --size 1600x900 \
+#         --script ovrig/checks/file_menu.script
+#
+# Everything is a tap: the File wedge, its ring, and the browser's rows and
+# buttons, which `tap file <what>` finds by name. The only typing is a
+# directory into the address and a new file name. The stage it edits and
+# saves is a copy under the system's temporary directory; nothing in the
+# repository is written, and `require` ends the script should the copy
+# ever fail to open.
+#
+# The menu is opened at 0.15 0.5 of the viewport, off everything, where it
+# is the scene's: five wedges 70 pixels out, File the third, at 144 degrees
+# from the top. File's ring has six: Open at the top, Save at 60 degrees,
+# Save as at 120.
+
+D = $TMP/ovrig_file_menu
+scratch $D
+scratch $D/out
+scratch $D_shots
+copy examples/ArmShotAnim.usda $D/ArmShotAnim.usda
+copy examples/ArmRig.usda $D/ArmRig.usda
+
+wait 10
+
+# Animate has no File: not on its menu, and the command does nothing there.
+menu 0.15 0.5
+wait 3
+expect tool menu title=Scene wedges=graph_editor.toggle,picker,anim_layers,onion_skin,gizmo,playback,workspace
+key escape
+wait 2
+expect tool file storage=off panel=closed
+
+# Rig: Rig. The storage starts with the first frame there and is ready in
+# about a second, away from the thread that draws.
+workspace rig.rig
+until tool file storage=ovstorage doc=simple_rig_anim.usd dirty=0
+
+# File > Open: the browser starts in the open stage's directory.
+menu 0.15 0.5
+wait 3
+expect tool menu title=Scene wedges=inspect,gizmo,file,playback,workspace
+click 0.1757 0.5704
+wait 3
+click 0.15 0.4129
+wait 3
+expect tool menu closed
+until tool file panel=open at=examples listing=ready
+expect tool file row=biped:folder row=ArmShotAnim.usda:usd row=README.md:other focus=none
+save $D_shots/open.ppm
+
+# The list scrolls by the wheel and by a drag, and Up and the trail walk
+# the directories.
+scroll 0.5 0.5 -1
+wait 2
+expect tool file top=3
+drag 0.5 0.7 0.5 0.4
+wait 2
+expect tool file top=9
+tap file up
+until tool file at=ovrtx-smoke-wt listing=ready
+expect tool file row=examples:folder
+tap file row:examples
+until tool file at=examples listing=ready
+
+# A file that is no layer is not chosen; Escape puts the panel away.
+tap file row:README.md
+wait 2
+expect tool file panel=open job=none
+key escape
+wait 2
+expect tool file panel=closed
+
+# Open again, type the scratch directory into the address, and tap the
+# stage: it takes the place of the one on show, and its reference to the
+# rig beside it resolves.
+menu 0.15 0.5
+wait 3
+click 0.1757 0.5704
+wait 3
+click 0.15 0.4129
+until tool file panel=open listing=ready
+tap file address
+wait 2
+expect tool file focus=address
+type $D
+until tool file at=ovrig_file_menu listing=ready rows=3
+expect tool file row=out:folder row=ArmRig.usda:usd row=ArmShotAnim.usda:usd
+tap file row:ArmShotAnim.usda
+require tool file doc=ArmShotAnim.usda job=none panel=closed
+expect notice Opened ArmShotAnim.usda
+wait 20
+expect value HandIK avars:ty 0
+
+# An edit, in Animate: a scrub on HandIK's ty bar. Back in Rig: Rig the
+# File tool counts one layer unsaved.
+workspace animate
+wait 4
+select HandIK
+wait 4
+drag 0.9294 0.4005 0.9450 0.4005
+wait 4
+expect value HandIK avars:ty 16.6
+workspace rig.rig
+until tool file dirty=1
+save $D_shots/unsaved.ppm
+
+# File > Save as. A tap on a file takes its name, and saving over it asks
+# first; Cancel leaves everything as it was.
+menu 0.15 0.5
+wait 3
+click 0.1757 0.5704
+wait 3
+click 0.1879 0.5435
+require tool file panel=save_as at=ovrig_file_menu listing=ready name=ArmShotAnim.usda
+tap file row:ArmRig.usda
+wait 2
+expect tool file name=ArmRig.usda
+tap file save
+until tool file question=overwrite
+save $D_shots/overwrite.ppm
+tap file answer:1
+wait 2
+expect tool file panel=save_as job=none dirty=1
+
+# Into the folder below, under a new name with no extension typed: the
+# stage carries on there, saved.
+tap file row:out
+require tool file panel=save_as at=out listing=ready rows=0
+tap file name
+wait 2
+type edited
+require tool file doc=edited.usda job=none panel=closed dirty=0
+expect notice Saved as edited.usda
+expect value HandIK avars:ty 16.6
+
+# Someone else writes the file. Undo leaves the layer unsaved, and Save
+# asks before it replaces what is there now; Cancel saves nothing.
+copy examples/ArmShotAnim.usda $D/out/edited.usda
+key ctrl+z
+until tool file dirty=1
+menu 0.15 0.5
+wait 3
+click 0.1757 0.5704
+wait 3
+click 0.1879 0.4565
+until tool file question=changed panel=ask
+save $D_shots/changed.ppm
+tap file answer:1
+wait 2
+expect tool file panel=closed job=none dirty=1
+
+# Redo brings the edit back; Save, and Overwrite, write it.
+key ctrl+shift+z
+wait 10
+expect value HandIK avars:ty 16.6
+menu 0.15 0.5
+wait 3
+click 0.1757 0.5704
+wait 3
+click 0.1879 0.4565
+until tool file question=changed
+tap file answer:0
+until notice Saved 1 layer
+until tool file job=none dirty=0 panel=closed
+
+# Its own save is not someone else's change: the next one does not ask.
+key ctrl+z
+until tool file dirty=1
+key ctrl+shift+z
+wait 10
+command file.save
+until notice Saved 1 layer
+until tool file job=none dirty=0 panel=closed
+
+# Open the first copy, which was never written: ty is 0 there.
+command file.open
+until tool file panel=open at=out listing=ready row=edited.usda:usd
+tap file up
+until tool file at=ovrig_file_menu listing=ready
+tap file row:ArmShotAnim.usda
+require tool file doc=ArmShotAnim.usda job=none panel=closed
+wait 20
+expect value HandIK avars:ty 0
+
+# And the saved one again: the edit is in it, and the rig it references
+# from one directory down still resolves.
+command file.open
+until tool file panel=open listing=ready
+tap file row:out
+until tool file at=out listing=ready
+tap file row:edited.usda
+require tool file doc=edited.usda job=none panel=closed
+wait 20
+expect value HandIK avars:ty 16.6
+
+# With an edit unsaved, opening asks: Save, Discard or Cancel.
+workspace animate
+wait 4
+select HandIK
+wait 4
+drag 0.9294 0.4005 0.9450 0.4005
+wait 4
+workspace rig.rig
+until tool file dirty=1
+command file.open
+until tool file panel=open listing=ready
+tap file row:edited.usda
+until tool file question=unsaved
+save $D_shots/unsaved_ask.ppm
+tap file answer:2
+wait 2
+expect tool file panel=open job=none doc=edited.usda dirty=1
+
+# A tap off the panel closes it.
+click 0.05 0.3
+wait 2
+expect tool file panel=closed
+
+# Live session is the last of File's ring, at 300 degrees: its panel
+# opens, and `live_session.script` goes on from there.
+menu 0.15 0.5
+wait 3
+click 0.1757 0.5704
+wait 3
+click 0.1121 0.4565
+until tool file live=open joined=none
+key escape
+wait 2
+expect tool file live=closed dirty=1

@@ -16,12 +16,17 @@ use ovrig_viewport::{ViewState, Viewport};
 
 pub mod anim_layers;
 pub mod avar;
+pub mod composition_arcs;
 pub mod control_wires;
+pub mod file;
 pub mod gizmo;
 pub mod graph_editor;
 pub mod ikfk;
 pub mod key_shift;
+pub mod layer_opinions;
+pub mod layer_stack;
 pub mod onion_skin;
+pub mod outliner;
 pub mod picker;
 pub mod playblast;
 pub mod space_switch;
@@ -189,9 +194,14 @@ pub fn catalogue() -> Vec<Box<dyn Tool>> {
         onion_skin::tool(),
         control_wires::tool(),
         touch_pose::tool(),
+        outliner::tool(),
         gizmo::tool(),
         playblast::tool(),
         ikfk::tool(),
         space_switch::tool(),
+        layer_stack::tool(),
+        layer_opinions::tool(),
+        composition_arcs::tool(),
+        file::tool(),
     ]
 }
