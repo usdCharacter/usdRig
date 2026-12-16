@@ -18,6 +18,7 @@ members = [
     "crates/ovrig-live",
     "crates/ovrig-viewport",
     "crates/ovrig-timeline",
+    "crates/ovrig-tools",
 ]
 
 [workspace.package]
