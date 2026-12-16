@@ -33,8 +33,8 @@ use ovrig_scene::{AvarIds, Scene};
 use ovrig_types::draw::DrawList;
 use ovrig_types::math::{self, Avars, Vec3};
 use ovrig_types::{
-    ControlFrame, Matrix4, Modifiers, PathId, PointerDevice, Rect, Result, Rgba, RigRole, Status,
-    Vec2, IDENTITY,
+    ControlFrame, Error, Matrix4, Modifiers, PathId, PointerDevice, Rect, Result, Rgba, RigRole,
+    Status, Vec2, IDENTITY,
 };
 use ovrig_viewport::{ViewState, Viewport};
 
@@ -838,8 +838,29 @@ impl Gizmo {
         };
         let knot = knot_frame(ctx.session);
         let mut targets = Vec::new();
+        // Proxy avars are written at their sources: a control whose
+        // channels share one would write it twice in a drag, so it gets no
+        // gizmo; of several controls sharing one, the first selected moves.
+        let mut claimed = std::collections::HashSet::new();
+        let mut shared = false;
         for (id, frame) in self.frames(ctx.scene, ctx.session) {
             let ids = AvarIds::of(ctx.scene, id)?;
+            let sources: Vec<PathId> = ids
+                .translate
+                .iter()
+                .chain(&ids.rotate)
+                .chain(&ids.scale)
+                .map(|&avar| ctx.scene.avar_source(avar))
+                .collect();
+            let mut own = std::collections::HashSet::new();
+            if !sources.iter().all(|s| own.insert(*s)) {
+                shared = true;
+                continue;
+            }
+            if sources.iter().any(|s| claimed.contains(s)) {
+                continue;
+            }
+            claimed.extend(sources);
             let held = match knot {
                 Some(_) => ctx.scene.control_frame(id)?.avars,
                 None => frame.avars,
@@ -850,6 +871,12 @@ impl Gizmo {
                 frame,
                 held,
             });
+        }
+        if targets.is_empty() && shared {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                "two channels of this control share one source avar: edit it in the avar editor",
+            ));
         }
         self.drag = Some(Drag {
             handle,

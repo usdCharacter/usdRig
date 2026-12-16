@@ -606,13 +606,20 @@ impl PickerTool {
                 // An IK/FK dial matches, then switches, as one step, so the
                 // limb holds its pose. A rig that published nothing to match
                 // with gets the plain toggle below, as the old picker did.
+                // A dial that is a proxy names its source, and every limb
+                // that source switches switches with it, each matched.
                 if b.attribute_labels.len() <= 2 {
-                    let limbs = ctx.scene.limbs();
-                    if let Some(limb) = limbs.iter().find(|l| l.switch_attribute == b.attribute) {
-                        let one = std::slice::from_ref(limb);
-                        if ikfk::switch_limbs(ctx.scene, ctx.session, one).is_ok() {
-                            return Ok(());
-                        }
+                    let source = ctx.scene.avar_source(b.attribute);
+                    let limbs: Vec<_> = ctx
+                        .scene
+                        .limbs()
+                        .into_iter()
+                        .filter(|l| l.switch_attribute == source)
+                        .collect();
+                    if !limbs.is_empty()
+                        && ikfk::switch_limbs(ctx.scene, ctx.session, &limbs).is_ok()
+                    {
+                        return Ok(());
                     }
                 }
                 let now = ctx

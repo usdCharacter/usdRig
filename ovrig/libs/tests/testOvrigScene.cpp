@@ -1175,6 +1175,73 @@ CheckLayers(const char *layer)
     ovrig_scene_close(scene);
 }
 
+// libs/tests/proxy_avars.usda: Arm's avars:rz and avars:ikfk are proxies of
+// Main's, Relay's avars:rz a proxy of Arm's, and Driven's avars:tx reads a
+// math output, which is rig wiring and no proxy.
+void
+CheckProxyAvars(const std::string &layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer.c_str());
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the proxy avar rig opens");
+        return;
+    }
+    const std::string controls = "/ProxyAsset/Rig/Controls/";
+    const auto id = [&](const char *path) {
+        return Id(scene, (controls + path).c_str());
+    };
+    const ovrig_path_id_t mainRz = id("Main.avars:rz");
+    const ovrig_path_id_t armRz = id("Arm.avars:rz");
+    const ovrig_path_id_t relayRz = id("Relay.avars:rz");
+    const ovrig_path_id_t drivenTx = id("Driven.avars:tx");
+    const auto source = [&](ovrig_path_id_t attribute) {
+        ovrig_path_id_t out = OVRIG_INVALID_PATH_ID;
+        ovrig_scene_avar_source(scene, attribute, &out);
+        return out;
+    };
+    Check(
+        source(armRz) == mainRz && source(relayRz) == mainRz,
+        "a proxy, and a proxy of a proxy, name the avar that holds the value");
+    Check(source(mainRz) == mainRz && source(drivenTx) == drivenTx,
+          "the source and an avar wired to an operator are their own");
+    const auto value = [&](ovrig_path_id_t attribute) {
+        double v = -1.0;
+        uint32_t n = 0;
+        ovrig_scene_attribute_value(scene, attribute, &v, 1, &n);
+        return n == 1 ? v : -1.0;
+    };
+    ovrig_edit_t *edit = nullptr;
+    const double turned = 30.0;
+    Check(ovrig_scene_begin_edit(scene, Str("Turn"), &edit) == OVRIG_OK &&
+              ovrig_edit_set_doubles(edit, armRz, std::nan(""), &turned, 1) ==
+                  OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK,
+          "a value set on the proxy commits");
+    Check(value(mainRz) == 30.0 && value(armRz) == 30.0 &&
+              value(relayRz) == 30.0,
+          "it lands on the source, and every proxy shows it");
+    Check(ovrig_scene_begin_edit(scene, Str("Reset"), &edit) == OVRIG_OK &&
+              ovrig_edit_clear(edit, armRz) == OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK && value(mainRz) == 0.0 &&
+              value(armRz) == 0.0,
+          "clearing the proxy clears the source");
+    const double at = 5.0;
+    const double keyed = 12.0;
+    Check(ovrig_scene_begin_edit(scene, Str("Key"), &edit) == OVRIG_OK &&
+              ovrig_edit_set_doubles(edit, relayRz, at, &keyed, 1) ==
+                  OVRIG_OK &&
+              ovrig_edit_commit(edit) == OVRIG_OK &&
+              CurveKeys(scene, mainRz).size() == 1 &&
+              CurveKeys(scene, relayRz).size() == 1,
+          "a key on a proxy of a proxy keys the source, and the proxy shows "
+          "its curve");
+    ovrig_scene_close(scene);
+}
+
 // Deleting every key of a curve another layer animates (the graph editor):
 // under a weaker layer's curve the channel holds the value it shows; under
 // a stronger layer's nothing is deleted.
@@ -1188,17 +1255,19 @@ CheckWeakerKeys(const char *scratchArg)
     const auto write = [](const fs::path &path, const char *text) {
         std::ofstream(path) << text;
     };
-    write(dir / "strong.usda", "#usda 1.0\n"
-                               "over \"A\"\n{\n"
-                               "    double avars:ty.timeSamples = {1: 0, 10: 9}\n"
-                               "}\n");
+    write(dir / "strong.usda",
+          "#usda 1.0\n"
+          "over \"A\"\n{\n"
+          "    double avars:ty.timeSamples = {1: 0, 10: 9}\n"
+          "}\n");
     write(dir / "weak.usda", "#usda 1.0\n"
                              "def Xform \"A\"\n{\n"
                              "    double avars:tx.timeSamples = {1: 0, 10: 9}\n"
                              "    double avars:ty = 0\n"
                              "}\n");
-    write(dir / "root.usda", "#usda 1.0\n"
-                             "(\n    subLayers = [@strong.usda@, @weak.usda@]\n)\n");
+    write(dir / "root.usda",
+          "#usda 1.0\n"
+          "(\n    subLayers = [@strong.usda@, @weak.usda@]\n)\n");
     ovrig_scene_desc_t desc;
     std::memset(&desc, 0, sizeof(desc));
     desc.abi_version = OVRIG_ABI_VERSION;
@@ -5810,6 +5879,12 @@ main(int argc, char **argv)
     }
     if (argc >= 7) {
         CheckTouch(argv[6]);
+        std::string proxies = argv[6];
+        const size_t slash = proxies.find_last_of("/\\");
+        proxies = (slash == std::string::npos ? std::string(".")
+                                              : proxies.substr(0, slash)) +
+                  "/proxy_avars.usda";
+        CheckProxyAvars(proxies);
     }
     if (argc >= 8) {
         CheckAnimLayers(argv[7]);

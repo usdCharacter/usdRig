@@ -2133,6 +2133,11 @@ extern "C" {
         capacity: u32,
         out_count: *mut u32,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_avar_source(
+        scene: *mut ovrig_scene_t,
+        attribute: ovrig_path_id_t,
+        out_source: *mut ovrig_path_id_t,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_controls(
         scene: *mut ovrig_scene_t,
         scope: ovrig_path_id_t,

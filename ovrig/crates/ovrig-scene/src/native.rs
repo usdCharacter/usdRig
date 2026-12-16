@@ -1558,6 +1558,17 @@ impl Scene for NativeScene {
         values
     }
 
+    fn avar_source(&mut self, attribute: PathId) -> PathId {
+        let mut source = attribute.0;
+        // SAFETY: source is one writable id.
+        let status = unsafe { sys::ovrig_scene_avar_source(self.raw, attribute.0, &mut source) };
+        if status == 0 {
+            PathId(source)
+        } else {
+            attribute
+        }
+    }
+
     fn attribute_value(&self, attribute: PathId) -> Option<Vec<f64>> {
         let mut values = vec![0.0; 16];
         loop {

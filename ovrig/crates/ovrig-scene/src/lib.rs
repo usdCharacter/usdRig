@@ -300,6 +300,14 @@ pub trait Scene {
         None
     }
 
+    /// The avar an edit of `attribute` lands on: a proxy avar's source (the
+    /// control avar at the end of its one-connection chain), else the
+    /// attribute itself. Edits, previews and reads of a proxy already go to
+    /// its source; tools use this to write each source once.
+    fn avar_source(&mut self, attribute: PathId) -> PathId {
+        attribute
+    }
+
     /// The stage's control pickers (`RigExecPicker` prims), in tab order.
     fn pickers(&mut self) -> Vec<Picker> {
         Vec::new()

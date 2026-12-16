@@ -200,6 +200,16 @@ OVRIG_API ovrig_status_t ovrig_scene_attribute_value(ovrig_scene_t *scene,
                                                      uint32_t capacity,
                                                      uint32_t *out_count);
 
+/* The avar an edit of `attribute` lands on: for a proxy avar (a control's
+ * avar connected, one connection at a time, to another control's avar) the
+ * avar at the end of the chain, which holds the animation; any other
+ * attribute is its own. Edits, keys, overrides and value and curve reads
+ * of a proxy already go to its source; this tells a tool which avars share
+ * one, so it writes each source once. */
+OVRIG_API ovrig_status_t ovrig_scene_avar_source(ovrig_scene_t *scene,
+                                                 ovrig_path_id_t attribute,
+                                                 ovrig_path_id_t *out_source);
+
 /* ---- Control pickers --------------------------------------------------- */
 
 /* RigExecPicker prims on the stage, read as plain records. A picker is scene

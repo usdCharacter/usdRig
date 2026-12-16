@@ -1664,11 +1664,54 @@ struct ovrig_scene : public TfWeakBase {
         return SdfPath();
     }
 
-    // An attribute a switch may write: it exists, reads no connection and
-    // no mover writes it. Its id, or 0.
-    ovrig_path_id_t WritableChannel(const SdfPath &path,
+    // The avar a proxy avar stands for: a control's avar whose one
+    // connection leads, through more control avars with one each, to the
+    // avar that holds the animation, the one the evaluator reads. Empty
+    // when `path` is no control's avar, is not connected, has several
+    // connections, or the chain loops or leaves the controls' avars (an
+    // operator's output, a joint's avar: the rig's own wiring).
+    SdfPath ProxySource(const SdfPath &path) const
+    {
+        const auto avar = [](const UsdAttribute &attr) {
+            return attr &&
+                   TfStringStartsWith(attr.GetName().GetString(), "avars:") &&
+                   attr.GetPrim().GetTypeName() ==
+                       rigExec::SchemaType::RigExecControl;
+        };
+        UsdAttribute source = stage->GetAttributeAtPath(path);
+        if (!avar(source)) {
+            return SdfPath();
+        }
+        std::set<SdfPath> visited;
+        while (source.HasAuthoredConnections()) {
+            SdfPathVector connections;
+            source.GetConnections(&connections);
+            if (connections.size() != 1 ||
+                !visited.insert(source.GetPath()).second) {
+                return SdfPath();
+            }
+            source = stage->GetAttributeAtPath(connections.front());
+            if (!avar(source)) {
+                return SdfPath();
+            }
+        }
+        return visited.empty() ? SdfPath() : source.GetPath();
+    }
+
+    // Where an edit or a read of an avar belongs: a proxy's source, else
+    // the avar itself.
+    SdfPath Authoritative(const SdfPath &path) const
+    {
+        const SdfPath source = ProxySource(path);
+        return source.IsEmpty() ? path : source;
+    }
+
+    // An attribute a switch may write: it exists (a proxy stands for its
+    // source), reads no connection and no mover writes it. Its id, or 0.
+    ovrig_path_id_t WritableChannel(const SdfPath &proxy,
                                     const std::set<SdfPath> &written)
     {
+        const SdfPath path = Authoritative(proxy);
         if (path.IsEmpty() || written.count(path)) {
             return OVRIG_INVALID_PATH_ID;
         }
@@ -1710,7 +1753,7 @@ struct ovrig_scene : public TfWeakBase {
             limb.match = InternPath(prim.GetPath());
             limb.rig_root = InternPath(RigRootAbove(prim));
             limb.switch_control = InternPath(control.GetPrimPath());
-            limb.switch_attribute = InternPath(control);
+            limb.switch_attribute = InternPath(Authoritative(control));
             limb.ik_value = 1.0;
             std::vector<double> ikValue;
             VtValue value;
@@ -4826,6 +4869,8 @@ ovrig_scene_set_overrides_keyed(ovrig_scene_t *scene,
             return Fail(OVRIG_INVALID_ARGUMENT,
                         "ovrig_scene_set_overrides: count without values");
         }
+        // A proxy avar is previewed at its source, which the rig reads.
+        path = scene->Authoritative(path);
         next[path].assign(overrides[i].values,
                           overrides[i].values + overrides[i].value_count);
     }
@@ -5063,6 +5108,8 @@ ovrig_scene_attribute_value(ovrig_scene_t *scene, ovrig_path_id_t attribute,
             NeedPath(scene, attribute, &path, "ovrig_scene_attribute_value")) {
         return s;
     }
+    // A proxy avar reads its source's value, the one the rig reads.
+    path = scene->Authoritative(path);
     if ((capacity && !out_values) || !out_count) {
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_scene_attribute_value: null");
@@ -5116,6 +5163,23 @@ NeedAttribute(ovrig_scene_t *scene, ovrig_path_id_t attribute,
 } // namespace
 
 ovrig_status_t
+ovrig_scene_avar_source(ovrig_scene_t *scene, ovrig_path_id_t attribute,
+                        ovrig_path_id_t *out_source)
+{
+    SdfPath path;
+    if (const ovrig_status_t s =
+            NeedPath(scene, attribute, &path, "ovrig_scene_avar_source")) {
+        return s;
+    }
+    if (!out_source) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_avar_source: null");
+    }
+    const SdfPath source = scene->ProxySource(path);
+    *out_source = source.IsEmpty() ? attribute : scene->InternPath(source);
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_scene_curve(ovrig_scene_t *scene, ovrig_path_id_t attribute,
                   ovrig_curve_info_t *out_info)
 {
@@ -5124,6 +5188,9 @@ ovrig_scene_curve(ovrig_scene_t *scene, ovrig_path_id_t attribute,
             NeedAttribute(scene, attribute, &attr, "ovrig_scene_curve")) {
         return s;
     }
+    // A proxy avar shows its source's curve.
+    attr =
+        scene->stage->GetAttributeAtPath(scene->Authoritative(attr.GetPath()));
     if (!out_info) {
         return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_curve: null");
     }
@@ -5141,6 +5208,9 @@ ovrig_scene_curve_keys(ovrig_scene_t *scene, ovrig_path_id_t attribute,
             NeedAttribute(scene, attribute, &attr, "ovrig_scene_curve_keys")) {
         return s;
     }
+    // A proxy avar shows its source's curve.
+    attr =
+        scene->stage->GetAttributeAtPath(scene->Authoritative(attr.GetPath()));
     if ((capacity && !out_keys) || !out_count) {
         return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_curve_keys: null");
     }
@@ -7208,6 +7278,8 @@ ovrig_edit_set_doubles(ovrig_edit_t *edit, ovrig_path_id_t attribute,
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_set_doubles: not an attribute");
     }
+    // A proxy avar is edited, keyed and cleared at its source.
+    op.path = edit->scene->Authoritative(op.path);
     op.kind = PendingOp::Doubles;
     op.time = time;
     op.values.assign(values, values + count);
@@ -7225,6 +7297,8 @@ ovrig_edit_curve(ovrig_edit_t *edit, ovrig_path_id_t attribute,
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_curve: not an attribute");
     }
+    // A proxy avar is edited, keyed and cleared at its source.
+    op.path = edit->scene->Authoritative(op.path);
     if (!ovrig::ReadCurveOp(curve, &op.curve)) {
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_curve: names no curve edit");
@@ -7321,6 +7395,8 @@ ovrig_edit_clear(ovrig_edit_t *edit, ovrig_path_id_t attribute)
         return Fail(OVRIG_INVALID_ARGUMENT,
                     "ovrig_edit_clear: not an attribute");
     }
+    // A proxy avar is edited, keyed and cleared at its source.
+    op.path = edit->scene->Authoritative(op.path);
     // Two opinions, each undone on its own: the default and the samples.
     op.kind = PendingOp::Clear;
     op.field = SdfFieldKeys->Default;
