@@ -737,13 +737,20 @@ impl NativeScene {
             live: false,
             live_curves: false,
         };
+        scene.range = scene.read_range()?;
+        Ok(scene)
+    }
+
+    /// The stage's frame range as its layers author it now. An edit to the
+    /// root layer's text, an undo or a live participant can move it.
+    fn read_range(&self) -> Result<TimeRange> {
         let mut range = sys::ovrig_time_range_t::default();
         // SAFETY: range outlives the call.
         check(
-            unsafe { sys::ovrig_scene_time_range(scene.raw, &mut range) },
+            unsafe { sys::ovrig_scene_time_range(self.raw, &mut range) },
             "time_range",
         )?;
-        scene.range = TimeRange {
+        Ok(TimeRange {
             start: range.start,
             end: range.end.max(range.start),
             fps: if range.frames_per_second > 0.0 {
@@ -751,8 +758,7 @@ impl NativeScene {
             } else {
                 TimeRange::default().fps
             },
-        };
-        Ok(scene)
+        })
     }
 
     fn record(edit: *mut sys::ovrig_edit_t, command: &Command) -> Result<()> {
@@ -984,6 +990,10 @@ impl NativeScene {
                     sys::ovrig_str_t::borrowed(key),
                 )
             },
+            // SAFETY: as above.
+            Command::RemovePrimSpec { layer, prim } => unsafe {
+                sys::ovrig_edit_remove_prim_spec(edit, *layer, prim.0)
+            },
             Command::AddArc { prim, arc } => {
                 let variants: Vec<sys::ovrig_str_t> = arc
                     .variants
@@ -1101,7 +1111,9 @@ impl Scene for NativeScene {
     }
 
     fn time_range(&self) -> TimeRange {
-        self.range
+        // Read afresh: the range opened with is stale once the text editor,
+        // an undo or a live session changes startTimeCode or endTimeCode.
+        self.read_range().unwrap_or(self.range)
     }
 
     fn set_time(&mut self, time: f64) -> Result<()> {
@@ -1902,6 +1914,18 @@ impl Scene for NativeScene {
                 revision: raw.revision,
             })
             .collect()
+    }
+
+    fn flattened_text(&mut self) -> Result<String> {
+        let mut view = sys::ovrig_str_t::borrowed("");
+        // SAFETY: the out outlives the call.
+        check(
+            unsafe { sys::ovrig_scene_flattened_text(self.raw, &mut view) },
+            "flattened_text",
+        )?;
+        // SAFETY: the text stays valid until the next call for it; it is
+        // copied here.
+        Ok(unsafe { view.to_string_lossy() })
     }
 
     fn layer_text(&mut self, layer: &str, locate: Option<&str>) -> Result<LayerText> {

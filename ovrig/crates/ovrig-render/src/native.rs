@@ -60,6 +60,8 @@ struct Window {
     built: Option<Built>,
     scratch: LayerScratch,
     layer: Vec<u8>,
+    /// Whether the presenter was last given glass.
+    glass: bool,
 }
 
 /// A renderer created by `ovrigRender`.
@@ -321,6 +323,19 @@ impl Renderer for NativeRenderer {
         )
     }
 
+    fn reads_own_stage(&self) -> bool {
+        // SAFETY: value call on a live renderer.
+        unsafe { sys::ovrig_render_reads_own_stage(self.raw) }
+    }
+
+    fn reload_stage(&mut self, usda: &str) -> Result<()> {
+        // SAFETY: the view borrows `usda` for the call; the library copies it.
+        check(
+            unsafe { sys::ovrig_render_reload_stage(self.raw, sys::ovrig_str_t::borrowed(usda)) },
+            "reload_stage",
+        )
+    }
+
     fn set_overlay(&mut self, overlay: &DrawList) -> Result<()> {
         let prims: Vec<sys::ovrig_overlay_prim_t> = overlay
             .prims
@@ -507,6 +522,7 @@ impl Renderer for NativeRenderer {
             built: None,
             scratch: LayerScratch::default(),
             layer: Vec::new(),
+            glass: false,
         });
         Ok(())
     }
@@ -576,6 +592,33 @@ impl Renderer for NativeRenderer {
                 },
                 "set_layer",
             )?;
+            if !same_base {
+                // The overlay's panes of glass, which the presenter reads
+                // the scene through.
+                let map = raster::glass::map(&self.overlay, self.size.0, self.size.1);
+                if map.is_some() || window.glass {
+                    let (pixels, rect) = match &map {
+                        Some(map) => (map.rgba.as_ptr(), map.rect),
+                        None => (std::ptr::null(), [0; 4]),
+                    };
+                    // SAFETY: the map holds width * height * 4 bytes, or
+                    // none with a zero size; it is copied.
+                    check(
+                        unsafe {
+                            sys::ovrig_presenter_set_glass(
+                                window.raw,
+                                pixels,
+                                (rect[0] + origin.0) as i32,
+                                (rect[1] + origin.1) as i32,
+                                rect[2],
+                                rect[3],
+                            )
+                        },
+                        "set_glass",
+                    )?;
+                }
+                window.glass = map.is_some();
+            }
             window.built = Some(Built {
                 overlay: self.overlay.clone(),
                 chrome: chrome.clone(),
