@@ -144,6 +144,15 @@ pub enum Command {
         /// The field or property name.
         key: String,
     },
+    /// Remove a prim's spec, with everything under it, from one layer of
+    /// the tree, whatever the edit target (`ovrig_edit_remove_prim_spec`).
+    /// The prim stays where other layers still say something of it.
+    RemovePrimSpec {
+        /// The layer's index.
+        layer: u32,
+        /// The prim.
+        prim: PathId,
+    },
     /// Add a composition arc to a prim in the edit target, creating its spec
     /// there if need be (`ovrig_edit_add_arc`).
     AddArc {
@@ -473,6 +482,139 @@ pub struct TextOpen {
     pub spec: String,
 }
 
+/// A tool panel that can leave the main window for a window of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Panel {
+    /// Edit as text.
+    Text,
+    /// The opinion debugger.
+    Opinions,
+    /// The prim outliner.
+    Outliner,
+}
+
+impl Panel {
+    /// Every panel that can have a window.
+    pub const ALL: [Panel; 3] = [Panel::Text, Panel::Opinions, Panel::Outliner];
+
+    /// The panel's name in scripts: `text`, `opinions`, `outliner`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Panel::Text => "text",
+            Panel::Opinions => "opinions",
+            Panel::Outliner => "outliner",
+        }
+    }
+
+    /// The panel by its name in scripts.
+    pub fn named(name: &str) -> Option<Panel> {
+        Panel::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// The title of its window.
+    pub fn title(self) -> &'static str {
+        match self {
+            Panel::Text => "Edit as text",
+            Panel::Opinions => "Opinions",
+            Panel::Outliner => "Outliner",
+        }
+    }
+}
+
+/// The panels that are in windows of their own. Every such panel has a
+/// grip across its top, docked or not: a panel is undocked here when its
+/// grip is dragged off its place in the main window, and docked again when
+/// its window is carried by the grip back onto that place, or closed; the
+/// window shell opens and closes the windows to match. Each keeps where it
+/// was in the main window when it left, which is where its window first
+/// opens.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Undocked {
+    panels: Vec<(Panel, ovrig_types::Rect)>,
+    /// A panel whose window should come to the front: the menu asked for
+    /// a panel that is already in a window.
+    pub raise: Option<Panel>,
+    /// The docked panels drawn in the main window this frame, with their
+    /// grips: each tool puts its panel here as it draws it.
+    pub docked: Vec<Docked>,
+    /// The docked panel whose grip the pointer is on or holds: its pill is
+    /// lit.
+    pub hot: Option<Panel>,
+}
+
+/// A panel docked in the main window, as drawn this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Docked {
+    /// The panel.
+    pub panel: Panel,
+    /// Its place, in main-window pixels, the grip across its top.
+    pub place: ovrig_types::Rect,
+    /// Where its window opens when the grip takes it out: its place, or
+    /// taller where the panel wants more room in a window than its dock
+    /// gives it.
+    pub opens: ovrig_types::Rect,
+}
+
+impl Undocked {
+    /// Says that `panel` is docked at `place` this frame, its grip across
+    /// the top; its window opens at `opens`.
+    pub fn show_docked(
+        &mut self,
+        panel: Panel,
+        place: ovrig_types::Rect,
+        opens: ovrig_types::Rect,
+    ) {
+        self.docked.retain(|d| d.panel != panel);
+        self.docked.push(Docked {
+            panel,
+            place,
+            opens,
+        });
+    }
+
+    /// The docked panel whose grip is under `at`, in main-window pixels.
+    pub fn grip_at(&self, at: ovrig_types::Vec2, grip: f32) -> Option<Docked> {
+        // Drawn last is on top.
+        self.docked.iter().rev().copied().find(|d| {
+            let p = d.place;
+            at.x >= p.min.x && at.x < p.max.x && at.y >= p.min.y && at.y < p.min.y + grip
+        })
+    }
+
+    /// Whether the panel is in a window of its own.
+    pub fn contains(&self, panel: Panel) -> bool {
+        self.panels.iter().any(|(p, _)| *p == panel)
+    }
+
+    /// Puts the panel in a window, which first opens where it was: `from`,
+    /// in main-window pixels.
+    pub fn undock(&mut self, panel: Panel, from: ovrig_types::Rect) {
+        if !self.contains(panel) {
+            self.panels.push((panel, from));
+        }
+    }
+
+    /// Puts the panel back in the main window. Returns whether it was out.
+    pub fn dock(&mut self, panel: Panel) -> bool {
+        let before = self.panels.len();
+        self.panels.retain(|(p, _)| *p != panel);
+        self.panels.len() != before
+    }
+
+    /// Where the panel was in the main window when it left.
+    pub fn from(&self, panel: Panel) -> Option<ovrig_types::Rect> {
+        self.panels
+            .iter()
+            .find(|(p, _)| *p == panel)
+            .map(|(_, r)| *r)
+    }
+
+    /// The panels in windows, in the order they left.
+    pub fn panels(&self) -> impl Iterator<Item = Panel> + '_ {
+        self.panels.iter().map(|(p, _)| *p)
+    }
+}
+
 /// A weight field drawn on a mesh: what the viewport's heat mesh shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Heat {
@@ -550,6 +692,8 @@ pub struct Session {
     /// How much of the viewport's left the text editor is docked over, in
     /// pixels; zero while it is closed. Panels beside it make room.
     pub text_dock: f32,
+    /// The panels in windows of their own.
+    pub undocked: Undocked,
     /// Something a tool has to say that is no refusal ("Saved 2 layers"):
     /// the app shows it at the top of the viewport for a few seconds.
     pub said: Option<String>,
@@ -577,6 +721,11 @@ pub struct Session {
     /// Where the panel that has the mesh ([`Session::mesh_panel`]) was
     /// last drawn, which the next one to take the mesh may open over.
     pub mesh_panel_rect: Option<ovrig_types::Rect>,
+    /// World points a tool wants the camera to frame when the viewport
+    /// next draws, and the least they are taken to be across from their
+    /// centre: what F frames while a tool has something of its own
+    /// selected that is no prim.
+    pub frame_points: Option<(Vec<ovrig_types::math::Vec3>, f64)>,
     /// The live session the stage is in, by name: edits go to it and not
     /// to a file.
     pub live_session: Option<String>,
@@ -613,6 +762,7 @@ impl Session {
             text_reply: None,
             text_open: None,
             text_dock: 0.0,
+            undocked: Undocked::default(),
             said: None,
             saves: 0,
             graph_frame: false,
@@ -621,6 +771,7 @@ impl Session {
             picked_points: None,
             panels: Vec::new(),
             mesh_panel_rect: None,
+            frame_points: None,
             live_session: None,
         }
     }
@@ -657,6 +808,25 @@ impl Session {
     pub fn set_play_range(&mut self, start: f64, end: f64) {
         let start = self.range.clamp(start);
         self.play = (start, self.range.clamp(end).max(start));
+    }
+
+    /// Takes a new scene range, as when the stage's startTimeCode or
+    /// endTimeCode changes under the session. A playback range that ran
+    /// over the whole old range runs over the whole new one; a narrower one
+    /// and the time are clamped into it.
+    pub fn set_range(&mut self, range: TimeRange) {
+        if range == self.range {
+            return;
+        }
+        let whole = self.play_range() == (self.range.start, self.range.end);
+        self.range = range;
+        self.play = if whole {
+            (range.start, range.end)
+        } else {
+            self.play_range()
+        };
+        self.carry = 0.0;
+        self.time = range.clamp(self.time);
     }
 
     /// Starts or stops playback. Starting at the end of a range that does
@@ -789,6 +959,31 @@ mod tests {
         s.step(-1);
         assert_eq!(s.time(), 1.0);
         assert!(!s.playing);
+    }
+
+    #[test]
+    fn a_new_scene_range_carries_a_whole_play_range_and_clamps_a_narrow_one() {
+        let range = |start, end| TimeRange {
+            start,
+            end,
+            fps: 24.0,
+        };
+        let mut s = Session::new(range(1.0, 120.0));
+        s.set_time(100.0);
+        // A play range over the whole range follows it out and in.
+        s.set_range(range(1.0, 200.0));
+        assert_eq!(s.play_range(), (1.0, 200.0));
+        assert_eq!(s.time(), 100.0);
+        s.set_range(range(10.0, 50.0));
+        assert_eq!(s.play_range(), (10.0, 50.0));
+        assert_eq!(s.time(), 50.0);
+        // A narrower one stays where it was, clamped into the new range.
+        s.set_play_range(20.0, 40.0);
+        s.set_range(range(1.0, 30.0));
+        assert_eq!(s.play_range(), (20.0, 30.0));
+        s.set_range(range(1.0, 100.0));
+        assert_eq!(s.play_range(), (20.0, 30.0));
+        assert_eq!(s.range, range(1.0, 100.0));
     }
 
     #[test]

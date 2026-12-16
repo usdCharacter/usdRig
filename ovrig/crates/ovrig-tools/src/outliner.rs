@@ -10,16 +10,20 @@
 //! comes from (fallback, default, keyed, spline, connected) and the value
 //! type. A tap on a number's value opens a field to type a new one, written
 //! to the edit target as one undo step. Every prim type has a picture; a rig
-//! and a model are an axolotl.
+//! and a model are an axolotl. A grip runs across the panel's top: dragged
+//! off the panel's place it takes the panel to an OS window of its own,
+//! which it fills and the panels beside its dock spread into; that
+//! window's grip carried back onto the place, or closing the window, puts
+//! it back.
 //!
 //! Replaces: usdview's prim browser and property browser, as the rig
 //! workspaces used them.
 
 use crate::{Tool, ToolContext, ToolInfo};
-use ovrig_core::{Command, SelectMode, Session, Transaction};
+use ovrig_core::{Command, Panel, SelectMode, Session, Transaction};
 use ovrig_input::{Gesture, TextInput};
 use ovrig_overlay::text::{TextField, TextOutcome};
-use ovrig_overlay::{layers, theme};
+use ovrig_overlay::{grip, layers, theme};
 use ovrig_scene::Scene;
 use ovrig_types::draw::DrawList;
 use ovrig_types::{
@@ -226,9 +230,8 @@ pub enum Hit {
     Panel,
 }
 
-/// What a point lands on, for `rows` drawn from row `top`.
-pub fn hit(pane: Rect, rows: &[Row], top: usize, point: Vec2) -> Option<Hit> {
-    let panel = panel_rect(pane);
+/// What a point lands on, for `rows` drawn from row `top` in `panel`.
+pub fn hit(panel: Rect, rows: &[Row], top: usize, point: Vec2) -> Option<Hit> {
     if !panel.contains(point) {
         return None;
     }
@@ -726,14 +729,13 @@ fn parent_row(rows: &[Row], index: usize) -> Option<usize> {
 /// beside the sibling under it, before it from the row's upper half and
 /// after it from the lower.
 fn drop_place(
-    pane: Rect,
+    panel: Rect,
     rows: &[Row],
     top: usize,
     from: usize,
     moved: &[PathId],
     point: Vec2,
 ) -> Option<(PathId, String, bool)> {
-    let panel = panel_rect(pane);
     if !panel.contains(point) {
         return None;
     }
@@ -783,9 +785,27 @@ struct Outliner {
     /// Prims whose attributes were closed by their toggle; a selected prim
     /// shows its attributes unless it is here.
     hidden: HashSet<PathId>,
+    /// In a window of its own, which it fills, and not docked down the
+    /// right of the viewport.
+    undocked: bool,
+    /// That window's client area, as last seen.
+    window: Rect,
+    /// The pointer is on the docked panel's grip, or holds it.
+    grip_hot: bool,
 }
 
 impl Outliner {
+    /// The panel's room in `pane`: all of it in the panel's own window,
+    /// whose grip the window shell draws, else its place down the right
+    /// under the grip.
+    fn panel(&self, pane: Rect) -> Rect {
+        if self.undocked {
+            pane
+        } else {
+            grip::split(panel_rect(pane)).1
+        }
+    }
+
     fn refresh(&mut self, scene: &mut dyn Scene, session: &Session, pane: Rect) {
         let lead = session.selection.lead();
         if lead != self.revealed {
@@ -795,7 +815,7 @@ impl Outliner {
             }
             self.read(scene, session);
             if let Some(at) = lead.and_then(|prim| self.row_of(prim)) {
-                let room = room(panel_rect(pane));
+                let room = room(self.panel(pane));
                 if at < self.top || at >= self.top + room {
                     self.top = at.saturating_sub(room / 3);
                 }
@@ -805,7 +825,7 @@ impl Outliner {
         if self.stamp != Some(stamp) || scene.overriding() {
             self.read(scene, session);
         }
-        let last = self.rows.len().saturating_sub(room(panel_rect(pane)));
+        let last = self.rows.len().saturating_sub(room(self.panel(pane)));
         self.top = self.top.min(last);
     }
 
@@ -880,7 +900,7 @@ impl Outliner {
         let Ok(start) = parse_numbers(&property.value, property.components) else {
             return false;
         };
-        let (value, set, _) = columns(panel_rect(pane));
+        let (value, set, _) = columns(self.panel(pane));
         let share = ((x - value) / (set - value)).clamp(0.0, 0.999);
         self.scrub = Some(Scrub {
             property: property.clone(),
@@ -945,7 +965,7 @@ impl Outliner {
     }
 
     fn scroll_by(&mut self, pane: Rect, by: i64) {
-        let last = self.rows.len().saturating_sub(room(panel_rect(pane))) as i64;
+        let last = self.rows.len().saturating_sub(room(self.panel(pane))) as i64;
         self.top = (self.top as i64 + by).clamp(0, last.max(0)) as usize;
     }
 
@@ -1041,8 +1061,8 @@ impl Outliner {
         Ok(())
     }
 
-    fn field_origin(pane: Rect, line: usize) -> Vec2 {
-        let panel = panel_rect(pane);
+    fn field_origin(&self, pane: Rect, line: usize) -> Vec2 {
+        let panel = self.panel(pane);
         let (value, _, _) = columns(panel);
         let row = row_rect(panel, line);
         Vec2::new(value - 8.0, (row.max.y).min(pane.max.y - 90.0))
@@ -1076,11 +1096,23 @@ impl Outliner {
     }
 
     fn draw_panel(&self, list: &mut DrawList, pane: Rect, selection: &[PathId]) {
-        let panel = panel_rect(pane);
+        let panel = self.panel(pane);
         let (value, set, kind) = columns(panel);
-        list.rect(panel, 6.0, FILL, theme::LINE, LAYER);
+        if self.undocked {
+            list.rect(panel, 0.0, FILL, theme::LINE, LAYER);
+        } else {
+            // Docked, the grip is across the top of its place.
+            let place = panel_rect(pane);
+            list.rect(place, 6.0, FILL, theme::LINE, LAYER);
+            let look = grip::Look {
+                title: Panel::Outliner.title(),
+                hot: self.grip_hot,
+                lift: 0.0,
+            };
+            grip::draw(list, grip::split(place).0, 6.0, &look, LAYER + 1);
+        }
         let header = Rect::from_xywh(panel.min.x, panel.min.y, panel.width(), ROW + 2.0);
-        list.rect(header, 6.0, HEADER, theme::NONE, LAYER + 1);
+        list.rect(header, 0.0, HEADER, theme::NONE, LAYER + 1);
         for (x, title) in [
             (panel.min.x + CHECK + 6.0, "Name"),
             (value + 6.0, "Value"),
@@ -1316,13 +1348,182 @@ impl Tool for Outliner {
     }
 
     fn on_gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
-        if !shows(ctx.session.workspace) {
+        if !shows(ctx.session.workspace) || self.undocked {
             return Ok(false);
         }
+        self.gesture(ctx, gesture)
+    }
+
+    fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
+        let undocked = ctx.session.undocked.contains(Panel::Outliner);
+        if undocked && !self.undocked {
+            // Pulled out by its grip: its window is its place's size.
+            if let Some(from) = ctx.session.undocked.from(Panel::Outliner) {
+                let room = grip::split(from).1;
+                self.window = Rect::from_xywh(0.0, 0.0, room.width(), room.height());
+            }
+        }
+        self.undocked = undocked;
+        self.grip_hot = ctx.session.undocked.hot == Some(Panel::Outliner);
+        if !shows(ctx.session.workspace) {
+            self.stamp = None;
+            self.rows.clear();
+            self.typing = None;
+            self.drag = None;
+            self.reorder = None;
+            self.revealed = None;
+            return Ok(());
+        }
+        // The rows follow the stage and the selection wherever the panel is.
+        let pane = if self.undocked {
+            self.window
+        } else {
+            viewport.rect
+        };
+        self.refresh(ctx.scene, ctx.session, pane);
+        if self.undocked {
+            return Ok(());
+        }
+        let mut list = std::mem::take(&mut viewport.editor_overlay);
+        self.draw_rows(&mut list, pane, ctx.session.selection.items());
+        viewport.editor_overlay = list;
+        let place = panel_rect(pane);
+        viewport.claims.push(place);
+        ctx.session
+            .undocked
+            .show_docked(Panel::Outliner, place, place);
+        Ok(())
+    }
+
+    fn wants_text(&self) -> bool {
+        self.typing.is_some() && !self.undocked
+    }
+
+    fn on_text(&mut self, ctx: &mut ToolContext<'_>, input: &TextInput) -> Result<bool> {
+        self.typed(ctx, input)
+    }
+
+    fn target(&mut self, pane: Rect, what: &str) -> Option<Vec2> {
+        if self.undocked {
+            return None;
+        }
+        self.find(pane, what)
+    }
+
+    fn windows(&self) -> &'static [Panel] {
+        &[Panel::Outliner]
+    }
+
+    fn window_shown(&self, session: &Session, panel: Panel) -> bool {
+        panel == Panel::Outliner && shows(session.workspace)
+    }
+
+    fn draw_window(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        panel: Panel,
+        list: &mut DrawList,
+    ) -> Result<()> {
+        if panel != Panel::Outliner || !self.undocked {
+            return Ok(());
+        }
         let pane = ctx.view.rect;
+        if pane != self.window {
+            // The window was sized: the list keeps its rows in view.
+            self.window = pane;
+            let last = self.rows.len().saturating_sub(room(pane));
+            self.top = self.top.min(last);
+        }
+        self.draw_rows(list, pane, ctx.session.selection.items());
+        Ok(())
+    }
+
+    fn window_gesture(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        panel: Panel,
+        gesture: &Gesture,
+    ) -> Result<bool> {
+        if panel != Panel::Outliner || !self.undocked || !shows(ctx.session.workspace) {
+            return Ok(false);
+        }
+        self.window = ctx.view.rect;
+        self.gesture(ctx, gesture)
+    }
+
+    fn window_wants_text(&self, panel: Panel) -> bool {
+        panel == Panel::Outliner && self.undocked && self.typing.is_some()
+    }
+
+    fn window_text(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        panel: Panel,
+        input: &TextInput,
+    ) -> Result<bool> {
+        if panel != Panel::Outliner || !self.undocked {
+            return Ok(false);
+        }
+        self.typed(ctx, input)
+    }
+
+    fn window_target(&mut self, panel: Panel, rect: Rect, what: &str) -> Option<Vec2> {
+        if panel != Panel::Outliner || !self.undocked {
+            return None;
+        }
+        self.find(rect, what)
+    }
+
+    fn describe(&self) -> Option<String> {
+        self.describe_rows()
+    }
+}
+
+impl Outliner {
+    /// What the keyboard typed into the open value field.
+    fn typed(&mut self, ctx: &mut ToolContext<'_>, input: &TextInput) -> Result<bool> {
+        let Some(typing) = self.typing.as_mut() else {
+            return Ok(false);
+        };
+        match typing.field.apply(input) {
+            TextOutcome::Editing => typing.note = None,
+            TextOutcome::Submitted(_) => self.submit(ctx)?,
+            TextOutcome::Cancelled => self.typing = None,
+        }
+        Ok(true)
+    }
+
+    /// Where something on the panel laid out in `pane` is: `grip`, the
+    /// docked panel's grip, or `row:NAME` for a prim's row on show.
+    fn find(&mut self, pane: Rect, what: &str) -> Option<Vec2> {
+        let panel = self.panel(pane);
+        if what == "grip" {
+            return (!self.undocked).then(|| grip::pill(panel_rect(pane)));
+        }
+        let name = what.strip_prefix("row:")?;
+        let index = self
+            .rows
+            .iter()
+            .position(|row| matches!(row, Row::Prim { prim, .. } if prim.name == name))?;
+        let room = room(panel);
+        if index < self.top || index >= self.top + room {
+            self.top = index.saturating_sub(room / 3);
+        }
+        let row = row_rect(panel, index - self.top);
+        Some(Vec2::new(
+            columns(panel).0 - 60.0,
+            (row.min.y + row.max.y) / 2.0,
+        ))
+    }
+
+    /// A gesture on the panel, laid out in `ctx.view.rect`: the viewport,
+    /// or its own window.
+    fn gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
+        let pane = ctx.view.rect;
+        let panel = self.panel(pane);
         match gesture {
             Gesture::Scroll { position, lines } => {
-                if !panel_rect(pane).contains(*position) {
+                if !panel.contains(*position) {
                     return Ok(false);
                 }
                 self.refresh(ctx.scene, ctx.session, pane);
@@ -1335,11 +1536,11 @@ impl Tool for Outliner {
                 modifiers,
                 ..
             } => {
-                if !panel_rect(pane).contains(point.position) {
+                if !panel.contains(point.position) {
                     return Ok(false);
                 }
                 self.refresh(ctx.scene, ctx.session, pane);
-                match hit(pane, &self.rows, self.top, point.position) {
+                match hit(panel, &self.rows, self.top, point.position) {
                     Some(Hit::Value(row)) => {
                         self.typing = None;
                         if self.begin_scrub(row, point.position.x, modifiers.shift, pane) {
@@ -1365,7 +1566,7 @@ impl Tool for Outliner {
                     reorder.drop = (reorder.from < self.rows.len())
                         .then(|| {
                             drop_place(
-                                pane,
+                                panel,
                                 &self.rows,
                                 self.top,
                                 reorder.from,
@@ -1427,13 +1628,13 @@ impl Tool for Outliner {
                         .map_or(0, |at| at.saturating_sub(self.top));
                     let layout = typing
                         .field
-                        .layout(Self::field_origin(pane, line), VALUE + SET);
+                        .layout(self.field_origin(pane, line), VALUE + SET);
                     if layout.panel.contains(*position) {
                         return Ok(true);
                     }
                     self.typing = None;
                 }
-                let Some(found) = hit(pane, &self.rows, self.top, *position) else {
+                let Some(found) = hit(panel, &self.rows, self.top, *position) else {
                     return Ok(false);
                 };
                 match found {
@@ -1491,20 +1692,10 @@ impl Tool for Outliner {
         }
     }
 
-    fn draw(&mut self, ctx: &mut ToolContext<'_>, viewport: &mut Viewport) -> Result<()> {
-        if !shows(ctx.session.workspace) {
-            self.stamp = None;
-            self.rows.clear();
-            self.typing = None;
-            self.drag = None;
-            self.reorder = None;
-            self.revealed = None;
-            return Ok(());
-        }
-        let pane = viewport.rect;
-        self.refresh(ctx.scene, ctx.session, pane);
-        let mut list = std::mem::take(&mut viewport.editor_overlay);
-        self.draw_panel(&mut list, pane, ctx.session.selection.items());
+    /// Draws the panel laid out in `pane`, with the value field when one
+    /// is open.
+    fn draw_rows(&self, list: &mut DrawList, pane: Rect, selection: &[PathId]) {
+        self.draw_panel(list, pane, selection);
         if let Some(typing) = &self.typing {
             let line = self
                 .rows
@@ -1516,8 +1707,8 @@ impl Tool for Outliner {
                 .map_or(0, |at| at.saturating_sub(self.top));
             let layout = typing
                 .field
-                .layout(Self::field_origin(pane, line), VALUE + SET);
-            typing.field.draw(&mut list, &layout, LAYER + 5);
+                .layout(self.field_origin(pane, line), VALUE + SET);
+            typing.field.draw(list, &layout, LAYER + 5);
             if let Some(note) = &typing.note {
                 list.text(
                     Vec2::new(layout.panel.min.x + 8.0, layout.panel.max.y + 4.0),
@@ -1528,28 +1719,9 @@ impl Tool for Outliner {
                 );
             }
         }
-        viewport.editor_overlay = list;
-        viewport.claims.push(panel_rect(pane));
-        Ok(())
     }
 
-    fn wants_text(&self) -> bool {
-        self.typing.is_some()
-    }
-
-    fn on_text(&mut self, ctx: &mut ToolContext<'_>, input: &TextInput) -> Result<bool> {
-        let Some(typing) = self.typing.as_mut() else {
-            return Ok(false);
-        };
-        match typing.field.apply(input) {
-            TextOutcome::Editing => typing.note = None,
-            TextOutcome::Submitted(_) => self.submit(ctx)?,
-            TextOutcome::Cancelled => self.typing = None,
-        }
-        Ok(true)
-    }
-
-    fn describe(&self) -> Option<String> {
+    fn describe_rows(&self) -> Option<String> {
         self.stamp?;
         let prims = self
             .rows
@@ -1630,6 +1802,9 @@ impl Tool for Outliner {
         }
         if self.typing.is_some() {
             words.push("typing".to_string());
+        }
+        if self.undocked {
+            words.push("window=on".to_string());
         }
         if let Some(scrub) = &self.scrub {
             words.push(format!(
@@ -1796,7 +1971,7 @@ mod tests {
             .unwrap();
         let mut tool = tool();
         draw(&mut tool, &mut scene, &mut session);
-        let panel = panel_rect(pane());
+        let panel = grip::split(panel_rect(pane())).1;
         let at = |line: usize, x: f32| Vec2::new(x, row_rect(panel, line).min.y + ROW * 0.5);
         let view = view();
 
@@ -1894,7 +2069,7 @@ mod tests {
         let (mut scene, mut session) = setup();
         let mut tool = tool();
         draw(&mut tool, &mut scene, &mut session);
-        let panel = panel_rect(pane());
+        let panel = grip::split(panel_rect(pane())).1;
         let x = panel.min.x + 200.0;
         let view = view();
         // The rig's arrow opens it.
@@ -1989,7 +2164,7 @@ mod tests {
         session.selection.apply(SelectMode::Replace, &[root]);
         let mut tool = tool();
         draw(&mut tool, &mut scene, &mut session);
-        let panel = panel_rect(pane());
+        let panel = grip::split(panel_rect(pane())).1;
         let at = |line: usize, x: f32| Vec2::new(x, row_rect(panel, line).min.y + ROW * 0.5);
         let view = view();
         let said = tool.describe().unwrap();

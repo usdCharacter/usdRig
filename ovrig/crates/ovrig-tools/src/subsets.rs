@@ -21,15 +21,37 @@
 //! the list ([`Scene::mesh_mirror`]). Lasso arms a freehand outline
 //! ([`crate::lasso`]) that a drag begun anywhere in the view draws, on
 //! the mesh or off it or over a control: letting go tags, or with Remove
-//! untags, the faces whose centre is inside it on screen, a face's
-//! centre being the mean of its corners, the edges whose middle is, or
-//! the points, leaving out what the mesh hides unless Through is on.
+//! untags, the faces and edges any part of which is inside it on screen
+//! ([`lasso::touched`]), or the points, leaving out what the mesh hides
+//! unless Through is on.
 //! Escape drops an outline under way; the lasso stays armed until its
 //! button is tapped again.
+//!
+//! Invert puts what the active subset does not hold in place of what it
+//! does. A row dragged onto another row pours its subset into that one:
+//! what the first holds is tagged into the second, which becomes the
+//! active one, when the two hold the same kind of thing and are in the
+//! same family (or both in none); in a family that keeps its members
+//! apart that takes it out of the first. A second tap on a row opens
+//! its name to be typed over, as Rename does.
+//!
+//! A second tap where one has just landed takes the loop through what is
+//! there ([`crate::mesh_loops`]), into the subset or out of it as the tap
+//! would: the loop of the edge under the pointer, the points of that
+//! loop for a point subset, and for faces the row of four-sided faces
+//! that crosses the edge nearest the pointer, or the edge shared with
+//! the face tapped before when the two are side by side. Grow and Shrink
+//! are also > and < on the keyboard.
 //!
 //! The filled faces are the viewport's heat mesh with a colour a face
 //! ([`Heat::per_face`]), so the stage is not written to in order to draw
 //! them, and one tool at a time has the mesh ([`Session::mesh_panel`]).
+//! That copy covers the mesh, grey where no subset is. Texture takes it
+//! off: the mesh shows as it is rendered and the face subsets are drawn
+//! over it, each face see-through in its subset's colour. Wire draws the
+//! outline of every face the eye can see over either. Frame, or F, aims
+//! the camera at what the active subset holds, or at the mesh while it
+//! holds nothing.
 //!
 //! A subset in a family whose type keeps its members apart (`partition`,
 //! `nonOverlapping`) takes what it is given out of the family's other
@@ -44,6 +66,7 @@
 
 use crate::deformer_toggles::focus;
 use crate::lasso::{self, Lasso};
+use crate::mesh_loops::Links;
 use crate::mesh_marks::{self, MeshMarks};
 use crate::{Tool, ToolContext, ToolInfo};
 use ovrig_core::{Command, Heat, Session, Transaction, WorkspaceId};
@@ -79,7 +102,14 @@ const PAD: f32 = 6.0;
 /// Where the panel sits in the pane until it is moved.
 const HOME: Vec2 = Vec2::new(352.0, 48.0);
 /// How tall the panel is taken to be when room is looked for.
-const TALL: f32 = 380.0;
+const TALL: f32 = 402.0;
+/// How soon after a tap, in seconds, and how near it, in pixels, a second
+/// one is the same tap twice.
+const DOUBLE_TAP: (f32, f32) = (0.45, 8.0);
+/// How much of a face's colour shows over the mesh's own look.
+const FILL: f32 = 0.5;
+/// The lines Wire draws.
+const WIRE: Rgba = Rgba::new(0.0, 0.0, 0.0, 0.55);
 /// The axes a subset is mirrored across, as the panel names them.
 const AXES: [&str; 3] = ["X", "Y", "Z"];
 /// How many subsets the list shows at once.
@@ -264,10 +294,18 @@ enum What {
     Wrong,
     Row(usize),
     Eye(usize),
+    /// The mesh as it is rendered, and not the flat copy.
+    Texture,
+    /// The outline of every face.
+    Wire,
+    /// The camera on what the active subset holds.
+    Frame,
     New(SubsetElement),
     /// Tag (`false`) or untag.
     Mode(bool),
     Clear,
+    /// What the subset does not hold in place of what it does.
+    Invert,
     FromPoints,
     Lasso,
     Through,
@@ -337,6 +375,9 @@ enum PanelDrag {
     Radius { from: f32, start: f64 },
     /// The list, pulled along.
     Scroll { from: f32, top: usize },
+    /// A row, carried to be let go on another: its place in the list and
+    /// where the pointer is.
+    Carry { from: usize, at: Vec2 },
     /// Nothing to drag there; the scene behind does not get it.
     Idle,
 }
@@ -375,6 +416,9 @@ struct Subsets {
     lasso: Lasso,
     /// Whether the outline under way untags.
     lasso_removes: bool,
+    /// A box dragged out from beside the mesh: where it began and where
+    /// it has reached. It takes what a lasso of its shape would.
+    boxed: Option<(Vec2, Vec2)>,
     /// An outline also takes what the mesh hides from the eye.
     through: bool,
     /// The axis a mirror is across: 0 x, 1 y, 2 z.
@@ -406,6 +450,21 @@ struct Subsets {
     marked: (Option<u64>, Vec<u32>),
     /// How many points taken in the weights panel there are to use.
     picked: usize,
+    /// The mesh shows as it is rendered, with the face subsets drawn
+    /// over it, and not under the flat copy.
+    texture: bool,
+    /// The outline of every face is drawn over the mesh.
+    wire: bool,
+    /// What of the mesh joins what, found when a loop is first asked for.
+    links: Option<Links>,
+    /// The last tap on the mesh: when, where and what it took.
+    tapped: Option<(std::time::Instant, Vec2, Key)>,
+    /// The faces the last two taps took, the newer second.
+    trail: [Option<i32>; 2],
+    /// How many points the camera was last asked to frame.
+    framed: usize,
+    /// The last tap on a row: when, and whose.
+    row_tapped: Option<(std::time::Instant, String)>,
 }
 
 impl Subsets {
@@ -438,6 +497,8 @@ impl Subsets {
             lasso: self.lasso.kept(),
             through: self.through,
             axis: self.axis,
+            texture: self.texture,
+            wire: self.wire,
             ..Subsets::default()
         };
         let pane = ctx.view.rect;
@@ -469,6 +530,8 @@ impl Subsets {
             lasso: self.lasso.kept(),
             through: self.through,
             axis: self.axis,
+            texture: self.texture,
+            wire: self.wire,
             ..Subsets::default()
         };
     }
@@ -512,6 +575,7 @@ impl Subsets {
             return;
         };
         self.faces = Faces::new(topology);
+        self.links = None;
         self.edges = (0..self.faces.count())
             .flat_map(|face| self.faces.edges(face))
             .collect::<BTreeSet<Key>>()
@@ -582,16 +646,13 @@ impl Subsets {
         }
     }
 
-    /// Puts the face subsets' colours on the mesh, or takes the colours
-    /// off when no face subset is shown.
+    /// Puts the flat copy on the mesh, each face in its subset's colour
+    /// or bare, or takes it off while the mesh shows as it is rendered.
     fn paint(&mut self, ctx: &mut ToolContext<'_>) {
         let Some(mesh) = self.mesh else {
             return;
         };
-        let filled = self.list.iter().any(|e| {
-            e.subset.element == SubsetElement::Face && !self.hidden.contains(&e.subset.name)
-        });
-        if !filled || self.faces.count() == 0 {
+        if self.texture || self.faces.count() == 0 {
             if self.painted.take().is_some() {
                 ctx.session.heat = None;
             }
@@ -832,9 +893,153 @@ impl Subsets {
         }
     }
 
+    /// A tap on the mesh: what is under it is tagged or untagged, as by a
+    /// stroke of one sample, or, where a tap has just landed on the same
+    /// thing, the loop through it is. Returns whether the tap met the
+    /// mesh.
+    fn tap_mesh(&mut self, ctx: &mut ToolContext<'_>, at: Vec2, remove: bool) -> bool {
+        let last = self.tapped.take();
+        self.row_tapped = None;
+        if !self.tags() {
+            return false;
+        }
+        let Some(keys) = self.under(ctx, at) else {
+            return false;
+        };
+        let (Some((hit, _)), Some(entry)) = (self.hover, self.active_entry().cloned()) else {
+            return false;
+        };
+        let element = entry.subset.element;
+        let key: Key = match element {
+            SubsetElement::Edge => {
+                let [a, b] = hit.edge.map(|p| p as i32);
+                [a.min(b), a.max(b)]
+            }
+            SubsetElement::Point => [hit.point as i32, 0],
+            _ => [hit.face as i32, 0],
+        };
+        let again = last.is_some_and(|(when, was, what)| {
+            what == key
+                && when.elapsed().as_secs_f32() <= DOUBLE_TAP.0
+                && was.distance(at) <= DOUBLE_TAP.1
+        });
+        let name = entry.subset.name.clone();
+        self.said.clear();
+        if again {
+            let found = self.loop_through(&hit, element);
+            if found.len() < 2 {
+                self.said = match element {
+                    SubsetElement::Face => {
+                        "No row of four-sided faces crosses the edge nearest the pointer".into()
+                    }
+                    _ => format!("No loop goes on from that {}", noun(element, 1)),
+                };
+            }
+            self.mark(&name, &found, remove);
+            self.author(ctx, &name, &entry.keys, " by a loop");
+            return true;
+        }
+        self.mark(&name, &keys, remove);
+        self.author(ctx, &name, &entry.keys, "");
+        self.tapped = Some((std::time::Instant::now(), at, key));
+        if element == SubsetElement::Face && self.trail[1] != Some(key[0]) {
+            self.trail = [self.trail[1], Some(key[0])];
+        }
+        true
+    }
+
+    /// The loop through what a ray met: of its edge, of the points along
+    /// that edge's loop, or the row of faces across the edge shared with
+    /// the face tapped before this one, or else the edge nearest the hit.
+    fn loop_through(&mut self, hit: &MeshHit, element: SubsetElement) -> Vec<Key> {
+        let links = self
+            .links
+            .get_or_insert_with(|| Links::new(&self.faces.topology));
+        match element {
+            SubsetElement::Edge => links
+                .edge_loop(hit.edge)
+                .into_iter()
+                .map(|side| [side[0] as i32, side[1] as i32])
+                .collect(),
+            SubsetElement::Point => {
+                let Some(side) = links.side_at(hit.face, hit.point, hit.edge) else {
+                    return vec![[hit.point as i32, 0]];
+                };
+                let points: BTreeSet<u32> = links.edge_loop(side).into_iter().flatten().collect();
+                points.into_iter().map(|point| [point as i32, 0]).collect()
+            }
+            _ => {
+                let across = self.trail[0]
+                    .and_then(|face| u32::try_from(face).ok())
+                    .filter(|face| *face != hit.face)
+                    .and_then(|face| links.shared(face, hit.face))
+                    .unwrap_or(hit.edge);
+                links
+                    .face_loop(hit.face, across)
+                    .into_iter()
+                    .map(|face| [face as i32, 0])
+                    .collect()
+            }
+        }
+    }
+
+    /// Asks the camera to frame what the active subset holds, or the mesh
+    /// while it holds nothing. Returns whether there was anything.
+    fn frame(&mut self, ctx: &mut ToolContext<'_>) -> bool {
+        let Some(mesh) = self.mesh else {
+            return false;
+        };
+        self.marks.refresh(ctx, mesh);
+        let points = &self.marks.points;
+        let mut held: BTreeSet<usize> = BTreeSet::new();
+        if let Some(entry) = self.active_entry() {
+            for key in &entry.keys {
+                let point = |p: i32| usize::try_from(p).ok();
+                match entry.subset.element {
+                    SubsetElement::Face => held.extend(
+                        point(key[0])
+                            .map_or(&[][..], |face| self.faces.corners(face))
+                            .iter()
+                            .map(|c| *c as usize),
+                    ),
+                    SubsetElement::Edge => held.extend(key.iter().filter_map(|p| point(*p))),
+                    SubsetElement::Point => held.extend(point(key[0])),
+                    SubsetElement::Other => {}
+                }
+            }
+        }
+        let mut places: Vec<math::Vec3> = held
+            .iter()
+            .filter_map(|p| points.get(*p).copied())
+            .collect();
+        if places.is_empty() {
+            places.clone_from(points);
+        }
+        if places.is_empty() {
+            return false;
+        }
+        // One point is framed with a fiftieth of the mesh round it.
+        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for p in points {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let least = math::length(math::sub(hi, lo)) * 0.02;
+        self.framed = places.len();
+        ctx.session.frame_points = Some((places, least));
+        true
+    }
+
     /// Ends an outline: what of the active subset's kind is inside it is
     /// tagged, or untagged, as one step. A face is where the mean of its
     /// corners is and an edge where its middle is.
+    /// The four corners of a box dragged from `a` to `b`.
+    fn box_outline(a: Vec2, b: Vec2) -> [Vec2; 4] {
+        [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)]
+    }
+
     fn lasso_apply(&mut self, ctx: &mut ToolContext<'_>, outline: &[Vec2], remove: bool) {
         let (Some(mesh), Some(entry)) = (self.mesh, self.active_entry().cloned()) else {
             return;
@@ -842,44 +1047,113 @@ impl Subsets {
         self.marks.refresh(ctx, mesh);
         let began = std::time::Instant::now();
         let points = &self.marks.points;
-        let mean = |of: &mut dyn Iterator<Item = usize>| -> math::Vec3 {
-            let (mut sum, mut count) = ([0.0; 3], 0.0);
-            for place in of.filter_map(|p| points.get(p)) {
-                sum = math::add(sum, *place);
-                count += 1.0;
-            }
-            math::scaled(sum, 1.0 / f64::max(count, 1.0))
-        };
         let element = entry.subset.element;
-        let (keys, places): (Vec<Key>, Vec<math::Vec3>) = match element {
-            SubsetElement::Point => (0..points.len())
-                .map(|p| ([p as i32, 0], points[p]))
-                .unzip(),
-            SubsetElement::Edge => self
-                .edges
-                .iter()
-                .map(|edge| (*edge, mean(&mut edge.iter().map(|p| *p as usize))))
-                .unzip(),
-            SubsetElement::Face => (0..self.faces.count())
-                .filter(|face| !self.faces.corners(*face).is_empty())
-                .map(|face| {
-                    let corners = self.faces.corners(face);
-                    (
-                        [face as i32, 0],
-                        mean(&mut corners.iter().map(|c| *c as usize)),
-                    )
-                })
-                .unzip(),
+        let (found, of): (Vec<Key>, usize) = match element {
+            SubsetElement::Point => (
+                lasso::taken(ctx, outline, points, self.through)
+                    .into_iter()
+                    .map(|p| [p as i32, 0])
+                    .collect(),
+                points.len(),
+            ),
+            SubsetElement::Edge => {
+                let ends: Vec<[u32; 2]> = self
+                    .edges
+                    .iter()
+                    .map(|edge| [edge[0] as u32, edge[1] as u32])
+                    .collect();
+                let shapes: Vec<&[u32]> = ends.iter().map(|e| e.as_slice()).collect();
+                (
+                    lasso::touched(ctx, outline, points, &shapes, self.through)
+                        .into_iter()
+                        .map(|i| self.edges[i])
+                        .collect(),
+                    shapes.len(),
+                )
+            }
+            SubsetElement::Face => {
+                let shapes: Vec<&[u32]> = (0..self.faces.count())
+                    .map(|face| self.faces.corners(face))
+                    .collect();
+                (
+                    lasso::touched(ctx, outline, points, &shapes, self.through)
+                        .into_iter()
+                        .map(|face| [face as i32, 0])
+                        .collect(),
+                    shapes.len(),
+                )
+            }
             SubsetElement::Other => return,
         };
-        let found: Vec<Key> = lasso::taken(ctx, outline, &places, self.through)
-            .into_iter()
-            .map(|i| keys[i])
-            .collect();
-        self.lasso.took = Some((began.elapsed().as_secs_f32() * 1000.0, places.len()));
+        self.lasso.took = Some((began.elapsed().as_secs_f32() * 1000.0, of));
         let name = entry.subset.name;
         self.mark(&name, &found, remove);
         self.author(ctx, &name, &entry.keys, " by lasso");
+    }
+
+    /// Opens the field a subset's new name is typed in.
+    fn rename(&mut self, name: String) {
+        let field = TextField::new(&format!("New name for {name}"), "");
+        self.naming = Some((Naming::Rename(name), field));
+    }
+
+    /// Puts what of the mesh the active subset does not hold in place of
+    /// what it does, as one step.
+    fn invert(&mut self, ctx: &mut ToolContext<'_>) {
+        let (Some(mesh), Some(entry)) = (self.mesh, self.active_entry().cloned()) else {
+            return;
+        };
+        let element = entry.subset.element;
+        let all: BTreeSet<Key> = match element {
+            SubsetElement::Face => (0..self.faces.count())
+                .filter(|face| !self.faces.corners(*face).is_empty())
+                .map(|face| [face as i32, 0])
+                .collect(),
+            SubsetElement::Point => {
+                self.marks.refresh(ctx, mesh);
+                (0..self.marks.points.len())
+                    .map(|p| [p as i32, 0])
+                    .collect()
+            }
+            SubsetElement::Edge => self.edges.iter().copied().collect(),
+            SubsetElement::Other => return,
+        };
+        let name = entry.subset.name;
+        if let Some(at) = self.entry(&name) {
+            self.list[at].keys = all.difference(&entry.keys).copied().collect();
+            self.shown += 1;
+        }
+        self.author(ctx, &name, &entry.keys, " by inverting");
+    }
+
+    /// Tags what the subset at `from` holds into the one at `onto`, which
+    /// becomes the active one, as one step; or says why not.
+    fn pour(&mut self, ctx: &mut ToolContext<'_>, from: usize, onto: usize) {
+        let (Some(source), Some(target)) = (self.list.get(from), self.list.get(onto)) else {
+            return;
+        };
+        let (source, target) = (source.clone(), target.clone());
+        self.said.clear();
+        let (a, b) = (&source.subset, &target.subset);
+        if a.element != b.element || b.element == SubsetElement::Other {
+            self.said = format!(
+                "{} holds {} and {} holds {}",
+                a.name,
+                noun(a.element, 2),
+                b.name,
+                noun(b.element, 2)
+            );
+            return;
+        }
+        if a.family != b.family {
+            self.said = format!("{} and {} are not in the same family", a.name, b.name);
+            return;
+        }
+        self.active = Some(b.name.clone());
+        let keys: Vec<Key> = source.keys.iter().copied().collect();
+        self.mark(&b.name, &keys, false);
+        self.shown += 1;
+        self.author(ctx, &b.name, &target.keys, &format!(" from {}", a.name));
     }
 
     /// Grows or shrinks the active subset by a ring, as one step.
@@ -988,15 +1262,29 @@ impl Subsets {
 
     fn act(&mut self, ctx: &mut ToolContext<'_>, what: What) {
         self.said.clear();
+        // A tap on the panel comes between two on the mesh.
+        self.tapped = None;
+        let row_tapped = self.row_tapped.take();
         let active = self.active_entry().cloned();
         match what {
             What::Close => self.close(ctx),
             What::Row(i) => {
                 if let Some(entry) = self.list.get(i) {
-                    self.active = Some(entry.subset.name.clone());
+                    let name = entry.subset.name.clone();
+                    self.active = Some(name.clone());
                     self.shown += 1;
+                    // A second tap on the row is its name to type over.
+                    let again = row_tapped.is_some_and(|(when, was)| {
+                        was == name && when.elapsed().as_secs_f32() <= DOUBLE_TAP.0
+                    });
+                    if again {
+                        self.rename(name);
+                    } else {
+                        self.row_tapped = Some((std::time::Instant::now(), name));
+                    }
                 }
             }
+            What::Invert => self.invert(ctx),
             What::Eye(i) => {
                 if let Some(entry) = self.list.get(i) {
                     let name = entry.subset.name.clone();
@@ -1048,9 +1336,7 @@ impl Subsets {
             }
             What::Rename => {
                 if let Some(entry) = active {
-                    let name = entry.subset.name;
-                    let field = TextField::new(&format!("New name for {name}"), "");
-                    self.naming = Some((Naming::Rename(name), field));
+                    self.rename(entry.subset.name);
                 }
             }
             What::Family => {
@@ -1086,6 +1372,14 @@ impl Subsets {
                     );
                     self.active = None;
                 }
+            }
+            What::Texture => {
+                self.texture = !self.texture;
+                self.shown += 1;
+            }
+            What::Wire => self.wire = !self.wire,
+            What::Frame => {
+                self.frame(ctx);
             }
             What::Lasso => self.lasso.armed = !self.lasso.armed,
             What::Through => self.through = !self.through,
@@ -1193,6 +1487,11 @@ impl Subsets {
                 on: false,
             });
         }
+        b.line(vec![
+            cell(What::Texture, "Texture", self.texture),
+            cell(What::Wire, "Wire", self.wire),
+            cell(What::Frame, "Frame", false),
+        ]);
         if self.list.is_empty() {
             b.line(vec![cell(
                 What::Label,
@@ -1257,6 +1556,7 @@ impl Subsets {
                     cell(What::Mode(false), "Add", !self.removing),
                     cell(What::Mode(true), "Remove", self.removing),
                     cell(What::Clear, "Clear", false),
+                    cell(What::Invert, "Invert", false),
                 ];
                 if self.picked > 0 {
                     tools.push(cell(
@@ -1336,10 +1636,14 @@ impl Subsets {
             What::Wrong => "wrong".into(),
             What::Row(i) => format!("row:{}", named(i)),
             What::Eye(i) => format!("eye:{}", named(i)),
+            What::Texture => "texture".into(),
+            What::Wire => "wire".into(),
+            What::Frame => "frame".into(),
             What::New(element) => format!("add:{}", element.token()),
             What::Mode(false) => "mode:add".into(),
             What::Mode(true) => "mode:remove".into(),
             What::Clear => "clear".into(),
+            What::Invert => "invert".into(),
             What::FromPoints => "from_points".into(),
             What::Lasso => "lasso".into(),
             What::Through => "through".into(),
@@ -1438,6 +1742,129 @@ impl Subsets {
                     );
                 }
             }
+        }
+    }
+
+    /// The row being carried, by the pointer, and a line round the row it
+    /// would be let go on.
+    fn draw_carried(&self, list: &mut DrawList, layout: &Layout) {
+        let Some(PanelDrag::Carry { from, at }) = self.drag else {
+            return;
+        };
+        let Some(entry) = self.list.get(from) else {
+            return;
+        };
+        let onto = layout.items.iter().find(
+            |item| matches!(item.what, What::Row(row) if row != from && item.rect.contains(at)),
+        );
+        if let Some(item) = onto {
+            list.rect(item.rect, 4.0, theme::NONE, HEADER, LAYER + 4);
+        }
+        let rgb = self.colour(&entry.subset.name);
+        let text = format!("{} >", entry.subset.name);
+        let pill = Rect::from_xywh(
+            at.x + 10.0,
+            at.y - ROW * 0.5,
+            font::width(&text, 12.0) + 30.0,
+            ROW - 2.0,
+        );
+        list.rect(pill, 4.0, theme::PANEL, theme::LINE, LAYER + 5);
+        list.rect(
+            Rect::from_xywh(pill.min.x + 6.0, pill.min.y + 4.0, 12.0, 12.0),
+            3.0,
+            Rgba::new(rgb[0], rgb[1], rgb[2], 1.0),
+            theme::NONE,
+            LAYER + 6,
+        );
+        list.text(
+            Vec2::new(pill.min.x + 24.0, pill.min.y + 4.0),
+            12.0,
+            theme::TEXT,
+            &text,
+            LAYER + 6,
+        );
+    }
+
+    /// The faces the eye can see, over the mesh: with Texture each one of
+    /// a face subset, see-through in the subset's colour, and with Wire
+    /// the outline of every one.
+    fn draw_faces(&mut self, ctx: &mut ToolContext<'_>, list: &mut DrawList) {
+        let Some(mesh) = self.mesh.filter(|_| self.texture || self.wire) else {
+            return;
+        };
+        self.marks.refresh(ctx, mesh);
+        let mut fills: Vec<Option<[f32; 3]>> = Vec::new();
+        if self.texture {
+            fills.resize(self.faces.count(), None);
+            // The active subset last, so that it shows where two overlap.
+            let active = self.active.as_deref();
+            let order = self
+                .list
+                .iter()
+                .filter(|e| Some(e.subset.name.as_str()) != active)
+                .chain(self.active_entry());
+            for entry in order {
+                if entry.subset.element != SubsetElement::Face
+                    || self.hidden.contains(&entry.subset.name)
+                {
+                    continue;
+                }
+                let rgb = self.colour(&entry.subset.name);
+                for key in &entry.keys {
+                    if let Some(fill) = usize::try_from(key[0]).ok().and_then(|f| fills.get_mut(f))
+                    {
+                        *fill = Some(rgb);
+                    }
+                }
+            }
+            if !self.wire && fills.iter().all(Option::is_none) {
+                return;
+            }
+        }
+        let hidden = self.marks.hidden_points(ctx).to_vec();
+        let pane = ctx.view.rect;
+        let projector = ctx.view.projector();
+        let screen: Vec<Option<Vec2>> = self
+            .marks
+            .points
+            .iter()
+            .map(|p| {
+                projector
+                    .project(*p)
+                    .map(|q| Vec2::new(q[0] as f32 + pane.min.x, q[1] as f32 + pane.min.y))
+            })
+            .collect();
+        let stroke = if self.wire { WIRE } else { theme::NONE };
+        let mut outline: Vec<Vec2> = Vec::new();
+        for face in 0..self.faces.count() {
+            let fill = fills.get(face).copied().flatten();
+            if fill.is_none() && !self.wire {
+                continue;
+            }
+            outline.clear();
+            let corners = self.faces.corners(face);
+            // A face is seen when the mesh hides not all of its corners.
+            let mut seen = false;
+            for corner in corners {
+                let Some(at) = screen.get(*corner as usize).copied().flatten() else {
+                    break;
+                };
+                outline.push(at);
+                seen |= !hidden.get(*corner as usize).copied().unwrap_or(false);
+            }
+            if !seen || outline.len() < 3 || outline.len() != corners.len() {
+                continue;
+            }
+            let (mut lo, mut hi) = (outline[0], outline[0]);
+            for p in &outline {
+                lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+                hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
+            }
+            if hi.x < pane.min.x || hi.y < pane.min.y || lo.x > pane.max.x || lo.y > pane.max.y {
+                continue;
+            }
+            let fill = fill.map_or(theme::NONE, |rgb| Rgba::new(rgb[0], rgb[1], rgb[2], FILL));
+            list.polygon(&outline, fill, stroke, layers::HANDLES);
         }
     }
 
@@ -1679,6 +2106,7 @@ impl Tool for Subsets {
                 "stroke={}",
                 if self.stroke.is_some() { "on" } else { "off" }
             ),
+            format!("box={}", if self.boxed.is_some() { "on" } else { "off" }),
             format!(
                 "naming={}",
                 match self.naming.as_ref().map(|(naming, _)| naming) {
@@ -1700,6 +2128,19 @@ impl Tool for Subsets {
                 }
             ),
             format!("through={}", if self.through { "on" } else { "off" }),
+            format!("texture={}", if self.texture { "on" } else { "off" }),
+            format!("wire={}", if self.wire { "on" } else { "off" }),
+            format!("framed={}", self.framed),
+            format!(
+                "carry={}",
+                match self.drag {
+                    Some(PanelDrag::Carry { from, .. }) => self
+                        .list
+                        .get(from)
+                        .map_or("none", |e| e.subset.name.as_str()),
+                    _ => "none",
+                }
+            ),
             format!("axis={}", AXES[self.axis as usize % 3].to_lowercase()),
             format!(
                 "lasso_ms={}",
@@ -1763,9 +2204,32 @@ impl Tool for Subsets {
                 self.close(ctx);
                 Ok(true)
             }
+            // F, while the panel is open.
+            "subsets.frame_selected" => Ok(Self::on(ctx.session) && self.frame(ctx)),
+            // > and <.
+            "subsets.grow" | "subsets.shrink" => {
+                if !Self::on(ctx.session) || !self.tags() {
+                    return Ok(false);
+                }
+                self.said.clear();
+                self.ring(ctx, command == "subsets.shrink");
+                Ok(true)
+            }
+            "subsets.texture" | "subsets.wire" => {
+                if self.mesh.is_none() || !Self::on(ctx.session) {
+                    return Ok(false);
+                }
+                let what = if command == "subsets.wire" {
+                    What::Wire
+                } else {
+                    What::Texture
+                };
+                self.act(ctx, what);
+                Ok(true)
+            }
             // Escape drops the outline being drawn and leaves the lasso
             // armed.
-            "gizmo.cancel" => Ok(self.lasso.cancel()),
+            "gizmo.cancel" => Ok(self.lasso.cancel() | self.boxed.take().is_some()),
             _ => Ok(false),
         }
     }
@@ -1840,11 +2304,7 @@ impl Tool for Subsets {
                     self.naming = None;
                 }
                 let remove = self.removes(device, modifiers);
-                if !self.begin_stroke(ctx, *position, remove) {
-                    return Ok(false);
-                }
-                self.end_stroke(ctx);
-                Ok(true)
+                Ok(self.tap_mesh(ctx, *position, remove))
             }
             Gesture::Scroll { position, lines } => {
                 if !layout.panel.contains(*position) {
@@ -1879,7 +2339,8 @@ impl Tool for Subsets {
                             from: at.x,
                             start: self.radius,
                         },
-                        Some(What::Row(_)) | Some(What::Eye(_)) => PanelDrag::Scroll {
+                        Some(What::Row(from)) => PanelDrag::Carry { from, at },
+                        Some(What::Eye(_)) => PanelDrag::Scroll {
                             from: at.y,
                             top: self.top,
                         },
@@ -1904,7 +2365,18 @@ impl Tool for Subsets {
                 if ctx.session.over_handle {
                     return Ok(false);
                 }
-                Ok(self.begin_stroke(ctx, at, remove))
+                if self.begin_stroke(ctx, at, remove) {
+                    return Ok(true);
+                }
+                // Begun beside the mesh, a drag is a box that tags what it
+                // reaches, and not the gizmo's marquee over the prims.
+                if self.tags() && self.active_entry().is_some() && self.under(ctx, at).is_none() {
+                    self.lasso_removes = remove;
+                    self.boxed = Some((at, at));
+                    self.hover = None;
+                    return Ok(true);
+                }
+                Ok(false)
             }
             Gesture::Drag { point, .. } | Gesture::DragEnd { point, .. } => {
                 let ended = matches!(gesture, Gesture::DragEnd { .. });
@@ -1925,6 +2397,15 @@ impl Tool for Subsets {
                     self.carry_stroke(ctx, at);
                     if ended {
                         self.end_stroke(ctx);
+                    }
+                    return Ok(true);
+                }
+                if let Some((from, _)) = self.boxed {
+                    self.boxed = Some((from, at));
+                    if ended {
+                        self.boxed = None;
+                        let outline = Self::box_outline(from, at);
+                        self.lasso_apply(ctx, &outline, self.lasso_removes);
                     }
                     return Ok(true);
                 }
@@ -1953,6 +2434,20 @@ impl Tool for Subsets {
                         self.top = top;
                         self.scroll(((from - at.y) / ROW).round() as i64);
                     }
+                    PanelDrag::Carry { from, .. } => {
+                        self.drag = Some(PanelDrag::Carry { from, at });
+                        let onto = layout
+                            .items
+                            .iter()
+                            .find_map(|item| match item.what {
+                                What::Row(row) if item.rect.contains(at) => Some(row),
+                                _ => None,
+                            })
+                            .filter(|row| ended && *row != from);
+                        if let Some(onto) = onto {
+                            self.pour(ctx, from, onto);
+                        }
+                    }
                     PanelDrag::Idle => {}
                 }
                 if ended {
@@ -1969,7 +2464,7 @@ impl Tool for Subsets {
                         self.shown += 1;
                     }
                 }
-                let lasso = self.lasso.cancel();
+                let lasso = self.lasso.cancel() | self.boxed.take().is_some();
                 Ok(stroke.is_some() || self.drag.take().is_some() || lasso)
             }
             _ => Ok(false),
@@ -1988,9 +2483,14 @@ impl Tool for Subsets {
         self.paint(ctx);
         let layout = self.layout(viewport.rect);
         let mut list = std::mem::take(&mut viewport.editor_overlay);
+        self.draw_faces(ctx, &mut list);
         self.draw_marks(ctx, &mut list);
         self.lasso.draw(&mut list, Lasso::LAYER);
+        if let Some((from, to)) = self.boxed {
+            Lasso::draw_outline(&Self::box_outline(from, to), &mut list, Lasso::LAYER);
+        }
         self.draw_panel(&mut list, &layout);
+        self.draw_carried(&mut list, &layout);
         if let Some((_, field)) = &self.naming {
             let placed = field.layout(Subsets::field_origin(&layout), WIDTH);
             field.draw(&mut list, &placed, LAYER + 6);
@@ -2254,7 +2754,8 @@ mod tests {
     fn a_new_subset_is_named_as_it_is_made_one_step_each_and_a_bad_name_is_said() {
         let mut r = Rig::open();
         assert!(r.says("open=Body") && r.says("subsets=0") && r.says("tags=off"));
-        assert!(r.session.heat.is_none());
+        // The flat copy is on the mesh from the start, bare all over.
+        assert_eq!(r.face_colour(0), lit(BARE));
         let steps = r.steps();
         r.add("face", "cap");
         assert_eq!(r.steps(), steps + 1);
@@ -2491,15 +2992,15 @@ mod tests {
         r.tap("eye:pins");
         r.tap("eye:sole");
         assert_eq!(r.face_colour(4), lit(PALETTE[1]));
-        // With no face subset shown the mesh has its own look back.
+        // With no face subset shown the copy is bare all over.
         r.tap("eye:cap");
         r.tap("eye:sole");
-        assert!(r.session.heat.is_none());
+        assert!((0..6).all(|face| r.face_colour(face) == lit(BARE)));
         // Nothing of this was an edit.
         assert!(r.session.outbox.is_empty());
         // Closing takes the colours and the panel away.
         r.tap("eye:cap");
-        assert!(r.session.heat.is_some());
+        assert_eq!(r.face_colour(1), lit(PALETTE[0]));
         r.tap("close");
         assert!(r.says("open=none") && r.session.heat.is_none());
         assert_eq!(r.session.mesh_panel, "");
@@ -2688,6 +3189,53 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_begun_beside_the_mesh_is_a_box_that_tags_what_it_reaches() {
+        let mut r = Rig::open();
+        r.add("face", "cheek");
+        assert!(r.says("lasso=off") && r.says("box=off"));
+        r.scene.set_mesh_under(None);
+        let steps = r.steps();
+        // Two corners are enough: the box is what lies between them.
+        let around = r.around(1.5, 3.5);
+        assert!(r.gesture(Gesture::DragBegin {
+            device: PointerDevice::Mouse,
+            point: Rig::point(around[0]),
+            modifiers: Modifiers::default(),
+            buttons: Default::default(),
+        }));
+        r.gesture(Gesture::Drag {
+            device: PointerDevice::Mouse,
+            point: Rig::point(around[2]),
+        });
+        assert!(r.says("box=on"));
+        r.gesture(Gesture::DragEnd {
+            device: PointerDevice::Mouse,
+            point: Rig::point(around[2]),
+        });
+        r.frame();
+        assert!(r.says("box=off"));
+        assert_eq!(r.indices("cheek"), [0, 1, 2, 3]);
+        assert_eq!(r.steps(), steps + 1);
+        assert_eq!(r.last(), "Tag 4 faces in cheek by lasso");
+        // Ctrl untags, and Escape drops a box under way.
+        let around = r.around(2.5, 3.5);
+        assert!(r.trace(&[around[0], around[2]], true));
+        assert_eq!(r.indices("cheek"), [0]);
+        assert!(r.gesture(Gesture::DragBegin {
+            device: PointerDevice::Mouse,
+            point: Rig::point(around[0]),
+            modifiers: Modifiers::default(),
+            buttons: Default::default(),
+        }));
+        assert!(r.command("gizmo.cancel"));
+        assert!(r.says("box=off"));
+        // On a handle the drag is the handle's.
+        r.session.over_handle = true;
+        assert!(!r.trace(&[around[0], around[2]], false));
+        assert_eq!(r.indices("cheek"), [0]);
+    }
+
+    #[test]
     fn an_armed_lasso_tags_what_is_inside_an_outline_begun_anywhere_as_one_step() {
         let mut r = Rig::open();
         r.add("face", "cheek");
@@ -2697,29 +3245,33 @@ mod tests {
         r.scene.set_mesh_under(None);
         r.session.over_handle = true;
         let steps = r.steps();
-        // Face f is points f to f + 2: its centre is at f + 1 along.
+        // Face f is points f to f + 2, and any part of it inside will do.
         assert!(r.trace(&r.around(1.5, 3.5), false));
-        assert_eq!(r.indices("cheek"), [1, 2]);
+        assert_eq!(r.indices("cheek"), [0, 1, 2, 3]);
         assert_eq!(r.steps(), steps + 1);
-        assert_eq!(r.last(), "Tag 2 faces in cheek by lasso");
+        assert_eq!(r.last(), "Tag 4 faces in cheek by lasso");
         assert!(r.says("lasso=on"), "it stays armed");
         // Ctrl, or Remove, untags.
         assert!(r.trace(&r.around(2.5, 3.5), true));
-        assert_eq!(r.indices("cheek"), [1]);
-        assert_eq!(r.last(), "Untag 1 face in cheek by lasso");
+        assert_eq!(r.indices("cheek"), [0]);
+        assert_eq!(r.last(), "Untag 3 faces in cheek by lasso");
         r.undo();
-        assert_eq!(r.indices("cheek"), [1, 2]);
+        assert_eq!(r.indices("cheek"), [0, 1, 2, 3]);
         // An outline around nothing is no step.
         let steps = r.steps();
         assert!(r.trace(&r.around(20.0, 22.0), false));
         assert_eq!(r.steps(), steps);
 
-        // An edge is where its middle is: 2-3 at 2.5, 1-3 at 2 and 2-4 at 3.
+        // An edge any part of which is inside: 2-3, and 1-3 and 2-4 that
+        // run past it; then the four more that reach in from either side.
         r.add("edge", "seam");
         assert!(r.trace(&r.around(2.25, 2.75), false));
-        assert_eq!(r.indices("seam"), [2, 3]);
-        assert!(r.trace(&r.around(1.75, 3.25), false));
         assert_eq!(r.indices("seam"), [1, 3, 2, 3, 2, 4]);
+        assert!(r.trace(&r.around(1.75, 3.25), false));
+        assert_eq!(
+            r.indices("seam"),
+            [0, 2, 1, 2, 1, 3, 2, 3, 2, 4, 3, 4, 3, 5]
+        );
         // A point is where it is.
         r.add("point", "pins");
         assert!(r.trace(&r.around(4.5, 6.5), false));
@@ -2846,6 +3398,321 @@ mod tests {
         r.tap("mirror");
         assert_eq!(r.indices("pins"), [3, 4, 5, 6, 7]);
         assert_eq!(r.last(), "Retag pins across X");
+    }
+
+    /// How many filled outlines the overlay has, and how many of them
+    /// are stroked.
+    fn polygons(viewport: &Viewport) -> (usize, usize) {
+        use ovrig_types::draw::PrimKind;
+        let all = viewport
+            .editor_overlay
+            .prims
+            .iter()
+            .filter(|p| p.kind == PrimKind::Polygon);
+        (
+            all.clone().count(),
+            all.filter(|p| p.stroke.a > 0.0).count(),
+        )
+    }
+
+    #[test]
+    fn texture_shows_the_mesh_under_see_through_faces_and_wire_outlines_every_face() {
+        let mut r = Rig::open();
+        r.add("face", "cap");
+        for face in [1, 2] {
+            r.aim_face(face);
+            r.click(false);
+        }
+        r.scene.set_mesh_under(None);
+        // The eye comes down until the ribbon is in the pane: a face off
+        // it is not drawn.
+        r.tap("wire");
+        assert_eq!(polygons(&r.frame()), (0, 0));
+        r.tap("wire");
+        r.view.camera.world_from_camera[13] = 10.0;
+        assert!(r.says("texture=off") && r.says("wire=off"));
+        assert_eq!(r.face_colour(1), lit(PALETTE[0]));
+        assert_eq!(polygons(&r.frame()), (0, 0));
+        // Texture takes the copy off and draws the subset's faces over
+        // the mesh.
+        r.tap("texture");
+        assert!(r.says("texture=on") && r.session.heat.is_none());
+        let viewport = r.frame();
+        assert_eq!(polygons(&viewport), (2, 0));
+        let fill = viewport
+            .editor_overlay
+            .prims
+            .iter()
+            .find(|p| p.kind == ovrig_types::draw::PrimKind::Polygon)
+            .unwrap()
+            .fill;
+        assert_eq!((fill.r, fill.a), (PALETTE[0][0], FILL));
+        // Put away, a subset's faces are not drawn.
+        r.tap("eye:cap");
+        assert_eq!(polygons(&r.frame()), (0, 0));
+        r.tap("eye:cap");
+        // Wire outlines all six faces, over the texture or the copy.
+        r.tap("wire");
+        assert!(r.says("wire=on"));
+        assert_eq!(polygons(&r.frame()), (6, 6));
+        r.tap("texture");
+        assert_eq!(polygons(&r.frame()), (6, 6));
+        assert_eq!(r.face_colour(1), lit(PALETTE[0]));
+        // Neither is an edit, and both are as they were when the panel
+        // is opened again.
+        assert!(r.session.outbox.is_empty());
+        r.tap("close");
+        assert!(r.command("subsets.open"));
+        r.frame();
+        assert!(r.says("wire=on") && r.says("texture=off"));
+        assert!(r.command("subsets.wire") && r.says("wire=off"));
+        assert!(r.command("subsets.texture") && r.says("texture=on"));
+    }
+
+    #[test]
+    fn a_second_tap_where_one_just_landed_takes_the_loop_as_one_step() {
+        let mut r = Rig::open();
+        r.add("edge", "seam");
+        // The ribbon's border is one loop of eight edges.
+        r.aim(1, 1, [1, 3]);
+        assert!(r.click(false));
+        assert_eq!(r.indices("seam"), [1, 3]);
+        let steps = r.steps();
+        assert!(r.click(false));
+        assert_eq!(
+            r.indices("seam"),
+            [0, 1, 0, 2, 1, 3, 2, 4, 3, 5, 4, 6, 5, 7, 6, 7]
+        );
+        assert_eq!(r.steps(), steps + 1);
+        assert_eq!(r.last(), "Tag 7 edges in seam by a loop");
+        // A third tap is a tap again, and changes nothing here.
+        assert!(r.click(false));
+        assert_eq!(r.steps(), steps + 1);
+        // With Ctrl, or Remove, the loop comes out.
+        assert!(r.click(true));
+        assert_eq!(r.last(), "Untag 8 edges in seam by a loop");
+        assert!(r.indices("seam").is_empty());
+        r.undo();
+        r.undo();
+        assert_eq!(r.indices("seam"), [1, 3]);
+        // An edge across the ribbon ends on its border both ways.
+        r.aim(1, 2, [2, 3]);
+        r.click(false);
+        r.click(false);
+        assert_eq!(r.indices("seam"), [1, 3, 2, 3]);
+        assert!(
+            r.says("said=No_loop_goes_on_from_that_edge"),
+            "{}",
+            r.said()
+        );
+        // A tap somewhere else, or on something else, is no second tap.
+        r.tap("clear");
+        r.aim(1, 1, [1, 3]);
+        r.click(false);
+        r.aim(0, 0, [0, 2]);
+        r.click(false);
+        assert_eq!(r.indices("seam"), [0, 2, 1, 3]);
+
+        // Points take the points of the loop of the edge by them.
+        r.add("point", "pins");
+        r.aim(1, 1, [1, 3]);
+        r.click(false);
+        assert_eq!(r.indices("pins"), [1]);
+        r.click(false);
+        assert_eq!(r.indices("pins"), [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(r.last(), "Tag 7 points in pins by a loop");
+        // A face of three sides is in no row.
+        r.add("face", "cap");
+        r.aim_face(2);
+        r.click(false);
+        r.click(false);
+        assert_eq!(r.indices("cap"), [2]);
+        assert!(r.said().contains("said=No_row_of_four-sided_faces"));
+    }
+
+    #[test]
+    fn f_frames_what_the_active_subset_holds_and_the_mesh_while_it_holds_nothing() {
+        let mut r = Rig::new();
+        // Closed, F is the viewport's.
+        assert!(!r.command("subsets.frame_selected"));
+        assert!(r.command("subsets.open"));
+        r.frame();
+        r.add("face", "cap");
+        assert!(r.command("subsets.frame_selected"));
+        let (places, least) = r.session.frame_points.take().unwrap();
+        assert_eq!(places.len(), 8, "the whole mesh");
+        // A fiftieth of the ribbon, which is seven long.
+        assert!((least - 0.14).abs() < 1e-9);
+        r.aim_face(4);
+        r.click(false);
+        // Face 4 is points 4 to 6; the button on the panel does the same.
+        r.tap("frame");
+        let (places, _) = r.session.frame_points.take().unwrap();
+        assert_eq!(places, [[4.0, 0.0, 0.0], [5.0, 0.0, 0.0], [6.0, 0.0, 0.0]]);
+        r.add("edge", "seam");
+        r.aim(1, 1, [1, 3]);
+        r.click(false);
+        assert!(r.command("subsets.frame_selected"));
+        let (places, _) = r.session.frame_points.take().unwrap();
+        assert_eq!(places, [[1.0, 0.0, 0.0], [3.0, 0.0, 0.0]]);
+        // > and < are Grow and Shrink.
+        r.tap("row:cap");
+        assert!(r.command("subsets.grow"));
+        r.frame();
+        assert_eq!(r.indices("cap"), [2, 3, 4, 5]);
+        assert!(r.command("subsets.shrink"));
+        r.frame();
+        assert_eq!(r.last(), "Untag 2 faces in cap by a ring");
+        r.tap("close");
+        assert!(!r.command("subsets.grow"));
+    }
+
+    #[test]
+    fn invert_puts_what_the_subset_does_not_hold_in_its_place_as_one_step() {
+        let mut r = Rig::open();
+        r.add("face", "cap");
+        for face in [1, 2] {
+            r.aim_face(face);
+            r.click(false);
+        }
+        let steps = r.steps();
+        r.tap("invert");
+        assert_eq!(r.indices("cap"), [0, 3, 4, 5]);
+        assert_eq!(r.steps(), steps + 1);
+        assert_eq!(r.last(), "Retag cap by inverting");
+        r.undo();
+        assert_eq!(r.indices("cap"), [1, 2]);
+        // An empty subset comes to hold everything, and edges and points
+        // go by their own.
+        r.add("point", "pins");
+        r.tap("invert");
+        assert_eq!(r.indices("pins").len(), 8);
+        assert_eq!(r.last(), "Tag 8 points in pins by inverting");
+        r.add("edge", "seam");
+        r.aim(1, 1, [1, 3]);
+        r.click(false);
+        r.tap("invert");
+        // Thirteen edges, less the one.
+        assert_eq!(r.indices("seam").len(), 24);
+        assert!(!r.indices("seam").chunks(2).any(|e| e == [1, 3]));
+    }
+
+    impl Rig {
+        /// Drags one row of the list onto another.
+        fn carry(&mut self, from: &str, onto: &str) {
+            let a = self.tool.target(PANE, &format!("row:{from}")).unwrap();
+            let b = self.tool.target(PANE, &format!("row:{onto}")).unwrap();
+            assert!(self.gesture(Gesture::DragBegin {
+                device: PointerDevice::Mouse,
+                point: Rig::point(a),
+                modifiers: Modifiers::default(),
+                buttons: Default::default(),
+            }));
+            self.gesture(Gesture::Drag {
+                device: PointerDevice::Mouse,
+                point: Rig::point(b),
+            });
+            assert!(self.says(&format!("carry={from}")));
+            // The row it is over is marked and the carried one drawn.
+            let _ = self.frame();
+            self.gesture(Gesture::DragEnd {
+                device: PointerDevice::Mouse,
+                point: Rig::point(b),
+            });
+            self.frame();
+            assert!(self.says("carry=none"));
+        }
+    }
+
+    #[test]
+    fn a_row_let_go_on_another_of_its_family_pours_its_subset_into_that_one() {
+        let mut r = Rig::open();
+        r.add("face", "left");
+        r.add("face", "right");
+        r.add("point", "pins");
+        r.tap("row:left");
+        for face in [0, 1] {
+            r.aim_face(face);
+            r.click(false);
+        }
+        r.tap("row:right");
+        r.aim_face(4);
+        r.click(false);
+        // Both in no family: right takes what left holds, and left keeps
+        // it.
+        let steps = r.steps();
+        r.carry("left", "right");
+        assert_eq!(r.indices("right"), [0, 1, 4]);
+        assert_eq!(r.indices("left"), [0, 1]);
+        assert_eq!(r.steps(), steps + 1);
+        assert_eq!(r.last(), "Tag 2 faces in right from left");
+        assert!(r.says("active=right"));
+        // Again changes nothing and is no step; nor is a row let go on
+        // itself or off the list.
+        r.carry("left", "right");
+        r.carry("left", "left");
+        assert_eq!(r.steps(), steps + 1);
+        // Another kind of thing, or another family, is said and not done.
+        r.carry("pins", "right");
+        assert!(
+            r.says("said=pins_holds_points_and_right_holds_faces"),
+            "{}",
+            r.said()
+        );
+        r.tap("row:left");
+        r.tap("family");
+        r.type_in("sides");
+        r.carry("left", "right");
+        assert!(r.says("said=left_and_right_are_not_in_the_same_family"));
+        assert_eq!(r.steps(), steps + 2);
+        // In a family that keeps its members apart it leaves the first.
+        r.tap("row:right");
+        r.tap("family");
+        r.type_in("sides");
+        r.tap("type:nonOverlapping");
+        r.undo();
+        r.undo();
+        r.undo();
+        r.undo();
+        assert_eq!(r.indices("right"), [4]);
+        r.tap("row:left");
+        r.tap("family");
+        r.type_in("sides");
+        r.tap("row:right");
+        r.tap("family");
+        r.type_in("sides");
+        r.tap("type:nonOverlapping");
+        let steps = r.steps();
+        r.carry("left", "right");
+        assert_eq!(r.indices("right"), [0, 1, 4]);
+        assert!(r.indices("left").is_empty());
+        assert_eq!(r.steps(), steps + 1);
+        r.undo();
+        assert_eq!(r.indices("left"), [0, 1]);
+    }
+
+    #[test]
+    fn a_second_tap_on_a_row_opens_its_name_to_be_typed_over() {
+        let mut r = Rig::open();
+        r.add("face", "cap");
+        r.add("face", "sole");
+        r.tap("row:cap");
+        assert!(r.says("active=cap") && r.says("naming=off"));
+        r.tap("row:cap");
+        assert!(r.says("naming=rename") && r.tool.wants_text());
+        r.type_in("crown");
+        assert_eq!(r.last(), "Rename subset cap to crown");
+        assert!(r.says("active=crown") && r.says("naming=off"));
+        // One tap each on two rows is two taps, as is one either side of
+        // something else on the panel.
+        r.tap("row:sole");
+        r.tap("row:crown");
+        assert!(r.says("naming=off"));
+        r.tap("wire");
+        r.tap("row:crown");
+        assert!(r.says("naming=off"));
+        r.tap("row:crown");
+        assert!(r.says("naming=rename"));
     }
 
     #[test]

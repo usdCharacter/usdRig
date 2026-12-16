@@ -100,9 +100,16 @@ impl Lasso {
 
     /// The outline under way, with the line that would close it.
     pub(crate) fn draw(&self, list: &mut DrawList, layer: u32) {
-        let Some(outline) = self.outline.as_ref().filter(|o| o.len() >= 2) else {
+        if let Some(outline) = &self.outline {
+            Lasso::draw_outline(outline, list, layer);
+        }
+    }
+
+    /// Draws an outline under way, closed by a faint line.
+    pub(crate) fn draw_outline(outline: &[Vec2], list: &mut DrawList, layer: u32) {
+        if outline.len() < 2 {
             return;
-        };
+        }
         if outline.len() >= 3 {
             list.polygon(outline, FILL, Rgba::new(0.0, 0.0, 0.0, 0.0), layer);
         }
@@ -171,6 +178,87 @@ pub(crate) fn taken(
         if hidden.len() == found.len() {
             let mut hidden = hidden.into_iter();
             found.retain(|_| !hidden.next().unwrap_or(false));
+        }
+    }
+    found
+}
+
+/// Whether the segments `a`-`b` and `c`-`d` meet.
+fn cross(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
+    let side = |p: Vec2, q: Vec2, r: Vec2| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    let (d1, d2) = (side(c, d, a), side(c, d, b));
+    let (d3, d4) = (side(a, b, c), side(a, b, d));
+    (d1 > 0.0) != (d2 > 0.0) && (d3 > 0.0) != (d4 > 0.0)
+}
+
+/// Which of `shapes` have any part inside the outline on screen. A shape
+/// is some of `places` joined in turn: two are an edge, more a face,
+/// closed back to its first. One is in when a corner of it is inside the
+/// outline, a side of it crosses the outline, or the outline is all
+/// within it. Unless `through`, a shape all of whose corners the stage's
+/// meshes hide from the eye is left out.
+pub(crate) fn touched(
+    ctx: &mut ToolContext<'_>,
+    outline: &[Vec2],
+    places: &[Vec3],
+    shapes: &[&[u32]],
+    through: bool,
+) -> Vec<usize> {
+    if outline.len() < 3 {
+        return Vec::new();
+    }
+    let within = bounds(outline);
+    let projector = ctx.view.projector();
+    let origin = ctx.view.rect.min;
+    let screen: Vec<Option<Vec2>> = places
+        .iter()
+        .map(|p| {
+            projector
+                .project(*p)
+                .map(|q| Vec2::new(q[0] as f32 + origin.x, q[1] as f32 + origin.y))
+        })
+        .collect();
+    let mut corners: Vec<Vec2> = Vec::new();
+    let mut found: Vec<usize> = Vec::new();
+    for (i, shape) in shapes.iter().enumerate() {
+        corners.clear();
+        corners.extend(
+            shape
+                .iter()
+                .map_while(|c| screen.get(*c as usize).copied().flatten()),
+        );
+        if corners.len() < 2 || corners.len() != shape.len() {
+            continue;
+        }
+        let (mut lo, mut hi) = (corners[0], corners[0]);
+        for p in &corners {
+            lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+            hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
+        }
+        if hi.x < within.min.x || hi.y < within.min.y || lo.x > within.max.x || lo.y > within.max.y
+        {
+            continue;
+        }
+        let closed = corners.len() > 2;
+        let sides = if closed { corners.len() } else { 1 };
+        let crosses = || {
+            (0..sides).any(|k| {
+                let (a, b) = (corners[k], corners[(k + 1) % corners.len()]);
+                (0..outline.len())
+                    .any(|n| cross(a, b, outline[n], outline[(n + 1) % outline.len()]))
+            })
+        };
+        if corners.iter().any(|p| inside(outline, *p))
+            || crosses()
+            || (closed && inside(&corners, outline[0]))
+        {
+            found.push(i);
+        }
+    }
+    if !through && !found.is_empty() {
+        let hidden = ctx.scene.touch_occluded(ctx.view.eye(), places);
+        if hidden.len() == places.len() {
+            found.retain(|i| shapes[*i].iter().any(|c| !hidden[*c as usize]));
         }
     }
     found

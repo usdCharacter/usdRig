@@ -28,12 +28,12 @@
 //! influence and writes it on release as one undo step, keyed at the
 //! current frame when the influence is keyed; Shift drags ten times faster
 //! and Ctrl ten times finer, as the usdview plugin's field did, and Escape
-//! drops the preview. The marking menu's Layers ring picks the
+//! drops the preview. The marking menu's Anim Layers ring picks the
 //! active layer, adds, removes and moves layers, flips the active layer's
 //! blend and switches and hides the stack.
 //!
 //! A tap on a layer's swatch gives it the next colour of the palette. The
-//! Layers ring also renames the active layer (a field opens over the
+//! Anim Layers ring also renames the active layer (a field opens over the
 //! panel; Enter takes the name, which is the layer's displayName, so its
 //! path stays), duplicates it above itself, and merges it down: the layer
 //! below takes what the two show together at every frame, becomes a
@@ -55,7 +55,7 @@ pub const INFO: ToolInfo = ToolInfo {
     id: "anim_layers",
     name: "Animation layers",
     workspaces: &["animate"],
-    surface: "The rig's layer stack at the bottom left of the viewport; a Layers ring on the marking menu",
+    surface: "The rig's layer stack at the bottom left of the viewport; an Anim Layers ring on the marking menu",
     milestone: 3,
     replaces: "animLayerModel, animLayerMath, animLayerScrub, animLayersUI, mungLadder",
 };
@@ -698,7 +698,7 @@ impl Tool for AnimLayers {
             "Hide layers"
         };
         items.push(MenuItem::new("anim_layers.toggle", toggle));
-        vec![MenuItem::submenu("anim_layers", "Layers", items)]
+        vec![MenuItem::submenu("anim_layers", "Anim Layers", items)]
     }
 
     fn on_command(&mut self, ctx: &mut ToolContext<'_>, command: &str) -> Result<bool> {

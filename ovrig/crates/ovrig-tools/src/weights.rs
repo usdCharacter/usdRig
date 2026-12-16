@@ -2634,10 +2634,12 @@ impl Tool for Weights {
                         return Ok(true);
                     }
                     self.drag = Some(match hit {
-                        Some(What::Header) => PanelDrag::Move(Vec2::new(
-                            at.x - layout.panel.min.x,
-                            at.y - layout.panel.min.y,
-                        )),
+                        // The header, a label and the panel between its
+                        // parts are all grips: the panel moves by any of
+                        // them.
+                        Some(What::Header) | Some(What::Label) | None => PanelDrag::Move(
+                            Vec2::new(at.x - layout.panel.min.x, at.y - layout.panel.min.y),
+                        ),
                         Some(What::Field(field)) => {
                             if field == Field::Radius {
                                 self.radius(ctx);

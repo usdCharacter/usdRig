@@ -35,7 +35,7 @@ pub mod text_editor;
 
 use crate::{Tool, ToolContext, ToolInfo};
 use browser::{Act, Browser, Focus, Kind, Listing, Purpose, Question, Row, Typed};
-use ovrig_core::{Session, StageRequest};
+use ovrig_core::{Panel, Session, StageRequest};
 use ovrig_input::{Gesture, KeyChord, TextInput};
 use ovrig_overlay::MenuItem;
 use ovrig_storage::{address, Detail, Dirs, Poll, Reply, Storage, Ticket};
@@ -1195,7 +1195,10 @@ impl Tool for File {
             "file.save" => self.run(ctx, "file.save"),
             "file.save_as" => self.run(ctx, "file.save_as"),
             "file.edit_text" => {
-                if self.text.is_open() && self.text.has_keys() {
+                if self.text.is_open() && self.text.undocked() {
+                    // In a window of its own: that window comes forward.
+                    ctx.session.undocked.raise = Some(Panel::Text);
+                } else if self.text.is_open() && self.text.has_keys() {
                     self.text.key(ctx, &KeyChord::plain("escape"));
                 } else {
                     self.close();
@@ -1230,7 +1233,7 @@ impl Tool for File {
             return Ok(true);
         }
         let Some(panel) = self.browser.as_mut() else {
-            return Ok(self.text.gesture(ctx, gesture));
+            return Ok(self.text.gesture(ctx, gesture, false));
         };
         match gesture {
             Gesture::Tap { position, .. } => match panel.hit(pane, *position) {
@@ -1258,8 +1261,12 @@ impl Tool for File {
             self.run(ctx, "file.save")?;
         }
         let mut list = std::mem::take(&mut viewport.editor_overlay);
-        self.text
-            .draw(&mut list, viewport.rect, &mut viewport.claims);
+        self.text.draw(
+            &mut list,
+            viewport.rect,
+            &mut viewport.claims,
+            &mut ctx.session.undocked,
+        );
         viewport.editor_overlay = list;
         if let Some(panel) = &self.browser {
             let mut list = std::mem::take(&mut viewport.editor_overlay);
@@ -1287,7 +1294,10 @@ impl Tool for File {
     }
 
     fn wants_keys(&self) -> bool {
-        self.browser.is_none() && !self.live.is_open() && self.text.has_keys()
+        self.browser.is_none()
+            && !self.live.is_open()
+            && self.text.has_keys()
+            && !self.text.undocked()
     }
 
     fn on_key(&mut self, ctx: &mut ToolContext<'_>, chord: &KeyChord) -> Result<()> {
@@ -1296,7 +1306,7 @@ impl Tool for File {
     }
 
     fn front(&self) -> bool {
-        self.text.is_open()
+        self.text.is_open() && !self.text.undocked()
     }
 
     fn blur(&mut self, pane: Rect, position: Vec2) {
@@ -1309,7 +1319,7 @@ impl Tool for File {
                 let busy = self.busy();
                 return Ok(self.live.text(ctx, input, busy));
             }
-            if self.text.has_keys() {
+            if self.text.has_keys() && !self.text.undocked() {
                 self.text.text(ctx, input);
                 return Ok(true);
             }
@@ -1330,12 +1340,88 @@ impl Tool for File {
 
     fn target(&mut self, pane: Rect, what: &str) -> Option<Vec2> {
         if what.starts_with("text:") {
+            // In its own window the panel is reached there.
+            if self.text.undocked() {
+                return None;
+            }
             return self.text.target(pane, what);
         }
         if what.starts_with("live:") {
             return self.live.target(pane, what);
         }
         self.browser.as_mut()?.target(pane, what)
+    }
+
+    fn windows(&self) -> &'static [Panel] {
+        &[Panel::Text]
+    }
+
+    fn window_shown(&self, _session: &Session, panel: Panel) -> bool {
+        panel == Panel::Text && self.text.is_open()
+    }
+
+    fn draw_window(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        panel: Panel,
+        list: &mut ovrig_types::draw::DrawList,
+    ) -> Result<()> {
+        if panel == Panel::Text {
+            self.text.draw_window(list, ctx.view.rect);
+        }
+        Ok(())
+    }
+
+    fn window_gesture(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        panel: Panel,
+        gesture: &Gesture,
+    ) -> Result<bool> {
+        Ok(panel == Panel::Text && self.text.gesture(ctx, gesture, true))
+    }
+
+    fn window_keys(&self, panel: Panel) -> bool {
+        panel == Panel::Text && self.text.is_open()
+    }
+
+    fn window_key(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        panel: Panel,
+        chord: &KeyChord,
+    ) -> Result<bool> {
+        if panel != Panel::Text || !self.text.is_open() {
+            return Ok(false);
+        }
+        self.text.window_key(ctx, chord);
+        Ok(true)
+    }
+
+    fn window_text(
+        &mut self,
+        ctx: &mut ToolContext<'_>,
+        panel: Panel,
+        input: &TextInput,
+    ) -> Result<bool> {
+        if panel != Panel::Text || !self.text.is_open() {
+            return Ok(false);
+        }
+        self.text.window_text(ctx, input);
+        Ok(true)
+    }
+
+    fn window_focus(&mut self, panel: Panel, focused: bool) {
+        if panel == Panel::Text {
+            self.text.window_focus(focused);
+        }
+    }
+
+    fn window_target(&mut self, panel: Panel, rect: Rect, what: &str) -> Option<Vec2> {
+        if panel != Panel::Text || !self.text.undocked() {
+            return None;
+        }
+        self.text.target(rect, what)
     }
 
     fn describe(&self) -> Option<String> {

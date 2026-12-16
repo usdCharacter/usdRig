@@ -8,7 +8,7 @@
 //! HUDs name it. The [`Host`] routes viewport events to the active
 //! workspace's tools.
 
-use ovrig_core::{Command, PlaybackRate, SelectMode, Session, Transaction, WorkspaceId};
+use ovrig_core::{Command, Panel, PlaybackRate, SelectMode, Session, Transaction, WorkspaceId};
 use ovrig_input::{Gesture, TextInput};
 use ovrig_overlay::{MenuContent, MenuItem, MenuRow};
 use ovrig_scene::{AvarIds, Scene};
@@ -547,6 +547,13 @@ impl Host {
                 }
             }
         }
+        self.absorb_changes(session, scene);
+        Ok(declined)
+    }
+
+    /// Reads the frame's change notices: a change to the stage's structure
+    /// indexes the movers again and bumps the epoch tools cache on.
+    fn absorb_changes(&mut self, session: &mut Session, scene: &mut dyn Scene) {
         for change in session.changes.drain() {
             // Muting a layer recomposes the stage, so it counts as structure.
             if change.kind == ovrig_types::ChangeKind::Rig
@@ -557,7 +564,6 @@ impl Host {
                 session.structure_epoch += 1;
             }
         }
-        Ok(declined)
     }
 
     /// Puts away the modal panel an active tool has open, as Escape does.
@@ -712,6 +718,147 @@ impl Host {
             }
         }
         Ok(false)
+    }
+
+    /// The active tool whose panel `panel` is, if the workspace has it.
+    fn owner(&mut self, session: &Session, panel: Panel) -> Option<&mut Box<dyn Tool>> {
+        let active = self.active(session).tools.clone();
+        self.tools
+            .iter_mut()
+            .find(|t| active.contains(&t.info().id) && t.windows().contains(&panel))
+    }
+
+    fn owner_ref(&self, session: &Session, panel: Panel) -> Option<&dyn Tool> {
+        let active = self.active(session);
+        self.tools
+            .iter()
+            .find(|t| active.tools.contains(&t.info().id) && t.windows().contains(&panel))
+            .map(|t| t.as_ref())
+    }
+
+    /// Whether `panel` has anything to show in its own window: its tool is
+    /// in the workspace and the panel is open.
+    pub fn window_shown(&self, session: &Session, panel: Panel) -> bool {
+        self.owner_ref(session, panel)
+            .is_some_and(|t| t.window_shown(session, panel))
+    }
+
+    /// Draws `panel` over the whole of its window, `view.rect`.
+    pub fn draw_window(
+        &mut self,
+        panel: Panel,
+        session: &mut Session,
+        scene: &mut dyn Scene,
+        view: &ViewState,
+        list: &mut ovrig_types::draw::DrawList,
+    ) -> Result<()> {
+        let Some(tool) = self.owner(session, panel) else {
+            return Ok(());
+        };
+        let mut ctx = ToolContext {
+            session,
+            scene,
+            view,
+        };
+        tool.draw_window(&mut ctx, panel, list)
+    }
+
+    /// Sends a gesture in `panel`'s window to its tool. Returns whether it
+    /// was taken.
+    pub fn window_gesture(
+        &mut self,
+        panel: Panel,
+        gesture: &Gesture,
+        session: &mut Session,
+        scene: &mut dyn Scene,
+        view: &ViewState,
+    ) -> Result<bool> {
+        let Some(tool) = self.owner(session, panel) else {
+            return Ok(false);
+        };
+        let mut ctx = ToolContext {
+            session: &mut *session,
+            scene: &mut *scene,
+            view,
+        };
+        let taken = tool.window_gesture(&mut ctx, panel, gesture)?;
+        self.absorb_changes(session, scene);
+        Ok(taken)
+    }
+
+    /// Whether `panel`'s window takes every key ([`Tool::window_keys`]).
+    pub fn window_keys(&self, session: &Session, panel: Panel) -> bool {
+        self.owner_ref(session, panel)
+            .is_some_and(|t| t.window_keys(panel))
+    }
+
+    /// Whether `panel`'s window has a text field open.
+    pub fn window_wants_text(&self, session: &Session, panel: Panel) -> bool {
+        self.owner_ref(session, panel)
+            .is_some_and(|t| t.window_wants_text(panel))
+    }
+
+    /// Sends a key pressed in `panel`'s window to its tool. Returns whether
+    /// the panel took it.
+    pub fn window_key(
+        &mut self,
+        panel: Panel,
+        chord: &ovrig_input::KeyChord,
+        session: &mut Session,
+        scene: &mut dyn Scene,
+        view: &ViewState,
+    ) -> Result<bool> {
+        let Some(tool) = self.owner(session, panel) else {
+            return Ok(false);
+        };
+        let mut ctx = ToolContext {
+            session: &mut *session,
+            scene: &mut *scene,
+            view,
+        };
+        let taken = tool.window_key(&mut ctx, panel, chord)?;
+        self.absorb_changes(session, scene);
+        Ok(taken)
+    }
+
+    /// Sends what the keyboard typed in `panel`'s window to its tool.
+    pub fn window_text(
+        &mut self,
+        panel: Panel,
+        input: &TextInput,
+        session: &mut Session,
+        scene: &mut dyn Scene,
+        view: &ViewState,
+    ) -> Result<bool> {
+        let Some(tool) = self.owner(session, panel) else {
+            return Ok(false);
+        };
+        let mut ctx = ToolContext {
+            session: &mut *session,
+            scene: &mut *scene,
+            view,
+        };
+        let taken = tool.window_text(&mut ctx, panel, input)?;
+        self.absorb_changes(session, scene);
+        Ok(taken)
+    }
+
+    /// `panel`'s window got or lost the keyboard.
+    pub fn window_focus(&mut self, session: &Session, panel: Panel, focused: bool) {
+        if let Some(tool) = self.owner(session, panel) {
+            tool.window_focus(panel, focused);
+        }
+    }
+
+    /// Where something on `panel` is in its window of size `rect`.
+    pub fn window_target(
+        &mut self,
+        session: &Session,
+        panel: Panel,
+        rect: ovrig_types::Rect,
+        what: &str,
+    ) -> Option<ovrig_types::Vec2> {
+        self.owner(session, panel)?.window_target(panel, rect, what)
     }
 
     /// Lets the active tools draw.
