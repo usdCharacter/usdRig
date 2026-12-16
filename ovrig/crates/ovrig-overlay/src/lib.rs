@@ -14,6 +14,7 @@ use std::f32::consts::{PI, TAU};
 pub use ovrig_types::draw::{DrawList, Prim, PrimKind};
 
 pub mod code;
+pub mod grip;
 pub mod icons;
 pub mod text;
 pub mod usda;
@@ -34,6 +35,56 @@ pub mod theme {
     pub const LINE: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.18);
     /// Nothing.
     pub const NONE: Rgba = Rgba::new(0.0, 0.0, 0.0, 0.0);
+
+    use ovrig_types::draw::Glass;
+    /// The marking menu's wheel and rings: a thick clear lens. The scene
+    /// shows through, barely hazed, and bends more and more toward the rim;
+    /// the bevel reaches most of the way in so the whole body refracts.
+    pub const GLASS: Glass = Glass {
+        tint: Rgba::new(0.05, 0.06, 0.08, 0.1),
+        rim: Rgba::new(1.0, 1.0, 1.0, 0.85),
+        bevel: 84.0,
+        depth: 30.0,
+        frost: 0.12,
+        corner: 0.0,
+    };
+    /// A label's plate: a thin pill of glass, hazed and darkened just
+    /// enough to read its text over a busy scene.
+    pub const GLASS_PILL: Glass = Glass {
+        tint: Rgba::new(0.05, 0.06, 0.08, 0.38),
+        rim: Rgba::new(1.0, 1.0, 1.0, 0.45),
+        bevel: 9.0,
+        depth: 6.0,
+        frost: 0.6,
+        corner: 0.0,
+    };
+    /// The wedge under the pointer: a brighter lozenge lit with the accent.
+    pub const GLASS_LIT: Glass = Glass {
+        tint: Rgba::new(0.98, 0.62, 0.2, 0.42),
+        rim: Rgba::new(1.0, 0.95, 0.85, 0.95),
+        bevel: 20.0,
+        depth: 12.0,
+        frost: 0.25,
+        corner: 9.0,
+    };
+    /// The wedge a ring was opened from: the lozenge, dimmer.
+    pub const GLASS_TRAIL: Glass = Glass {
+        tint: Rgba::new(0.85, 0.55, 0.2, 0.22),
+        rim: Rgba::new(1.0, 0.9, 0.75, 0.6),
+        ..GLASS_LIT
+    };
+    /// The hub: a small bead of glass.
+    pub const GLASS_HUB: Glass = Glass {
+        tint: Rgba::new(1.0, 1.0, 1.0, 0.06),
+        rim: Rgba::new(1.0, 1.0, 1.0, 0.8),
+        bevel: 16.0,
+        depth: 9.0,
+        frost: 0.3,
+        corner: 0.0,
+    };
+    /// The halo behind text and icons on clear glass, so they read over
+    /// anything without darkening the whole wheel.
+    pub const HALO: Rgba = Rgba::new(0.0, 0.0, 0.0, 0.55);
 }
 
 /// One marking-menu item. An item with children opens a nested ring.
@@ -232,6 +283,11 @@ pub enum MenuOutcome {
 /// The most wedges a ring shows; a longer menu keeps the rest under "More".
 pub const MAX_WEDGES: usize = 8;
 
+/// How wide a ring past the first is, in pixels.
+pub const RING_BAND: f32 = 62.0;
+/// The gap between a ring and the one round it.
+const RING_GAP: f32 = 4.0;
+
 /// The height of a list row in pixels: a finger's worth.
 pub const LIST_ROW: f32 = 28.0;
 /// The most rows the list shows before it scrolls.
@@ -269,13 +325,18 @@ fn folded(mut items: Vec<MenuItem>) -> Vec<MenuItem> {
 
 /// A pie menu. Items sit on wedges, each with its icon, the first at the
 /// top, going clockwise. Pointing past the hub highlights a wedge; releasing
-/// picks it. Flicking past the outer radius of a wedge that holds more opens
-/// its ring centred where the pointer is, so expert flicks chain.
+/// picks it. A wedge that holds more opens its items as a second ring round
+/// the first, which stays where it is with that wedge marked; a wedge of
+/// the second ring that holds more opens a third round that. Flicking out
+/// of a ring through such a wedge opens its ring under the pointer, so
+/// expert flicks chain, and coming back onto another wedge of an inner ring
+/// closes what was open past it.
 ///
 /// Releasing on the hub without moving pins the menu open, for a pen or a
 /// finger that would rather look first: hovering highlights, a tap on a
-/// wedge picks it or opens its ring, a tap on the hub goes back a ring and
-/// then closes, and a tap outside closes.
+/// wedge picks it or opens its ring, a tap on the wedge whose ring is open
+/// closes that ring, a tap on the hub goes back a ring and then closes, and
+/// a tap outside closes.
 ///
 /// The first ring can carry a list under the wheel ([`MenuRow`]), like a
 /// context menu: dragging from the hub down onto a row and letting go
@@ -532,10 +593,14 @@ impl MarkingMenu {
     pub fn target(&mut self, what: &str) -> Option<Vec2> {
         let (kind, name) = what.split_once(':')?;
         if kind == "wedge" {
-            let items = self.ring();
-            let index = items.iter().position(|item| item.id == name)?;
-            let mid = index as f32 * TAU / items.len() as f32 - PI * 0.5;
-            let reach = (self.dead_zone + self.radius) * 0.5;
+            // The outermost ring first: it is the one that was just opened.
+            let (level, index) = (0..=self.path.len()).rev().find_map(|level| {
+                let at = self.ring_at(level).iter().position(|i| i.id == name)?;
+                Some((level, at))
+            })?;
+            let mid = index as f32 * TAU / self.ring_at(level).len() as f32 - PI * 0.5;
+            let (lo, hi) = self.span(level);
+            let reach = (lo + hi) * 0.5;
             return Some(Vec2::new(
                 self.center.x + mid.cos() * reach,
                 self.center.y + mid.sin() * reach,
@@ -574,33 +639,75 @@ impl MarkingMenu {
         self.pinned
     }
 
+    /// The outermost ring: the one last opened.
     fn ring(&self) -> &[MenuItem] {
+        self.ring_at(self.path.len())
+    }
+
+    /// The items of ring `level`: 0 is the first, round the hub, and each
+    /// one after it is what the open wedge of the ring before holds.
+    fn ring_at(&self, level: usize) -> &[MenuItem] {
         let mut items: &[MenuItem] = &self.root;
-        for index in &self.path {
+        for index in self.path.iter().take(level) {
             items = &items[*index].children;
         }
         items
     }
 
-    /// The wedge under the pointer, if it is past the dead zone.
-    pub fn highlighted(&self) -> Option<usize> {
-        let items = self.ring();
-        if items.is_empty() {
+    /// How many rings are showing.
+    pub fn rings(&self) -> usize {
+        self.path.len() + 1
+    }
+
+    /// The radii ring `level` lies between.
+    fn span(&self, level: usize) -> (f32, f32) {
+        match level {
+            0 => (self.dead_zone, self.radius),
+            _ => (
+                self.radius + (level - 1) as f32 * RING_BAND,
+                self.radius + level as f32 * RING_BAND,
+            ),
+        }
+    }
+
+    /// The outer radius of the outermost ring.
+    fn rim(&self) -> f32 {
+        self.span(self.path.len()).1
+    }
+
+    /// The ring and the wedge under the pointer, if it is past the dead
+    /// zone. Past the outermost ring it is still on that ring's wedge.
+    fn hot(&self) -> Option<(usize, usize)> {
+        let d = self.pointer - self.center;
+        let far = d.length();
+        if far < self.dead_zone || self.list_hit(self.pointer).is_some() {
             return None;
         }
-        let d = self.pointer - self.center;
-        if d.length() < self.dead_zone || self.list_hit(self.pointer).is_some() {
+        let last = self.path.len();
+        let level = (0..last)
+            .find(|level| far <= self.span(*level).1)
+            .unwrap_or(last);
+        let items = self.ring_at(level);
+        if items.is_empty() {
             return None;
         }
         // Angle clockwise from straight up.
         let angle = (d.x.atan2(-d.y) + TAU) % TAU;
         let wedge = TAU / items.len() as f32;
-        Some((((angle + wedge * 0.5) / wedge) as usize) % items.len())
+        let index = (((angle + wedge * 0.5) / wedge) as usize) % items.len();
+        Some((level, index))
+    }
+
+    /// The wedge of the outermost ring under the pointer, if it is past the
+    /// dead zone and on no ring inside that one.
+    pub fn highlighted(&self) -> Option<usize> {
+        let (level, index) = self.hot()?;
+        (level == self.path.len()).then_some(index)
     }
 
     /// Whether the pointer is well outside the wheel and its labels.
     fn beyond(&self) -> bool {
-        self.pointer.distance(self.center) > self.radius + 40.0
+        self.pointer.distance(self.center) > self.rim() + 40.0
     }
 
     /// The items again, as they read after a setting changed. The menu stays
@@ -630,7 +737,19 @@ impl MarkingMenu {
         self.path = path;
     }
 
-    /// Picks the highlighted wedge, or opens its ring where the menu is.
+    /// Picks a wedge of ring `level`. The rings past that one close first;
+    /// the wedge whose ring was open only closes it.
+    fn pick_at(&mut self, level: usize, index: usize) -> MenuOutcome {
+        let was_open = self.path.get(level) == Some(&index);
+        self.path.truncate(level);
+        if was_open {
+            self.pointer = self.center;
+            return MenuOutcome::Open;
+        }
+        self.pick(index)
+    }
+
+    /// Picks a wedge of the outermost ring, or opens its ring round it.
     fn pick(&mut self, index: usize) -> MenuOutcome {
         if self.ring()[index].stays {
             self.pinned = true;
@@ -649,14 +768,19 @@ impl MarkingMenu {
         match gesture {
             Gesture::MenuTrack { position } => {
                 self.pointer = *position;
-                if let Some(index) = self.highlighted() {
-                    let flicked_out = self.pointer.distance(self.center) > self.radius;
-                    if flicked_out
+                if let Some((level, index)) = self.hot() {
+                    // Back on another wedge of an inner ring: what was
+                    // open past it closes.
+                    if self.path.get(level).is_some_and(|open| *open != index) {
+                        self.path.truncate(level);
+                    }
+                    let flicked_out = self.pointer.distance(self.center) > self.span(level).1;
+                    if level == self.path.len()
+                        && flicked_out
                         && !self.ring()[index].children.is_empty()
                         && !self.toward_list(self.pointer)
                     {
                         self.path.push(index);
-                        self.center = self.pointer;
                     }
                 }
                 MenuOutcome::Open
@@ -666,15 +790,21 @@ impl MarkingMenu {
                 if let Some(hit) = self.list_hit(*position) {
                     return self.choose(hit);
                 }
-                match self.highlighted() {
-                    Some(index) if self.ring()[index].children.is_empty() => self.pick(index),
+                match self.hot() {
+                    Some((level, index)) => {
+                        let leaf = self.ring_at(level)[index].children.is_empty();
+                        if leaf || (self.pinned && !self.beyond()) {
+                            self.pick_at(level, index)
+                        } else {
+                            MenuOutcome::Dismissed
+                        }
+                    }
                     // Let go on the hub of the first ring: stay open.
                     None if self.path.is_empty() && !self.pinned => {
                         self.pinned = true;
                         MenuOutcome::Open
                     }
-                    Some(index) if self.pinned && !self.beyond() => self.pick(index),
-                    _ => MenuOutcome::Dismissed,
+                    None => MenuOutcome::Dismissed,
                 }
             }
             Gesture::Hover { position, .. } if self.pinned => {
@@ -686,9 +816,9 @@ impl MarkingMenu {
                 if let Some(hit) = self.list_hit(*position) {
                     return self.choose(hit);
                 }
-                match self.highlighted() {
+                match self.hot() {
                     Some(_) if self.beyond() => MenuOutcome::Dismissed,
-                    Some(index) => self.pick(index),
+                    Some((level, index)) => self.pick_at(level, index),
                     None if self.path.pop().is_some() => MenuOutcome::Open,
                     None => MenuOutcome::Dismissed,
                 }
@@ -741,7 +871,16 @@ impl MarkingMenu {
         let top = self.list_top();
         let hot = self.highlighted_row();
         let lines = self.lines();
-        list.rect(rect, 8.0, BACK, theme::LINE, layer);
+        // A list of rows is read, not looked through: frosted and darker
+        // than the wheel.
+        let pane = ovrig_types::draw::Glass {
+            tint: ovrig_types::Rgba::new(0.05, 0.06, 0.08, 0.55),
+            bevel: 16.0,
+            depth: 12.0,
+            frost: 1.0,
+            ..theme::GLASS
+        };
+        list.glass_rect(rect, 12.0, &pane, layer);
         let inner = LIST_WIDTH - 2.0 * LIST_PAD;
         let cells =
             lines[top..top + shown]
@@ -887,27 +1026,32 @@ impl MarkingMenu {
         }
     }
 
-    /// Draws the current ring: a wedge and an icon for each item, its label
-    /// outside the wheel on its side, and what the menu is about above it.
+    /// Draws the rings: a wedge and an icon for each item, the outermost
+    /// ring's labels outside the wheel on their sides, and what the menu is
+    /// about above it. A ring with another round it keeps its icons and
+    /// marks the wedge that ring came from.
     pub fn draw(&self, list: &mut DrawList, layer: u32) {
-        const INK: ovrig_types::Rgba = ovrig_types::Rgba::new(0.08, 0.09, 0.1, 1.0);
-        const WHEEL: ovrig_types::Rgba = ovrig_types::Rgba::new(0.1, 0.11, 0.13, 0.94);
-        let items = self.ring();
-        if items.is_empty() {
+        /// A wedge: a breath of light, so the glass shows each one.
+        const WEDGE: ovrig_types::Rgba = ovrig_types::Rgba::new(1.0, 1.0, 1.0, 0.035);
+        /// The hairlines round a wedge.
+        const EDGE: ovrig_types::Rgba = ovrig_types::Rgba::new(1.0, 1.0, 1.0, 0.1);
+        if self.root.is_empty() {
             return;
         }
-        let wedge = TAU / items.len() as f32;
-        // A sliver between wedges, none when there is only one.
-        let gap = if items.len() > 1 { 0.025 } else { 0.0 };
-        let hot = self.highlighted();
-        let inner = self.dead_zone + 5.0;
-        let icon_at = (inner + self.radius) * 0.5 + 6.0;
-        let icon_size = (wedge * icon_at * 0.5).clamp(14.0, 26.0);
-        list.disc(self.center, self.dead_zone, WHEEL, layer);
+        let hot = self.hot();
+        let last = self.path.len();
+        // The wheel is one lens, and each ring round it another.
+        list.glass_disc(self.center, self.span(0).1, &theme::GLASS, layer);
+        for level in 1..=last {
+            let (lo, outer) = self.span(level);
+            let inner = lo + RING_GAP;
+            list.glass_arc(self.center, inner, outer, 0.0, TAU, &theme::GLASS, layer);
+        }
+        list.glass_disc(self.center, self.dead_zone, &theme::GLASS_HUB, layer);
         if self.path.is_empty() {
             list.disc(self.center, 3.0, theme::LINE, layer + 1);
         } else {
-            // A way back, on the hub of a nested ring.
+            // A way back, on the hub once a ring is open.
             let c = self.center;
             let back = [
                 Vec2::new(c.x + 3.0, c.y - 6.0),
@@ -916,58 +1060,92 @@ impl MarkingMenu {
             ];
             list.polyline(&back, 1.8, theme::TEXT, layer + 1);
         }
-        for (index, item) in items.iter().enumerate() {
-            let mid = index as f32 * wedge - PI * 0.5;
-            let lit = hot == Some(index);
-            let fill = if lit { theme::ACTIVE } else { WHEEL };
-            let (a0, a1) = (mid - wedge * 0.5 + gap, mid + wedge * 0.5 - gap);
-            list.arc(self.center, inner, self.radius, a0, a1, fill, layer);
-            if !item.children.is_empty() {
-                // A rim marks a wedge with a ring behind it.
-                let rim = if lit { theme::ACTIVE } else { theme::LINE };
-                list.arc(
-                    self.center,
-                    self.radius + 3.0,
-                    self.radius + 6.0,
-                    a0,
-                    a1,
-                    rim,
-                    layer,
-                );
+        for level in 0..=last {
+            let items = self.ring_at(level);
+            if items.is_empty() {
+                continue;
             }
-            let (cos, sin) = (mid.cos(), mid.sin());
-            let at = Vec2::new(self.center.x + cos * icon_at, self.center.y + sin * icon_at);
-            let ink = if lit { INK } else { theme::TEXT };
-            item.icon.draw(list, at, icon_size, ink, layer + 1);
-            // The label sits outside the wheel, growing away from it.
-            let size = 13.0;
-            let width = font::width(&item.label, size);
-            let reach = self.radius + 14.0;
-            let x = self.center.x + cos * reach
-                - if cos > 0.3 {
-                    0.0
-                } else if cos < -0.3 {
-                    width
-                } else {
-                    width * 0.5
-                };
-            let y = self.center.y + sin * reach - size * 0.5 + sin * size * 0.6;
-            let colour = if lit { theme::ACTIVE } else { theme::TEXT };
-            let plate = Rect::from_xywh(x - 6.0, y - 3.0, width + 12.0, size + 7.0);
-            list.rect(plate, 5.0, theme::PANEL, theme::NONE, layer);
-            list.text(Vec2::new(x, y), size, colour, &item.label, layer + 1);
-        }
-        let heading = match self.path.last() {
-            Some(_) => {
-                let mut items: &[MenuItem] = &self.root;
-                let mut name = "";
-                for index in &self.path {
-                    name = &items[*index].label;
-                    items = &items[*index].children;
+            let wedge = TAU / items.len() as f32;
+            // A sliver between wedges, none when there is only one.
+            let gap = if items.len() > 1 {
+                0.025 * self.radius / self.span(level).1
+            } else {
+                0.0
+            };
+            let (lo, outer) = self.span(level);
+            let inner = lo + if level == 0 { 5.0 } else { RING_GAP };
+            let icon_at = (inner + outer) * 0.5 + if level == 0 { 6.0 } else { 0.0 };
+            let most = if level == 0 { 26.0 } else { 22.0 };
+            let icon_size = (wedge * icon_at * 0.5).clamp(14.0, most);
+            for (index, item) in items.iter().enumerate() {
+                let mid = index as f32 * wedge - PI * 0.5;
+                let lit = hot == Some((level, index));
+                let open = self.path.get(level) == Some(&index);
+                let (a0, a1) = (mid - wedge * 0.5 + gap, mid + wedge * 0.5 - gap);
+                list.arc(self.center, inner, outer, a0, a1, WEDGE, layer);
+                if let Some(arc) = list.prims.last_mut() {
+                    arc.stroke = EDGE;
                 }
-                name
+                if lit || open {
+                    // A lozenge of brighter glass, inset from the wedge.
+                    let glass = if lit {
+                        &theme::GLASS_LIT
+                    } else {
+                        &theme::GLASS_TRAIL
+                    };
+                    let inset = 3.0 / outer.max(1.0);
+                    let (g0, g1) = (a0 + inset, a1 - inset);
+                    list.glass_arc(self.center, inner + 2.0, outer - 2.0, g0, g1, glass, layer);
+                }
+                if !item.children.is_empty() && level == last {
+                    // A rim marks a wedge with a ring behind it.
+                    let rim = if lit { theme::ACTIVE } else { theme::LINE };
+                    list.arc(self.center, outer + 3.0, outer + 6.0, a0, a1, rim, layer);
+                }
+                let (cos, sin) = (mid.cos(), mid.sin());
+                let at = Vec2::new(self.center.x + cos * icon_at, self.center.y + sin * icon_at);
+                let shade = Vec2::new(at.x + 1.0, at.y + 1.5);
+                item.icon
+                    .draw(list, shade, icon_size, theme::HALO, layer + 1);
+                item.icon.draw(list, at, icon_size, theme::TEXT, layer + 1);
+                if level < last {
+                    continue;
+                }
+                // The label sits outside the wheel, growing away from it.
+                let size = 13.0;
+                let width = font::width(&item.label, size);
+                let reach = outer + 14.0;
+                let x = self.center.x + cos * reach
+                    - if cos > 0.3 {
+                        0.0
+                    } else if cos < -0.3 {
+                        width
+                    } else {
+                        width * 0.5
+                    };
+                let y = self.center.y + sin * reach - size * 0.5 + sin * size * 0.6;
+                let colour = if lit { theme::ACTIVE } else { theme::TEXT };
+                let plate = Rect::from_xywh(x - 7.0, y - 3.0, width + 14.0, size + 7.0);
+                list.glass_rect(plate, plate.height() * 0.5, &theme::GLASS_PILL, layer);
+                list.text(
+                    Vec2::new(x + 1.0, y + 1.0),
+                    size,
+                    theme::HALO,
+                    &item.label,
+                    layer + 1,
+                );
+                list.text(Vec2::new(x, y), size, colour, &item.label, layer + 1);
             }
-            None => self.title.as_str(),
+        }
+        // Over the wheel: the wedge of an inner ring under the pointer, whose
+        // own label gave way to the ring round it; else the wedge the
+        // outermost ring came from; else what the menu is about.
+        let heading = match hot.filter(|(level, _)| *level < last) {
+            Some((level, index)) => self.ring_at(level)[index].label.as_str(),
+            None => match self.path.last() {
+                Some(index) => self.ring_at(last - 1)[*index].label.as_str(),
+                None => self.title.as_str(),
+            },
         };
         if !heading.is_empty() {
             let size = 13.0;
@@ -976,10 +1154,12 @@ impl MarkingMenu {
             let lift = 58.0;
             let at = Vec2::new(
                 self.center.x - width * 0.5,
-                self.center.y - self.radius - lift,
+                self.center.y - self.rim() - lift,
             );
-            let plate = Rect::from_xywh(at.x - 8.0, at.y - 3.0, width + 16.0, size + 7.0);
-            list.rect(plate, 5.0, theme::PANEL, theme::LINE, layer);
+            let plate = Rect::from_xywh(at.x - 9.0, at.y - 3.0, width + 18.0, size + 7.0);
+            list.glass_rect(plate, plate.height() * 0.5, &theme::GLASS_PILL, layer);
+            let shade = Vec2::new(at.x + 1.0, at.y + 1.0);
+            list.text(shade, size, theme::HALO, heading, layer + 1);
             list.text(at, size, theme::ACTIVE, heading, layer + 1);
         }
         if !self.pinned {
@@ -1157,8 +1337,10 @@ mod tests {
         });
         assert_eq!(m.highlighted(), Some(1));
         assert_eq!(tap(&mut m, 250.0, 200.0), MenuOutcome::Open);
+        // Its items are a second ring round the first, which is still there.
+        assert_eq!(m.rings(), 2);
         assert_eq!(
-            tap(&mut m, 200.0, 150.0),
+            tap(&mut m, 200.0, 60.0),
             MenuOutcome::Chosen("space.world".into())
         );
         // A tap on the hub goes back a ring, then closes.
@@ -1166,6 +1348,7 @@ mod tests {
         m.handle(&hub);
         tap(&mut m, 250.0, 200.0);
         assert_eq!(tap(&mut m, 200.0, 200.0), MenuOutcome::Open);
+        assert_eq!(m.rings(), 1);
         assert_eq!(tap(&mut m, 200.0, 150.0), MenuOutcome::Chosen("key".into()));
         let mut m = menu();
         m.handle(&hub);
@@ -1220,6 +1403,28 @@ mod tests {
     }
 
     #[test]
+    fn the_wheel_is_glass_and_the_wedge_under_the_pointer_a_lozenge_of_it() {
+        let mut m = menu();
+        pin(&mut m);
+        let panes =
+            |list: &DrawList, kind: PrimKind| list.prims.iter().filter(|p| p.kind == kind).count();
+        let mut list = DrawList::default();
+        m.draw(&mut list, 30);
+        assert!(list.has_glass());
+        // The wheel and the hub, and a plate under each label and the title.
+        assert_eq!(panes(&list, PrimKind::GlassArc), 0);
+        assert!(panes(&list, PrimKind::GlassRect) >= 2 + 4);
+        let key = m.target("wedge:key").unwrap();
+        m.handle(&Gesture::Hover {
+            device: ovrig_types::PointerDevice::Pen,
+            position: key,
+        });
+        let mut list = DrawList::default();
+        m.draw(&mut list, 30);
+        assert_eq!(panes(&list, PrimKind::GlassArc), 1, "the lit wedge");
+    }
+
+    #[test]
     fn flicking_through_a_submenu_chains() {
         let mut m = menu();
         // Flick right past the outer radius onto "Space", then up onto "World".
@@ -1230,6 +1435,74 @@ mod tests {
             position: Vec2::new(330.0, 150.0),
         });
         assert_eq!(outcome, MenuOutcome::Chosen("space.world".into()));
+    }
+
+    #[test]
+    fn a_second_ring_opens_round_the_first_which_still_takes_the_pointer() {
+        let mut m = menu();
+        pin(&mut m);
+        // "Space" is the wedge on the right; its two items open round it.
+        assert_eq!(tap(&mut m, 250.0, 200.0), MenuOutcome::Open);
+        assert_eq!(m.rings(), 2);
+        let mut list = DrawList::default();
+        m.draw(&mut list, 30);
+        for label in ["World", "Parent", "Space"] {
+            assert!(list.text.contains(label), "{label} is drawn");
+        }
+        assert!(
+            !list.text.contains("Key"),
+            "an inner ring keeps its icons only"
+        );
+        let arcs = |list: &DrawList| {
+            list.prims
+                .iter()
+                .filter(|p| p.kind == PrimKind::Arc)
+                .count()
+        };
+        assert_eq!(arcs(&list), 6, "four wedges and the two round them");
+        // Where a script would tap for each ring's wedges.
+        let world = m.target("wedge:space.world").unwrap();
+        let far = world.distance(Vec2::new(200.0, 200.0));
+        assert!(far > m.radius && far < m.radius + RING_BAND);
+        let key = m.target("wedge:key").unwrap();
+        assert!(key.distance(Vec2::new(200.0, 200.0)) < m.radius);
+        // Over the first ring the pointer is on that ring, and its label
+        // is shown over the wheel.
+        m.handle(&Gesture::Hover {
+            device: ovrig_types::PointerDevice::Pen,
+            position: key,
+        });
+        assert_eq!(m.highlighted(), None);
+        let mut list = DrawList::default();
+        m.draw(&mut list, 30);
+        assert!(list.text.contains("Key"));
+        // A tap on the wedge whose ring is open closes that ring; a tap on
+        // another wedge of the first ring picks it.
+        assert_eq!(tap(&mut m, 250.0, 200.0), MenuOutcome::Open);
+        assert_eq!(m.rings(), 1);
+        tap(&mut m, 250.0, 200.0);
+        assert_eq!(m.rings(), 2);
+        assert_eq!(tap(&mut m, key.x, key.y), MenuOutcome::Chosen("key".into()));
+        // Held, coming back onto another wedge of the first ring closes
+        // the second, and going out through "Space" again opens it.
+        let mut m = menu();
+        let track = |m: &mut MarkingMenu, x: f32, y: f32| {
+            m.handle(&Gesture::MenuTrack {
+                position: Vec2::new(x, y),
+            });
+        };
+        track(&mut m, 330.0, 190.0);
+        assert_eq!((m.rings(), m.highlighted()), (2, Some(0)));
+        track(&mut m, 260.0, 200.0);
+        assert_eq!(m.rings(), 2, "still on Space");
+        track(&mut m, 200.0, 260.0);
+        assert_eq!(m.rings(), 1);
+        assert_eq!(m.highlighted(), Some(2));
+        track(&mut m, 330.0, 200.0);
+        let down = Gesture::MenuRelease {
+            position: Vec2::new(200.0, 340.0),
+        };
+        assert_eq!(m.handle(&down), MenuOutcome::Chosen("space.parent".into()));
     }
 
     #[test]

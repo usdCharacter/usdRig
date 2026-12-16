@@ -20,6 +20,7 @@ use crate::usda::{self, LineState, Token};
 use ovrig_input::{Gesture, KeyChord};
 use ovrig_types::draw::DrawList;
 use ovrig_types::{font, PointerDevice, Rect, Rgba, Vec2};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The text size.
 pub const SIZE: f32 = 13.0;
@@ -28,6 +29,8 @@ pub const ROW: f32 = 18.0;
 const PAD: f32 = 8.0;
 const BAR: f32 = 12.0;
 const TAB: usize = 4;
+/// The width of the fold markers at the gutter's left.
+const FOLD: f32 = 16.0;
 /// A line longer than this is drawn in one colour: it is an array of
 /// numbers, and lexing it every frame would cost more than it shows.
 const LONG_LINE: usize = 4096;
@@ -41,6 +44,7 @@ const SELECTED: Rgba = Rgba::new(0.3, 0.5, 0.9, 0.38);
 const FOUND: Rgba = Rgba::new(0.95, 0.62, 0.18, 0.3);
 const WRONG: Rgba = Rgba::new(0.97, 0.44, 0.44, 1.0);
 const THUMB: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.22);
+const FOLDED: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.08);
 
 /// A place in the text: a line, and a byte in it on a character boundary.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -186,6 +190,18 @@ pub struct CodeEditor {
     drag: Option<Drag>,
     tapped: Option<(f64, Vec2)>,
     reveal: bool,
+    /// The first lines of the folded blocks; each hides the lines after
+    /// it to its block's end.
+    folded: BTreeSet<usize>,
+    /// The blocks that span lines, by first line: the last line, and the
+    /// version of the text they were found in.
+    blocks: BTreeMap<usize, usize>,
+    blocks_of: Option<u64>,
+    /// The lines on show in order while something is folded, and what
+    /// they were worked out from.
+    shown: Vec<usize>,
+    shown_of: Option<(u64, u64)>,
+    folds: u64,
 }
 
 impl Default for CodeEditor {
@@ -221,6 +237,12 @@ impl CodeEditor {
             drag: None,
             tapped: None,
             reveal: false,
+            folded: BTreeSet::new(),
+            blocks: BTreeMap::new(),
+            blocks_of: None,
+            shown: Vec::new(),
+            shown_of: None,
+            folds: 0,
         };
         editor.set_text(text);
         editor
@@ -247,6 +269,8 @@ impl CodeEditor {
         self.counted = None;
         self.error = None;
         self.drag = None;
+        self.folded.clear();
+        self.folds += 1;
     }
 
     /// The whole text.
@@ -301,9 +325,169 @@ impl CodeEditor {
         self.caret = self.clamp(at);
         self.anchor = self.caret;
         self.wish = None;
+        self.update_folds();
         // A jump lands a few lines below the top, not on the last row.
-        self.top = self.caret.line.saturating_sub(4) as f32;
+        self.top = self.row_of(self.caret.line).saturating_sub(4) as f32;
         self.reveal = true;
+    }
+
+    /// The text's blocks that span lines, by first line, with their last.
+    fn update_blocks(&mut self) {
+        if self.blocks_of == Some(self.version) {
+            return;
+        }
+        self.blocks.clear();
+        for block in usda::outline(self.lines.iter().map(String::as_str)) {
+            if block.end > block.line {
+                let end = self.blocks.entry(block.line).or_insert(block.end);
+                *end = (*end).max(block.end);
+            }
+        }
+        self.blocks_of = Some(self.version);
+    }
+
+    /// Brings the folds up to date with the text: a fold whose block is
+    /// gone opens, and so does one the caret is inside. Then works out
+    /// which lines show.
+    fn update_folds(&mut self) {
+        if self.folded.is_empty() {
+            return;
+        }
+        self.update_blocks();
+        let caret = self.caret.line;
+        let before = self.folded.len();
+        let blocks = &self.blocks;
+        self.folded.retain(|start| {
+            blocks
+                .get(start)
+                .is_some_and(|end| !(caret > *start && caret <= *end))
+        });
+        if self.folded.len() != before {
+            self.folds += 1;
+        }
+        if self.shown_of == Some((self.version, self.folds)) {
+            return;
+        }
+        self.shown.clear();
+        let mut hidden_to: Option<usize> = None;
+        for line in 0..self.lines.len() {
+            if hidden_to.is_some_and(|end| line <= end) {
+                continue;
+            }
+            self.shown.push(line);
+            if self.folded.contains(&line) {
+                hidden_to = self.blocks.get(&line).copied();
+            }
+        }
+        self.shown_of = Some((self.version, self.folds));
+    }
+
+    /// The row a line shows on; a hidden line, the row of the fold that
+    /// hides it.
+    fn row_of(&self, line: usize) -> usize {
+        if self.folded.is_empty() {
+            return line;
+        }
+        match self.shown.binary_search(&line) {
+            Ok(row) => row,
+            Err(row) => row.saturating_sub(1),
+        }
+    }
+
+    /// The line on a row; past the end, the last line.
+    fn line_of(&self, row: usize) -> usize {
+        if self.folded.is_empty() {
+            row.min(self.lines.len() - 1)
+        } else {
+            self.shown
+                .get(row)
+                .or(self.shown.last())
+                .copied()
+                .unwrap_or(0)
+        }
+    }
+
+    /// How many rows the text takes.
+    fn row_count(&self) -> usize {
+        if self.folded.is_empty() {
+            self.lines.len()
+        } else {
+            self.shown.len()
+        }
+    }
+
+    /// Whether a block starts on this line, and whether it is folded.
+    pub fn fold_state(&mut self, line: usize) -> Option<bool> {
+        self.update_blocks();
+        self.blocks
+            .contains_key(&line)
+            .then(|| self.folded.contains(&line))
+    }
+
+    /// Folds or opens the block that starts on a line. Returns whether
+    /// one does.
+    pub fn toggle_fold(&mut self, line: usize) -> bool {
+        let Some(folded) = self.fold_state(line) else {
+            return false;
+        };
+        if folded {
+            self.folded.remove(&line);
+        } else {
+            self.folded.insert(line);
+            // The caret leaves what it hid for the folded line.
+            let end = self.blocks[&line];
+            if self.caret.line > line && self.caret.line <= end {
+                self.caret = Pos::new(line, self.lines[line].len());
+                self.anchor = self.caret;
+            }
+        }
+        self.folds += 1;
+        self.update_folds();
+        true
+    }
+
+    /// Folds the innermost block around the caret, or opens the one on
+    /// its line.
+    fn fold_at_caret(&mut self, fold: bool) {
+        self.update_blocks();
+        let line = self.caret.line;
+        if !fold {
+            if self.folded.contains(&line) {
+                self.toggle_fold(line);
+            }
+            return;
+        }
+        let inner = self
+            .blocks
+            .range(..=line)
+            .rev()
+            .find(|(start, end)| **end >= line && !self.folded.contains(start))
+            .map(|(start, _)| *start);
+        if let Some(start) = inner {
+            self.toggle_fold(start);
+        }
+    }
+
+    /// Folds every block, or opens them all.
+    pub fn fold_all(&mut self, fold: bool) {
+        self.update_blocks();
+        if fold {
+            self.folded = self.blocks.keys().copied().collect();
+            // The caret goes to the outermost fold around it.
+            let line = self.caret.line;
+            if let Some((start, _)) = self
+                .blocks
+                .iter()
+                .find(|(start, end)| **start < line && **end >= line)
+            {
+                self.caret = Pos::new(*start, self.lines[*start].len());
+                self.anchor = self.caret;
+            }
+        } else {
+            self.folded.clear();
+        }
+        self.folds += 1;
+        self.update_folds();
     }
 
     fn clamp(&self, at: Pos) -> Pos {
@@ -342,7 +526,23 @@ impl CodeEditor {
             self.lines[start.line] = joined;
         } else {
             let fresh: Vec<String> = joined.split('\n').map(str::to_string).collect();
+            let grown = fresh.len() as isize - (end.line - start.line + 1) as isize;
             self.lines.splice(start.line..=end.line, fresh);
+            // Folds below move with their lines; one the edit ran into
+            // opens.
+            self.folded = self
+                .folded
+                .iter()
+                .filter(|f| **f <= start.line || **f > end.line)
+                .map(|f| {
+                    if *f > end.line {
+                        (*f as isize + grown) as usize
+                    } else {
+                        *f
+                    }
+                })
+                .collect();
+            self.folds += 1;
         }
         self.lexed = self.lexed.min(start.line);
         self.counted = None;
@@ -551,8 +751,10 @@ impl CodeEditor {
         let wish = self
             .wish
             .unwrap_or_else(|| x_of(&self.lines[self.caret.line], self.caret.col));
-        let line = (self.caret.line as isize + lines).clamp(0, self.lines.len() as isize - 1);
-        let line = line as usize;
+        // By rows: a folded block is one.
+        let row =
+            (self.row_of(self.caret.line) as isize + lines).clamp(0, self.row_count() as isize - 1);
+        let line = self.line_of(row as usize);
         Pos::new(line, col_at(&self.lines[line], wish))
     }
 
@@ -612,7 +814,12 @@ impl CodeEditor {
         let (shift, ctrl) = (chord.shift, chord.ctrl);
         let keep = self.wish;
         self.wish = None;
+        self.update_folds();
         match chord.key.as_str() {
+            // Ctrl+Shift+[ folds the block around the caret and ] opens it;
+            // Shift turns the brackets into braces on most layouts.
+            "[" | "{" | "bracketleft" if ctrl && shift => self.fold_at_caret(true),
+            "]" | "}" | "bracketright" if ctrl && shift => self.fold_at_caret(false),
             "left" => {
                 let at = match (self.selection(), shift, ctrl) {
                     (Some((start, _)), false, false) => start,
@@ -795,7 +1002,7 @@ impl CodeEditor {
     /// Where the parts are in a rectangle.
     pub fn layout(&self, rect: Rect) -> CodeLayout {
         let digits = self.lines.len().to_string().len().max(3) as f32;
-        let gutter = digits * font::advance('0') * SIZE + 2.0 * PAD;
+        let gutter = FOLD + digits * font::advance('0') * SIZE + 2.0 * PAD;
         let text = Rect::from_xywh(
             rect.min.x + gutter + PAD,
             rect.min.y,
@@ -814,7 +1021,7 @@ impl CodeEditor {
     fn max_top(&self, layout: &CodeLayout) -> f32 {
         // The last line can scroll up to the middle, so there is room to
         // write under it.
-        (self.lines.len() as f32 - (layout.rows() as f32 / 2.0).max(1.0)).max(0.0)
+        (self.row_count() as f32 - (layout.rows() as f32 / 2.0).max(1.0)).max(0.0)
     }
 
     fn max_left(&self, layout: &CodeLayout) -> f32 {
@@ -859,8 +1066,8 @@ impl CodeEditor {
         let row = ((point.y - layout.text.min.y) / ROW + self.top)
             .floor()
             .max(0.0) as usize;
-        let line = row.min(self.lines.len() - 1);
-        if row >= self.lines.len() {
+        let line = self.line_of(row);
+        if row >= self.row_count() {
             return Pos::new(line, self.lines[line].len());
         }
         let x = point.x - layout.text.min.x + self.left;
@@ -871,7 +1078,7 @@ impl CodeEditor {
     pub fn place(&self, layout: &CodeLayout, at: Pos) -> Vec2 {
         Vec2::new(
             layout.text.min.x + x_of(&self.lines[at.line], at.col) - self.left,
-            layout.text.min.y + (at.line as f32 - self.top) * ROW,
+            layout.text.min.y + (self.row_of(at.line) as f32 - self.top) * ROW,
         )
     }
 
@@ -883,6 +1090,7 @@ impl CodeEditor {
     /// A pointer gesture. Returns whether the editor took it. `now` is the
     /// time in seconds, for double taps.
     pub fn gesture(&mut self, gesture: &Gesture, layout: &CodeLayout, now: f64) -> bool {
+        self.update_folds();
         match gesture {
             Gesture::Scroll { position, lines } if layout.rect.contains(*position) => {
                 self.scroll(-3.0 * lines, layout);
@@ -897,6 +1105,11 @@ impl CodeEditor {
                     let page = layout.rows().saturating_sub(1) as f32;
                     let down = position.y > self.vertical_thumb(layout).max.y;
                     self.scroll(if down { page } else { -page }, layout);
+                } else if position.x < layout.gutter.min.x + FOLD + PAD / 2.0
+                    && layout.gutter.contains(*position)
+                    && self.toggle_fold(self.pos_at(layout, *position).line)
+                {
+                    // The marker folds or opens its block.
                 } else if layout.gutter.contains(*position) {
                     let line = self.pos_at(layout, *position).line;
                     self.anchor = Pos::new(line, 0);
@@ -1065,9 +1278,11 @@ impl CodeEditor {
     /// Draws the editor. `focused` shows the caret.
     pub fn draw(&mut self, list: &mut DrawList, layout: &CodeLayout, layer: u32, focused: bool) {
         self.rows = layout.rows();
+        self.update_folds();
+        self.update_blocks();
         self.top = self.top.clamp(0.0, self.max_top(layout));
         if std::mem::take(&mut self.reveal) {
-            let line = self.caret.line as f32;
+            let line = self.row_of(self.caret.line) as f32;
             if line < self.top {
                 self.top = line;
             } else if line > self.top.floor() + self.rows as f32 - 1.0 {
@@ -1084,12 +1299,13 @@ impl CodeEditor {
         }
         // Whole lines only: a line is never drawn half out of the box.
         let first = self.top.round() as usize;
-        let last = (first + self.rows).min(self.lines.len());
-        self.lex_to(last);
+        let last = (first + self.rows).min(self.row_count());
+        self.lex_to(self.line_of(last.saturating_sub(1)) + 1);
         list.rect(layout.rect, 0.0, BACK, theme::NONE, layer);
         let selection = self.selection();
-        for index in first..last {
-            let y = layout.text.min.y + (index - first) as f32 * ROW;
+        for row in first..last {
+            let index = self.line_of(row);
+            let y = layout.text.min.y + (row - first) as f32 * ROW;
             let text_y = y + (ROW - SIZE) / 2.0 - 1.0;
             if index == self.caret.line {
                 let band = Rect::from_xywh(layout.rect.min.x, y, layout.rect.width() - BAR, ROW);
@@ -1186,6 +1402,51 @@ impl CodeEditor {
                     list.rect(mark, 0.0, WRONG, theme::NONE, layer + 3);
                 }
             }
+            if let Some(&end) = self.blocks.get(&index) {
+                let folded = self.folded.contains(&index);
+                // A triangle: down when open, right when folded.
+                let (cx, cy, r) = (
+                    layout.gutter.min.x + PAD / 2.0 + FOLD / 2.0,
+                    y + ROW / 2.0,
+                    4.0,
+                );
+                let points = if folded {
+                    [
+                        Vec2::new(cx - r * 0.6, cy - r),
+                        Vec2::new(cx + r * 0.8, cy),
+                        Vec2::new(cx - r * 0.6, cy + r),
+                    ]
+                } else {
+                    [
+                        Vec2::new(cx - r, cy - r * 0.6),
+                        Vec2::new(cx + r, cy - r * 0.6),
+                        Vec2::new(cx, cy + r * 0.8),
+                    ]
+                };
+                let ink = if folded { theme::TEXT } else { GUTTER };
+                list.polygon(&points, ink, theme::NONE, layer + 2);
+                if folded {
+                    // What the fold hides, after the line: how many lines.
+                    let label = format!("... {} lines", end - index);
+                    let x = layout.text.min.x + wide - self.left + SIZE;
+                    let box_ = Rect::from_xywh(
+                        x,
+                        y + 2.0,
+                        font::width(&label, SIZE - 2.0) + 10.0,
+                        ROW - 4.0,
+                    );
+                    if box_.max.x <= layout.text.max.x && box_.min.x >= layout.text.min.x {
+                        list.rect(box_, 4.0, FOLDED, theme::NONE, layer + 1);
+                        list.text(
+                            Vec2::new(box_.min.x + 5.0, text_y + 1.0),
+                            SIZE - 2.0,
+                            GUTTER,
+                            &label,
+                            layer + 2,
+                        );
+                    }
+                }
+            }
             let number = (index + 1).to_string();
             let color = match (self.error.is_some_and(|e| e.line == index), index) {
                 (true, _) => WRONG,
@@ -1198,9 +1459,10 @@ impl CodeEditor {
             );
             list.text(at, SIZE, color, &number, layer + 2);
         }
-        if focused && self.caret.line >= first && self.caret.line < last {
+        let caret_row = self.row_of(self.caret.line);
+        if focused && caret_row >= first && caret_row < last {
             let at = self.place(layout, self.caret);
-            let y = layout.text.min.y + (self.caret.line - first) as f32 * ROW;
+            let y = layout.text.min.y + (caret_row - first) as f32 * ROW;
             if at.x >= layout.text.min.x - 1.0 && at.x <= layout.text.max.x {
                 let caret = Rect::from_xywh(at.x - 0.5, y + 1.0, 2.0, ROW - 2.0);
                 list.rect(caret, 0.0, theme::ACTIVE, theme::NONE, layer + 3);
@@ -1226,6 +1488,47 @@ mod tests {
     use ovrig_types::{Buttons, Modifiers};
 
     const TEXT: &str = "#usda 1.0\n\ndef Xform \"Arm\"\n{\n    double reach = 2\n}\n";
+
+    #[test]
+    fn a_folded_block_is_one_row_and_opens_for_the_caret() {
+        let text = "#usda 1.0\ndef \"A\"\n{\n    def \"B\"\n    {\n        double x = 1\n    }\n    double y = 2\n}\n";
+        let mut editor = CodeEditor::new(text);
+        let layout = layout(&editor);
+        // Blocks start on the prims' `def` lines.
+        assert_eq!(editor.fold_state(1), Some(false));
+        assert_eq!(editor.fold_state(3), Some(false));
+        assert_eq!(editor.fold_state(2), None);
+        // Folding B hides its body: Down from B's line goes to y's.
+        assert!(editor.toggle_fold(3));
+        editor.jump(Pos::new(3, 0));
+        assert!(key(&mut editor, "down"));
+        assert_eq!(editor.caret().line, 7);
+        // Each row after the fold draws the line three below it.
+        let at = editor.place(&layout, Pos::new(7, 0));
+        let b = editor.place(&layout, Pos::new(3, 0));
+        assert_eq!(at.y - b.y, ROW);
+        // A tap on the row under B's puts the caret on y's line.
+        let under = Vec2::new(layout.text.min.x + 40.0, b.y + ROW * 1.5);
+        assert!(editor.gesture(&tap(under), &layout, 0.0));
+        assert_eq!(editor.caret().line, 7);
+        // The caret sent inside the fold opens it.
+        editor.jump(Pos::new(5, 0));
+        assert_eq!(editor.fold_state(3), Some(false));
+        // Typing a line above a fold moves it along.
+        editor.toggle_fold(3);
+        editor.jump(Pos::new(1, 0));
+        editor.key(&KeyChord::plain("home"));
+        editor.insert("\n");
+        assert_eq!(editor.fold_state(4), Some(true));
+        // Ctrl+Shift+[ folds the block around the caret; ] opens it.
+        editor.fold_all(false);
+        editor.jump(Pos::new(8, 4));
+        assert!(editor.key(&held("[", true, true)));
+        assert_eq!(editor.fold_state(2), Some(true));
+        assert_eq!(editor.caret().line, 2);
+        assert!(editor.key(&held("]", true, true)));
+        assert_eq!(editor.fold_state(2), Some(false));
+    }
 
     fn key(editor: &mut CodeEditor, name: &str) -> bool {
         editor.key(&KeyChord::plain(name))

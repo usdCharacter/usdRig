@@ -601,6 +601,21 @@ impl Default for InputMap {
             },
             Action::Tool("view.cube".into()),
         );
+        // The subsets panel's, as Maya grows and shrinks a selection: >
+        // and <, which a keyboard sends as Shift with . and , or as
+        // themselves.
+        for (keys_of, command) in [([".", ">"], "subsets.grow"), ([",", "<"], "subsets.shrink")] {
+            for key in keys_of {
+                keys.insert(
+                    KeyChord {
+                        shift: true,
+                        ..KeyChord::plain(key)
+                    },
+                    Action::Tool(command.into()),
+                );
+            }
+            keys.insert(KeyChord::plain(keys_of[1]), Action::Tool(command.into()));
+        }
         // The graph editor's: G opens and closes it; while it is open, A
         // frames every curve, I keys them at the current frame and Delete
         // removes the selected keys (F frames them through FrameSelection).
