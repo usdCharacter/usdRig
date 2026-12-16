@@ -1,4 +1,5 @@
-//! The window: one winit window holding the viewport and the timeline.
+//! The windows: one winit window holding the viewport and the timeline,
+//! and one more for each panel the user undocked.
 //!
 //! The shell owns no app state. It translates platform events into
 //! [`PointerSample`]s and [`KeyChord`]s for [`App`] and ticks [`App::frame`]
@@ -7,19 +8,47 @@
 //! `--present cpu`, it presents [`App::present`]'s pixels through a CPU
 //! surface (softbuffer) instead.
 //!
+//! The main window has no title bar from the OS either. A thin dark strip
+//! across its top ([`chrome::draw_title`]) with the grip's pill, and the
+//! tabs hanging from it over the viewport's top corners, the app's icon and
+//! name at the left and the minimize, maximize and close buttons at the
+//! right, move it, and pressed twice fill the screen with it or put it
+//! back; its edges size it. The app lays itself out under the
+//! strip ([`App::set_strip`]) and draws the strip with the timeline, so the
+//! strip is in every present and every `save`, on the GPU and the CPU. The
+//! shell hands the app pointer samples in the app's pixels, under the
+//! strip, and keeps the presses on the strip to itself.
+//!
+//! A panel in a window of its own ([`crate::panels`]) gets an OS window of
+//! its own: a top-level window owned by the main one (it stays in front
+//! of it and goes with it to the taskbar, and moves anywhere, to another
+//! monitor too). Its pointer, wheel and keys go to that panel alone; it
+//! is presented on the CPU through softbuffer, and only when its panel
+//! drew something new or it got input, so the main window's frames do not
+//! wait on it. It has no title bar from the OS: the shell draws a grip
+//! across its top ([`crate::chrome`]), the grip the panel had docked, and
+//! a panel pulled out of the main window by that grip comes away in its
+//! window, carried by the main window's pointer. The shell moves the window itself while
+//! it is carried, reading the pointer on the desktop, so it can tell when
+//! the window is over its panel's place in the main window, shrink it
+//! there, and fly it in to dock when it is let go. The edges size it.
+//!
 //! The translation is kept in plain functions over winit's value types so
 //! the tests can run them without a display.
 
-use crate::script::{self, Step};
-use crate::{write_ppm, App, Options, Present};
+use crate::chrome::{self, Button, Ease, GripLook, MainZone, Place, TitleLook, Tween, Zone, GRIP};
+use crate::native as os;
+use crate::script::{self, Step, WindowState};
+use crate::{write_ppm, App, Options, Panel, PanelInput, Present};
 use ovrig_input::{KeyChord, TextInput};
 use ovrig_render::{raster, Image, NativeWindow, PresentOptions};
+use ovrig_types::draw::DrawList;
 use ovrig_types::{Buttons, Modifiers, PointerDevice, PointerPhase, PointerSample, Vec2};
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{
     ElementState, Force, Ime, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
 };
@@ -28,7 +57,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::raw_window_handle::{
     HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
-use winit::window::{Icon, Window, WindowId};
+use winit::window::{CursorIcon, Icon, ResizeDirection, Window, WindowId};
 
 /// Scroll pixels that count as one wheel line.
 const PIXELS_PER_LINE: f64 = 40.0;
@@ -290,10 +319,78 @@ struct Lap {
     frames: u32,
     total: f64,
     worst: f64,
-    // Of the total: the script step's input, and the app's frame. The
-    // rest is the present.
+    // Of the total: the script step's input, the app's frame and the panel
+    // windows. The rest is the present.
     input: f64,
     frame: f64,
+    panels: f64,
+    // The panel windows' presents, what they took, and for those that
+    // showed input, from the input to the present.
+    panel_presents: u32,
+    panel_present: f64,
+    latencies: Vec<f64>,
+}
+
+/// The least room a panel's window gives its panel.
+const PANEL_LEAST: (u32, u32) = (300, 200);
+/// The least the main window is sized to: its strip's tab, pill and
+/// buttons side by side, and a viewport over the timeline.
+const MAIN_LEAST: (u32, u32) = (420, 320);
+
+/// A panel in a window of its own.
+struct PanelWin {
+    panel: Panel,
+    window: Rc<Window>,
+    surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    /// The window's handle, for what winit cannot do (0 when unknown).
+    hwnd: isize,
+    /// The panel as last drawn, under the grip.
+    body: Image,
+    /// The grip strip across the top, and what it was drawn from.
+    grip: Image,
+    grip_list: DrawList,
+    grip_look: GripLook,
+    /// What the window last presented: the grip over the panel, as big as
+    /// the window is.
+    image: Image,
+    mouse: MouseState,
+    shown: bool,
+    ime: bool,
+    /// Input that is not on screen yet, and when it came.
+    since: Option<Instant>,
+    /// 0 at rest, 1 lifted over its place in the main window.
+    lift: Tween,
+    /// Where the window is while it is carried, lifted or flying, when that
+    /// is not its own size: `None` at rest.
+    place: Option<Place>,
+    /// The point it is carried by, in the window at full size, and the
+    /// place on the desktop that point stays under.
+    grab: (f64, f64),
+    anchor: (f64, f64),
+    /// Its flight into its place: from where, to where, and when it left.
+    flight: Option<(Place, Place, f64)>,
+    /// The pointer is on the grip.
+    hot: bool,
+    /// Where the pointer last was in the window.
+    pointer: Vec2,
+    /// The pointer's shape over the window, as last set.
+    cursor: CursorIcon,
+}
+
+/// A panel's window being carried by its grip.
+#[derive(Clone, Copy, Debug)]
+struct Carry {
+    panel: Panel,
+    /// The pointer has been off the panel's place since it was taken up:
+    /// a window taken up on its place does not lift there at once.
+    armed: bool,
+    /// Over the panel's place: let go here, it docks.
+    over: bool,
+    /// A script carries it: the pointer on the desktop is someone else's.
+    scripted: bool,
+    /// It was pulled out of the main window by the docked panel's grip:
+    /// the main window has the pointer, and its moves carry the window.
+    main: bool,
 }
 
 struct Shell {
@@ -322,6 +419,29 @@ struct Shell {
     until: Option<f64>,
     // Where the `pull` being played began.
     pull: Option<ovrig_types::Vec2>,
+    // The undocked panels' windows.
+    panels: Vec<PanelWin>,
+    // The panel's window the script's steps go to, or the main one.
+    target: Option<Panel>,
+    // The last lap's times from input to a panel's window to its present.
+    latencies: Vec<f64>,
+    // A panel's window carried by its grip.
+    carry: Option<Carry>,
+    // The pointer's shape over the main window, as last set.
+    cursor: CursorIcon,
+    // The main window's strip, as last drawn, and what it was drawn from.
+    title: TitleLook,
+    title_list: DrawList,
+    // The strip's button pressed and not yet let go.
+    title_press: Option<Button>,
+    // When the strip was last pressed, for a double press.
+    title_click: f64,
+    // Where the pointer last was over the main window, in its pixels.
+    window_pointer: Vec2,
+    // Touches that began on the strip, which the app never sees.
+    strip_touches: Vec<u64>,
+    // The strip's close button was pressed: the app ends.
+    closing: bool,
 }
 
 /// What a script step wants of the frame it is played in, once presented.
@@ -345,9 +465,49 @@ impl Shell {
     }
 
     fn pointer(&mut self, sample: PointerSample) {
-        {
-            let result = self.app.pointer(&sample);
-            self.app.declined(result);
+        // A panel pulled out by its grip goes with the main window's
+        // pointer until it is let go.
+        if let Some(carry) = self.carry.filter(|c| c.main) {
+            if let Some(index) = self.panel_index(carry.panel) {
+                if let Some(main) = self.main_place() {
+                    let anchor = (
+                        f64::from(main.0) + f64::from(sample.position.x),
+                        f64::from(main.1) + f64::from(sample.position.y),
+                    );
+                    self.carry_to(index, anchor);
+                }
+                if matches!(sample.phase, PointerPhase::Up | PointerPhase::Cancel) {
+                    self.let_go(index);
+                }
+                return;
+            }
+            self.carry = None;
+        }
+        let result = self.app.pointer(&sample);
+        self.app.declined(result);
+    }
+
+    /// Carries the window of a panel just pulled out of its place by its
+    /// grip, now that the window is open, with the main window's pointer.
+    fn carry_pulled(&mut self) {
+        let Some(pulled) = self.app.take_pull() else {
+            return;
+        };
+        let (Some(index), Some(main)) = (self.panel_index(pulled.panel), self.main_place()) else {
+            return;
+        };
+        let grab = (f64::from(pulled.grab.x), f64::from(pulled.grab.y));
+        let anchor = (
+            f64::from(main.0) + f64::from(pulled.at.x),
+            f64::from(main.1) + f64::from(pulled.at.y),
+        );
+        self.take_up(index, grab, anchor, self.script.is_some());
+        if let Some(carry) = self.carry.as_mut() {
+            carry.main = true;
+        }
+        self.carry_to(index, anchor);
+        if !pulled.held {
+            self.let_go(index);
         }
     }
 
@@ -393,6 +553,7 @@ impl Shell {
         if self.options.check_present && self.timings.drawn == WARM_UP_FRAMES {
             return self.check_present(event_loop);
         }
+        self.draw_title();
         // A stage opened from the File menu has a renderer of its own,
         // which may not have taken the window as the first one did.
         if self.gpu && !self.app.presents_window() {
@@ -417,6 +578,15 @@ impl Shell {
         if let Err(error) = presented {
             return self.fail(event_loop, error);
         }
+        // The panels' windows open, close and draw what changed, on this
+        // thread: their time is the main window's too, and counts in it.
+        let panels = Instant::now();
+        self.sync_panels(event_loop);
+        self.animate_panels();
+        for index in 0..self.panels.len() {
+            self.present_panel(index, false);
+        }
+        self.lap.panels += panels.elapsed().as_secs_f64();
         // A lap times the step's input, the frame and its present, and
         // leaves out reading the window back.
         let took = began.elapsed().as_secs_f64();
@@ -503,8 +673,68 @@ impl Shell {
     }
 
     fn play_one(&mut self, now: f64, step: Step) -> Result<Option<Shot>, String> {
+        if let Some(panel) = self.target {
+            if let Some(shot) = self.play_in_panel(now, panel, &step)? {
+                return Ok(shot);
+            }
+        }
         match step {
             Step::Wait | Step::Together(_) | Step::Live(_) => {}
+            Step::Window(None) => self.target = None,
+            Step::Window(Some(panel)) => {
+                if self.panel_index(panel).is_some() {
+                    self.target = Some(panel);
+                } else {
+                    println!("ovrig: FAILED: the {} panel has no window", panel.name());
+                    self.ledger.failed += 1;
+                }
+            }
+            Step::Close | Step::Grab | Step::Carry(..) | Step::Drop => {
+                println!(
+                    "ovrig: FAILED: that step is for a panel's window: name one with `window`"
+                );
+                self.ledger.failed += 1;
+            }
+            Step::Expect(script::Check::Window(panel, state)) => {
+                let found = match self.panel_index(panel) {
+                    None => WindowState::Closed,
+                    Some(index) if self.panels[index].lift.target() == 1.0 => WindowState::Lifted,
+                    Some(index) if self.panels[index].shown => WindowState::Open,
+                    Some(_) => WindowState::Hidden,
+                };
+                if found == state {
+                    println!("ovrig: ok: the {} window is {found:?}", panel.name());
+                } else {
+                    println!(
+                        "ovrig: FAILED: the {} window is {found:?}, not {state:?}",
+                        panel.name()
+                    );
+                    self.ledger.failed += 1;
+                }
+            }
+            Step::Expect(script::Check::Latency(below)) => {
+                let seen = &self.latencies;
+                if seen.is_empty() {
+                    println!(
+                        "ovrig: FAILED: no input to a panel's window was presented in the last lap"
+                    );
+                    self.ledger.failed += 1;
+                } else {
+                    let mean = seen.iter().sum::<f64>() / seen.len() as f64 * 1e3;
+                    let worst = seen.iter().copied().fold(0.0, f64::max) * 1e3;
+                    if mean < below {
+                        println!(
+                            "ovrig: ok: input to a panel's window was on screen in {mean:.2} ms on average, {worst:.2} ms at worst, over {}",
+                            seen.len()
+                        );
+                    } else {
+                        println!(
+                            "ovrig: FAILED: input to a panel's window took {mean:.2} ms on average to show, not under {below}"
+                        );
+                        self.ledger.failed += 1;
+                    }
+                }
+            }
             Step::Pointer {
                 phase,
                 x,
@@ -605,13 +835,36 @@ impl Shell {
                     let each = |sum: f64| sum / f64::from(lap.frames.max(1)) * 1e3;
                     println!(
                         "ovrig: lap {label}: {} frames, {mean:.2} ms each, worst {:.2} ms \
-                         ({:.2} ms input, {:.2} ms frame, {:.2} ms present)",
+                         ({:.2} ms input, {:.2} ms frame, {:.2} ms panel windows, {:.2} ms present)",
                         lap.frames,
                         lap.worst * 1e3,
                         each(lap.input),
                         each(lap.frame),
-                        each(lap.total - lap.input - lap.frame),
+                        each(lap.panels),
+                        each(lap.total - lap.input - lap.frame - lap.panels),
                     );
+                    if lap.panel_presents > 0 {
+                        let latency = &lap.latencies;
+                        let mean = latency.iter().sum::<f64>() / latency.len().max(1) as f64;
+                        let worst = latency.iter().copied().fold(0.0, f64::max);
+                        let inputs = if latency.is_empty() {
+                            String::new()
+                        } else {
+                            format!(
+                                "; input to present {:.2} ms on average, {:.2} ms at worst, over {}",
+                                mean * 1e3,
+                                worst * 1e3,
+                                latency.len(),
+                            )
+                        };
+                        println!(
+                            "ovrig: lap {label}: {} panel window presents, {:.2} ms each to draw and present{inputs}",
+                            lap.panel_presents,
+                            lap.panel_present / f64::from(lap.panel_presents) * 1e3,
+                        );
+                    }
+                    // What `expect latency` reads.
+                    self.latencies = lap.latencies;
                 }
             }
             Step::Sample(name, x, y) => return Ok(Some(Shot::Sample(name, x, y))),
@@ -620,6 +873,14 @@ impl Shell {
                 Err(why) => println!("ovrig: FAILED: {why}"),
             },
             Step::Report => println!("ovrig: report: {}", self.app.report()),
+            Step::TapOn(tool, what, phase) if tool == "chrome" => match Button::named(&what) {
+                Some(button) if phase == PointerPhase::Up => self.title_button(button),
+                Some(_) => {}
+                None => {
+                    println!("ovrig: FAILED: the window's strip has no {what} button");
+                    self.ledger.failed += 1;
+                }
+            },
             Step::TapOn(tool, what, phase) => match self.app.target(&tool, &what) {
                 Some(at) => {
                     let sample =
@@ -731,17 +992,24 @@ impl Shell {
     /// samples it or checks a colour in it.
     fn shoot(&mut self, shot: &Shot) -> Result<(), String> {
         let mut shown = Image::default();
-        if self.gpu {
+        let panel = self.target.and_then(|p| self.panel_index(p));
+        if let Some(index) = panel {
+            shown = self.panels[index].image.clone();
+        } else if self.gpu {
             self.app
                 .read_presented(&mut shown)
                 .map_err(|e| e.to_string())?;
         } else {
             shown = self.image.clone();
         }
-        // A viewport fraction, as the pointer steps take it.
-        let (width, height) = self.app.view_size();
+        // A viewport fraction, as the pointer steps take it: in the main
+        // window the viewport is under the strip.
+        let ((width, height), top) = match panel {
+            Some(_) => ((shown.width, shown.height), 0),
+            None => (self.app.view_size(), self.app.strip_height()),
+        };
         let colour = |x: f32, y: f32| -> Result<[u8; 3], String> {
-            let (px, py) = ((x * width as f32) as u32, (y * height as f32) as u32);
+            let (px, py) = ((x * width as f32) as u32, (y * height as f32) as u32 + top);
             if px >= shown.width || py >= shown.height {
                 return Err(format!("{x} {y} is outside the window"));
             }
@@ -835,6 +1103,977 @@ impl Shell {
     }
 }
 
+/// The panels' windows.
+impl Shell {
+    fn panel_index(&self, panel: Panel) -> Option<usize> {
+        self.panels.iter().position(|w| w.panel == panel)
+    }
+
+    /// Opens a window for each panel the app has undocked, closes those
+    /// of panels docked again, and hides those of panels not open.
+    fn sync_panels(&mut self, event_loop: &ActiveEventLoop) {
+        let wanted = self.app.panel_windows();
+        let app = &mut self.app;
+        self.panels.retain(|w| {
+            let keep = wanted.iter().any(|want| want.panel == w.panel);
+            if !keep {
+                app.panel_closed(w.panel);
+            }
+            keep
+        });
+        if self
+            .target
+            .is_some_and(|panel| !wanted.iter().any(|w| w.panel == panel))
+        {
+            self.target = None;
+        }
+        for want in wanted {
+            match self.panel_index(want.panel) {
+                Some(index) => {
+                    let win = &mut self.panels[index];
+                    if win.shown != want.shown {
+                        win.shown = want.shown;
+                        win.window.set_visible(want.shown);
+                        if want.shown {
+                            self.present_panel(index, true);
+                        }
+                    }
+                }
+                None => {
+                    if let Err(error) = self.open_panel(event_loop, want) {
+                        eprintln!("ovrig: no window for the {}: {error}", want.panel.title());
+                        self.app.dock(want.panel);
+                    }
+                }
+            }
+        }
+        if let Some(index) = self.app.take_raise().and_then(|p| self.panel_index(p)) {
+            self.panels[index].window.focus_window();
+        }
+        self.carry_pulled();
+    }
+
+    /// Opens a panel's window where the panel was in the main window, the
+    /// panel's room the same size, owned by the main window. It has no
+    /// title bar: the grip across its top moves it.
+    fn open_panel(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        want: crate::PanelWindow,
+    ) -> Result<(), String> {
+        let size = PhysicalSize::new(
+            (want.from.width() as u32).max(PANEL_LEAST.0),
+            (want.from.height() as u32).max(PANEL_LEAST.1 + GRIP),
+        );
+        let icon = Icon::from_rgba(crate::icon::rgba(32), 32, 32).ok();
+        let attributes = Window::default_attributes()
+            .with_title(format!("{} \u{2014} ovRig", want.panel.title()))
+            .with_window_icon(icon)
+            .with_decorations(false)
+            .with_inner_size(size)
+            .with_min_inner_size(PhysicalSize::new(PANEL_LEAST.0, PANEL_LEAST.1 + GRIP))
+            // A script plays on a desktop someone is using: its windows
+            // take no keyboard from them.
+            .with_active(self.script.is_none())
+            .with_visible(false);
+        #[cfg(target_os = "windows")]
+        let attributes = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            match self.window.as_deref().and_then(native_window) {
+                Some(NativeWindow::Win32 { hwnd, .. }) => attributes.with_owner_window(hwnd as _),
+                _ => attributes,
+            }
+        };
+        let window = Rc::new(
+            event_loop
+                .create_window(attributes)
+                .map_err(|e| e.to_string())?,
+        );
+        // It goes where the panel was, its grip over the panel's.
+        if let (Some(main), Ok(inner), Ok(outer)) = (
+            self.main_place(),
+            window.inner_position(),
+            window.outer_position(),
+        ) {
+            let x = main.0 + want.from.min.x as i32 - (inner.x - outer.x);
+            let y = main.1 + want.from.min.y as i32 - (inner.y - outer.y);
+            window.set_outer_position(PhysicalPosition::new(x, y));
+        }
+        let hwnd = match native_window(&window) {
+            Some(NativeWindow::Win32 { hwnd, .. }) => hwnd,
+            _ => 0,
+        };
+        if hwnd != 0 {
+            os::round_corners(hwnd);
+            os::border(hwnd, true);
+        }
+        let surface = softbuffer::Context::new(window.clone())
+            .and_then(|context| softbuffer::Surface::new(&context, window.clone()))
+            .map_err(|e| e.to_string())?;
+        let inner = window.inner_size();
+        self.app
+            .panel_resize(want.panel, inner.width, inner.height.saturating_sub(GRIP));
+        window.set_visible(want.shown);
+        self.panels.push(PanelWin {
+            panel: want.panel,
+            window,
+            surface,
+            hwnd,
+            body: Image::default(),
+            grip: Image::default(),
+            grip_list: DrawList::default(),
+            grip_look: GripLook::default(),
+            image: Image::default(),
+            mouse: MouseState::default(),
+            shown: want.shown,
+            ime: false,
+            since: None,
+            lift: Tween::still(0.0),
+            place: None,
+            grab: (0.0, 0.0),
+            anchor: (0.0, 0.0),
+            flight: None,
+            hot: false,
+            pointer: Vec2::new(0.0, 0.0),
+            cursor: CursorIcon::Default,
+        });
+        let index = self.panels.len() - 1;
+        self.present_panel(index, true);
+        Ok(())
+    }
+
+    /// The window's full size: the panel's room and the grip.
+    fn panel_full(&self, panel: Panel) -> (u32, u32) {
+        let (width, height) = self.app.panel_size(panel).unwrap_or((1, 1));
+        (width, height + GRIP)
+    }
+
+    /// Draws and presents a panel's window when its panel drew something
+    /// new, or with `again` what it showed last: the grip over the panel,
+    /// at the size the window is drawn at.
+    fn present_panel(&mut self, index: usize, again: bool) {
+        let began = Instant::now();
+        let now = self.now();
+        let full = self.panel_full(self.panels[index].panel);
+        let Shell { app, panels, .. } = self;
+        let win = &mut panels[index];
+        if !win.shown {
+            return;
+        }
+        let (width, height) = (full.0, full.1 - GRIP);
+        let drawn = match app.panel_draw(win.panel) {
+            Ok(drawn) => drawn,
+            Err(error) => {
+                eprintln!("ovrig: drawing the {}: {error}", win.panel.title());
+                return;
+            }
+        };
+        match drawn {
+            Some(list) => {
+                if win.body.width != width || win.body.height != height {
+                    win.body.resize(width, height);
+                }
+                win.body.pixels.fill(chrome::BACK);
+                raster::draw(&mut win.body, list);
+            }
+            None if !again => {
+                // Nothing new to show: input that changed nothing is on
+                // screen already.
+                win.since = None;
+                return;
+            }
+            None => {}
+        }
+        let lift = win.lift.at(now);
+        let look = GripLook {
+            width: full.0,
+            title: win.panel.title(),
+            lift: lift.clamp(0.0, 1.0),
+            hot: win.hot,
+        };
+        if look != win.grip_look || win.grip.width != full.0 {
+            chrome::draw_grip(&mut win.grip, &mut win.grip_list, &look);
+            win.grip_look = look;
+        }
+        let (out_w, out_h) = win.place.map_or(full, |p| (p.2, p.3));
+        chrome::compose(
+            &mut win.image,
+            out_w,
+            out_h,
+            &win.grip,
+            &win.body,
+            (1.0 - lift).clamp(0.0, 1.0),
+        );
+        let (Some(width), Some(height)) = (
+            NonZeroU32::new(win.image.width),
+            NonZeroU32::new(win.image.height),
+        ) else {
+            return;
+        };
+        let image = &win.image;
+        let window = &win.window;
+        let presented = win.surface.resize(width, height).and_then(|()| {
+            let mut buffer = win.surface.buffer_mut()?;
+            let n = buffer.len().min(image.pixels.len());
+            buffer[..n].copy_from_slice(&image.pixels[..n]);
+            window.pre_present_notify();
+            buffer.present()
+        });
+        if let Err(error) = presented {
+            eprintln!("ovrig: presenting the {}: {error}", win.panel.title());
+            return;
+        }
+        self.lap.panel_presents += 1;
+        self.lap.panel_present += began.elapsed().as_secs_f64();
+        if let Some(since) = win.since.take() {
+            self.lap.latencies.push(since.elapsed().as_secs_f64());
+        }
+    }
+
+    /// Input for a panel's window, drawn and presented at once.
+    fn panel_input(&mut self, index: usize, input: PanelInput) -> bool {
+        let panel = self.panels[index].panel;
+        self.panels[index].since.get_or_insert_with(Instant::now);
+        let result = self.app.panel_input(panel, input);
+        let taken = *result.as_ref().unwrap_or(&true);
+        self.app.declined(result);
+        if self.panel_index(panel) == Some(index) {
+            self.present_panel(index, false);
+        }
+        taken
+    }
+
+    /// A key press in a panel's window: an editor there takes every key and
+    /// types what it leaves; a field takes what types; a key the panel
+    /// leaves is the main window's hotkey.
+    fn panel_key(&mut self, index: usize, key: &Key, text: Option<&str>, repeat: bool) {
+        let panel = self.panels[index].panel;
+        if self.app.panel_wants_keys(panel) {
+            let taken = match chord(key, self.held) {
+                Some(chord) => self.panel_input(index, PanelInput::Key(chord)),
+                None => false,
+            };
+            if let (false, Some(input)) = (taken, text_input(key, text, self.held)) {
+                self.panel_input(index, PanelInput::Text(input));
+            }
+            return;
+        }
+        let typed = if self.app.panel_wants_text(panel) {
+            text_input(key, text, self.held)
+        } else {
+            None
+        };
+        if let Some(input) = typed {
+            self.panel_input(index, PanelInput::Text(input));
+        } else if !repeat {
+            if let Some(chord) = chord(key, self.held) {
+                self.panel_input(index, PanelInput::Key(chord));
+            }
+        }
+    }
+
+    /// Closes a panel's window, as its title bar's button does: the panel
+    /// docks again.
+    fn close_panel(&mut self, index: usize) {
+        let win = self.panels.remove(index);
+        self.app.dock(win.panel);
+        if self.target == Some(win.panel) {
+            self.target = None;
+        }
+        if self.carry.is_some_and(|c| c.panel == win.panel) {
+            self.carry = None;
+        }
+    }
+
+    /// The app's room in the main window, under its strip, on the
+    /// desktop: where the app's pixels are.
+    fn main_place(&self) -> Option<Place> {
+        let window = self.window.as_ref()?;
+        let at = window.inner_position().ok()?;
+        let size = window.inner_size();
+        let top = self.app.strip_height();
+        Some((
+            at.x,
+            at.y + top as i32,
+            size.width,
+            size.height.saturating_sub(top),
+        ))
+    }
+
+    /// Where a panel docks, on the desktop: its place in the main window.
+    fn dock_place(&self, panel: Panel) -> Option<Place> {
+        let main = self.main_place()?;
+        let rect = self.app.dock_place(panel)?;
+        Some((
+            main.0 + rect.min.x.round() as i32,
+            main.1 + rect.min.y.round() as i32,
+            (rect.width().round() as u32).max(1),
+            (rect.height().round() as u32).max(1),
+        ))
+    }
+
+    /// Where the pointer is on the desktop, from a point in a window.
+    fn desktop_point(&self, index: usize, at: Vec2) -> (f64, f64) {
+        if let Some(point) = os::cursor() {
+            return point;
+        }
+        let window = &self.panels[index].window;
+        let origin = window
+            .inner_position()
+            .unwrap_or(PhysicalPosition::new(0, 0));
+        (
+            f64::from(origin.x) + f64::from(at.x),
+            f64::from(origin.y) + f64::from(at.y),
+        )
+    }
+
+    /// Moves and sizes a panel's window.
+    fn set_place(&mut self, index: usize, place: Place) {
+        let win = &mut self.panels[index];
+        if win.hwnd == 0 || !os::place(win.hwnd, place) {
+            win.window
+                .set_outer_position(PhysicalPosition::new(place.0, place.1));
+            let _ = win
+                .window
+                .request_inner_size(PhysicalSize::new(place.2, place.3));
+        }
+    }
+
+    /// Takes a panel's window up by its grip at `grab`, a point in the
+    /// window, with the pointer at `anchor` on the desktop.
+    fn take_up(&mut self, index: usize, grab: (f64, f64), anchor: (f64, f64), scripted: bool) {
+        let panel = self.panels[index].panel;
+        if let Some(carry) = self.carry {
+            if carry.panel != panel {
+                if let Some(other) = self.panel_index(carry.panel) {
+                    self.let_go(other);
+                }
+            }
+        }
+        let armed = self
+            .dock_place(panel)
+            .is_none_or(|place| !chrome::over(place, anchor, chrome::SLOT_MARGIN));
+        let win = &mut self.panels[index];
+        win.grab = grab;
+        win.anchor = anchor;
+        win.hot = true;
+        win.cursor = CursorIcon::Grabbing;
+        win.window.set_cursor(CursorIcon::Grabbing);
+        // Lifted, it is smaller than the least a window is sized to.
+        win.window.set_min_inner_size(None::<PhysicalSize<u32>>);
+        self.carry = Some(Carry {
+            panel,
+            armed,
+            over: false,
+            scripted,
+            main: false,
+        });
+        self.present_panel(index, true);
+    }
+
+    /// The pointer carrying a panel's window is at `anchor` on the desktop.
+    fn carry_to(&mut self, index: usize, anchor: (f64, f64)) {
+        let now = self.now();
+        let Some(mut carry) = self.carry else {
+            return;
+        };
+        let panel = self.panels[index].panel;
+        let place = self.dock_place(panel);
+        let on_place = place.is_some_and(|p| chrome::over(p, anchor, chrome::SLOT_MARGIN));
+        carry.armed |= !on_place;
+        let over = carry.armed && on_place;
+        let on_main = self
+            .main_place()
+            .is_some_and(|p| chrome::over(p, anchor, 0.0));
+        let win = &mut self.panels[index];
+        win.anchor = anchor;
+        if over != carry.over {
+            carry.over = over;
+            let (to, seconds, ease) = if over {
+                (1.0, chrome::LIFT_SECONDS, Ease::Out)
+            } else {
+                (0.0, chrome::SPRING_SECONDS, Ease::Spring)
+            };
+            win.lift = win.lift.toward(to, now, seconds, ease);
+            if win.hwnd != 0 {
+                os::border(win.hwnd, !over);
+            }
+        }
+        self.carry = Some(carry);
+        let hint = if over {
+            Some((panel, 1.0))
+        } else if on_main {
+            Some((panel, 0.0))
+        } else {
+            None
+        };
+        self.app.set_dock_hint(hint);
+        self.place_panel(index, now);
+    }
+
+    /// Lets go of a carried panel's window: over its place it flies in and
+    /// docks; anywhere else it springs back to its size.
+    fn let_go(&mut self, index: usize) {
+        let now = self.now();
+        let Some(carry) = self.carry.take() else {
+            return;
+        };
+        let to = self.dock_place(carry.panel);
+        let win = &mut self.panels[index];
+        win.hot = false;
+        win.cursor = CursorIcon::Default;
+        win.window.set_cursor(CursorIcon::Default);
+        match to {
+            Some(to) if carry.over => {
+                let full = self.panel_full(carry.panel);
+                let win = &mut self.panels[index];
+                let from = win.place.unwrap_or_else(|| {
+                    chrome::carried(win.anchor, win.grab, full, chrome::scale(win.lift.at(now)))
+                });
+                win.flight = Some((from, to, now));
+                self.app.set_dock_hint(Some((carry.panel, 1.0)));
+            }
+            _ => {
+                win.lift = win
+                    .lift
+                    .toward(0.0, now, chrome::SPRING_SECONDS, Ease::Spring);
+                if win.hwnd != 0 {
+                    os::border(win.hwnd, true);
+                }
+                self.app.set_dock_hint(None);
+                self.place_panel(index, now);
+                self.present_panel(index, true);
+            }
+        }
+    }
+
+    /// Puts a panel's window where its carry, lift or flight has it at
+    /// `now`. Back at rest, it is its own size again.
+    fn place_panel(&mut self, index: usize, now: f64) {
+        let full = self.panel_full(self.panels[index].panel);
+        let win = &self.panels[index];
+        let carried = self.carry.is_some_and(|c| c.panel == win.panel);
+        let place = match win.flight {
+            Some((from, to, start)) => {
+                chrome::between(from, to, ((now - start) / chrome::FLIGHT_SECONDS) as f32)
+            }
+            None => chrome::carried(win.anchor, win.grab, full, chrome::scale(win.lift.at(now))),
+        };
+        let resting = win.flight.is_none() && !win.lift.moving(now) && win.lift.target() == 0.0;
+        if !carried && resting && win.place.is_none() {
+            // Put down at its own size: it was never lifted.
+            win.window
+                .set_min_inner_size(Some(PhysicalSize::new(PANEL_LEAST.0, PANEL_LEAST.1 + GRIP)));
+            return;
+        }
+        let last = win.place;
+        let sized = (place.2, place.3) != full;
+        let new = if sized || carried || !resting {
+            Some(place)
+        } else {
+            None
+        };
+        if last.map(|p| (p.0, p.1, p.2, p.3)) != Some(place) {
+            self.set_place(index, place);
+        }
+        let win = &mut self.panels[index];
+        win.place = new.filter(|p| (p.2, p.3) != full || win.flight.is_some());
+        if resting && !carried {
+            win.place = None;
+            win.window
+                .set_min_inner_size(Some(PhysicalSize::new(PANEL_LEAST.0, PANEL_LEAST.1 + GRIP)));
+        }
+    }
+
+    /// Steps the panels' windows that are lifting, springing back or
+    /// flying, and docks those that have landed. Nothing at rest is drawn.
+    fn animate_panels(&mut self) {
+        let now = self.now();
+        for index in (0..self.panels.len()).rev() {
+            let win = &self.panels[index];
+            if let Some((_, _, start)) = win.flight {
+                if now - start >= chrome::FLIGHT_SECONDS {
+                    self.app.set_dock_hint(None);
+                    self.close_panel(index);
+                    continue;
+                }
+            } else if !win.lift.moving(now) && win.place.is_none() {
+                continue;
+            }
+            self.place_panel(index, now);
+            self.present_panel(index, true);
+        }
+    }
+
+    /// The pointer's shape over a window, set only when it changes.
+    fn panel_cursor(&mut self, index: usize, zone: Zone) {
+        let carried = self
+            .carry
+            .is_some_and(|c| c.panel == self.panels[index].panel);
+        let icon = match zone {
+            _ if carried => CursorIcon::Grabbing,
+            Zone::Panel => CursorIcon::Default,
+            Zone::Grip => CursorIcon::Grab,
+            Zone::Edge { .. } => edge_cursor(zone),
+        };
+        let win = &mut self.panels[index];
+        if win.cursor != icon {
+            win.cursor = icon;
+            win.window.set_cursor(icon);
+        }
+        let hot = zone == Zone::Grip || carried;
+        if win.hot != hot {
+            win.hot = hot;
+            self.present_panel(index, true);
+        }
+    }
+
+    /// An event for a panel's window.
+    fn panel_event(&mut self, index: usize, event: WindowEvent) {
+        let time = self.now();
+        let held = modifiers(self.held);
+        let panel = self.panels[index].panel;
+        let carried = self
+            .carry
+            .filter(|c| c.panel == panel && !c.scripted)
+            .is_some();
+        // The panel's pixels are below the grip.
+        let below = |p: Vec2| Vec2::new(p.x, p.y - GRIP as f32);
+        match event {
+            WindowEvent::CloseRequested => self.close_panel(index),
+            WindowEvent::Resized(size) => {
+                let win = &self.panels[index];
+                // Lifted or flying, the window's size is the shell's doing,
+                // not the user's; and a size already gone by is no news.
+                let now = win.window.inner_size();
+                if win.place.is_some() || win.flight.is_some() || size != now {
+                    return;
+                }
+                if size.width > 0 && size.height > GRIP {
+                    self.app.panel_resize(panel, size.width, size.height - GRIP);
+                    self.present_panel(index, true);
+                }
+            }
+            WindowEvent::ModifiersChanged(state) => self.held = state.state(),
+            WindowEvent::Focused(focused) => {
+                if !focused && carried {
+                    self.let_go(index);
+                }
+                self.panel_input(index, PanelInput::Focus(focused));
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if event.state != ElementState::Pressed {
+                    if let Some(name) = key_name(&event.logical_key) {
+                        self.app.key_up(&name);
+                    }
+                    return;
+                }
+                if carried && event.logical_key == Key::Named(NamedKey::Escape) {
+                    // Escape puts it down where it is.
+                    if let Some(carry) = self.carry.as_mut() {
+                        carry.over = false;
+                    }
+                    return self.let_go(index);
+                }
+                self.panel_key(
+                    index,
+                    &event.logical_key,
+                    event.text.as_deref(),
+                    event.repeat,
+                );
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                if self.app.panel_wants_text(panel) {
+                    self.panel_input(index, PanelInput::Text(TextInput::Insert(text)));
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let p = Vec2::new(position.x as f32, position.y as f32);
+                self.panels[index].pointer = p;
+                if carried {
+                    let anchor = self.desktop_point(index, p);
+                    return self.carry_to(index, anchor);
+                }
+                if !self.panels[index].mouse.any() {
+                    let size = self.panels[index].window.inner_size();
+                    self.panel_cursor(index, chrome::zone(p, (size.width, size.height)));
+                }
+                let sample = self.panels[index].mouse.moved(below(p), time, held);
+                self.panel_input(index, PanelInput::Pointer(sample));
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if !carried && self.panels[index].hot {
+                    self.panels[index].hot = false;
+                    self.present_panel(index, true);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                if carried {
+                    if button == MouseButton::Left && state == ElementState::Released {
+                        self.let_go(index);
+                    }
+                    return;
+                }
+                let win = &self.panels[index];
+                if button == MouseButton::Left && state == ElementState::Pressed && !win.mouse.any()
+                {
+                    let at = win.pointer;
+                    let size = win.window.inner_size();
+                    match chrome::zone(at, (size.width, size.height)) {
+                        Zone::Grip => {
+                            let anchor = self.desktop_point(index, at);
+                            let grab = (f64::from(at.x), f64::from(at.y));
+                            return self.take_up(index, grab, anchor, false);
+                        }
+                        zone @ Zone::Edge { .. } => {
+                            if let Some(direction) = resize_direction(zone) {
+                                let _ = win.window.drag_resize_window(direction);
+                            }
+                            return;
+                        }
+                        Zone::Panel => {}
+                    }
+                }
+                let sample = self.panels[index].mouse.button(button, state, time, held);
+                if let Some(sample) = sample {
+                    self.panel_input(index, PanelInput::Pointer(sample));
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                self.panel_input(index, PanelInput::Scroll(scroll_lines(delta)));
+            }
+            WindowEvent::Touch(Touch {
+                phase,
+                location,
+                force,
+                id,
+                ..
+            }) => {
+                let p = Vec2::new(location.x as f32, location.y as f32);
+                let sample = touch_sample(phase, id, below(p), force, time, held);
+                self.panel_input(index, PanelInput::Pointer(sample));
+            }
+            WindowEvent::RedrawRequested => self.present_panel(index, true),
+            _ => {}
+        }
+    }
+
+    /// Plays a script step in the panel's window the steps go to. `None`
+    /// for a step that is not about a window, which plays as ever.
+    fn play_in_panel(
+        &mut self,
+        now: f64,
+        panel: Panel,
+        step: &Step,
+    ) -> Result<Option<Option<Shot>>, String> {
+        let Some(index) = self.panel_index(panel) else {
+            println!("ovrig: FAILED: the {} panel has no window", panel.name());
+            self.ledger.failed += 1;
+            self.target = None;
+            return Ok(Some(None));
+        };
+        let (width, height) = self.app.panel_size(panel).unwrap_or((1, 1));
+        let at = |x: f32, y: f32| Vec2::new(x * width as f32, y * height as f32);
+        let mouse =
+            |phase, at: Vec2| PointerSample::new(PointerDevice::Mouse, phase, 0, now, at.x, at.y);
+        match step {
+            Step::Pointer {
+                phase,
+                x,
+                y,
+                modifiers,
+                menu,
+                middle,
+            } => {
+                let mut sample = mouse(*phase, at(*x, *y));
+                sample.modifiers = *modifiers;
+                if *menu {
+                    sample.buttons.primary = false;
+                    sample.buttons.secondary = *phase != PointerPhase::Up;
+                }
+                if *middle {
+                    sample.buttons.primary = false;
+                    sample.buttons.tertiary = *phase != PointerPhase::Up;
+                }
+                self.panel_input(index, PanelInput::Pointer(sample));
+            }
+            Step::Scroll(lines) => {
+                self.panel_input(index, PanelInput::Scroll(*lines));
+            }
+            Step::Key(chord) | Step::KeyDown(chord) => {
+                self.panel_input(index, PanelInput::Key(chord.clone()));
+                if matches!(step, Step::Key(_)) {
+                    self.app.key_up(&chord.key);
+                }
+            }
+            Step::Text(input) => {
+                self.panel_input(index, PanelInput::Text(input.clone()));
+            }
+            Step::TapOn(tool, what, phase) => match self.app.panel_target(panel, what) {
+                Some(at) => {
+                    self.panel_input(index, PanelInput::Pointer(mouse(*phase, at)));
+                }
+                None => {
+                    println!(
+                        "ovrig: FAILED: {tool} has no {what} to tap in the {} window",
+                        panel.name()
+                    );
+                    self.ledger.failed += 1;
+                }
+            },
+            Step::PullOn {
+                tool,
+                what,
+                phase,
+                dx,
+                dy,
+            } => {
+                if *phase == PointerPhase::Down {
+                    self.pull = self.app.panel_target(panel, what);
+                    if self.pull.is_none() {
+                        println!(
+                            "ovrig: FAILED: {tool} has no {what} to pull in the {} window",
+                            panel.name()
+                        );
+                        self.ledger.failed += 1;
+                    }
+                }
+                if let Some(from) = self.pull {
+                    let to = Vec2::new(from.x + dx * width as f32, from.y + dy * height as f32);
+                    self.panel_input(index, PanelInput::Pointer(mouse(*phase, to)));
+                }
+                if *phase == PointerPhase::Up {
+                    self.pull = None;
+                }
+            }
+            Step::Resize(width, height) => {
+                let _ = self.panels[index]
+                    .window
+                    .request_inner_size(PhysicalSize::new(*width, *height));
+            }
+            Step::Close => self.close_panel(index),
+            Step::Grab => {
+                let full = self.panel_full(panel);
+                let grab = (f64::from(full.0) / 2.0, f64::from(GRIP) / 2.0);
+                let anchor = match self.panels[index].window.inner_position() {
+                    Ok(at) => (f64::from(at.x) + grab.0, f64::from(at.y) + grab.1),
+                    Err(_) => grab,
+                };
+                self.take_up(index, grab, anchor, true);
+            }
+            Step::Carry(x, y) => match (self.carry, self.main_place()) {
+                (Some(carry), Some(main)) if carry.panel == panel => {
+                    let anchor = (
+                        f64::from(main.0) + f64::from(*x) * f64::from(main.2),
+                        f64::from(main.1) + f64::from(*y) * f64::from(main.3),
+                    );
+                    self.carry_to(index, anchor);
+                }
+                _ => {
+                    println!(
+                        "ovrig: FAILED: the {} window is not taken up: `grab` it first",
+                        panel.name()
+                    );
+                    self.ledger.failed += 1;
+                }
+            },
+            Step::Drop => {
+                if self.carry.is_some_and(|c| c.panel == panel) {
+                    self.let_go(index);
+                } else {
+                    println!("ovrig: FAILED: the {} window is not taken up", panel.name());
+                    self.ledger.failed += 1;
+                }
+            }
+            _ => return Ok(None),
+        }
+        Ok(Some(None))
+    }
+}
+
+/// The main window's strip.
+impl Shell {
+    /// Draws the strip again when what it shows changed, and gives it to
+    /// the app to present with the window.
+    fn draw_title(&mut self) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        let look = TitleLook {
+            width: window.inner_size().width.max(1),
+            maximized: window.is_maximized(),
+            ..self.title
+        };
+        if look != self.title || self.title_list.prims.is_empty() {
+            chrome::draw_title(&mut self.title_list, &look);
+            self.title = look;
+        }
+        let set = self.app.set_strip(chrome::TITLE, &self.title_list);
+        self.app.declined(set);
+    }
+
+    /// What a button of the strip does.
+    fn title_button(&mut self, button: Button) {
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        match button {
+            Button::Minimize => window.set_minimized(true),
+            Button::Maximize => window.set_maximized(!window.is_maximized()),
+            Button::Close => self.closing = true,
+        }
+        if self.script.is_some() {
+            println!(
+                "ovrig: chrome {}: the window is {}",
+                button.name(),
+                match (button, window.is_maximized()) {
+                    (Button::Close, _) => "closing",
+                    (Button::Minimize, _) => "minimized",
+                    (_, true) => "maximized",
+                    (_, false) => "restored",
+                }
+            );
+        }
+    }
+
+    /// The pointer moved over the main window, at `at` in its pixels, with
+    /// no button held: it lights what it is on in the strip and takes the
+    /// shape of an edge. Returns whether it is in the app's room.
+    fn title_hover(&mut self, at: Vec2) -> bool {
+        let Some(window) = &self.window else {
+            return true;
+        };
+        let size = window.inner_size();
+        let zone = chrome::main_zone(at, (size.width, size.height), window.is_maximized());
+        let (hot, button) = match zone {
+            MainZone::Strip => (true, None),
+            MainZone::Button(button) => (false, Some(button)),
+            _ => (false, None),
+        };
+        // A button pressed stays lit only while the pointer is on it.
+        let button = button.filter(|b| self.title_press.is_none_or(|p| p == *b));
+        self.title.hot = hot;
+        self.title.button = button;
+        let icon = match zone {
+            MainZone::Edge(zone) => edge_cursor(zone),
+            _ => CursorIcon::Default,
+        };
+        if zone != MainZone::Room && icon != self.cursor {
+            self.cursor = icon;
+            window.set_cursor(icon);
+        }
+        zone == MainZone::Room
+    }
+
+    /// A left press on the main window off the app's room: a button is
+    /// pressed, the strip moves the window (pressed twice, it fills the
+    /// screen or is put back), an edge sizes it. Returns false in the room.
+    fn title_press(&mut self, at: Vec2, time: f64) -> bool {
+        let Some(window) = self.window.clone() else {
+            return false;
+        };
+        let size = window.inner_size();
+        match chrome::main_zone(at, (size.width, size.height), window.is_maximized()) {
+            MainZone::Room => return false,
+            MainZone::Button(button) => self.title_press = Some(button),
+            MainZone::Strip => {
+                if time - self.title_click < DOUBLE_PRESS {
+                    self.title_click = f64::NEG_INFINITY;
+                    window.set_maximized(!window.is_maximized());
+                } else {
+                    self.title_click = time;
+                    let _ = window.drag_window();
+                }
+            }
+            MainZone::Edge(zone) => {
+                if let Some(direction) = resize_direction(zone) {
+                    let _ = window.drag_resize_window(direction);
+                }
+            }
+        }
+        true
+    }
+
+    /// The left button let go over the main window: a button pressed and
+    /// let go on does what it does.
+    fn title_release(&mut self, at: Vec2) {
+        let Some(pressed) = self.title_press.take() else {
+            return;
+        };
+        let Some(window) = &self.window else {
+            return;
+        };
+        let size = window.inner_size();
+        let zone = chrome::main_zone(at, (size.width, size.height), window.is_maximized());
+        if zone == MainZone::Button(pressed) {
+            self.title.button = None;
+            self.title_button(pressed);
+        }
+    }
+
+    /// Whether a point in the main window is the strip's, its tabs' or an
+    /// edge's, not the app's.
+    fn on_chrome(&self, at: Vec2) -> bool {
+        let Some(window) = &self.window else {
+            return false;
+        };
+        let size = window.inner_size();
+        chrome::main_zone(at, (size.width, size.height), window.is_maximized()) != MainZone::Room
+    }
+
+    /// A pointer sample in the main window's pixels, in the app's: under
+    /// the strip.
+    fn in_room(&self, at: Vec2) -> Vec2 {
+        Vec2::new(at.x, at.y - self.app.strip_height() as f32)
+    }
+}
+
+/// The longest between two presses on the strip that fill the screen with
+/// the window, in seconds: what Windows takes for a double click.
+const DOUBLE_PRESS: f64 = 0.5;
+
+/// The pointer's shape over an edge or a corner of a window.
+fn edge_cursor(zone: Zone) -> CursorIcon {
+    let Zone::Edge {
+        east,
+        south,
+        west,
+        north,
+    } = zone
+    else {
+        return CursorIcon::Default;
+    };
+    match (east || west, north || south) {
+        (true, true) if (east && south) || (west && north) => CursorIcon::NwseResize,
+        (true, true) => CursorIcon::NeswResize,
+        (true, false) => CursorIcon::EwResize,
+        _ => CursorIcon::NsResize,
+    }
+}
+
+/// Which way a window is sized from an edge or a corner.
+fn resize_direction(zone: Zone) -> Option<ResizeDirection> {
+    let Zone::Edge {
+        east,
+        south,
+        west,
+        north,
+    } = zone
+    else {
+        return None;
+    };
+    Some(match (north, south, east, west) {
+        (true, _, true, _) => ResizeDirection::NorthEast,
+        (true, _, _, true) => ResizeDirection::NorthWest,
+        (_, true, true, _) => ResizeDirection::SouthEast,
+        (_, true, _, true) => ResizeDirection::SouthWest,
+        (true, ..) => ResizeDirection::North,
+        (_, true, ..) => ResizeDirection::South,
+        (_, _, true, _) => ResizeDirection::East,
+        _ => ResizeDirection::West,
+    })
+}
+
 /// Frames that open and frame the stage before the check or the timings.
 const WARM_UP_FRAMES: u32 = 30;
 /// Rounding: the CPU blends in 8-bit steps, the GPU in float.
@@ -845,13 +2084,16 @@ impl ApplicationHandler for Shell {
         if self.window.is_some() {
             return;
         }
-        let (width, height) = self.app.size();
-        // A small picture for the title bar and a larger one where the
-        // desktop shows the app among others.
+        let (width, height) = self.app.window_size();
+        // A small picture for alt-tab and a larger one where the desktop
+        // shows the app among others. The window has no title bar from the
+        // OS: the shell draws a strip across its top.
         let icon = |size| Icon::from_rgba(crate::icon::rgba(size), size, size).ok();
         let attributes = Window::default_attributes()
             .with_title("ovRig")
             .with_window_icon(icon(32))
+            .with_decorations(false)
+            .with_min_inner_size(PhysicalSize::new(MAIN_LEAST.0, MAIN_LEAST.1))
             .with_inner_size(PhysicalSize::new(width, height));
         #[cfg(target_os = "windows")]
         let attributes = {
@@ -862,6 +2104,12 @@ impl ApplicationHandler for Shell {
             Ok(window) => Rc::new(window),
             Err(error) => return self.fail(event_loop, error),
         };
+        if let Some(NativeWindow::Win32 { hwnd, .. }) = native_window(&window) {
+            os::round_corners(hwnd);
+            os::border(hwnd, true);
+        }
+        self.window = Some(window.clone());
+        self.draw_title();
         let size = window.inner_size();
         if let Err(error) = self.app.resize(size.width, size.height) {
             return self.fail(event_loop, error);
@@ -893,7 +2141,13 @@ impl ApplicationHandler for Shell {
         self.window = Some(window);
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.window.as_ref().is_some_and(|w| w.id() != id) {
+            if let Some(index) = self.panels.iter().position(|w| w.window.id() == id) {
+                self.panel_event(index, event);
+            }
+            return;
+        }
         let time = self.now();
         let held = modifiers(self.held);
         match event {
@@ -964,12 +2218,50 @@ impl ApplicationHandler for Shell {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = Vec2::new(position.x as f32, position.y as f32);
-                let sample = self.mouse.moved(p, time, held);
+                self.window_pointer = p;
+                // Off the app's room, and with nothing held in it, the
+                // pointer is the strip's or an edge's.
+                if !self.mouse.any() && !self.title_hover(p) {
+                    return;
+                }
+                let sample = self.mouse.moved(self.in_room(p), time, held);
                 self.pointer(sample);
+                // A hand over a docked panel's grip, a closed one holding it.
+                let icon = match (self.app.over_grip(), self.mouse.any()) {
+                    (true, true) => CursorIcon::Grabbing,
+                    (true, false) => CursorIcon::Grab,
+                    _ => CursorIcon::Default,
+                };
+                if icon != self.cursor {
+                    self.cursor = icon;
+                    if let Some(window) = &self.window {
+                        window.set_cursor(icon);
+                    }
+                }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                let at = self.window_pointer;
+                let pressed = state == ElementState::Pressed;
+                if !pressed && button == MouseButton::Left && self.title_press.is_some() {
+                    return self.title_release(at);
+                }
+                // A press off the app's room is the strip's or an edge's,
+                // and the app never hears of it: the left button moves,
+                // sizes and presses buttons, the others do nothing there.
+                if pressed && !self.mouse.any() && !self.title_hover(at) {
+                    if button == MouseButton::Left {
+                        self.title_press(at, time);
+                    }
+                    return;
+                }
                 if let Some(sample) = self.mouse.button(button, state, time, held) {
                     self.pointer(sample);
+                }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if self.title_press.is_none() {
+                    self.title.hot = false;
+                    self.title.button = None;
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -984,7 +2276,17 @@ impl ApplicationHandler for Shell {
                 ..
             }) => {
                 let p = Vec2::new(location.x as f32, location.y as f32);
-                let sample = touch_sample(phase, id, p, force, time, held);
+                // A touch that begins on the strip is not the app's.
+                if phase == TouchPhase::Started && self.on_chrome(p) {
+                    self.strip_touches.push(id);
+                }
+                if self.strip_touches.contains(&id) {
+                    if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                        self.strip_touches.retain(|t| *t != id);
+                    }
+                    return;
+                }
+                let sample = touch_sample(phase, id, self.in_room(p), force, time, held);
                 self.pointer(sample);
             }
             WindowEvent::RedrawRequested => self.redraw(event_loop),
@@ -992,7 +2294,11 @@ impl ApplicationHandler for Shell {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // The strip's close button, as the OS's close button would.
+        if self.closing {
+            return event_loop.exit();
+        }
         // The viewport animates (playback, held gestures, picks a frame
         // later), so redraw continuously; vsync in the present paces it.
         if let Some(window) = &self.window {
@@ -1004,6 +2310,13 @@ impl ApplicationHandler for Shell {
                 self.ime = typing;
             }
             window.request_redraw();
+        }
+        for win in &mut self.panels {
+            let typing = self.app.panel_wants_text(win.panel);
+            if typing != win.ime {
+                win.window.set_ime_allowed(typing);
+                win.ime = typing;
+            }
         }
     }
 }
@@ -1040,6 +2353,18 @@ pub fn run(app: App, options: &Options) -> Result<(), String> {
         live: false,
         until: None,
         pull: None,
+        panels: Vec::new(),
+        target: None,
+        latencies: Vec::new(),
+        carry: None,
+        cursor: CursorIcon::Default,
+        title: TitleLook::default(),
+        title_list: DrawList::default(),
+        title_press: None,
+        title_click: f64::NEG_INFINITY,
+        window_pointer: Vec2::new(0.0, 0.0),
+        strip_touches: Vec::new(),
+        closing: false,
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
     match shell.error {
