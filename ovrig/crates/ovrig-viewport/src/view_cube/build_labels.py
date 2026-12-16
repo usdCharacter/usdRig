@@ -1,0 +1,153 @@
+"""Builds labels.rs: the usdview plugin's view-cube face labels as outlines.
+
+The plugin draws each label with a QFont() made bold at 20 px. The family is
+left unset, so QPainter takes it from the widget, which usdview's stylesheet
+sets to Roboto. Qt lays the six labels out here as the plugin's
+drawText(QRectF(0, 0, 100, 100), AlignCenter, ...) does, and their outlines
+are written in that 100-unit box.
+
+Inputs: OpenUSD's usdviewq directory (its fonts/ holds the bundled Roboto)
+and the output path. Needs PySide6.
+
+    python build_labels.py <OpenUSD>/pxr/usdImaging/usdviewq \\
+        ovrig/crates/ovrig-viewport/src/view_cube/labels.rs
+
+It prints, per label, the largest grey-level difference between Qt drawing
+the text and filling the written outlines, both at 4x on a slight
+perspective quad. Up to about 100 is Qt placing glyphs on a slightly
+different sub-pixel grid when it draws (BACK sits a quarter unit over); a
+missing or misfilled contour shows as 255.
+"""
+import os
+import sys
+
+from PySide6 import QtCore, QtGui
+
+BOX = 100.0
+LABELS = ["FRONT", "BACK", "RIGHT", "LEFT", "TOP", "BOTTOM"]
+# Flattening scale for the curves, and the closest two kept points may be.
+FINE = 16.0
+MIN_STEP = 0.02
+
+
+def label_path(font, text):
+    # One QTextLayout line, centred by its natural width and its height, as
+    # QPainter::drawText lays out a single line in a rectangle.
+    layout = QtGui.QTextLayout(text, font)
+    layout.beginLayout()
+    line = layout.createLine()
+    line.setLineWidth(BOX)
+    leading = QtGui.QFontMetricsF(font).leading()
+    line.setPosition(QtCore.QPointF(0.0, -leading))
+    layout.endLayout()
+    x = (BOX - line.naturalTextWidth()) / 2.0
+    y = (BOX - (line.height() - leading)) / 2.0
+    path = QtGui.QPainterPath()
+    for run in line.glyphRuns():
+        raw = run.rawFont()
+        for index, pos in zip(run.glyphIndexes(), run.positions()):
+            glyph = raw.pathForGlyph(index)
+            path.addPath(glyph.translated(x + line.x() + pos.x(),
+                                          y + line.y() + pos.y()))
+    return path
+
+
+def contours_of(path):
+    contours = []
+    for poly in path.toSubpathPolygons(QtGui.QTransform.fromScale(FINE, FINE)):
+        points = [(p.x() / FINE, p.y() / FINE) for p in poly]
+        if len(points) > 1 and points[0] == points[-1]:
+            points.pop()
+        kept = []
+        for p in points:
+            if not kept or abs(p[0] - kept[-1][0]) + abs(p[1] - kept[-1][1]) > MIN_STEP:
+                kept.append(p)
+        if len(kept) >= 3:
+            contours.append(kept)
+    return contours
+
+
+def render(font, draw, scale=4):
+    image = QtGui.QImage(int(BOX * scale), int(BOX * scale),
+                         QtGui.QImage.Format_Grayscale8)
+    image.fill(0)
+    painter = QtGui.QPainter(image)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
+    # Not affine, so Qt fills glyph paths as it does on the cube.
+    side = BOX * scale
+    painter.setTransform(QtGui.QTransform.squareToQuad(QtGui.QPolygonF([
+        QtCore.QPointF(0, 0), QtCore.QPointF(side, 0.5),
+        QtCore.QPointF(side - 0.5, side), QtCore.QPointF(0.25, side)])))
+    painter.scale(1.0 / BOX, 1.0 / BOX)
+    painter.setPen(QtGui.QColor(255, 255, 255))
+    painter.setBrush(QtGui.QColor(255, 255, 255))
+    painter.setFont(font)
+    draw(painter)
+    painter.end()
+    return image
+
+
+def largest_difference(font, text, contours):
+    drawn = render(font, lambda p: p.drawText(
+        QtCore.QRectF(0, 0, BOX, BOX), QtCore.Qt.AlignCenter, text))
+    outline = QtGui.QPainterPath()
+    outline.setFillRule(QtCore.Qt.OddEvenFill)
+    for c in contours:
+        outline.addPolygon(QtGui.QPolygonF([QtCore.QPointF(*q) for q in c]))
+        outline.closeSubpath()
+
+    def fill(painter):
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.drawPath(outline)
+
+    filled = render(font, fill)
+    return max(abs(QtGui.qGray(drawn.pixel(x, y)) - QtGui.qGray(filled.pixel(x, y)))
+               for y in range(drawn.height()) for x in range(drawn.width()))
+
+
+def main(usdviewq, out_path):
+    app = QtGui.QGuiApplication(["build_labels"])
+    for root, _, names in os.walk(os.path.join(usdviewq, "fonts")):
+        for name in names:
+            if name.endswith(".ttf"):
+                QtGui.QFontDatabase.addApplicationFont(os.path.join(root, name))
+    font = QtGui.QFont("Roboto")
+    font.setBold(True)
+    font.setPixelSize(20)
+    info = QtGui.QFontInfo(font)
+    if info.family() != "Roboto" or not info.bold():
+        sys.exit("Roboto Bold did not load from %s/fonts" % usdviewq)
+
+    lines = [
+        "//! The usdview plugin's view-cube face labels as outlines: Roboto Bold",
+        "//! at 20 px, centred in a 100-unit box (x right, y down), as Qt lays",
+        "//! them out there. Each contour closes back to its first point; the",
+        "//! contours of a label fill by the even-odd rule.",
+        "//!",
+        "//! Generated by build_labels.py beside this file from the Roboto Bold",
+        "//! that usdview bundles. Do not edit by hand. Roboto: Copyright 2011",
+        "//! Google Inc., Apache License 2.0; see `ROBOTO_LICENSE.txt`.",
+        "",
+        "/// One closed outline, in box units.",
+        "pub(crate) type Contour = &'static [(f32, f32)];",
+        "",
+    ]
+    for text in LABELS:
+        contours = contours_of(label_path(font, text))
+        print(text, "contours", len(contours),
+              "largest difference", largest_difference(font, text, contours))
+        lines.append(f"pub(crate) const {text}: &[Contour] = &[")
+        for c in contours:
+            body = ", ".join(f"({x:.2f}, {y:.2f})" for x, y in c)
+            lines.append(f"    &[{body}],")
+        lines.append("];")
+        lines.append("")
+    with open(out_path, "w", newline="\n") as f:
+        f.write("\n".join(lines))
+    del app
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main(sys.argv[1], sys.argv[2])

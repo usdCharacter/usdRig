@@ -11,6 +11,9 @@
 //! camera's own angles: yaw about +y from the front view, pitch above the
 //! horizon. Stages are taken as Y-up, as the camera takes them.
 
+#[rustfmt::skip]
+mod labels;
+
 use crate::OrbitCamera;
 use ovrig_overlay::{layers, DrawList};
 use ovrig_types::math::{self, Vec3};
@@ -33,6 +36,8 @@ pub const ORBIT_SECONDS: f64 = 0.25;
 const TUMBLE_RATE: f64 = 0.25;
 /// A face narrower than this many square pixels has no label.
 const LABEL_MIN_AREA: f64 = 200.0;
+/// The side of the box the label outlines are laid out in.
+const LABEL_BOX: f64 = 100.0;
 const IDLE_OPACITY: f32 = 0.6;
 
 const FACE_FILL: Rgba = Rgba::new(0.788, 0.788, 0.788, 1.0);
@@ -108,14 +113,14 @@ impl Face {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn outline(self) -> &'static [labels::Contour] {
         match self {
-            Face::Front => "FRONT",
-            Face::Back => "BACK",
-            Face::Right => "RIGHT",
-            Face::Left => "LEFT",
-            Face::Top => "TOP",
-            Face::Bottom => "BOTTOM",
+            Face::Front => labels::FRONT,
+            Face::Back => labels::BACK,
+            Face::Right => labels::RIGHT,
+            Face::Left => labels::LEFT,
+            Face::Top => labels::TOP,
+            Face::Bottom => labels::BOTTOM,
         }
     }
 }
@@ -406,126 +411,33 @@ pub fn region_point(region: Region, basis: Basis, centre: Point) -> Option<Point
     ])
 }
 
-/// A letter's strokes on a grid 4 wide and 6 high, y up.
-fn glyph(letter: char) -> &'static [&'static [(f64, f64)]] {
-    match letter {
-        'A' => &[&[(0., 0.), (2., 6.), (4., 0.)], &[(0.7, 2.), (3.3, 2.)]],
-        'B' => &[
-            &[
-                (0., 0.),
-                (0., 6.),
-                (3., 6.),
-                (4., 5.),
-                (4., 4.),
-                (3., 3.),
-                (0., 3.),
-            ],
-            &[(3., 3.), (4., 2.), (4., 1.), (3., 0.), (0., 0.)],
-        ],
-        'C' => &[&[
-            (4., 5.),
-            (3., 6.),
-            (1., 6.),
-            (0., 5.),
-            (0., 1.),
-            (1., 0.),
-            (3., 0.),
-            (4., 1.),
-        ]],
-        'E' => &[
-            &[(4., 6.), (0., 6.), (0., 0.), (4., 0.)],
-            &[(0., 3.), (3., 3.)],
-        ],
-        'F' => &[&[(4., 6.), (0., 6.), (0., 0.)], &[(0., 3.), (3., 3.)]],
-        'G' => &[&[
-            (4., 5.),
-            (3., 6.),
-            (1., 6.),
-            (0., 5.),
-            (0., 1.),
-            (1., 0.),
-            (3., 0.),
-            (4., 1.),
-            (4., 3.),
-            (2., 3.),
-        ]],
-        'H' => &[
-            &[(0., 0.), (0., 6.)],
-            &[(4., 0.), (4., 6.)],
-            &[(0., 3.), (4., 3.)],
-        ],
-        'I' => &[&[(2., 0.), (2., 6.)]],
-        'K' => &[&[(0., 0.), (0., 6.)], &[(4., 6.), (0., 3.), (4., 0.)]],
-        'L' => &[&[(0., 6.), (0., 0.), (4., 0.)]],
-        'M' => &[&[(0., 0.), (0., 6.), (2., 3.), (4., 6.), (4., 0.)]],
-        'N' => &[&[(0., 0.), (0., 6.), (4., 0.), (4., 6.)]],
-        'O' => &[&[
-            (1., 0.),
-            (0., 1.),
-            (0., 5.),
-            (1., 6.),
-            (3., 6.),
-            (4., 5.),
-            (4., 1.),
-            (3., 0.),
-            (1., 0.),
-        ]],
-        'P' => &[&[
-            (0., 0.),
-            (0., 6.),
-            (3., 6.),
-            (4., 5.),
-            (4., 4.),
-            (3., 3.),
-            (0., 3.),
-        ]],
-        'R' => &[
-            &[
-                (0., 0.),
-                (0., 6.),
-                (3., 6.),
-                (4., 5.),
-                (4., 4.),
-                (3., 3.),
-                (0., 3.),
-            ],
-            &[(2., 3.), (4., 0.)],
-        ],
-        'T' => &[&[(0., 6.), (4., 6.)], &[(2., 6.), (2., 0.)]],
-        _ => &[],
-    }
-}
-
-/// A face's label as strokes lying on the face, so it turns and
-/// foreshortens with it.
-fn label_strokes(face: Face, basis: Basis, centre: Point) -> Vec<Vec<Vec2>> {
-    // In face units, where the face spans -1 to 1.
-    const HEIGHT: f64 = 0.34;
-    const WIDTH: f64 = 0.2;
-    const GAP: f64 = 0.09;
-    let text = face.label();
-    let count = text.len() as f64;
-    let left = -(count * WIDTH + (count - 1.0) * GAP) * 0.5;
-    let mut strokes = Vec::new();
-    for (i, letter) in text.chars().enumerate() {
-        let x0 = left + i as f64 * (WIDTH + GAP);
-        for stroke in glyph(letter) {
-            strokes.push(
-                stroke
-                    .iter()
-                    .map(|(x, y)| {
-                        let u = x0 + x / 4.0 * WIDTH;
-                        let v = (y / 6.0 - 0.5) * HEIGHT;
-                        let p = project(on_face(face, u, v), basis, centre);
-                        Vec2::new(p[0] as f32, p[1] as f32)
-                    })
-                    .collect(),
-            );
+/// A face's label as one outline lying on the face, so it turns and
+/// foreshortens with it: each contour, then back to the first contour's
+/// start, so the bridges cancel and the even-odd fill keeps the holes.
+fn label_outline(face: Face, basis: Basis, centre: Point) -> Vec<Vec2> {
+    let to_screen = |&(x, y): &(f32, f32)| {
+        // The label box's (0, 0) is the face's top-left corner, (100, 100)
+        // its bottom-right: Qt's squareToQuad onto the face polygon.
+        let u = f64::from(x) / (LABEL_BOX * 0.5) - 1.0;
+        let v = 1.0 - f64::from(y) / (LABEL_BOX * 0.5);
+        let p = project(on_face(face, u, v), basis, centre);
+        Vec2::new(p[0] as f32, p[1] as f32)
+    };
+    let contours = face.outline();
+    let Some(anchor) = contours.first().and_then(|c| c.first()) else {
+        return Vec::new();
+    };
+    let anchor = to_screen(anchor);
+    let mut points = Vec::new();
+    for contour in contours {
+        points.extend(contour.iter().map(to_screen));
+        if let Some(start) = contour.first() {
+            points.push(to_screen(start));
         }
+        points.push(anchor);
     }
-    strokes
+    points
 }
-
 /// What a press on the widget lands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
@@ -788,9 +700,8 @@ impl ViewCube {
             let polygon = face_polygon(*face, basis, centre);
             overlay.polygon(&screen(&polygon), NONE, faded(EDGE), layers::HUD + 1);
             if polygon_area(&polygon) >= LABEL_MIN_AREA {
-                for stroke in label_strokes(*face, basis, centre) {
-                    overlay.polyline(&stroke, 1.8, faded(LABEL), layers::HUD + 1);
-                }
+                let outline = label_outline(*face, basis, centre);
+                overlay.polygon(&outline, faded(LABEL), NONE, layers::HUD + 1);
             }
         }
         let home = self.home_rect(pane);
@@ -1025,12 +936,54 @@ mod tests {
     }
 
     #[test]
-    fn every_letter_of_a_label_has_strokes() {
+    fn every_label_is_centred_in_its_box_at_twenty_units_to_the_em() {
         for face in Face::ALL {
-            for letter in face.label().chars() {
-                assert!(!glyph(letter).is_empty(), "{letter} of {}", face.label());
-            }
+            let points: Vec<(f32, f32)> = face
+                .outline()
+                .iter()
+                .flat_map(|c| c.iter().copied())
+                .collect();
+            assert!(!points.is_empty(), "{}", face.name());
+            let (lo_x, hi_x) = points
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.0), h.max(p.0)));
+            let (lo_y, hi_y) = points
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.1), h.max(p.1)));
+            // Centred across, within the letters' side bearings.
+            assert!(((lo_x + hi_x) * 0.5 - 50.0).abs() < 1.5, "{}", face.name());
+            // Roboto's capitals stand 0.711 em: about 14.2 units at 20.
+            assert!(
+                (hi_y - lo_y - 14.2).abs() < 0.6,
+                "{} {}",
+                face.name(),
+                hi_y - lo_y
+            );
         }
+    }
+
+    #[test]
+    fn a_label_is_one_outline_that_turns_with_its_face() {
+        let front = basis(0.0, 0.0);
+        let outline = label_outline(Face::Front, front, CENTRE);
+        let contours = Face::Front.outline();
+        let count: usize = contours.iter().map(|c| c.len() + 2).sum();
+        assert_eq!(outline.len(), count);
+        // Head on, the box maps onto the face square: its middle is the
+        // widget's centre and the label runs left to right.
+        let xs: Vec<f32> = outline.iter().map(|p| p.x).collect();
+        let (lo, hi) = (
+            xs.iter().copied().fold(f32::MAX, f32::min),
+            xs.iter().copied().fold(f32::MIN, f32::max),
+        );
+        assert!(((lo + hi) * 0.5 - CENTRE[0] as f32).abs() < 1.5);
+        let face = face_polygon(Face::Front, front, CENTRE);
+        let side = (face[1][0] - face[0][0]) as f32;
+        assert!(
+            (hi - lo) / side > 0.55 && (hi - lo) / side < 0.65,
+            "{}",
+            (hi - lo) / side
+        );
     }
 
     #[test]
