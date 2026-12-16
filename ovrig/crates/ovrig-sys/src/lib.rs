@@ -1817,6 +1817,11 @@ extern "C" {
         count: u32,
         structural: bool,
     ) -> ovrig_status_t;
+    pub fn ovrig_render_reload_stage(
+        renderer: *mut ovrig_renderer_t,
+        usda: ovrig_str_t,
+    ) -> ovrig_status_t;
+    pub fn ovrig_render_reads_own_stage(renderer: *const ovrig_renderer_t) -> bool;
     pub fn ovrig_render_set_overlay(
         renderer: *mut ovrig_renderer_t,
         overlay: *const ovrig_overlay_draw_list_t,
@@ -1869,6 +1874,14 @@ extern "C" {
     pub fn ovrig_presenter_set_layer(
         presenter: *mut ovrig_presenter_t,
         rgba: *const u8,
+        width: u32,
+        height: u32,
+    ) -> ovrig_status_t;
+    pub fn ovrig_presenter_set_glass(
+        presenter: *mut ovrig_presenter_t,
+        rgba: *const u8,
+        x: i32,
+        y: i32,
         width: u32,
         height: u32,
     ) -> ovrig_status_t;
@@ -2550,6 +2563,10 @@ extern "C" {
         out_text: *mut ovrig_str_t,
         out_revision: *mut u64,
     ) -> ovrig_status_t;
+    pub fn ovrig_scene_flattened_text(
+        scene: *mut ovrig_scene_t,
+        out_text: *mut ovrig_str_t,
+    ) -> ovrig_status_t;
     pub fn ovrig_scene_locate_spec(
         scene: *mut ovrig_scene_t,
         identifier: ovrig_str_t,
@@ -2668,6 +2685,11 @@ extern "C" {
     ) -> ovrig_status_t;
     pub fn ovrig_edit_remove_prim(edit: *mut ovrig_edit_t, prim: ovrig_path_id_t)
         -> ovrig_status_t;
+    pub fn ovrig_edit_remove_prim_spec(
+        edit: *mut ovrig_edit_t,
+        layer_index: u32,
+        prim: ovrig_path_id_t,
+    ) -> ovrig_status_t;
     pub fn ovrig_edit_create_attribute(
         edit: *mut ovrig_edit_t,
         prim: ovrig_path_id_t,

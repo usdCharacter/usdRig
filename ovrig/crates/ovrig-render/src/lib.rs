@@ -197,6 +197,22 @@ pub trait Renderer {
     }
     /// Authored prims changed; reload them.
     fn notify_edits(&mut self, prim_paths: &[String], structural: bool) -> Result<()>;
+    /// Whether the renderer reads the stage with a USD of its own (ovrtx's
+    /// ovstage), from the files on disk, so the edits the app holds in
+    /// memory reach it only through [`Renderer::reload_stage`].
+    fn reads_own_stage(&self) -> bool {
+        false
+    }
+    /// Replaces what the renderer draws of the stage with `usda`, the app's
+    /// stage flattened into one layer. For a renderer that
+    /// [reads its own stage](Renderer::reads_own_stage); the others need no
+    /// copy and refuse it with `Unavailable`.
+    fn reload_stage(&mut self, _usda: &str) -> Result<()> {
+        Err(Error::new(
+            Status::Unavailable,
+            "this renderer reads the app's stage",
+        ))
+    }
     /// The in-viewport UI for the next frame.
     fn set_overlay(&mut self, overlay: &DrawList) -> Result<()>;
     /// Selection outline group (0 clears).

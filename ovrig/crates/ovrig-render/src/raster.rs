@@ -8,6 +8,9 @@
 
 use crate::font_data;
 use ovrig_types::draw::{DrawList, Prim, PrimKind};
+
+pub mod glass;
+use glass::{Backdrop, Pane, Under};
 use ovrig_types::{font, Camera, Projection, Rgba};
 
 /// An image the renderer reads its frame into.
@@ -143,9 +146,14 @@ impl Canvas<'_> {
         let width = (x1 - x0) as usize;
         let mut hits = vec![0.0_f32; width];
         let mut crossings: Vec<f32> = Vec::new();
+        // Four sample rows a pixel, each covering its spans exactly across:
+        // small text, such as the view cube's labels, needs more than the
+        // five levels of a 2x2 grid to keep its curves.
+        const ROWS: [f32; 4] = [0.125, 0.375, 0.625, 0.875];
+        let share = 1.0 / ROWS.len() as f32;
         for y in y0..y1 {
             hits.iter_mut().for_each(|h| *h = 0.0);
-            for dy in [0.25, 0.75] {
+            for dy in ROWS {
                 let sy = y as f32 + dy;
                 crossings.clear();
                 let mut j = n.wrapping_sub(1);
@@ -159,11 +167,15 @@ impl Canvas<'_> {
                 }
                 crossings.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 for pair in crossings.chunks(2).filter(|pair| pair.len() == 2) {
-                    // Samples sit at a quarter and three quarters of a pixel.
-                    let index = |x: f32| ((x - x0 as f32 - 0.25) / 0.5).ceil().max(0.0) as usize;
-                    let (from, to) = (index(pair[0]), index(pair[1]).min(width * 2));
-                    for sample in from..to {
-                        hits[sample / 2] += 0.25;
+                    let a = (pair[0] - x0 as f32).clamp(0.0, width as f32);
+                    let b = (pair[1] - x0 as f32).clamp(0.0, width as f32);
+                    if b <= a {
+                        continue;
+                    }
+                    let (first, last) = (a.floor() as usize, (b.ceil() as usize).min(width));
+                    for (i, hit) in hits.iter_mut().enumerate().take(last).skip(first) {
+                        let px = i as f32;
+                        *hit += ((b.min(px + 1.0) - a.max(px)).max(0.0)) * share;
                     }
                 }
             }
@@ -439,17 +451,41 @@ fn line_on(image: &mut Canvas<'_>, a: [f32; 2], b: [f32; 2], width: f32, color: 
     let Some((a, b)) = clip_segment(a, b, limit) else {
         return;
     };
-    let bounds = [
-        a[0].min(b[0]) - half - 1.0,
-        a[1].min(b[1]) - half - 1.0,
-        a[0].max(b[0]) + half + 1.0,
-        a[1].max(b[1]) + half + 1.0,
-    ];
-    image.fill_span(
-        bounds,
-        |x, y| (half + 0.5 - segment_distance([x, y], a, b)).clamp(0.0, 1.0),
-        color,
-    );
+    if color.a <= 0.0 {
+        return;
+    }
+    // A pixel is touched only within `reach` of the segment. Each row
+    // visits just the columns the part of the segment within `reach` of it
+    // can touch, not the whole bounding box: a diagonal across the window
+    // has a box the size of the window, and the ground grid drew 82 of
+    // them in 70 ms at 1600x800.
+    let reach = half + 0.5;
+    let y0 = ((a[1].min(b[1]) - reach).floor().max(0.0) as i64).max(i64::from(image.first));
+    let y1 = ((a[1].max(b[1]) + reach).ceil() as i64).min(image.end());
+    let dy = b[1] - a[1];
+    for y in y0..y1 {
+        let yc = y as f32 + 0.5;
+        let (t0, t1) = if dy.abs() < 1e-6 {
+            (0.0, 1.0)
+        } else {
+            let p = (yc - reach - a[1]) / dy;
+            let q = (yc + reach - a[1]) / dy;
+            (p.min(q).max(0.0), p.max(q).min(1.0))
+        };
+        if t0 > t1 {
+            continue;
+        }
+        let xa = a[0] + (b[0] - a[0]) * t0;
+        let xb = a[0] + (b[0] - a[0]) * t1;
+        let x0 = (xa.min(xb) - reach - 1.0).floor().max(0.0) as i64;
+        let x1 = ((xa.max(xb) + reach + 1.0).ceil() as i64).min(i64::from(image.width));
+        for x in x0..x1 {
+            let c = (reach - segment_distance([x as f32 + 0.5, yc], a, b)).clamp(0.0, 1.0);
+            if c > 0.0 {
+                image.blend(x, y, color, c);
+            }
+        }
+    }
 }
 
 /// Clips a segment to the square `[-limit, limit]` (Liang-Barsky). None
@@ -510,9 +546,14 @@ fn rounded_rect_coverage(x: f32, y: f32, r: [f32; 4], radius: f32) -> f32 {
     }
 }
 
-fn draw_prim(image: &mut Canvas<'_>, list: &DrawList, prim: &Prim) {
+fn draw_prim(image: &mut Canvas<'_>, list: &DrawList, prim: &Prim, under: Under<'_>) {
     let b = prim.bounds;
     match prim.kind {
+        PrimKind::GlassRect | PrimKind::GlassArc => {
+            if let Some(pane) = Pane::of(prim) {
+                glass::shade(image, &pane, under);
+            }
+        }
         PrimKind::Rect | PrimKind::RoundedRect => {
             let radius = if prim.kind == PrimKind::RoundedRect {
                 prim.radius_or_width
@@ -860,7 +901,48 @@ const MAX_BANDS: usize = 16;
 /// editor overlay that changes every frame of a drag is the case this is
 /// for: one thread took 60 ms a frame at 1600x900.
 pub fn draw(image: &mut Image, list: &DrawList) {
-    let mut order: Vec<usize> = (0..list.prims.len()).collect();
+    draw_glass(image, list, |image, map| Backdrop::from_image(image, map));
+}
+
+/// Every layer.
+const ALL_LAYERS: std::ops::Range<u64> = 0..u64::MAX;
+
+/// The lowest layer a pane of glass is on, if the list has any.
+fn glass_floor(list: &DrawList) -> Option<u64> {
+    list.prims
+        .iter()
+        .filter(|p| matches!(p.kind, PrimKind::GlassRect | PrimKind::GlassArc))
+        .map(|p| u64::from(p.layer))
+        .min()
+}
+
+/// [`draw`], its panes lensing what the image holds once the prims below
+/// the lowest pane's layer are drawn, as `backdrop` makes it.
+fn draw_glass(
+    image: &mut Image,
+    list: &DrawList,
+    backdrop: impl for<'m> Fn(&Image, &'m glass::GlassMap) -> Backdrop<'m>,
+) {
+    let Some(floor) = glass_floor(list) else {
+        return draw_under(image, list, Under::Nothing, ALL_LAYERS);
+    };
+    let (width, height) = (image.width, image.height);
+    glass::with_map(list, width, height, |map| match map {
+        Some(map) => {
+            draw_under(image, list, Under::Nothing, 0..floor);
+            let backdrop = backdrop(image, map);
+            draw_under(image, list, Under::Lensed(&backdrop), floor..u64::MAX);
+        }
+        None => draw_under(image, list, Under::Nothing, ALL_LAYERS),
+    });
+}
+
+/// Draws the prims of `list` on `layers`, with what its panes of glass show
+/// of what lies under them.
+fn draw_under(image: &mut Image, list: &DrawList, under: Under<'_>, layers: std::ops::Range<u64>) {
+    let mut order: Vec<usize> = (0..list.prims.len())
+        .filter(|&i| layers.contains(&u64::from(list.prims[i].layer)))
+        .collect();
     order.sort_by_key(|&i| list.prims[i].layer);
     let (width, height) = (image.width, image.height);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -872,7 +954,7 @@ pub fn draw(image: &mut Image, list: &DrawList) {
     if bands <= 1 {
         let mut canvas = image.canvas();
         for i in order {
-            draw_prim(&mut canvas, list, &list.prims[i]);
+            draw_prim(&mut canvas, list, &list.prims[i], under);
         }
         return;
     }
@@ -888,7 +970,7 @@ pub fn draw(image: &mut Image, list: &DrawList) {
                     pixels,
                 };
                 for &i in order {
-                    draw_prim(&mut canvas, list, &list.prims[i]);
+                    draw_prim(&mut canvas, list, &list.prims[i], under);
                 }
             });
         }
@@ -902,20 +984,25 @@ pub struct LayerScratch {
     window: [Image; 2],
     // The window with the overlay and no chrome, for [`relayer_chrome`].
     base: [Image; 2],
-    // The rows the last chrome drew in, end exclusive.
-    chrome_rows: Option<(u32, u32)>,
+    // The bands of rows the last chrome drew in, end exclusive.
+    chrome_rows: Vec<(u32, u32)>,
 }
 
-/// The rows of a `height`-row image that `list` can draw in, end exclusive,
-/// or none when it draws nothing. Generous by a few pixels: strokes, edge
-/// coverage and glyphs reach past a prim's nominal bounds.
-fn rows_touched(list: &DrawList, height: u32) -> Option<(u32, u32)> {
-    let mut lo = f32::INFINITY;
-    let mut hi = f32::NEG_INFINITY;
+/// The bands of rows of a `height`-row image that `list` can draw in, end
+/// exclusive, top to bottom and apart: none when it draws nothing. Prims
+/// far apart, a strip across the window's top and the timeline across its
+/// bottom, make bands of their own, so redrawing them leaves the rows
+/// between alone. Generous by a few pixels: strokes, edge coverage and
+/// glyphs reach past a prim's nominal bounds.
+fn rows_touched(list: &DrawList, height: u32) -> Vec<(u32, u32)> {
+    let mut spans = Vec::new();
     for prim in &list.prims {
         let b = prim.bounds;
         let (top, bottom, pad) = match prim.kind {
             PrimKind::Arc => (b[1] - b[3], b[1] + b[3], 0.0),
+            // A pane's shadow falls below it.
+            PrimKind::GlassArc => (b[1] - b[3], b[1] + b[3], 16.0),
+            PrimKind::GlassRect => (b[1], b[1] + b[3], 16.0),
             PrimKind::Polyline | PrimKind::Polygon => {
                 let first = prim.first as usize * 2;
                 let count = prim.count as usize;
@@ -935,17 +1022,29 @@ fn rows_touched(list: &DrawList, height: u32) -> Option<(u32, u32)> {
             ),
             _ => (b[1], b[1] + b[3], 0.0),
         };
-        if top.is_finite() && bottom.is_finite() {
-            lo = lo.min(top - pad);
-            hi = hi.max(bottom + pad);
+        if !(top.is_finite() && bottom.is_finite()) {
+            continue;
+        }
+        let first = (top - pad - 3.0).floor().max(0.0).min(height as f32) as u32;
+        let end = (bottom + pad + 4.0).ceil().max(0.0).min(height as f32) as u32;
+        if first < end {
+            spans.push((first, end));
         }
     }
-    if lo > hi {
-        return None;
+    merge_bands(spans)
+}
+
+/// Bands of rows sorted and joined where they touch or overlap.
+fn merge_bands(mut spans: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+    spans.sort_unstable();
+    let mut bands: Vec<(u32, u32)> = Vec::with_capacity(spans.len());
+    for (first, end) in spans {
+        match bands.last_mut() {
+            Some(last) if first <= last.1 => last.1 = last.1.max(end),
+            _ => bands.push((first, end)),
+        }
     }
-    let first = (lo - 3.0).floor().max(0.0).min(height as f32) as u32;
-    let end = (hi + 4.0).ceil().max(0.0).min(height as f32) as u32;
-    (first < end).then_some((first, end))
+    bands
 }
 
 fn premultiply_rows(black: &Image, white: &Image, rows: (u32, u32), rgba: &mut [u8]) {
@@ -990,7 +1089,9 @@ pub fn layer(
         let view = &mut scratch.view[i];
         view.resize(scene.0, scene.1);
         view.pixels.fill(fill);
-        draw(view, overlay);
+        // Under its panes the layer holds the prims below them, lensed,
+        // over clear; the presenter shows the lensed scene through that.
+        draw_glass(view, overlay, |image, map| Backdrop::sharp(image, map));
         let base = &mut scratch.base[i];
         base.resize(window.0, window.1);
         base.pixels.fill(fill);
@@ -1006,9 +1107,10 @@ pub fn layer(
     premultiply_rows(black, white, (0, window.1), rgba);
 }
 
-/// Redraws only the chrome of the last [`layer`]: the rows the old and the
-/// new chrome draw in are restored from the overlay and drawn again, so
-/// playback, where only the timeline moves, does not redraw the window.
+/// Redraws only the chrome of the last [`layer`]: the bands of rows the old
+/// and the new chrome draw in are restored from the overlay and drawn
+/// again, so playback, where only the timeline and the strip across the
+/// window's top are redrawn, does not redraw the rows between.
 /// Returns false, changing nothing, when there was no [`layer`] for this
 /// `rgba`; build one then.
 pub fn relayer_chrome(chrome: &DrawList, scratch: &mut LayerScratch, rgba: &mut [u8]) -> bool {
@@ -1017,22 +1119,25 @@ pub fn relayer_chrome(chrome: &DrawList, scratch: &mut LayerScratch, rgba: &mut 
         return false;
     }
     let new = rows_touched(chrome, height);
-    let rows = match (scratch.chrome_rows, new) {
-        (Some(a), Some(b)) => (a.0.min(b.0), a.1.max(b.1)),
-        (a, b) => match a.or(b) {
-            Some(rows) => rows,
-            None => return true,
-        },
-    };
-    let span = rows.0 as usize * width as usize..rows.1 as usize * width as usize;
+    let mut both = std::mem::take(&mut scratch.chrome_rows);
+    both.extend_from_slice(&new);
+    let rows = merge_bands(both);
+    scratch.chrome_rows = new;
+    if rows.is_empty() {
+        return true;
+    }
     for i in 0..2 {
         let (base, target) = (&scratch.base[i], &mut scratch.window[i]);
-        target.pixels[span.clone()].copy_from_slice(&base.pixels[span.clone()]);
+        for &(first, end) in &rows {
+            let span = first as usize * width as usize..end as usize * width as usize;
+            target.pixels[span.clone()].copy_from_slice(&base.pixels[span]);
+        }
         draw(target, chrome);
     }
-    scratch.chrome_rows = new;
     let [black, white] = &scratch.window;
-    premultiply_rows(black, white, rows, rgba);
+    for &band in &rows {
+        premultiply_rows(black, white, band, rgba);
+    }
     true
 }
 
@@ -1109,6 +1214,15 @@ mod tests {
         );
         let timeline = |playhead: f32| {
             let mut chrome = DrawList::default();
+            // A strip across the top, apart from the timeline: a band of
+            // its own, and the overlay's rows between are left alone.
+            chrome.rect(
+                ovrig_types::Rect::from_xywh(0.0, 0.0, 80.0, 4.0),
+                0.0,
+                Rgba::new(0.1, 0.12, 0.14, 1.0),
+                Rgba::new(0.0, 0.0, 0.0, 0.0),
+                0,
+            );
             chrome.rect(
                 ovrig_types::Rect::from_xywh(0.0, 44.0, 80.0, 16.0),
                 0.0,
@@ -1147,6 +1261,7 @@ mod tests {
             &mut scratch,
             &mut rgba,
         );
+        assert_eq!(scratch.chrome_rows.len(), 2, "{:?}", scratch.chrome_rows);
         for playhead in [30.0, 70.0, 12.0] {
             assert!(relayer_chrome(&timeline(playhead), &mut scratch, &mut rgba));
             let mut full = Vec::new();
@@ -1318,7 +1433,7 @@ mod tests {
         let mut image = black(20, 20);
         let mut list = DrawList::default();
         list.rect(Rect::from_xywh(5.0, 5.0, 10.0, 10.0), 0.0, RED, NONE, 0);
-        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0], Under::Nothing);
         assert_eq!(image.rgb(10, 10), [255, 0, 0]);
         assert_eq!(image.rgb(2, 2), [0, 0, 0]);
         assert_eq!(image.rgb(16, 10), [0, 0, 0]);
@@ -1335,7 +1450,7 @@ mod tests {
             Vec2::new(5.0, 35.0),
         ];
         list.polygon(&points, RED, NONE, 0);
-        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0], Under::Nothing);
         assert_eq!(image.rgb(20, 25), [255, 0, 0]);
         // Inside the bounding box, outside the triangle.
         assert_eq!(image.rgb(7, 8), [0, 0, 0]);
@@ -1355,7 +1470,7 @@ mod tests {
         let mut image = black(40, 40);
         let mut list = DrawList::default();
         list.disc(Vec2::new(20.0, 20.0), 10.0, RED, 0);
-        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0], Under::Nothing);
         assert_eq!(image.rgb(20, 20), [255, 0, 0]);
         assert_eq!(image.rgb(20, 12), [255, 0, 0]);
         // The bounding box's corner is outside the circle.
@@ -1377,7 +1492,7 @@ mod tests {
             0,
         );
         list.prims[0].stroke = NONE;
-        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0], Under::Nothing);
         assert_eq!(image.rgb(42, 42), [255, 0, 0]);
         assert_eq!(image.rgb(18, 18), [0, 0, 0]);
         assert_eq!(image.rgb(30, 30), [0, 0, 0], "inside the inner radius");
@@ -1393,7 +1508,7 @@ mod tests {
             Vec2::new(27.0, 27.0),
         ];
         list.polyline(&points, 2.0, RED, 0);
-        draw_prim(&mut image.canvas(), &list, &list.prims[0]);
+        draw_prim(&mut image.canvas(), &list, &list.prims[0], Under::Nothing);
         assert_eq!(image.rgb(15, 2)[0], 255);
         assert_eq!(image.rgb(27, 15)[0], 255);
         assert_eq!(image.rgb(10, 20), [0, 0, 0]);
@@ -1522,6 +1637,40 @@ mod tests {
     }
 
     #[test]
+    fn a_line_draws_what_its_whole_bounding_box_would() {
+        let colour = Rgba::new(0.9, 0.6, 0.2, 0.8);
+        let lines: [([f32; 2], [f32; 2], f32); 7] = [
+            ([-40.0, -30.0], [700.0, 410.0], 1.0),
+            ([10.5, 200.25], [630.0, 201.0], 2.5),
+            ([320.0, -5.0], [321.0, 500.0], 1.0),
+            ([600.0, 20.0], [20.0, 350.0], 3.0),
+            ([100.0, 100.0], [100.0, 100.0], 4.0),
+            ([5.0, 300.0], [635.0, 300.0], 1.0),
+            ([200.0, 50.0], [260.0, 340.0], 6.0),
+        ];
+        for (a, b, width) in lines {
+            let mut fast = Image::default();
+            fast.resize(640, 360);
+            line(&mut fast, a, b, width, colour);
+            let mut slow = Image::default();
+            slow.resize(640, 360);
+            let half = width.max(1.0) * 0.5;
+            let bounds = [
+                a[0].min(b[0]) - half - 1.0,
+                a[1].min(b[1]) - half - 1.0,
+                a[0].max(b[0]) + half + 1.0,
+                a[1].max(b[1]) + half + 1.0,
+            ];
+            slow.fill_span(
+                bounds,
+                |x, y| (half + 0.5 - segment_distance([x, y], a, b)).clamp(0.0, 1.0),
+                colour,
+            );
+            assert!(fast.pixels == slow.pixels, "{a:?} to {b:?}, width {width}");
+        }
+    }
+
+    #[test]
     fn grid_is_seen_from_above() {
         let mut image = black(200, 150);
         // Looking straight down from y = 10.
@@ -1616,7 +1765,7 @@ mod band_tests {
         order.sort_by_key(|&i| list.prims[i].layer);
         let mut canvas = single.canvas();
         for i in order {
-            draw_prim(&mut canvas, &list, &list.prims[i]);
+            draw_prim(&mut canvas, &list, &list.prims[i], Under::Nothing);
         }
         assert!(single.pixels.iter().any(|p| *p != 0));
         assert_eq!(banded, single);
@@ -1650,7 +1799,7 @@ mod band_tests {
             let prim = list.prims[0];
             let b = prim.bounds;
             let mut fast = noisy();
-            draw_prim(&mut fast.canvas(), &list, &prim);
+            draw_prim(&mut fast.canvas(), &list, &prim, Under::Nothing);
 
             let mut slow = noisy();
             let r = if prim.kind == PrimKind::RoundedRect {

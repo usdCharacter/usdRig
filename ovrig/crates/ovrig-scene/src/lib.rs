@@ -565,6 +565,17 @@ pub trait Scene {
         ))
     }
 
+    /// The composed stage flattened into one layer, as usda text, with its
+    /// asset paths anchored: for a renderer that reads the stage with a USD
+    /// of its own and cannot see the edits held in memory here. It takes as
+    /// long as composing the stage again.
+    fn flattened_text(&mut self) -> Result<String> {
+        Err(Error::new(
+            Status::Unavailable,
+            "a flattened stage arrives with ovrigScene over RigExec",
+        ))
+    }
+
     /// Makes a layer's content that of `text`, as one undo step named
     /// `label` that touches only the specs that differ, and returns how
     /// many those are; none is no undo step. Text that does not parse
@@ -2744,6 +2755,53 @@ impl NullScene {
         }
     }
 
+    /// Removes a demo layer's spec for a prim: every opinion it holds on
+    /// the prim's attributes. The rig layer's specs define the demo rig,
+    /// which stays.
+    fn remove_prim_spec(&mut self, layer: u32, prim: PathId) -> Result<()> {
+        let index = layer as usize;
+        if index >= DEMO_LAYERS.len() {
+            return Err(Error::new(Status::NotFound, format!("no layer {layer}")));
+        }
+        if !self.layer_on(index) {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                format!("{} is muted", DEMO_LAYERS[index].0),
+            ));
+        }
+        let path = self.path_text(prim)?;
+        if index == RIG_LAYER {
+            return Err(Error::new(
+                Status::InvalidArgument,
+                format!("the demo's {} keeps its rig", DEMO_LAYERS[index].0),
+            ));
+        }
+        let under = format!("{path}.");
+        let attributes: Vec<PathId> = self
+            .value_layers
+            .iter()
+            .filter(|(id, l)| {
+                **l == layer
+                    && self
+                        .paths
+                        .get(id.0 as usize - 1)
+                        .is_some_and(|p| p.starts_with(&under))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if attributes.is_empty() {
+            return Err(Error::new(
+                Status::NotFound,
+                format!("{} has no spec for {path}", DEMO_LAYERS[index].0),
+            ));
+        }
+        for attribute in attributes {
+            self.values.retain(|(id, _), _| *id != attribute);
+            self.value_layers.remove(&attribute);
+        }
+        Ok(())
+    }
+
     /// The attributes a demo layer holds a default for, by path, sorted.
     fn demo_defaults(&self, layer: usize) -> Vec<(String, Vec<f64>)> {
         let mut out: Vec<(String, Vec<f64>)> = self
@@ -3113,6 +3171,16 @@ impl Scene for NullScene {
                         return Err(error);
                     }
                 },
+                Command::RemovePrimSpec { layer, prim } => {
+                    if let Err(error) = self.remove_prim_spec(*layer, *prim) {
+                        self.restore_silently(before);
+                        return Err(error);
+                    }
+                    changes.push(Change {
+                        kind: ChangeKind::Structure,
+                        prim: *prim,
+                    });
+                }
                 Command::AddArc { prim, arc } => {
                     if let Err(error) = self.add_arc(*prim, arc) {
                         self.restore_silently(before);

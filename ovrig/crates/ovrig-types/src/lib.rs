@@ -2599,6 +2599,52 @@ pub mod draw {
         /// A filled outline from the shared points (even-odd), its edges
         /// stroked `radius_or_width` wide. `bounds` is its bounding box.
         Polygon = 7,
+        /// A pane of glass shaped as a rounded rectangle (a disc when the
+        /// corner radius is half its side): the scene beneath is frosted
+        /// and bent by a lens at its rim, what the overlay drew under it is
+        /// covered, and `fill` tints it. `stroke` is the colour of the lit
+        /// rim; `first` packs the rest ([`Glass`]).
+        GlassRect = 8,
+        /// A pane of glass shaped as a ring segment with rounded corners;
+        /// bounds, start and end as [`PrimKind::Arc`], the rest as
+        /// [`PrimKind::GlassRect`].
+        GlassArc = 9,
+    }
+
+    /// How a pane of glass ([`PrimKind::GlassRect`], [`PrimKind::GlassArc`])
+    /// bends and frosts what is behind it. Whole pixels; packed into a
+    /// prim's `first`, a byte each.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Glass {
+        /// The tint laid over the frosted scene.
+        pub tint: Rgba,
+        /// The colour of the rim the light catches; its alpha is how bright.
+        pub rim: Rgba,
+        /// How far in from the edge the rim's lens reaches, in pixels.
+        pub bevel: f32,
+        /// How far the lens pulls the scene in at the very edge, in pixels.
+        pub depth: f32,
+        /// 0..1: how frosted the middle of the pane is.
+        pub frost: f32,
+        /// The corner radius of a ring segment, in pixels.
+        pub corner: f32,
+    }
+
+    impl Glass {
+        /// Packs everything but the colours into a prim's `first`.
+        pub fn pack(&self) -> u32 {
+            let byte = |v: f32| v.round().clamp(0.0, 255.0) as u32;
+            byte(self.bevel)
+                | byte(self.depth) << 8
+                | byte(self.frost * 255.0) << 16
+                | byte(self.corner) << 24
+        }
+
+        /// Bevel, depth, frost and corner from a prim's `first`.
+        pub fn unpack(first: u32) -> (f32, f32, f32, f32) {
+            let byte = |shift: u32| ((first >> shift) & 0xff) as f32;
+            (byte(0), byte(8), byte(16) / 255.0, byte(24))
+        }
     }
 
     /// One overlay primitive, as `ovrig_overlay_prim_t` lays it out.
@@ -2711,6 +2757,66 @@ pub mod draw {
             });
         }
 
+        /// A pane of glass shaped as a rounded rectangle.
+        pub fn glass_rect(&mut self, rect: Rect, radius: f32, glass: &Glass, layer: u32) {
+            self.prims.push(Prim {
+                kind: PrimKind::GlassRect,
+                bounds: [rect.min.x, rect.min.y, rect.width(), rect.height()],
+                radius_or_width: radius.max(0.0),
+                extra: 0.0,
+                fill: glass.tint,
+                stroke: glass.rim,
+                first: glass.pack(),
+                count: 0,
+                layer,
+            });
+        }
+
+        /// A pane of glass shaped as a disc.
+        pub fn glass_disc(&mut self, center: Vec2, radius: f32, glass: &Glass, layer: u32) {
+            let rect = Rect::from_xywh(
+                center.x - radius,
+                center.y - radius,
+                radius * 2.0,
+                radius * 2.0,
+            );
+            self.glass_rect(rect, radius, glass, layer);
+        }
+
+        /// A pane of glass shaped as a ring segment between two angles, as
+        /// [`DrawList::arc`] measures them, its corners rounded by
+        /// `glass.corner`.
+        #[allow(clippy::too_many_arguments)]
+        pub fn glass_arc(
+            &mut self,
+            center: Vec2,
+            inner: f32,
+            outer: f32,
+            start: f32,
+            end: f32,
+            glass: &Glass,
+            layer: u32,
+        ) {
+            self.prims.push(Prim {
+                kind: PrimKind::GlassArc,
+                bounds: [center.x, center.y, inner, outer],
+                radius_or_width: start,
+                extra: end,
+                fill: glass.tint,
+                stroke: glass.rim,
+                first: glass.pack(),
+                count: 0,
+                layer,
+            });
+        }
+
+        /// Whether any prim is a pane of glass.
+        pub fn has_glass(&self) -> bool {
+            self.prims
+                .iter()
+                .any(|p| matches!(p.kind, PrimKind::GlassRect | PrimKind::GlassArc))
+        }
+
         /// A filled polygon, closed back to its first point, with its edges
         /// stroked one pixel wide when `stroke` is visible.
         pub fn polygon(&mut self, points: &[Vec2], fill: Rgba, stroke: Rgba, layer: u32) {
@@ -2756,6 +2862,43 @@ pub mod draw {
                 count: points.len() as u32,
                 layer,
             });
+        }
+
+        /// Adds everything `other` draws, moved by `offset`: a list drawn in
+        /// a pane's pixels put into the window's. Its scene dimming is
+        /// not taken.
+        pub fn append(&mut self, other: &DrawList, offset: Vec2) {
+            let points = (self.points.len() / 2) as u32;
+            let text = self.text.len() as u32;
+            for (i, value) in other.points.iter().enumerate() {
+                let along = if i % 2 == 0 { offset.x } else { offset.y };
+                self.points.push(value + along);
+            }
+            self.text.push_str(&other.text);
+            for prim in &other.prims {
+                let mut prim = *prim;
+                match prim.kind {
+                    PrimKind::Polyline => prim.first += points,
+                    PrimKind::Polygon => {
+                        prim.first += points;
+                        prim.bounds[0] += offset.x;
+                        prim.bounds[1] += offset.y;
+                    }
+                    PrimKind::Text => {
+                        prim.first += text;
+                        prim.bounds[0] += offset.x;
+                        prim.bounds[1] += offset.y;
+                    }
+                    // An arc's bounds start with its centre, the rest's
+                    // with their top-left; an icon's and a pane's `first`
+                    // is not an offset.
+                    _ => {
+                        prim.bounds[0] += offset.x;
+                        prim.bounds[1] += offset.y;
+                    }
+                }
+                self.prims.push(prim);
+            }
         }
 
         /// Text with its top-left at `origin`.
@@ -2809,6 +2952,37 @@ pub struct Primvar {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_list_appended_is_moved_and_keeps_its_points_and_text() {
+        use draw::{DrawList, PrimKind};
+        let ink = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        let mut pane = DrawList::default();
+        pane.polyline(&[Vec2::new(1.0, 2.0), Vec2::new(3.0, 4.0)], 1.0, ink, 0);
+        pane.text(Vec2::new(5.0, 6.0), 12.0, ink, "pane", 0);
+        let mut window = DrawList::default();
+        window.text(Vec2::new(0.0, 0.0), 12.0, ink, "strip", 0);
+        window.polygon(
+            &[
+                Vec2::new(0.0, 0.0),
+                Vec2::new(4.0, 0.0),
+                Vec2::new(0.0, 4.0),
+            ],
+            ink,
+            ink,
+            0,
+        );
+        window.append(&pane, Vec2::new(10.0, 100.0));
+        assert_eq!(window.prims.len(), 4);
+        let line = window.prims[2];
+        assert_eq!(line.kind, PrimKind::Polyline);
+        let at = line.first as usize * 2;
+        assert_eq!(&window.points[at..at + 4], &[11.0, 102.0, 13.0, 104.0]);
+        let text = window.prims[3];
+        assert_eq!(text.bounds[..2], [15.0, 106.0]);
+        let from = text.first as usize;
+        assert_eq!(&window.text[from..from + text.count as usize], "pane");
+    }
+
     #[test]
     fn channels_format_and_parse_by_value_type() {
         let float = Channel {
