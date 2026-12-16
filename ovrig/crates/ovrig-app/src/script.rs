@@ -49,12 +49,33 @@
 //!                         # `dot:Label` for that row's dot
 //! tap view undo           # ... or the viewport's own: the `undo` and
 //!                         # `redo` pucks beside the camera's
+//! tap chrome maximize     # ... or a button of the strip across the main
+//!                         # window's top: `minimize`, `maximize` (which
+//!                         # puts a maximized window back) or `close`
 //! pull weights field:strength -0.05 0  # a drag from something a panel
 //!                         # names, by fractions of the viewport
 //! pull weights field:strength -0.05 0 30  # ... in 30 steps
 //! scratch $TMP/ovrig_x    # make an empty directory, under the system's
 //!                         # temporary directory and nowhere else
 //! copy a.usda $TMP/ovrig_x/a.usda  # copy a file into such a directory
+//! pull outliner grip -0.4 0.1  # drag a docked panel out of its place by
+//!                         # the grip across its top (`file text:grip`,
+//!                         # `layer_opinions grip`, `outliner grip`): its
+//!                         # window opens there and goes with the pointer
+//! window text             # the steps after this go to the window of an
+//!                         # undocked panel (`text`, `opinions`,
+//!                         # `outliner`): click, drag, scroll, key, type,
+//!                         # tap, pull, resize, save and sample, with
+//!                         # fractions of that window
+//! close                   # ... close it, as its title bar's button does
+//! grab                    # ... take it up by the grip across its top
+//! carry 0.85 0.5          # ... carry it, the pointer at a fraction of
+//!                         # the main window (outside 0..1 is off it):
+//!                         # over the panel's place it lifts, shrinks and
+//!                         # the place lights up
+//! drop                    # ... let go: on its place it flies in and
+//!                         # docks, elsewhere it springs back to its size
+//! window main             # back to the main window
 //! ```
 //!
 //! A script can check what it did, which makes it a regression test on a
@@ -87,6 +108,8 @@
 //! expect keys 1001 1024 1048           # the timeline's key lane holds these
 //!                                      # frames and no others
 //! expect keys                          # ... is empty
+//! expect range 1 48                    # the timeline runs and plays over 1..48
+//! expect range 1 48 10 20              # ... and plays over 10..20
 //! expect cached 48                     # this many of the timeline's frames
 //!                                      # are ready in the frame cache
 //! expect warmed 40                     # the background workers have
@@ -116,6 +139,13 @@
 //! require tool file doc=copy.usda      # as `until`, and the script ends
 //!                                      # here when it never holds: for a
 //!                                      # step the rest would do harm without
+//! expect window text open              # an undocked panel's window is on
+//!                                      # show (`hidden`: made but hidden,
+//!                                      # `closed`: there is none,
+//!                                      # `lifted`: carried over its place)
+//! expect latency 16                    # in the last lap, input to a
+//!                                      # panel's window was on screen in
+//!                                      # under 16 ms, on average
 //! ```
 //!
 //! A line `NAME = text` names some text, and `$NAME` on a later line stands
@@ -191,6 +221,8 @@ pub enum Check {
     CommitAway,
     /// The timeline's key lane holds exactly these frames.
     Keys(Vec<f64>),
+    /// The timeline runs over this frame range, and plays over this one.
+    Range([f64; 2], [f64; 2]),
     /// Exactly this many frames of the timeline are ready in the cache.
     Cached(usize),
     /// The background workers have delivered at least this many frames.
@@ -200,6 +232,12 @@ pub enum Check {
     /// The note about a declined input has every one of these words; with
     /// none, no note is up.
     Notice(Vec<String>),
+    /// An undocked panel's window is on show, made but hidden, or not
+    /// there.
+    Window(ovrig_core::Panel, WindowState),
+    /// Since the last lap, input to a panel's window was presented in it
+    /// in less than this many milliseconds on average.
+    Latency(f64),
     /// The window's colour at a viewport fraction, against a `sample`.
     Colour {
         /// The sample's name.
@@ -213,6 +251,19 @@ pub enum Check {
         /// The largest difference in a channel that still matches, of 255.
         tolerance: u8,
     },
+}
+
+/// Whether an undocked panel's window is there, for [`Check::Window`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowState {
+    /// Made and on show.
+    Open,
+    /// Made, and hidden while its panel is not open.
+    Hidden,
+    /// Not there.
+    Closed,
+    /// Carried by its grip over its place in the main window.
+    Lifted,
 }
 
 /// What a script has remembered and how its checks have gone.
@@ -451,6 +502,19 @@ impl Ledger {
                     Err(format!("key lane holds {keys:?}, not {frames:?}"))
                 }
             }
+            Check::Range(range, play) => {
+                let r = app.session.range;
+                let (ps, pe) = app.session.play_range();
+                let seen = format!("range {}..{}, playing {ps}..{pe}", r.start, r.end);
+                if [r.start, r.end] == *range && [ps, pe] == *play {
+                    Ok(seen)
+                } else {
+                    Err(format!(
+                        "{seen}, not {}..{} playing {}..{}",
+                        range[0], range[1], play[0], play[1]
+                    ))
+                }
+            }
             Check::Cached(count) => {
                 let ready = app
                     .scene
@@ -585,6 +649,9 @@ impl Ledger {
                 }
             }
             Check::Colour { .. } => Err("a colour check needs the presented window".into()),
+            Check::Window(..) | Check::Latency(_) => {
+                Err("that check needs the window shell".into())
+            }
         }
     }
 }
@@ -678,6 +745,17 @@ pub enum Step {
     Scratch(String),
     /// Copy a file to a place under the temporary directory.
     Copy(String, String),
+    /// The steps after this go to an undocked panel's window, or with
+    /// `None` to the main window.
+    Window(Option<ovrig_core::Panel>),
+    /// Close the window the steps go to, as its title bar's button does.
+    Close,
+    /// Take the window the steps go to up by its grip.
+    Grab,
+    /// Carry it with the pointer at fractions of the main window.
+    Carry(f32, f32),
+    /// Let go of it.
+    Drop,
 }
 
 /// How long `until` waits, in seconds.
@@ -989,6 +1067,30 @@ fn parse_line(line: &str, steps: &mut Vec<Step>) -> Result<(), String> {
             }
             _ => return Err("copy needs a file and where to put it".into()),
         },
+        "window" => match words.get(1) {
+            Some(&"main") => steps.push(Step::Window(None)),
+            Some(name) => steps.push(Step::Window(Some(
+                ovrig_core::Panel::named(name).ok_or(format!("no panel named {name}"))?,
+            ))),
+            None => return Err("window needs a panel's name or main".into()),
+        },
+        "close" => {
+            steps.push(Step::Close);
+            steps.push(Step::Wait);
+        }
+        "grab" => steps.push(Step::Grab),
+        "drop" => steps.push(Step::Drop),
+        "carry" => {
+            let at: Vec<f32> = words
+                .iter()
+                .skip(1)
+                .map(|w| w.parse::<f32>().map_err(|_| format!("bad fraction {w}")))
+                .collect::<Result<_, _>>()?;
+            match at[..] {
+                [x, y] => steps.push(Step::Carry(x, y)),
+                _ => return Err("carry needs where, as fractions of the main window".into()),
+            }
+        }
         other => return Err(format!("unknown command {other}")),
     }
     Ok(())
@@ -1035,7 +1137,31 @@ fn expectation(words: &[&str]) -> Result<Check, String> {
         ["keys", frames @ ..] => Ok(Check::Keys(
             frames.iter().map(|f| number(f)).collect::<Result<_, _>>()?,
         )),
+        // The play range defaults to the whole range.
+        ["range", start, end, rest @ ..] if rest.is_empty() || rest.len() == 2 => {
+            let range = [number(start)?, number(end)?];
+            let play = match rest {
+                [ps, pe] => [number(ps)?, number(pe)?],
+                _ => range,
+            };
+            Ok(Check::Range(range, play))
+        }
         ["cached", count] => Ok(Check::Cached(number(count)? as usize)),
+        ["window", name, state] => Ok(Check::Window(
+            ovrig_core::Panel::named(name).ok_or(format!("no panel named {name}"))?,
+            match *state {
+                "open" => WindowState::Open,
+                "hidden" => WindowState::Hidden,
+                "closed" => WindowState::Closed,
+                "lifted" => WindowState::Lifted,
+                other => {
+                    return Err(format!(
+                        "a window is open, hidden, closed or lifted, not {other}"
+                    ))
+                }
+            },
+        )),
+        ["latency", below] => Ok(Check::Latency(number(below)?)),
         ["warmed", least] => Ok(Check::Warmed(number(least)? as u64)),
         ["notice", words @ ..] => Ok(Check::Notice(words.iter().map(|w| w.to_string()).collect())),
         ["tool", id, words @ ..] if !words.is_empty() => Ok(Check::Tool(
@@ -1058,9 +1184,10 @@ fn expectation(words: &[&str]) -> Result<Check, String> {
                 None => 8,
             },
         }),
-        _ => {
-            Err("expect needs same, moved, at, value, selected, framed, keys, colour or lap".into())
-        }
+        _ => Err(
+            "expect needs same, moved, at, value, selected, framed, keys, range, colour or lap"
+                .into(),
+        ),
     }
 }
 
