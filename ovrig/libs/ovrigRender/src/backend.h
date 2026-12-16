@@ -116,7 +116,9 @@ public:
         return OVRIG_UNAVAILABLE;
     }
     struct DeviceColor {
-        void *array = nullptr; // CUarray, 8-bit RGBA, top row first
+        // A CUarray or, from the metal backend, an id<MTLTexture>; 8-bit
+        // RGBA, top row first
+        void *array = nullptr;
         uint32_t width = 0;
         uint32_t height = 0;
     };
@@ -131,6 +133,18 @@ public:
     virtual void ReleaseDeviceColor(void *stream)
     {
         (void)stream;
+    }
+    // The Metal backend's device and command queue (id<MTLDevice>,
+    // id<MTLCommandQueue>, not retained), for a presenter that draws with
+    // them; its DeviceColor::array is then an id<MTLTexture>. Null for the
+    // other backends.
+    virtual void *MetalDevice()
+    {
+        return nullptr;
+    }
+    virtual void *MetalCommandQueue()
+    {
+        return nullptr;
     }
     virtual ovrig_status_t EnqueuePick(float left, float top, float right,
                                        float bottom, uint32_t ticket) = 0;

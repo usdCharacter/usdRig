@@ -85,7 +85,7 @@ impl Default for Options {
 
 impl Options {
     /// Parses `--layer`, `--backend`, `--size WxH`, `--workspace`,
-    /// `--present gpu|d3d12|vulkan|cpu`, `--no-vsync`, `--window-frames N` and
+    /// `--present gpu|d3d12|vulkan|metal|cpu`, `--no-vsync`, `--window-frames N` and
     /// `--check-present` and `--script FILE`.
     pub fn parse(args: impl IntoIterator<Item = String>) -> std::result::Result<Options, String> {
         let mut options = Options::default();
@@ -116,6 +116,7 @@ impl Options {
                         "gpu" => Present::Gpu(PresentApi::Auto),
                         "d3d12" => Present::Gpu(PresentApi::D3D12),
                         "vulkan" => Present::Gpu(PresentApi::Vulkan),
+                        "metal" => Present::Gpu(PresentApi::Metal),
                         "cpu" => Present::Cpu,
                         other => return Err(format!("unknown present mode {other}")),
                     }

@@ -546,15 +546,26 @@ ovrig_presenter_create(ovrig_renderer_t *renderer,
     if (api == OVRIG_PRESENT_AUTO) {
 #if defined(_WIN32)
         api = OVRIG_PRESENT_D3D12;
+#elif defined(__APPLE__)
+        api = OVRIG_PRESENT_METAL;
 #else
         api = OVRIG_PRESENT_VULKAN;
 #endif
+    }
+    // The Metal backend's colour is a texture only its own presenter reads.
+    if ((renderer->backend->Kind() == OVRIG_RENDER_METAL) !=
+        (api == OVRIG_PRESENT_METAL)) {
+        SetLastError("ovrig_presenter_create: the metal backend presents "
+                     "with OVRIG_PRESENT_METAL, and only it does");
+        return OVRIG_UNAVAILABLE;
     }
     std::unique_ptr<Presenter> impl;
     if (api == OVRIG_PRESENT_D3D12) {
         impl = CreateD3D12Presenter(*renderer->backend, *desc);
     } else if (api == OVRIG_PRESENT_VULKAN) {
         impl = CreateVulkanPresenter(*renderer->backend, *desc);
+    } else if (api == OVRIG_PRESENT_METAL) {
+        impl = CreateMetalPresenter(*renderer->backend, *desc);
     } else {
         SetLastError("ovrig_presenter_create: unknown API");
         return OVRIG_INVALID_ARGUMENT;

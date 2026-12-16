@@ -48,6 +48,21 @@ set(_ovrig_render_sources
     libs/ovrigRender/backends/null/nullBackend.cpp
     libs/ovrigRender/backends/ovrtx/ovrtxBackend.cpp
     libs/ovrigRender/backends/metal/metalBackend.cpp)
+# The Metal backend reads the stage through OpenUSD, so it builds on macOS
+# with RIGEXEC_WITH_USD; anywhere else the stub (metalBackend.cpp) reports it
+# unavailable.
+if (APPLE AND RIGEXEC_WITH_USD)
+    enable_language(OBJCXX)
+    list(REMOVE_ITEM _ovrig_render_sources
+        libs/ovrigRender/backends/metal/metalBackend.cpp)
+    list(APPEND _ovrig_render_sources
+        libs/ovrigRender/backends/metal/metalBackend.mm
+        libs/ovrigRender/backends/metal/sceneData.cpp
+        libs/ovrigRender/src/presenterMetal.mm)
+    set(_ovrig_with_metal ON)
+else()
+    set(_ovrig_with_metal OFF)
+endif()
 ovrig_library(ovrigRender ${_ovrig_render_sources})
 if (WIN32)
     # The D3D12 presenter; the CUDA driver is loaded at run time.
@@ -108,9 +123,24 @@ if (OVRIG_WITH_OVRTX)
         OVRIG_OVRTX_BIN_DIR="${OVRTX_ROOT}/bin"
         OVRIG_OVSTAGE_BIN_DIR="${OVSTAGE_ROOT}/bin")
 endif()
-if (APPLE)
-    # Milestone 5 adds the Objective-C++ / metal-cpp sources and frameworks.
-    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_METAL_PLATFORM)
+if (_ovrig_with_metal)
+    # Objective-C++ with ARC for the Metal and AppKit sides; the scene store
+    # is plain C++ over OpenUSD, private to this library. Default visibility
+    # shares OpenUSD's type_infos with Sdf and Usd, as ovrigScene does; the C
+    # header stays the API.
+    set_source_files_properties(
+        libs/ovrigRender/backends/metal/metalBackend.mm
+        libs/ovrigRender/src/presenterMetal.mm
+        PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set_target_properties(ovrigRender PROPERTIES
+        CXX_VISIBILITY_PRESET default
+        OBJCXX_VISIBILITY_PRESET default
+        VISIBILITY_INLINES_HIDDEN OFF)
+    target_link_libraries(ovrigRender PRIVATE
+        tf gf vt sdf usd usdGeom usdShade usdLux geomUtil pxOsd
+        "-framework Metal" "-framework MetalFX" "-framework QuartzCore" "-framework AppKit"
+        "-framework Foundation" "-framework ImageIO" "-framework CoreGraphics")
+    target_compile_definitions(ovrigRender PRIVATE OVRIG_HAVE_METAL)
 endif()
 
 # ---- ovrigDeform ----------------------------------------------------------
@@ -317,6 +347,20 @@ if (RIGEXEC_BUILD_TESTS)
     # libraries.
     set_target_properties(testOvrigHeaders testOvrigGraph testOvrigRenderNull PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+
+    if (_ovrig_with_metal)
+        # Needs a Mac's GPU: CI's runners are Linux, so it runs on a
+        # developer's Mac (docs/metal.md) as an ordinary test.
+        add_executable(smokeOvrigRenderMetal libs/tests/smokeOvrigRenderMetal.mm)
+        set_source_files_properties(libs/tests/smokeOvrigRenderMetal.mm
+            PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_link_libraries(smokeOvrigRenderMetal PRIVATE ovrigRender
+            "-framework AppKit")
+        set_target_properties(smokeOvrigRenderMetal PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/ovrig/lib)
+        rigexec_add_test(NAME smokeOvrigRenderMetal COMMAND smokeOvrigRenderMetal
+            "${CMAKE_CURRENT_BINARY_DIR}/smokeOvrigRenderMetal")
+    endif()
 
     if (OVRIG_WITH_OVRTX)
         # Needs an RTX GPU: run by hand on one (docs/ovrtx.md), never in CI,

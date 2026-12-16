@@ -89,6 +89,10 @@ std::unique_ptr<Presenter>
 CreateD3D12Presenter(Backend &backend, const ovrig_present_desc_t &desc);
 std::unique_ptr<Presenter>
 CreateVulkanPresenter(Backend &backend, const ovrig_present_desc_t &desc);
+// The Metal backend's presenter (presenterMetal.mm, macOS); elsewhere, and
+// in a build without the Metal backend, it reports itself unavailable.
+std::unique_ptr<Presenter>
+CreateMetalPresenter(Backend &backend, const ovrig_present_desc_t &desc);
 
 } // namespace ovrig::render
 

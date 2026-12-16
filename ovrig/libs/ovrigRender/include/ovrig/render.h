@@ -199,13 +199,16 @@ OVRIG_API ovrig_status_t ovrig_render_unmap_points(ovrig_renderer_t *renderer,
  * through CPU memory: the backend's colour stays on the GPU (ovrtx: a CUDA
  * array) and is copied into an image shared with the window's graphics API,
  * which composites the overlay layer over it and presents. Only one
- * presenter per renderer; destroy it before the renderer. ovrtx only. */
+ * presenter per renderer; destroy it before the renderer. The null backend
+ * has none; the metal backend renders on the presenter's queue, so its
+ * colour is a texture the window samples directly. */
 typedef struct ovrig_presenter ovrig_presenter_t;
 
 typedef enum ovrig_present_api {
-    OVRIG_PRESENT_AUTO = 0, /* D3D12 on Windows, Vulkan elsewhere */
+    OVRIG_PRESENT_AUTO = 0, /* D3D12 on Windows, Metal on macOS, else Vulkan */
     OVRIG_PRESENT_D3D12 = 1,
-    OVRIG_PRESENT_VULKAN = 2
+    OVRIG_PRESENT_VULKAN = 2,
+    OVRIG_PRESENT_METAL = 3 /* the metal backend only */
 } ovrig_present_api_t;
 
 typedef enum ovrig_window_kind {
@@ -213,7 +216,8 @@ typedef enum ovrig_window_kind {
     OVRIG_WINDOW_XLIB = 2,  /* display: Display *; window: Window */
     OVRIG_WINDOW_XCB =
         3, /* display: xcb_connection_t *; window: xcb_window_t */
-    OVRIG_WINDOW_WAYLAND = 4 /* display: wl_display *; window: wl_surface * */
+    OVRIG_WINDOW_WAYLAND = 4, /* display: wl_display *; window: wl_surface * */
+    OVRIG_WINDOW_APPKIT = 5   /* display: NULL; window: NSView * */
 } ovrig_window_kind_t;
 
 typedef struct ovrig_native_window {

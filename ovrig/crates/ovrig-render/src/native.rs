@@ -36,6 +36,7 @@ fn raw_window(window: NativeWindow) -> sys::ovrig_native_window_t {
         NativeWindow::Xlib { display, window } => (2, display, window),
         NativeWindow::Xcb { connection, window } => (3, connection, u64::from(window)),
         NativeWindow::Wayland { display, surface } => (4, display, surface as u64),
+        NativeWindow::AppKit { view } => (5, 0, view as u64),
     };
     sys::ovrig_native_window_t {
         kind,
@@ -502,6 +503,7 @@ impl Renderer for NativeRenderer {
                 PresentApi::Auto => 0,
                 PresentApi::D3D12 => 1,
                 PresentApi::Vulkan => 2,
+                PresentApi::Metal => 3,
             },
             window: raw_window(window),
             width,

@@ -499,20 +499,34 @@ and selection outlines) on Metal. Candidates looked at:
   delegate; no Metal backend that we could confirm.
 * Cycles: Metal support, but an offline-first path tracer.
 
-So ovRig builds its own `metal` backend behind the same `ovrigRender` API:
+So ovRig builds its own `metal` backend behind the same `ovrigRender` API
+([metal.md](metal.md) has the call mapping, building and what is checked):
 
-* A scene store that mirrors the ovstage contract: load the composed stage's
-  renderable prims once (meshes, curves, xforms, preview materials, cameras,
-  lights), keep per-attribute buffers in shared `MTLBuffer` storage, and take
-  pose packets at monotonically increasing generations.
-* Two modes: a rasterized interactive mode (forward+ with UsdPreviewSurface
-  and MaterialX-to-MSL later) for animation, and a progressive path-traced mode
-  using Metal ray-tracing acceleration structures, refit per generation rather
-  than rebuilt.
-* Picking from a primitive-id render target; selection outlines from a
-  selection-group buffer, matching ovrtx's group model.
-* `metal-cpp` for the C++ side, so the backend stays inside `ovrigRender` and
-  the Rust side never touches Objective-C.
+* A scene store (`backends/metal/sceneData.cpp`): the composed stage's
+  renderable prims read once through our own OpenUSD (meshes, implicit
+  gprims, curves as tubes, points, point instancers, every prim's
+  transform, preview materials and their textures, lights), per-attribute
+  buffers in shared `MTLBuffer` storage, and pose packets taken at
+  monotonically increasing generations. A world matrix written to a prim
+  moves what is under it.
+  The ghost and heat layers are stores of their own at `/OvRig/Ghosts` and
+  `/OvRig/Heat`.
+* Two modes, both path traced on Metal ray-tracing acceleration
+  structures refit as points move rather than rebuilt: a real-time mode,
+  one path a pixel a frame denoised by MetalFX's temporal denoiser, for
+  animation, and a progressive mode that accumulates. A rasteriser stands
+  in on a GPU that cannot trace rays. [metal.md](metal.md) gives the
+  exposure, light units and shading model.
+* Picking from an id render target; selection outlines from the same
+  target and a selection-group buffer, with the API's group model.
+* Objective-C++ (`metalBackend.mm`, `presenterMetal.mm`) for the Metal and
+  AppKit side, plain C++ for the OpenUSD side, so the backend stays inside
+  `ovrigRender`, no OpenUSD and Metal types meet in one file, and the Rust
+  side never touches Objective-C. The plan named `metal-cpp`; the
+  Objective-C++ needs no vendored headers.
+* The Metal presenter shows the frame in the window through a
+  `CAMetalLayer`. The backend renders on the presenter's command queue, so
+  the frame stays on the GPU with no shared image or fence.
 
 ### GPU previews and the unified loop
 
@@ -1684,7 +1698,9 @@ C++: the root `CMakeLists.txt` adds `ovrig/` when `RIGEXEC_BUILD_OVRIG` is on
 `RIGEXEC_WITH_USD`. `OVRIG_WITH_OVLIVE=ON` with `OVLIVE_ROOT` enables live sessions
 (Live sessions, above). `OVRIG_WITH_OVRTX=ON` with `OVRTX_ROOT` and `OVSTAGE_ROOT`
 enables the ovrtx backend ([ovrtx.md](ovrtx.md)), `OVRIG_WITH_WARP=ON` with `WARP_ROOT` the preview kernels; the Metal
-backend builds on Apple platforms. On Windows `ovrigRender` links `d3d12`,
+backend builds on macOS with `RIGEXEC_WITH_USD` and links OpenUSD and the
+system's Metal, QuartzCore and AppKit frameworks privately
+([metal.md](metal.md)); elsewhere a stub reports it unavailable. On Windows `ovrigRender` links `d3d12`,
 `dxgi` and `d3dcompiler` for the D3D12 presenter.
 `OVRIG_WITH_VULKAN_PRESENTER=ON` adds the Vulkan presenter. It needs the
 Vulkan headers and `glslc`, which compiles its two shaders at build time,
@@ -1732,5 +1748,8 @@ which renderer it used and why, which is how CI runs it. Building with
 4. **Rig.** Layer stack, opinions, composition arcs, exec stack, deformer
    toggles, volume weights and painting, shapeEditor and pose readers,
    profiler, and the Graph workspace on `ovrigGraph`.
-5. **Metal.** The macOS backend to parity with the ovrtx feature set ovRig uses.
+5. **Metal.** The macOS backend with the full viewport feature set:
+   loading, poses, ghosts and heat, picking, selection, mapped points, the
+   interactive and path-traced modes and a GPU presenter. What it does not
+   draw yet is listed in [metal.md](metal.md).
 6. **Assistant.** The AI Assistant's local MCP server, hosted by the app.

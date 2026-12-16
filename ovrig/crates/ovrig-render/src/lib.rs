@@ -62,7 +62,7 @@ impl Backend {
 pub enum Mode {
     /// Interactive frame rate.
     Interactive,
-    /// Progressive path tracing (ovrtx), for look checks and playblasts.
+    /// Progressive path tracing, for look checks and playblasts.
     PathTraced,
 }
 
@@ -108,18 +108,25 @@ pub enum NativeWindow {
         /// The surface.
         surface: usize,
     },
+    /// An AppKit `NSView *` (macOS).
+    AppKit {
+        /// The view.
+        view: usize,
+    },
 }
 
 /// The graphics API a presenter draws the window with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PresentApi {
-    /// D3D12 on Windows, Vulkan elsewhere.
+    /// D3D12 on Windows, Metal on macOS, Vulkan elsewhere.
     #[default]
     Auto,
     /// Direct3D 12 (Windows).
     D3D12,
     /// Vulkan (built with `OVRIG_WITH_VULKAN_PRESENTER`).
     Vulkan,
+    /// Metal (macOS, the Metal backend).
+    Metal,
 }
 
 /// How a renderer presents into a window.

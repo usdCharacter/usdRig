@@ -1,13 +1,9 @@
-// The Metal backend (macOS): ovRig's own renderer, because ovrtx has no macOS
-// build and no open-source library offers the same contract on Metal. See
+// The Metal backend where it cannot be built: on Windows and Linux, and on a
+// macOS build without OpenUSD (RIGEXEC_WITH_USD), which the backend reads the
+// stage with. The backend itself is metalBackend.mm; see
 // ovrig/docs/architecture.md, "Metal backend".
-//
-// Milestone 5 implements it with metal-cpp: a scene store that mirrors the
-// ovstage contract (per-attribute shared MTLBuffers written at increasing
-// generations), a rasterized interactive mode, a progressive path-traced mode
-// on Metal ray-tracing acceleration structures refit per generation, picking
-// from a primitive-id target and selection outlines from selection groups.
 #include "backend.h"
+#include "presenter.h"
 
 #include <memory>
 
@@ -23,10 +19,18 @@ std::unique_ptr<Backend>
 CreateMetal(const ovrig_render_desc_t &)
 {
 #if defined(__APPLE__)
-    SetLastError("metal backend: not implemented yet (milestone 5)");
+    SetLastError("metal backend: built without OpenUSD (RIGEXEC_WITH_USD), "
+                 "which it reads the stage with");
 #else
     SetLastError("metal backend: macOS only");
 #endif
+    return nullptr;
+}
+
+std::unique_ptr<Presenter>
+CreateMetalPresenter(Backend &, const ovrig_present_desc_t &)
+{
+    SetLastError("metal presenter: built without the Metal backend");
     return nullptr;
 }
 

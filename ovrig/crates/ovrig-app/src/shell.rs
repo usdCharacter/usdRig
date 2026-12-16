@@ -300,6 +300,9 @@ pub fn native_window(window: &Window) -> Option<NativeWindow> {
                 surface: h.surface.as_ptr() as usize,
             })
         }
+        (RawWindowHandle::AppKit(h), _) => Some(NativeWindow::AppKit {
+            view: h.ns_view.as_ptr() as usize,
+        }),
         _ => None,
     }
 }
