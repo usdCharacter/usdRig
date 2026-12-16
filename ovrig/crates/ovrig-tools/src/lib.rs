@@ -14,11 +14,16 @@ use ovrig_scene::Scene;
 use ovrig_types::Result;
 use ovrig_viewport::{ViewState, Viewport};
 
+pub mod anim_layers;
 pub mod avar;
 pub mod control_wires;
 pub mod gizmo;
+pub mod graph_editor;
 pub mod ikfk;
+pub mod key_shift;
+pub mod onion_skin;
 pub mod picker;
+pub mod playblast;
 pub mod space_switch;
 pub mod touch_pose;
 
@@ -177,11 +182,15 @@ impl Tool for Planned {
 /// mesh, then its operators.
 pub fn catalogue() -> Vec<Box<dyn Tool>> {
     vec![
+        graph_editor::tool(),
         picker::tool(),
         avar::tool(),
+        anim_layers::tool(),
+        onion_skin::tool(),
         control_wires::tool(),
         touch_pose::tool(),
         gizmo::tool(),
+        playblast::tool(),
         ikfk::tool(),
         space_switch::tool(),
     ]
