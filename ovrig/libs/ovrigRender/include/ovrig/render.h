@@ -108,6 +108,21 @@ OVRIG_API ovrig_status_t ovrig_render_notify_edits(
     ovrig_renderer_t *renderer, const ovrig_str_t *prim_paths, uint32_t count,
     bool structural);
 
+/* Replaces what the renderer draws of the stage with `usda`, the
+ * application's stage flattened into one layer (ovrig_scene_flattened_text).
+ * For a backend with a USD of its own (ovrtx's ovstage), which reads the
+ * stage's files from disk and cannot see edits held in the application's
+ * memory: a prim deleted in a layer's text, say. Its view, lights and the
+ * layers set beside the stage (ghosts, heat) are kept. A backend that reads
+ * the application's own stage returns OVRIG_UNAVAILABLE and needs no copy;
+ * check with ovrig_render_reads_own_stage before flattening one. */
+OVRIG_API ovrig_status_t ovrig_render_reload_stage(ovrig_renderer_t *renderer,
+                                                   ovrig_str_t usda);
+/* Whether the renderer reads the stage with a USD of its own, so edits held
+ * in the application's memory reach it only through
+ * ovrig_render_reload_stage. */
+OVRIG_API bool ovrig_render_reads_own_stage(const ovrig_renderer_t *renderer);
+
 /* The in-viewport UI, composited over the scene in the next frame. The list
  * is copied; the caller keeps ownership. */
 OVRIG_API ovrig_status_t ovrig_render_set_overlay(
@@ -245,6 +260,20 @@ OVRIG_API ovrig_status_t ovrig_presenter_resize(ovrig_presenter_t *presenter,
  * scene darkened by `dim` inside the scene's rectangle and black outside. */
 OVRIG_API ovrig_status_t ovrig_presenter_set_layer(ovrig_presenter_t *presenter,
                                                    const uint8_t *rgba,
+                                                   uint32_t width,
+                                                   uint32_t height);
+/* Glass under the layer: where the map's alpha is above zero, base is the
+ * scene seen through a lens, by that much. `rgba` holds 8-bit rows, top row
+ * first, `width` by `height`, its top-left at `x`, `y` in the window. Each
+ * pixel says where the scene is read, shifted by (r - 128) / 4 and
+ * (g - 128) / 4 pixels; how frosted it is there, b / 255 (a soft blur about
+ * 6 pixels wide, mixed with the sharp scene, whose red is read 8% further
+ * along the shift and blue 8% less); and how much of it is glass, a / 255.
+ * The lensed scene is darkened by `dim` like the rest. Copied; uploaded by
+ * the next present. A width or height of zero removes the glass. */
+OVRIG_API ovrig_status_t ovrig_presenter_set_glass(ovrig_presenter_t *presenter,
+                                                   const uint8_t *rgba,
+                                                   int32_t x, int32_t y,
                                                    uint32_t width,
                                                    uint32_t height);
 /* Shows the newest frame (or the last one again when ovrig_render_frame

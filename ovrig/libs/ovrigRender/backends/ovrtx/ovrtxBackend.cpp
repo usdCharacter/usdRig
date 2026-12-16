@@ -453,6 +453,8 @@ public:
 
     ovrig_status_t SetMode(ovrig_render_mode_t mode) override
     {
+        _mode = mode;
+        _hasMode = true;
         const char *name = mode == OVRIG_RENDER_MODE_PATH_TRACED
                                ? "PathTracing"
                                : "RealTimePathTracing";
@@ -601,15 +603,18 @@ public:
         return SetLayer(&_heat, kHeatPath, usda);
     }
 
-    // A layer added beside the stage's at a path of its own.
+    // A layer added beside the stage's at a path of its own, and its text,
+    // to add again when the stage is reloaded.
     struct Beside {
         ovstage_population_usd_reference_handle_t handle{};
         bool present = false;
+        std::string usda;
     };
 
     ovrig_status_t SetLayer(Beside *layer, const char *path,
                             const std::string &usda)
     {
+        layer->usda = usda;
         if (!layer->present && usda.empty()) {
             return OVRIG_OK;
         }
@@ -660,6 +665,64 @@ public:
         return WaitPopulation(
             ovstage_population_apply_usd_changes(_stage, NextOrdinal()),
             "apply_usd_changes");
+    }
+
+    // ovstage reads the stage with a USD of its own, from the files on
+    // disk: it sees the application's edits only as a flattened copy.
+    bool ReadsOwnStage() const override
+    {
+        return true;
+    }
+
+    // ovstage removes nothing when it opens new content over old, so the
+    // old is cleared first, as ovstage_population.h lays out. That takes
+    // the view, the lights and the layers beside the stage with it: they
+    // are added again, and the render settings written onto them.
+    ovrig_status_t ReloadStage(const std::string &usda) override
+    {
+        for (auto &entry : _queries) {
+            ReleaseQuery(&entry.second);
+        }
+        _queries.clear();
+        ReleaseQuery(&_camera);
+        ReleaseQuery(&_product);
+        _shaded.clear();
+        ovrig_status_t status = WaitPopulation(
+            ovstage_population_reset_usd(_stage), "clear the stage");
+        if (status != OVRIG_OK) {
+            return status;
+        }
+        status = WaitPopulation(
+            ovstage_population_apply_usd_changes(_stage, NextOrdinal()),
+            "remove the old stage");
+        if (status != OVRIG_OK) {
+            return status;
+        }
+        _ghosts.present = false;
+        _heat.present = false;
+        status = PopulateFrom(usda, /*fromFile=*/false);
+        if (status != OVRIG_OK) {
+            return status;
+        }
+        if (!MakeQuery({kCameraPath}, &_camera) ||
+            !MakeQuery({kProductPath}, &_product)) {
+            return OVRIG_ERROR;
+        }
+        for (auto [layer, path] : {std::make_pair(&_ghosts, kGhostsPath),
+                                   std::make_pair(&_heat, kHeatPath)}) {
+            const std::string text = layer->usda;
+            status = SetLayer(layer, path, text);
+            if (status != OVRIG_OK) {
+                return status;
+            }
+        }
+        if (_hasMode) {
+            status = SetMode(_mode);
+            if (status != OVRIG_OK) {
+                return status;
+            }
+        }
+        return Resize(_width, _height);
     }
 
     ovrig_status_t SetOverlay(const ovrig_overlay_draw_list_t &) override
@@ -1164,20 +1227,29 @@ private:
 
     ovrig_status_t Populate(ovrig_str_t rootLayer)
     {
+        return PopulateFrom(rootLayer.data
+                                ? std::string(rootLayer.data, rootLayer.size)
+                                : std::string(),
+                            /*fromFile=*/true);
+    }
+
+    // Opens `source`, a root layer's path or a layer's usda text (none
+    // opens an empty stage), and adds the view and, when the stage has
+    // none, lights.
+    ovrig_status_t PopulateFrom(const std::string &source, bool fromFile)
+    {
         const int64_t ordinal = NextOrdinal();
-        const std::string root =
-            rootLayer.data ? std::string(rootLayer.data, rootLayer.size)
-                           : std::string();
         const std::string empty = "#usda 1.0\n";
         const ovstage_population_enqueue_result_t opened =
-            root.empty() ? ovstage_population_open_usd_from_string(
-                               _stage, Ovx(empty), ordinal,
-                               OVSTAGE_POPULATION_DEFAULT_TIME,
-                               OVSTAGE_POPULATION_DOMAIN_RENDERING)
-                         : ovstage_population_open_usd_from_file(
-                               _stage, Ovx(root), ordinal,
-                               OVSTAGE_POPULATION_DEFAULT_TIME,
-                               OVSTAGE_POPULATION_DOMAIN_RENDERING);
+            fromFile && !source.empty()
+                ? ovstage_population_open_usd_from_file(
+                      _stage, Ovx(source), ordinal,
+                      OVSTAGE_POPULATION_DEFAULT_TIME,
+                      OVSTAGE_POPULATION_DOMAIN_RENDERING)
+                : ovstage_population_open_usd_from_string(
+                      _stage, Ovx(source.empty() ? empty : source), ordinal,
+                      OVSTAGE_POPULATION_DEFAULT_TIME,
+                      OVSTAGE_POPULATION_DOMAIN_RENDERING);
         ovrig_status_t status = WaitPopulation(opened, "open the root layer");
         if (status != OVRIG_OK) {
             return status;
@@ -1727,6 +1799,9 @@ private:
     Query _product;
     ovrig_camera_t _cameraState{};
     bool _hasCamera = false;
+    // The last render mode set, to write again onto a reloaded stage.
+    ovrig_render_mode_t _mode{};
+    bool _hasMode = false;
     bool _cameraWorld = false;
     // Meshes that have been sent rig primvars.
     std::set<std::string> _shaded;

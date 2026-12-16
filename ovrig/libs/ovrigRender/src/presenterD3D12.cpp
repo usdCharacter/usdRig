@@ -34,16 +34,42 @@ using Microsoft::WRL::ComPtr;
 constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr UINT kBufferCount = 2;
 
-// Fullscreen triangle; the pixel shader reads both images with Load, so the
-// window shows them 1:1 with no filtering.
+// Fullscreen triangle; the pixel shader reads the scene and the layer with
+// Load, so the window shows them 1:1 with no filtering. Under glass (the
+// glass map, ovrig_presenter_set_glass) the scene is read through the lens
+// instead: shifted, frosted by a 64-tap Gaussian disc and mixed with the
+// sharp scene, its red and blue read a little apart.
 constexpr const char kShader[] = R"(
 Texture2D<float4> scene : register(t0);
 Texture2D<float4> layer : register(t1);
+Texture2D<float4> glass : register(t2);
+SamplerState linearClamp : register(s0);
 cbuffer Params : register(b0) {
     int2 sceneOrigin;
     uint2 sceneSize;
+    int2 glassOrigin;
+    uint2 glassSize;
     float dim;
 };
+static const int kTaps = 64;
+static const float kSigma = 6.0;
+static const float kChroma = 0.045;
+float3 Frost(float2 at, float2 texel) {
+    float3 sum = 0;
+    float total = 0;
+    [unroll] for (int i = 0; i < kTaps; ++i) {
+        float r = 2.4 * kSigma * sqrt((i + 0.5) / kTaps);
+        float a = i * 2.39996323;
+        float w = exp(-r * r / (2 * kSigma * kSigma));
+        float2 o = r * float2(cos(a), sin(a));
+        sum += w * scene.SampleLevel(linearClamp, (at + o) * texel, 0).rgb;
+        total += w;
+    }
+    return sum / total;
+}
+float3 Read(float2 at, float2 texel) {
+    return scene.SampleLevel(linearClamp, at * texel, 0).rgb;
+}
 float4 vs(uint id : SV_VertexID) : SV_Position {
     float2 uv = float2((id << 1) & 2, id & 2);
     return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
@@ -52,18 +78,43 @@ float4 ps(float4 position : SV_Position) : SV_Target {
     int2 p = int2(position.xy);
     int2 s = p - sceneOrigin;
     float3 base = 0;
-    if (all(s >= 0) && all(s < int2(sceneSize)))
-        base = scene.Load(int3(s, 0)).rgb * (1 - dim);
+    if (all(s >= 0) && all(s < int2(sceneSize))) {
+        base = scene.Load(int3(s, 0)).rgb;
+        int2 g = p - glassOrigin;
+        if (all(g >= 0) && all(g < int2(glassSize))) {
+            float4 m = glass.Load(int3(g, 0));
+            if (m.a > 0) {
+                float2 texel = 1.0 / float2(sceneSize);
+                float2 shift = (round(m.rg * 255) - 128) * 0.25;
+                float2 at = float2(s) + 0.5;
+                float3 lensed = Frost(at + shift, texel);
+                if (m.b < 0.999) {
+                    float3 sharp = float3(
+                        Read(at + shift * (1 + kChroma), texel).r,
+                        Read(at + shift, texel).g,
+                        Read(at + shift * (1 - kChroma), texel).b);
+                    lensed = lerp(sharp, lensed, m.b);
+                }
+                base = lerp(base, lensed, m.a);
+            }
+        }
+        base *= 1 - dim;
+    }
     float4 over = layer.Load(int3(p, 0));
     return float4(over.rgb + (1 - over.a) * base, 1);
 }
 )";
 
+// Laid out as the shader's Params.
 struct Constants {
     int32_t originX;
     int32_t originY;
     uint32_t sceneWidth;
     uint32_t sceneHeight;
+    int32_t glassX;
+    int32_t glassY;
+    uint32_t glassWidth;
+    uint32_t glassHeight;
     float dim;
 };
 
@@ -206,6 +257,9 @@ public:
             return Fail("D3D12 presenter: could not reset the command list");
         }
         status = UploadLayer();
+        if (status == OVRIG_OK) {
+            status = UploadGlass();
+        }
         if (status != OVRIG_OK) {
             _list->Close();
             return status;
@@ -288,7 +342,7 @@ private:
         rtv.NumDescriptors = kBufferCount;
         D3D12_DESCRIPTOR_HEAP_DESC srv{};
         srv.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        srv.NumDescriptors = 2;
+        srv.NumDescriptors = 3;
         srv.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         if (FAILED(
                 _device->CreateDescriptorHeap(&rtv, IID_PPV_ARGS(&_rtvHeap))) ||
@@ -302,6 +356,7 @@ private:
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         WriteSrv(0, nullptr);
         WriteSrv(1, nullptr);
+        WriteSrv(2, nullptr);
         return OVRIG_OK;
     }
 
@@ -309,7 +364,7 @@ private:
     {
         D3D12_DESCRIPTOR_RANGE range{};
         range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        range.NumDescriptors = 2;
+        range.NumDescriptors = 3;
         D3D12_ROOT_PARAMETER parameters[2] = {};
         parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         parameters[0].Constants.Num32BitValues = sizeof(Constants) / 4;
@@ -319,9 +374,19 @@ private:
         parameters[1].DescriptorTable.NumDescriptorRanges = 1;
         parameters[1].DescriptorTable.pDescriptorRanges = &range;
         parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        // Bilinear reads of the scene for the glass.
+        D3D12_STATIC_SAMPLER_DESC sampler{};
+        sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        sampler.AddressU = sampler.AddressV = sampler.AddressW =
+            D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        sampler.MaxLOD = D3D12_FLOAT32_MAX;
+        sampler.ShaderRegister = 0;
+        sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_ROOT_SIGNATURE_DESC root{};
         root.NumParameters = 2;
         root.pParameters = parameters;
+        root.NumStaticSamplers = 1;
+        root.pStaticSamplers = &sampler;
         ComPtr<ID3DBlob> blob;
         ComPtr<ID3DBlob> errors;
         if (FAILED(D3D12SerializeRootSignature(
@@ -518,70 +583,107 @@ private:
         return OVRIG_OK;
     }
 
+    // An image the CPU hands over: a texture, the upload buffer it is
+    // copied from, its size and its descriptor slot.
+    struct Uploaded {
+        ComPtr<ID3D12Resource> texture;
+        ComPtr<ID3D12Resource> upload;
+        uint32_t width = 0;
+        uint32_t height = 0;
+    };
+
     ovrig_status_t UploadLayer()
     {
         if (!layerDirty) {
             return OVRIG_OK;
         }
         layerDirty = false;
-        if (layerWidth == 0 || layerHeight == 0) {
-            _layer.Reset();
-            _layerWidth = _layerHeight = 0;
-            WriteSrv(1, nullptr);
+        return Upload(&_layer, 1, layer, layerWidth, layerHeight, "layer");
+    }
+
+    ovrig_status_t UploadGlass()
+    {
+        if (!glassDirty) {
             return OVRIG_OK;
         }
-        const uint32_t pitch = AlignedPitch(layerWidth);
-        if (layerWidth != _layerWidth || layerHeight != _layerHeight) {
-            _layer.Reset();
-            _upload.Reset();
-            const D3D12_RESOURCE_DESC desc =
-                TextureDesc(layerWidth, layerHeight);
+        glassDirty = false;
+        _glassX = glassX;
+        _glassY = glassY;
+        return Upload(&_glass, 2, glass, glassWidth, glassHeight, "glass");
+    }
+
+    // Records the copy of `pixels` (`width` by `height`, 8-bit RGBA) into
+    // `image`, made anew when its size changed; none when either is zero.
+    ovrig_status_t Upload(Uploaded *image, UINT slot,
+                          const std::vector<uint8_t> &pixels, uint32_t width,
+                          uint32_t height, const char *what)
+    {
+        if (width == 0 || height == 0 ||
+            pixels.size() < size_t(width) * height * 4) {
+            image->texture.Reset();
+            image->upload.Reset();
+            image->width = image->height = 0;
+            WriteSrv(slot, nullptr);
+            return OVRIG_OK;
+        }
+        const uint32_t pitch = AlignedPitch(width);
+        if (width != image->width || height != image->height) {
+            image->texture.Reset();
+            image->upload.Reset();
+            const D3D12_RESOURCE_DESC desc = TextureDesc(width, height);
             const D3D12_HEAP_PROPERTIES heap = Heap(D3D12_HEAP_TYPE_DEFAULT);
             const D3D12_RESOURCE_DESC buffer =
-                BufferDesc(uint64_t(pitch) * layerHeight);
+                BufferDesc(uint64_t(pitch) * height);
             const D3D12_HEAP_PROPERTIES upload = Heap(D3D12_HEAP_TYPE_UPLOAD);
             if (FAILED(_device->CreateCommittedResource(
                     &heap, D3D12_HEAP_FLAG_NONE, &desc,
                     D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-                    IID_PPV_ARGS(&_layer))) ||
+                    IID_PPV_ARGS(&image->texture))) ||
                 FAILED(_device->CreateCommittedResource(
                     &upload, D3D12_HEAP_FLAG_NONE, &buffer,
                     D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                    IID_PPV_ARGS(&_upload)))) {
-                return Fail("D3D12 presenter: could not create the layer");
+                    IID_PPV_ARGS(&image->upload)))) {
+                image->texture.Reset();
+                image->upload.Reset();
+                image->width = image->height = 0;
+                WriteSrv(slot, nullptr);
+                return Fail(
+                    std::string("D3D12 presenter: could not create the ") +
+                    what);
             }
-            _layerWidth = layerWidth;
-            _layerHeight = layerHeight;
-            WriteSrv(1, _layer.Get());
+            image->width = width;
+            image->height = height;
+            WriteSrv(slot, image->texture.Get());
         } else {
-            const D3D12_RESOURCE_BARRIER toCopy = Transition(
-                _layer.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                D3D12_RESOURCE_STATE_COPY_DEST);
+            const D3D12_RESOURCE_BARRIER toCopy =
+                Transition(image->texture.Get(),
+                           D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                           D3D12_RESOURCE_STATE_COPY_DEST);
             _list->ResourceBarrier(1, &toCopy);
         }
         uint8_t *mapped = nullptr;
         const D3D12_RANGE none{0, 0};
-        if (FAILED(
-                _upload->Map(0, &none, reinterpret_cast<void **>(&mapped)))) {
-            return Fail("D3D12 presenter: could not map the layer upload");
+        if (FAILED(image->upload->Map(0, &none,
+                                      reinterpret_cast<void **>(&mapped)))) {
+            return Fail(std::string("D3D12 presenter: could not map the ") +
+                        what + " upload");
         }
-        for (uint32_t y = 0; y < layerHeight; ++y) {
+        for (uint32_t y = 0; y < height; ++y) {
             std::memcpy(mapped + size_t(y) * pitch,
-                        layer.data() + size_t(y) * layerWidth * 4,
-                        size_t(layerWidth) * 4);
+                        pixels.data() + size_t(y) * width * 4,
+                        size_t(width) * 4);
         }
-        _upload->Unmap(0, nullptr);
+        image->upload->Unmap(0, nullptr);
         D3D12_TEXTURE_COPY_LOCATION to{};
-        to.pResource = _layer.Get();
+        to.pResource = image->texture.Get();
         to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         D3D12_TEXTURE_COPY_LOCATION from{};
-        from.pResource = _upload.Get();
+        from.pResource = image->upload.Get();
         from.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        from.PlacedFootprint.Footprint = {kFormat, layerWidth, layerHeight, 1,
-                                          pitch};
+        from.PlacedFootprint.Footprint = {kFormat, width, height, 1, pitch};
         _list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
         const D3D12_RESOURCE_BARRIER toRead =
-            Transition(_layer.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+            Transition(image->texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
                        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         _list->ResourceBarrier(1, &toRead);
         return OVRIG_OK;
@@ -613,8 +715,10 @@ private:
         _list->SetGraphicsRootSignature(_root.Get());
         ID3D12DescriptorHeap *heaps[] = {_srvHeap.Get()};
         _list->SetDescriptorHeaps(1, heaps);
-        Constants constants{params.scene_x, params.scene_y, _sceneWidth,
-                            _sceneHeight, std::clamp(params.dim, 0.0f, 1.0f)};
+        Constants constants{
+            params.scene_x, params.scene_y, _sceneWidth,
+            _sceneHeight,   _glassX,        _glassY,
+            _glass.width,   _glass.height,  std::clamp(params.dim, 0.0f, 1.0f)};
         _list->SetGraphicsRoot32BitConstants(0, sizeof(Constants) / 4,
                                              &constants, 0);
         _list->SetGraphicsRootDescriptorTable(
@@ -749,10 +853,10 @@ private:
     ComPtr<ID3D12Resource> _scene;
     uint32_t _sceneWidth = 0;
     uint32_t _sceneHeight = 0;
-    ComPtr<ID3D12Resource> _layer;
-    ComPtr<ID3D12Resource> _upload;
-    uint32_t _layerWidth = 0;
-    uint32_t _layerHeight = 0;
+    Uploaded _layer;
+    Uploaded _glass;
+    int32_t _glassX = 0;
+    int32_t _glassY = 0;
     ComPtr<ID3D12Resource> _readBack;
     uint64_t _readBackBytes = 0;
     bool _readBackPending = false;

@@ -280,6 +280,7 @@ struct PendingOp {
         MoveChild,
         Clear,
         ClearOpinion,
+        RemoveSpec, // path: the prim; layer: the layer its spec goes from
         AddArc,
         RemoveArc,
         MoveArc,
@@ -929,6 +930,8 @@ struct ovrig_scene : public TfWeakBase {
     std::string layerTextOf;
     bool layerTextScanned = false;
     std::map<SdfPath, ovrig::TextPlace> layerTextSpecs;
+    // The last ovrig_scene_flattened_text answer.
+    std::string flattenedText;
     std::string textMessage; // ovrig_text_result_t::message
     // The last ovrig_scene_opinion_stacks answer and its strings.
     struct StackRecord {
@@ -2775,6 +2778,36 @@ ApplyClearOpinion(ovrig_scene &scene, const PendingOp &op, Change *out)
     return OVRIG_OK;
 }
 
+// Removes the prim's spec, everything under it too, from one layer of the
+// tree, wherever the edit target is: the spec the prim's composition finds
+// there. Undone, the spec comes back whole.
+ovrig_status_t
+ApplyRemoveSpec(ovrig_scene &scene, const PendingOp &op, Change *out)
+{
+    SdfPath spec;
+    if (const UsdPrim prim = scene.stage->GetPrimAtPath(op.path)) {
+        for (const SdfPrimSpecHandle &s : prim.GetPrimStack()) {
+            if (s->GetLayer() == op.layer) {
+                spec = s->GetPath();
+                break;
+            }
+        }
+    }
+    if (spec.IsEmpty() || !spec.IsPrimPath()) {
+        const std::string where = op.layer ? op.layer->GetDisplayName() : "?";
+        return Fail(OVRIG_NOT_FOUND, "edit: " + where + " has no spec for " +
+                                         op.path.GetString());
+    }
+    out->prim = true;
+    out->layer = op.layer;
+    out->primPath = spec;
+    out->primBefore = PrimSnapshot::Take(op.layer, spec);
+    // A snapshot of nothing, put back, takes the spec away.
+    PrimSnapshot().Restore(op.layer, spec);
+    out->primAfter = PrimSnapshot::Take(op.layer, spec);
+    return OVRIG_OK;
+}
+
 // Applies one operation in the edit target and records how to undo it.
 // ---- Composition arcs ------------------------------------------------------
 
@@ -3246,6 +3279,9 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
     if (op.kind == PendingOp::ClearOpinion) {
         return ApplyClearOpinion(scene, op, out);
     }
+    if (op.kind == PendingOp::RemoveSpec) {
+        return ApplyRemoveSpec(scene, op, out);
+    }
     if (op.kind == PendingOp::RemoveArc || op.kind == PendingOp::MoveArc) {
         return ApplyArcItem(scene, op, out);
     }
@@ -3291,6 +3327,7 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
     case PendingOp::Subset:
         return ApplySubset(scene, op, layer, out);
     case PendingOp::ClearOpinion:
+    case PendingOp::RemoveSpec:
     case PendingOp::RemoveArc:
     case PendingOp::MoveArc:
         break; // handled above: each names its own layer
@@ -7381,6 +7418,32 @@ ovrig_edit_remove_prim(ovrig_edit_t *edit, ovrig_path_id_t prim)
 }
 
 ovrig_status_t
+ovrig_edit_remove_prim_spec(ovrig_edit_t *edit, uint32_t layer_index,
+                            ovrig_path_id_t prim)
+{
+    PendingOp op;
+    if (!edit || !edit->scene->Path(prim, &op.path) || !op.path.IsPrimPath()) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_remove_prim_spec: not a prim");
+    }
+    ovrig_scene &scene = *edit->scene;
+    scene.RefreshLayers();
+    const auto *entry = scene.LayerAt(layer_index);
+    if (!entry) {
+        return Fail(OVRIG_NOT_FOUND, "ovrig_edit_remove_prim_spec: no layer");
+    }
+    if (entry->info.muted || entry->info.hidden || entry->info.missing) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_remove_prim_spec: " + entry->name +
+                        " is muted or missing");
+    }
+    op.kind = PendingOp::RemoveSpec;
+    op.layer = entry->layer;
+    edit->ops.push_back(std::move(op));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
 ovrig_edit_create_attribute(ovrig_edit_t *edit, ovrig_path_id_t prim,
                             ovrig_str_t name, ovrig_str_t type_name)
 {
@@ -8623,6 +8686,23 @@ ovrig_scene_layer_text(ovrig_scene_t *scene, ovrig_str_t identifier,
     if (out_revision) {
         *out_revision = scene->layerRevisions[id];
     }
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_scene_flattened_text(ovrig_scene_t *scene, ovrig_str_t *out_text)
+{
+    if (!scene || !out_text) {
+        return Fail(OVRIG_INVALID_ARGUMENT, "ovrig_scene_flattened_text: null");
+    }
+    const SdfLayerRefPtr flat = scene->stage->Flatten(false);
+    std::string text;
+    if (!flat || !flat->ExportToString(&text)) {
+        return Fail(OVRIG_ERROR,
+                    "ovrig_scene_flattened_text: could not flatten the stage");
+    }
+    scene->flattenedText = std::move(text);
+    *out_text = View(scene->flattenedText);
     return OVRIG_OK;
 }
 
