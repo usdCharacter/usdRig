@@ -48,6 +48,14 @@ and `ovrig/crates/ovrig-types/src/font_advances.rs` are that atlas's glyph
 boxes and advances. They keep the Open Font License, whose text is `OFL.txt`
 beside the atlas, and are not relicensed under MIT.
 
+ovRig's view cube labels its faces with outlines of
+[Roboto](https://github.com/googlefonts/roboto) Bold, Copyright 2011
+Google Inc., under the Apache License 2.0: the font usdview bundles and
+draws the same labels in. `ovrig/crates/ovrig-viewport/src/view_cube/labels.rs`
+holds the outlines of the six face names; they keep the Apache License,
+whose text is `ROBOTO_LICENSE.txt` beside them, and are not relicensed under
+MIT.
+
 The Squarebit Eye shader, `examples/biped/shaders/sbe_eye.glslfx`, and
 `examples/biped/shaders/sbe_eye.mdl`, a port of it to MDL, are
 licensed under the

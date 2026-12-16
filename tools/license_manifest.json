@@ -308,6 +308,34 @@
       "matched_files": 4
     },
     {
+      "id": "roboto-view-cube-labels",
+      "precedence": 1,
+      "category": "derived",
+      "globs": [
+        "ovrig/crates/ovrig-viewport/src/view_cube/labels.rs",
+        "ovrig/crates/ovrig-viewport/src/view_cube/ROBOTO_LICENSE.txt"
+      ],
+      "carve_outs": [],
+      "spdx": "Apache-2.0",
+      "holder": "Google Inc.",
+      "holder_status": "established by the Roboto release OpenUSD bundles under pxr/usdImaging/usdviewq/fonts/Roboto, whose LICENSE.txt is the Apache License 2.0 and whose font names Google as copyright holder",
+      "provenance": [
+        "labels.rs holds the outlines of six words (FRONT, BACK, RIGHT, LEFT, TOP, BOTTOM) in Roboto Bold at 20 px, laid out by Qt from OpenUSD v26.08's pxr/usdImaging/usdviewq/fonts/Roboto/Roboto-Bold.ttf by ovrig/crates/ovrig-viewport/src/view_cube/build_labels.py",
+        "ROBOTO_LICENSE.txt is pxr/usdImaging/usdviewq/fonts/Roboto/LICENSE.txt, unchanged"
+      ],
+      "required_texts": [
+        {
+          "path": "ovrig/crates/ovrig-viewport/src/view_cube/ROBOTO_LICENSE.txt"
+        }
+      ],
+      "generator": null,
+      "exception_scope": "Glyph outlines compiled into the ovRig viewport: they keep the Apache License 2.0 and are not relicensed under the root MIT. build_labels.py beside them is original project code.",
+      "destinations": {
+        "cmake_install": "not installed by the root CMakeLists.txt; the outlines are compiled into the ovrig-viewport crate and ROBOTO_LICENSE.txt stays beside them in the source tree"
+      },
+      "matched_files": 2
+    },
+    {
       "id": "flatbuffers-runtime",
       "precedence": 2,
       "category": "bundled",

@@ -117,6 +117,12 @@ impl OrbitCamera {
     /// Frames `points`, treating them as at least `least` across from their
     /// centre, so one point is framed with its surroundings.
     pub fn frame_points_within(&mut self, points: &[Vec3], least: f64) {
+        self.frame_points_close(points, least.max(0.5));
+    }
+
+    /// Frames `points` as closely as `least` allows, however small they
+    /// are together: part of a mesh, which half a unit could be all of.
+    pub fn frame_points_close(&mut self, points: &[Vec3], least: f64) {
         if points.is_empty() {
             return;
         }
@@ -129,9 +135,10 @@ impl OrbitCamera {
         let radius = points
             .iter()
             .map(|p| math::length(math::sub(*p, centre)))
-            .fold(least.max(0.5), f64::max);
+            .fold(least.max(1e-6), f64::max);
         self.target = centre;
-        self.distance = (radius * 1.25 / (self.fov.to_radians() * 0.5).sin()).clamp(0.05, 1.0e5);
+        // Never so near that the camera's near plane cuts into them.
+        self.distance = (radius * 1.25 / (self.fov.to_radians() * 0.5).sin()).clamp(0.25, 1.0e5);
     }
 
     /// The renderer's camera.
@@ -422,14 +429,132 @@ impl Viewport {
         }
     }
 
-    /// Frames the selection, or every posed prim when nothing is selected.
-    pub fn frame_selection(&mut self, scene: &mut dyn Scene, session: &Session) {
-        let selected: Vec<Vec3> = session
-            .selection
-            .items()
+    /// Tells the renderer the stage changed: the poses it is sent every
+    /// frame carry points and transforms, not a prim deleted in the text
+    /// editor. A failure is said and not raised: the stage is right, only
+    /// the picture is stale.
+    ///
+    /// A renderer with a USD of its own (ovrtx's ovstage) reads the stage's
+    /// files from disk and so never sees an edit held here: when prims come
+    /// or go or the layers change it is handed the whole stage flattened,
+    /// and then the pose shown so far, which the reload put back to rest.
+    /// Values alone it does not get: a drag's commit would cost a reload.
+    fn notify_renderer(&mut self, scene: &mut dyn Scene, changes: &[ovrig_types::Change]) {
+        let structural = changes
             .iter()
-            .filter_map(|id| self.view.world.get(id).map(math::translation))
+            .any(|change| change.kind != ovrig_types::ChangeKind::Values);
+        if self.renderer.reads_own_stage() {
+            // A rig recompiled alone changes no prim the renderer draws: its
+            // outputs come with the poses.
+            let reshaped = changes.iter().any(|change| {
+                matches!(
+                    change.kind,
+                    ovrig_types::ChangeKind::Structure | ovrig_types::ChangeKind::Layers
+                )
+            });
+            if reshaped {
+                self.reload_renderer_stage(scene);
+            }
+            return;
+        }
+        let mut paths: Vec<String> = changes
+            .iter()
+            .filter(|change| change.prim.is_valid())
+            .filter_map(|change| scene.path_text(change.prim).ok())
             .collect();
+        paths.sort();
+        paths.dedup();
+        if let Err(error) = self.renderer.notify_edits(&paths, structural) {
+            eprintln!("ovrig: the renderer did not take the stage's edits: {error}");
+        }
+    }
+
+    /// Hands a renderer with a USD of its own the stage as it is now, and
+    /// writes the shown pose back over it.
+    fn reload_renderer_stage(&mut self, scene: &mut dyn Scene) {
+        let reloaded = scene
+            .flattened_text()
+            .and_then(|usda| self.renderer.reload_stage(&usda));
+        if let Err(error) = reloaded {
+            eprintln!("ovrig: the renderer did not take the stage's edits: {error}");
+            return;
+        }
+        // The prims an edit took away stay out of what is shown.
+        self.view
+            .world
+            .retain(|id, _| scene.prim_info(*id).is_some());
+        self.shown_points
+            .retain(|id, _| scene.prim_info(*id).is_some());
+        let xforms: Vec<(PathId, Matrix4)> =
+            self.view.world.iter().map(|(id, m)| (*id, *m)).collect();
+        let points: Vec<(PathId, &[f32])> = self
+            .shown_points
+            .iter()
+            .map(|(id, p)| (*id, p.as_slice()))
+            .collect();
+        let restored = self
+            .renderer
+            .write_xforms(&xforms)
+            .and_then(|()| self.renderer.write_points(&points));
+        if let Err(error) = restored {
+            eprintln!("ovrig: the reloaded stage did not take the shown pose: {error}");
+        }
+    }
+
+    /// The points that stand for the selection: a control's or a joint's
+    /// origin, the box around a drawn mesh's posed points, and for any
+    /// other prim (a group, a rig) the origins of the controls and joints
+    /// under it.
+    fn selection_points(&self, scene: &mut dyn Scene, session: &Session) -> Vec<Vec3> {
+        let mut points = Vec::new();
+        let mut groups: Vec<String> = Vec::new();
+        for id in session.selection.items() {
+            if let Some(world) = self.view.world.get(id) {
+                points.push(math::translation(world));
+                continue;
+            }
+            let mesh = scene.mesh_points(*id);
+            if !mesh.is_empty() {
+                let mut lo = [f64::INFINITY; 3];
+                let mut hi = [f64::NEG_INFINITY; 3];
+                for p in &mesh {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(f64::from(p[k]));
+                        hi[k] = hi[k].max(f64::from(p[k]));
+                    }
+                }
+                points.extend((0..8).map(|corner| {
+                    let pick = |k: usize| if corner >> k & 1 == 0 { lo[k] } else { hi[k] };
+                    [pick(0), pick(1), pick(2)]
+                }));
+                continue;
+            }
+            if let Ok(path) = scene.path_text(*id) {
+                groups.push(path);
+            }
+        }
+        if !groups.is_empty() {
+            let under = |path: &str| {
+                groups.iter().any(|root| {
+                    root == "/"
+                        || path
+                            .strip_prefix(root.as_str())
+                            .is_some_and(|rest| rest.starts_with('/'))
+                })
+            };
+            for (id, world) in &self.view.world {
+                if scene.path_text(*id).is_ok_and(|p| under(&p)) {
+                    points.push(math::translation(world));
+                }
+            }
+        }
+        points
+    }
+
+    /// Frames the selection, or everything drawn when nothing is selected
+    /// or nothing selected has a place.
+    pub fn frame_selection(&mut self, scene: &mut dyn Scene, session: &Session) {
+        let selected = self.selection_points(scene, session);
         if selected.is_empty() {
             self.frame_all(scene);
         } else {
@@ -981,6 +1106,7 @@ impl Viewport {
         );
         let changes = scene.poll_changes();
         if !changes.is_empty() {
+            self.notify_renderer(scene, &changes);
             session.changes.push(changes);
         }
 
@@ -991,6 +1117,9 @@ impl Viewport {
             .filter_map(|id| scene.path_text(*id).ok())
             .collect();
         self.renderer.set_selection(1, &selected)?;
+        if let Some((points, least)) = session.frame_points.take() {
+            self.camera.frame_points_close(&points, least);
+        }
         if std::mem::take(&mut self.cube.home) {
             self.frame_selection(scene, session);
             self.cube
@@ -1652,6 +1781,59 @@ mod tests {
         viewport.frame(&mut scene, &mut session).unwrap();
         let p = viewport.view().project(hand_at).unwrap();
         assert!((p.x - 320.0).abs() < 1e-3 && (p.y - 180.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn framing_a_group_aims_at_the_controls_under_it() {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        viewport.frame(&mut scene, &mut session).unwrap();
+        let arm = scene.path_id("/Rig/Arm_L").unwrap();
+        let under: Vec<Vec3> = viewport
+            .view()
+            .world
+            .iter()
+            .filter(|(id, _)| {
+                scene
+                    .path_text(**id)
+                    .is_ok_and(|p| p.starts_with("/Rig/Arm_L/"))
+            })
+            .map(|(_, m)| math::translation(m))
+            .collect();
+        assert!(!under.is_empty());
+        session.selection.apply(SelectMode::Replace, &[arm]);
+        assert_eq!(
+            viewport.selection_points(&mut scene, &session).len(),
+            under.len()
+        );
+        viewport.frame_selection(&mut scene, &session);
+        let framed = viewport.camera.target;
+        viewport.frame_all(&mut scene);
+        assert_ne!(framed, viewport.camera.target, "not everything");
+    }
+
+    #[test]
+    fn a_tool_s_points_are_framed_once_and_as_closely_as_they_are_small() {
+        let mut scene = NullScene::new();
+        let mut session = Session::new(scene.time_range());
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(640, 360)), 640, 360);
+        viewport.frame(&mut scene, &mut session).unwrap();
+        // Part of a mesh a fifth of a unit across.
+        let points = vec![[2.0, 1.0, 0.0], [2.25, 1.0, 0.0]];
+        session.frame_points = Some((points.clone(), 0.001));
+        viewport.frame(&mut scene, &mut session).unwrap();
+        assert!(session.frame_points.is_none(), "taken");
+        assert_eq!(viewport.camera.target, [2.125, 1.0, 0.0]);
+        let close = viewport.camera.distance;
+        assert!(close > Camera::default().near_clip * 2.0);
+        for point in &points {
+            let p = viewport.view().project(*point).expect("in front");
+            assert!(p.x > 0.0 && p.x < 640.0 && p.y > 0.0 && p.y < 360.0);
+        }
+        // Selected prims as near together stay half a unit across.
+        viewport.camera.frame_points(&points);
+        assert!(close < viewport.camera.distance * 0.5);
     }
 
     #[test]
