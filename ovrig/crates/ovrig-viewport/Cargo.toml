@@ -1,0 +1,18 @@
+[package]
+name = "ovrig-viewport"
+description = "The viewport: camera navigation, picking, marking menus and composing a frame from scene, renderer and overlay."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ovrig-types = { path = "../ovrig-types" }
+ovrig-core = { path = "../ovrig-core" }
+ovrig-input = { path = "../ovrig-input" }
+ovrig-overlay = { path = "../ovrig-overlay" }
+ovrig-scene = { path = "../ovrig-scene" }
+ovrig-render = { path = "../ovrig-render" }
+
+[lints]
+workspace = true

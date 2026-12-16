@@ -1,0 +1,58 @@
+# The view cube in the viewport's top right corner.
+#
+#   ovrig --layer examples/simple_rig_anim.usd --size 1600x900 \
+#         --script ovrig/checks/view_cube.script
+#
+# The cube's square is 110 pixels, 12 in from the corner, so its centre is
+# at 1533 67. The waits after a click outlast the quarter second an orbit
+# takes.
+
+wait 10
+expect tool view_cube shown=true view=free hover=none
+# The house frames what is drawn and goes to the front-top-right view.
+click 0.9306 0.0286
+wait 60
+expect tool view_cube view=front-top-right orbiting=false
+expect framed
+# From there the three faces that show light up under the pointer.
+hover 0.958125 0.0520
+wait 2
+expect tool view_cube hover=top
+hover 0.97175 0.0990
+wait 2
+expect tool view_cube hover=right
+hover 0.9445 0.0990
+wait 2
+expect tool view_cube hover=front
+# A click on a face orbits to its view.
+click 0.9445 0.0990
+wait 60
+expect tool view_cube view=front yaw=0.0 pitch=0.0
+expect framed
+# The band along a face's edge is the edge's view.
+click 0.958125 0.0505
+wait 60
+expect tool view_cube view=front-top yaw=0.0 pitch=45.0
+click 0.958125 0.0551
+wait 60
+expect tool view_cube view=top yaw=0.0 pitch=90.0
+# A drag on the cube tumbles a quarter of a degree a pixel.
+drag 0.958125 0.0833 0.983125 0.0833
+wait 2
+expect tool view_cube yaw=-10.0 pitch=90.0 hover=none
+# Straight down, a click on the top keeps the heading's nearest quarter turn.
+click 0.958125 0.0833
+wait 60
+expect tool view_cube view=top yaw=0.0
+# Off the cube its square is the scene's, and nothing was picked on it.
+expect selected
+# Shift+V hides it, and hidden it takes no click.
+key shift+v
+wait 2
+expect tool view_cube shown=false
+click 0.958125 0.0833
+wait 60
+expect tool view_cube shown=false orbiting=false
+key shift+v
+wait 2
+expect tool view_cube shown=true
