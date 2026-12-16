@@ -5,7 +5,7 @@
 #
 # The tree opens on the stage's root prim, which holds the rig and so is
 # drawn as an axolotl. A selection made elsewhere is opened to, with the
-# prim's properties under it. Rows are 22 pixels from 74 down the pane; the
+# prim's properties under it. Rows are 22 pixels from 102 down the pane, under the grip; the
 # places below are rows of the tree scrolled to its top.
 
 wait 10
@@ -24,13 +24,13 @@ expect tool outliner avars:ikfk=0 picture:control picture:folder
 scroll 0.85 0.5 60
 wait 3
 expect tool outliner top=0
-click 0.66 0.159
+click 0.66 0.1938
 wait 4
 expect selected Movers
 expect tool outliner visibility:fallback
 
 # Its arrow opens it: the movers under it join the tree.
-click 0.589 0.159
+click 0.589 0.1938
 wait 4
 expect tool outliner picture:mover
 

@@ -1,0 +1,46 @@
+# Edit as text, live: deleting a mesh's def takes it off the screen, on a
+# renderer that keeps its own copy of the stage (ovrtx), and an undo puts
+# it back. It needs a renderer that draws meshes: ovrtx, not --backend null.
+#
+#   ovrig --layer ovrig/checks/text_delete_mesh.usda --size 1600x900 \
+#         --script ovrig/checks/text_delete_mesh.script
+#
+# The edit is applied to the open stage and never saved.
+
+wait 30
+sample mesh 0.5 0.45
+workspace rig.rig
+wait 6
+command file.edit_text
+require tool file editor=open layer=text_delete_mesh.usda unapplied=0 readonly=0 keys=editor error=none
+tap file text:live
+wait 2
+expect tool file live=on
+
+# The mesh's whole def, from `def Mesh` to the end of its `}`.
+key ctrl+f
+write def Mesh "Gone"
+key enter
+key escape
+wait 2
+key home
+key shift+down
+key shift+down
+key shift+down
+key shift+down
+key shift+down
+key shift+down
+key shift+end
+key backspace
+until tool file editor=open unapplied=0 error=none
+wait 20
+expect colour mesh 0.5 0.45 differs 40
+
+# Undone in the viewport, the mesh is drawn again.
+tap file text:close
+wait 2
+click 0.9 0.9
+wait 2
+key ctrl+z
+wait 20
+expect colour mesh 0.5 0.45 same

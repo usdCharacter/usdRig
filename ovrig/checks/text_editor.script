@@ -9,10 +9,9 @@
 # ever fail to open. Buttons are tapped by name with `tap file text:...`,
 # and `write` types a line's worth of text, spaces and all.
 #
-# The menu is opened at 0.15 0.5 of the viewport, where it is the scene's:
-# File is its third wedge, and File's ring has Open at the top and Edit as
-# text at the bottom. The editor then covers that place, so the menu is
-# used before it opens.
+# The menu is opened at 0.15 0.5 of the viewport, where it is the scene's,
+# and its wedges are tapped by name. The editor then covers that place,
+# so the menu is used before it opens.
 
 D = $TMP/ovrig_text_editor
 scratch $D
@@ -37,9 +36,9 @@ until tool file storage=ovstorage doc=simple_rig_anim.usd dirty=0
 # File > Open, on the copy.
 menu 0.15 0.5
 wait 3
-click 0.1757 0.5704
+tap menu wedge:file
 wait 3
-click 0.15 0.4129
+tap menu wedge:file.open
 until tool file panel=open listing=ready
 tap file address
 wait 2
@@ -53,9 +52,9 @@ expect value ElbowFK avars:rz 45
 # File > Edit as text: the edit target's text, with the keyboard.
 menu 0.15 0.5
 wait 3
-click 0.1757 0.5704
+tap menu wedge:file
 wait 3
-click 0.15 0.5871
+tap menu wedge:file.edit_text
 require tool file editor=open layer=text_shot.usda unapplied=0 readonly=0 keys=editor error=none
 expect tool file lines=48 caret=1:1
 save $D_shots/editor.ppm

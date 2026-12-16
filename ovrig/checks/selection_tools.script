@@ -14,8 +14,8 @@
 # The near ribbon is 25 columns of two points with 24 faces between them,
 # the same either side of its middle. Every outline below begins in empty
 # space to the left of it and cuts it just short of its eighth column:
-# seven columns of points, seven faces by their middles, and the 21 edges
-# whose midpoints those are.
+# seven columns of points, the seven faces it reaches into, and the 21
+# edges it reaches.
 
 D = $TMP/ovrig_selection_tools
 scratch $D
@@ -171,8 +171,8 @@ tap weights close
 wait 5
 expect tool weights open=none
 
-# Subsets, on the same ribbon. The same outline tags the faces whose
-# middles are inside it: one edit.
+# Subsets, on the same ribbon. The same outline tags the faces any part
+# of which is inside it: one edit.
 menu 0.42 0.49
 wait 4
 tap menu row:Subsets
@@ -233,7 +233,7 @@ tap subsets mode:add
 wait 2
 save $D_shots/select_faces_mirror.ppm
 
-# Edges are taken by their middles, points where they are.
+# Edges are taken when any part of one is inside, points where they are.
 tap subsets add:edge
 wait 3
 type rim

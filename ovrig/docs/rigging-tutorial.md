@@ -295,12 +295,20 @@ Subsets are tagged where the ribbon lies flat: menu on the background,
 6. **Lasso**, **Grow**, **Shrink**, **Mirror** and **+ Mirror** work here
    as they do in the Weights panel, on the active subset. With `pins`
    active, tap **Lasso** and draw round one end of the ribbon: the points
-   inside are tagged. A face is taken when its middle is inside the
-   outline and an edge when its midpoint is. **Remove** makes the outline
-   untag. Tap **+ Mirror** to tag the other end as well, then **Lasso**
+   inside are tagged. A face or an edge is taken when any part of it is
+   inside the outline. **Remove** makes the outline
+   untag. With **Lasso** off, a drag that begins beside the mesh draws a
+   box that tags the same way. Tap **+ Mirror** to tag the other end as well, then **Lasso**
    again to turn it off.
 7. The eye at the left of a row hides that subset's colour on the mesh and
-   shows it again.
+   shows it again. While the panel is open the mesh is under a flat copy,
+   grey where no subset is: **Texture** takes the copy off and draws the
+   subsets over the mesh as it is rendered, and **Wire** outlines every
+   face. **Frame**, or F, brings the camera in on the active subset.
+   Tapping a face, an edge or a point twice takes the loop through it.
+   **Invert** swaps what the active subset holds for what it does not,
+   dragging a row onto another row of the same kind and family pours the
+   first subset into the second, and tapping a row twice renames it.
 8. Tap the row `cap`, tap **Family**, type `sides`, Enter. The row of types
    appears; tap **Partition**. The panel says what is wrong with that:
    `12 faces are in no subset of sides`, since a partition has to cover the
@@ -426,10 +434,10 @@ the rig file `ArmRig.usda` beside it.
      loses: *A reference is weaker than local (session)*.
    * **fallback**: the schema's value, *An authored value is stronger*.
 
-4. Tap the **ArmRig.usda** opinion. Three buttons appear under it. Tap
+4. Tap the **ArmRig.usda** opinion. Two buttons appear under it. Tap
    **Show in text**: the editor opens on `ArmRig.usda` with the caret on
-   `bool inputs:enabled = 0`. **Close** it. **Clear** and **Edit here** are
-   dimmed for this opinion, and a tap on either says why.
+   `bool inputs:enabled = 0`. **Close** it. **Edit here** and the **x** in
+   front of the opinion are dimmed for it, and a tap on either says why.
 
 To author an opinion of your own and clear it again, go to the workspace
 built for that:
@@ -445,9 +453,10 @@ built for that:
    and the fallback.
 8. Tap your opinion. **Edit here** is dimmed, and a tap on it says `Edits
    already go to ArmShotAnim.usda`: it is for sending edits to another
-   layer of the stage's own stack, a sublayer for instance. Tap **Clear**:
-   your opinion is removed from its layer, as one undo step, and the rig
-   file's `0.25` shows through. Tap **Undo** to have it back.
+   layer of the stage's own stack, a sublayer for instance. Tap the **x**
+   in front of your opinion: it is removed from its layer, as one undo
+   step, and the rig file's `0.25` shows through. Tap **Undo** to have it
+   back.
 9. Menu on the background at the left, **Workspace**, **Rig: Rig**, and
    close the Opinions panel with its **x**.
 

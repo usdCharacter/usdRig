@@ -1,0 +1,32 @@
+# Edit as text follows the selection: the caret goes to the spec that defs
+# or overs the selected prim in the layer on show, and when that layer has
+# none, the editor moves to the strongest layer that does.
+#
+#   ovrig --layer ovrig/checks/text_shot.usda --size 1600x900 \
+#         --script ovrig/checks/text_follows_selection.script
+#
+# text_shot.usda overs ElbowFK; only its sublayer text_anim.usda overs
+# WristFK. Nothing is edited.
+
+wait 20
+workspace rig.rig
+wait 6
+command file.edit_text
+require tool file editor=open layer=text_shot.usda unapplied=0 caret=1:1
+
+# ElbowFK has an over in the shot layer: the caret goes to it.
+select ElbowFK
+until tool file layer=text_shot.usda line=over_"ElbowFK"
+save $TMP/ovrig_follow_elbow.ppm
+
+# WristFK has none there: the editor goes to the sublayer's over.
+select WristFK
+until tool file layer=text_anim.usda unapplied=0 line=over_"WristFK"
+
+# Back to ElbowFK, which the sublayer overs too: it stays in that layer.
+select ElbowFK
+until tool file layer=text_anim.usda line=over_"ElbowFK"
+
+tap file text:close
+wait 2
+expect tool file editor=closed

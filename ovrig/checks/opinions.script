@@ -8,11 +8,12 @@
 # written, and `require` ends the script should the copy ever fail to
 # open. Rows and buttons are tapped by name with `tap layer_opinions ...`:
 # `key:<property>` opens a property, `opinion:<layer>` picks one of its
-# opinions, and `show`, `clear` and `edit` are the picked opinion's buttons.
+# opinions, `show` and `edit` are the picked opinion's buttons, `x:<layer>`
+# is the x in front of an opinion of the open property, and `x:prim` the x
+# in front of the prim's name.
 #
-# The menu is opened at 0.15 0.5 of the viewport, where it is the scene's:
-# File is its third wedge, and Opinions the fifth of File's six, at 240
-# degrees from the top.
+# File > Open and File > Opinions are reached by their commands rather than
+# by clicks on the marking menu, whose layout this check does not test.
 
 D = $TMP/ovrig_opinions
 scratch $D
@@ -35,11 +36,7 @@ workspace rig.rig
 until tool file storage=ovstorage doc=simple_rig_anim.usd dirty=0
 
 # File > Open, on the copy.
-menu 0.15 0.5
-wait 3
-click 0.1757 0.5704
-wait 3
-click 0.15 0.4129
+command file.open
 until tool file panel=open listing=ready
 tap file address
 wait 2
@@ -55,12 +52,8 @@ expect tool layer_opinions panel=closed
 # File > Opinions, with the elbow's control selected.
 select ElbowFK
 wait 4
-menu 0.15 0.5
+command file.opinions
 wait 3
-click 0.1757 0.5704
-wait 3
-save $D_shots/ring.ppm
-click 0.1121 0.5435
 require tool layer_opinions panel=open prim=ElbowFK
 
 # The avar has two opinions over the schema's fallback: the root layer
@@ -89,11 +82,11 @@ tap file text:close
 wait 2
 expect tool file editor=closed
 
-# Clear on the winner: the sublayer's opinion wins, as one undo step.
+# The winner's x clears it: the sublayer's opinion wins, as one undo step.
 tap layer_opinions opinion:text_shot.usda
 wait 3
 expect tool layer_opinions picked=text_shot.usda clear=1 edit=0
-tap layer_opinions clear
+tap layer_opinions x:text_shot.usda
 wait 10
 expect value ElbowFK avars:rz 30
 expect tool layer_opinions order=text_anim.usda>fallback wins=text_anim.usda value=30
@@ -130,8 +123,8 @@ tap layer_opinions edit
 wait 6
 expect notice Edits go to text_anim.usda
 
-# Clear on it: the referenced value shows through.
-tap layer_opinions clear
+# Its x clears it: the referenced value shows through.
+tap layer_opinions x:text_anim.usda
 wait 10
 expect value WristFK guide:scaleX 1.8
 expect tool layer_opinions order=ArmRig.usda>fallback wins=ArmRig.usda value=1.8
@@ -145,6 +138,34 @@ tap layer_opinions key:specifier
 wait 3
 expect tool layer_opinions key=specifier wins=ArmRig.usda value=def
 save $D_shots/prim.ppm
+
+# A specifier's x removes the prim's spec from that layer. The referenced
+# layer is not this stage's to change, so its x only says why.
+tap layer_opinions x:ArmRig.usda
+wait 3
+expect notice ArmRig.usda comes in by a reference
+expect value WristFK guide:scaleX 2.5
+
+# The edit target, text_anim.usda, has a spec for the wrist: the x before
+# the prim's name removes it, and the guide falls back to the reference's.
+expect tool layer_opinions prim_x=1
+tap layer_opinions x:prim
+wait 10
+expect value WristFK guide:scaleX 1.8
+expect tool layer_opinions prim=WristFK prim_x=0
+save $D_shots/prim_removed.ppm
+key ctrl+z
+wait 10
+expect value WristFK guide:scaleX 2.5
+expect tool layer_opinions prim_x=1
+
+# The same spec goes by its specifier row's x, and comes back the same way.
+tap layer_opinions x:text_anim.usda
+wait 10
+expect value WristFK guide:scaleX 1.8
+key ctrl+z
+wait 10
+expect value WristFK guide:scaleX 2.5
 
 # Rig: Prim and Layer has it beside the outliner.
 workspace rig.prim_layer

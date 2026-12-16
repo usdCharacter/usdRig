@@ -686,7 +686,7 @@ wait 10
 expect selected VolumeCorrect
 expect tool layer_opinions panel=open prim=VolumeCorrect
 expect tool outliner inputs:defaultWeight=0.25
-drag 0.775 0.378 0.80 0.378
+drag 0.775 0.413 0.80 0.413
 wait 8
 expect value VolumeCorrect inputs:defaultWeight 0.45
 until tool file dirty=1
@@ -695,15 +695,16 @@ wait 3
 expect tool layer_opinions key=inputs:defaultWeight order=ArmShotAnim.usda>ArmRig.usda>fallback wins=ArmShotAnim.usda value=0.45
 save $D_shots/13_prim_layer.ppm
 
-# Edit here is for a layer that is not the target yet; Clear takes the
-# opinion out of its layer, and the rig file's value shows through.
+# Edit here is for a layer that is not the target yet; the x in front of
+# the opinion takes it out of its layer, and the rig file's value shows
+# through.
 tap layer_opinions opinion:ArmShotAnim.usda
 wait 3
 expect tool layer_opinions picked=ArmShotAnim.usda show=1 clear=1 edit=0
 tap layer_opinions edit
 wait 4
 expect notice Edits already go to ArmShotAnim.usda
-tap layer_opinions clear
+tap layer_opinions x:ArmShotAnim.usda
 wait 10
 expect value VolumeCorrect inputs:defaultWeight 0.25
 expect tool layer_opinions order=ArmRig.usda>fallback wins=ArmRig.usda value=0.25
