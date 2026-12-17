@@ -1,7 +1,7 @@
 //! Control Wires.
 //!
-//! Draws each control's wire guide in the Animate viewport and selects a
-//! control by clicking its wire. The guides are scene data read through
+//! Draws each control's wire guide in the viewport of every workspace, and
+//! selects a control by clicking its wire. The guides are scene data read through
 //! [`Scene::guide_lines`]: each line is in its control's local frame and is
 //! placed with the control's posed world matrix, so wires follow the pose.
 //!
@@ -29,7 +29,7 @@ use ovrig_viewport::{ViewState, Viewport};
 pub const INFO: ToolInfo = ToolInfo {
     id: "control_wires",
     name: "Control Wires",
-    workspaces: &["animate"],
+    workspaces: &["animate", "rig.prim_layer", "rig.rig", "rig.graph"],
     surface: "Draws the controls' wire guides and selects a control by clicking its wire",
     milestone: 3,
     replaces: "controlPicking",
@@ -49,9 +49,9 @@ pub const WIDTH: f32 = 1.5;
 /// Width of a selected control's wire, in pixels.
 pub const SELECTED_WIDTH: f32 = 3.0;
 
-/// Whether the wires are on: they belong to the animate workspace.
+/// Whether the wires are on: in the workspaces the tool belongs to.
 fn active(session: &Session) -> bool {
-    session.workspace == "animate"
+    INFO.workspaces.contains(&session.workspace)
 }
 
 /// A wire as last drawn: window-pixel segments of one control.
@@ -253,7 +253,7 @@ impl ControlWires {
 }
 
 /// The control whose wire a tap at a window pixel would select; none
-/// outside the animate workspace or away from every wire.
+/// outside the tool's workspaces or away from every wire.
 pub fn control_at(
     scene: &mut dyn Scene,
     session: &Session,
@@ -424,6 +424,23 @@ mod tests {
         };
         assert!(tool.on_gesture(&mut ctx(&mut r), &tap(at, shift)).unwrap());
         assert!(r.session.selection.items().is_empty());
+    }
+
+    #[test]
+    fn every_workspace_draws_the_wires() {
+        let mut r = rig();
+        let mut tool = ControlWires::default();
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(800, 600)), 800, 600);
+        for (workspace, drawn) in [
+            ("rig.rig", true),
+            ("rig.graph", true),
+            ("rig.prim_layer", true),
+            ("nowhere", false),
+        ] {
+            r.session.workspace = workspace;
+            tool.draw(&mut ctx(&mut r), &mut viewport).unwrap();
+            assert_eq!(!tool.drawn.is_empty(), drawn, "{workspace}");
+        }
     }
 
     #[test]

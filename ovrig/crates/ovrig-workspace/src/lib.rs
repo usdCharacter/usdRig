@@ -91,6 +91,7 @@ pub fn builtin() -> Vec<Workspace> {
             focus: Focus::PrimAndLayer,
             tools: vec![
                 "outliner",
+                "control_wires",
                 "layer_stack",
                 "layer_opinions",
                 "composition_arcs",
@@ -108,6 +109,7 @@ pub fn builtin() -> Vec<Workspace> {
             tools: vec![
                 "operators",
                 "gizmo",
+                "control_wires",
                 "exec_stack",
                 "deformer_toggles",
                 "weights",
@@ -128,6 +130,7 @@ pub fn builtin() -> Vec<Workspace> {
             focus: Focus::Graph,
             tools: vec![
                 "noodles",
+                "control_wires",
                 "outliner",
                 "layer_stack",
                 "layer_opinions",

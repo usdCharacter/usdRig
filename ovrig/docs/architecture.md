@@ -1028,7 +1028,8 @@ next.
 
 ## Control wires
 
-In Animate, `ovrig-tools::control_wires` draws every visible control's wire
+In every workspace, `ovrig-tools::control_wires` draws every visible
+control's wire
 guide over the scene and makes the wires a picker. The guides are read from
 the `guide:*` attributes of each `RigExecControl` by `ovrigScene`
 (`ovrig_scene_guide_lines`, `ovrig_scene_guide_points`): the unit shape,

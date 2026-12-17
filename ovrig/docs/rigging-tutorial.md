@@ -57,8 +57,8 @@ ovRig opens in Animate, whose menu has posing and keying tools and no File.
 1. Open the menu on the empty background, left of the character.
 2. Tap **Workspace**, then **Rig: Rig**.
 
-The control shapes go away and the meshes stay: in Rig: Rig a press lands on
-a mesh, not on a control. Open the menu on the background again: it is
+The controls' wires stay, and a tap on one still selects its control; any
+other press lands on a mesh. Open the menu on the background again: it is
 titled **Scene** and has five wedges, Inspect, Gizmo, File, Playback and
 Workspace.
 
