@@ -9,7 +9,11 @@
 //! properties, one a row: the value at the current time, where the value
 //! comes from (fallback, default, keyed, spline, connected) and the value
 //! type. A tap on a number's value opens a field to type a new one, written
-//! to the edit target as one undo step. Every prim type has a picture; a rig
+//! to the edit target as one undo step. An edit is keyed at the current
+//! time when the value is animated and written as the default otherwise; a
+//! tap on the Set Type column switches a property between the two, and it
+//! then says `key` or `default`. A double tap on a property keys the value
+//! it shows at the current time. Every prim type has a picture; a rig
 //! and a model are an axolotl. A grip runs across the panel's top: dragged
 //! off the panel's place it takes the panel to an OS window of its own,
 //! which it fills and the panels beside its dock spread into; that
@@ -30,7 +34,8 @@ use ovrig_types::{
     font, PathId, PointerDevice, PrimInfo, PropertyInfo, Rect, Result, Rgba, ValueSource, Vec2,
 };
 use ovrig_viewport::Viewport;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 /// The tool's catalogue entry.
 pub const INFO: ToolInfo = ToolInfo {
@@ -224,6 +229,8 @@ pub enum Hit {
     Attributes(usize),
     /// A property's value.
     Value(usize),
+    /// A property's Set Type: whether its edits are keys or its default.
+    SetType(usize),
     /// Anywhere else on a row.
     Row(usize),
     /// The header, or the space under the last row.
@@ -235,7 +242,7 @@ pub fn hit(panel: Rect, rows: &[Row], top: usize, point: Vec2) -> Option<Hit> {
     if !panel.contains(point) {
         return None;
     }
-    let (value, set, _) = columns(panel);
+    let (value, set, kind) = columns(panel);
     for line in 0..room(panel) {
         let index = top + line;
         let Some(row) = rows.get(index) else {
@@ -258,6 +265,7 @@ pub fn hit(panel: Rect, rows: &[Row], top: usize, point: Vec2) -> Option<Hit> {
                 }
             }
             Row::Property { .. } if point.x >= value && point.x < set => Hit::Value(index),
+            Row::Property { .. } if point.x >= set && point.x < kind => Hit::SetType(index),
             Row::Property { .. } => Hit::Row(index),
         });
     }
@@ -683,14 +691,13 @@ pub fn format_values(values: &[f64]) -> String {
     }
 }
 
-/// When an edit of a property is written: a key at the current time when
-/// the value is animated, the default otherwise.
-fn edit_time(source: &ValueSource, session: &Session) -> f64 {
-    if matches!(source, ValueSource::Samples | ValueSource::Spline) {
-        session.time()
-    } else {
-        f64::NAN
-    }
+/// The longest between two taps on a property that key it, in seconds.
+const DOUBLE_TAP: f64 = 0.4;
+
+/// Whether a property's edits are written as keys or as its default, when
+/// nothing was chosen for it: keys when the value is animated.
+fn keys_by_default(source: &ValueSource) -> bool {
+    matches!(source, ValueSource::Samples | ValueSource::Spline)
 }
 
 /// A value being scrubbed.
@@ -792,9 +799,68 @@ struct Outliner {
     window: Rect,
     /// The pointer is on the docked panel's grip, or holds it.
     grip_hot: bool,
+    /// Properties whose edits were switched by their Set Type, from keys
+    /// to the default or back: true for keys.
+    keyed: HashMap<PathId, bool>,
+    /// The last tap on a property, and when, for a double tap.
+    last_tap: Option<(PathId, Instant)>,
 }
 
 impl Outliner {
+    /// Whether an edit of `property` is written as a key: as its Set Type
+    /// was switched, else when it is animated.
+    fn keys(&self, property: &PropertyInfo) -> bool {
+        self.keyed
+            .get(&property.path)
+            .copied()
+            .unwrap_or_else(|| keys_by_default(&property.source))
+    }
+
+    /// When an edit of `property` is written: at the current time as a
+    /// key, or NaN for the default.
+    fn edit_time(&self, property: &PropertyInfo, session: &Session) -> f64 {
+        if self.keys(property) {
+            session.time()
+        } else {
+            f64::NAN
+        }
+    }
+
+    /// Switches a property's edits between keys and its default.
+    fn switch_edits(&mut self, property: &PropertyInfo) {
+        let keys = !self.keys(property);
+        if keys == keys_by_default(&property.source) {
+            self.keyed.remove(&property.path);
+        } else {
+            self.keyed.insert(property.path, keys);
+        }
+    }
+
+    /// Keys a number property at the current time with the value it shows,
+    /// as one undo step. Returns whether it could.
+    fn key_property(&mut self, ctx: &mut ToolContext<'_>, property: &PropertyInfo) -> Result<bool> {
+        if !scrubbable(property) {
+            return Ok(false);
+        }
+        let Ok(values) = parse_numbers(&property.value, property.components) else {
+            return Ok(false);
+        };
+        let label = format!("Key {}", property.name);
+        ctx.scene.apply(&Transaction {
+            label: label.clone(),
+            commands: vec![Command::SetValues {
+                attribute: property.path,
+                time: ctx.session.time(),
+                values,
+            }],
+        })?;
+        ctx.session.history.record(label);
+        // Keyed, its edits are keys.
+        self.keyed.remove(&property.path);
+        self.stamp = None;
+        Ok(true)
+    }
+
     /// The panel's room in `pane`: all of it in the panel's own window,
     /// whose grip the window shell draws, else its place down the right
     /// under the grip.
@@ -941,7 +1007,7 @@ impl Outliner {
                 _ => Ok(()),
             };
         }
-        let time = edit_time(&scrub.property.source, ctx.session);
+        let time = self.edit_time(&scrub.property, ctx.session);
         ctx.session.commit(
             Transaction {
                 label: format!("Set {}", scrub.property.name),
@@ -1076,10 +1142,10 @@ impl Outliner {
             Err(why) => typing.note = Some(why),
             Ok(values) => {
                 let label = format!("Set {}", typing.property.name);
-                let typing_source = typing.property.source;
-                let attribute = typing.property.path;
+                let property = typing.property.clone();
+                let attribute = property.path;
                 self.typing = None;
-                let time = edit_time(&typing_source, ctx.session);
+                let time = self.edit_time(&property, ctx.session);
                 ctx.scene.apply(&Transaction {
                     label: label.clone(),
                     commands: vec![Command::SetValues {
@@ -1288,13 +1354,17 @@ impl Outliner {
                     );
                 }
             }
-            list.text(
-                Vec2::new(set + 6.0, y),
-                SIZE,
-                text(DIM),
-                set_type(row),
-                LAYER + 2,
-            );
+            // A property whose edits were switched says where they go.
+            let switched = match row {
+                Row::Property { property, .. } => self.keyed.get(&property.path),
+                Row::Prim { .. } => None,
+            };
+            let (label, colour) = match switched {
+                Some(true) => ("key", theme::ACTIVE),
+                Some(false) => ("default", theme::ACTIVE),
+                None => (set_type(row), text(DIM)),
+            };
+            list.text(Vec2::new(set + 6.0, y), SIZE, colour, label, LAYER + 2);
         }
         let bottom = panel.max.y - 2.0;
         for x in [panel.min.x + CHECK, value, set, kind] {
@@ -1637,7 +1707,42 @@ impl Outliner {
                 let Some(found) = hit(panel, &self.rows, self.top, *position) else {
                     return Ok(false);
                 };
+                // A second tap on a property soon after the first keys it.
+                let tapped = match found {
+                    Hit::Value(i) | Hit::SetType(i) | Hit::Row(i) => match self.rows.get(i) {
+                        Some(Row::Property { property, .. }) => Some(property.clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(property) = &tapped {
+                    let now = Instant::now();
+                    let again = self.last_tap.is_some_and(|(path, at)| {
+                        path == property.path && now.duration_since(at).as_secs_f64() <= DOUBLE_TAP
+                    });
+                    if again {
+                        self.last_tap = None;
+                        self.typing = None;
+                        // The first tap's switch is undone: the key
+                        // makes the edits keys.
+                        if matches!(found, Hit::SetType(_)) {
+                            self.switch_edits(property);
+                        }
+                        self.key_property(ctx, property)?;
+                        return Ok(true);
+                    }
+                    self.last_tap = Some((property.path, now));
+                } else {
+                    self.last_tap = None;
+                }
                 match found {
+                    Hit::SetType(i) => {
+                        if let Some(Row::Property { property, .. }) = self.rows.get(i).cloned() {
+                            if scrubbable(&property) {
+                                self.switch_edits(&property);
+                            }
+                        }
+                    }
                     Hit::Panel => {}
                     Hit::Check(i) => {
                         if let Some(Row::Prim { prim, .. }) = self.rows.get(i).cloned() {
@@ -1798,6 +1903,10 @@ impl Outliner {
             });
             if !set.is_empty() {
                 words.push(format!("{}:{set}", property.name));
+            }
+            if let Some(keys) = self.keyed.get(&property.path) {
+                let to = if *keys { "key" } else { "default" };
+                words.push(format!("{}:edits={to}", property.name));
             }
         }
         if self.typing.is_some() {
@@ -2033,6 +2142,98 @@ mod tests {
         assert!(!tool
             .on_gesture(&mut ctx, &tap(Vec2::new(100.0, 400.0)))
             .unwrap());
+    }
+
+    #[test]
+    fn set_type_switches_keys_and_default_and_a_double_tap_keys() {
+        let (mut scene, mut session) = setup();
+        let root = scene.path_id("/Rig/Root_ctl").unwrap();
+        let tx = scene.path_id("/Rig/Root_ctl.avars:tx").unwrap();
+        scene
+            .apply(&Transaction {
+                label: "Set".into(),
+                commands: vec![Command::SetValues {
+                    attribute: tx,
+                    time: f64::NAN,
+                    values: vec![1.0],
+                }],
+            })
+            .unwrap();
+        let mut tool = Outliner::default();
+        let mut viewport = Viewport::new(Box::new(NullRenderer::new(1600, 900)), 1600, 900);
+        // Selected, the control is opened to and its properties are under it.
+        for select in [false, true] {
+            if select {
+                session.selection.apply(SelectMode::Replace, &[root]);
+            }
+            tool.draw(
+                &mut ToolContext {
+                    session: &mut session,
+                    scene: &mut scene,
+                    view: &view(),
+                },
+                &mut viewport,
+            )
+            .unwrap();
+        }
+        let panel = grip::split(panel_rect(pane())).1;
+        let line = |tool: &Outliner| {
+            tool.rows
+                .iter()
+                .position(
+                    |row| matches!(row, Row::Property { property, .. } if property.path == tx),
+                )
+                .unwrap()
+                - tool.top
+        };
+        let at = |line: usize, x: f32| Vec2::new(x, row_rect(panel, line).min.y + ROW * 0.5);
+        let (value, set, _) = columns(panel);
+        let view = view();
+        let row = line(&tool);
+
+        // A tap on Set Type: edits of the default become keys, and back.
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool
+            .on_gesture(&mut ctx, &tap(at(row, set + 20.0)))
+            .unwrap());
+        assert!(tool.describe().unwrap().contains("avars:tx:edits=key"));
+        let property = match &tool.rows[tool.top + row] {
+            Row::Property { property, .. } => property.clone(),
+            Row::Prim { .. } => unreachable!(),
+        };
+        assert_eq!(tool.edit_time(&property, &session), session.time());
+        tool.last_tap = None;
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool
+            .on_gesture(&mut ctx, &tap(at(row, set + 20.0)))
+            .unwrap());
+        assert!(!tool.describe().unwrap().contains("edits="));
+        assert!(tool.edit_time(&property, &session).is_nan());
+        tool.last_tap = None;
+
+        // A double tap on the value keys it, and opens no field.
+        let mut ctx = ToolContext {
+            session: &mut session,
+            scene: &mut scene,
+            view: &view,
+        };
+        assert!(tool
+            .on_gesture(&mut ctx, &tap(at(row, value + 20.0)))
+            .unwrap());
+        assert!(tool.wants_text());
+        assert!(tool
+            .on_gesture(&mut ctx, &tap(at(row, value + 20.0)))
+            .unwrap());
+        assert!(!tool.wants_text());
+        assert_eq!(session.history.undo(), Some("Key avars:tx"));
     }
 
     fn stroke(kind: u8, at: Vec2) -> Gesture {
