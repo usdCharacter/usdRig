@@ -791,6 +791,17 @@ class RigExecUsdviewContainer(PluginContainer):
         except Exception as error:
             Tf.Warn("rigExecUsdview: hover picker unavailable: %s" % error)
 
+    def _EnsurePressCancel(self):
+        """A lost mouse release must not strand a press in any tool."""
+        if getattr(self, "_viewportRetired", False):
+            return None
+        try:
+            import pressCancelUI
+            return pressCancelUI.InstallPressCancel(self._api)
+        except Exception as error:
+            Tf.Warn("rigExecUsdview: press cancel unavailable: %s" % error)
+            return None
+
     def _EnsureMarkingMenu(self):
         if getattr(self, "_viewportRetired", False):
             return None
@@ -1601,6 +1612,7 @@ class RigExecUsdviewContainer(PluginContainer):
         self._EnsureViewCube()
         self._EnsureViewAxis()
         self._RestoreHoverPicker()
+        self._EnsurePressCancel()
         # Only once a panel was opened: importing it pulls in Qt.
         assistant = sys.modules.get("assistantUI")
         if assistant is not None:
