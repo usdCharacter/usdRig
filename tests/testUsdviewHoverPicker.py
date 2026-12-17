@@ -323,6 +323,78 @@ def _Run(appController, api, hm, pickerHoverUI):
                for l, p in zip(layouts, placed)),
            "growing the window back puts them where they were")
 
+    # --- test_second_press_cancels_first_and_release_acts_on_nothing ----
+    # A press whose release never arrived must not swallow the next
+    # press, and the abort must not commit the half-finished drag.
+    saves = []
+    realSave = pickerHoverUI.SaveLayout
+    pickerHoverUI.SaveLayout = lambda layout: saves.append(layout)
+    try:
+        knob = hm.KnobCentre(view.width(), view.height())
+        handle = (firstLayout.x, firstLayout.y)
+
+        # The first press arms a move gesture on the handle, and its
+        # release never arrives.
+        mouse.Send(QtCore.QEvent.MouseButtonPress, handle)
+        _Check(controller._gesture is not None and
+               controller._gesture["kind"] == "move",
+               "the first press arms a move gesture: %r"
+               % (controller._gesture,))
+
+        # A genuine two-button hold -- middle pressed while left is
+        # still down -- is not a lost release, so the live gesture
+        # stays. _Event defaults buttons to button, so the mask has to
+        # be passed explicitly.
+        hold = _Event(view, QtCore.QEvent.MouseButtonPress, knob,
+                      button=QtCore.Qt.MiddleButton,
+                      buttons=QtCore.Qt.LeftButton |
+                              QtCore.Qt.MiddleButton)
+        _Check(controller.eventFilter(view, hold),
+               "a two-button hold is not a lost release")
+        _Check(controller._gesture is not None and
+               controller._gesture["kind"] == "move",
+               "and it leaves the live gesture alone: %r"
+               % (controller._gesture,))
+
+        # A middle press without left among its buttons means the left
+        # release was lost: the stale gesture is dropped and this press
+        # arms a fresh one at the knob.
+        mouse.Send(QtCore.QEvent.MouseButtonPress, knob,
+                   button=QtCore.Qt.MiddleButton)
+        _Check(controller._gesture is not None and
+               controller._gesture["kind"] == "knob" and
+               controller._gesture["button"] ==
+               QtCore.Qt.MiddleButton and
+               controller._gesture["start"] ==
+               (float(knob[0]), float(knob[1])),
+               "the canceling press arms a fresh knob gesture at its "
+               "own pixel: %r" % (controller._gesture,))
+
+        # An empty-viewport press drops the gesture and is left to the
+        # viewport.
+        miss = (view.width() * 0.5, view.height() * 0.5)
+        while controller.Hit(miss) is not None:
+            miss = (miss[0] + 37.0, miss[1] + 23.0)
+        missEvent = _Event(view, QtCore.QEvent.MouseButtonPress, miss)
+        _Check(not controller.eventFilter(view, missEvent),
+               "a press on empty viewport is left to the viewport")
+        _Check(controller._gesture is None,
+               "and it dropped the stale gesture: %r"
+               % (controller._gesture,))
+
+        # The release that never arrived acts on nothing now.
+        release = _Event(view, QtCore.QEvent.MouseButtonRelease, knob,
+                         button=QtCore.Qt.MiddleButton,
+                         buttons=QtCore.Qt.NoButton)
+        _Check(not controller.eventFilter(view, release),
+               "the release acts on nothing")
+        _Check(controller._gesture is None,
+               "and leaves nothing armed: %r" % (controller._gesture,))
+        _Check(not saves,
+               "an abort commits no SaveLayout: %d" % len(saves))
+    finally:
+        pickerHoverUI.SaveLayout = realSave
+
     mouse.Key(QtCore.Qt.Key_P)
     _Check(not controller.IsVisible(), "P hides it")
     mouse.Key(QtCore.Qt.Key_P)
