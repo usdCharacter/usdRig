@@ -771,9 +771,15 @@ def Xform "Heat"
               "the frame follows the resize");
     }
 
-    if (Ok(ovrig_render_set_mode(renderer, OVRIG_RENDER_MODE_PATH_TRACED),
-           "switch to path tracing") &&
-        Frames(renderer, 32, "path-traced frames") && Read(renderer, &frame)) {
+    // A GPU that cannot trace rays, as a virtual machine's, refuses the
+    // path-traced mode: the real-time frames above drew without it.
+    const ovrig_status_t traced =
+        ovrig_render_set_mode(renderer, OVRIG_RENDER_MODE_PATH_TRACED);
+    if (traced == OVRIG_UNAVAILABLE) {
+        std::printf("skip: path tracing (%s)\n", LastError().c_str());
+    } else if (Ok(traced, "switch to path tracing") &&
+               Frames(renderer, 32, "path-traced frames") &&
+               Read(renderer, &frame)) {
         SavePpm(frame, dir + "/ovrigSmokeMetalPathTraced.ppm");
     }
 
