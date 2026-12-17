@@ -558,7 +558,7 @@ pub(crate) fn ray_plane(ray: (Vec3, Vec3), point: Vec3, normal: Vec3) -> Option<
 }
 
 /// The parameter along `point + s * axis` closest to a ray.
-fn closest_on_axis(ray: (Vec3, Vec3), point: Vec3, axis: Vec3) -> Option<f64> {
+pub(crate) fn closest_on_axis(ray: (Vec3, Vec3), point: Vec3, axis: Vec3) -> Option<f64> {
     let w = math::sub(point, ray.0);
     let b = math::dot(axis, ray.1);
     let denom = 1.0 - b * b;
