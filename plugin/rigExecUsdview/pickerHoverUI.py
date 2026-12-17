@@ -533,9 +533,31 @@ class HoverPickerController(QtCore.QObject):
                        (tab.key, button.id))
         return True
 
+    def _StaleGesture(self, event):
+        """True when `self._gesture` is a press whose release was lost.
+
+        Qt never sends a second press of a button that is still down -- a held
+        button re-presses as MouseButtonDblClick -- so a press OF the button
+        the gesture was armed on means its release never arrived. A press of
+        ANOTHER button whose id is absent from `event.buttons()` has lost that
+        release too. A press of another button that IS in `buttons()` is a
+        genuine two-button hold: the gesture is live and stays.
+        """
+        if self._gesture is None:
+            return False
+        wanted = self._gesture.get("button", QtCore.Qt.LeftButton)
+        if event.button() == wanted:
+            return True
+        return not (event.buttons() & wanted)
+
     def _Press(self, event, double):
         if self._gesture is not None:
-            return True
+            if not self._StaleGesture(event):
+                return True
+            # A press whose release was lost: drop the stale gesture and
+            # take this press as new. Nothing it was going to do is
+            # committed -- SaveLayout runs only from _Release.
+            self._gesture = None
         if event.modifiers() & _CAMERA_MODIFIERS and \
                 event.button() != QtCore.Qt.LeftButton:
             return False
