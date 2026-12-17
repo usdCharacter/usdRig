@@ -30,6 +30,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -519,7 +520,10 @@ public:
     {
         _width = std::max<uint32_t>(width, 1);
         _height = std::max<uint32_t>(height, 1);
-        MakeTargets();
+        // A window shows the next frames while the denoiser for the new
+        // size is built; an offscreen frame waits for it, so it is the same
+        // frame whichever size it was asked at.
+        MakeTargets(_presenting);
         Changed();
         return OVRIG_OK;
     }
@@ -1393,7 +1397,7 @@ private:
         return [_device newTextureWithDescriptor:desc];
     }
 
-    void MakeTargets()
+    void MakeTargets(bool background = false)
     {
         _msaaColor = Target(MTLPixelFormatRGBA16Float, kSamples,
                             MTLTextureUsageRenderTarget,
@@ -1421,7 +1425,11 @@ private:
         _color = Target(MTLPixelFormatRGBA8Unorm, 1,
                         MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead,
                         MTLStorageModePrivate);
-        MakeRealtime();
+        if (background) {
+            RequestRealtime();
+        } else {
+            MakeRealtime();
+        }
         _rendered = false;
         _samples = 0;
     }
@@ -1429,12 +1437,15 @@ private:
     // The real-time mode: one path a pixel a frame, and MetalFX's temporal
     // denoiser over it with the primary hits' depth, motion, normals,
     // albedos and roughness.
-    void MakeRealtime()
+    bool CanDenoise() const
     {
-        _denoiser = nil;
-        if (!_trace || ![MTLFXTemporalDenoisedScalerDescriptor supportsDevice:_device]) {
-            return;
-        }
+        return _trace &&
+               [MTLFXTemporalDenoisedScalerDescriptor supportsDevice:_device];
+    }
+
+    static MTLFXTemporalDenoisedScalerDescriptor *
+    DenoiserDescriptor(uint32_t width, uint32_t height)
+    {
         MTLFXTemporalDenoisedScalerDescriptor *desc =
             [MTLFXTemporalDenoisedScalerDescriptor new];
         desc.colorTextureFormat = MTLPixelFormatRGBA16Float;
@@ -1447,12 +1458,86 @@ private:
         desc.reactiveMaskTextureEnabled = YES;
         desc.reactiveMaskTextureFormat = MTLPixelFormatR16Float;
         desc.outputTextureFormat = MTLPixelFormatRGBA16Float;
-        desc.inputWidth = _width;
-        desc.inputHeight = _height;
-        desc.outputWidth = _width;
-        desc.outputHeight = _height;
+        desc.inputWidth = width;
+        desc.inputHeight = height;
+        desc.outputWidth = width;
+        desc.outputHeight = height;
         desc.requiresSynchronousInitialization = YES;
-        _denoiser = [desc newTemporalDenoisedScalerWithDevice:_device];
+        return desc;
+    }
+
+    // Builds the denoiser for this size now.
+    void MakeRealtime()
+    {
+        {
+            std::lock_guard<std::mutex> hold(_pending->lock);
+            ++_pending->wanted;
+            _pending->denoiser = nil;
+        }
+        _denoiser = nil;
+        if (!CanDenoise()) {
+            return;
+        }
+        UseDenoiser(
+            [DenoiserDescriptor(_width, _height) newTemporalDenoisedScalerWithDevice:_device]);
+    }
+
+    // Builds the denoiser for this size on another thread: MetalFX takes
+    // tens of milliseconds to set one up, and a window being resized asks
+    // for a size a frame. Until it is ready the frames are rasterised; only
+    // the newest size's is kept.
+    void RequestRealtime()
+    {
+        _denoiser = nil;
+        if (!CanDenoise()) {
+            return;
+        }
+        std::shared_ptr<PendingDenoiser> pending = _pending;
+        uint64_t generation = 0;
+        {
+            std::lock_guard<std::mutex> hold(pending->lock);
+            generation = ++pending->wanted;
+            pending->denoiser = nil;
+        }
+        id<MTLDevice> device = _device;
+        const uint32_t width = _width;
+        const uint32_t height = _height;
+        dispatch_async(_denoiserQueue, ^{
+          {
+              std::lock_guard<std::mutex> hold(pending->lock);
+              if (pending->wanted != generation) {
+                  return;
+              }
+          }
+          id<MTLFXTemporalDenoisedScaler> built = [DenoiserDescriptor(width, height)
+              newTemporalDenoisedScalerWithDevice:device];
+          std::lock_guard<std::mutex> hold(pending->lock);
+          if (pending->wanted == generation) {
+              pending->denoiser = built;
+          }
+        });
+    }
+
+    // Takes up a denoiser built on another thread, once it is ready.
+    void TakeRealtime()
+    {
+        if (_denoiser) {
+            return;
+        }
+        id<MTLFXTemporalDenoisedScaler> ready;
+        {
+            std::lock_guard<std::mutex> hold(_pending->lock);
+            ready = _pending->denoiser;
+            _pending->denoiser = nil;
+        }
+        if (ready) {
+            UseDenoiser(ready);
+        }
+    }
+
+    void UseDenoiser(id<MTLFXTemporalDenoisedScaler> denoiser)
+    {
+        _denoiser = denoiser;
         if (!_denoiser) {
             return;
         }
@@ -1476,6 +1561,9 @@ private:
             target(MTLPixelFormatR16Float, _denoiser.reactiveMaskTextureUsage);
         _denoised = target(MTLPixelFormatRGBA16Float, _denoiser.outputTextureUsage);
         _resetHistory = true;
+        // The motion vectors need the geom table written again.
+        _drawStale = true;
+        Changed();
     }
 
     bool Realtime() const
@@ -2485,6 +2573,7 @@ private:
 
     ovrig_status_t Render()
     {
+        TakeRealtime();
         SyncPrevPoints();
         UpdateDraws();
         Lighting lit = Lights();
@@ -2710,6 +2799,16 @@ private:
     simd_float3 _boundsLo, _boundsHi;
     bool _drawStale = true;
     id<MTLFXTemporalDenoisedScaler> _denoiser;
+    // A denoiser being built on _denoiserQueue, for the newest size asked.
+    struct PendingDenoiser {
+        std::mutex lock;
+        uint64_t wanted = 0;
+        id<MTLFXTemporalDenoisedScaler> denoiser;
+    };
+    std::shared_ptr<PendingDenoiser> _pending =
+        std::make_shared<PendingDenoiser>();
+    dispatch_queue_t _denoiserQueue =
+        dispatch_queue_create("ovrig.metal.denoiser", DISPATCH_QUEUE_SERIAL);
     id<MTLTexture> _rtColor, _rtDepth, _rtMotion, _rtNormal, _rtDiffuse,
         _rtSpecular, _rtRoughness, _rtReactive, _denoised;
     bool _resetHistory = true;
