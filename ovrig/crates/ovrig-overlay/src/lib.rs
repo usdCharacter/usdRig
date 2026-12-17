@@ -1187,6 +1187,11 @@ pub enum Anchor {
     Beside(Vec2),
     /// In a viewport corner: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left.
     Corner(u8),
+    /// A notch hanging from the window's strip over the viewport's top
+    /// right corner, in the strip's colour: square against the window's
+    /// side, its other lower corner round and that side curving back up
+    /// into the strip, as the tabs the strip hangs over the viewport.
+    Notch,
 }
 
 /// A small contextual panel: rows of label and value, drawn beside what it
@@ -1214,6 +1219,7 @@ impl Hud {
             Anchor::Corner(1) => (viewport.max.x - Self::WIDTH - 8.0, viewport.min.y + 8.0),
             Anchor::Corner(2) => (viewport.max.x - Self::WIDTH - 8.0, viewport.max.y - h - 8.0),
             Anchor::Corner(_) => (viewport.min.x + 8.0, viewport.max.y - h - 8.0),
+            Anchor::Notch => (viewport.max.x - Self::WIDTH, viewport.min.y),
         };
         let x = x.max(viewport.min.x).min(viewport.max.x - Self::WIDTH);
         let y = y.max(viewport.min.y).min(viewport.max.y - h);
@@ -1223,7 +1229,11 @@ impl Hud {
     /// Draws the HUD.
     pub fn draw(&self, list: &mut DrawList, viewport: Rect, layer: u32) {
         let rect = self.rect(viewport);
-        list.rect(rect, 6.0, theme::PANEL, theme::LINE, layer);
+        if self.anchor == Anchor::Notch {
+            list.polygon(&notch(rect), grip::colour(grip::BACK), theme::NONE, layer);
+        } else {
+            list.rect(rect, 6.0, theme::PANEL, theme::LINE, layer);
+        }
         let x = rect.min.x + 8.0;
         let mut y = rect.min.y + 4.0;
         // Each text is cut to its column, so a long layer or control name
@@ -1245,6 +1255,41 @@ impl Hud {
             );
         }
     }
+}
+
+/// The outline of a notch over `rect`: hanging from its top edge, square
+/// at the right, round at the lower left, and curving at the top left back
+/// into what it hangs from.
+fn notch(rect: Rect) -> Vec<Vec2> {
+    const CORNER: f32 = 8.0;
+    const FILLET: f32 = 5.0;
+    const STEPS: usize = 6;
+    let arc = |centre: Vec2, radius: f32, from: f32, to: f32| {
+        (0..=STEPS).map(move |i| {
+            let a = from + (to - from) * i as f32 / STEPS as f32;
+            Vec2::new(centre.x + radius * a.cos(), centre.y + radius * a.sin())
+        })
+    };
+    let (left, top, right, bottom) = (rect.min.x, rect.min.y, rect.max.x, rect.max.y);
+    let mut outline = vec![
+        Vec2::new(right, top - 1.0),
+        Vec2::new(left - FILLET, top - 1.0),
+    ];
+    // Down from the strip into the left side, then round the lower left.
+    outline.extend(arc(
+        Vec2::new(left - FILLET, top + FILLET),
+        FILLET,
+        -PI / 2.0,
+        0.0,
+    ));
+    outline.extend(arc(
+        Vec2::new(left + CORNER, bottom - CORNER),
+        CORNER,
+        PI,
+        PI / 2.0,
+    ));
+    outline.push(Vec2::new(right, bottom));
+    outline
 }
 
 /// Draw layers, low to high.

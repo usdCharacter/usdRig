@@ -13,7 +13,7 @@
 //! Replaces: layerStackModel, layerStackUI.
 
 use crate::{Tool, ToolContext, ToolInfo};
-use ovrig_core::Session;
+use ovrig_core::{Session, TextOpen};
 use ovrig_input::Gesture;
 use ovrig_overlay::{layers, theme, Anchor, Hud, MenuItem};
 use ovrig_scene::Scene;
@@ -148,12 +148,47 @@ pub fn target(scene: &mut dyn Scene, session: &mut Session, index: usize) -> Res
 #[derive(Default)]
 struct LayerStack {
     layers: Vec<LayerInfo>,
+    /// Where the Edits notch was last drawn, and the last tap on it, for a
+    /// double tap.
+    notch: Option<Rect>,
+    tapped: Option<std::time::Instant>,
     /// What the layers were read at: the structure, the edits and the
     /// saves, each of which moves a layer's unsaved mark.
     epoch: Option<(u64, u64, u64)>,
 }
 
+/// The longest between two taps on the Edits notch that open the edit
+/// target as text, in seconds.
+const DOUBLE_TAP: f64 = 0.4;
+
 impl LayerStack {
+    /// A tap on the Edits notch is its own; a second soon after the first
+    /// opens the layer edits go to in the text editor.
+    fn notch_gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
+        let Gesture::Tap { position, .. } = gesture else {
+            return Ok(false);
+        };
+        if !self.notch.is_some_and(|notch| notch.contains(*position)) {
+            return Ok(false);
+        }
+        let now = std::time::Instant::now();
+        let again = self
+            .tapped
+            .is_some_and(|at| now.duration_since(at).as_secs_f64() <= DOUBLE_TAP);
+        if !again {
+            self.tapped = Some(now);
+            return Ok(true);
+        }
+        self.tapped = None;
+        if let Some(layer) = self.layers.iter().find(|l| l.edit_target) {
+            ctx.session.text_open = Some(TextOpen {
+                layer: layer.identifier.clone(),
+                spec: String::new(),
+            });
+        }
+        Ok(true)
+    }
+
     fn refresh(&mut self, scene: &mut dyn Scene, session: &Session, always: bool) {
         let epoch = (
             session.structure_epoch,
@@ -277,7 +312,7 @@ impl Tool for LayerStack {
 
     fn on_gesture(&mut self, ctx: &mut ToolContext<'_>, gesture: &Gesture) -> Result<bool> {
         if ctx.session.workspace != TREE_WORKSPACE {
-            return Ok(false);
+            return self.notch_gesture(ctx, gesture);
         }
         let Gesture::Tap { position, .. } = gesture else {
             return Ok(false);
@@ -322,14 +357,18 @@ impl Tool for LayerStack {
             if let Some(unsaved) = unsaved(&self.layers) {
                 rows.push(("unsaved".into(), unsaved));
             }
-            viewport.huds.push(Hud {
+            // A notch at the top right; the view cube goes to its left.
+            let hud = Hud {
                 title: "Edits".into(),
                 rows,
-                anchor: Anchor::Beside(Vec2::new(
-                    viewport.cube.beside(viewport.rect, 200.0) - 16.0,
-                    viewport.rect.min.y + 16.0,
-                )),
-            });
+                anchor: Anchor::Notch,
+            };
+            let notch = hud.rect(viewport.rect);
+            viewport.claims.push(notch);
+            viewport.huds.push(hud);
+            self.notch = Some(notch);
+        } else {
+            self.notch = None;
         }
         Ok(())
     }
@@ -414,14 +453,28 @@ mod tests {
     }
 
     #[test]
-    fn other_workspaces_get_an_edit_target_badge() {
+    fn other_workspaces_get_an_edit_target_notch_a_double_tap_opens_as_text() {
         let mut scene = NullScene::new();
         let mut session = Session::new(scene.time_range());
         let mut tool = tool();
-        let (viewport, _) = run(&mut tool, &mut scene, &mut session);
-        assert!(viewport.claims.is_empty());
+        let (viewport, pane) = run(&mut tool, &mut scene, &mut session);
         assert_eq!(viewport.huds.len(), 1);
         assert_eq!(viewport.huds[0].rows[0].1, "shot.usda");
+        // A notch on the pane's top right, which the cube keeps clear of.
+        let notch = viewport.huds[0].rect(pane);
+        assert_eq!(viewport.huds[0].anchor, Anchor::Notch);
+        assert_eq!((notch.max.x, notch.min.y), (pane.max.x, pane.min.y));
+        assert_eq!(viewport.claims, vec![notch]);
+        let inside = Vec2::new(notch.min.x + 20.0, notch.min.y + 10.0);
+        assert!(tap(&mut tool, &mut scene, &mut session, pane, inside));
+        assert!(session.text_open.is_none(), "one tap opens nothing");
+        assert!(tap(&mut tool, &mut scene, &mut session, pane, inside));
+        let open = session.text_open.take().expect("two taps open the layer");
+        assert_eq!(open.spec, "");
+        assert!(open.layer.ends_with("shot.usda"), "{}", open.layer);
+        // Off the notch the taps are the viewport's.
+        let off = Vec2::new(notch.min.x - 50.0, notch.max.y + 50.0);
+        assert!(!tap(&mut tool, &mut scene, &mut session, pane, off));
     }
 
     #[test]
