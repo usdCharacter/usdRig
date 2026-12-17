@@ -1,12 +1,13 @@
 //! File.
 //!
-//! The rigging workspaces' File wedge on the marking menu: open a stage,
-//! save the layers that have unsaved edits, and save the root layer under
-//! another name. The wedge is not on Animate's menu. Open and Save as show
-//! the [`browser`]; everything on it is a tap.
+//! The File wedge on every workspace's marking menu: open a stage, save
+//! the layers that have unsaved edits, and save the root layer under
+//! another name. Animate's has no Opinions, the opinion debugger being a
+//! rigging tool. Open and Save as show the [`browser`]; everything on it is
+//! a tap.
 //!
 //! The tool owns the storage ([`ovrig_storage`]) and never waits for it:
-//! the storage is opened on a thread of its own the first time a rigging
+//! the storage is opened on a thread of its own the first time a
 //! workspace draws, and every request is a ticket polled once a frame. It
 //! owns no scene either. What only the scene can do (open another stage,
 //! save layers, write a copy of the root layer, carry on under a new file)
@@ -49,8 +50,8 @@ use std::thread::JoinHandle;
 pub const INFO: ToolInfo = ToolInfo {
     id: "file",
     name: "File",
-    workspaces: &["rig.prim_layer", "rig.rig", "rig.graph"],
-    surface: "Marking menu: the File wedge of the rigging workspaces; the file browser panel",
+    workspaces: &["animate", "rig.prim_layer", "rig.rig", "rig.graph"],
+    surface: "Marking menu: the File wedge of every workspace; the file browser panel",
     milestone: 4,
     replaces: "usdview File menu",
 };
@@ -1167,8 +1168,11 @@ impl Tool for File {
             return Vec::new();
         }
         let dirty: Vec<&FileLayer> = self.layers.iter().filter(|l| l.dirty).collect();
+        // The opinion debugger is a rigging tool: Animate has no Opinions.
+        let animate = session.workspace == "animate";
         let items = ITEMS
             .iter()
+            .filter(|(id, _)| !(animate && *id == "file.opinions"))
             .map(|(id, label)| match (*id, dirty.as_slice()) {
                 ("file.save", [one]) => MenuItem::new(id, &format!("Save {}", one.name)),
                 ("file.save", [_, _, ..]) => {
@@ -1791,7 +1795,7 @@ mod tests {
     }
 
     #[test]
-    fn the_file_wedge_is_on_the_rigging_menus_and_not_on_animates() {
+    fn the_file_wedge_is_on_every_menu_and_animates_has_no_opinions() {
         let mut session = Session::new(TimeRange::default());
         let tool = File::new();
         for workspace in ["rig.prim_layer", "rig.rig", "rig.graph"] {
@@ -1813,14 +1817,25 @@ mod tests {
             );
         }
         session.workspace = "animate";
-        assert!(tool.menu_items(&session).is_empty());
-        assert!(!crate::catalogue()
+        let items = tool.menu_items(&session);
+        let ids: Vec<&str> = items[0].children.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "file.open",
+                "file.save",
+                "file.save_as",
+                "file.edit_text",
+                "file.live"
+            ]
+        );
+        assert!(crate::catalogue()
             .iter()
             .any(|t| t.info().id == "file" && t.info().workspaces.contains(&"animate")));
     }
 
     #[test]
-    fn live_session_is_an_item_of_the_rigging_menus_and_no_tab() {
+    fn live_session_is_an_item_of_every_menu_and_no_tab() {
         let mut session = Session::new(TimeRange::default());
         let (bench, _service) = Bench::live("live_menu", FakeLive::answering());
         let live = |session: &Session| {
@@ -1835,7 +1850,7 @@ mod tests {
             session.workspace = workspace;
             assert!(live(&session), "{workspace}");
         }
-        session.workspace = "animate";
+        session.workspace = "nowhere";
         assert!(!live(&session));
         // The panel is the File tool's: there is no tool or workspace of
         // its own for the Tab ring to hold.
@@ -1845,11 +1860,15 @@ mod tests {
     }
 
     #[test]
-    fn the_storage_is_not_opened_until_a_rigging_workspace_draws() {
+    fn the_storage_is_not_opened_until_a_workspace_with_the_tool_draws() {
         let mut tool = File::new();
         let mut session = Session::new(TimeRange::default());
+        session.workspace = "nowhere";
         tool.start_desk(&session);
-        assert!(matches!(tool.desk, Desk::Closed), "Animate opens none");
+        assert!(
+            matches!(tool.desk, Desk::Closed),
+            "a workspace without it opens none"
+        );
         assert!(tool.describe().unwrap().contains("storage=off"));
         session.workspace = "rig.rig";
         // Kept out of the user's own directories.

@@ -52,7 +52,8 @@ centre goes back. A tap off the wheel closes it.
 
 ## 2. The rigging workspace
 
-ovRig opens in Animate, whose menu has posing and keying tools and no File.
+ovRig opens in Animate, whose menu has posing and keying tools, and File to
+save the animation.
 
 1. Open the menu on the empty background, left of the character.
 2. Tap **Workspace**, then **Rig: Rig**.

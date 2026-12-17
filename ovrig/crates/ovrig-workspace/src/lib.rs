@@ -80,6 +80,7 @@ pub fn builtin() -> Vec<Workspace> {
                 "playblast",
                 "deformer_toggles",
                 "layer_stack",
+                "file",
                 "assistant",
             ],
             lanes: vec![LaneKind::Keys, LaneKind::AnimLayers, LaneKind::CacheStrip],
@@ -1162,7 +1163,7 @@ mod tests {
     }
 
     #[test]
-    fn the_file_wedge_is_on_every_rigging_menu_and_never_on_animates() {
+    fn the_file_wedge_is_on_every_menu() {
         for workspace in ["rig.prim_layer", "rig.rig", "rig.graph"] {
             let (_scene, host, session) = aimed(workspace, "/Model/Body");
             let menu = wedges(&host, &session);
@@ -1171,9 +1172,8 @@ mod tests {
         }
         let (_scene, host, session) = aimed("animate", "/Model/Body");
         let menu = host.menu(&session);
-        assert!(menu
-            .iter()
-            .all(|i| i.id != "file" && i.id != "operators.add"));
+        assert!(menu.iter().any(|i| i.id == "file"));
+        assert!(menu.iter().all(|i| i.id != "operators.add"));
         assert!(host.menu_rows(&session).is_empty());
     }
 

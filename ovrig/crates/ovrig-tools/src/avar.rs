@@ -634,7 +634,9 @@ impl Tool for AvarHud {
     }
 
     fn menu_items(&self, session: &Session) -> Vec<MenuItem> {
-        if !Self::active(session) || session.selection.lead().is_none() {
+        // Always there in Animate, selection or none, so the ring keeps
+        // its shape; with nothing selected its commands change nothing.
+        if !Self::active(session) {
             return Vec::new();
         }
         let toggle = if self.hidden {

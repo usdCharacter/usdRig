@@ -2160,10 +2160,10 @@ mod tests {
         let menu = app.viewport.describe_menu();
         assert!(menu.starts_with("open title=Scene "), "{menu}");
         assert!(menu.contains(" rows=0 "), "{menu}");
-        assert!(
-            !menu.contains("file") && !menu.contains("operators"),
-            "{menu}"
-        );
+        // The scene's ring in Animate: File saves there too, and no
+        // rigging tool's wedge is on it.
+        assert!(menu.contains(",file,"), "{menu}");
+        assert!(!menu.contains("operators"), "{menu}");
     }
 
     #[test]
@@ -2604,26 +2604,28 @@ mod tests {
     }
 
     #[test]
-    fn escape_puts_the_file_panel_away_and_animate_has_none() {
+    fn escape_puts_the_file_panel_away_in_every_workspace() {
         let mut app = null_app("rig.rig");
         app.frame(0.0, 0.0).unwrap();
         app.command("file.save_as").unwrap();
         assert!(app.host.modal(&app.session));
         assert!(app.key(&KeyChord::plain("escape")).unwrap());
         assert!(!app.host.modal(&app.session));
+        // Animate has the File wedge too, to save the animation, without
+        // the opinion debugger's Opinions.
         let mut app = null_app("animate");
         app.frame(0.0, 0.0).unwrap();
-        let _ = app.command("file.open");
-        assert!(!app.host.modal(&app.session));
-        let line = app.host.describe("file").unwrap();
-        assert!(line.contains("storage=off") && line.contains("panel=closed"));
-        let wedges: Vec<String> = app
-            .host
-            .menu(&app.session)
+        let wedges = app.host.menu(&app.session);
+        let file = wedges
             .iter()
-            .map(|i| i.id.clone())
-            .collect();
-        assert!(!wedges.contains(&"file".to_string()));
+            .find(|i| i.id == "file")
+            .expect("a File wedge");
+        assert!(file.children.iter().any(|i| i.id == "file.save"));
+        assert!(!file.children.iter().any(|i| i.id == "file.opinions"));
+        app.command("file.save_as").unwrap();
+        assert!(app.host.modal(&app.session));
+        assert!(app.key(&KeyChord::plain("escape")).unwrap());
+        assert!(!app.host.modal(&app.session));
     }
 
     #[test]
@@ -2709,12 +2711,13 @@ mod tests {
         until_file(&mut app, "editor=open unapplied=0 note=");
         assert!(app.host.describe("file").unwrap().contains("keys=none"));
 
-        // Animate hides the panel and keeps it for the way back.
+        // Every workspace has the File tool: the panel stays open in
+        // Animate and on the way back.
         app.host.switch(&mut app.session, "animate").unwrap();
         app.frame(1.0, 0.0).unwrap();
         assert!(!app.wants_keys());
         let panel = ovrig_tools::file::text_editor::TextPanel::new().rect(app.viewport.view().rect);
-        assert!(!app.viewport.claims.contains(&panel));
+        assert!(app.viewport.claims.contains(&panel));
         app.host.switch(&mut app.session, "rig.rig").unwrap();
         app.frame(1.1, 0.0).unwrap();
         assert!(app.viewport.claims.contains(&panel));
