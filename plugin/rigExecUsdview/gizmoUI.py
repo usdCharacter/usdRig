@@ -1591,6 +1591,13 @@ class GizmoController(QtCore.QObject):
         return None
 
     def _OnPress(self, event):
+        if self._gesture.drag is not None or \
+                self._gesture.marqueeAt is not None:
+            # A press with a drag or an armed marquee already live means
+            # the release never arrived: Qt re-sends a held button as
+            # MouseButtonDblClick, never as a second press. Drop it here
+            # rather than let it fire on some unrelated later event.
+            self.CancelGesture()
         if event.modifiers() & _CAMERA_MODIFIERS:
             return False              # usdview's camera drags win
         if not self._visible or self._tool == TOOL_SELECT or \
