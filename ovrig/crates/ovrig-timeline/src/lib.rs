@@ -6,6 +6,8 @@
 //! range bar, read like Maya's range slider: the scene's range at the outer
 //! ends, the playback range between two handles that a pen, a finger or the
 //! mouse drags, and a drag in the middle slides the playback range whole.
+//! A tap on the scene's first or last frame, at the bar's ends, types a new
+//! one: Enter, or a tap away, authors the stage's range; Escape leaves it.
 //!
 //! Frames are selected and keys moved as on the usdview timeline it
 //! replaces. Shift and a drag select a span of frames, drawn as a band, and
@@ -21,8 +23,8 @@
 //! cacheStripModel, cacheStripPanel, cacheStripUI, cacheTimelineOverlay,
 //! playbackDriver.
 
-use ovrig_core::Session;
-use ovrig_input::Gesture;
+use ovrig_core::{Command, Session, Transaction};
+use ovrig_input::{Gesture, TextInput};
 use ovrig_overlay::{theme, DrawList};
 use ovrig_types::{FrameState, Rect, Rgba, Vec2};
 
@@ -83,6 +85,24 @@ struct KeyDrag {
     ranged: bool,
 }
 
+/// An end of the scene's frame range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeEnd {
+    /// The first frame, the stage's startTimeCode.
+    Start,
+    /// The last frame, the stage's endTimeCode.
+    End,
+}
+
+/// An end of the scene's range being typed.
+#[derive(Clone, Debug, PartialEq)]
+struct RangeEdit {
+    end: RangeEnd,
+    text: String,
+    /// Nothing typed yet: the first character replaces the shown frame.
+    fresh: bool,
+}
+
 /// Measures the frame rate playback actually reaches.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Meter {
@@ -103,6 +123,7 @@ pub struct Timeline {
     span: Option<(f64, f64)>,
     keys: Option<KeyDrag>,
     moved: Option<KeyMove>,
+    edit: Option<RangeEdit>,
 }
 
 /// Height of the ruler, pixels.
@@ -134,6 +155,8 @@ const KEY_HIT: (f32, f32) = (4.0, 10.0);
 /// Half the width of a key's diamond. Wider than the playhead, so a key
 /// under it (where a key just set always is) still shows on both sides.
 pub const KEY_REACH: f32 = 5.0;
+/// The plate an end of the scene's range is written on.
+const PLATE: Rgba = Rgba::new(0.13, 0.135, 0.15, 1.0);
 /// Space kept clear at each end of the frame axis, so a key on the first
 /// or the last frame is drawn whole instead of half off the pane.
 pub const EDGE: f32 = 12.0;
@@ -177,6 +200,7 @@ impl Timeline {
             span: None,
             keys: None,
             moved: None,
+            edit: None,
         }
     }
 
@@ -209,6 +233,102 @@ impl Timeline {
             min: Vec2::new(self.rect.min.x, self.rect.max.y - RANGE_BAR),
             max: self.rect.max,
         }
+    }
+
+    /// Where an end of the scene's range is written on the range bar, which
+    /// a tap opens to type into.
+    pub fn range_label(&self, session: &Session, end: RangeEnd) -> Rect {
+        let bar = self.range_bar();
+        let text = match (&self.edit, end) {
+            (Some(edit), _) if edit.end == end => edit.text.clone(),
+            (_, RangeEnd::Start) => frame_text(session.range.start),
+            (_, RangeEnd::End) => frame_text(session.range.end),
+        };
+        let width = 6.0 * text.chars().count().max(3) as f32 + 6.0;
+        let x = match end {
+            RangeEnd::Start => bar.min.x,
+            RangeEnd::End => bar.max.x - width,
+        };
+        Rect::from_xywh(x, bar.min.y, width, bar.height())
+    }
+
+    /// Whether an end of the scene's range is being typed: the timeline
+    /// then takes the keyboard's text ([`Timeline::text`]).
+    pub fn editing_range(&self) -> bool {
+        self.edit.is_some()
+    }
+
+    /// Opens an end of the scene's range to type a frame into.
+    pub fn edit_range(&mut self, session: &Session, end: RangeEnd) {
+        let frame = match end {
+            RangeEnd::Start => session.range.start,
+            RangeEnd::End => session.range.end,
+        };
+        self.edit = Some(RangeEdit {
+            end,
+            text: frame_text(frame),
+            fresh: true,
+        });
+    }
+
+    /// Feeds a text edit to the end of the range being typed. Returns
+    /// whether it took it. Enter authors the range through the session's
+    /// outbox, as one undo step; Escape leaves it as it was.
+    pub fn text(&mut self, input: &TextInput, session: &mut Session) -> bool {
+        let Some(edit) = self.edit.as_mut() else {
+            return false;
+        };
+        match input {
+            TextInput::Insert(typed) => {
+                if edit.fresh {
+                    edit.text.clear();
+                    edit.fresh = false;
+                }
+                edit.text.extend(
+                    typed
+                        .chars()
+                        .filter(|c| c.is_ascii_digit() || *c == '.' || *c == '-'),
+                );
+            }
+            TextInput::Backspace => {
+                edit.fresh = false;
+                edit.text.pop();
+            }
+            TextInput::Submit => self.submit_range(session),
+            TextInput::Cancel => self.edit = None,
+            _ => {}
+        }
+        true
+    }
+
+    /// Authors what was typed into an end of the range, and closes it. A
+    /// start past the end, or an end before the start, takes the other end
+    /// with it; text that is no frame changes nothing.
+    fn submit_range(&mut self, session: &mut Session) {
+        let Some(edit) = self.edit.take() else {
+            return;
+        };
+        let Ok(frame) = edit.text.trim().parse::<f64>() else {
+            return;
+        };
+        if !frame.is_finite() {
+            return;
+        }
+        let range = session.range;
+        let (start, end) = match edit.end {
+            RangeEnd::Start => (frame, range.end.max(frame)),
+            RangeEnd::End => (range.start.min(frame), frame),
+        };
+        if (start, end) == (range.start, range.end) {
+            return;
+        }
+        session.commit(
+            Transaction {
+                label: "Frame range".into(),
+                commands: vec![Command::SetTimeRange { start, end }],
+            },
+            false,
+        );
     }
 
     /// The frame rate playback reached, measured over the last frames.
@@ -374,13 +494,33 @@ impl Timeline {
     /// Dragging the ruler or lanes scrubs, a tap jumps; on the range bar a
     /// drag moves a playback-range handle or slides the range.
     pub fn handle(&mut self, gesture: &Gesture, session: &mut Session) -> bool {
+        // A press anywhere but the range being typed takes what was typed.
+        if let Some(edit) = &self.edit {
+            let at = match gesture {
+                Gesture::Tap { position, .. } => Some(*position),
+                Gesture::DragBegin { point, .. } => Some(point.position),
+                _ => None,
+            };
+            if at.is_some_and(|p| !self.range_label(session, edit.end).contains(p)) {
+                self.submit_range(session);
+            }
+        }
         match gesture {
             Gesture::Tap {
                 position,
                 modifiers,
                 ..
             } if self.rect.contains(*position) => {
-                if !self.range_bar().contains(*position) {
+                if self.range_bar().contains(*position) {
+                    for end in [RangeEnd::Start, RangeEnd::End] {
+                        if self.range_label(session, end).contains(*position) {
+                            if self.edit.as_ref().map(|e| e.end) != Some(end) {
+                                self.edit_range(session, end);
+                            }
+                            break;
+                        }
+                    }
+                } else {
                     let frame = self.frame_at(session, position.x);
                     if modifiers.shift {
                         // One frame selected; the playhead stays.
@@ -641,16 +781,38 @@ impl Timeline {
             list.rect(grip, 1.0, colour, theme::NONE, 3);
         }
         let label_y = bar.min.y + 3.0;
-        list.text(
-            Vec2::new(bar.min.x + 3.0, label_y),
-            9.0,
-            theme::TEXT,
-            &format!("{}", range.start),
-            3,
-        );
-        let end_label = format!("{}", range.end);
-        let end_x = bar.max.x - 6.0 * end_label.len() as f32 - 3.0;
-        list.text(Vec2::new(end_x, label_y), 9.0, theme::TEXT, &end_label, 3);
+        // The scene's first and last frames, each on a plate a tap opens to
+        // type into.
+        for end in [RangeEnd::Start, RangeEnd::End] {
+            let plate = self.range_label(session, end);
+            let typing = self.edit.as_ref().filter(|e| e.end == end);
+            let text = match (typing, end) {
+                (Some(edit), _) => edit.text.clone(),
+                (None, RangeEnd::Start) => frame_text(range.start),
+                (None, RangeEnd::End) => frame_text(range.end),
+            };
+            let (fill, edge) = match typing {
+                Some(_) => (theme::PANEL, theme::ACTIVE),
+                // Opaque, over a playback handle at the scene's end.
+                None => (PLATE, theme::NONE),
+            };
+            list.rect(plate, 2.0, fill, edge, 4);
+            let width = 6.0 * text.chars().count() as f32;
+            let x = plate.min.x + (plate.width() - width) * 0.5;
+            list.text(Vec2::new(x, label_y), 9.0, theme::TEXT, &text, 5);
+            if typing.is_some_and(|e| !e.fresh) {
+                let caret = x + width + 1.0;
+                list.polyline(
+                    &[
+                        Vec2::new(caret, plate.min.y + 3.0),
+                        Vec2::new(caret, plate.max.y - 3.0),
+                    ],
+                    1.0,
+                    theme::ACTIVE,
+                    5,
+                );
+            }
+        }
         if (play_start, play_end) != (range.start, range.end) {
             let text = format!("{play_start} - {play_end}");
             let mid = (xs + xe) * 0.5 - 3.0 * text.len() as f32;
@@ -662,6 +824,11 @@ impl Timeline {
         let head = [Vec2::new(x, self.rect.min.y), Vec2::new(x, lanes_bottom)];
         list.polyline(&head, 2.0, theme::ACTIVE, 3);
     }
+}
+
+/// A frame as the range bar writes it: whole frames without a point.
+fn frame_text(frame: f64) -> String {
+    format!("{frame}")
 }
 
 #[cfg(test)]
@@ -682,6 +849,79 @@ mod tests {
 
     fn point(x: f32) -> StrokePoint {
         point_at(x, 610.0)
+    }
+
+    #[test]
+    fn the_ends_of_the_range_bar_type_the_scenes_range() {
+        let mut session = Session::new(TimeRange {
+            start: 1.0,
+            end: 101.0,
+            fps: 24.0,
+        });
+        let mut timeline = Timeline::new(Rect::from_xywh(0.0, 600.0, 1000.0, 80.0));
+        let tap = |timeline: &mut Timeline, session: &mut Session, at: Vec2| {
+            timeline.handle(
+                &Gesture::Tap {
+                    device: PointerDevice::Mouse,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                },
+                session,
+            )
+        };
+        let typed = |timeline: &mut Timeline, session: &mut Session, text: &str| {
+            assert!(timeline.text(&TextInput::Insert(text.into()), session));
+        };
+        let mid = |r: Rect| Vec2::new((r.min.x + r.max.x) * 0.5, (r.min.y + r.max.y) * 0.5);
+        let range_of = |session: &mut Session| {
+            let commits = std::mem::take(&mut session.outbox);
+            commits
+                .iter()
+                .flat_map(|c| c.transaction.commands.clone())
+                .collect::<Vec<_>>()
+        };
+        // A tap on the last frame opens it; what is typed replaces it, and
+        // Enter authors the new range.
+        let end = mid(timeline.range_label(&session, RangeEnd::End));
+        assert!(tap(&mut timeline, &mut session, end));
+        assert!(timeline.editing_range());
+        typed(&mut timeline, &mut session, "15");
+        typed(&mut timeline, &mut session, "0");
+        assert!(timeline.text(&TextInput::Submit, &mut session));
+        assert!(!timeline.editing_range());
+        assert_eq!(
+            range_of(&mut session),
+            vec![Command::SetTimeRange {
+                start: 1.0,
+                end: 150.0
+            }]
+        );
+        // A start typed past the end takes the end with it, and a tap away
+        // takes what was typed.
+        let start = mid(timeline.range_label(&session, RangeEnd::Start));
+        assert!(tap(&mut timeline, &mut session, start));
+        typed(&mut timeline, &mut session, "200");
+        tap(&mut timeline, &mut session, Vec2::new(500.0, 610.0));
+        assert_eq!(
+            range_of(&mut session),
+            vec![Command::SetTimeRange {
+                start: 200.0,
+                end: 200.0
+            }]
+        );
+        // Escape, or text that is no frame, changes nothing.
+        assert!(tap(&mut timeline, &mut session, start));
+        typed(&mut timeline, &mut session, "5");
+        assert!(timeline.text(&TextInput::Cancel, &mut session));
+        assert!(tap(&mut timeline, &mut session, start));
+        assert!(timeline.text(&TextInput::Backspace, &mut session));
+        assert!(timeline.text(&TextInput::Submit, &mut session));
+        assert!(range_of(&mut session).is_empty());
+        // Letters do not type into a frame.
+        assert!(tap(&mut timeline, &mut session, start));
+        typed(&mut timeline, &mut session, "x");
+        assert!(timeline.text(&TextInput::Submit, &mut session));
+        assert!(range_of(&mut session).is_empty());
     }
 
     fn drag(timeline: &mut Timeline, session: &mut Session, y: f32, from: f32, to: f32) {

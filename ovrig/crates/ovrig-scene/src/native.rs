@@ -957,6 +957,10 @@ impl NativeScene {
                 }
             }
             // SAFETY: as above.
+            Command::SetTimeRange { start, end } => unsafe {
+                sys::ovrig_edit_set_time_range(edit, *start, *end)
+            },
+            // SAFETY: as above.
             Command::SetActive { prim, active } => unsafe {
                 sys::ovrig_edit_set_active(edit, prim.0, *active)
             },

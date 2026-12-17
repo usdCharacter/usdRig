@@ -295,7 +295,9 @@ struct PendingOp {
         SkinWeights,
         // path: the mesh; text: the subset or family named; index: the
         // ovrig::SubsetOp; asset: its text; indices: its indices
-        Subset
+        Subset,
+        // field: startTimeCode or endTimeCode; values: the frame
+        TimeCode
     } kind = Doubles;
     SdfPath path;
     TfToken field; // Clear, ClearOpinion: the field it erases
@@ -2695,6 +2697,21 @@ ApplyCreateAttribute(ovrig_scene &scene, const PendingOp &op,
     return OVRIG_OK;
 }
 
+// A stage's frame range lives in its root layer's pseudo-root.
+ovrig_status_t
+ApplyTimeCode(ovrig_scene &scene, const PendingOp &op, Change *out)
+{
+    const SdfLayerHandle root = scene.stage->GetRootLayer();
+    if (!root) {
+        return Fail(OVRIG_ERROR, "edit: the stage has no root layer");
+    }
+    out->field = FieldOpinion{root, SdfPath::AbsoluteRootPath(), op.field};
+    out->before = out->field.Read();
+    out->field.Write(VtValue(op.values.at(0)));
+    out->after = out->field.Read();
+    return OVRIG_OK;
+}
+
 ovrig_status_t
 ApplySetActive(ovrig_scene &scene, const PendingOp &op,
                const SdfLayerHandle &layer, const SdfPath &spec, Change *out)
@@ -3363,6 +3380,9 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
     if (op.kind == PendingOp::RemoveSpec) {
         return ApplyRemoveSpec(scene, op, out);
     }
+    if (op.kind == PendingOp::TimeCode) {
+        return ApplyTimeCode(scene, op, out);
+    }
     if (op.kind == PendingOp::RemoveArc || op.kind == PendingOp::MoveArc) {
         return ApplyArcItem(scene, op, out);
     }
@@ -3411,6 +3431,7 @@ Apply(ovrig_scene &scene, const PendingOp &op, Change *out)
     case PendingOp::RemoveSpec:
     case PendingOp::RemoveArc:
     case PendingOp::MoveArc:
+    case PendingOp::TimeCode:
         break; // handled above: each names its own layer
     }
     return Fail(OVRIG_INVALID_ARGUMENT, "edit: unknown operation");
@@ -7677,6 +7698,27 @@ ovrig_edit_subset(ovrig_edit_t *edit, ovrig_path_id_t mesh, ovrig_str_t name,
         pending.index = uint32_t(ovrig::SubsetDelete);
     }
     edit->ops.push_back(std::move(pending));
+    return OVRIG_OK;
+}
+
+ovrig_status_t
+ovrig_edit_set_time_range(ovrig_edit_t *edit, double start, double end)
+{
+    if (!edit || !std::isfinite(start) || !std::isfinite(end) || start > end) {
+        return Fail(OVRIG_INVALID_ARGUMENT,
+                    "ovrig_edit_set_time_range: the start must be a frame "
+                    "no later than the end");
+    }
+    for (const auto &[field, frame] :
+         {std::pair{SdfFieldKeys->StartTimeCode, start},
+          std::pair{SdfFieldKeys->EndTimeCode, end}}) {
+        PendingOp op;
+        op.kind = PendingOp::TimeCode;
+        op.path = SdfPath::AbsoluteRootPath();
+        op.field = field;
+        op.values = {frame};
+        edit->ops.push_back(std::move(op));
+    }
     return OVRIG_OK;
 }
 

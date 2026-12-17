@@ -1012,7 +1012,7 @@ impl App {
     /// keyboard and the input method to [`App::text`] instead of
     /// [`App::key`].
     pub fn wants_text(&self) -> bool {
-        self.host.wants_text(&self.session)
+        self.timeline.editing_range() || self.host.wants_text(&self.session)
     }
 
     /// Whether a tool's editor is focused and takes every key. The shell
@@ -1026,6 +1026,11 @@ impl App {
     pub fn text(&mut self, input: &TextInput) -> Result<bool> {
         if self.away() {
             self.held.push(Held::Text(input.clone()));
+            return Ok(true);
+        }
+        // An end of the timeline's range being typed takes the keyboard.
+        if self.timeline.text(input, &mut self.session) {
+            self.launch()?;
             return Ok(true);
         }
         let taken = self.host.text(

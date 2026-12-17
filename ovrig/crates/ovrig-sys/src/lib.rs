@@ -2734,6 +2734,11 @@ extern "C" {
         op: ovrig_anim_layer_op_t,
         text: ovrig_str_t,
     ) -> ovrig_status_t;
+    pub fn ovrig_edit_set_time_range(
+        edit: *mut ovrig_edit_t,
+        start: f64,
+        end: f64,
+    ) -> ovrig_status_t;
     pub fn ovrig_edit_set_active(
         edit: *mut ovrig_edit_t,
         prim: ovrig_path_id_t,

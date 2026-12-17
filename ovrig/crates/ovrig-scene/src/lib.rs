@@ -1581,6 +1581,7 @@ struct Snapshot {
     skins: HashMap<PathId, DemoSkin>,
     subsets: Vec<DemoSubset>,
     family_types: Vec<(PathId, String, String)>,
+    range: (f64, f64),
 }
 
 /// A subset's indices as the scene authors them: sorted with none twice,
@@ -2514,6 +2515,7 @@ impl NullScene {
             skins: self.skins.clone(),
             subsets: self.subsets.clone(),
             family_types: self.family_types.clone(),
+            range: (self.range.start, self.range.end),
         }
     }
 
@@ -2540,6 +2542,8 @@ impl NullScene {
         self.skins = snapshot.skins;
         self.subsets = snapshot.subsets;
         self.family_types = snapshot.family_types;
+        (self.range.start, self.range.end) = snapshot.range;
+        self.time = self.range.clamp(self.time);
         self.pending = true;
         self.invalidate();
         self.changes.push(Change {
@@ -3344,6 +3348,22 @@ impl Scene for NullScene {
                     changes.push(Change {
                         kind: ChangeKind::Structure,
                         prim: *prim,
+                    });
+                }
+                Command::SetTimeRange { start, end } => {
+                    if !(start.is_finite() && end.is_finite() && start <= end) {
+                        self.restore_silently(before);
+                        return Err(Error::new(
+                            Status::InvalidArgument,
+                            "the start must be a frame no later than the end",
+                        ));
+                    }
+                    self.range.start = *start;
+                    self.range.end = *end;
+                    self.time = self.range.clamp(self.time);
+                    changes.push(Change {
+                        kind: ChangeKind::Values,
+                        prim: PathId::INVALID,
                     });
                 }
                 Command::SetActive { prim, active } => {
@@ -4839,6 +4859,7 @@ impl NullScene {
         self.deformers = snapshot.deformers;
         self.weights = snapshot.weights;
         self.skins = snapshot.skins;
+        (self.range.start, self.range.end) = snapshot.range;
     }
 
     /// A skin's joint weights: what an edit left, or the demo's own, where

@@ -251,6 +251,14 @@ pub enum Command {
         /// What to do.
         edit: SubsetEdit,
     },
+    /// Sets the stage's frame range, in its root layer whatever the edit
+    /// target (`ovrig_edit_set_time_range`).
+    SetTimeRange {
+        /// The first frame.
+        start: f64,
+        /// The last frame, not before the first.
+        end: f64,
+    },
     /// Activates or deactivates a prim in the edit target
     /// (`ovrig_edit_set_active`).
     SetActive {

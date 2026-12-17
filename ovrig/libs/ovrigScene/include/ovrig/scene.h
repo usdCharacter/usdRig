@@ -1781,6 +1781,11 @@ OVRIG_API ovrig_status_t ovrig_edit_create_attribute(ovrig_edit_t *edit,
                                                      ovrig_str_t name,
                                                      ovrig_str_t type_name);
 /* Activates or deactivates a prim in the edit target. */
+/* Sets the stage's frame range, its startTimeCode and endTimeCode, in the
+ * root layer whatever the edit target: a stage reads its range from there
+ * alone. start must not be after end (OVRIG_INVALID_ARGUMENT otherwise). */
+OVRIG_API ovrig_status_t ovrig_edit_set_time_range(ovrig_edit_t *edit,
+                                                   double start, double end);
 OVRIG_API ovrig_status_t ovrig_edit_set_active(ovrig_edit_t *edit,
                                                ovrig_path_id_t prim,
                                                bool active);

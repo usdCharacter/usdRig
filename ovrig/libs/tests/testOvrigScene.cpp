@@ -232,6 +232,49 @@ CurveOp(ovrig_curve_op_kind_t kind, const double *times = nullptr,
 // The graph editor's edits on examples/ArmRig.usda: a spline made from
 // nothing and keyed, moved, shaped and cleared; time samples that stay
 // samples.
+// The stage's frame range is typed on the timeline: authored in the root
+// layer whatever the edit target, one undo step.
+void
+CheckTimeRange(const char *layer)
+{
+    ovrig_scene_desc_t desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.abi_version = OVRIG_ABI_VERSION;
+    desc.root_layer = Str(layer);
+    ovrig_scene_t *scene = nullptr;
+    if (ovrig_scene_open(&desc, &scene) != OVRIG_OK || !scene) {
+        Check(false, "the arm rig opens for its range");
+        return;
+    }
+    auto range = [&] {
+        ovrig_time_range_t out{};
+        ovrig_scene_time_range(scene, &out);
+        return std::pair{out.start, out.end};
+    };
+    auto set = [&](double start, double end) {
+        ovrig_edit_t *edit = nullptr;
+        if (ovrig_scene_begin_edit(scene, Str("Frame range"), &edit) !=
+            OVRIG_OK) {
+            return OVRIG_ERROR;
+        }
+        const ovrig_status_t queued =
+            ovrig_edit_set_time_range(edit, start, end);
+        if (queued != OVRIG_OK) {
+            ovrig_edit_cancel(edit);
+            return queued;
+        }
+        return ovrig_edit_commit(edit);
+    };
+    const auto before = range();
+    Check(set(5.0, 150.0) == OVRIG_OK && range() == std::pair{5.0, 150.0},
+          "the range is authored");
+    Check(ovrig_scene_undo(scene) == OVRIG_OK && range() == before,
+          "the range undoes as one step");
+    Check(set(20.0, 10.0) == OVRIG_INVALID_ARGUMENT && range() == before,
+          "a start after the end is refused");
+    ovrig_scene_close(scene);
+}
+
 void
 CheckCurves(const char *layer)
 {
@@ -5865,6 +5908,7 @@ main(int argc, char **argv)
     CheckDeformers(argv[1]);
     CheckOperators(argv[1]);
     CheckCurves(argv[1]);
+    CheckTimeRange(argv[1]);
     if (argc >= 4) {
         CheckLimbs(argv[3]);
         CheckLayers(argv[3]);
