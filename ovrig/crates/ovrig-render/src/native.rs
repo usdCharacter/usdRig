@@ -57,7 +57,12 @@ struct Built {
 /// The window presenter.
 struct Window {
     raw: *mut sys::ovrig_presenter_t,
+    /// In the window's pixels.
     size: (u32, u32),
+    /// In points, as the app lays the window out.
+    logical: (u32, u32),
+    /// The chrome as last presented, in the window's pixels.
+    chrome: DrawList,
     built: Option<Built>,
     scratch: LayerScratch,
     layer: Vec<u8>,
@@ -69,8 +74,13 @@ struct Window {
 pub struct NativeRenderer {
     raw: *mut sys::ovrig_renderer_t,
     backend: Backend,
+    /// The viewport in points, as the app lays it out.
     size: (u32, u32),
-    // The overlay the host composites over read_color's pixels.
+    /// The viewport in the pixels it is rendered at.
+    pixels: (u32, u32),
+    /// Pixels to a point ([`Renderer::set_ui_scale`]).
+    scale: f32,
+    // The overlay the host composites over read_color's pixels, in pixels.
     overlay: DrawList,
     rgba: Vec<u8>,
     window: Option<Window>,
@@ -103,10 +113,19 @@ impl NativeRenderer {
             raw,
             backend,
             size: (width, height),
+            pixels: (width, height),
+            scale: 1.0,
             overlay: DrawList::default(),
             rgba: Vec::new(),
             window: None,
         })
+    }
+}
+
+impl NativeRenderer {
+    /// A length in points, in the pixels it is drawn at.
+    fn to_pixels(&self, points: u32) -> u32 {
+        ((points as f32 * self.scale).round() as u32).max(1)
     }
 }
 
@@ -128,13 +147,38 @@ impl Renderer for NativeRenderer {
     }
 
     fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        let pixels = (self.to_pixels(width), self.to_pixels(height));
         // SAFETY: value call on a live renderer.
         check(
-            unsafe { sys::ovrig_render_resize(self.raw, width, height) },
+            unsafe { sys::ovrig_render_resize(self.raw, pixels.0, pixels.1) },
             "resize",
         )?;
         self.size = (width, height);
+        self.pixels = pixels;
         Ok(())
+    }
+
+    fn set_ui_scale(&mut self, scale: f32) -> Result<()> {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        if scale == self.scale {
+            return Ok(());
+        }
+        self.scale = scale;
+        let (width, height) = self.size;
+        self.resize(width, height)?;
+        if let Some(window) = &self.window {
+            let (width, height) = window.logical;
+            self.resize_window(width, height)?;
+        }
+        Ok(())
+    }
+
+    fn ui_scale(&self) -> f32 {
+        self.scale
     }
 
     fn set_mode(&mut self, mode: Mode) -> Result<()> {
@@ -338,6 +382,9 @@ impl Renderer for NativeRenderer {
     }
 
     fn set_overlay(&mut self, overlay: &DrawList) -> Result<()> {
+        let mut scaled = std::mem::take(&mut self.overlay);
+        overlay.scale_into(self.scale, &mut scaled);
+        let overlay = &scaled;
         let prims: Vec<sys::ovrig_overlay_prim_t> = overlay
             .prims
             .iter()
@@ -366,12 +413,12 @@ impl Renderer for NativeRenderer {
             dim_scene: overlay.dim_scene,
         };
         // SAFETY: the library deep-copies the list during the call.
-        check(
+        let set = check(
             unsafe { sys::ovrig_render_set_overlay(self.raw, &raw) },
             "set_overlay",
-        )?;
-        self.overlay.clone_from(overlay);
-        Ok(())
+        );
+        self.overlay = scaled;
+        set
     }
 
     fn set_selection(&mut self, group: u32, prim_paths: &[String]) -> Result<()> {
@@ -521,6 +568,11 @@ impl Renderer for NativeRenderer {
         self.window = Some(Window {
             raw,
             size: (width, height),
+            logical: (
+                (width as f32 / self.scale).round() as u32,
+                (height as f32 / self.scale).round() as u32,
+            ),
+            chrome: DrawList::default(),
             built: None,
             scratch: LayerScratch::default(),
             layer: Vec::new(),
@@ -534,15 +586,17 @@ impl Renderer for NativeRenderer {
     }
 
     fn resize_window(&mut self, width: u32, height: u32) -> Result<()> {
+        let pixels = (self.to_pixels(width), self.to_pixels(height));
         let Some(window) = self.window.as_mut() else {
             return Ok(());
         };
         // SAFETY: value call on a live presenter.
         check(
-            unsafe { sys::ovrig_presenter_resize(window.raw, width, height) },
+            unsafe { sys::ovrig_presenter_resize(window.raw, pixels.0, pixels.1) },
             "resize_window",
         )?;
-        window.size = (width, height);
+        window.size = pixels;
+        window.logical = (width, height);
         Ok(())
     }
 
@@ -552,15 +606,20 @@ impl Renderer for NativeRenderer {
         chrome: &DrawList,
         read_back: bool,
     ) -> Result<()> {
+        let origin = (self.to_pixels(origin.0), self.to_pixels(origin.1));
         let Some(window) = self.window.as_mut() else {
             return Err(Error::new(Status::Unavailable, "no window is attached"));
         };
+        let mut scaled = std::mem::take(&mut window.chrome);
+        chrome.scale_into(self.scale, &mut scaled);
+        window.chrome = scaled;
+        let chrome = &window.chrome;
         // The layer is rebuilt and uploaded only when something on it moved,
         // and only the chrome's rows when only the chrome did (playback).
         let same_base = window.built.as_ref().is_some_and(|built| {
             built.overlay == self.overlay
                 && built.window == window.size
-                && built.scene == self.size
+                && built.scene == self.pixels
                 && built.origin == origin
         });
         // MSRV 1.75: no Option::is_none_or.
@@ -575,7 +634,7 @@ impl Renderer for NativeRenderer {
                 raster::layer(
                     window.size,
                     origin,
-                    self.size,
+                    self.pixels,
                     &self.overlay,
                     chrome,
                     &mut window.scratch,
@@ -597,7 +656,7 @@ impl Renderer for NativeRenderer {
             if !same_base {
                 // The overlay's panes of glass, which the presenter reads
                 // the scene through.
-                let map = raster::glass::map(&self.overlay, self.size.0, self.size.1);
+                let map = raster::glass::map(&self.overlay, self.pixels.0, self.pixels.1);
                 if map.is_some() || window.glass {
                     let (pixels, rect) = match &map {
                         Some(map) => (map.rgba.as_ptr(), map.rect),
@@ -625,7 +684,7 @@ impl Renderer for NativeRenderer {
                 overlay: self.overlay.clone(),
                 chrome: chrome.clone(),
                 window: window.size,
-                scene: self.size,
+                scene: self.pixels,
                 origin,
             });
         }

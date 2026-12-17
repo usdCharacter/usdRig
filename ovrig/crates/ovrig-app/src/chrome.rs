@@ -373,18 +373,12 @@ impl Style {
     };
 }
 
-/// How wide a Mac's bubble is, and how far apart their middles are.
-const BUBBLE: f32 = 12.0;
+/// How far apart the middles of a Mac's buttons are.
 const BUBBLE_STEP: f32 = 20.0;
 /// Where the first bubble's middle is from the window's left.
 const BUBBLE_FIRST: f32 = 18.0;
 /// How wide the notch holding a Mac's bubbles is.
 const BUBBLES: f32 = BUBBLE_FIRST + 2.0 * BUBBLE_STEP + 18.0;
-
-/// A Mac's bubble colours: close, minimize and zoom.
-const MAC_CLOSE: u32 = 0x00_ff_5f_57;
-const MAC_MINIMIZE: u32 = 0x00_fe_bc_2e;
-const MAC_ZOOM: u32 = 0x00_28_c8_40;
 
 /// A button of the main window's strip, in the notch at its right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -533,6 +527,11 @@ pub struct TitleLook {
     pub maximized: bool,
     /// Windows' layout or a Mac's.
     pub style: Style,
+    /// The button held down, drawn pressed while the pointer is on it.
+    pub pressed: Option<Button>,
+    /// The window is not the one the keyboard goes to: a Mac's bubbles
+    /// are grey.
+    pub inactive: bool,
 }
 
 /// The strip and the tabs hanging from it: the darkest of the chrome.
@@ -659,42 +658,8 @@ fn draw_title_mac(list: &mut DrawList, look: &TitleLook) {
     list.polygon(&tab(left, middle + 1.0, -1.0), fill, none, 0);
     list.polygon(&tab(middle - 1.0, right, 1.0), fill, none, 0);
     draw_app_tab(list, left);
-    let shown = look.button.is_some();
-    for button in Button::ALL {
-        let rect = button.rect_in(look.width.max(1), Style::Mac);
-        let cx = rect.min.x + rect.width() / 2.0;
-        let cy = TAB / 2.0;
-        let colour = grip::colour(match button {
-            Button::Close => MAC_CLOSE,
-            Button::Minimize => MAC_MINIMIZE,
-            Button::Maximize => MAC_ZOOM,
-        });
-        let r = BUBBLE / 2.0;
-        list.rect(
-            Rect::from_xywh(cx - r, cy - r, BUBBLE, BUBBLE),
-            r,
-            colour,
-            none,
-            1,
-        );
-        if !shown {
-            continue;
-        }
-        let ink = ovrig_types::Rgba::new(0.0, 0.0, 0.0, 0.55);
-        let p = |x: f32, y: f32| Vec2::new(cx + x, cy + y);
-        let line = |list: &mut DrawList, points: &[Vec2]| list.polyline(points, 1.2, ink, 2);
-        match button {
-            Button::Close => {
-                line(list, &[p(-2.5, -2.5), p(2.5, 2.5)]);
-                line(list, &[p(2.5, -2.5), p(-2.5, 2.5)]);
-            }
-            Button::Minimize => line(list, &[p(-3.0, 0.0), p(3.0, 0.0)]),
-            Button::Maximize => {
-                line(list, &[p(-3.0, 0.0), p(3.0, 0.0)]);
-                line(list, &[p(0.0, -3.0), p(0.0, 3.0)]);
-            }
-        }
-    }
+    // The bubbles are the system's own buttons, moved into the notch by
+    // the shell: nothing of them is drawn here.
 }
 
 /// One of the notch's buttons: a quiet glyph, and a light behind it under
@@ -767,6 +732,26 @@ fn draw_button(list: &mut DrawList, button: Button, look: &TitleLook, layer: u32
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_macs_strip_leaves_its_buttons_to_the_system() {
+        let mut list = DrawList::default();
+        let look = TitleLook {
+            width: 400,
+            style: Style::Mac,
+            button: Some(Button::Close),
+            ..TitleLook::default()
+        };
+        draw_title(&mut list, &look);
+        // The notch for them is drawn, and no bubble in it.
+        assert!(!list.prims.is_empty());
+        let bubbles = list
+            .prims
+            .iter()
+            .filter(|p| p.bounds[2] == 12.0 && p.bounds[3] == 12.0)
+            .count();
+        assert_eq!(bubbles, 0);
+    }
+
     use super::*;
 
     #[test]

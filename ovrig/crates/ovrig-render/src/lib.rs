@@ -167,6 +167,17 @@ pub trait Renderer {
     fn backend(&self) -> Backend;
     /// The viewport size changed.
     fn resize(&mut self, width: u32, height: u32) -> Result<()>;
+    /// How many pixels a point takes: the app lays everything out in
+    /// points, and the scene, the overlay and the window's chrome are drawn
+    /// that many times as large, so a display with dense pixels shows
+    /// them at a size to read. 1 by default, and where a renderer cannot.
+    fn set_ui_scale(&mut self, _scale: f32) -> Result<()> {
+        Ok(())
+    }
+    /// What [`Renderer::set_ui_scale`] set.
+    fn ui_scale(&self) -> f32 {
+        1.0
+    }
     /// Interactive or path traced.
     fn set_mode(&mut self, mode: Mode) -> Result<()>;
     /// The view.

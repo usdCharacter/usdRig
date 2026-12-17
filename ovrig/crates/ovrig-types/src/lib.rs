@@ -2693,6 +2693,47 @@ pub mod draw {
             self.dim_scene = 0.0;
         }
 
+        /// Writes this list into `out`, every length `scale` times as
+        /// long: what is laid out in points drawn on a display with more
+        /// pixels to each. Angles, colours and the order are kept.
+        pub fn scale_into(&self, scale: f32, out: &mut DrawList) {
+            out.clone_from(self);
+            if scale == 1.0 {
+                return;
+            }
+            for prim in &mut out.prims {
+                for value in &mut prim.bounds {
+                    *value *= scale;
+                }
+                match prim.kind {
+                    // A ring's start and end are angles.
+                    PrimKind::Arc => {}
+                    PrimKind::GlassArc | PrimKind::GlassRect => {
+                        let (bevel, depth, frost, corner) = Glass::unpack(prim.first);
+                        prim.first = Glass {
+                            tint: Rgba::default(),
+                            rim: Rgba::default(),
+                            bevel: bevel * scale,
+                            depth: depth * scale,
+                            frost,
+                            corner: corner * scale,
+                        }
+                        .pack();
+                        if prim.kind == PrimKind::GlassRect {
+                            prim.radius_or_width *= scale;
+                        }
+                    }
+                    _ => {
+                        prim.radius_or_width *= scale;
+                        prim.extra *= scale;
+                    }
+                }
+            }
+            for value in &mut out.points {
+                *value *= scale;
+            }
+        }
+
         /// A rectangle, rounded when `radius` is above zero.
         pub fn rect(&mut self, rect: Rect, radius: f32, fill: Rgba, stroke: Rgba, layer: u32) {
             self.prims.push(Prim {
@@ -2952,6 +2993,40 @@ pub struct Primvar {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_scaled_list_is_longer_and_keeps_its_angles() {
+        use draw::{DrawList, Glass, PrimKind};
+        let ink = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        let mut list = DrawList::default();
+        list.rect(Rect::from_xywh(10.0, 20.0, 30.0, 40.0), 4.0, ink, ink, 1);
+        list.text(Vec2::new(2.0, 3.0), 12.0, ink, "frame", 2);
+        list.polyline(&[Vec2::new(1.0, 2.0), Vec2::new(3.0, 4.0)], 2.0, ink, 3);
+        let glass = Glass {
+            tint: ink,
+            rim: ink,
+            bevel: 4.0,
+            depth: 2.0,
+            frost: 0.5,
+            corner: 6.0,
+        };
+        list.glass_arc(Vec2::new(50.0, 60.0), 10.0, 20.0, 0.5, 1.5, &glass, 4);
+        let mut scaled = DrawList::default();
+        list.scale_into(1.5, &mut scaled);
+        assert_eq!(scaled.prims[0].bounds, [15.0, 30.0, 45.0, 60.0]);
+        assert_eq!(scaled.prims[0].radius_or_width, 6.0);
+        assert_eq!(scaled.prims[1].kind, PrimKind::Text);
+        assert_eq!(scaled.prims[1].extra, 18.0);
+        assert_eq!(scaled.text, "frame");
+        assert_eq!(scaled.points, vec![1.5, 3.0, 4.5, 6.0]);
+        let arc = scaled.prims[3];
+        assert_eq!(arc.bounds, [75.0, 90.0, 15.0, 30.0]);
+        assert_eq!((arc.radius_or_width, arc.extra), (0.5, 1.5));
+        assert_eq!(Glass::unpack(arc.first), (6.0, 3.0, 128.0 / 255.0, 9.0));
+        // A scale of 1 is the list as it was.
+        list.scale_into(1.0, &mut scaled);
+        assert_eq!(scaled, list);
+    }
+
     #[test]
     fn a_list_appended_is_moved_and_keeps_its_points_and_text() {
         use draw::{DrawList, PrimKind};

@@ -54,18 +54,51 @@ mod win32 {
     pub const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
 }
 
-/// Where the pointer is on the desktop, in physical pixels.
+/// Where the pointer is on the desktop, in physical pixels. `factor` is
+/// the pixels to the system's point where it counts in points.
 #[cfg(target_os = "windows")]
-pub fn cursor() -> Option<(f64, f64)> {
+pub fn cursor(_factor: f64) -> Option<(f64, f64)> {
     let mut point = win32::Point { x: 0, y: 0 };
     // SAFETY: GetCursorPos writes one POINT through a valid pointer.
     let ok = unsafe { win32::GetCursorPos(&mut point) };
     (ok != 0).then(|| (f64::from(point.x), f64::from(point.y)))
 }
 
+/// Where the pointer is on the desktop, in physical pixels: the window
+/// server's point, from the main display's top left, `factor` pixels to
+/// the point as winit places windows.
+#[cfg(target_os = "macos")]
+pub fn cursor(factor: f64) -> Option<(f64, f64)> {
+    #[repr(C)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventCreate(source: *const std::ffi::c_void) -> *mut std::ffi::c_void;
+        fn CGEventGetLocation(event: *const std::ffi::c_void) -> CGPoint;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(object: *const std::ffi::c_void);
+    }
+    // SAFETY: an event made with no source only reads the pointer's
+    // position; it is released once read.
+    unsafe {
+        let event = CGEventCreate(std::ptr::null());
+        if event.is_null() {
+            return None;
+        }
+        let at = CGEventGetLocation(event);
+        CFRelease(event);
+        Some((at.x * factor, at.y * factor))
+    }
+}
+
 /// Where the pointer is on the desktop: not known here.
-#[cfg(not(target_os = "windows"))]
-pub fn cursor() -> Option<(f64, f64)> {
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn cursor(_factor: f64) -> Option<(f64, f64)> {
     None
 }
 
@@ -169,4 +202,146 @@ pub fn mouse_buttons() -> Option<[bool; 3]> {
 #[cfg(not(target_os = "macos"))]
 pub fn mouse_buttons() -> Option<[bool; 3]> {
     None
+}
+
+/// Puts the system's own window buttons (close, minimize, zoom) of the
+/// window `view` is in with their middles at `centres`, in points from the
+/// window's left, and `middle` points down from its top: into the strip's
+/// notch, where they are the system's in every way, look, light and act.
+/// The system lays them out again when the window changes, so this is
+/// called each frame; a button already in place is left alone.
+#[cfg(target_os = "macos")]
+pub fn place_window_buttons(view: usize, centres: [f64; 3], middle: f64) {
+    use std::ffi::{c_char, c_void};
+    type Id = *mut c_void;
+    type Sel = *const c_void;
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Point {
+        x: f64,
+        y: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Size {
+        w: f64,
+        h: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Frame {
+        origin: Point,
+        size: Size,
+    }
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_msgSend();
+        #[cfg(target_arch = "x86_64")]
+        fn objc_msgSend_stret();
+        fn sel_registerName(name: *const c_char) -> Sel;
+    }
+    let sel = |name: &[u8]| unsafe { sel_registerName(name.as_ptr().cast()) };
+    // SAFETY: each message is sent to a live AppKit object with the
+    // signature the selector has; the view is the window's, alive while
+    // the window is.
+    unsafe {
+        let send: extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc_msgSend as *const ());
+        let send_index: extern "C" fn(Id, Sel, usize) -> Id =
+            std::mem::transmute(objc_msgSend as *const ());
+        #[cfg(target_arch = "x86_64")]
+        let frame_of = |object: Id, selector: Sel| {
+            let stret: extern "C" fn(*mut Frame, Id, Sel) =
+                std::mem::transmute(objc_msgSend_stret as *const ());
+            let mut out = Frame {
+                origin: Point { x: 0.0, y: 0.0 },
+                size: Size { w: 0.0, h: 0.0 },
+            };
+            stret(&mut out, object, selector);
+            out
+        };
+        #[cfg(not(target_arch = "x86_64"))]
+        let frame_of = |object: Id, selector: Sel| {
+            let get: extern "C" fn(Id, Sel) -> Frame =
+                std::mem::transmute(objc_msgSend as *const ());
+            get(object, selector)
+        };
+        let convert: extern "C" fn(Id, Sel, Point, Id) -> Point =
+            std::mem::transmute(objc_msgSend as *const ());
+        let set_origin: extern "C" fn(Id, Sel, Point) =
+            std::mem::transmute(objc_msgSend as *const ());
+
+        let view = view as Id;
+        if view.is_null() {
+            return;
+        }
+        let window = send(view, sel(b"window\0"));
+        if window.is_null() {
+            return;
+        }
+        let content = send(window, sel(b"contentView\0"));
+        if content.is_null() {
+            return;
+        }
+        // The content view fills the window, its title bar too: its height
+        // is the window's.
+        let height = frame_of(content, sel(b"frame\0")).size.h;
+        for (kind, centre) in centres.iter().enumerate() {
+            let button = send_index(window, sel(b"standardWindowButton:\0"), kind);
+            if button.is_null() {
+                continue;
+            }
+            let holder = send(button, sel(b"superview\0"));
+            if holder.is_null() {
+                continue;
+            }
+            let frame = frame_of(button, sel(b"frame\0"));
+            // From window coordinates, which rise from the bottom, to the
+            // view that holds the button.
+            let at = convert(
+                holder,
+                sel(b"convertPoint:fromView:\0"),
+                Point {
+                    x: *centre,
+                    y: height - middle,
+                },
+                std::ptr::null_mut(),
+            );
+            let origin = Point {
+                x: at.x - frame.size.w / 2.0,
+                y: at.y - frame.size.h / 2.0,
+            };
+            if (origin.x - frame.origin.x).abs() > 0.25 || (origin.y - frame.origin.y).abs() > 0.25
+            {
+                set_origin(button, sel(b"setFrameOrigin:\0"), origin);
+            }
+        }
+    }
+}
+
+/// Whether the window `view` is in fills the screen as the system's full
+/// screen mode does it: its style mask has NSWindowStyleMaskFullScreen.
+#[cfg(target_os = "macos")]
+pub fn full_screen(view: usize) -> bool {
+    use std::ffi::{c_char, c_void};
+    type Id = *mut c_void;
+    type Sel = *const c_void;
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_msgSend();
+        fn sel_registerName(name: *const c_char) -> Sel;
+    }
+    const FULL_SCREEN: usize = 1 << 14;
+    // SAFETY: `window` and `styleMask` are sent to the live view and its
+    // window with the signatures they have.
+    unsafe {
+        let send: extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc_msgSend as *const ());
+        let mask: extern "C" fn(Id, Sel) -> usize = std::mem::transmute(objc_msgSend as *const ());
+        let view = view as Id;
+        if view.is_null() {
+            return false;
+        }
+        let window = send(view, sel_registerName(c"window".as_ptr()));
+        !window.is_null()
+            && mask(window, sel_registerName(c"styleMask".as_ptr())) & FULL_SCREEN != 0
+    }
 }

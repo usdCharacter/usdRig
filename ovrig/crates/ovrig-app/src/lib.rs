@@ -55,6 +55,10 @@ pub struct Options {
     pub check_present: bool,
     /// Input to play into the window after the warm-up ([`script`]).
     pub script: Option<String>,
+    /// How many pixels a point takes in the window (`--ui-scale`); by
+    /// by default as many as the system gives its own points (2 on a Retina
+    /// display).
+    pub ui_scale: Option<f32>,
 }
 
 /// How the window shows the viewport.
@@ -79,6 +83,7 @@ impl Default for Options {
             window_frames: None,
             check_present: false,
             script: None,
+            ui_scale: None,
         }
     }
 }
@@ -86,7 +91,7 @@ impl Default for Options {
 impl Options {
     /// Parses `--layer`, `--backend`, `--size WxH`, `--workspace`,
     /// `--present gpu|d3d12|vulkan|metal|cpu`, `--no-vsync`, `--window-frames N` and
-    /// `--check-present` and `--script FILE`.
+    /// `--check-present`, `--script FILE` and `--ui-scale N`.
     pub fn parse(args: impl IntoIterator<Item = String>) -> std::result::Result<Options, String> {
         let mut options = Options::default();
         let mut args = args.into_iter();
@@ -127,6 +132,13 @@ impl Options {
                 }
                 "--check-present" => options.check_present = true,
                 "--script" => options.script = Some(value()?),
+                "--ui-scale" => {
+                    let scale: f32 = value()?.parse().map_err(|_| "bad ui scale")?;
+                    if !(scale.is_finite() && (0.5..=4.0).contains(&scale)) {
+                        return Err("the ui scale is between 0.5 and 4".into());
+                    }
+                    options.ui_scale = Some(scale);
+                }
                 other => return Err(format!("unknown argument {other}")),
             }
         }
@@ -270,6 +282,8 @@ pub struct App {
     input_map: InputMap,
     /// Why the requested renderer was not used, for the status corner.
     pub renderer_note: Option<String>,
+    /// Pixels to a point in the window ([`App::set_ui_scale`]).
+    ui_scale: f32,
     /// The app's room: the window under the strip.
     size: (u32, u32),
     view_image: Image,
@@ -362,6 +376,7 @@ impl App {
             pointer_at: ovrig_types::Vec2::new(0.0, 0.0),
             input_map: InputMap::default(),
             renderer_note,
+            ui_scale: 1.0,
             size: (width, height),
             view_image: Image::default(),
             timeline_list: DrawList::default(),
@@ -604,6 +619,8 @@ impl App {
                 .attach_window(window, width, height, options);
             if let Err(error) = attached {
                 eprintln!("ovrig: presenting on the CPU: {error}");
+            } else if let Err(error) = self.viewport.renderer_mut().set_ui_scale(self.ui_scale) {
+                eprintln!("ovrig: scaling the window: {error}");
             }
         }
         self.authored_before = self.authored_here();
@@ -1071,6 +1088,21 @@ impl App {
         self.draw_chrome();
         raster::draw(window, &self.chrome_list);
         Ok(())
+    }
+
+    /// How many of the window's pixels a point takes: the app lays out in
+    /// points and the renderer draws the viewport, its overlay and the
+    /// chrome that many times as large. Lay the window out again
+    /// ([`App::resize`]) at its size in points after.
+    pub fn set_ui_scale(&mut self, scale: f32) -> Result<()> {
+        self.viewport.renderer_mut().set_ui_scale(scale)?;
+        self.ui_scale = self.viewport.renderer_mut().ui_scale();
+        Ok(())
+    }
+
+    /// What [`App::set_ui_scale`] set: 1 until a window presents.
+    pub fn ui_scale(&self) -> f32 {
+        self.ui_scale
     }
 
     /// Hands the shell's window to the renderer's GPU presenter. Fails with

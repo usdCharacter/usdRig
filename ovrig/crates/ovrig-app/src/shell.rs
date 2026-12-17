@@ -46,6 +46,16 @@ use crate::chrome::{
     self, Button, Ease, GripLook, MainZone, Place, Style, TitleLook, Tween, Zone, GRIP,
 };
 use crate::native as os;
+
+/// Prints a step of a carried window's drag with `OVRIG_TRACE_CARRY` set.
+macro_rules! trace {
+    ($($arg:tt)*) => {
+        if std::env::var_os("OVRIG_TRACE_CARRY").is_some() {
+            eprintln!("carry: {}", format!($($arg)*));
+        }
+    };
+}
+
 use crate::script::{self, Step, WindowState};
 use crate::{write_ppm, App, Options, Panel, PanelInput, Present};
 use ovrig_input::{KeyChord, TextInput};
@@ -65,7 +75,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::raw_window_handle::{
     HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
-use winit::window::{CursorIcon, Icon, ResizeDirection, Window, WindowId};
+use winit::window::{CursorIcon, Fullscreen, Icon, ResizeDirection, Window, WindowId};
 
 /// Scroll pixels that count as one wheel line.
 const PIXELS_PER_LINE: f64 = 40.0;
@@ -479,6 +489,9 @@ struct Shell {
     strip_touches: Vec<u64>,
     // The strip's close button was pressed: the app ends.
     closing: bool,
+    // How many of the window's pixels a point takes: the app lays out in
+    // points, and every window is drawn and pointed at in pixels.
+    scale: f32,
 }
 
 /// What a script step wants of the frame it is played in, once presented.
@@ -507,9 +520,10 @@ impl Shell {
         if let Some(carry) = self.carry.filter(|c| c.main) {
             if let Some(index) = self.panel_index(carry.panel) {
                 if let Some(main) = self.main_place() {
+                    let scale = f64::from(self.scale);
                     let anchor = (
-                        f64::from(main.0) + f64::from(sample.position.x),
-                        f64::from(main.1) + f64::from(sample.position.y),
+                        f64::from(main.0) + f64::from(sample.position.x) * scale,
+                        f64::from(main.1) + f64::from(sample.position.y) * scale,
                     );
                     self.carry_to(index, anchor);
                 }
@@ -530,13 +544,25 @@ impl Shell {
         let Some(pulled) = self.app.take_pull() else {
             return;
         };
+        trace!(
+            "pulled {:?} at {:?} grab {:?} held {} main {:?}",
+            pulled.panel,
+            pulled.at,
+            pulled.grab,
+            pulled.held,
+            self.main_place()
+        );
         let (Some(index), Some(main)) = (self.panel_index(pulled.panel), self.main_place()) else {
             return;
         };
-        let grab = (f64::from(pulled.grab.x), f64::from(pulled.grab.y));
+        let scale = f64::from(self.scale);
+        let grab = (
+            f64::from(pulled.grab.x) * scale,
+            f64::from(pulled.grab.y) * scale,
+        );
         let anchor = (
-            f64::from(main.0) + f64::from(pulled.at.x),
-            f64::from(main.1) + f64::from(pulled.at.y),
+            f64::from(main.0) + f64::from(pulled.at.x) * scale,
+            f64::from(main.1) + f64::from(pulled.at.y) * scale,
         );
         self.take_up(index, grab, anchor, self.script.is_some());
         if let Some(carry) = self.carry.as_mut() {
@@ -596,6 +622,9 @@ impl Shell {
         if self.gpu && !self.app.presents_window() {
             self.gpu = false;
             eprintln!("ovrig: presenting on the CPU from here on");
+            if let Err(error) = self.rescale() {
+                return self.fail(event_loop, error);
+            }
             if let Some(window) = self.window.clone() {
                 if let Err(error) = self.cpu_surface(&window) {
                     return self.fail(event_loop, error);
@@ -1043,7 +1072,13 @@ impl Shell {
         // window the viewport is under the strip.
         let ((width, height), top) = match panel {
             Some(_) => ((shown.width, shown.height), 0),
-            None => (self.app.view_size(), self.app.strip_height()),
+            None => {
+                let (width, height) = self.app.view_size();
+                (
+                    (self.pixels(width), self.pixels(height)),
+                    self.pixels(self.app.strip_height()),
+                )
+            }
         };
         let colour = |x: f32, y: f32| -> Result<[u8; 3], String> {
             let (px, py) = ((x * width as f32) as u32, (y * height as f32) as u32 + top);
@@ -1199,8 +1234,8 @@ impl Shell {
         want: crate::PanelWindow,
     ) -> Result<(), String> {
         let size = PhysicalSize::new(
-            (want.from.width() as u32).max(PANEL_LEAST.0),
-            (want.from.height() as u32).max(PANEL_LEAST.1 + GRIP),
+            ((want.from.width() * self.scale) as u32).max(PANEL_LEAST.0),
+            ((want.from.height() * self.scale) as u32).max(PANEL_LEAST.1 + GRIP),
         );
         let icon = Icon::from_rgba(crate::icon::rgba(32), 32, 32).ok();
         let attributes = Window::default_attributes()
@@ -1232,8 +1267,8 @@ impl Shell {
             window.inner_position(),
             window.outer_position(),
         ) {
-            let x = main.0 + want.from.min.x as i32 - (inner.x - outer.x);
-            let y = main.1 + want.from.min.y as i32 - (inner.y - outer.y);
+            let x = main.0 + (want.from.min.x * self.scale) as i32 - (inner.x - outer.x);
+            let y = main.1 + (want.from.min.y * self.scale) as i32 - (inner.y - outer.y);
             window.set_outer_position(PhysicalPosition::new(x, y));
         }
         let hwnd = match native_window(&window) {
@@ -1248,8 +1283,8 @@ impl Shell {
             .and_then(|context| softbuffer::Surface::new(&context, window.clone()))
             .map_err(|e| e.to_string())?;
         let inner = window.inner_size();
-        self.app
-            .panel_resize(want.panel, inner.width, inner.height.saturating_sub(GRIP));
+        let (width, height) = self.panel_points(inner);
+        self.app.panel_resize(want.panel, width, height);
         window.set_visible(want.shown);
         self.panels.push(PanelWin {
             panel: want.panel,
@@ -1282,7 +1317,103 @@ impl Shell {
     /// The window's full size: the panel's room and the grip.
     fn panel_full(&self, panel: Panel) -> (u32, u32) {
         let (width, height) = self.app.panel_size(panel).unwrap_or((1, 1));
-        (width, height + GRIP)
+        (self.pixels(width), self.pixels(height) + GRIP)
+    }
+
+    /// A panel's window size, in pixels, as the panel's room in points:
+    /// under the grip.
+    fn panel_points(&self, size: PhysicalSize<u32>) -> (u32, u32) {
+        (
+            self.points(size.width),
+            self.points(size.height.saturating_sub(GRIP)),
+        )
+    }
+
+    /// Sets how many pixels a point takes for the display the main window
+    /// is on, and lays the app out again in points. Only the GPU presenter
+    /// draws at a scale; the CPU path is drawn a point to a pixel.
+    fn rescale(&mut self) -> Result<(), String> {
+        let Some(window) = self.window.clone() else {
+            return Ok(());
+        };
+        // The present check compares the GPU's picture with the CPU's,
+        // which is drawn a point to a pixel.
+        let scale = match (self.gpu, self.options.ui_scale) {
+            (false, _) => 1.0,
+            _ if self.options.check_present => 1.0,
+            (true, Some(scale)) => scale,
+            (true, None) => default_scale(window.scale_factor()),
+        };
+        self.app.set_ui_scale(scale).map_err(|e| e.to_string())?;
+        self.scale = self.app.ui_scale();
+        let size = window.inner_size();
+        let (width, height) = (self.points(size.width), self.points(size.height));
+        self.app.resize(width, height).map_err(|e| e.to_string())?;
+        // The panels' windows keep their size in pixels; their rooms take
+        // a new size in points.
+        for index in 0..self.panels.len() {
+            let (panel, size) = (
+                self.panels[index].panel,
+                self.panels[index].window.inner_size(),
+            );
+            let (width, height) = self.panel_points(size);
+            self.app.panel_resize(panel, width, height);
+        }
+        self.title_list.clear();
+        Ok(())
+    }
+
+    /// Carries a window held by its grip to where the system has the
+    /// pointer, and puts it down once the system has the button up. A
+    /// panel pulled out of the main window opens under the pointer and
+    /// takes the focus: the moves and the release of that press may then
+    /// reach neither window, and the system's own say is what holds. Only
+    /// where the system can say ([`os::mouse_buttons`], [`os::cursor`]).
+    fn follow_carry(&mut self) {
+        let Some(carry) = self.carry.filter(|c| !c.scripted) else {
+            return;
+        };
+        let (Some(index), Some(down)) = (self.panel_index(carry.panel), os::mouse_buttons()) else {
+            return;
+        };
+        let factor = self.panels[index].window.scale_factor();
+        let Some(at) = os::cursor(factor) else {
+            return;
+        };
+        if self.panels[index].anchor != at || !down[0] {
+            trace!("follow at {at:?} down {down:?} main {}", carry.main);
+        }
+        if down[0] {
+            if self.panels[index].anchor != at {
+                self.carry_to(index, at);
+            }
+            return;
+        }
+        // The press the main window held ends there too, as a release
+        // the system kept would.
+        let time = self.now();
+        let held = modifiers(self.held);
+        if let Some(sample) = self.mouse.release_lost(Some(down), time, held) {
+            self.pointer(sample);
+        }
+        if let Some(index) = self.carry.and_then(|c| self.panel_index(c.panel)) {
+            self.let_go(index);
+        }
+    }
+
+    /// A length in points, in pixels.
+    fn pixels(&self, points: u32) -> u32 {
+        ((points as f32 * self.scale).round() as u32).max(1)
+    }
+
+    /// A length in pixels, in points.
+    fn points(&self, pixels: u32) -> u32 {
+        ((pixels as f32 / self.scale).round() as u32).max(1)
+    }
+
+    /// A point in a window's pixels, in points.
+    fn to_points(&self, at: Vec2) -> Vec2 {
+        Vec2::new(at.x / self.scale, at.y / self.scale)
     }
 
     /// Draws and presents a panel's window when its panel drew something
@@ -1292,7 +1423,10 @@ impl Shell {
         let began = Instant::now();
         let now = self.now();
         let full = self.panel_full(self.panels[index].panel);
-        let Shell { app, panels, .. } = self;
+        let Shell {
+            app, panels, scale, ..
+        } = self;
+        let scale = *scale;
         let win = &mut panels[index];
         if !win.shown {
             return;
@@ -1311,7 +1445,13 @@ impl Shell {
                     win.body.resize(width, height);
                 }
                 win.body.pixels.fill(chrome::BACK);
-                raster::draw(&mut win.body, list);
+                if scale == 1.0 {
+                    raster::draw(&mut win.body, list);
+                } else {
+                    let mut scaled = DrawList::default();
+                    list.scale_into(scale, &mut scaled);
+                    raster::draw(&mut win.body, &scaled);
+                }
             }
             None if !again => {
                 // Nothing new to show: input that changed nothing is on
@@ -1428,7 +1568,7 @@ impl Shell {
         let window = self.window.as_ref()?;
         let at = window.inner_position().ok()?;
         let size = window.inner_size();
-        let top = self.app.strip_height();
+        let top = self.pixels(self.app.strip_height());
         Some((
             at.x,
             at.y + top as i32,
@@ -1441,17 +1581,19 @@ impl Shell {
     fn dock_place(&self, panel: Panel) -> Option<Place> {
         let main = self.main_place()?;
         let rect = self.app.dock_place(panel)?;
+        let s = self.scale;
         Some((
-            main.0 + rect.min.x.round() as i32,
-            main.1 + rect.min.y.round() as i32,
-            (rect.width().round() as u32).max(1),
-            (rect.height().round() as u32).max(1),
+            main.0 + (rect.min.x * s).round() as i32,
+            main.1 + (rect.min.y * s).round() as i32,
+            ((rect.width() * s).round() as u32).max(1),
+            ((rect.height() * s).round() as u32).max(1),
         ))
     }
 
     /// Where the pointer is on the desktop, from a point in a window.
     fn desktop_point(&self, index: usize, at: Vec2) -> (f64, f64) {
-        if let Some(point) = os::cursor() {
+        let factor = self.panels[index].window.scale_factor();
+        if let Some(point) = os::cursor(factor) {
             return point;
         }
         let window = &self.panels[index].window;
@@ -1479,6 +1621,7 @@ impl Shell {
     /// Takes a panel's window up by its grip at `grab`, a point in the
     /// window, with the pointer at `anchor` on the desktop.
     fn take_up(&mut self, index: usize, grab: (f64, f64), anchor: (f64, f64), scripted: bool) {
+        trace!("take_up grab {grab:?} anchor {anchor:?} scripted {scripted}");
         let panel = self.panels[index].panel;
         if let Some(carry) = self.carry {
             if carry.panel != panel {
@@ -1551,6 +1694,7 @@ impl Shell {
     /// Lets go of a carried panel's window: over its place it flies in and
     /// docks; anywhere else it springs back to its size.
     fn let_go(&mut self, index: usize) {
+        trace!("let_go carry {:?}", self.carry);
         let now = self.now();
         let Some(carry) = self.carry.take() else {
             return;
@@ -1675,7 +1819,8 @@ impl Shell {
             .filter(|c| c.panel == panel && !c.scripted)
             .is_some();
         // The panel's pixels are below the grip.
-        let below = |p: Vec2| Vec2::new(p.x, p.y - GRIP as f32);
+        let scale = self.scale;
+        let below = |p: Vec2| Vec2::new(p.x / scale, (p.y - GRIP as f32) / scale);
         match event {
             WindowEvent::CloseRequested => self.close_panel(index),
             WindowEvent::Resized(size) => {
@@ -1687,13 +1832,20 @@ impl Shell {
                     return;
                 }
                 if size.width > 0 && size.height > GRIP {
-                    self.app.panel_resize(panel, size.width, size.height - GRIP);
+                    let (width, height) = self.panel_points(size);
+                    self.app.panel_resize(panel, width, height);
                     self.present_panel(index, true);
                 }
             }
             WindowEvent::ModifiersChanged(state) => self.held = state.state(),
             WindowEvent::Focused(focused) => {
-                if !focused && carried {
+                trace!("panel focused {focused} carried {carried}");
+                // A window that loses the focus while carried is put down,
+                // unless the system still has the button down: a panel
+                // just pulled out of the main window opens unfocused under
+                // the press that carries it.
+                let held = os::mouse_buttons().is_some_and(|down| down[0]);
+                if !focused && carried && !held {
                     self.let_go(index);
                 }
                 self.panel_input(index, PanelInput::Focus(focused));
@@ -1745,6 +1897,7 @@ impl Shell {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                trace!("panel mouse {button:?} {state:?}");
                 if carried {
                     if button == MouseButton::Left && state == ElementState::Released {
                         self.let_go(index);
@@ -1936,12 +2089,28 @@ impl Shell {
         let Some(window) = &self.window else {
             return;
         };
-        let look = TitleLook {
-            width: window.inner_size().width.max(1),
+        let mut look = TitleLook {
+            width: self.points(window.inner_size().width),
             maximized: window.is_maximized(),
             style: Style::NATIVE,
+            pressed: self.title_press,
             ..self.title
         };
+        // Full screen on a Mac the strip goes: the system's own bar, with
+        // its buttons where it puts them, drops down when the pointer
+        // reaches the top of the screen.
+        if self.full_screen(window) {
+            self.title_list.clear();
+            let set = self.app.set_strip(0, &self.title_list);
+            self.app.declined(set);
+            return;
+        }
+        if look.style == Style::Mac {
+            // The system's own buttons are the Mac's: none is drawn.
+            look.button = None;
+            look.pressed = None;
+            self.place_buttons(window);
+        }
         if look != self.title || self.title_list.prims.is_empty() {
             chrome::draw_title(&mut self.title_list, &look);
             self.title = look;
@@ -1950,13 +2119,61 @@ impl Shell {
         self.app.declined(set);
     }
 
+    /// Whether the main window is in a Mac's full screen mode.
+    fn full_screen(&self, window: &Window) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(NativeWindow::AppKit { view }) = native_window(window) {
+            return os::full_screen(view);
+        }
+        window.fullscreen().is_some()
+    }
+
+    /// Puts the main window in the system's full screen mode, or takes it
+    /// out, as Control-Command-F does in any Mac app.
+    fn toggle_full_screen(&self) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        let to = (!self.full_screen(window)).then_some(Fullscreen::Borderless(None));
+        window.set_fullscreen(to);
+    }
+
+    /// Moves a Mac's own window buttons into the strip's notch, where
+    /// [`chrome`] lays its bubbles out: the system's buttons in every way,
+    /// as the system draws, lights and runs them.
+    #[cfg(target_os = "macos")]
+    fn place_buttons(&self, window: &Window) {
+        let Some(NativeWindow::AppKit { view }) = native_window(window) else {
+            return;
+        };
+        // The app's points to the system's: a pixel is 1 / scale of a
+        // point here and 1 / scale_factor of one there.
+        let to_system = f64::from(self.scale) / window.scale_factor();
+        let width = self.points(window.inner_size().width);
+        let centre = |button: Button| {
+            let rect = button.rect_in(width, Style::Mac);
+            f64::from(rect.min.x + rect.width() / 2.0) * to_system
+        };
+        // In the order the system numbers them: close, minimize, zoom.
+        let centres = [Button::Close, Button::Minimize, Button::Maximize].map(centre);
+        let middle = f64::from(chrome::TAB / 2.0) * to_system;
+        os::place_window_buttons(view, centres, middle);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn place_buttons(&self, _window: &Window) {}
+
     /// What is at `at` in the main window, laid out as the system lays a
     /// window out.
     fn zone(&self, window: &Window, at: Vec2) -> MainZone {
+        // Full screen there is no strip and no edge: all of it is the app's.
+        if self.full_screen(window) {
+            return MainZone::Room;
+        }
         let size = window.inner_size();
         chrome::main_zone_in(
             at,
-            (size.width, size.height),
+            (self.points(size.width), self.points(size.height)),
             window.is_maximized(),
             Style::NATIVE,
         )
@@ -2074,6 +2291,14 @@ impl Shell {
     }
 }
 
+/// How many pixels a point takes on a display with `factor` pixels to the
+/// system's point: as many as the system gives its own, so on a Retina
+/// display, where a point to a pixel is too small to read, twice as large,
+/// and a point to a pixel elsewhere.
+fn default_scale(factor: f64) -> f32 {
+    (factor as f32).max(1.0)
+}
+
 /// The longest between two presses on the strip that fill the screen with
 /// the window, in seconds: what Windows takes for a double click.
 const DOUBLE_PRESS: f64 = 0.5;
@@ -2130,7 +2355,22 @@ impl ApplicationHandler for Shell {
         if self.window.is_some() {
             return;
         }
+        // The size asked for is in points: on a display with dense pixels
+        // the window opens as large as the scale it will be drawn at.
+        let guess = match (self.options.present, self.options.ui_scale) {
+            (Present::Cpu, _) => 1.0,
+            (_, Some(scale)) => scale,
+            (_, None) => default_scale(
+                event_loop
+                    .primary_monitor()
+                    .map_or(1.0, |monitor| monitor.scale_factor()),
+            ),
+        };
         let (width, height) = self.app.window_size();
+        let (width, height) = (
+            (width as f32 * guess).round() as u32,
+            (height as f32 * guess).round() as u32,
+        );
         // A small picture for alt-tab and a larger one where the desktop
         // shows the app among others. The window has no title bar from the
         // OS: the shell draws a strip across its top.
@@ -2141,17 +2381,17 @@ impl ApplicationHandler for Shell {
             .with_decorations(cfg!(target_os = "macos"))
             .with_min_inner_size(PhysicalSize::new(MAIN_LEAST.0, MAIN_LEAST.1))
             .with_inner_size(PhysicalSize::new(width, height));
-        // On a Mac the window keeps a title bar from the system, see-through
-        // and without its buttons, so the system minimizes, zooms and sizes
-        // it (it does none of that for a window without one); the strip is
-        // drawn over it, and presses there still reach the window.
+        // On a Mac the window keeps a title bar from the system, see-through,
+        // so the system minimizes, zooms and sizes it (it does none of that
+        // for a window without one); the strip is drawn under it, presses
+        // off its buttons still reach the window, and its own buttons are
+        // moved into the strip's notch ([`Shell::place_buttons`]).
         #[cfg(target_os = "macos")]
         let attributes = {
             use winit::platform::macos::WindowAttributesExtMacOS;
             attributes
                 .with_titlebar_transparent(true)
                 .with_title_hidden(true)
-                .with_titlebar_buttons_hidden(true)
                 .with_fullsize_content_view(true)
         };
         #[cfg(target_os = "windows")]
@@ -2191,6 +2431,9 @@ impl ApplicationHandler for Shell {
                 Err(error) => eprintln!("ovrig: presenting on the CPU: {error}"),
             }
         }
+        if let Err(error) = self.rescale() {
+            return self.fail(event_loop, error);
+        }
         if !self.gpu {
             if let Err(error) = self.cpu_surface(&window) {
                 return self.fail(event_loop, error);
@@ -2213,17 +2456,43 @@ impl ApplicationHandler for Shell {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 if size.width > 0 && size.height > 0 {
-                    if let Err(error) = self.app.resize(size.width, size.height) {
+                    let (width, height) = (self.points(size.width), self.points(size.height));
+                    if let Err(error) = self.app.resize(width, height) {
                         self.fail(event_loop, error);
                     }
                 }
             }
-            WindowEvent::ModifiersChanged(state) => self.held = state.state(),
-            WindowEvent::Focused(false) => {
-                self.app.release_holds();
-                if let Some(sample) = self.mouse.release_lost(None, time, held) {
-                    self.pointer(sample);
+            WindowEvent::ScaleFactorChanged { .. } => {
+                if let Err(error) = self.rescale() {
+                    self.fail(event_loop, error);
                 }
+            }
+            WindowEvent::ModifiersChanged(state) => self.held = state.state(),
+            WindowEvent::Focused(true) => self.title.inactive = false,
+            WindowEvent::Focused(false) => {
+                trace!("main focus lost, buttons {:?}", os::mouse_buttons());
+                self.title.inactive = true;
+                self.app.release_holds();
+                // A window opening under the pointer takes the focus while a
+                // button is still held, as a panel pulled out by its grip
+                // does: only a button the system has let go of ends. Where
+                // the system cannot say, the button a carry holds is kept.
+                let down = os::mouse_buttons();
+                let carrying = self.carry.is_some_and(|c| c.main);
+                if down.is_some() || !carrying {
+                    if let Some(sample) = self.mouse.release_lost(down, time, held) {
+                        self.pointer(sample);
+                    }
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
+                    && !event.repeat
+                    && self.held.control_key()
+                    && self.held.super_key()
+                    && matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("f")) =>
+            {
+                self.toggle_full_screen();
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if event.state != ElementState::Pressed {
@@ -2281,7 +2550,7 @@ impl ApplicationHandler for Shell {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let p = Vec2::new(position.x as f32, position.y as f32);
+                let p = self.to_points(Vec2::new(position.x as f32, position.y as f32));
                 self.window_pointer = p;
                 // A button the system let go of without telling the window
                 // (it kept the release while it moved or zoomed it) ends
@@ -2314,6 +2583,7 @@ impl ApplicationHandler for Shell {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                trace!("main mouse {button:?} {state:?}");
                 let at = self.window_pointer;
                 let pressed = state == ElementState::Pressed;
                 if !pressed && button == MouseButton::Left && self.title_press.is_some() {
@@ -2349,7 +2619,7 @@ impl ApplicationHandler for Shell {
                 id,
                 ..
             }) => {
-                let p = Vec2::new(location.x as f32, location.y as f32);
+                let p = self.to_points(Vec2::new(location.x as f32, location.y as f32));
                 // A touch that begins on the strip is not the app's.
                 if phase == TouchPhase::Started && self.on_chrome(p) {
                     self.strip_touches.push(id);
@@ -2373,6 +2643,7 @@ impl ApplicationHandler for Shell {
         if self.closing {
             return event_loop.exit();
         }
+        self.follow_carry();
         // The viewport animates (playback, held gestures, picks a frame
         // later), so redraw continuously; vsync in the present paces it.
         if let Some(window) = &self.window {
@@ -2439,6 +2710,7 @@ pub fn run(app: App, options: &Options) -> Result<(), String> {
         window_pointer: Vec2::new(0.0, 0.0),
         strip_touches: Vec::new(),
         closing: false,
+        scale: 1.0,
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
     match shell.error {
@@ -2452,6 +2724,14 @@ mod tests {
     use super::*;
     use winit::dpi::PhysicalPosition;
     use winit::keyboard::SmolStr;
+
+    #[test]
+    fn a_retina_display_draws_points_twice_as_large() {
+        assert_eq!(default_scale(1.0), 1.0);
+        assert_eq!(default_scale(0.5), 1.0);
+        assert_eq!(default_scale(2.0), 2.0);
+        assert_eq!(default_scale(3.0), 3.0);
+    }
 
     const NONE: Modifiers = Modifiers {
         shift: false,
