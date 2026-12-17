@@ -21,6 +21,18 @@
 #import <Metal/Metal.h>
 #import <MetalFX/MetalFX.h>
 
+// MetalFX's temporal denoiser came with the macOS 26 SDK. Built with an
+// older SDK the real-time mode has none, and a frame is traced or rasterised
+// as on a device that cannot denoise.
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && \
+    __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+#define OVRIG_METAL_DENOISER 1
+typedef id<MTLFXTemporalDenoisedScaler> OvrigDenoiser;
+#else
+#define OVRIG_METAL_DENOISER 0
+typedef id OvrigDenoiser;
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1439,10 +1451,15 @@ private:
     // albedos and roughness.
     bool CanDenoise() const
     {
+#if OVRIG_METAL_DENOISER
         return _trace &&
                [MTLFXTemporalDenoisedScalerDescriptor supportsDevice:_device];
+#else
+        return false;
+#endif
     }
 
+#if OVRIG_METAL_DENOISER
     static MTLFXTemporalDenoisedScalerDescriptor *
     DenoiserDescriptor(uint32_t width, uint32_t height)
     {
@@ -1465,6 +1482,7 @@ private:
         desc.requiresSynchronousInitialization = YES;
         return desc;
     }
+#endif
 
     // Builds the denoiser for this size now.
     void MakeRealtime()
@@ -1478,8 +1496,10 @@ private:
         if (!CanDenoise()) {
             return;
         }
+#if OVRIG_METAL_DENOISER
         UseDenoiser(
             [DenoiserDescriptor(_width, _height) newTemporalDenoisedScalerWithDevice:_device]);
+#endif
     }
 
     // Builds the denoiser for this size on another thread: MetalFX takes
@@ -1492,6 +1512,7 @@ private:
         if (!CanDenoise()) {
             return;
         }
+#if OVRIG_METAL_DENOISER
         std::shared_ptr<PendingDenoiser> pending = _pending;
         uint64_t generation = 0;
         {
@@ -1509,13 +1530,14 @@ private:
                   return;
               }
           }
-          id<MTLFXTemporalDenoisedScaler> built = [DenoiserDescriptor(width, height)
+          OvrigDenoiser built = [DenoiserDescriptor(width, height)
               newTemporalDenoisedScalerWithDevice:device];
           std::lock_guard<std::mutex> hold(pending->lock);
           if (pending->wanted == generation) {
               pending->denoiser = built;
           }
         });
+#endif
     }
 
     // Takes up a denoiser built on another thread, once it is ready.
@@ -1524,7 +1546,7 @@ private:
         if (_denoiser) {
             return;
         }
-        id<MTLFXTemporalDenoisedScaler> ready;
+        OvrigDenoiser ready;
         {
             std::lock_guard<std::mutex> hold(_pending->lock);
             ready = _pending->denoiser;
@@ -1535,12 +1557,13 @@ private:
         }
     }
 
-    void UseDenoiser(id<MTLFXTemporalDenoisedScaler> denoiser)
+    void UseDenoiser(OvrigDenoiser denoiser)
     {
         _denoiser = denoiser;
         if (!_denoiser) {
             return;
         }
+#if OVRIG_METAL_DENOISER
         auto target = [&](MTLPixelFormat format, MTLTextureUsage usage) {
             return Target(format, 1,
                           usage | MTLTextureUsageShaderWrite |
@@ -1560,6 +1583,7 @@ private:
         _rtReactive =
             target(MTLPixelFormatR16Float, _denoiser.reactiveMaskTextureUsage);
         _denoised = target(MTLPixelFormatRGBA16Float, _denoiser.outputTextureUsage);
+#endif
         _resetHistory = true;
         // The motion vectors need the geom table written again.
         _drawStale = true;
@@ -2487,6 +2511,7 @@ private:
 
     void EncodeDenoise(id<MTLCommandBuffer> commands)
     {
+#if OVRIG_METAL_DENOISER
         _denoiser.colorTexture = _rtColor;
         _denoiser.depthTexture = _rtDepth;
         _denoiser.motionTexture = _rtMotion;
@@ -2508,6 +2533,9 @@ private:
         _denoiser.viewToClipMatrix = ToSimd(_proj);
         _denoiser.shouldResetHistory = _resetHistory;
         [_denoiser encodeToCommandBuffer:commands];
+#else
+        (void)commands;
+#endif
         _resetHistory = false;
     }
 
@@ -2798,12 +2826,12 @@ private:
     std::vector<std::string> _pickPaths;
     simd_float3 _boundsLo, _boundsHi;
     bool _drawStale = true;
-    id<MTLFXTemporalDenoisedScaler> _denoiser;
+    OvrigDenoiser _denoiser;
     // A denoiser being built on _denoiserQueue, for the newest size asked.
     struct PendingDenoiser {
         std::mutex lock;
         uint64_t wanted = 0;
-        id<MTLFXTemporalDenoisedScaler> denoiser;
+        OvrigDenoiser denoiser;
     };
     std::shared_ptr<PendingDenoiser> _pending =
         std::make_shared<PendingDenoiser>();
