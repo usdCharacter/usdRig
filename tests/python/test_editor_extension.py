@@ -374,7 +374,7 @@ _SURFACES = (
         "ClearHover")),
     ("touchPoseUI", "TouchPoseController", (
         "IsInteractive", "GizmoOwnsAt", "HandleViewEvent", "IsPressPending",
-        "CancelGesture", "LeaveView")),
+        "CancelGesture", "CancelPress", "LeaveView")),
     ("rigExecUsdview", "RigExecUsdviewContainer", (
         "ReadPublishedControlFrame", "ReadPublishedGeneration")),
     ("gizmoUI", "ViewportStatusBar", ("FullText",)),
