@@ -921,6 +921,23 @@ class TouchPoseController(QtCore.QObject,
         """A press is waiting to become a click or a marquee."""
         return self._pressAt is not None
 
+    def CancelPress(self):
+        """Drop an in-flight press WITHOUT committing or authoring anything.
+
+        Unlike `CancelGesture` this does not end the live stroke: a mouse
+        release that never arrived must not push an undo entry for a stroke
+        the animator never finished. Clears `_pressAt`, `_band`, `_painting`
+        and `_consumedPress`, and hides the band.
+        """
+        self._painting = None
+        self._pressAt = None
+        self._band = None
+        self._consumedPress = False
+        try:
+            self._HideBand()
+        except Exception:
+            pass
+
     def CancelGesture(self):
         """Abort a live stroke, a pending press and the marquee."""
         if self._painting is not None:
@@ -929,13 +946,7 @@ class TouchPoseController(QtCore.QObject,
                 self._EndStroke()
             except Exception as error:
                 Tf.Warn("touchPose: cancel failed: %s" % error)
-        self._pressAt = None
-        self._band = None
-        self._consumedPress = False
-        try:
-            self._HideBand()
-        except Exception:
-            pass
+        self.CancelPress()
 
     def LeaveView(self):
         """Tell the filter the pointer left the view."""
@@ -1765,6 +1776,11 @@ class TouchPoseController(QtCore.QObject,
                 self._Redraw()
             return False
         if kind == QtCore.QEvent.MouseButtonPress:
+            # A press means the previous press's release never arrived
+            # (focus loss, a lost grab). Drop that state before any guard
+            # can return early, or the NEXT release runs Marquee/Click at
+            # a pixel this press never touched.
+            self.CancelPress()
             modifiers = event.modifiers()
             # Alt is usdview's camera, untouched. Anything but the left
             # button is the camera or the context menu, likewise.
@@ -2448,3 +2464,8 @@ def OpenTouchPosePanel(usdviewApi):
     panel.show()
     panel.raise_()
     return panel
+
+
+def GetController(usdviewApi=None):
+    """This session's TouchPose controller, or None. Never builds one."""
+    return TouchPoseController._sessions.Get(usdviewApi)
