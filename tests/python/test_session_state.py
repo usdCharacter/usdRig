@@ -1929,6 +1929,173 @@ def TestTouchPoseMarqueeUsesOwnSession():
     print("  ok: TouchPose marquee uses its own session's gizmo")
 
 
+def _StandIn(label, tool, method, reached):
+    """One session's controller double: only the method its tool has."""
+    stand = SimpleNamespace()
+
+    def _Called():
+        reached.append("%s/%s" % (label, tool))
+
+    setattr(stand, method, _Called)
+    return stand
+
+
+def TestPressCancelOnDeactivate():
+    """A lost release drops the stale press, and only in its own session."""
+    import pickerHoverUI
+    import pressCancelUI
+
+    touchPoseUI = _TouchPoseModule()
+    Stale = pickerHoverUI.HoverPickerController._StaleGesture
+    left, middle = QtCore.Qt.LeftButton, QtCore.Qt.MiddleButton
+
+    def _MouseEvent(button, buttons):
+        """A press: no view, no stage, just what the predicate reads."""
+        return QtGui.QMouseEvent(
+            QtCore.QEvent.MouseButtonPress, QtCore.QPoint(4, 4),
+            QtCore.QPoint(4, 4), button, buttons, QtCore.Qt.NoModifier)
+
+    for gesture, event, stale in (
+            ({"kind": "knob"}, _MouseEvent(left, left), True),
+            ({"kind": "fade", "button": middle},
+             _MouseEvent(middle, left), True),
+            # Another button, the armed one no longer down: lost too.
+            ({"kind": "fade", "button": middle},
+             _MouseEvent(left, left), True),
+            # A genuine two-button hold: the armed button IS down.
+            ({"kind": "fade", "button": middle},
+             _MouseEvent(left, left | middle), False),
+            (None, _MouseEvent(left, left), False)):
+        _Check(Stale(SimpleNamespace(_gesture=gesture), event) is stale,
+               "stale gesture %r, button %r, buttons %r: %r"
+               % (gesture, event.button(), event.buttons(), stale))
+
+    class _Model(object):
+        """A face table: `==` is all `_EndStroke` asks of it. `same` is
+        whether a stroke left it alone; `False` here means it changed.
+        """
+
+        def __init__(self, same):
+            self.same = same
+
+        def SnapshotFaces(self):
+            return self
+
+        def __eq__(self, other):
+            return SimpleNamespace(all=lambda: self.same)
+
+    class _Stack(object):
+        """The undo stack, recorded: a dropped press must not commit."""
+
+        def __init__(self):
+            self.pushed = []
+
+        def Push(self, entry):
+            self.pushed.append(entry)
+
+    class _Band(object):
+        """The rubber band, recorded."""
+
+        def __init__(self):
+            self.hidden = 0
+
+        def hide(self):
+            self.hidden += 1
+
+    def _Armed():
+        """A controller holding a press, a band and a live stroke."""
+        window, api = _Session()
+        api.dataModel = SimpleNamespace()
+        view = QtWidgets.QWidget()
+        window.setCentralWidget(view)
+        _Host(api)._stageView = view
+        controller = touchPoseUI.TouchPoseController(api)
+        controller._model = _Model(False)
+        controller.stroke_faces = 1
+        controller._localUndo = _Stack()
+        controller._rubber = _Band()
+        controller._strokeBefore = _Model(False)
+        controller._pressAt = (4, 4)
+        controller._band = object()
+        controller._painting = "add"
+        controller._consumedPress = True
+        return window, controller
+
+    windowA, dropped = _Armed()
+    windowB, ended = _Armed()
+    try:
+        dropped.CancelPress()
+        _Check(dropped._pressAt is None and dropped._band is None and
+               dropped._painting is None and not dropped._consumedPress,
+               "CancelPress clears the whole press state")
+        _Check(dropped._rubber.hidden == 1 and
+               dropped._localUndo.pushed == [],
+               "a dropped press commits nothing and hides the band: %r"
+               % (dropped._localUndo.pushed,))
+        ended.CancelGesture()
+        _Check(ended._localUndo.pushed and ended._strokeBefore is None,
+               "CancelGesture does end the live stroke: %r"
+               % (ended._localUndo.pushed,))
+        _Check(ended._pressAt is None and ended._band is None and
+               ended._painting is None and not ended._consumedPress and
+               ended._rubber.hidden == 1,
+               "and cancels the press the same way")
+    finally:
+        _Destroy(windowA)
+        _Destroy(windowB)
+
+    tools = ("gizmo", "hoverPicker", "touchPose")
+    reached = []
+    targets = {}
+    windowA, apiA = _Session()
+    windowB, apiB = _Session()
+    filters = []
+    try:
+        for label, api in (("A", apiA), ("B", apiB)):
+            for tool, method in (("gizmo", "CancelGesture"),
+                                 ("hoverPicker", "CancelGesture"),
+                                 ("touchPose", "CancelPress")):
+                targets[(api, tool)] = _StandIn(label, tool, method, reached)
+        for api in (apiA, apiB):
+            event_filter = pressCancelUI.PressCancelFilter(api)
+            event_filter.Attach()
+            filters.append(event_filter)
+        widgetA = QtWidgets.QWidget(windowA)
+        panelB = QtWidgets.QDialog(windowB)
+        deactivate = QtCore.QEvent(QtCore.QEvent.WindowDeactivate)
+        with _Patched(pressCancelUI,
+                      _Target=lambda tool, api: targets[(api, tool)]):
+            for event_filter in filters:
+                event_filter.eventFilter(widgetA, deactivate)
+            _Check(sorted(reached) == sorted(["A/" + tool for tool in tools]),
+                   "A's deactivate cancels every tool of A only: %r"
+                   % (reached,))
+            for event_filter in filters:
+                event_filter.eventFilter(panelB, deactivate)
+            _Check(sorted(reached) == sorted(
+                ["A/" + tool for tool in tools] +
+                ["B/" + tool for tool in tools]),
+                "B's deactivate is B's business, and A's already ran: %r"
+                % (reached,))
+            for event in (_MouseEvent(left, left),
+                          QtGui.QKeyEvent(QtCore.QEvent.KeyPress,
+                                          QtCore.Qt.Key_W,
+                                          QtCore.Qt.NoModifier)):
+                for event_filter in filters:
+                    _Check(event_filter.eventFilter(widgetA, event) is False,
+                           "a filter that cancels never claims either")
+            _Check(sorted(reached) == sorted(
+                ["A/" + tool for tool in tools] +
+                ["B/" + tool for tool in tools]),
+                "a press or a key cancels nothing: %r" % (reached,))
+    finally:
+        for event_filter in filters:
+            event_filter.Detach()
+        _Destroy(windowA)
+        _Destroy(windowB)
+    print("  ok: a lost release drops the press, in one session only")
+
+
 def main():
     TestRegistry()
     TestGizmoAndViewCubePerSession()
@@ -1960,7 +2127,8 @@ def main():
     TestRegistryDestroyedSlots()
     TestRegistryRemovalHook()
     TestTouchPoseMarqueeUsesOwnSession()
-    print("SESSION_STATE_OK (29 groups)")
+    TestPressCancelOnDeactivate()
+    print("SESSION_STATE_OK (30 groups)")
     return 0
 
 
