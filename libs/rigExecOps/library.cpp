@@ -38,6 +38,7 @@ Register(rigExec::RigExecOpRegistrar &registrar)
     RegisterPoseCommitOps(registrar);
     RegisterPoseOps(registrar);
     RegisterMatrixMoverOps(registrar);
+    RegisterMeasureOps(registrar);
 }
 
 const rigExec::RigExecOpLibraryDesc kLibrary = [] {

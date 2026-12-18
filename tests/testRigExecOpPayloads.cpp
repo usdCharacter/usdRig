@@ -20,6 +20,7 @@
 #include "rigExecOps/deform/surfaceProjectOp.h"
 #include "rigExecOps/deform/wireOp.h"
 #include "rigExecOps/deform/wrinkleOp.h"
+#include "rigExecOps/measure/frameMeasureOps.h"
 #include "rigExecOps/property/mathOps.h"
 #include "rigExecOps/solver/chainSolverOps.h"
 #include "rigExecOps/solver/frameBlendOps.h"
@@ -419,6 +420,21 @@ TestFilledPayloads()
         p.path.component = RigExecPathComponent::Heading;
         p.path.headingOffset = 90.0f;
         CheckRoundTrip(Op(FloatMath()), &p);
+    }
+    {
+        MeasurePayload p;
+        p.op = RigExecFrameMeasureOp::Twist;
+        p.axis = 1;
+        p.order = 4;
+        p.elementRow = 2;
+        p.elementColumn = 3;
+        p.sourcePoint[0] = 1.5;
+        p.sourcePoint[1] = -2.0;
+        p.sourcePoint[2] = 0.25;
+        p.referencePoint[0] = 0.0;
+        p.referencePoint[1] = 0.5;
+        p.referencePoint[2] = -1.0;
+        CheckRoundTrip(Op(FrameMeasure()), &p);
     }
     {
         FkChainPayload fk;

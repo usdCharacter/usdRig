@@ -359,6 +359,7 @@ rigexec_add_type_library(rigExecRigTypes
     REQUIRES rigExecStdTypes)
 rigexec_add_op_library(rigExecOps
     SOURCES libs/rigExecOps/library.cpp
+        libs/rigExecOps/measure/frameMeasureOps.cpp
         libs/rigExecOps/property/mathOps.cpp
         libs/rigExecOps/deform/pointOps.cpp
         libs/rigExecOps/deform/deltaMushOp.cpp
@@ -393,6 +394,9 @@ rigexec_add_op_library(rigExecOps
         libs/rigExecOps/solver/poseCommitOps.cpp
         libs/rigExecOps/pose/poseOps.cpp
     USES_TYPE_LIBRARIES rigExecStdTypes rigExecRigTypes)
+# The frame measure's kernel reuses RigExecRbfSwingTwist, which lives in the
+# rigExecMathKernels archive (libs/rigExecMath/rbf.cpp).
+target_link_libraries(rigExecOps PRIVATE rigExecMathKernels)
 target_link_libraries(rigExecOps PRIVATE rigExecEvalCore)
 
 # The built-in type and op libraries in one shared module, so every library
@@ -406,7 +410,8 @@ target_compile_features(rigExecBuiltins PUBLIC cxx_std_17)
 target_include_directories(rigExecBuiltins PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>"
     "$<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>")
-target_link_libraries(rigExecBuiltins PUBLIC rigExecOpCore PRIVATE rigExecEvalCore)
+target_link_libraries(rigExecBuiltins PUBLIC rigExecOpCore PRIVATE rigExecEvalCore
+    rigExecMathKernels)
 
 if (RIGEXEC_WITH_USD)
 add_library(rigExecAuthoring SHARED
