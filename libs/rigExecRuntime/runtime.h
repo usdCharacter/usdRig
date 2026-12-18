@@ -57,6 +57,10 @@ struct RigExecRuntimeInputReach {
     std::vector<std::string> matrixPrimvars;
     // GetProviderFinalFrame slots.
     std::vector<uint32_t> frameSlots;
+    // GetPropertyValues paths: the property chains' target attributes the
+    // reached steps can write, and those chains' phased consumers, which
+    // move with their chain. Sorted and deduplicated.
+    std::vector<std::string> propertyValues;
 };
 
 // One provider's current Base/Final SSA frames and stable path metadata.
@@ -561,8 +565,8 @@ public:
     // the final frame it reports. Slots are fixed per file; false when
     // \p slot is out of range.
     // What a change to input \p index alone can move, whatever its value:
-    // the published points, matrix primvars and provider frames of every
-    // step the input can reach. A host can redraw only these, and
+    // the published points, matrix primvars, property values and provider
+    // frames of every step the input can reach. A host can redraw only these, and
     // GetAlwaysReach's, when just this input changes. False past the
     // inputs, or before the first Execute.
     bool GetInputReach(size_t index, RigExecRuntimeInputReach *reach) const;

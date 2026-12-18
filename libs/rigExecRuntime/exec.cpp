@@ -868,12 +868,31 @@ RigExecRuntimeReader::_Reach(size_t index,
 
     // What the reached steps publish.
     std::set<uint32_t> fins, frames;
-    std::set<std::string> points, matrices;
+    std::set<std::string> points, matrices, values;
+    const RigExecWireFile *file = p.inputState.file;
     for (const uint32_t op : pending) {
         for (const RigExecValueId value : graph.ops[op].descriptor.writes) {
             const auto &written = state.values[size_t(value)];
-            if (written.domain == uint32_t(D::PoseFin))
+            if (written.domain == uint32_t(D::PoseFin)) {
                 fins.insert(written.slot);
+            } else if (written.domain == uint32_t(D::PropertyResult) && file) {
+                // The written slot is a property version: a reached op
+                // that writes one of a chain's versions moves that chain's
+                // target with any input that reaches the op, and the
+                // chain's phased consumers move with it.
+                size_t chain = 0, part = 0;
+                if (!RrPropertyPartOfVersion(&p, written.slot, &chain, &part))
+                    continue;
+                const auto &record = file->propertyChains[chain];
+                if (record.target < file->inputs.size())
+                    values.insert(
+                        p.TextOrEmpty(file->inputs[record.target].name()));
+                for (const auto &consumer : file->phasedConsumers)
+                    if (consumer.chain == chain &&
+                        consumer.consumer < file->inputs.size())
+                        values.insert(p.TextOrEmpty(
+                            file->inputs[consumer.consumer].name()));
+            }
         }
         const RigExecWireStep &step = steps[graph.ops[op].originalIndex];
         if (step.object < 0)
@@ -910,6 +929,7 @@ RigExecRuntimeReader::_Reach(size_t index,
     reach->points.assign(points.begin(), points.end());
     reach->matrixPrimvars.assign(matrices.begin(), matrices.end());
     reach->frameSlots.assign(frames.begin(), frames.end());
+    reach->propertyValues.assign(values.begin(), values.end());
     return true;
 }
 

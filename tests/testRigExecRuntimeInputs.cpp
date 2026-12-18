@@ -24,7 +24,10 @@
 // points and a volume's gathered curve. Then array sets live baked takes as
 // interactive overrides, against which the work counters agree too, and a
 // lattice whose live cage read is bound where its read phase answers
-// nothing. Last, every input write route re-keys the leaves keyed from
+// nothing. Then the first coverage of GetInputReach/GetAlwaysReach: the
+// property values a change to one input alone can move, and the always-run
+// publications a rig with no always-run property step answers. Last, every
+// input write route re-keys the leaves keyed from
 // the slot it writes, and a run after no write re-keys none, nor one after
 // a write that moves no keyed field; and a sampler that skips static
 // provider inputs plays what one reading every input plays, and follows a
@@ -2750,6 +2753,84 @@ _CheckAnimatedInterveningInput(const std::string &examples)
           std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4r)) != 0);
 }
 
+// The first coverage of GetInputReach/GetAlwaysReach (issue 311, Part 1):
+// beside the points, matrix primvars and provider frames, the reach names
+// the property-chain targets and their phased consumers a change to one
+// input alone can move. tests/fixtures/computed_chains.usda carries the
+// float amount chain under six movers, the readout chains that read it
+// through connections, a double level chain, a vec3f offset chain, a
+// matrix local chain and a position constraint no property step reads.
+static void
+_TestInputReach(const std::string &fixtures)
+{
+    const UsdStageRefPtr stage = _Open(fixtures + "/computed_chains.usda");
+    if (!stage)
+        return;
+    std::vector<uint8_t> bytes;
+    std::string error;
+    {
+        RigExecRigEvaluator evaluator(stage, _FindRig(stage));
+        if (!RigExecTestBakeAt(evaluator, 5.0, &bytes, &error)) {
+            std::printf("input reach: bake: %s\n", error.c_str());
+            CHECK(false);
+            return;
+        }
+    }
+    RigExecTestPlayer player;
+    if (!player.Open(bytes, stage, &error)) {
+        std::printf("input reach: open: %s\n", error.c_str());
+        CHECK(false);
+        return;
+    }
+    if (!player.Play(5.0, &error)) {
+        std::printf("input reach: play: %s\n", error.c_str());
+        CHECK(false);
+        return;
+    }
+    const RigExecRuntimeReader &reader = player.Reader();
+
+    // A set on the amount chain's target is the chain's base: the reach
+    // lists the target and the chain's phased consumers (the readouts'
+    // mover value inputs, which move with the chain), sorted and
+    // deduplicated. The readouts' own chains ride the successor closure
+    // and list their targets beside them.
+    const std::vector<std::string> amountReach = {
+        "/Asset/Rig/Channels/Dial.rigExec:amount",
+        "/Asset/Rig/Channels/Readouts.rigExec:base",
+        "/Asset/Rig/Channels/Readouts.rigExec:early",
+        "/Asset/Rig/Movers/Readouts/Base.inputs:value",
+        "/Asset/Rig/Movers/Readouts/Early.inputs:value",
+    };
+    size_t index = 0;
+    CHECK(reader.FindInput("/Asset/Rig/Channels/Dial.rigExec:amount", &index));
+    RigExecRuntimeInputReach reach;
+    CHECK(reader.GetInputReach(index, &reach));
+    CHECK(reach.propertyValues == amountReach);
+
+    // The Gain mover reads the control's tx avar through a connection: an
+    // input that reaches the chain lists its target the same way.
+    CHECK(reader.FindInput("/Asset/Rig/Controls/Dial.avars:tx", &index));
+    CHECK(reader.GetInputReach(index, &reach));
+    CHECK(reach.propertyValues == amountReach);
+
+    // An unrelated input: the control's other avars and the position
+    // constraint's inputs, which no property step reads, list nothing.
+    CHECK(reader.FindInput("/Asset/Rig/Controls/Dial.avars:rx", &index));
+    CHECK(reader.GetInputReach(index, &reach));
+    CHECK(reach.propertyValues.empty());
+    CHECK(reader.FindInput("/Asset/Rig/Movers/Follow.inputs:enabled", &index));
+    CHECK(reader.GetInputReach(index, &reach));
+    CHECK(reach.propertyValues.empty());
+
+    // GetAlwaysReach lists only the always-run publications: no step of
+    // this rig runs on every Execute whatever changed and writes a
+    // property version, so its propertyValues are empty while the
+    // per-input reaches above are not.
+    RigExecRuntimeInputReach always;
+    CHECK(reader.GetAlwaysReach(&always));
+    CHECK(always.propertyValues.empty());
+}
+
 int
 main(int argc, char **argv)
 {
@@ -3000,6 +3081,7 @@ main(int argc, char **argv)
     }
     _TestAPrunedBakeKeepsABlockedAnimatedAvar(examples);
     _TestHostInputsFeedBothEvaluators(examples);
+    _TestInputReach(fixtures);
     if (failures == 0) {
         std::printf("testRigExecRuntimeInputs: all tests passed\n");
         return 0;
