@@ -8,6 +8,7 @@
 #include "rigExec/api/rigDesc.h"
 #include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/propertyMathKernel.h"
+#include "rigExecOps/property/guideOpacityOps.h"
 #include "rigExecOps/property/mathOps.h"
 
 #include <cmath>
@@ -45,13 +46,13 @@ SameBits(const T &a, const T &b)
 }
 
 /// One op node with every port bound, evaluated over many inputs.
-struct Harness {
+template <class Payload> struct Harness {
     std::unique_ptr<RigExecEvaluator> evaluator;
     std::vector<RigExecInputId> inputs;
     RigExecOutputId out;
     std::string error;
 
-    Harness(const RigExecOpHandle &op, const rigExecOps::MathPayload &payload,
+    Harness(const RigExecOpHandle &op, const Payload &payload,
             const std::vector<const RigExecPortHandle *> &ins,
             const RigExecPortHandle &output)
     {
@@ -564,6 +565,121 @@ TestChain()
     CHECK(*static_cast<const float *>(e->GetOutput(out)) == 2.5f);
 }
 
+/// The guide opacity rule rigExecImaging resolved before the op existed:
+/// a connected source complemented when the guide says so, never below its
+/// floor and never above 1; an unconnected attribute draws exactly what it
+/// says. The arithmetic is the reference's, in double.
+double
+GuideOpacity(double source, bool invert, double minimum, bool connected,
+             double authored = 0.0)
+{
+    if (!connected)
+        return authored;
+    const double bound = std::min(1.0, std::max(0.0, minimum));
+    const double value = invert ? 1.0 - source : source;
+    return std::min(1.0, std::max(bound, value));
+}
+
+/// A connected source is complemented and floored; a cap holds it at 1; an
+/// unfed source publishes the authored value untouched, whatever the
+/// complement and the floor say; a non-finite source fails the run. The
+/// double op gives the same bits.
+void
+TestGuideOpacity()
+{
+    using namespace rigExecOps;
+    struct Case {
+        bool invert;
+        double source, minimum;
+    };
+    const Case connected[] = {
+        {false, 0.6, 0.15},  // a connected source above the floor
+        {false, 0.05, 0.15}, // floored
+        {false, 1.5, 0.15},  // capped at 1
+        {true, 0.25, 0.0},   // complemented
+        {true, 0.02, 0.15},  // complemented, then floored
+        {false, 0.4, -0.5},  // a negative floor clamps to 0
+        {false, 0.4, 2.0},   // a floor above 1 clamps to 1
+    };
+    for (const Case &c : connected) {
+        for (const bool doubleSource : {false, true}) {
+            GuideOpacityPayload payload;
+            payload.floorDefault = 0.15f;
+            Harness h(
+                doubleSource ? GuideOpacityDouble() : GuideOpacityFloat(),
+                payload,
+                {&GuideIn(), &GuideAuthored(), &GuideInvert(), &GuideMinimum()},
+                GuideOut());
+            CHECK(h.evaluator);
+            if (!h.evaluator)
+                continue;
+            const float in = float(c.source), authored = 1.0f,
+                        minimum = float(c.minimum);
+            // The floor a float attribute authors, widened the way the
+            // reference reads it, and the double op's source: the float
+            // source it computes on.
+            const double wide = in, bound = minimum;
+            const uint8_t invert = uint8_t(c.invert);
+            const double expected = GuideOpacity(wide, c.invert, bound, true);
+            const void *const source = doubleSource
+                                           ? static_cast<const void *>(&wide)
+                                           : static_cast<const void *>(&in);
+            const std::vector<const void *> values{source, &authored, &invert,
+                                                   &minimum};
+            std::string error;
+            CHECK(h.Run(values, &error));
+            if (doubleSource)
+                CHECK(SameBits(h.Out<double>(), double(expected)));
+            else
+                CHECK(SameBits(h.Out<float>(), float(expected)));
+        }
+    }
+    // An unfed source publishes the authored value exactly, and the
+    // complement and the floor do not touch it -- for both ops.
+    for (const bool doubleSource : {false, true}) {
+        GuideOpacityPayload payload;
+        payload.floorDefault = 0.15f;
+        Harness h(doubleSource ? GuideOpacityDouble() : GuideOpacityFloat(),
+                  payload, {&GuideAuthored(), &GuideInvert(), &GuideMinimum()},
+                  GuideOut());
+        CHECK(h.evaluator);
+        if (!h.evaluator)
+            continue;
+        for (const float authored : {0.4f, 0.0f, 1.5f}) {
+            const uint8_t invert = 1;
+            const float minimum = 0.9f;
+            std::string error;
+            const double expected =
+                GuideOpacity(0.0, true, minimum, false, authored);
+            CHECK(h.Run({&authored, &invert, &minimum}, &error));
+            if (doubleSource)
+                CHECK(SameBits(h.Out<double>(), double(expected)));
+            else
+                CHECK(SameBits(h.Out<float>(), float(expected)));
+        }
+    }
+    // With neither a source nor an authored value there is nothing to
+    // publish but zero, and a non-finite source or floor fails the run.
+    {
+        GuideOpacityPayload payload;
+        Harness h(GuideOpacityFloat(), payload, {}, GuideOut());
+        CHECK(h.evaluator);
+        std::string error;
+        CHECK(h.evaluator && h.Run({}, &error) &&
+              SameBits(h.Out<float>(), 0.0f));
+    }
+    {
+        GuideOpacityPayload payload;
+        Harness h(GuideOpacityFloat(), payload, {&GuideIn(), &GuideMinimum()},
+                  GuideOut());
+        const float nan = std::nanf(""), source = 0.5f, minimum = 0.15f;
+        std::string error;
+        CHECK(h.evaluator && !h.Run({&source, &nan}, &error) &&
+              error.find("not finite") != std::string::npos);
+        CHECK(!h.Run({&nan, &minimum}, &error));
+    }
+}
+
 } // namespace
 
 int
@@ -583,6 +699,7 @@ main()
     TestDouble();
     TestEnabledAndErrors();
     TestChain();
+    TestGuideOpacity();
     TestBatches();
     if (failures) {
         std::printf("%d failure(s)\n", failures);

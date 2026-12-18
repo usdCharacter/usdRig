@@ -35,6 +35,28 @@ bool RigExecAddPropertyOp(const RigExecScenePropertyDescriptor &descriptor,
                           RigExecPropertyOpNode *node,
                           std::string *error = nullptr);
 
+/// One guide opacity producer op node and its host-written ports.
+struct RigExecGuideOpacityOpNode {
+    RigExecNodeId node = 0;
+    /// True when the source is a double, so the node runs the double op.
+    bool doubleSource = false;
+    RigExecInputId in, authored, invert, minimum;
+    RigExecOutputId out;
+};
+
+/// Adds a guide opacity producer op to \p builder: \p floorDefault is the
+/// guide's resolved floor, baked into the payload, and
+/// \p doubleSource picks the op a double source needs. The source's value
+/// is \p upstream's output when given, else a host input written per frame;
+/// the authored value, the complement and the floor are host inputs either
+/// way. False with \p error for a null destination, or a double source fed
+/// by an upstream float op.
+bool RigExecAddGuideOpacityOp(float floorDefault, bool doubleSource,
+                              RigExecRigDescBuilder *builder,
+                              const RigExecPropertyOpNode *upstream,
+                              RigExecGuideOpacityOpNode *node,
+                              std::string *error = nullptr);
+
 /// Writes the resolved record's inputs and \p envelope into \p evaluator.
 /// False, writing nothing, where RigExecRunProperty would pass through:
 /// a non-finite value, min or max, or unusable curve keys.

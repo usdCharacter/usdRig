@@ -65,6 +65,9 @@ inline constexpr rigExec::RigExecSchemaInfo kRecomputeExtent =
     Internal("Extent recomputed from final points.");
 inline constexpr rigExec::RigExecSchemaInfo kGuidePoints =
     Internal("A solver's guide frames as points.");
+inline constexpr rigExec::RigExecSchemaInfo kGuideOpacity =
+    Internal("One guide's guide:displayOpacity resolved from its connection "
+             "source, complemented and floored per the guide's settings.");
 inline constexpr rigExec::RigExecSchemaInfo kShaderDials =
     Internal("Dials packed into one matrix for a shader.");
 

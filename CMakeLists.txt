@@ -360,6 +360,7 @@ rigexec_add_type_library(rigExecRigTypes
 rigexec_add_op_library(rigExecOps
     SOURCES libs/rigExecOps/library.cpp
         libs/rigExecOps/property/mathOps.cpp
+        libs/rigExecOps/property/guideOpacityOps.cpp
         libs/rigExecOps/deform/pointOps.cpp
         libs/rigExecOps/deform/deltaMushOp.cpp
         libs/rigExecOps/deform/latticeOp.cpp

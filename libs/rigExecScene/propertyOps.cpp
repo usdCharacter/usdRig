@@ -1,5 +1,6 @@
 #include "rigExecScene/propertyOps.h"
 
+#include "rigExecOps/property/guideOpacityOps.h"
 #include "rigExecOps/property/mathOps.h"
 
 #include <cmath>
@@ -155,6 +156,38 @@ RigExecAddPropertyOp(const RigExecScenePropertyDescriptor &descriptor,
             builder->BindInput(result.node, rigExecOps::MatrixWeight());
         break;
     }
+    *node = result;
+    return true;
+}
+
+bool
+RigExecAddGuideOpacityOp(float floorDefault, bool doubleSource,
+                         RigExecRigDescBuilder *builder,
+                         const RigExecPropertyOpNode *upstream,
+                         RigExecGuideOpacityOpNode *node, std::string *error)
+{
+    if (!builder || !node)
+        return Fail(error, "null guide opacity op destination");
+    if (upstream && doubleSource)
+        return Fail(error, "upstream property op has another type");
+    rigExecOps::GuideOpacityPayload payload;
+    payload.floorDefault = floorDefault;
+    const RigExecOpHandle &op = doubleSource ? rigExecOps::GuideOpacityDouble()
+                                             : rigExecOps::GuideOpacityFloat();
+    RigExecGuideOpacityOpNode result;
+    result.doubleSource = doubleSource;
+    result.node = builder->AddOp(op, &payload);
+    if (upstream)
+        builder->Connect(upstream->node, rigExecOps::FloatOut(), result.node,
+                         rigExecOps::GuideIn());
+    else
+        result.in = builder->BindInput(result.node, rigExecOps::GuideIn());
+    result.authored =
+        builder->BindInput(result.node, rigExecOps::GuideAuthored());
+    result.invert = builder->BindInput(result.node, rigExecOps::GuideInvert());
+    result.minimum =
+        builder->BindInput(result.node, rigExecOps::GuideMinimum());
+    result.out = builder->BindOutput(result.node, rigExecOps::GuideOut());
     *node = result;
     return true;
 }

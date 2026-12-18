@@ -20,6 +20,7 @@
 #include "rigExecOps/deform/surfaceProjectOp.h"
 #include "rigExecOps/deform/wireOp.h"
 #include "rigExecOps/deform/wrinkleOp.h"
+#include "rigExecOps/property/guideOpacityOps.h"
 #include "rigExecOps/property/mathOps.h"
 #include "rigExecOps/solver/chainSolverOps.h"
 #include "rigExecOps/solver/frameBlendOps.h"
@@ -419,6 +420,12 @@ TestFilledPayloads()
         p.path.component = RigExecPathComponent::Heading;
         p.path.headingOffset = 90.0f;
         CheckRoundTrip(Op(FloatMath()), &p);
+    }
+    {
+        GuideOpacityPayload p;
+        p.floorDefault = 0.25f;
+        CheckRoundTrip(Op(GuideOpacityFloat()), &p);
+        CheckRoundTrip(Op(GuideOpacityDouble()), &p);
     }
     {
         FkChainPayload fk;

@@ -7,6 +7,7 @@ void
 Register(rigExec::RigExecOpRegistrar &registrar)
 {
     RegisterPropertyMathOps(registrar);
+    RegisterGuideOpacityOps(registrar);
     RegisterPointOps(registrar);
     RegisterDeltaMushOps(registrar);
     RegisterLatticeOps(registrar);
