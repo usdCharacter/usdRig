@@ -192,6 +192,14 @@ struct RigExecRuntimeScalarPrimvar {
     float value = 0.0f;
 };
 
+// A resolved guide output: the guide prim's guide:displayOpacity path plus
+// its resolved value. Only connected guides publish; an unconnected guide
+// draws its authored value, which is stage data, not an output.
+struct RigExecRuntimeGuideOpacity {
+    std::string path;
+    float value = 0.0f;
+};
+
 // A weight-frame output: the volume weight's path plus its placement.
 struct RigExecRuntimeWeightFrame {
     std::string path;
@@ -524,6 +532,11 @@ public:
     // them, in path order; a double result as a float. A chain that did not
     // publish this run is not listed.
     std::vector<RigExecRuntimeScalarPrimvar> GetScalarPrimvars() const;
+
+    // The file's compiled guide opacities (File.guide_opacities) as the
+    // last Execute computed them, in path order. A guide whose rule
+    // published nothing this run is not listed.
+    std::vector<RigExecRuntimeGuideOpacity> GetGuideOpacities() const;
 
     // Volume weight placements, in path order.
     const std::vector<RigExecRuntimeWeightFrame> &GetWeightFrames() const

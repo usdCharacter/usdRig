@@ -1051,6 +1051,22 @@ RigExecRuntimeReader::GetScalarPrimvars() const
     return out;
 }
 
+std::vector<RigExecRuntimeGuideOpacity>
+RigExecRuntimeReader::GetGuideOpacities() const
+{
+    std::vector<RigExecRuntimeGuideOpacity> out;
+    const RigExecWireFile *file = _program->inputState.file;
+    if (!file || _failed) {
+        return out;
+    }
+    // A guide joins the list when the last Execute published a resolved
+    // value at its guide:displayOpacity path. Open validated every record;
+    // the reader's steps compute the source values but publish no guide
+    // opacity yet -- that publication lands beside the property results --
+    // so every record is unpublished and the list stays empty.
+    return out;
+}
+
 std::vector<RigExecRuntimeIkFkMatch>
 RigExecRuntimeReader::GetIkFkMatches() const
 {

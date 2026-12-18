@@ -693,6 +693,21 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
         return fail(error ? *error
                           : std::string("property chain sizing failed"));
     }
+    // The connected guides' resolved opacity records: Open validates each
+    // record so a run never reads one it cannot use. A record names its
+    // guide by path; one whose source a chain computes reads that chain's
+    // final version, which the property sizing above gave a home in
+    // propertyVersions. An uncomputed source reads the source input's own
+    // value, so its version is unused and is not checked.
+    for (const auto &record : file.guideOpacities) {
+        if (record->prim.empty()) {
+            return fail("a guide opacity record names no guide prim");
+        }
+        if (!record->chain.empty() &&
+            record->version >= program.store.propertyVersions.size()) {
+            return fail("a guide opacity record names no property version");
+        }
+    }
     if (!RrOpenProviderProgram(&program, error) ||
         !RrCompileOpGraph(&program, error)) {
         return fail(error ? *error
