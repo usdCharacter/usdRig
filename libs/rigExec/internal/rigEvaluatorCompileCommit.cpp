@@ -417,6 +417,7 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
     auto &newXformDerivedProviders = attempt.newXformDerivedProviders;
     auto &newPropertyChains = attempt.newPropertyChains;
     auto &newPropertyChainOrder = attempt.newPropertyChainOrder;
+    auto &newGuideOpacities = attempt.newGuideOpacities;
     auto &newPhasedConnections = attempt.newPhasedConnections;
     auto &newGraphChains = attempt.newGraphChains;
     auto &newGraphDerivedChains = attempt.newGraphDerivedChains;
@@ -509,6 +510,10 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
         }
     }
     _propertyChains = std::move(newPropertyChains);
+    // The resolved guide-opacity rules, discovered beside the chains: a
+    // guide whose opacity resolves to nothing publishes nothing and is not
+    // listed, so it keeps drawing what it authors.
+    _guideOpacities = std::move(newGuideOpacities);
     // The scalar primvar subset, once per compile on the owner thread.
     // _propertyChains is ordered by target, so the list is sorted.
     constexpr size_t kPrimvarsLength = sizeof("primvars:") - 1;

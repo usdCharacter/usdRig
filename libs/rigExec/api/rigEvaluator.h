@@ -1543,8 +1543,35 @@ private:
         std::vector<RigExecPhasedConnection> &phased,
         const std::vector<UsdPrim> &solvers, const SdfPathVector &inertMovers,
         _CompileFailure *failure) const;
+    /// One guide's resolved opacity rule, as the compile discovered it:
+    /// the guide prim's `guide:displayOpacity` and the attribute its first
+    /// connection names. The source is a property-chain target when a chain
+    /// computes it and the guide's own authored value otherwise.
+    struct _GuideOpacity {
+        SdfPath target;
+        SdfPath source;
+        /// `guide:displayOpacityInvert`, read locally: connected there is
+        /// contradictory authoring and gets no record at all.
+        bool invert = false;
+        /// `guide:displayOpacityMin` or its 0.15 default, pre-clamped to
+        /// [0, 1] with the imaging rule's own expression.
+        float minimum = 0.15f;
+        /// The attribute's own value, which an uncomputed source holds.
+        float authored = 0.0f;
+    };
+
+    /// Discovers the resolved guide-opacity rule of every guide prim under
+    /// the rig whose `guide:displayOpacity` resolves to a float or double
+    /// source attribute. Attribute-driven, not type-driven: a joint or a
+    /// solver carries the bare attribute just as a control does.
+    bool _CompileGuideOpacities(_CompileAttempt &attempt);
+
     /// Exact scalar property target -> its revisions, in mover execution order.
     std::map<SdfPath, std::vector<_PropertyRevision>> _propertyChains;
+    /// The resolved guide-opacity rules, in namespace pre-order. Rebuilt at
+    /// the compile commit; a guide whose opacity resolves to nothing is not
+    /// listed, and draws its authored value as it always has.
+    std::vector<_GuideOpacity> _guideOpacities;
     /// The scalar primvar subset of _propertyChains, sorted by target, and
     /// each name without `primvars:`. Rebuilt at the compile commit.
     std::vector<SdfPath> _scalarPrimvarTargets;

@@ -634,6 +634,21 @@ TestGuideOpacity()
                 CHECK(SameBits(h.Out<float>(), float(expected)));
         }
     }
+    // A compiled program resolves the complement once, at compile, and
+    // carries it in the payload: the Invert port need not be fed.
+    {
+        GuideOpacityPayload payload;
+        payload.floorDefault = 0.15f;
+        payload.invert = true;
+        Harness h(GuideOpacityFloat(), payload, {&GuideIn()}, GuideOut());
+        CHECK(h.evaluator);
+        if (h.evaluator) {
+            const float source = 0.25f;
+            std::string error;
+            CHECK(h.Run({&source}, &error));
+            CHECK(SameBits(h.Out<float>(), 0.75f));
+        }
+    }
     // An unfed source publishes the authored value exactly, and the
     // complement and the floor do not touch it -- for both ops.
     for (const bool doubleSource : {false, true}) {

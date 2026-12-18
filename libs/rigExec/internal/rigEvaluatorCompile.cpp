@@ -56,7 +56,15 @@ TF_DEFINE_PRIVATE_TOKENS(
     ((rigExecDriverCurve, SchemaAttrText::rigExecDriverCurve))
     (points)
     ((rigExecSpace, SchemaAttrText::rigExecSpace))
+    ((guideDisplayOpacity, SchemaAttrText::guideDisplayOpacity))
+    ((guideDisplayOpacityInvert, SchemaAttrText::guideDisplayOpacityInvert))
+    ((guideDisplayOpacityMin, SchemaAttrText::guideDisplayOpacityMin))
 );
+
+// The floor a guide draws when it authors no `guide:displayOpacityMin`
+// (schema.usda's RigExecControl default, which every guide-bearing prim
+// shares: a joint or a solver carries the bare opacity attribute).
+constexpr float _kGuideOpacityMinDefault = 0.15f;
 
 using namespace evaluatorDetail;
 
@@ -219,6 +227,10 @@ RigExecRigEvaluator::_CompileRigAttempt(std::vector<std::string> *errors,
     }
     blocks.Next("SolverSchedule.PropertyChains");
     if (!_CompilePropertyChains(attempt)) {
+        return false;
+    }
+    blocks.Next("SolverSchedule.GuideOpacities");
+    if (!_CompileGuideOpacities(attempt)) {
         return false;
     }
     blocks.Next("SolverSchedule.PointGraph");
@@ -778,6 +790,111 @@ RigExecRigEvaluator::_CompileCheckOutputs(_CompileAttempt &attempt)
                 }
             }
         }
+    }
+    return true;
+}
+
+// The resolved guide-opacity rule of every guide prim under the rig whose
+// `guide:displayOpacity` resolves. Attribute-driven rather than
+// type-driven: a control, a joint and a solver all carry the bare
+// attribute, and which of them a guide is says nothing about the rule.
+//
+// A record needs all of: a first connection that is a property path naming
+// an attribute on this stage, of a type the rule can drive (float or
+// double), and invert and floor that are not connected. Anything else
+// means no record, and the guide keeps drawing exactly what it authors --
+// which is what imaging does today, so a guide this pass declines is a
+// guide that behaves as it always has. The connected invert or floor is
+// contradictory authoring (both are `uniform`), so it is reported rather
+// than guessed at.
+bool
+RigExecRigEvaluator::_CompileGuideOpacities(_CompileAttempt &attempt)
+{
+    auto &newGuideOpacities = attempt.newGuideOpacities;
+    newGuideOpacities.clear();
+    if (!_stage)
+        return true;
+    const auto say = [this](const std::string &message) {
+        // A warning, never a compile failure: the guide falls back to its
+        // authored value, exactly as it does when no record exists.
+        TF_WARN("RigExec %s: %s", _rigPath.GetText(), message.c_str());
+    };
+    const UsdPrim rig = _stage->GetPrimAtPath(_rigPath);
+    if (!rig)
+        return true;
+    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        const UsdAttribute opacity =
+            prim.GetAttribute(_tokens->guideDisplayOpacity);
+        if (!opacity)
+            continue;
+        // The first connection, as the imaging rule reads it: a connection
+        // that is not a property path, or names no attribute here, resolves
+        // to nothing and the guide draws what it authors.
+        SdfPathVector connections;
+        if (!opacity.GetConnections(&connections) || connections.empty())
+            continue;
+        const SdfPath &source = connections.front();
+        if (!source.IsPropertyPath())
+            continue;
+        const UsdAttribute sourceAttribute = _stage->GetAttributeAtPath(source);
+        if (!sourceAttribute) {
+            say(opacity.GetPath().GetString() + " is connected to " +
+                source.GetString() +
+                ", which this stage does not have, so "
+                "the guide draws its authored value");
+            continue;
+        }
+        const SdfValueTypeName sourceType = sourceAttribute.GetTypeName();
+        if (sourceType != SdfValueTypeNames->Float &&
+            sourceType != SdfValueTypeNames->Double) {
+            say(opacity.GetPath().GetString() + " is connected to " +
+                source.GetString() + ", which is a " +
+                sourceType.GetAsToken().GetString() +
+                " rather than a float or a double, so the guide draws its "
+                "authored value");
+            continue;
+        }
+        bool connected = false;
+        VtValue invertValue, minimumValue;
+        const auto local = [&](const TfToken &name, VtValue *value) {
+            const UsdAttribute attribute = prim.GetAttribute(name);
+            if (!attribute)
+                return;
+            if (attribute.HasAuthoredConnections()) {
+                connected = true;
+                return;
+            }
+            attribute.Get(value, UsdTimeCode::Default());
+        };
+        local(_tokens->guideDisplayOpacityInvert, &invertValue);
+        local(_tokens->guideDisplayOpacityMin, &minimumValue);
+        if (connected) {
+            say(opacity.GetPath().GetString() +
+                " is connected, but its "
+                "guide:displayOpacityInvert or guide:displayOpacityMin is "
+                "connected too, so the guide draws its authored value");
+            continue;
+        }
+        _GuideOpacity rule;
+        rule.target = opacity.GetPath();
+        rule.source = source;
+        if (invertValue.IsHolding<bool>())
+            rule.invert = invertValue.UncheckedGet<bool>();
+        double minimum = _kGuideOpacityMinDefault;
+        if (minimumValue.IsHolding<float>())
+            minimum = minimumValue.UncheckedGet<float>();
+        else if (minimumValue.IsHolding<double>())
+            minimum = minimumValue.UncheckedGet<double>();
+        // The clamp imaging applies before it clamps the result again.
+        rule.minimum = float(std::min(1.0, std::max(0.0, minimum)));
+        VtValue authored;
+        if (opacity.Get(&authored, UsdTimeCode::Default())) {
+            if (authored.IsHolding<float>())
+                rule.authored = authored.UncheckedGet<float>();
+            else if (authored.IsHolding<double>())
+                rule.authored = float(authored.UncheckedGet<double>());
+        }
+        newGuideOpacities.push_back(rule);
     }
     return true;
 }

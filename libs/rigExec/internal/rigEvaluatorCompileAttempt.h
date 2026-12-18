@@ -135,6 +135,9 @@ struct RigExecRigEvaluator::_CompileAttempt {
     std::vector<SdfPath> newPropertyChainOrder;
     std::vector<RigExecPhasedConnection> newPhasedConnections;
 
+    // _CompileGuideOpacities
+    std::vector<_GuideOpacity> newGuideOpacities;
+
     // _CompilePointGraph
     std::map<SdfPath, std::vector<_GraphRevision>> newGraphChains;
 

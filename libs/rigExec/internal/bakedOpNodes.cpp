@@ -2204,6 +2204,7 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
         pins.clear();
         reach.clear();
         if (!RigExecBakedAddPropertyOps(B, builder.get(), &layout, error) ||
+            !RigExecBakedAddGuideOpacityOps(B, builder.get()) ||
             !RigExecBakedAddWeightFieldOps(B, builder.get(), &layout, false,
                                            &fields, error) ||
             !AddPoseWalkOps(B, builder.get(), &layout, error))

@@ -2328,7 +2328,9 @@ set_tests_properties(testRigExecBakedAttributeEnvironment PROPERTIES
 
 # The step graph behind the baked program: the edges, not the values.
 add_executable(testRigExecBakedSchedule tests/testRigExecBakedSchedule.cpp)
-target_link_libraries(testRigExecBakedSchedule PRIVATE rigExec)
+# The guide producer test compiles a hand-built op graph, so it needs the
+# builtin registry the way every other op-core test does.
+target_link_libraries(testRigExecBakedSchedule PRIVATE rigExec rigExecBuiltins)
 target_compile_definitions(testRigExecBakedSchedule PRIVATE ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecBakedSchedule COMMAND testRigExecBakedSchedule
     "${CMAKE_CURRENT_SOURCE_DIR}/examples")

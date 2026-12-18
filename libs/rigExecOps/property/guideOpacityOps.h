@@ -15,10 +15,14 @@ namespace rigExecOps {
 /// defaulting to 0.15 where the prim authors none.
 struct GuideOpacityPayload {
     float floorDefault = 0.15f;
+    /// Complement the source when the Invert port is not fed: the compiled
+    /// program resolves invert once, at compile, and every guide of a rig
+    /// would otherwise need a host-fed boolean per frame.
+    bool invert = false;
 
     bool operator==(const GuideOpacityPayload &o) const
     {
-        return floorDefault == o.floorDefault;
+        return floorDefault == o.floorDefault && invert == o.invert;
     }
 };
 

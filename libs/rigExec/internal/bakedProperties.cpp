@@ -22,6 +22,7 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/propertyLookups.h"
 #include "rigExecOps/property/mathOps.h"
+#include "rigExecOps/property/guideOpacityOps.h"
 #include "rigExec/api/gfPropertyMath.h"
 
 #include "pxr/base/gf/half.h"
@@ -1323,6 +1324,7 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
     RigExecBakedProgramImpl &B = *program;
     B.propertyChains.clear();
     B.propertyRecords.clear();
+    B.guideOpacities.clear();
     B.crossDomainReads.clear();
     RigExecBakedCaptureCrossDomainOrder(&B);
     B.headLeaves.clear();
@@ -1471,6 +1473,22 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
             }
             chain.revisions.push_back(std::move(r));
         }
+    }
+    // The resolved guide-opacity rules, each bound to the chain that
+    // computes its source when one does. A rule whose source nothing
+    // computes keeps chain -1 and gets no producer: its value is the source
+    // input's own, which the reader answers from the stage.
+    for (const RigExecRigEvaluator::_GuideOpacity &rule : E._guideOpacities) {
+        RigExecBakedGuideOpacity bound;
+        bound.guidePrim = rule.target;
+        bound.source = rule.source;
+        bound.invert = rule.invert;
+        bound.minimum = rule.minimum;
+        bound.authored = rule.authored;
+        const auto chain = state.chainOfTarget.find(rule.source);
+        if (chain != state.chainOfTarget.end())
+            bound.chain = chain->second;
+        B.guideOpacities.push_back(bound);
     }
     // The reads after the head tier that a chain or record can answer: the
     // chain-routed bindings, and the path leaves read through the resolved
@@ -1648,6 +1666,25 @@ RigExecBakedDeclareHeadReads(RigExecBakedProgramImpl *program)
     }
 }
 
+namespace {
+
+// Whether a guide's rule has a producer: a source a property chain
+// computes, of a type the rule's two ops read. A guide whose source nothing
+// computes has no producer to wire, so it gets neither a step nor a node;
+// its record still carries the rule.
+bool
+GuideHasProducer(const RigExecBakedProgramImpl &B,
+                 const RigExecBakedGuideOpacity &guide)
+{
+    if (guide.chain < 0 || uint32_t(guide.chain) >= B.propertyChains.size())
+        return false;
+    const Chain::Arm arm = B.propertyChains[size_t(guide.chain)].arm;
+    return !B.propertyChains[size_t(guide.chain)].revisions.empty() &&
+           (arm == Chain::Arm::Float || arm == Chain::Arm::Double);
+}
+
+} // namespace
+
 void
 RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program)
 {
@@ -1784,6 +1821,32 @@ RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program)
             step.overrideSlots.assign(slots.begin(), slots.end());
             B.steps.push_back(std::move(step));
         }
+    }
+    // One producer step per guide whose source a chain computes. It reads
+    // the chain's final version -- the source's value -- and writes nothing
+    // of its own: what the resolved opacity is published as belongs to the
+    // publication task, not to the compile that discovered the rule.
+    for (size_t g = 0; g < B.guideOpacities.size(); ++g) {
+        const RigExecBakedGuideOpacity &guide = B.guideOpacities[g];
+        if (!GuideHasProducer(B, guide))
+            continue;
+        const Chain &chain = B.propertyChains[size_t(guide.chain)];
+        RigExecBakedStep step;
+        step.isHead = true;
+        step.kind = RigExecBakedStepKind::OpNode;
+        step.object = int(B.opNodeOrigins.size());
+        step.part = -1;
+        step.maxDiagnostics = 1;
+        step.reads.push_back(RigExecBakedOne(
+            RigExecBakedSlotDomain::PropertyResult,
+            chain.versionBase + uint32_t(chain.revisions.size())));
+        step.label = "GuideOpacity " + pathText(guide.guidePrim);
+        RigExecBakedOpOrigin origin;
+        origin.family = RigExecBakedOpFamily::GuideOpacity;
+        origin.object = int32_t(g);
+        origin.part = -1;
+        B.opNodeOrigins.push_back(origin);
+        B.steps.push_back(std::move(step));
     }
     // Run state, sized once.
     B.propertyValues.assign(B.propertyVersionCount,
@@ -2284,6 +2347,36 @@ RigExecBakedAddPropertyOps(const RigExecBakedProgramImpl &B,
                        PropertyRead::PathPoints);
             previous = node;
         }
+    }
+    return true;
+}
+
+bool
+RigExecBakedAddGuideOpacityOps(const RigExecBakedProgramImpl &B,
+                               RigExecRigDescBuilder *builder)
+{
+    using namespace rigExecOps;
+    for (const RigExecBakedOpOrigin &origin : B.opNodeOrigins) {
+        if (origin.family != RigExecBakedOpFamily::GuideOpacity)
+            continue;
+        const RigExecBakedGuideOpacity &guide =
+            B.guideOpacities[size_t(origin.object)];
+        const Chain &chain = B.propertyChains[size_t(guide.chain)];
+        const ChainPorts ports = PortsOf(chain.arm);
+        // The compile knows the source's type and picks the op that keeps
+        // it: a double avar keeps its precision through the rule.
+        const bool doubleSource = chain.arm == Chain::Arm::Double;
+        GuideOpacityPayload payload;
+        payload.floorDefault = guide.minimum;
+        payload.invert = guide.invert;
+        const RigExecNodeId node = builder->AddOp(
+            doubleSource ? GuideOpacityDouble() : GuideOpacityFloat(),
+            &payload);
+        // The source: the chain that computes it answers through its last
+        // revision, which is the value the rule reads. The arithmetic --
+        // the complement, the floor and the cap -- is the op's.
+        builder->Connect(chain.firstNode + uint32_t(chain.revisions.size()) - 1,
+                         *ports.out, node, GuideIn());
     }
     return true;
 }

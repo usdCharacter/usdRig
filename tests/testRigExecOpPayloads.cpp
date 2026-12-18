@@ -424,6 +424,7 @@ TestFilledPayloads()
     {
         GuideOpacityPayload p;
         p.floorDefault = 0.25f;
+        p.invert = true;
         CheckRoundTrip(Op(GuideOpacityFloat()), &p);
         CheckRoundTrip(Op(GuideOpacityDouble()), &p);
     }

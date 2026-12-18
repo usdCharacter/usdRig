@@ -34,9 +34,10 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
-/// The payload's one declared field, in saved order.
+/// The payload's declared fields, in saved order.
 enum GuideField : uint32_t {
     kFloorDefault,
+    kInvert,
 };
 
 /// Instance \p k of one guide op: the resolved opacity, in float or double.
@@ -64,7 +65,8 @@ GuideOne(const RigExecOpBatch &batch, size_t k, const char *name,
     // so a float and a double source share one computation.
     const double driven = double(float(*source));
     const double bound = std::min(1.0, std::max(0.0, double(minimum)));
-    const double value = InOr(io, GuideInvert(), false) ? 1.0 - driven : driven;
+    const bool invert = InOr(io, GuideInvert(), FlagAt(batch, kInvert, k));
+    const double value = invert ? 1.0 - driven : driven;
     Out<T>(io, GuideOut()) = T(std::min(1.0, std::max(bound, value)));
     return true;
 }
@@ -91,10 +93,12 @@ GuideOpacityValues(const void *payload, rigExec::RigExecFieldValues &out)
     const GuideOpacityPayload &p =
         *static_cast<const GuideOpacityPayload *>(payload);
     out.Set(kFloorDefault, p.floorDefault);
+    out.Set(kInvert, p.invert);
 }
 
 const rigExec::RigExecFieldDesc kGuideFields[] = {
     Value("floorDefault", rigExecStd::FloatType()),
+    Value("invert", rigExecStd::BoolType()),
 };
 
 const rigExec::RigExecPortDesc kGuideFloatPorts[] = {

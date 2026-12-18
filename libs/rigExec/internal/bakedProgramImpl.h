@@ -1147,6 +1147,10 @@ enum class RigExecBakedOpFamily : uint8_t {
     /// id) through RecomputeNormals or RecomputeExtent.
     Derived,
     IkFkMatchPresent,
+    /// One guide's resolved `guide:displayOpacity`: object its index in
+    /// guideOpacities. The node reads the property chain that computes the
+    /// guide's source and writes nothing of its own.
+    GuideOpacity,
 };
 
 /// Where an op node's step comes from: its family, that family's object and
@@ -2196,6 +2200,8 @@ struct RigExecBakedProgramImpl {
     std::map<SdfPath, int> crossDomainOrdinals;
     std::vector<RigExecBakedPropertyChain> propertyChains;
     std::vector<RigExecBakedPropertyRecord> propertyRecords;
+    /// The resolved guide-opacity rules, in the evaluator's discovery order.
+    std::vector<RigExecBakedGuideOpacity> guideOpacities;
     /// The PropertyVersion domain's size: every chain's versions, then the
     /// records.
     uint32_t propertyVersionCount = 0;
@@ -2735,6 +2741,14 @@ bool RigExecBakedPropertyPartOf(const RigExecBakedProgramImpl &B,
 bool RigExecBakedAddPropertyOps(const RigExecBakedProgramImpl &B,
                                 RigExecRigDescBuilder *builder,
                                 eval::OpStepLayout *layout, std::string *error);
+/// Adds the guide opacity producers' op nodes to \p builder, numbered as
+/// RigExecBakedBuildPropertySteps numbered their steps, each reading the
+/// property chain that computes its source. A guide whose source nothing
+/// computes gets no node: there is no producer to wire it to, and its
+/// record still carries the rule for the reader to answer from the source
+/// input's own value.
+bool RigExecBakedAddGuideOpacityOps(const RigExecBakedProgramImpl &B,
+                                    RigExecRigDescBuilder *builder);
 /// Resolves property lookup \p lookup, the layout's \p index-th, into
 /// \p out, a value of its input's \p type. False with the error that stops
 /// the evaluation: a missing or non-finite base, a failed weight field.

@@ -46,6 +46,9 @@
 #include "rigExecMath/simdKernels.h"
 #include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/rigDesc.h"
+#include "rigExec/api/runState.h"
+#include "rigExecBuiltins/builtins.h"
 #include "rigExec/internal/valueAddress.h"
 
 #include "pxr/base/gf/vec3f.h"
@@ -2341,6 +2344,94 @@ ExpectHeadRejected(const RigExecBakedProgramImpl &B, const char *what,
                     expected.c_str(), error.c_str());
     }
     std::printf("  %s: %s\n", what, error.c_str());
+}
+
+/// A hand-built guide tier: one chain revising /Rig/C0.avars:ikfk, and one
+/// guide whose `guide:displayOpacity` is connected to it. \p computed
+/// leaves the record's chain naming that chain; otherwise its source is one
+/// nothing computes.
+void
+HandBuiltGuideTier(RigExecBakedProgramImpl *B, bool computed)
+{
+    RigExecBakedPropertyChain chain;
+    chain.target = SdfPath("/Rig/C0.avars:ikfk");
+    chain.targetExists = true;
+    chain.arm = RigExecBakedPropertyChain::Arm::Float;
+    RigExecBakedPropertyChain::Revision revision;
+    revision.mover = SdfPath("/Rig/M0");
+    revision.moverExists = true;
+    revision.opValid = true;
+    revision.op = RigExecPropertyOp::Add;
+    chain.revisions.push_back(revision);
+    B->propertyChains.push_back(chain);
+    RigExecBakedGuideOpacity guide;
+    guide.guidePrim = SdfPath("/Rig/G0.guide:displayOpacity");
+    guide.source = chain.target;
+    guide.chain = computed ? 0 : -1;
+    guide.invert = true;
+    guide.minimum = 0.25f;
+    B->guideOpacities.push_back(guide);
+    RigExecBakedBuildPropertySteps(B);
+}
+
+/// The guide producer: one step and one op node per guide whose source a
+/// chain computes, the step reading that chain's final version and writing
+/// nothing of its own, and neither for a guide whose source nothing
+/// computes -- there is no producer to wire it to.
+void
+TestTheGuideProducerIsOneNodePerComputedSource()
+{
+    std::string error;
+    if (!RigExecEnsureBuiltinRegistry(&error)) {
+        std::printf("FAIL guide producer: %s\n", error.c_str());
+        return;
+    }
+    {
+        RigExecBakedProgramImpl B;
+        HandBuiltGuideTier(&B, /*computed=*/true);
+        // The chain's one revision step, then the guide's producer.
+        CHECK(B.steps.size() == 2);
+        CHECK(B.opNodeOrigins.size() == 2);
+        CHECK(B.opNodeOrigins[1].family == RigExecBakedOpFamily::GuideOpacity);
+        CHECK(B.opNodeOrigins[1].object == 0);
+        const uint32_t final = B.propertyChains[0].versionBase + 1;
+        bool reads = false;
+        for (const RigExecBakedSlotRange &range : B.steps[1].reads)
+            reads = reads ||
+                    (range.domain == RigExecBakedSlotDomain::PropertyResult &&
+                     range.begin <= final && final < range.end);
+        CHECK(reads);
+        CHECK(B.steps[1].writes.empty());
+        // The node: the chain's revision node, then the producer fed by it.
+        RigExecRigDescBuilder builder;
+        eval::OpStepLayout layout;
+        std::string propertyError;
+        CHECK(RigExecBakedAddPropertyOps(B, &builder, &layout, &propertyError));
+        CHECK(RigExecBakedAddGuideOpacityOps(B, &builder));
+        auto desc = builder.Build(&error);
+        if (!desc)
+            std::printf("FAIL guide producer build: %s\n", error.c_str());
+        CHECK(desc);
+        auto program = desc ? RigExecCompile(*desc, {}, &error) : nullptr;
+        if (desc && !program)
+            std::printf("FAIL guide producer compile: %s\n", error.c_str());
+        CHECK(program);
+        if (!program)
+            return;
+        CHECK(RigExecProgramNodeCount(*program) == 2);
+        RigExecNodeDesc node;
+        CHECK(RigExecProgramNodeAt(*program, 1, &node));
+        CHECK(node.op && std::string(node.op->name) == "GuideOpacityFloat");
+    }
+    {
+        RigExecBakedProgramImpl B;
+        HandBuiltGuideTier(&B, /*computed=*/false);
+        // No producer to wire: the chain's step alone, and no node.
+        CHECK(B.steps.size() == 1);
+        CHECK(B.opNodeOrigins.size() == 1);
+        RigExecRigDescBuilder builder;
+        CHECK(RigExecBakedAddGuideOpacityOps(B, &builder));
+    }
 }
 
 /// The head tier's validator: it accepts a built program's and a
@@ -8093,6 +8184,7 @@ main(int argc, char **argv)
     TestVerifierRestoresAdoptedLayoutsAndBlendCaches();
     TestVerifierRestoresInputsAndChecksSelectedWork();
     TestTheValidatorRejectsAMalformedGraph();
+    TestTheGuideProducerIsOneNodePerComputedSource();
     if (bipeds)
         TestTheHeadValidatorRejectsAMalformedTier(biped);
     TestAPlacementReadNeedsItsVolumesStep();

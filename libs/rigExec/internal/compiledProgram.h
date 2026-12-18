@@ -808,6 +808,32 @@ struct RigExecBakedPropertyChain {
     std::string linePrefix;
 };
 
+/// One guide's resolved `guide:displayOpacity`, as the compile discovered
+/// it and the program's producer op computes it: the guide prim's own
+/// attribute path, the attribute its connection names, and the settings the
+/// op applies to what that attribute holds.
+struct RigExecBakedGuideOpacity {
+    /// The guide prim's `guide:displayOpacity`. Where the value is
+    /// published.
+    SdfPath guidePrim;
+    /// The connection source's attribute path. Empty when the guide's
+    /// opacity is unconnected, which has nothing to compute.
+    SdfPath source;
+    /// The property chain that computes `source`, an index into
+    /// RigExecBakedProgramImpl::propertyChains, or -1 when nothing
+    /// computes it: then the source input's own value is the rule's input.
+    int32_t chain = -1;
+    /// The PropertyVersion id this rule publishes, assigned beside the
+    /// chains' versions; 0 until the program's version space is settled.
+    uint32_t version = 0;
+    /// Complement the source (1 - source).
+    bool invert = false;
+    /// The floor after the inversion, pre-clamped to [0, 1] at compile.
+    float minimum = 0.15f;
+    /// The attribute's own value, which an uncomputed source holds.
+    float authored = 0.0f;
+};
+
 /// A phased record (RigExecPhasedConnection): its consumer reads the chain
 /// after `applied` revisions, converted to `consumerType`, unless an
 /// override stands on one of its hops.
