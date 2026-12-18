@@ -324,14 +324,16 @@ PackPropertyInputCandidate(
 {
     return rigExec::fb::PropertyInputCandidate(
         value.slot, rigExec::fb::PropertyCandidateKind(value.kind),
-        value.version, value.raw, value.poseWeight, value.crossDomain);
+        value.version, value.raw, value.poseWeight, value.crossDomain,
+        value.measure);
 }
 
 inline rigExec::RigExecWirePropertyInputCandidate
 UnPackPropertyInputCandidate(const rigExec::fb::PropertyInputCandidate &value)
 {
-    return {value.slot(), uint8_t(value.kind()), value.version(),
-            value.raw(),  value.poseWeight(),    value.crossDomain()};
+    return {value.slot(),   uint8_t(value.kind()), value.version(),
+            value.raw(),    value.poseWeight(),    value.crossDomain(),
+            value.measure()};
 }
 
 inline rigExec::fb::ReadPhase
@@ -528,7 +530,7 @@ inline constexpr uint8_t RigExecWireConstraintRadialBlend =
 inline constexpr uint8_t RigExecWireConstraintPreserveJointOrientation =
     uint8_t(fb::ConstraintFlags::PreserveJointOrientation);
 
-inline constexpr uint32_t RigExecFormatVersion = 80;
+inline constexpr uint32_t RigExecFormatVersion = 81;
 
 /// Fields every Solver row carries before its kind-specific inputs, in
 /// registration order: the bake numbers them (serialize.cpp), the runtime

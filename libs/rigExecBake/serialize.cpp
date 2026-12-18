@@ -987,6 +987,10 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
     for (const SdfPath &path : program.poseWeightPaths) {
         pose->poseWeightPaths.push_back(_Path(path));
     }
+    pose->measurePaths.reserve(program.measurePaths.size());
+    for (const SdfPath &path : program.measurePaths) {
+        pose->measurePaths.push_back(_Path(path));
+    }
     pose->solvers.resize(program.solvers.size());
     for (size_t i = 0; i < program.solvers.size(); ++i) {
         _Solver(i, &pose->solvers[i]);

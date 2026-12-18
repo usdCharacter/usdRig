@@ -218,6 +218,9 @@ struct SplineIkParams (native_type: "::rigExec::RigExecWireSplineIkParams",
 struct PropertyInputCandidate (native_type: "::rigExec::RigExecWirePropertyInputCandidate",
   native_type_pack_name: "PropertyInputCandidate") {
   slot: uint; kind: PropertyCandidateKind; version: int; raw: bool; pose_weight: int; cross_domain: int;
+  /// The frame measure whose outputs:value this read resolves to at
+  /// `final` (a measureValues index), or -1 for any other candidate.
+  measure: int;
 }
 /// One half-open run of slots of one domain.
 struct SlotRange { domain: SlotDomain; begin: uint; end: uint; }
@@ -1809,7 +1812,9 @@ table OpHostOutput {
   /// bound avars, in ascending channel order; SwitchFrame: space
   /// checkpoint `object`'s switch frame; PoseWeights: pose interpolator
   /// `object`'s weights, one per pose in its solve's order (the rest of
-  /// its weight range publishes zero); Rest: RestCompose output `port`
+  /// its weight range publishes zero); MeasureValue: the number frame
+  /// measure `object` publishes into measureValues `object` (pose
+  /// measure_paths); Rest: RestCompose output `port`
   /// (OpRestOutput: 4 the rest matrix, 5 the rest frame, 6 the rest round
   /// trip) into compose group `object`'s slot; Ladder: LadderCompose
   /// output `port` (OpLadderOutput, 8 to 16) into compose group

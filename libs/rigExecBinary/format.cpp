@@ -489,6 +489,7 @@ public:
         _avarNode.assign(nodes, -1);
         _checkpointNode.assign(nodes, -1);
         _interpolatorNode.assign(nodes, -1);
+        _measureNode.assign(nodes, -1);
         _solveNode.assign(nodes, -1);
         _solverOf.assign(nodes, -1);
         _derivedNode.assign(nodes, -1);
@@ -548,6 +549,10 @@ public:
             if (output && output->node < nodes && output->target == 27 &&
                 _interpolatorNode[output->node] < 0)
                 _interpolatorNode[output->node] = int64_t(output->object);
+        for (const auto &output : file.opGraph->hostOutputs)
+            if (output && output->node < nodes && output->target == 46 &&
+                _measureNode[output->node] < 0)
+                _measureNode[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node < nodes && output->target == 40 &&
                 _solveNode[output->node] < 0)
@@ -686,7 +691,7 @@ private:
         std::set<uint64_t> avarsStored, checkpointsStored, weightsStored,
             solversStored, planarStored, derivedStored;
         std::set<std::pair<uint64_t, uint32_t>> restsStored;
-        std::set<uint64_t> statusStored;
+        std::set<uint64_t> statusStored, measuresStored;
         std::set<std::pair<uint8_t, uint64_t>> composeStored;
         std::set<std::pair<uint64_t, uint32_t>> laddersStored;
         std::vector<uint8_t> spaceStored(
@@ -696,7 +701,7 @@ private:
                 return _Bad("op_graph.host_outputs: an entry is missing");
             const bool commit = output->target >= 17 && output->target <= 21;
             const bool constraint = _ConstraintTarget(output->target);
-            if (output->target > 47 || output->target == 46)
+            if (output->target > 47)
                 return _Bad("op_graph.host_outputs: unknown target " +
                             _N(output->target));
             if (output->node >= _f.opGraph->nodes.size())
@@ -852,6 +857,31 @@ private:
                     return _Bad("op_graph.host_outputs: the weights of pose "
                                 "interpolator " +
                                 _N(output->object) + " are stored twice");
+                continue;
+            }
+            if (output->target == 46) {
+                bool reads = false;
+                if (_f.opGraph->nodes[node])
+                    for (const auto &input : _f.opGraph->nodes[node]->inputs)
+                        reads =
+                            reads ||
+                            (input && input->host == 4 &&
+                             input->object < _f.opGraph->lookups.size() &&
+                             _f.opGraph->lookups[input->object] &&
+                             // Matrix (OpLookupSource 6): the frame inputs
+                             // a measure reads.
+                             _f.opGraph->lookups[input->object]->source == 6);
+                if (!_f.pose ||
+                    output->object >= _f.pose->measurePaths.size() || !reads ||
+                    _measureNode[node] != int64_t(output->object))
+                    return _Bad("op_graph.host_outputs: node " + _N(node) +
+                                " publishes the value of frame measure " +
+                                _N(output->object) +
+                                ", whose frame inputs it does not read");
+                if (!measuresStored.insert(output->object).second)
+                    return _Bad("op_graph.host_outputs: the value of frame "
+                                "measure " +
+                                _N(output->object) + " is published twice");
                 continue;
             }
             if (output->target == 25) {
@@ -2321,6 +2351,10 @@ private:
                     (candidate.poseWeight >= 0 &&
                      size_t(candidate.poseWeight) >=
                          _f.pose->poseWeightPaths.size()) ||
+                    candidate.measure < -1 ||
+                    (candidate.measure >= 0 &&
+                     size_t(candidate.measure) >=
+                         _f.pose->measurePaths.size()) ||
                     candidate.crossDomain < -1 ||
                     (candidate.crossDomain >= 0 &&
                      size_t(candidate.crossDomain) >=
@@ -4269,9 +4303,7 @@ private:
             width = _f.pose->poseWeightPaths.size();
             break;
         case D::MeasureValue:
-            // The writer stores no measure slot yet: a file declares none,
-            // so no slot of this domain is in range.
-            width = 0;
+            width = _f.pose->measurePaths.size();
             break;
         case D::FrameMatrix:
             width = _f.pose->frameRecords.size();
@@ -9577,6 +9609,8 @@ private:
     std::vector<int64_t> _checkpointNode;
     /// Per op node: the pose interpolator whose weights it stores, or -1.
     std::vector<int64_t> _interpolatorNode;
+    /// Per op node: the frame measure whose value it publishes, or -1.
+    std::vector<int64_t> _measureNode;
     /// Per op node: the compose group whose rest it stores, or -1.
     std::vector<int64_t> _restNode;
     /// Per op node: the compose group whose ladder it stores, or -1.

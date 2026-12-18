@@ -177,6 +177,9 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
     for (size_t i = 0; i < B.poseWeightPaths.size() && i < B.poseWeights.size();
          ++i)
         scene.overlay[B.poseWeightPaths[i]] = VtValue(B.poseWeights[i]);
+    for (size_t i = 0; i < B.measurePaths.size() && i < B.measureValues.size();
+         ++i)
+        scene.overlay[B.measurePaths[i]] = VtValue(B.measureValues[i]);
     std::unordered_map<SdfPath, GfMatrix4d, SdfPath::Hash> baseMatrices,
         finalMatrices, deltas;
     std::vector<GfMatrix4d> frameMatrices;
@@ -341,6 +344,11 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
                      ++i)
                     readerScene.overlay[B.poseWeightPaths[i]] =
                         VtValue(B.poseWeights[i]);
+                for (size_t i = 0;
+                     i < B.measurePaths.size() && i < B.measureValues.size();
+                     ++i)
+                    readerScene.overlay[B.measurePaths[i]] =
+                        VtValue(B.measureValues[i]);
                 auto inputs = [&] {
                     RigExecProfileScope referenceProfile(
                         B.profiler && B.profiler->IsEnabled() ? B.profiler

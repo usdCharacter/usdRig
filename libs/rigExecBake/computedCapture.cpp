@@ -543,6 +543,10 @@ struct RigExecBakeComputedCapture::_State {
                 // A property revision reading an interpolator publication
                 // (bakedProperties.cpp, BindState::Hop).
                 candidate.poseWeight = hop.poseWeight;
+                // A read connected at `final` to a frame measure's
+                // outputs:value resolves to the measure's value
+                // (bakedProperties.cpp, BindState::Hop).
+                candidate.measure = hop.measure;
                 if (hop.chain >= 0) {
                     const auto &chain =
                         program->propertyChains[size_t(hop.chain)];
@@ -589,6 +593,7 @@ struct RigExecBakeComputedCapture::_State {
                     return false;
                 candidate.raw = hop.leaf >= 0;
                 candidate.poseWeight = hop.poseWeight;
+                candidate.measure = hop.measure;
                 // Actual publication precedence in the field's context.
                 // Runtime chooses the last VALID writer, so all available
                 // chains are retained independently in the descriptor.
@@ -2128,6 +2133,7 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                 hop.version = -1;
                 hop.crossDomain = -1;
                 hop.poseWeight = -1;
+                hop.measure = -1;
             }
         if ((row->exactVersion < 0 ||
              leaves.decl.keys[k].type == RigExecRevisionLeafType::Double) &&
