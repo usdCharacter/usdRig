@@ -1452,6 +1452,28 @@ table PhasedConsumer {
   /// them stands the reader aside: nothing is published at the consumer.
   hops: [uint];
 }
+/// Format 81: one guide:displayOpacity rule's resolved record. `source` is
+/// the connected source attribute's path, empty when the guide is
+/// unconnected; `chain` is the property chain that computes the source, empty
+/// when nothing computes it (the unconnected case has no chain either).
+table GuideOpacity {
+  /// The guide prim's guide:displayOpacity attribute path.
+  prim: string;
+  /// The connected source attribute's path; empty when unconnected.
+  source: string;
+  /// The chain that produces the source; empty when nothing computes it.
+  chain: string;
+  /// The compiled version/frame slot index for the source.
+  version: uint;
+  /// Complement the source (1 - source).
+  invert: bool;
+  /// The authored floor, already clamped to [0, 1] by the writer (F32: no
+  /// float scalar fields, the file's convention).
+  minimum: F32;
+  /// The authored guide:displayOpacity value used when the source is
+  /// unconnected.
+  authored: F32;
+}
 
 // --------------------------------------------------------- external movers
 
@@ -1903,6 +1925,9 @@ table File {
   /// or whose rigExec:visible result is its prim's visibility,
   /// sorted by target path.
   scalar_primvar_chains: [uint];
+  /// Format 81: the connected guides' resolved guide:displayOpacity
+  /// records, sorted by target path.
+  guide_opacities: [GuideOpacity];
   /// Format 33: the stable ids of the file's ordinals. Required from 33.
   manifest: Manifest;
   /// Format 35: op nodes run through the op core.
