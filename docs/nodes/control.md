@@ -432,15 +432,23 @@ read at this attribute's rigExecReadPhase: its authored base unless
 
 *Type:* `float`. *Default:* `1.0`.
 
-Constant opacity of the synthesized guide. May be CONNECTED
-to a float or double attribute -- a limb's IK/FK dial, say -- and
-then the first connection source's value at the evaluated time is
-what is drawn, optionally complemented by guide:displayOpacityInvert
-and never below guide:displayOpacityMin. A dial that math movers
-revise is read at this attribute's rigExecReadPhase: its authored
-base unless `final` or a checkpoint is declared. An unconnected
-attribute draws exactly the value it holds, floor and invert
-ignored.
+Constant opacity of the synthesized guide. The complete rule,
+in the order it applies: an UNCONNECTED attribute draws exactly the
+value it holds, floor and invert ignored. A CONNECTED source -- a
+float or double attribute, a limb's IK/FK dial, say -- supplies the
+value, read from the first connection's source at the evaluated time;
+guide:displayOpacityInvert complements that connected value with
+1 - source; the floor is guide:displayOpacityMin clamped into [0, 1];
+and the result is capped at 1.0, so a source past full opacity still
+draws opaque and nothing ever draws above it. A dial
+that math movers revise is read at this attribute's
+rigExecReadPhase: its authored base unless `final` or a checkpoint is
+declared. The evaluator resolves this once per connected guide and
+publishes the result instead of any consumer re-deriving it: the
+runtime reader's GetGuideOpacities
+(libs/rigExecRuntime/runtime.h) is that published result, and an
+unconnected guide publishes nothing, because it has nothing to
+resolve.
 
 #### `guide:displayOpacityInvert`
 
@@ -451,7 +459,13 @@ instead of source. This is what lets one dial fade two control sets
 in opposite directions: the IK controls connect to the switch as-is,
 the FK controls connect to the SAME switch with this set, and there
 is no second source of truth to drift. Ignored when the opacity is
-not connected.
+not connected, which is also why an unconnected guide publishes no
+opacity: invert is one step of the resolution, never something a
+host applies on top of an authored or already-resolved value. The
+complement, the floor from guide:displayOpacityMin and the 1.0 cap
+all happen in that one resolution, in that order, and the published
+result the runtime reader hands out is finished -- it is not a raw
+source to invert again.
 
 #### `guide:displayOpacityMin`
 
@@ -465,7 +479,13 @@ IK can no longer see the FK controls they need to switch back.
 Hydra still picks at any opacity above 0.0001, so the floor is for
 the eye, not the picker: 0.15 is enough to find a ghosted control
 against the character. Zero restores a true fade-out. Ignored when
-the opacity is not connected.
+the opacity is not connected. The authored value is itself clamped
+into [0, 1] before it is used, so a Min above 1 cannot lift the draw
+past the 1.0 cap and a negative Min cannot go below 0; where the prim
+carries no Min attribute at all (joints and solvers) the floor is
+0.15. The clamp and the cap are part of the one resolution described
+on guide:displayOpacity, applied to the value invert may have
+complemented, and the published result is already floored and capped.
 
 ## Example
 

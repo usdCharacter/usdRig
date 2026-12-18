@@ -146,9 +146,17 @@ rigidize the frame (`_RigidGuideMatrix`, the orthonormalize/determinant/
 finite-check helper `_AppendGuideFrame` shares) while retaining its three
 axis magnitudes. Read `guide:shape/drawMode/scaleX/scaleY/scaleZ` at
 `pose.time`, reject invalid authored multipliers, and publish their product
-with those evaluated magnitudes as `controlGuideScale`;
-`_ReadGuideStyleCached` reads color/opacity. `snapshot->assetRoot` must be
-set on this path too.
+with those evaluated magnitudes as `controlGuideScale`.
+`_ReadGuideStyleCached` reads the color from the stage and the opacity as an
+already-resolved output: the evaluator resolves the `guide:displayOpacity`
+rule (connected source, invert, the `guide:displayOpacityMin` floor clamped
+into `[0, 1]`, the 1.0 cap -- see the schema doc) once per connected guide
+and publishes the result, so the bridge draws the published value and never
+re-derives the rule; only an unconnected guide, which publishes nothing,
+falls back to the authored value it holds. Hosts read the same published
+result from `RigExecRuntimeReader::GetGuideOpacities`
+(`libs/rigExecRuntime/runtime.h`) instead of applying the rule themselves.
+`snapshot->assetRoot` must be set on this path too.
 
 Snapshot diff (`RigExecSnapshotStore::_Diff` in `snapshotStore.h`): fold the
 new fields into the existing guide comparisons — `hasControlGuide`, shape,
