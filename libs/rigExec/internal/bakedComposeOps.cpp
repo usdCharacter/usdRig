@@ -1376,6 +1376,13 @@ RigExecBakedStoreCompose(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
                     interp.poseSlots[size_t(interp.primvarSources[j])])];
         return true;
     }
+    if (output.target == uint8_t(eval::OpOutputTarget::MeasureValue)) {
+        if (output.object >= B.measureValues.size())
+            return Fail(error,
+                        "no frame measure " + std::to_string(output.object));
+        B.measureValues[output.object] = *static_cast<const double *>(value);
+        return true;
+    }
     if (output.target == uint8_t(eval::OpOutputTarget::Ladder)) {
         if (output.object < B.composeGroups.size() &&
             StoreLadder(B, output.object, output.port, value))

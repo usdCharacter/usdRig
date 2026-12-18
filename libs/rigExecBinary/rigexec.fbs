@@ -986,6 +986,9 @@ table DomainPose {
   rest_chain_varies: [ubyte];
   pose_interpolators: [PoseInterpolator] (native_inline);
   pose_weight_paths: [uint];
+  /// One per frame measure: the path of the measure's outputs:value, which
+  /// its MeasureValue step stores and the runtime publishes as f64.
+  measure_paths: [uint];
   solvers: [Solver] (native_inline);
   guide_solvers: [int];
   constraints: [Constraint] (native_inline);

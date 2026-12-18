@@ -748,6 +748,17 @@ RrStoreCompose(RrProgram *program, size_t step,
                 interp.poseSlots[size_t(interp.primvarSources[j])])];
         return true;
     }
+    if (output.target == uint8_t(eval::OpOutputTarget::MeasureValue)) {
+        if (output.object >= program->store.measureValues.size()) {
+            if (error)
+                *error = "op nodes: no frame measure " +
+                         std::to_string(output.object);
+            return false;
+        }
+        program->store.measureValues[output.object] =
+            *static_cast<const double *>(value);
+        return true;
+    }
     if (output.target == uint8_t(eval::OpOutputTarget::SwitchFrame)) {
         if (output.object >= program->store.switchFrames.size()) {
             if (error)

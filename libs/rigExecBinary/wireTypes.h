@@ -32,12 +32,15 @@ struct RigExecWirePropertyInputCandidate {
     bool raw = false;
     int32_t poseWeight = -1;
     int32_t crossDomain = -1;
+    /// The frame measure whose outputs:value this read resolves to at
+    /// `final` (a measureValues index), or -1 for any other candidate.
+    int32_t measure = -1;
     bool operator==(const RigExecWirePropertyInputCandidate &other) const
     {
         return slot == other.slot && kind == other.kind &&
                version == other.version && raw == other.raw &&
                poseWeight == other.poseWeight &&
-               crossDomain == other.crossDomain;
+               crossDomain == other.crossDomain && measure == other.measure;
     }
 };
 

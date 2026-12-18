@@ -457,6 +457,10 @@ struct RrStore {
     std::vector<RrMat4r> frameMatrix;
     std::vector<char> frameMatrixValid;
     std::vector<float> poseWeights;
+    // Per pose.measure_paths entry, the number that frame measure's MeasureValue
+    // step last stored (a double, published as f64). Sized at Open and never
+    // cleared, so a step the closure skipped keeps its value.
+    std::vector<double> measureValues;
     // One flag per override number (RigExecBakedProgramImpl::overridden),
     // set while an input on the read's walk that is not Animated holds
     // other than its default, so the read walks the slots.

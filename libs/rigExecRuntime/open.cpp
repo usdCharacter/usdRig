@@ -655,6 +655,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     store.frameMatrix.assign(poses.frameRecords.size(), identity);
     store.frameMatrixValid.assign(poses.frameRecords.size(), 0);
     store.poseWeights.assign(poses.poseWeightPaths.size(), 0.0f);
+    store.measureValues.assign(poses.measurePaths.size(), 0.0);
     store.stepOutputs.assign(file.steps.size(), RrStepOutput());
     store.runTrace.reserve(file.steps.size());
     for (size_t j = 0; j < poses.jointBindingJoints.size(); ++j) {

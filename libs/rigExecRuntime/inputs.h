@@ -311,6 +311,9 @@ struct RrInputState {
     /// Per op node: the pose interpolator whose weights it stores
     /// (eval::OpOutputTarget::PoseWeights), or -1.
     std::vector<int64_t> interpolatorNode;
+    /// Per op node: the frame measure whose value it stores
+    /// (eval::OpOutputTarget::MeasureValue), or -1.
+    std::vector<int64_t> measureNode;
     /// Per op node: 1 where it runs a compose group's first pose, reading
     /// a ComposeInputs, SwitchInputs or ClavicleInputs lookup.
     std::vector<uint8_t> composeNode;

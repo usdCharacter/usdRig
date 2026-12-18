@@ -459,6 +459,9 @@ RrResetExcludedValue(RrProgram *p, uint32_t domain, uint32_t slot)
     case D::PoseWeight:
         s.poseWeights[slot] = 0;
         break;
+    case D::MeasureValue:
+        s.measureValues[slot] = 0.0;
+        break;
     case D::FrameMatrix:
         s.frameMatrixValid[slot] = 0;
         s.frameMatrix[slot] = identity;
@@ -602,6 +605,9 @@ RrOpValue(const RrProgram *p, uint32_t domain, uint32_t slot, std::string *key)
         break;
     case RigExecWireSlotDomain::PoseWeight:
         RigExecOpKeyAppend(key, s.poseWeights[slot]);
+        break;
+    case RigExecWireSlotDomain::MeasureValue:
+        RigExecOpKeyAppend(key, s.measureValues[slot]);
         break;
     case RigExecWireSlotDomain::FrameMatrix:
         RigExecOpKeyAppend(key, s.frameMatrixValid[slot]);
@@ -765,6 +771,12 @@ RrPublishSmallValue(const RrProgram *p, RigExecOpValueState *value)
     case D::PoseWeight:
         if (slot < s.poseWeights.size()) {
             key.Append(s.poseWeights[slot]);
+            keyed = true;
+        }
+        break;
+    case D::MeasureValue:
+        if (slot < s.measureValues.size()) {
+            key.Append(s.measureValues[slot]);
             keyed = true;
         }
         break;

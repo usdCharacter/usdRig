@@ -161,6 +161,26 @@ _RrCandidateOverlay(const RrProgram &program,
         *out = _RrFloatValue(store.poseWeights[size_t(candidate.poseWeight)]);
         return true;
     }
+    // A frame measure's publication stands in place of the overlay for a
+    // read connected at `final` to the measure's outputs:value (the
+    // candidate names the measure). Measures publish double, the inverse of
+    // the pose float-only rule: a float read narrows, a double read takes
+    // the value directly.
+    if (candidate.measure >= 0 &&
+        size_t(candidate.measure) < store.measureValues.size()) {
+        const double measured = store.measureValues[size_t(candidate.measure)];
+        if (tag == RigExecWireInputTag::Float) {
+            *out = _RrFloatValue(static_cast<float>(measured));
+            return true;
+        }
+        if (tag == RigExecWireInputTag::Double) {
+            RrWireValue value;
+            value.tag = RigExecWireInputTag::Double;
+            std::memcpy(&value.bits, &measured, sizeof(measured));
+            *out = value;
+            return true;
+        }
+    }
     if (context) {
         const auto found = context->versionsBySlot.find(uint32_t(slot));
         if (found == context->versionsBySlot.end())
@@ -2018,6 +2038,7 @@ RrInputsBindReads(RrProgram *program, std::string *error)
             state.composeNode[n] = RrReadsComposeLookup(file, n) ? 1 : 0;
         state.avarNodeSlot.assign(file.opGraph->nodes.size(), -1);
         state.interpolatorNode.assign(file.opGraph->nodes.size(), -1);
+        state.measureNode.assign(file.opGraph->nodes.size(), -1);
         for (const auto &output : file.opGraph->hostOutputs) {
             if (!output || output->node >= state.avarNodeSlot.size())
                 continue;
@@ -2026,6 +2047,9 @@ RrInputsBindReads(RrProgram *program, std::string *error)
                     int64_t(output->object);
             if (output->target == uint8_t(eval::OpOutputTarget::PoseWeights))
                 state.interpolatorNode[size_t(output->node)] =
+                    int64_t(output->object);
+            if (output->target == uint8_t(eval::OpOutputTarget::MeasureValue))
+                state.measureNode[size_t(output->node)] =
                     int64_t(output->object);
         }
     }

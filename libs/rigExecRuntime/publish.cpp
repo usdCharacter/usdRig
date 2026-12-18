@@ -329,6 +329,15 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
         value.f32 = store.poseWeights[k];
         store.propertyResults[program->poses->poseWeightPaths[k]] = value;
     }
+    // Frame measures publish after the pose weights, as f64: the measure's
+    // double value, not a float narrowing of it (the inverse of the pose
+    // float-only publication).
+    for (size_t k = 0; k < program->poses->measurePaths.size(); ++k) {
+        RrPropertyValue value;
+        value.tag = RrPropertyValue::Tag::Double;
+        value.f64 = store.measureValues[k];
+        store.propertyResults[program->poses->measurePaths[k]] = value;
+    }
     return true;
 }
 
