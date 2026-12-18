@@ -2984,6 +2984,19 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
             needForRevision(derived.revision);
         }
     }
+    // The frame measure's own frame reads: its source and reference slots
+    // need the provider matrices, the way a geometry chain's reads do.
+    for (const RigExecBakedMeasure &measure : B.measures) {
+        if (measure.sourceSlot >= 0 && size_t(measure.sourceSlot) < N) {
+            (measure.sourceBase ? B.needBase
+                                : B.needFinal)[size_t(measure.sourceSlot)] = 1;
+        }
+        if (measure.hasReference && measure.refSlot >= 0 &&
+            size_t(measure.refSlot) < N) {
+            (measure.refBase ? B.needBase
+                             : B.needFinal)[size_t(measure.refSlot)] = 1;
+        }
+    }
     for (int slot = 0; slot < N; ++slot) {
         if (B.needFinal[size_t(slot)]) {
             RigExecBakedStep &step = AddOriginStep(

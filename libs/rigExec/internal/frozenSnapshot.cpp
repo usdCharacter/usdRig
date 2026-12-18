@@ -179,6 +179,10 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.poseWeightPaths = src.poseWeightPaths;
     D.poseWeights = src.poseWeights;
     D.poseWeightIndex = src.poseWeightIndex;
+    D.measures = src.measures;
+    D.measurePaths = src.measurePaths;
+    D.measureValues = src.measureValues;
+    D.measureIndex = src.measureIndex;
     D.avarConstants = src.avarConstants;
     D.avarBindings = src.avarBindings;
     D.avarConstantBindings = src.avarConstantBindings;

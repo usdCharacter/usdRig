@@ -887,6 +887,10 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         case K::PoseInterpolator:
             owner = B.poseInterpolators[size_t(step.object)].path;
             break;
+        case K::Measure:
+            if (step.object >= 0 && size_t(step.object) < B.measurePaths.size())
+                owner = B.measurePaths[size_t(step.object)].GetPrimPath();
+            break;
         case K::FrameMatrix: {
             const auto &record = B.frameRecords[size_t(step.object)];
             owner = record.mover;

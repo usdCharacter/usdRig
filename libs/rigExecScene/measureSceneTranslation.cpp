@@ -129,16 +129,18 @@ RigExecTranslateSceneMeasure(const RigExecSceneDescriptors &scene,
         return Fail(error, "unknown frame measure operation " +
                                operation.GetString() + ": " + path.GetString());
     TfToken axis, order;
-    int elementRow = 0, elementColumn = 0;
+    // The schema's element row and column are uint; read them as such so the
+    // authored cell reaches the payload instead of falling back to 0.
+    unsigned int elementRow = 0, elementColumn = 0;
     GfVec3d sourcePoint, referencePoint;
     if (!Raw(source, property(_tokens->rigExecMeasureAxis), TfToken(), &axis,
              error) ||
         !Raw(source, property(_tokens->rigExecRotateOrder), TfToken(), &order,
              error) ||
-        !Raw(source, property(_tokens->rigExecElementRow), 0, &elementRow,
+        !Raw(source, property(_tokens->rigExecElementRow), 0u, &elementRow,
              error) ||
-        !Raw(source, property(_tokens->rigExecElementColumn), 0, &elementColumn,
-             error) ||
+        !Raw(source, property(_tokens->rigExecElementColumn), 0u,
+             &elementColumn, error) ||
         !Raw(source, property(_tokens->rigExecSourcePoint), GfVec3d(0),
              &sourcePoint, error) ||
         !Raw(source, property(_tokens->rigExecReferencePoint), GfVec3d(0),
@@ -152,10 +154,10 @@ RigExecTranslateSceneMeasure(const RigExecSceneDescriptors &scene,
         result.payload.sourcePoint[k] = sourcePoint[k];
         result.payload.referencePoint[k] = referencePoint[k];
     }
-    if (elementRow < 0 || elementRow > 3)
+    if (elementRow > 3)
         return Fail(error, "frame measure element row is not 0..3: " +
                                path.GetString());
-    if (elementColumn < 0 || elementColumn > 3)
+    if (elementColumn > 3)
         return Fail(error, "frame measure element column is not 0..3: " +
                                path.GetString());
     // One frame rel: its targets, the phase it reads at, and the slot each

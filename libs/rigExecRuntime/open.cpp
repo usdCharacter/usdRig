@@ -443,7 +443,12 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     };
     bool coneClustersInRange =
         std::all_of(cones.avarCluster.begin(), cones.avarCluster.end(),
-                    clusterInRange) &&
+                    [&](int32_t cluster) {
+                        // A slot with no avar step -- none authored, or one a
+                        // cycle set aside -- carries the -1 sentinel, as the
+                        // revision-static table does.
+                        return cluster == -1 || clusterInRange(cluster);
+                    }) &&
         std::all_of(cones.revisionStaticCluster.begin(),
                     cones.revisionStaticCluster.end(), [&](int32_t cluster) {
                         return cluster == -1 || clusterInRange(cluster);

@@ -6,6 +6,12 @@
 // Double instead of a Float. The translator
 // (rigExecScene/measureSceneTranslation.cpp) owns every refusal; this pass
 // only resolves what that translator resolved to provider slots.
+//
+// It runs as two passes around the invalidation index. The catalog translates
+// the measures and populates their publication index first, because a property
+// revision's final read bound to a measure resolves through that index when
+// the index binds the hops. The steps add the op node origins after it, which
+// renumbers the origins from the property chains.
 #include "rigExec/api/bakedProgram.h"
 
 #include "rigExec/internal/bakedBuildAttempt.h"
@@ -28,7 +34,7 @@ namespace rigExec {
 using namespace bakedProgramDetail;
 
 bool
-RigExecBakedProgram::_BuildMeasures(_BuildAttempt &build)
+RigExecBakedProgram::_BuildMeasureCatalog(_BuildAttempt &build)
 {
     RigExecBakedProgramImpl &B = *build.impl;
     auto &ctx = build.ctx;
@@ -99,13 +105,23 @@ RigExecBakedProgram::_BuildMeasures(_BuildAttempt &build)
         B.measurePaths.push_back(descriptor.output);
         B.measureIndex[descriptor.output] = measure.valueSlot;
         B.measures.push_back(std::move(measure));
-        // One step per measure, reading the frames it names and writing the
-        // number it publishes: the rel phases are base/final Matrix reads,
-        // and the write is what every consumer's read edge orders behind.
-        const RigExecBakedMeasure &built = B.measures.back();
-        RigExecBakedStep &step = AddOriginStep(
-            &B, RigExecBakedOpFamily::Measure,
-            RigExecBakedOpOriginKind::Measure, int(B.measures.size()) - 1, -1);
+    }
+    B.measureValues.assign(B.measurePaths.size(), 0.0);
+    return ctx.ok;
+}
+
+bool
+RigExecBakedProgram::_BuildMeasureSteps(_BuildAttempt &build)
+{
+    RigExecBakedProgramImpl &B = *build.impl;
+    // One step per measure, reading the frames it names and writing the
+    // number it publishes: the rel phases are base/final Matrix reads, and
+    // the write is what every consumer's read edge orders behind.
+    for (size_t k = 0; k < B.measures.size(); ++k) {
+        const RigExecBakedMeasure &built = B.measures[k];
+        RigExecBakedStep &step =
+            AddOriginStep(&B, RigExecBakedOpFamily::Measure,
+                          RigExecBakedOpOriginKind::Measure, int(k), -1);
         step.reads.push_back(RigExecBakedOne(
             built.sourceBase ? RigExecBakedSlotDomain::BaseMatrix
                              : RigExecBakedSlotDomain::FinalMatrix,
@@ -119,8 +135,7 @@ RigExecBakedProgram::_BuildMeasures(_BuildAttempt &build)
         step.writes.push_back(RigExecBakedOne(
             RigExecBakedSlotDomain::MeasureValue, built.valueSlot));
     }
-    B.measureValues.assign(B.measurePaths.size(), 0.0);
-    return ctx.ok;
+    return true;
 }
 
 } // namespace rigExec

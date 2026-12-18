@@ -2840,6 +2840,21 @@ rigexec_add_test(NAME testRigExecPropertyOps COMMAND testRigExecPropertyOps
 rigexec_add_graph_test(testRigExecPropertyOps CONE_VERIFY
     "${CMAKE_CURRENT_SOURCE_DIR}/examples")
 
+# The frame measure across the three evaluators: eight operations at the
+# base and final phases, the float math mover's undeclared and "final"
+# reads, multi-frame and drag evaluations, and the set-aside measure cycle.
+add_executable(testRigExecFrameMeasure tests/testRigExecFrameMeasure.cpp)
+target_link_libraries(testRigExecFrameMeasure PRIVATE
+    rigExec rigExecBake rigExecRuntime rigExecSampler)
+target_compile_definitions(testRigExecFrameMeasure PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_link_registrations(testRigExecFrameMeasure
+    TYPE_LIBRARIES rigExecStdTypes rigExecRigTypes OP_LIBRARIES rigExecOps)
+rigexec_add_test(NAME testRigExecFrameMeasure
+    COMMAND testRigExecFrameMeasure
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+set_tests_properties(testRigExecFrameMeasure PROPERTIES LABELS "fast")
+
 # The rest chain and the default-space ladder as head-tier ops: the ten
 # exported tables equal the single loop the ops were split from, every rest
 # reader declares what it indexes, a rest that moves alone re-runs its

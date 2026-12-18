@@ -581,8 +581,12 @@ private:
     static void _BuildPublication(_BuildAttempt &build);
     static bool _BuildPoseInterpolators(_BuildAttempt &build);
     /// The frame measures a rig authors, as one op node step each
-    /// (bakedProgramBuildMeasure.cpp). Build only.
-    static bool _BuildMeasures(_BuildAttempt &build);
+    /// (bakedProgramBuildMeasure.cpp). Build only. The catalog translates
+    /// the measures and populates their publication index before the
+    /// invalidation index binds a property revision's final read to one;
+    /// the steps add the op node origins after it, which renumbers them.
+    static bool _BuildMeasureCatalog(_BuildAttempt &build);
+    static bool _BuildMeasureSteps(_BuildAttempt &build);
     static void _BuildGeometry(_BuildAttempt &build);
     static bool _BuildInvalidationIndex(_BuildAttempt &build);
     static std::unique_ptr<RigExecBakedProgram>

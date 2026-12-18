@@ -1,0 +1,129 @@
+#usda 1.0
+(
+    doc = """A frame measure whose number feeds a math-mover channel that
+    drives the measure's own source joint, for the frame-measure parity
+    test (testRigExecFrameMeasure):
+
+      Loop (a frame measure) reads the Source joint at `final`;
+      Feed (a float math mover) connects its inputs:value to Loop's
+      outputs:value at `final` and moves Drive's avars:ty;
+      LoopChain (an FK chain) reads Drive at `final` and writes Source.
+
+    No order satisfies it: the compile sets the three operators aside with
+    a diagnostic and evaluates the rest. The Outside measure, the Side
+    chain and the Side mover -- the independent work -- still run, and the
+    loop's own outputs are cleared in native, frozen and .rigexec alike."""
+    defaultPrim = "CycleAsset"
+    endTimeCode = 4
+    metersPerUnit = 0.01
+    startTimeCode = 1
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+def Xform "CycleAsset"
+{
+    def RigExecRoot "Rig"
+    {
+        uniform token rigExec:partition = "CycleAsset"
+
+        def Scope "Controls"
+        {
+            def RigExecControl "Drive" (
+                prepend apiSchemas = ["RigExecControlAPI"]
+            )
+            {
+                double avars:ty = 0
+                double avars:ty.spline = {
+                    1: 0; pre (0, 0); post linear,
+                    4: 1; post linear,
+                }
+                matrix4d rest:space = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))
+            }
+
+            def RigExecControl "Side" (
+                prepend apiSchemas = ["RigExecControlAPI"]
+            )
+            {
+                double avars:rx = 0
+                matrix4d rest:space = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(3,0,0,1))
+            }
+        }
+
+        def Scope "Solvers"
+        {
+            def RigExecFkChain "LoopChain"
+            {
+                rel rigExec:controls = [</CycleAsset/Rig/Controls/Drive>] (
+                    rigExecReadPhase = "final"
+                )
+                rel rigExec:joints = [</CycleAsset/Rig/Joints/Source>]
+            }
+
+            def RigExecFkChain "SideChain"
+            {
+                rel rigExec:controls = [</CycleAsset/Rig/Controls/Side>]
+                rel rigExec:joints = [</CycleAsset/Rig/Joints/Side>]
+            }
+        }
+
+        def Scope "Joints"
+        {
+            def RigExecJoint "Source"
+            {
+                matrix4d rest:space = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(2,0,0,1))
+            }
+
+            def RigExecJoint "Side"
+            {
+                matrix4d rest:space = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(3,0,0,1))
+            }
+        }
+
+        def Scope "Measures"
+        {
+            def RigExecFrameMeasure "Loop"
+            {
+                uniform token rigExec:operation = "translateX"
+                rel rigExec:source = </CycleAsset/Rig/Joints/Source> (
+                    rigExecReadPhase = "final"
+                )
+            }
+
+            def RigExecFrameMeasure "Outside"
+            {
+                uniform token rigExec:operation = "translateX"
+                rel rigExec:source = </CycleAsset/Rig/Joints/Side>
+            }
+        }
+
+        def Scope "Movers"
+        {
+            def RigExecFloatMathMover "Feed" (
+                prepend apiSchemas = ["RigExecMoverAPI"]
+            )
+            {
+                uniform token rigExec:operation = "add"
+                float inputs:value = 0 (
+                    rigExecReadPhase = "final"
+                )
+                float inputs:value.connect = </CycleAsset/Rig/Measures/Loop.outputs:value>
+                rel rigExec:moves = </CycleAsset/Rig/Controls/Drive.avars:ty>
+            }
+
+            def RigExecFloatMathMover "Side" (
+                prepend apiSchemas = ["RigExecMoverAPI"]
+            )
+            {
+                uniform token rigExec:operation = "add"
+                float inputs:value = 0.5
+                rel rigExec:moves = </CycleAsset/Rig/Channels.side>
+            }
+        }
+
+        def Scope "Channels"
+        {
+            custom float side = 0
+        }
+    }
+}

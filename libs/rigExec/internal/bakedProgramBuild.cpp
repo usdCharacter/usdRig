@@ -516,6 +516,13 @@ RigExecBakedProgram::_BuildWithSceneCaptureAttempt(
         return nullptr;
     }
     _BuildGeometry(build);
+    // The measure catalog before the invalidation index: a property
+    // revision's final read bound to a measure resolves through the catalog's
+    // publication index, which the index's hop binding reads.
+    build.phases.Next("Bake.frame_measure_catalog");
+    if (!_BuildMeasureCatalog(build)) {
+        return nullptr;
+    }
     build.phases.Next("Bake.the_rest_of_the_invalidation_index");
     if (!_BuildInvalidationIndex(build)) {
         return nullptr;
@@ -523,7 +530,7 @@ RigExecBakedProgram::_BuildWithSceneCaptureAttempt(
     // After the invalidation index: it renumbers the op node origins from
     // the property chains, and a measure's origin has to outlive that.
     build.phases.Next("Bake.frame_measures");
-    if (!_BuildMeasures(build)) {
+    if (!_BuildMeasureSteps(build)) {
         return nullptr;
     }
     build.phases.Next("Bake.the_step_graph");

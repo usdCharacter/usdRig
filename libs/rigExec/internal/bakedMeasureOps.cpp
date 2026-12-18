@@ -30,7 +30,14 @@ RigExecBakedAddMeasureOp(const RigExecBakedProgramImpl &B,
                          std::string *error)
 {
     using namespace rigExecOps;
-    const RigExecBakedMeasure &measure = B.measures[o];
+    // The origin's object is the measure's index; the origin's position is
+    // the builder's node number (every origin adds exactly one node, in
+    // order), which the check below proves.
+    const RigExecBakedOpOrigin &origin = B.opNodeOrigins[o];
+    if (origin.object < 0 || size_t(origin.object) >= B.measures.size())
+        return Fail(error, "frame measure " + std::to_string(o) +
+                               " has no measure origin");
+    const RigExecBakedMeasure &measure = B.measures[size_t(origin.object)];
     MeasurePayload payload = measure.payload;
     const RigExecNodeId node = builder->AddOp(FrameMeasure(), &payload);
     if (node != o)
