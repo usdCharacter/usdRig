@@ -118,6 +118,7 @@ Storm viewport with the rig guides on.
 | ![Pose](../icons/pose.png) | [Pose](nodes/pose.md) | One place the driver can be, and the float it publishes when the driver gets there. |
 | ![Animated Maps](../icons/concept.png) | [Animated Maps](nodes/animated_maps.md) | RigLogic's animated maps: [0, 1] mask values from control values, for shaders, or unclamped step tables. |
 | ![Animated Map](../icons/concept.png) | [Animated Map](nodes/animated_map.md) | One conditional table of an Animated Maps node, and its value. |
+| ![Frame Measure](../icons/frame_measure.png) | [Frame Measure](nodes/frame_measure.md) | One number read out of an evaluated frame: distance, translation, scale, angle, twist, Euler or an element. |
 
 ## Weights
 

@@ -33,7 +33,8 @@ CATEGORIES = [
                          "volume_correct_mover",
                          "ml_mover", "ml_output"]),
     ("Blend channels", ["blend_input", "blend_sample"]),
-    ("Pose space", ["pose_interpolator", "pose", "animated_maps", "animated_map"]),
+    ("Pose space", ["pose_interpolator", "pose", "animated_maps", "animated_map",
+                    "frame_measure"]),
     ("Weights", ["static_weight", "dynamic_weight", "sphere_weight",
                  "plane_weight", "curve_weight", "combine_weight"]),
     ("Property math", ["float_math_mover", "vec3f_math_mover",
@@ -4224,6 +4225,112 @@ have one row each.""",
                  "[RigLogic behaviours](../concepts/riglogic.md) covers the "
                  "tables and their provenance."],
         "see_also": [("animated_maps", "Animated Maps")],
+    },
+    "frame_measure": {
+        "title": "Frame Measure",
+        "schema": "RigExecFrameMeasure",
+        "no_gif": True,
+        "example_key": "frame_measure",
+        "summary": "One number read out of an evaluated frame: distance, translation, scale, angle, twist, Euler or an element.",
+        "description": """A frame measure is a reading, not a mover: it takes one
+`RigExecJoint` or `RigExecControl` frame — and optionally a second one — and
+publishes a single `double` on `outputs:value`. The operation picks the
+number. `distance` is the gap between the two frames' measure points;
+`translateX`, `translateY` and `translateZ` report how far the source sits
+along one axis of the relative frame; `scale` is the length of a rotation
+row; `angle` the size of the rotation; `twist` its signed component about
+one axis; `euler` one component of its Euler angles; and `element` one
+entry of the matrix. It writes no transform and no points and carries no
+`rigExec:moves`, so a consumer connects *into* it — a blend input's
+`inputs:weight`, a math mover's property — while an authored connection on
+`outputs:value` itself is a compile error: the measure is that output's
+only writer.""",
+        "how_it_works": """One ordinary op node in the shared compiled graph, so
+native, frozen and `.rigexec` playback reach the same arithmetic: the kernel
+is USD-free (`libs/rigExecMath/frameMeasureKernel.h`) and every evaluator
+instantiates it, in double, with the operation order and every intermediate
+fixed there. Compile reads the two frame relationships and the settings and
+requires every target to resolve to a provider slot; the frames then arrive
+as matrix lookups on that slot, at the phase the relationship declares —
+`base`, the default, or `final`. A checkpoint or `preceding` phase on a
+frame rel is a compile error, because a matrix lookup expresses those two
+and no other. Evaluation forms `R = source * reference.GetInverse()` in the
+row-vector convention — the source alone when `rigExec:reference` is
+unauthored, which reads as identity — refuses a singular reference before
+inverting it, and publishes the operation's number. The compiled edges place
+every reader of the value after the measure that computes it.""",
+        "wiring": [
+            # measureSceneTranslation.cpp: the rel's targets, the phase it reads
+            # at, and the slot each target must resolve to; a matrix lookup
+            # expresses base/final only.
+            ("`rigExec:source`", "Exactly one `RigExecJoint` or `RigExecControl` "
+             "whose evaluated frame is measured. The rel's `rigExecReadPhase` "
+             "chooses `base` or `final`; anything else is a compile error.",
+             "yes"),
+            # measureSceneTranslation.cpp: hasReference -- an unfed reference
+            # reads as identity.
+            ("`rigExec:reference`", "At most one provider slot the source is "
+             "measured against. Unauthored, the measure reads against "
+             "identity.", "no"),
+            # frameMeasureOps.cpp: the output port is `value`, and an authored
+            # connection on it is refused at compile.
+            ("`outputs:value`", "The measured number, published each evaluation "
+             "and read by a consumer — a blend input's `inputs:weight`, a "
+             "math mover's property, say. Nothing may author a connection "
+             "onto it.", "-"),
+        ],
+        "param_groups": [],
+        "example": """A leg bends: the Knee control turns an FK chain's knee
+joint, and `KneeTurn` measures that joint's frame against the hip's, taking
+the size of the turn in degrees. The thigh's corrective blend input connects
+its `inputs:weight` to that output with `rigExecReadPhase = "final"`, so it
+reads the number the measure computed in the same evaluation rather than the
+value authored on the output, and the blend sample's `rigExec:activation` is
+the 80 degrees of a full close — the weight at which the shape is complete.
+The swell ramps up as the knee turns and fades as it opens; the measure
+never touches the geometry.""",
+        "tips": [
+            # frameMeasureKernel.h: the singularity gate runs before the
+            # inverse, and the op fails with the operation's name.
+            "A singular reference, or a non-finite input, fails the evaluation "
+            "naming the operation rather than publishing a zero or a NaN. A "
+            "provider slot is affine, so the gate is on the upper 3x3 "
+            "determinant of the reference frame.",
+            # measureSceneTranslation.cpp: the phase is base or final only.
+            "The two frame rels read `base` or `final` and nothing else: "
+            "`base` is the frame before the constraints and solvers on it, "
+            "`final` after them. Declare `final` on the source to measure the "
+            "frame the rest of the rig left, which is usually what a "
+            "corrective wants.",
+            # bakedProperties.cpp: a typed read of a computed output follows the
+            # same rule as a pose weight's.
+            "A consumer's read of `outputs:value` follows the pose weight's "
+            "rule: undeclared, it reads the value authored on the output; at "
+            "`final`, the value computed in the same evaluation, and the reader "
+            "runs after the measure. A measure whose output feeds a channel "
+            "driving the frame it measures is a cycle, set aside in every "
+            "evaluator.",
+            # frameMeasureKernel.h: R = source * reference.GetInverse().
+            "Leave `rigExec:reference` unauthored to measure a frame in its own "
+            "space: the relative matrix is then the source itself, so "
+            "`translateX/Y/Z` report its own translation row and `element` its "
+            "own entries.",
+            # frameMeasureKernel.h: the points are per-frame local points.
+            "`rigExec:sourcePoint` and `rigExec:referencePoint` are in their own "
+            "frame's space and default to the origin, so `distance` measures "
+            "the frames' origins unless a pivot is authored. Points transform "
+            "as points, not as directions.",
+            # frameMeasureKernel.h reuses constraintKernel.h's Euler order and
+            # rbf.h's swing-twist decomposition.
+            "`twist` is the signed swing-twist component about "
+            "`rigExec:measureAxis`, in degrees from -180 to 180, and `euler` "
+            "reads one component of `rigExec:rotateOrder`'s decomposition; "
+            "`angle` is the whole rotation's magnitude, 0 to 180 degrees. See "
+            "[algorithm references](../references.md).",
+        ],
+        "see_also": [("float_math_mover", "Float Math Mover"),
+                     ("pose_interpolator", "Pose Interpolator"),
+                     ("joint", "Joint")],
     },
     "bone_frame": {
         "title": "Bone Frame", "schema": "RigExecBoneFrame", "no_gif": True,

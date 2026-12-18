@@ -188,8 +188,13 @@ rule for a math mover's float inputs. Undeclared, the
 connection reads the output's authored value. At `final` it reads what the
 interpolator computed in the same evaluation, and the mover runs after the
 interpolator; two interpolators that drive each other's inputs this way are
-a cycle, set aside in every evaluator. Blend inputs and weight objects read
-the computed value without a declaration.
+a cycle, set aside in every evaluator. A frame measure's `outputs:value`
+follows the same rule: undeclared, the connection reads the value authored
+on the measure's output, and at `final` it reads the number the measure
+computed in the same evaluation, with the reader ordered after it. A
+measure whose output feeds a channel driving the frame it measures is a
+cycle as well. Blend inputs and weight objects read the
+computed value without a declaration.
 
 `preceding` names a position in the reader's own chain, and a connection
 reads another property's, so it is refused. The phase applies to the first
