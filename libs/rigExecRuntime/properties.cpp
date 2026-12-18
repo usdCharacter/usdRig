@@ -589,6 +589,14 @@ RrLookUpProperty(const RrProgram *program, const eval::OpLookup &lookup,
                      : _RrBorrowPort<RrVec3f>(nullptr, 0, type, out);
         break;
     }
+    case PropertyRead::Source:
+        put = _RrPutPort(_RrMatrix(RrReadInput(program, *wire.value).matrix),
+                         type, out);
+        break;
+    case PropertyRead::Reference:
+        put = _RrPutPort(_RrMatrix(RrReadInput(program, *wire.min).matrix),
+                         type, out);
+        break;
     }
     return put || _RrFail(error, "a read does not fit its op input");
 }

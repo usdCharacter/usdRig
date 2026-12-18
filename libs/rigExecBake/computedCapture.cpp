@@ -1106,6 +1106,8 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                 revision.pathPoints = headOf(r.pathPoints);
                 revision.path = r.path;
             }
+            revision.measure = r.measure;
+            revision.measureSettings = r.measureSettings;
             desc.revisions.push_back(std::move(revision));
         }
         for (const auto index : bound.records) {
@@ -1184,12 +1186,16 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
             revision.mover = interner->Path(r.mover);
             revision.op = _PropertyOp(r.opValid, r.op);
             const bool matrix = desc.valueType == ValueType::Matrix4d;
+            revision.frameMeasure = r.measure;
+            // A frame measure's two inputs are matrices whatever the chain.
+            const fb::RigExecWireValue &read =
+                r.measure ? _Identity() : operand;
             if (!S.Property(r.enabled, _BoolValue(true), revision.enabled.get(),
                             &why) ||
                 !S.Property(r.defaultWeight, _Float(1.0f),
                             revision.defaultWeight.get(), &why) ||
-                !S.Property(r.value, operand, revision.value.get(), &why) ||
-                !S.Property(matrix ? UsdAttribute() : r.minimum, operand,
+                !S.Property(r.value, read, revision.value.get(), &why) ||
+                !S.Property(matrix ? UsdAttribute() : r.minimum, read,
                             revision.min.get(), &why) ||
                 !S.Property(matrix ? UsdAttribute() : r.maximum, operand,
                             revision.max.get(), &why)) {

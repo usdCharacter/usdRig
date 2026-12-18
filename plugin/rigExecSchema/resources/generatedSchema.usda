@@ -4886,6 +4886,49 @@ class RigExecAnimLayer "RigExecAnimLayer" (
     )
 }
 
+class RigExecFrameMeasure "RigExecFrameMeasure" (
+    customData = {
+        string userDocBrief = """Reads one number from evaluated frames: the distance between
+    two frames, or one translation component of a frame measured in another."""
+    }
+)
+{
+    matrix4d inputs:reference = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ) (
+        customData = {
+            string userDocBrief = """The frame the source is measured against, in the rig's
+        space."""
+        }
+    )
+    matrix4d inputs:source = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ) (
+        customData = {
+            string userDocBrief = "The measured frame, in the rig's space."
+        }
+    )
+    double outputs:value = 0 (
+        customData = {
+            string userDocBrief = "The measured number for the current pose."
+        }
+    )
+    uniform token rigExec:operation = "distance" (
+        allowedTokens = ["distance", "translateX", "translateY", "translateZ"]
+        customData = {
+            string userDocBrief = "What the measure returns."
+        }
+    )
+    uniform double3 rigExec:referencePoint = (0, 0, 0) (
+        customData = {
+            string userDocBrief = """A point in the reference frame's own coordinates that the
+        source is measured from."""
+        }
+    )
+    uniform double3 rigExec:sourcePoint = (0, 0, 0) (
+        customData = {
+            string userDocBrief = """A point in the source frame's own coordinates that is
+        measured."""
+        }
+    )
+}
+
 class RigExecCurveWeight "RigExecCurveWeight" (
     customData = {
         string userDocBrief = """Tubular falloff about a curve: d is the distance to the

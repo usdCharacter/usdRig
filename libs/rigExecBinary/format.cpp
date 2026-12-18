@@ -1497,7 +1497,7 @@ private:
                 continue;
             }
             if (!lookup || lookup->source != 0 ||
-                !_Has(_f.propertyChains, lookup->object) || lookup->read > 8 ||
+                !_Has(_f.propertyChains, lookup->object) || lookup->read > 10 ||
                 (lookup->read != 0 &&
                  !_Has(_f.propertyChains[lookup->object].revisions,
                        lookup->part)))
@@ -9361,16 +9361,30 @@ private:
                 // _PinnedRead: Pinned over at most the attribute itself, or
                 // Resolved over a connection's walk.
                 const unsigned modes = _Pinned | _Resolved;
+                const bool measure = revision.frameMeasure;
+                if (measure &&
+                    chain.valueType != fb::PropertyValueType::Double) {
+                    return _Bad(at + ": a frame measure on a chain that is "
+                                     "not double");
+                }
+                const InputTag frame = measure ? InputTag::Matrix4d : tag;
                 if (!_ReadPtr(revision.enabled, int(InputTag::Bool), modes, at,
                               "enabled") ||
                     !_ReadPtr(revision.defaultWeight, int(InputTag::Float),
                               modes, at, "default_weight") ||
-                    !_ReadPtr(revision.value, int(tag), modes, at, "value") ||
-                    !_ReadPtr(revision.min, int(tag), modes, at,
+                    !_ReadPtr(revision.value, int(frame), modes, at, "value") ||
+                    !_ReadPtr(revision.min, int(frame), modes, at,
                               SchemaValueText::min) ||
                     !_ReadPtr(revision.max, int(tag), modes, at,
                               SchemaValueText::max)) {
                     return false;
+                }
+                if (measure &&
+                    (!revision.enabled->walk.empty() ||
+                     !revision.defaultWeight->walk.empty() ||
+                     !revision.max->walk.empty() || revision.envelope != -1)) {
+                    return _Bad(at + ": a frame measure reads only its "
+                                     "source and reference");
                 }
                 for (const auto *input :
                      {revision.enabled.get(), revision.defaultWeight.get(),

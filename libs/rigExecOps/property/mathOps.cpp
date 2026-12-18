@@ -2,6 +2,7 @@
 
 #include "rigExec/api/opFields.h"
 #include "rigExecOps/authoring.h"
+#include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecSchema/schemaNames.h"
 
@@ -16,6 +17,7 @@ RIGEXEC_DEFINE_OP_HANDLE(FloatMath)
 RIGEXEC_DEFINE_OP_HANDLE(Vec3fMath)
 RIGEXEC_DEFINE_OP_HANDLE(MatrixMath)
 RIGEXEC_DEFINE_OP_HANDLE(DoubleMath)
+RIGEXEC_DEFINE_OP_HANDLE(FrameMeasure)
 
 RIGEXEC_DEFINE_PORT_HANDLE(FloatIn)
 RIGEXEC_DEFINE_PORT_HANDLE(FloatValue)
@@ -52,6 +54,11 @@ RIGEXEC_DEFINE_PORT_HANDLE(MatrixValue)
 RIGEXEC_DEFINE_PORT_HANDLE(MatrixWeight)
 RIGEXEC_DEFINE_PORT_HANDLE(MatrixOut)
 RIGEXEC_DEFINE_PORT_HANDLE(MatrixEnabled)
+
+RIGEXEC_DEFINE_PORT_HANDLE(MeasureIn)
+RIGEXEC_DEFINE_PORT_HANDLE(MeasureSource)
+RIGEXEC_DEFINE_PORT_HANDLE(MeasureReference)
+RIGEXEC_DEFINE_PORT_HANDLE(MeasureOut)
 
 namespace {
 
@@ -345,6 +352,56 @@ RunMatrix(const RigExecOpBatch &batch, size_t *failed, std::string *error)
     return true;
 }
 
+/// The frame measure's declared fields, in saved order.
+enum MeasureField : uint32_t {
+    kMeasureOp,
+    kMeasureSourcePoint,
+    kMeasureReferencePoint,
+};
+
+bool
+RunFrameMeasure(const RigExecOpBatch &batch, size_t *failed, std::string *error)
+{
+    const Mat4d identity(1.0);
+    return fieldIo::EachInstance(batch, failed, [&](size_t k) {
+        const RigExecOpIo io = RigExecBatchInstance(batch, k);
+        const Mat4d &source = *In<Mat4d>(io, MeasureSource());
+        const Mat4d *fed = In<Mat4d>(io, MeasureReference());
+        const Mat4d &reference = fed ? *fed : identity;
+        if (!Finite(source) || !Finite(reference))
+            return Fail(error, "FrameMeasure",
+                        "source or reference is not finite");
+        const auto op = fieldIo::EnumAt<rigExec::RigExecFrameMeasureOp>(
+            batch, kMeasureOp, k);
+        double result = 0.0;
+        switch (rigExec::RigExecFrameMeasureKernel(
+            op, source, reference,
+            fieldIo::ListAt<double>(batch, kMeasureSourcePoint, k).data,
+            fieldIo::ListAt<double>(batch, kMeasureReferencePoint, k).data,
+            &result)) {
+        case rigExec::RigExecFrameMeasureStatus::Ok:
+            break;
+        case rigExec::RigExecFrameMeasureStatus::SingularReference:
+            return Fail(error, "FrameMeasure",
+                        "the reference frame has no inverse");
+        case rigExec::RigExecFrameMeasureStatus::NotFinite:
+            return Fail(error, "FrameMeasure", "produced a non-finite value");
+        }
+        Out<double>(io, MeasureOut()) = result;
+        return true;
+    });
+}
+
+void
+MeasureValues(const void *payload, rigExec::RigExecFieldValues &out)
+{
+    const FrameMeasurePayload &p =
+        *static_cast<const FrameMeasurePayload *>(payload);
+    fieldIo::SetEnum(out, kMeasureOp, p.op);
+    out.Set(kMeasureSourcePoint, p.sourcePoint, 3);
+    out.Set(kMeasureReferencePoint, p.referencePoint, 3);
+}
+
 /// What a node's settings and feeds show before it runs: an operation its
 /// value type has, a curve fed keys, a path with a curve, tangents one per
 /// key where both counts are known.
@@ -495,9 +552,9 @@ const rigExec::RigExecPropertyInfo kVec3fOperation =
 const rigExec::RigExecPropertyInfo kMatrixOperation = TokenProperty(
     names::rigExecOperation, &kMultiplyOp, kMatrixOperations, nullptr);
 
-const rigExec::RigExecPropertyInfo kComponentProperty =
-    TokenProperty(names::rigExecPathComponent, &kComponentX, kPathComponents,
-                  R"(What the path operation returns. x, y and z are the sampled
+const rigExec::RigExecPropertyInfo kComponentProperty = TokenProperty(
+    names::rigExecPathComponent, &kComponentX, kPathComponents,
+    R"(What the path operation returns. x, y and z are the sampled
 point plus rigExec:pathOffset carried by the heading. heading is the
 planar tangent's yaw about +Y in degrees (the rotation taking local
 +Z to the tangent) plus rigExec:pathHeadingOffset, wrapped to
@@ -511,12 +568,12 @@ XZ plane -- ground distance, with the points' y carried as a height,
 so a walk's stride does not change over terrain.)");
 
 const rigExec::RigExecPropertyInfo kOffsetProperty = [] {
-    rigExec::RigExecPropertyInfo info =
-        Property(names::rigExecPathOffset, &kZero,
-                 R"(A local (x, z) offset from the sampled point, rotated by the
+    rigExec::RigExecPropertyInfo info = Property(
+        names::rigExecPathOffset, &kZero,
+        R"(A local (x, z) offset from the sampled point, rotated by the
 heading, for x and z: where a frame that travels along the path
 carries a point (a foot's landing spot, say).)",
-                 true);
+        true);
     info.authoredType = "float2";
     return info;
 }();
@@ -779,6 +836,76 @@ const rigExec::RigExecOpDesc kMatrixDesc =
     MathDesc("MatrixMath", kMatrixPorts, std::size(kMatrixPorts),
              kMatrixFields.fields, kMatrixSchema, &RunMatrix, &ValidateMatrix);
 
+const char *const kMeasureOperations[] = {values::distance, values::translateX,
+                                          values::translateY,
+                                          values::translateZ};
+const uint32_t kDistanceOp = uint32_t(rigExec::RigExecFrameMeasureOp::Distance);
+const double kOriginPoint[] = {0.0, 0.0, 0.0};
+
+const rigExec::RigExecPropertyInfo kMeasureOperation = authoring::Tokens(
+    names::rigExecOperation, &kDistanceOp, kMeasureOperations);
+rigExec::RigExecPropertyInfo
+MeasurePoint(const char *schemaName)
+{
+    rigExec::RigExecPropertyInfo info =
+        authoring::Tuple(schemaName, kOriginPoint, "double3", 3);
+    info.uniform = true;
+    return info;
+}
+
+const rigExec::RigExecPropertyInfo kSourcePointProperty =
+    MeasurePoint(names::rigExecSourcePoint);
+const rigExec::RigExecPropertyInfo kReferencePointProperty =
+    MeasurePoint(names::rigExecReferencePoint);
+const rigExec::RigExecPropertyInfo kMeasureSource =
+    Property(names::inputsSource, &kIdentity, nullptr);
+const rigExec::RigExecPropertyInfo kMeasureReference =
+    Property(names::inputsReference, &kIdentity, nullptr);
+
+const rigExec::RigExecFieldDesc kMeasureFields[] = {
+    authoring::Authored(
+        fieldIo::Enum("op", rigExec::kRigExecFrameMeasureOpLast),
+        kMeasureOperation),
+    authoring::Authored(
+        fieldIo::Fixed(fieldIo::Value("sourcePoint", rigExecStd::DoubleType()),
+                       3),
+        kSourcePointProperty),
+    authoring::Authored(
+        fieldIo::Fixed(
+            fieldIo::Value("referencePoint", rigExecStd::DoubleType()), 3),
+        kReferencePointProperty),
+};
+
+const rigExec::RigExecPortDesc kMeasurePorts[] = {
+    {&MeasureIn(), &rigExecStd::DoubleType(), kRigExecPortInput, "in"},
+    authoring::Authored(rigExec::RigExecPortDesc{&MeasureSource(),
+                                                 &rigExecStd::Mat4dType(),
+                                                 kRigExecPortInput, "source"},
+                        kMeasureSource),
+    Authored(MeasureReference(), rigExecStd::Mat4dType(), "reference",
+             kMeasureReference),
+    {&MeasureOut(), &rigExecStd::DoubleType(), kRigExecPortOutput, "out"},
+};
+
+const rigExec::RigExecSchemaInfo kMeasureSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecFrameMeasure);
+
+const rigExec::RigExecOpDesc kMeasureDesc = [] {
+    rigExec::RigExecOpDesc d;
+    d.nameSpace = "rig";
+    d.name = "FrameMeasure";
+    d.ports = kMeasurePorts;
+    d.portCount = std::size(kMeasurePorts);
+    d.runBatch = &RunFrameMeasure;
+    d.payloadFields = kMeasureFields;
+    d.payloadFieldCount = std::size(kMeasureFields);
+    d.schema = &kMeasureSchema;
+    d.payloadVersion = 1;
+    d.payloadValues = &MeasureValues;
+    d.capabilities = rigExec::kRigExecOpBakeable;
+    return d;
+}();
+
 } // namespace
 
 void
@@ -788,6 +915,7 @@ RegisterPropertyMathOps(rigExec::RigExecOpRegistrar &registrar)
     registrar.Add(Vec3fMath(), kVec3fDesc);
     registrar.Add(MatrixMath(), kMatrixDesc);
     registrar.Add(DoubleMath(), kDoubleDesc);
+    registrar.Add(FrameMeasure(), kMeasureDesc);
 }
 
 } // namespace rigExecOps

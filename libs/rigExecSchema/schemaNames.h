@@ -121,6 +121,7 @@ inline constexpr const char *const RigExecDynamicWeight =
 inline constexpr const char *const RigExecFkChain = "RigExecFkChain";
 inline constexpr const char *const RigExecFloatMathMover =
     "RigExecFloatMathMover";
+inline constexpr const char *const RigExecFrameMeasure = "RigExecFrameMeasure";
 inline constexpr const char *const RigExecHarmonicsConstraint =
     "RigExecHarmonicsConstraint";
 inline constexpr const char *const RigExecIkFkMatchConstraint =
@@ -418,6 +419,7 @@ inline constexpr const char *const inputsPreserveLocation =
     "inputs:preserveLocation";
 inline constexpr const char *const inputsPreserveVolume =
     "inputs:preserveVolume";
+inline constexpr const char *const inputsReference = "inputs:reference";
 inline constexpr const char *const inputsRemoveTargetShear =
     "inputs:removeTargetShear";
 inline constexpr const char *const inputsRestLength = "inputs:restLength";
@@ -451,6 +453,7 @@ inline constexpr const char *const inputsSmoothingIterations =
     "inputs:smoothingIterations";
 inline constexpr const char *const inputsSoftDistance = "inputs:softDistance";
 inline constexpr const char *const inputsSoftness = "inputs:softness";
+inline constexpr const char *const inputsSource = "inputs:source";
 inline constexpr const char *const inputsSourceHasParent =
     "inputs:sourceHasParent";
 inline constexpr const char *const inputsSourceInheritRotation =
@@ -780,6 +783,8 @@ inline constexpr const char *const rigExecRangePolicy = "rigExec:rangePolicy";
 inline constexpr const char *const rigExecRayDirection = "rigExec:rayDirection";
 inline constexpr const char *const rigExecRayOrigin = "rigExec:rayOrigin";
 inline constexpr const char *const rigExecRayUp = "rigExec:rayUp";
+inline constexpr const char *const rigExecReferencePoint =
+    "rigExec:referencePoint";
 inline constexpr const char *const rigExecReferenceTransform =
     "rigExec:referenceTransform";
 inline constexpr const char *const rigExecReferenceTransformSpace =
@@ -860,6 +865,7 @@ inline constexpr const char *const rigExecSourceBinding =
     "rigExec:sourceBinding";
 inline constexpr const char *const rigExecSourceMesh = "rigExec:sourceMesh";
 inline constexpr const char *const rigExecSourceObject = "rigExec:sourceObject";
+inline constexpr const char *const rigExecSourcePoint = "rigExec:sourcePoint";
 inline constexpr const char *const rigExecSourceParent = "rigExec:sourceParent";
 inline constexpr const char *const rigExecSourceSpace = "rigExec:sourceSpace";
 inline constexpr const char *const rigExecSources = "rigExec:sources";
@@ -1045,6 +1051,10 @@ inline constexpr const char *const smooth = "smooth";
 inline constexpr const char *const surfaceStruts = "surfaceStruts";
 inline constexpr const char *const triangle = "triangle";
 inline constexpr const char *const vertex = "vertex";
+inline constexpr const char *const distance = "distance";
+inline constexpr const char *const translateX = "translateX";
+inline constexpr const char *const translateY = "translateY";
+inline constexpr const char *const translateZ = "translateZ";
 } // namespace SchemaValueText
 
 // The fallbacks schema.usda declares for weight-object properties, for a
