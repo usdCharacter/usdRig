@@ -2096,6 +2096,131 @@ def TestPressCancelOnDeactivate():
     print("  ok: a lost release drops the press, in one session only")
 
 
+def TestTouchPoseHoldKeepsLiveStroke():
+    """A two-button hold keeps the live stroke; a lost release drops it.
+
+    Mirrors the hover picker's genuine-hold case (its `_StaleGesture`):
+    Qt never re-presses a button that is already down, so a press of the
+    left button, or of another button with the left one gone from
+    `buttons()`, proves the previous release was lost -- while a press of
+    another button with the left one still held is a real hold and must
+    leave the stroke alone.
+    """
+    touchPoseUI = _TouchPoseModule()
+    left, middle = QtCore.Qt.LeftButton, QtCore.Qt.MiddleButton
+
+    class _Frustum(object):
+        """A camera double: the same ray for any pixel."""
+
+        def ComputePickRay(self, ndc):
+            return SimpleNamespace(startPoint=Gf.Vec3d(0.0, 0.0, 5.0),
+                                   direction=Gf.Vec3d(0.0, 0.0, -1.0))
+
+    class _Viewport(object):
+        """A viewport double: one ray per pixel, no GL, ratio 1."""
+
+        def computeWindowViewport(self):
+            return (0, 0, 64, 64)
+
+        def resolveCamera(self):
+            return (SimpleNamespace(frustum=_Frustum()),)
+
+        def update(self):
+            pass
+
+    class _Model(object):
+        """A face table: one face under any ray, one change per dab."""
+
+        __hash__ = object.__hash__
+
+        def Cast(self, origin, direction):
+            return 3, 1.0
+
+        def Brush(self, hit, direction, radius=None):
+            return [3]
+
+        def AssignFaces(self, target, faces):
+            return len(faces)
+
+        def SnapshotFaces(self):
+            return self
+
+        def __eq__(self, other):
+            return SimpleNamespace(all=lambda: False)
+
+    class _Stack(object):
+        """The undo stack, recorded: only a finished stroke pushes."""
+
+        def __init__(self):
+            self.pushed = []
+
+        def Push(self, entry):
+            self.pushed.append(entry)
+
+    def _MouseEvent(button, buttons):
+        return QtGui.QMouseEvent(
+            QtCore.QEvent.MouseButtonPress, QtCore.QPoint(8, 8),
+            QtCore.QPoint(8, 8), button, buttons, QtCore.Qt.NoModifier)
+
+    def _Armed():
+        """A controller with a paint stroke in flight at pixel (8, 8)."""
+        window, api = _Session()
+        api.dataModel = SimpleNamespace()
+        view = QtWidgets.QWidget()
+        window.setCentralWidget(view)
+        _Host(api)._stageView = view
+        controller = touchPoseUI.TouchPoseController(api)
+        controller._model = _Model()
+        controller._view = _Viewport()
+        controller._localUndo = _Stack()
+        controller._paint = True
+        controller._paintTarget = SimpleNamespace(label="Body")
+        controller._active = True
+        return window, controller
+
+    window, held = _Armed()
+    try:
+        _Check(held.eventFilter(held._view, _MouseEvent(left, left)) is True
+               and held._painting == "add" and held.stroke_faces == 1,
+               "the left press arms the paint stroke: %r, %r"
+               % (held._painting, held.stroke_faces))
+        # A genuine hold: the middle button goes down while the left one
+        # is still held, so the stroke and the press stay live.
+        _Check(held.eventFilter(held._view, _MouseEvent(middle, left | middle))
+               is False, "a middle press is the camera's, not TouchPose's")
+        _Check(held._painting == "add" and held.stroke_faces == 1
+               and held._consumedPress and held._localUndo.pushed == [],
+               "a genuine two-button hold keeps the stroke in flight: %r"
+               % (held._painting,))
+        # The left release still ends it, and the stroke is undoable.
+        release = QtGui.QMouseEvent(
+            QtCore.QEvent.MouseButtonRelease, QtCore.QPoint(8, 8),
+            QtCore.QPoint(8, 8), left, middle, QtCore.Qt.NoModifier)
+        _Check(held.eventFilter(held._view, release) is True
+               and held._painting is None and held._strokeBefore is None
+               and len(held._localUndo.pushed) == 1,
+               "the release ends the held stroke with one undo entry: %r"
+               % (held._localUndo.pushed,))
+    finally:
+        _Destroy(window)
+
+    window, dropped = _Armed()
+    try:
+        dropped.eventFilter(dropped._view, _MouseEvent(left, left))
+        # The middle button goes down with the left one GONE: the left
+        # press's release never arrived, so that press is dropped.
+        _Check(dropped.eventFilter(dropped._view,
+                                    _MouseEvent(middle, middle)) is False,
+               "a middle press with no left held is still the camera's")
+        _Check(dropped._painting is None and dropped._pressAt is None
+               and not dropped._consumedPress and dropped._localUndo.pushed == [],
+               "a lost release drops the stroke without committing it: %r"
+               % (dropped._painting,))
+    finally:
+        _Destroy(window)
+    print("  ok: a two-button hold keeps the stroke, a lost release drops it")
+
+
 def main():
     TestRegistry()
     TestGizmoAndViewCubePerSession()
@@ -2128,7 +2253,8 @@ def main():
     TestRegistryRemovalHook()
     TestTouchPoseMarqueeUsesOwnSession()
     TestPressCancelOnDeactivate()
-    print("SESSION_STATE_OK (30 groups)")
+    TestTouchPoseHoldKeepsLiveStroke()
+    print("SESSION_STATE_OK (31 groups)")
     return 0
 
 

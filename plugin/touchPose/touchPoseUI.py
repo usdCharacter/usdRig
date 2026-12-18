@@ -1776,11 +1776,23 @@ class TouchPoseController(QtCore.QObject,
                 self._Redraw()
             return False
         if kind == QtCore.QEvent.MouseButtonPress:
-            # A press means the previous press's release never arrived
+            # A press of the LEFT button -- the only button this filter
+            # arms on -- means the previous press's release never arrived
             # (focus loss, a lost grab). Drop that state before any guard
             # can return early, or the NEXT release runs Marquee/Click at
-            # a pixel this press never touched.
-            self.CancelPress()
+            # a pixel this press never touched. So does a press of another
+            # button with the left one no longer down: that release was
+            # lost too.
+            #
+            # A press of another button while the left one IS still held in
+            # `buttons()` is a genuine two-button hold -- Qt never re-presses
+            # a button that is already down -- so the live stroke and the
+            # pending press stay put and fall through to the guards below.
+            # Cancelling there would drop a painted stroke without
+            # `_EndStroke`, leaving the faces model-side with no undo entry.
+            if (event.button() == QtCore.Qt.LeftButton
+                    or not (event.buttons() & QtCore.Qt.LeftButton)):
+                self.CancelPress()
             modifiers = event.modifiers()
             # Alt is usdview's camera, untouched. Anything but the left
             # button is the camera or the context menu, likewise.
