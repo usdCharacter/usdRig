@@ -50,6 +50,7 @@ _CASES = [("L_Mouth", "ty"), ("L_Cheek", "tz"), ("L_CheekPuff", "tx"),
           ("M_Chin", "ty"), ("M_UpLip", "ty"), ("L_Sneer", "ty"),
           ("M_Nose", "ty"), ("M_HeadwireMid", "tx")]
 _STEPS = 12
+# Rig units; a normalized control is swept the same distance.
 _SPAN = 2.0
 
 # A sweep of a linear deformer sits at exactly 1.0; a curve or a
@@ -106,9 +107,12 @@ def main():
         prim = _control(stage, name)
         attr = prim.GetAttribute("avars:" + key)
         assert attr and attr.IsValid(), "%s has no avars:%s" % (name, key)
+        factor = dict(zip(
+            rigexec.normalization.CONVERTED_AVARS,
+            rigexec.control_normalization(prim).factors))["avars:" + key]
         frames = []
         for step in range(_STEPS + 1):
-            attr.Set(_SPAN * step / float(_STEPS))
+            attr.Set(_SPAN / factor * step / float(_STEPS))
             frames.append(_points(rig))
         attr.Set(0.0)
 

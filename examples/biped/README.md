@@ -22,6 +22,7 @@ face and the body's with the body. The touch regions of both sit in the
 body's touch layer, and the eyes' in the face parts:
 
     Biped_stack.usda
+        Biped_face_normalization.usda       the face controls' own units, over everything they convert
         Biped_spaces.usda                   the space switches, which span both branches
         Biped_autoclav.usda                 the auto clavicles
         Biped_ikfk_match.usda               each limb's IK/FK match
@@ -68,13 +69,14 @@ The face correctives fire from the face controls the way the source rig's
 do: the mouth corners, jaw, inner and main brows, corrugators and lips each
 drive a pose interpolator through a hidden driver that copies the control's
 channels, measured as a TRANSLATION (or, for the lips, a twist). Moving
-`L_Mouth` 3 cm out is exactly the authored wide pose.
+`L_Mouth` 3 cm out (10 of its control units) is exactly the authored wide pose.
 
 Any layer can be muted for a lighter character. Each branch's psd and shapes
 layers travel together: the interpolators publish weights nothing reads without
 the shapes, and the shapes wait for weights nobody writes without the
 interpolators. The face parts expect the ones below them, so drop those
-from the top.
+from the top. `Biped_face_normalization.usda` converts the face's controls:
+muted, it gives the face back in the rig's units.
 
 `Biped_anim.usda` sublayers `Biped.usda` and keys six controls over frames
 1-200. A static stage never re-reads a time sample, so it cannot show what an
@@ -177,6 +179,44 @@ Select a control and open **RigExec → General Editors → Avar Editor**.
 
 **RigExec → Viewport → Viewport Tools** gives move/rotate/scale gizmos that
 write avars directly, if you would rather drag than type.
+
+### Face control units
+
+The face controls are [normalized](../../docs/concepts/control-normalization.md):
+their translation avars are in control units, and
+`Biped_face_normalization.usda` converts them to the rig's centimeters
+before anything reads them. One control unit is this many centimeters:
+
+| controls | X | Y | Z |
+|---|---|---|---|
+| `?_UpLid` | 0.2 | 0.2 | 0.2 |
+| `?_LoLid` | 0.2 | -0.2 | -0.2 |
+| `?_Mouth` | 0.3 | 0.3 | 2 |
+| `?_Brow`, `?_InBrow` | 0.2 | 0.25 | 2 |
+| `?_MidBrow` | 0.25 | 0.25 | 2 |
+| `?_BrowTense` | 0.07 | 0.2 | 2 |
+| `M_UpLip`, `M_LoLip`, `?_UpLip`, `?_LoLip` | 0.25 | 0.25 | 0.25 |
+| `M_Jaw` | 0.21 | 0.21 | 0.21 |
+| `M_Chin`, `M_Mouth` | 0.2 | 0.2 | 0.2 |
+| `?_Cheek` | 0.15 | 0.15 | 0.15 |
+| `?_CheekPuff` | 0.2 | 0.2 | 0.2 |
+| `?_Sneer` | 0.1 | 0.1 | 0.1 |
+| `?_UpSocketLine` | 0.1 | 0.17 | 0.17 |
+| `?_Eye`, `M_LookRot` | 0.17 | 0.17 | 0.17 |
+| the lid, socket and lip tweak controls | 0.167 | 0.167 | 0.167 |
+
+The lids are measured rather than listed: ten units of `ty` turn a lid
+forty degrees, so `?_UpLid` at `ty = -10` and `?_LoLid` at `ty = 10` each
+close their lid that far, and their limits are -10 to 10. The lower lid is
+mirrored, which also turns its `ry` and `rz` the other way. Rotations of
+the other controls, scale avars and the dials (`cornerPinch`,
+`face:jawCompression`, ...) keep their units. The nose, nostrils, ears,
+tongue, teeth, `M_UpFace`, `M_LoFace`, `M_HeadTip`, `?_EyeSocket`,
+`?_LowSocketLine`, `?_CheekInner` and `?_MaskFlare` are not converted.
+
+Moving `L_Mouth` 10 units out is 3 cm, the authored wide pose. To change a
+factor, edit the table in `build_face_normalization.py` and run it; it
+rewrites the layer and measures the lids again.
 
 ## Why it is fast
 

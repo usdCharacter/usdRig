@@ -179,6 +179,17 @@ follow the control's frame or anything a connection to the avar drives.
 `found.factor` is the channel's rig units per control unit, negative when
 the channel has to be mirrored. Calibration authors nothing.
 
+## The biped's face
+
+The biped example normalizes its face controls this way.
+`examples/biped/build_face_normalization.py` applies a table of offsets,
+measures the eyelids so that ten units turn a lid forty degrees, and writes
+the whole conversion as one layer over the rig, `Biped_face_normalization.usda`.
+The limits of the converted avars are re-expressed in that layer, over the
+rig layers' own, so muting it gives the rig back in rig units. The factors
+are listed in the biped's
+[README](../../examples/biped/README.md).
+
 ## Limits
 
 - An offset rotation other than half turns about the axes is refused.
