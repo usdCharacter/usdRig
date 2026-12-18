@@ -137,6 +137,71 @@ class RigExecFloatMathMover "RigExecFloatMathMover" (
     )
 }
 
+class RigExecFrameMeasure "RigExecFrameMeasure" (
+    inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/frame_measure.png"
+        }
+        string className = "FrameMeasure"
+    }
+    doc = """Reads one number from an evaluated provider frame: distance,
+    translateX, translateY, translateZ, scale, angle, twist, euler or
+    element of the relative frame R = source * reference.GetInverse() (the
+    source alone when rigExec:reference is unauthored), all in double.
+
+    This is not a mover: it publishes outputs:value and nothing may author
+    connections on it."""
+)
+{
+    double outputs:value (
+        doc = """The measured number, published each evaluation."""
+    )
+
+    uniform uint rigExec:elementColumn = 0 (
+        doc = """The element operation's column, 0..3."""
+    )
+
+    uniform uint rigExec:elementRow = 0 (
+        doc = """The element operation's row, 0..3."""
+    )
+
+    uniform token rigExec:measureAxis = "x" (
+        allowedTokens = ["x", "y", "z"]
+        doc = """The x, y or z axis scale measures a row of, twist turns about, and
+        euler reads the component of."""
+    )
+
+    uniform token rigExec:operation = "distance" (
+        allowedTokens = ["distance", "translateX", "translateY", "translateZ", "scale", "angle", "twist", "euler", "element"]
+    )
+
+    rel rigExec:reference (
+        doc = """The frame measured against, at most one target resolving
+        to a provider slot. Unauthored, the measure reads against identity."""
+    )
+
+    uniform double3 rigExec:referencePoint = (0, 0, 0) (
+        doc = """The reference frame's measure point, in the reference
+        frame's space, for distance. The origin by default."""
+    )
+
+    uniform token rigExec:rotateOrder = "XYZ" (
+        allowedTokens = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"]
+        doc = """The Euler order euler reads the rotation in, XYZ through ZYX."""
+    )
+
+    rel rigExec:source (
+        doc = """The frame measured: exactly one target resolving to a
+        provider slot, read at the phase its rel declares."""
+    )
+
+    uniform double3 rigExec:sourcePoint = (0, 0, 0) (
+        doc = """The source frame's measure point, in the source frame's
+        space, for distance. The origin by default."""
+    )
+}
+
 class RigExecMatrixMathMover "RigExecMatrixMathMover" (
     inherits = </Typed>
     customData = {

@@ -5164,6 +5164,72 @@ class RigExecFloatMathMover "RigExecFloatMathMover" (
     )
 }
 
+class RigExecFrameMeasure "RigExecFrameMeasure" (
+    customData = {
+        string userDocBrief = """Reads one number from an evaluated provider frame: distance,
+    translateX, translateY, translateZ, scale, angle, twist, euler or
+    element of the relative frame R = source * reference.GetInverse() (the
+    source alone when rigExec:reference is unauthored), all in double."""
+    }
+)
+{
+    double outputs:value (
+        customData = {
+            string userDocBrief = "The measured number, published each evaluation."
+        }
+    )
+    uniform uint rigExec:elementColumn = 0 (
+        customData = {
+            string userDocBrief = "The element operation's column, 0..3."
+        }
+    )
+    uniform uint rigExec:elementRow = 0 (
+        customData = {
+            string userDocBrief = "The element operation's row, 0..3."
+        }
+    )
+    uniform token rigExec:measureAxis = "x" (
+        allowedTokens = ["x", "y", "z"]
+        customData = {
+            string userDocBrief = """The x, y or z axis scale measures a row of, twist turns about, and
+        euler reads the component of."""
+        }
+    )
+    uniform token rigExec:operation = "distance" (
+        allowedTokens = ["distance", "translateX", "translateY", "translateZ", "scale", "angle", "twist", "euler", "element"]
+    )
+    rel rigExec:reference (
+        customData = {
+            string userDocBrief = """The frame measured against, at most one target resolving
+        to a provider slot."""
+        }
+    )
+    uniform double3 rigExec:referencePoint = (0, 0, 0) (
+        customData = {
+            string userDocBrief = """The reference frame's measure point, in the reference
+        frame's space, for distance."""
+        }
+    )
+    uniform token rigExec:rotateOrder = "XYZ" (
+        allowedTokens = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"]
+        customData = {
+            string userDocBrief = "The Euler order euler reads the rotation in, XYZ through ZYX."
+        }
+    )
+    rel rigExec:source (
+        customData = {
+            string userDocBrief = """The frame measured: exactly one target resolving to a
+        provider slot, read at the phase its rel declares."""
+        }
+    )
+    uniform double3 rigExec:sourcePoint = (0, 0, 0) (
+        customData = {
+            string userDocBrief = """The source frame's measure point, in the source frame's
+        space, for distance."""
+        }
+    )
+}
+
 class RigExecMatrixMathMover "RigExecMatrixMathMover" (
     customData = {
         string userDocBrief = """Statically typed multiply or blend over an exact matrix4d
