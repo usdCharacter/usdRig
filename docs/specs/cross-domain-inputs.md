@@ -16,6 +16,8 @@ Author `rigExecReadPhase` on the consuming attribute or relationship:
 
 Connections retain typed traversal and input overrides. A matrix input
 connected to a provider's `posed:space` reads its asset-space frame matrix.
+A [frame measure](../nodes/frame_measure.md) reads two such matrices and
+writes a distance or a translation component as a property result.
 There is no implicit points-array-to-vector conversion. To read one point,
 author a nonnegative integer `rigExecInputElement` on the consuming `float3`
 attribute:

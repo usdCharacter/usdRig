@@ -3,9 +3,12 @@
 
 /// The property math ops: one float, double, vec3f or matrix4d value revised
 /// by an operation and mixed back toward the incoming value by the weight.
-/// The arithmetic is rigExecMath/propertyMathKernel.h.
+/// The arithmetic is rigExecMath/propertyMathKernel.h. The frame measure
+/// writes a double read from two frame matrices instead
+/// (rigExecMath/frameMeasureKernel.h).
 
 #include "rigExecOps/library.h"
+#include "rigExecMath/frameMeasureKernel.h"
 #include "rigExecMath/pathCurveKernel.h"
 #include "rigExecMath/propertyMathKernel.h"
 #include "rigExecStdTypes/stdTypes.h"
@@ -28,6 +31,9 @@ struct MathPayload {
     }
 };
 
+/// What a frame measure is configured with at compile.
+using FrameMeasurePayload = rigExec::RigExecFrameMeasureSettings;
+
 /// out = mix(in, op(in), weight), on a float. Every operation.
 const rigExec::RigExecOpHandle &FloatMath();
 /// The vec3f peer: add, multiply, clamp, remap and blend, per component.
@@ -36,6 +42,8 @@ const rigExec::RigExecOpHandle &Vec3fMath();
 const rigExec::RigExecOpHandle &MatrixMath();
 /// FloatMath on a double: computed in float on float(in), widened back.
 const rigExec::RigExecOpHandle &DoubleMath();
+/// out = the payload's measure of Source against Reference, a double.
+const rigExec::RigExecOpHandle &FrameMeasure();
 
 // Ports. Each op has In, Weight, Enabled and Out; Value, Min and Max where
 // its operations read them; FloatMath and DoubleMath also have PathPoints,
@@ -80,6 +88,16 @@ const rigExec::RigExecPortHandle &MatrixValue();
 const rigExec::RigExecPortHandle &MatrixWeight();
 const rigExec::RigExecPortHandle &MatrixOut();
 const rigExec::RigExecPortHandle &MatrixEnabled();
+
+// FrameMeasure. In is the incoming value of the property Out is written
+// to, which the measure replaces without reading. Source and Reference are
+// frame matrices in one space; an unfed Reference is the identity. Either
+// one not finite, a translation against a Reference without an inverse, or
+// a result that is not finite fails the evaluation.
+const rigExec::RigExecPortHandle &MeasureIn();
+const rigExec::RigExecPortHandle &MeasureSource();
+const rigExec::RigExecPortHandle &MeasureReference();
+const rigExec::RigExecPortHandle &MeasureOut();
 
 } // namespace rigExecOps
 

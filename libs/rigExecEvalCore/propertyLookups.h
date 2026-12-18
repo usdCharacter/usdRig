@@ -29,6 +29,10 @@ enum class PropertyRead : uint8_t {
     Keys,
     Tangents,
     PathPoints,
+    /// A frame measure's inputs:source and inputs:reference, matrices
+    /// whatever the chain's type (the identity unless read).
+    Source,
+    Reference,
 };
 
 /// Whether a chain's value is usable: a double chain computes in float, so

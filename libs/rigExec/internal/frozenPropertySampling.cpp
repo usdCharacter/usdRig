@@ -129,7 +129,11 @@ _OrderDiscoveredChains(
             return;
         }
         for (const UsdAttribute &attribute : prim.GetAttributes()) {
-            addAttributeDependency(consumer, attribute);
+            // A frame measure writes its own outputs:value, which is not
+            // one of its inputs.
+            if (attribute.GetPath() != consumer) {
+                addAttributeDependency(consumer, attribute);
+            }
         }
     };
     std::function<void(const SdfPath &, const SdfPath &, std::set<SdfPath> *)>

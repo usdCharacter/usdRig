@@ -9,6 +9,7 @@
 #include "rigExec/internal/crossDomainInputs.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/internal/movers/frameMeasure.h"
 
 #include "pxr/base/work/dispatcher.h"
 #include "pxr/base/work/withScopedParallelism.h"
@@ -1979,17 +1980,18 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                  : UsdPrim();
     if (moverRig) {
         for (const UsdPrim &prim : _GetMoverExecutionOrder(moverRig)) {
-            const UsdRelationship moves = prim.GetRelationship(_movesRel);
-            if (!moves) {
+            SdfPathVector targets;
+            UsdRelationship moves;
+            if (!RigExecMoverTargets(prim, &targets, &moves)) {
                 continue;
             }
             digest += pathText(prim.GetPath());
             digest += '|';
             digest += prim.GetTypeName().GetString();
             digest += '|';
-            SdfPathVector targets;
-            moves.GetTargets(&targets);
-            noteTargets(prim, _movesRel, targets, true);
+            if (moves) {
+                noteTargets(prim, _movesRel, targets, true);
+            }
             // Target-list order is non-semantic: sort before
             // hashing so a permutation does not change the compiled rig.
             std::sort(targets.begin(), targets.end());
@@ -2318,6 +2320,10 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             appendRelTargets(prim, _tokens->rigExecPath, false);
             appendToken(prim, _tokens->rigExecPathComponent);
             appendToken(prim, _tokens->rigExecPathMeasure);
+            if (RigExecIsFrameMeasure(prim.GetTypeName())) {
+                appendScalar(prim, frameMeasureTokens::sourcePoint);
+                appendScalar(prim, frameMeasureTokens::referencePoint);
+            }
             if (const RigExecMoverHandler *handler =
                     RigExecFindMoverHandler(prim.GetTypeName());
                 handler && handler->declareExternalInputs) {

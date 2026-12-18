@@ -5,6 +5,7 @@
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/rigEvaluatorConstraints.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/internal/movers/frameMeasure.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/realConvert.h"
@@ -520,8 +521,10 @@ RigExecRigEvaluator::_DiscoverMovers(
             if (_IsSkippedOperation(prim.GetPath())) {
                 continue;
             }
-            const UsdRelationship moves = prim.GetRelationship(_movesRel);
-            if (!moves) {
+            // A frame measure that authors no rigExec:moves writes its own
+            // outputs:value.
+            SdfPathVector targets;
+            if (!RigExecMoverTargets(prim, &targets)) {
                 if (_IsFrameConstraintType(prim.GetTypeName())) {
                     return fail(
                         prim.GetTypeName().GetString() + " " +
@@ -539,9 +542,7 @@ RigExecRigEvaluator::_DiscoverMovers(
                 // Not a mover record: compile makes it derived targets on
                 // the chain it rides, which run on that chain's final
                 // points as the normals and extent maintenance do.
-                SdfPathVector projected;
-                moves.GetTargets(&projected);
-                for (const SdfPath &t : projected) {
+                for (const SdfPath &t : targets) {
                     if (!t.IsPropertyPath() || t.GetNameToken() != "points") {
                         return fail("RigExecSurfaceProjector " +
                                     prim.GetPath().GetString() + " target " +
@@ -555,8 +556,6 @@ RigExecRigEvaluator::_DiscoverMovers(
                 }
                 continue;
             }
-            SdfPathVector targets;
-            moves.GetTargets(&targets);
             if (targets.empty()) {
                 // An unwired mover writes nothing, so it is INERT -- not a
                 // reason to fail the rig. The stack is dynamic: disconnecting

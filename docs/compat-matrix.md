@@ -24,8 +24,8 @@ bump here, and update the pinned sidecars.
 
 | Contract | Value | Defined in | Enforced by |
 |---|---|---|---|
-| `.rigexec` format (writer) | **80** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
-| `.rigexec` format (reader) | **80** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
+| `.rigexec` format (writer) | **81** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
+| `.rigexec` format (reader) | **81** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
 | Op registry ABI | **16** | `kRigExecRegistryAbiVersion` in `libs/rigExec/api/registry.h` | `cmake/rigExecOpPlugin.cmake` reads it into the `abiVersion` of the plugin's `RigExecOpLibrary` metadata; discovery (`libs/rigExecScene/opPlugins.cpp`) refuses a plugin or library entry built with another |
 | Op binder ABI | **2** | `kRigExecExternalOpBinderAbiVersion` in `libs/rigExecScene/externalOps.h` | discovery refuses a binder table built with another |
 
@@ -111,9 +111,10 @@ in usdRig history.
 | 77 | 2026-12-02 | version 76 with version 72's IK/FK match presentation: `OpGraph.control_frames` and the IkFkMatchPresent op nodes in a float32 file |
 | 78 | 2026-12-14 | spring IK: `Solver.spring_bias` and `Solver.spring_max_reach`, a RigExecSpringIk's two inputs, read as solver inputs 38 and 39 by its SpringIk op node |
 | 79 | 2026-12-15 | delta mush constraints: a DeltaMush op node's payload is version 3 and ends in `inwardConstraint`, `outwardConstraint` and `leftHanded`, its mover's `inputs:inwardConstraint` and `inputs:outwardConstraint` are revision reads 61 and 62, and a DeltaMush revision's binding carries `normals_left_handed`, the side of a leftHanded mesh its constraints hold |
-| 80 | 2026-12-15 | driven switches: a Bool input's connected operand may have double candidates (`double_candidates`), and `File.scalar_primvar_chains` may name a prim's `rigExec:visible`; **the only version a reader opens** |
+| 80 | 2026-12-15 | driven switches: a Bool input's connected operand may have double candidates (`double_candidates`), and `File.scalar_primvar_chains` may name a prim's `rigExec:visible` |
+| 81 | 2026-12-17 | frame measure: `PropertyRevision.frame_measure` marks a RigExecFrameMeasure on a double chain, whose `value` and `min` are Matrix4d reads of its `inputs:source` and `inputs:reference`; its op node is a FrameMeasure, and property lookups 9 and 10 read the two frames; **the only version a reader opens** |
 
-Versions 6 and 11–16 never appeared on `main`. Files written before version 80
+Versions 6 and 11–16 never appeared on `main`. Files written before version 81
 are outside every current reader: bake them again.
 
 ## Mover plugin API history (retired)

@@ -3413,6 +3413,7 @@ _BinaryComparePropertyChains(const rigExec::RigExecRigEvaluator &evaluator,
             const auto &bound = boundChain.revisions[r];
             CHECK(live.mover.GetString() == _BinaryText(file, wire.mover));
             CHECK(wire.op == opOf(live));
+            CHECK(wire.frameMeasure == live.measure);
             _BinaryComparePropertyRead(live.enabled, wire.enabled.get(), file,
                                        bound.enabled);
             _BinaryComparePropertyRead(live.defaultWeight,
