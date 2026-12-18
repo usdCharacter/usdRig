@@ -2522,6 +2522,13 @@ rigexec_add_test(NAME testRigExecImagingFineClustersReference COMMAND testRigExe
 set_tests_properties(testRigExecImagingFineClustersReference PROPERTIES
     ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0;RIGEXEC_ENABLE_PARALLEL_EVAL=0;RIGEXEC_BAKED_BATCH_NODES=64")
 
+add_executable(testRigExecImagingTaps tests/testRigExecImagingTaps.cpp)
+target_link_libraries(testRigExecImagingTaps PRIVATE rigExecImaging)
+target_compile_definitions(testRigExecImagingTaps PRIVATE
+    ${_rigexec_schema_resource_define} ${_rigexec_imaging_resource_define})
+rigexec_add_test(NAME testRigExecImagingTaps COMMAND testRigExecImagingTaps
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples")
+
 add_executable(testRigExecImagingRender tests/testRigExecImagingRender.cpp)
 target_link_libraries(testRigExecImagingRender PRIVATE
     rigExecImaging usdImagingGL hio)

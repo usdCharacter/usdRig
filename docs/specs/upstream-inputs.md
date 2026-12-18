@@ -146,3 +146,69 @@ upstream values lifted. `RigExecBakeResult::upstreamInputs` reports the sorted
 admitted names on success; callers retain and reapply their values through the
 scalar or authored array input API. Authored array sets still require the file's
 default element count. Interactive overrides still refuse a bake.
+
+## Reading results back: taps
+
+A scene index upstream of the chain that drives inputs often needs the
+results its inputs produced (a contact, a reach, a blend weight). It asks
+through Hydra, with no link to rigExecImaging:
+
+- On any prim of its own it publishes `rigExecTapRequests`, a container whose
+  `paths` child is a path array. A property path names a scalar or
+  double-array rig output (`RigExecImagingSnapshot::movedFloats` and
+  `movedArrays`); a prim path names that prim's driven local transform.
+- The results scene index answers on the same prim with `rigExecTaps`:
+  `paths` (the request, in order), `values` (a vector of sampled data sources,
+  one per path: a float, a `VtDoubleArray`, a `GfMatrix4d`, or empty where the
+  generation holds nothing), `generation` and `time`.
+- After every published generation the results index dirties `rigExecTaps`
+  on every requester, in the same notice as the generation's own dirties. A
+  changed or lifted request dirties it too.
+
+A requester that sits upstream of UsdImaging's own filters (for instance on
+`overridesSceneIndexCallback`) has to return a prim container whose keys are
+read when asked for. UsdImaging's flattening index keeps each prim's input
+container until the prim is added again, so a container built once at
+`GetPrim` with or without `rigExecTapRequests` hides every later change. An
+upstream scene index plugin of this chain sits downstream of that cache and
+has no such limit.
+
+Values are read from the generation current at `GetPrim`. A reader that
+observes the chain's output should only queue the dirty and read at its next
+tick, never inside the notice: reading or sending from a notice re-enters
+the chain while it is publishing. The reader therefore runs one tick behind
+the evaluation its inputs produced.
+
+Taps answer what a generation already publishes and never ask the evaluator
+for more. Solver frames and op outputs are not published, so they have no
+tap yet.
+
+## Upstream scene index plugins
+
+UsdImaging applies `UsdImagingSceneIndexPlugin`s in the order
+`UsdImagingSceneIndexPlugin::GetAllSceneIndexPlugins` returns them, which
+keeps them in a `std::set<TfType>` ordered by the address of each type's
+internal record. Two plugins therefore cannot be ordered relative to each
+other, and a plugin that publishes inputs cannot rely on landing upstream of
+this chain.
+
+The chain's own plugin applies upstream plugins itself, before its first
+filter. An upstream plugin is an `HdSceneIndexPlugin`, registered with
+`HdSceneIndexPluginRegistry::Define` and for no renderer, whose plugInfo type
+entry carries `rigExecUpstream` next to the `displayName` and integer
+`priority` that Hd needs before it registers any scene index plugin (a type
+without them is skipped with "type information incomplete"):
+
+```json
+"MyInputSceneIndexPlugin": {
+    "bases": ["HdSceneIndexPlugin"],
+    "displayName": "My inputs",
+    "priority": 0,
+    "rigExecUpstream": {"order": 100}
+}
+```
+
+Plugins apply in ascending `order`, then by type name. Each receives
+`inputArgs` holding `rigExecChainOutput`, a sampled data source whose value is
+an `HdSceneIndexBasePtr` naming the chain's output once the chain is built
+(empty before). A plugin that reads taps observes that index.

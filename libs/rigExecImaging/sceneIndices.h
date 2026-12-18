@@ -15,6 +15,8 @@
 #include "upstreamTable.h"
 
 #include "pxr/base/tf/token.h"
+#include "pxr/base/vt/array.h"
+#include "pxr/usd/sdf/path.h"
 
 #include "pxr/imaging/hd/filteringSceneIndex.h"
 
@@ -26,6 +28,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string>
 #include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -80,6 +83,64 @@ const TfToken &RigExecStageKeyLeafToken();
 /// attribute, `rigExecInputs`: one HdSampledDataSource child per attribute,
 /// named by attribute name (upstreamTable.h).
 const TfToken &RigExecUpstreamInputsToken();
+
+/// Tap requests and taps: how a scene index upstream of the chain reads rig
+/// results back through Hydra, with no link to this library.
+///
+/// A requester publishes `rigExecTapRequests` on any prim of its own (it
+/// need not be a rig prim): a container whose `paths` child is an
+/// HdPathArrayDataSource naming what it wants. A PROPERTY path names a
+/// scalar or double-array rig output (RigExecImagingSnapshot::movedFloats
+/// and ::movedArrays); a PRIM path names a prim's driven transform
+/// (RigExecPublishedPrim::xform, the revised LOCAL matrix).
+///
+/// The results scene index answers on the SAME prim with `rigExecTaps`:
+///   paths       HdPathArrayDataSource, the requested paths, in order
+///   values      HdVectorDataSource, one HdSampledDataSource per path: a
+///               float, a VtDoubleArray or a GfMatrix4d, or an empty VtValue
+///               where the current generation holds nothing for the path
+///   generation  uint64_t, the generation the values were read from
+///   time        double, that generation's sample time
+/// and dirties `rigExecTaps` on every requester after each published
+/// generation. Values are read from the generation current at GetPrim, so a
+/// requester that reads in its own next tick sees the evaluation its last
+/// inputs produced. Taps answer what a generation already publishes: they
+/// do not ask the evaluator for more (solver frames and op outputs are not
+/// published, so they have no tap yet).
+const TfToken &RigExecTapRequestsToken();
+const TfToken &RigExecTapsToken();
+const TfToken &RigExecTapPathsToken();
+const TfToken &RigExecTapValuesToken();
+const TfToken &RigExecTapGenerationToken();
+const TfToken &RigExecTapTimeToken();
+
+/// Upstream scene index plugins: scene indices this chain applies to its
+/// own input, before its first filter, so what they publish
+/// (`rigExecInputs`, `rigExecTapRequests`) is the chain's input.
+///
+/// UsdImaging applies UsdImagingSceneIndexPlugins in TfType pointer order,
+/// which is not specified, so two of them cannot be ordered. An upstream
+/// plugin is instead an HdSceneIndexPlugin (registered with
+/// HdSceneIndexPluginRegistry::Define, for no renderer) whose plugInfo
+/// type entry carries
+///     "rigExecUpstream": {"order": <int>}
+/// The chain applies every such type in ascending order, then type name,
+/// and hands each `inputArgs` holding `rigExecChainOutput`: an
+/// HdSampledDataSource whose value is an HdSceneIndexBasePtr naming the
+/// chain's output once it is built (empty before), so a plugin can observe
+/// and read the results its inputs produced.
+const TfToken &RigExecChainOutputToken();
+const char *RigExecUpstreamPluginMetadataKey();
+
+struct RigExecUpstreamPluginEntry {
+    int order = 0;
+    std::string typeName;
+};
+/// Sorted by order, then type name: the order the chain applies them in.
+std::vector<RigExecUpstreamPluginEntry>
+RigExecSortUpstreamPlugins(std::vector<RigExecUpstreamPluginEntry> entries);
+/// The registered upstream plugins, sorted.
+std::vector<RigExecUpstreamPluginEntry> RigExecFindUpstreamPlugins();
 
 /// The stage key carried by the first top-level prim of \p entries that
 /// has one, read from \p input; 0 when no top-level prim in the batch
@@ -506,6 +567,14 @@ public:
     /// prims.
     void PullUpstreamInputs();
 
+    /// The tap requests this chain answers, by requester prim
+    /// (RigExecTapRequestsToken). For tests.
+    std::map<SdfPath, VtArray<SdfPath>> GetTapRequests() const
+    {
+        const auto requests = std::atomic_load(&_tapRequests);
+        return requests ? *requests : std::map<SdfPath, VtArray<SdfPath>>();
+    }
+
     /// The table this chain last handed to its context (null before any
     /// pull, or while no prim carries `rigExecInputs`). For tests.
     std::shared_ptr<const RigExecUpstreamTable> GetUpstreamTable() const
@@ -582,6 +651,25 @@ private:
     bool _NoteUpstreamRemoved(
         const HdSceneIndexObserver::RemovedPrimEntries &entries);
 
+    /// Tap requests (RigExecTapRequestsToken), on the notice thread: each
+    /// re-reads the named prims' `rigExecTapRequests` from the input and
+    /// returns the requesters whose answer changed shape (a request added,
+    /// changed or dropped), which owe downstream a `rigExecTaps` dirty.
+    SdfPathVector _NoteTapRequestsAdded(
+        const HdSceneIndexObserver::AddedPrimEntries &entries);
+    SdfPathVector _NoteTapRequestsDirtied(
+        const HdSceneIndexObserver::DirtiedPrimEntries &entries);
+    SdfPathVector _NoteTapRequestsRemoved(
+        const HdSceneIndexObserver::RemovedPrimEntries &entries);
+    /// Reads \p primPath's request from the input into \p requests; true
+    /// when it changed.
+    bool _ReadTapRequest(const SdfPath &primPath,
+                         std::map<SdfPath, VtArray<SdfPath>> *requests) const;
+    /// Overlays `rigExecTaps` on a requester's prim, from the current
+    /// generation.
+    HdSceneIndexPrim _WithTaps(const SdfPath &primPath,
+                               HdSceneIndexPrim prim) const;
+
     /// One pull, plus at most one more for a notice that arrived while it
     /// ran (a source may send one from GetValue); a further notice during
     /// that second pull is dropped with a diagnostic.
@@ -632,6 +720,9 @@ private:
     std::atomic<bool> _upstreamPulling{false};
     std::atomic<bool> _upstreamRepull{false};
     std::atomic<bool> _upstreamInRepull{false};
+    /// Tap requests by requester prim: written on the notice thread as a
+    /// whole new map, read by GetPrim from any thread through atomic_load.
+    std::shared_ptr<const std::map<SdfPath, VtArray<SdfPath>>> _tapRequests;
     /// Guide topology already announced per published prim: one sphere/cone
     /// bit mask per payload element (mutated only on the serialized
     /// publication path).

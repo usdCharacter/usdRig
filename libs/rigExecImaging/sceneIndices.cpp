@@ -15,6 +15,7 @@
 #include "pxr/imaging/hd/containerDataSourceEditor.h"
 #include "pxr/imaging/hd/cubeSchema.h"
 #include "pxr/imaging/hd/dataSource.h"
+#include "pxr/imaging/hd/dataSourceTypeDefs.h"
 #include "pxr/imaging/hd/extComputationContext.h"
 #include "pxr/imaging/hd/extComputationCpuCallback.h"
 #include "pxr/imaging/hd/extComputationInputComputationSchema.h"
@@ -77,6 +78,61 @@ RigExecUpstreamInputsToken()
 {
     static const TfToken container("rigExecInputs");
     return container;
+}
+
+const TfToken &
+RigExecTapRequestsToken()
+{
+    static const TfToken container("rigExecTapRequests");
+    return container;
+}
+
+const TfToken &
+RigExecTapsToken()
+{
+    static const TfToken container("rigExecTaps");
+    return container;
+}
+
+const TfToken &
+RigExecTapPathsToken()
+{
+    static const TfToken leaf("paths");
+    return leaf;
+}
+
+const TfToken &
+RigExecTapValuesToken()
+{
+    static const TfToken leaf("values");
+    return leaf;
+}
+
+const TfToken &
+RigExecTapGenerationToken()
+{
+    static const TfToken leaf("generation");
+    return leaf;
+}
+
+const TfToken &
+RigExecTapTimeToken()
+{
+    static const TfToken leaf("time");
+    return leaf;
+}
+
+const TfToken &
+RigExecChainOutputToken()
+{
+    static const TfToken name("rigExecChainOutput");
+    return name;
+}
+
+const char *
+RigExecUpstreamPluginMetadataKey()
+{
+    return "rigExecUpstream";
 }
 
 uint64_t
@@ -2634,13 +2690,13 @@ RigExecResultsSceneIndex::_ComputeDrivenXform(
 HdSceneIndexPrim
 RigExecResultsSceneIndex::GetPrimWithStaleFrames(const SdfPath &primPath) const
 {
-    return _GetPrim(primPath, true);
+    return _WithTaps(primPath, _GetPrim(primPath, true));
 }
 
 HdSceneIndexPrim
 RigExecResultsSceneIndex::GetPrim(const SdfPath &primPath) const
 {
-    return _GetPrim(primPath, false);
+    return _WithTaps(primPath, _GetPrim(primPath, false));
 }
 
 HdSceneIndexPrim
@@ -3884,6 +3940,16 @@ RigExecResultsSceneIndex::NotifyGenerationPublished(
     if (!addedGuides.empty()) {
         _SendPrimsAdded(addedGuides);
     }
+    // Every requester's answer is read from the generation just published:
+    // dirtied with it, in the same notice, so an observer that queues the
+    // dirty and reads at its next tick reads this generation or a later one.
+    if (const auto requests = std::atomic_load(&_tapRequests)) {
+        static const HdDataSourceLocatorSet taps{
+            HdDataSourceLocator(RigExecTapsToken())};
+        for (const auto &[requester, paths] : *requests) {
+            entries.emplace_back(requester, taps);
+        }
+    }
     if (!entries.empty()) {
         _SendPrimsDirtied(entries);
     }
@@ -4066,6 +4132,205 @@ RigExecResultsSceneIndex::_NoteUpstreamRemoved(
     }
     _upstreamSourcesDirty = _upstreamSourcesDirty || noted;
     return noted;
+}
+
+bool
+RigExecResultsSceneIndex::_ReadTapRequest(
+    const SdfPath &primPath,
+    std::map<SdfPath, VtArray<SdfPath>> *requests) const
+{
+    const HdSceneIndexPrim prim = _GetInputSceneIndex()->GetPrim(primPath);
+    const HdContainerDataSourceHandle request =
+        prim.dataSource ? HdContainerDataSource::Cast(
+                              prim.dataSource->Get(RigExecTapRequestsToken()))
+                        : HdContainerDataSourceHandle();
+    const HdPathArrayDataSourceHandle pathsSource =
+        request
+            ? HdPathArrayDataSource::Cast(request->Get(RigExecTapPathsToken()))
+            : HdPathArrayDataSourceHandle();
+    const auto found = requests->find(primPath);
+    if (!pathsSource) {
+        if (found == requests->end()) {
+            return false;
+        }
+        requests->erase(found);
+        return true;
+    }
+    VtArray<SdfPath> paths = pathsSource->GetTypedValue(0.0f);
+    if (found != requests->end() && found->second == paths) {
+        return false;
+    }
+    (*requests)[primPath] = std::move(paths);
+    return true;
+}
+
+SdfPathVector
+RigExecResultsSceneIndex::_NoteTapRequestsAdded(
+    const HdSceneIndexObserver::AddedPrimEntries &entries)
+{
+    // Every add is read, as for `rigExecInputs`: the add is the only notice
+    // a request standing at population sends. A copy is made only once one
+    // changes, so the common batch with no requester costs a lookup a prim.
+    const auto current = std::atomic_load(&_tapRequests);
+    std::optional<std::map<SdfPath, VtArray<SdfPath>>> next;
+    SdfPathVector changed;
+    for (const auto &entry : entries) {
+        const bool known = current && current->count(entry.primPath) != 0;
+        if (!known) {
+            const HdSceneIndexPrim prim =
+                _GetInputSceneIndex()->GetPrim(entry.primPath);
+            if (!prim.dataSource ||
+                !prim.dataSource->Get(RigExecTapRequestsToken())) {
+                continue;
+            }
+        }
+        if (!next) {
+            next.emplace(current ? *current
+                                 : std::map<SdfPath, VtArray<SdfPath>>());
+        }
+        if (_ReadTapRequest(entry.primPath, &*next)) {
+            changed.push_back(entry.primPath);
+        }
+    }
+    if (!changed.empty()) {
+        std::atomic_store(
+            &_tapRequests,
+            std::shared_ptr<const std::map<SdfPath, VtArray<SdfPath>>>(
+                std::make_shared<std::map<SdfPath, VtArray<SdfPath>>>(
+                    std::move(*next))));
+    }
+    return changed;
+}
+
+SdfPathVector
+RigExecResultsSceneIndex::_NoteTapRequestsDirtied(
+    const HdSceneIndexObserver::DirtiedPrimEntries &entries)
+{
+    static const HdDataSourceLocator requestLocator(RigExecTapRequestsToken());
+    const auto current = std::atomic_load(&_tapRequests);
+    std::optional<std::map<SdfPath, VtArray<SdfPath>>> next;
+    SdfPathVector changed;
+    for (const auto &entry : entries) {
+        if (!entry.dirtyLocators.Intersects(requestLocator)) {
+            continue;
+        }
+        // A universal dirty (a resync's, a compiled rig swap's) re-reads a
+        // known requester and discovers none, as for `rigExecInputs`.
+        if (entry.dirtyLocators.Contains(HdDataSourceLocator::EmptyLocator()) &&
+            !(current && current->count(entry.primPath))) {
+            continue;
+        }
+        if (!next) {
+            next.emplace(current ? *current
+                                 : std::map<SdfPath, VtArray<SdfPath>>());
+        }
+        if (_ReadTapRequest(entry.primPath, &*next)) {
+            changed.push_back(entry.primPath);
+        }
+    }
+    if (!changed.empty()) {
+        std::atomic_store(
+            &_tapRequests,
+            std::shared_ptr<const std::map<SdfPath, VtArray<SdfPath>>>(
+                std::make_shared<std::map<SdfPath, VtArray<SdfPath>>>(
+                    std::move(*next))));
+    }
+    return changed;
+}
+
+SdfPathVector
+RigExecResultsSceneIndex::_NoteTapRequestsRemoved(
+    const HdSceneIndexObserver::RemovedPrimEntries &entries)
+{
+    const auto current = std::atomic_load(&_tapRequests);
+    if (!current || current->empty()) {
+        return {};
+    }
+    auto next = std::make_shared<std::map<SdfPath, VtArray<SdfPath>>>(*current);
+    SdfPathVector gone;
+    for (const auto &entry : entries) {
+        for (auto it = next->lower_bound(entry.primPath);
+             it != next->end() && it->first.HasPrefix(entry.primPath);) {
+            gone.push_back(it->first);
+            it = next->erase(it);
+        }
+    }
+    if (!gone.empty()) {
+        std::atomic_store(
+            &_tapRequests,
+            std::shared_ptr<const std::map<SdfPath, VtArray<SdfPath>>>(next));
+    }
+    return gone;
+}
+
+namespace {
+
+// One tap's value from \p snapshot: a property path reads the scalar or
+// double-array outputs a generation keeps beside its prims; a prim path
+// reads that prim's driven LOCAL transform. Empty when the generation holds
+// nothing for the path, so the vector stays index-aligned with `paths`.
+VtValue
+_TapValue(const RigExecImagingSnapshot &snapshot, const SdfPath &path)
+{
+    if (path.IsPropertyPath()) {
+        const auto scalar = snapshot.movedFloats.find(path);
+        if (scalar != snapshot.movedFloats.end()) {
+            return VtValue(scalar->second);
+        }
+        const auto array = snapshot.movedArrays.find(path);
+        if (array != snapshot.movedArrays.end()) {
+            return VtValue(array->second);
+        }
+        return VtValue();
+    }
+    const auto prim = snapshot.prims.find(path);
+    if (prim != snapshot.prims.end() && prim->second.hasXform) {
+        return VtValue(prim->second.xform);
+    }
+    return VtValue();
+}
+
+} // namespace
+
+HdSceneIndexPrim
+RigExecResultsSceneIndex::_WithTaps(const SdfPath &primPath,
+                                    HdSceneIndexPrim prim) const
+{
+    if (!prim.dataSource) {
+        return prim;
+    }
+    const auto requests = std::atomic_load(&_tapRequests);
+    if (!requests) {
+        return prim;
+    }
+    const auto found = requests->find(primPath);
+    if (found == requests->end()) {
+        return prim;
+    }
+    const VtArray<SdfPath> &paths = found->second;
+    const RigExecImagingSnapshotConstPtr snapshot = _CurrentSnapshot();
+    std::vector<HdDataSourceBaseHandle> values;
+    values.reserve(paths.size());
+    for (const SdfPath &path : paths) {
+        values.push_back(HdRetainedSampledDataSource::New(
+            snapshot ? _TapValue(*snapshot, path) : VtValue()));
+    }
+    const TfToken names[] = {RigExecTapPathsToken(), RigExecTapValuesToken(),
+                             RigExecTapGenerationToken(),
+                             RigExecTapTimeToken()};
+    const HdDataSourceBaseHandle leaves[] = {
+        HdRetainedTypedSampledDataSource<VtArray<SdfPath>>::New(paths),
+        HdRetainedSmallVectorDataSource::New(values.size(), values.data()),
+        HdRetainedTypedSampledDataSource<uint64_t>::New(
+            snapshot ? snapshot->generation : 0),
+        HdRetainedTypedSampledDataSource<double>::New(
+            snapshot ? snapshot->sampleTime : 0.0)};
+    prim.dataSource = HdOverlayContainerDataSource::New(
+        HdRetainedContainerDataSource::New(
+            RigExecTapsToken(),
+            HdRetainedContainerDataSource::New(4, names, leaves)),
+        prim.dataSource);
+    return prim;
 }
 
 void
@@ -4265,6 +4530,7 @@ RigExecResultsSceneIndex::_PrimsAdded(
         _BindToStageContext(entries);
         // Sources are noted unobserved too; the next trigger pulls them.
         _NoteUpstreamAdded(entries);
+        _NoteTapRequestsAdded(entries);
         for (const auto &entry : entries) {
             _RefreshDrivenXform(entry.primPath);
             _RefreshAnnouncedGuides(entry.primPath);
@@ -4314,6 +4580,9 @@ RigExecResultsSceneIndex::_PrimsAdded(
     if (_NoteUpstreamAdded(entries)) {
         _RequestUpstreamPull(_UpstreamPull::Sources);
     }
+    // Requests added with their prims need no dirty: an observer reads an
+    // added prim whole, `rigExecTaps` included.
+    _NoteTapRequestsAdded(entries);
     // A re-added path may still be driven by the current generation, and
     // _PrimsRemoved pruned its history when it went away. Restore it, or a
     // later loss would find wasDriven == false and skip the subtree.
@@ -4349,6 +4618,7 @@ RigExecResultsSceneIndex::_PrimsRemoved(
     // A removed source lifts its values: pulled below once the removal is
     // forwarded while observed, at the next trigger otherwise.
     const bool upstreamRemoved = _NoteUpstreamRemoved(entries);
+    _NoteTapRequestsRemoved(entries);
     // Same reasoning as _PrimsAdded: forget the history for a removed
     // subtree even while unobserved, or stale topology outlives the prims.
     if (!_IsObserved()) {
@@ -4477,6 +4747,8 @@ RigExecResultsSceneIndex::_PrimsDirtied(
     // A `rigExecInputs` dirty is noted observed or not; the pull waits for
     // an observer, as the trigger does.
     const bool upstreamDirtied = _NoteUpstreamDirtied(entries);
+    // A request that changed changes its answer's paths and values.
+    const SdfPathVector tapRequesters = _NoteTapRequestsDirtied(entries);
     if (!_IsObserved()) {
         return;
     }
@@ -4528,6 +4800,13 @@ RigExecResultsSceneIndex::_PrimsDirtied(
         }
         return *forwarded;
     };
+    if (!tapRequesters.empty()) {
+        static const HdDataSourceLocatorSet taps{
+            HdDataSourceLocator(RigExecTapsToken())};
+        for (const SdfPath &requester : tapRequesters) {
+            edit().emplace_back(requester, taps);
+        }
+    }
     const RigExecImagingSnapshotConstPtr snapshot = _CurrentSnapshot();
     if (snapshot) {
         for (size_t i = 0; i < entries.size(); ++i) {
