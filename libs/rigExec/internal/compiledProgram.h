@@ -544,12 +544,14 @@ enum class RigExecBakedSlotDomain : uint8_t {
     OpValue,
     /// One vertex group of an op value a range chain member writes.
     OpGroupValue,
+    /// measureValues[k]: one frame measure's published number.
+    MeasureValue,
 };
 /// Derived from the last enumerator rather than written out: an array
 /// indexed by domain is how the edge sweep is written, and a count that
 /// drifted from the enum is an out-of-bounds write with no symptom at Build.
 inline constexpr size_t RigExecBakedSlotDomainCount =
-    size_t(RigExecBakedSlotDomain::OpGroupValue) + 1;
+    size_t(RigExecBakedSlotDomain::MeasureValue) + 1;
 
 /// A half-open run of slots of one domain.
 ///
@@ -682,6 +684,8 @@ struct RigExecBakedWalkHop {
     int leaf = -1;
     int poseWeight =
         -1; ///< poseWeights index of a pose interpolator's Float publication read in place of the overlay: weight-field scalar reads, and property-revision Float inputs connected at rigExecReadPhase "final"
+    int measure =
+        -1; ///< measureValues index of a frame measure's Double publication read in place of the overlay: a property-revision read connected at rigExecReadPhase "final"
     int crossDomain = -1; ///< explicit cross-domain pose/geometry version read
 };
 
@@ -985,6 +989,8 @@ enum class RigExecBakedOpOriginKind {
     OpChainHead = 31,
     OpChainRange = 32,
     OpChainTail = 33,
+    /// A frame measure op node: object its index in the program's measures.
+    Measure = 34,
 };
 
 /// The origin kind a step of \p kind identifies as when nothing else names it.

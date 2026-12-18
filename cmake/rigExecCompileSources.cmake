@@ -8,6 +8,7 @@ add_library(rigExecCompile OBJECT
     libs/rigExec/internal/sceneDispatch.cpp
     libs/rigExec/internal/bakedOpGraph.cpp
     libs/rigExec/internal/bakedOpValues.cpp
+    libs/rigExec/internal/bakedMeasureOps.cpp
     libs/rigExec/internal/crossDomainInputs.cpp
     libs/rigExec/internal/parallel.cpp
     libs/rigExec/internal/frozenDigest.cpp
@@ -28,6 +29,7 @@ add_library(rigExecCompile OBJECT
     libs/rigExec/internal/bakedProgramBuild.cpp
     libs/rigExec/internal/bakedProgramBuildGraph.cpp
     libs/rigExec/internal/bakedProgramBuildPose.cpp
+    libs/rigExec/internal/bakedProgramBuildMeasure.cpp
     libs/rigExec/internal/bakedProgramDescribe.cpp
     libs/rigExec/internal/bakedProgramEdits.cpp
     libs/rigExec/internal/programView.cpp

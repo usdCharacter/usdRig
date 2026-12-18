@@ -62,6 +62,7 @@ constexpr RigExecBakedSlotDomainOps kDomains[] = {
      &RigExecBakedStageFramesIdentity},
     {D::OpValue, "OpValue", nullptr, nullptr},
     {D::OpGroupValue, "OpGroupValue", nullptr, nullptr},
+    {D::MeasureValue, "MeasureValue", &RigExecBakedResetMeasureValue, nullptr},
 };
 
 constexpr RigExecBakedSlotDomainOps kNoDomain = {D(0xff), "unknown", nullptr,

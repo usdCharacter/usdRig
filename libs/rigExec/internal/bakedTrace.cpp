@@ -32,6 +32,7 @@ RigExecBakedStepDomainName(RigExecBakedOpOriginKind kind)
     case RigExecBakedOpOriginKind::SpaceExpression:
     case RigExecBakedOpOriginKind::SpaceCheckpoint:
     case RigExecBakedOpOriginKind::ProviderRefresh:
+    case RigExecBakedOpOriginKind::Measure:
         return "pose";
     case RigExecBakedOpOriginKind::VolumePlacements:
     case RigExecBakedOpOriginKind::WeightPacket:

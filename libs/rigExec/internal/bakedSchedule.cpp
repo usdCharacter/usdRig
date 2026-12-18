@@ -109,6 +109,8 @@ RigExecBakedOpOriginKindName(RigExecBakedOpOriginKind kind)
         return "OpChainRange";
     case RigExecBakedOpOriginKind::OpChainTail:
         return "OpChainTail";
+    case RigExecBakedOpOriginKind::Measure:
+        return "Measure";
     }
     return "unknown";
 }

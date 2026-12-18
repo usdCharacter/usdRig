@@ -39,6 +39,7 @@
 #include "rigExecScene/solverProgram.h"
 #include "rigExecScene/constraintProgram.h"
 #include "rigExecScene/poseProgram.h"
+#include "rigExecOps/measure/frameMeasureOps.h"
 
 #include "rigExecMath/avarScale.h"
 #include "rigExec/api/gfDualQuat.h"
@@ -1147,6 +1148,24 @@ enum class RigExecBakedOpFamily : uint8_t {
     /// id) through RecomputeNormals or RecomputeExtent.
     Derived,
     IkFkMatchPresent,
+    /// A frame measure through FrameMeasure: object its index in measures.
+    Measure,
+};
+
+/// One frame measure: the compiled payload, the provider slots it reads
+/// and the phase each reads at, and the value slot it publishes.
+struct RigExecBakedMeasure {
+    rigExecOps::MeasurePayload payload;
+    /// The source's provider slot; sourceBase its phase (base or final).
+    int sourceSlot = -1;
+    bool sourceBase = false;
+    /// The reference's provider slot, or -1 when there is none (an unfed
+    /// reference reads as the identity).
+    int refSlot = -1;
+    bool refBase = false;
+    bool hasReference = false;
+    /// measureValues index of the number this measure publishes.
+    int valueSlot = -1;
 };
 
 /// Where an op node's step comes from: its family, that family's object and
@@ -1459,6 +1478,13 @@ struct RigExecBakedProgramImpl {
     std::vector<SdfPath> poseWeightPaths;
     std::vector<float> poseWeights;
     std::map<SdfPath, int> poseWeightIndex;
+
+    std::vector<RigExecBakedMeasure> measures;
+    /// Every measure publication the measures publish, its value this run,
+    /// and property path -> slot for a read of one at a declared `final`.
+    std::vector<SdfPath> measurePaths;
+    std::vector<double> measureValues;
+    std::map<SdfPath, int> measureIndex;
 
     std::vector<RigExecReal> avarConstants; // providers * 11
     std::vector<AvarBinding> avarBindings;  // the varying ones only
@@ -4345,6 +4371,12 @@ bool RigExecBakedAddIkFkMatchPresentOp(const RigExecBakedProgramImpl &B,
                                        RigExecRigDescBuilder *builder,
                                        eval::OpStepLayout *layout, size_t o,
                                        std::string *error);
+/// The op node of frame measure \p o (a Measure family origin), numbered
+/// \p o (bakedMeasureOps.cpp).
+bool RigExecBakedAddMeasureOp(const RigExecBakedProgramImpl &B,
+                              RigExecRigDescBuilder *builder,
+                              eval::OpStepLayout *layout, size_t o,
+                              std::string *error);
 
 /// Settles every windowed op's step, canonical op and inner windowed ops,
 /// and the history-tick mask, from the compiled graph. Build calls it once

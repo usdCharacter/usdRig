@@ -2020,6 +2020,9 @@ AddPoseWalkOps(const RigExecBakedProgramImpl &B, RigExecRigDescBuilder *builder,
         if (family == F::IkFkMatchPresent &&
             !RigExecBakedAddIkFkMatchPresentOp(B, builder, layout, o, error))
             return false;
+        if (family == F::Measure &&
+            !RigExecBakedAddMeasureOp(B, builder, layout, o, error))
+            return false;
     }
     return RigExecBakedConnectSolverOps(B, builder, error);
 }

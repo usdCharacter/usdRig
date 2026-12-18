@@ -145,6 +145,14 @@ StepLabel(const RigExecBakedProgramImpl &B, const RigExecBakedStep &bakedStep,
     }
     case RigExecBakedOpOriginKind::OpChainTail:
         return text(B.chains[size_t(step.object)].target);
+    case RigExecBakedOpOriginKind::Measure: {
+        // The measure's own publication: the number it writes.
+        const RigExecBakedMeasure &measure = B.measures[size_t(step.object)];
+        return measure.valueSlot >= 0 &&
+                       size_t(measure.valueSlot) < B.measurePaths.size()
+                   ? text(B.measurePaths[size_t(measure.valueSlot)])
+                   : std::string();
+    }
     case RigExecBakedOpOriginKind::Derived: {
         const auto &[chain, derived] = B.derivedIndex[size_t(step.object)];
         return text(B.chains[size_t(chain)].derived[size_t(derived)].target);

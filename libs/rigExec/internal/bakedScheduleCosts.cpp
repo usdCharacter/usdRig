@@ -134,6 +134,8 @@ constexpr StepCostRow kStepCosts[] = {
     {RigExecBakedOpOriginKind::OpChainHead, {0.04, 0.0}},
     {RigExecBakedOpOriginKind::OpChainRange, {11.3239, 0.000714}}, // 7
     {RigExecBakedOpOriginKind::OpChainTail, {0.0000, 0.000336}},   // 1
+    // Unfitted -- one number out of two frames.
+    {RigExecBakedOpOriginKind::Measure, {0.04, 0.0}},
 };
 constexpr size_t kStepKindCount = sizeof(kStepCosts) / sizeof(kStepCosts[0]);
 
@@ -156,7 +158,7 @@ CostRowsAreOrdered()
     return true;
 }
 static_assert(CostRowsAreOrdered() && kStepCosts[kStepKindCount - 1].kind ==
-                                          RigExecBakedOpOriginKind::OpChainTail,
+                                          RigExecBakedOpOriginKind::Measure,
               "rigExec: one cost row per origin kind, in the enum's order");
 // An op node or head that computes a revision: per influence, and per
 // vertex of the target.
@@ -304,6 +306,7 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
     case RigExecBakedOpOriginKind::FrameMatrix:
     case RigExecBakedOpOriginKind::SpaceExpression:
     case RigExecBakedOpOriginKind::AvarInputs:
+    case RigExecBakedOpOriginKind::Measure:
         return 1;
     case RigExecBakedOpOriginKind::OpNode:
     case RigExecBakedOpOriginKind::OpChainHead:

@@ -17,11 +17,43 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace rigExec {
 
 namespace bakedProgramDetail {
+
+/// Appends a step of \p kind about \p object and returns it.
+inline RigExecBakedStep &
+AddStep(RigExecBakedProgramImpl *program, RigExecBakedStepKind kind, int object,
+        int part = -1)
+{
+    RigExecBakedStep step;
+    step.kind = kind;
+    step.object = object;
+    step.part = part;
+    step.maxDiagnostics = 0;
+    program->steps.push_back(std::move(step));
+    return program->steps.back();
+}
+
+/// An op node step of \p family keeping the identity of \p kind.
+inline RigExecBakedStep &
+AddOriginStep(RigExecBakedProgramImpl *program, RigExecBakedOpFamily family,
+              RigExecBakedOpOriginKind kind, int object, int part)
+{
+    RigExecBakedOpOrigin origin;
+    origin.family = family;
+    origin.kind = kind;
+    origin.object = int32_t(object);
+    origin.part = int32_t(part);
+    RigExecBakedStep &step = AddStep(program, RigExecBakedStepKind::OpNode,
+                                     int(program->opNodeOrigins.size()));
+    step.maxDiagnostics = 1;
+    program->opNodeOrigins.push_back(origin);
+    return step;
+}
 
 inline SdfPathVector
 _Targets(const UsdPrim &prim, const TfToken &name)

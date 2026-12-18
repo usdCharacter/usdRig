@@ -103,7 +103,9 @@ enum SlotDomain : ubyte { Avars = 0, PoseBase, PoseFin, PosedM, FinalMatrix,
   DerivedOut, WeightPacket, WeightFrames, PoseWeight, FrameMatrix, Rest,
   Ladder, WeightField, WeightFramesBase, SpaceValue, SpaceLeaf,
   DerivedBase, ChainInput, ConstraintInputs, SwitchFrame,
-  RequiredStageFramesAdmission, OpValue, OpGroupValue }
+  RequiredStageFramesAdmission, OpValue, OpGroupValue,
+  /// measureValues[k]: one frame measure's published number.
+  MeasureValue }
 
 /// RigExecBakedStepKind, in the same order.
 enum StepKind : ubyte {

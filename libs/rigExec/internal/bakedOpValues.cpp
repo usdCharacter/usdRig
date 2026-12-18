@@ -1000,6 +1000,12 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
             return;
         }
         break;
+    case D::MeasureValue:
+        if (slot < B.measureValues.size()) {
+            Put(out, B.measureValues[slot]);
+            return;
+        }
+        break;
     case D::WeightField:
         if (slot < B.weightFields.size()) {
             const auto &v = B.weightFields[slot];
@@ -1256,6 +1262,12 @@ RigExecBakedPublishSmallValue(const RigExecBakedProgramImpl &B,
     case D::PoseWeight:
         if (slot < B.poseWeights.size()) {
             key.Append(B.poseWeights[slot]);
+            keyed = true;
+        }
+        break;
+    case D::MeasureValue:
+        if (slot < B.measureValues.size()) {
+            key.Append(B.measureValues[slot]);
             keyed = true;
         }
         break;
@@ -1546,6 +1558,10 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                     typed->emplace_back(
                         uint32_t(RigExecBakedSlotDomain::PoseWeight),
                         uint32_t(hop.poseWeight));
+                if (typed && hop.measure >= 0)
+                    typed->emplace_back(
+                        uint32_t(RigExecBakedSlotDomain::MeasureValue),
+                        uint32_t(hop.measure));
                 if (covered && hop.chain >= 0 &&
                     size_t(hop.chain) < B.propertyChains.size()) {
                     const auto &chain = B.propertyChains[size_t(hop.chain)];

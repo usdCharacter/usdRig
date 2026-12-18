@@ -8,6 +8,7 @@
 // and the compiled walk arrives restated as RigExecBakedWalkEntry.
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bakedBuildContext.h"
+#include "rigExec/internal/bakedProgramShared.h"
 #include "rigExec/internal/bakedSlotDomains.h"
 #include "rigExec/internal/bakedExecCrossCheckRows.h"
 #include "rigExec/internal/bakedKeyTable.h"
@@ -66,6 +67,8 @@
 #include <vector>
 
 namespace rigExec {
+
+using namespace bakedProgramDetail;
 
 TF_DEFINE_PRIVATE_TOKENS(
     _tokens,
@@ -1676,37 +1679,6 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
 // The common compiler assigns execution order after all domains are present.
 
 namespace {
-
-/// Appends a step of \p kind about \p object and returns it.
-RigExecBakedStep &
-AddStep(RigExecBakedProgramImpl *program, RigExecBakedStepKind kind, int object,
-        int part = -1)
-{
-    RigExecBakedStep step;
-    step.kind = kind;
-    step.object = object;
-    step.part = part;
-    step.maxDiagnostics = 0;
-    program->steps.push_back(std::move(step));
-    return program->steps.back();
-}
-
-/// An op node step of \p family keeping the identity of \p kind.
-RigExecBakedStep &
-AddOriginStep(RigExecBakedProgramImpl *program, RigExecBakedOpFamily family,
-              RigExecBakedOpOriginKind kind, int object, int part)
-{
-    RigExecBakedOpOrigin origin;
-    origin.family = family;
-    origin.kind = kind;
-    origin.object = int32_t(object);
-    origin.part = int32_t(part);
-    RigExecBakedStep &step = AddStep(program, RigExecBakedStepKind::OpNode,
-                                     int(program->opNodeOrigins.size()));
-    step.maxDiagnostics = 1;
-    program->opNodeOrigins.push_back(origin);
-    return step;
-}
 
 /// Op node \p part of the \p nodes solver \p si runs as; the last keeps
 /// the Solve step's identity.
@@ -4891,7 +4863,8 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
                                 &pose->diagnostics);
 
     pose->movedProperties.reserve(B.propertyResults.size() +
-                                  B.poseWeightPaths.size());
+                                  B.poseWeightPaths.size() +
+                                  B.measurePaths.size());
     for (const auto &[target, value] : B.propertyResults) {
         pose->movedProperties.emplace_hint(pose->movedProperties.end(), target,
                                            value);
@@ -4900,6 +4873,11 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
         const VtValue value(B.poseWeights[k]);
         pose->movedProperties[B.poseWeightPaths[k]] = value;
         B.resolvedInputs->SetProperty(B.poseWeightPaths[k], value);
+    }
+    // A measure publishes its number as a double, the pose weight's other
+    // half: the same channel, never narrowed to a float.
+    for (size_t k = 0; k < B.measurePaths.size(); ++k) {
+        pose->movedProperties[B.measurePaths[k]] = VtValue(B.measureValues[k]);
     }
     return true;
 }
@@ -4987,6 +4965,12 @@ void
 RigExecBakedResetPoseWeight(RigExecBakedProgramImpl &B, uint32_t slot)
 {
     B.poseWeights[slot] = 0;
+}
+
+void
+RigExecBakedResetMeasureValue(RigExecBakedProgramImpl &B, uint32_t slot)
+{
+    B.measureValues[slot] = 0;
 }
 
 void

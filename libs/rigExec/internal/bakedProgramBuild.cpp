@@ -520,6 +520,12 @@ RigExecBakedProgram::_BuildWithSceneCaptureAttempt(
     if (!_BuildInvalidationIndex(build)) {
         return nullptr;
     }
+    // After the invalidation index: it renumbers the op node origins from
+    // the property chains, and a measure's origin has to outlive that.
+    build.phases.Next("Bake.frame_measures");
+    if (!_BuildMeasures(build)) {
+        return nullptr;
+    }
     build.phases.Next("Bake.the_step_graph");
     return _BuildStepGraph(build);
 }

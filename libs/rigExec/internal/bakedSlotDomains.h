@@ -61,6 +61,7 @@ void RigExecBakedResetCandidates(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetCommitTable(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetConstraintDelta(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetPoseWeight(RigExecBakedProgramImpl &, uint32_t);
+void RigExecBakedResetMeasureValue(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetFrameMatrix(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetRest(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetLadder(RigExecBakedProgramImpl &, uint32_t);

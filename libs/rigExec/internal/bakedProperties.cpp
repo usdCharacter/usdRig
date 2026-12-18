@@ -352,13 +352,27 @@ struct BindState {
         // connection. The revision step declares the PoseWeight read
         // (RigExecBakedBuildPropertySteps), so the shared graph orders it
         // after the interpolator, and a two-way wiring is a cycle there.
-        if (consumer && hop.path != consumer.GetPath() &&
-            consumerType == HeadType::Float && hop.crossDomain < 0 &&
+        const bool typedFinalRead =
+            consumer && hop.path != consumer.GetPath() && hop.crossDomain < 0 &&
             consumerPhase.kind == RigExecReadPhaseKind::Final &&
-            reader != std::numeric_limits<int>::max()) {
+            reader != std::numeric_limits<int>::max();
+        if (typedFinalRead && consumerType == HeadType::Float) {
             const auto pose = B.poseWeightIndex.find(hop.path);
             if (pose != B.poseWeightIndex.end()) {
                 hop.poseWeight = pose->second;
+            }
+        }
+        // A frame measure's publication is the same rule over a Double: a
+        // declared `final` read takes the value this evaluation computed, an
+        // undeclared one keeps the authored fallback. A float read narrows it
+        // and a double read takes it whole. The measure step declares the
+        // (MeasureValue, k) write (bakedProgramBuildMeasure.cpp), so the
+        // shared graph orders the read after it.
+        if (typedFinalRead && (consumerType == HeadType::Float ||
+                               consumerType == HeadType::Double)) {
+            const auto measure = B.measureIndex.find(hop.path);
+            if (measure != B.measureIndex.end()) {
+                hop.measure = measure->second;
             }
         }
         return hop;
@@ -781,6 +795,19 @@ RigExecBakedResolveWalk(const RigExecBakedProgramImpl &B,
                 if (hop.poseWeight >= 0 &&
                     size_t(hop.poseWeight) < B.poseWeights.size()) {
                     *out = B.poseWeights[size_t(hop.poseWeight)];
+                    return true;
+                }
+                // A measure publishes a Double; a float read narrows it.
+                if (hop.measure >= 0 &&
+                    size_t(hop.measure) < B.measureValues.size()) {
+                    *out = B.measureValues[size_t(hop.measure)];
+                    return true;
+                }
+            } else if constexpr (std::is_same_v<T, double>) {
+                // A double read takes the measure's value whole.
+                if (hop.measure >= 0 &&
+                    size_t(hop.measure) < B.measureValues.size()) {
+                    *out = B.measureValues[size_t(hop.measure)];
                     return true;
                 }
             }
@@ -1290,6 +1317,13 @@ RigExecBakedReadWeightScalar(const RigExecBakedProgramImpl &B,
                 *out = B.poseWeights[size_t(hop.poseWeight)];
                 return true;
             }
+            // A measure publication is a Double the caller narrows only
+            // where the read is a float one.
+            if (hop.measure >= 0 &&
+                size_t(hop.measure) < B.measureValues.size()) {
+                *out = B.measureValues[size_t(hop.measure)];
+                return true;
+            }
             if (convert(overlay(hop)))
                 return true;
         }
@@ -1688,7 +1722,8 @@ RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program)
             step.object = int(chain.firstNode + k - 1);
             step.part = -1;
             step.maxDiagnostics = 1;
-            std::set<uint32_t> reads, writes, leaves, slots, poseWeights;
+            std::set<uint32_t> reads, writes, leaves, slots, poseWeights,
+                measures;
             std::set<std::pair<uint32_t, uint32_t>> shadowed;
             std::set<uint32_t> unshadowed;
             if (k == 1) {
@@ -1720,6 +1755,9 @@ RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program)
                             }
                             if (hop.poseWeight >= 0) {
                                 poseWeights.insert(uint32_t(hop.poseWeight));
+                            }
+                            if (hop.measure >= 0) {
+                                measures.insert(uint32_t(hop.measure));
                             }
                             if (hop.chain >= 0) {
                                 const Chain &other =
@@ -1773,6 +1811,10 @@ RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program)
             for (const uint32_t slot : poseWeights) {
                 step.reads.push_back(
                     RigExecBakedOne(RigExecBakedSlotDomain::PoseWeight, slot));
+            }
+            for (const uint32_t slot : measures) {
+                step.reads.push_back(RigExecBakedOne(
+                    RigExecBakedSlotDomain::MeasureValue, slot));
             }
             step.writes = Ranges(writes);
             for (const auto &[id, record] : shadowed) {

@@ -408,7 +408,7 @@ constexpr int _kSolveCategory = 1;
 // The step rules, the step labels and the step graph's domain names cover
 // every kind and domain up to these; an appended one needs its own.
 static_assert(fb::StepKind::MAX == fb::StepKind::OpChainTail &&
-                  fb::SlotDomain::MAX == fb::SlotDomain::OpGroupValue,
+                  fb::SlotDomain::MAX == fb::SlotDomain::MeasureValue,
               "a step kind or slot domain was appended: give it its rules");
 // The array tags and sources are frozen; the runtime mirrors the numbers.
 static_assert(uint8_t(fb::InputTag::IntArray) == 8 &&
@@ -4267,6 +4267,11 @@ private:
             break;
         case D::PoseWeight:
             width = _f.pose->poseWeightPaths.size();
+            break;
+        case D::MeasureValue:
+            // The writer stores no measure slot yet: a file declares none,
+            // so no slot of this domain is in range.
+            width = 0;
             break;
         case D::FrameMatrix:
             width = _f.pose->frameRecords.size();

@@ -65,6 +65,7 @@ _RIGEXEC_BAKE_PIN_DOMAIN(Rest);
 _RIGEXEC_BAKE_PIN_DOMAIN(Ladder);
 _RIGEXEC_BAKE_PIN_DOMAIN(OpValue);
 _RIGEXEC_BAKE_PIN_DOMAIN(OpGroupValue);
+_RIGEXEC_BAKE_PIN_DOMAIN(MeasureValue);
 #undef _RIGEXEC_BAKE_PIN_DOMAIN
 // The program's last enumerators are the wire's: a program kind or domain
 // appended without its wire value fails the build here.
