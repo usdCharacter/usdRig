@@ -298,6 +298,14 @@ class RigExecControl "RigExecControl" (
         rotation and translation channel bases in asset space."""
         }
     )
+    rel rigExec:normalization (
+        customData = {
+            string userDocBrief = """Optional single prim holding this control's normalization:
+        the RigExecFloatMathMover prims under it that multiply one of this
+        control's translation or rotation avars by a constant, converting
+        the value an animator authors into the units the rig reads."""
+        }
+    )
     uniform bool rigExec:translationEnabled = 1 (
         customData = {
             string userDocBrief = "Whether a channelSpaces control accepts translation edits."

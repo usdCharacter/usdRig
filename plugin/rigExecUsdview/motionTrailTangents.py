@@ -29,7 +29,7 @@ def Neighbours(keyTimes, time):
 
 class KeyTangents(object):
 
-    def __init__(self, path, time, world, curves, linear, unitScale,
+    def __init__(self, path, time, world, curves, linear, unitScales,
                  spanIn, spanOut, blends=None):
         self.path = path
         self.time = float(time)
@@ -37,7 +37,9 @@ class KeyTangents(object):
         self.curves = list(curves)
         self.blends = list(blends or [(1.0, 0.0, 0.0)] * len(self.curves))
         self.linear = Gf.Matrix4d(linear)
-        self.unitScale = float(unitScale) or 1.0
+        if isinstance(unitScales, (int, float)):
+            unitScales = (unitScales,) * 3
+        self.unitScales = tuple(float(scale) or 1.0 for scale in unitScales)
         self.spanIn = float(spanIn)
         self.spanOut = float(spanOut)
         self.preview = {}
@@ -79,7 +81,8 @@ class KeyTangents(object):
         return slopes
 
     def Velocity(self, side):
-        local = Gf.Vec3d(*self.Slopes(side)) * self.unitScale
+        local = Gf.Vec3d(*(slope * scale for slope, scale in
+                           zip(self.Slopes(side), self.unitScales)))
         return Gf.Vec3d(self.linear.TransformDir(local))
 
     def Handle(self, side):
@@ -96,7 +99,9 @@ class KeyTangents(object):
             inverse = self.linear.GetInverse()
         except Exception:
             return {}
-        local = inverse.TransformDir(velocity) / self.unitScale
+        local = inverse.TransformDir(velocity)
+        local = Gf.Vec3d(*(local[i] / scale for i, scale in
+                           enumerate(self.unitScales)))
         which = side if self.Broken() else graphModel.SIDE_BOTH
         edited = {}
         for axis, (path, spline) in enumerate(self.curves):
@@ -194,7 +199,7 @@ def BuildKeyTangents(stage, path, time, world, keyTimes):
                    else frames.P)
     linear = _Linear(translation * frames.assetToWorld)
     spanIn, spanOut = Neighbours(keyTimes, float(time))
-    return KeyTangents(path, time, world, curves, linear, frames.unitScale,
+    return KeyTangents(path, time, world, curves, linear, frames.unitScales,
                        spanIn, spanOut, blends)
 
 

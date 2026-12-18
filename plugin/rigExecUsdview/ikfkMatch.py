@@ -337,7 +337,8 @@ def Match(limb, stage, read, toIk, written=None):
         for name, number in zip(names, numbers):
             path = control.AppendProperty("avars:" + name)
             if path in writable:
-                out[path] = float(number)
+                out[path] = gizmoFrames.ControlUnits(
+                    stage, path, float(number))
 
     def channel(path, value):
         if path is not None and path in writable:
@@ -477,12 +478,7 @@ def _Writable(stage, path, names, written):
 def RigWritten(stage):
     """Attribute paths a mover writes: overriding one would freeze the rig,
     so a match never does."""
-    written = set()
-    for prim in stage.Traverse():
-        rel = prim.GetRelationship("rigExec:moves")
-        if rel:
-            written.update(rel.GetTargets())
-    return written
+    return gizmoFrames.RigWritten(stage)
 
 
 def Residual(limb, evaluate, time, values):

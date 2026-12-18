@@ -42,7 +42,10 @@ posed = A * posed:defaultSpace * inverse(parent:defaultSpace) * parent:space
 `A` applies per-axis avar scale, avar rotations in `avars:rotationOrder`,
 `avars:rspin` about X, and translation. `avars:unitScaleFactor` multiplies all
 three translation avars before composition, converting them to local distance
-units. It does not change rotation, scale, or default/rest translation. Volume
+units. It does not change rotation, scale, or default/rest translation. A
+connection to a translation avar reads the authored number, not the scaled
+one; [control normalization](../concepts/control-normalization.md) converts
+a control's avars for its readers as well. Volume
 weights retain rigid placement and use their `inputs:scale*` shape channels.
 
 `avars:rotationSign` multiplies `avars:rx/ry/rz` -- and `avars:rspin`, which

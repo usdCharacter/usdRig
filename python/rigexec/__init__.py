@@ -104,6 +104,11 @@ from .bake import export_baked
 from .inverse import InverseResult, solve_parameters
 from . import binding
 from .binding import generate_skin_weights
+from . import normalization
+from .normalization import (
+    Calibration, Normalization, NormalizationEdit, avar_users,
+    calibrate_control, control_normalization, offset_factors,
+    set_control_normalization)
 
 # Re-exported native surface.
 
@@ -197,6 +202,9 @@ __all__ = [
     "proxy_source", "is_proxy_avar", "authoritative_avar",
     "export_baked", "InverseResult", "solve_parameters",
     "binding", "generate_skin_weights",
+    "normalization", "Calibration", "Normalization", "NormalizationEdit",
+    "avar_users", "calibrate_control", "control_normalization",
+    "offset_factors", "set_control_normalization",
 ]
 
 # Schema plugin registration.

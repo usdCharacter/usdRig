@@ -119,9 +119,32 @@ def RotationSign(prim):
     """
     attr = prim.GetAttribute(AVAR_ROTATION_SIGN) if prim else None
     value = attr.Get() if attr and attr.IsValid() else None
+    mirror = Normalization(prim)[1]
     if value is None:
-        return (1.0, 1.0, 1.0)
-    return tuple(-1.0 if float(v) < 0.0 else 1.0 for v in value)
+        return mirror
+    return tuple((-1.0 if float(v) < 0.0 else 1.0) * m
+                 for v, m in zip(value, mirror))
+
+
+NORMALIZATION_REL = "rigExec:normalization"
+
+
+def Normalization(prim):
+    """
+    (translate, rotate) of a normalized control: the factor its movers
+    multiply each translation avar by, and the sign of each rotation avar
+    (docs/concepts/control-normalization.md). The rule is the engine's,
+    rigexec.control_normalization, imported here because the package loads
+    the native evaluator. The rotation sign is folded into RotationSign and
+    the translation factors into RigFrames.unitScales, so every reader and
+    writer of a channel converts the same way.
+    """
+    rel = prim.GetRelationship(NORMALIZATION_REL) if prim else None
+    if not rel or not rel.HasAuthoredTargets():
+        return (1.0, 1.0, 1.0), (1.0, 1.0, 1.0)
+    import rigexec
+    found = rigexec.control_normalization(prim)
+    return tuple(found.translate), tuple(found.rotate)
 
 
 # Rig frames (asset space)
@@ -1024,18 +1047,61 @@ def _ComputeSpace(prim, name, time, solverPosed, visiting, ctx):
                              visiting, ctx))
 
 
+_CONVERTED = {"avars:t" + axis: (0, i) for i, axis in enumerate("xyz")}
+_CONVERTED.update({"avars:r" + axis: (1, i) for i, axis in enumerate("xyz")})
+
+
+def ControlUnits(stage, path, value):
+    """`value`, in the units the rig reads the avar at `path` in, as the
+    number to author on it: divided by its normalization factor."""
+    slot = _CONVERTED.get(path.name)
+    if slot is None:
+        return value
+    factors = Normalization(stage.GetPrimAtPath(path.GetPrimPath()))
+    return value / factors[slot[0]][slot[1]]
+
+
+def RigWritten(stage, inactive=False):
+    """The set of paths on `stage` that a mover writes, those of
+    `inactive` movers too when asked. A control's normalization movers
+    convert what the animator authors and do not count."""
+    converting = {}
+    movers = []
+    for prim in (stage.TraverseAll() if inactive else stage.Traverse()):
+        normalization = prim.GetRelationship(NORMALIZATION_REL)
+        if normalization:
+            for holder in normalization.GetTargets():
+                converting[holder] = prim.GetPath()
+        moves = prim.GetRelationship(MOVER_MOVES_REL)
+        if moves:
+            movers.append((prim.GetPath(), moves.GetTargets()))
+    written = set()
+    for path, targets in movers:
+        control = converting.get(path.GetParentPath())
+        written.update(target for target in targets
+                       if target.GetPrimPath() != control)
+    return written
+
+
+def UnitScales(prim, time, _ctx=None):
+    """Distance per unit of each translation avar: avars:unitScaleFactor
+    times the control's normalization factor on that axis."""
+    units = ScalarAvar(prim, AVAR_UNIT_SCALE, time, 1.0, _ctx)
+    return tuple(units * k for k in Normalization(prim)[0])
+
+
 def AvarsMatrix(prim, time, _ctx=None):
     order = prim.GetAttribute(AVAR_ORDER)
     orderValue = order.Get(time) if order else None
     # Mirrors _ComputeXformablePointFrame's readScaleAvars argument: a
     # volume weight substitutes identity scale rather than reading avars.
     scaled = ReadsScaleAvars(prim)
-    units = ScalarAvar(prim, AVAR_UNIT_SCALE, time, 1.0, _ctx)
+    units = UnitScales(prim, time, _ctx)
     sign = RotationSign(prim)
     return ComposeAvarMatrix(
-        ScalarAvar(prim, AVAR_T[0], time, 0.0, _ctx) * units,
-        ScalarAvar(prim, AVAR_T[1], time, 0.0, _ctx) * units,
-        ScalarAvar(prim, AVAR_T[2], time, 0.0, _ctx) * units,
+        ScalarAvar(prim, AVAR_T[0], time, 0.0, _ctx) * units[0],
+        ScalarAvar(prim, AVAR_T[1], time, 0.0, _ctx) * units[1],
+        ScalarAvar(prim, AVAR_T[2], time, 0.0, _ctx) * units[2],
         ScalarAvar(prim, AVAR_S[0], time, 1.0, _ctx) if scaled else 1.0,
         ScalarAvar(prim, AVAR_S[1], time, 1.0, _ctx) if scaled else 1.0,
         ScalarAvar(prim, AVAR_S[2], time, 1.0, _ctx) if scaled else 1.0,
@@ -1078,7 +1144,9 @@ class RigFrames(object):
                  throws away too.
       restLocal  compose(rest:t, rest:r)
       default    computed default:space, including connected overrides
-      unitScale  distance per translation avar unit; inverted on drag writes
+      unitScale  avars:unitScaleFactor
+      unitScales distance per unit of each translation avar (UnitScales);
+                 inverted on drag writes
       published  True when `posed` came from the rig's evaluated snapshot
                  rather than from composing avars onto P. The frame is
                  then authoritative, so a CHILD of this prim must not
@@ -1116,6 +1184,7 @@ class RigFrames(object):
         self.parentDefault = Gf.Matrix4d(1.0)
         self.default = Gf.Matrix4d(1.0)
         self.unitScale = 1.0
+        self.unitScales = (1.0, 1.0, 1.0)
         self.assetToWorld = Gf.Matrix4d(1.0)
 
 
@@ -1410,7 +1479,9 @@ def _ComputeRigFrames(stage, prim, time, solverPosed, ctx):
     except ValueError as error:
         return _RefuseBothModes(frames, str(error))
     frames.unitScale = ScalarAvar(prim, AVAR_UNIT_SCALE, time, 1.0, ctx)
-    if not math.isfinite(frames.unitScale) or abs(frames.unitScale) < 1e-12:
+    frames.unitScales = UnitScales(prim, time, ctx)
+    if any(not math.isfinite(scale) or abs(scale) < 1e-12
+           for scale in frames.unitScales):
         # Only RigPoseTarget divides by it, but a prim carrying a broken
         # unit scale is not one to author against in either mode.
         _RefuseBothModes(

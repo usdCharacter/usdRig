@@ -652,7 +652,9 @@ class RigPoseTarget(_RigTarget):
             return
         translation = self.frames.translationP if self.frames.translationP is not None else self.frames.P
         local = _Linear(translation * self.frames.assetToWorld).GetInverse().TransformDir(
-            Gf.Vec3d(worldDelta)) / self.frames.unitScale
+            Gf.Vec3d(worldDelta))
+        local = Gf.Vec3d(*(local[i] / scale for i, scale in
+                           enumerate(self.frames.unitScales)))
         base = [self._base[n] for n in AVAR_T]
         self._WriteVector(AVAR_T, _SnapTranslation(
             base, local, snapStep, snapAbsolute))

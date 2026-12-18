@@ -1997,6 +1997,18 @@ target_compile_definitions(testRigExecPathOps PRIVATE
 rigexec_add_test(NAME testRigExecPathOps COMMAND testRigExecPathOps)
 rigexec_add_graph_test(testRigExecPathOps CONE_VERIFY)
 
+# A normalized control (avars:unitScaleFactor): its frame, child, constraint
+# and the raw and distance readers of its avar, native, frozen and in the
+# runtime, with the avar and the factor edited.
+add_executable(testRigExecControlNormalization
+    tests/testRigExecControlNormalization.cpp)
+target_link_libraries(testRigExecControlNormalization PRIVATE
+    rigExec rigExecBake rigExecRuntime rigExecSampler)
+target_compile_definitions(testRigExecControlNormalization PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecControlNormalization
+    COMMAND testRigExecControlNormalization)
+
 endif()  # RIGEXEC_WITH_USD
 # The single-FlatBuffer format on hand-built files: bit exactness, the
 # refusals before and in verification, determinism, validation rules.
@@ -3234,6 +3246,10 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
     rigexec_add_test(NAME testRigExecProxyAvars COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_proxy_avars.py"
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testRigExecControlNormalizationPython
+        COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_control_normalization.py"
+        "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testRigExecPxrHygiene COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_pxr_import_hygiene.py"
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
@@ -3415,6 +3431,7 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testRigExecPxrHygiene
                          testRigExecMatrixSpace
                          testRigExecMoverDiscovery
+                         testRigExecControlNormalizationPython
                          testRigExecSkippedOperations
                          testRigExecFloatCurveOp
                          testRigExecOpTracePython testRigExecOpTracePython_serial

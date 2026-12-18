@@ -224,6 +224,66 @@ def TestRigFramesReplica():
                                                   frames.posed))
 
 
+def TestNormalizedControl():
+    # A normalized control: the replica converts its avars as the rig's
+    # movers do, and a drag divides by the same factors.
+    native = _NativeModule()
+    if not native:
+        return
+    import rigexec
+    stage, parent, child = _ChainStage()
+    time = Usd.TimeCode.Default()
+    parent.GetAttribute("avars:sx").Set(1.0)
+    edit = rigexec.set_control_normalization(
+        child, (0.25, 0.5, 2.0), (180, 0, 0))
+    _Check(gizmoFrames.Normalization(child)
+           == ((0.25, -0.5, -2.0), (1.0, -1.0, -1.0))
+           and gizmoFrames.Normalization(parent)[0] == (1.0, 1.0, 1.0),
+           "the control's factors: %r" % (edit.normalization,))
+    _Check(gizmoFrames.RotationSign(child) == (1.0, -1.0, -1.0),
+           "a mirrored rotation avar reads as its effective angle")
+    child.GetAttribute("avars:tz").Set(1.5)
+    child.GetAttribute("avars:rz").Set(-35.0)
+    rig = native.Rig(stage, "/Asset/Rig")
+    rig.compile()
+
+    def check_native():
+        frames = gizmoFrames.ComputeRigFrames(stage, child, time)
+        _Check(frames.reason == "", frames.reason)
+        matrix = Gf.Matrix4d(*rig.evaluate(-1.0).control_frame(
+            str(child.GetPath())).to_matrix4())
+        _Check(_NativeClose(matrix, frames.posed, 1e-5),
+               "normalized replica vs native:\n%s\n%s"
+               % (matrix, frames.posed))
+        return frames
+
+    before = check_native()
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_POSE, writer)
+    _Check(target is not None, reason)
+    origin = (before.posed * before.assetToWorld).ExtractTranslation()
+    delta = Gf.Vec3d(0.7, -1.3, 2.1)
+    _Drag(target, lambda: target.ApplyTranslate(delta))
+    after = check_native()
+    moved = (after.posed * after.assetToWorld).ExtractTranslation()
+    _Check((moved - origin - delta).GetLength() < 1e-5,
+           "a normalized control stays under the cursor")
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_POSE, writer)
+    _Check(target is not None, reason)
+    _Drag(target, lambda: target.ApplyRotate(Gf.Vec3d(0, 1, 0), 25.0))
+    turned = check_native()
+    def linear(matrix):
+        result = Gf.Matrix4d(matrix)
+        result.SetTranslateOnly(Gf.Vec3d(0.0))
+        return result
+
+    spun = linear(after.posed).GetInverse() * linear(turned.posed)
+    _Check(_MatClose(spun, _Rot(Gf.Vec3d(0, 1, 0), 25.0), 1e-4),
+           "and turns the way it was dragged:\n%s" % (spun,))
+
+
 def TestDefaultSpacesAndUnits():
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
@@ -3254,6 +3314,7 @@ def main():
         ("compose avars", TestComposeAvarMatrix),
         ("rig frames replica", TestRigFramesReplica),
         ("default spaces and units", TestDefaultSpacesAndUnits),
+        ("normalized control", TestNormalizedControl),
         ("volume weight scale", TestVolumeWeightScale),
         ("rig frames reasons", TestRigFramesReasons),
         ("writer", TestWriter),
