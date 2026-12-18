@@ -160,6 +160,7 @@ add_library(rigExecScene SHARED
     libs/rigExecScene/opPlugins.cpp
     libs/rigExecScene/geometrySceneTranslation.cpp
     libs/rigExecScene/jointGroupTranslation.cpp
+    libs/rigExecScene/measureSceneTranslation.cpp
     libs/rigExecScene/poseOps.cpp
     libs/rigExecScene/poseSceneTranslation.cpp
     libs/rigExecScene/propertySceneTranslation.cpp
@@ -1708,6 +1709,12 @@ target_link_libraries(testRigExecScenePropertyOps PRIVATE rigExecSceneOps)
 target_compile_definitions(testRigExecScenePropertyOps PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecScenePropertyOps COMMAND testRigExecScenePropertyOps)
+
+add_executable(testRigExecSceneMeasure tests/testRigExecSceneMeasure.cpp)
+target_link_libraries(testRigExecSceneMeasure PRIVATE rigExecScene)
+target_compile_definitions(testRigExecSceneMeasure PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecSceneMeasure COMMAND testRigExecSceneMeasure)
 add_executable(testRigExecSceneGeometryOps tests/testRigExecSceneGeometryOps.cpp)
 target_link_libraries(testRigExecSceneGeometryOps PRIVATE rigExecTestOpRunners)
 rigexec_add_test(NAME testRigExecSceneGeometryOps COMMAND testRigExecSceneGeometryOps)

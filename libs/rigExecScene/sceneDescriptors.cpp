@@ -62,6 +62,8 @@ Domain(const TfToken &type)
     if (name == SchemaTypeName::RigExecPoseInterpolator ||
         name == SchemaTypeName::RigExecAnimatedMaps)
         return RigExecSceneDomain::PoseInterpolator;
+    if (name == SchemaTypeName::RigExecFrameMeasure)
+        return RigExecSceneDomain::Measure;
     if (name == SchemaTypeName::RigExecSurfaceProjector)
         return RigExecSceneDomain::GeometryMover;
     if (name.rfind(SchemaNamePrefix::type, 0) == 0 &&

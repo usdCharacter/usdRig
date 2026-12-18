@@ -1,4 +1,5 @@
 #include "sceneTypedReads.h"
+#include "rigExecSchema/schemaNames.h"
 #include "pxr/base/tf/type.h"
 #include <algorithm>
 #include <set>
@@ -57,6 +58,11 @@ RigExecBindSceneTypedRead(const RigExecSceneDescriptors &scene,
         const auto *prim = source.Node(current.GetPrimPath());
         if (!prim || !prim->fact.active)
             break;
+        // A frame measure's outputs:value is a computed publication: its
+        // value comes from the measure's producer, never a raw fallback.
+        const bool measureOutput =
+            prim->domain == RigExecSceneDomain::Measure &&
+            current.GetNameToken() == SchemaAttrText::outputsValue;
         if (read.inputElement >= 0 &&
             attribute->fact.type.GetType().GetTypeid() == typeid(VtVec3fArray))
             read.elementSources.push_back(current);
@@ -66,6 +72,10 @@ RigExecBindSceneTypedRead(const RigExecSceneDescriptors &scene,
                 read.computedSources.push_back(current);
                 break;
             }
+        if (measureOutput &&
+            std::find(read.computedSources.begin(), read.computedSources.end(),
+                      current) == read.computedSources.end())
+            read.computedSources.push_back(current);
         RigExecSceneBoundInput raw;
         if (!source.Bind(current, RigExecSceneReadRoute::Raw, &raw, error))
             return false;

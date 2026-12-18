@@ -9,6 +9,7 @@
 #include "rigExecScene/constraintSceneTranslation.h"
 #include "rigExecScene/externalOps.h"
 #include "rigExecScene/geometrySceneTranslation.h"
+#include "rigExecScene/measureSceneTranslation.h"
 #include "rigExecScene/poseSceneTranslation.h"
 #include "rigExecScene/sceneDescriptors.h"
 #include "rigExecScene/solverSceneTranslation.h"
@@ -29,6 +30,9 @@ struct RigExecSceneHooks {
                                       const SdfPath &,
                                       RigExecScenePoseInterpolatorDescriptor *,
                                       std::string *) = nullptr;
+    bool (*translateMeasure)(const RigExecSceneDescriptors &, const SdfPath &,
+                             RigExecSceneMeasureDescriptor *,
+                             std::string *) = nullptr;
     bool (*translateSpaceSwitch)(const RigExecSceneDescriptors &,
                                  const SdfPath &,
                                  RigExecSceneSpaceSwitchDescriptor *,
@@ -72,6 +76,10 @@ bool RigExecDispatchCaptureSceneDescriptors(
 bool RigExecDispatchTranslateScenePoseInterpolator(
     const RigExecSceneDescriptors &scene, const SdfPath &path,
     RigExecScenePoseInterpolatorDescriptor *descriptor, std::string *error);
+
+bool RigExecDispatchTranslateSceneMeasure(
+    const RigExecSceneDescriptors &scene, const SdfPath &path,
+    RigExecSceneMeasureDescriptor *descriptor, std::string *error);
 
 bool RigExecDispatchTranslateSceneSpaceSwitch(
     const RigExecSceneDescriptors &scene, const SdfPath &path,

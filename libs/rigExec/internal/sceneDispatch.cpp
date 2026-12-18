@@ -63,6 +63,16 @@ RigExecDispatchTranslateScenePoseInterpolator(
 }
 
 bool
+RigExecDispatchTranslateSceneMeasure(const RigExecSceneDescriptors &scene,
+                                     const SdfPath &path,
+                                     RigExecSceneMeasureDescriptor *descriptor,
+                                     std::string *error)
+{
+    return Dispatch(&RigExecSceneHooks::translateMeasure, error, scene, path,
+                    descriptor, error);
+}
+
+bool
 RigExecDispatchTranslateSceneSpaceSwitch(
     const RigExecSceneDescriptors &scene, const SdfPath &path,
     RigExecSceneSpaceSwitchDescriptor *descriptor, std::string *error)

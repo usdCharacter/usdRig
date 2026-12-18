@@ -20,7 +20,8 @@ enum class RigExecSceneDomain {
     SpaceSwitch,
     PoseInterpolator,
     UnknownRigExec,
-    AutoClavicle
+    AutoClavicle,
+    Measure
 };
 enum class RigExecSceneInputState {
     Raw,

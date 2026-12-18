@@ -150,6 +150,10 @@ RigExecReadGraphTypedRead(const RigExecGraphTypedRead &read,
     bool have = narrow && overlays(hops, type, &value);
     if (!have)
         for (auto it = hops.rbegin(); it != hops.rend(); ++it) {
+            // A computed source (a frame measure's outputs:value) is read
+            // through its producer only, never a raw fallback.
+            if (it->computed)
+                continue;
             VtValue raw;
             if (RigExecReadSceneGraphValue(store, it->raw, &raw) &&
                 match(raw, type, &value,
