@@ -9,6 +9,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <unordered_map>
 
 namespace rigExec {
 
@@ -357,6 +358,55 @@ RrPropertySizeScratch(RrProgram *program, std::string *error)
         plan.phasedEnd = k + 1;
         scratch->phasedPublish[k] = entryOf(consumer.consumer);
     }
+    // The guides' publication plans, one row per decoded record: a record
+    // whose source a float or double chain computes publishes at the guide
+    // prim's own path, keyed by the path id the file's path pool holds for
+    // it; a record whose source nothing computes (or a chain of another
+    // type) publishes nothing, as the native program publishes nothing for
+    // it -- there is no producer to compute it. The rule reads the source
+    // at the opacity attribute's own read phase: the connection record --
+    // the phased consumer of the guide's opacity attribute -- resolves it,
+    // and its version is the one the rule reads.
+    store.guideOpacities.assign(file->guideOpacities.size(),
+                                RrGuideOpacityPublish());
+    if (!file->guideOpacities.empty()) {
+        std::unordered_map<std::string, uint32_t> pathIds;
+        pathIds.reserve(program->nodeText.size());
+        for (size_t id = 0; id < program->nodeText.size(); ++id)
+            pathIds.emplace(program->nodeText[id], uint32_t(id));
+        std::unordered_map<std::string, size_t> records;
+        for (size_t k = 0; k < file->phasedConsumers.size(); ++k) {
+            const auto &consumer = file->phasedConsumers[k];
+            if (consumer.consumer < file->inputs.size())
+                records.emplace(program->TextOrEmpty(
+                                    file->inputs[consumer.consumer].name()),
+                                k);
+        }
+        for (size_t g = 0; g < file->guideOpacities.size(); ++g) {
+            const auto &record = file->guideOpacities[g];
+            RrGuideOpacityPublish &plan = store.guideOpacities[g];
+            if (record->chain.empty())
+                continue;
+            const auto foundRecord = records.find(record->prim);
+            if (foundRecord == records.end())
+                continue;
+            const auto &consumer = file->phasedConsumers[foundRecord->second];
+            if (consumer.chain >= file->propertyChains.size())
+                continue;
+            const auto &chain = file->propertyChains[consumer.chain];
+            if (chain.valueType != RigExecWirePropertyValueType::Float &&
+                chain.valueType != RigExecWirePropertyValueType::Double)
+                continue;
+            plan.chain = int32_t(consumer.chain);
+            plan.version = consumer.version;
+            const auto found = pathIds.find(record->prim);
+            if (found == pathIds.end()) {
+                return _RrFail(error, "a guide opacity record names a path "
+                                      "the file does not hold");
+            }
+            plan.pathId = found->second;
+        }
+    }
     const size_t entries = scratch->publishNames.size();
     store.propertyResults.clear();
     store.propertyValues.assign(entries, _RrPropertyZero());
@@ -436,6 +486,37 @@ RrPropertyPublishFinished(RrProgram *program, const std::vector<char> &finished)
             _RrPublish(program, *scratch, scratch->phasedPublish[k],
                        store.propertyVersions[record.version]);
         }
+    }
+    // One resolved guide:displayOpacity per record whose source a chain
+    // computes, at the guide prim's own path: the rule's arithmetic as the
+    // producer op computes it, from the value the connection record -- the
+    // source read at the opacity attribute's own phase -- holds. A record
+    // whose source nothing computes publishes nothing, as the native
+    // program does: there is no producer to compute it.
+    for (size_t g = 0; g < file.guideOpacities.size(); ++g) {
+        const auto &plan = store.guideOpacities[g];
+        if (plan.chain < 0 || plan.pathId == 0)
+            continue;
+        const size_t chain = size_t(plan.chain);
+        if (chain >= finished.size() || !finished[chain] ||
+            !store.propertyChainValid[chain] ||
+            !store.propertyVersionValid[plan.version])
+            continue;
+        const auto &record = file.guideOpacities[g];
+        const RrPropertyValue &source = store.propertyVersions[plan.version];
+        const float minimum = record->minimum ? *record->minimum : 0.15f;
+        const bool invert = record->invert;
+        // The op's arithmetic (GuideOne in guideOpacityOps.cpp): the source
+        // in double, the complement when inverted, the floor after the
+        // inversion, the cap at 1. The published value is the float the
+        // guide's attribute holds.
+        const double bound = std::min(1.0, std::max(0.0, double(minimum)));
+        const double driven = source.tag == _RrTag::Double
+                                  ? double(float(source.f64))
+                                  : double(source.f32);
+        const double value = invert ? 1.0 - driven : driven;
+        store.propertyResults[plan.pathId] =
+            _RrHold(float(std::min(1.0, std::max(bound, value))));
     }
 }
 

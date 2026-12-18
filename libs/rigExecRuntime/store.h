@@ -372,6 +372,19 @@ struct RrDerivedPublish {
     RrMat4d matrix;
 };
 
+// One guide-opacity record's publication plan (properties.cpp): the
+// property chain that computes the record's source, or -1 when nothing
+// computes it (or the chain computes another type), which publishes
+// nothing; the connection record's version -- the source read at the
+// opacity attribute's own phase, the value the rule reads; and the path
+// id the resolved value publishes at, or 0 when the record publishes
+// nothing.
+struct RrGuideOpacityPublish {
+    int32_t chain = -1;
+    uint32_t version = 0;
+    uint32_t pathId = 0;
+};
+
 // Family-private scratch, defined in the family's own .cpp.
 struct RrPoseScratch;
 struct RrGeometryScratch;
@@ -409,6 +422,10 @@ struct RrStore {
     std::vector<char> propertyVersionValid, propertyVersionChanged;
     std::vector<char> propertyChainValid, propertyRecordStoodAside;
     std::vector<int32_t> propertyPublishedVersions;
+    // The connected guides' resolved opacity records (file.guide_opacities)
+    // as their publication plans, one row per record in file order, sized
+    // at Open (properties.cpp).
+    std::vector<RrGuideOpacityPublish> guideOpacities;
     std::unordered_map<uint32_t, uint32_t> propertyPathSlots;
     std::vector<char> headOutputChanged, headRan;
     std::vector<char> restChanged, ladderChanged, topologyChanged;

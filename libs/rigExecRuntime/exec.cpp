@@ -892,6 +892,14 @@ RigExecRuntimeReader::_Reach(size_t index,
                         consumer.consumer < file->inputs.size())
                         values.insert(p.TextOrEmpty(
                             file->inputs[consumer.consumer].name()));
+                // A guide whose source this version computes moves with it:
+                // the producer op is pure, so a guide's target is reached
+                // exactly through the inputs that reach its source -- never
+                // by an input that does not, nor by GetAlwaysReach, which
+                // seeds only the always-run steps.
+                for (const auto &guide : file->guideOpacities)
+                    if (!guide->chain.empty() && guide->version == written.slot)
+                        values.insert(guide->prim);
             }
         }
         const RigExecWireStep &step = steps[graph.ops[op].originalIndex];
@@ -1060,10 +1068,27 @@ RigExecRuntimeReader::GetGuideOpacities() const
         return out;
     }
     // A guide joins the list when the last Execute published a resolved
-    // value at its guide:displayOpacity path. Open validated every record;
-    // the reader's steps compute the source values but publish no guide
-    // opacity yet -- that publication lands beside the property results --
-    // so every record is unpublished and the list stays empty.
+    // value at its guide:displayOpacity path: the reader's publication
+    // plans (RrPropertySizeScratch) name each record's home, and the store
+    // holds what this run published there. The records are in path order,
+    // as the bake writes them.
+    const RrStore &store = _program->store;
+    out.reserve(store.guideOpacities.size());
+    for (size_t g = 0;
+         g < file->guideOpacities.size() && g < store.guideOpacities.size();
+         ++g) {
+        const uint32_t pathId = store.guideOpacities[g].pathId;
+        if (pathId == 0)
+            continue;
+        const auto found = store.propertyResults.find(pathId);
+        if (found == store.propertyResults.end())
+            continue;
+        const RrPropertyValue &value = found->second;
+        out.push_back({std::string(file->guideOpacities[g]->prim),
+                       value.tag == RrPropertyValue::Tag::Double
+                           ? float(value.f64)
+                           : value.f32});
+    }
     return out;
 }
 

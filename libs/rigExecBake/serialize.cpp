@@ -1663,6 +1663,10 @@ _FileFill::Run(fb::RigExecWireFile *file, std::string *error)
         for (const RigExecBakedGuideOpacity &guide : _program.guideOpacities) {
             fb::RigExecWireGuideOpacity row;
             row.prim = guide.guidePrim.GetString();
+            // The publish path, interned like every path the file holds, so
+            // a runtime reader can resolve the record's guide to the path id
+            // its resolved value publishes at.
+            _Path(guide.guidePrim);
             row.source = guide.source.GetString();
             if (guide.chain >= 0 &&
                 uint32_t(guide.chain) < _program.propertyChains.size()) {

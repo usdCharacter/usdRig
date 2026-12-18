@@ -446,6 +446,7 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.oraclePublications = src.oraclePublications;
     D.oracleWeightInputs = src.oracleWeightInputs;
     D.propertyRecords = src.propertyRecords;
+    D.guideOpacities = src.guideOpacities;
     D.propertyRecordById = src.propertyRecordById;
     D.poseDependencyPaths = src.poseDependencyPaths;
     D.compiledProviderProgram = src.compiledProviderProgram;

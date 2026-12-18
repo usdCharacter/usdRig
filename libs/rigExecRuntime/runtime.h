@@ -58,8 +58,10 @@ struct RigExecRuntimeInputReach {
     // GetProviderFinalFrame slots.
     std::vector<uint32_t> frameSlots;
     // GetPropertyValues paths: the property chains' target attributes the
-    // reached steps can write, and those chains' phased consumers, which
-    // move with their chain. Sorted and deduplicated.
+    // reached steps can write, those chains' phased consumers, which move
+    // with their chain, and the resolved guide opacities: a guide's target
+    // joins for exactly the inputs that reach its source, the producer op
+    // being pure. Sorted and deduplicated.
     std::vector<std::string> propertyValues;
 };
 
@@ -488,8 +490,9 @@ public:
     // the moved rests it measures.
     std::vector<std::string> GetComposeMovesForTesting(bool ladder) const;
 
-    // The property chains' published values (chain targets and phased
-    // consumers) as the last Execute computed them, in path order.
+    // The property chains' published values (chain targets, phased
+    // consumers, and resolved guide opacities) as the last Execute
+    // computed them, in path order.
     std::vector<RigExecRuntimePropertyValue> GetPropertyValues() const;
 
     // Every IK/FK match's values as the last Execute computed them, in path

@@ -2559,6 +2559,28 @@ RigExecBakedFinishPropertyStep(RigExecBakedProgramImpl *program,
     }
 }
 
+namespace {
+
+// The resolved guide:displayOpacity, exactly as the producer op computes
+// it (GuideOne in rigExecOps/property/guideOpacityOps.cpp): the source
+// value in double, the complement when the rule inverts, the floor after
+// the inversion, the cap at 1. The source is the record's phase-resolved
+// read, float for the float attribute the schema declares; the published
+// value is that float, as the attribute's type and the pose site want.
+VtValue
+RigExecBakedGuideOpacityResolved(const RigExecBakedGuideOpacity &guide,
+                                 const VtValue &source)
+{
+    const double driven = source.IsHolding<double>()
+                              ? double(float(source.UncheckedGet<double>()))
+                              : double(source.UncheckedGet<float>());
+    const double bound = std::min(1.0, std::max(0.0, double(guide.minimum)));
+    const double value = guide.invert ? 1.0 - driven : driven;
+    return VtValue(float(std::min(1.0, std::max(bound, value))));
+}
+
+} // namespace
+
 void
 RigExecBakedPublishPropertyChains(RigExecBakedProgramImpl *program,
                                   size_t begin, size_t end, bool results)
@@ -2585,6 +2607,36 @@ RigExecBakedPublishPropertyChains(RigExecBakedProgramImpl *program,
             if (results)
                 B.propertyResults[record.consumer] = B.recordValues[r];
             B.resolvedInputs->SetProperty(record.consumer, B.recordValues[r]);
+        }
+        // One resolved guide:displayOpacity per guide whose source this
+        // chain computes, at the guide prim's own path, so the native and
+        // frozen poses carry it (RigExecBakedPublishPose). The rule reads
+        // the source at the opacity attribute's own read phase: the
+        // connection record above resolved it and published it at the
+        // guide's path, and the rule's resolved value replaces that read --
+        // the record's raw read stands aside for it. A record this run did
+        // not publish (stood aside, or an invalid version) leaves the guide
+        // drawing its authored value. A guide whose source nothing computes
+        // publishes nothing: there is no producer to compute it.
+        for (const RigExecBakedGuideOpacity &guide : B.guideOpacities) {
+            if (guide.chain != int32_t(c) || !GuideHasProducer(B, guide))
+                continue;
+            for (const uint32_t r : chain.records) {
+                if (B.propertyRecords[r].consumer != guide.guidePrim)
+                    continue;
+                const uint32_t source =
+                    chain.versionBase +
+                    uint32_t(std::min(B.propertyRecords[r].applied,
+                                      chain.revisions.size()));
+                if (B.recordStoodAside[r] || !B.propertyVersionValid[source])
+                    break;
+                const VtValue published =
+                    RigExecBakedGuideOpacityResolved(guide, B.recordValues[r]);
+                if (results)
+                    B.propertyResults[guide.guidePrim] = published;
+                B.resolvedInputs->SetProperty(guide.guidePrim, published);
+                break;
+            }
         }
     }
 }
