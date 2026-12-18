@@ -71,6 +71,8 @@ inline const PXR_NS::TfToken
 inline const PXR_NS::TfToken
     RigExecFloatMathMover(SchemaTypeName::RigExecFloatMathMover);
 inline const PXR_NS::TfToken
+    RigExecFrameMeasure(SchemaTypeName::RigExecFrameMeasure);
+inline const PXR_NS::TfToken
     RigExecDeltaMushMover(SchemaTypeName::RigExecDeltaMushMover);
 inline const PXR_NS::TfToken
     RigExecLayeredSkinMover(SchemaTypeName::RigExecLayeredSkinMover);
@@ -225,6 +227,19 @@ inline const PXR_NS::TfToken inputsScaleZNeg(SchemaAttrText::inputsScaleZNeg);
 inline const PXR_NS::TfToken inputsScaleXPos(SchemaAttrText::inputsScaleXPos);
 inline const PXR_NS::TfToken inputsScaleYPos(SchemaAttrText::inputsScaleYPos);
 inline const PXR_NS::TfToken inputsScaleZPos(SchemaAttrText::inputsScaleZPos);
+inline const PXR_NS::TfToken
+    rigExecElementColumn(SchemaAttrText::rigExecElementColumn);
+inline const PXR_NS::TfToken
+    rigExecElementRow(SchemaAttrText::rigExecElementRow);
+inline const PXR_NS::TfToken
+    rigExecMeasureAxis(SchemaAttrText::rigExecMeasureAxis);
+inline const PXR_NS::TfToken rigExecReference(SchemaAttrText::rigExecReference);
+inline const PXR_NS::TfToken
+    rigExecReferencePoint(SchemaAttrText::rigExecReferencePoint);
+inline const PXR_NS::TfToken
+    rigExecRotateOrder(SchemaAttrText::rigExecRotateOrder);
+inline const PXR_NS::TfToken
+    rigExecSourcePoint(SchemaAttrText::rigExecSourcePoint);
 } // namespace SchemaAttr
 
 // Provider computation identities, interned once for stage-side lookups.
@@ -293,6 +308,21 @@ inline const PXR_NS::TfToken drawModeFalloff(SchemaValueText::falloff);
 inline const PXR_NS::TfToken drawModeGeometry(SchemaValueText::geometry);
 inline const PXR_NS::TfToken drawModeShell(SchemaValueText::shell);
 inline const PXR_NS::TfToken drawModeWire(SchemaValueText::wire);
+// The frame measure's operation names and rotate orders.
+inline const PXR_NS::TfToken distance(SchemaValueText::distance);
+inline const PXR_NS::TfToken translateX(SchemaValueText::translateX);
+inline const PXR_NS::TfToken translateY(SchemaValueText::translateY);
+inline const PXR_NS::TfToken translateZ(SchemaValueText::translateZ);
+inline const PXR_NS::TfToken scale(SchemaValueText::scale);
+inline const PXR_NS::TfToken angle(SchemaValueText::angle);
+inline const PXR_NS::TfToken twist(SchemaValueText::twist);
+inline const PXR_NS::TfToken euler(SchemaValueText::euler);
+inline const PXR_NS::TfToken element(SchemaValueText::element);
+inline const PXR_NS::TfToken xzy(SchemaValueText::xzy);
+inline const PXR_NS::TfToken yxz(SchemaValueText::yxz);
+inline const PXR_NS::TfToken yzx(SchemaValueText::yzx);
+inline const PXR_NS::TfToken zxy(SchemaValueText::zxy);
+inline const PXR_NS::TfToken zyx(SchemaValueText::zyx);
 } // namespace SchemaValue
 
 // The SchemaFallbackText fallbacks, interned.
