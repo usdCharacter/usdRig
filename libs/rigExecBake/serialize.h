@@ -27,9 +27,10 @@ class RigExecBakePools;
 /// pose and geometry tables with every read in the field it was collected
 /// for (each registered read, the geometry assembly's blend weight,
 /// activation and default weight reads), the weight objects with their
-/// field facts, the property chains and the phased consumers. Skin
-/// topologies are written sparse. \p pools is seeded with \p inputs'
-/// values and points first, so the ids its tables hold stand. The static
+/// field facts, the property chains, the phased consumers and the connected
+/// guides' resolved opacity records. Skin topologies are written sparse. \p
+/// pools is seeded with \p inputs' values and points first, so the ids its
+/// tables hold stand. The static
 /// data a run leaves (RigExecBakeCaptureStatics), the external movers and
 /// the root's own fields are not filled here. False, naming the table,
 /// for a read the collection does not hold or a topology the format

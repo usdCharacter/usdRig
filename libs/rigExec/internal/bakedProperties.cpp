@@ -1825,14 +1825,15 @@ RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program)
     // One producer step per guide whose source a chain computes. It reads
     // the chain's final version -- the source's value -- and writes nothing
     // of its own: what the resolved opacity is published as belongs to the
-    // publication task, not to the compile that discovered the rule.
+    // publication task, not to the compile that discovered the rule. It is
+    // a body step, not a head: a head runs no property revision, and this
+    // step rests on a version the chain's own steps compute.
     for (size_t g = 0; g < B.guideOpacities.size(); ++g) {
         const RigExecBakedGuideOpacity &guide = B.guideOpacities[g];
         if (!GuideHasProducer(B, guide))
             continue;
         const Chain &chain = B.propertyChains[size_t(guide.chain)];
         RigExecBakedStep step;
-        step.isHead = true;
         step.kind = RigExecBakedStepKind::OpNode;
         step.object = int(B.opNodeOrigins.size());
         step.part = -1;

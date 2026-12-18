@@ -1651,6 +1651,42 @@ _FileFill::Run(fb::RigExecWireFile *file, std::string *error)
             file->scalarPrimvarChains.push_back(entry.second);
         }
     }
+    // The connected guides' resolved guide:displayOpacity records, sorted by
+    // target path: each names the guide's attribute, its connected source,
+    // the chain that computes the source (empty when nothing computes it),
+    // and the source's version index -- the version the guide's producer
+    // step reads, the chain's final version, assigned the way the property
+    // records assign theirs.
+    {
+        std::vector<fb::RigExecWireGuideOpacity> guides;
+        guides.reserve(_program.guideOpacities.size());
+        for (const RigExecBakedGuideOpacity &guide : _program.guideOpacities) {
+            fb::RigExecWireGuideOpacity row;
+            row.prim = guide.guidePrim.GetString();
+            row.source = guide.source.GetString();
+            if (guide.chain >= 0 &&
+                uint32_t(guide.chain) < _program.propertyChains.size()) {
+                const RigExecBakedPropertyChain &chain =
+                    _program.propertyChains[size_t(guide.chain)];
+                row.chain = chain.target.GetString();
+                row.version =
+                    chain.versionBase + uint32_t(chain.revisions.size());
+            }
+            row.invert = guide.invert;
+            row.minimum = std::make_unique<float>(guide.minimum);
+            row.authored = std::make_unique<float>(guide.authored);
+            guides.push_back(std::move(row));
+        }
+        std::sort(guides.begin(), guides.end(),
+                  [](const fb::RigExecWireGuideOpacity &a,
+                     const fb::RigExecWireGuideOpacity &b) {
+                      return a.prim < b.prim;
+                  });
+        for (auto &row : guides) {
+            file->guideOpacities.push_back(
+                std::make_unique<fb::RigExecWireGuideOpacity>(std::move(row)));
+        }
+    }
     // The windowed operations by step; a reader settles the rest from the
     // common graph.
     for (const auto &op : _program.windowedOps) {
