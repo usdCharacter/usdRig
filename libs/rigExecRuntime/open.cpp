@@ -441,13 +441,15 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     const auto clusterInRange = [clusters](int32_t cluster) {
         return cluster >= 0 && size_t(cluster) < clusters;
     };
+    // -1: a producer a cycle set aside, which validation admits only there.
+    const auto clusterOrNone = [&](int32_t cluster) {
+        return cluster == -1 || clusterInRange(cluster);
+    };
     bool coneClustersInRange =
         std::all_of(cones.avarCluster.begin(), cones.avarCluster.end(),
-                    clusterInRange) &&
+                    clusterOrNone) &&
         std::all_of(cones.revisionStaticCluster.begin(),
-                    cones.revisionStaticCluster.end(), [&](int32_t cluster) {
-                        return cluster == -1 || clusterInRange(cluster);
-                    });
+                    cones.revisionStaticCluster.end(), clusterOrNone);
     for (const std::vector<fb::RigExecWireIntList> *lists :
          {&cones.chainBaseClusters, &cones.revisionClusters}) {
         for (const fb::RigExecWireIntList &list : *lists) {
