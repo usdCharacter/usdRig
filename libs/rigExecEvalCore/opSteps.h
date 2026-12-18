@@ -868,6 +868,8 @@ enum class OpOutputTarget : uint8_t {
     SingleChainIkFrames = 43,
     IkFkMatchIkValues = 44,
     IkFkMatchFkValues = 45,
+    /// Double: the value a measure op `object` publishes.
+    MeasureValue = 46,
     /// DoubleArray: an AvarInputs node's values into provider slot
     /// `object`'s bound avars, in ascending channel order.
     Avars = 25,
@@ -939,6 +941,7 @@ OpComposeOutputTarget(uint8_t target)
     return target == uint8_t(OpOutputTarget::Avars) ||
            target == uint8_t(OpOutputTarget::SwitchFrame) ||
            target == uint8_t(OpOutputTarget::PoseWeights) ||
+           target == uint8_t(OpOutputTarget::MeasureValue) ||
            target == uint8_t(OpOutputTarget::Rest) ||
            target == uint8_t(OpOutputTarget::Ladder) ||
            target == uint8_t(OpOutputTarget::InterpolatorStatus) ||
@@ -2257,6 +2260,7 @@ OpStoreOutput(Host &host, const OpHostOutput &output, const void *value,
     case OpOutputTarget::Avars:
     case OpOutputTarget::SwitchFrame:
     case OpOutputTarget::PoseWeights:
+    case OpOutputTarget::MeasureValue:
     case OpOutputTarget::Rest:
     case OpOutputTarget::Ladder:
     case OpOutputTarget::InterpolatorStatus:
