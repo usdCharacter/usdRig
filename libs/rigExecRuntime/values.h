@@ -222,7 +222,9 @@ struct RrPropertyValue {
     Tag tag = Tag::Float;
     float f32 = 0;
     double f64 = 0;
-    RrMat4d matrix;
+    // Zero as the others are: == compares every member, so two values are
+    // equal exactly when their tagged members are.
+    RrMat4d matrix = RrMat4d(0.0);
     RrVec3f vec = RrVec3f(0.0f);
 
     bool operator==(const RrPropertyValue &o) const

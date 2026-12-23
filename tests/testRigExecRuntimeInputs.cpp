@@ -39,6 +39,7 @@
 #include "rigExecRuntime/runtime.h"
 #include "rigExecRuntime/stageArrayInputs.h"
 
+#include "pxr/base/gf/quatf.h"
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/getenv.h"
@@ -430,33 +431,15 @@ _SameOutputs(const RigExecRuntimeReader &a, const RigExecRuntimeReader &b)
         }
         return true;
     };
-    // The member the tag names: the others are not set, and the matrix then
-    // holds whatever was there.
-    const auto sameValue = [](const RrPropertyValue &x,
-                              const RrPropertyValue &y) {
-        if (x.tag != y.tag)
-            return false;
-        switch (x.tag) {
-        case RrPropertyValue::Tag::Float:
-            return x.f32 == y.f32;
-        case RrPropertyValue::Tag::Double:
-            return x.f64 == y.f64;
-        case RrPropertyValue::Tag::Matrix4d:
-            return x.matrix == y.matrix;
-        case RrPropertyValue::Tag::Vec3f:
-            return x.vec == y.vec;
-        }
-        return false;
-    };
-    const auto sameProperties = [&](const RigExecRuntimeReader &x,
-                                    const RigExecRuntimeReader &y) {
+    const auto sameProperties = [](const RigExecRuntimeReader &x,
+                                   const RigExecRuntimeReader &y) {
         const auto p = x.GetPropertyValues();
         const auto q = y.GetPropertyValues();
         if (p.size() != q.size()) {
             return false;
         }
         for (size_t i = 0; i < p.size(); ++i) {
-            if (p[i].path != q[i].path || !sameValue(p[i].value, q[i].value)) {
+            if (p[i].path != q[i].path || p[i].value != q[i].value) {
                 return false;
             }
         }
@@ -1665,6 +1648,61 @@ _TestRequestedProviderFrames(const std::string &path)
         drive();
         CHECK(_SameEveryOutput(*part, *whole));
     }
+}
+
+// Pose weights: the published rows of two readers compare equal, each with
+// every member its tag does not name at zero, and a limited run lists none.
+static void
+_TestPoseWeightRows()
+{
+    const UsdStageRefPtr stage = UsdStage::CreateInMemory();
+    stage->DefinePrim(SdfPath("/Asset"), TfToken("Scope"));
+    stage->DefinePrim(SdfPath("/Asset/Rig"), TfToken("RigExecRoot"));
+    const SdfPath control("/Asset/Rig/Elbow");
+    stage->DefinePrim(control, TfToken("RigExecControl"))
+        .CreateAttribute(TfToken("avars:rz"), SdfValueTypeNames->Double)
+        .Set(30.0);
+    const SdfPath arm("/Asset/Rig/Arm");
+    stage->DefinePrim(arm, TfToken("RigExecPoseInterpolator"))
+        .CreateRelationship(TfToken("rigExec:driver"))
+        .SetTargets({control});
+    for (const double angle : {0.0, 70.0}) {
+        const UsdPrim pose = stage->DefinePrim(
+            arm.AppendChild(TfToken(angle == 0.0 ? "neutral" : "bend")),
+            TfToken("RigExecPose"));
+        pose.CreateAttribute(TfToken("rigExec:rotation"),
+                             SdfValueTypeNames->Quatf)
+            .Set(GfQuatf(GfRotation(GfVec3d(0, 0, 1), angle).GetQuat()));
+        pose.CreateAttribute(TfToken("rigExec:rotationRadius"),
+                             SdfValueTypeNames->Float)
+            .Set(1.0f);
+        pose.CreateAttribute(TfToken("outputs:weight"),
+                             SdfValueTypeNames->Float);
+    }
+    std::vector<uint8_t> bytes;
+    if (!_BakeArrays("pose weights", stage, SdfPath("/Asset/Rig"), 1.0, &bytes))
+        return;
+    const std::unique_ptr<RigExecRuntimeReader> one =
+        _OpenRun("pose weights", bytes);
+    const std::unique_ptr<RigExecRuntimeReader> two =
+        _OpenRun("pose weights", bytes);
+    if (!one || !two)
+        return;
+    const auto rows = one->GetPropertyValues();
+    CHECK(rows.size() == 2);
+    for (const RigExecRuntimePropertyValue &row : rows) {
+        RrPropertyValue weight;
+        weight.f32 = row.value.f32;
+        CHECK(row.value.f32 > 0.0f && row.value == weight);
+    }
+    CHECK(_SameOutputs(*one, *two));
+    std::string error;
+    CHECK(one->SetRequestedProviderFrames({0}, &error));
+    CHECK(one->Execute(&error));
+    CHECK(one->GetPropertyValues().empty());
+    one->ClearRequestedProviderFrames();
+    CHECK(one->Execute(&error));
+    CHECK(_SameOutputs(*one, *two));
 }
 
 // A file with windowed operations takes no request, and plays on.
@@ -3307,6 +3345,7 @@ main(int argc, char **argv)
                 requestedSkipped, requestedUnread);
     CHECK(requestedSkipped > 0 && requestedUnread > 0);
     _TestRequestedProviderFramesRefuseAWindow(examples);
+    _TestPoseWeightRows();
     _TestSparseSlotLeaves(examples);
     _TestSparseSourceMemos(examples);
     // Written slots and static provider inputs, over one bake.
