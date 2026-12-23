@@ -132,7 +132,8 @@ default keeps the rig's results where they were:
 
 Pass `preserve=False` to leave the stored values alone, so the control's
 effect scales instead: that is re-targeting. Calling it again replaces the
-offset, re-expressing from the previous one.
+offset, re-expressing from the previous one as it was requested; the same
+offset again changes nothing.
 
 The returned `NormalizationEdit` lists what the caller still owns:
 

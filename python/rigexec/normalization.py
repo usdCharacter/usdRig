@@ -22,6 +22,7 @@ and authors nothing; authoring is ``set_control_normalization``'s job alone.
 
 from dataclasses import dataclass
 import math
+import struct
 
 NORMALIZATION_REL = "rigExec:normalization"
 READ_PHASE = "rigExecReadPhase"
@@ -114,6 +115,20 @@ def _finite_nonzero(value, what):
     if not math.isfinite(value) or abs(value) < 1e-12:
         raise ValueError("%s must be finite and not zero, got %r" % (what, value))
     return value
+
+
+def _single(value):
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+
+
+def _requested(stored):
+    """The shortest decimal a factor's single-precision ``stored`` value
+    rounds from, so a re-expression divides by the factor as requested."""
+    for digits in range(1, 10):
+        value = float("%.*g" % (digits, stored))
+        if _single(value) == stored:
+            return value
+    return stored
 
 
 def _control(prim):
@@ -416,13 +431,14 @@ def set_control_normalization(prim, scale=1.0, rotate=(0.0, 0.0, 0.0), *,
     translate, rotation = offset_factors(scale, rotate)
     wanted = dict(zip(CONVERTED_AVARS, translate + rotation))
     previous = control_normalization(control)
-    before = dict(zip(CONVERTED_AVARS, previous.factors))
+    before = {name: _requested(factor)
+              for name, factor in zip(CONVERTED_AVARS, previous.factors)}
+    changed = {name for name in CONVERTED_AVARS
+               if _single(before[name]) != _single(wanted[name])}
     value_scale = {}
     if preserve:
-        for name in CONVERTED_AVARS:
-            ratio = before[name] / wanted[name]
-            if ratio != 1.0:
-                value_scale[name] = ratio
+        value_scale = {name: before[name] / wanted[name]
+                       for name in CONVERTED_AVARS if name in changed}
     if layers is None:
         layers = (stage.GetEditTarget().GetLayer(),)
     identifiers = {layer.identifier for layer in layers}
@@ -451,7 +467,8 @@ def set_control_normalization(prim, scale=1.0, rotate=(0.0, 0.0, 0.0), *,
     movers = _conversion_movers(control, holder)
     for name in CONVERTED_AVARS:
         if name in movers:
-            movers[name].GetAttribute(_VALUE).Set(wanted[name])
+            if name in changed:
+                movers[name].GetAttribute(_VALUE).Set(wanted[name])
         elif wanted[name] != 1.0:
             if not holder:
                 holder = _define_holder(control, parent)

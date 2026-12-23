@@ -242,6 +242,27 @@ def TestPreserve():
            "the control and its reader both travel twice as far")
 
 
+def TestRepeat():
+    # The factor is stored in single precision: a repeated call changes
+    # nothing, and a new one re-expresses from the factor as requested.
+    stage = _Stage()
+    ctl = stage.GetPrimAtPath("/Rig/Ctl")
+    ty = ctl.GetAttribute("avars:ty")
+    rigexec.set_control_normalization(ctl, 0.2)
+    _Check(ty.Get(1) == 10.0 and ty.Get(3) == 30.0,
+           "the time samples: %r" % (ty.GetTimeSamples(),))
+    before = stage.GetRootLayer().ExportToString()
+    again = rigexec.set_control_normalization(ctl, 0.2)
+    _Check(not again.value_scale and not again.rescaled
+           and stage.GetRootLayer().ExportToString() == before,
+           "the same offset again changes nothing: %r" % (again,))
+    rigexec.set_control_normalization(ctl, 0.1)
+    _Check(ty.Get(1) == 20.0 and ty.Get(3) == 60.0
+           and ty.GetTimeSamples() == [1.0, 3.0],
+           "a new offset re-scales the samples: %r"
+           % ([ty.Get(t) for t in ty.GetTimeSamples()],))
+
+
 def TestWriters():
     stage = _Stage()
     lid = stage.GetPrimAtPath("/Rig/Lid")
@@ -417,6 +438,7 @@ def main():
     groups = [
         ("offset factors", TestOffsetFactors),
         ("preserved values", TestPreserve),
+        ("repeated offsets", TestRepeat),
         ("other writers", TestWriters),
         ("animation layers", TestAnimationLayers),
         ("layers", TestLayers),
