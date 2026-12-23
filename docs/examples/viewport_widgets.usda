@@ -4,9 +4,9 @@
     Docs example: RigExecWidget, a rig that brings its own viewport handles.
 
     A ball with a three-joint tail. The rig poses through two controls, Ball
-    and Tail, and three payloads in viewport_widgets/ add what a host draws
-    and drags: a cage on the ball, one ring per tail joint, and a curve
-    through the whole tail. Each payload says what its widgets look like,
+    and Tail, and four payloads in viewport_widgets/ add what a host draws
+    and drags: a cage on the ball, one ring per tail joint, a curve through
+    the whole tail and a slider that curls it. Each payload says what its widgets look like,
     which avars they drive and how a drag becomes values. This layer says what
     each widget moves with, because a payload cannot name a joint outside its
     own prim.
@@ -38,6 +38,7 @@ def Xform "BallTail"
                 prepend payload = [
                     @./viewport_widgets/tail_rings.usda@,
                     @./viewport_widgets/tail_curve.usda@,
+                    @./viewport_widgets/tail_curl.usda@,
                 ]
             )
             {

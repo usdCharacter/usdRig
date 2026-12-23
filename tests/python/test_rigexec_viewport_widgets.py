@@ -9,7 +9,8 @@ that a host can rely on the composed stage for all of it:
   2. In docs/examples/viewport_widgets.usda every target composes: drives name
      avars on the owning control, callbacks name callback prims, and sources
      name joints the evaluator poses.
-  3. Setting a driven avar moves the frame the widget sits on.
+  3. A widget's own range, default and drive ranges read, and setting a driven
+     avar moves the frame the widget sits on.
   4. How the widgets were composed makes no difference: payloads, references
      and a flattened stage give the same widgets and the same frames.
   5. The widgets change no evaluated frame.
@@ -35,7 +36,7 @@ EXAMPLE = (
 RIG = "/BallTail/Rig"
 CONTROLS = ("Ball", "Ball/Tail")
 JOINTS = ("Body", "Body/Tail1", "Body/Tail1/Tail2", "Body/Tail1/Tail2/Tail3")
-WIDGETS = {"Ring1", "Ring2", "Ring3", "Curve"}
+WIDGETS = {"Ring1", "Ring2", "Ring3", "Curve", "Curl"}
 
 
 def _open(edits=(), arc="payload"):
@@ -141,12 +142,35 @@ def _check_targets(stage):
         if prim.GetTypeName() != "RigExecWidget":
             continue
         sources = prim.GetRelationship("guide:source").GetTargets()
-        assert sources, prim.GetPath()
+        screen = prim.GetAttribute("rigExec:widget:space").Get() == "screen"
+        assert screen != bool(sources), prim.GetPath()
         for target in sources:
             source = stage.GetPrimAtPath(target)
             assert source.GetTypeName() == "RigExecJoint", target
     assert set(found) == WIDGETS | {"Ball"}, sorted(found)
     return found
+
+
+def _check_values(widgets):
+    """A widget's own range, its default and a range for each drive."""
+
+    def read(name, attribute):
+        path = "rigExec:widget:" + attribute
+        return widgets[name].GetAttribute(path).Get()
+
+    drives = widgets["Curl"].GetRelationship("rigExec:widget:drives")
+    ranges = [tuple(r) for r in read("Curl", "driveRanges")]
+    assert ranges == [(-25, 25), (-50, 50), (-75, 75)], ranges
+    assert len(ranges) == len(drives.GetTargets())
+    assert tuple(read("Curl", "range")) == (-1, 1)
+    assert read("Curl", "default") == 0
+    # Unauthored: a (0, 1) range, the avars' own limits, and no default at
+    # all, which is not a default of zero.
+    for name in ("Ring1", "Ball"):
+        assert tuple(read(name, "range")) == (0, 1)
+        assert len(read(name, "driveRanges")) == 0
+        default = widgets[name].GetAttribute("rigExec:widget:default")
+        assert default and not default.HasValue(), name
 
 
 def _check_drives_move_sources(widgets):
@@ -155,6 +179,9 @@ def _check_drives_move_sources(widgets):
         prim = widgets[name]
         drives = prim.GetRelationship("rigExec:widget:drives").GetTargets()
         sources = prim.GetRelationship("guide:source").GetTargets()
+        if not sources:
+            # Pinned to the screen: its avars turn the joints in order.
+            sources = ["%s/Joints/%s" % (RIG, joint) for joint in JOINTS[1:]]
         for index, drive in enumerate(drives):
             posed = _frames(_open([(drive, 25.0)]), 1001)
             # A ring's avars share its one source; a curve has one of each.
@@ -183,8 +210,8 @@ def _check_composition_is_not_read():
     from pxr import Usd
 
     expected = _widgets(_open())
-    # Four widgets, the ball itself, and the three callbacks they name.
-    assert len(expected) == len(WIDGETS) + 1 + 3, sorted(expected)
+    # The widgets, the ball itself, and the four callbacks they name.
+    assert len(expected) == len(WIDGETS) + 1 + 4, sorted(expected)
     frames = _frames(_open(), 1012)
     flattened = Usd.Stage.Open(_open().Flatten())
     ball = flattened.GetPrimAtPath(RIG + "/Ball")
@@ -218,6 +245,7 @@ def main():
     _check_guide_parity()
     widgets_stage = _open()
     widgets = _check_targets(widgets_stage)
+    _check_values(widgets)
     _check_drives_move_sources(widgets)
     _check_composition_is_not_read()
     _check_no_effect()

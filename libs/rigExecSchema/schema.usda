@@ -4316,6 +4316,37 @@ class "RigExecWidgetAPI" (
         If any target is missing or is not an avar, the prim is drawn but
         cannot be dragged, and the host reports it."""
     )
+    uniform double2[] rigExec:widget:driveRanges = [] (
+        doc = """How far each drive goes over the widget's own range: one
+        (low, high) for each rigExec:widget:drives target, in the same order.
+        A drive is at low when the widget is at the low end of
+        rigExec:widget:range, at high when it is at the high end, and in
+        proportion between. Low may be the greater number, and the avar then
+        falls as the widget rises.
+
+        So one slider can turn three joints 25, 50 and 75 degrees. Empty uses
+        each avar's own limits, and any other count is an error the host
+        reports. The clamp op holds an avar to its range here, and to its own
+        limits where they are the narrower."""
+    )
+    uniform double2 rigExec:widget:range = (0, 1) (
+        doc = """The widget's own value at the two ends of its travel. This is
+        the number a host shows for the widget and the one
+        rigExec:widget:default is given in: (0, 1) and (-1, 1) are usual. The
+        low end must be the smaller.
+
+        The value is never stored. A host works it out from where the drives
+        are in their ranges, so moving an avar some other way moves the
+        widget too. When the drives disagree it is the value that fits them
+        best, and a drag moves them all from where they are."""
+    )
+    uniform double rigExec:widget:default (
+        doc = """Where the widget rests, as a value of rigExec:widget:range.
+        The reset op puts each drive where this value puts it, and a track
+        fills from here. It has no fallback: unauthored, the widget rests
+        where its avars' own defaults put it, and reset returns each avar to
+        its own default."""
+    )
     rel rigExec:widget:callbacks (
         doc = """The RigExecWidgetCallback prims that answer gestures on this
         prim, at most one per rigExec:callback:event. Several widgets may
@@ -4473,15 +4504,19 @@ class RigExecWidgetCallback "RigExecWidgetCallback" (
 
         First version: grabPoint solves for the values that keep the grabbed
         point under the pointer. angleDelta and slideDelta turn the drag into
-        one change at the grabbed handle. falloff spreads that change to its
-        neighbors (inputs:falloff:width), ramp weights it along the list
-        (inputs:ramp:power), snap rounds (inputs:snap:step), and clamp holds
-        each value to its avar's own limits. reset returns each avar to its
-        default.
+        one change of the grabbed handle's own value, which each drive it
+        holds takes over its range (rigExec:widget:driveRanges). falloff
+        spreads that change to its neighbors (inputs:falloff:width), ramp
+        weights it along the list (inputs:ramp:power), snap rounds
+        (inputs:snap:step), and clamp holds each value in range. reset puts
+        each avar where rigExec:widget:default puts it, or returns it to its
+        own default when the widget has none.
 
-        clamp has no range of its own. It reads the `limits` customData the
-        avar already carries, soft range first and hard otherwise, so a range
-        is stated once. An avar with no limits is not clamped."""
+        clamp has no range of its own. It reads rigExec:widget:driveRanges and
+        the `limits` customData the avar already carries, soft range first and
+        hard otherwise, so a range is stated once. It also stops the widget at
+        the ends of its own range. An avar with neither is not clamped, and a
+        handle that holds one has no end."""
     )
 }
 
