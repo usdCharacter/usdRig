@@ -77,7 +77,10 @@ evaluators see rig units with no rule of their own. The scope is the last
 child of the rig root, which makes its movers run before the rig's own: a
 rig mover that also writes the avar adds to the converted value, in rig
 units. [Animation layers](../tools/anim-layers.md) hold control units,
-so their scope follows it and they run first.
+so their scope follows it and they run first: each call moves the scope
+ahead of any root child that holds a layer. A layer added later to a scope
+that sits before it runs after the conversion until the next call moves
+the scope again.
 
 `rigExec:normalization` changes nothing in evaluation. It lets a host find
 the factors: the viewport gizmo composes the control's frame with them and

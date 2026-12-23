@@ -318,6 +318,24 @@ def TestAnimationLayers():
         _Check(abs(pose.control_frame("/Rig/Lid").origin[1] - 2.5) < 1e-5,
                "ten layered units are two rig units, plus the rig's half")
 
+    # A layer added to a scope that already ran after the conversion is
+    # put ahead of it again by the next call.
+    stage = _Stage()
+    stage.DefinePrim("/Rig/AnimLayers", "Scope")
+    rigexec.set_control_normalization(stage.GetPrimAtPath("/Rig/Lid"), 0.2)
+    _Check(stage.GetPrimAtPath("/Rig").GetChildrenNames()[-1]
+           == "Normalization", "no layer yet, so the order stands")
+    layer = Layered(stage)
+    edit = rigexec.set_control_normalization(
+        stage.GetPrimAtPath("/Rig/Lid"), 0.2)
+    names = stage.GetPrimAtPath("/Rig").GetChildrenNames()
+    _Check(names.index("Normalization") < names.index("AnimLayers")
+           and edit.layers == (layer,) and not edit.layers_after,
+           "the layer runs before the conversion: %r, %r" % (names, edit))
+    pose = _Rig(stage).evaluate(1)
+    _Check(abs(pose.control_frame("/Rig/Lid").origin[1] - 2.5) < 1e-5,
+           "and reads control units")
+
 
 def TestLayers():
     stage = _Stage()

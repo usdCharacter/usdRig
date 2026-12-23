@@ -353,16 +353,18 @@ def _runs_before(first, second):
 
 
 def _order_before_layers(root, scope):
-    """Moves ``scope`` ahead of the root's children that hold animation
-    layers, so the layers, which hold control units, run before it."""
-    names = [name for name in root.GetChildrenNames()
-             if name != scope.GetName()]
+    """Moves ``scope``, a child of ``root``, ahead of the root's children
+    that hold animation layers, so the layers, which hold control units,
+    run before it. Authors nothing when it is already there."""
+    names = list(root.GetChildrenNames())
     for index, name in enumerate(names):
         child = root.GetChild(name)
         if any(prim.GetTypeName() == _LAYER_TYPE
                for prim in [child] + list(child.GetChildren())):
-            names.insert(index, scope.GetName())
-            root.SetChildrenReorder(names)
+            if names.index(scope.GetName()) > index:
+                names.remove(scope.GetName())
+                names.insert(index, scope.GetName())
+                root.SetChildrenReorder(names)
             return
 
 
@@ -370,12 +372,8 @@ def _define_holder(control, parent):
     from pxr import Tf
     stage = control.GetStage()
     if parent is None:
-        root = _rig_root(control)
-        path = root.GetPath().AppendChild(_SCOPE_NAME)
-        fresh = not stage.GetPrimAtPath(path)
-        parent = stage.DefinePrim(path, "Scope")
-        if fresh:
-            _order_before_layers(root, parent)
+        parent = stage.DefinePrim(
+            _rig_root(control).GetPath().AppendChild(_SCOPE_NAME), "Scope")
     relative = control.GetPath().MakeRelativePath(
         _rig_root(control).GetPath())
     name = Tf.MakeValidIdentifier(str(relative).replace("/", "_"))
@@ -415,9 +413,10 @@ def set_control_normalization(prim, scale=1.0, rotate=(0.0, 0.0, 0.0), *,
 
     ``layers`` are the layers whose opinions are re-expressed; by default
     the stage's edit target layer alone. The movers go under ``parent``, by
-    default a scope added as the last child of the control's RigExecRoot,
-    ahead of any animation layers: its movers then run before the rig's and
-    after the layers'.
+    default a scope added as the last child of the control's RigExecRoot.
+    Without ``parent``, each call moves the holder's child of the root
+    ahead of any root child holding animation layers, so its movers run
+    before the rig's and after the layers'.
 
     Each connection to a converted avar that declares no read phase is
     given the normalization prim as its phase, so it reads rig units. A
@@ -486,6 +485,12 @@ def set_control_normalization(prim, scale=1.0, rotate=(0.0, 0.0, 0.0), *,
                 holder = _define_holder(control, parent)
             movers[name] = _author_mover(control, holder, name, wanted[name])
     converted = set(movers)
+    if parent is None and holder:
+        root = _rig_root(control)
+        depth = root.GetPath().pathElementCount
+        if holder.GetPath().HasPrefix(root.GetPath()) and holder != root:
+            _order_before_layers(root, stage.GetPrimAtPath(
+                holder.GetPath().GetPrefixes()[depth]))
 
     if users is None:
         users = avar_users(stage)
