@@ -3110,6 +3110,17 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_viewport_widgets.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    # A pull on a touch region's skin, from the prims that describe it to
+    # the value of each avar.
+    rigexec_add_test(NAME testRigExecTouchDragModelPython
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_touch_drag_model.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    # The biped's own drags, each pulled on the evaluated skin.
+    rigexec_add_test(NAME testRigExecBipedTouchDragsPython
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_biped_touch_drags.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     # The deformation stack must keep running in its authored order: the head
     # wires are the first four deformers on the face and everything after
     # them is shaped by what they leave behind.

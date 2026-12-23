@@ -5,6 +5,8 @@
     carries one kind of data for the body, strongest first:\r\r\r\r\r
 \r\r\r\r\r
       Biped_body_picker.usda          the Body panel of the control picker\r\r\r\r\r
+      Biped_touch_drags.usda          what pulling each TouchPose region
+                                      does, for the body and the face
       Biped_body_touch_regions.usda   TouchPose regions on the body's\r\r\r\r\r
                                       controls\r\r\r\r\r
       Biped_body_breathing.usda       the chest and belly breathing dials\r\r\r\r\r
@@ -31,6 +33,7 @@
     subLayers = [
         @./Biped_body_psd_fixes.usda@,
         @./Biped_body_picker.usda@,
+        @./Biped_touch_drags.usda@,
         @./Biped_body_touch_regions.usda@,
         @./Biped_body_breathing.usda@,
         @./Biped_body_psd.usda@,

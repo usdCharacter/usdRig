@@ -42,6 +42,7 @@ body's touch layer, and the eyes' in the face parts:
         Biped_body.usda                     the body branch
             Biped_body_psd_fixes.usda       the right shoulder's pose rotations, rebased
             Biped_body_picker.usda          the Body panel of the picker
+            Biped_touch_drags.usda          what pulling each TouchPose region does
             Biped_body_touch_regions.usda   TouchPose regions on body and face controls
             Biped_body_breathing.usda       the chest, belly and shoulder breathing dials
             Biped_body_psd.usda             pose interpolators, one weight per corrective
@@ -247,7 +248,8 @@ band catches any region it **touches**, not only ones it fully encloses -- other
 regions facing you, so a band across the chest does not quietly select the
 back as well.
 
-With the panel focused: **T** toggles TouchPose, **P** toggles Paint,
+With the panel focused: **T** toggles TouchPose, **D** toggles dragging
+the skin, **P** toggles Paint,
 **Ctrl+A** selects every region, **Ctrl+Shift+A** clears, **Ctrl+I**
 inverts, **Ctrl+S** saves.
 
@@ -273,6 +275,36 @@ picking `body_geo`. The **viewport gizmo wins** where the two overlap, so
 dragging a manipulator handle over a limb never re-selects the limb. Untick
 it and usdview's own picking is back exactly as it was. Alt still drives
 the camera throughout.
+
+### Dragging the skin
+
+Tick **Drag the skin to pose** and the body moves when you pull it. There is
+no control to select and no gizmo. Hover, and arrows show which ways that
+patch can go and which avars each way moves; press and pull, and they follow
+the pointer. **Shift** is finer and **Escape** puts it back. The release is
+one edit, keyed or not as the gizmo toolbar's Write mode says, and one undo.
+
+What each region does is `Biped_touch_drags.usda`, one or more
+`RigExecTouchDrag` prims under every region:
+
+| pull | and it |
+|---|---|
+| the lower belly | moves the whole body in the plane of the screen |
+| the hips, waist, chest and neck | leans and bows, each at its own pivot |
+| the shoulder and upper arm | raises the arm and swings it forward or back |
+| the forearm and hand | bends the elbow and raises the arm, so the skin stays under the pointer |
+| a finger | curls it, and spreads it at the base; the knuckles lift the hand |
+| the thigh, shin and foot | moves the IK foot, and the knee points where you pull it |
+| the jaw | opens it, and slides it across |
+| the head | looks where you pull |
+| lips, brows, lids, cheeks and nose | slides, on translations and blend shape avars alike |
+
+This rig opens with its arms in FK and its legs in IK, and the drags are
+written for that: the arm regions turn the FK joints, and the leg regions
+move the IK foot and the knee. Switch a limb over and its regions still
+write the avars they name, which that mode does not read.
+
+The format is in [the touch drag spec](../../docs/specs/touch-drags.md).
 
 ### Painting regions
 
@@ -300,6 +332,7 @@ stroke.
 |---|---|
 | `Biped_stack.usda` | **the one to open** -- both touch layers over the whole character, so TouchPose and the Control Picker both work on it |
 | `Biped_body_touch_regions.usda` | the regions of the body and the face: limbs, fingers, spine, head and neck, jaw, brows, nose, lids, sockets, lips, cheeks and ears |
+| `Biped_touch_drags.usda` | what a pull on each of those regions moves |
 | `Biped_face_touch_regions.usda` | the face branch's touch layer; it authors no regions |
 | `Biped_face_parts.usda` | one region on each eye, on its own scope (`TouchPoseEyeL`, `TouchPoseEyeR`) naming the eye mesh |
 

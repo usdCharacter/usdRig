@@ -29,6 +29,7 @@ region leaves the other in the same step -- so a pick is one array index.
 import numpy
 from pxr import Gf
 
+import touchDragModel
 import touchPoseNative
 
 
@@ -282,6 +283,7 @@ class TouchModel(object):
                 self.region_of[faces] = region.index
 
         self.dirty = False
+        self._face_starts = None
         self.palette = []
         self.alpha = 1.0
         self.lead_color = DEFAULT_LEAD_COLOR
@@ -308,7 +310,8 @@ class TouchModel(object):
 
         `require_control` drops a region that binds nothing: a region the
         click cannot act on must not swallow the click that would otherwise
-        reach usdview's own picking.
+        reach usdview's own picking. A region with a RigExecTouchDrag of its
+        own is kept either way, since a drag needs no control.
 
         `layer` names which layer to open -- its label or its scope path.
         Unset opens the first one `FindLayers` lists, and a name that
@@ -363,7 +366,8 @@ class TouchModel(object):
                     continue
             targets = _TouchTargets(child, TYPED_CONTROL, CONTROL_REL)
             control = str(targets[0]) if targets else None
-            if require_control and not control:
+            if (require_control and not control
+                    and not touchDragModel.HasDrags(child)):
                 continue
             indices = (subset.GetIndicesAttr().Get() if legacy
                        else _TouchValue(child, TYPED_FACES, FACES_ATTR))
@@ -537,6 +541,22 @@ class TouchModel(object):
             return None
         index = int(self.region_of[face])
         return self.regions[index] if index >= 0 else None
+
+    def FacePoints(self, face):
+        """One face's corners in the mesh's own space, from the current
+        pose, or [] for a face that is not there."""
+        if face < 0 or face >= self.face_count:
+            return []
+        first = int(self._FaceStarts()[face])
+        corners = self.vertex_indices[first:first + int(self.counts[face])]
+        points = numpy.asarray(self.native.Points()).reshape(-1, 3)
+        return points[corners]
+
+    def _FaceStarts(self):
+        if self._face_starts is None:
+            self._face_starts = numpy.concatenate(
+                ([0], numpy.cumsum(self.counts)))
+        return self._face_starts
 
     def FaceCentroid(self, face):
         """One face's WORLD centroid, from the current pose."""
