@@ -414,17 +414,29 @@ def set_control_normalization(prim, scale=1.0, rotate=(0.0, 0.0, 0.0), *,
     values stand and the control's effect scales.
 
     ``layers`` are the layers whose opinions are re-expressed; by default
-    the stage's edit target layer alone. Everything else is authored at the
-    edit target. The movers go under ``parent``, by default a scope added
-    as the last child of the control's RigExecRoot, ahead of any animation
-    layers: its movers then run before the rig's and after the layers'.
+    the stage's edit target layer alone. The movers go under ``parent``, by
+    default a scope added as the last child of the control's RigExecRoot,
+    ahead of any animation layers: its movers then run before the rig's and
+    after the layers'.
 
     Each connection to a converted avar that declares no read phase is
     given the normalization prim as its phase, so it reads rig units. A
     converted avar that is a proxy of another control's is refused under
     ``preserve``: its values belong to that control.
 
-    Returns a ``NormalizationEdit``.
+    What it authors, beyond the control's prim:
+
+    - at the edit target: the holder scope under ``parent`` (and the
+      default scope, with the RigExecRoot's child order when it moves),
+      a mover per converted avar, the control's ``rigExec:normalization``,
+      and ``rigExecReadPhase`` on each reader it declares, on any prim of
+      the stage;
+    - with ``preserve``, in each of ``layers``: the converted avars'
+      defaults, time samples, splines and ``limits``.
+
+    Nothing is recorded for undo, and the edits are not one change block,
+    since the call reads what it authors: a caller that offers undo
+    snapshots those layers first. Returns a ``NormalizationEdit``.
     """
     control = _control(prim)
     stage = control.GetStage()

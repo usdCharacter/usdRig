@@ -135,6 +135,15 @@ effect scales instead: that is re-targeting. Calling it again replaces the
 offset, re-expressing from the previous one as it was requested; the same
 offset again changes nothing.
 
+The call authors beyond the control's own prim. At the edit target it
+writes the holder scope and its movers, the default `Normalization` scope
+and the rig root's child order when that scope has to move, the control's
+`rigExec:normalization`, and `rigExecReadPhase` on each reader it declares,
+wherever on the stage that reader is. With `preserve`, it rewrites the
+converted avars' values and limits in every layer `layers` names. It records
+nothing for undo and is not one change block, since it reads what it
+authors: a host that offers undo snapshots those layers before calling it.
+
 The returned `NormalizationEdit` lists what the caller still owns:
 
 | Field | Contents |
