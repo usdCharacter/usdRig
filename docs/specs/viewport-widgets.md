@@ -6,8 +6,9 @@ as scene data on the stage, so a character's handles version, layer and ship
 with its rig.
 
 **Status.** This repository has the schema, an example and a test of the
-example. usdview does not draw or drag a widget. ovRig is the first host
-(usdCharacter/ovRig_tool#6).
+example. usdview does not draw or drag a `RigExecWidget`. ovRig is the first host
+(usdCharacter/ovRig_tool#6). usdview does run the same drives, ranges and
+callbacks for [touch drags](touch-drags.md), where the handle is the skin.
 
 ## The composed stage is the contract
 

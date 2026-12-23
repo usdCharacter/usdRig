@@ -86,6 +86,14 @@ editor's own filter runs, so forwarded events behave identically.
 | `TOUCH_POSE` | `touchPoseUI.TouchPoseController` | The controller installs on the stage view; `EditorRemoved` on uninstall. |
 | `TOUCH_POSE_VOICE` | `touchPoseVoice.TouchPoseVoice` | Voice input installs; the host binds the push-to-talk key (`PUSH_TO_TALK_KEY`) to its `Press` and `Release`. |
 
+### TouchPose controller
+
+`SetDragging(on)` turns on the mode where a pull on the skin moves the avars its
+region [describes](touch-drags.md); `dragging` reads it. `dragger` is the object
+behind it. A host with a pointer of its own drives it in physical pixels:
+`Press(x, y)`, `Move(x, y, fine)`, then `Release()` to author one edit or
+`Cancel()` to drop it. `Answers(x, y)` says whether a press there would take hold.
+
 ### Gizmo controller
 
 Constructed with `installFilters=False` when input is yielded.

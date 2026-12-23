@@ -29,8 +29,13 @@ there would collide with the material-bind sets sharing the same faces
 (schema.usda:4503-4507); they sit in their own `RigExecTouchRegions` scope
 instead, found by type rather than by position.
 
-One named touch set: the faces it owns and the control a
-click inside it selects.
+One named touch set: the faces it owns, the control a click
+inside it selects, and what a drag on it does.
+
+A RigExecTouchDrag child gives the region a drag of its own: press the
+skin and pull, and the avars it names move, with no control selected and
+no gizmo. A region may have several, one for each way it can be pulled,
+and one with drags needs no control.
 
 ## How it works
 
@@ -59,8 +64,73 @@ two synthetic primvars, `rigExecTouchRegion` (face → slot) and
 | `rigExec:touch:faces` | Face indices on the mesh named by the parent scope's `rigExec:touch:mesh`. Indices outside the mesh's face range are dropped silently. | no |
 | `rigExec:touch:control` | The prim a click inside this region selects. Only the first target is used; unauthored means the region is skipped by the default reader. | no |
 | (parent scope) | A `RigExecTouchRegions` prim, which names the mesh and holds the shared palette. Regions are only found as its children. | yes |
+| (children) | `RigExecTouchDrag` prims, one for each way the skin can be pulled, naming the avars the pull moves. See [Touch drags](../specs/touch-drags.md). | no |
 
 ## Parameters
+
+### Touch drag (per child prim)
+
+#### `rigExec:touch:space`
+
+*Type:* `uniform token`. *Default:* `"surface"`.
+
+Valid values: `surface`, `frame`, `screen`.
+
+What rigExec:touch:direction is measured in.
+
+surface: the skin at the pressed point. Y runs up the skin, along the
+guide:source axis named by rigExec:touch:up, and X runs to the right
+of someone facing the skin. The same pull does the same thing from
+any camera, in front of the character or behind it.
+
+frame: the guide:source frame's own axes. Only the part of the axis
+seen by the camera counts, so pulling along an axis that points at
+the camera does nothing. Several frame drags on one region share a
+pull, so that together they keep the skin under the pointer.
+
+screen: the viewport, X right and Y up, wherever the camera is.
+
+#### `rigExec:touch:direction`
+
+*Type:* `uniform double3`. *Default:* `(1, 0, 0)`.
+
+Which way the pointer moves to raise the drag's value, in
+rigExec:touch:space. Its length is ignored. Z is read only in frame
+space. The opposite way lowers the value.
+
+#### `rigExec:touch:travel`
+
+*Type:* `uniform double`. *Default:* `0`.
+
+How far the pointer moves along the skin to take the value
+across the whole of rigExec:widget:range, in the units of the mesh
+named by the region's scope. slideDelta reads it, so a drag that uses
+slideDelta needs one above zero.
+
+angleDelta does not read it. It turns the avar by the angle the same
+pull would turn the pressed point about guide:source, so the skin
+keeps up with the pointer. Skin right at the joint turns it no faster
+than skin about a third of the way out.
+
+#### `guide:source`
+
+*Relationship.*
+
+The control or joint whose evaluated frame the drag is
+measured in: its axes give frame space and the up of surface space,
+and its origin is the pivot angleDelta turns about. With no target the
+world's axes are used, and angleDelta has no pivot and cannot run.
+
+#### `rigExec:touch:up`
+
+*Type:* `uniform token`. *Default:* `"Y"`.
+
+Valid values: `X`, `Y`, `Z`, `-X`, `-Y`, `-Z`.
+
+The axis of the guide:source frame that runs up the skin in
+surface space. With no guide:source it is an axis of the world.
+Where the skin faces along that axis, as on the top of a head, up is
+the viewport's.
 
 ### Region scope
 
@@ -163,8 +233,9 @@ colour this region is drawn in while hovered.
 *Relationship.*
 
 The control a click in this region selects. Unauthored,
-TouchPose skips the region: its faces read as unpainted skin, where
-a plain click clears the selection.
+TouchPose skips the region when it selects: its faces read as
+unpainted skin, where a plain click clears the selection. Dragging
+does not read it.
 
 ## Example
 

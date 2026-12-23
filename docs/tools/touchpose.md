@@ -39,6 +39,34 @@ there selects nothing rather than the mesh in front. Turn TouchPose off to
 select that mesh. TouchPose stands down while a gizmo drag or a scrub
 is in progress, and comes back when it ends.
 
+## Dragging the skin
+
+Tick *Drag the skin to pose* (++d++ in the panel) and TouchPose stops selecting.
+Press a region and pull, and the character follows: no control is selected and
+no gizmo is needed. What a pull does is described on the region itself, by
+[touch drag](../specs/touch-drags.md) prims.
+
+Hover first. Arrows on the skin show the ways a region can be pulled and the
+avars each way moves. A faint arrow is already as far as it goes.
+
+| Gesture | Does |
+|---|---|
+| Drag a region | Move the avars it describes, from any camera. |
+| ++shift++ while dragging | Slow down, from there on. |
+| ++esc++ while dragging | Put the pose back. |
+| Press skin that describes no drag | Nothing. |
+| Press away from the character | Left to usdview and the gizmo. |
+| ++alt++ + drag | The camera, as always. |
+{ .rx-keys }
+
+The region you pressed keeps the drag until you let go. Letting go writes one
+edit, a key or a default as the [gizmo's toolbar](../specs/viewport-gizmos.md) is set, and one undo
+step takes it back. The selection stays as it was. A gizmo that is on screen
+keeps working where it does not cover skin that can be pulled.
+
+A pen drags like a mouse, and so does one finger on a touchscreen, with a little
+more travel before a press becomes a drag.
+
 ## Painting regions
 
 Regions are authored by painting. With **Paint** on (++p++ in the panel), a
@@ -51,6 +79,7 @@ never the rig itself.
 |---|---|
 | ++t++ | Turn TouchPose on or off |
 | ++p++ | Turn painting on or off |
+| ++d++ | Turn dragging the skin on or off |
 | ++ctrl+a++ | Select every region's control |
 | ++ctrl+shift+a++ | Clear the selection |
 | ++ctrl+i++ | Invert the selection |
@@ -72,4 +101,5 @@ the stage.
 
 Regions are [`RigExecTouchRegions`](../nodes/touch_regions.md) and
 [`RigExecTouchRegion`](../nodes/touch_region.md) prims, composed into the
-stage beside the rig the way a picker is.
+stage beside the rig the way a picker is. The [drags](../specs/touch-drags.md)
+are children of the regions.
