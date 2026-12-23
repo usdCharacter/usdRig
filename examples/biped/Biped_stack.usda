@@ -4,6 +4,9 @@
     doc = """The whole character: two branches, each a tree of its own\r
     layers.\r
 \r
+      Biped_limb_zero.usda  the limb controls' shared zero: a T pose at
+                            zero values and the bind pose as defaults; it
+                            re-frames controls the layers below define
       Biped_squetch.usda    the head squetch and the neck slide, which\r
                             read the body's head wire and deform the face,\r
                             so they sit above both branches\r
@@ -21,6 +24,7 @@
     and the face can be muted as a whole or layer by layer."""
     metersPerUnit = 0.01
     subLayers = [
+        @./Biped_limb_zero.usda@,
         @./Biped_spaces.usda@,
         @./Biped_autoclav.usda@,
         @./Biped_ikfk_match.usda@,

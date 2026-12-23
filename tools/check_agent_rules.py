@@ -235,14 +235,14 @@ def _skill_hits(root, tracked):
 
 EXAMPLE_FIXTURES = "tests/exampleFixtures.cmake"
 EXAMPLE_DIRS = ("examples", "examples/biped", "examples/components")
-# Stages with no fixture row today. The first seven cannot pass rigExecPose
+# Stages with no fixture row today. The first eight cannot pass rigExecPose
 # on their own (exampleFixtures.cmake says why); the biped part stages had
 # no row when this check landed. Remove an entry when its row lands.
 EXAMPLE_UNLISTED = frozenset({
     "aimtest_xform_flattened.usd", "arcTestAsset.usda",
     "simple_rig_flattened.usd", "spider_legs_assembly.usd",
     "biped/Biped_body_center.usda", "biped/Biped_body_left.usda",
-    "biped/Biped_body_right.usda",
+    "biped/Biped_body_right.usda", "biped/Biped_limb_zero.usda",
 } | {f"biped/Biped_{name}.usda" for name in (
     "anim_ikfk", "autoclav", "body_bendy", "body_breathing", "body_model",
     "body_picker", "body_psd", "body_psd_fixes", "body_spaces",

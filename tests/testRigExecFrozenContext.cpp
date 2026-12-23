@@ -5731,7 +5731,7 @@ void
 TestStackAnimWarmsBitIdentical(const std::string &examplesDir)
 {
     TestBipedWarmsBitIdentical(examplesDir, "Biped_stack_anim.usda",
-                               /*expectChains=*/335);
+                               /*expectChains=*/339);
 }
 
 const SdfPath kSparseFrozenTarget("/Asset/Geom/Face.points");

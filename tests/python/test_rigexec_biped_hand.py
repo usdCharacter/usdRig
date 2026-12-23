@@ -10,7 +10,7 @@ the joint hierarchy) and execute after the arm blends (Solvers order).
 Per evaluated file (Biped.usda, Biped_body.usda), per mode (dynamic,
 baked):
 
-  1. wrist FK ry=30 carries every left finger joint rigidly: each lands
+  1. wrist FK ry +30 carries every left finger joint rigidly: each lands
      on S applied to its rest, where S is the wrist's own rest->pose
      map. Exact once (R^2 would miss by ~units, frozen by ~3);
   2. a finger curl composes with the wrist carry (wrist+curl == S of
@@ -90,6 +90,12 @@ def _set_avar(stage, path, name, value):
     a.Set(value)
 
 
+def _get_avar(stage, path, name):
+    a = stage.GetPrimAtPath(path).GetAttribute("avars:" + name)
+    value = a.Get() if a else None
+    return float(value) if value is not None else 0.0
+
+
 def _finger_joints(stage):
     from pxr import Usd
     wrist = stage.GetPrimAtPath(_WRIST)
@@ -134,8 +140,12 @@ def _check_file(path, mode):
         assert not any(bad in d for d in pose.diagnostics), \
             [d for d in pose.diagnostics if bad in d]
 
+    # The rest pose is the controls' authored defaults, not zero.
+    wrist_ry = _get_avar(stage, _WRIST_CTL, "ry")
+    ik_tx = _get_avar(stage, _ARM_IK, "tx")
+
     # 1. The wrist carry, exactly once.
-    _set_avar(stage, _WRIST_CTL, "ry", 30.0)
+    _set_avar(stage, _WRIST_CTL, "ry", wrist_ry + 30.0)
     _, moved = _frames()
     s = _mul(_inv_rigid(rest[_WRIST]), moved[_WRIST])
     worst = 0.0
@@ -150,7 +160,7 @@ def _check_file(path, mode):
     # 2. A curl composes with the carry: wrist+curl == S of curl-only.
     _set_avar(stage, _INDEX_FK, "rz", 40.0)
     _, both = _frames()
-    _set_avar(stage, _WRIST_CTL, "ry", 0.0)
+    _set_avar(stage, _WRIST_CTL, "ry", wrist_ry)
     _, curled = _frames()
     for j in joints:
         want = _mul(curled[j], s)
@@ -162,7 +172,7 @@ def _check_file(path, mode):
     # weight: half blend plus an IK move rides the same S invariant.
     _set_avar(stage, _INDEX_FK, "rz", 0.0)
     _set_avar(stage, _ARM_PARAMS, "ikfk", 0.5)
-    _set_avar(stage, _ARM_IK, "tx", 10.0)
+    _set_avar(stage, _ARM_IK, "tx", ik_tx + 10.0)
     _, ik = _frames()
     s_ik = _mul(_inv_rigid(rest[_WRIST]), ik[_WRIST])
     for j in joints:
@@ -176,7 +186,7 @@ def _check_file(path, mode):
     # 4. The arm still solves (chain-internal, post-reorder smoke).
     _set_avar(stage, _INDEX_FK, "rz", 0.0)
     _set_avar(stage, _ARM_PARAMS, "ikfk", 0.0)
-    _set_avar(stage, _ARM_IK, "tx", 0.0)
+    _set_avar(stage, _ARM_IK, "tx", ik_tx)
     _set_avar(stage, _SHOULDER_CTL, "rx", 15.0)
     _set_avar(stage, _SHOULDER_CTL, "rz", 15.0)
     _, swung = _frames()

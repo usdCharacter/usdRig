@@ -22,6 +22,7 @@ face and the body's with the body. The touch regions of both sit in the
 body's touch layer, and the eyes' in the face parts:
 
     Biped_stack.usda
+        Biped_limb_zero.usda                the limb controls' shared zero: T pose at zero, bind pose as defaults
         Biped_spaces.usda                   the space switches, which span both branches
         Biped_autoclav.usda                 the auto clavicles
         Biped_ikfk_match.usda               each limb's IK/FK match
@@ -118,9 +119,19 @@ Select a control and open **RigExec → General Editors → Avar Editor**.
 - `M_Torso` -- chest, neck, head and arms, not the legs
 - `M_HipSwivel` / `M_ChestTop` -- hip swivel and chest; both twist the
   spine, from their own end
+- `?_UpArmSwing`, `?_UpArm`, `?_LoArm`, `?_Hand` and the leg's
+  `?_UpLegSwing`, `?_UpLeg`, `?_LoLeg`, `?_Foot` -- the FK limbs. Zero on
+  all of them is a T pose: arms straight out along X, legs straight down.
+  The pose the character opens in is their default values
+  ([how](../../docs/concepts/limb-zero-pose.md)). The right side's
+  controls, with `R_Shldr` and `R_Hip`, mirror the left's: the same value
+  on both is the mirror-image pose. Animation keyed before this zero
+  plays offset by the old rest pose
 - `?_ArmIK` / `?_LegIK` -- the IK hand and foot. Their axes are world
   axes, so the gizmo moves and turns them in world space; the wrist and
-  ankle keep their own bone orientation underneath
+  ankle keep their own bone orientation underneath. They are not
+  mirrored: the same value moves the left and the right one the same way.
+  Zero puts them, and the `?_ArmPV` / `?_LegPV` poles, on the T pose
 - `?_Arm` / `?_Leg` -- the small yellow cubes near each wrist
   and ankle. Their `ikfk` channel is the IK/FK switch: **0 = FK, 1 = IK**,
   and the inactive control set fades as you cross. Arms ship in FK, legs in

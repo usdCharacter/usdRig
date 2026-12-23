@@ -52,10 +52,11 @@
 #                 binary matches at the bake time and under input drags. The
 #                 bake conformance suite holds each row to its class.
 #
-# Not listed, deliberately -- rigExecPose exits 2 on the first five and 1 on
+# Not listed, deliberately -- rigExecPose exits 2 on the first six and 1 on
 # the last two, so an entry for any of them could never pass:
 #   aimtest_xform_flattened.usd, spider_legs_assembly.usd, arcTestAsset.usda,
-#   biped/Biped_body_left.usda, biped/Biped_body_right.usda
+#   biped/Biped_body_left.usda, biped/Biped_body_right.usda,
+#   biped/Biped_limb_zero.usda
 #       carry no RigExecRoot -- they are geometry or layer fragments
 #   simple_rig_flattened.usd, biped/Biped_body_center.usda
 #       are sublayer arms that do not compile when opened on their own

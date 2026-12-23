@@ -112,7 +112,9 @@ def _RandomPose(limb, toIk, rng, trial=0):
                 pose[control.AppendProperty("avars:" + r)] = \
                     rng.uniform(-40.0, 40.0)
         hinge, sign = _Hinge(limb)
-        pose[hinge] = sign * rng.uniform(5.0, 70.0)
+        # The hinge's zero is the straight limb: start the bend clear of
+        # the straight solve.
+        pose[hinge] = sign * rng.uniform(10.0, 75.0)
         pose[sc.AppendProperty("avars:stretchTop")] = rng.uniform(0.8, 1.3)
         pose[sc.AppendProperty("avars:stretchBottom")] = rng.uniform(0.8, 1.3)
     else:
