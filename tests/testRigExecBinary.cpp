@@ -45,6 +45,7 @@
 #include <set>
 #include <string>
 #include <stdexcept>
+#include <system_error>
 #include <vector>
 
 using namespace rigExec;
@@ -4409,16 +4410,39 @@ TestAPrunedBakeReplaysTheSameValues()
                 onlyUnpruned, off.unlisted.size());
 }
 
+// A new directory for this process alone. ctest runs many verify_binary
+// entries at once and two of them can read the same clock tick, so a name
+// that is taken gets another suffix rather than failing the run. Empty, with
+// the reason printed, when no directory can be made.
+static std::filesystem::path
+_MakeScratchDirectory()
+{
+    std::error_code error;
+    const std::filesystem::path parent =
+        std::filesystem::temp_directory_path(error);
+    const std::string stem =
+        "rigexec-binary-conformance-" +
+        std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count());
+    for (int attempt = 0; !error && attempt < 100; ++attempt) {
+        const std::filesystem::path scratch =
+            parent / (stem + "-" + std::to_string(attempt));
+        if (std::filesystem::create_directory(scratch, error)) {
+            return scratch;
+        }
+    }
+    std::printf("FAIL: no scratch directory %s in '%s': %s\n", stem.c_str(),
+                parent.string().c_str(),
+                error ? error.message().c_str() : "every name is taken");
+    return std::filesystem::path();
+}
+
 int
 main(int argc, char **argv)
 {
     PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
-    const auto scratch =
-        std::filesystem::temp_directory_path() /
-        ("rigexec-binary-conformance-" +
-         std::to_string(
-             std::chrono::steady_clock::now().time_since_epoch().count()));
-    if (!std::filesystem::create_directory(scratch)) {
+    const std::filesystem::path scratch = _MakeScratchDirectory();
+    if (scratch.empty()) {
         return 1;
     }
     if (argc > 1 && std::string(argv[1]) == "--conformance") {
