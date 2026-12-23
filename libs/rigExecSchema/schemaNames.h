@@ -1051,7 +1051,6 @@ inline constexpr const char *const smooth = "smooth";
 inline constexpr const char *const surfaceStruts = "surfaceStruts";
 inline constexpr const char *const triangle = "triangle";
 inline constexpr const char *const vertex = "vertex";
-inline constexpr const char *const distance = "distance";
 inline constexpr const char *const translateX = "translateX";
 inline constexpr const char *const translateY = "translateY";
 inline constexpr const char *const translateZ = "translateZ";
