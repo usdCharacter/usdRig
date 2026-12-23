@@ -88,11 +88,13 @@ has it) with the tolerances above: the same visits, rows, keys, kinds and
 `g` counts, `n` digests exactly, `in=` and `g` digests ignored.
 `testRigExecGoldenComparator` is the comparator's self-test.
 
-CI records every set on every run: each Linux ctest shard uploads
-`exec-rows-linux-shard<n>` (merged into `exec-rows-linux`), the macOS and
-Windows jobs of `platform-cpp` upload `exec-rows-macos` and
+CI records every set on nightly and manual runs: each Linux ctest shard
+uploads `exec-rows-linux-shard<n>` (merged into `exec-rows-linux`), the macOS
+and Windows jobs of `platform-cpp` upload `exec-rows-macos` and
 `exec-rows-windows`, and the first shard uploads `fixture-goldens-linux`;
-`tools/regenerate_goldens.py --from-ci` places them. The sets hold the same
+`tools/regenerate_goldens.py --from-ci` places them. Pull request and push
+runs have no macOS job, so re-record from a manual run on the branch
+(`gh workflow run usdrig.yml --ref <branch>`). The sets hold the same
 rows and keys; only the last bits of floating-point values differ, from the
 math library. The checked-in sets are `linux-x86_64-gcc13`,
 `macos-arm64-clang17` and `windows-x86_64-msvc1944`, all from one CI run. A

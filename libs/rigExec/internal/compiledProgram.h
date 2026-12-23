@@ -18,6 +18,7 @@
 #include "rigExec/internal/weightPackets.h"
 #include "rigExecGraph/windowHistory.h"
 #include "rigExec/api/gfDualQuat.h"
+#include "rigExecMath/frameMeasureKernel.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/pointBlocks.h"
 #include "rigExec/api/gfMath.h"
@@ -798,6 +799,11 @@ struct RigExecBakedPropertyChain {
         /// an edit to what the settings came from rebuilds.
         RigExecBakedWalk pathPoints;
         RigExecPathSettings path;
+        /// A RigExecFrameMeasure: `value` and `minimum` are its
+        /// inputs:source and inputs:reference as Matrix4d walks, and the
+        /// revision replaces the entering value. Structural settings.
+        bool measure = false;
+        RigExecFrameMeasureSettings measureSettings;
         /// "diag <mover>", the head of every line the revision emits.
         std::string linePrefix;
     };

@@ -1,7 +1,8 @@
-# Release C++ coverage on Linux, Windows and macOS. Python and usdview run
-# headless for the usdNoodles and Assistant jobs; the remaining interactive
-# graphics stay workstation checks. Cache unchanged OpenUSD
-# separately from the project; retain test logs even when CTest fails.
+# Release C++ coverage on Linux and Windows, and on macOS in nightly and
+# manual runs. Python and usdview run headless for the usdNoodles and
+# Assistant jobs; the remaining interactive graphics stay workstation
+# checks. Cache unchanged OpenUSD separately from the project; retain test
+# logs even when CTest fails.
 
 name: usdRig
 
@@ -10,7 +11,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Nightly run of every test, including the reruns pull requests skip.
+  # Nightly run of every test, including the reruns and the macOS build that
+  # pull requests skip.
   schedule:
     - cron: "0 8 * * *"
 
@@ -145,7 +147,7 @@ jobs:
 
       - name: Install a compiler
         timeout-minutes: 10
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends g++
+        run: tools/ci_apt_install.sh g++
 
       # The check compiles the configured runtime sources (including the
       # generated mover kernels) from this checkout, so it needs the
@@ -227,8 +229,7 @@ jobs:
       - name: Install a compiler
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++ ninja-build \
+          tools/ci_apt_install.sh g++ ninja-build \
             libvulkan-dev mesa-vulkan-drivers glslc
 
       # No OpenUSD prefix and no OpenGL: configure must succeed without them.
@@ -483,8 +484,7 @@ jobs:
       - name: Install configure dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          tools/ci_apt_install.sh \
             ninja-build ccache libgl1-mesa-dev xorg-dev
 
       - name: Download OpenUSD prefix
@@ -524,8 +524,7 @@ jobs:
       - name: Install build tools
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          tools/ci_apt_install.sh \
             ninja-build ccache libgl1-mesa-dev xorg-dev
 
       - name: ccache
@@ -631,9 +630,7 @@ jobs:
       - name: Install test runtime dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            libgl1-mesa-dev xorg-dev
+          tools/ci_apt_install.sh libgl1-mesa-dev xorg-dev
 
       - name: Run CTest shard
         run: |
@@ -757,8 +754,7 @@ jobs:
       - name: Install build and test dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          tools/ci_apt_install.sh \
             ninja-build ccache libgl1-mesa-dev xorg-dev python3-dev xvfb \
             libglew-dev libstb-dev rapidjson-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
@@ -778,7 +774,8 @@ jobs:
       - name: Python environment for the suite
         run: |
           python3 -m venv noodles-venv
-          noodles-venv/bin/python -m pip install --disable-pip-version-check \
+          tools/ci_retry.sh \
+            noodles-venv/bin/python -m pip install --disable-pip-version-check \
             PySide6 PyOpenGL numpy pybind11
 
       - name: Probe the Qt session the drivers need
@@ -905,13 +902,14 @@ jobs:
 
       # The same set the usdNoodles job installs: the Qt xcb platform plugin
       # is unloadable without the system XCB libraries, and xvfb plus Mesa
-      # give the driver a GLX display.
+      # give the driver a GLX display. GLEW, stb and RapidJSON come from apt
+      # here too, or the noodles configure downloads them from GitHub.
       - name: Install build and test dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          tools/ci_apt_install.sh \
             ninja-build ccache libgl1-mesa-dev xorg-dev python3-dev xvfb \
+            libglew-dev libstb-dev rapidjson-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
             libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 libglib2.0-0t64 \
             libdbus-1-3
@@ -926,7 +924,8 @@ jobs:
       - name: Python environment for the suites
         run: |
           python3 -m venv assistant-venv
-          assistant-venv/bin/python -m pip install --disable-pip-version-check \
+          tools/ci_retry.sh \
+            assistant-venv/bin/python -m pip install --disable-pip-version-check \
             PySide6 PyOpenGL numpy pybind11
 
       - name: Download OpenUSD prefix
@@ -1008,8 +1007,7 @@ jobs:
       - name: Install consumer build dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgl1-mesa-dev xorg-dev
+          tools/ci_apt_install.sh libgl1-mesa-dev xorg-dev
 
       - name: Download OpenUSD prefix
         uses: actions/download-artifact@v4
@@ -1243,8 +1241,7 @@ jobs:
       - name: Install consumer tools
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++
+          consumer-src/tools/ci_apt_install.sh g++
 
       - name: Download installed SDK data only
         uses: actions/download-artifact@v4
@@ -1460,16 +1457,21 @@ jobs:
             sdk-cxx-objects.txt
 
 
+  # macOS runs nightly and on manual runs, not on pull requests or pushes:
+  # GitHub often has no macOS runner to give, and cancels a job that has
+  # waited 15 minutes for one. For a change that needs macOS before it
+  # merges, start a run on its branch:
+  #   gh workflow run usdrig.yml --ref <branch>
   platform-cpp:
     name: Release C++ (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2022
-            jobs: 4
-          - os: macos-15
-            jobs: 2
+        include: >-
+          ${{ fromJSON((github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch')
+          && '[{"os":"windows-2022","jobs":4},{"os":"macos-15","jobs":2}]'
+          || '[{"os":"windows-2022","jobs":4}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     steps:
@@ -1519,7 +1521,7 @@ jobs:
           key: openusd-${{ matrix.os }}-${{ runner.arch }}-${{ steps.usd.outputs.sha }}-${{ steps.msvc.outputs.version }}${{ steps.xcode.outputs.version }}-exec-imaging-nopy-v1
 
       # Compiler cache for macOS, where the build is the job's longest
-      # step. Pull requests restore from main's or their own earlier pushes.
+      # step. Manual runs restore from the nightly's on main.
       - name: Install ccache on macOS
         if: runner.os == 'macOS'
         shell: bash

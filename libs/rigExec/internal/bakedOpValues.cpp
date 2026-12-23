@@ -1653,6 +1653,11 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
         Put(out, revision.moverExists);
         if (!revision.moverExists)
             return exact;
+        if (revision.measure) {
+            selected(revision.value, GfMatrix4d(1));
+            selected(revision.minimum, GfMatrix4d(1));
+            return exact;
+        }
         const bool enabled = selected(revision.enabled, true);
         if (!enabled)
             return exact;

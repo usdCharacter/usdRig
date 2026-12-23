@@ -54,8 +54,11 @@ configuration for you.
 
 - One PR per coherent change; describe what changed and how it was verified.
 - CI (`usdRig` workflow) must pass: it builds and tests the C++ libraries on
-  Ubuntu 24.04, Windows 2022 and macOS 15, and checks formatting, hidden
-  locks, allocations and the license manifest.
+  Ubuntu 24.04 and Windows 2022, and checks formatting, hidden locks,
+  allocations and the license manifest.
+- macOS 15 is built and tested nightly. For a change that touches
+  macOS-specific code, run it on your branch before merging:
+  `gh workflow run usdrig.yml --ref <branch>`.
 - CI does not run the Python bindings or the `usdview` helpers; run those
   yourself when a change touches them.
 - Node documentation pages are generated: edit `docs/operator_notes.py` or

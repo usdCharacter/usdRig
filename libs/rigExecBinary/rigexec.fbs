@@ -1422,6 +1422,12 @@ table PropertyRevision {
   path_offset: Vec2f;
   /// Degrees added to the tangent's heading.
   path_heading_offset: F32;
+  /// Format 81. A RigExecFrameMeasure on a double chain: value and min are
+  /// its inputs:source and inputs:reference, Matrix4d reads with an identity
+  /// fallback, and enabled, default_weight and max are empty reads nothing
+  /// evaluates. Its op node is a FrameMeasure, whose payload holds the
+  /// operation and the two points; op is not read.
+  frame_measure: bool;
 }
 /// One property chain: a target attribute and the revisions every property
 /// mover moving it applies, in order. property_chains is in dependency

@@ -3955,6 +3955,11 @@ struct RigExecBakedPropertyChainDesc {
         /// double chain whose operation is path.
         UsdAttribute pathPoints;
         RigExecPathSettings path;
+        /// A RigExecFrameMeasure: `value` and `minimum` are its
+        /// inputs:source and inputs:reference, matrices on a double chain,
+        /// and it has no other input.
+        bool measure = false;
+        RigExecFrameMeasureSettings measureSettings;
     };
     /// A RigExecPhasedConnection on this chain.
     struct Phased {
