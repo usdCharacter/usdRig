@@ -1,6 +1,11 @@
 # Reruns usdRig jobs that GitHub never started: a hosted runner was not
 # acquired (macOS arm64 capacity), so the job failed with no steps. Jobs
 # that ran and failed are never rerun.
+#
+# A run gets up to three attempts, and a nightly up to eight: it is the only
+# scheduled macOS build and nobody is waiting on it. One job sees a run
+# through all of them, because a rerun made with the workflow token is not
+# expected to trigger this workflow again when it completes.
 
 name: Retry unstarted jobs
 
@@ -15,39 +20,71 @@ permissions:
 
 jobs:
   retry:
-    if: >-
-      github.event.workflow_run.conclusion != 'success' &&
-      github.event.workflow_run.run_attempt < 3
+    if: github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Seven waits of 15 minutes for a runner, then the build that got one.
+    timeout-minutes: 350
+    # One job per run, should a rerun trigger this workflow after all.
+    concurrency:
+      group: retry-unstarted-${{ github.event.workflow_run.id }}
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       RUN: ${{ github.event.workflow_run.id }}
+      LIMIT: ${{ github.event.workflow_run.event == 'schedule' && 8 || 3 }}
     steps:
       - name: Rerun jobs no runner picked up
         run: |
           set -euo pipefail
-          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
-            --jq '.jobs[] | select((.conclusion == "failure" or .conclusion == "cancelled") and (.steps | length) == 0) | .id')
-          unstarted=()
-          for job in $jobs; do
-            if gh api "repos/$REPO/check-runs/$job/annotations" \
-                --jq '.[].message' | grep -q "was not acquired by Runner"; then
-              unstarted+=("$job")
+          run="repos/$REPO/actions/runs/$RUN"
+          note() { echo "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          # GET with retries: one bad answer must not end the wait.
+          get() {
+            local out
+            for _ in 1 2 3 4 5; do
+              if out=$(gh api "$@"); then printf '%s\n' "$out"; return 0; fi
+              sleep 20
+            done
+            return 1
+          }
+
+          while true; do
+            attempt=$(get "$run" --jq .run_attempt)
+            jobs=$(get "$run/jobs?per_page=100" \
+              --jq '.jobs[] | select((.conclusion == "failure" or .conclusion == "cancelled") and (.steps | length) == 0) | .id')
+            unstarted=()
+            for job in $jobs; do
+              messages=$(get "repos/$REPO/check-runs/$job/annotations" --jq '.[].message')
+              if [[ $messages == *"was not acquired by Runner"* ]]; then
+                unstarted+=("$job")
+              fi
+            done
+            if [ ${#unstarted[@]} -eq 0 ]; then
+              note "Attempt $attempt: no job was left without a runner."
+              exit 0
             fi
+            if [ "$attempt" -ge "$LIMIT" ]; then
+              note "Attempt $attempt of $LIMIT: no runner for ${unstarted[*]}. Giving up."
+              exit 0
+            fi
+
+            failed=$(get "$run/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")] | length')
+            if [ "$failed" -eq ${#unstarted[@]} ]; then
+              gh api -X POST "$run/rerun-failed-jobs"
+            else
+              # One job per attempt: the run is busy once a rerun starts, and
+              # the next pass picks up the rest.
+              gh api -X POST "repos/$REPO/actions/jobs/${unstarted[0]}/rerun"
+            fi
+            note "Attempt $attempt of $LIMIT: no runner for ${unstarted[*]}. Rerun requested."
+
+            # Wait for that attempt to complete. The answer is empty while it
+            # is going, and gh prints an error body when a request fails.
+            latest=$attempt
+            while [ "$latest" -le "$attempt" ]; do
+              sleep 60
+              latest=$(gh api "$run" --jq 'select(.status == "completed") | .run_attempt') || latest=
+              latest=${latest:-$attempt}
+            done
           done
-          if [ ${#unstarted[@]} -eq 0 ]; then
-            echo "No job was left without a runner." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          failed=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
-            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")] | length')
-          if [ "$failed" -eq ${#unstarted[@]} ]; then
-            gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
-          else
-            # One job per attempt: the run is busy once a rerun starts, and
-            # the next completion picks up the rest.
-            gh api -X POST "repos/$REPO/actions/jobs/${unstarted[0]}/rerun"
-          fi
-          echo "Rerun requested for jobs without a runner: ${unstarted[*]}" >> "$GITHUB_STEP_SUMMARY"
