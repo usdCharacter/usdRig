@@ -391,6 +391,32 @@ def TestRefusals():
            "a proxy of a normalized avar is reported, not rewired")
 
 
+def TestProxy():
+    # A proxy shows the animator's number: it reads control units, so its
+    # own control moves by them while the source keeps its place.
+    stage = _Stage()
+    lid = stage.GetPrimAtPath("/Rig/Lid")
+    out = stage.GetPrimAtPath("/Rig/Out")
+    lid.GetAttribute("avars:tx").Set(1.0)
+    out.GetAttribute("avars:tx").AddConnection("/Rig/Lid.avars:tx")
+
+    def Origins():
+        pose = _Rig(stage).evaluate(1)
+        _Check(pose.valid, "invalid pose: %s" % (pose.diagnostics,))
+        return (pose.control_frame("/Rig/Lid").origin[0],
+                pose.control_frame("/Rig/Out").origin[0])
+
+    _Check(_Near(Origins(), (3.0, 1.0)), "the proxy follows its source")
+    edit = rigexec.set_control_normalization(lid, 0.2)
+    _Check(edit.proxies == (Sdf.Path("/Rig/Out.avars:tx"),)
+           and lid.GetAttribute("avars:tx").Get() == 5.0
+           and not out.GetAttribute("avars:tx")
+           .HasAuthoredMetadata("rigExecReadPhase"),
+           "the proxy is reported and left alone: %r" % (edit,))
+    _Check(_Near(Origins(), (3.0, 5.0)),
+           "the source stays, the proxy moves by control units")
+
+
 def TestCalibrate():
     stage = _Stage()
     ctl = stage.GetPrimAtPath("/Rig/Ctl")
@@ -461,6 +487,7 @@ def main():
         ("animation layers", TestAnimationLayers),
         ("layers", TestLayers),
         ("refusals", TestRefusals),
+        ("proxies", TestProxy),
         ("calibration", TestCalibrate),
     ]
     for name, fn in groups:

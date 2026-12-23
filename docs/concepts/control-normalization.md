@@ -105,7 +105,10 @@ float inputs:value.connect = </Rig/L_Lid.avars:ty>
 It then reads the avar as the conversion left it, before any later rig
 mover. A connection declared `final` reads the converted value with every
 later revision. A [proxy avar](proxy-avars.md) is the exception: it shows
-the animator's number and stays undeclared.
+the animator's number and stays undeclared, so the proxy's own control
+reads control units: where the factor is not 1 it moves by the animator's
+number while its source moves by the converted one. `proxies` in the
+returned edit lists them.
 
 ### `avars:unitScaleFactor`
 
@@ -210,3 +213,5 @@ are listed in the biped's
 - Normalized values pass through single-precision property math, as every
   FloatMath revision does.
 - Scale avars and custom avars are not converted.
+- A proxy of a converted avar is posed in control units, apart from its
+  source.
