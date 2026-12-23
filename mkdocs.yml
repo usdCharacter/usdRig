@@ -130,6 +130,7 @@ nav:
   - Concepts:
       - concepts/how-operators-fire.md
       - concepts/proxy-avars.md
+      - concepts/control-normalization.md
       - concepts/baked-vs-dynamic.md
       - concepts/frame-cache-warming.md
       - concepts/wrinkle-deformation.md

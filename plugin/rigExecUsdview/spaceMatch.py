@@ -17,6 +17,7 @@ the rig's.
 
 from pxr import Sdf
 
+import gizmoFrames
 import gizmoTargets
 import ikfkMatch
 
@@ -44,12 +45,9 @@ def Switches(stage):
     under it changes space with that one value."""
     if _cache["stage"] is stage and _cache["switches"] is not None:
         return _cache["switches"]
-    written = set()
+    written = ikfkMatch.RigWritten(stage)
     found = []
     for prim in stage.Traverse():
-        rel = prim.GetRelationship("rigExec:moves")
-        if rel:
-            written.update(rel.GetTargets())
         if prim.GetTypeName() != "RigExecSpaceSwitch":
             continue
         active = prim.GetRelationship("rigExec:activeSpaceAttribute")
@@ -126,7 +124,8 @@ def Plan(stage, control, spaceAttr, value, time, read=None):
         if row is None:
             continue
         for name in names:
-            plan[switched.AppendProperty("avars:" + name)] = row[name]
+            path = switched.AppendProperty("avars:" + name)
+            plan[path] = gizmoFrames.ControlUnits(stage, path, row[name])
     return plan
 
 

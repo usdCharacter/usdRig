@@ -151,6 +151,27 @@ def TestDiscovery(session):
     return limbs
 
 
+def TestNormalizedLimb(limbs):
+    # A limb whose controls are normalized matches in their units.
+    import rigexec
+    limb = limbs[0]
+    session = _Session()
+    session.stage.SetEditTarget(session.stage.GetSessionLayer())
+    for control in [limb.ikControl] + list(limb.fkControls):
+        rigexec.set_control_normalization(
+            session.stage.GetPrimAtPath(control), (0.5, 0.25, 2.0),
+            (0, 0, 180))
+    session.rig = type(session.rig)(session.stage, "/Biped/Rig")
+    session.rig.compile()
+    session.rig.publish_weight_fields = False
+    found = [l for l in ikfkMatch.FindLimbs(session.stage)
+             if l.switchPath == limb.switchPath]
+    _Check(len(found) == 1 and limb.writable <= found[0].writable,
+           "a normalized limb keeps its writable channels")
+    if found:
+        TestRandomPoses(session, found)
+
+
 def TestRandomPoses(session, limbs):
     rng = random.Random(11)
     written = ikfkMatch.RigWritten(session.stage)
@@ -362,6 +383,7 @@ def main():
     TestRigWrittenUntouched(session, limbs)
     TestPlanPicksTheOtherHalf(session, limbs)
     TestPresentedHalves(session, limbs)
+    TestNormalizedLimb(limbs)
     if _failures:
         print("%d failure(s)" % len(_failures))
         return 1

@@ -577,6 +577,8 @@ inline constexpr const char *const rigExecCageReadPhase =
 inline constexpr const char *const rigExecChannelRole = "rigExec:channelRole";
 inline constexpr const char *const rigExecChannelSpaces =
     "rigExec:channelSpaces";
+inline constexpr const char *const rigExecNormalization =
+    "rigExec:normalization";
 inline constexpr const char *const rigExecChannels = "rigExec:channels";
 inline constexpr const char *const rigExecClampOutput = "rigExec:clampOutput";
 inline constexpr const char *const rigExecColliders = "rigExec:colliders";

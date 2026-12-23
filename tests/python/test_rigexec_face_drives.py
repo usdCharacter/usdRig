@@ -62,7 +62,7 @@ _JAW = _SKULL + "/M_LoFace/M_Jaw"
 _DRIVES = [
     # lid -> lash proxy, the weights Biped_lashes.usda carries.
     # measured 1.2009
-    ("L_UpLid ty", _UP + "/L_EyeSocket/L_UpLid", "ty", -1.0,
+    ("L_UpLid ty", _UP + "/L_EyeSocket/L_UpLid", "ty", -5.0,
      "lash_upper_l_proxy", 0.4),
     # jaw -> the mouth interior, which already worked and must stay.
     ("M_Jaw rx", _JAW, "rx", 10.0,

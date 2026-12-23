@@ -16,7 +16,7 @@ cluster on this rig is sparse, so the flag reached nothing. The zero-USD
 runtime had the same hole in both of its paths and no radial support at
 all.
 
-Measured before the fix, at a full upper blink (L_UpLid ty=-2.735), on
+Measured before the fix, at a full upper blink (L_UpLid 2.735 cm down), on
 an eyeball of fitted radius 2.4846: 50 lid points that start outside the
 ball end up inside it, the worst 0.2951 deep. Both sides identically,
 which is why the eye looked like it was being pierced rather than
@@ -57,8 +57,9 @@ _RIG = "/Biped/Rig"
 # (control, eyeball mesh). Both sides, because a fault in the weighted
 # blend is symmetric and a fault in one eye's bind frame is not.
 _EYES = [("L_UpLid", "l_eye_geo"), ("R_UpLid", "r_eye_geo")]
-# the lid travel a full blink asks for, read off the control's own range
-_SHUT = -2.735
+# the lid travel a full blink asks for, in the lid's control units: 2.735 cm
+# at 0.2 cm a unit
+_SHUT = -13.675
 # the ball's own departure from a sphere is 0.023; this is comfortably
 # over that and far under the 0.2951 the linear blend drove
 _TOL = 0.05

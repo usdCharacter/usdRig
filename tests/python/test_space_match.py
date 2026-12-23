@@ -64,10 +64,17 @@ def _Attr(path, name):
 class _Session(object):
     """A compiled biped and an evaluate(overrides, time) over a base pose."""
 
-    def __init__(self):
+    def __init__(self, normalize=()):
         import _rigexec
         self.stage = Usd.Stage.Open(os.path.join(
             _ROOT, "examples", "biped", "Biped_stack.usda"))
+        if normalize:
+            import rigexec
+            self.stage.SetEditTarget(self.stage.GetSessionLayer())
+            for control in normalize:
+                rigexec.set_control_normalization(
+                    self.stage.GetPrimAtPath(control), (0.5, 0.25, 2.0),
+                    (180, 0, 0))
         self.rig = _rigexec.Rig(self.stage, "/Biped/Rig")
         self.rig.compile()
         self.rig.publish_weight_fields = False
@@ -209,6 +216,41 @@ def TestMatch(session):
     session.base = {}
 
 
+def TestNormalizedMatch():
+    # A normalized control is matched in its own units: the same poses,
+    # entered in control units, stay put through the same switches.
+    session = _Session(normalize=(SWING, C + "/L_ArmIK"))
+    spaceMatch.Forget()
+    _Check(_Attr(C + "/L_ArmIK", "avars:tx")
+           not in ikfkMatch.RigWritten(session.stage),
+           "a normalized channel is still the animator's")
+    cases = [
+        (SWING, {_Attr(CHEST, "avars:rz"): -30.0,
+                 _Attr(SWING, "avars:ry"): -15.0,
+                 _Attr(SWING, "avars:space"): 0.0}, 1.0),
+        (C + "/L_ArmIK", {_Attr(C + "/L_Arm", "avars:ikfk"): 1.0,
+                          _Attr(CHEST, "avars:rz"): -20.0,
+                          _Attr(C + "/L_ArmIK", "avars:tx"): 10.0,
+                          _Attr(C + "/L_ArmIK", "avars:rz"): -30.0,
+                          _Attr(C + "/L_ArmIK", "avars:space"): 0.0}, 1.0),
+    ]
+    for control, pose, value in cases:
+        session.base = dict(pose)
+        before = session.Frame(control, {})
+        space = _Attr(control, "avars:space")
+        published = ikfkMatch.PoseValueReader(session.Evaluate({}, TIME))
+        plan = spaceMatch.Plan(session.stage, control, space, value, TIME,
+                               read=published)
+        after = session.Frame(control, plan)
+        unmatched = session.Frame(control, {space: value})
+        _Check(rigexec_test_tol.CloseMatrix(after, before, _EXTENT, 1e-5),
+               "normalized %s switched to space %g stays put (%.3g off)"
+               % (control, value, _Max(after, before)))
+        _Check(_Max(unmatched, before) > 1e-3,
+               "normalized %s would have moved without matching" % control)
+    spaceMatch.Forget()
+
+
 def main():
     baked = _Session()
     TestSpaceLists(baked)
@@ -216,6 +258,7 @@ def main():
     fresh = _Session()
     TestParity(baked, fresh)
     TestMatch(baked)
+    TestNormalizedMatch()
     if _failures:
         print("%d failure(s)" % len(_failures))
         return 1
