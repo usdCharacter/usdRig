@@ -104,6 +104,8 @@ from .bake import export_baked
 from .inverse import InverseResult, solve_parameters
 from . import binding
 from .binding import generate_skin_weights
+from . import zeropose
+from .zeropose import mirror_control_frames, set_limb_zero_pose
 
 # Re-exported native surface.
 
@@ -197,6 +199,7 @@ __all__ = [
     "proxy_source", "is_proxy_avar", "authoritative_avar",
     "export_baked", "InverseResult", "solve_parameters",
     "binding", "generate_skin_weights",
+    "zeropose", "set_limb_zero_pose", "mirror_control_frames",
 ]
 
 # Schema plugin registration.

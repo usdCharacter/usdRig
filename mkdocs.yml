@@ -138,6 +138,7 @@ nav:
       - concepts/riglogic.md
       - concepts/external-movers.md
       - concepts/skeletons-2d.md
+      - concepts/limb-zero-pose.md
       - concepts/live-evaluator-inspection.md
       - concepts/paths.md
       - Multi-stage imaging: multistage-imaging.md
