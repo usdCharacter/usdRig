@@ -27,8 +27,9 @@ avar on its own:
 - a translation avar is multiplied by its axis's scale, negated where the
   axis is mirrored;
 - a rotation avar is negated where its axis is mirrored;
-- scale avars, the rotation order and avars outside the nine transform
-  channels are not converted.
+- scale avars, `avars:rspin`, the rotation order and avars outside the
+  nine transform channels are not converted; spin keeps the sign
+  `avars:rotationSign` gives it.
 
 `rigexec.offset_factors(scale, rotate)` returns those factors. With a scale
 of `(0.3, 0.3, 2.0)` and a half turn about Y, `avars:tx` is multiplied by

@@ -408,6 +408,7 @@ class _Channels(object):
         self.order = str(prim.GetAttribute("avars:rotationOrder").Get()
                          or "XYZ")
         self.sign = gizmoFrames.RotationSign(prim)
+        self.spinSign = gizmoFrames.SpinSign(prim)
         self.values = {}
         for name, fallback in _IDENTITY.items():
             attrPath = path.AppendProperty("avars:" + name)
@@ -425,7 +426,7 @@ class _Channels(object):
         rx, ry, rz = (v[r] * s for r, s in zip(_ROTATE, self.sign))
         return gizmoFrames.ComposeAvarMatrix(
             v["tx"], v["ty"], v["tz"], v["sx"], v["sy"], v["sz"],
-            rx, ry, rz, v["rspin"] * self.sign[0], self.order)
+            rx, ry, rz, v["rspin"] * self.spinSign, self.order)
 
     def Solve(self, target, parent):
         """Translate and rotate values that put this control's posed frame
@@ -445,7 +446,7 @@ class _Channels(object):
         spin = Gf.Matrix4d(1.0)
         if self.values["rspin"]:
             spin.SetRotate(Gf.Rotation(Gf.Vec3d(1, 0, 0),
-                                       self.values["rspin"] * self.sign[0]))
+                                       self.values["rspin"] * self.spinSign))
         rotation = scale.GetInverse() * linear * spin.GetInverse()
         effective = gizmoRotation.DecomposeEuler(rotation, self.order,
                                              hint=self.Effective())

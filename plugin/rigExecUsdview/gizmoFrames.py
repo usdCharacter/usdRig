@@ -108,22 +108,35 @@ def ComposeAvarMatrix(tx, ty, tz, sx, sy, sz, rx, ry, rz, rspin, order):
     return m * t
 
 
-def RotationSign(prim):
-    """
-    avars:rotationSign as a 3-tuple of +1.0/-1.0 (RigExecNormalizeRotation-
-    Sign: negative selects -1, everything else +1). A mirrored limb
-    declares it so the same avar value turns both sides the same way; the
-    sign multiplies the avar, so the gizmo reads the EFFECTIVE angle as
-    raw * sign and writes raw = effective * sign back (the sign is its own
-    inverse). rspin takes the x sign, being a rotation about +X.
-    """
+def _AuthoredRotationSign(prim):
     attr = prim.GetAttribute(AVAR_ROTATION_SIGN) if prim else None
     value = attr.Get() if attr and attr.IsValid() else None
-    mirror = Normalization(prim)[1]
     if value is None:
-        return mirror
-    return tuple((-1.0 if float(v) < 0.0 else 1.0) * m
-                 for v, m in zip(value, mirror))
+        return (1.0, 1.0, 1.0)
+    return tuple(-1.0 if float(v) < 0.0 else 1.0 for v in value)
+
+
+def RotationSign(prim):
+    """
+    The sign of each rotation avar as a 3-tuple of +1.0/-1.0:
+    avars:rotationSign (RigExecNormalizeRotationSign: negative selects -1,
+    everything else +1) times the control's normalization mirror. A
+    mirrored limb declares it so the same avar value turns both sides the
+    same way; the sign multiplies the avar, so the gizmo reads the
+    EFFECTIVE angle as raw * sign and writes raw = effective * sign back
+    (the sign is its own inverse). avars:rspin takes SpinSign instead.
+    """
+    return tuple(a * m for a, m in zip(_AuthoredRotationSign(prim),
+                                       Normalization(prim)[1]))
+
+
+def SpinSign(prim):
+    """
+    The sign of avars:rspin: the authored x sign alone. The evaluator signs
+    spin with avars:rotationSign, and a normalization converts rx, never
+    rspin.
+    """
+    return _AuthoredRotationSign(prim)[0]
 
 
 NORMALIZATION_REL = "rigExec:normalization"
@@ -1108,7 +1121,7 @@ def AvarsMatrix(prim, time, _ctx=None):
         ScalarAvar(prim, AVAR_R[0], time, 0.0, _ctx) * sign[0],
         ScalarAvar(prim, AVAR_R[1], time, 0.0, _ctx) * sign[1],
         ScalarAvar(prim, AVAR_R[2], time, 0.0, _ctx) * sign[2],
-        ScalarAvar(prim, AVAR_RSPIN, time, 0.0, _ctx) * sign[0],
+        ScalarAvar(prim, AVAR_RSPIN, time, 0.0, _ctx) * SpinSign(prim),
         orderValue or "XYZ")
 
 

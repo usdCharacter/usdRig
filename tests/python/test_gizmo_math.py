@@ -284,6 +284,64 @@ def TestNormalizedControl():
            "and turns the way it was dragged:\n%s" % (spun,))
 
 
+def TestNormalizedSpin():
+    # A normalization converts rx and leaves avars:rspin alone, so the
+    # replica, the gimbal and a drag sign spin with avars:rotationSign only.
+    native = _NativeModule()
+    if not native:
+        return
+    import rigexec
+
+    def linear(matrix):
+        result = Gf.Matrix4d(matrix)
+        result.SetTranslateOnly(Gf.Vec3d(0.0))
+        return result
+
+    for authored in (None, Gf.Vec3d(-1, 1, 1)):
+        stage, parent, child = _ChainStage()
+        time = Usd.TimeCode.Default()
+        if authored is not None:
+            child.GetAttribute("avars:rotationSign").Set(authored)
+        parent.GetAttribute("avars:sx").Set(1.0)
+        rigexec.set_control_normalization(child, 0.5, (0, 180, 0))
+        child.GetAttribute("avars:rspin").Set(40.0)
+        child.GetAttribute("avars:ry").Set(15.0)
+        spinSign = -1.0 if authored is not None else 1.0
+        _Check(gizmoFrames.SpinSign(child) == spinSign
+               and gizmoFrames.RotationSign(child)[0] == -spinSign,
+               "rx takes the mirror, rspin does not")
+        rig = native.Rig(stage, "/Asset/Rig")
+        rig.compile()
+
+        def check_native():
+            frames = gizmoFrames.ComputeRigFrames(stage, child, time)
+            _Check(frames.reason == "", frames.reason)
+            matrix = Gf.Matrix4d(*rig.evaluate(-1.0).control_frame(
+                str(child.GetPath())).to_matrix4())
+            _Check(_NativeClose(matrix, frames.posed, 1e-5),
+                   "spun normalized replica vs native:\n%s\n%s"
+                   % (matrix, frames.posed))
+            return frames
+
+        before = check_native()
+        writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+        target, reason = gizmoTargets.MakeTarget(
+            stage, child, gizmoTargets.CHANNELS_POSE, writer)
+        _Check(target is not None, reason)
+        order, effective = target.RotationState()
+        world = before.posed * before.assetToWorld
+        _Check(_MatClose(linear(world).GetOrthonormalized(), gizmoRotation
+                         .RotationFromEuler(order, *effective)
+                         * linear(target.GimbalFrame()), 1e-6),
+               "the gimbal is the frame the rotation turns inside")
+        _Drag(target, lambda: target.ApplyRotate(Gf.Vec3d(0, 0, 1), 30.0))
+        turned = check_native()
+        spun = linear(before.posed).GetInverse() * linear(turned.posed)
+        _Check(_MatClose(spun, _Rot(Gf.Vec3d(0, 0, 1), 30.0), 1e-4),
+               "a spun normalized control turns the way it was dragged:\n%s"
+               % (spun,))
+
+
 def TestDefaultSpacesAndUnits():
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
@@ -3315,6 +3373,7 @@ def main():
         ("rig frames replica", TestRigFramesReplica),
         ("default spaces and units", TestDefaultSpacesAndUnits),
         ("normalized control", TestNormalizedControl),
+        ("normalized spin", TestNormalizedSpin),
         ("volume weight scale", TestVolumeWeightScale),
         ("rig frames reasons", TestRigFramesReasons),
         ("writer", TestWriter),
