@@ -1437,7 +1437,7 @@ _SameEveryOutput(const RigExecRuntimeReader &a, const RigExecRuntimeReader &b)
     const auto others = b.GetProviderFramePublications();
     return _SameRuns(a, b) && sameRows(p, q) &&
            std::equal(
-               p.begin(), p.end(), q.begin(),
+               p.begin(), p.end(), q.begin(), q.end(),
                [](const auto &x, const auto &y) { return x.base == y.base; }) &&
            sameRows(a.GetMatrixPrimvars(), b.GetMatrixPrimvars()) &&
            sameRows(a.GetWeightFrames(), b.GetWeightFrames()) &&
@@ -1474,38 +1474,43 @@ _SameRequested(const RigExecRuntimeReader &part,
     return true;
 }
 
-// GetJointPoseMatrix at every slot against GetJointPoseMatrices.
+// GetJointPoseMatrix over every slot gives the rows of GetJointPoseMatrices,
+// each once, and nothing past the slots.
 static void
 _CheckJointPoseMatrix(const RigExecRuntimeReader &reader)
 {
     const auto providers = reader.GetProviderFramePublications();
-    size_t found = 0;
-    for (const RigExecRuntimeJointMatrix &joint :
-         reader.GetJointPoseMatrices()) {
-        for (size_t slot = 0; slot < providers.size(); ++slot) {
-            RrMat4r pose;
-            if (providers[slot].path == joint.path &&
-                reader.GetJointPoseMatrix(slot, &pose) &&
-                std::memcmp(&pose, &joint.matrix, sizeof(pose)) == 0)
-                ++found;
-        }
-    }
-    size_t answered = 0;
+    std::vector<RigExecRuntimeJointMatrix> answered;
     RrMat4r pose;
     for (size_t slot = 0; slot < providers.size(); ++slot)
-        answered += reader.GetJointPoseMatrix(slot, &pose) ? 1 : 0;
-    CHECK(found == reader.GetJointPoseMatrices().size());
-    CHECK(answered == found);
+        if (reader.GetJointPoseMatrix(slot, &pose))
+            answered.push_back({providers[slot].path, pose});
+    std::sort(answered.begin(), answered.end(),
+              [](const auto &x, const auto &y) { return x.path < y.path; });
+    // No two joint slots share a path, so path order pairs the rows.
+    CHECK(std::adjacent_find(answered.begin(), answered.end(),
+                             [](const auto &x, const auto &y) {
+                                 return x.path == y.path;
+                             }) == answered.end());
+    const auto joints = reader.GetJointPoseMatrices();
+    CHECK(std::equal(answered.begin(), answered.end(), joints.begin(),
+                     joints.end(), [](const auto &x, const auto &y) {
+                         return x.path == y.path &&
+                                std::memcmp(&x.matrix, &y.matrix,
+                                            sizeof(x.matrix)) == 0;
+                     }));
     CHECK(!reader.GetJointPoseMatrix(providers.size(), &pose));
 }
 
 // Requested provider frames: a reader limited to a few slots answers for
 // them what a reader without a limit answers over the same input changes,
 // request after request; an input whose reach names none of the slots moves
-// none of them; a request it refuses changes nothing; and once the limit
+// none of them; a slot outside the request holds the frame the last run that
+// computed it left; a request it refuses changes nothing; and once the limit
 // ends, one Execute publishes every output as if there had been none.
 static int requestedSkipped = 0;
 static int requestedUnread = 0;
+static int requestedHeld = 0;
 
 static void
 _TestRequestedProviderFrames(const std::string &path)
@@ -1529,6 +1534,14 @@ _TestRequestedProviderFrames(const std::string &path)
     CHECK(part->Execute(&error));
     CHECK(_SameRequested(*part, *whole, {0}));
     CHECK(part->GetPoints().empty());
+    for (size_t slot = 0; slot < whole->GetProviderFramePublications().size();
+         ++slot) {
+        uint8_t role = 0;
+        RrPointFrame frame, current;
+        CHECK(part->GetProviderFinalFrame(slot, &role, &frame) &&
+              whole->GetProviderFinalFrame(slot, &role, &current) &&
+              (frame == current || frame == RrPointFrame()));
+    }
     part->ClearRequestedProviderFrames();
     CHECK(part->Execute(&error));
     CHECK(_SameEveryOutput(*part, *whole));
@@ -1594,8 +1607,22 @@ _TestRequestedProviderFrames(const std::string &path)
         RrMat4r pose;
         CHECK(!part->GetJointPoseMatrix(slots[0], &pose));
         for (int turn = 0; turn < 3; ++turn) {
+            const auto before = part->GetProviderFramePublications();
             drive();
             CHECK(_SameRequested(*part, *whole, slots));
+            const auto after = part->GetProviderFramePublications();
+            const auto current = whole->GetProviderFramePublications();
+            CHECK(after.size() == before.size() &&
+                  after.size() == current.size());
+            for (size_t slot = 0; slot < after.size(); ++slot) {
+                const RrPointFrame &frame = after[slot].final;
+                CHECK(frame == before[slot].final ||
+                      frame == current[slot].final);
+                // Neither this run's pose nor the one at the defaults.
+                if (frame != current[slot].final &&
+                    frame != providers[slot].final)
+                    ++requestedHeld;
+            }
             CHECK(part->GetDiagnostics().empty());
             const uint64_t ran = part->GetCounters().executedOpCount;
             // The request's first run runs all it is limited to.
@@ -3341,9 +3368,10 @@ main(int argc, char **argv)
                                 "space_switch_nested", "space_switch_carry"})
         _TestRequestedProviderFrames(fixtures + "/" + fixture + ".usda");
     std::printf("requested provider frames: %d run(s) ran fewer operations, "
-                "%d input(s) out of reach moved nothing\n",
-                requestedSkipped, requestedUnread);
-    CHECK(requestedSkipped > 0 && requestedUnread > 0);
+                "%d input(s) out of reach moved nothing, %d frame(s) outside "
+                "the request held an earlier pose\n",
+                requestedSkipped, requestedUnread, requestedHeld);
+    CHECK(requestedSkipped > 0 && requestedUnread > 0 && requestedHeld > 0);
     _TestRequestedProviderFramesRefuseAWindow(examples);
     _TestPoseWeightRows();
     _TestSparseSlotLeaves(examples);

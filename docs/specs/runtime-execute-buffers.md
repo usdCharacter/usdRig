@@ -43,11 +43,24 @@ An empty publication shares one immutable empty vector. It is not a null view.
 
 `SetRequestedProviderFrames` limits `Execute` to what the final frames of the
 listed provider slots depend on, for a host that solves inputs against a few
-joints or controls. A limited `Execute` publishes no rows: `GetPoints`,
-`GetWeightFields` and the other published outputs keep the buffers of the last
-`Execute` without the limit. `GetProviderFinalFrame` and `GetJointPoseMatrix`
-answer for the requested slots. After `ClearRequestedProviderFrames`, the next
-`Execute` runs every operation and publishes every output.
+joints or controls. `GetProviderFinalFrame` and `GetJointPoseMatrix` answer for
+the requested slots. After `ClearRequestedProviderFrames`, the next `Execute`
+runs every operation and publishes every output. While the limit stands:
+
+* Only the requested slots are answerable. `GetProviderFinalFrame`,
+  `GetProviderFramePublications`, `GetFinFrames`, `GetJointPoseMatrix` and
+  `GetJointPoseMatrices` do not refuse another slot: it holds what the last
+  run that computed it left, which can be a pose of earlier inputs, or a
+  default frame if no run has. A host that plays every slot back ends the
+  limit first, or uses a second reader.
+* A limited `Execute` publishes no rows. `GetPoints`, `GetJointMatrices`,
+  `GetMatrixPrimvars`, `GetWeightFrames`, `GetWeightFields` and
+  `GetProviderXforms` keep the buffers of the last `Execute` without the
+  limit, and `GetDiagnostics` is empty.
+* The getters that read working state can mix this run's values with earlier
+  runs', among them `GetPropertyValues`, `GetScalarPrimvars`,
+  `GetIkFkMatches`, `GetSpaceMatches` and `GetOpOutput`. `GetPropertyValues`
+  leaves out the pose weights a run without the limit adds.
 
 ## usdRig_godot
 
