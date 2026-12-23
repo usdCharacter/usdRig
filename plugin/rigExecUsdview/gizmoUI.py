@@ -16,6 +16,7 @@ try:
     import gizmoFrames
     import gizmoRotation
     import gizmoTargets
+    import gizmoTouchPose
     import gizmoScreen
     import gizmoSettings
     import gizmoSnap
@@ -34,6 +35,7 @@ except ImportError:                    # loader that did not add our dir
     import gizmoFrames
     import gizmoRotation
     import gizmoTargets
+    import gizmoTouchPose
     import gizmoScreen
     import gizmoSettings
     import gizmoSnap
@@ -815,7 +817,7 @@ class GizmoController(QtCore.QObject):
 
     def _ComputeHandles(self):
         target = self._target
-        if (not self._visible or target is None
+        if (not self._visible or target is None or self._TouchPoseHides()
                 or self._tool == TOOL_SELECT
                 or not self._ToolSupported(target)):
             return []
@@ -1125,6 +1127,9 @@ class GizmoController(QtCore.QObject):
         target = self._target
         if target is None:
             return self._reason
+        if self._TouchPoseHides():
+            return ("No manip: pull the skin to pose it. TouchPose's Manip "
+                    "brings the manipulator back.")
         verb = gizmoModel.EditVerb(self._tool)
         if not self._ToolSupported(target):
             return "%s is unavailable for %s (%s)" % (
@@ -1721,39 +1726,24 @@ class GizmoController(QtCore.QObject):
     # -- marquee (box) selection ----------------------------------------
 
     def _TouchPoseActive(self):
-        """True while THIS session's TouchPose is running its own marquee.
+        """True while this session's TouchPose runs its own marquee."""
+        return gizmoTouchPose.IsActive(self.usdviewApi)
 
-        TouchPose selects touch REGIONS with the identical gesture and
-        the identical three modes, and both filters sit on the same stage
-        view, so without this an animator with TouchPose on would get two
-        selections applied to one drag -- and which one landed last would
-        depend on the order the panels happened to be opened in. The
-        native marquee stands down for as long as TouchPose is on; it is
-        the one that knows about the skin.
+    def _TouchPoseHides(self):
+        """True when TouchPose poses what is selected by pulling its skin."""
+        return gizmoTouchPose.HidesHandles(self.usdviewApi,
+                                           self._SelectedPaths())
 
-        STANDING DOWN IS NOT DROPPING OUT. It used to be: while TouchPose
-        was on, a box round the IK controls selected nothing, because
-        regions only cover the mesh and nothing else was looking. So
-        TouchPose now folds `gizmoMarquee.ControlsInBand` into its own
-        pick (touchPoseUI.TouchPoseController._ControlsInBand) and the
-        band catches controls either way. Box selection is native to
-        RigExec; which subsystem happens to own the drag is not something
-        the animator should be able to feel.
-
-        Never constructs a controller (that would load the mesh), and any
-        failure -- no touchPose on sys.path at all -- answers False,
-        which is the session this feature exists for.
-        """
-        try:
-            import touchPoseUI
-        except Exception:
-            return False
-        try:
-            controller = touchPoseUI.TouchPoseController.ForApi(
-                self.usdviewApi)
-            return controller is not None and bool(controller.active)
-        except Exception:
-            return False
+    def SyncTouchPose(self):
+        """TouchPose changed what it hides: put the handles, the status
+        line and the panel in step. The target has not moved."""
+        if self._viewDestroyed:
+            return
+        self._AbortDrag()
+        self._RebuildHandles()
+        self.toolbar.Sync()
+        if self._panel is not None:
+            self._panel.Sync()
 
     def _HoverPickerOwns(self, event):
         """True when this session's hover picker takes `event`."""
@@ -2176,7 +2166,8 @@ class GizmoController(QtCore.QObject):
                     & QtCore.Qt.ShiftModifier):
                 return False
             return self.CycleGroupPivot()
-        if key in self._PIVOT_KEYS:
+        # Not while TouchPose keeps the handles away: nothing would show it.
+        if key in self._PIVOT_KEYS and not self._TouchPoseHides():
             self.SetChannels(
                 gizmoTargets.CHANNELS_POSE
                 if self._channels == gizmoTargets.CHANNELS_PIVOT

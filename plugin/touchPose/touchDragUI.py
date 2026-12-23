@@ -2,7 +2,8 @@
 
 Press on a region that has RigExecTouchDrag prims under it, pull, and the
 avars those prims name follow. No control is selected and no gizmo is drawn.
-It is what a plain pull does whenever TouchPose is on. A press that never
+It is what a plain pull does in TouchPose's No manip mode, which is the one
+TouchPose comes on in. In Manip nothing here takes a press. A press that never
 travels is still a click, and TouchPose answers it as it always has.
 `touchDragModel` holds what a drag means and the arithmetic; this file is the
 mouse, the live preview and the one edit at the end.
@@ -239,6 +240,10 @@ class TouchDragger(object):
             self._read = (region, self._DragsOf(model, region))
         return _Runs(self._read[1])
 
+    def Pulls(self, model, region):
+        """Whether a pull on a region moves anything."""
+        return any(d.answers_drag for d in self._DragsOf(model, region))
+
     def LeaveSkin(self):
         """The pointer is off the skin. The stage may change before the next
         hover, so that one reads its region again."""
@@ -387,7 +392,7 @@ class TouchDragger(object):
                     changed = self._Commit(hold, "Touch reset %s"
                                            % hold.region.label)
                 elif hold.region.control:
-                    self._controller.Pick([hold.region])
+                    self._controller.Pick([hold.region], touched=True)
         finally:
             self._live = False
             self._AfterDrag()

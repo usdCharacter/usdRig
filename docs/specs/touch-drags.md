@@ -10,8 +10,8 @@ The same `RigExecWidgetAPI` says what it drives and how far, with the same
 names, meanings and callback ops, so there is one way to describe a drag in a
 rig.
 
-**Status.** usdview's TouchPose has it. It is what a pull does whenever TouchPose
-is on. See [Dragging the skin](../tools/touchpose.md#dragging-the-skin).
+**Status.** usdview's TouchPose has it, in its *No manip* mode, which is the one
+it comes on in. See [Dragging the skin](../tools/touchpose.md#dragging-the-skin).
 
 ## A region that turns the jaw
 
@@ -145,10 +145,28 @@ Hovering skin that can be pulled lights its region, and the region stays lit
 while it is held. That is all a host shows: no arrows, names, values or handles
 over the view. The character moving is the feedback.
 
-There is no mode to turn on. A region with no drag that can run behaves as if
-this page did not exist: it lights, a click selects its control and a pull draws
-a selection box. So a rig can describe drags for some of its regions and not
-others.
+### No manip, and Manip
+
+A host that also has gizmos offers both ways to pose, and starts in the first:
+
+| | No manip, the default | Manip |
+| --- | --- | --- |
+| Pull a region | Poses it | Draws a selection box |
+| Click a region | Selects its control, with no gizmo | Selects its control, with its gizmo |
+
+**The gizmo stays away only where the skin takes its place.** That is a selection
+made on the character, every control of which has a region that can be pulled. A
+control chosen in a picker or an outliner was asked for by itself, and has its
+gizmo in either mode.
+
+**A region with no drag that can run** has only its control, so in No manip it
+behaves as it does in Manip. A rig can describe drags for some of its regions and
+not others.
+
+**Changing the mode keeps the selection.** Going to Manip puts the gizmo on it.
+Coming back takes it off again, unless the selection holds a control that no skin
+can pull. The choice belongs in the host's own controls and not over the view. A
+pull still held when the mode changes is dropped.
 
 What is drawn over the skin comes first. A press on a gizmo handle or a picker
 belongs to it, or a selected control's handles could not be used over the body.
@@ -161,7 +179,7 @@ regions then never touches the drags. Saving regions from the TouchPose panel
 also keeps any drags authored in the same file.
 
 A region with a drag needs no `rigExec:touch:control`. Without one it is
-draggable and a click on it does nothing. With both, a pull poses and a click
-selects.
+draggable and a click on it does nothing, and in Manip it is not there at all.
+With both, a pull poses and a click selects.
 
 RigExec evaluates none of this. The engine sees avars change and nothing else.

@@ -88,12 +88,19 @@ editor's own filter runs, so forwarded events behave identically.
 
 ### TouchPose controller
 
-While the controller is active, a pull on the skin moves the avars its region
+`SetManip(True)` poses with the gizmo and `SetManip(False)` by pulling the skin;
+`manip` says which. The controller comes on in the second every time
+`SetActive(True)` turns it on, and emits `modeChanged` when either changes.
+`HidesGizmo(paths)` is what the gizmo controller asks before it shows handles on
+a selection.
+
+In No manip a pull on the skin moves the avars its region
 [describes](touch-drags.md). `dragger` is the object behind it. A host with a
 pointer of its own drives it in physical pixels: `Press(x, y)`,
 `Move(x, y, fine)`, then `Release()` to author one edit or `Cancel()` to drop it.
 A `Release` with no `Move` before it is a click, and selects the region's control.
-`Answers(x, y)` says whether a press there would take hold.
+`Answers(x, y)` says whether a press there would take hold. The dragger does not
+look at the mode: a host that drives it asks `manip` first.
 
 ### Gizmo controller
 

@@ -7,9 +7,9 @@
 # The arithmetic of a drag is in tests/python/test_touch_drag_model.py. This
 # is what needs the app: that the deformed skin stays under the pointer from
 # any camera, that nothing is authored or selected until the release, that a
-# release is one key and one undo entry, that Escape puts the pose back, and
-# that clicks, boxes and gizmo handles still work around it. Prints
-# RIGEXEC_TOUCHDRAG_OK.
+# release is one key and one undo entry, that Escape puts the pose back, that
+# clicks, boxes and gizmo handles still work around it, and that Manip is the
+# gizmo instead. Prints RIGEXEC_TOUCHDRAG_OK.
 #
 # Usage: bin/test/run_testusdview_touch_drag.sh [stage.usda] [rendererDisplayName]
 # Set TOUCHDRAG_SHOTS=/folder to keep frame grabs.

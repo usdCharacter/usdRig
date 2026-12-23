@@ -6,8 +6,8 @@ rem The arithmetic of a drag is in tests\python\test_touch_drag_model.py.
 rem This is what needs the app: that the deformed skin stays under the
 rem pointer from any camera, that nothing is authored or selected until the
 rem release, that a release is one key and one undo entry, that Escape puts
-rem the pose back, and that clicks, boxes and gizmo handles still work
-rem around it. Prints RIGEXEC_TOUCHDRAG_OK.
+rem the pose back, that clicks, boxes and gizmo handles still work around
+rem it, and that Manip is the gizmo instead. Prints RIGEXEC_TOUCHDRAG_OK.
 rem
 rem Usage: run_testusdview_touch_drag.bat [stage.usda] [rendererDisplayName]
 rem Set TOUCHDRAG_SHOTS=folder to keep frame grabs.

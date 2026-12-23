@@ -17,12 +17,17 @@
 #   * the default write mode writes the default;
 #   * a blend shape avar is driven the same way, and a pull past its range
 #     stops at the end of it;
-#   * it is what a plain pull does as soon as TouchPose is on, with nothing
-#     else to switch on;
-#   * a press that goes nowhere still selects the control, Shift still boxes,
-#     and a gizmo handle drawn over the skin keeps its press;
-#   * a region that describes no drag picks and boxes as it always did, and
-#     off the character the press is usdview's.
+#   * it is what a plain pull does as soon as TouchPose is on: No manip is
+#     the mode it comes on in, every time;
+#   * a press that goes nowhere still selects the control, with no
+#     manipulator on it, and Shift still boxes. A control picked anywhere
+#     but on the skin has its manipulator, and a handle of that drawn over
+#     the skin keeps its press;
+#   * a region that describes no drag picks, boxes and gets its manipulator
+#     as it always did, and off the character the press is usdview's;
+#   * in Manip a click brings the manipulator up, a plain drag boxes and
+#     nothing is pulled, and the panel and its D key go between the two with
+#     the selection kept.
 #
 # Run with bin/test/run_testusdview_touch_drag.sh (or .bat).
 # Set TOUCHDRAG_SHOTS to a folder to keep frame grabs.
@@ -260,12 +265,9 @@ def testUsdviewInputFunction(appController):
     panel._toggle.setChecked(True)
     appController._processEvents()
     _Check(controller.active, "the one box turns TouchPose on")
-    boxes = [box.text() for box in panel.findChildren(QtWidgets.QCheckBox)]
-    keys = [key.key().toString()
-            for key in panel.findChildren(QtGui.QShortcut)]
-    _Check(not any("drag" in text.lower() for text in boxes)
-           and "D" not in keys,
-           "and no other box or key is needed: %s, %s" % (boxes, keys))
+    _Check(not controller.manip and panel._noManip.isChecked()
+           and not panel._manip.isChecked(),
+           "and it comes on in No manip")
     status = panel._status.text()
     _Check("can be dragged" in status and "cannot run" not in status,
            "every drag of the biped can run: %s" % status)
@@ -425,6 +427,18 @@ def testUsdviewInputFunction(appController):
         session.Settle()
         return session.Layers()
 
+    def _Handles():
+        """The names of the manipulator's handles on screen."""
+        return [handle.name for handle in gizmo.Handles() or ()]
+
+    def _Select(*paths):
+        """What the outliner or the Control Picker does."""
+        with selection.batchPrimChanges:
+            selection.clearPrims()
+            for path in paths:
+                selection.addPrim(stage.GetPrimAtPath(Sdf.Path(path)))
+        appController._processEvents()
+
     # --- 8. the clicks and boxes around it --------------------------------
     edits = undo.LastEdit()
     model, region = session.Region(ARM)
@@ -440,12 +454,40 @@ def testUsdviewInputFunction(appController):
     appController._processEvents()
     _Check(session.Selected() == set([other.control]),
            "and leaves it selected: %s" % session.Selected())
+    selection.clearPrims()
+    gizmo.SetVisible(True)
+    gizmo.SetTool(gizmoUI.TOOL_ROTATE)
+    appController._processEvents()
     session.Press(*spot)
     session.Release(*spot)
     appController._processEvents()
     _Check(session.Selected() == set([region.control]),
            "a click replaces the selection: %s" % session.Selected())
     _Check(session.Layers() == authored, "and neither is an edit")
+    _Check(not _Handles(), "and a click on skin that can be pulled brings up "
+           "no manipulator: %s" % _Handles())
+    _Check(gizmo.HasTarget() and gizmo.IsVisible(),
+           "though the control is there for the Avar Editor and the tools "
+           "are not hidden")
+    session.Shot("no_manip_click")
+    channels = gizmo.Channels()
+    QtWidgets.QApplication.sendEvent(view, QtGui.QKeyEvent(
+        QtCore.QEvent.KeyPress, QtCore.Qt.Key_D, QtCore.Qt.NoModifier, "d"))
+    QtWidgets.QApplication.sendEvent(view, QtGui.QKeyEvent(
+        QtCore.QEvent.KeyRelease, QtCore.Qt.Key_D, QtCore.Qt.NoModifier, "d"))
+    _Check(gizmo.Channels() == channels,
+           "and D over the view does not edit a pivot nobody can see")
+    _Select(region.control)
+    _Check(not _Handles(), "nor does selecting the same one again")
+    _Select(other.control)
+    _Check(_Handles(), "a control picked elsewhere has its manipulator")
+    controller.Click(*upper)    # its manipulator may cover the pixel
+    appController._processEvents()
+    _Check(session.Selected() == set([other.control]) and not _Handles(),
+           "until its skin is what picks it")
+    session.Press(*spot)
+    session.Release(*spot)
+    appController._processEvents()
     shift = QtCore.Qt.ShiftModifier
     session.Press(upper[0], upper[1], shift)
     _Check(not controller.dragger.pressed, "Shift keeps the press for picking")
@@ -454,6 +496,7 @@ def testUsdviewInputFunction(appController):
     appController._processEvents()
     _Check(session.Selected() == set([region.control, other.control]),
            "Shift and a click add: %s" % session.Selected())
+    _Check(not _Handles(), "and two that can be pulled have no manipulator")
     selection.clearPrims()
     appController._processEvents()
     by = (upper[0] - spot[0], upper[1] - spot[1])
@@ -487,6 +530,8 @@ def testUsdviewInputFunction(appController):
     appController._processEvents()
     _Check(session.Selected() == set([region.control]),
            "a click selects its control: %s" % session.Selected())
+    _Check(_Handles(), "and its manipulator is the way to pose it")
+    _Select()
     session.Pull(spot, by)
     session.Release(*upper)
     appController._processEvents()
@@ -496,7 +541,68 @@ def testUsdviewInputFunction(appController):
     controller.dragger._DragsOf = describes
     controller.dragger.LeaveSkin()
 
-    # --- 10. what is drawn over the skin comes first ----------------------
+    # --- 10. Manip, and the way there and back ----------------------------
+    _Select()
+    session.Press(*spot)
+    session.Release(*spot)
+    appController._processEvents()
+    _Check(not _Handles(), "No manip: no manipulator to begin with")
+    keys = dict((action.shortcut().toString(), action)
+                for action in panel._actions)
+    keys["D"].trigger()
+    appController._processEvents()
+    _Check(controller.manip and panel._manip.isChecked()
+           and not panel._noManip.isChecked(), "D on the panel is Manip")
+    _Check(session.Selected() == set([region.control]) and _Handles(),
+           "and the manipulator comes up on what is selected")
+    session.Shot("manip")
+    _Select()
+    # Off the manipulator, which is gone with the selection.
+    session.Hover(*spot)
+    controller._FlushHover()
+    _Check(session.Lit() == [ARM], "the skin lights: %s" % session.Lit())
+    session.Press(*spot)
+    _Check(not controller.dragger.pressed, "nothing takes hold of it")
+    session.Release(*spot)
+    appController._processEvents()
+    _Check(session.Selected() == set([region.control]) and _Handles(),
+           "a click selects, and brings the manipulator up: %s"
+           % session.Selected())
+    _Select()
+    session.Pull(spot, by)
+    _Check(not controller.dragger.live, "a plain drag pulls nothing")
+    session.Release(*upper)
+    appController._processEvents()
+    _Check(set([region.control, other.control]) <= session.Selected(),
+           "it box-selects: %d" % len(session.Selected()))
+    authored = _Unswitch()
+    _Select()
+    session.Press(*spot)
+    session.Release(*spot)
+    appController._processEvents()
+    panel._noManip.setChecked(True)
+    appController._processEvents()
+    _Check(not controller.manip and session.Selected() == set(
+           [region.control]) and not _Handles(),
+           "No manip on the panel takes the manipulator off again")
+    session.Pull(spot, (0, -40))
+    _Check(controller.dragger.live, "and the skin can be pulled")
+    controller.SetManip(True)
+    _Check(not controller.dragger.live and panel._manip.isChecked(),
+           "changing the mode in a pull lets go of it")
+    session.Move(spot[0], spot[1] - 60)
+    session.Release(spot[0], spot[1] - 60)
+    session.Settle()
+    _Check(session.Layers() == authored, "with nothing authored")
+    controller.SetActive(False)
+    _Check(not panel._manip.isEnabled(),
+           "there is no mode to choose while TouchPose is off")
+    _Check(controller.SetActive(True) and not controller.manip
+           and panel._noManip.isChecked() and panel._manip.isEnabled(),
+           "and it comes back on in No manip")
+    _Check(_Handles(), "with what was selected left as it was")
+
+    # --- 11. what is drawn over the skin comes first ----------------------
     if gizmo is not None:
         gizmo.SetVisible(True)
         gizmo.SetTool(gizmoUI.TOOL_TRANSLATE)

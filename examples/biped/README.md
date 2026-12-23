@@ -240,18 +240,19 @@ reach for:
 | gesture | what it does |
 |---|---|
 | click | **replace** -- the selection becomes what you picked |
-| drag | **poses** the body; see [below](#dragging-the-skin) |
+| drag | **poses** the body in No manip, **replaces** in Manip; see [below](#dragging-the-skin) |
 | Shift | **toggle** -- adds what is not selected, removes what is |
 | Ctrl | **remove**, always. The one gesture that can never add. |
 
-Dragging with Shift or Ctrl held marquees, and the same rules apply to it. The
+Dragging with Shift or Ctrl held marquees, and in Manip a plain drag does too.
+The same rules apply to it. The
 band catches any region it **touches**, not only ones it fully encloses -- otherwise a finger or a clavicle would be nearly uncatchable -- and only
 regions facing you, so a band across the chest does not quietly select the
 back as well.
 
-With the panel focused: **T** toggles TouchPose, **P** toggles Paint,
-**Ctrl+A** selects every region, **Ctrl+Shift+A** clears, **Ctrl+I**
-inverts, **Ctrl+S** saves.
+With the panel focused: **T** toggles TouchPose, **D** switches between No
+manip and Manip, **P** toggles Paint, **Ctrl+A** selects every region,
+**Ctrl+Shift+A** clears, **Ctrl+I** inverts, **Ctrl+S** saves.
 
 While you are dragging a gizmo handle, TouchPose **stands down** -- no
 cast, no hover highlight -- and picks up again on the first mouse move after
@@ -278,12 +279,16 @@ the camera throughout.
 
 ### Dragging the skin
 
-While TouchPose is on, the body moves when you pull it. There is no control
-to select and no gizmo. Hover, and the patch you would take hold of lights
-up; press and pull, and it follows the pointer. A click that goes nowhere
-still selects the control, and Shift-drag box-selects. Nothing else is drawn
-over the view. **Shift** is finer and **Escape** puts it back. The release is
-one edit, keyed or not as the gizmo toolbar's Write mode says, and one undo.
+TouchPose comes on in **No manip**: the body moves when you pull it. There is
+no control to select and no gizmo. Hover, and the patch you would take hold
+of lights up; press and pull, and it follows the pointer. A click that goes
+nowhere still selects the control, for the Avar Editor, and brings up no
+gizmo. Nothing else is drawn over the view. **Shift** is finer and **Escape**
+puts it back. The release is one edit, keyed or not as the gizmo toolbar's
+Write mode says, and one undo.
+
+**Manip**, in the panel or on **D** there, is the gizmo instead: a click
+selects the control and brings its gizmo up, and a drag box-selects.
 
 What each region does is `Biped_touch_drags.usda`, one or more
 `RigExecTouchDrag` prims under every region:
