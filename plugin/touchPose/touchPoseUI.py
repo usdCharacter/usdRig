@@ -1,10 +1,15 @@
-"""TouchPose: touch the character, select the control that moves it.
+"""TouchPose: pull the character to pose it, click to select its control.
 
 Hover the skin and the painted region under the cursor lights up; click
 and that region's control becomes usdview's selection -- which is the
 whole trick, and the same one the Control Picker uses: selecting through
 `dataModel.selection` means the Avar Editor and the viewport gizmo follow
 for free and this panel never has to know what an avar is.
+
+TWO MODES. In NO MANIP, which is what TouchPose comes on in every time, a
+pull on the skin poses it and a click brings up no manipulator. In MANIP a
+click brings the manipulator up on the control and a plain drag boxes, and
+nothing is pulled. The panel has the switch, and D on it.
 
 THIS FILE IS UI GLUE. The mouse, the menu, the selection rules and the
 panel live here; the data a test can assert lives in `touchPoseModel`; and
@@ -45,7 +50,8 @@ own shader, so it follows the pose being dragged with no work at all.
 
 SELECTION SEMANTICS ARE THE CONTROL PICKER'S, to the letter. No modifier
 REPLACES, Shift TOGGLES, Ctrl REMOVES. A drag marquees, catching every
-region the band TOUCHES, and the three rules apply to it unchanged. Click
+region the band TOUCHES, and the three rules apply to it unchanged -- but a
+plain drag that starts on skin with a pull of its own is that pull. Click
 and marquee share one code path (`Pick`) with the mode decided in one place
 (`ModeFor`).
 
@@ -54,6 +60,16 @@ character belongs to TouchPose: on a region it selects that region's
 control, and OFF every region it still selects nothing rather than letting
 usdview pick the mesh. A click that misses the mesh ENTIRELY returns False
 untouched, so the camera, the gizmo and usdview's own picking still work.
+
+DRAGGING poses in No manip, with no selection and no gizmo in it. A plain
+press on a region that has RigExecTouchDrag prims under it takes hold of the
+skin, and the pull moves the avars those prims name. A press that never
+travels is a click, and what it selects gets no manipulator: the skin is the
+handle (`HidesGizmo`). A region with no such prims has only its control, so
+it is picked, boxed and given its manipulator as it is in Manip, and a rig
+that describes no drags works as it did before there were any.
+`touchDragUI` is the gesture and `touchDragModel` its arithmetic; see
+docs/specs/touch-drags.md.
 
 PAINTING is the same loop writing instead of reading. With paint on, a drag
 gives the faces under the brush to the region selected in the panel, and
@@ -78,6 +94,7 @@ if __name__ != "__main__":
 import editorExtension
 import sessionRegistry
 import stageViewReady
+import touchDragUI
 import touchPoseModel
 
 # Voice-to-select. OPTIONAL IN THE STRONGEST SENSE, and the dependency
@@ -311,6 +328,16 @@ def GizmoOwns(x, y, ratio=1.0, usdviewApi=None):
         return False
 
 
+# What a gesture on the skin is made of, and what it is deaf to.
+_HOVER_EVENTS = (QtCore.QEvent.HoverMove, QtCore.QEvent.HoverLeave,
+                 QtCore.QEvent.Leave)
+_PRESS_EVENTS = (QtCore.QEvent.MouseButtonPress,
+                 QtCore.QEvent.MouseButtonDblClick)
+_BUTTON_EVENTS = (QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseMove,
+                  QtCore.QEvent.MouseButtonRelease,
+                  QtCore.QEvent.MouseButtonDblClick)
+
+
 class Highlight(object):
     """What is lit, and nothing about how. Storm draws it.
 
@@ -441,6 +468,8 @@ class TouchPoseController(QtCore.QObject,
 
     statusChanged = QtCore.Signal(str)
     strokeFinished = QtCore.Signal()
+    # TouchPose went on or off, or changed between Manip and No manip.
+    modeChanged = QtCore.Signal()
 
     @classmethod
     def GetInstance(cls, usdviewApi):
@@ -506,6 +535,13 @@ class TouchPoseController(QtCore.QObject,
         self._painting = None       # "add", "erase", or None
         self._brushRadius = None    # None = the model's own default
         self.stroke_faces = 0
+        # A pull on the skin moves the avars its region names.
+        self._dragger = touchDragUI.TouchDragger(self)
+        # False is No manip: the skin is the handle.
+        self._manip = False
+        # The controls the last pick off the skin left selected, when every
+        # one of them can be posed by pulling. See `HidesGizmo`.
+        self._pulled = frozenset()
         # The face -> region table as the current stroke found it, and
         # the fallback stack. See _EndStroke and _UndoStack.
         self._strokeBefore = None
@@ -684,6 +720,7 @@ class TouchPoseController(QtCore.QObject,
         return models, index
 
     def _ReleaseModel(self):
+        self._dragger.Cancel()
         for highlight in self._highlights:
             highlight.Enable(False)
         for model in self._models:
@@ -724,7 +761,9 @@ class TouchPoseController(QtCore.QObject,
             self._dragPoll.start()
             self._ConnectFrames(True)
             self._ConnectPreview(True)
+            self._manip = False
         else:
+            self._dragger.Reset()
             self._ConnectFrames(False)
             self._ConnectPreview(False)
             self._timeQuiet.stop()
@@ -743,9 +782,81 @@ class TouchPoseController(QtCore.QObject,
                 highlight.Enable(False)
             self._hover = None
             self._lead = None
+        self._pulled = frozenset()
         self._active = active
+        self._SyncGizmo()
         self._Redraw()
+        self.modeChanged.emit()
         return self._active
+
+    # -- No manip, and Manip ---------------------------------------------
+
+    @property
+    def manip(self):
+        """True in Manip, False in No manip."""
+        return self._manip
+
+    def SetManip(self, on):
+        """Pose with the manipulator (True) or by pulling the skin (False).
+
+        TouchPose comes on in No manip every time, so there is nothing to
+        set while it is off. What is selected stays selected: going to
+        Manip puts the manipulator on it, and coming back takes it off when
+        all of it can be pulled. Returns the mode it is in.
+        """
+        on = bool(on)
+        if not self._active or on == self._manip:
+            return self._manip
+        self._dragger.Cancel()
+        self._manip = on
+        self._pulled = frozenset() if on else self._Pullable(
+            self._SelectedPaths())
+        # What the skin under the pointer would do has changed with it.
+        self._hoverTimer.stop()
+        self._pendingHover = None
+        self.Light(None, None)
+        self._SyncGizmo()
+        self._Redraw()
+        self.modeChanged.emit()
+        return self._manip
+
+    def HidesGizmo(self, paths):
+        """Whether the manipulator stays away from a selection of `paths`.
+
+        It does in No manip when the skin was what they were picked by and
+        pulling on it is what poses them. A control chosen anywhere else --
+        the Control Picker, the outliner, a box that caught one floating
+        beside the character -- was asked for by itself, and gets its
+        manipulator in either mode.
+        """
+        return (self._active and not self._manip and bool(self._pulled)
+                and self._pulled == frozenset(str(p) for p in paths))
+
+    def _Pullable(self, paths):
+        """`paths` as a set when the skin of every one can be pulled, and
+        the empty set when not."""
+        for path in paths:
+            if not any(self._dragger.Pulls(model, region)
+                       for model in self._models
+                       for region in model.RegionsFor([path])):
+                return frozenset()
+        return frozenset(paths)
+
+    def _SelectedPaths(self):
+        selection = self._Selection()
+        return [str(p.GetPath()) for p in
+                (selection.getPrims() if selection is not None else [])
+                if p and p.IsValid() and not p.IsPseudoRoot()]
+
+    def _SyncGizmo(self):
+        """Have the manipulator ask `HidesGizmo` again."""
+        try:
+            import gizmoUI
+            gizmo = gizmoUI.GetController(self._api)
+        except Exception:
+            return
+        if gizmo is not None:
+            stageViewReady.IgnoreDeleted(gizmo.SyncTouchPose)
 
     def _Redraw(self):
         """Ask the viewport for a frame. The highlight is Hydra state, not a
@@ -936,11 +1047,14 @@ class TouchPoseController(QtCore.QObject,
                     and self.eventFilter(self._view, event))
 
     def IsPressPending(self):
-        """A press is waiting to become a click or a marquee."""
-        return self._pressAt is not None
+        """A press is waiting to become a click, a marquee or a drag, or a
+        drag is moving the rig."""
+        return self._pressAt is not None or self._dragger.pressed
 
     def CancelGesture(self):
-        """Abort a live stroke, a pending press and the marquee."""
+        """Abort a live stroke, a live drag, a pending press and the
+        marquee."""
+        self._dragger.Cancel()
         if self._painting is not None:
             self._painting = None
             try:
@@ -1063,11 +1177,15 @@ class TouchPoseController(QtCore.QObject,
     def _Cast(self, x, y):
         """(model, region, face, hidden): `CastAt`, keeping a hit that is
         behind an occluder, flagged `hidden`."""
+        return self._CastPoint(x, y)[:4]
+
+    def _CastPoint(self, x, y):
+        """`_Cast` with the world point that was hit after it."""
         if not self._models:
-            return None, None, -1, False
+            return None, None, -1, False, None
         ray = self.RayAt(x, y)
         if ray is None:
-            return None, None, -1, False
+            return None, None, -1, False, None
         best, bestFace, bestT = None, -1, None
         for model in self._models:
             face, t = model.Cast(ray[0], ray[1])
@@ -1076,9 +1194,10 @@ class TouchPoseController(QtCore.QObject,
             if bestT is None or t < bestT:
                 best, bestFace, bestT = model, face, t
         if best is None:
-            return None, None, -1, False
+            return None, None, -1, False, None
+        way = Gf.Vec3d(*ray[1]).GetNormalized()
         return (best, best.RegionOfFace(bestFace), bestFace,
-                self._Hidden(ray, bestT))
+                self._Hidden(ray, bestT), Gf.Vec3d(*ray[0]) + way * bestT)
 
     def _Hidden(self, ray, t):
         """True when a mesh without touch regions -- a prop, hair, a hand
@@ -1152,6 +1271,25 @@ class TouchPoseController(QtCore.QObject,
             occluder.Close()
         self._occluders = None
 
+    # -- dragging --------------------------------------------------------
+
+    @property
+    def dragger(self):
+        """The pull on the skin: see touchDragUI."""
+        return self._dragger
+
+    def _TakesSkin(self, event):
+        """Whether a press may take hold of the skin under it: the plain left
+        button in No manip, with nothing drawn on that pixel and the brush
+        put away."""
+        return (not self._manip
+                and event.button() == QtCore.Qt.LeftButton
+                and not event.modifiers() & QtCore.Qt.AltModifier
+                and self.ModeFor(event.modifiers()) == MODE_REPLACE
+                and not self._paint and not self._suspended
+                and not HoverPickerOwns(event, self._api)
+                and not self.GizmoOwnsAt(*self._Position(event)))
+
     # -- painting --------------------------------------------------------
 
     @property
@@ -1163,6 +1301,8 @@ class TouchPoseController(QtCore.QObject,
         colour -- you cannot paint a boundary you cannot see -- and the
         hovered one in the same set, so it reads as the same thing lit."""
         self._paint = bool(on)
+        if self._paint:
+            self._dragger.Reset()
         if not self._paint:
             self._painting = None
         if self._active:
@@ -1478,7 +1618,10 @@ class TouchPoseController(QtCore.QObject,
         values are being driven, back on once they have been still a
         moment -- the same quiet rule as the timeline. An end with no
         samples before it (a selection change drops the preview too) is
-        not an edit and suspends nothing."""
+        not an edit and suspends nothing. Neither is a drag of the skin
+        itself: TouchPose is what is moving the rig."""
+        if self._dragger.live:
+            return
         if pending is None:
             if self._timeBusy:
                 self._timeQuiet.start()
@@ -1488,6 +1631,7 @@ class TouchPoseController(QtCore.QObject,
 
     def _OnFrameChanged(self, *args):
         """The timeline moved: dark until it has been still a moment."""
+        self._dragger.Cancel()      # its values belong to the frame it left
         self._timeBusy = True
         self._timeQuiet.start()
         self._PollDrag()
@@ -1504,7 +1648,7 @@ class TouchPoseController(QtCore.QObject,
         hover, lead and selection -- and the picking with them, and turn
         them back on as they were once the rig is still.
         """
-        if not self._active or self._model is None:
+        if not self._active or self._model is None or self._dragger.live:
             return
         preview = _PreviewModule()
         dragging = (GizmoDragging() or self._timeBusy or
@@ -1567,7 +1711,19 @@ class TouchPoseController(QtCore.QObject,
         read as two things being aimed at.
         """
         self.SyncPose()
-        hit, region, _face = self.CastAt(x, y)
+        if self._dragger.pressed:
+            hit, region = self._dragger.held
+        else:
+            hit, region, _face = self.CastAt(x, y)
+            if (region is not None and not region.control and not self._paint
+                    and (self._manip
+                         or not self._dragger.Describes(hit, region))):
+                region = None       # nothing to select and nothing to pull
+        self.Light(hit, region)
+        return region
+
+    def Light(self, hit, region):
+        """Give one region of one set the hover, and take it off the rest."""
         changed = False
         for model, highlight in zip(self._models, self._highlights):
             changed = highlight.SetHover(
@@ -1584,7 +1740,6 @@ class TouchPoseController(QtCore.QObject,
                     view.setCursor(QtCore.Qt.PointingHandCursor)
                 else:
                     view.unsetCursor()
-        return region
 
     def Click(self, x, y, mode=MODE_REPLACE):
         """Pick the region under a physical pixel, in `mode`.
@@ -1610,7 +1765,7 @@ class TouchPoseController(QtCore.QObject,
             if mode == MODE_REPLACE:
                 self.Pick([], MODE_REPLACE)
             return True
-        self.Pick([region], mode)
+        self.Pick([region], mode, touched=True)
         return True
 
     def _ControlsInBand(self, x0, y0, x1, y1):
@@ -1654,7 +1809,7 @@ class TouchPoseController(QtCore.QObject,
         self.SyncPose()
         regions = self.RegionsInBand(x0, y0, x1, y1)
         self.Pick(regions, mode,
-                  extra=self._ControlsInBand(x0, y0, x1, y1))
+                  extra=self._ControlsInBand(x0, y0, x1, y1), touched=True)
         self.statusChanged.emit(
             "%s %d region%s" % (mode, len(regions),
                                 "" if len(regions) == 1 else "s"))
@@ -1703,7 +1858,7 @@ class TouchPoseController(QtCore.QObject,
             return MODE_TOGGLE
         return MODE_REPLACE
 
-    def Pick(self, regions, mode=MODE_REPLACE, extra=None):
+    def Pick(self, regions, mode=MODE_REPLACE, extra=None, touched=False):
         """Apply one pick -- a click or a marquee -- to the selection.
 
         The single path both gestures go through. Returns the prim paths
@@ -1714,6 +1869,9 @@ class TouchPoseController(QtCore.QObject,
         about. They join the region controls before the mode is applied,
         so a Shift-drag toggles the whole catch as one gesture rather
         than toggling the skin and then fighting over the controls.
+
+        `touched` is a pick made on the character itself, which in No manip
+        brings up no manipulator when all it leaves selected can be pulled.
         """
         stage = self._Stage()
         selection = self._Selection()
@@ -1766,11 +1924,19 @@ class TouchPoseController(QtCore.QObject,
             lead = self._lead
         self._lead = lead
 
+        # Settled before the selection changes: the manipulator follows
+        # that, and asks.
+        paths = [str(p.GetPath()) for p in keep]
+        hidden = self.HidesGizmo(have)
+        self._pulled = (self._Pullable(paths) if touched and not self._manip
+                        else frozenset())
         with getattr(selection, "batchPrimChanges", _NullContext()):
             selection.clearPrims()
             for prim in keep:
                 selection.addPrim(prim)
-        return [str(p.GetPath()) for p in keep]
+        if have == set(paths) and hidden != self.HidesGizmo(paths):
+            self._SyncGizmo()       # picked again, another way
+        return paths
 
     def RegionsInBand(self, x0, y0, x1, y1):
         """Regions the marquee touches, front-facing only.
@@ -1872,6 +2038,8 @@ class TouchPoseController(QtCore.QObject,
         if not self._active or self._model is None:
             return False
         kind = event.type()
+        if self._dragger.pressed and kind in _HOVER_EVENTS:
+            return False            # the held region stays lit
         if kind == QtCore.QEvent.HoverMove:
             # SUSPENDED: the first thing checked, before the position is
             # even read, so a sample during a drag costs a boolean. The
@@ -1892,6 +2060,7 @@ class TouchPoseController(QtCore.QObject,
                 # The picker or the gizmo is drawn on this pixel; lighting
                 # a region behind it as well reads as two things being
                 # aimed at.
+                self._dragger.LeaveSkin()
                 if self._ClearHover():
                     self._Redraw()
                 self._hover = None
@@ -1902,9 +2071,17 @@ class TouchPoseController(QtCore.QObject,
             self._hover = None
             self._hoverTimer.stop()
             self._pendingHover = None
+            self._dragger.LeaveSkin()
             if self._ClearHover():
                 self._Redraw()
             return False
+        if (kind in _BUTTON_EVENTS and self._dragger.busy
+                and self._dragger.HandleButton(event)):
+            return True
+        # A second press soon after the first arrives as a double click.
+        if (kind in _PRESS_EVENTS and self._TakesSkin(event)
+                and self._dragger.TakePress(event)):
+            return True
         if kind == QtCore.QEvent.MouseButtonPress:
             modifiers = event.modifiers()
             # Alt is usdview's camera, untouched. Anything but the left
@@ -2026,13 +2203,29 @@ class TouchPosePanel(QtWidgets.QDialog):
 
         layout = QtWidgets.QVBoxLayout(self)
         self._toggle = QtWidgets.QCheckBox(
-            "Touch the character to select its control")
+            "Touch the character to pose it")
         self._toggle.setToolTip(
             "While this is on, clicking the body selects the control that "
-            "owns the region under the cursor -- and never the mesh "
-            "itself. Turn it off to get usdview's own picking back.")
+            "owns the region under the cursor, and never the mesh itself. "
+            "Turn it off to get usdview's own picking back.")
         self._toggle.toggled.connect(self._OnToggled)
         layout.addWidget(self._toggle)
+
+        modes = QtWidgets.QHBoxLayout()
+        self._noManip = QtWidgets.QRadioButton("No manip")
+        self._noManip.setToolTip(
+            "Pull on the body to pose it. Nothing is drawn but the "
+            "highlight. While you pull, Shift is finer and Escape puts the "
+            "pose back. TouchPose comes on in this mode. D switches.")
+        modes.addWidget(self._noManip)
+        self._manip = QtWidgets.QRadioButton("Manip")
+        self._manip.setToolTip(
+            "Click the body to bring up the manipulator of the control "
+            "under the cursor, and drag to box-select. D switches.")
+        self._manip.toggled.connect(self._OnManipToggled)
+        modes.addWidget(self._manip)
+        modes.addStretch(1)
+        layout.addLayout(modes)
 
         # ONE status line for the hover and the voice both. Built here so
         # the voice mode can be wired to it, and added to the layout below
@@ -2149,6 +2342,7 @@ class TouchPosePanel(QtWidgets.QDialog):
         self._controller.statusChanged.connect(self._hoverLabel.setText)
         # The face counts in the list go stale the moment a stroke lands.
         self._controller.strokeFinished.connect(self.Refresh)
+        self._controller.modeChanged.connect(self.SyncToggles)
         self.Reload()
 
     @property
@@ -2266,6 +2460,7 @@ class TouchPosePanel(QtWidgets.QDialog):
     # viewport, and an application-wide `T` would fight them.
     _SHORTCUTS = (
         ("T", "_OnToggleKey"),
+        ("D", "_OnManipKey"),
         ("P", "_OnPaintKey"),
         ("Ctrl+A", "_OnSelectAll"),
         ("Ctrl+Shift+A", "_OnClearSelection"),
@@ -2290,7 +2485,7 @@ class TouchPosePanel(QtWidgets.QDialog):
 
     @staticmethod
     def _SetChecked(box, value):
-        """Set a checkbox without re-entering its own handler."""
+        """Set a button without re-entering its own handler."""
         box.blockSignals(True)
         box.setChecked(bool(value))
         box.blockSignals(False)
@@ -2302,8 +2497,29 @@ class TouchPosePanel(QtWidgets.QDialog):
         # a key press would silently do nothing at all.
         got = self._controller.SetActive(not self._controller.active)
         self._SetChecked(self._toggle, got)
-        if not got:
+        if got:
+            self._SayDrags()
+        else:
             self._hoverLabel.setText("")
+
+    def _SayDrags(self):
+        """How much of the character can be pulled, once it is on."""
+        summary = self._controller.dragger.Summary()
+        if summary:
+            self._status.setText(summary)
+
+    def _OnManipToggled(self, checked):
+        self._controller.SetManip(checked)
+        if self._controller.manip:
+            self._status.setText("Manip: click for the manipulator, drag to "
+                                 "box-select.")
+        else:
+            self._SayDrags()
+
+    def _OnManipKey(self):
+        if self._controller.active:
+            (self._noManip if self._controller.manip
+             else self._manip).setChecked(True)
 
     def _OnPaintKey(self):
         want = not self._controller.painting
@@ -2311,8 +2527,12 @@ class TouchPosePanel(QtWidgets.QDialog):
         self._OnPaintToggled(want)
 
     def SyncToggles(self):
-        """Put both boxes back in step with the controller."""
+        """Put the boxes and the mode back in step with the controller."""
         self._SetChecked(self._toggle, self._controller.active)
+        for button, on in ((self._noManip, not self._controller.manip),
+                           (self._manip, self._controller.manip)):
+            self._SetChecked(button, on)
+            button.setEnabled(self._controller.active)
         self._SetChecked(self._paint, self._controller.painting)
 
     # -- look ------------------------------------------------------------
@@ -2521,6 +2741,8 @@ class TouchPosePanel(QtWidgets.QDialog):
                 "Could not activate: no touch regions on this stage.")
         elif not checked:
             self._hoverLabel.setText("")
+        else:
+            self._SayDrags()
 
     def _OnRowClicked(self, item):
         model = self._controller.model

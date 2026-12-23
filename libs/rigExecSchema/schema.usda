@@ -4249,8 +4249,13 @@ class RigExecTouchRegion "RigExecTouchRegion" (
         }
         string className = "TouchRegion"
     }
-    doc = """One named touch set: the faces it owns and the control a
-    click inside it selects."""
+    doc = """One named touch set: the faces it owns, the control a click
+    inside it selects, and what a drag on it does.
+
+    A RigExecTouchDrag child gives the region a drag of its own: press the
+    skin and pull, and the avars it names move, with no control selected and
+    no gizmo. A region may have several, one for each way it can be pulled,
+    and one with drags needs no control."""
 )
 {
     uniform int[] rigExec:touch:faces = [] (
@@ -4274,8 +4279,9 @@ class RigExecTouchRegion "RigExecTouchRegion" (
     )
     rel rigExec:touch:control (
         doc = """The control a click in this region selects. Unauthored,
-        TouchPose skips the region: its faces read as unpainted skin, where
-        a plain click clears the selection."""
+        TouchPose skips the region when it selects: its faces read as
+        unpainted skin, where a plain click clears the selection. Dragging
+        does not read it."""
     )
 }
 
@@ -4517,6 +4523,88 @@ class RigExecWidgetCallback "RigExecWidgetCallback" (
         hard otherwise, so a range is stated once. It also stops the widget at
         the ends of its own range. An avar with neither is not clamped, and a
         handle that holds one has no end."""
+    )
+}
+
+################################################################
+# Touch drags. One way of pulling the skin of a touch region, and the
+# avars it moves: a widget whose handle is the character itself. After
+# the widgets because it is built on RigExecWidgetAPI.
+# See docs/specs/touch-drags.md.
+################################################################
+
+class RigExecTouchDrag "RigExecTouchDrag" (
+    inherits = </Typed>
+    prepend apiSchemas = ["RigExecWidgetAPI"]
+    customData = {
+        dictionary extraPlugInfo = {
+            bool nodeGraphCreatable = 0
+        }
+        string className = "TouchDrag"
+    }
+    doc = """One way the skin of a touch region can be pulled, and the avars
+    that pull moves. A child of a RigExecTouchRegion. The region is the
+    handle: nothing is drawn, no control is selected and no gizmo is used.
+
+    The drag is a track lying on the skin from the point that was pressed.
+    rigExec:touch:direction says which way it runs, rigExec:touch:space what
+    that direction is measured in, and rigExec:touch:travel how long it is.
+    The built-in RigExecWidgetAPI says the rest, with the meaning it has on
+    any widget: rigExec:widget:drives, driveRanges, range, default and
+    callbacks. So a drag can turn a joint, slide a control or raise a blend
+    shape, and one drag can move several avars at once.
+
+    A region with two drags, one across and one up, reads both from one
+    gesture. Where two of them move the same avar, their changes add.
+
+    The frame a drag is measured in is taken at the press and kept until the
+    release, so a pull goes the same way however far the skin has moved."""
+)
+{
+    uniform token rigExec:touch:space = "surface" (
+        allowedTokens = ["surface", "frame", "screen"]
+        doc = """What rigExec:touch:direction is measured in.
+
+        surface: the skin at the pressed point. Y runs up the skin, along the
+        guide:source axis named by rigExec:touch:up, and X runs to the right
+        of someone facing the skin. The same pull does the same thing from
+        any camera, in front of the character or behind it.
+
+        frame: the guide:source frame's own axes. Only the part of the axis
+        seen by the camera counts, so pulling along an axis that points at
+        the camera does nothing. Several frame drags on one region share a
+        pull, so that together they keep the skin under the pointer.
+
+        screen: the viewport, X right and Y up, wherever the camera is."""
+    )
+    uniform double3 rigExec:touch:direction = (1, 0, 0) (
+        doc = """Which way the pointer moves to raise the drag's value, in
+        rigExec:touch:space. Its length is ignored. Z is read only in frame
+        space. The opposite way lowers the value."""
+    )
+    uniform double rigExec:touch:travel = 0 (
+        doc = """How far the pointer moves along the skin to take the value
+        across the whole of rigExec:widget:range, in the units of the mesh
+        named by the region's scope. slideDelta reads it, so a drag that uses
+        slideDelta needs one above zero.
+
+        angleDelta does not read it. It turns the avar by the angle the same
+        pull would turn the pressed point about guide:source, so the skin
+        keeps up with the pointer. Skin right at the joint turns it no faster
+        than skin about a third of the way out."""
+    )
+    rel guide:source (
+        doc = """The control or joint whose evaluated frame the drag is
+        measured in: its axes give frame space and the up of surface space,
+        and its origin is the pivot angleDelta turns about. With no target the
+        world's axes are used, and angleDelta has no pivot and cannot run."""
+    )
+    uniform token rigExec:touch:up = "Y" (
+        allowedTokens = ["X", "Y", "Z", "-X", "-Y", "-Z"]
+        doc = """The axis of the guide:source frame that runs up the skin in
+        surface space. With no guide:source it is an axis of the world.
+        Where the skin faces along that axis, as on the top of a head, up is
+        the viewport's."""
     )
 }
 

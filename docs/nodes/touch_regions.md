@@ -84,7 +84,7 @@ constant-primvar upload, not a resync.
 |---|---|---|
 | `rigExec:touch:mesh` | The `UsdGeomMesh` whose faces every region under this scope indexes. Nothing enforces it: a scope with no target is kept for whichever mesh is asked for, which is only safe while the stage holds one character. | no |
 | (children) | One `RigExecTouchRegion` per named set. A scope with no region children is passed over. | yes |
-| `rigExec:touch:control` | Per region: the control a click inside it selects. Unenforced, but a region without one is dropped by the reader's default rather than drawn inert. | no |
+| `rigExec:touch:control` | Per region: the control a click inside it selects. Unenforced, but a region without one is dropped by the reader's default rather than drawn inert, unless it has a `RigExecTouchDrag` child. | no |
 | `rigExec:touch:faces` | Per region: the face indices it owns on the parent's mesh. Unenforced: a region with none is read, owns no face, and can never be hit. | no |
 
 ## Parameters
@@ -128,8 +128,9 @@ colour this region is drawn in while hovered.
 *Relationship.*
 
 The control a click in this region selects. Unauthored,
-TouchPose skips the region: its faces read as unpainted skin, where
-a plain click clears the selection.
+TouchPose skips the region when it selects: its faces read as
+unpainted skin, where a plain click clears the selection. Dragging
+does not read it.
 
 ### Node parameters
 

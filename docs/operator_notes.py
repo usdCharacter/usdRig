@@ -3921,7 +3921,8 @@ constant-primvar upload, not a resync.""",
             # click that would otherwise reach usdview's own picking".
             ("`rigExec:touch:control`", "Per region: the control a click inside it "
              "selects. Unenforced, but a region without one is dropped by the "
-             "reader's default rather than drawn inert.", "no"),
+             "reader's default rather than drawn inert, unless it has a "
+             "`RigExecTouchDrag` child.", "no"),
             # touchPoseModel.py:254-261 -- the region's faces are scattered into
             # the face->region table; an absent or empty array leaves the region
             # owning no faces, so it is never hit.
@@ -4012,8 +4013,12 @@ two synthetic primvars, `rigExecTouchRegion` (face → slot) and
             ("(parent scope)", "A `RigExecTouchRegions` prim, which names the mesh "
              "and holds the shared palette. Regions are only found as its "
              "children.", "yes"),
+            ("(children)", "`RigExecTouchDrag` prims, one for each way the skin "
+             "can be pulled, naming the avars the pull moves. See "
+             "[Touch drags](../specs/touch-drags.md).", "no"),
         ],
         "param_groups": [
+            ("Touch drag (per child prim)", "RigExecTouchDrag"),
             ("Region scope", "RigExecTouchRegions"),
         ],
         "example": """A two-segment limb, twelve quads of skin, painted into two

@@ -134,6 +134,7 @@ inline const PXR_NS::TfToken
     RigExecSurfaceMover(SchemaTypeName::RigExecSurfaceMover);
 inline const PXR_NS::TfToken
     RigExecSurfaceProjector(SchemaTypeName::RigExecSurfaceProjector);
+inline const PXR_NS::TfToken RigExecTouchDrag(SchemaTypeName::RigExecTouchDrag);
 inline const PXR_NS::TfToken
     RigExecTouchOverlay(SchemaTypeName::RigExecTouchOverlay);
 inline const PXR_NS::TfToken

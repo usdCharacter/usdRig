@@ -249,7 +249,7 @@ EXAMPLE_UNLISTED = frozenset({
     "body_touch_regions", "body_wires", "brows", "cheeks", "eyes", "face",
     "face_parts", "face_picker", "face_psd", "face_rig", "face_touch_regions",
     "ikfk_match", "jaw", "lashes", "model_parts", "mouth", "spaces",
-    "squetch", "stack_anim")})
+    "squetch", "stack_anim", "touch_drags")})
 
 
 def _example_hits(root, tracked):

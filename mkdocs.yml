@@ -161,6 +161,7 @@ nav:
       - usdNoodles graph editor: concepts/graph-editor-architecture.md
       - Control guides: specs/control-guides.md
       - Viewport widgets: specs/viewport-widgets.md
+      - Touch drags: specs/touch-drags.md
       - Volume weights: specs/volume-weights.md
       - Default spaces: specs/xformable-default-spaces.md
       - The biped rig: specs/biped-rig.md

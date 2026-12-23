@@ -191,10 +191,12 @@ def _identifier(name):
 
 
 def _new_layer(out_path, stage=None, sublayer=False):
-    """An empty region layer, optionally sublayering the rig it is for."""
-    if os.path.exists(out_path):
+    """An empty region layer, optionally sublayering the rig it is for.
+    With no path it is only in memory."""
+    if out_path and os.path.exists(out_path):
         os.remove(out_path)
-    layer = Sdf.Layer.CreateNew(out_path)
+    layer = (Sdf.Layer.CreateNew(out_path) if out_path
+             else Sdf.Layer.CreateAnonymous())
     if sublayer and stage is not None:
         # Relative so the pair can be moved together.
         layer.subLayerPaths.append(
@@ -323,6 +325,38 @@ def _set_pos(prim, x, y):
     attr.Set(Gf.Vec2f(x, y))
 
 
+def _unwritten_children(path, scope_path):
+    """What the layer at `path` holds under the scope and under each region
+    that this module does not write, as {prim path: a layer with it}.
+
+    A region's RigExecTouchDrag prims, and the callbacks they name, are
+    authored by hand. Saving repainted faces rewrites the file, and must
+    not throw them away.
+    """
+    layer = Sdf.Layer.FindOrOpen(path) if os.path.exists(path) else None
+    scope = layer.GetPrimAtPath(scope_path) if layer is not None else None
+    kept = {}
+    for child in (scope.nameChildren.values() if scope else ()):
+        if child.name == OVERLAY_NAME:
+            continue
+        region = (child.typeName == REGION_TYPE
+                  or child.specifier == Sdf.SpecifierOver)
+        for spec in (list(child.nameChildren.values()) if region
+                     else [child]):
+            held = Sdf.Layer.CreateAnonymous()
+            Sdf.CreatePrimInLayer(held, spec.path.GetParentPath())
+            Sdf.CopySpec(layer, spec.path, held, spec.path)
+            kept[spec.path] = held
+    return kept
+
+
+def _put_back(out_layer, kept):
+    """Copy `_unwritten_children` in again, for the regions still there."""
+    for path, held in kept.items():
+        if out_layer.GetPrimAtPath(path.GetParentPath()):
+            Sdf.CopySpec(held, path, out_layer, path)
+
+
 def _over_the_ancestors(out_layer, *paths):
     """Put these prims' PARENTS back to `over`.
 
@@ -370,16 +404,22 @@ def save_regions(out_path, mesh_path, rows, palette=None, alpha=1.0,
     imported one are the same kind of file.
 
     Regions with no faces are the caller's business to drop; anything
-    handed over here is written.
+    handed over here is written. A region keeps the drags the file already
+    had under it.
     """
-    out_layer = _new_layer(out_path, stage=stage, sublayer=sublayer)
+    scope_path = (Sdf.Path(scope_path) if scope_path
+                  else scope_path_for(mesh_path, rig_stage=stage))
+    kept = _unwritten_children(out_path, scope_path)
+    # The layer the regions were read from is open on the stage in front of
+    # the animator, and Sdf will not create it a second time. Written on the
+    # side and moved over whole, the stage also sees one change, not many.
+    live = Sdf.Layer.Find(out_path)
+    out_layer = _new_layer(None if live else out_path, stage=stage,
+                           sublayer=sublayer)
     out_stage = Usd.Stage.Open(out_layer)
     out_stage.SetEditTarget(Usd.EditTarget(out_layer))
     out_stage.OverridePrim(mesh_path)
-    scope = out_stage.DefinePrim(
-        (Sdf.Path(scope_path) if scope_path
-         else scope_path_for(mesh_path, rig_stage=stage)),
-        "RigExecTouchRegions")
+    scope = out_stage.DefinePrim(scope_path, "RigExecTouchRegions")
     scope.GetRelationship("rigExec:touch:mesh").SetTargets(
         [Sdf.Path(mesh_path)])
     for name, control, color, hilight, faces in rows:
@@ -387,9 +427,12 @@ def save_regions(out_path, mesh_path, rows, palette=None, alpha=1.0,
     _write_palette(scope, palette, alpha, lead, selected)
     _write_overlay(out_stage, scope)
     layout_for_noodles(out_stage, scope, rig_stage=stage)
+    _put_back(out_layer, kept)
     _over_the_ancestors(out_layer, mesh_path,
                         scope.GetPath().GetParentPath())
-    out_layer.Save()
+    if live:
+        live.TransferContent(out_layer)
+    (live or out_layer).Save()
     return len(rows)
 
 

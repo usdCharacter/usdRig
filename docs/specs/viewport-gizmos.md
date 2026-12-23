@@ -80,7 +80,7 @@ drag before pressing Ctrl because Qt can treat Ctrl-click as a right click.
 Qt-free interaction code lives in `gizmoFrames.py`, `gizmoRotation.py`,
 `gizmoTargets.py`, `gizmoScreen.py`,
 `gizmoDrag.py`, `gizmoSnap.py`, `gizmoSettings.py`, `gizmoPreview.py`,
-`gizmoMarquee.py`, and `gizmoPerformance.py` under `plugin/rigExecUsdview`.
+`gizmoMarquee.py`, `gizmoTouchPose.py`, and `gizmoPerformance.py` under `plugin/rigExecUsdview`.
 `gizmoUI.py` connects it to usdview and the shared undo stack.
 Run the corresponding `test_gizmo_*` suites with the Python test helper;
 `bin/test/run_testusdview_gizmo.sh` or `.bat` checks the viewport path.

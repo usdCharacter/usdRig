@@ -359,6 +359,11 @@ def testUsdviewInputFunction(appController):
 
     controller.SetActive(True)
     _Check(controller.active, "TouchPose activated")
+    # All of this is MANIP: click for the control and its gizmo, drag for a
+    # box. No manip, where a drag poses, is testUsdviewTouchDrag.py. It is
+    # what TouchPose comes on in, so every SetActive(True) here is followed
+    # by the switch.
+    _Check(controller.SetManip(True), "in Manip")
 
     # --- 4. WHAT IS ACTUALLY ON SCREEN ---------------------------------
     #
@@ -893,6 +898,7 @@ def testUsdviewInputFunction(appController):
     _Check(MESH in chosen,
            "with the mode off the mesh selects normally: %s" % chosen)
     controller.SetActive(True)
+    controller.SetManip(True)
     appController._processEvents()
     chosen = [str(p.GetPath()) for p in selection.getPrims()
               if p and p.IsValid()]
@@ -1630,6 +1636,7 @@ def testUsdviewInputFunction(appController):
     # TouchPose.
     selection.clearPrims()
     controller.SetActive(True)
+    controller.SetManip(True)
     controller.Hover(pixel[0], pixel[1])
     appController._processEvents()
     litAgain = _Capture(view)
@@ -1658,6 +1665,7 @@ def testUsdviewInputFunction(appController):
     import touchPoseModel
 
     controller.SetActive(True)
+    controller.SetManip(True)
     appController._processEvents()
     panelLayers = [label for label, _path in controller.layers]
     stageLayers = [label for label, _p, _s in touchPoseModel.FindLayers(stage)]

@@ -174,6 +174,7 @@ inline constexpr const char *const RigExecSurfaceBindingMover =
 inline constexpr const char *const RigExecSurfaceMover = "RigExecSurfaceMover";
 inline constexpr const char *const RigExecSurfaceProjector =
     "RigExecSurfaceProjector";
+inline constexpr const char *const RigExecTouchDrag = "RigExecTouchDrag";
 inline constexpr const char *const RigExecTouchOverlay = "RigExecTouchOverlay";
 inline constexpr const char *const RigExecTouchRegion = "RigExecTouchRegion";
 inline constexpr const char *const RigExecTouchRegions = "RigExecTouchRegions";

@@ -4342,8 +4342,8 @@ class RigExecTouchOverlay "RigExecTouchOverlay" (
 
 class RigExecTouchRegion "RigExecTouchRegion" (
     customData = {
-        string userDocBrief = """One named touch set: the faces it owns and the control a
-    click inside it selects."""
+        string userDocBrief = """One named touch set: the faces it owns, the control a click
+    inside it selects, and what a drag on it does."""
     }
 )
 {
@@ -4555,6 +4555,49 @@ class RigExecWidgetCallback "RigExecWidgetCallback" (
     uniform token[] rigExec:callback:ops = [] (
         customData = {
             string userDocBrief = "Registered op names, first to last."
+        }
+    )
+}
+
+class RigExecTouchDrag "RigExecTouchDrag" (
+    apiSchemas = ["RigExecWidgetAPI"]
+    customData = {
+        string userDocBrief = """One way the skin of a touch region can be pulled, and the avars
+    that pull moves."""
+    }
+)
+{
+    rel guide:source (
+        customData = {
+            string userDocBrief = """The control or joint whose evaluated frame the drag is
+        measured in: its axes give frame space and the up of surface space,
+        and its origin is the pivot angleDelta turns about."""
+        }
+    )
+    uniform double3 rigExec:touch:direction = (1, 0, 0) (
+        customData = {
+            string userDocBrief = """Which way the pointer moves to raise the drag's value, in
+        rigExec:touch:space."""
+        }
+    )
+    uniform token rigExec:touch:space = "surface" (
+        allowedTokens = ["surface", "frame", "screen"]
+        customData = {
+            string userDocBrief = "What rigExec:touch:direction is measured in."
+        }
+    )
+    uniform double rigExec:touch:travel = 0 (
+        customData = {
+            string userDocBrief = """How far the pointer moves along the skin to take the value
+        across the whole of rigExec:widget:range, in the units of the mesh
+        named by the region's scope."""
+        }
+    )
+    uniform token rigExec:touch:up = "Y" (
+        allowedTokens = ["X", "Y", "Z", "-X", "-Y", "-Z"]
+        customData = {
+            string userDocBrief = """The axis of the guide:source frame that runs up the skin in
+        surface space."""
         }
     )
 }
