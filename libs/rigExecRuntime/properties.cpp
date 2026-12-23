@@ -60,24 +60,10 @@ _RrFail(std::string *error, const std::string &why)
     return false;
 }
 
-// Every member set, so two values compare equal exactly when their tagged
-// member does (RrPropertyValue::operator== compares all of them).
-RrPropertyValue
-_RrPropertyZero()
-{
-    RrPropertyValue value;
-    value.tag = _RrTag::Float;
-    value.f32 = 0.0f;
-    value.f64 = 0.0;
-    value.matrix.SetDiagonal(0.0);
-    value.vec = RrVec3f(0.0f);
-    return value;
-}
-
 RrPropertyValue
 _RrHold(float v)
 {
-    RrPropertyValue value = _RrPropertyZero();
+    RrPropertyValue value;
     value.f32 = v;
     return value;
 }
@@ -85,7 +71,7 @@ _RrHold(float v)
 RrPropertyValue
 _RrHold(double v)
 {
-    RrPropertyValue value = _RrPropertyZero();
+    RrPropertyValue value;
     value.tag = _RrTag::Double;
     value.f64 = v;
     return value;
@@ -94,7 +80,7 @@ _RrHold(double v)
 RrPropertyValue
 _RrHold(const RrMat4d &m)
 {
-    RrPropertyValue value = _RrPropertyZero();
+    RrPropertyValue value;
     value.tag = _RrTag::Matrix4d;
     value.matrix = m;
     return value;
@@ -103,7 +89,7 @@ _RrHold(const RrMat4d &m)
 RrPropertyValue
 _RrHold(const RrVec3f &v)
 {
-    RrPropertyValue value = _RrPropertyZero();
+    RrPropertyValue value;
     value.tag = _RrTag::Vec3f;
     value.vec = v;
     return value;
@@ -359,7 +345,7 @@ RrPropertySizeScratch(RrProgram *program, std::string *error)
     }
     const size_t entries = scratch->publishNames.size();
     store.propertyResults.clear();
-    store.propertyValues.assign(entries, _RrPropertyZero());
+    store.propertyValues.assign(entries, RrPropertyValue());
     store.propertyPublished.assign(entries, 0);
     size_t versions = 0;
     for (const auto &chain : file->propertyChains)
@@ -367,7 +353,7 @@ RrPropertySizeScratch(RrProgram *program, std::string *error)
                                           chain.revisions.size() + 1);
     for (const auto &record : file->phasedConsumers)
         versions = std::max(versions, size_t(record.version) + 1);
-    store.propertyVersions.assign(versions, _RrPropertyZero());
+    store.propertyVersions.assign(versions, RrPropertyValue());
     store.propertyVersionValid.assign(versions, 0);
     store.propertyVersionChanged.assign(versions, 0);
     store.propertyChainValid.assign(file->propertyChains.size(), 0);

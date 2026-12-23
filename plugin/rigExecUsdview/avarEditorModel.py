@@ -153,22 +153,16 @@ _DRIVEN = {}
 
 
 def DrivenProperties(stage):
-    """The set of property paths on `stage` that a mover writes."""
+    """The set of property paths on `stage` that a mover writes
+    (gizmoFrames.RigWritten)."""
     if stage is None:
         return frozenset()
     key = id(stage)
     hit = _DRIVEN.get(key)
     if hit is not None and hit[0]() is stage:
         return hit[1]
-    driven = set()
-    for prim in stage.TraverseAll():
-        moves = prim.GetRelationship("rigExec:moves")
-        if not moves:
-            continue
-        for target in moves.GetTargets():
-            if target.IsPropertyPath():
-                driven.add(target)
-    driven = frozenset(driven)
+    driven = frozenset(path for path in gizmoFrames.RigWritten(stage, True)
+                       if path.IsPropertyPath())
     _DRIVEN[key] = (weakref.ref(stage), driven)
     return driven
 
@@ -335,11 +329,16 @@ class Channel(object):
             label = UnitLabel(stage)
             scale = self.prim.GetAttribute(AVAR_PREFIX + "unitScaleFactor")
             factor = scale.Get() if scale else None
-            if factor is not None and not math.isclose(float(factor), 1.0):
-                # The avar is multiplied by unitScaleFactor before it
-                # becomes a distance, so the label says so rather than
-                # claiming a unit the value is not in.
-                return "x%g %s" % (float(factor), label)
+            factor = 1.0 if factor is None else float(factor)
+            axis = "xyz".find(self.name[-1:])
+            if axis >= 0:
+                factor *= gizmoFrames.Normalization(self.prim)[0][axis]
+            if not math.isclose(factor, 1.0):
+                # The avar is multiplied by unitScaleFactor and by its
+                # normalization factor before it becomes a distance, so
+                # the label says so rather than claiming a unit the value
+                # is not in.
+                return "x%g %s" % (factor, label)
             return label
         if self.kind == KIND_ROTATE:
             return "deg"

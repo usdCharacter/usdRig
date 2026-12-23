@@ -387,13 +387,27 @@ public:
     // host that solves inputs against a few joints or controls and runs
     // Execute many times for each pose it keeps. After an Execute that
     // succeeds, GetProviderFinalFrame and GetJointPoseMatrix answer for
-    // these slots what an Execute without the limit gives, bit for bit. No
-    // other output is kept up: GetPoints, GetJointMatrices and the other
-    // published rows stay as the last Execute without the limit left them
-    // (an Execute that fails still empties them), and GetDiagnostics is
-    // empty. An operation outside the limit does not run, so an Execute can
-    // succeed that would fail without the limit. GetInputReach names the
-    // slots an input can move.
+    // these slots what an Execute without the limit gives, bit for bit.
+    //
+    // While the limit stands only these slots are answerable. The frame
+    // getters (GetProviderFinalFrame, GetProviderFramePublications,
+    // GetFinFrames, GetJointPoseMatrix, GetJointPoseMatrices) do not refuse
+    // another slot: it holds what the last run that computed it left, which
+    // can be a pose of earlier inputs, and a default frame if no run has. A
+    // host that plays every slot back ends the limit first, or uses a second
+    // reader.
+    //
+    // No other output is kept up. The rows an Execute publishes (GetPoints,
+    // GetJointMatrices, GetMatrixPrimvars, GetWeightFrames, GetWeightFields,
+    // GetProviderXforms) stay as the last Execute without the limit left
+    // them, though an Execute that fails still empties them, and
+    // GetDiagnostics is empty. The getters that read working state, among
+    // them GetPropertyValues, GetScalarPrimvars, GetIkFkMatches,
+    // GetSpaceMatches and GetOpOutput, can mix this run's values with
+    // earlier runs', and GetPropertyValues leaves out the pose weights a run
+    // without the limit adds. An operation outside the limit does not run,
+    // so an Execute can succeed that would fail without the limit.
+    // GetInputReach names the slots an input can move.
     //
     // The limit stands until ClearRequestedProviderFrames; another call
     // replaces it. False with the reason, and nothing changes, for no slots,

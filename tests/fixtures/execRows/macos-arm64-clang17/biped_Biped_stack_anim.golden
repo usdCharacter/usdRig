@@ -6,7 +6,7 @@ visit "frame" 0 time=3ff0000000000000
 g "WeightPacket" 136 9e210cced6eee28f
 g "RestCompose" 1065 d0c4fc6734f37ea2
 g "LadderCompose" 1062 97785632fdc64cce
-g "ComposeSubtree" 1052 b52c9ec10f0db0f4
+g "ComposeSubtree" 1052 c2c7adaf3b5075f9
 n "ComposeSubtree" faba252d4bc9a123
 p "ComposeSubtree" 0 k=X1L12 pointFrame frame 00000001 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 3f800000
 p "ComposeSubtree" 1 k=X1L12 pointFrame frame 00000001 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 3f800000
@@ -1725,7 +1725,7 @@ visit "frame" 1 time=4059000000000000
 g "WeightPacket" 136 9e210cced6eee28f
 g "RestCompose" 1065 d0c4fc6734f37ea2
 g "LadderCompose" 1062 97785632fdc64cce
-g "ComposeSubtree" 1052 ea6c900a32c46bcf
+g "ComposeSubtree" 1052 70db83a418044ae0
 n "ComposeSubtree" faba252d4bc9a123
 p "ComposeSubtree" 5 k=X1L12 pointFrame frame 00000001 00000000 430357fc c08594af bf708fb8 4303006d c08594af 3eaf1d47 4302676c c08594af 00000000 430357fc c04b295e
 p "ComposeSubtree" 6 k=X1L12 pointFrame frame 00000001 406295bc 42f33bac c05dfa44 402671ce 42f28c8f c05dfa44 40787965 42f15a8d c05dfa44 406295bc 42f33bac c01dfa44
@@ -2857,7 +2857,7 @@ visit "frame" 2 time=4069000000000000
 g "WeightPacket" 136 9e210cced6eee28f
 g "RestCompose" 1065 d0c4fc6734f37ea2
 g "LadderCompose" 1062 97785632fdc64cce
-g "ComposeSubtree" 1052 aaefa4f7dcfbe763
+g "ComposeSubtree" 1052 7c5f7162d00821a9
 n "ComposeSubtree" faba252d4bc9a123
 p "ComposeSubtree" 5 k=X1L12 pointFrame frame 00000001 00000000 432657fc c08594af 3f441b7d 4326fc8a c08594af bf248dbb 43271c17 c08594af 00000000 432657fc c04b295e
 p "ComposeSubtree" 6 k=X1L12 pointFrame frame 00000001 c0d4eb8c 432e45f9 c05dfa44 c0bc681c 432eea87 c05dfa44 c0e97d43 432f0a14 c05dfa44 c0d4eb8c 432e45f9 c01dfa44

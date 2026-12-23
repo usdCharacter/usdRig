@@ -98,8 +98,8 @@ def TestTranslationDriversBakeWithParity():
     """A driver's TRANSLATION, measured the same on both paths.
 
     The face's mouth corner interpolator reads a hidden driver whose
-    translation copies the corner control's: moving the corner 3 cm out is
-    exactly the authored `mouth_l_wide` pose, so that pose must read 1 and
+    translation copies the corner control's: moving the corner 10 units, 3 cm,
+    out is exactly the authored `mouth_l_wide` pose, so that pose must read 1 and
     the neutral 0, with the program and the dynamic walk agreeing.
     """
     stage = Usd.Stage.Open(_FACE_STACK)
@@ -114,7 +114,7 @@ def TestTranslationDriversBakeWithParity():
     assert (rest.reference_agreements > 0 and not rest.reference_mismatches), rest.reference_mismatches
     assert abs(rest.moved_property(neutral) - 1.0) < 1e-5, (
         "neutral at rest %g" % rest.moved_property(neutral))
-    for value, expect_wide in ((3.0, 1.0), (1.5, None), (0.0, 0.0)):
+    for value, expect_wide in ((10.0, 1.0), (5.0, None), (0.0, 0.0)):
         rig.set_interactive_overrides([(corner, "avars:tx", value)])
         pose = rig.evaluate(1.0)
         assert (pose.reference_agreements > 0 and not pose.reference_mismatches), (

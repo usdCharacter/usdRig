@@ -272,6 +272,19 @@ output. Pivot edits are unavailable for this contract.
 
 Whether a channelSpaces control accepts translation edits. Rotation and scale remain editable when false.
 
+#### `rigExec:normalization`
+
+*Relationship.*
+
+Optional single prim holding this control's normalization:
+the RigExecFloatMathMover prims under it that multiply one of this
+control's translation or rotation avars by a constant, converting
+the value an animator authors into the units the rig reads. The
+movers are ordinary property revisions and are what evaluation
+runs; this relationship only lets a host find them, so that it
+applies the same factors when it composes the control's frame and
+divides by them when a viewport edit becomes an avar value.
+
 #### `guide:source`
 
 *Relationship.*
@@ -501,6 +514,7 @@ python docs/render_media.py --page control
 
 - Keep `rest:space` at the handle's bind pose and animate only the avars; rest edits re-proportion every downstream solve.
 - To show one avar on a second control, connect the second control's avar to it: a [proxy avar](../concepts/proxy-avars.md). Animation stays on the avar the connection points at, and a host edits that one.
+- `rigExec:normalization` names the movers that convert the control's avars from the units an animator authors to the units the rig reads; see [control normalization](../concepts/control-normalization.md) for setting and calibrating it.
 - `guide:shape` and `guide:drawMode` change the pickable viewport guide without touching evaluation; a pair the build does not draw synthesizes no guide at all rather than falling back to one.
 - `guide:wireWidth` is in the unit shape's local units — the drawn width is scaled by `guide:scaleX/Y/Z` along with the shape — and `geometry` draw mode ignores it entirely.
 
