@@ -152,7 +152,8 @@ usdRig generation the plugin and runtime come from**.
 
 ## Sidecar compatibility
 
-Surveyed 2026-11-17 against each repository's default branch. "Tracks the
+Surveyed 2026-11-17 against each repository's default branch; usdRig_unity
+was added on 2026-12-22. "Tracks the
 checkout" means the repository carries no version pin of its own: it builds
 against a sibling `usdRig` checkout and is compatible with exactly that
 checkout's range, so rebuild it after any usdRig format or API bump.
@@ -163,6 +164,7 @@ checkout's range, so rebuild it after any usdRig format or API bump.
 | [usdRig_godot](https://github.com/usdCharacter/usdRig_godot) | compiles `rigExecRuntime`, `rigExecBinary` and `rigExecGraph` from the sibling `usdRig` checkout straight into the GDExtension | tracks the checkout | same range as the checkout it was built against | no mover plugins |
 | [usdRig_maya](https://github.com/usdCharacter/usdRig_maya) | `rigExecMaya` bakes at load with the sibling usdRig's `rigExecBake --poseable` and plays the bake with the runtime from the same build; the sidecar installs against usdRig's installed SDK | tracks the checkout | bake and playback share one build, so compatible by construction | no mover plugins |
 | [usdRig_blender](https://github.com/usdCharacter/usdRig_blender) | links the installed `rigExecRigging`/`rigExec`/`rigExecScene` SDK; translates `.blend` to native USD rigs | tracks the installed SDK (built against usdRig `main`) | none — it sits on the authoring side of the bake, no `.rigexec` involved | n/a; must load the SDK it was compiled against |
+| [usdRig_unity](https://github.com/usdCharacter/usdRig_unity) | compiles `rigExecRuntime`, `rigExecBuiltins` and what they link from a sibling `usdRig` checkout into one native library, `rigexec_c`, which is not committed; commits the example's baked `Biped.rigexec` and its `.rigmesh` sidecar | usdRig commit `d9d84d0` (2026-12-19), per its `Native/SOURCE.txt` | **80** only: the library plays the one format of the commit it was built from and refuses every other file, and the committed example is format 80 | no mover plugins |
 | `usdRig_ios` (closed) | usdview for iPad: RigExec evaluator, `rigExecImaging`, and the usdview plugins from a sibling usdRig checkout | tracks the checkout | full evaluator/playback of the checkout | follows the checkout |
 | `usdRig_android` (closed) | Android port of the iPad viewer; sibling checkouts as on iOS | tracks the checkout | full evaluator/playback of the checkout | follows the checkout |
 | [usdRig_movers](https://github.com/usdCharacter/usdRig_movers) | external mover plugins (Profile Mover, Curvenet Adjuster) built against the retired mover plugin API | **usdRig v0.1.0, API 5** (asserted in its test) | follows the host usdRig it loads into | 5 — **drift**; current hosts no longer load mover plugins, so it must be ported to an op plugin. Tracked in [usdRig_movers#3](https://github.com/usdCharacter/usdRig_movers/issues/3) |
@@ -172,8 +174,13 @@ The known drifts as of this survey:
 - **usdRig_movers targets the retired mover plugin API** (5) and cannot load
   in a current host until ported to an op plugin — [usdRig_movers#3](https://github.com/usdCharacter/usdRig_movers/issues/3).
 - **usdRig_unreal's vendored runtime reads only up to format 24**, so `.rigexec`
-  files baked by current usdRig (writer 68) refuse to open there until the
+  files baked by current usdRig (the writer in the
+  [current contract](#current-contract)) refuse to open there until the
   plugin re-vendors its libraries from a current usdRig commit.
+- **usdRig_unity's committed example is format 80.** A library built from its
+  pinned commit plays it and refuses files baked by current usdRig; a library
+  built from current usdRig refuses the committed example until it is baked
+  again and `Native/SOURCE.txt` names the new commit.
 - Godot, Maya, iOS and Android follow their checkouts and have no drift while
   they build against the same usdRig they bake with.
 
@@ -190,8 +197,10 @@ When a record layout or handler ABI changes:
    when the binder ABI changes, and update the current-contract table.
 3. Add a row to the history tables on this page.
 4. Update the pinned consumers: re-vendor the libraries and refresh
-   `SOURCE.txt` in usdRig_unreal; rebuild the usdRig_maya, usdRig_godot,
-   usdRig_blender and mobile builds against the new usdRig; rebuild
-   usdRig_movers.
+   `SOURCE.txt` in usdRig_unreal; rebuild the usdRig_unity native library
+   and refresh its `Native/SOURCE.txt`; rebuild the usdRig_maya,
+   usdRig_godot, usdRig_blender and mobile builds against the new usdRig;
+   rebuild usdRig_movers.
 5. Bake fixtures shipped to sidecars (the Godot demo assets, Unreal example
-   content, Maya biped bakes) need re-baking with the same generation.
+   content, Maya biped bakes, the Unity example's `Biped.rigexec` and
+   `Biped.rigmesh`) need re-baking with the same generation.
