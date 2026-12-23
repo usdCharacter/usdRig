@@ -109,10 +109,11 @@ struct RigExecMirroredControlFrames {
 /// shape. A `<name>_offset` RigExecJoint under each turned control holds
 /// the previous frame, and every RigExecFkChain that drove a joint from the
 /// control drives it from that joint instead, so the rest pose is unchanged.
-/// List a chain's controls ancestors first.
+/// The pairs may come in any order.
 ///
-/// Throws std::invalid_argument for a missing control, a rest that is not
-/// rigid, or an offset joint name already in use; nothing is authored then.
+/// Throws std::invalid_argument for a missing control, a control named as
+/// the second of two pairs, a rest that is not rigid, or an offset joint
+/// name already in use; nothing is authored then.
 RigExecMirroredControlFrames RigExecMirrorControlFrames(
     const UsdStagePtr &stage,
     const std::vector<std::pair<SdfPath, SdfPath>> &pairs,

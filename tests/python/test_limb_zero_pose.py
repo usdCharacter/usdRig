@@ -333,6 +333,20 @@ def TestMirror():
     again = rigexec.mirror_control_frames(stage, list(zip(left.fk, right.fk)))
     _Check(not again["reoriented"], "mirroring twice turns nothing more")
 
+    reversed_stage = _NewStage()
+    _Arm(reversed_stage, "L", **shape)
+    _Arm(reversed_stage, "R", mirrored=True, **shape)
+    leaf_first = rigexec.mirror_control_frames(
+        reversed_stage, list(zip(left.fk, right.fk))[::-1])
+    _Check(leaf_first["reoriented"] == right.fk,
+           "a leaf-first list turns the controls ancestors first: %r"
+           % leaf_first["reoriented"])
+    for c in right.fk + [c + "/" + c.rsplit("/", 1)[1] + "_offset"
+                         for c in right.fk]:
+        _Check(_FrameError(_RestWorld(reversed_stage, c),
+                           _RestWorld(stage, c)) < 1e-9,
+               "%s rests where an ancestor-first list puts it" % c)
+
     left_zero = rigexec.set_limb_zero_pose(stage, **left.Limb(T_ARM))
     right_zero = rigexec.set_limb_zero_pose(
         stage, **right.Limb((90.0, 0.0, 0.0)))
@@ -402,6 +416,12 @@ def TestErrors():
     try:
         rigexec.mirror_control_frames(stage, [(arm.fk[0], "/Rig/A/Nothing")])
         _Check(False, "a missing mirror control raises ValueError")
+    except ValueError:
+        pass
+    try:
+        rigexec.mirror_control_frames(
+            stage, [(arm.fk[0], arm.fk[1]), (arm.fk[2], arm.fk[1])])
+        _Check(False, "a control mirrored twice raises ValueError")
     except ValueError:
         pass
     _Check(stage.GetRootLayer().ExportToString() == before,

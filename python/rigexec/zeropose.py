@@ -55,8 +55,8 @@ def mirror_control_frames(stage, pairs, mirror_translation=True):
 
     Equal avar values on the two controls then give mirror-image motion,
     across the rest space's YZ plane, on every rotate and translate
-    channel. ``pairs`` is a sequence of ``(first, second)`` control paths;
-    list a chain's controls ancestors first. Authors at ``stage``'s edit
+    channel. ``pairs`` is a sequence of ``(first, second)`` control paths,
+    in any order. Authors at ``stage``'s edit
     target and never evaluates the rig.
 
     The second control's rest axes become the first's, reflected and
@@ -75,8 +75,9 @@ def mirror_control_frames(stage, pairs, mirror_translation=True):
     A value the rig writes into a turned control's default or avar
     translation is re-expressed with ``previous_to_new``.
 
-    Raises ``ValueError`` for a missing control, a rest that is not rigid,
-    or an offset joint name already in use; nothing is authored then.
+    Raises ``ValueError`` for a missing control, a control named as the
+    second of two pairs, a rest that is not rigid, or an offset joint name
+    already in use; nothing is authored then.
     """
     return _native.mirror_control_frames(stage, pairs, mirror_translation)
 

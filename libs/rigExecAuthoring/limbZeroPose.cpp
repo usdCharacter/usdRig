@@ -529,9 +529,25 @@ RigExecMirrorControlFrames(
     // Reflection across YZ followed by negation: a rotation, so the frame
     // stays right-handed.
     const GfMatrix4d flip = GfMatrix4d(1.0).SetScale(GfVec3d(1.0, -1.0, -1.0));
+    // A turned control's rest is re-authored before its descendants'.
+    std::vector<std::pair<SdfPath, SdfPath>> ordered = pairs;
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const auto &a, const auto &b) {
+                         return a.second.GetPathElementCount() <
+                                b.second.GetPathElementCount();
+                     });
+    for (auto it = ordered.begin(); it != ordered.end(); ++it) {
+        const SdfPath &second = it->second;
+        if (std::any_of(ordered.begin(), it, [&second](const auto &earlier) {
+                return earlier.second == second;
+            })) {
+            throw std::invalid_argument("<" + second.GetString() +
+                                        "> is mirrored twice");
+        }
+    }
     std::vector<UsdPrim> prims;
     std::vector<GfMatrix4d> worlds, previous;
-    for (const auto &[firstPath, secondPath] : pairs) {
+    for (const auto &[firstPath, secondPath] : ordered) {
         const UsdPrim first = _Provider(stage, firstPath, "control");
         const UsdPrim second = _Provider(stage, secondPath, "control");
         const GfMatrix4d rest = _RestWorld(second);
