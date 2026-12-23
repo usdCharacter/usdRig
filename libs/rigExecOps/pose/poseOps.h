@@ -105,6 +105,9 @@ struct PoseInterpolatorPayload {
     bool rbfEnableTranslation = false;
     uint64_t rbfWeightRows = 0;
     std::vector<double> rbfWeights;
+    /// RrRbfMetric, and the constant each weight row adds (empty for none).
+    uint32_t rbfMetric = 0;
+    std::vector<double> rbfConstants;
 
     /// RbfMethod: RigExecRbfMethodTable, enums as their values.
     uint32_t methodSolverType = 0;

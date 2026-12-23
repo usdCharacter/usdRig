@@ -549,6 +549,7 @@ inline constexpr const char *const rigExecAllowNegativeWeights =
 inline constexpr const char *const rigExecAmountAttribute =
     "rigExec:amountAttribute";
 inline constexpr const char *const rigExecAnchor = "rigExec:anchor";
+inline constexpr const char *const rigExecAngleMetric = "rigExec:angleMetric";
 inline constexpr const char *const rigExecAsset = "rigExec:asset";
 inline constexpr const char *const rigExecAutoSmooth = "rigExec:autoSmooth";
 inline constexpr const char *const rigExecAutomaticRadius =
@@ -581,6 +582,7 @@ inline constexpr const char *const rigExecComputeDriverPoints =
     "rigExec:computeDriverPoints";
 inline constexpr const char *const rigExecComputeRestDriverPoints =
     "rigExec:computeRestDriverPoints";
+inline constexpr const char *const rigExecConstantTerm = "rigExec:constantTerm";
 inline constexpr const char *const rigExecConstraints = "rigExec:constraints";
 inline constexpr const char *const rigExecControlSpace = "rigExec:controlSpace";
 inline constexpr const char *const rigExecControls = "rigExec:controls";
@@ -1010,6 +1012,10 @@ inline constexpr const char *const rigid = "rigid";
 inline constexpr const char *const shortestArc = "shortestArc";
 inline constexpr const char *const softDistance = "softDistance";
 inline constexpr const char *const toChild = "toChild";
+inline constexpr const char *const arc = "arc";
+inline constexpr const char *const axis = "axis";
+inline constexpr const char *const distance = "distance";
+inline constexpr const char *const multiquadric = "multiquadric";
 inline constexpr const char *const uniformSegments = "uniformSegments";
 inline constexpr const char *const unbounded = "unbounded";
 inline constexpr const char *const wire = "wire";

@@ -694,8 +694,13 @@ public:
     void SetDrivers(const std::vector<SdfPath> &paths);
     /// Numeric drivers: one to three float or double properties.
     void SetDriverAttributes(const std::vector<SdfPath> &properties);
-    /// gaussian | linear | exponential | cubic | quintic.
+    /// gaussian | linear | exponential | cubic | quintic | multiquadric |
+    /// distance.
     void SetKernel(const TfToken &kernel);
+    /// arc | axis: how the pose solver measures a swing or a twist pose.
+    void SetAngleMetric(const TfToken &metric);
+    /// The pose solver's constant term (rigExec:constantTerm).
+    void SetConstantTerm(bool constantTerm);
     /// pose | additive | interpolative.
     void SetSolver(const TfToken &solver);
     /// euclidean | quaternion | swingAngle | twistAngle (RigLogic solves).

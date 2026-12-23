@@ -93,6 +93,12 @@ def TestDefaults():
     core = viz.KernelCoreFraction("gaussian")
     _Check(abs(viz.KernelWeight("gaussian", core) - 0.5) < 1e-12,
            "the gaussian core is where the kernel reads one half")
+    _Check(viz.KernelWeight("multiquadric", 0.75) == 1.25
+           and viz.KernelWeight("distance", 0.75) == 0.75,
+           "the growing kernels are sqrt(1 + d^2) and d")
+    _Check(viz.KernelCoreFraction("multiquadric") == 0.5
+           and viz.KernelCoreFraction("distance") == 0.5,
+           "a growing kernel's core is drawn at half its radius")
 
 
 def TestRestFrames():

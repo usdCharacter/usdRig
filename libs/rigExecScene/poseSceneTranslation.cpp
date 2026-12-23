@@ -43,6 +43,8 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
     ((rigExecPoseType,SchemaAttrText::rigExecPoseType)) ((rigExecRotationRadius,SchemaAttrText::rigExecRotationRadius))
     ((rigExecTranslationRadius,SchemaAttrText::rigExecTranslationRadius)) ((rigExecRotations,SchemaAttrText::rigExecRotations))
     ((rigExecScale,SchemaAttrText::rigExecScale))
+    ((rigExecAngleMetric,SchemaAttrText::rigExecAngleMetric)) ((rigExecConstantTerm,SchemaAttrText::rigExecConstantTerm))
+    ((arc,SchemaValueText::arc))
 );
 namespace {
 bool
@@ -541,7 +543,14 @@ RigExecTranslateScenePoseInterpolator(
                   : token == "exponential" ? RigExecRbfKernel::Exponential
                   : token == "cubic"       ? RigExecRbfKernel::Cubic
                   : token == "quintic"     ? RigExecRbfKernel::Quintic
-                                           : RigExecRbfKernel::Gaussian;
+                  : token == SchemaValueText::multiquadric
+                      ? RigExecRbfKernel::Multiquadric
+                  : token == SchemaValueText::distance
+                      ? RigExecRbfKernel::Distance
+                      : RigExecRbfKernel::Gaussian;
+    if (rigLogic && RigExecRbfKernelGrows(desc.kernel))
+        return Fail(error, "a RigLogic solve has no " + token.GetString() +
+                               " weight function: " + path.GetString());
     RigExecRbfMethodDesc method;
     method.solverType = solverToken == "interpolative"
                             ? RigExecRbfSolverType::Interpolative
@@ -610,7 +619,17 @@ RigExecTranslateScenePoseInterpolator(
              &desc.enableRotation, error) ||
         !Raw(source, property(_tokens->rigExecEnableTranslation), false,
              &desc.enableTranslation, error) ||
-        !Raw(source, property(_tokens->rigExecTwistAxis), _tokens->X, &token,
+        !Raw(source, property(_tokens->rigExecConstantTerm), false,
+             &desc.constantTerm, error) ||
+        !Raw(source, property(_tokens->rigExecAngleMetric), _tokens->arc,
+             &token, error))
+        return false;
+    if (token != SchemaValueText::arc && token != SchemaValueText::axis)
+        return Fail(error, "unknown pose interpolator angle metric " +
+                               token.GetString() + ": " + path.GetString());
+    desc.metric = token == SchemaValueText::axis ? RigExecRbfMetric::Axis
+                                                 : RigExecRbfMetric::Arc;
+    if (!Raw(source, property(_tokens->rigExecTwistAxis), _tokens->X, &token,
              error))
         return false;
     desc.regularization = regularization;
@@ -745,6 +764,17 @@ RigExecTranslateScenePoseInterpolator(
         if (!desc.enableTranslation) {
             desc.translations.clear();
             translationRadii.clear();
+        }
+        if (RigExecRbfKernelGrows(desc.kernel)) {
+            const auto zero = [](double width) { return !(width > 0); };
+            if ((desc.enableRotation &&
+                 std::any_of(radii.begin(), radii.end(), zero)) ||
+                (desc.enableTranslation &&
+                 std::any_of(translationRadii.begin(), translationRadii.end(),
+                             zero)))
+                return Fail(error, "a multiquadric or distance kernel needs a "
+                                   "positive radius on every pose: " +
+                                       path.GetString());
         }
         RigExecRbfSolver solver(desc);
         solver.SetSolvedTable(radii, translationRadii, {});

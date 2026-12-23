@@ -382,6 +382,28 @@ public:
     // failing step; until the next Execute that succeeds, every output
     // getter answers nothing and GetDiagnostics holds this run's failure.
     bool Execute(std::string *error);
+    // Limits every later Execute to the operations the final frames of these
+    // provider slots (GetProviderFramePublications order) depend on: for a
+    // host that solves inputs against a few joints or controls and runs
+    // Execute many times for each pose it keeps. After an Execute that
+    // succeeds, GetProviderFinalFrame and GetJointPoseMatrix answer for
+    // these slots what an Execute without the limit gives, bit for bit. No
+    // other output is kept up: GetPoints, GetJointMatrices and the other
+    // published rows stay as the last Execute without the limit left them
+    // (an Execute that fails still empties them), and GetDiagnostics is
+    // empty. An operation outside the limit does not run, so an Execute can
+    // succeed that would fail without the limit. GetInputReach names the
+    // slots an input can move.
+    //
+    // The limit stands until ClearRequestedProviderFrames; another call
+    // replaces it. False with the reason, and nothing changes, for no slots,
+    // a slot out of range, or a file with windowed operations, whose history
+    // needs every tick.
+    bool SetRequestedProviderFrames(const std::vector<size_t> &slots,
+                                    std::string *error);
+    // Ends the limit: the next Execute runs every operation, as a first one
+    // does, and publishes every output.
+    void ClearRequestedProviderFrames();
     // False after an Execute that failed, until one succeeds.
     bool IsValid() const
     {
@@ -500,6 +522,12 @@ public:
     // moves them.
     std::vector<RigExecRuntimeJointMatrix> GetJointRestMatrices() const;
     std::vector<RigExecRuntimeJointMatrix> GetJointPoseMatrices() const;
+    // One matrix of GetJointPoseMatrices without building that list, by the
+    // joint's provider slot (GetProviderFramePublications order). False when
+    // the slot is no joint's or the list leaves the joint out, after an
+    // Execute that failed, and between a change of the requested provider
+    // frames and the next Execute.
+    bool GetJointPoseMatrix(size_t slot, RrMat4r *pose) const;
 
     // Deformed points per moved property, in path order. The arrays share
     // the buffers this Execute published. A copy of the returned vector

@@ -734,6 +734,7 @@ class TouchPoseController(QtCore.QObject,
             self._pendingHover = None
             self._Uninstall()
             self._Unsubscribe()
+            self._DropOccluders()
             self._pressAt = None
             self._band = None
             self._suspended = False

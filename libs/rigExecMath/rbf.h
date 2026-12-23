@@ -25,7 +25,31 @@ enum class RigExecRbfKernel {
     Exponential = 2,
     Cubic = 3,
     Quintic = 4,
+    /// sqrt(1 + (d/r)^2).
+    Multiquadric = 5,
+    /// d/r, unclamped.
+    Distance = 6,
 };
+
+/// How a swing or a twist pose measures the driver; a whole pose is always
+/// the arc between the two rotations.
+enum class RigExecRbfMetric {
+    /// The arc between the two swing or twist quaternions.
+    Arc = 0,
+    /// A swing is the angle between the twist axes the two rotations carry.
+    /// A twist is the difference of their signed twist angles, each in
+    /// (-pi, pi], not taken the short way round.
+    Axis = 1,
+};
+
+/// Multiquadric and Distance grow with distance: no sum of them marks a
+/// dead zone, and a zero width leaves them undefined.
+constexpr bool
+RigExecRbfKernelGrows(RigExecRbfKernel kernel)
+{
+    return kernel == RigExecRbfKernel::Multiquadric ||
+           kernel == RigExecRbfKernel::Distance;
+}
 
 enum class RigExecRbfPoseType {
     Whole = 0,
@@ -85,7 +109,14 @@ struct RigExecRbfSolverDesc {
 
     RrVec3d twistAxis{0.0, 1.0, 0.0};
 
+    RigExecRbfMetric metric = RigExecRbfMetric::Arc;
+
     RigExecScratch regularization = 0.0;
+
+    /// Solve each weight as kernels . coefficients + constant, exact at the
+    /// poses, minimizing |coefficients|^2 + p constant^2: p is 1/(n + 1) for
+    /// n poses under the Gaussian kernel and 1 under every other.
+    bool constantTerm = false;
 
     bool normalize = true;
 
@@ -175,6 +206,18 @@ public:
     {
         return _table.weights;
     }
+    const std::vector<RigExecScratch> &GetConstants() const
+    {
+        return _table.constants;
+    }
+    RigExecRbfMetric GetMetric() const
+    {
+        return RigExecRbfMetric(_table.metric);
+    }
+    bool GetConstantTerm() const
+    {
+        return _constantTerm;
+    }
     const std::vector<RigExecRbfPoseType> &GetPoseTypes() const
     {
         return _poseTypes;
@@ -208,14 +251,15 @@ public:
         return _regularizedSingular;
     }
 
-    void
-    SetSolvedTable(const std::vector<RigExecScratch> &radii,
-                   const std::vector<RigExecScratch> &translationRadii,
-                   const std::vector<std::vector<RigExecScratch>> &weights);
+    void SetSolvedTable(const std::vector<RigExecScratch> &radii,
+                        const std::vector<RigExecScratch> &translationRadii,
+                        const std::vector<std::vector<RigExecScratch>> &weights,
+                        const std::vector<RigExecScratch> &constants = {});
 
     void ScaleWidths(RigExecScratch factor);
 
 private:
+    void _SolveConstants();
     RigExecScratch _MeasureRadius() const;
     RigExecScratch _MeasureTranslationRadius() const;
     std::vector<RigExecScratch>
@@ -227,6 +271,7 @@ private:
     std::vector<RigExecRbfPoseType> _poseTypes;
     RigExecRbfKernel _kernel = RigExecRbfKernel::Gaussian;
     RigExecScratch _regularization = 0.0;
+    bool _constantTerm = false;
     bool _regularizedSingular = false;
 };
 
@@ -239,6 +284,10 @@ struct RigExecRbfFitReport {
     RigExecScratch overshoot = 0.0;
 };
 
+/// The fit solves normalized and without a constant term. A Multiquadric
+/// kernel always passes the coverage floor, so its fit is the least
+/// overshoot alone. A Distance kernel's weights do not depend on its width:
+/// it is returned solved at its measured width, with a zero scale.
 RigExecRbfSolver
 RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
                    RigExecRbfFitReport *report = nullptr,

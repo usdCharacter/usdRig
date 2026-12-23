@@ -59,9 +59,12 @@ kernel and the regularization, all of which ARE here: re-deriving it at
 compile time is exact, and storing it would be a second copy to keep in
 step.
 
-The falloff width the fit solved with is not carried in the data, so the radii on the
-poses were FITTED by RigExecRbfFitWidth rather than read -- see rigExec:rotationRadius on RigExecPose
-for what that means for anyone editing one.
+Two solves share those attributes. The default inverts the pose matrix
+and normalizes; its widths come from RigExecRbfFitWidth when the data
+carries none. With rigExec:constantTerm on and rigExec:angleMetric axis
+the solve is the falloff-width solve with a constant term, which the
+shipped biped's body uses: the widths are read from each pose's falloff,
+not fitted. See rigExec:rotationRadius on RigExecPose for both.
 
 The prim is not a mover: it writes no transform and no points. It
 publishes a float per pose and a RigExecBlendInput's inputs:weight
@@ -157,21 +160,30 @@ pose is equally close would peg its weights at 1/n.
 How far in RADIANS the driver may stray before this pose's
 kernel has fallen away -- one falloff width, this pose's own.
 
-FITTED, NOT EXPORTED. The width a set of poses was tuned with is not
-in the data; rigExec:falloff, a share relative to the closest other
-pose, is. So the shape of the rule is preserved and the size is not
-recoverable, and one scale for the whole rig does not work because the
+READ FROM THE FALLOFF where the interpolator uses the falloff-width
+solve (rigExec:constantTerm on, rigExec:angleMetric axis,
+rigExec:normalize off). A falloff is a share of half a turn, so a
+gaussian swing pose's width is pi * rigExec:falloff and a gaussian
+twist pose's 2 pi * rigExec:falloff. A distance pose's width does
+not depend on its falloff: pi for a swing, 2 pi for a twist. The
+width has nothing to do with how far apart the poses are.
+
+FITTED where the data carries no falloff to read, or for the default
+solve, whose normalized weights need wider kernels than a falloff
+gives. One scale for the whole rig does not work there because the
 pose layouts are not alike: the thigh has poses 25 to 150 degrees
 apart, the shoulder eight with pairs 45 apart, the index three in a
 line. Narrow enough for the shoulder leaves the thigh with a hole in
 the middle of every swing; wide enough for the thigh sends the
 shoulder's weights to 9.
 
-RigExecRbfFitWidth therefore fits it per interpolator to two
-requirements, in order: no dead zone (the kernels sum to at least 0.5
-everywhere between the poses), then the least overshoot among the
-widths that manage it. A painted rigExec:falloff other than the
-default 0.3 is applied on top as falloff/0.3.
+RigExecRbfFitWidth fits it per interpolator to two requirements, in
+order: no dead zone (the kernels sum to at least 0.5 everywhere
+between the poses), then the least overshoot among the widths that
+manage it. A painted rigExec:falloff other than the default 0.3 is
+applied on top as falloff/0.3. A multiquadric kernel never leaves a
+dead zone, so its fit is the least overshoot alone; a distance
+kernel has no width to fit.
 
 Compile uses the authored width as it stands and fits nothing. Zero
 is a zero width: the pose reads as infinitely far from every
@@ -193,6 +205,9 @@ scale, because the metric already divides each channel by its own
 width -- the shape of the pose space is fixed by the RATIO of the two
 and only its overall size is free. As with rigExec:rotationRadius,
 compile reads it as authored and zero is a zero width.
+
+In the falloff-width solve a distance pose's width is the largest
+distance between any two of the interpolator's poses.
 
 #### `rigExec:rotations`
 
@@ -216,15 +231,16 @@ this before the threshold: RigLogic's pose scale.
 *Type:* `float`. *Default:* `0.3`.
 
 poseFalloff, kept as provenance and as the editable
-dial: the share the artist painted on top of the fitted width, where
-0.3 is the default and means just reach the closest other pose. 0.3
-on every pose of the shipped biped except the clavicles and the
-mouth corners, which are 0.5.
+dial. In the falloff-width solve it is the width itself, as a share
+of half a turn (rigExec:rotationRadius). On a fitted width it is the
+share the artist painted on top, where 0.3 is the default and means
+just reach the closest other pose. 0.3 on every pose of the shipped
+biped except the clavicles and the mouth corners, which are 0.5.
 
-The radii above already carry it (falloff/0.3, floored at 0.05), so it
-is not applied a second time at runtime. It is here so that an editor
-changing it can re-derive them, and so that a rig whose radii were
-hand-tuned still says what it started from.
+The radii above already carry it, so it is not applied a second time
+at runtime. It is here so that an editor changing it can re-derive
+them, and so that a rig whose radii were hand-tuned still says what
+it started from.
 
 #### `rigExec:poseControls`
 
@@ -329,7 +345,8 @@ Which solve turns distances into weights.
 
 pose is this interpolator's own solve: per-pose widths, swing, twist
 and whole pose types, an optional translation channel, and the
-inverse of the pose matrix.
+inverse of the pose matrix, with a constant term when
+rigExec:constantTerm is on.
 
 additive and interpolative are RigLogic's solvers (Epic Games
 OpenRigLogic, see docs/references.md). additive sums each pose's
@@ -339,7 +356,8 @@ rigExec:normalizeMethod, each pose's rigExec:scale and
 rigExec:weightThreshold. They read rigExec:distanceMethod,
 rigExec:radius, rigExec:automaticRadius and rigExec:twistAxis, and
 ignore the pose solver's radii, pose types, translation channel,
-regularization, normalize and allowNegativeWeights.
+regularization, normalize, allowNegativeWeights, angleMetric and
+constantTerm.
 
 A RigLogic solve's input row is each frame driver's local rotation
 from rest as (x, y, z, w) on the w >= 0 hemisphere, in
@@ -396,7 +414,7 @@ normalized, scaled weight is at or below this.
 
 *Type:* `uniform token`. *Default:* `"gaussian"`.
 
-Valid values: `gaussian`, `linear`, `exponential`, `cubic`, `quintic`.
+Valid values: `gaussian`, `linear`, `exponential`, `cubic`, `quintic`, `multiquadric`, `distance`.
 
 How a pose's weight falls away with distance. Of the parity
 fixture's 67 biped interpolators, 16 are gaussian and 51 linear.
@@ -405,6 +423,16 @@ exponential, cubic and quintic are RigLogic's weight functions:
 exp(-2 d/r), max(0, 1 - (d/r)^3) and max(0, 1 - (d/r)^5). In the
 pose solver gaussian is exp(-(d/r)^2); in a RigLogic solve it is
 RigLogic's exp(-d / r^2), which depends on the radius's units.
+
+multiquadric is sqrt(1 + (d/r)^2) and distance is d/r, unclamped.
+Both GROW with distance: the weights come from the inverse of the
+pose matrix alone, so they are still exact at the poses, but there
+is no falling away and no dead zone to measure. Pair them with
+rigExec:constantTerm and rigExec:normalize off; normalized, their
+weights are divided by a sum that grows with distance and measures
+no coverage. Every pose needs a positive radius, and a RigLogic solve
+refuses both. With a constant term, distance between poses in a line
+is straight-line interpolation from one pose to the next.
 
 Gaussian never quite reaches zero, so a little of every pose survives
 everywhere -- a soft blend. Linear reaches zero AT the radius and has
@@ -454,6 +482,51 @@ negative weight is a real instruction. Where the sum is smaller than
 1e-6 there is nothing to divide by and the weights are left alone,
 which is what falling away to nothing outside the poses should look
 like.
+
+#### `rigExec:angleMetric`
+
+*Type:* `uniform token`. *Default:* `"arc"`.
+
+Valid values: `arc`, `axis`.
+
+How the pose solver measures a swing or a twist pose. A
+whole pose is always the arc between the two rotations.
+
+arc measures the arc between the two swing quaternions, or the two
+twist quaternions: 2 acos|dot|, the short way round.
+
+axis measures a swing as the angle between the twist axis as the
+driver carries it and as the pose carries it, 0 to pi. Two swings
+that tip the axis the same way are then the same swing however they
+got there, which the arc between swing quaternions does not say. It
+measures a twist as the difference of the two signed twist angles,
+each in (-pi, pi], NOT taken the short way round: +170 and -170
+degrees are 340 apart, so poses on either side of a full turn stay
+in order. This is the metric the source rig's interpolators use;
+its twist distance is half this difference, which a twist pose's
+rigExec:rotationRadius carries as a doubled width.
+
+#### `rigExec:constantTerm`
+
+*Type:* `uniform bool`. *Default:* `false`.
+
+Solve each weight as the kernels times coefficients PLUS a
+constant, in place of the kernels times the inverse pose matrix
+alone.
+
+The weights are still exact at the poses. Of all the coefficients
+and constants that are, the solve takes the one minimizing
+|coefficients|^2 + p constant^2, where p is 1/(n + 1) for n poses
+under the gaussian kernel and 1 under every other. In closed form,
+with P the inverse pose matrix and a its row sums:
+constant_k = (a . P column k) / (a . a + p), and coefficient (j, k)
+is P(j, k) - a_j constant_k.
+
+The constant is what a weight settles to far from every pose, where
+a gaussian has nothing left to say, so nothing needs normalizing:
+turn rigExec:normalize off with it. With rigExec:angleMetric axis
+and each pose's rigExec:rotationRadius read from its falloff, this
+is the source rig's solve. Read only by the pose solver.
 
 #### `rigExec:regularization`
 
@@ -528,6 +601,9 @@ python docs/render_media.py --page pose_interpolator
 
 ## Tips
 
+- To reproduce a source rig whose poses carry a falloff, use the falloff-width solve with a constant term: `rigExec:angleMetric = "axis"`, `rigExec:constantTerm = 1`, `rigExec:normalize = 0`, and on every pose `rigExec:rotationRadius = pi * falloff` for a swing or `2 * pi * falloff` for a twist. The widths are then read from the falloff, not fitted. A source interpolator that blends linearly is the `distance` kernel with a radius of pi (swing) or 2 pi (twist), or for a translation driver the largest distance between two poses. Fit the widths (`rbf_fit_width`) only where no falloff is known.
+- The `multiquadric` and `distance` kernels grow with distance, so a weight is not local to its pose: far from every pose the weights keep changing instead of fading. They need a positive radius on every pose, the pose solver only (a RigLogic solve refuses them), and `rbf_fit_width` refuses `distance`, whose weights do not depend on a shared width.
+- Under `rigExec:angleMetric = "axis"` a twist is the signed angle about the twist axis from the driver's rest, in (-180, 180] degrees, and is not taken the short way round: a driver that twists past half a turn jumps to the other end of the range.
 - Author a non-zero `rigExec:rotationRadius` on every pose, roughly the angle between neighbouring poses. A per-pose zero is used literally rather than fitted (`rbf.cpp:969-978`, `rbf.cpp:399-405`), and an interpolator whose radii are all zero reads 1 only when the driver stands exactly on a pose and 0 everywhere else.
 - Drive from a joint whose parent already carries the motion you do not want measured: the interpolator measures the driver's rotation relative to its rest in its nearest joint or control ancestor's frame, so the parent subtracts its own share back out. Measuring against anything other than the immediate namespace parent is reported as a warning.
 - `rigExec:enableTranslation` also measures the driver's translation from rest, in its own rest frame, against each pose's `rigExec:translation` and `rigExec:translationRadius` (`poseArithmeticKernel.h:337-343`). Disabling a whole interpolator publishes zeros, while disabling one pose drops it out of the solve entirely so the other poses' weights change.

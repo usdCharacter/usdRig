@@ -38,6 +38,7 @@
 #include "rigExecSchema/schemaNames.h"
 
 #include <array>
+#include <utility>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -621,23 +622,57 @@ _SeqToVec3ds(const py::object &obj)
     return out;
 }
 
+constexpr std::pair<const char *, rigExec::RigExecRbfKernel> kRbfKernelNames[] =
+    {
+        {"gaussian", rigExec::RigExecRbfKernel::Gaussian},
+        {"linear", rigExec::RigExecRbfKernel::Linear},
+        {"exponential", rigExec::RigExecRbfKernel::Exponential},
+        {"cubic", rigExec::RigExecRbfKernel::Cubic},
+        {"quintic", rigExec::RigExecRbfKernel::Quintic},
+        {"multiquadric", rigExec::RigExecRbfKernel::Multiquadric},
+        {"distance", rigExec::RigExecRbfKernel::Distance},
+};
+
+rigExec::RigExecRbfKernel
+_RbfKernelFrom(const std::string &kernel)
+{
+    for (const auto &[name, value] : kRbfKernelNames)
+        if (kernel == name)
+            return value;
+    throw py::value_error(
+        "rbf kernel is gaussian, linear, exponential, cubic, quintic, "
+        "multiquadric or distance, not '" +
+        kernel + "'");
+}
+
+rigExec::RigExecRbfMetric
+_RbfMetricFrom(const std::string &metric)
+{
+    if (metric == "arc")
+        return rigExec::RigExecRbfMetric::Arc;
+    if (metric == "axis")
+        return rigExec::RigExecRbfMetric::Axis;
+    throw py::value_error("rbf angle metric is arc or axis, not '" + metric +
+                          "'");
+}
+
 /// Fill the parts of a desc that the fitter and the evaluator share.
 rigExec::RigExecRbfSolverDesc
 _RbfDescFrom(const py::object &poses, const py::object &translations,
              const std::string &kernel, const py::object &poseTypes,
              const py::object &twistAxis, double regularization,
-             bool enableRotation, bool enableTranslation)
+             bool enableRotation, bool enableTranslation,
+             const std::string &angleMetric = "arc", bool constantTerm = false)
 {
     rigExec::RigExecRbfSolverDesc desc;
+    desc.metric = _RbfMetricFrom(angleMetric);
+    desc.constantTerm = constantTerm;
     for (const GfVec3d &pose : _SeqToVec3ds(poses))
         desc.poses.push_back(rigExec::RrVec3d(pose[0], pose[1], pose[2]));
     for (const GfVec3d &translation : _SeqToVec3ds(translations))
         desc.translations.push_back(
             rigExec::RrVec3d(translation[0], translation[1], translation[2]));
-    // Anything that is not "linear" is the gaussian, the fallback for an
-    // unknown kernel name.
-    desc.kernel = kernel == "linear" ? rigExec::RigExecRbfKernel::Linear
-                                     : rigExec::RigExecRbfKernel::Gaussian;
+    desc.kernel = _RbfKernelFrom(kernel);
     for (double value : _SeqToDoubles(poseTypes)) {
         const int kind = int(value);
         desc.poseTypes.push_back(kind == 1 ? rigExec::RigExecRbfPoseType::Swing
@@ -692,6 +727,10 @@ _RbfTable(const rigExec::RigExecRbfSolver &solver,
     table["degenerate"] = solver.Degenerate();
     table["singular"] = solver.GetRegularizedSingular();
     table["weights"] = weights;
+    table["angle_metric"] =
+        solver.GetMetric() == rigExec::RigExecRbfMetric::Axis ? "axis" : "arc";
+    table["constant_term"] = solver.GetConstantTerm();
+    table["constants"] = py::cast(solver.GetConstants());
     return table;
 }
 
@@ -715,7 +754,11 @@ _RbfSolverFromTable(const py::dict &table)
                                          : get("enable_rotation").cast<bool>(),
         get("enable_translation").is_none()
             ? false
-            : get("enable_translation").cast<bool>());
+            : get("enable_translation").cast<bool>(),
+        get("angle_metric").is_none() ? std::string("arc")
+                                      : get("angle_metric").cast<std::string>(),
+        get("constant_term").is_none() ? false
+                                       : get("constant_term").cast<bool>());
     // The shared widths go in through the desc so the constructor does not
     // measure its own; the per-pose ones and the inverted matrix are adopted
     // wholesale, because a shipped table's widths may carry a painted
@@ -738,7 +781,8 @@ _RbfSolverFromTable(const py::dict &table)
     }
     rigExec::RigExecRbfSolver solver(desc);
     solver.SetSolvedTable(_SeqToDoubles(get("radii")),
-                          _SeqToDoubles(get("translation_radii")), weights);
+                          _SeqToDoubles(get("translation_radii")), weights,
+                          _SeqToDoubles(get("constants")));
     if (weights.empty()) {
         solver.Solve();
     }
@@ -2557,7 +2601,19 @@ PYBIND11_MODULE(_rigexec, m)
                 h.SetKernel(TfToken(v));
             },
             py::arg("kernel"),
-            "gaussian | linear | exponential | cubic | quintic.")
+            "gaussian | linear | exponential | cubic | quintic | "
+            "multiquadric | distance.")
+        .def(
+            "set_angle_metric",
+            [](rigExec::RigExecPoseInterpolatorHandle &h, std::string v) {
+                h.SetAngleMetric(TfToken(v));
+            },
+            py::arg("metric"),
+            "arc | axis: how the pose solver measures a swing or a twist.")
+        .def("set_constant_term",
+             &rigExec::RigExecPoseInterpolatorHandle::SetConstantTerm,
+             py::arg("constant_term"),
+             "Solve each weight with a constant term (rigExec:constantTerm).")
         .def(
             "set_solver",
             [](rigExec::RigExecPoseInterpolatorHandle &h, std::string v) {
@@ -4151,10 +4207,18 @@ PYBIND11_MODULE(_rigexec, m)
         "rbf_fit_width",
         [](py::object poses, py::object translations, std::string kernel,
            py::object pose_types, py::object twist_axis, double regularization,
-           bool enable_rotation, bool enable_translation, double pose_falloff) {
-            rigExec::RigExecRbfSolverDesc desc = _RbfDescFrom(
-                poses, translations, kernel, pose_types, twist_axis,
-                regularization, enable_rotation, enable_translation);
+           bool enable_rotation, bool enable_translation, double pose_falloff,
+           std::string angle_metric) {
+            rigExec::RigExecRbfSolverDesc desc =
+                _RbfDescFrom(poses, translations, kernel, pose_types,
+                             twist_axis, regularization, enable_rotation,
+                             enable_translation, angle_metric);
+            if (desc.kernel == rigExec::RigExecRbfKernel::Distance)
+                throw py::value_error(
+                    "rbf_fit_width: a distance kernel's weights do not "
+                    "depend on its width, so there is none to fit; author "
+                    "the radius that scales its constant term and call "
+                    "rbf_solve");
             rigExec::RigExecRbfFitReport report;
             rigExec::RigExecRbfSolver solver =
                 rigExec::RigExecRbfFitWidth(desc, &report);
@@ -4181,12 +4245,59 @@ PYBIND11_MODULE(_rigexec, m)
         py::arg("twist_axis") = py::none(), py::arg("regularization") = 0.0,
         py::arg("enable_rotation") = true,
         py::arg("enable_translation") = false, py::arg("pose_falloff") = 0.3,
+        py::arg("angle_metric") = "arc",
         "Fit an interpolator's falloff width, solve it, and return the table.\n"
         "\n"
         "poses are XYZ eulers in radians, translations are metres in the\n"
         "driver's own frame, pose_types are poseType (0 whole, 1 swing,\n"
         "2 twist). The returned dict is the solved interpolator and is what\n"
-        "rbf_evaluate takes back.");
+        "rbf_evaluate takes back.\n"
+        "\n"
+        "The fit solves normalized and without a constant term, for a rig\n"
+        "that carries no widths of its own. A multiquadric kernel never\n"
+        "leaves a dead zone, so its fit is the least overshoot alone. A\n"
+        "distance kernel has no width to fit and raises ValueError.");
+
+    m.def(
+        "rbf_solve",
+        [](py::object poses, py::object radii, py::object translations,
+           py::object translation_radii, std::string kernel,
+           py::object pose_types, py::object twist_axis, double regularization,
+           bool enable_rotation, bool enable_translation, bool normalize,
+           std::string angle_metric, bool constant_term) {
+            rigExec::RigExecRbfSolverDesc desc =
+                _RbfDescFrom(poses, translations, kernel, pose_types,
+                             twist_axis, regularization, enable_rotation,
+                             enable_translation, angle_metric, constant_term);
+            desc.normalize = normalize;
+            if (!desc.enableTranslation)
+                desc.translations.clear();
+            rigExec::RigExecRbfSolver solver(desc);
+            solver.SetSolvedTable(_SeqToDoubles(radii),
+                                  desc.enableTranslation
+                                      ? _SeqToDoubles(translation_radii)
+                                      : std::vector<double>(),
+                                  {});
+            if (!solver.Solve())
+                throw py::value_error(
+                    "rbf_solve: the pose matrix could not be inverted");
+            return _RbfTable(solver, desc, kernel);
+        },
+        py::arg("poses"), py::arg("radii"),
+        py::arg("translations") = py::none(),
+        py::arg("translation_radii") = py::none(),
+        py::arg("kernel") = "gaussian", py::arg("pose_types") = py::none(),
+        py::arg("twist_axis") = py::none(), py::arg("regularization") = 0.0,
+        py::arg("enable_rotation") = true,
+        py::arg("enable_translation") = false, py::arg("normalize") = true,
+        py::arg("angle_metric") = "arc", py::arg("constant_term") = false,
+        "Solve an interpolator with the widths it is given, as compile does\n"
+        "with a RigExecPoseInterpolator's authored radii, and return the\n"
+        "table rbf_evaluate takes.\n"
+        "\n"
+        "radii and translation_radii are one width per pose, in radians and\n"
+        "in the translations' units. angle_metric is rigExec:angleMetric\n"
+        "(arc or axis) and constant_term is rigExec:constantTerm.");
 
     // The converter stores a pose as a QUATERNION (the schema's
     // rigExec:rotation) and the solver takes XYZ eulers, so the conversion has
@@ -4255,7 +4366,12 @@ PYBIND11_MODULE(_rigexec, m)
         },
         py::arg("table"), py::arg("steps") = 8,
         "The lowest total kernel value anywhere between the poses,\n"
-        "sampled along every ordered pair.");
+        "sampled along every ordered pair.\n"
+        "\n"
+        "Under 0.5 marks a dead zone for a kernel that falls away. A\n"
+        "multiquadric or distance kernel grows with distance, so its total\n"
+        "says nothing about dead zones: multiquadric is never below the\n"
+        "pose count.");
 
     m.def(
         "rbf_evaluate",

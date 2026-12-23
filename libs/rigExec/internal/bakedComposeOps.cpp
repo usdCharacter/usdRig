@@ -275,6 +275,8 @@ InterpolatorPayload(const RigExecBakedProgramImpl::PoseInterpolator &interp,
         for (const auto &row : solver.GetWeights())
             payload->rbfWeights.insert(payload->rbfWeights.end(), row.begin(),
                                        row.end());
+        payload->rbfMetric = uint32_t(solver.GetMetric());
+        payload->rbfConstants = solver.GetConstants();
     }
     if (payload->solve == PoseSolve::RbfMethod ||
         payload->solve == PoseSolve::Network)

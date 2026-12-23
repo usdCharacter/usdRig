@@ -2902,10 +2902,23 @@ class RigExecPoseInterpolator "RigExecPoseInterpolator" (
             string userDocBrief = "allowNegativeWeights."
         }
     )
+    uniform token rigExec:angleMetric = "arc" (
+        allowedTokens = ["arc", "axis"]
+        customData = {
+            string userDocBrief = "How the pose solver measures a swing or a twist pose."
+        }
+    )
     uniform bool rigExec:automaticRadius = 0 (
         customData = {
             string userDocBrief = """A RigLogic solve's radius is the mean distance between every
         pair of poses, in place of rigExec:radius."""
+        }
+    )
+    uniform bool rigExec:constantTerm = 0 (
+        customData = {
+            string userDocBrief = """Solve each weight as the kernels times coefficients PLUS a
+        constant, in place of the kernels times the inverse pose matrix
+        alone."""
         }
     )
     uniform token rigExec:distanceMethod = "quaternion" (
@@ -2941,7 +2954,7 @@ class RigExecPoseInterpolator "RigExecPoseInterpolator" (
         }
     )
     uniform token rigExec:kernel = "gaussian" (
-        allowedTokens = ["gaussian", "linear", "exponential", "cubic", "quintic"]
+        allowedTokens = ["gaussian", "linear", "exponential", "cubic", "quintic", "multiquadric", "distance"]
         customData = {
             string userDocBrief = "How a pose's weight falls away with distance."
         }
@@ -3012,8 +3025,7 @@ class RigExecPose "RigExecPose" (
     float rigExec:falloff = 0.3 (
         customData = {
             string userDocBrief = """poseFalloff, kept as provenance and as the editable
-        dial: the share the artist painted on top of the fitted width, where
-        0.3 is the default and means just reach the closest other pose."""
+        dial."""
         }
     )
     rel rigExec:poseControls (

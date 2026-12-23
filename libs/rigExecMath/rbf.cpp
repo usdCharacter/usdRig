@@ -77,6 +77,18 @@ RigExecRbfEvalKernel(RigExecRbfKernel kernel, RigExecReal distance,
     case RigExecRbfKernel::Quintic:
         return rbfMethodDetail::Weight(RigExecRbfWeightFunction::Quintic,
                                        distance, radius);
+    case RigExecRbfKernel::Multiquadric:
+    case RigExecRbfKernel::Distance: {
+        if (radius <= 0.0)
+            return distance <= RigExecReal(0.0)
+                       ? RigExecReal(kernel == RigExecRbfKernel::Distance ? 0.0
+                                                                          : 1.0)
+                       : kInfinite;
+        const RigExecReal ratio = distance / radius;
+        return kernel == RigExecRbfKernel::Distance
+                   ? ratio
+                   : std::sqrt(RigExecReal(1.0) + ratio * ratio);
+    }
     case RigExecRbfKernel::Gaussian:
     default:
         return RigExecRbfGaussian(distance, radius);
@@ -331,11 +343,12 @@ RigExecRbfInvert(const std::vector<std::vector<RigExecReal>> &matrix,
 
 RigExecRbfSolver::RigExecRbfSolver(const RigExecRbfSolverDesc &desc)
     : _poseTypes(desc.poseTypes), _kernel(desc.kernel),
-      _regularization(desc.regularization)
+      _regularization(desc.regularization), _constantTerm(desc.constantTerm)
 {
     _table.poses = desc.poses;
     _table.translations = desc.translations;
     _table.twistAxis = desc.twistAxis;
+    _table.metric = int(desc.metric);
     _table.kernel = int(desc.kernel);
     _table.normalize = desc.normalize;
     _table.enableRotation = desc.enableRotation;
@@ -576,18 +589,63 @@ RigExecRbfSolver::Solve()
 
     _regularizedSingular = false;
     _table.weights.clear();
+    _table.constants.clear();
     if (size == 0) {
         return false;
     }
-    if (RigExecRbfInvert(built, &_table.weights)) {
-        return true;
+    for (const auto &row : built) {
+        for (RigExecScratch value : row) {
+            if (!std::isfinite(value)) {
+                return false;
+            }
+        }
     }
-    _regularizedSingular = true;
-    if (!RigExecRbfInvert(built, &_table.weights, RigExecRbfSingular)) {
-        _table.weights.clear();
-        return false;
+    if (!RigExecRbfInvert(built, &_table.weights)) {
+        _regularizedSingular = true;
+        if (!RigExecRbfInvert(built, &_table.weights, RigExecRbfSingular)) {
+            _table.weights.clear();
+            return false;
+        }
+    }
+    if (_constantTerm) {
+        _SolveConstants();
     }
     return true;
+}
+
+// weights[k][j] is the inverse pose matrix's entry (j, k). With a = its row
+// sums, the minimizer is constant_k = (a . column k) / (a . a + p) and
+// coefficient (j, k) less a_j constant_k.
+void
+RigExecRbfSolver::_SolveConstants()
+{
+    const size_t size = _table.weights.size();
+    std::vector<RigExecScratch> sums(size, 0.0);
+    RigExecScratch squared = 0.0;
+    for (size_t j = 0; j < size; ++j) {
+        for (size_t k = 0; k < size; ++k) {
+            sums[j] += _table.weights[k][j];
+        }
+    }
+    for (RigExecScratch value : sums) {
+        squared += value * value;
+    }
+    const RigExecScratch penalty =
+        _kernel == RigExecRbfKernel::Gaussian
+            ? RigExecScratch(1.0) / RigExecScratch(size + 1)
+            : RigExecScratch(1.0);
+    _table.constants.assign(size, 0.0);
+    for (size_t k = 0; k < size; ++k) {
+        RigExecScratch total = 0.0;
+        for (size_t j = 0; j < size; ++j) {
+            total += sums[j] * _table.weights[k][j];
+        }
+        const RigExecScratch constant = total / (squared + penalty);
+        _table.constants[k] = constant;
+        for (size_t j = 0; j < size; ++j) {
+            _table.weights[k][j] -= sums[j] * constant;
+        }
+    }
 }
 
 void
@@ -722,11 +780,13 @@ void
 RigExecRbfSolver::SetSolvedTable(
     const std::vector<RigExecScratch> &radii,
     const std::vector<RigExecScratch> &translationRadii,
-    const std::vector<std::vector<RigExecScratch>> &weights)
+    const std::vector<std::vector<RigExecScratch>> &weights,
+    const std::vector<RigExecScratch> &constants)
 {
     _table.radii = radii;
     _table.translationRadii = translationRadii;
     _table.weights = weights;
+    _table.constants = constants;
     _regularizedSingular = false;
 }
 
@@ -742,6 +802,7 @@ RigExecRbfSolver::ScaleWidths(RigExecScratch factor)
     }
     _table.translationRadius *= factor;
     _table.weights.clear();
+    _table.constants.clear();
 }
 
 RigExecRbfSolver
@@ -753,6 +814,7 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
     common.translationRadius = 0.0;
     common.falloffs.clear();
     common.normalize = true;
+    common.constantTerm = false;
 
     RigExecRbfSolver measure(common);
     const std::vector<RigExecScratch> spacing =
@@ -784,7 +846,8 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
         out->overshoot = overshoot;
     };
 
-    if (widest <= 0.0 && widestGap <= 0.0) {
+    if ((widest <= 0.0 && widestGap <= 0.0) ||
+        desc.kernel == RigExecRbfKernel::Distance) {
         fill(report, measure, false, 0.0, 1.0, 0.0);
         measure.Solve();
         return measure;

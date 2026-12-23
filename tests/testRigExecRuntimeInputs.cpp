@@ -28,7 +28,9 @@
 // the slot it writes, and a run after no write re-keys none, nor one after
 // a write that moves no keyed field; and a sampler that skips static
 // provider inputs plays what one reading every input plays, and follows a
-// Default edit or new keys after NoteStageChanged.
+// Default edit or new keys after NoteStageChanged. And a reader limited to
+// requested provider frames gives them as an unlimited one does, over the same
+// input changes, and every output once the limit ends.
 #include "rigExecExampleSample.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/rigEvaluatorHostInputs.h"
@@ -428,15 +430,33 @@ _SameOutputs(const RigExecRuntimeReader &a, const RigExecRuntimeReader &b)
         }
         return true;
     };
-    const auto sameProperties = [](const RigExecRuntimeReader &x,
-                                   const RigExecRuntimeReader &y) {
+    // The member the tag names: the others are not set, and the matrix then
+    // holds whatever was there.
+    const auto sameValue = [](const RrPropertyValue &x,
+                              const RrPropertyValue &y) {
+        if (x.tag != y.tag)
+            return false;
+        switch (x.tag) {
+        case RrPropertyValue::Tag::Float:
+            return x.f32 == y.f32;
+        case RrPropertyValue::Tag::Double:
+            return x.f64 == y.f64;
+        case RrPropertyValue::Tag::Matrix4d:
+            return x.matrix == y.matrix;
+        case RrPropertyValue::Tag::Vec3f:
+            return x.vec == y.vec;
+        }
+        return false;
+    };
+    const auto sameProperties = [&](const RigExecRuntimeReader &x,
+                                    const RigExecRuntimeReader &y) {
         const auto p = x.GetPropertyValues();
         const auto q = y.GetPropertyValues();
         if (p.size() != q.size()) {
             return false;
         }
         for (size_t i = 0; i < p.size(); ++i) {
-            if (p[i].path != q[i].path || p[i].value != q[i].value) {
+            if (p[i].path != q[i].path || !sameValue(p[i].value, q[i].value)) {
                 return false;
             }
         }
@@ -1417,6 +1437,260 @@ _TestPaintedArrays(const UsdStageRefPtr &stage)
     }
 }
 
+// Whether two readers' last runs published every output alike, bit for bit
+// where _SameOutputs compares so.
+static bool
+_SameEveryOutput(const RigExecRuntimeReader &a, const RigExecRuntimeReader &b)
+{
+    const auto sameRows = [](const auto &x, const auto &y) {
+        return std::equal(x.begin(), x.end(), y.begin(), y.end(),
+                          [](const auto &p, const auto &q) {
+                              return p.path == q.path && p.matrix == q.matrix;
+                          });
+    };
+    const auto &p = a.GetProviderXforms();
+    const auto &q = b.GetProviderXforms();
+    const auto frames = a.GetProviderFramePublications();
+    const auto others = b.GetProviderFramePublications();
+    return _SameRuns(a, b) && sameRows(p, q) &&
+           std::equal(
+               p.begin(), p.end(), q.begin(),
+               [](const auto &x, const auto &y) { return x.base == y.base; }) &&
+           sameRows(a.GetMatrixPrimvars(), b.GetMatrixPrimvars()) &&
+           sameRows(a.GetWeightFrames(), b.GetWeightFrames()) &&
+           sameRows(a.GetJointRestMatrices(), b.GetJointRestMatrices()) &&
+           sameRows(a.GetJointPoseMatrices(), b.GetJointPoseMatrices()) &&
+           std::equal(frames.begin(), frames.end(), others.begin(),
+                      others.end(), [](const auto &x, const auto &y) {
+                          return x.base == y.base && x.final == y.final;
+                      });
+}
+
+// Whether \p part's last run answers for provider slots \p slots what \p
+// whole's does.
+static bool
+_SameRequested(const RigExecRuntimeReader &part,
+               const RigExecRuntimeReader &whole,
+               const std::vector<size_t> &slots)
+{
+    for (const size_t slot : slots) {
+        uint8_t role = 0, wholeRole = 0;
+        RrPointFrame frame, wholeFrame;
+        RrMat4r pose, wholePose;
+        const bool posed = whole.GetJointPoseMatrix(slot, &wholePose);
+        if (!part.GetProviderFinalFrame(slot, &role, &frame) ||
+            !whole.GetProviderFinalFrame(slot, &wholeRole, &wholeFrame) ||
+            role != wholeRole || frame.flags != wholeFrame.flags ||
+            std::memcmp(&frame.points, &wholeFrame.points,
+                        sizeof(frame.points)) != 0 ||
+            part.GetJointPoseMatrix(slot, &pose) != posed ||
+            (posed && std::memcmp(&pose, &wholePose, sizeof(pose)) != 0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// GetJointPoseMatrix at every slot against GetJointPoseMatrices.
+static void
+_CheckJointPoseMatrix(const RigExecRuntimeReader &reader)
+{
+    const auto providers = reader.GetProviderFramePublications();
+    size_t found = 0;
+    for (const RigExecRuntimeJointMatrix &joint :
+         reader.GetJointPoseMatrices()) {
+        for (size_t slot = 0; slot < providers.size(); ++slot) {
+            RrMat4r pose;
+            if (providers[slot].path == joint.path &&
+                reader.GetJointPoseMatrix(slot, &pose) &&
+                std::memcmp(&pose, &joint.matrix, sizeof(pose)) == 0)
+                ++found;
+        }
+    }
+    size_t answered = 0;
+    RrMat4r pose;
+    for (size_t slot = 0; slot < providers.size(); ++slot)
+        answered += reader.GetJointPoseMatrix(slot, &pose) ? 1 : 0;
+    CHECK(found == reader.GetJointPoseMatrices().size());
+    CHECK(answered == found);
+    CHECK(!reader.GetJointPoseMatrix(providers.size(), &pose));
+}
+
+// Requested provider frames: a reader limited to a few slots answers for
+// them what a reader without a limit answers over the same input changes,
+// request after request; an input whose reach names none of the slots moves
+// none of them; a request it refuses changes nothing; and once the limit
+// ends, one Execute publishes every output as if there had been none.
+static int requestedSkipped = 0;
+static int requestedUnread = 0;
+
+static void
+_TestRequestedProviderFrames(const std::string &path)
+{
+    const UsdStageRefPtr stage = _Open(path);
+    if (!stage)
+        return;
+    std::vector<uint8_t> bytes;
+    if (!_BakeArrays(path, stage, _FindRig(stage), stage->GetStartTimeCode(),
+                     &bytes))
+        return;
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> part =
+        RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    const std::unique_ptr<RigExecRuntimeReader> whole = _OpenRun(path, bytes);
+    CHECK(part);
+    if (!part || !whole)
+        return;
+    // Before the first Execute too, whose other outputs are then still owed.
+    CHECK(part->SetRequestedProviderFrames({0}, &error));
+    CHECK(part->Execute(&error));
+    CHECK(_SameRequested(*part, *whole, {0}));
+    CHECK(part->GetPoints().empty());
+    part->ClearRequestedProviderFrames();
+    CHECK(part->Execute(&error));
+    CHECK(_SameEveryOutput(*part, *whole));
+    _CheckJointPoseMatrix(*whole);
+
+    const auto providers = whole->GetProviderFramePublications();
+    CHECK(!providers.empty());
+    if (providers.empty())
+        return;
+    // Transform avars and rests, which take any value.
+    std::vector<size_t> scalars;
+    for (size_t i = 0; i < whole->GetInputCount(); ++i) {
+        const RigExecRuntimeInputInfo &info = whole->GetInputInfo(i);
+        const size_t colon = info.name.rfind(':');
+        if (colon == std::string::npos ||
+            (info.type != RrInputTag::Double && info.type != RrInputTag::Float))
+            continue;
+        const std::string channel = info.name.substr(colon + 1);
+        if (channel == "tx" || channel == "ty" || channel == "tz" ||
+            channel == "rx" || channel == "ry" || channel == "rz")
+            scalars.push_back(i);
+    }
+    CHECK(!scalars.empty());
+    if (scalars.empty())
+        return;
+    uint32_t state = 1;
+    const auto pick = [&state](size_t count) {
+        state = state * 1664525u + 1013904223u;
+        return size_t(state >> 8) % count;
+    };
+    // Moves some inputs of both readers and runs both.
+    const auto drive = [&] {
+        for (int k = 0; k < 12; ++k) {
+            const size_t input = scalars[pick(scalars.size())];
+            RrInputValue value = whole->GetInputInfo(input).defaultValue;
+            const double step = (double(pick(201)) - 100.0) / 400.0;
+            value.f64 += step;
+            value.f32 += float(step);
+            CHECK(whole->SetInputAt(input, value, &error));
+            CHECK(part->SetInputAt(input, value, &error));
+        }
+        const bool ran = whole->Execute(&error);
+        const bool partRan = part->Execute(&error);
+        if (!ran || !partRan)
+            std::printf("%s: %s\n", path.c_str(), error.c_str());
+        CHECK(ran && partRan);
+    };
+
+    // A refused request leaves the reader without a limit.
+    CHECK(!part->SetRequestedProviderFrames({}, &error));
+    CHECK(error == "no provider frames are requested");
+    CHECK(!part->SetRequestedProviderFrames({0, providers.size()}, &error));
+    CHECK(error == "a requested provider slot is out of range");
+    drive();
+    CHECK(_SameEveryOutput(*part, *whole));
+
+    for (int round = 0; round < 4; ++round) {
+        std::vector<size_t> slots;
+        for (int k = 0; k <= round % 3; ++k)
+            slots.push_back(pick(providers.size()));
+        const std::vector<RigExecRuntimePoints> points = part->GetPoints();
+        CHECK(part->SetRequestedProviderFrames(slots, &error));
+        RrMat4r pose;
+        CHECK(!part->GetJointPoseMatrix(slots[0], &pose));
+        for (int turn = 0; turn < 3; ++turn) {
+            drive();
+            CHECK(_SameRequested(*part, *whole, slots));
+            CHECK(part->GetDiagnostics().empty());
+            const uint64_t ran = part->GetCounters().executedOpCount;
+            // The request's first run runs all it is limited to.
+            if (turn > 0)
+                CHECK(ran <= whole->GetCounters().executedOpCount);
+            if (turn > 0 && ran < whole->GetCounters().executedOpCount)
+                ++requestedSkipped;
+        }
+        CHECK(part->GetPoints().size() == points.size());
+        for (size_t i = 0; i < points.size(); ++i)
+            CHECK(part->GetPoints()[i].points.data() ==
+                  points[i].points.data());
+
+        // The refusals under a limit keep it.
+        CHECK(!part->SetRequestedProviderFrames({providers.size()}, &error));
+        CHECK(part->Execute(&error));
+        CHECK(_SameRequested(*part, *whole, slots));
+
+        // Inputs that reach none of the slots, moved on this reader alone.
+        for (int k = 0; k < 8; ++k) {
+            const size_t input = scalars[pick(scalars.size())];
+            RigExecRuntimeInputReach reach;
+            CHECK(part->GetInputReach(input, &reach));
+            if (std::any_of(slots.begin(), slots.end(), [&](size_t slot) {
+                    return std::binary_search(reach.frameSlots.begin(),
+                                              reach.frameSlots.end(),
+                                              uint32_t(slot));
+                }))
+                continue;
+            const RrInputValue held = part->GetInputValue(input);
+            RrInputValue value = held;
+            value.f64 += 0.125;
+            value.f32 += 0.125f;
+            CHECK(part->SetInputAt(input, value, &error));
+            CHECK(part->Execute(&error));
+            CHECK(_SameRequested(*part, *whole, slots));
+            CHECK(part->SetInputAt(input, held, &error));
+            ++requestedUnread;
+        }
+
+        // Every other round the next request replaces this one.
+        if (round % 2 == 0)
+            continue;
+        part->ClearRequestedProviderFrames();
+        CHECK(!part->GetJointPoseMatrix(slots[0], &pose));
+        CHECK(part->Execute(&error));
+        // The counts differ: this run of the reader ran every operation.
+        CHECK(whole->GetDiagnostics() == part->GetDiagnostics());
+        CHECK(_SameOutputs(*part, *whole));
+        drive();
+        CHECK(_SameEveryOutput(*part, *whole));
+    }
+}
+
+// A file with windowed operations takes no request, and plays on.
+static void
+_TestRequestedProviderFramesRefuseAWindow(const std::string &examples)
+{
+    const std::string path = examples + "/19_HarmonicsChain.usda";
+    const UsdStageRefPtr stage = _Open(path);
+    std::vector<uint8_t> bytes;
+    if (!stage || !_BakeArrays(path, stage, _FindRig(stage),
+                               stage->GetStartTimeCode(), &bytes))
+        return;
+    const std::unique_ptr<RigExecRuntimeReader> asked = _OpenRun(path, bytes);
+    const std::unique_ptr<RigExecRuntimeReader> other = _OpenRun(path, bytes);
+    if (!asked || !other)
+        return;
+    CHECK(asked->GetWindowedOperationCount() > 0);
+    std::string error;
+    CHECK(!asked->SetRequestedProviderFrames({0}, &error));
+    CHECK(error == "a file with windowed operations takes no requested "
+                   "provider frames");
+    CHECK(asked->Execute(&error));
+    CHECK(other->Execute(&error));
+    CHECK(_SameEveryOutput(*asked, *other));
+}
+
 // A frame that fails after a good one: native marks its pose invalid with
 // the frame's failure lines, and the reader publishes nothing but those
 // same lines until the next good frame, where both recover. The tip
@@ -1454,6 +1728,38 @@ _TestFailedFrameInvalidates(const std::string &examples)
     RigExecInputSampler sampler;
     std::string error;
     CHECK(sampler.Bind(stage, *reader, &error));
+    // The same frames on a reader limited to one joint, which the failing
+    // operation is outside of: it runs them all, and once the limit ends it
+    // fails and recovers as the other does.
+    std::unique_ptr<RigExecRuntimeReader> limited = _OpenRun(label, bytes);
+    CHECK(limited);
+    if (!limited)
+        return;
+    RigExecInputSampler limitedSampler;
+    CHECK(limitedSampler.Bind(stage, *limited, &error));
+    size_t joint = 0;
+    RrMat4r pose;
+    while (joint < limited->GetProviderFramePublications().size() &&
+           !limited->GetJointPoseMatrix(joint, &pose))
+        ++joint;
+    CHECK(limited->SetRequestedProviderFrames({joint}, &error));
+    for (const double frame : {1025.0, 1026.0}) {
+        CHECK(RigExecTestDrive(limited.get(), &limitedSampler, frame, &error));
+        CHECK(limited->IsValid());
+        CHECK(limited->GetJointPoseMatrix(joint, &pose));
+    }
+    limited->ClearRequestedProviderFrames();
+    CHECK(!limited->Execute(&error));
+    CHECK(!limited->GetJointPoseMatrix(joint, &pose));
+    CHECK(limited->GetPoints().empty());
+    // Limited again, it runs; the rows the failed run dropped stay empty.
+    CHECK(limited->SetRequestedProviderFrames({joint}, &error));
+    CHECK(limited->Execute(&error));
+    CHECK(limited->GetJointPoseMatrix(joint, &pose));
+    CHECK(limited->GetPoints().empty());
+    CHECK(limited->GetDiagnostics().empty());
+    limited->ClearRequestedProviderFrames();
+    CHECK(RigExecTestDrive(limited.get(), &limitedSampler, 1027.0, &error));
     RigExecRigEvaluator evaluator(stage, rigPath);
     for (const double frame : {1025.0, 1026.0, 1027.0}) {
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(frame));
@@ -1486,6 +1792,8 @@ _TestFailedFrameInvalidates(const std::string &examples)
             std::printf("%s frame %g: %s\n", label.c_str(), frame,
                         line.c_str());
     }
+    CHECK(_SameOutputs(*limited, *reader));
+    CHECK(limited->GetDiagnostics() == reader->GetDiagnostics());
     std::printf("%s: checked\n", label.c_str());
 }
 
@@ -2985,6 +3293,20 @@ main(int argc, char **argv)
     _TestUnansweredPhaseArray(examples);
     _TestFailedFrameInvalidates(examples);
     _TestRetainedPointFinalAvailability(examples);
+    for (const char *example :
+         {"01_FkChainTail", "02_TwoBoneIkLeg", "03_IkFkBlendClamp",
+          "05_TwistRibbonSpine", "10_AimXformTurret", "11_VolumeWeights",
+          "13_ReadPhases", "14_VolumeConstrainedSweep", "biped/Biped_anim"})
+        if (!RigExecSampledOut(example, "requested provider frames"))
+            _TestRequestedProviderFrames(examples + "/" + example + ".usda");
+    for (const char *fixture : {"computed_path_reads", "oneloop_two_limbs",
+                                "space_switch_nested", "space_switch_carry"})
+        _TestRequestedProviderFrames(fixtures + "/" + fixture + ".usda");
+    std::printf("requested provider frames: %d run(s) ran fewer operations, "
+                "%d input(s) out of reach moved nothing\n",
+                requestedSkipped, requestedUnread);
+    CHECK(requestedSkipped > 0 && requestedUnread > 0);
+    _TestRequestedProviderFramesRefuseAWindow(examples);
     _TestSparseSlotLeaves(examples);
     _TestSparseSourceMemos(examples);
     // Written slots and static provider inputs, over one bake.

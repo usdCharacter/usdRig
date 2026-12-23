@@ -1780,14 +1780,36 @@ RigExecPoseInterpolatorHandle::SetKernel(const TfToken &kernel)
     if (kernel != TfToken("gaussian") &&
         kernel != TfToken(SchemaValueText::linear) &&
         kernel != TfToken("exponential") && kernel != TfToken("cubic") &&
-        kernel != TfToken("quintic")) {
+        kernel != TfToken("quintic") &&
+        kernel != TfToken(SchemaValueText::multiquadric) &&
+        kernel != TfToken(SchemaValueText::distance)) {
         throw std::invalid_argument(
             "pose interpolator kernel must be gaussian, linear, exponential, "
-            "cubic or quintic, got: " +
+            "cubic, quintic, multiquadric or distance, got: " +
             kernel.GetString());
     }
     _AuthorAttr(GetPrim(), SchemaAttrText::rigExecKernel,
                 SdfValueTypeNames->Token, VtValue(kernel));
+}
+
+void
+RigExecPoseInterpolatorHandle::SetAngleMetric(const TfToken &metric)
+{
+    if (metric != TfToken(SchemaValueText::arc) &&
+        metric != TfToken(SchemaValueText::axis)) {
+        throw std::invalid_argument(
+            "pose interpolator angle metric must be arc or axis, got: " +
+            metric.GetString());
+    }
+    _AuthorAttr(GetPrim(), SchemaAttrText::rigExecAngleMetric,
+                SdfValueTypeNames->Token, VtValue(metric));
+}
+
+void
+RigExecPoseInterpolatorHandle::SetConstantTerm(bool constantTerm)
+{
+    _AuthorAttr(GetPrim(), SchemaAttrText::rigExecConstantTerm,
+                SdfValueTypeNames->Bool, VtValue(constantTerm));
 }
 
 void

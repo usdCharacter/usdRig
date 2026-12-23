@@ -17,11 +17,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_l_def/thigh_l_def/knee_l_def/ankleTwist_l_def/ankleSwing_l_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -36,7 +38,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 4.440892e-16, -2.0816682e-17, -3.3881318e-21)
-                    float rigExec:rotationRadius = 0.5747138
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -55,7 +57,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [55.007958901864576, 0.01745329]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.88694364, 0.000002930971, 0.000005214161, 0.46187767)
-                    float rigExec:rotationRadius = 0.57613325
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -71,7 +73,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.88736576, 0.01447771, 0.4607745, 0.007700646)
-                    float rigExec:rotationRadius = 0.5747282
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -87,7 +89,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.8873713, -0.01447728, -0.4607639, 0.007700643)
-                    float rigExec:rotationRadius = 0.5747138
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -103,7 +105,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7072098, -0.0000040914724, 0.0000043632467, -0.7070037)
-                    float rigExec:rotationRadius = 0.9423029
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -115,11 +117,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_r_def/thigh_r_def/knee_r_def/ankleTwist_r_def/ankleSwing_r_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -134,7 +138,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 8.881784e-16, -2.7755576e-17, -5.0821977e-21)
-                    float rigExec:rotationRadius = 0.57471377
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -164,7 +168,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0.0000217452397539377, 0.00034185164294960627, 55.00795096085168, 0, -0.00023762589536707214, -0.00008193207831945743, 0.000024780347054883164, 0.000006154164377762229, -0.000006102109692610024, -4.229432116209416e-7, -1.9576513333870408e-7, 0.00010320268352276179, 0.00011277534826990885]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.8869437, 0.0000029309467, 0.0000052141963, 0.46187758)
-                    float rigExec:rotationRadius = 0.57613313
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -194,7 +198,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0.00002174523985657175, 55.000318028597306, 0.007982724910195832, 0, -0.00023762589536707214, -0.00008193207831945743, 0.000024780347054883164, 0.000006154164377762229, -0.000006102109692610024, -4.229432116209416e-7, -1.9576513333870408e-7, 0.00010320268352276179, 0.00011277534826990885]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.8873658, 0.01447771, 0.46077448, 0.0077006402)
-                    float rigExec:rotationRadius = 0.57472813
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -224,7 +228,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0.000021745239642371047, -54.99963432531146, 0.007982724910232178, 0, -0.0002376258865543531, -0.00008193210415680581, 0.000024780346135737565, 0.000006154163369448462, -0.0000061021059982834, -4.229440251505873e-7, -1.9578615039413766e-7, 0.00010315965328402743, 0.00011274389006833318]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.88737136, -0.014477279, -0.46076387, 0.0077006374)
-                    float rigExec:rotationRadius = 0.57471377
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -254,7 +258,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0.000021745239784376724, 0.0003418516429337555, -89.99197829192424, 0, -0.0002376258865543531, -0.00008193210415680581, 0.000024780346135737565, 0.000006154163369448462, -0.0000061021059982834, -4.229440251505873e-7, -1.9578615039413766e-7, 0.00010315965328402743, 0.00011274389006833318]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7072099, -0.0000040915124, 0.0000043632344, -0.70700365)
-                    float rigExec:rotationRadius = 0.9423028
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -266,11 +270,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/clavicle_l_def/shoulder_l_def/elbow_l_def/elbowTwist_l_def/elbow_l_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -285,7 +291,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 1.7251826e-15, -1.421606e-15, 0)
-                    float rigExec:rotationRadius = 0.7444987
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -301,7 +307,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-85.31325420610526]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7354277, 2.2320318e-15, 1.235009e-16, -0.6776032)
-                    float rigExec:rotationRadius = 0.5235988
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -317,7 +323,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-145.31324554317837]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.29809743, 1.8712457e-15, 1.2229708e-15, -0.9545354)
-                    float rigExec:rotationRadius = 0.5235988
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -329,11 +335,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/clavicle_r_def/shoulder_r_def/elbow_r_def/elbowTwist_r_def/elbow_r_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -348,7 +356,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 5.7983132e-15, 5.075801e-15, 0)
-                    float rigExec:rotationRadius = 0.7444987
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -364,7 +372,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-85.31325420610526]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7354277, 8.248608e-16, 7.66184e-15, -0.6776032)
-                    float rigExec:rotationRadius = 0.5235988
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -380,7 +388,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-145.3132455431783]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.29809743, -3.1165696e-15, 7.0477787e-15, -0.9545354)
-                    float rigExec:rotationRadius = 0.5235988
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -392,11 +400,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/index_001_l_bind_fk_follow/L_IndexMeta/L_IndexBase>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -411,7 +421,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -427,7 +437,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, -0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (-7.1054274e-15, 1.4210855e-14, 1.8873791e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -443,7 +453,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, 0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (-7.1054274e-15, 1.4210855e-14, 1.8873791e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -455,11 +465,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/index_001_r_bind_fk_follow/R_IndexMeta/R_IndexBase>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -474,7 +486,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -490,7 +502,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, -0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (2.1316282e-14, -4.2632564e-14, -3.3861802e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -506,7 +518,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, 0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (2.1316282e-14, -4.2632564e-14, -3.3861802e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -518,11 +530,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_l_def/thigh_l_def/knee_l_def/kneeTwist_l_def/knee_l_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -537,7 +551,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, -9.810209e-14, 4.856599e-16, 0)
-                    float rigExec:rotationRadius = 1.8151418
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -567,7 +581,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-2.5393712379152325e-14, -1.6046823187407858e-15, -89.99966693558589, 0, -0.00023762640781776687, -0.00008193077558124709, 0.00002477974025018526, -0.0000061541726690562855, -0.000006102110305882858, -4.2292805262908207e-7, 2.6596313167541466e-7, -0.000040777114035919385, 0.000007515718443938671]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710194, -6.9711584e-14, -6.902571e-14, -0.7071117)
-                    float rigExec:rotationRadius = 1.8151418
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -597,7 +611,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-2.98811932945925e-14, -1.3064603642834344e-14, -129.99965538501746, 0, -0.00023762641663031413, -0.00008193074974394158, 0.000024779741169288623, -0.0000061541726690562855, -0.000006102110305882858, -4.2292805262908207e-7, 1.9696818368999155e-7, 0.00010069051283384269, 0.00011093876980061205]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.42261213, -4.189929e-14, -8.870571e-14, -0.9063106)
-                    float rigExec:rotationRadius = 1.8151418
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -627,7 +641,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [5.894391345225403e-15, -1.0803965140711893e-14, 40.00029552506682, 0, -0.00023762641663031413, -0.00008193074974394158, 0.000024779741169288623, -0.0000061541726690562855, -0.000006102110305882858, -4.2292805262908207e-7, 1.9696818368999155e-7, 0.00010069051283384269, 0.00011093876980061205]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.93969506, -9.201994e-14, 3.4008613e-14, 0.34201354)
-                    float rigExec:rotationRadius = 1.8151418
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -639,11 +653,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_r_def/thigh_r_def/knee_r_def/kneeTwist_r_def/knee_r_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -658,7 +674,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, -9.9777825e-14, 4.576515e-16, 0)
-                    float rigExec:rotationRadius = 1.8151418
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -688,7 +704,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-2.539371237915457e-14, -1.6046823187433308e-15, -89.99966693559671, 0, -0.0002376283412193786, 0.0001180664773524224, 0.000024781431440043172, 0.0000061508001904159335, -0.000006089766949346095, -4.256474678899931e-7, -2.6593620367495196e-7, -0.000040565778786017326, 0.000007670255292147095]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710194, -7.08767e-14, -7.023046e-14, -0.7071117)
-                    float rigExec:rotationRadius = 1.8151418
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -718,7 +734,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-2.988119329459259e-14, -1.3064603642837739e-14, -129.99965538502823, 0, -0.0002376283412193786, 0.0001180664773524224, 0.000024781431440043172, 0.000006154110290209806, -0.0000061018947117495835, -4.2297680683194025e-7, -1.9694126071580407e-7, 0.00010069420296490069, 0.00011094146900624265]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.42261213, -4.2582095e-14, -9.02363e-14, -0.9063106)
-                    float rigExec:rotationRadius = 1.8151418
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -748,7 +764,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [5.8943913452248945e-15, -1.0803965140708548e-14, 40.00029552505603, 0, -0.0002376283412193786, 0.0001180664773524224, 0.000024781431440043172, 0.000006154110290209806, -0.0000061018947117495835, -4.2297680683194025e-7, -1.9694126071580407e-7, 0.00010069420296490069, 0.00011094146900624265]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.93969506, -9.360421e-14, 3.4555417e-14, 0.34201354)
-                    float rigExec:rotationRadius = 1.8151418
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -760,11 +776,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/middle_001_l_bind_fk_follow/L_MiddleMeta/L_MiddleBase>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -779,7 +797,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -795,7 +813,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, -0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (-2.842171e-14, 1.4210855e-14, 7.771561e-16)
                     float rigExec:translationRadius = 0
                 }
@@ -811,7 +829,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, 0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (-2.842171e-14, 1.4210855e-14, 7.771561e-16)
                     float rigExec:translationRadius = 0
                 }
@@ -823,11 +841,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/middle_001_r_bind_fk_follow/R_MiddleMeta/R_MiddleBase>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -842,7 +862,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -858,7 +878,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, -0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (3.5527137e-15, 0, 1.2212453e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -874,7 +894,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, 0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (3.5527137e-15, 0, 1.2212453e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -886,11 +906,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/neck_base_def/neck_0_def>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -905,7 +927,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 0.9549359
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -925,7 +947,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-0.00503075436371474, 55.143830869204784, 0.009634444763595694]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.8870108, 0.4589365, 0.050882734, -3.3653635e-15)
-                    float rigExec:rotationRadius = 0.9549359
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (1.6003, -0.001, 1.7763568e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -945,7 +967,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-0.0050307543637063135, -55.1438308692048, -0.009634444763610006]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.8870108, -0.4589365, -0.050882734, -3.4208747e-15)
-                    float rigExec:rotationRadius = 0.9549359
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (1.6003, -0.001, -1.7763568e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -957,11 +979,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/neck_base_def/neck_0_def>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -976,7 +1000,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 0.5215786
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -996,7 +1020,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-1.487812199314676, -3.175861294805777, -50.19504954856013]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.90630776, -0.03588562, 0.42109194, -5.551115e-17)
-                    float rigExec:rotationRadius = 0.5215786
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, -4.2632564e-14)
                     float rigExec:translationRadius = 0
                 }
@@ -1016,7 +1040,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-1.4878121993147055, 3.175861294805813, 50.195049548560135]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.90630776, 0.03588562, -0.42109194, -2.7755576e-17)
-                    float rigExec:rotationRadius = 0.5215786
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 4.2632564e-14)
                     float rigExec:translationRadius = 0
                 }
@@ -1035,7 +1059,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [49.99999301019419, 1.5179538742097274e-14]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.90630776, 0, 0, -0.42261827)
-                    float rigExec:rotationRadius = 0.5235988
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, -2.1316282e-14, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1054,7 +1078,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-49.99999301019419, -5.5785176631179374e-15]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.90630776, 0, 0, 0.42261827)
-                    float rigExec:rotationRadius = 0.5235988
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 7.1054274e-15, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1066,11 +1090,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/pinkyCup_l_bind_fk_follow/L_PinkyCup/L_PinkyMeta/L_PinkyBase>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -1085,7 +1111,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1101,7 +1127,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, -0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 1.7763568e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -1117,7 +1143,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, 0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 1.7763568e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -1129,11 +1155,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/pinkyCup_r_bind_fk_follow/R_PinkyCup/R_PinkyMeta/R_PinkyBase>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -1148,7 +1176,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1164,7 +1192,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, -0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (7.1054274e-15, 0, 1.7763568e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -1180,7 +1208,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, 0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (7.1054274e-15, 0, 1.7763568e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -1192,11 +1220,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/ring_001_l_bind_fk_follow/L_RingMeta/L_RingBase>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -1211,7 +1241,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1227,7 +1257,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, -0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (7.1054274e-15, 0, 2.6645353e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -1243,7 +1273,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, 0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (7.1054274e-15, 0, 2.6645353e-15)
                     float rigExec:translationRadius = 0
                 }
@@ -1255,11 +1285,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/ring_001_r_bind_fk_follow/R_RingMeta/R_RingBase>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -1274,7 +1306,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1290,7 +1322,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, -0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (2.1316282e-14, 0, 4.440892e-16)
                     float rigExec:translationRadius = 0
                 }
@@ -1306,7 +1338,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99998700560963]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0, 0, 0.70710677)
-                    float rigExec:rotationRadius = 2.1991148
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (2.1316282e-14, 0, 4.440892e-16)
                     float rigExec:translationRadius = 0
                 }
@@ -1318,11 +1350,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/clavicle_l_def/clavicle_trans_l_def/shoulder_l_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -1337,7 +1371,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, -1.323489e-23, 0, 3.1554436e-30)
-                    float rigExec:rotationRadius = 0.93529546
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1358,7 +1392,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-0.8530999326820312, -45.34299344360123, 1.950700007538558, -44.999999655303505]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7048656, -0.005305396, -0.70897067, 0.022294402)
-                    float rigExec:rotationRadius = 0.9426211
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (17.227499, 4.3680997, -3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1379,7 +1413,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-0.8530999326820312, -45.34299344360123, 1.950700007538558, 89.99998085311091]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.92474383, -0.022627644, 0.37989953, 0.0036302237)
-                    float rigExec:rotationRadius = 0.93529546
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (17.227499, 4.3680997, -3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1400,7 +1434,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-0.8530999326820312, -45.34299344360123, 1.950700007538558, -135.00103274686637]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.3701878, 0.350796, -0.15984444, -0.845194)
-                    float rigExec:rotationRadius = 1.2983328
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (17.227499, 4.3680997, -3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1421,7 +1455,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-0.8530999326820312, -45.34299344360123, 1.950700007538558, 134.9989282699625]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.33588016, -0.36107734, -0.13502318, 0.8594047)
-                    float rigExec:rotationRadius = 1.8769904
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (17.227499, 4.3680997, -3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1444,7 +1478,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-0.8530999326820312, -45.34299344360123, 1.950700007538558, 179.99999043040845, 45.00002564408429, 179.99894776154855]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70897067, -0.022294413, 0.7048656, -0.005305407)
-                    float rigExec:rotationRadius = 0.9426186
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (17.227499, 4.3680997, -3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1464,7 +1498,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-0.8530999326820312, -45.34299344360123, 1.950700007538558]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.9225222, -0.013433205, -0.3852631, 0.018567115)
-                    float rigExec:rotationRadius = 0.9426211
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (17.227499, 4.3680997, -3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1485,7 +1519,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-0.8530999326820312, -45.34299344360123, 1.950700007538558, -90.00103924406157]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.66545063, 0.26292342, -0.28192085, -0.63919276)
-                    float rigExec:rotationRadius = 1.2983328
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (17.227499, 4.3680997, -3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1497,11 +1531,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/clavicle_l_def/clavicle_trans_l_def/shoulder_l_driver/shoulder_l_twist_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -1516,7 +1552,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (1, 0, -1.3353588e-11, -5.4236338e-11)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1532,7 +1568,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-168.99993636786743]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.09584223, 0.99539655, -5.52665e-11, 8.093984e-12)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1548,7 +1584,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [168.9999172286887]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.09585001, -0.9953958, 5.270668e-11, -1.8490659e-11)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1564,7 +1600,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.999996575199]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.707104, 0.7071096, -4.7793408e-11, -2.8908282e-11)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1580,7 +1616,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99997743602026]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.7071096, -0.707104, 2.8908282e-11, -4.7793408e-11)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1592,11 +1628,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/clavicle_r_def/clavicle_trans_r_def/shoulder_r_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -1611,7 +1649,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 0.93529546
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1632,7 +1670,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [1.4153283645610177, -45.35364013982166, -1.276900570669793, 44.99999965373286]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7048652, -0.0052987975, -0.7089708, 0.022300825)
-                    float rigExec:rotationRadius = 0.9426211
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (-17.227499, -4.3680997, 3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1653,7 +1691,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [1.4153283645610177, -45.35364013982166, -1.276900570669793, -89.99998085468157]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.92474383, -0.022631055, 0.3798992, 0.0036387779)
-                    float rigExec:rotationRadius = 0.93529546
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (-17.227499, -4.3680997, 3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1674,7 +1712,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [1.4153283645610177, -45.35364013982166, -1.276900570669793, -135.00103274759596]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.3701955, 0.35079765, -0.1598412, -0.8451906)
-                    float rigExec:rotationRadius = 1.2983328
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (-17.227499, -4.3680997, 3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1695,7 +1733,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [1.4153283645610177, -45.35364013982166, -1.276900570669793, 134.99892826923292]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.33587226, -0.36107618, -0.13502663, 0.8594077)
-                    float rigExec:rotationRadius = 1.8769904
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (-17.227499, -4.3680997, 3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1718,7 +1756,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [1.4153283645610177, -45.35364013982166, -1.276900570669793, -179.99999039138953, -45.00002564251364, 179.99894776081914]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7089708, -0.022300836, 0.7048652, -0.0052988087)
-                    float rigExec:rotationRadius = 0.9426186
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (-17.227499, -4.3680997, 3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1738,7 +1776,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [1.4153283645610177, -45.35364013982166, -1.276900570669793]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.92252195, -0.013429567, -0.38526335, 0.018575575)
-                    float rigExec:rotationRadius = 0.9426211
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (-17.227499, -4.3680997, 3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1759,7 +1797,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [1.4153283645610177, -45.35364013982166, -1.276900570669793, -90.00103924479113]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.6654565, 0.2629262, -0.28191847, -0.6391866)
-                    float rigExec:rotationRadius = 1.2983328
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (-17.227499, -4.3680997, 3.2069988)
                     float rigExec:translationRadius = 0
                 }
@@ -1771,11 +1809,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/clavicle_r_def/clavicle_trans_r_def/shoulder_r_driver/shoulder_r_twist_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -1790,7 +1830,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (1, 0, 1.0735583e-11, 7.694145e-11)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1806,7 +1846,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [168.9999608074584]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.09584211, 0.99539655, 7.761618e-11, -3.3119315e-12)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1822,7 +1862,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-168.99994159023865]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.095849894, -0.9953958, -7.555819e-11, 1.8060983e-11)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1838,7 +1878,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99997739699978]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.7071096, -0.707104, -4.681438e-11, 6.199721e-11)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1854,7 +1894,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99999661421947]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.707104, 0.7071096, 6.199721e-11, 4.681438e-11)
-                    float rigExec:rotationRadius = 2.5132616
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1866,11 +1906,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_l_def/pelvis_trans_l_def/thigh_l_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -1885,7 +1927,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1915,7 +1957,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.0002376264342554022, -0.00008193069806932199, 0.000024779743007494693, -0.0000061541726690562855, -0.000006102110305882858, -4.2292805262908207e-7, 1.9574297779730214e-7, 0.00010320268184225653, 0.00011277534676257337, -0.00025834032645457417, 89.99974904997487, -0.00021440789852330823]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7071097, -0.0000048524594, 0.7071039, -0.0000015239846)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1945,7 +1987,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.0002376264342554022, -0.00008193069806932199, 0.000024779743007494693, -0.0000061541726690562855, -0.000006102110305882858, -4.2292805262908207e-7, 1.9574297779730214e-7, 0.00010320268184225653, 0.00011277534676257337, -0.0002583459066837234, -25.000217742140986, -0.00021441347856438815]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.9762952, -0.0000038925195, -0.21644342, 0.000003273681)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -1975,7 +2017,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.00023762642544285925, -0.00008193072390663319, 0.00002477974208839176, -0.0000061541726690562855, -0.000006102110305882858, -4.2292805262908207e-7, 1.9576399485426675e-7, 0.00010315958835121991, 0.00011274384230862002, -0.00025834590664523344, -0.00022496124624710658, 89.99975959774257]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7071052, -0.0000059644735, 4.1194002e-7, 0.7071084)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2005,7 +2047,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.00023762642544285925, -0.00008193072390663319, 0.00002477974208839176, -0.0000061541726690562855, -0.000006102110305882858, -4.2292805262908207e-7, 1.9576399485426675e-7, 0.00010315958835121991, 0.00011274384230862002, -0.0002583459066627542, -0.00022496124621708757, -60.00019708762595]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.86602664, -0.0000019416239, -0.0000056546205, -0.49999788)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2035,7 +2077,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.0002376264342554022, -0.00008193069806932199, 0.000024779743007494693, -0.0000061541726690562855, -0.000006102110305882858, -4.2292805262908207e-7, 1.9574297779730214e-7, 0.00010320268184225653, 0.00011277534676257337, 179.99974165409304, 60.00024228710004, 179.99978558652109]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.5000034, -0.000004292668, 0.8660235, -0.0000027279473)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2047,11 +2089,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_r_def/pelvis_trans_r_def/thigh_r_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -2066,7 +2110,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2096,7 +2140,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.0002376283412193786, 0.0001180664773524224, 0.000024781431440043172, 0.000006154169070655204, -0.000006102110075430487, -4.229293814803567e-7, -1.9571605491237152e-7, 0.00010320268463052211, 0.00011277534964941689, 0.00025834624910684356, -89.99974904994885, -0.00021441463287145786]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7071097, -0.0000048524607, 0.7071039, -0.0000015239656)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2126,7 +2170,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.0002376283412193786, 0.0001180664773524224, 0.000024781431440043172, 0.000006154169070655204, -0.000006102110075430487, -4.229293814803567e-7, -1.9571605491237152e-7, 0.00010320268463052211, 0.00011277534964941689, 0.00025834444760234514, 25.000217742167045, -0.00021441283115099488]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.9762952, -0.0000038925045, -0.21644342, 0.0000032736925)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2156,7 +2200,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.0002376283412193786, 0.0001180664773524224, 0.000024781431440043172, 0.000006154168062341437, -0.000006102106381103863, -4.229301950100024e-7, -1.957370719678051e-7, 0.00010315965439178774, 0.00011274389144784122, 0.0002583444475647669, 0.00022496127225476564, 89.99975959838994]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.7071052, -0.000005964465, 4.11931e-7, 0.7071084)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2186,7 +2230,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.0002376283412193786, 0.0001180664773524224, 0.000024781431440043172, 0.000006154168062341437, -0.000006102106381103863, -4.229301950100024e-7, -1.957370719678051e-7, 0.00010315965439178774, 0.00011274389144784122, 0.00025834444754724615, 0.00022496127228478402, -60.00019708697854]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.86602664, -0.0000019416132, -0.0000056546146, -0.49999788)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2216,7 +2260,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [0, -0.0002376283412193786, 0.0001180664773524224, 0.000024781431440043172, 0.000006154169070655204, -0.000006102110075430487, -4.229293814803567e-7, -1.9571605491237152e-7, 0.00010320268463052211, 0.00011277534964941689, -179.9997416555522, -60.00024228712611, 179.99978558716856]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.5000034, -0.0000042926745, 0.8660235, -0.0000027279293)
-                    float rigExec:rotationRadius = 4.084082
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2228,11 +2272,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_l_def/thigh_l_def/knee_l_def/ankle_l_def/toe_l_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -2247,7 +2293,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 0.62814945
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2263,7 +2309,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [59.98387366811651]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.86609584, -0.0000019282832, -0.0000012804576, 0.49987796)
-                    float rigExec:rotationRadius = 0.62814945
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (1.2411485, -2.026577, -0.00027895844)
                     float rigExec:translationRadius = 0
                 }
@@ -2279,7 +2325,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-90.01613332245594]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70700705, 7.3775084e-7, -0.0000021939854, -0.7072065)
-                    float rigExec:rotationRadius = 0.942647
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (1.2411485, -2.026577, -0.00027895844)
                     float rigExec:translationRadius = 0
                 }
@@ -2291,11 +2337,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_l_def/thigh_l_def/knee_l_def/ankle_l_def/toe_l_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -2310,7 +2358,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 0.785392
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2326,7 +2374,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-45.000502868564546]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.6533727, -0.27063823, -0.2705606, 0.6531891)
-                    float rigExec:rotationRadius = 0.7854044
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (1.2411485, -2.026577, -0.00027895844)
                     float rigExec:translationRadius = 0
                 }
@@ -2342,7 +2390,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [44.999500179863304]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.6533744, 0.27063417, 0.27055925, 0.6531897)
-                    float rigExec:rotationRadius = 0.785392
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (1.2411485, -2.026577, -0.00027895844)
                     float rigExec:translationRadius = 0
                 }
@@ -2354,11 +2402,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_r_def/thigh_r_def/knee_r_def/ankle_r_def/toe_r_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -2373,7 +2423,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 0.62814945
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2389,7 +2439,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [59.98387366728278]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.86609584, -0.0000019282977, -0.0000012804629, 0.49987796)
-                    float rigExec:rotationRadius = 0.62814945
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (-1.2411485, 2.026577, 0.00027895797)
                     float rigExec:translationRadius = 0
                 }
@@ -2405,7 +2455,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-90.01613332328967]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70700705, 7.3775226e-7, -0.0000021940007, -0.7072065)
-                    float rigExec:rotationRadius = 0.942647
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (-1.2411485, 2.026577, 0.00027895797)
                     float rigExec:translationRadius = 0
                 }
@@ -2417,11 +2467,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/pelvis_r_def/thigh_r_def/knee_r_def/ankle_r_def/toe_r_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -2436,7 +2488,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 0.785392
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2452,7 +2504,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-45.0005028725779]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.6533727, -0.27063823, -0.2705606, 0.6531891)
-                    float rigExec:rotationRadius = 0.7854044
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (-1.2411485, 2.026577, 0.00027895797)
                     float rigExec:translationRadius = 0
                 }
@@ -2468,7 +2520,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [44.99950017585002]
                     uniform token rigExec:poseType = "twist"
                     quatf rigExec:rotation = (0.6533744, 0.27063417, 0.27055925, 0.6531897)
-                    float rigExec:rotationRadius = 0.785392
+                    float rigExec:rotationRadius = 6.2831855
                     float3 rigExec:translation = (-1.2411485, 2.026577, 0.00027895797)
                     float rigExec:translationRadius = 0
                 }
@@ -2480,11 +2532,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "Y"
 
@@ -2499,7 +2553,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 0.7853982
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2515,7 +2569,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [89.99998700560961]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, 0.70710677, 0, 0)
-                    float rigExec:rotationRadius = 1.4137167
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2531,7 +2585,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-89.99998700560961]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.70710677, -0.70710677, 0, 0)
-                    float rigExec:rotationRadius = 1.4137167
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2547,7 +2601,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-49.999992780894225]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.9063078, 0, 0, -0.42261827)
-                    float rigExec:rotationRadius = 0.7853982
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2563,7 +2617,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [49.999992780894225]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.9063078, 0, 0, 0.42261827)
-                    float rigExec:rotationRadius = 0.7853982
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2575,11 +2629,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/clavicle_l_def/shoulder_l_def/elbow_l_def/wristTwist_l_def/wristSwing_l_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -2594,7 +2650,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 1.11763335e-10, -1.2391829e-13, 1.268299e-10)
-                    float rigExec:rotationRadius = 0.6283193
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2614,7 +2670,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-179.99999095082507, -80.00002117992457, 179.88161828805838]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.6427874, -0.0007332871, -0.76604396, -0.0007332872)
-                    float rigExec:rotationRadius = 1.0471972
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2633,7 +2689,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [59.99999807878608, -0.11838171194030647]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.86602485, 0.000594813, 0.4999999, -0.0008494808)
-                    float rigExec:rotationRadius = 0.6283193
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2652,7 +2708,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-9.999991814466291, -70.11837160519204]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.81543964, 0.04999036, -0.07139363, -0.57224303)
-                    float rigExec:rotationRadius = 0.73758996
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2671,7 +2727,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-9.999991814466242, 69.88160818131155]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.81662923, -0.04999036, -0.07139363, 0.57054406)
-                    float rigExec:rotationRadius = 0.7351155
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2683,11 +2739,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Joints/hips_def/spine_0_def/spine_1_def/spine_2_def/spine_3_def/spine_4_def/spine_5_def/chest_def/clavicle_r_def/shoulder_r_def/elbow_r_def/wristTwist_r_def/wristSwing_r_driver>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
                 uniform token rigExec:kernel = "gaussian"
-                bool rigExec:normalize = 1
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -2702,7 +2760,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, -8.564496e-12, 1.3413511e-15, 1.1630259e-10)
-                    float rigExec:rotationRadius = 0.6283193
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2722,7 +2780,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-179.99999091180777, -80.00002118154747, 179.88161828869212]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.6427874, -0.00073328713, -0.76604396, -0.00073328713)
-                    float rigExec:rotationRadius = 1.0471972
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2741,7 +2799,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [59.99999808040899, -0.11838171130633944]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.86602485, 0.0005948129, 0.4999999, -0.00084948086)
-                    float rigExec:rotationRadius = 0.6283193
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2760,7 +2818,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-9.999991812843433, -70.118371604558]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.81543964, 0.04999036, -0.07139363, -0.57224303)
-                    float rigExec:rotationRadius = 0.73758996
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2779,7 +2837,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-9.999991812843257, 69.88160818194558]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.81662923, -0.04999036, -0.07139363, 0.57054406)
-                    float rigExec:rotationRadius = 0.7351155
+                    float rigExec:rotationRadius = 0.9424778
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2791,11 +2849,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/L_Shldr>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -2810,7 +2870,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2826,7 +2886,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-49.999985561782395]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.9095555, -0.04581587, -0.41292587, 0.010095965)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (-9.356068e-7, 3.0750965e-7, 0.0000074986283)
                     float rigExec:translationRadius = 0
                 }
@@ -2842,7 +2902,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [24.999992780889887]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.9771271, 0.021772198, 0.21129341, 0.010186546)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (-9.356068e-7, 3.0750965e-7, 0.0000074986283)
                     float rigExec:translationRadius = 0
                 }
@@ -2858,7 +2918,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-49.999955032713736]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.909592, 0.046055302, 0.010204768, -0.41281617)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (-9.356068e-7, 3.0750965e-7, 0.0000074986283)
                     float rigExec:translationRadius = 0
                 }
@@ -2874,7 +2934,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [50.0000160908639]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.90981597, -0.041390568, 0.03176754, 0.411719)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (-9.356068e-7, 3.0750965e-7, 0.0000074986283)
                     float rigExec:translationRadius = 0
                 }
@@ -2886,11 +2946,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform token rigExec:angleMetric = "axis"
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/R_Shldr>
                 bool rigExec:enableRotation = 1
                 bool rigExec:enableTranslation = 0
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -2905,7 +2967,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = []
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (1, 0, 0, 0)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (0, 0, 0)
                     float rigExec:translationRadius = 0
                 }
@@ -2921,7 +2983,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [49.999985561761584]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.9095555, -0.045815654, -0.41292587, 0.010096056)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (9.356068e-7, -3.0750965e-7, -0.0000074986283)
                     float rigExec:translationRadius = 0
                 }
@@ -2937,7 +2999,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-24.999992780904737]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.9771271, 0.02177209, 0.21129343, 0.010186499)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (9.356068e-7, -3.0750965e-7, -0.0000074986283)
                     float rigExec:translationRadius = 0
                 }
@@ -2953,7 +3015,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [49.99995503268954]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.909592, 0.046055295, 0.0102047, -0.4128162)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (9.356068e-7, -3.0750965e-7, -0.0000074986283)
                     float rigExec:translationRadius = 0
                 }
@@ -2969,7 +3031,7 @@ over "Biped"
                     double[] rigExec:poseControlValues = [-50.000016090888074]
                     uniform token rigExec:poseType = "swing"
                     quatf rigExec:rotation = (0.90981597, -0.041390587, 0.03176761, 0.411719)
-                    float rigExec:rotationRadius = 3.6902647
+                    float rigExec:rotationRadius = 3.1415927
                     float3 rigExec:translation = (9.356068e-7, -3.0750965e-7, -0.0000074986283)
                     float rigExec:translationRadius = 0
                 }

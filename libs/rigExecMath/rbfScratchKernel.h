@@ -168,6 +168,57 @@ Distance(const Quat &quaternion, const Parts &parts, int part, const Vec3 &axis)
     return AngleBetween(part == 1 ? swing : twist, parts[size_t(part)]);
 }
 
+/// \p axis as \p quaternion carries it.
+inline Vec3
+Carried(const Quat &quaternion, const Vec3 &axis)
+{
+    Scalar length =
+        std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+    if (length == 0.0)
+        length = 1.0;
+    const Vec3 v(axis[0] / length, axis[1] / length, axis[2] / length);
+    const Scalar w = quaternion.GetReal();
+    const Vec3 &u = quaternion.GetImaginary();
+    const Vec3 inner(u[1] * v[2] - u[2] * v[1] + w * v[0],
+                     u[2] * v[0] - u[0] * v[2] + w * v[1],
+                     u[0] * v[1] - u[1] * v[0] + w * v[2]);
+    return Vec3(v[0] + Scalar(2.0) * (u[1] * inner[2] - u[2] * inner[1]),
+                v[1] + Scalar(2.0) * (u[2] * inner[0] - u[0] * inner[2]),
+                v[2] + Scalar(2.0) * (u[0] * inner[1] - u[1] * inner[0]));
+}
+
+inline Scalar
+AxisAngle(const Vec3 &first, const Vec3 &second)
+{
+    const Vec3 cross(first[1] * second[2] - first[2] * second[1],
+                     first[2] * second[0] - first[0] * second[2],
+                     first[0] * second[1] - first[1] * second[0]);
+    return std::atan2(std::sqrt(cross[0] * cross[0] + cross[1] * cross[1] +
+                                cross[2] * cross[2]),
+                      first[0] * second[0] + first[1] * second[1] +
+                          first[2] * second[2]);
+}
+
+/// The signed angle of \p quaternion's twist about \p axis, in (-pi, pi].
+inline Scalar
+TwistAngle(const Quat &quaternion, const Vec3 &axis)
+{
+    Quat twist;
+    SwingTwist(quaternion, axis, nullptr, &twist);
+    Scalar length =
+        std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+    if (length == 0.0)
+        length = 1.0;
+    const Vec3 &v = twist.GetImaginary();
+    Scalar along = (v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2]) / length;
+    Scalar real = twist.GetReal();
+    if (real < 0.0) {
+        along = -along;
+        real = -real;
+    }
+    return Scalar(2.0) * std::atan2(along, real);
+}
+
 inline Scalar
 TranslationDistance(const Vec3 &here, const RrVec3r &there)
 {
@@ -201,6 +252,10 @@ Kernel(int kernel, Scalar ratio)
         return std::max(Scalar(0.0), Scalar(1.0) - Power(ratio, 3));
     case 4:
         return std::max(Scalar(0.0), Scalar(1.0) - Power(ratio, 5));
+    case 5:
+        return std::sqrt(Scalar(1.0) + ratio * ratio);
+    case 6:
+        return ratio;
     default:
         return std::exp(-(ratio * ratio));
     }
@@ -258,6 +313,13 @@ struct Table {
     /// Per pose: 0 the whole rotation, 1 its swing, 2 its twist.
     std::vector<int> poseParts;
     Vec3 twistAxis{0.0, 1.0, 0.0};
+    /// Numbered as RigExecRbfMetric: 0 measures every part as the arc
+    /// between quaternions; 1 measures a swing as the angle between the
+    /// twist axes the two rotations carry and a twist as the difference of
+    /// their signed twist angles, not taken the short way round.
+    int metric = 0;
+    std::vector<Vec3> axes;
+    std::vector<Scalar> twists;
     int kernel = 0;
     Scalar radius = 0.0;
     Scalar translationRadius = 0.0;
@@ -267,15 +329,23 @@ struct Table {
     bool enableRotation = true;
     bool enableTranslation = false;
     std::vector<std::vector<Scalar>> weights;
+    /// One per weight row, added to it; empty without a constant term.
+    std::vector<Scalar> constants;
 
     void BuildParts()
     {
         parts.clear();
+        axes.clear();
+        twists.clear();
         for (const Vec3 &pose : poses) {
             Parts p;
             p[0] = FromEuler(pose);
             SwingTwist(p[0], twistAxis, &p[1], &p[2]);
             parts.push_back(p);
+            if (metric == 1) {
+                axes.push_back(Carried(p[0], twistAxis));
+                twists.push_back(TwistAngle(p[0], twistAxis));
+            }
         }
     }
 
@@ -297,8 +367,12 @@ struct Table {
 
     Scalar Distance(const Quat &quaternion, size_t index) const
     {
-        return rbfScratch::Distance(quaternion, parts[index], Part(index),
-                                    twistAxis);
+        const int part = Part(index);
+        if (metric == 1 && part == 1)
+            return AxisAngle(Carried(quaternion, twistAxis), axes[index]);
+        if (metric == 1 && part == 2)
+            return std::abs(TwistAngle(quaternion, twistAxis) - twists[index]);
+        return rbfScratch::Distance(quaternion, parts[index], part, twistAxis);
     }
 
     Scalar TranslationDistance(const Vec3 *moved, size_t index) const
@@ -356,6 +430,8 @@ struct Table {
             Scalar total = 0.0;
             for (size_t index = 0; index < kernels->size(); ++index)
                 total += weights[row][index] * (*kernels)[index];
+            if (row < constants.size())
+                total += constants[row];
             (*out)[row] = total;
         }
         Normalize(out, floor);

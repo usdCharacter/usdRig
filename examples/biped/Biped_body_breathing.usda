@@ -16,12 +16,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = None
                 rel rigExec:driverAttributes = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop.avars:breathing:chest>
                 bool rigExec:enableRotation = 0
                 bool rigExec:enableTranslation = 1
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -41,7 +42,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (0, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
 
                 def RigExecPose "chest_breath_out_10" (
@@ -60,7 +61,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (10, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
 
                 def RigExecPose "chest_breath_in_10" (
@@ -79,7 +80,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (-10, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
 
                 def RigExecPose "chest_breath_out_100" (
@@ -98,7 +99,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (100, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
 
                 def RigExecPose "chest_breath_in_100" (
@@ -117,7 +118,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (-100, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
             }
 
@@ -127,12 +128,13 @@ over "Biped"
             {
                 bool inputs:enabled = 1
                 bool rigExec:allowNegativeWeights = 1
+                uniform bool rigExec:constantTerm = 1
                 rel rigExec:driver = None
                 rel rigExec:driverAttributes = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop.avars:breathing:belly>
                 bool rigExec:enableRotation = 0
                 bool rigExec:enableTranslation = 1
-                uniform token rigExec:kernel = "linear"
-                bool rigExec:normalize = 1
+                uniform token rigExec:kernel = "distance"
+                bool rigExec:normalize = 0
                 float rigExec:regularization = 0
                 uniform token rigExec:twistAxis = "X"
 
@@ -152,7 +154,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (0, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
 
                 def RigExecPose "belly_breath_in_10" (
@@ -171,7 +173,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (10, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
 
                 def RigExecPose "belly_breath_out_10" (
@@ -190,7 +192,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (-10, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
 
                 def RigExecPose "belly_breath_in_100" (
@@ -209,7 +211,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (100, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
 
                 def RigExecPose "belly_breath_out_100" (
@@ -228,7 +230,7 @@ over "Biped"
                     quatf rigExec:rotation = (1, 0, 0, 0)
                     float rigExec:rotationRadius = 1.5707964
                     float3 rigExec:translation = (-100, 0, 0)
-                    float rigExec:translationRadius = 216
+                    float rigExec:translationRadius = 200.0
                 }
             }
         }

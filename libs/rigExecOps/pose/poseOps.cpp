@@ -137,6 +137,7 @@ PoseInterpolatorPayload::operator==(const PoseInterpolatorPayload &o) const
            rbfEnableRotation == o.rbfEnableRotation &&
            rbfEnableTranslation == o.rbfEnableTranslation &&
            rbfWeightRows == o.rbfWeightRows && rbfWeights == o.rbfWeights &&
+           rbfMetric == o.rbfMetric && rbfConstants == o.rbfConstants &&
            methodSolverType == o.methodSolverType &&
            methodDistance == o.methodDistance &&
            methodWeightFunction == o.methodWeightFunction &&
@@ -374,6 +375,9 @@ enum PoseInterpolatorField : uint32_t {
     kRbfWeightRows,
     kRbfWeightCount,
     kRbfWeights,
+    kRbfMetric,
+    kRbfConstantCount,
+    kRbfConstants,
     kMethodSolverType,
     kMethodDistance,
     kMethodWeightFunction,
@@ -457,11 +461,15 @@ BuildRbf(const RigExecOpBatch &batch, size_t k, PoseInterpolatorState &s,
     const auto weights = ListAt<double>(batch, kRbfWeights, k);
     const uint64_t rows = ValueAt<uint64_t>(batch, kRbfWeightRows, k);
     const auto types = ListAt<uint32_t>(batch, kRbfPoseTypes, k);
+    const auto constants = ListOf<double>(batch, kRbfConstants, k);
     if (rows != ValueAt<uint64_t>(batch, kPoseCount, k) ||
         weights.Size() != rows * poses.size())
         return Fail(error, "PoseInterpolator",
                     "needs one weight row per pose weight and one column per "
                     "pose");
+    if (!constants.empty() && constants.size() != rows)
+        return Fail(error, "PoseInterpolator",
+                    "needs one constant per weight row, or none");
     std::vector<rigExec::RrRbfPoseType> poseTypes;
     for (size_t i = 0; i < types.Size(); ++i) {
         if (types.data[i] > uint32_t(rigExec::RrRbfPoseType::Twist))
@@ -476,14 +484,15 @@ BuildRbf(const RigExecOpBatch &batch, size_t k, PoseInterpolatorState &s,
         ValueAt<double>(batch, kRbfRadius, k),
         ValueAt<double>(batch, kRbfTranslationRadius, k),
         FlagAt(batch, kRbfNormalize, k), FlagAt(batch, kRbfEnableRotation, k),
-        FlagAt(batch, kRbfEnableTranslation, k));
+        FlagAt(batch, kRbfEnableTranslation, k),
+        EnumAt<rigExec::RrRbfMetric>(batch, kRbfMetric, k));
     std::vector<std::vector<double>> table{size_t(rows)};
     for (size_t r = 0; r < table.size(); ++r)
         table[r].assign(weights.data + r * poses.size(),
                         weights.data + (r + 1) * poses.size());
     s.solver.SetSolvedTable(ListOf<double>(batch, kRbfRadii, k),
                             ListOf<double>(batch, kRbfTranslationRadii, k),
-                            table);
+                            table, constants);
     return true;
 }
 
@@ -1304,6 +1313,8 @@ PoseInterpolatorValuesOf(const void *payload, RigExecFieldValues &out)
     SetFlag(out, kRbfEnableTranslation, p.rbfEnableTranslation);
     out.Set(kRbfWeightRows, p.rbfWeightRows);
     SetList(out, kRbfWeightCount, p.rbfWeights);
+    out.Set(kRbfMetric, p.rbfMetric);
+    SetList(out, kRbfConstantCount, p.rbfConstants);
     out.Set(kMethodSolverType, p.methodSolverType);
     out.Set(kMethodDistance, p.methodDistance);
     out.Set(kMethodWeightFunction, p.methodWeightFunction);
@@ -1361,7 +1372,7 @@ const rigExec::RigExecFieldDesc kPoseInterpolatorFields[] = {
     Count("rbfPoseTypeCount"),
     Items("rbfPoseTypes", rigExecStd::UIntType(), kRbfPoseTypeCount),
     Value("rbfTwistAxis", rigExecStd::Vec3dType()),
-    Enum("rbfKernel", rigExec::RrRbfKernel::Quintic),
+    Enum("rbfKernel", rigExec::RrRbfKernel::Distance),
     Value("rbfRadius", rigExecStd::DoubleType()),
     Value("rbfTranslationRadius", rigExecStd::DoubleType()),
     Count("rbfRadiusCount"),
@@ -1375,6 +1386,9 @@ const rigExec::RigExecFieldDesc kPoseInterpolatorFields[] = {
     Value("rbfWeightRows", rigExecStd::UInt64Type()),
     Count("rbfWeightCount"),
     Items("rbfWeights", rigExecStd::DoubleType(), kRbfWeightCount),
+    Enum("rbfMetric", rigExec::RrRbfMetric::Axis),
+    Count("rbfConstantCount"),
+    Items("rbfConstants", rigExecStd::DoubleType(), kRbfConstantCount),
     Enum("methodSolverType", rigExec::RigExecRbfSolverType::Interpolative),
     Enum("methodDistance", rigExec::RigExecRbfDistanceMethod::TwistAngle),
     Enum("methodWeightFunction", rigExec::RigExecRbfWeightFunction::Quintic),
@@ -1441,7 +1455,7 @@ const rigExec::RigExecOpDesc kPoseInterpolatorDesc = [] {
     d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kPoseInterpolatorFields;
     d.payloadFieldCount = std::size(kPoseInterpolatorFields);
-    d.payloadVersion = 1;
+    d.payloadVersion = 2;
     d.payloadValues = &PoseInterpolatorValuesOf;
     d.state = opIo::StateOf<PoseInterpolatorState>();
     return d;

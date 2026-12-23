@@ -28,6 +28,14 @@ enum class RrRbfKernel : uint8_t {
     Exponential = 2,
     Cubic = 3,
     Quintic = 4,
+    Multiquadric = 5,
+    Distance = 6,
+};
+
+/// Numbered as RigExecRbfMetric (rigExecMath/rbf.h).
+enum class RrRbfMetric : uint8_t {
+    Arc = 0,
+    Axis = 1,
 };
 
 enum class RrRbfPoseType : uint8_t {
@@ -45,12 +53,13 @@ public:
                 const std::vector<RrRbfPoseType> &poseTypes,
                 const RrVec3d &twistAxis, RrRbfKernel kernel,
                 RigExecScratch radius, RigExecScratch translationRadius,
-                bool normalize, bool enableRotation, bool enableTranslation);
+                bool normalize, bool enableRotation, bool enableTranslation,
+                RrRbfMetric metric = RrRbfMetric::Arc);
 
-    void
-    SetSolvedTable(const std::vector<RigExecScratch> &radii,
-                   const std::vector<RigExecScratch> &translationRadii,
-                   const std::vector<std::vector<RigExecScratch>> &weights);
+    void SetSolvedTable(const std::vector<RigExecScratch> &radii,
+                        const std::vector<RigExecScratch> &translationRadii,
+                        const std::vector<std::vector<RigExecScratch>> &weights,
+                        const std::vector<RigExecScratch> &constants = {});
 
     /// Keeps its kernel row between calls: one thread at a time. Runs in
     /// RigExecScratch and narrows the weights once.
@@ -105,17 +114,21 @@ RrRbfEulerFromQuaternion(const RrQuatr &quaternion)
                    RigExecScratchAtan2(siny, cosy));
 }
 
-inline RrRbfSolver::RrRbfSolver(
-    const std::vector<RrVec3d> &poses, const std::vector<RrVec3d> &translations,
-    const std::vector<RrRbfPoseType> &poseTypes, const RrVec3d &twistAxis,
-    RrRbfKernel kernel, RigExecScratch radius, RigExecScratch translationRadius,
-    bool normalize, bool enableRotation, bool enableTranslation)
+inline RrRbfSolver::RrRbfSolver(const std::vector<RrVec3d> &poses,
+                                const std::vector<RrVec3d> &translations,
+                                const std::vector<RrRbfPoseType> &poseTypes,
+                                const RrVec3d &twistAxis, RrRbfKernel kernel,
+                                RigExecScratch radius,
+                                RigExecScratch translationRadius,
+                                bool normalize, bool enableRotation,
+                                bool enableTranslation, RrRbfMetric metric)
 {
     _table.poses = poses;
     _table.translations = translations;
     for (const RrRbfPoseType type : poseTypes)
         _table.poseParts.push_back(int(type));
     _table.twistAxis = twistAxis;
+    _table.metric = int(metric);
     _table.kernel = int(kernel);
     _table.normalize = normalize;
     _table.enableRotation = enableRotation;
@@ -131,11 +144,13 @@ inline void
 RrRbfSolver::SetSolvedTable(
     const std::vector<RigExecScratch> &radii,
     const std::vector<RigExecScratch> &translationRadii,
-    const std::vector<std::vector<RigExecScratch>> &weights)
+    const std::vector<std::vector<RigExecScratch>> &weights,
+    const std::vector<RigExecScratch> &constants)
 {
     _table.radii = radii;
     _table.translationRadii = translationRadii;
     _table.weights = weights;
+    _table.constants = constants;
 }
 
 inline void

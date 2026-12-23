@@ -123,10 +123,11 @@ def KernelCoreFraction(kernel):
     Linear is max(0, 1 - d): one half at d = 0.5. Gaussian is exp(-d^2):
     one half at d = sqrt(ln 2) ~ 0.833. RigLogic's exponential exp(-2 d),
     cubic 1 - d^3 and quintic 1 - d^5 are one half at ln(2) / 2, 0.5^(1/3)
-    and 0.5^(1/5). The evaluator treats any other kernel name as gaussian,
-    and so does this.
+    and 0.5^(1/5). The multiquadric sqrt(1 + d^2) and the distance kernel d
+    grow with distance and have no such point: their core is drawn at half
+    the radius. Any other kernel name is drawn as gaussian.
     """
-    if kernel == "linear":
+    if kernel in ("linear", "multiquadric", "distance"):
         return 0.5
     if kernel == "exponential":
         return math.log(2.0) / 2.0
@@ -147,6 +148,10 @@ def KernelWeight(kernel, distance):
         return max(0.0, 1.0 - distance ** 3)
     if kernel == "quintic":
         return max(0.0, 1.0 - distance ** 5)
+    if kernel == "multiquadric":
+        return math.sqrt(1.0 + distance * distance)
+    if kernel == "distance":
+        return distance
     return math.exp(-(distance * distance))
 
 

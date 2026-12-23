@@ -1101,6 +1101,10 @@ target_compile_definitions(testRigExecRbf PRIVATE
 rigexec_add_test(NAME testRigExecRbf COMMAND testRigExecRbf)
 endif()  # RIGEXEC_WITH_USD
 
+add_executable(testRigExecRbfFalloff tests/testRigExecRbfFalloff.cpp)
+target_link_libraries(testRigExecRbfFalloff PRIVATE rigExecMathKernels)
+rigexec_add_test(NAME testRigExecRbfFalloff COMMAND testRigExecRbfFalloff)
+
 # The RigLogic kernels are header-only and USD-free; rigExecGraph supplies
 # only the include root.
 add_executable(testRigExecRigLogicKernels tests/testRigExecRigLogicKernels.cpp)
@@ -1123,6 +1127,15 @@ target_link_libraries(testRigExecRigLogic PRIVATE rigExec rigExecAuthoring
 target_compile_definitions(testRigExecRigLogic PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecRigLogic COMMAND testRigExecRigLogic)
+
+# The pose solver's kernels, metric and constant term in a rig: live, frame
+# cache and .rigexec parity.
+add_executable(testRigExecPoseSolve tests/testRigExecPoseSolve.cpp)
+target_link_libraries(testRigExecPoseSolve PRIVATE rigExec rigExecAuthoring
+    rigExecBake rigExecRuntime rigExecSampler rigExecMathKernels)
+target_compile_definitions(testRigExecPoseSolve PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPoseSolve COMMAND testRigExecPoseSolve)
 
 # Secondary motion in a rig: native evaluation against the kernel, random
 # access, drags, the measuring space, the envelope and the history memo.
@@ -3725,7 +3738,7 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecSolverStacking testRigExecSurfaceBinding testRigExecSurfaceProjector
     testRigExecSurfaceSnap testRigExecValueEdits testRigExecVolumeWeights
     testRigExecWeightProgram testRigExecWrinkle
-    testRigExecRigLogic)
+    testRigExecRigLogic testRigExecPoseSolve)
     if (TARGET ${_rigexec_scene_exe})
         target_link_libraries(${_rigexec_scene_exe} PRIVATE rigExecScene)
     endif()
