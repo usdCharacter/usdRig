@@ -4866,3 +4866,63 @@ class RigExecAnimLayer "RigExecAnimLayer" (
         only soloed layers contribute. Mute wins over solo."""
     )
 }
+
+class RigExecFrameMeasure "RigExecFrameMeasure" (
+    inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/float_math_mover.png"
+        }
+        string className = "FrameMeasure"
+    }
+    doc = """Reads one number from evaluated frames: the distance between
+    two frames, or one translation component of a frame measured in another.
+
+    inputs:source and inputs:reference are frame matrices in the rig's
+    space. Connect each to a transform provider's posed:space, or to another
+    matrix4d property, or author it. A connection to posed:space reads the
+    provider's frame after its solvers, or after its constraints when the
+    input declares rigExecReadPhase = "final". An unconnected
+    inputs:reference is the identity, which is the rig's own frame.
+
+    The measure writes outputs:value, a property result like the one a
+    float math mover writes: a float or double input connected to it reads
+    the number of the same evaluation with rigExecReadPhase = "final", and
+    the authored value otherwise. An authored rigExec:moves names another
+    double property to write instead. Math movers targeting the same
+    property revise the number in stack order. A measure whose result
+    moves the frames it reads is a cycle and is set aside.
+
+    The frames must be finite, and a translation needs a reference with an
+    inverse; otherwise the evaluation fails with a diagnostic."""
+)
+{
+    matrix4d inputs:reference = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ) (
+        doc = """The frame the source is measured against, in the rig's
+        space. The identity, the rig's own frame, unless connected or
+        authored."""
+    )
+    matrix4d inputs:source = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ) (
+        doc = "The measured frame, in the rig's space."
+    )
+    uniform token rigExec:operation = "distance" (
+        allowedTokens = ["distance", "translateX", "translateY", "translateZ"]
+        doc = """What the measure returns. distance is the length between
+        the source point and the reference point, both carried into the
+        rig's space. translateX, translateY and translateZ are one component
+        of the source point carried into the reference frame, less the
+        reference point."""
+    )
+    uniform double3 rigExec:referencePoint = (0, 0, 0) (
+        doc = """A point in the reference frame's own coordinates that the
+        source is measured from. The origin measures from the frame's
+        position."""
+    )
+    uniform double3 rigExec:sourcePoint = (0, 0, 0) (
+        doc = """A point in the source frame's own coordinates that is
+        measured. The origin measures the frame's position."""
+    )
+    double outputs:value = 0 (
+        doc = "The measured number for the current pose."
+    )
+}

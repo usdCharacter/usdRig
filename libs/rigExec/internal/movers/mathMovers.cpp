@@ -6,9 +6,11 @@
 // TU: one operation validator and three registry rows. They have no
 // exec-side computation, no revision binding, and no parity-oracle
 // branch; compile validation is the generic property-target rules plus
-// the shared operation check below.
+// the shared operation check below. RigExecFrameMeasure revises a double
+// the same way, from two frames instead of the entering value.
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/internal/movers/frameMeasure.h"
 #include "rigExec/internal/movers/pathOperation.h"
 
 #include "rigExec/api/gfPropertyMath.h"
@@ -131,8 +133,56 @@ _MakeMatrixHandler()
     return handler;
 }
 
+bool
+_ValidateFrameMeasure(const rigExec::RigExecMoverValidateContext &ctx,
+                      std::string *error)
+{
+    const UsdPrim &prim = ctx.prim;
+    const std::string who =
+        std::string(ctx.handler->schemaType) + " " + prim.GetPath().GetString();
+    rigExec::RigExecFrameMeasureSettings settings;
+    if (!rigExec::RigExecReadFrameMeasureSettings(prim, &settings)) {
+        TfToken operation;
+        if (const UsdAttribute a = prim.GetAttribute(_mathTokens->operation)) {
+            a.Get(&operation);
+        }
+        *error =
+            who + ": unknown rigExec:operation '" + operation.GetString() + "'";
+        return false;
+    }
+    // The measure is a double; a float target would need a second op.
+    const UsdAttribute target =
+        ctx.targets.size() == 1 ? ctx.stage->GetAttributeAtPath(ctx.targets[0])
+                                : UsdAttribute();
+    if (!target || target.GetTypeName() != SdfValueTypeNames->Double) {
+        *error = who + ": writes a double; its target is not one";
+        return false;
+    }
+    for (const TfToken &name : {rigExec::frameMeasureTokens::source,
+                                rigExec::frameMeasureTokens::reference}) {
+        const UsdAttribute input = prim.GetAttribute(name);
+        if (input && input.GetTypeName() != SdfValueTypeNames->Matrix4d) {
+            *error = who + ": " + name.GetString() + " is not a matrix4d";
+            return false;
+        }
+    }
+    return true;
+}
+
+rigExec::RigExecMoverHandler
+_MakeFrameMeasureHandler()
+{
+    rigExec::RigExecMoverHandler handler(
+        rigExec::SchemaTypeName::RigExecFrameMeasure,
+        &rigExec::RigExecNoMoverOp, rigExec::RigExecMoverDomain::PropertyFloat);
+    handler.singleTarget = true;
+    handler.validate = &_ValidateFrameMeasure;
+    return handler;
+}
+
 } // namespace
 
+RIGEXEC_REGISTER_MOVER(_MakeFrameMeasureHandler());
 RIGEXEC_REGISTER_MOVER(_MakeFloatHandler());
 RIGEXEC_REGISTER_MOVER(_MakeVec3fHandler());
 RIGEXEC_REGISTER_MOVER(_MakeMatrixHandler());

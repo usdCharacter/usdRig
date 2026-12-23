@@ -8,6 +8,7 @@
 #include "rigExec/internal/bodyPurity.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/internal/movers/frameMeasure.h"
 #include "rigExec/internal/movers/pathOperation.h"
 #include "rigExec/internal/pathText.h"
 #include "rigExec/api/rigEvaluator.h"
@@ -1414,6 +1415,23 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
                     r.weightObject = targets[0];
                 }
             }
+            if (RigExecIsFrameMeasure(revision.schemaType)) {
+                r.measure = true;
+                r.opValid =
+                    RigExecReadFrameMeasureSettings(mover, &r.measureSettings);
+                B.rebuild.insert(
+                    r.mover.AppendProperty(frameMeasureTokens::sourcePoint));
+                B.rebuild.insert(
+                    r.mover.AppendProperty(frameMeasureTokens::referencePoint));
+                r.value =
+                    state.Walk(mover.GetAttribute(frameMeasureTokens::source),
+                               HeadType::Matrix4d, reader);
+                r.minimum = state.Walk(
+                    mover.GetAttribute(frameMeasureTokens::reference),
+                    HeadType::Matrix4d, reader);
+                chain.revisions.push_back(std::move(r));
+                continue;
+            }
             r.enabled = state.Walk(mover.GetAttribute(kEnabled), HeadType::Bool,
                                    reader);
             r.defaultWeight = state.Walk(mover.GetAttribute(kDefaultWeight),
@@ -2170,9 +2188,13 @@ struct ChainPorts {
 };
 
 ChainPorts
-PortsOf(Chain::Arm arm)
+PortsOf(Chain::Arm arm, bool measure)
 {
     using namespace rigExecOps;
+    if (measure)
+        return {&FrameMeasure(), &MeasureIn(), &MeasureOut(), nullptr,
+                nullptr,         nullptr,      nullptr,       nullptr,
+                nullptr,         nullptr,      nullptr};
     switch (arm) {
     case Chain::Arm::Float:
         return {&FloatMath(),     &FloatIn(),        &FloatOut(),
@@ -2241,20 +2263,28 @@ RigExecBakedAddPropertyOps(const RigExecBakedProgramImpl &B,
                                            ": target attribute disappeared");
         if (chain.revisions.empty())
             return PropertyFail(error, chain.linePrefix + ": no revisions");
-        const ChainPorts ports = PortsOf(chain.arm);
         RigExecNodeId previous = 0;
+        const RigExecPortHandle *previousOut = nullptr;
         for (uint32_t r = 0; r < chain.revisions.size(); ++r) {
             const Chain::Revision &revision = chain.revisions[r];
             if (revision.moverExists && !revision.opValid)
                 return PropertyFail(error, revision.linePrefix +
                                                ": names no valid operation");
+            if (revision.measure && chain.arm != Chain::Arm::Double)
+                return PropertyFail(error, revision.linePrefix +
+                                               ": a frame measure writes a "
+                                               "double");
+            const ChainPorts ports = PortsOf(chain.arm, revision.measure);
             rigExecOps::MathPayload payload;
-            if (revision.moverExists) {
+            if (revision.moverExists && !revision.measure) {
                 payload.op = revision.op;
                 if (revision.op == RigExecPropertyOp::Path)
                     payload.path = revision.path;
             }
-            const RigExecNodeId node = builder->AddOp(*ports.op, &payload);
+            const RigExecNodeId node =
+                revision.measure
+                    ? builder->AddOp(*ports.op, &revision.measureSettings)
+                    : builder->AddOp(*ports.op, &payload);
             if (node != chain.firstNode + r)
                 return PropertyFail(error, revision.linePrefix +
                                                ": op node numbered out of "
@@ -2263,10 +2293,19 @@ RigExecBakedAddPropertyOps(const RigExecBakedProgramImpl &B,
                 lookup(node, *ports.in, c, -1, PropertyRead::Base);
                 store(node, *ports.in, chain.versionBase);
             } else {
-                builder->Connect(previous, *ports.out, node, *ports.in);
+                builder->Connect(previous, *previousOut, node, *ports.in);
             }
             builder->BindOutput(node, *ports.out);
             store(node, *ports.out, chain.versionBase + r + 1);
+            previous = node;
+            previousOut = ports.out;
+            if (revision.measure) {
+                lookup(node, rigExecOps::MeasureSource(), c, int32_t(r),
+                       PropertyRead::Source);
+                lookup(node, rigExecOps::MeasureReference(), c, int32_t(r),
+                       PropertyRead::Reference);
+                continue;
+            }
             lookup(node, *ports.enabled, c, int32_t(r), PropertyRead::Enabled);
             lookup(node, *ports.weight, c, int32_t(r), PropertyRead::Weight);
             lookup(node, *ports.value, c, int32_t(r), PropertyRead::Value);
@@ -2282,7 +2321,6 @@ RigExecBakedAddPropertyOps(const RigExecBakedProgramImpl &B,
             if (ports.pathPoints && payload.op == RigExecPropertyOp::Path)
                 lookup(node, *ports.pathPoints, c, int32_t(r),
                        PropertyRead::PathPoints);
-            previous = node;
         }
     }
     return true;
@@ -2367,6 +2405,12 @@ RigExecBakedLookUpProperty(RigExecBakedProgramImpl &B,
     case PropertyRead::PathPoints:
         put = BorrowPort(Read(B, revision.pathPoints, VtVec3fArray()), type,
                          out, &B.propertyPointHold[index]);
+        break;
+    case PropertyRead::Source:
+        put = PutPort(Read(B, revision.value, GfMatrix4d(1.0)), type, out);
+        break;
+    case PropertyRead::Reference:
+        put = PutPort(Read(B, revision.minimum, GfMatrix4d(1.0)), type, out);
         break;
     }
     return put || PropertyFail(error, "a read does not fit its op input");

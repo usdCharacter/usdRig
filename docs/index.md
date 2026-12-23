@@ -138,6 +138,7 @@ Storm viewport with the rig guides on.
 | ![Float Math Mover](../icons/float_math_mover.png) | [Float Math Mover](nodes/float_math_mover.md) | Arithmetic on one scalar channel: add, clamp, remap, blend, curve, quantize, path. |
 | ![Vec3f Math Mover](../icons/vec3f_math_mover.png) | [Vec3f Math Mover](nodes/vec3f_math_mover.md) | Component-wise arithmetic on one vector-valued property. |
 | ![Matrix Math Mover](../icons/matrix_math_mover.png) | [Matrix Math Mover](nodes/matrix_math_mover.md) | Multiplies or blends one matrix channel. |
+| ![Frame Measure](../icons/concept.png) | [Frame Measure](nodes/frame_measure.md) | Reads one number from evaluated frames: a distance, or a translation component in another frame. |
 
 ## Shading
 

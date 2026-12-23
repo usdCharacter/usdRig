@@ -39,6 +39,16 @@ fill of that array allocates, and the kept snapshot stays byte-identical.
 
 An empty publication shares one immutable empty vector. It is not a null view.
 
+## Requested provider frames
+
+`SetRequestedProviderFrames` limits `Execute` to what the final frames of the
+listed provider slots depend on, for a host that solves inputs against a few
+joints or controls. A limited `Execute` publishes no rows: `GetPoints`,
+`GetWeightFields` and the other published outputs keep the buffers of the last
+`Execute` without the limit. `GetProviderFinalFrame` and `GetJointPoseMatrix`
+answer for the requested slots. After `ClearRequestedProviderFrames`, the next
+`Execute` runs every operation and publishes every output.
+
 ## usdRig_godot
 
 This repository does not modify the sibling `usdRig_godot` tree. Playback

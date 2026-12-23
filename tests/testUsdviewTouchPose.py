@@ -1609,6 +1609,9 @@ def testUsdviewInputFunction(appController):
     # --- 9. turning it OFF gives usdview its picking back ---------------
     controller.SetActive(False)
     _Check(not controller.active, "TouchPose deactivated")
+    _Check(controller._occluderNotice is None
+           and controller._occluders is None,
+           "deactivating revokes the occluder notice and closes them")
     selection.clearPrims()
     appController._processEvents()
     consumed = _SendClick(view, pixel[0], pixel[1], viewport.ratio)

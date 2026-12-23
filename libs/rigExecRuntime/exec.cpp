@@ -986,6 +986,34 @@ RigExecRuntimeReader::GetJointPoseMatrices() const
     return out;
 }
 
+bool
+RigExecRuntimeReader::GetJointPoseMatrix(size_t slot, RrMat4r *pose) const
+{
+    const RrStore &store = _program->store;
+    const RigExecWireSlotMeta &meta = *_program->slotMeta;
+    const std::vector<RrPointFrame> &restFrames =
+        RrPoseRestFrames(_program.get());
+    if (_failed || !store.everRan || slot >= meta.paths.size() ||
+        slot >= restFrames.size() || !(meta.publicationRoles[slot] & 1)) {
+        return false;
+    }
+    // The joints RrPublishPose publishes, of those GetJointRestMatrices has.
+    const RrPointFrame &final = store.fin[size_t(store.finLast[slot])];
+    RrMat4r rest, delta;
+    if (!final.IsValid() || final.IsDegenerate() ||
+        !RrPointsToMatrix(RrIdentityLandmarks(), restFrames[slot].points,
+                          &rest)) {
+        return false;
+    }
+    const RrOpNodes *nodes = _program->opNodes.get();
+    if (!nodes || !RrServedMatrix(*_program, nodes->producers.finalMatrices,
+                                  slot, &delta)) {
+        delta = store.finalMatrix[slot];
+    }
+    *pose = rest * delta;
+    return true;
+}
+
 std::vector<RigExecRuntimePropertyValue>
 RigExecRuntimeReader::GetPropertyValues() const
 {
@@ -1240,6 +1268,19 @@ RigExecRuntimeReader::_RunHistoryTick(std::string *error)
 }
 
 bool
+RigExecRuntimeReader::SetRequestedProviderFrames(
+    const std::vector<size_t> &slots, std::string *error)
+{
+    return RrSetRequestedSlots(_program.get(), slots, error);
+}
+
+void
+RigExecRuntimeReader::ClearRequestedProviderFrames()
+{
+    RrClearRequestedSlots(_program.get());
+}
+
+bool
 RigExecRuntimeReader::Execute(std::string *error)
 {
     std::string failure;
@@ -1333,6 +1374,15 @@ RigExecRuntimeReader::_Execute(std::string *error)
         if (error)
             *error = refusal;
         return false;
+    }
+
+    // Under a limit the getters it names read the store, and the published
+    // rows stay the last whole run's.
+    if (!program.requestMask.empty()) {
+        _diagnostics.clear();
+        _counters = RigExecRuntimeCounters();
+        _counters.executedOpCount = store.opExecution.executed;
+        return true;
     }
 
     const size_t epilogueMismatches = program.epilogue.mismatches;

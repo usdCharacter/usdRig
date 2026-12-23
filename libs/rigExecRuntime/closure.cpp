@@ -1294,6 +1294,83 @@ RrCompileOpGraph(RrProgram *p, std::string *error)
 }
 
 bool
+RrSetRequestedSlots(RrProgram *p, const std::vector<size_t> &slots,
+                    std::string *error)
+{
+    const auto fail = [error](const char *why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    auto &s = p->store;
+    auto &state = s.opAdapter;
+    if (slots.empty())
+        return fail("no provider frames are requested");
+    if (!p->windowedOps.empty())
+        return fail("a file with windowed operations takes no requested "
+                    "provider frames");
+    // What GetProviderFinalFrame and GetJointPoseMatrix read for the slots:
+    // the store's values, or the op nodes that serve them.
+    std::set<std::pair<uint32_t, uint32_t>> values;
+    std::set<uint32_t> nodes;
+    const auto addNode = [&](const std::vector<eval::OpFrameProducer> &from,
+                             size_t at) {
+        if (at < from.size() && from[at].node != kRigExecInvalidIndex)
+            nodes.insert(from[at].node);
+    };
+    for (const size_t slot : slots) {
+        if (slot >= p->slotMeta->paths.size())
+            return fail("a requested provider slot is out of range");
+        const uint32_t fin = s.finLast[slot];
+        values.emplace(uint32_t(RigExecWireSlotDomain::PoseFin), fin);
+        values.emplace(uint32_t(RigExecWireSlotDomain::FinalMatrix),
+                       uint32_t(slot));
+        if (p->opNodes) {
+            addNode(p->opNodes->producers.fin, fin);
+            addNode(p->opNodes->producers.presented, slot);
+            addNode(p->opNodes->producers.finalMatrices, slot);
+        }
+    }
+    const auto &ops = p->opGraph.ops;
+    std::vector<char> mask(ops.size(), 0);
+    std::vector<uint32_t> pending;
+    const auto mark = [&](uint32_t c) {
+        if (!mask[c]) {
+            mask[c] = 1;
+            pending.push_back(c);
+        }
+    };
+    for (uint32_t c = 0; c < ops.size(); ++c) {
+        const auto &step = (*p->steps)[ops[c].originalIndex];
+        if (step.kind == RigExecWireStepKind::OpNode &&
+            nodes.count(uint32_t(step.object)))
+            mark(c);
+        for (const RigExecValueId id : ops[c].descriptor.writes) {
+            const auto &value = state.values[size_t(id)];
+            if (values.count({value.domain, value.slot}))
+                mark(c);
+        }
+    }
+    for (size_t at = 0; at < pending.size(); ++at)
+        for (const uint32_t before : ops[pending[at]].predecessors)
+            mark(before);
+    p->requestMask = std::move(mask);
+    state.everRan = false;
+    s.everRan = false;
+    return true;
+}
+
+void
+RrClearRequestedSlots(RrProgram *p)
+{
+    if (p->requestMask.empty())
+        return;
+    p->requestMask.clear();
+    p->store.opAdapter.everRan = false;
+    p->store.everRan = false;
+}
+
+bool
 RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
 {
     auto &s = p->store;
@@ -1307,6 +1384,11 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
     // leaves what it owes the ops outside its mask for the next full run.
     const bool history =
         s.historyTick && p->historyMask.size() == p->opGraph.ops.size();
+    // The ops this run may run, or null for every op.
+    const std::vector<char> *active = history ? &p->historyMask
+                                      : p->requestMask.empty()
+                                          ? nullptr
+                                          : &p->requestMask;
     state.changedLeaves.clear();
     state.seeds.clear();
     state.candidateOps.clear();
@@ -1470,10 +1552,9 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
     int64_t moved = -1, disagreed = -1, kept = -1;
     s.sourceKeysBuilt = 0;
     const auto source = [&](uint32_t c) {
-        // A history tick leaves an op outside its mask untouched, memo
+        // A masked run leaves an op outside its mask untouched, memo
         // included, so the next full run still sees what moved for it.
-        if (s.historyTick && p->historyMask.size() == p->opGraph.ops.size() &&
-            !p->historyMask[c])
+        if (active && !(*active)[c])
             return;
         const auto i = p->opGraph.ops[c].originalIndex;
         const auto &step = (*p->steps)[i];
@@ -1600,8 +1681,7 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
         RrClearStageInputSeeds(p);
     }
     RigExecOpCallbacks callbacks;
-    if (s.historyTick && p->historyMask.size() == p->opGraph.ops.size())
-        callbacks.active = &p->historyMask;
+    callbacks.active = active;
     callbacks.changed = [&](RigExecValueId id) {
         return state.values[size_t(id)].changed != 0;
     };

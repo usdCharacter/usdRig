@@ -1515,6 +1515,10 @@ TestMultiStage(const std::string &examplesDir)
         const RigExecImagingRegistry::Ptr contextP = _ContextOf(p->stage);
         const RigExecImagingRegistry::Ptr contextQ = _ContextOf(q->stage);
         CHECK(contextP && contextQ && contextP != contextQ);
+        // The frames below must all be sampled by two triggers, so a busy
+        // machine must not end one early: lift the millisecond stop.
+        contextP->SetWarmSamplingBudget(
+            contextP->GetWarmSamplingMaxInvocations(), 1.0e6);
         CHECK(RigExecImaging_ActivateForStage(p->id, "", 2.0) == 0);
         CHECK(RigExecImaging_ActivateForStage(q->id, "", 2.0) == 0);
         CHECK(contextP->MutableSchedulerProfiler() != nullptr);

@@ -2022,6 +2022,16 @@ target_compile_definitions(testRigExecControlNormalization PRIVATE
 rigexec_add_test(NAME testRigExecControlNormalization
     COMMAND testRigExecControlNormalization)
 
+# The frame measure: its kernel, the evaluator against the controls it
+# reads, a math mover reading its result, the frame-cache worker and a baked
+# binary, a loop set aside and the refusals.
+add_executable(testRigExecFrameMeasure tests/testRigExecFrameMeasure.cpp)
+target_link_libraries(testRigExecFrameMeasure PRIVATE
+    rigExec rigExecScene rigExecBake rigExecRuntime rigExecSampler)
+target_compile_definitions(testRigExecFrameMeasure PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecFrameMeasure COMMAND testRigExecFrameMeasure)
+
 endif()  # RIGEXEC_WITH_USD
 # The single-FlatBuffer format on hand-built files: bit exactness, the
 # refusals before and in verification, determinism, validation rules.

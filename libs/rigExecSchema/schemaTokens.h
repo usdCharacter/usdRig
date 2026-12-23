@@ -71,6 +71,8 @@ inline const PXR_NS::TfToken
 inline const PXR_NS::TfToken
     RigExecFloatMathMover(SchemaTypeName::RigExecFloatMathMover);
 inline const PXR_NS::TfToken
+    RigExecFrameMeasure(SchemaTypeName::RigExecFrameMeasure);
+inline const PXR_NS::TfToken
     RigExecDeltaMushMover(SchemaTypeName::RigExecDeltaMushMover);
 inline const PXR_NS::TfToken
     RigExecLayeredSkinMover(SchemaTypeName::RigExecLayeredSkinMover);

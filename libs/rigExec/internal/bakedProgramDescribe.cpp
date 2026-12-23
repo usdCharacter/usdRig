@@ -16,6 +16,7 @@
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/internal/movers/frameMeasure.h"
 #include "rigExec/internal/movers/pathOperation.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/internal/pathText.h"
@@ -420,6 +421,15 @@ RigExecBakedProgram::DescribePropertyChains(
                 _Targets(mover, _tokens->rigExecWeightObject);
             if (!weightObjects.empty()) {
                 r.weightObject = weightObjects[0];
+            }
+            if (RigExecIsFrameMeasure(revision.schemaType)) {
+                r.measure = true;
+                r.opValid =
+                    RigExecReadFrameMeasureSettings(mover, &r.measureSettings);
+                r.value = mover.GetAttribute(frameMeasureTokens::source);
+                r.minimum = mover.GetAttribute(frameMeasureTokens::reference);
+                chain.revisions.push_back(std::move(r));
+                continue;
             }
             r.enabled = mover.GetAttribute(enabledName);
             r.defaultWeight = mover.GetAttribute(defaultWeightName);

@@ -667,6 +667,9 @@ struct RrProgram {
     };
     std::vector<WindowedOp> windowedOps;
     std::vector<char> historyMask;
+    /// The canonical ops SetRequestedProviderFrames limits Execute to; empty
+    /// without a limit.
+    std::vector<char> requestMask;
     /// Per step: the windowed op whose body it is, or -1.
     std::vector<int32_t> windowOfStep;
     RigExecProviderPlainProgram providerProgram;
@@ -1199,6 +1202,13 @@ bool RrRunOpChainPrologue(RrProgram *program, size_t step, bool skip,
 // set since the last run reach; RrStore::animatedTouched stands for a
 // change of time.
 bool RrRunSteps(RrProgram *program, bool force, std::string *error);
+/// Limits the runs that follow to the ops the final frames and matrices of
+/// provider slots \p slots depend on. The next run is a first one: an op the
+/// limit takes in may have missed what moved before.
+bool RrSetRequestedSlots(RrProgram *program, const std::vector<size_t> &slots,
+                         std::string *error);
+/// Ends that limit; the next run is a first one.
+void RrClearRequestedSlots(RrProgram *program);
 /// Builds RrProgram::epilogue from the steps and their output as they
 /// stand, keeping `verify` and `mismatches`.
 void RrIndexEpilogue(RrProgram *program);

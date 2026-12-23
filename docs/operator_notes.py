@@ -37,7 +37,7 @@ CATEGORIES = [
     ("Weights", ["static_weight", "dynamic_weight", "sphere_weight",
                  "plane_weight", "curve_weight", "combine_weight"]),
     ("Property math", ["float_math_mover", "vec3f_math_mover",
-                       "matrix_math_mover"]),
+                       "matrix_math_mover", "frame_measure"]),
     ("Shading", ["surface_projector", "driven_visibility"]),
     ("Interface", ["picker", "picker_panel", "picker_button",
                    "touch_regions", "touch_region"]),
@@ -3577,6 +3577,89 @@ the rest pose the pair departs from.""",
             ("matrix_mover", "Matrix Mover"),
             ("control", "Control"),
             ("float_math_mover", "Float Math Mover"),
+        ],
+    },
+    "frame_measure": {
+        "title": "Frame Measure",
+        "schema": "RigExecFrameMeasure",
+        "no_gif": True,
+        "summary": "Reads one number from evaluated frames: a distance, or a translation component in another frame.",
+        "description": """A frame measure turns where things are into a number the rest of the rig
+can use: how far a hand is from a shoulder, how far a control has slid along
+its parent's X. Stretch factors, soft limits and distance-driven correctives
+start from such a number, and [Float Math Movers](float_math_mover.md) shape it
+from there.""",
+        "how_it_works": """Both inputs are matrices in the rig's space, in the row-vector convention.
+`distance` carries `rigExec:sourcePoint` through the source frame and
+`rigExec:referencePoint` through the reference frame and returns the length
+between them. `translateX`, `translateY` and `translateZ` express the carried
+source point in the reference frame's axes, about its origin, and return one
+coordinate less the same coordinate of the reference point. The axes are used
+as they are: a scaled reference measures in its own units, and a sheared one in
+its own skewed axes. With no reference the measure is taken in the rig's frame.
+
+The measure is a property result. It runs once the frames it reads are
+evaluated, and whatever reads `outputs:value` with
+`rigExecReadPhase = "final"` runs after it; an input that declares no phase
+reads the authored value (see
+[Connected inputs](../concepts/how-operators-fire.md#connected-inputs)). The
+same ordering refuses a loop: a measure whose result moves a frame it reads is
+set aside with a cycle diagnostic, in the evaluator, the frame cache and a
+`.rigexec` file alike.
+
+The arithmetic is in double precision over the engine's single-precision
+frames.""",
+        "wiring": [
+            ("`inputs:source.connect`", "The measured frame: a control's or "
+             "joint's `posed:space`, or another matrix4d property.", "yes"),
+            ("`inputs:reference.connect`", "The frame to measure against. "
+             "Unconnected, the rig's own frame.", "no"),
+            ("`rigExec:moves`", "Optional: another double property to write "
+             "instead of the node's own `outputs:value`.", "no"),
+        ],
+        "example": """The distance from a shoulder to a hand control, after every constraint,
+scaled into a stretch factor by a float math mover:
+
+```usda
+def RigExecFrameMeasure "ArmLength"
+{
+    matrix4d inputs:source (rigExecReadPhase = "final")
+    matrix4d inputs:source.connect = </Asset/Rig/Controls/Hand.posed:space>
+    matrix4d inputs:reference (rigExecReadPhase = "final")
+    matrix4d inputs:reference.connect = </Asset/Rig/Joints/Shoulder.posed:space>
+    double outputs:value = 0
+}
+
+def RigExecFloatMathMover "Stretch" (prepend apiSchemas = ["RigExecMoverAPI"])
+{
+    rel rigExec:moves = </Asset/Rig/Channels.stretch>
+    uniform token rigExec:operation = "multiply"
+    float inputs:value (rigExecReadPhase = "final")
+    float inputs:value.connect = </Asset/Rig/ArmLength.outputs:value>
+}
+```
+
+`Channels.stretch` holds the reciprocal of the rest length, so the chain's
+result is the current length over the rest length.""",
+        "tips": [
+            "Declare `rigExecReadPhase = \"final\"` on an input connected to a "
+            "`posed:space` that constraints revise; undeclared, it reads the "
+            "frame after the solvers and before the constraints.",
+            "A reader of `outputs:value` needs `rigExecReadPhase = \"final\"` "
+            "too. Without it the reader sees the authored value, which is "
+            "usually 0.",
+            "A translation against a reference whose axes span no volume, "
+            "such as a frame scaled to zero on one axis, fails the "
+            "evaluation. A provider frame that is itself degenerate is "
+            "reported as unavailable and read as the identity.",
+            "To measure from a point other than a frame's origin, such as a "
+            "joint's tip, set `rigExec:sourcePoint` or "
+            "`rigExec:referencePoint` in that frame's own coordinates.",
+        ],
+        "see_also": [
+            ("float_math_mover", "Float Math Mover"),
+            ("matrix_math_mover", "Matrix Math Mover"),
+            ("control", "Control"),
         ],
     },
     "surface_projector": {
