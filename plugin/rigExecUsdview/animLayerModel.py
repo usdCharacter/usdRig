@@ -37,6 +37,7 @@
 #
 import math
 import re
+import weakref
 
 from pxr import Gf, Sdf, Tf, Ts, Usd
 
@@ -1031,9 +1032,12 @@ rigExecUndo.AddSpecTracker(_TrackedSpecs)
 
 # What the usdview readers show
 
-# Stage -> {avar path: rig root path} for every avar a layer animates.
-# The gizmo and the Avar Editor ask for every avar they draw, so the
-# stage is walked once and the answer kept until the structure changes.
+# Stage key -> (weakref to the stage, {avar path: rig root path}) for every
+# avar a layer animates. The gizmo and the Avar Editor ask for every avar
+# they draw, so the stage is walked once and the answer kept until the
+# structure changes. An anonymous layer's identifier is its address, which
+# a later stage's layer can be given again, so an entry answers only for
+# the stage it was built from.
 _INDEX = {}
 _LISTENER = []
 
@@ -1058,16 +1062,17 @@ def _Index(stage):
         _LISTENER.append(Tf.Notice.RegisterGlobally(
             Usd.Notice.ObjectsChanged, _OnObjectsChanged))
     key = _StageKey(stage)
-    index = _INDEX.get(key)
-    if index is None:
-        index = {}
-        for root in RigRoots(stage):
-            if not root.GetChild(SCOPE_NAME):
-                continue
-            for layer in AnimLayerStack(stage, root.GetPath()).Layers():
-                for path in layer.Movers():
-                    index[path] = root.GetPath()
-        _INDEX[key] = index
+    hit = _INDEX.get(key)
+    if hit is not None and hit[0]() is stage:
+        return hit[1]
+    index = {}
+    for root in RigRoots(stage):
+        if not root.GetChild(SCOPE_NAME):
+            continue
+        for layer in AnimLayerStack(stage, root.GetPath()).Layers():
+            for path in layer.Movers():
+                index[path] = root.GetPath()
+    _INDEX[key] = (weakref.ref(stage), index)
     return index
 
 

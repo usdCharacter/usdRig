@@ -172,6 +172,29 @@ def TestNoStackNoRouting():
            "no stack, nothing layered")
 
 
+def TestIndexIsPerStage():
+    """A stage never reads the index of an earlier one with the same layer
+    identifiers. Anonymous identifiers are addresses, so a new stage can
+    be given a dead stage's; reopening the same layers makes that
+    certain."""
+    source = _Stage()
+    layer, session = source.GetRootLayer(), source.GetSessionLayer()
+    plain = layer.ExportToString()
+    del source
+    stage = Usd.Stage.Open(layer, session)
+    model.Create(stage, RIG)
+    _Key(stage, TX, 5.0, 1)
+    _Check(_Close(model.LayeredValue(_Attr(stage, TX), Usd.TimeCode(1)), 5.0),
+           "the layered value is indexed")
+    key = model._StageKey(stage)
+    del stage
+    layer.ImportFromString(plain)
+    stage = Usd.Stage.Open(layer, session)
+    _Check(model._StageKey(stage) == key, "the reopened stage has its key")
+    _Check(model.LayeredValue(_Attr(stage, TX), Usd.TimeCode(1)) is None,
+           "a reopened stage without a stack layers nothing")
+
+
 def TestCreate():
     stage = _Stage()
     stack = model.Create(stage, RIG)
