@@ -1,7 +1,8 @@
-# Release C++ coverage on Linux, Windows and macOS. Python and usdview run
-# headless for the usdNoodles and Assistant jobs; the remaining interactive
-# graphics stay workstation checks. Cache unchanged OpenUSD
-# separately from the project; retain test logs even when CTest fails.
+# Release C++ coverage on Linux and Windows, and on macOS in nightly and
+# manual runs. Python and usdview run headless for the usdNoodles and
+# Assistant jobs; the remaining interactive graphics stay workstation
+# checks. Cache unchanged OpenUSD separately from the project; retain test
+# logs even when CTest fails.
 
 name: usdRig
 
@@ -10,7 +11,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Nightly run of every test, including the reruns pull requests skip.
+  # Nightly run of every test, including the reruns and the macOS build that
+  # pull requests skip.
   schedule:
     - cron: "0 8 * * *"
 
@@ -1455,16 +1457,21 @@ jobs:
             sdk-cxx-objects.txt
 
 
+  # macOS runs nightly and on manual runs, not on pull requests or pushes:
+  # GitHub often has no macOS runner to give, and cancels a job that has
+  # waited 15 minutes for one. For a change that needs macOS before it
+  # merges, start a run on its branch:
+  #   gh workflow run usdrig.yml --ref <branch>
   platform-cpp:
     name: Release C++ (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2022
-            jobs: 4
-          - os: macos-15
-            jobs: 2
+        include: >-
+          ${{ fromJSON((github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch')
+          && '[{"os":"windows-2022","jobs":4},{"os":"macos-15","jobs":2}]'
+          || '[{"os":"windows-2022","jobs":4}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     steps:
@@ -1514,7 +1521,7 @@ jobs:
           key: openusd-${{ matrix.os }}-${{ runner.arch }}-${{ steps.usd.outputs.sha }}-${{ steps.msvc.outputs.version }}${{ steps.xcode.outputs.version }}-exec-imaging-nopy-v1
 
       # Compiler cache for macOS, where the build is the job's longest
-      # step. Pull requests restore from main's or their own earlier pushes.
+      # step. Manual runs restore from the nightly's on main.
       - name: Install ccache on macOS
         if: runner.os == 'macOS'
         shell: bash
