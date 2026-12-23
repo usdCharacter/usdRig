@@ -1844,11 +1844,20 @@ class GroupTarget(Target):
         angle = _SnapValue(degrees, snapStep)
         rotation = _WorldRotation(worldAxis, angle)
         rigid = self._About(rotation, self._pivot)
+        # Individual Origins turns each member about ITS OWN axis matching
+        # the ring, as a move slides along its own axis: mirrored controls
+        # then turn as mirror images.
+        local = self._axes.GetInverse().TransformDir(Gf.Vec3d(worldAxis))
 
         def intended(index, origin, inherited, inheritedOrigin):
-            if self.pivotMode == GROUP_PIVOT_INDIVIDUAL:
-                return inherited * self._About(rotation, inheritedOrigin)
-            return rigid
+            if self.pivotMode != GROUP_PIVOT_INDIVIDUAL:
+                return rigid
+            turn = rotation
+            if self._memberAxes:
+                axis = _RotationOnly(inherited).TransformDir(
+                    self._memberAxes[index].TransformDir(local))
+                turn = _WorldRotation(axis, angle)
+            return inherited * self._About(turn, inheritedOrigin)
 
         for entry in self._Solve(intended):
             self._Author(*entry)
