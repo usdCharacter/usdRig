@@ -4,8 +4,9 @@
 # tests/python/test_touch_drag_model.py has the arithmetic of a drag on made
 # up numbers. This has what only the running app can answer, on the biped:
 #
-#   * a hover over skin that can be dragged draws its arrows and authors
-#     nothing;
+#   * a hover or a press lights the region it would take hold of, the region
+#     stays lit while it is held, nothing else is ever drawn over the view,
+#     and none of it authors anything;
 #   * a pull moves the avars the region names, live, with nothing authored,
 #     nothing selected and no undo entry until the release;
 #   * THE SKIN STAYS UNDER THE POINTER. The pressed face is found again on
@@ -16,9 +17,12 @@
 #   * the default write mode writes the default;
 #   * a blend shape avar is driven the same way, and a pull past its range
 #     stops at the end of it;
-#   * skin comes before a gizmo handle drawn over it, and off the character
-#     the press is usdview's;
-#   * with the mode off, the same press selects the control as it always did.
+#   * it is what a plain pull does as soon as TouchPose is on, with nothing
+#     else to switch on;
+#   * a press that goes nowhere still selects the control, Shift still boxes,
+#     and a gizmo handle drawn over the skin keeps its press;
+#   * a region that describes no drag picks and boxes as it always did, and
+#     off the character the press is usdview's.
 #
 # Run with bin/test/run_testusdview_touch_drag.sh (or .bat).
 # Set TOUCHDRAG_SHOTS to a folder to keep frame grabs.
@@ -31,6 +35,7 @@ from pxr import Gf, Sdf, Usd
 from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 
 ARM = "L_LoArm_touch"
+UPPER = "L_UpArm_touch"
 BODY = "M_Body_touch"
 # Moves blend shape avars, not a joint.
 FACE = "M_Nose_touch"
@@ -54,6 +59,7 @@ class _Session(object):
         self.stage = self.api.stage
         self.view = appController._stageView
         self.controller = None
+        self.widgets = []
         self.shots = os.environ.get("TOUCHDRAG_SHOTS")
 
     def Settle(self):
@@ -66,17 +72,31 @@ class _Session(object):
             return
         self.Settle()
         path = os.path.join(self.shots, name + ".png")
-        # The arrows are a widget over the view, so the frame buffer alone
-        # does not have them.
         image = self.view.grabFrameBuffer()
         painter = QtGui.QPainter(image)
-        for child in self.view.children():
-            if isinstance(child, QtWidgets.QWidget) and child.isVisible():
-                child.render(painter, child.pos(), QtGui.QRegion(),
-                             QtWidgets.QWidget.DrawChildren)
+        for child in self.Widgets():
+            child.render(painter, child.pos(), QtGui.QRegion(),
+                         QtWidgets.QWidget.DrawChildren)
         painter.end()
         image.save(path)
         print("TOUCHDRAG_SHOT %s" % path)
+
+    def Widgets(self):
+        """Every widget drawn over the view: the axis, the cube, the gizmo."""
+        return [child for child in self.view.children()
+                if isinstance(child, QtWidgets.QWidget) and child.isVisible()]
+
+    def Added(self):
+        """The widgets that were not over the view before TouchPose was."""
+        return [w for w in self.Widgets() if w not in self.widgets]
+
+    def Lit(self):
+        """The names of the regions wearing the hover highlight."""
+        return [region.name
+                for model, highlight in zip(self.controller.models,
+                                            self.controller._highlights)
+                if highlight.enabled
+                for region in model.regions if region.index == highlight.key]
 
     @property
     def ratio(self):
@@ -194,6 +214,10 @@ def _Follows(session, name, by, tolerance, label):
     session.Pull(start, by)
     after = session.Where(model, face)
     session.Shot("follow_%s" % label)
+    _Check(session.Lit() == [name],
+           "%s: %s is lit while it is held: %s" % (label, name, session.Lit()))
+    _Check(not session.Added(), "%s: and nothing is drawn over the view: %s"
+           % (label, session.Added()))
     miss = math.hypot(after[0] - before[0] - by[0],
                       after[1] - before[1] - by[1])
     asked = math.hypot(*by)
@@ -218,6 +242,7 @@ def testUsdviewInputFunction(appController):
     stage = session.stage
     selection = appController._dataModel.selection
 
+    session.widgets = session.Widgets()
     registry = appController._plugRegistry
     registry.getCommandPlugin("TouchPoseContainer.touchPose").run()
     appController._processEvents()
@@ -229,12 +254,18 @@ def testUsdviewInputFunction(appController):
            if hasattr(gizmo, "UndoStack") else True,
            "drags share the gizmo's undo stack")
 
-    # --- 1. off until asked for, and T alone does not turn it on ---------
-    controller.SetActive(True)
-    _Check(not controller.dragging, "drag mode is off when TouchPose opens")
-    panel._drag.setChecked(True)
+    # --- 1. TouchPose is on, and that is all there is to switch on --------
+    controller.SetActive(False)
+    panel.SyncToggles()
+    panel._toggle.setChecked(True)
     appController._processEvents()
-    _Check(controller.dragging, "the box turns drag mode on")
+    _Check(controller.active, "the one box turns TouchPose on")
+    boxes = [box.text() for box in panel.findChildren(QtWidgets.QCheckBox)]
+    keys = [key.key().toString()
+            for key in panel.findChildren(QtGui.QShortcut)]
+    _Check(not any("drag" in text.lower() for text in boxes)
+           and "D" not in keys,
+           "and no other box or key is needed: %s, %s" % (boxes, keys))
     status = panel._status.text()
     _Check("can be dragged" in status and "cannot run" not in status,
            "every drag of the biped can run: %s" % status)
@@ -242,20 +273,33 @@ def testUsdviewInputFunction(appController):
     selection.clearPrims()
     appController._processEvents()
 
-    # --- 2. a hover shows what a pull would do ---------------------------
+    # --- 2. the highlight, and nothing else -------------------------------
     model, face, spot = session.On(ARM)
     authored = session.Layers()
     session.Hover(*spot)
     session.Settle()
-    overlay = controller.dragger.overlay
-    _Check(overlay is not None and overlay.isVisible() and overlay.arrows,
-           "a hover over the arm draws its arrows")
-    named = " ".join(arrow[3] + arrow[4] for arrow in overlay.arrows)
-    _Check("L_LoArm" in named, "and names what they move: %s" % named)
+    _Check(session.Lit() == [ARM],
+           "a hover lights the arm: %s" % session.Lit())
+    _Check(not session.Added(),
+           "and draws nothing over the view: %s" % session.Added())
     _Check(session.Layers() == authored, "and authors nothing")
     session.Shot("hover")
+    controller._lastHover = 0
     session.Hover(2, 2)
-    _Check(not overlay.isVisible(), "off the character the arrows go")
+    _Check(session.Lit() == [], "off the character nothing is lit")
+    # A finger has no hover: the press itself lights the region. A hover
+    # that was held back until after the press does not put it out.
+    session.Press(*spot)
+    _Check(session.Lit() == [ARM], "a press lights what it takes hold of")
+    controller.Hover(2, 2)
+    _Check(session.Lit() == [ARM], "a late hover leaves it lit")
+    session.Release(*spot)
+    _Check(session.Layers() == authored, "a press and release is no edit")
+    _model, region = session.Region(ARM)
+    _Check(session.Selected() == set([region.control]),
+           "it is a click, and selects the control: %s" % session.Selected())
+    selection.clearPrims()
+    appController._processEvents()
 
     # --- 3. a pull poses live, and one release is one edit ---------------
     camera = appController._dataModel.viewSettings.freeCamera
@@ -370,9 +414,89 @@ def testUsdviewInputFunction(appController):
     controller.dragger.Cancel()
     session.Settle()
 
-    # --- 8. who owns a press ---------------------------------------------
+    def _Unswitch():
+        """A box that catches a control of a limb's other mode switches the
+        limb, as any pick does. Take that back; it may be the only edit.
+        The layers as they are then: an undo leaves the empty prims."""
+        while undo.LastEdit() is not edits:
+            label = undo.LastEdit().label
+            _Check(label.startswith("Switch"), "picking is no edit: %s" % label)
+            undo.Undo()
+        session.Settle()
+        return session.Layers()
+
+    # --- 8. the clicks and boxes around it --------------------------------
+    edits = undo.LastEdit()
     model, region = session.Region(ARM)
     _model, face, spot = session.On(ARM)
+    _model, other = session.Region(UPPER)
+    _model, _face, upper = session.On(UPPER)
+    selection.setPrim(stage.GetPrimAtPath(Sdf.Path(other.control)))
+    appController._processEvents()
+    session.Pull(spot, (0, -40))
+    _Check(controller.dragger.live, "a pull poses with a control selected")
+    controller.dragger.Cancel()
+    session.Release(spot[0], spot[1] - 40)
+    appController._processEvents()
+    _Check(session.Selected() == set([other.control]),
+           "and leaves it selected: %s" % session.Selected())
+    session.Press(*spot)
+    session.Release(*spot)
+    appController._processEvents()
+    _Check(session.Selected() == set([region.control]),
+           "a click replaces the selection: %s" % session.Selected())
+    _Check(session.Layers() == authored, "and neither is an edit")
+    shift = QtCore.Qt.ShiftModifier
+    session.Press(upper[0], upper[1], shift)
+    _Check(not controller.dragger.pressed, "Shift keeps the press for picking")
+    session._Mouse(QtCore.QEvent.MouseButtonRelease, upper[0], upper[1],
+                   QtCore.Qt.LeftButton, QtCore.Qt.NoButton, shift)
+    appController._processEvents()
+    _Check(session.Selected() == set([region.control, other.control]),
+           "Shift and a click add: %s" % session.Selected())
+    selection.clearPrims()
+    appController._processEvents()
+    by = (upper[0] - spot[0], upper[1] - spot[1])
+    session.Pull(spot, by, modifiers=shift)
+    session._Mouse(QtCore.QEvent.MouseButtonRelease, upper[0], upper[1],
+                   QtCore.Qt.LeftButton, QtCore.Qt.NoButton, shift)
+    appController._processEvents()
+    _Check(set([region.control, other.control]) <= session.Selected(),
+           "Shift and a drag box-select from skin that can be pulled: %d"
+           % len(session.Selected()))
+    authored = _Unswitch()
+
+    # Two quick pulls: the second press arrives as a double click.
+    selection.clearPrims()
+    appController._processEvents()
+    session._Mouse(QtCore.QEvent.MouseButtonDblClick, spot[0], spot[1],
+                   QtCore.Qt.LeftButton, QtCore.Qt.LeftButton, None)
+    session.Move(spot[0], spot[1] - 40)
+    _Check(controller.dragger.live, "a quick second pull poses as well")
+    controller.dragger.Cancel()
+    session.Release(spot[0], spot[1] - 40)
+
+    # --- 9. a region that describes no drag -------------------------------
+    describes = controller.dragger._DragsOf
+    controller.dragger._DragsOf = lambda _model, _region: []
+    controller.dragger.LeaveSkin()
+    session.Press(*spot)
+    _Check(not controller.dragger.pressed,
+           "nothing takes hold of skin that describes no drag")
+    session.Release(*spot)
+    appController._processEvents()
+    _Check(session.Selected() == set([region.control]),
+           "a click selects its control: %s" % session.Selected())
+    session.Pull(spot, by)
+    session.Release(*upper)
+    appController._processEvents()
+    _Check(set([region.control, other.control]) <= session.Selected(),
+           "and a plain drag box-selects: %d" % len(session.Selected()))
+    authored = _Unswitch()
+    controller.dragger._DragsOf = describes
+    controller.dragger.LeaveSkin()
+
+    # --- 10. what is drawn over the skin comes first ----------------------
     if gizmo is not None:
         gizmo.SetVisible(True)
         gizmo.SetTool(gizmoUI.TOOL_TRANSLATE)
@@ -392,10 +516,9 @@ def testUsdviewInputFunction(appController):
             if under:
                 break
         _Check(under is not None, "a gizmo handle is drawn over the skin")
-        _Check(session.Press(*under) and controller.dragger.pressed
-               and not gizmo.IsDragging(),
-               "skin that can be dragged comes before the gizmo over it")
-        controller.dragger.Cancel()
+        session.Press(*under)
+        _Check(not controller.dragger.pressed and gizmo.IsDragging(),
+               "a gizmo handle keeps its press over skin that can be pulled")
         session.Release(*under)
         _Check(session.Selected() == chosen,
                "and the selection is as it was")
@@ -404,18 +527,6 @@ def testUsdviewInputFunction(appController):
     appController._processEvents()
     _Check(not session.Press(3, 3), "off the character usdview has the press")
     session.Release(3, 3)
-
-    # --- 9. off again: picking, as it always was -------------------------
-    panel._drag.setChecked(False)
-    selection.clearPrims()
-    appController._processEvents()
-    _Check(controller.active and not controller.dragging,
-           "drag mode turns off on its own")
-    _Check(session.Press(*spot), "TouchPose takes the press")
-    session.Release(*spot)
-    appController._processEvents()
-    _Check(session.Selected() == set([region.control]),
-           "and a click selects the control: %s" % session.Selected())
     _Check(session.Layers() == authored, "with nothing left authored")
     controller.SetActive(False)
     print("RIGEXEC_TOUCHDRAG_OK")

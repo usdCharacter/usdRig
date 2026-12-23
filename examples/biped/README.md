@@ -239,17 +239,17 @@ reach for:
 
 | gesture | what it does |
 |---|---|
-| click / drag | **replace** -- the selection becomes what you picked |
+| click | **replace** -- the selection becomes what you picked |
+| drag | **poses** the body; see [below](#dragging-the-skin) |
 | Shift | **toggle** -- adds what is not selected, removes what is |
 | Ctrl | **remove**, always. The one gesture that can never add. |
 
-Dragging on the body marquees, and the same three rules apply to it. The
+Dragging with Shift or Ctrl held marquees, and the same rules apply to it. The
 band catches any region it **touches**, not only ones it fully encloses -- otherwise a finger or a clavicle would be nearly uncatchable -- and only
 regions facing you, so a band across the chest does not quietly select the
 back as well.
 
-With the panel focused: **T** toggles TouchPose, **D** toggles dragging
-the skin, **P** toggles Paint,
+With the panel focused: **T** toggles TouchPose, **P** toggles Paint,
 **Ctrl+A** selects every region, **Ctrl+Shift+A** clears, **Ctrl+I**
 inverts, **Ctrl+S** saves.
 
@@ -278,10 +278,11 @@ the camera throughout.
 
 ### Dragging the skin
 
-Tick **Drag the skin to pose** and the body moves when you pull it. There is
-no control to select and no gizmo. Hover, and arrows show which ways that
-patch can go and which avars each way moves; press and pull, and they follow
-the pointer. **Shift** is finer and **Escape** puts it back. The release is
+While TouchPose is on, the body moves when you pull it. There is no control
+to select and no gizmo. Hover, and the patch you would take hold of lights
+up; press and pull, and it follows the pointer. A click that goes nowhere
+still selects the control, and Shift-drag box-selects. Nothing else is drawn
+over the view. **Shift** is finer and **Escape** puts it back. The release is
 one edit, keyed or not as the gizmo toolbar's Write mode says, and one undo.
 
 What each region does is `Biped_touch_drags.usda`, one or more

@@ -4,12 +4,12 @@ title: TouchPose
 
 # TouchPose
 
-Touch the character to select the control that moves it. Hover the skin and
-the painted region under the cursor lights up; click, and that region's
-control becomes the selection.
+Touch the character to pose it. Hover the skin and the painted region under the
+cursor lights up; pull, and the character follows. Click without pulling, and that
+region's control becomes the selection.
 
 Open **RigExec ▸ Animation Editors ▸ TouchPose** and tick *Touch the
-character to select its control* (or press ++t++ in the panel).
+character to pose it* (or press ++t++ in the panel).
 
 <figure markdown>
 ![The biped with a TouchPose region lit on its skin](../images/site/touchpose.png)
@@ -26,7 +26,9 @@ The rules are the Control Picker's, to the letter.
 | Click a region | Select its control, replacing the selection. |
 | ++shift++ + click | Add or remove. |
 | ++ctrl++ + click | Remove. |
-| Drag | Box-select every region the box touches, plus any control it covers. |
+| ++shift++ + drag | Box-select: add or remove every region the box touches, plus any control it covers. |
+| ++ctrl++ + drag | Box-select, and remove. |
+| Drag from skin that describes no drag | Box-select, replacing the selection. |
 | Click the skin off every region | Clear the selection (with no modifier). |
 | Click away from the character | Left to usdview: the camera, the gizmo and normal picking still work. |
 | Right-click a region | The [marking menu](marking-menu.md), for that region's control. |
@@ -41,28 +43,26 @@ is in progress, and comes back when it ends.
 
 ## Dragging the skin
 
-Tick *Drag the skin to pose* (++d++ in the panel) and TouchPose stops selecting.
 Press a region and pull, and the character follows: no control is selected and
 no gizmo is needed. What a pull does is described on the region itself, by
-[touch drag](../specs/touch-drags.md) prims.
+[touch drag](../specs/touch-drags.md) prims. A character whose regions describe
+none is selected by a drag as well as a click.
 
-Hover first. Arrows on the skin show the ways a region can be pulled and the
-avars each way moves. A faint arrow is already as far as it goes.
+The region under the pointer lights up, and stays lit while you hold it. Nothing
+else is drawn over the view.
 
 | Gesture | Does |
 |---|---|
 | Drag a region | Move the avars it describes, from any camera. |
 | ++shift++ while dragging | Slow down, from there on. |
 | ++esc++ while dragging | Put the pose back. |
-| Press skin that describes no drag | Nothing. |
-| Press away from the character | Left to usdview and the gizmo. |
+| Drag a gizmo handle drawn over the skin | The gizmo, as always. |
 | ++alt++ + drag | The camera, as always. |
 { .rx-keys }
 
 The region you pressed keeps the drag until you let go. Letting go writes one
 edit, a key or a default as the [gizmo's toolbar](../specs/viewport-gizmos.md) is set, and one undo
-step takes it back. The selection stays as it was. A gizmo that is on screen
-keeps working where it does not cover skin that can be pulled.
+step takes it back. The selection stays as it was.
 
 A pen drags like a mouse, and so does one finger on a touchscreen, with a little
 more travel before a press becomes a drag.
@@ -79,7 +79,6 @@ never the rig itself.
 |---|---|
 | ++t++ | Turn TouchPose on or off |
 | ++p++ | Turn painting on or off |
-| ++d++ | Turn dragging the skin on or off |
 | ++ctrl+a++ | Select every region's control |
 | ++ctrl+shift+a++ | Clear the selection |
 | ++ctrl+i++ | Invert the selection |

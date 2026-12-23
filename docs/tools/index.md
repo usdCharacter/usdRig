@@ -34,7 +34,7 @@ stage when the gesture ends, as one undoable edit.
 
     ---
 
-    Touch the character's skin to select the control that moves it.
+    Pull the character's skin to pose it, or click to select its control.
 
 -   :material-arm-flex:{ .lg .middle } **[Limbs](limbs.md)**
 

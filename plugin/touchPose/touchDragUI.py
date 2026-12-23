@@ -1,9 +1,14 @@
-"""Dragging the skin: the gesture, and the arrows that show what it does.
+"""Dragging the skin: press on the character, pull, and it follows.
 
 Press on a region that has RigExecTouchDrag prims under it, pull, and the
 avars those prims name follow. No control is selected and no gizmo is drawn.
+It is what a plain pull does whenever TouchPose is on. A press that never
+travels is still a click, and TouchPose answers it as it always has.
 `touchDragModel` holds what a drag means and the arithmetic; this file is the
-mouse, the live preview, the one edit at the end, and the overlay.
+mouse, the live preview and the one edit at the end.
+
+NOTHING IS DRAWN OVER THE VIEW. The region a press would take hold of, or is
+holding, wears TouchPose's own highlight on the skin, and that is all.
 
 IT WRITES THE WAY THE GIZMO WRITES. A sample is collected in a
 gizmoTargets.Writer and handed to Hydra through gizmoPreview, so nothing is
@@ -25,20 +30,6 @@ import touchDragModel
 # rolls further than a mouse while it is only pressing.
 SLOP = 3.0
 FINGER_SLOP = 10.0
-
-# The arrows, in logical pixels.
-ARROW = 44.0
-ARROW_GAP = 9.0
-ARROW_HEAD = 8.0
-
-# An arrow the camera looks along is drawn no shorter than this share.
-SHORTEST = 0.35
-
-ARROW_COLORS = ((255, 196, 72), (96, 200, 255), (190, 230, 110),
-                (235, 140, 220))
-
-# Avar names on one end of an arrow before the rest become a count.
-NAMES = 2
 
 
 class _EscapeFilter(QtCore.QObject):
@@ -73,12 +64,14 @@ class _EscapeFilter(QtCore.QObject):
 class _Hold(object):
     """One press: where, on what, and the gesture it may become."""
 
-    def __init__(self, region, x, y, drags):
+    def __init__(self, model, region, x, y, drags):
+        self.model = model
         self.region = region
         self.x = x
         self.y = y
         self.drags = drags
         self.gesture = None
+        self.moved = False          # past the slop: a pull, not a click
         self.stage = None
         self.writer = None
         self.recorder = None
@@ -86,26 +79,20 @@ class _Hold(object):
 
 
 class TouchDragger(object):
-    """The drag mode of one TouchPose controller."""
+    """The pulls of one TouchPose controller."""
 
     def __init__(self, controller):
         self._controller = controller
-        self._enabled = False
         self._hold = None
         self._live = False
         self._swallow = False       # the release belongs to our own press
-        self._overlay = None
         self._keys = _EscapeFilter(self.Cancel, controller)
         self._solverPosed = None
-        # What the last hover read: the drags of one region and the frames
-        # they are measured in. A press always reads afresh.
-        self._read = (None, [], {})
+        # What the last hover read: the drags of one region. A press always
+        # reads afresh.
+        self._read = (None, [])
 
     # -- state -----------------------------------------------------------
-
-    @property
-    def enabled(self):
-        return self._enabled
 
     @property
     def pressed(self):
@@ -117,26 +104,29 @@ class TouchDragger(object):
         return self._live
 
     @property
-    def overlay(self):
-        return self._overlay
+    def busy(self):
+        """The mouse belongs to a press of ours until it is released."""
+        return self._hold is not None or self._swallow
 
-    def SetEnabled(self, on):
-        on = bool(on)
-        if on == self._enabled:
-            return
+    @property
+    def held(self):
+        """(model, region) under a press, for the highlight."""
+        hold = self._hold
+        return (None, None) if hold is None else (hold.model, hold.region)
+
+    def Reset(self):
+        """TouchPose is off, or the brush has the mouse: let go of all."""
         self.Cancel()
         self._swallow = False
-        self._enabled = on
         self._Forget()
-        if not on:
-            self._HideOverlay()
 
     def _Forget(self):
-        self._read = (None, [], {})
+        self._read = (None, [])
         self._solverPosed = None
 
     def Summary(self):
-        """What the panel says when the mode is switched on."""
+        """What the panel says of the drags when TouchPose is switched on,
+        or "" for a character that describes none."""
         able, broken = 0, []
         for model in self._controller.models:
             for region in model.regions:
@@ -146,11 +136,14 @@ class TouchDragger(object):
         if broken:
             for line in broken:
                 Tf.Warn("touchPose: %s" % line)
-        text = ("%d region%s can be dragged" % (able, "" if able == 1 else "s")
-                if able else "No region on this stage describes a drag.")
-        return text + ("; %d drag%s cannot run, see the terminal"
-                       % (len(broken), "" if len(broken) == 1 else "s")
-                       if broken else "")
+        said = []
+        if able:
+            said.append("%d region%s can be dragged"
+                        % (able, "" if able == 1 else "s"))
+        if broken:
+            said.append("%d drag%s cannot run, see the terminal"
+                        % (len(broken), "" if len(broken) == 1 else "s"))
+        return "; ".join(said)
 
     # -- reading ---------------------------------------------------------
 
@@ -195,9 +188,9 @@ class TouchDragger(object):
             return frames.posed * frames.assetToWorld
         return UsdGeom.XformCache(time).GetLocalToWorldTransform(prim)
 
-    def _GestureAt(self, model, region, face, point, drags, frames):
+    def _GestureAt(self, model, region, face, point, drags):
         """A Gesture at a point of the skin, or None when nothing there can
-        be dragged. `frames` keeps the frames worked out for `drags`."""
+        be dragged."""
         controller = self._controller
         view = controller._view
         stage = self._Stage()
@@ -217,11 +210,8 @@ class TouchDragger(object):
                 normal = seen.back
             tracks = []
             for drag in drags:
-                if drag.path not in frames:
-                    frame = self._FrameOf(stage, drag, model.mesh_path, time)
-                    frames[drag.path] = (frame, _Reach(
-                        model, region, frame.ExtractTranslation()))
-                frame, reach = frames[drag.path]
+                frame = self._FrameOf(stage, drag, model.mesh_path, time)
+                reach = _Reach(model, region, frame.ExtractTranslation())
                 tracks.append(touchDragModel.Track(
                     drag, seen, point, normal, frame, scale, reach))
             start = {}
@@ -237,106 +227,66 @@ class TouchDragger(object):
 
     def Answers(self, x, y):
         """Whether a press at a physical pixel would take hold of skin."""
-        if not self._enabled:
-            return False
         model, region, _face, hidden, _point = \
             self._controller._CastPoint(x, y)
-        return not hidden and self._Draggable(model, region)
+        return not hidden and self.Describes(model, region)
 
-    def _Draggable(self, model, region):
-        return any(d.answers_drag or (not d.problem and d.callbacks)
-                   for d in self._Hovered(model, region))
-
-    def _Hovered(self, model, region):
+    def Describes(self, model, region):
+        """Whether a region has a drag, or a click of its own, that runs."""
         if region is None:
-            return []
+            return False
         if self._read[0] is not region:
-            self._read = (region, self._DragsOf(model, region), {})
-        return self._read[1]
-
-    def Hover(self, x, y):
-        """(model, region) to light at a pixel: only skin a press would
-        take hold of. Draws what a drag there does."""
-        if self._hold is not None:
-            return None, self._hold.region
-        model, region, face, hidden, point = \
-            self._controller._CastPoint(x, y)
-        if hidden or not self._Draggable(model, region):
-            self.LeaveSkin()
-            return None, None
-        gesture = self._GestureAt(model, region, face, point, self._read[1],
-                                  self._read[2])
-        if gesture is None:
-            self.LeaveSkin()
-        else:
-            self._Overlay().Show(point, gesture.Ends())
-        return model, region
+            self._read = (region, self._DragsOf(model, region))
+        return _Runs(self._read[1])
 
     def LeaveSkin(self):
-        """The pointer is off the skin: no arrows."""
-        if self._hold is None:
-            self._HideOverlay()
-            # The pose may change before the next hover.
-            self._read = (None, [], {})
+        """The pointer is off the skin. The stage may change before the next
+        hover, so that one reads its region again."""
+        self._read = (None, [])
 
     # -- the gesture -----------------------------------------------------
 
+    def TakePress(self, event):
+        """Take hold of the skin with a mouse press; True when it held."""
+        self._swallow = self.Press(*self._controller._Position(event))
+        return self._swallow
+
     def HandleButton(self, event):
-        """One press, move or release in drag mode; True when consumed."""
+        """One mouse event while `busy`; True when consumed."""
         kind = event.type()
         if kind in (QtCore.QEvent.MouseButtonPress,
                     QtCore.QEvent.MouseButtonDblClick):
-            # A second press soon after the first arrives as a double click.
-            return self._OnPress(event)
+            if self._hold is None:
+                # The release of a cancelled press never came.
+                self._swallow = False
+                return False
+            return True             # another button, mid-drag
         x, y = self._controller._Position(event)
         fine = bool(event.modifiers() & QtCore.Qt.ShiftModifier)
         if kind == QtCore.QEvent.MouseMove:
             if self._hold is None:
-                return self._swallow
+                return True
             if not event.buttons() & QtCore.Qt.LeftButton:
                 # The release went to another window.
+                self._swallow = False
                 self.Release()
                 return True
             self.Move(x, y, fine, _Slop(event))
             return True
         if event.button() != QtCore.Qt.LeftButton:
-            return self._hold is not None
+            return True
+        self._swallow = False
         if self._hold is not None:
             if self._live:
                 self.Move(x, y, fine)
             self.Release()
-            self._swallow = False
-            return True
-        took, self._swallow = self._swallow, False
-        return took
-
-    def _OnPress(self, event):
-        controller = self._controller
-        if self._hold is not None:
-            return True             # another button, mid-drag
-        self._swallow = False
-        if (event.modifiers() & QtCore.Qt.AltModifier
-                or event.button() != QtCore.Qt.LeftButton):
-            self.LeaveSkin()        # the camera is about to move
-            return False
-        if controller.PickerOwnsEvent(event) or controller.suspended:
-            return False
-        x, y = controller._Position(event)
-        if self.Press(x, y):
-            self._swallow = True
-            return True
-        if controller.GizmoOwnsAt(x, y):
-            return False
-        # Skin that describes no drag is still the character's: the press is
-        # not handed to usdview, which would select the mesh.
-        self._swallow = controller._Cast(x, y)[2] >= 0
-        return self._swallow
+        return True
 
     def Press(self, x, y):
         """Take hold of the skin at a physical pixel. True when it held."""
         self.Cancel()
         controller = self._controller
-        if not self._enabled or self._Stage() is None:
+        if self._Stage() is None:
             return False
         controller.SyncPose()
         model, region, face, hidden, point = controller._CastPoint(x, y)
@@ -344,36 +294,38 @@ class TouchDragger(object):
             return False
         self._solverPosed = None
         drags = self._DragsOf(model, region)
-        if not any(not d.problem and d.callbacks for d in drags):
+        if not _Runs(drags):
             return False
-        hold = _Hold(region, x, y, drags)
+        hold = _Hold(model, region, x, y, drags)
         hold.stage = self._Stage()
-        hold.gesture = self._GestureAt(model, region, face, point, drags, {})
+        hold.gesture = self._GestureAt(model, region, face, point, drags)
         self._hold = hold
         if not controller._yielded:
             self._keys.Listen(True)
-        if hold.gesture is not None:
-            self._Overlay().Show(point, hold.gesture.Ends())
-            controller._view.setCursor(QtCore.Qt.ClosedHandCursor)
+        # A finger presses with no hover before it.
+        controller.Light(model, region)
         return True
 
     def Move(self, x, y, fine=False, slop=0.0):
         """The held pointer is at a physical pixel. Previews the pose."""
         hold = self._hold
-        if hold is None or hold.gesture is None:
+        if hold is None:
             return {}
         if self._Stage() is not hold.stage:
             self.Cancel()
             return {}
         dx, dy = x - hold.x, y - hold.y
-        if not self._live:
+        if not hold.moved:
             reach = slop * self._controller._Ratio()
             if abs(dx) <= reach and abs(dy) <= reach:
                 return {}
+            hold.moved = True
+        if hold.gesture is None:
+            return {}
+        if not self._live:
             self._Begin(hold, [d.path for d in hold.gesture.drives])
         values = hold.gesture.MoveTo(dx, dy, fine)
         self._Preview(hold, values)
-        self._Overlay().ShowValues(self._Reading(hold, values))
         return values
 
     def _Begin(self, hold, paths):
@@ -412,18 +364,10 @@ class TouchDragger(object):
         except Exception:
             self._controller._Redraw()
 
-    def _Reading(self, hold, values):
-        names = {drive.path: drive.name for drive in hold.gesture.drives}
-        lines = ["%s  %s" % (names[path], _Number(value))
-                 for path, value in values.items()]
-        self._controller.statusChanged.emit(
-            "%s: %s" % (hold.region.label, ", ".join(lines))
-            if lines else hold.region.label)
-        return lines
-
     def Release(self):
         """Let go. Authors the drag as one edit; True when it changed
-        anything."""
+        anything. A press that never travelled is a click: the region's own
+        `click` when it describes one, and TouchPose's pick when not."""
         hold, self._hold = self._hold, None
         self._keys.Listen(False)
         if hold is None:
@@ -433,7 +377,7 @@ class TouchDragger(object):
             if self._live:
                 changed = self._Commit(hold, "Touch drag %s"
                                        % hold.region.label)
-            elif self._Stage() is hold.stage:
+            elif not hold.moved and self._Stage() is hold.stage:
                 values = touchDragModel.ClickValues(hold.drags)
                 if values:
                     self._Begin(hold, list(values))
@@ -442,6 +386,8 @@ class TouchDragger(object):
                             hold.stage.GetAttributeAtPath(path), value)
                     changed = self._Commit(hold, "Touch reset %s"
                                            % hold.region.label)
+                elif hold.region.control:
+                    self._controller.Pick([hold.region])
         finally:
             self._live = False
             self._AfterDrag()
@@ -502,26 +448,12 @@ class TouchDragger(object):
 
     def _AfterDrag(self):
         self._Forget()
-        self._HideOverlay()
-        controller = self._controller
-        if controller._view is not None:
-            controller._view.unsetCursor()
-        # The next hover is a new one, even over the same region.
-        controller._hover = None
-        controller._Redraw()
+        self._controller._Redraw()
 
-    # -- the overlay -----------------------------------------------------
 
-    def _Overlay(self):
-        view = self._controller._view
-        if self._overlay is None or self._overlay.parentWidget() is not view:
-            self._overlay = DragOverlay(view)
-        self._overlay.ratio = self._controller._Ratio()
-        return self._overlay
-
-    def _HideOverlay(self):
-        if self._overlay is not None:
-            self._overlay.Clear()
+def _Runs(drags):
+    """Whether any of a region's drags has a callback that can run."""
+    return any(not drag.problem and drag.callbacks for drag in drags)
 
 
 def _Reach(model, region, pivot):
@@ -548,149 +480,3 @@ def _Slop(event):
         finger = (event.source()
                   != QtCore.Qt.MouseEventNotSynthesized)
     return FINGER_SLOP if finger else SLOP
-
-
-def _Number(value):
-    text = "%.2f" % value
-    return "0.00" if text == "-0.00" else text
-
-
-def _EndText(side):
-    """The avars one end of an arrow moves, as "L_LoArm ry +"."""
-    names = ["%s %s" % (drive.name, "+" if sign > 0 else "\u2212")
-             for drive, sign in side[:NAMES]]
-    if len(side) > NAMES:
-        names.append("%d more" % (len(side) - NAMES))
-    return ", ".join(names)
-
-
-class DragOverlay(QtWidgets.QWidget):
-    """Arrows on the skin where a drag would run, and what it moves.
-
-    A child widget the mouse passes through, like the gizmo's, so it is a
-    constant size on screen and authors nothing.
-    """
-
-    def __init__(self, view):
-        super(DragOverlay, self).__init__(view)
-        self.ratio = 1.0
-        self.origin = None          # logical pixels
-        self.arrows = []            # (dx, dy, length, forward, backward)
-        self.values = []
-        self.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
-        self.setAttribute(QtCore.Qt.WA_NoSystemBackground, True)
-        self.setAutoFillBackground(False)
-        self.setFocusPolicy(QtCore.Qt.NoFocus)
-        self.hide()
-
-    def Show(self, point, ends):
-        """`ends` is Gesture.Ends(), drawn at a world point."""
-        self.arrows, self.values = [], []
-        for track, forward, backward in ends:
-            view = track.view
-            at = view.Project(point)
-            self.origin = (at[0] / self.ratio, at[1] / self.ratio)
-            size = (track.seen[0] ** 2 + track.seen[1] ** 2) ** 0.5
-            if size < 1e-9:
-                continue
-            share = max(min(size / max(view.Scale(point), 1e-9), 1.0),
-                        SHORTEST)
-            self.arrows.append((track.seen[0] / size, track.seen[1] / size,
-                                ARROW * share, _EndText(forward),
-                                _EndText(backward)))
-        self._Up()
-
-    def ShowValues(self, lines):
-        """The avars a live drag is moving, in place of their names."""
-        self.values = list(lines)
-        self._Up()
-
-    def Clear(self):
-        if self.isVisible():
-            self.hide()
-        self.arrows, self.values, self.origin = [], [], None
-
-    def _Up(self):
-        view = self.parentWidget()
-        if view is None:
-            return
-        self.setGeometry(0, 0, view.width(), view.height())
-        if not self.isVisible():
-            self.show()
-        self.raise_()
-        self.update()
-
-    def paintEvent(self, event):
-        if self.origin is None:
-            return
-        painter = QtGui.QPainter(self)
-        painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
-        try:
-            taken = []
-            for index, arrow in enumerate(self.arrows):
-                color = QtGui.QColor(*ARROW_COLORS[index
-                                                   % len(ARROW_COLORS)])
-                dx, dy, length, forward, backward = arrow
-                self._DrawEnd(painter, color, dx, dy, length, forward, taken)
-                self._DrawEnd(painter, color, -dx, -dy, length, backward,
-                              taken)
-            if self.values:
-                self._DrawValues(painter)
-        finally:
-            painter.end()
-
-    def _DrawEnd(self, painter, color, dx, dy, length, text, taken):
-        color = QtGui.QColor(color)
-        if not text:
-            color.setAlphaF(0.3)        # already as far as it goes
-        x, y = self.origin
-        tip = QtCore.QPointF(x + dx * length, y + dy * length)
-        tail = QtCore.QPointF(x + dx * ARROW_GAP, y + dy * ARROW_GAP)
-        side = QtCore.QPointF(-dy, dx)
-        back = tip - QtCore.QPointF(dx, dy) * ARROW_HEAD
-        head = QtGui.QPolygonF([tip, back + side * ARROW_HEAD * 0.55,
-                                back - side * ARROW_HEAD * 0.55])
-        for shade, width in ((QtGui.QColor(0, 0, 0, 150), 5.0),
-                             (color, 2.4)):
-            pen = QtGui.QPen(shade, width)
-            pen.setCapStyle(QtCore.Qt.RoundCap)
-            pen.setJoinStyle(QtCore.Qt.RoundJoin)
-            painter.setPen(pen)
-            painter.setBrush(shade)
-            painter.drawLine(tail, back)
-            painter.drawPolygon(head)
-        if text and not self.values:
-            self._DrawText(painter, [text], x + dx * (length + 8),
-                           y + dy * (length + 8), dx, dy, color, taken)
-
-    def _DrawValues(self, painter):
-        x, y = self.origin
-        self._DrawText(painter, self.values, x + 18, y - ARROW - 18, 1, 0,
-                       QtGui.QColor(255, 255, 255), [])
-
-    def _DrawText(self, painter, lines, x, y, dx, dy, color, taken):
-        """Lines in a dark plate that starts at a point and grows away from
-        the arrow, kept in the view and clear of the plates before it."""
-        metrics = painter.fontMetrics()
-        width = max(metrics.horizontalAdvance(line) for line in lines) + 10
-        height = metrics.height() * len(lines) + 4
-        left = x if dx > 0.35 else x - width if dx < -0.35 else x - width / 2
-        top = y if dy > 0.35 else y - height if dy < -0.35 \
-            else y - height / 2
-        left = min(max(left, 2), self.width() - width - 2)
-        top = min(max(top, 2), self.height() - height - 2)
-        plate = QtCore.QRectF(left, top, width, height)
-        for other in taken:
-            if plate.intersects(other):
-                plate.moveTop(other.bottom() + 2 if dy >= 0
-                              else other.top() - height - 2)
-        taken.append(plate)
-        painter.setPen(QtCore.Qt.NoPen)
-        painter.setBrush(QtGui.QColor(20, 20, 24, 190))
-        painter.drawRoundedRect(plate, 4, 4)
-        painter.setPen(color)
-        for index, line in enumerate(lines):
-            painter.drawText(
-                QtCore.QPointF(plate.left() + 5, plate.top() + 2
-                               + metrics.ascent()
-                               + index * metrics.height()), line)

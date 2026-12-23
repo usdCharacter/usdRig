@@ -10,8 +10,8 @@ The same `RigExecWidgetAPI` says what it drives and how far, with the same
 names, meanings and callback ops, so there is one way to describe a drag in a
 rig.
 
-**Status.** usdview's TouchPose has it, as a mode of its own next to picking
-controls. See [Dragging the skin](../tools/touchpose.md#dragging-the-skin).
+**Status.** usdview's TouchPose has it. It is what a pull does whenever TouchPose
+is on. See [Dragging the skin](../tools/touchpose.md#dragging-the-skin).
 
 ## A region that turns the jaw
 
@@ -130,7 +130,10 @@ smile away first and then starts the frown. This needs `clamp`.
   the gizmo previews, over the authored value. The release writes one edit: a
   key or a default, whichever the gizmo toolbar is set to, and one undo step.
 - ++shift++ slows what follows to a fifth. ++esc++ drops the drag.
-- **Selection is not touched**, by a press, a drag or a click.
+- **A pull never touches the selection.** Only a press that goes nowhere can: it
+  is a click, and does what a click on that region did before it had any drags. In
+  TouchPose that selects the region's control. A region with a `click` callback
+  runs that instead.
 
 A drag is dead, and says why, when it drives nothing, when a target is missing or
 is not an avar of a control or joint on the same rig, when a mover writes the
@@ -138,11 +141,17 @@ avar, or when its callbacks cannot run.
 
 ## What a host shows
 
-Hovering skin that can be pulled lights its region and draws an arrow for each
-drag, along the skin, with the avars each end moves and which way. An end with
-nowhere left to go is faint. While pulling, the arrows give way to the values.
+Hovering skin that can be pulled lights its region, and the region stays lit
+while it is held. That is all a host shows: no arrows, names, values or handles
+over the view. The character moving is the feedback.
 
-Skin with no drag of its own does not light, and a press there does nothing.
+There is no mode to turn on. A region with no drag that can run behaves as if
+this page did not exist: it lights, a click selects its control and a pull draws
+a selection box. So a rig can describe drags for some of its regions and not
+others.
+
+What is drawn over the skin comes first. A press on a gizmo handle or a picker
+belongs to it, or a selected control's handles could not be used over the body.
 
 ## Authoring
 
@@ -152,6 +161,7 @@ regions then never touches the drags. Saving regions from the TouchPose panel
 also keeps any drags authored in the same file.
 
 A region with a drag needs no `rigExec:touch:control`. Without one it is
-draggable and cannot be picked. With both it does each in its own mode.
+draggable and a click on it does nothing. With both, a pull poses and a click
+selects.
 
 RigExec evaluates none of this. The engine sees avars change and nothing else.

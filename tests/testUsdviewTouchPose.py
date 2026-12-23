@@ -685,7 +685,11 @@ def testUsdviewInputFunction(appController):
 
     selection.clearPrims()
     appController._processEvents()
-    _SendDrag(view, a[0], a[1], b[0], b[1], viewport.ratio)
+    # Shift, because a plain drag that starts on skin with a pull of its own
+    # poses instead (testUsdviewTouchDrag.py). On nothing selected the two
+    # box-selects catch the same.
+    _SendDrag(view, a[0], a[1], b[0], b[1], viewport.ratio,
+              QtCore.Qt.ShiftModifier)
     appController._processEvents()
     dragged = _Selected(selection)
     _Check(dragged == names,

@@ -88,11 +88,12 @@ editor's own filter runs, so forwarded events behave identically.
 
 ### TouchPose controller
 
-`SetDragging(on)` turns on the mode where a pull on the skin moves the avars its
-region [describes](touch-drags.md); `dragging` reads it. `dragger` is the object
-behind it. A host with a pointer of its own drives it in physical pixels:
-`Press(x, y)`, `Move(x, y, fine)`, then `Release()` to author one edit or
-`Cancel()` to drop it. `Answers(x, y)` says whether a press there would take hold.
+While the controller is active, a pull on the skin moves the avars its region
+[describes](touch-drags.md). `dragger` is the object behind it. A host with a
+pointer of its own drives it in physical pixels: `Press(x, y)`,
+`Move(x, y, fine)`, then `Release()` to author one edit or `Cancel()` to drop it.
+A `Release` with no `Move` before it is a click, and selects the region's control.
+`Answers(x, y)` says whether a press there would take hold.
 
 ### Gizmo controller
 

@@ -383,12 +383,6 @@ def TestTwoWays():
     _Check(_Near(out[0][_SMILE], 0) and _Near(out[0].get(_FROWN, 0), 0)
            and _Near(out[1][_FROWN], 0.5),
            "through the middle with nothing lost: %s" % out)
-    ends = model.Gesture([track], rest).Ends()[0]
-    _Check([(d.path, s) for d, s in ends[1]] == [(_SMILE, 1)]
-           and [(d.path, s) for d, s in ends[2]] == [(_FROWN, 1)],
-           "and the hint names each end's own avar")
-    full = model.Gesture([track], {_SMILE: 1.0, _FROWN: 0.0}).Ends()[0]
-    _Check(full[1] == [], "an end with nowhere to go is empty")
     print("two ways: opposite avars on one drag OK")
 
 

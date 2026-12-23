@@ -755,37 +755,6 @@ class Gesture(object):
             values[path] = value
         return values
 
-    def Ends(self):
-        """[(track, forward, backward)]: what a short pull each way does.
-
-        Each side is [(drive, +1 or -1)], the avars that would rise or fall
-        from where they are now. An avar already at its end is left out, so
-        a side with nothing in it is a pull that does nothing.
-        """
-        found = []
-        for track, mapping in zip(self.tracks, self._mappings):
-            sides = []
-            for way in (1.0, -1.0):
-                amount = way * self._Nudge(track, mapping)
-                side = []
-                for index, delta in enumerate(mapping.Deltas(amount, track)):
-                    drive = track.drag.drives[index]
-                    value = self.start[drive.path]
-                    change = drive.Clamp(value + delta) - value \
-                        if mapping.clamps else delta
-                    if abs(change) > 1e-9:
-                        side.append((drive, 1 if change > 0 else -1))
-                sides.append(side)
-            found.append((track, sides[0], sides[1]))
-        return found
-
-    @staticmethod
-    def _Nudge(track, mapping):
-        """World units for a pull short enough to read as a direction."""
-        if track.drag.travel > 0:
-            return 0.02 * track.drag.travel * track.scale
-        return 0.02 * max((track.point - track.pivot).GetLength(), 1e-6)
-
 
 def ClickValues(drags):
     """{avar path: value} for a click: each reset's avars at their rest."""

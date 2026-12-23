@@ -8,7 +8,7 @@
 # is what needs the app: that the deformed skin stays under the pointer from
 # any camera, that nothing is authored or selected until the release, that a
 # release is one key and one undo entry, that Escape puts the pose back, and
-# that TouchPose picks as before with the mode off. Prints
+# that clicks, boxes and gizmo handles still work around it. Prints
 # RIGEXEC_TOUCHDRAG_OK.
 #
 # Usage: bin/test/run_testusdview_touch_drag.sh [stage.usda] [rendererDisplayName]
