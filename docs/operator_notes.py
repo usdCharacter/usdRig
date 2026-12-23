@@ -191,6 +191,11 @@ visible.""",
             "avar to it: a [proxy avar](../concepts/proxy-avars.md). Animation "
             "stays on the avar the connection points at, and a host edits that "
             "one.",
+            "`rigExec:normalization` names the movers that convert the "
+            "control's avars from the units an animator authors to the "
+            "units the rig reads; see "
+            "[control normalization](../concepts/control-normalization.md) "
+            "for setting and calibrating it.",
             # No guide:* token is read anywhere in libs/rigExec (the evaluator);
             # only the imaging plugin consumes them, and an unrecognized pair
             # resolves to no guide at all in _FindControlGuideShape

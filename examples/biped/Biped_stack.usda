@@ -24,6 +24,7 @@
     and the face can be muted as a whole or layer by layer."""
     metersPerUnit = 0.01
     subLayers = [
+        @./Biped_face_normalization.usda@,
         @./Biped_limb_zero.usda@,
         @./Biped_spaces.usda@,
         @./Biped_autoclav.usda@,

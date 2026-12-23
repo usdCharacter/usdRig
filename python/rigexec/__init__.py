@@ -106,6 +106,11 @@ from . import binding
 from .binding import generate_skin_weights
 from . import zeropose
 from .zeropose import mirror_control_frames, set_limb_zero_pose
+from . import normalization
+from .normalization import (
+    Calibration, Normalization, NormalizationEdit, avar_users,
+    calibrate_control, control_normalization, offset_factors,
+    set_control_normalization)
 
 # Re-exported native surface.
 
@@ -200,6 +205,9 @@ __all__ = [
     "export_baked", "InverseResult", "solve_parameters",
     "binding", "generate_skin_weights",
     "zeropose", "set_limb_zero_pose", "mirror_control_frames",
+    "normalization", "Calibration", "Normalization", "NormalizationEdit",
+    "avar_users", "calibrate_control", "control_normalization",
+    "offset_factors", "set_control_normalization",
 ]
 
 # Schema plugin registration.

@@ -182,6 +182,16 @@ class RigExecControl "RigExecControl" (
     uniform bool rigExec:translationEnabled = true (
         doc = "Whether a channelSpaces control accepts translation edits. Rotation and scale remain editable when false."
     )
+    rel rigExec:normalization (
+        doc = """Optional single prim holding this control's normalization:
+        the RigExecFloatMathMover prims under it that multiply one of this
+        control's translation or rotation avars by a constant, converting
+        the value an animator authors into the units the rig reads. The
+        movers are ordinary property revisions and are what evaluation
+        runs; this relationship only lets a host find them, so that it
+        applies the same factors when it composes the control's frame and
+        divides by them when a viewport edit becomes an avar value."""
+    )
     rel guide:source (
         doc = "Optional single rig control or joint whose evaluated frame places the guide. Picking still selects the owning control."
     )

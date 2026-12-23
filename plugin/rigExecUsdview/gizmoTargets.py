@@ -17,8 +17,8 @@ from gizmoFrames import (
     AVAR_ORDER, AVAR_R, AVAR_RSPIN, AVAR_S, AVAR_T, AvarsMatrix,
     ComputeRigFrames, FindRigRoot, IsRigXformable, NormalizeAvarScale,
     PoseProviderChain, ProxySource, ReadsScaleAvars, REST_R, REST_SPACE,
-    REST_T, RestSpace, RotationSign, ScalarAvar, _Context, _DropFromPreview,
-    _MatrixAttr, _PreviewBucket, _Previewed, _previewValues,
+    REST_T, RestSpace, RotationSign, ScalarAvar, SpinSign, _Context,
+    _DropFromPreview, _MatrixAttr, _PreviewBucket, _Previewed, _previewValues,
 )
 from gizmoRotation import (
     _AXES, _AxisRotation, _IDENTITY, _Linear, _NormalizeOrder, _RotationOnly,
@@ -636,7 +636,7 @@ class RigPoseTarget(_RigTarget):
 
     def GimbalFrame(self):
         spin = _AxisRotation(0, ScalarAvar(
-            self.prim, AVAR_RSPIN, self.time, 0.0) * self._Sign()[0])
+            self.prim, AVAR_RSPIN, self.time, 0.0) * SpinSign(self.prim))
         return _FrameAt(spin * self._Pw(),
                         self.GizmoMatrix().ExtractTranslation())
 
@@ -652,7 +652,9 @@ class RigPoseTarget(_RigTarget):
             return
         translation = self.frames.translationP if self.frames.translationP is not None else self.frames.P
         local = _Linear(translation * self.frames.assetToWorld).GetInverse().TransformDir(
-            Gf.Vec3d(worldDelta)) / self.frames.unitScale
+            Gf.Vec3d(worldDelta))
+        local = Gf.Vec3d(*(local[i] / scale for i, scale in
+                           enumerate(self.frames.unitScales)))
         base = [self._base[n] for n in AVAR_T]
         self._WriteVector(AVAR_T, _SnapTranslation(
             base, local, snapStep, snapAbsolute))
@@ -664,7 +666,7 @@ class RigPoseTarget(_RigTarget):
         # World linear = S * R * spin * linear(P*assetToWorld); only R is
         # ours to move, so spin * P is the channel frame it turns inside.
         channel = _AxisRotation(
-            0, self._base[AVAR_RSPIN] * sign[0]) * self._Pw()
+            0, self._base[AVAR_RSPIN] * SpinSign(self.prim)) * self._Pw()
         rNew = SolveWorldRotation(RotationFromEuler(order, *base), channel,
                                   worldAxis, _SnapValue(degrees, snapStep))
         solved = DecomposeEuler(rNew, order, hint=base)
