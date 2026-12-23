@@ -145,7 +145,7 @@ jobs:
 
       - name: Install a compiler
         timeout-minutes: 10
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends g++
+        run: tools/ci_apt_install.sh g++
 
       # The check compiles the configured runtime sources (including the
       # generated mover kernels) from this checkout, so it needs the
@@ -227,8 +227,7 @@ jobs:
       - name: Install a compiler
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++ ninja-build \
+          tools/ci_apt_install.sh g++ ninja-build \
             libvulkan-dev mesa-vulkan-drivers glslc
 
       # No OpenUSD prefix and no OpenGL: configure must succeed without them.
@@ -483,8 +482,7 @@ jobs:
       - name: Install configure dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          tools/ci_apt_install.sh \
             ninja-build ccache libgl1-mesa-dev xorg-dev
 
       - name: Download OpenUSD prefix
@@ -524,8 +522,7 @@ jobs:
       - name: Install build tools
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          tools/ci_apt_install.sh \
             ninja-build ccache libgl1-mesa-dev xorg-dev
 
       - name: ccache
@@ -631,9 +628,7 @@ jobs:
       - name: Install test runtime dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            libgl1-mesa-dev xorg-dev
+          tools/ci_apt_install.sh libgl1-mesa-dev xorg-dev
 
       - name: Run CTest shard
         run: |
@@ -757,8 +752,7 @@ jobs:
       - name: Install build and test dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          tools/ci_apt_install.sh \
             ninja-build ccache libgl1-mesa-dev xorg-dev python3-dev xvfb \
             libglew-dev libstb-dev rapidjson-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
@@ -778,7 +772,8 @@ jobs:
       - name: Python environment for the suite
         run: |
           python3 -m venv noodles-venv
-          noodles-venv/bin/python -m pip install --disable-pip-version-check \
+          tools/ci_retry.sh \
+            noodles-venv/bin/python -m pip install --disable-pip-version-check \
             PySide6 PyOpenGL numpy pybind11
 
       - name: Probe the Qt session the drivers need
@@ -905,13 +900,14 @@ jobs:
 
       # The same set the usdNoodles job installs: the Qt xcb platform plugin
       # is unloadable without the system XCB libraries, and xvfb plus Mesa
-      # give the driver a GLX display.
+      # give the driver a GLX display. GLEW, stb and RapidJSON come from apt
+      # here too, or the noodles configure downloads them from GitHub.
       - name: Install build and test dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          tools/ci_apt_install.sh \
             ninja-build ccache libgl1-mesa-dev xorg-dev python3-dev xvfb \
+            libglew-dev libstb-dev rapidjson-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
             libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 libglib2.0-0t64 \
             libdbus-1-3
@@ -926,7 +922,8 @@ jobs:
       - name: Python environment for the suites
         run: |
           python3 -m venv assistant-venv
-          assistant-venv/bin/python -m pip install --disable-pip-version-check \
+          tools/ci_retry.sh \
+            assistant-venv/bin/python -m pip install --disable-pip-version-check \
             PySide6 PyOpenGL numpy pybind11
 
       - name: Download OpenUSD prefix
@@ -1008,8 +1005,7 @@ jobs:
       - name: Install consumer build dependencies
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgl1-mesa-dev xorg-dev
+          tools/ci_apt_install.sh libgl1-mesa-dev xorg-dev
 
       - name: Download OpenUSD prefix
         uses: actions/download-artifact@v4
@@ -1243,8 +1239,7 @@ jobs:
       - name: Install consumer tools
         timeout-minutes: 10
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++
+          consumer-src/tools/ci_apt_install.sh g++
 
       - name: Download installed SDK data only
         uses: actions/download-artifact@v4
