@@ -1,0 +1,53 @@
+# Reruns usdRig jobs that GitHub never started: a hosted runner was not
+# acquired (macOS arm64 capacity), so the job failed with no steps. Jobs
+# that ran and failed are never rerun.
+
+name: Retry unstarted jobs
+
+on:
+  workflow_run:
+    workflows: [usdRig]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Rerun jobs no runner picked up
+        run: |
+          set -euo pipefail
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
+            --jq '.jobs[] | select((.conclusion == "failure" or .conclusion == "cancelled") and (.steps | length) == 0) | .id')
+          unstarted=()
+          for job in $jobs; do
+            if gh api "repos/$REPO/check-runs/$job/annotations" \
+                --jq '.[].message' | grep -q "was not acquired by Runner"; then
+              unstarted+=("$job")
+            fi
+          done
+          if [ ${#unstarted[@]} -eq 0 ]; then
+            echo "No job was left without a runner." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          failed=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")] | length')
+          if [ "$failed" -eq ${#unstarted[@]} ]; then
+            gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+          else
+            # One job per attempt: the run is busy once a rerun starts, and
+            # the next completion picks up the rest.
+            gh api -X POST "repos/$REPO/actions/jobs/${unstarted[0]}/rerun"
+          fi
+          echo "Rerun requested for jobs without a runner: ${unstarted[*]}" >> "$GITHUB_STEP_SUMMARY"
