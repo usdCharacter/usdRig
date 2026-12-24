@@ -2420,11 +2420,11 @@ each predicting the points under gravity, projecting the stretch and bend
 constraints colour by colour (no two constraints of a colour share a point),
 limiting each free point to its pin's rest distance (tethers), pulling points
 toward their incoming positions by their pin weight and `inputs:attract`, and
-pushing points out of the collider triangles they are within reach of, with
-friction. A point closes the collision gap along the closest violated
-triangle's normal, and a triangle counts only when its closest point is within
-`max(thickness, collisionDepth)`. The common mover envelope blends the
-result. On the GPU the same passes run as compute dispatches at the
+pushing points out of the colliders, with friction. The nearest collider
+triangle within `max(thickness, collisionDepth)` decides alone. In front of it
+a point closer than the thickness leaves straight away from the nearest point;
+behind it, up to the depth, along the triangle's normal. The common mover
+envelope blends the result. On the GPU the same passes run as compute dispatches at the
 publication boundary, one per pass over the whole cloth.""",
         "wiring": [
             ("`rigExec:moves`", "One native mesh's points property: the cloth.", "yes"),

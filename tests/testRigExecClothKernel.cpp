@@ -5,9 +5,11 @@
 // rigid input motion is carried rigidly, repeated solves are bit-identical,
 // and a window whose first frame has a collider cutting through the cloth
 // starts before the contact, so a ball pushed through a curtain keeps it in
-// front frame after frame. A solve continued from a kept state gives the bits
-// of a whole one. A format-25 (RCL1) compiled rig plays as it was
-// exported. Header-only and USD-free.
+// front frame after frame. The nearest collider triangle alone decides a
+// contact, so cloth that hovers clear of a corner or a thin plate is left
+// alone. A solve continued from a kept state gives the bits of a whole one. A
+// format-25 (RCL1) compiled rig plays as it was exported. Header-only and
+// USD-free.
 #include "rigExecMath/clothKernel.h"
 #include "rigExecBinary/clothPlayback.h"
 
@@ -376,6 +378,91 @@ TestSphereSweepsThroughCurtain()
     for (size_t i = 0; i < mesh.pointCount; ++i)
         front = std::max(front, out[3 * i + 2]);
     CHECK(front > 4.0f);
+}
+
+// A closed box of outward triangles.
+Mesh
+Box(float x, float y, float z, float top)
+{
+    Mesh m;
+    for (int k = 0; k < 8; ++k) {
+        m.points.push_back(k & 1 ? x : -x);
+        m.points.push_back(k & 2 ? top : top - y);
+        m.points.push_back(k & 4 ? z : -z);
+    }
+    m.counts.assign(6, 4);
+    m.indices = {2, 6, 7, 3, 0, 1, 5, 4, 1, 3, 7, 5,
+                 0, 4, 6, 2, 4, 5, 7, 6, 0, 2, 3, 1};
+    return m;
+}
+
+RigExecClothContact
+Touch(const Mesh &collider, const std::vector<float> &p, float thickness,
+      float depth)
+{
+    RigExecClothColliders colliders;
+    CHECK(RigExecAppendClothCollider(
+        collider.Size(), collider.counts.data(), collider.counts.size(),
+        collider.indices.data(), collider.indices.size(), false, &colliders));
+    RigExecClothGrid grid;
+    std::vector<uint64_t> scratch;
+    const float *points = collider.points.data();
+    RigExecBuildClothGrid(colliders, points, points, std::max(thickness, depth),
+                          &grid, &scratch);
+    return RigExecClothFindContact(colliders, grid, points, points, 1.0f,
+                                   p.data(), thickness, depth);
+}
+
+void
+TestNearestTriangleDecidesContact()
+{
+    const auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+    const auto is = [&](const RigExecClothContact &c, float violation, float x,
+                        float y, float z) {
+        return c.triangle >= 0 && near(c.violation, violation) &&
+               near(c.normal[0], x) && near(c.normal[1], y) &&
+               near(c.normal[2], z);
+    };
+    const Mesh box = Box(5, 10, 5, 0);
+    // Clear above the box, by its edge: 1 behind the plane of the side face,
+    // whose nearest point is within the depth too.
+    CHECK(Touch(box, {4, 2, 0.3f}, 1, 3).triangle < 0);
+    // Clear above a plate thinner than the depth: behind its underside.
+    CHECK(Touch(Box(5, 0.5f, 5, 0), {1, 1.5f, 0.3f}, 1, 3).triangle < 0);
+    // Too close to a face, inside by a face, and past the depth.
+    CHECK(is(Touch(box, {1, 0.4f, 0.3f}, 1, 3), 0.6f, 0, 1, 0));
+    CHECK(is(Touch(box, {4.5f, -2, 0.3f}, 1, 3), 1.5f, 1, 0, 0));
+    CHECK(Touch(box, {1, -4, 0.3f}, 1, 3).triangle < 0);
+    // Round an edge and a corner the push is away from the nearest point.
+    const float s = std::sqrt(0.5f), r = std::sqrt(1.0f / 3.0f);
+    CHECK(is(Touch(box, {5 + 0.5f * s, 0.5f * s, 0.3f}, 1, 3), 0.5f, s, s, 0));
+    CHECK(is(Touch(box, {5 + 0.5f * r, 0.5f * r, 5 + 0.5f * r}, 1, 3), 0.5f, r,
+             r, r));
+    // Sheets that rest clear of the box and of the plate, over their edges,
+    // stay where they are.
+    for (const float height : {10.0f, 0.5f}) {
+        const Mesh collider = Box(5, height, 5, 0);
+        Mesh sheet = Sheet(15, 13, 1.5f);
+        RigExecClothSettings settings;
+        RigExecClothMesh mesh;
+        CHECK(Build(sheet, nullptr, settings, &mesh));
+        RigExecClothColliders colliders;
+        CHECK(RigExecAppendClothCollider(
+            collider.Size(), collider.counts.data(), collider.counts.size(),
+            collider.indices.data(), collider.indices.size(), false,
+            &colliders));
+        RigExecClothParameters p;
+        p.gravity[1] = 0;
+        p.thickness = 1;
+        p.collisionDepth = 3;
+        const auto out = Solve(mesh, colliders, settings, p,
+                               std::vector<std::vector<float>>(6, sheet.points),
+                               [&](size_t) { return collider.points; });
+        float moved = 0;
+        for (size_t i = 0; i < out.size(); ++i)
+            moved = std::max(moved, std::fabs(out[i] - sheet.points[i]));
+        CHECK(moved < 1e-4f);
+    }
 }
 
 void
@@ -1091,6 +1178,7 @@ main()
     TestPinnedCurtainHangs();
     TestSheetLandsOnPlane();
     TestSphereSweepsThroughCurtain();
+    TestNearestTriangleDecidesContact();
     TestFollowsInput();
     TestCarriedRigidly();
     TestClearOfColliders();
