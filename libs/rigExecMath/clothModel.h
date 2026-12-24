@@ -88,13 +88,22 @@ struct RigExecClothModel {
     /// Two UV coordinates per triangle corner, in the cloth's triangulation.
     std::vector<float> triangleUV;
     std::vector<RigExecClothProfile> profiles;
+    /// How fast the ends of an edge lose the velocity they have against each
+    /// other, per second: the friction inside the fabric. It needs no profile.
+    float internalDamping = 0;
     bool Empty() const
     {
         return profiles.empty();
     }
+    /// Asks for something only the CPU kernel does.
+    bool CpuOnly() const
+    {
+        return !Empty() || internalDamping > 0;
+    }
     bool operator==(const RigExecClothModel &b) const
     {
-        return triangleUV == b.triangleUV && profiles == b.profiles;
+        return triangleUV == b.triangleUV && profiles == b.profiles &&
+               internalDamping == b.internalDamping;
     }
 };
 
@@ -172,6 +181,8 @@ RigExecClothValidateModel(const RigExecClothModel &model, size_t points,
             *why = s;
         return false;
     };
+    if (!std::isfinite(model.internalDamping) || model.internalDamping < 0)
+        return fail("cloth internal damping must be finite and not negative");
     if (!model.triangleUV.empty() && model.triangleUV.size() != triangles * 6)
         return fail("cloth UVs do not match triangle corners");
     for (float v : model.triangleUV)

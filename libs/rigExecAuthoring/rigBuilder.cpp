@@ -3495,6 +3495,14 @@ RigExecClothMoverHandle::SetTetherSlack(float slack)
 }
 
 void
+RigExecClothMoverHandle::SetInternalDamping(float rate)
+{
+    _RequireFiniteAtLeast(rate, 0.0, "cloth internal damping");
+    _AuthorAttr(GetPrim(), SchemaAttrText::rigExecInternalDamping,
+                SdfValueTypeNames->Float, VtValue(rate));
+}
+
+void
 RigExecClothMoverHandle::SetFrameRate(double framesPerSecond)
 {
     _RequireFiniteAtLeast(framesPerSecond, 0.0, "cloth frame rate");

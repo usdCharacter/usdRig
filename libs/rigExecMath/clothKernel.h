@@ -893,9 +893,9 @@ RigExecBuildClothGrid(const RigExecClothColliders &colliders,
             int32_t(e >> 32);
 }
 
-/// The collision answer for one particle at one substep: the closest
-/// violated triangle, its normal and the closest point's barycentric
-/// weights.
+/// The collision answer for one particle at one substep: the nearest triangle
+/// when the particle touches it, how far the particle has to move, the
+/// direction it moves in and the nearest point's barycentric weights.
 struct RigExecClothContact {
     int32_t triangle = -1;
     float violation = 0.0f;
@@ -903,13 +903,20 @@ struct RigExecClothContact {
     float weights[3] = {0, 0, 0};
 };
 
-/// Finds the closest violated collider triangle for particle position \p p
-/// at substep fraction \p t between collider points \p before and \p after.
-/// A triangle is violated when its closest point lies within the reach,
-/// max(\p thickness, \p depth), of \p p, and \p p is within \p thickness in
-/// front of it or at most \p depth behind it. The closest one wins, so a
-/// particle near one side of a thin part is never pushed through it by the
-/// far side; a tie breaks to the lower triangle.
+/// Finds what particle position \p p touches at substep fraction \p t between
+/// collider points \p before and \p after. The nearest triangle within the
+/// reach, max(\p thickness, \p depth), decides alone. In front of it the
+/// particle touches closer than \p thickness and leaves straight away from
+/// the nearest point, so a rounded surface pushes the same from every side.
+/// Behind it, up to \p depth, the particle leaves along the triangle's normal.
+/// Where triangles share the nearest edge or corner, the one that faces the
+/// particle most tells the side; a tie breaks to the lower triangle.
+///
+/// A triangle farther away never answers for a nearest one that is clear. A
+/// particle that hovers past \p thickness in front of a limb is behind the
+/// planes of the triangles round its next bend, and behind the far side of a
+/// thin part, each within \p depth: a push out of one of those throws it
+/// along or through the surface it was clear of, again each time it returns.
 ///
 /// The grid only finds candidates: a triangle within the reach of \p p at
 /// any substep of the tick lies in the swept box the grid padded by at
@@ -933,7 +940,10 @@ RigExecClothFindContact(const RigExecClothColliders &colliders,
     if (grid.bucketStart.size() < 2 || colliders.triangles.empty())
         return best;
     const float reach = std::max(thickness, depth);
+    // Distances to one shared edge or corner differ by rounding only.
+    const float slack = kRigExecFloatContactTie * reach;
     float bestDistance = std::numeric_limits<float>::infinity();
+    float bestSigned = 0.0f, bestFacing = 0.0f;
     const uint32_t bucket =
         Hash(Cell(p[0], grid.cellSize), Cell(p[1], grid.cellSize),
              Cell(p[2], grid.cellSize), grid.bucketMask);
@@ -999,26 +1009,29 @@ RigExecClothFindContact(const RigExecClothColliders &colliders,
             Sub(p, q, d);
             const float signedDistance = Dot(d, n);
             const float distance = Length(d);
-            if (distance > reach)
+            if (!(distance <= std::min(reach, bestDistance + slack)))
                 continue;
-            if (signedDistance >= thickness || signedDistance < -depth)
+            const float facing =
+                distance > slack ? std::abs(signedDistance) / distance : 1.0f;
+            if (distance >= bestDistance - slack && !(facing > bestFacing))
                 continue;
-            if (signedDistance >= 0.0f && distance >= thickness)
-                continue;
-            if (distance < bestDistance ||
-                (distance == bestDistance && tri < best.triangle)) {
-                bestDistance = distance;
-                best.triangle = tri;
-                best.violation = thickness - signedDistance;
-                best.normal[0] = n[0];
-                best.normal[1] = n[1];
-                best.normal[2] = n[2];
-                best.weights[0] = w[0];
-                best.weights[1] = w[1];
-                best.weights[2] = w[2];
+            bestDistance = std::min(bestDistance, distance);
+            bestSigned = signedDistance;
+            bestFacing = facing;
+            best.triangle = tri;
+            const bool away = signedDistance >= 0.0f && distance > slack;
+            for (int a = 0; a < 3; ++a) {
+                best.normal[a] = away ? d[a] / distance : n[a];
+                best.weights[a] = w[a];
             }
         }
     }
+    if (best.triangle < 0)
+        return best;
+    const float gap = bestSigned >= 0.0f ? bestDistance : bestSigned;
+    if (gap >= thickness || gap < -depth)
+        return RigExecClothContact();
+    best.violation = thickness - gap;
     return best;
 }
 
@@ -1311,6 +1324,46 @@ RigExecClothVelocity(const RigExecClothMesh &mesh, const RigExecClothStep &s,
     for (int a = 0; a < 3; ++a) {
         const size_t k = 3 * i + size_t(a);
         velocity[k] = (x[k] - previous[k]) / s.h * s.damp;
+    }
+}
+
+/// Friction inside the fabric, after the velocity pass: edge by edge, in
+/// constraint order, the two ends lose part of the velocity they have against
+/// each other, in every direction, so bending and stretching both spend it.
+/// The impulse is equal and opposite, so a cloth that falls or moves as a
+/// whole keeps its speed, where inputs:damping slows it against the space it
+/// moves in. It is not along the edge, so a turn of the whole does spend some:
+/// a sheet that swings from its pins comes to rest sooner, the fewer rows it
+/// has the more. A kinematic end counts with the velocity of its own path and
+/// keeps it.
+inline void
+RigExecClothInternalDamping(const RigExecClothMesh &mesh,
+                            const RigExecClothStep &s, const float *x,
+                            const float *previous, float *velocity)
+{
+    const float take = 1.0f - std::exp(-mesh.model.internalDamping * s.h);
+    if (!(take > 0.0f))
+        return;
+    for (size_t i = 0; i < mesh.pointCount; ++i) {
+        if (mesh.inverseMass[i] != 0.0f)
+            continue;
+        for (size_t a = 3 * i; a < 3 * i + 3; ++a)
+            velocity[a] = (x[a] - previous[a]) / s.h;
+    }
+    for (size_t c = 0; c < mesh.constraintRest.size(); ++c) {
+        if (mesh.constraintKind[c] != uint8_t(RigExecClothConstraint::Stretch))
+            continue;
+        const size_t a = size_t(mesh.constraintEnds[2 * c]);
+        const size_t b = size_t(mesh.constraintEnds[2 * c + 1]);
+        const float wa = mesh.inverseMass[a], wb = mesh.inverseMass[b];
+        if (!(wa + wb > 0.0f))
+            continue;
+        for (size_t q = 0; q < 3; ++q) {
+            float &va = velocity[3 * a + q], &vb = velocity[3 * b + q];
+            const float impulse = (va - vb) * take / (wa + wb);
+            va -= wa * impulse;
+            vb += wb * impulse;
+        }
     }
 }
 
@@ -2040,6 +2093,7 @@ RigExecSolveClothFrom(const RigExecClothMesh &mesh,
             }
             for (size_t i = 0; i < n; ++i)
                 RigExecClothVelocity(mesh, s, i, x, xp, v);
+            RigExecClothInternalDamping(mesh, s, x, xp, v);
         }
         keep(k, ws->x, ws->velocity);
     }

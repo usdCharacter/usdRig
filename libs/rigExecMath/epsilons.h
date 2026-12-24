@@ -129,6 +129,7 @@ inline constexpr float kRigExecFloatDeterminantEpsilon = 1e-12f;
 inline constexpr float kRigExecFloatLengthSqEpsilon = 1e-20f;
 inline constexpr float kRigExecFloatNormalLengthEpsilon = 1e-20f;
 inline constexpr float kRigExecFloatContactEpsilon = 1e-10f;
+inline constexpr float kRigExecFloatContactTie = 1e-4f;
 inline constexpr float kRigExecFloatWeightSumEpsilon = 1e-9f;
 
 } // namespace rigExec

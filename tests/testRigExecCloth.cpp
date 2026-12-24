@@ -207,6 +207,10 @@ FeatureStage()
     mover.CreateRelationship(TfToken("rigExec:constraints"))
         .SetTargets(
             {stretch.GetPath(), damping.GetPath(), attachment.GetPath()});
+    mover
+        .CreateAttribute(TfToken("rigExec:internalDamping"),
+                         SdfValueTypeNames->Float)
+        .Set(60.0f);
     return stage;
 }
 
@@ -245,6 +249,19 @@ TestPaintAndRestInvalidation()
     CHECK(Compile(again));
     CHECK(SameBits(PointsOf(rewarped, kCurtain),
                    PointsOf(again.Evaluate(UsdTimeCode(12)), kCurtain)));
+    // So does the friction inside the fabric.
+    CHECK(stage
+              ->GetAttributeAtPath(
+                  kCloth.AppendProperty(TfToken("rigExec:internalDamping")))
+              .Set(0.0f));
+    const auto undamped = evaluator.Evaluate(UsdTimeCode(12));
+    CHECK(undamped.valid);
+    CHECK(
+        !SameBits(PointsOf(rewarped, kCurtain), PointsOf(undamped, kCurtain)));
+    RigExecRigEvaluator once(stage, kRig);
+    CHECK(Compile(once));
+    CHECK(SameBits(PointsOf(undamped, kCurtain),
+                   PointsOf(once.Evaluate(UsdTimeCode(12)), kCurtain)));
     auto shape = stage->GetAttributeAtPath(SdfPath("/Asset/Rest.points"));
     VtVec3fArray points;
     shape.Get(&points);
@@ -386,6 +403,36 @@ TestMatchesKernel()
     }
     // The cloth moves: it swings away from the points it entered with.
     CHECK(sag > 0.5f);
+}
+
+// Internal damping needs no constraint profile: the mover solves what the
+// kernel does at the same rate.
+void
+TestInternalDampingAlone()
+{
+    UsdStageRefPtr stage = MakeStage();
+    stage->GetPrimAtPath(kCloth)
+        .CreateAttribute(TfToken("rigExec:internalDamping"),
+                         SdfValueTypeNames->Float)
+        .Set(150.0f);
+    RigExecRigEvaluator evaluator(stage, kRig);
+    RigExecRigEvaluator entering(MakeStage(false), kRig);
+    RigExecRigEvaluator undamped(MakeStage(), kRig);
+    CHECK(Compile(evaluator));
+    CHECK(Compile(entering));
+    CHECK(Compile(undamped));
+    RigExecClothCompiledData compiledRig = StageCompiledRig(stage);
+    compiledRig.model.internalDamping = 150.0f;
+    RigExecClothPrepared prepared;
+    std::string why;
+    CHECK(RigExecPrepareCloth(compiledRig, &prepared, &why));
+    for (int t : {9, 22, 36}) {
+        const Points got =
+            PointsOf(evaluator.Evaluate(UsdTimeCode(t)), kCurtain);
+        CHECK(SameBits(got, Expected(entering, prepared, t)));
+        CHECK(!SameBits(got,
+                        PointsOf(undamped.Evaluate(UsdTimeCode(t)), kCurtain)));
+    }
 }
 
 void
@@ -754,6 +801,7 @@ main()
     PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
     TestMatchesKernel();
+    TestInternalDampingAlone();
     TestRandomAccessAgrees();
     TestDragReadsAuthoredHistory();
     TestFrozenJobsMatchLive();
