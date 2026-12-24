@@ -426,13 +426,18 @@ anything that is not negative, including zero, selects +1. Zero
 would otherwise erase an axis, so it resolves to the unmirrored
 answer rather than a collapsed one.
 
-This is how a MIRRORED limb is declared: the same rotation value
-moves both sides symmetrically. A mirror expressed as a negative
+This is one way a MIRRORED limb is declared: the same rotation
+value moves both sides symmetrically. A mirror expressed as a negative
 scale cannot survive into a rest frame here -- it would make the frame
 left-handed and every joint, driver and bind below it would have
 to be rebuilt to match -- so the mirror is declared on the avars
 instead, where it belongs: it says which of this control's axes
-already point the mirrored way and which answer backwards.
+already point the mirrored way and which answer backwards. The
+other way turns the control's rest frame to its pair's, reflected
+and negated, so the frame stays right-handed and this sign stays
+(1, 1, 1); a negative avars:unitScaleFactor then mirrors its
+translation. rigexec.mirror_control_frames authors that, and the
+biped's limbs use it.
 
 Identity at rest, and that is the point. A sign changes nothing
 when the avars are zero, so declaring it cannot move the rest

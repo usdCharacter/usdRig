@@ -2680,6 +2680,7 @@ def _GroupRotateRun(mode, degrees=30.0):
     beforeWorld = [_GroupWorld(stage, p, time) for p in prims]
     group, writer = _Group(stage, prims, time)
     group.SetPivotMode(mode)
+    group.SetAxisOrientation("world")
     group.BeginDrag()
     pivot = Gf.Vec3d(group.Pivot())
     group.ApplyRotate(Gf.Vec3d(0, 0, 1), degrees)
@@ -2876,7 +2877,7 @@ def TestGroupRemainderSolve():
     """
     rotation = _Rot(Gf.Vec3d(0, 0, 1), 30.0)
 
-    def Run(mode):
+    def Run(mode, orientation="world", leadAxis=None):
         stage, _root, mid, tip, side, _driven = _GroupStage()
         time = Usd.TimeCode.Default()
         prims = [mid, tip, side]
@@ -2884,9 +2885,14 @@ def TestGroupRemainderSolve():
         origins = [Gf.Vec3d(_GroupOrigin(stage, p, time)) for p in prims]
         group, writer = _Group(stage, prims, time)
         group.SetPivotMode(mode)
+        group.SetAxisOrientation(orientation)
         group.BeginDrag()
         pivot = Gf.Vec3d(group.Pivot())
-        group.ApplyRotate(Gf.Vec3d(0, 0, 1), 30.0)
+        axis = Gf.Vec3d(0, 0, 1)
+        if leadAxis is not None:
+            axis = group.lead.GizmoMatrix().GetOrthonormalized(
+                False).TransformDir(_AXES_FOR_TEST[leadAxis])
+        group.ApplyRotate(axis, 30.0)
         wrote = set(path.GetPrimPath() for path in writer.Pending())
         writer.CommitToStage()
         return stage, prims, before, origins, pivot, wrote
@@ -2932,6 +2938,32 @@ def TestGroupRemainderSolve():
         _Check(abs(abs(axis[2]) - 1.0) < 1e-9,
                "%s turned about the WORLD Z it was dragged about: %s"
                % (prim.GetName(), axis))
+
+    # Object axes: every member turns about ITS OWN axis matching the
+    # ring, so behaviour-mirrored controls turn as mirror images.
+    stage, prims, before, origins, pivot, wrote = Run(
+        gizmoTargets.GROUP_PIVOT_INDIVIDUAL, "object", 1)
+    midCarry = before[0].GetInverse() * _GroupWorld(stage, prims[0], time)
+    for index, (prim, start, origin) in enumerate(
+            zip(prims, before, origins)):
+        world = _GroupWorld(stage, prim, time)
+        # Tip rides Mid's turn first, then adds its own about its
+        # carried axis.
+        carried = start * midCarry if index == 1 else start
+        own = carried.GetOrthonormalized(False).TransformDir(
+            _AXES_FOR_TEST[1])
+        turn = (carried.GetInverse() * world).ExtractRotation()
+        origin = carried.ExtractTranslation()
+        _Check(abs(turn.GetAngle() - 30.0) < 1e-7
+               and abs(abs(Gf.Vec3d(turn.GetAxis()) * own) - 1.0) < 1e-9,
+               "%s turned 30 about its own Y with object axes: %s %s"
+               % (prim.GetName(), turn.GetAxis(), turn.GetAngle()))
+        _Check((world.ExtractTranslation() - origin).GetLength() < 1e-9,
+               "%s stayed on its own origin" % prim.GetName())
+
+
+_AXES_FOR_TEST = (Gf.Vec3d(1, 0, 0), Gf.Vec3d(0, 1, 0),
+                  Gf.Vec3d(0, 0, 1))
 
 
 def TestGroupTranslateCarriesWithoutDoubling():

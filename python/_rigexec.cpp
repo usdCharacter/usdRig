@@ -33,6 +33,7 @@
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/geometryKernels.h"
 #include "rigExecAuthoring/generateSkinWeights.h"
+#include "rigExecAuthoring/limbZeroPose.h"
 #include "rigExecAuthoring/rigBuilder.h"
 #include "rigExecAuthoring/schemaAuthoring.h"
 #include "rigExecSchema/schemaNames.h"
@@ -4203,6 +4204,115 @@ PYBIND11_MODULE(_rigexec, m)
         "curve) of its influences, measured at Default. Returns\n"
         "{'rows_written', 'element_size', 'influences_without_volumes'}.\n"
         "See rigexec.binding.generate_skin_weights.");
+    // Limb zero pose and mirrored control frames
+    // (rigExecAuthoring/limbZeroPose.h). Re-exported with their contracts by
+    // rigexec.zeropose.
+    m.def(
+        "set_limb_zero_pose",
+        [](py::object stageObj, py::object fkControls,
+           std::array<double, 3> orientation, py::object ikControl,
+           py::object ikEffector, py::object poleControl) {
+            const UsdStageRefPtr stage = _ExtractStage(stageObj);
+            if (!stage) {
+                throw py::type_error(
+                    "set_limb_zero_pose needs a pxr.Usd.Stage instance");
+            }
+            rigExec::RigExecLimbZeroPose limb;
+            for (const py::handle item : py::iter(fkControls)) {
+                limb.fkControls.push_back(_PythonToPath(
+                    py::reinterpret_borrow<py::object>(item), false));
+            }
+            limb.orientation =
+                GfVec3d(orientation[0], orientation[1], orientation[2]);
+            if (!ikControl.is_none()) {
+                limb.ikControl = _PythonToPath(ikControl, false);
+            }
+            if (!ikEffector.is_none()) {
+                limb.ikEffector = _PythonToPath(ikEffector, false);
+            }
+            if (!poleControl.is_none()) {
+                limb.poleControl = _PythonToPath(poleControl, false);
+            }
+            const rigExec::RigExecLimbZeroPoseResult authored =
+                rigExec::RigExecSetLimbZeroPose(stage, limb);
+            auto rows = [](const GfMatrix4d &m) {
+                py::list out;
+                for (int r = 0; r < 4; ++r) {
+                    out.append(
+                        py::make_tuple(m[r][0], m[r][1], m[r][2], m[r][3]));
+                }
+                return out;
+            };
+            py::dict defaults;
+            for (const auto &[path, value] : authored.defaults) {
+                defaults[py::str(_PathStr(path))] = value;
+            }
+            py::list zeroFrames;
+            for (const GfMatrix4d &frame : authored.zeroFrames) {
+                zeroFrames.append(rows(frame));
+            }
+            py::dict out;
+            out["defaults"] = defaults;
+            out["zero_frames"] = zeroFrames;
+            out["ik_zero_frame"] = rows(authored.ikZeroFrame);
+            out["pole_zero_frame"] = rows(authored.poleZeroFrame);
+            out["ik_rest_reoriented"] = authored.ikRestReoriented;
+            return out;
+        },
+        py::arg("stage"), py::arg("fk_controls"), py::arg("orientation"),
+        py::arg("ik_control") = py::none(), py::arg("ik_effector") = py::none(),
+        py::arg("pole_control") = py::none(),
+        "Move the zero of a limb's controls to a pose given by orientation\n"
+        "and author the avar defaults that reproduce the rest pose. See\n"
+        "rigexec.zeropose.set_limb_zero_pose.");
+    m.def(
+        "mirror_control_frames",
+        [](py::object stageObj, py::object pairs, bool mirrorTranslation) {
+            const UsdStageRefPtr stage = _ExtractStage(stageObj);
+            if (!stage) {
+                throw py::type_error(
+                    "mirror_control_frames needs a pxr.Usd.Stage instance");
+            }
+            std::vector<std::pair<SdfPath, SdfPath>> controls;
+            for (const py::handle item : py::iter(pairs)) {
+                const py::sequence pair =
+                    py::reinterpret_borrow<py::sequence>(item);
+                if (py::len(pair) != 2) {
+                    throw py::value_error("mirror_control_frames: each "
+                                          "pair is (first, second)");
+                }
+                controls.emplace_back(
+                    _PythonToPath(py::object(pair[0]), false),
+                    _PythonToPath(py::object(pair[1]), false));
+            }
+            const rigExec::RigExecMirroredControlFrames authored =
+                rigExec::RigExecMirrorControlFrames(stage, controls,
+                                                    mirrorTranslation);
+            py::list reoriented, offsets, turns, chains;
+            for (size_t n = 0; n < authored.reoriented.size(); ++n) {
+                reoriented.append(_PathStr(authored.reoriented[n]));
+                offsets.append(_PathStr(authored.offsetJoints[n]));
+                const GfMatrix4d &m = authored.previousToNew[n];
+                py::list turn;
+                for (int r = 0; r < 3; ++r) {
+                    turn.append(py::make_tuple(m[r][0], m[r][1], m[r][2]));
+                }
+                turns.append(turn);
+            }
+            for (const SdfPath &chain : authored.retargetedChains) {
+                chains.append(_PathStr(chain));
+            }
+            py::dict out;
+            out["reoriented"] = reoriented;
+            out["offset_joints"] = offsets;
+            out["previous_to_new"] = turns;
+            out["retargeted_chains"] = chains;
+            return out;
+        },
+        py::arg("stage"), py::arg("pairs"),
+        py::arg("mirror_translation") = true,
+        "Make the second control of each pair the behaviour mirror of the\n"
+        "first. See rigexec.zeropose.mirror_control_frames.");
     m.def(
         "rbf_fit_width",
         [](py::object poses, py::object translations, std::string kernel,

@@ -4,6 +4,9 @@
     doc = """The body, as one branch of the biped's layer tree. Each layer\r\r\r\r\r
     carries one kind of data for the body, strongest first:\r\r\r\r\r
 \r\r\r\r\r
+      Biped_limb_zero.usda            the limbs' shared zero: a T pose at
+                                      zero values, the bind pose as
+                                      defaults
       Biped_body_picker.usda          the Body panel of the control picker\r\r\r\r\r
       Biped_body_touch_regions.usda   TouchPose regions on the body's\r\r\r\r\r
                                       controls\r\r\r\r\r
@@ -29,6 +32,7 @@
     together."""
     metersPerUnit = 0.01
     subLayers = [
+        @./Biped_limb_zero.usda@,
         @./Biped_body_psd_fixes.usda@,
         @./Biped_body_picker.usda@,
         @./Biped_body_touch_regions.usda@,
