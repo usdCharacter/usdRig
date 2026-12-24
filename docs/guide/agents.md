@@ -63,6 +63,10 @@ parent's inverse for a child control, and flatten it row by row.
 | Make a moving part something cloth collides with | `rigexec.add_part_collider(stage, cloth, part, control)` |
 | Put a floor under cloth | `rigexec.add_floor_collider(stage, cloth, height)` |
 | Give every frame's simulation the same start | `rigexec.start_cloth(stage, cloth, frame)` |
+| Make cables settle at the length they are drawn at | `rigexec.fit_rest(stage, cloth)` |
+| Name the cables, for every report and picture | `rigexec.name_pieces(stage, mesh, names)` |
+| Play several settings and compare them | `rigexec.try_settings(stage, rig, {...})` |
+| See the rig without a viewer | `rigexec.picture(stage, rig, "sheet.png")` |
 | Read a mesh's world-space points at a pose | `rigexec.posed_points(stage, pose, mesh)` |
 
 `help(rigexec.add_wrap)` and the others say what each argument does. They need
@@ -85,14 +89,60 @@ or `python -m rigexec explain rig.usda` and `python -m rigexec check rig.usda
   the order it runs, what it reads and moves, the settings in effect, and the
   problems: operations that were set aside and do not run, misspelled names,
   settings that lead to known trouble. Run it first when something looks wrong.
-- **`check`** plays sampled frames and measures pins that drift, pieces that
-  stretch or shake, cloth inside colliders or passing through meshes, and how
-  much a wrapped mesh deforms. Its "Look at" list names the usual fix. Give it
-  `samples=4` while you are still changing things.
+- **`check`** plays the rig and prints a line for every separate piece of the
+  cloth: how far its first frame is from the drawn shape, its length, its worst
+  shake and at which frame, where it passes through the `solid` meshes. Its
+  "Look at" list names the usual fix. `picture="sheet.png"` draws frames from
+  the same play, with red marks where cloth passes through something.
+- **`picture`** draws any frames, from `view="front"`, `"back"`, `"top"` or any
+  angle. `look_at="/Robot/Arm/Hand"`, or a cable's name, follows it close up.
+  It needs no GPU or window.
+
+## Try several things, then choose
+
+A cloth with a fixed start plays in seconds: about ten for 150 frames of 2,000
+points on two cores, measuring included. So do not reason out the one right
+value. Try three or four, look, and try again around the best:
+
+```python
+tries = rigexec.try_settings(
+    stage, "/Robot/Rig",
+    {"compliance": [0.001, 0.003], "collisionDepth": [0.04, 0.06]},
+    solid=["/Robot/Arm"], picture="tries.png")
+print(tries)                   # a table, best first
+print(tries.find(2).report)    # one try, cable by cable
+tries.keep(2)                  # or keep() for the best; then save the layer
+```
+
+or `python -m rigexec try rig.usda --set compliance=0.001,0.003
+--solid /Robot/Arm --picture tries.png --keep best`.
+
+- A dict gives every combination. A list gives just the tries in it:
+  `[{"damping": 4}, {"damping": 4, "substeps": 20}]`.
+- One of them may be a function that changes the stage it is given, or that
+  builds and returns another. So write the rig as `build(...)` with arguments
+  for what you are unsure of, and compare whole builds:
+  `[("five rows", lambda stage: build(rows=5)), ("fine shells", finer)]`.
+- Each try has its own scratch layer. A bad one leaves nothing in the rig, and
+  one that fails is a line in the table.
+- The rig as it is is always number 0. If nothing beats it, change something
+  else: a different setting, or how the rig is built.
+- Read the columns, not only the order. Fixing one thing often costs another:
+  softer contact shakes less and sinks in further.
+- Settings that belong together go in one try. More substeps or a softer cable
+  settle at another length, so that try is a function that sets it and then
+  calls `fit_rest`.
+- A setting that changes nothing says so.
+- Change a rough rig early. Get the whole rig playing with first guesses, look
+  at a picture, and let the tries show what matters before refining any part.
+  Two or three rounds of four to six tries usually settle it. Stop when a round
+  no longer moves the columns.
+- Rank anything else, with or without cloth, by passing
+  `score=function(stage, report)`, lower being better.
 
 A rig is done when `explain` finds no problems, `check` has nothing under "Look
-at", and one rendered pose looks right. Measuring those again by hand finds
-nothing new.
+at" that a round of tries improves, and a picture looks right. Measuring those
+again by hand finds nothing new.
 
 ## Mistakes that cost the most time
 

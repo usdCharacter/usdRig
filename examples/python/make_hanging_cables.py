@@ -11,8 +11,8 @@ the part to copy; the rest of this file only makes a model to rig.
 Usage:
     python make_hanging_cables.py [output.usda]
 
-The output defaults to hanging_cables.usda in the current directory. Needs the
-rigexec package, OpenUSD and numpy.
+The output defaults to hanging_cables.usda in the current directory, with a
+picture of it beside it. Needs the rigexec package, OpenUSD and numpy.
 """
 
 import math
@@ -150,6 +150,7 @@ def rig_cables(stage, chain, cables, controls):
     """Everything the cables need, in the order docs/guide/hanging-cables.md
     explains it."""
     strips = ROOT + "/CableStrips"
+    rigexec.name_pieces(stage, strips, [name for name, *_ in cables])
 
     # 1. Simulate the strips. Lengths are in stage units: metres here.
     cloth = chain.add_cloth_mover("Cables", 1.0, strips + ".points")
@@ -184,6 +185,9 @@ def rig_cables(stage, chain, cables, controls):
     # 5. The round tubes follow the strips.
     rigexec.add_wrap(stage, RIG + "/Movers/TubeWrap", ROOT + "/CableTubes",
                      strips)
+
+    # 6. Settle at the drawn length.
+    rigexec.fit_rest(stage, cloth.path)
     return cloth
 
 
@@ -231,7 +235,14 @@ def main():
     stage = build(out)
     print(rigexec.explain(stage, RIG))
     print()
-    print(rigexec.check(stage, RIG, solid=[ROOT + "/Post", ROOT + "/Boom"]))
+    solid = [ROOT + "/Post", ROOT + "/Boom"]
+    print(rigexec.check(stage, RIG, solid=solid,
+                        picture=out.with_suffix(".png")))
+    print()
+    # 7. Try a few things. Nothing changes in the rig until tries.keep().
+    print(rigexec.try_settings(stage, RIG, {
+        "compliance": [0.0005, 0.003], "bendCompliance": [0.001, 0.01]},
+        solid=solid))
 
 
 if __name__ == "__main__":
