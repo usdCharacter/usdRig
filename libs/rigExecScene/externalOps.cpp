@@ -424,7 +424,8 @@ BuildCloth(const RigExecExternalOpContext &context,
         {&op::ClothAttract(), Source::Input, RigExecClothAttract},
         {&op::ClothThickness(), Source::Input, RigExecClothThickness},
         {&op::ClothCollisionDepth(), Source::Input, RigExecClothCollisionDepth},
-        {&op::ClothFriction(), Source::Input, RigExecClothFriction}};
+        {&op::ClothFriction(), Source::Input, RigExecClothFriction},
+        {&op::ClothEnabled(), Source::Enabled}};
     if (colliders)
         plan.feeds.push_back({&op::ClothColliders(), Source::Input,
                               RigExecClothFirstCollider, uint32_t(colliders),
@@ -608,6 +609,11 @@ WritePlanned(const RigExecExternalOpValues &values,
             for (size_t k = 0; k < count; ++k)
                 list[k] = ToStd((*values.influenceTransforms)[feed.index + k]);
             ok = evaluator.SetInput(id, &list, error);
+            break;
+        }
+        case RigExecExternalOpSource::Enabled: {
+            const uint8_t enabled = 1;
+            ok = evaluator.SetInput(id, &enabled, error);
             break;
         }
         }
