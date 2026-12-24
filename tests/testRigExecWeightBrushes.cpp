@@ -38,7 +38,7 @@ static const int kMiddle = 16 * kSide + 16;
 /// A grid, a field, and a table of five influences: 0 in the middle, 1 and 2
 /// at the left and right, 3 and 4 above and below.
 struct Scene {
-    Mesh mesh = MakeGrid(kSide);
+    Mesh mesh;
     RigExecSculptTopology::Ptr topology = mesh.Topology();
     RigExecSculptMirrorMap::Ptr mirror =
         RigExecSculptMirrorMap::Build(mesh.points.data(), mesh.points.size());
@@ -46,7 +46,7 @@ struct Scene {
     std::vector<float> field, source;
     RigExecSkinTable skin, other;
 
-    explicit Scene(int elementSize = 5)
+    explicit Scene(int elementSize = 5, int side = kSide) : mesh(MakeGrid(side))
     {
         skin.influenceCount = 5;
         skin.elementSize = elementSize;
@@ -374,7 +374,10 @@ TestRowRules()
 static void
 TestStrokes()
 {
-    const Scene scene;
+    // Large enough that the loops are divided.
+    const Scene scene(5, 129);
+    const int middle = 64 * 129 + 64;
+    std::atomic<size_t> splits{0};
     const auto tasks = RigExecCreateThreadTaskSystem(8);
     RigExecWeightStroke stroke;
     EachBrush([&](Kind kind) {
@@ -389,8 +392,11 @@ TestStrokes()
                                  const RigExecStrokeRecord *from) {
                 RigExecSculptSurface surface(
                     scene.topology, scene.mesh.points.data(),
-                    threads ? RigExecMakeRangeRunner(tasks.get(), threads)
+                    threads ? CountSplits(
+                                  RigExecMakeRangeRunner(tasks.get(), threads),
+                                  &splits)
                             : RigExecRangeRunner());
+                splits = 0;
                 Result result{scene.field, scene.skin};
                 RigExecWeightStrokeInputs inputs;
                 inputs.sourceField = scene.source.data();
@@ -400,6 +406,7 @@ TestStrokes()
                 inputs.record = into;
                 RigExecWeightBrush brush = Brush(kind, 0.7f, 0.6f);
                 brush.accumulate = true;
+                brush.tip.curve = {0.0f, 0.4f, 0.8f, 1.0f};
                 const auto samples = StrokeOnGrid(
                     RrVec3f(-0.3f, 0, 0), RrVec3f(0.5f, 0.2f, 0), count);
                 if (from) {
@@ -417,16 +424,17 @@ TestStrokes()
                         stroke.Dab(samples.data() + i,
                                    std::min(batch, samples.size() - i));
                 }
+                CHECK((splits > 0) == (threads > 0));
                 stroke.End();
                 return result;
             };
             const auto same = [](const Result &a, const Result &b) {
                 return SameBits(a.field, b.field) && SameTable(a.skin, b.skin);
             };
-            const Result one = run(0, 200, 1, &record, nullptr);
-            CHECK(same(one, run(1, 200, 1, nullptr, nullptr)));
-            CHECK(same(one, run(3, 200, 9, nullptr, nullptr)));
-            CHECK(same(one, run(8, 200, 200, nullptr, nullptr)));
+            const Result one = run(0, 40, 1, &record, nullptr);
+            CHECK(same(one, run(1, 40, 1, nullptr, nullptr)));
+            CHECK(same(one, run(3, 40, 9, nullptr, nullptr)));
+            CHECK(same(one, run(8, 40, 40, nullptr, nullptr)));
             RigExecStrokeRecord read;
             CHECK(RigExecReadStrokeRecord(RigExecWriteStrokeRecord(record),
                                           &read));
@@ -444,17 +452,21 @@ TestStrokes()
     });
     // Warm, a stroke allocates nothing.
     EachBrush([&](Kind kind) {
-        RigExecSculptSurface surface(scene.topology, scene.mesh.points.data(),
-                                     RigExecMakeRangeRunner(tasks.get(), 4));
+        RigExecSculptSurface surface(
+            scene.topology, scene.mesh.points.data(),
+            CountSplits(RigExecMakeRangeRunner(tasks.get(), 4), &splits));
+        splits = 0;
         RigExecSkinTable skin = scene.skin;
         RigExecWeightStrokeInputs inputs;
         inputs.sourceSkin = &scene.other;
         inputs.mirror = scene.mirror;
         inputs.mirrorInfluence = &scene.across;
-        const RigExecWeightBrush brush = Brush(kind);
+        const RigExecWeightBrush brush = Brush(kind, 1.0f, 0.6f);
+        const auto warm =
+            StrokeOnGrid(RrVec3f(0, 0, 0), RrVec3f(0.1f, 0, 0), 3);
         const auto play = [&] {
             stroke.Begin(&surface, &skin, 1, brush, inputs);
-            for (const RigExecSculptSample &s : kAcross)
+            for (const RigExecSculptSample &s : warm)
                 stroke.Dab(s);
             stroke.Cancel();
         };
@@ -465,6 +477,7 @@ TestStrokes()
         if (made)
             std::printf("%s allocates %zu times\n", context, made);
         CHECK(opAllocationCount::AtMost(made, 4));
+        CHECK(splits > 0);
     });
     // Broken input is refused or left alone.
     RigExecSculptSurface surface(scene.topology, scene.mesh.points.data());
@@ -479,7 +492,7 @@ TestStrokes()
     skin.indices[3] = 9;
     CHECK(!stroke.Begin(&surface, &skin, 0, Brush(Kind::Add)));
     std::vector<float> field = scene.field;
-    field[size_t(kMiddle)] = kNaN;
+    field[size_t(middle)] = kNaN;
     EachBrush([&](Kind kind) {
         RigExecWeightStrokeInputs inputs;
         inputs.sourceField = field.data();
@@ -488,8 +501,106 @@ TestStrokes()
         stroke.Dab(kAcross.data(), kAcross.size());
         stroke.End();
         for (size_t p = 0; p < f.size(); ++p)
-            CHECK(int(p) == kMiddle || (f[p] >= 0.0f && f[p] <= 1.0f));
+            CHECK(int(p) == middle || (f[p] >= 0.0f && f[p] <= 1.0f));
     });
+    // A mask protects both sides of a mirrored stroke, each its own.
+    skin = scene.skin;
+    std::vector<float> mask;
+    for (const RrVec3f &p : scene.mesh.points)
+        mask.push_back(p[0] < 0.0f ? 1.0f : 0.0f);
+    EachBrush([&](Kind kind) {
+        for (float x : {-0.4f, 0.4f}) {
+            RigExecWeightStrokeInputs inputs;
+            inputs.sourceField = scene.source.data();
+            inputs.sourceSkin = &scene.other;
+            inputs.mirror = scene.mirror;
+            inputs.mirrorInfluence = &scene.across;
+            const auto poke =
+                StrokeOnGrid(RrVec3f(x, 0, 0), RrVec3f(x, 0.2f, 0), 3);
+            const auto play = [&](const float *protect, RigExecSkinTable *t) {
+                std::vector<float> f = scene.field;
+                *t = scene.skin;
+                inputs.mask = protect;
+                RigExecWeightBrush brush = Brush(kind, 0.3f, 0.3f);
+                brush.allInfluences = false;
+                CHECK(stroke.Begin(&surface, f.data(), brush, inputs));
+                stroke.Dab(poke.data(), poke.size());
+                stroke.End();
+                CHECK(stroke.Begin(&surface, t, x < 0 ? 1 : 2, brush, inputs));
+                stroke.Dab(poke.data(), poke.size());
+                CHECK(!protect || stroke.Report().masked > 0);
+                stroke.End();
+                return f;
+            };
+            RigExecSkinTable held, open;
+            const auto f = play(mask.data(), &held), g = play(nullptr, &open);
+            size_t painted = 0;
+            for (size_t p = 0; p < f.size(); ++p) {
+                painted += f[p] != scene.field[p] ? 1 : 0;
+                if (mask[p] > 0.0f)
+                    CHECK(f[p] == scene.field[p]);
+                // Beside the plane, smoothing reads the other side.
+                else if (scene.mesh.points[p][0] > 0.1f)
+                    CHECK(Near(f[p], g[p], 1e-6));
+                for (int k = 0; k < 5; ++k) {
+                    if (mask[p] > 0.0f)
+                        CHECK(held.Weight(p, k) == scene.skin.Weight(p, k));
+                    else if (scene.mesh.points[p][0] > 0.1f)
+                        CHECK(Near(held.Weight(p, k), open.Weight(p, k), 1e-6));
+                }
+            }
+            CHECK(painted > 100);
+        }
+    });
+    // A curve drawn past 1 is held to it, and no pressure changes no row, not
+    // even one that does not sum to 1.
+    EachBrush([&](Kind kind) {
+        RigExecWeightStrokeInputs inputs;
+        inputs.sourceSkin = &scene.other;
+        RigExecWeightBrush brush = Brush(kind, 0.7f);
+        brush.tip.strength = 1.0f;
+        brush.tip.curve = {0.0f, 2.0f};
+        skin = scene.skin;
+        CHECK(stroke.Begin(&surface, &skin, 1, brush, inputs));
+        stroke.Dab(kAcross.data(), kAcross.size());
+        stroke.End();
+        CHECK(RowsSumToOne(skin) && stroke.Report().unnormalized == 0);
+        brush.tip.curve.clear();
+        brush.tip.pressureToStrength = 1.0f;
+        for (bool all : {false, true}) {
+            brush.allInfluences = all;
+            skin = scene.skin;
+            std::vector<float> loose = scene.field;
+            for (float &w : skin.weights)
+                w *= 0.5f;
+            for (float &v : loose)
+                v += 1.0f;
+            const RigExecSkinTable was = skin;
+            const std::vector<float> looseWas = loose;
+            auto samples = kAcross;
+            for (RigExecSculptSample &s : samples)
+                s.pressure = 0.0f;
+            inputs.sourceField = scene.source.data();
+            CHECK(stroke.Begin(&surface, &skin, 1, brush, inputs));
+            stroke.Dab(samples.data(), samples.size());
+            stroke.End();
+            CHECK(SameTable(skin, was) && stroke.Report().changed == 0);
+            CHECK(stroke.Begin(&surface, loose.data(), brush, inputs));
+            stroke.Dab(samples.data(), samples.size());
+            stroke.End();
+            CHECK(SameBits(loose, looseWas));
+        }
+    });
+    RigExecStrokeRecord record, back;
+    RigExecWeightStrokeInputs recorded;
+    recorded.record = &record;
+    CHECK(stroke.Begin(&surface, field.data(), Brush(Kind::Add), recorded));
+    auto broken = kAcross;
+    broken[2].position[1] = kNaN;
+    stroke.Dab(broken.data(), broken.size());
+    stroke.End();
+    CHECK(record.samples.size() + 1 == broken.size());
+    CHECK(RigExecReadStrokeRecord(RigExecWriteStrokeRecord(record), &back));
     const Mesh none;
     RigExecSculptSurface empty(none.Topology(), nullptr);
     CHECK(stroke.Begin(&empty, nullptr, Brush(Kind::Add)));

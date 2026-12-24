@@ -54,13 +54,15 @@ EachBrush(const Body &body)
 
 /// A sphere with relief, its smooth base, and a source to clone.
 struct Scene {
-    Mesh mesh = MakeSphere(24);
-    std::vector<RrVec3f> base = mesh.points, source = mesh.points;
+    Mesh mesh;
+    std::vector<RrVec3f> base, source;
     std::vector<float> mask;
-    RigExecSculptTopology::Ptr topology = mesh.Topology();
+    RigExecSculptTopology::Ptr topology;
     RigExecSculptMirrorMap::Ptr mirror;
 
-    Scene()
+    explicit Scene(int side = 24)
+        : mesh(MakeSphere(side)), base(mesh.points), source(mesh.points),
+          topology(mesh.Topology())
     {
         for (size_t i = 0; i < base.size(); ++i) {
             const RrVec3f &p = base[i];
@@ -448,6 +450,36 @@ TestPromises()
             std::printf("relax left the surface by %g\n", double(off));
         CHECK(off < 2e-4f);
     }
+    // On a border the points even out along it, and corners stay.
+    {
+        const int side = 21;
+        Mesh uneven = MakeGrid(side);
+        for (size_t p = 0; p < uneven.points.size(); ++p) {
+            const int i = int(p) % side;
+            if (i > 0 && i + 1 < side)
+                uneven.points[p][0] += i % 2 ? 0.03f : -0.03f;
+        }
+        RigExecSculptSurface surface(uneven.Topology(), uneven.points.data());
+        RigExecPointBrush brush =
+            RigExecMakePointBrush(RigExecPointBrushKind::Relax, 0.6f);
+        brush.iterations = 8;
+        for (int i = 0; i < 10; ++i)
+            over(&surface, brush,
+                 StrokeOnGrid(RrVec3f(0, -1, 0), RrVec3f(0, -1, 0), 1));
+        float least = 1.0f, most = 0.0f;
+        for (int i = 0; i + 1 < side; ++i) {
+            CHECK(surface.Points()[i][1] == -1.0f);
+            const float edge =
+                surface.Points()[i + 1][0] - surface.Points()[i][0];
+            if (i > 6 && i < 13) {
+                least = std::min(least, edge);
+                most = std::max(most, edge);
+            }
+        }
+        // 0.04 to 0.16 before.
+        CHECK(least > 0.08f && most < 0.12f);
+        CHECK(surface.Points()[0] == uneven.points[0]);
+    }
     // Erase goes back to the base and stops exactly on it.
     {
         const Scene scene;
@@ -622,10 +654,12 @@ TestEventRate()
 static void
 TestThreadsAndReplay()
 {
-    const Scene scene;
+    // Large enough that every brush's loops are divided.
+    const Scene scene(80);
+    std::atomic<size_t> splits{0};
     const auto tasks = RigExecCreateThreadTaskSystem(8);
     const auto samples =
-        StrokeOnSphere(RrVec3f(-0.4f, 0, 1), RrVec3f(0.6f, 0.4f, 1), 15);
+        StrokeOnSphere(RrVec3f(0.1f, 0, 1), RrVec3f(0.3f, 0.2f, 1), 5);
     RigExecPointStroke stroke, other;
     EachBrush([&](RigExecPointBrushKind kind) {
         std::vector<RrVec3f> want;
@@ -634,15 +668,18 @@ TestThreadsAndReplay()
         for (size_t threads : {0, 1, 3, 8}) {
             RigExecRangeRunner ranges;
             if (threads)
-                ranges = RigExecMakeRangeRunner(tasks.get(), threads);
+                ranges = CountSplits(
+                    RigExecMakeRangeRunner(tasks.get(), threads), &splits);
             RigExecSculptSurface surface(scene.topology,
                                          scene.mesh.points.data(), ranges);
+            splits = 0;
             RigExecPointStrokeInputs inputs = scene.Inputs(true);
             inputs.record = threads ? nullptr : &record;
-            RigExecPointBrush brush = RigExecMakePointBrush(kind, 0.6f);
+            RigExecPointBrush brush = RigExecMakePointBrush(kind, 1.0f);
             brush.tip.curve = {0.0f, 0.1f, 0.7f, 1.0f / 3.0f + 0.6f};
             CHECK(stroke.Begin(&surface, brush, inputs));
             stroke.Dab(samples.data(), samples.size());
+            CHECK((splits > 0) == (threads > 0));
             stroke.End();
             if (!threads) {
                 want = PointsOf(surface);
@@ -664,6 +701,24 @@ TestThreadsAndReplay()
         CHECK(SameBits(want, PointsOf(surface)));
         CHECK(SameBits(wantMask, surface.Mask()));
     });
+    // What a stroke leaves out, its record leaves out, and can be read.
+    {
+        const Mesh grid = MakeGrid(17);
+        RigExecSculptSurface surface(grid.Topology(), grid.points.data());
+        RigExecStrokeRecord record, back;
+        RigExecPointStrokeInputs inputs;
+        inputs.record = &record;
+        CHECK(stroke.Begin(
+            &surface, RigExecMakePointBrush(RigExecPointBrushKind::Draw, 0.5f),
+            inputs));
+        auto s = StrokeOnGrid(RrVec3f(0, 0, 0), RrVec3f(0.2f, 0, 0), 3);
+        s[1].position[0] = std::numeric_limits<float>::infinity();
+        stroke.Dab(s.data(), s.size());
+        stroke.End();
+        CHECK(record.samples.size() == 2);
+        CHECK(RigExecReadStrokeRecord(RigExecWriteStrokeRecord(record), &back));
+        CHECK(back.samples.size() == 2);
+    }
     RigExecStrokeRecord read;
     std::string error;
     for (const char *bad :
@@ -751,6 +806,74 @@ TestReach()
     for (int p : stroke.End().indices)
         CHECK(mask[size_t(p)] == 0.0f);
     CHECK(stroke.Report().masked > 0);
+    // Nor under symmetry, whichever side is protected; the free side moves
+    // just as it does with no mask at all.
+    const auto map =
+        RigExecSculptMirrorMap::Build(grid.points.data(), grid.points.size());
+    EachBrush([&](RigExecPointBrushKind kind) {
+        if (RigExecGetPointBrushInfo(kind).paintsMask)
+            return;
+        std::vector<RrVec3f> shape = grid.points, goal = grid.points;
+        for (size_t p = 0; p < shape.size(); ++p) {
+            shape[p][2] = 0.05f * std::cos(9.0f * shape[p][0]) *
+                          std::cos(7.0f * shape[p][1]);
+            goal[p][2] = 0.1f;
+        }
+        const auto play = [&](const float *protect, float x) {
+            surface.SetPoints(shape.data());
+            surface.SetMask(protect);
+            RigExecPointStrokeInputs inputs;
+            inputs.mirror = map;
+            inputs.base = inputs.source = goal.data();
+            CHECK(stroke.Begin(&surface, RigExecMakePointBrush(kind, 0.3f),
+                               inputs));
+            // One dab, since a second one finds the pointer's own side where
+            // the mask kept it.
+            const auto s =
+                StrokeOnGrid(RrVec3f(x, 0, 0), RrVec3f(x, 0.03f, 0), 2);
+            stroke.Dab(s.data(), s.size());
+            stroke.End();
+            return PointsOf(surface);
+        };
+        for (float x : {0.5f, -0.5f}) {
+            const auto held = play(mask.data(), x), free = play(nullptr, x);
+            size_t moved = 0;
+            for (size_t p = 0; p < mask.size(); ++p) {
+                if (mask[p] > 0.0f)
+                    CHECK(held[p] == shape[p]);
+                else
+                    CHECK((held[p] - free[p]).GetLength() < 1e-6f);
+                moved += held[p] == shape[p] ? 0 : 1;
+            }
+            CHECK(moved > 10);
+        }
+    });
+    // A sample far off lays no pile of dabs where the pointer was.
+    const auto height = [&](float far) {
+        surface.SetPoints(grid.points.data());
+        surface.SetMask(nullptr);
+        CHECK(stroke.Begin(&surface, RigExecMakePointBrush(
+                                         RigExecPointBrushKind::Draw, 0.5f)));
+        stroke.Dab(StrokeOnGrid(RrVec3f(0, 0, 0), RrVec3f(far, 0, 0), 2).data(),
+                   2);
+        stroke.End();
+        float most = 0.0f;
+        for (const RrVec3f &p : PointsOf(surface))
+            most = std::max(most, p[2]);
+        return most;
+    };
+    CHECK(std::abs(height(1e20f) - height(1e6f)) < 1e-3f);
+    // Cancel gives back the very bits, signed zeros too.
+    std::vector<RrVec3f> signs = grid.points;
+    for (RrVec3f &p : signs)
+        p[2] = -0.0f;
+    surface.SetPoints(signs.data());
+    CHECK(stroke.Begin(
+        &surface, RigExecMakePointBrush(RigExecPointBrushKind::Grab, 0.3f)));
+    for (float z : {0.0f, 1.0f, 0.0f})
+        stroke.Dab(StrokeOnGrid(RrVec3f(0, 0, z), RrVec3f(0, 0, z), 1).front());
+    stroke.Cancel();
+    CHECK(SameBits(signs, PointsOf(surface)));
 }
 
 /// Broken input: nothing spreads, nothing crashes.
@@ -822,15 +945,18 @@ TestBrokenInput()
 static void
 TestAllocations()
 {
-    const Scene scene;
+    const Scene scene(80);
+    std::atomic<size_t> splits{0};
     const auto tasks = RigExecCreateThreadTaskSystem(4);
     const auto samples =
-        StrokeOnSphere(RrVec3f(-0.4f, 0, 1), RrVec3f(0.6f, 0.4f, 1), 25);
+        StrokeOnSphere(RrVec3f(0.1f, 0, 1), RrVec3f(0.5f, 0.3f, 1), 5);
     EachBrush([&](RigExecPointBrushKind kind) {
         RigExecPointStroke stroke;
-        RigExecSculptSurface surface(scene.topology, scene.mesh.points.data(),
-                                     RigExecMakeRangeRunner(tasks.get(), 4));
-        const RigExecPointBrush brush = RigExecMakePointBrush(kind, 0.4f);
+        RigExecSculptSurface surface(
+            scene.topology, scene.mesh.points.data(),
+            CountSplits(RigExecMakeRangeRunner(tasks.get(), 4), &splits));
+        const RigExecPointBrush brush = RigExecMakePointBrush(kind, 1.0f);
+        splits = 0;
         const RigExecPointStrokeInputs inputs = scene.Inputs(true);
         const auto run = [&] {
             stroke.Begin(&surface, brush, inputs);
@@ -843,6 +969,7 @@ TestAllocations()
         if (made)
             std::printf("%s allocates %zu times\n", context, made);
         CHECK(opAllocationCount::AtMost(made, 0));
+        CHECK(splits > 0);
     });
 }
 

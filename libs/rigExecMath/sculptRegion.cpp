@@ -22,7 +22,10 @@ void
 RigExecSampleSculptFalloff(const RigExecSculptTip &tip, std::vector<float> *lut)
 {
     if (tip.curve.size() >= 2) {
-        *lut = tip.curve;
+        // An influence, so within 0 and 1 whatever was drawn.
+        lut->resize(tip.curve.size());
+        std::transform(tip.curve.begin(), tip.curve.end(), lut->begin(),
+                       RigExecSculptUnit);
     } else if (tip.profile == RigExecFalloffProfile::Constant) {
         // Full at the rim too, where the profile's own table ends at 0.
         lut->assign(2, 1.0f);
@@ -110,7 +113,7 @@ RigExecSculptRegion::Gather(const RigExecSculptSurface &surface,
     if (!(view.GetLengthSq() > 0.0f))
         view = -stamp->normal;
     view.Normalize();
-    own.resize(points.size());
+    bare.resize(points.size());
     RigExecRunSculptRange(
         surface.Ranges(), points.size(), 4096, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) {
@@ -127,29 +130,26 @@ RigExecSculptRegion::Gather(const RigExecSculptSurface &surface,
                 }
                 float w =
                     t <= 1.0f ? RigExecEvaluateFalloffKernel(t, fade) : 0.0f;
-                if (mask)
-                    w *= 1.0f - RigExecSculptUnit(mask[p]);
                 if (tip.frontFacesOnly && w > 0.0f) {
                     // Fades over the last few degrees before the outline.
                     const float facing = -(surface.Normal(p) * view);
                     w *= RigExecSculptUnit(facing * 5.0f);
                 }
-                own[i] = w;
+                bare[i] = w;
             }
         });
     size_t kept = 0;
     for (size_t i = 0; i < points.size(); ++i) {
-        if (mask && mask[points[i]] > 0.0f && _distances[i] <= reach)
-            masked.push_back(points[i]);
-        if (!(own[i] > 0.0f) || !RigExecFinitePointKernel(at[points[i]]))
+        if (!(bare[i] > 0.0f) || !RigExecFinitePointKernel(at[points[i]]))
             continue;
-        own[kept] = own[i];
+        bare[kept] = bare[i];
         points[kept] = points[i];
         _slotOf[size_t(points[kept])] = int(kept);
+        own.push_back(bare[kept] * _Free(points[kept], mask));
         ++kept;
     }
     points.resize(kept);
-    own.resize(kept);
+    bare.resize(kept);
     across.assign(kept, 0.0f);
     ownCount = kept;
     return kept > 0;
@@ -177,27 +177,26 @@ RigExecSculptRegion::GatherAlong(const RigExecSculptSurface &surface,
             const float t =
                 RigExecSegmentDistanceKernel(surface.Points()[p], from, to) /
                 radius;
-            float w = t <= 1.0f ? RigExecEvaluateFalloffKernel(t, fade) : 0.0f;
-            if (mask && mask[p] > 0.0f && w > 0.0f) {
-                masked.push_back(p);
-                w *= 1.0f - RigExecSculptUnit(mask[p]);
-            }
+            const float w =
+                t <= 1.0f ? RigExecEvaluateFalloffKernel(t, fade) : 0.0f;
             if (!(w > 0.0f))
                 return;
             _slotOf[size_t(p)] = int(points.size());
             points.push_back(p);
-            own.push_back(w);
+            bare.push_back(w);
+            own.push_back(w * _Free(p, mask));
         });
     across.assign(points.size(), 0.0f);
     ownCount = points.size();
 }
 
 void
-RigExecSculptRegion::Mirror(const RigExecSculptMirrorMap &map)
+RigExecSculptRegion::Mirror(const RigExecSculptMirrorMap &map,
+                            const RrVec3f *at, const float *mask)
 {
     for (size_t i = 0; i < ownCount; ++i) {
         const int other = map.partner[size_t(points[i])];
-        if (other < 0)
+        if (other < 0 || !RigExecFinitePointKernel(at[other]))
             continue;
         int &slot = _slotOf[size_t(other)];
         if (slot < 0) {
@@ -206,8 +205,17 @@ RigExecSculptRegion::Mirror(const RigExecSculptMirrorMap &map)
             own.push_back(0.0f);
             across.push_back(0.0f);
         }
-        across[size_t(slot)] = own[i];
+        across[size_t(slot)] = bare[i] * _Free(other, mask);
     }
+}
+
+float
+RigExecSculptRegion::_Free(int point, const float *mask)
+{
+    if (!mask || !(mask[point] > 0.0f))
+        return 1.0f;
+    masked.push_back(point);
+    return 1.0f - RigExecSculptUnit(mask[point]);
 }
 
 void
@@ -217,6 +225,7 @@ RigExecSculptRegion::Release()
         _slotOf[size_t(p)] = -1;
     points.clear();
     own.clear();
+    bare.clear();
     masked.clear();
     across.clear();
     ownCount = 0;
@@ -225,8 +234,8 @@ RigExecSculptRegion::Release()
 size_t
 RigExecSculptRegion::Bytes() const
 {
-    return RigExecSculptBytes(points, own, across, masked, _slotOf, _distances,
-                              _march.waiting, _march.passed);
+    return RigExecSculptBytes(points, own, across, bare, masked, _slotOf,
+                              _distances, _march.waiting, _march.passed);
 }
 
 } // namespace rigExec

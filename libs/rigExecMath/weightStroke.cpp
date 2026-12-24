@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 
 namespace rigExec {
 
@@ -165,9 +166,9 @@ struct RigExecWeightStroke::_Impl {
         const bool any =
             region.Gather(*surface, brush.tip, falloff, Mask(), true, stamp);
         ++report.dabs;
-        masked.Add(region.masked, surface->PointCount());
         if (any && inputs.mirror)
-            region.Mirror(*inputs.mirror);
+            region.Mirror(*inputs.mirror, surface->Points(), Mask());
+        masked.Add(region.masked, surface->PointCount());
         return any;
     }
 
@@ -221,12 +222,23 @@ struct RigExecWeightStroke::_Impl {
         }
     }
 
+    /// The answer for a point the brush has no effect on: a row as it is.
+    void Keep(size_t i, const int *indices, const float *weights)
+    {
+        std::copy_n(weights, size, nextWeights.data() + i * size);
+        if (skin)
+            std::copy_n(indices, size, nextIndices.data() + i * size);
+    }
     /// The point's start with its coat over it.
     void Paint(size_t i)
     {
         const int p = region.points[i], place = places[i];
         const float amount = coat[size_t(place)];
         const float *const start = StartWeights(place);
+        if (!(amount > 0.0f) && !(coatAcross[size_t(place)] > 0.0f)) {
+            Keep(i, StartIndices(place), start);
+            return;
+        }
         if (!skin) {
             const float goal =
                 kind == Kind::Clone ? inputs.sourceField[p] : brush.value;
@@ -311,6 +323,10 @@ struct RigExecWeightStroke::_Impl {
         }
         Each(region.points.size(), [&](size_t i) {
             const int p = region.points[i];
+            if (!(rate * region.Influence(i) > 0.0f)) {
+                Keep(i, nullptr, values + p);
+                return;
+            }
             const float now = RigExecSculptUnit(values[p]);
             float average = now;
             if (kind == Kind::Average) {
@@ -357,6 +373,10 @@ struct RigExecWeightStroke::_Impl {
             int *const toIndices = nextIndices.data() + i * size;
             float *const toWeights = nextWeights.data() + i * size;
             const float amount = rate * region.Influence(i);
+            if (!(amount > 0.0f)) {
+                Keep(i, indices, weights);
+                return;
+            }
             if (brush.allInfluences && kind != Kind::Average) {
                 nextFlags[i] = painter.Relax(surface->Topology(), p, kind,
                                              amount, toIndices, toWeights);
@@ -432,9 +452,9 @@ struct RigExecWeightStroke::_Impl {
         const float strength = path.At(sample).strength;
         region.GatherAlong(*surface, brush.tip, falloff, Mask(), hold.center,
                            to, hold.radius);
-        masked.Add(region.masked, surface->PointCount());
         if (inputs.mirror)
-            region.Mirror(*inputs.mirror);
+            region.Mirror(*inputs.mirror, surface->Points(), Mask());
+        masked.Add(region.masked, surface->PointCount());
         Touch();
         along.resize(region.ownCount);
         for (size_t i = 0; i < region.ownCount; ++i) {
@@ -458,6 +478,10 @@ struct RigExecWeightStroke::_Impl {
             const float one =
                 Meet(ownGoal, region.own[i], acrossGoal, region.across[i]);
             const float *const start = StartWeights(place);
+            if (!(strength * region.Influence(i) > 0.0f)) {
+                Keep(i, StartIndices(place), start);
+                return;
+            }
             if (!skin) {
                 nextWeights[i] = RigExecPaintedWeight(
                     Kind::Replace, RigExecSculptUnit(*start), one,
@@ -671,8 +695,9 @@ RigExecWeightStroke::Dab(const RigExecSculptSample *samples, size_t count)
         return {};
     const RigExecSculptClock clock(&s.report.seconds);
     if (s.inputs.record)
-        s.inputs.record->samples.insert(s.inputs.record->samples.end(), samples,
-                                        samples + count);
+        std::copy_if(samples, samples + count,
+                     std::back_inserter(s.inputs.record->samples),
+                     RigExecSculptSampleIsFinite);
     const RigExecSculptSample *last = nullptr;
     for (size_t i = 0; i < count; ++i) {
         if (!RigExecSculptSampleIsFinite(samples[i]))

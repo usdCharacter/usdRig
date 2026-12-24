@@ -34,6 +34,7 @@ struct RigExecSculptTip {
     RigExecFalloffProfile profile = RigExecFalloffProfile::Smooth;
     /// When it has two values or more, replaces profile: influence at even
     /// steps from the rim to the centre, as RigExecFalloffParams::curve.
+    /// Values outside 0 to 1 are taken for the nearer of the two.
     std::vector<float> curve;
     /// The fraction of the radius at full influence.
     float hardness = 0.0f;
@@ -84,7 +85,7 @@ struct RigExecSculptSample {
 struct RigExecStrokeReport {
     /// Dabs laid.
     size_t dabs = 0;
-    /// Points the brush reached, each counted once.
+    /// Points the brush reached, each counted once, masked ones included.
     size_t reached = 0;
     /// Of them, the ones that now differ from Begin.
     size_t changed = 0;

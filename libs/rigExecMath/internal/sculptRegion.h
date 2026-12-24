@@ -182,8 +182,9 @@ public:
         const bool timed = _tip->dabsPerSecond > 0.0f;
         const double length =
             timed ? std::max(0.0, sample.time - from.time)
-                  : double((sample.position - from.position).GetLength());
-        if (!(length > 0.0))
+                  : (RrVec3d(sample.position) - RrVec3d(from.position))
+                        .GetLength();
+        if (!(length > 0.0) || !std::isfinite(length))
             return;
         double at = 0.0;
         for (int made = 0; made < kMostPerSample; ++made) {
@@ -305,8 +306,12 @@ RigExecSculptSurface::_VisitInRadius(const RrVec3f &center, float radius,
 class RigExecSculptRegion {
 public:
     std::vector<int> points;
-    /// The dab's influence on each point, and its mirror image's.
+    /// The dab's influence on each point, and its mirror image's. A point
+    /// that a mask protects wholly is here with none, since its partner may
+    /// be free.
     std::vector<float> own, across;
+    /// The dab's own influence before any mask.
+    std::vector<float> bare;
     /// Points within reach that a mask holds back.
     std::vector<int> masked;
     /// How many the dab itself reaches; they come first.
@@ -322,8 +327,9 @@ public:
                      const RigExecSculptTip &tip,
                      RigExecBorrowedSpan<float> falloff, const float *mask,
                      const RrVec3f &from, const RrVec3f &to, float radius);
-    /// Adds the partners of the points reached.
-    void Mirror(const RigExecSculptMirrorMap &map);
+    /// Adds the partners of the points reached, each under its own mask.
+    void Mirror(const RigExecSculptMirrorMap &map, const RrVec3f *at,
+                const float *mask);
     void Release();
     /// The place of a mesh point in the region, -1 when not in it.
     int SlotOf(int point) const
@@ -339,6 +345,9 @@ public:
     size_t Bytes() const;
 
 private:
+    /// How much of an influence \p mask lets through, noting what it holds.
+    float _Free(int point, const float *mask);
+
     /// Per mesh point; all -1 between dabs.
     std::vector<int> _slotOf;
     std::vector<float> _distances;

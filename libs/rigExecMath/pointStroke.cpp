@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <iterator>
 #include <numeric>
 
 namespace rigExec {
@@ -196,7 +198,7 @@ struct RigExecPointStroke::_Impl {
 
     /// Per region point.
     std::vector<int> places;
-    std::vector<RrVec3f> normals, push, now, next, turn;
+    std::vector<RrVec3f> normals, now, next, turn;
     std::vector<float> nowMask, nextMask;
 
     RigExecStrokeReport report;
@@ -264,7 +266,8 @@ struct RigExecPointStroke::_Impl {
         movedPoints.clear();
         for (size_t i = 0; i < region.points.size(); ++i) {
             const int p = region.points[i];
-            if (next[i] == surface->Points()[p] ||
+            if (!(region.Influence(i) > 0.0f) ||
+                next[i] == surface->Points()[p] ||
                 !RigExecFinitePointKernel(next[i]))
                 continue;
             movedIndices.push_back(p);
@@ -306,7 +309,8 @@ struct RigExecPointStroke::_Impl {
         RrVec3d placeSum(0.0), normalSum(0.0);
         double weight = 0.0;
         for (size_t i = 0; i < region.ownCount; i += step) {
-            const double w = double(region.own[i]);
+            // A mask holds points still; the surface is where it was.
+            const double w = double(region.bare[i]);
             placeSum += RrVec3d(surface->Points()[region.points[i]]) * w;
             normalSum += RrVec3d(normals[i / step]) * w;
             weight += w;
@@ -322,23 +326,29 @@ struct RigExecPointStroke::_Impl {
         v[inputs.mirror->axis] = -v[inputs.mirror->axis];
         return v;
     }
-    /// Turns push, one per own point, into next, from where each point is or,
-    /// with \p began, was. \p influence of a region place weighs the two
-    /// pushes that meet near the seam.
-    template <class Influence> void Push(bool began, const Influence &influence)
+    /// Fills next with each point moved from where it is or, with \p began,
+    /// was. \p push(i, w) is what the dab does to its own point i at influence
+    /// w. A mirrored point gets its partner's push turned over, at the
+    /// influence its own mask leaves; \p weigh(i, w) weighs the two pushes
+    /// that meet near the seam.
+    template <class PushAt, class Weigh>
+    void Push(bool began, const PushAt &push, const Weigh &weigh)
     {
         const size_t count = region.points.size();
         next.resize(count);
         Each(count, [&](size_t i) {
             const int p = region.points[i];
-            RrVec3f d = i < region.ownCount ? push[i] : RrVec3f(0.0f);
+            const bool mine = i < region.ownCount;
+            RrVec3f d = mine ? push(i, region.own[i]) : RrVec3f(0.0f);
             if (inputs.mirror) {
                 const int other = inputs.mirror->partner[size_t(p)];
                 const int slot = other < 0 ? -1 : region.SlotOf(other);
-                if (slot >= 0 && size_t(slot) < region.ownCount)
+                if (slot >= 0 && size_t(slot) < region.ownCount) {
+                    const float w = region.across[i];
                     d = RigExecMirrorBlendKernel(
-                        d, i < region.ownCount ? influence(i) : 0.0f,
-                        Reflect(push[size_t(slot)]), influence(size_t(slot)));
+                        d, mine ? weigh(i, region.own[i]) : 0.0f,
+                        Reflect(push(size_t(slot), w)), weigh(size_t(slot), w));
+                }
             }
             next[i] = (began ? Began(p) : surface->Points()[p]) + d;
         });
@@ -365,11 +375,11 @@ struct RigExecPointStroke::_Impl {
         const bool any =
             region.Gather(*surface, tip, fade, Mask(), true, &hold);
         ++report.dabs;
-        masked.Add(region.masked, surface->PointCount());
         if (!any)
             return;
         if (inputs.mirror)
-            region.Mirror(*inputs.mirror);
+            region.Mirror(*inputs.mirror, surface->Points(), Mask());
+        masked.Add(region.masked, surface->PointCount());
         Touch();
         switch (kind == Kind::Twist ? brush.axis : RigExecSculptAxis::Normal) {
         case RigExecSculptAxis::View:
@@ -405,31 +415,26 @@ struct RigExecPointStroke::_Impl {
         const double amount =
             double(sample.amount) * double(sign) * double(strength);
         const float size = 0.5f * hold.radius / kElasticReach;
-        push.resize(region.ownCount);
-        Each(region.ownCount, [&](size_t i) {
+        const auto push = [&](size_t i, float w) -> RrVec3f {
             const RrVec3f from = Began(region.points[i]) - hold.center;
-            const float w = region.own[i];
             switch (kind) {
             case Kind::ElasticGrab:
-                push[i] = RigExecElasticGrabKernel(from, drag, size) * w;
-                break;
+                return RigExecElasticGrabKernel(from, drag, size) * w;
             case Kind::Twist:
-                push[i] = Turn(from, axis, amount * double(w)) - from;
-                break;
+                return Turn(from, axis, amount * double(w)) - from;
             case Kind::Scale:
-                push[i] = from * std::max(amount * double(w), -1.0);
-                break;
+                return from * std::max(amount * double(w), -1.0);
             default:
-                push[i] = drag * w;
+                return drag * w;
             }
-        });
-        Push(true, [&](size_t i) {
+        };
+        Push(true, push, [&](size_t i, float w) {
             if (kind != Kind::ElasticGrab)
-                return region.own[i];
+                return w;
             float influence = 0.0f;
             RigExecElasticGrabKernel(Began(region.points[i]) - hold.center,
                                      RrVec3f(0.0f), size, &influence);
-            return influence * region.own[i];
+            return influence * w;
         });
         Commit();
     }
@@ -454,11 +459,11 @@ struct RigExecPointStroke::_Impl {
         const bool any = region.Gather(*surface, brush.tip, falloff, Mask(),
                                        kind != Kind::SnakeHook, &stamp);
         ++report.dabs;
-        masked.Add(region.masked, surface->PointCount());
         if (!any)
             return;
         if (inputs.mirror)
-            region.Mirror(*inputs.mirror);
+            region.Mirror(*inputs.mirror, surface->Points(), Mask());
+        masked.Add(region.masked, surface->PointCount());
         Touch();
         if (PaintsMask()) {
             LayMask(stamp);
@@ -483,53 +488,41 @@ struct RigExecPointStroke::_Impl {
         const RrVec3f plane =
             place + normal * (brush.planeOffset * stamp.radius);
         const RrVec3f along = RigExecTangentPartKernel(stamp.motion, normal);
-        push.resize(region.ownCount);
-        Each(region.ownCount, [&](size_t i) {
+        const auto push = [&](size_t i, float w) -> RrVec3f {
             const RrVec3f p = surface->Points()[region.points[i]];
-            const float w = region.own[i];
             const RrVec3f in =
                 RigExecTangentPartKernel(stamp.center - p, normal);
             const float below = (plane - p) * normal;
             switch (kind) {
             case Kind::SnakeHook:
-                push[i] = stamp.motion * (stamp.strength * w);
-                break;
+                return stamp.motion * (stamp.strength * w);
             case Kind::Nudge:
-                push[i] = along * (stamp.strength * w);
-                break;
+                return along * (stamp.strength * w);
             case Kind::Draw:
-                push[i] = up * (rise * w);
-                break;
+                return up * (rise * w);
             case Kind::Clay:
-                push[i] =
-                    up * (RigExecClayKernel((plane - p) * up, rise, rate) * w);
-                break;
+                return up *
+                       (RigExecClayKernel((plane - p) * up, rise, rate) * w);
             case Kind::Blob:
-                push[i] = normals[i] * (sign * rise * w) -
-                          in * (0.25f * sign * rate * w);
-                break;
+                return normals[i] * (sign * rise * w) -
+                       in * (0.25f * sign * rate * w);
             case Kind::Crease:
-                push[i] = up * (-rise * w) + in * (0.25f * rate * w);
-                break;
+                return up * (-rise * w) + in * (0.25f * rate * w);
             case Kind::Pinch:
-                push[i] = in * (0.4f * sign * rate * w);
-                break;
+                return in * (0.4f * sign * rate * w);
             case Kind::Flatten:
                 // Away from the plane, half as fast, to stay in hand.
-                push[i] =
-                    normal * (below * rate * w * (sign > 0.0f ? 1.0f : -0.5f));
-                break;
+                return normal *
+                       (below * rate * w * (sign > 0.0f ? 1.0f : -0.5f));
             case Kind::Fill:
-                push[i] = normal * (std::max(below, 0.0f) * rate * w);
-                break;
+                return normal * (std::max(below, 0.0f) * rate * w);
             case Kind::Scrape:
-                push[i] = normal * (std::min(below, 0.0f) * rate * w);
-                break;
+                return normal * (std::min(below, 0.0f) * rate * w);
             default:
-                push[i] = RrVec3f(0.0f);
+                return RrVec3f(0.0f);
             }
-        });
-        Push(false, [&](size_t i) { return region.own[i]; });
+        };
+        Push(false, push, [](size_t, float w) { return w; });
         Commit();
     }
 
@@ -678,8 +671,10 @@ struct RigExecPointStroke::_Impl {
                 Each(count, [&](size_t i) { turn[i] = next[i] - now[i]; });
                 Each(count, [&](size_t i) {
                     const int p = region.points[i];
+                    now[i] = next[i];
                     RrVec3f drift;
-                    if (!Average(p, &drift, [&](size_t n) {
+                    if (!(region.Influence(i) > 0.0f) ||
+                        !Average(p, &drift, [&](size_t n) {
                             const int slot = region.SlotOf(int(n));
                             return slot < 0 ? &still : &turn[size_t(slot)];
                         }))
@@ -717,7 +712,8 @@ struct RigExecPointStroke::_Impl {
                     const int p = region.points[i];
                     next[i] = now[i];
                     RrVec3f average;
-                    if ((topology.Flags(p) &
+                    if (!(region.Influence(i) > 0.0f) ||
+                        (topology.Flags(p) &
                          RigExecSculptTopology::NonManifold) ||
                         IsCorner(p) || !Average(p, &average, here))
                         return;
@@ -782,7 +778,7 @@ struct RigExecPointStroke::_Impl {
                 if (!topology.IsBoundaryEdge(*nearest, n))
                     continue;
                 const RrVec3f a = began(*nearest), b = began(n);
-                found = surfaceSnapDetail::Closest(p, a, a, b);
+                found = RigExecClosestOnSegmentKernel(p, a, b);
                 const float distance = (found - p).GetLengthSq();
                 if (distance < closest) {
                     closest = distance;
@@ -967,8 +963,9 @@ RigExecPointStroke::Dab(const RigExecSculptSample *samples, size_t count)
         return {};
     const RigExecSculptClock clock(&s.report.seconds);
     if (s.inputs.record)
-        s.inputs.record->samples.insert(s.inputs.record->samples.end(), samples,
-                                        samples + count);
+        std::copy_if(samples, samples + count,
+                     std::back_inserter(s.inputs.record->samples),
+                     RigExecSculptSampleIsFinite);
     if (s.entry->motion != Motion::Held) {
         for (size_t i = 0; i < count; ++i)
             if (RigExecSculptSampleIsFinite(samples[i]))
@@ -1036,12 +1033,14 @@ RigExecPointStroke::Cancel()
         const int p = s.touched[place];
         if (s.PaintsMask()) {
             float &now = s.surface->_mask[size_t(p)];
-            if (now == s.startMask[place])
+            if (std::memcmp(&now, &s.startMask[place], sizeof(now)) == 0)
                 continue;
             now = s.startMask[place];
             s.outMask.push_back(now);
         } else {
-            if (s.surface->Points()[p] == s.start[place])
+            // By the bits, so that going back is exact.
+            if (std::memcmp(s.surface->Points() + p, &s.start[place],
+                            sizeof(RrVec3f)) == 0)
                 continue;
             s.outPoints.push_back(s.start[place]);
         }
@@ -1074,9 +1073,9 @@ RigExecPointStroke::Bytes() const
     return s.region.Bytes() + s.masked.Bytes() +
            RigExecSculptBytes(
                s.falloff, s.placeOf, s.touched, s.start, s.startMask, s.height,
-               s.home, s.changed, s.changes, s.places, s.normals, s.push, s.now,
-               s.next, s.turn, s.nowMask, s.nextMask, s.movedIndices,
-               s.outIndices, s.movedPoints, s.outPoints, s.outMask);
+               s.home, s.changed, s.changes, s.places, s.normals, s.now, s.next,
+               s.turn, s.nowMask, s.nextMask, s.movedIndices, s.outIndices,
+               s.movedPoints, s.outPoints, s.outMask);
 }
 
 } // namespace rigExec

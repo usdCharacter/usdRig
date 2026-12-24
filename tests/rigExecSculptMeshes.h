@@ -2,12 +2,15 @@
 #ifndef RIGEXEC_TESTS_SCULPT_MESHES_H
 #define RIGEXEC_TESTS_SCULPT_MESHES_H
 
+#include "rigExecMath/rangeRunner.h"
 #include "rigExecMath/sculptBrush.h"
 #include "rigExecMath/sculptTopology.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <initializer_list>
+#include <utility>
 #include <vector>
 
 namespace rigExecSculptMeshes {
@@ -127,6 +130,18 @@ Noise(int i)
     h *= 2246822519u;
     h ^= h >> 13;
     return float(h % 200001u) / 100000.0f - 1.0f;
+}
+
+/// \p ranges, counting in \p splits the loops that really are divided.
+inline rigExec::RigExecRangeRunner
+CountSplits(rigExec::RigExecRangeRunner ranges, std::atomic<size_t> *splits)
+{
+    return [ranges = std::move(ranges),
+            splits](size_t count, size_t grain,
+                    const rigExec::RigExecRangeBody &body) {
+        *splits += count > 2 * grain ? 1 : 0;
+        ranges(count, grain, body);
+    };
 }
 
 /// A stroke over the sphere from \p from to \p to, \p count samples.
