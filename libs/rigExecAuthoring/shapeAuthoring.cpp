@@ -4,6 +4,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecSchema/schemaTokens.h"
 #include "schemaAuthoring.h"
+#include "stageEdit.h"
 
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/vt/array.h"
@@ -143,78 +144,6 @@ _UniqueName(const UsdStagePtr &stage, const SdfPath &parent,
     }
     return unique;
 }
-
-/// Where \p path lives in the edit target's layer.
-SdfPath
-_SpecPath(const UsdStagePtr &stage, const SdfPath &path)
-{
-    const SdfPath spec = stage->GetEditTarget().MapToSpecPath(path);
-    if (spec.IsEmpty()) {
-        _Refuse(path, "is outside what the edit target can author");
-    }
-    return spec;
-}
-
-/// Puts prims of the edit target's layer back as they were unless the edit
-/// that owns this finishes. Array values share their storage, so keeping a
-/// shape's offsets costs no copy.
-class _Undo {
-public:
-    _Undo(const UsdStagePtr &stage, const SdfPathVector &prims)
-        : _layer(stage->GetEditTarget().GetLayer()),
-          _backup(SdfLayer::CreateAnonymous("shapeUndo"))
-    {
-        for (const SdfPath &prim : prims) {
-            SdfPath spec = _SpecPath(stage, prim);
-            if (_layer->GetPrimAtPath(spec)) {
-                SdfCreatePrimInLayer(_backup, spec);
-                SdfCopySpec(_layer, spec, _backup, spec);
-                _kept.push_back(spec);
-                continue;
-            }
-            // Authoring below makes every missing ancestor as well.
-            while (!spec.GetParentPath().IsAbsoluteRootPath() &&
-                   !_layer->GetPrimAtPath(spec.GetParentPath())) {
-                spec = spec.GetParentPath();
-            }
-            _absent.push_back(spec);
-        }
-    }
-
-    ~_Undo()
-    {
-        if (_done) {
-            return;
-        }
-        SdfChangeBlock block;
-        for (const SdfPath &spec : _absent) {
-            if (const SdfPrimSpecHandle prim = _layer->GetPrimAtPath(spec)) {
-                if (const SdfPrimSpecHandle parent = prim->GetNameParent()) {
-                    parent->RemoveNameChild(prim);
-                } else {
-                    _layer->RemoveRootPrim(prim);
-                }
-            }
-        }
-        for (const SdfPath &spec : _kept) {
-            SdfCopySpec(_backup, spec, _layer, spec);
-        }
-    }
-
-    _Undo(const _Undo &) = delete;
-    _Undo &operator=(const _Undo &) = delete;
-
-    void Keep()
-    {
-        _done = true;
-    }
-
-private:
-    SdfLayerHandle _layer;
-    SdfLayerRefPtr _backup;
-    SdfPathVector _kept, _absent;
-    bool _done = false;
-};
 
 [[noreturn]] void
 _Hidden(const SdfPath &path)
@@ -671,7 +600,7 @@ _Edit(const _Owner &owner, const _EditFn &edit, float tolerance = 0.0f)
         RigExecShapeDeltas next =
             edit(_ReadSparse(source.shape, owner.pointCount));
         _DropZeros(&next, tolerance);
-        _Undo undo(owner.stage, {source.shape.GetPath()});
+        RigExecStageEdit undo(owner.stage, {source.shape.GetPath()});
         _WriteSparse(source.shape, next, owner.pointCount);
         undo.Keep();
         return next.indices.size();
@@ -703,7 +632,7 @@ _Edit(const _Owner &owner, const _EditFn &edit, float tolerance = 0.0f)
         b += both;
     }
     const UsdPrim prim = source.points.GetPrim();
-    _Undo undo(owner.stage, {prim.GetPath()});
+    RigExecStageEdit undo(owner.stage, {prim.GetPath()});
     if (!source.points.Set(points)) {
         throw std::runtime_error("could not author " +
                                  source.points.GetPath().GetString());
@@ -829,13 +758,37 @@ _ReferrersOf(const UsdStagePtr &stage, const SdfPath &path)
     return referrers;
 }
 
+/// Whether \p spec, of a relationship or an attribute, may name a prim called
+/// \p name: an arc can map the paths another layer holds, but not their names.
+bool
+_MayName(const SdfPropertySpecHandle &spec, const TfToken &name)
+{
+    SdfPathVector paths;
+    if (const auto rel = TfDynamic_cast<SdfRelationshipSpecHandle>(spec)) {
+        paths = rel->GetTargetPathList().GetAppliedItems();
+    } else if (const auto attribute =
+                   TfDynamic_cast<SdfAttributeSpecHandle>(spec)) {
+        paths = attribute->GetConnectionPathList().GetAppliedItems();
+    }
+    for (const SdfPath &path : paths) {
+        for (SdfPath at = path.GetPrimPath();
+             !at.IsEmpty() && !at.IsAbsoluteRootPath();
+             at = at.GetParentPath()) {
+            if (at.GetNameToken() == name) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// Whether every opinion on \p prim is in the edit target's layer.
 bool
 _OnlyInEditTarget(const UsdPrim &prim)
 {
     const UsdStagePtr stage = prim.GetStage();
     const SdfLayerHandle &layer = stage->GetEditTarget().GetLayer();
-    const SdfPath spec = _SpecPath(stage, prim.GetPath());
+    const SdfPath spec = RigExecEditSpecPath(stage, prim.GetPath());
     for (const SdfPrimSpecHandle &opinion : prim.GetPrimStack()) {
         if (opinion->GetLayer() != layer || opinion->GetPath() != spec) {
             return false;
@@ -1048,7 +1001,7 @@ RigExecEnsureBlendShapeMover(const UsdStagePtr &stagePtr, const SdfPath &rig,
         return order.empty() ? SdfPath() : order.front().GetPath();
     };
     if (movers.empty()) {
-        _Undo undo(stage, {rig});
+        RigExecStageEdit undo(stage, {rig});
         RigExecRigBuilder builder = RigExecRigBuilder::Create(stage, rig);
         const std::string chain =
             _UniqueName(stage, rig.AppendChild(TfToken("Movers")), name);
@@ -1061,7 +1014,7 @@ RigExecEnsureBlendShapeMover(const UsdStagePtr &stagePtr, const SdfPath &rig,
     // A layer weaker than the one that lists the siblings cannot put another
     // after them; a child still runs before its mover.
     for (const UsdPrim &parent : {movers.front().GetParent(), movers.front()}) {
-        _Undo undo(stage, {rig});
+        RigExecStageEdit undo(stage, {rig});
         const SdfPath path = parent.GetPath().AppendChild(
             TfToken(_UniqueName(stage, parent.GetPath(), name)));
         const RigExecSchemaPrim mover =
@@ -1088,7 +1041,7 @@ RigExecCreateShape(const UsdStagePtr &stagePtr, const SdfPath &mover,
     if (stage->GetPrimAtPath(mover.AppendChild(TfToken(name)))) {
         _Refuse(mover, "already has a shape named " + name);
     }
-    _Undo undo(stage, {mover});
+    RigExecStageEdit undo(stage, {mover});
     RigExecBlendShapeMoverHandle handle(stage, mover);
     const RigExecBlendInputHandle shape = handle.AddBlendInput(name, 0.0f);
     _AddSparseSample(stage, shape.GetPath(), "Full", 1.0f, {}, 0);
@@ -1124,6 +1077,9 @@ RigExecRenameShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
         for (const SdfPropertySpecHandle &spec :
              referrer.property.GetPropertyStack()) {
             if (spec->GetLayer() != layer) {
+                if (!_MayName(spec, shape.GetNameToken())) {
+                    continue;
+                }
                 _Refuse(referrer.property.GetPath(),
                         "points at the shape from " +
                             spec->GetLayer()->GetDisplayName());
@@ -1136,8 +1092,8 @@ RigExecRenameShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
         referrers.push_back(referrer.property.GetPath());
     }
 
-    _Undo undo(stage, touched);
-    const SdfPath oldSpec = _SpecPath(stage, shape);
+    RigExecStageEdit undo(stage, touched);
+    const SdfPath oldSpec = RigExecEditSpecPath(stage, shape);
     const SdfPath from = oldSpec.StripAllVariantSelections();
     const SdfPath to = from.ReplaceName(TfToken(name));
     const auto retarget = [&](const SdfPath &path) -> std::optional<SdfPath> {
@@ -1195,7 +1151,7 @@ RigExecDuplicateShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
     if (copies.empty()) {
         _Refuse(shape, "has no samples");
     }
-    _Undo undo(stage, {mover});
+    RigExecStageEdit undo(stage, {mover});
     RigExecBlendShapeMoverHandle handle(stage, mover);
     const SdfPath path = handle.AddBlendInput(name, 0.0f).GetPath();
     for (const _Copy &copy : copies) {
@@ -1232,7 +1188,7 @@ RigExecRemoveShape(const UsdStagePtr &stagePtr, const SdfPath &shape)
     SdfPathVector inputs = _Targets(owner.mover, _tBlendInputs);
     inputs.erase(std::remove(inputs.begin(), inputs.end(), shape),
                  inputs.end());
-    _Undo undo(owner.stage, {owner.rig.GetPath()});
+    RigExecStageEdit undo(owner.stage, {owner.rig.GetPath()});
     _RemoveCombination(owner.stage, owner.rig, shape);
     _SetTargets(owner.stage, owner.mover, _tBlendInputs, inputs);
     _RemovePrim(owner.stage, owner.shape);
@@ -1288,7 +1244,7 @@ RigExecAddInBetween(const UsdStagePtr &stagePtr, const SdfPath &shape,
     if (owner.stage->GetPrimAtPath(shape.AppendChild(TfToken(unique)))) {
         _Refuse(shape, "already has a sample named " + unique);
     }
-    _Undo undo(owner.stage, {shape});
+    RigExecStageEdit undo(owner.stage, {shape});
     const SdfPath path = _AddSparseSample(owner.stage, shape, unique,
                                           activation, deltas, owner.pointCount);
     undo.Keep();
@@ -1313,7 +1269,8 @@ RigExecRemoveInBetween(const UsdStagePtr &stagePtr, const SdfPath &sample)
                     "is read by " + referrer.property.GetPath().GetString());
         }
     }
-    _Undo undo(owner.stage, {owner.shape.GetPath(), sample.GetParentPath()});
+    RigExecStageEdit undo(owner.stage,
+                          {owner.shape.GetPath(), sample.GetParentPath()});
     _SetTargets(owner.stage, owner.shape, _tSamples, samples);
     _RemovePrim(owner.stage, owner.sample);
     undo.Keep();
@@ -1408,10 +1365,16 @@ size_t
 RigExecMirrorShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
                          const std::vector<int> &pointMap, int axis,
                          RigExecShapeMirror mode,
-                         const std::vector<int> &sources)
+                         const std::vector<int> &sources, const SdfPath &to,
+                         std::vector<int> *unmatched)
 {
-    const _Owner owner = _OwnerOfSample(stage, sample);
+    const _Owner from = _OwnerOfSample(stage, sample);
+    const _Owner owner = to.IsEmpty() ? from : _OwnerOfSample(stage, to);
     const size_t count = owner.pointCount;
+    if (from.pointCount != count) {
+        _Refuse(to, TfStringPrintf("its mesh has %zu points, the other %zu",
+                                   count, from.pointCount));
+    }
     if (axis < 0 || axis > 2) {
         throw std::invalid_argument("the mirror axis must be 0, 1 or 2");
     }
@@ -1445,15 +1408,29 @@ RigExecMirrorShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
             }
         }
     }
-    return _Edit(owner, [&](const RigExecShapeDeltas &old) {
+    const auto spread = [count](const RigExecShapeDeltas &deltas) {
         std::vector<GfVec3f> dense(count, GfVec3f(0.0f));
-        for (size_t k = 0; k < old.indices.size(); ++k) {
-            dense[size_t(old.indices[k])] = old.offsets[k];
+        for (size_t k = 0; k < deltas.indices.size(); ++k) {
+            dense[size_t(deltas.indices[k])] = deltas.offsets[k];
         }
+        return dense;
+    };
+    const std::vector<GfVec3f> dense = spread(_Read(from));
+    if (unmatched) {
+        unmatched->clear();
+        for (size_t i = 0; i < count; ++i) {
+            if (pointMap[i] < 0 && !_IsZero(dense[i]) &&
+                (mode == RigExecShapeMirror::Flip || source[i])) {
+                unmatched->push_back(int(i));
+            }
+        }
+    }
+    return _Edit(owner, [&](const RigExecShapeDeltas &old) {
+        const std::vector<GfVec3f> kept = spread(old);
         RigExecShapeDeltas next;
         for (size_t i = 0; i < count; ++i) {
             const int opposite = pointMap[i];
-            GfVec3f offset = dense[i];
+            GfVec3f offset = kept[i];
             if (mode == RigExecShapeMirror::Flip) {
                 if (opposite >= 0) {
                     offset = dense[size_t(opposite)];
@@ -1461,6 +1438,7 @@ RigExecMirrorShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
                 }
             } else if (opposite == int(i)) {
                 if (source[i]) {
+                    offset = dense[i];
                     offset[axis] = 0.0f;
                 }
             } else if (opposite >= 0 && source[size_t(opposite)]) {
@@ -1534,7 +1512,7 @@ RigExecMakeShapeSparse(const UsdStagePtr &stage, const SdfPath &sample,
     }
     RigExecShapeDeltas deltas = _Read(owner);
     _DropZeros(&deltas, tolerance);
-    _Undo undo(owner.stage, {sample});
+    RigExecStageEdit undo(owner.stage, {sample});
     const SdfPath path =
         sample.AppendChild(TfToken(_UniqueName(owner.stage, sample, "Shape")));
     _WriteSparse(
@@ -1563,7 +1541,7 @@ RigExecDriveShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
             _Refuse(source, "already takes its value from the shape's weight");
         }
     }
-    _Undo undo(stage, {owner.rig.GetPath()});
+    RigExecStageEdit undo(stage, {owner.rig.GetPath()});
     _RemoveCombination(stage, owner.rig, shape);
     const UsdAttribute attribute = owner.shape.GetAttribute(_tWeight);
     if (!source.IsEmpty()) {
@@ -1606,7 +1584,7 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
                     "already takes its weight from " + shape.GetString());
         }
     }
-    _Undo undo(stage, {owner.rig.GetPath()});
+    RigExecStageEdit undo(stage, {owner.rig.GetPath()});
     _RemoveCombination(stage, owner.rig, shape);
     const UsdAttribute attribute = owner.shape.GetAttribute(_tWeight);
     if (attribute && !_Connections(attribute).empty()) {

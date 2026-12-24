@@ -314,6 +314,21 @@ TestMirrorAndCopy()
     RigExecCopyShapeDeltas(stage, a, b, true, {0});
     CHECK(RigExecReadShapeDeltas(stage, b).offsets[0] == GfVec3f(2, 4, 6));
 
+    // Onto the other side's shape, leaving this one, and saying what had no
+    // opposite to go to.
+    std::vector<int> holed = map;
+    holed[16] = -1;
+    std::vector<int> unmatched;
+    const RigExecShapeDeltas kept = RigExecReadShapeDeltas(stage, a);
+    RigExecMirrorShapeDeltas(stage, a, holed, 0, RigExecShapeMirror::Flip, {},
+                             b, &unmatched);
+    CHECK((unmatched == std::vector<int>{16}));
+    CHECK(RigExecReadShapeDeltas(stage, a).offsets == kept.offsets);
+    got = RigExecReadShapeDeltas(stage, b);
+    CHECK((got.indices == std::vector<int>{0, 16, 32}));
+    CHECK(got.offsets[0] == GfVec3f(1, 2, 3) &&
+          got.offsets[2] == GfVec3f(-1, 2, 3));
+
     std::vector<int> wrong = map;
     wrong[0] = 5;
     CheckRefused(stage, "both ways", [&] {

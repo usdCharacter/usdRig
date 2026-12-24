@@ -146,10 +146,15 @@ enum class RigExecShapeMirror {
 /// \p pointMap holds each point's opposite: itself on the center line, -1 for
 /// none, and paired both ways. \p sources is the side Mirror copies from.
 /// A center line point loses its offset along the axis when mirrored.
+/// The result goes to \p to, another sample such as the other side's shape,
+/// when it is not empty; \p sample then stays as it is. \p unmatched gets the
+/// points whose offset has nowhere to go for want of an opposite.
 size_t RigExecMirrorShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
                                 const std::vector<int> &pointMap, int axis,
                                 RigExecShapeMirror mode,
-                                const std::vector<int> &sources = {});
+                                const std::vector<int> &sources = {},
+                                const SdfPath &to = SdfPath(),
+                                std::vector<int> *unmatched = nullptr);
 
 /// Copies the offsets of \p points, or of every point when empty, from one
 /// sample to another; \p add adds them to what stands there. Both meshes must

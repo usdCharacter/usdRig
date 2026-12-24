@@ -415,7 +415,8 @@ add_library(rigExecAuthoring SHARED
     libs/rigExecAuthoring/limbZeroPose.cpp
     libs/rigExecAuthoring/rigBuilder.cpp
     libs/rigExecAuthoring/schemaAuthoring.cpp
-    libs/rigExecAuthoring/shapeAuthoring.cpp)
+    libs/rigExecAuthoring/shapeAuthoring.cpp
+    libs/rigExecAuthoring/stageEdit.cpp)
 target_include_directories(rigExecAuthoring PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
