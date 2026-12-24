@@ -112,6 +112,9 @@ from .normalization import (
     calibrate_control, control_normalization, offset_factors,
     set_control_normalization)
 
+# Brushes that sculpt points and paint weights; they need numpy.
+sculpt = _native.sculpt
+
 # Re-exported native surface.
 
 _NativeBuilder = _native.Builder
@@ -182,6 +185,7 @@ bone2d_clamp_local_angle = _native.bone2d_clamp_local_angle
 bone2d_cross_scale = _native.bone2d_cross_scale
 
 __all__ = [
+    "sculpt",
     "Builder", "SchemaPrim", "schema", "ControlAPI", "MoverAPI",
     "Rig", "Pose", "PointFrame",
     "Handle", "Mover", "Control", "Joint", "Solver", "FkChain", "TwoBoneIk",

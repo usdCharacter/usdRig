@@ -109,3 +109,23 @@ or a lock held back, how many skin rows do not sum to 1, and the time spent.
 Set `inputs.record` to keep a stroke. `RigExecWriteStrokeRecord` makes text of
 it, `RigExecReplayStroke` plays it again to the same bits on the same mesh,
 and `benchSculptBrushes stroke.txt` times it.
+
+## From Python
+
+`rigexec.sculpt` is the same thing for scripts. Arrays may be numpy or Vt,
+answers are numpy, and names are strings:
+
+```python
+from rigexec import sculpt
+
+topology = sculpt.Topology(len(points), counts, indices)
+surface = sculpt.Surface(topology, points, threads=4)
+stroke = sculpt.PointStroke()
+stroke.begin(surface, sculpt.PointBrush("smooth", 0.3, strength=0.8),
+             mirror=sculpt.MirrorMap(points))
+stroke.dab([sculpt.Sample(p, normal=n) for p, n in path])
+changed, deltas = stroke.end()
+```
+
+A weight stroke paints a float32 numpy array or a `sculpt.SkinTable` in
+place. `examples/python/sculpt_mesh.py` does all of it and writes a layer.

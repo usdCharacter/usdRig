@@ -3206,6 +3206,9 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_pose_cycle.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testRigExecSculptPython COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_sculpt.py"
+        "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testRigExecPsdNumeric COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_psd_numeric.py"
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
@@ -3478,7 +3481,8 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testRigExecPatchMouthPython
                          testRigExecFkControlSpacePython
                          testRigExecBake testRigExecInverse
-                         testRigExecPsdNumeric testRigExecStepMapsPython
+                         testRigExecPsdNumeric testRigExecSculptPython
+                         testRigExecStepMapsPython
                          testRigExecSpaceSwitch
                          testRigExecLiveOperationGraph
                          testRigExecSpaceSwitchVersions

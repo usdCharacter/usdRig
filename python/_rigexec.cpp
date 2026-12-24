@@ -794,6 +794,9 @@ _RbfSolverFromTable(const py::dict &table)
 
 // Module definition.
 
+/// rigexec.sculpt, in _rigexecSculpt.cpp.
+void RigExecBindSculpt(py::module_ &parent);
+
 PYBIND11_MODULE(_rigexec, m)
 {
     m.doc() = "RigExec native bindings: rigging API (spec section 4) and the "
@@ -801,6 +804,7 @@ PYBIND11_MODULE(_rigexec, m)
     m.attr("__version__") = "0.1.0";
     rigExec::RigExecGpuRegisterDeformRunner();
     rigExec::RigExecGpuRegisterSolveRunner();
+    RigExecBindSculpt(m);
 
     py::class_<rigExec::RigExecPointFrame>(
         m, "PointFrame",
