@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace py = pybind11;
@@ -172,12 +173,73 @@ WithSettings(Brush brush, const py::kwargs &settings)
     return made.cast<Brush>();
 }
 
+/// Counts the strokes that borrow an object and so forbid changing it.
+struct Lent {
+    int strokes = 0;
+    void Check(const char *what) const
+    {
+        if (strokes)
+            throw py::value_error(std::string(what) +
+                                  " is in use by a stroke under way");
+    }
+};
+/// Holds an object for one stroke, and says so on it.
+class Loan {
+public:
+    Loan() = default;
+    /// \p lent belongs to what \p owner keeps.
+    Loan(std::shared_ptr<void> owner, Lent *lent)
+        : _owner(std::move(owner)), _lent(lent)
+    {
+        ++_lent->strokes;
+    }
+    Loan(Loan &&other) noexcept
+        : _owner(std::move(other._owner)),
+          _lent(std::exchange(other._lent, nullptr))
+    {
+    }
+    Loan &operator=(Loan &&other) noexcept
+    {
+        std::swap(_owner, other._owner);
+        std::swap(_lent, other._lent);
+        return *this;
+    }
+    ~Loan()
+    {
+        if (_lent)
+            --_lent->strokes;
+    }
+
+private:
+    std::shared_ptr<void> _owner;
+    Lent *_lent = nullptr;
+};
+
+/// A skin table a script holds.
+struct SkinTable : RigExecSkinTable {
+    Lent lent;
+    /// The table, to change.
+    RigExecSkinTable *Edit()
+    {
+        lent.Check("the skin table");
+        return this;
+    }
+};
+
 /// A surface and the threads it spreads over, which must outlive it.
 struct Surface {
+    Lent lent;
     std::unique_ptr<RigExecTaskSystem> tasks;
     std::unique_ptr<RigExecSculptSurface> surface;
     RigExecSculptSurface *operator->() const
     {
+        return surface.get();
+    }
+    /// The surface, for a stroke to take or a script to change: one stroke at
+    /// a time, and nothing else meanwhile.
+    RigExecSculptSurface *Edit() const
+    {
+        lent.Check("the surface");
         return surface.get();
     }
 };
@@ -227,7 +289,7 @@ ToRecord(const std::string &text)
 struct PointStroke {
     RigExecPointStroke stroke;
     RigExecStrokeRecord record;
-    std::shared_ptr<Surface> surface;
+    Loan surface;
     Floats base, source;
 
     RigExecPointStrokeInputs Inputs(const std::shared_ptr<Surface> &over,
@@ -265,8 +327,8 @@ struct PointStroke {
 struct WeightStroke {
     RigExecWeightStroke stroke;
     RigExecStrokeRecord record;
-    std::shared_ptr<Surface> surface;
-    py::object target, sourceSkin;
+    Loan surface, targetLoan, sourceLoan;
+    py::object target;
     Floats sourceField, mask;
     std::vector<int> mirrorInfluence;
 
@@ -281,9 +343,8 @@ struct WeightStroke {
         const size_t count = (*over)->PointCount();
         RigExecWeightStrokeInputs inputs;
         inputs.mirror = mirror;
-        if (py::isinstance<RigExecSkinTable>(source)) {
-            sourceSkin = source;
-            inputs.sourceSkin = source.cast<const RigExecSkinTable *>();
+        if (py::isinstance<SkinTable>(source)) {
+            inputs.sourceSkin = source.cast<const SkinTable *>();
         } else if (!source.is_none()) {
             sourceField = source.cast<Floats>();
             inputs.sourceField = ToValues(sourceField, count, "source");
@@ -298,6 +359,27 @@ struct WeightStroke {
         }
         inputs.record = &record;
         return inputs;
+    }
+    /// Keeps what the stroke that began borrows.
+    void Borrow(const std::shared_ptr<Surface> &over, const py::object &weights,
+                const py::object &source)
+    {
+        const auto lend = [](const py::object &skin) {
+            if (!py::isinstance<SkinTable>(skin))
+                return Loan();
+            const auto table = skin.cast<std::shared_ptr<SkinTable>>();
+            return Loan(table, &table->lent);
+        };
+        surface = Loan(over, &over->lent);
+        targetLoan = lend(weights);
+        sourceLoan = lend(source);
+        target = weights;
+    }
+    void GiveBack()
+    {
+        surface = Loan();
+        targetLoan = Loan();
+        sourceLoan = Loan();
     }
     /// The array a field stroke paints in place.
     float *Field(const py::object &weights, size_t count)
@@ -317,7 +399,7 @@ struct WeightStroke {
         const auto rows = [count](const auto &span) {
             return Table(span.data(), count, count ? span.size() / count : 0);
         };
-        const bool skin = py::isinstance<RigExecSkinTable>(target);
+        const bool skin = py::isinstance<SkinTable>(target);
         if (skin && old)
             return py::make_tuple(
                 Array(change.indices), rows(change.skinIndices),
@@ -446,18 +528,19 @@ BindMesh(py::module_ &m)
                 return Points(s->Points(), s->PointCount());
             },
             [](const Surface &s, const Floats &points) {
-                s->SetPoints(ToPoints(points, s->PointCount(), "points"));
+                s.Edit()->SetPoints(
+                    ToPoints(points, s->PointCount(), "points"));
             },
             "A copy of the points; assign to replace them all.")
         .def_property(
             "mask", [](const Surface &s) { return Array(s->Mask()); },
             [](const Surface &s, const py::object &mask) {
                 if (mask.is_none()) {
-                    s->SetMask(nullptr);
+                    s.Edit()->SetMask(nullptr);
                     return;
                 }
                 const Floats values = mask.cast<Floats>();
-                s->SetMask(ToValues(values, s->PointCount(), "mask"));
+                s.Edit()->SetMask(ToValues(values, s->PointCount(), "mask"));
             },
             "0 free to 1 protected, a value a point; None or empty for none.")
         .def_property_readonly("bytes",
@@ -619,10 +702,9 @@ BindStrokes(py::module_ &m)
                const std::shared_ptr<RigExecSculptMirrorMap> &mirror) {
                 const auto inputs = s.Inputs(surface, base, source, mirror);
                 std::string error;
-                if (!s.stroke.Begin(surface->surface.get(), brush, inputs,
-                                    &error))
+                if (!s.stroke.Begin(surface->Edit(), brush, inputs, &error))
                     throw py::value_error(error);
-                s.surface = surface;
+                s.surface = Loan(surface, &surface->lent);
             },
             py::arg("surface").none(false), "brush"_a, "base"_a = py::none(),
             "source"_a = py::none(), "mirror"_a = nullptr)
@@ -635,11 +717,10 @@ BindStrokes(py::module_ &m)
                 const RigExecStrokeRecord record = ToRecord(text);
                 const auto inputs = s.Inputs(surface, base, source, mirror);
                 std::string error;
-                if (!RigExecReplayStroke(record, &s.stroke,
-                                         surface->surface.get(), inputs,
-                                         &error))
+                if (!RigExecReplayStroke(record, &s.stroke, surface->Edit(),
+                                         inputs, &error))
                     throw py::value_error(error);
-                s.surface = surface;
+                s.surface = Loan(surface, &surface->lent);
             },
             "text"_a, py::arg("surface").none(false), "base"_a = py::none(),
             "source"_a = py::none(), "mirror"_a = nullptr,
@@ -657,10 +738,16 @@ BindStrokes(py::module_ &m)
             "end",
             [](PointStroke &s) {
                 const RigExecSculptDeltas done = s.stroke.End();
+                s.surface = Loan();
                 return s.Tell({done.indices, done.deltas, done.maskDeltas});
             },
             "The points the stroke changed, ascending, and by how much.")
-        .def("cancel", [](PointStroke &s) { return s.Tell(s.stroke.Cancel()); })
+        .def("cancel",
+             [](PointStroke &s) {
+                 const RigExecSculptChange back = s.stroke.Cancel();
+                 s.surface = Loan();
+                 return s.Tell(back);
+             })
         .def_property_readonly(
             "report",
             [](const PointStroke &s) { return ToDict(s.stroke.Report()); },
@@ -689,20 +776,18 @@ BindStrokes(py::module_ &m)
                const py::object &mirrorInfluence) {
                 const auto inputs =
                     s.Inputs(surface, source, mask, mirror, mirrorInfluence);
-                RigExecSculptSurface *const over = surface->surface.get();
+                RigExecSculptSurface *const over = surface->Edit();
                 std::string error;
                 const bool ok =
-                    py::isinstance<RigExecSkinTable>(weights)
-                        ? s.stroke.Begin(over,
-                                         weights.cast<RigExecSkinTable *>(),
+                    py::isinstance<SkinTable>(weights)
+                        ? s.stroke.Begin(over, weights.cast<SkinTable *>(),
                                          influence, brush, inputs, &error)
                         : s.stroke.Begin(over,
                                          s.Field(weights, over->PointCount()),
                                          brush, inputs, &error);
                 if (!ok)
                     throw py::value_error(error);
-                s.surface = surface;
-                s.target = weights;
+                s.Borrow(surface, weights, source);
             },
             py::arg("surface").none(false), "weights"_a, "brush"_a,
             "influence"_a = -1, "source"_a = py::none(), "mask"_a = py::none(),
@@ -718,21 +803,20 @@ BindStrokes(py::module_ &m)
                 const RigExecStrokeRecord record = ToRecord(text);
                 const auto inputs =
                     s.Inputs(surface, source, mask, mirror, mirrorInfluence);
-                RigExecSculptSurface *const over = surface->surface.get();
+                RigExecSculptSurface *const over = surface->Edit();
                 std::string error;
-                const bool ok = py::isinstance<RigExecSkinTable>(weights)
-                                    ? RigExecReplayStroke(
-                                          record, &s.stroke, over,
-                                          weights.cast<RigExecSkinTable *>(),
-                                          inputs, &error)
-                                    : RigExecReplayStroke(
-                                          record, &s.stroke, over,
-                                          s.Field(weights, over->PointCount()),
-                                          inputs, &error);
+                const bool ok =
+                    py::isinstance<SkinTable>(weights)
+                        ? RigExecReplayStroke(record, &s.stroke, over,
+                                              weights.cast<SkinTable *>(),
+                                              inputs, &error)
+                        : RigExecReplayStroke(
+                              record, &s.stroke, over,
+                              s.Field(weights, over->PointCount()), inputs,
+                              &error);
                 if (!ok)
                     throw py::value_error(error);
-                s.surface = surface;
-                s.target = weights;
+                s.Borrow(surface, weights, source);
             },
             "text"_a, py::arg("surface").none(false), "weights"_a,
             "source"_a = py::none(), "mask"_a = py::none(),
@@ -748,11 +832,20 @@ BindStrokes(py::module_ &m)
             "Returns the points that changed and their weights now; for a\n"
             "skin their joint indices and joint weights, a row a point.")
         .def(
-            "end", [](WeightStroke &s) { return s.Tell(s.stroke.End(), true); },
+            "end",
+            [](WeightStroke &s) {
+                const RigExecWeightChange done = s.stroke.End();
+                s.GiveBack();
+                return s.Tell(done, true);
+            },
             "The points the stroke changed, ascending, their weights now and\n"
             "then their weights before, each as dab returns them.")
         .def("cancel",
-             [](WeightStroke &s) { return s.Tell(s.stroke.Cancel(), false); })
+             [](WeightStroke &s) {
+                 const RigExecWeightChange back = s.stroke.Cancel();
+                 s.GiveBack();
+                 return s.Tell(back, false);
+             })
         .def_property_readonly(
             "report",
             [](const WeightStroke &s) { return ToDict(s.stroke.Report()); },
@@ -769,14 +862,14 @@ BindStrokes(py::module_ &m)
 void
 BindWeights(py::module_ &m)
 {
-    py::class_<RigExecSkinTable>(
+    py::class_<SkinTable, std::shared_ptr<SkinTable>>(
         m, "SkinTable",
         "jointIndices and jointWeights as UsdSkel stores them. Every edit\n"
         "keeps rows at a sum of 1 and locked influences as they are.")
         .def(py::init([](const Ints &indices, const Floats &weights,
                          int elementSize, int influenceCount,
                          const std::vector<bool> &locked) {
-                 RigExecSkinTable table;
+                 SkinTable table;
                  table.influenceCount = influenceCount;
                  table.elementSize = elementSize;
                  table.indices.assign(indices.data(),
@@ -793,38 +886,37 @@ BindWeights(py::module_ &m)
              "locked"_a = std::vector<bool>())
         .def_property_readonly(
             "indices",
-            [](const RigExecSkinTable &t) {
+            [](const SkinTable &t) {
                 return Table(t.indices.data(), t.PointCount(),
                              size_t(std::max(t.elementSize, 0)));
             },
             "A copy, a row a point.")
         .def_property_readonly(
             "weights",
-            [](const RigExecSkinTable &t) {
+            [](const SkinTable &t) {
                 return Table(t.weights.data(), t.PointCount(),
                              size_t(std::max(t.elementSize, 0)));
             },
             "A copy, a row a point.")
         .def_property(
             "locked",
-            [](const RigExecSkinTable &t) {
+            [](const SkinTable &t) {
                 return std::vector<bool>(t.locked.begin(), t.locked.end());
             },
-            [](RigExecSkinTable &t, const std::vector<bool> &locked) {
+            [](SkinTable &t, const std::vector<bool> &locked) {
                 Need(locked.empty() ||
                          locked.size() == size_t(t.influenceCount),
                      "locked needs a value for each influence");
-                t.locked.assign(locked.begin(), locked.end());
+                t.Edit()->locked.assign(locked.begin(), locked.end());
             })
-        .def_property_readonly(
-            "element_size",
-            [](const RigExecSkinTable &t) { return t.elementSize; })
+        .def_property_readonly("element_size",
+                               [](const SkinTable &t) { return t.elementSize; })
         .def_property_readonly(
             "influence_count",
-            [](const RigExecSkinTable &t) { return t.influenceCount; })
+            [](const SkinTable &t) { return t.influenceCount; })
         .def(
             "influence_weights",
-            [](const RigExecSkinTable &t, int influence) {
+            [](const SkinTable &t, int influence) {
                 std::vector<float> out(t.PointCount());
                 for (size_t p = 0; p < out.size(); ++p)
                     out[p] = t.Weight(p, influence);
@@ -833,19 +925,19 @@ BindWeights(py::module_ &m)
             "influence"_a, "One influence's weight at every point.")
         .def(
             "set_element_size",
-            [](RigExecSkinTable &t, int size) {
-                Need(t.SetElementSize(size),
+            [](SkinTable &t, int size) {
+                Need(t.Edit()->SetElementSize(size),
                      "the locked weights do not fit in that many pairs");
             },
             "size"_a)
         .def(
             "set_weights",
-            [](RigExecSkinTable &t, int influence, const Ints &points,
+            [](SkinTable &t, int influence, const Ints &points,
                const Floats &weights, bool grow, bool normalize) {
                 RigExecSkinReport report;
                 ToValues(weights, size_t(points.size()), "weights");
                 Need(RigExecSetSkinWeights(
-                         &t, influence, points.data(), weights.data(),
+                         t.Edit(), influence, points.data(), weights.data(),
                          size_t(points.size()), grow, normalize, &report),
                      kBadTable);
                 return ToDict(report);
@@ -854,7 +946,7 @@ BindWeights(py::module_ &m)
             "normalize"_a = true)
         .def(
             "flood",
-            [](RigExecSkinTable &t, const RigExecSculptTopology &topology,
+            [](SkinTable &t, const RigExecSculptTopology &topology,
                int influence, const RigExecWeightBrush &brush,
                const py::object &amounts) {
                 RigExecSkinReport report;
@@ -864,7 +956,7 @@ BindWeights(py::module_ &m)
                     ToValues(values, topology.PointCount(), "amounts");
                 }
                 Need(RigExecFloodWeights(
-                         topology, &t, influence, brush,
+                         topology, t.Edit(), influence, brush,
                          amounts.is_none() ? nullptr : values.data(), &report),
                      kBadTable);
                 return ToDict(report);
@@ -873,13 +965,13 @@ BindWeights(py::module_ &m)
             "Applies a brush everywhere, as much as amounts says per point.")
         .def(
             "mirror",
-            [](RigExecSkinTable &t, const RigExecSculptMirrorMap &map,
+            [](SkinTable &t, const RigExecSculptMirrorMap &map,
                const Floats &rest, const std::string &side,
                const std::vector<int> &mirrorInfluence) {
                 RigExecSkinReport report;
                 Need(RigExecMirrorWeights(
                          map, ToPoints(rest, map.partner.size(), "rest_points"),
-                         Side(side), mirrorInfluence, &t, &report),
+                         Side(side), mirrorInfluence, t.Edit(), &report),
                      kBadTable);
                 return ToDict(report);
             },
@@ -887,33 +979,36 @@ BindWeights(py::module_ &m)
             "side is \"negativeToPositive\" or \"positiveToNegative\".")
         .def(
             "prune",
-            [](RigExecSkinTable &t, float threshold) {
+            [](SkinTable &t, float threshold) {
                 RigExecSkinReport report;
-                Need(RigExecPruneWeights(&t, threshold, &report), kBadTable);
+                Need(RigExecPruneWeights(t.Edit(), threshold, &report),
+                     kBadTable);
                 return ToDict(report);
             },
             "threshold"_a)
         .def("normalize",
-             [](RigExecSkinTable &t) {
+             [](SkinTable &t) {
                  RigExecSkinReport report;
-                 Need(RigExecNormalizeWeights(&t, &report), kBadTable);
+                 Need(RigExecNormalizeWeights(t.Edit(), &report), kBadTable);
                  return ToDict(report);
              })
         .def(
             "limit",
-            [](RigExecSkinTable &t, int most) {
+            [](SkinTable &t, int most) {
                 RigExecSkinReport report;
-                Need(RigExecLimitInfluences(&t, most, &report), kBadTable);
+                Need(RigExecLimitInfluences(t.Edit(), most, &report),
+                     kBadTable);
                 return ToDict(report);
             },
             "most"_a)
         .def(
             "hammer",
-            [](RigExecSkinTable &t, const RigExecSculptTopology &topology,
+            [](SkinTable &t, const RigExecSculptTopology &topology,
                const Ints &points) {
                 RigExecSkinReport report;
                 Need(RigExecHammerWeights(topology, points.data(),
-                                          size_t(points.size()), &t, &report),
+                                          size_t(points.size()), t.Edit(),
+                                          &report),
                      kBadTable);
                 return ToDict(report);
             },
@@ -958,7 +1053,8 @@ BindWeights(py::module_ &m)
         "prune_weights",
         [copy](const Floats &values, float threshold) {
             std::vector<float> out = copy(values);
-            RigExecPruneWeights(out.data(), out.size(), threshold);
+            Need(RigExecPruneWeights(out.data(), out.size(), threshold),
+                 "the threshold is not a finite number");
             return Array(out);
         },
         "values"_a, "threshold"_a);

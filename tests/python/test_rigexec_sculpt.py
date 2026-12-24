@@ -133,6 +133,41 @@ def main():
     assert paint.report["unnormalized"] == 0
     assert raises(ValueError, paint.begin, surface, skin, add, influence=9)
 
+    # What a stroke borrows stays as it is until the stroke is over.
+    def refuses(change, *args):
+        assert raises(ValueError, change, *args), change
+    wide = sculpt.WeightBrush("replace", 2.0, value=0.4)
+    before = skin.weights
+    paint.begin(surface, skin, wide, influence=0)
+    paint.dab(path((0, 0, 0), (0.2, 0, 0)))
+    refuses(skin.set_element_size, 1)
+    refuses(skin.set_weights, 0, [0], [0.5])
+    refuses(skin.normalize)
+    refuses(setattr, skin, "locked", [])
+    refuses(setattr, surface, "mask", None)
+    refuses(setattr, surface, "points", points)
+    refuses(stroke.begin, surface, brush)
+    paint.dab(path((0.2, 0, 0), (0.5, 0.5, 0)))
+    paint.cancel()
+    assert np.array_equal(skin.weights, before)
+    clone = sculpt.WeightBrush("clone", 0.5)
+    source = sculpt.SkinTable(indices, weights, 3, 4)
+    paint.begin(surface, skin, clone, influence=0, source=source)
+    refuses(source.set_element_size, 1)
+    paint.end()
+    source.set_element_size(4)
+    stroke.begin(surface, sculpt.PointBrush("mask", 0.5))
+    stroke.dab(path((0, 0, 0), (0.2, 0, 0)))
+    refuses(setattr, surface, "mask", None)
+    stroke.dab(path((0.2, 0, 0), (0.5, 0.5, 0)))
+    stroke.end()
+    surface.mask = None
+    # One dropped half way lets go too.
+    gone = sculpt.PointStroke()
+    gone.begin(surface, brush, mirror=mirror)
+    del gone
+    surface.points = points
+
     # Whole-mesh operations say what they did.
     skin.locked = []
     assert skin.limit(2)["unnormalized"] == 0
@@ -153,6 +188,7 @@ def main():
     assert sculpt.mirror_weights(mirror, points, "negativeToPositive",
                                  halves).max() == 0.5
     assert sculpt.prune_weights([0.1, 0.5], 0.2).tolist() == [0, 0.5]
+    assert raises(ValueError, sculpt.prune_weights, [0.1], float("nan"))
     assert sculpt.normalize_weights([0.1, 0.5]).max() == 1
     assert abs(sculpt.hammer_weights(topology, [0], halves)[0] - 0.5) < 1e-6
     print("rigexec.sculpt: ok")
