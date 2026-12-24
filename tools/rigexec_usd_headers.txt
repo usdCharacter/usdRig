@@ -20,6 +20,7 @@ rigExec/api/goldenPose.h
 rigExec/api/goldenSuite.h
 rigExec/api/moverRegistry.h
 rigExec/api/poseFrameReader.h
+rigExec/api/posedShape.h
 rigExec/api/programView.h
 rigExec/api/rigEvaluator.h
 rigExec/api/rigEvaluatorHostInputs.h

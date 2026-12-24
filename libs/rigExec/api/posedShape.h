@@ -1,0 +1,140 @@
+// Sculpting a blend shape on the posed mesh.
+//
+// An artist moves points of the deformed mesh; the shape stores offsets from
+// before the movers that deform it. RigExecPosedShape carries one to the other
+// by asking the evaluator: it nudges the sample's offsets along x, y and z,
+// evaluates, and keeps how each deformed point answered. The answer holds the
+// shape's weight, the envelope, surfaceFrame and every later mover, whichever
+// they are, so no mover's math is repeated here.
+//
+//   Open     once per sculpting session: a private stage over the same
+//            layers, with its own evaluator. Compiles the rig.
+//   Measure  at stroke begin: evaluates one pose four times.
+//   Solve    per dab: a 3x3 product per point, no evaluation.
+//   Refine   at stroke end: evaluates the edited shape, corrects it and
+//            reports how far the deformed mesh is from the sculpt.
+//
+// The source stage is never authored: trial offsets live on the private
+// stage's session layer. Use one object from one thread, and not while another
+// thread edits the layers it shares with the source stage.
+#ifndef RIGEXEC_POSED_SHAPE_H
+#define RIGEXEC_POSED_SHAPE_H
+
+#include "pxr/base/gf/vec3f.h"
+#include "pxr/base/vt/value.h"
+#include "pxr/pxr.h"
+#include "pxr/usd/sdf/path.h"
+#include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usd/timeCode.h"
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+PXR_NAMESPACE_USING_DIRECTIVE
+
+namespace rigExec {
+
+/// Offsets on some points of a mesh, parallel arrays without repeats.
+struct RigExecPointOffsets {
+    std::vector<int> indices;
+    std::vector<GfVec3f> offsets;
+};
+
+/// The pose a sculpt happens in.
+struct RigExecSculptPose {
+    UsdTimeCode time = UsdTimeCode::Default();
+    /// Unauthored attribute values standing on the rig: a control being
+    /// dragged, a shape weight held on while sculpting.
+    std::vector<std::pair<SdfPath, VtValue>> overrides;
+};
+
+struct RigExecPosedMeasureOptions {
+    /// Points to measure, or every point when empty.
+    std::vector<int> points;
+    /// Refuse when less than this share of an offset reaches the mesh: the
+    /// shape would need offsets that many times larger than the sculpt.
+    float minimumEffect = 0.05f;
+    /// A point is singular when its weakest direction answers less than this
+    /// share of its strongest.
+    float singularRatio = 1e-3f;
+};
+
+struct RigExecPosedMeasure {
+    bool ok = false;
+    /// Why the pose cannot be sculpted; empty when ok.
+    std::string reason;
+    /// The share of an offset that reaches the mesh, at the median point.
+    float effect = 0.0f;
+    size_t pointCount = 0;
+    /// Measured points no offset can move as asked, in point order.
+    std::vector<int> singular;
+    /// Memory the measurement holds until the next one.
+    size_t bytes = 0;
+};
+
+struct RigExecPosedRefineOptions {
+    int maxIterations = 4;
+    /// Stop when no edited point is farther than this from the sculpt.
+    float tolerance = 1e-4f;
+};
+
+struct RigExecPosedResidual {
+    bool ok = false;
+    std::string reason;
+    /// The offsets to add to the sample, from the closest iteration.
+    RigExecPointOffsets offsets;
+    /// Distance from the sculpt over the edited points that are not singular.
+    float maxError = 0.0f;
+    float rmsError = 0.0f;
+    /// maxError of the offsets Solve gives, before any correction.
+    float firstMaxError = 0.0f;
+    /// The farthest any other point moved. Not zero when a later mover
+    /// spreads an offset to its neighbors.
+    float spill = 0.0f;
+    int evaluations = 0;
+    /// Edited points left out as singular or unmeasured.
+    size_t skipped = 0;
+};
+
+class RigExecPosedShape {
+public:
+    /// Opens \p sample, a RigExecBlendSample of a shape on a mover under
+    /// \p rig. Null, with \p reason, when it cannot be edited or the rig does
+    /// not compile.
+    static std::unique_ptr<RigExecPosedShape> Open(const UsdStagePtr &stage,
+                                                   const SdfPath &rig,
+                                                   const SdfPath &sample,
+                                                   std::string *reason);
+    ~RigExecPosedShape();
+
+    /// Measures the sample's effect at \p pose, in place of the last pose.
+    RigExecPosedMeasure Measure(const RigExecSculptPose &pose,
+                                const RigExecPosedMeasureOptions &options = {});
+
+    /// The deformed mesh at the measured pose, as the rig publishes it.
+    const std::vector<GfVec3f> &GetPosedPoints() const;
+
+    /// The offset that moves deformed point \p point by \p delta. False for a
+    /// singular or unmeasured point. Safe from several threads at once.
+    bool Solve(int point, const GfVec3f &delta, GfVec3f *offset) const;
+
+    /// Solve over many points; singular and unmeasured ones are left out.
+    RigExecPointOffsets Solve(const RigExecPointOffsets &posedDeltas) const;
+
+    /// Solves \p posedDeltas, evaluates the sample with the result added and
+    /// corrects it. Nothing is authored on the source stage.
+    RigExecPosedResidual Refine(const RigExecPointOffsets &posedDeltas,
+                                const RigExecPosedRefineOptions &options = {});
+
+private:
+    struct _Impl;
+    explicit RigExecPosedShape(std::unique_ptr<_Impl> impl);
+    std::unique_ptr<_Impl> _impl;
+};
+
+} // namespace rigExec
+
+#endif // RIGEXEC_POSED_SHAPE_H
