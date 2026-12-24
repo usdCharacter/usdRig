@@ -41,9 +41,9 @@ usdview's, and ++alt++ + right-drag is still the camera's zoom.
 
 | Direction | Item | Does |
 |---|---|---|
-| West | **Key** | Key every posed channel of the selection at the current frame. |
+| West | **Key** | Key every posed channel of the selection at the current frame, at the value shown: with animation layers, the blended one, keyed on the layer a key goes to. |
 | East | **Reset to rest** | Put the transform channels back to rest, keyed in animation mode. |
-| South | **Zero pose** | Clear every pose channel (IK/FK, spaces, rolls as well as transforms), as the picker's Zero Ctrls does. |
+| South | **Zero pose** | Clear every pose channel (IK/FK, spaces, rolls as well as transforms), as the picker's Zero Ctrls does. Channels an animation layer holds are left alone. |
 | North | **Frame** | Frame the selection. |
 | North-West | **Switch to IK / FK** | Switch the selection's limbs, matched. See [limbs](limbs.md). |
 | North-East | **Space ▸** | The control's named spaces, the current one checked. Switching keeps the control where it is. |

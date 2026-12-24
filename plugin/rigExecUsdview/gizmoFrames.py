@@ -450,6 +450,7 @@ def _FindParentXformable(prim, rigRoot, _ctx=None):
 SOLVER_JOINTS_REL = "rigExec:joints"
 
 MOVER_MOVES_REL = "rigExec:moves"
+ANIM_LAYER_TYPE = "RigExecAnimLayer"
 
 
 # A space switch names its target with its own relationship, not
@@ -1074,10 +1075,11 @@ def ControlUnits(stage, path, value):
     return value / factors[slot[0]][slot[1]]
 
 
-def RigWritten(stage, inactive=False):
+def RigWritten(stage, inactive=False, layers=True):
     """The set of paths on `stage` that a mover writes, those of
     `inactive` movers too when asked. A control's normalization movers
-    convert what the animator authors and do not count."""
+    convert what the animator authors and do not count, nor do an
+    animation layer's movers with `layers` False: they hold keys."""
     converting = {}
     movers = []
     for prim in (stage.TraverseAll() if inactive else stage.Traverse()):
@@ -1086,7 +1088,8 @@ def RigWritten(stage, inactive=False):
             for holder in normalization.GetTargets():
                 converting[holder] = prim.GetPath()
         moves = prim.GetRelationship(MOVER_MOVES_REL)
-        if moves:
+        if moves and (layers or prim.GetParent().GetTypeName()
+                      != ANIM_LAYER_TYPE):
             movers.append((prim.GetPath(), moves.GetTargets()))
     written = set()
     for path, targets in movers:

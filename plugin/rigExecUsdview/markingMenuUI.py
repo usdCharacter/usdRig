@@ -1016,8 +1016,9 @@ class ControlMarkingMenu(QtCore.QObject):
         time = self.Time()
         values = []
         for prim in self._Prims():
-            for attr in avarEditorModel.PoseChannels(prim, self.Stage()):
-                value = attr.Get(time)
+            for attr in avarEditorModel.PoseChannels(
+                    prim, self.Stage(), layered=True):
+                value = avarEditorModel.ShownValue(attr, time)
                 if isinstance(value, (int, float)) and \
                         not isinstance(value, bool):
                     values.append((attr, value))
@@ -1028,6 +1029,7 @@ class ControlMarkingMenu(QtCore.QObject):
     def _DoResetToRest(self, item):
         """The controls' transform channels back to rest, written the way
         a drag writes (keyed in animation mode)."""
+        import avarEditorModel
         import gizmoFrames
         time = self.Time()
         values = []
@@ -1035,8 +1037,9 @@ class ControlMarkingMenu(QtCore.QObject):
             for name, rest in _REST_VALUES.items():
                 attr = prim.GetAttribute(name)
                 attr = gizmoFrames.ProxySource(attr) or attr
-                if attr and attr.Get(time) is not None and \
-                        attr.Get(time) != rest:
+                value = avarEditorModel.ShownValue(attr, time) if attr \
+                    else None
+                if value is not None and value != rest:
                     values.append((attr, rest))
         count = self._Write(values, self._WriteMode(), "Reset to rest")
         self._Status("Reset %d channels to rest" % count)

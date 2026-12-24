@@ -106,7 +106,15 @@ CONFIG_CHANNELS = ("avars:rotationOrder", "avars:rotationSign",
                    "avars:unitScaleFactor", "avars:defaultSpace")
 
 
-def PoseChannels(prim, stage=None):
+def ShownValue(attr, time):
+    """`attr` at `time` as the rig poses it: what the animation layers
+    blend to where they revise it, else the stage's own value."""
+    import animLayerModel
+    layered = animLayerModel.LayeredValue(attr, time)
+    return attr.Get(time) if layered is None else layered
+
+
+def PoseChannels(prim, stage=None, layered=False):
     """Every rig channel on `prim` that carries a POSE, as attributes.
 
     What "zero this control" has to clear. Wider than the nine transform
@@ -119,9 +127,14 @@ def PoseChannels(prim, stage=None):
     recomputes -- clearing a driven channel writes nothing an evaluation
     will not immediately overwrite, and it would put a pointless entry on
     the undo stack.
+
+    A channel an animation layer revises is given only when `layered`
+    is asked for: clearing it would remove the animation under the
+    layers and leave the layers' own pose standing.
     """
     if not prim or not prim.IsValid():
         return []
+    import animLayerModel
     driven = DrivenProperties(stage or prim.GetStage())
     out = []
     for attr in prim.GetAttributes():
@@ -131,6 +144,8 @@ def PoseChannels(prim, stage=None):
         # A proxy avar is posed, and cleared, on its source.
         attr = gizmoFrames.ProxySource(attr) or attr
         if attr.GetPath() in driven or attr in out:
+            continue
+        if not layered and animLayerModel.LayerStackFor(attr) is not None:
             continue
         out.append(attr)
     return out
@@ -153,16 +168,17 @@ _DRIVEN = {}
 
 
 def DrivenProperties(stage):
-    """The set of property paths on `stage` that a mover writes
-    (gizmoFrames.RigWritten)."""
+    """The set of property paths on `stage` that a mover of the rig, not
+    of an animation layer, writes (gizmoFrames.RigWritten)."""
     if stage is None:
         return frozenset()
     key = id(stage)
     hit = _DRIVEN.get(key)
     if hit is not None and hit[0]() is stage:
         return hit[1]
-    driven = frozenset(path for path in gizmoFrames.RigWritten(stage, True)
-                       if path.IsPropertyPath())
+    driven = frozenset(
+        path for path in gizmoFrames.RigWritten(stage, True, layers=False)
+        if path.IsPropertyPath())
     _DRIVEN[key] = (weakref.ref(stage), driven)
     return driven
 
@@ -370,13 +386,7 @@ class Channel(object):
         pending = self.PendingValue()
         if pending is not None:
             return pending
-        # A channel animation layers revise shows what the rig computes,
-        # not the base the layers blend over.
-        import animLayerModel
-        layered = animLayerModel.LayeredValue(self.attr, time)
-        if layered is not None:
-            return layered
-        return self.attr.Get(time)
+        return ShownValue(self.attr, time)
 
     def Animated(self):
         return IsAnimated(self.attr)
