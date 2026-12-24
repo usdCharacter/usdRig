@@ -160,6 +160,7 @@ add_library(rigExecScene SHARED
     libs/rigExecScene/opPlugins.cpp
     libs/rigExecScene/geometrySceneTranslation.cpp
     libs/rigExecScene/jointGroupTranslation.cpp
+    libs/rigExecScene/poseDriver.cpp
     libs/rigExecScene/poseOps.cpp
     libs/rigExecScene/poseSceneTranslation.cpp
     libs/rigExecScene/propertySceneTranslation.cpp
@@ -294,6 +295,7 @@ add_library(rigExec SHARED
     libs/rigExec/internal/rigEvaluator.cpp
     libs/rigExec/internal/rigEvaluatorNotices.cpp
     libs/rigExec/internal/posedShape.cpp
+    libs/rigExec/internal/poseQuery.cpp
 )
 target_include_directories(rigExec PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
@@ -413,6 +415,7 @@ if (RIGEXEC_WITH_USD)
 add_library(rigExecAuthoring SHARED
     libs/rigExecAuthoring/generateSkinWeights.cpp
     libs/rigExecAuthoring/limbZeroPose.cpp
+    libs/rigExecAuthoring/poseAuthoring.cpp
     libs/rigExecAuthoring/rigBuilder.cpp
     libs/rigExecAuthoring/schemaAuthoring.cpp
     libs/rigExecAuthoring/shapeAuthoring.cpp
@@ -2946,6 +2949,13 @@ target_compile_definitions(testRigExecPosedShape PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecPosedShape COMMAND testRigExecPosedShape)
 
+add_executable(testRigExecPoseAuthoring tests/testRigExecPoseAuthoring.cpp)
+target_link_libraries(testRigExecPoseAuthoring PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecPoseAuthoring PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPoseAuthoring COMMAND testRigExecPoseAuthoring)
+
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
 target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(testRigExecPaintedEdits PRIVATE
@@ -3793,7 +3803,7 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecInteractive testRigExecInteropNotices testRigExecLattice testRigExecLeaves
     testRigExecOneLoopAcceptance testRigExecOpTrace testRigExecOutsideTransforms
     testRigExecPaintedEdits
-    testRigExecPatchMover testRigExecPhaseBindings testRigExecPoseInterpolator testRigExecPosedShape
+    testRigExecPatchMover testRigExecPhaseBindings testRigExecPoseAuthoring testRigExecPoseInterpolator testRigExecPosedShape
     testRigExecPropertyOps testRigExecRestOps testRigExecRuntimeInputs
     testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinTopology
     testRigExecSolverBake

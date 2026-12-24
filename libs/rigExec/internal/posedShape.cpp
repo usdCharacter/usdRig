@@ -9,6 +9,7 @@
 #include "pxr/base/gf/range3d.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/vt/array.h"
+#include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usd/attribute.h"
@@ -17,6 +18,7 @@
 #include "pxr/usd/usd/relationship.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 
@@ -201,10 +203,16 @@ struct RigExecPosedShape::_Impl {
     /// Gives the private stage's sample \p values at the \p listed points.
     bool WriteSample(const std::vector<GfVec3f> &values,
                      const std::vector<char> &listed) const;
+    /// Puts one value on the session layer. The private stage has no other
+    /// writer and its edit target is never used, so nothing can reach the
+    /// layers it shares with the source stage.
+    bool Hold(const SdfPath &property, const VtValue &value) const;
     /// Gives it the source's own sample back.
     bool Restore() const;
     bool Evaluate(std::vector<GfVec3f> *points, std::string *reason);
     void SetOverrides(const float *weight = nullptr);
+    RigExecPosedMeasure Measure(const RigExecSculptPose &pose,
+                                const RigExecPosedMeasureOptions &options);
     /// The deformed move of an offset of \p step on every point, as a share.
     bool Reach(const std::vector<GfVec3f> &values,
                const std::vector<char> &listed, float step, float *reach);
@@ -264,8 +272,8 @@ RigExecPosedShape::_Impl::WriteSample(const std::vector<GfVec3f> &values,
                                       const std::vector<char> &listed) const
 {
     if (!targetPoints.IsEmpty()) {
-        return stage->GetAttributeAtPath(targetPoints)
-            .Set(VtVec3fArray(values.begin(), values.end()));
+        return Hold(targetPoints,
+                    VtValue(VtVec3fArray(values.begin(), values.end())));
     }
     const size_t count =
         size_t(std::count(listed.begin(), listed.end(), char(1)));
@@ -283,10 +291,23 @@ RigExecPosedShape::_Impl::WriteSample(const std::vector<GfVec3f> &values,
             ++k;
         }
     }
-    const UsdPrim prim = stage->GetPrimAtPath(blendShape);
     SdfChangeBlock block;
-    return prim && prim.GetAttribute(_tOffsets).Set(offsets) &&
-           prim.GetAttribute(_tPointIndices).Set(indices);
+    return Hold(blendShape.AppendProperty(_tOffsets), VtValue(offsets)) &&
+           Hold(blendShape.AppendProperty(_tPointIndices), VtValue(indices));
+}
+
+bool
+RigExecPosedShape::_Impl::Hold(const SdfPath &property,
+                               const VtValue &value) const
+{
+    if (!session->GetAttributeAtPath(property)) {
+        const UsdAttribute attribute = stage->GetAttributeAtPath(property);
+        if (!attribute || !SdfJustCreatePrimAttributeInLayer(
+                              session, property, attribute.GetTypeName())) {
+            return false;
+        }
+    }
+    return session->GetAttributeAtPath(property)->SetDefaultValue(value);
 }
 
 bool
@@ -432,8 +453,10 @@ RigExecPosedShape::Open(const UsdStagePtr &stage, const SdfPath &rig,
 
     impl->source = TfCreateRefPtrFromProtectedWeakPtr(stage);
     impl->session = SdfLayer::CreateAnonymous("posedShape");
-    if (const SdfLayerHandle session = stage->GetSessionLayer()) {
-        impl->session->SetSubLayerPaths({session->GetIdentifier()});
+    // The strongest layer is the session layer where the stage has one.
+    const SdfLayerHandle strongest = stage->GetLayerStack().front();
+    if (strongest != stage->GetRootLayer()) {
+        impl->session->SetSubLayerPaths({strongest->GetIdentifier()});
     }
     impl->stage = UsdStage::OpenMasked(
         stage->GetRootLayer(), impl->session, stage->GetPathResolverContext(),
@@ -445,7 +468,6 @@ RigExecPosedShape::Open(const UsdStagePtr &stage, const SdfPath &rig,
     impl->stage->MuteAndUnmuteLayers(stage->GetMutedLayers(), {});
     impl->stage->SetLoadRules(stage->GetLoadRules());
     impl->stage->SetInterpolationType(stage->GetInterpolationType());
-    impl->stage->SetEditTarget(impl->session);
     impl->evaluator = std::make_unique<RigExecRigEvaluator>(impl->stage, rig);
     std::vector<std::string> errors;
     if (!impl->evaluator->Compile(&errors)) {
@@ -459,7 +481,19 @@ RigExecPosedMeasure
 RigExecPosedShape::Measure(const RigExecSculptPose &pose,
                            const RigExecPosedMeasureOptions &options)
 {
-    _Impl &I = *_impl;
+    const auto start = std::chrono::steady_clock::now();
+    RigExecPosedMeasure out = _impl->Measure(pose, options);
+    out.seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    return out;
+}
+
+RigExecPosedMeasure
+RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
+                                  const RigExecPosedMeasureOptions &options)
+{
+    _Impl &I = *this;
     RigExecPosedMeasure out;
     I.pose = pose;
     I.posed.clear();

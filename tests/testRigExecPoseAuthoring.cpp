@@ -1,0 +1,480 @@
+// Poses: adding one where the rig stands, going to it, and asking what fires
+// there. Every weight is read from an evaluation of the authored stage.
+#include "rigExecAuthoring/poseAuthoring.h"
+
+#include "rigExec/api/poseQuery.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/valueAddress.h"
+#include "rigExecAuthoring/shapeAuthoring.h"
+#include "rigExecScene/poseDriver.h"
+#include "rigExecShapeStage.h"
+
+#include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/pathUtils.h"
+#include "pxr/usd/usd/editContext.h"
+#include "pxr/usd/usd/relationship.h"
+
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <stdexcept>
+#include <string>
+
+using namespace rigExec;
+using namespace rigExecTest;
+
+PXR_NAMESPACE_USING_DIRECTIVE
+
+static int failures = 0;
+
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            ++failures;                                                        \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+        }                                                                      \
+    } while (0)
+
+namespace {
+
+const SdfPath kWrist = kShapeElbow.AppendChild(TfToken("Wrist"));
+const SdfPath kElbowRz = kShapeElbow.AppendProperty(TfToken("avars:rz"));
+const SdfPath kWristRx = kWrist.AppendProperty(TfToken("avars:rx"));
+
+bool
+Near(double a, double b, double tolerance = 1e-5)
+{
+    return std::abs(a - b) <= tolerance;
+}
+
+SdfPath
+Weight(const SdfPath &prim, bool pose)
+{
+    return prim.AppendProperty(
+        TfToken(pose ? "outputs:weight" : "inputs:weight"));
+}
+
+std::string
+Text(const UsdStageRefPtr &stage)
+{
+    std::string text;
+    stage->GetRootLayer()->ExportToString(&text);
+    return text;
+}
+
+/// Whether \p edit refuses with \p why in its reason and leaves the stage as
+/// it was.
+bool
+Refuses(const UsdStageRefPtr &stage, const std::string &why,
+        const std::function<void()> &edit)
+{
+    const std::string before = Text(stage);
+    try {
+        edit();
+    } catch (const std::invalid_argument &error) {
+        const std::string what = error.what();
+        if (what.find(why) == std::string::npos) {
+            std::printf("reason: %s\n", what.c_str());
+            return false;
+        }
+        return Text(stage) == before;
+    }
+    return false;
+}
+
+struct Eval {
+    explicit Eval(const UsdStageRefPtr &stage)
+        : stage(stage), evaluator(stage, kShapeRig)
+    {
+        CHECK(evaluator.Compile());
+    }
+    RigExecRigPose At(const RigExecSculptPose &pose = {})
+    {
+        std::vector<RigExecValueOverride> overrides;
+        for (const auto &[path, value] : pose.overrides) {
+            RigExecValueOverride entry;
+            entry.prim = path.GetPrimPath();
+            entry.attribute = path.GetNameToken();
+            entry.value = value;
+            overrides.push_back(entry);
+        }
+        evaluator.SetInteractiveOverrides(overrides);
+        const RigExecRigPose result = evaluator.Evaluate(pose.time);
+        CHECK(result.valid);
+        return result;
+    }
+    float Of(const SdfPath &property, const RigExecSculptPose &pose = {})
+    {
+        return RigExecEvaluateAlong(evaluator, stage, {pose}, property)[0];
+    }
+    UsdStageRefPtr stage;
+    RigExecRigEvaluator evaluator;
+};
+
+RigExecSculptPose
+Preview(const RigExecPoseGoal &goal)
+{
+    RigExecSculptPose pose;
+    for (const RigExecControlValue &control : goal.values) {
+        pose.overrides.emplace_back(control.property, VtValue(control.value));
+    }
+    return pose;
+}
+
+/// "Add pose here": what a tool does with the rig standing in a pose.
+RigExecAddedPose
+AddHere(const UsdStageRefPtr &stage, const SdfPath &control,
+        const SdfPath &mover, const std::string &name = std::string())
+{
+    Eval eval(stage);
+    const SdfPath joint =
+        RigExecFindTurnedJoint(eval.evaluator, stage, {control});
+    const RigExecDriverReading reading =
+        RigExecMeasureDriver(stage, joint, eval.At());
+    CHECK(reading.ok);
+    double value = 0.0;
+    stage->GetAttributeAtPath(control).Get(&value);
+    RigExecNewPose pose;
+    pose.driver = joint;
+    pose.rotation = reading.rotation;
+    pose.translation = reading.translation;
+    pose.controls = {{control, value}};
+    pose.name = name;
+    return RigExecAddPose(stage, kShapeRig, pose, mover);
+}
+
+UsdStageRefPtr
+Stage(SdfPath *mover)
+{
+    const UsdStageRefPtr stage = ShapeStage();
+    *mover = RigExecEnsureBlendShapeMover(stage, kShapeRig, kShapeMesh);
+    return stage;
+}
+
+void
+TestAddPose()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    PoseShapeStage(stage, 70.0, 0.0);
+    {
+        Eval eval(stage);
+        CHECK(RigExecFindTurnedJoint(eval.evaluator, stage, {kElbowRz}) ==
+              kShapeElbow);
+        CHECK(RigExecFindTurnedJoint(eval.evaluator, stage, {kWristRx})
+                  .IsEmpty());
+        const RigExecDriverReading reading =
+            RigExecMeasureDriver(stage, kShapeElbow, eval.At());
+        CHECK(reading.ok && Near(reading.angle, 70.0 * M_PI / 180.0));
+        CHECK(GfVec3f(reading.translation).GetLength() < 1e-5f);
+        // The wrist only follows, so it stands at its rest.
+        CHECK(RigExecMeasureDriver(stage, kWrist, eval.At()).angle < 1e-3f);
+        CHECK(!RigExecMeasureDriver(stage, kShapeMesh, eval.At()).ok);
+    }
+    const RigExecAddedPose bent = AddHere(stage, kElbowRz, mover);
+    CHECK(bent.newInterpolator && bent.rotationRadius > 0.0f);
+    CHECK(bent.pose.GetName() == "Elbow_rz_70");
+    CHECK(bent.shape.GetName() == bent.pose.GetName());
+    CHECK(RigExecFindPoseInterpolator(stage, kShapeRig, kShapeElbow) ==
+          bent.interpolator);
+    const SdfPath weight = Weight(bent.shape, false);
+    {
+        Eval eval(stage);
+        CHECK(Near(eval.Of(weight), 1.0));
+    }
+    PoseShapeStage(stage, 0.0, 0.0);
+    {
+        Eval eval(stage);
+        CHECK(Near(eval.Of(weight), 0.0));
+    }
+
+    // A second pose of the same joint joins the reader; both are exact at
+    // their own angle and off at the other's.
+    PoseShapeStage(stage, 120.0, 0.0);
+    const RigExecAddedPose tight = AddHere(stage, kElbowRz, mover, "Tight");
+    CHECK(!tight.newInterpolator && tight.interpolator == bent.interpolator);
+    CHECK(tight.pose.GetName() == "Tight");
+    Eval eval(stage);
+    const SdfPath tightWeight = Weight(tight.shape, false);
+    CHECK(Near(eval.Of(tightWeight), 1.0) && Near(eval.Of(weight), 0.0));
+    RigExecSculptPose at70;
+    at70.overrides = {{kElbowRz, VtValue(70.0)}};
+    CHECK(Near(eval.Of(tightWeight, at70), 0.0) &&
+          Near(eval.Of(weight, at70), 1.0));
+
+    // Refusals leave nothing behind.
+    CHECK(Refuses(stage, "already stands at this pose",
+                  [&] { AddHere(stage, kElbowRz, mover); }));
+    RigExecNewPose pose;
+    pose.driver = kWrist;
+    CHECK(Refuses(stage, "stands at its rest",
+                  [&] { RigExecAddPose(stage, kShapeRig, pose); }));
+    pose.driver = kShapeMesh;
+    CHECK(Refuses(stage, "is not a joint or control",
+                  [&] { RigExecAddPose(stage, kShapeRig, pose); }));
+    pose.driver = kWrist;
+    pose.interpolator = bent.interpolator;
+    pose.rotation = GfQuatf(0.0f, 1.0f, 0.0f, 0.0f);
+    CHECK(Refuses(stage, "does not measure",
+                  [&] { RigExecAddPose(stage, kShapeRig, pose); }));
+    pose.interpolator = SdfPath();
+    // The pose is authored by the time the bad mover is found.
+    CHECK(Refuses(stage, "is not a RigExecBlendShapeMover",
+                  [&] { RigExecAddPose(stage, kShapeRig, pose, kShapeMesh); }));
+    // A proposal names the same prims and authors nothing.
+    const std::string before = Text(stage);
+    const RigExecAddedPose proposed =
+        RigExecProposePose(stage, kShapeRig, pose);
+    CHECK(Text(stage) == before);
+    const RigExecAddedPose made = RigExecAddPose(stage, kShapeRig, pose);
+    CHECK(proposed.pose == made.pose && made.shape.IsEmpty() &&
+          proposed.interpolator == made.interpolator &&
+          proposed.rotationRadius == made.rotationRadius);
+}
+
+void
+TestFalloffWidths()
+{
+    // An interpolator that reads widths from the falloff gets one that way.
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    PoseShapeStage(stage, 70.0, 0.0);
+    const RigExecAddedPose first = AddHere(stage, kElbowRz, mover);
+    const UsdPrim prim = stage->GetPrimAtPath(first.interpolator);
+    prim.GetAttribute(TfToken("rigExec:constantTerm")).Set(true);
+    prim.GetAttribute(TfToken("rigExec:normalize")).Set(false);
+    PoseShapeStage(stage, 110.0, 0.0);
+    const RigExecAddedPose second = AddHere(stage, kElbowRz, mover);
+    CHECK(Near(second.rotationRadius, 0.3 * M_PI, 1e-5));
+    Eval eval(stage);
+    CHECK(Near(eval.Of(Weight(second.shape, false)), 1.0));
+    // One that is off fires nothing.
+    prim.GetAttribute(TfToken("inputs:enabled")).Set(false);
+    PoseShapeStage(stage, 30.0, 0.0);
+    CHECK(Refuses(stage, "is disabled",
+                  [&] { AddHere(stage, kElbowRz, mover); }));
+}
+
+void
+TestGoToPose()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    PoseShapeStage(stage, 70.0, 0.0);
+    const RigExecAddedPose bent = AddHere(stage, kElbowRz, mover);
+    PoseShapeStage(stage, 0.0, 0.0);
+
+    const RigExecPoseGoal half = RigExecReadPoseGoal(stage, bent.pose, 0.5f);
+    CHECK(half.refused.empty() && half.values.size() == 1 &&
+          half.values[0].property == kElbowRz &&
+          Near(half.values[0].value, 35.0));
+    // The weight along the move, for a scrubber: from 0 to 1, never falling.
+    std::vector<RigExecSculptPose> steps;
+    for (int i = 0; i <= 16; ++i) {
+        steps.push_back(
+            Preview(RigExecReadPoseGoal(stage, bent.pose, float(i) / 16.0f)));
+    }
+    Eval eval(stage);
+    const std::vector<float> along = RigExecEvaluateAlong(
+        eval.evaluator, stage, steps, Weight(bent.pose, true));
+    CHECK(along.size() == 17 && Near(along[0], 0.0) && Near(along[16], 1.0));
+    for (size_t i = 1; i < along.size(); ++i) {
+        CHECK(along[i] >= along[i - 1] - 1e-6f);
+    }
+    CHECK(eval.evaluator.GetInteractiveOverrides().empty());
+
+    double value = 0.0;
+    const UsdAttribute rz = stage->GetAttributeAtPath(kElbowRz);
+    CHECK(RigExecGoToPose(stage, bent.pose).size() == 1);
+    CHECK(rz.Get(&value) && value == 70.0);
+    RigExecGoToPose(stage, bent.pose, 0.0f);
+    CHECK(rz.Get(&value) && value == 0.0);
+
+    // An animated control takes a key at a time, and refuses without one. A
+    // preview needs neither.
+    rz.Set(5.0, UsdTimeCode(1.0));
+    rz.Set(9.0, UsdTimeCode(2.0));
+    CHECK(Refuses(stage, "is animated, so setting it needs a time",
+                  [&] { RigExecGoToPose(stage, bent.pose); }));
+    CHECK(RigExecReadPoseGoal(stage, bent.pose).refused.empty());
+    RigExecGoToPose(stage, bent.pose, 1.0f, UsdTimeCode(2.0));
+    CHECK(rz.Get(&value, UsdTimeCode(2.0)) && value == 70.0);
+    CHECK(rz.Get(&value, UsdTimeCode(1.0)) && value == 5.0);
+    rz.Clear();
+
+    // A driven control says what drives it.
+    rz.SetConnections({kWristRx});
+    const RigExecPoseGoal driven = RigExecReadPoseGoal(stage, bent.pose);
+    CHECK(driven.values.empty() && driven.refused.size() == 1 &&
+          driven.refused[0].first == kElbowRz &&
+          driven.refused[0].second == "is driven by " + kWristRx.GetString());
+    CHECK(Refuses(stage, "is driven by",
+                  [&] { RigExecGoToPose(stage, bent.pose); }));
+    rz.ClearConnections();
+    // A layer above the edit target's would hide the value.
+    {
+        const UsdEditContext session(stage, stage->GetSessionLayer());
+        rz.Set(12.0);
+    }
+    CHECK(Refuses(stage, "a stronger layer",
+                  [&] { RigExecGoToPose(stage, bent.pose); }));
+    CHECK(Refuses(stage, "does not say which controls", [&] {
+        RigExecGoToPose(stage,
+                        bent.interpolator.AppendChild(TfToken("Neutral")));
+    }));
+}
+
+void
+TestFiring()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    PoseShapeStage(stage, 70.0, 0.0);
+    const RigExecAddedPose bend = AddHere(stage, kElbowRz, mover, "Bend");
+    PoseShapeStage(stage, 0.0, 50.0);
+    const RigExecAddedPose twist = AddHere(stage, kWristRx, mover, "Twist");
+    CHECK(twist.newInterpolator && twist.interpolator != bend.interpolator);
+    const TfToken full("Full");
+    RigExecAddShapeDeltas(stage, bend.shape.AppendChild(full),
+                          {{40, 41}, {GfVec3f(0, 0.4f, 0), GfVec3f(0.2f)}});
+    RigExecAddShapeDeltas(stage, twist.shape.AppendChild(full),
+                          {{41, 60}, {GfVec3f(0, 0, 0.1f), GfVec3f(0.1f)}});
+    // Two interpolators: the combination reads both weights as the rig leaves
+    // them, not as authored.
+    const SdfPath both = RigExecCreateShape(stage, mover, "Both");
+    RigExecAddShapeDeltas(stage, both.AppendChild(full),
+                          {{42}, {GfVec3f(0, 0.3f, 0)}});
+    RigExecCombineShapes(stage, both, {bend.shape, twist.shape},
+                         RigExecShapeCombine::Product);
+    const SdfPath held = RigExecCreateShape(stage, mover, "Held");
+    RigExecAddShapeDeltas(stage, held.AppendChild(full),
+                          {{100}, {GfVec3f(0, 0.8f, 0)}});
+    const SdfPath middle = RigExecAddInBetween(stage, held, 0.5f);
+    stage->GetAttributeAtPath(Weight(held, false)).Set(0.75f);
+
+    PoseShapeStage(stage, 55.0, 50.0);
+    Eval eval(stage);
+    const RigExecRigPose result = eval.At();
+    const std::vector<RigExecFiringShape> firing =
+        RigExecListFiringShapes(stage, kShapeRig, kShapeMesh, result);
+    CHECK(firing.size() == 4);
+    for (size_t i = 1; i < firing.size(); ++i) {
+        CHECK(firing[i - 1].weight >= firing[i].weight);
+    }
+    const auto find = [&](const std::vector<RigExecFiringShape> &list,
+                          const SdfPath &shape) {
+        for (const RigExecFiringShape &entry : list) {
+            if (entry.shape == shape) {
+                return entry;
+            }
+        }
+        return RigExecFiringShape();
+    };
+    const RigExecFiringShape a = find(firing, bend.shape);
+    const RigExecFiringShape b = find(firing, twist.shape);
+    const RigExecFiringShape c = find(firing, both);
+    const RigExecFiringShape d = find(firing, held);
+    CHECK(a.pose == bend.pose && b.pose == twist.pose && c.pose.IsEmpty());
+    CHECK(a.weight > 0.05f && a.weight < 0.999f && Near(b.weight, 1.0));
+    CHECK(Near(c.weight, a.weight * b.weight));
+    CHECK((c.combinedShapes == SdfPathVector{bend.shape, twist.shape}) ||
+          (c.combinedShapes == SdfPathVector{twist.shape, bend.shape}));
+    CHECK(Near(a.offset, 0.4 * a.weight));
+    CHECK(d.samples.size() == 2 && d.samples[0].sample == middle &&
+          Near(d.samples[0].share, 0.5) && Near(d.samples[1].share, 0.5) &&
+          Near(d.offset, 0.6));
+
+    // At one point, only what moves it.
+    const std::vector<RigExecFiringShape> at41 =
+        RigExecListFiringShapes(stage, kShapeRig, kShapeMesh, result, {}, {41});
+    CHECK(at41.size() == 2);
+    CHECK(Near(find(at41, twist.shape).offset, 0.1));
+
+    // Muting one leaves the poses on, so its neighbors keep their weights.
+    RigExecSculptPose muted;
+    muted.overrides = RigExecMuteShapes({held});
+    const RigExecRigPose without = eval.At(muted);
+    const std::vector<RigExecFiringShape> rest =
+        RigExecListFiringShapes(stage, kShapeRig, kShapeMesh, without, muted);
+    CHECK(rest.size() == 3 && find(rest, held).shape.IsEmpty());
+    CHECK(find(rest, bend.shape).weight == a.weight &&
+          find(rest, both).weight == c.weight);
+    // A driven one is muted over its connection. What it leaves is the mesh
+    // the rig makes with its offsets gone.
+    muted.overrides = RigExecMuteShapes({twist.shape});
+    const VtVec3fArray off =
+        eval.At(muted).movedProperties.at(kShapeMeshPoints).Get<VtVec3fArray>();
+    CHECK(Near(eval.Of(Weight(bend.pose, true), muted),
+               eval.Of(Weight(bend.pose, true)), 0.0));
+    CHECK(Near(eval.Of(Weight(both, false), muted), 0.0));
+    RigExecEraseShapeDeltas(stage, twist.shape.AppendChild(full), {41, 60});
+    RigExecEraseShapeDeltas(stage, both.AppendChild(full), {42});
+    const VtVec3fArray gone =
+        eval.At().movedProperties.at(kShapeMeshPoints).Get<VtVec3fArray>();
+    float apart = 0.0f;
+    for (size_t i = 0; i < off.size(); ++i) {
+        apart = std::max(apart, (off[i] - gone[i]).GetLength());
+    }
+    CHECK(off.size() == gone.size() && apart < 1e-6f);
+}
+
+void
+TestFinding()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    RigExecJointControls found =
+        RigExecFindJointControls(stage, kShapeRig, kShapeElbow);
+    CHECK(found.source == "joint" && found.properties.size() == 3);
+    PoseShapeStage(stage, 70.0, 0.0);
+    AddHere(stage, kElbowRz, mover);
+    found = RigExecFindJointControls(stage, kShapeRig, kShapeElbow);
+    CHECK(found.source == "pose" &&
+          found.properties == SdfPathVector{kElbowRz});
+
+    // A joint a solver poses is turned by the control in its place.
+    RigExecRigBuilder builder = RigExecRigBuilder::Create(stage, kShapeRig);
+    const SdfPath arm = builder.AddControl("L_Arm").GetPath();
+    const SdfPath right = builder.AddControl("R_Arm").GetPath();
+    const UsdPrim chain =
+        stage->DefinePrim(kShapeRig.AppendPath(SdfPath("Solvers/Chain")),
+                          TfToken("RigExecFkChain"));
+    chain.GetRelationship(TfToken("rigExec:joints")).SetTargets({kWrist});
+    chain.GetRelationship(TfToken("rigExec:controls")).SetTargets({arm});
+    found = RigExecFindJointControls(stage, kShapeRig, kWrist);
+    CHECK(found.source == "solver" && found.properties.size() == 3 &&
+          found.properties[0].GetPrimPath() == arm);
+
+    CHECK(RigExecFindOtherSide(stage, arm) == right);
+    CHECK(RigExecFindOtherSide(stage, right) == arm);
+    CHECK(RigExecFindOtherSide(stage, kShapeElbow).IsEmpty());
+    const SdfPath left = RigExecCreateShape(stage, mover, "armUpLeft");
+    CHECK(RigExecFindOtherSide(stage, left).IsEmpty());
+    CHECK(RigExecFindOtherSide(
+              stage, RigExecCreateShape(stage, mover, "armUpRight")) == left);
+    // A letter inside a word is no side.
+    RigExecCreateShape(stage, mover, "Roll");
+    CHECK(RigExecFindOtherSide(stage, left.ReplaceName(TfToken("Roll")))
+              .IsEmpty());
+}
+
+} // namespace
+
+int
+main()
+{
+    if (PlugRegistry::GetInstance()
+            .RegisterPlugins(TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR))
+            .empty()) {
+        std::printf("FATAL: no schema plugin at %s\n",
+                    RIGEXEC_SCHEMA_RESOURCE_DIR);
+        return 2;
+    }
+    TestAddPose();
+    TestFalloffWidths();
+    TestGoToPose();
+    TestFiring();
+    TestFinding();
+    std::printf("testRigExecPoseAuthoring: %s\n", failures ? "FAILED" : "OK");
+    return failures ? 1 : 0;
+}

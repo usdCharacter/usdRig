@@ -74,6 +74,8 @@ struct RigExecPosedMeasure {
     std::vector<int> singular;
     /// Memory the measurement holds until the next one.
     size_t bytes = 0;
+    /// How long it took.
+    double seconds = 0.0;
 };
 
 struct RigExecPosedRefineOptions {
