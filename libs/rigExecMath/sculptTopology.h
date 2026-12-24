@@ -64,6 +64,8 @@ public:
         const RigExecBorrowedSpan<int> row = _Row(_faceStart, _corners, face);
         return row.size() < 3 ? RigExecBorrowedSpan<int>() : row;
     }
+    /// Whether exactly one face uses the edge between \p a and \p b.
+    bool IsBoundaryEdge(int a, int b) const;
     bool IsLeftHanded() const
     {
         return _leftHanded;
@@ -80,7 +82,19 @@ public:
     }
 
 private:
-    RigExecSculptTopology() = default;
+    /// Only Create makes one.
+    struct _FactoryTag {
+        explicit _FactoryTag(int)
+        {
+        }
+    };
+
+public:
+    explicit RigExecSculptTopology(_FactoryTag)
+    {
+    }
+
+private:
     template <class T>
     static RigExecBorrowedSpan<T> _Row(const std::vector<uint32_t> &start,
                                        const std::vector<T> &items, int i)

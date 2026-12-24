@@ -13,6 +13,8 @@
 
 namespace rigExec {
 
+struct RigExecStrokeRecord;
+
 enum class RigExecWeightBrushKind : uint8_t {
     /// Adds value.
     Add,
@@ -71,6 +73,9 @@ struct RigExecWeightStrokeInputs {
     /// Skin tables under symmetry: per influence, the one on the other side,
     /// itself when central. Null paints the same influence on both sides.
     const std::vector<int> *mirrorInfluence = nullptr;
+    /// When set, Begin puts the brush in it and Dab adds the samples: a
+    /// stroke as plain data, to replay with RigExecReplayStroke. Borrowed.
+    RigExecStrokeRecord *record = nullptr;
 };
 
 /// The points one call changed, each once. Views into the stroke, valid until
@@ -120,6 +125,8 @@ public:
     /// they began are left out.
     RigExecWeightChange End();
     RigExecWeightChange Cancel();
+    /// The stroke under way, or the last one.
+    RigExecStrokeReport Report() const;
     size_t Bytes() const;
 
 private:

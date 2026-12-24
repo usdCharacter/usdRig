@@ -42,26 +42,53 @@ void RigExecNormalizeWeights(float *values, size_t count);
 void RigExecHammerWeights(const RigExecSculptTopology &topology,
                           const int *points, size_t count, float *values);
 
+/// What a skin table operation did.
+struct RigExecSkinReport {
+    /// Rows whose weights are not what they were.
+    size_t changed = 0;
+    /// Rows where a lock kept an influence from what was asked.
+    size_t locked = 0;
+    /// Rows handled whose weights do not sum to 1, because the locked ones
+    /// alone go past it or because the row is empty.
+    size_t unnormalized = 0;
+};
+
 /// The same for a skin table; each keeps the table's rules. False, with
 /// nothing changed, when the table is not valid or an argument does not fit.
+/// \p report may be null.
 bool RigExecFloodWeights(const RigExecSculptTopology &topology,
                          RigExecSkinTable *skin, int influence,
                          const RigExecWeightBrush &brush,
-                         RigExecWeightAmounts amounts = nullptr);
+                         RigExecWeightAmounts amounts = nullptr,
+                         RigExecSkinReport *report = nullptr);
+/// Gives \p influence the weight \p weights[i] at \p points[i]. With
+/// \p grow, a row with no free pair makes every row one pair longer instead
+/// of dropping its smallest weight. Without \p normalize the other weights
+/// stay as they are, and so may the row's sum not be 1.
+bool RigExecSetSkinWeights(RigExecSkinTable *skin, int influence,
+                           const int *points, const float *weights,
+                           size_t count, bool grow = true,
+                           bool normalize = true,
+                           RigExecSkinReport *report = nullptr);
 /// \p mirrorInfluence names, per influence, the one on the other side.
 bool RigExecMirrorWeights(const RigExecSculptMirrorMap &map,
                           const RrVec3f *restPoints, RigExecMirrorSide side,
                           const std::vector<int> &mirrorInfluence,
-                          RigExecSkinTable *skin);
+                          RigExecSkinTable *skin,
+                          RigExecSkinReport *report = nullptr);
 /// Drops unlocked weights below \p threshold, but never a row's last.
-bool RigExecPruneWeights(RigExecSkinTable *skin, float threshold);
-bool RigExecNormalizeWeights(RigExecSkinTable *skin);
+bool RigExecPruneWeights(RigExecSkinTable *skin, float threshold,
+                         RigExecSkinReport *report = nullptr);
+bool RigExecNormalizeWeights(RigExecSkinTable *skin,
+                             RigExecSkinReport *report = nullptr);
 /// Keeps the \p most largest weights of each row. Locked weights all stay and
 /// count toward it.
-bool RigExecLimitInfluences(RigExecSkinTable *skin, int most);
+bool RigExecLimitInfluences(RigExecSkinTable *skin, int most,
+                            RigExecSkinReport *report = nullptr);
 bool RigExecHammerWeights(const RigExecSculptTopology &topology,
                           const int *points, size_t count,
-                          RigExecSkinTable *skin);
+                          RigExecSkinTable *skin,
+                          RigExecSkinReport *report = nullptr);
 
 } // namespace rigExec
 

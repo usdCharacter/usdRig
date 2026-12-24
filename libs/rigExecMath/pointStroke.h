@@ -11,6 +11,8 @@
 
 namespace rigExec {
 
+struct RigExecStrokeRecord;
+
 enum class RigExecPointBrushKind : uint8_t {
     /// Carries what is under the first sample with the pointer.
     Grab,
@@ -116,6 +118,9 @@ struct RigExecPointStrokeInputs {
     const RrVec3f *source = nullptr;
     /// Null for no symmetry.
     RigExecSculptMirrorMap::Ptr mirror;
+    /// When set, Begin puts the brush in it and Dab adds the samples: a
+    /// stroke as plain data, to replay with RigExecReplayStroke. Borrowed.
+    RigExecStrokeRecord *record = nullptr;
 };
 
 /// The points one call changed, each once, with their values now. Views into
@@ -165,9 +170,13 @@ public:
     {
         return Dab(&sample, 1);
     }
+    /// Brushes that carry points finish the last stretch of the path here, so
+    /// draw the deltas' points once more after it.
     RigExecSculptDeltas End();
     /// Puts everything back and reports what that changed.
     RigExecSculptChange Cancel();
+    /// The stroke under way, or the last one.
+    RigExecStrokeReport Report() const;
     /// The heap memory held between strokes and during one.
     size_t Bytes() const;
 

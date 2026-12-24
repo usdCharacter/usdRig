@@ -6,6 +6,7 @@
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecMath/weightFields.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -77,6 +78,26 @@ struct RigExecSculptSample {
     /// For Twist, radians turned since the stroke began; for Scale, the
     /// change of size, 0 for none and 1 for double.
     float amount = 0.0f;
+};
+
+/// What a stroke did, for a host to show and a bug report to quote.
+struct RigExecStrokeReport {
+    /// Dabs laid.
+    size_t dabs = 0;
+    /// Points the brush reached, each counted once.
+    size_t reached = 0;
+    /// Of them, the ones that now differ from Begin.
+    size_t changed = 0;
+    /// Points a mask held back, wholly or in part.
+    size_t masked = 0;
+    /// Skin tables: points where a lock kept the painted influence from what
+    /// the brush asked.
+    size_t locked = 0;
+    /// Skin tables: rows reached whose weights do not sum to 1, because the
+    /// locked ones alone go past it or because the row is empty.
+    size_t unnormalized = 0;
+    /// Time spent in Begin, Dab and End.
+    double seconds = 0.0;
 };
 
 } // namespace rigExec

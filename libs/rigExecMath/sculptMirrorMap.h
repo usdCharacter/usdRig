@@ -24,12 +24,15 @@ struct RigExecSculptMirrorMap {
     size_t seamCount = 0;
     size_t unmatchedCount = 0;
 
-    /// Pairs each of \p pointCount points with the closest
-    /// free point within \p tolerance of its reflection. A point within
-    /// \p tolerance of the plane is on the seam. A tolerance of zero or less
-    /// uses 1e-4 of the bounding box diagonal. Null for a bad axis.
+    /// Pairs each of \p pointCount points with the closest free point within
+    /// \p tolerance of its reflection. One that is itself the closest is on
+    /// the seam. A tolerance of zero or less uses a thousandth of the bounding box diagonal. Null for a bad axis.
     static Ptr Build(const RrVec3f *restPoints, size_t pointCount, int axis = 0,
                      float plane = 0.0f, float tolerance = 0.0f);
+    /// With the plane through the origin, or through the middle of the
+    /// points when that pairs more of them.
+    static Ptr BuildCentred(const RrVec3f *restPoints, size_t pointCount,
+                            int axis = 0, float tolerance = 0.0f);
 };
 
 } // namespace rigExec

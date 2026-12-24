@@ -6,6 +6,7 @@
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecMath/sculptTopology.h"
 #include "rigExecMath/spatialAccel.h"
+#include "rigExecMath/surfaceDistanceKernel.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -105,6 +106,15 @@ public:
     void PointsInRadius(const RrVec3f &center, float radius,
                         std::vector<int> *out) const;
 
+    /// How far points are from \p center along the surface, out to
+    /// \p radius: the points in \p out and how far each is in \p distances.
+    /// \p face is the one the centre is on, -1 to find it.
+    void PointsAlong(const RrVec3f &center, int face, float radius,
+                     std::vector<int> *out, std::vector<float> *distances);
+    /// The same from the nearest of \p count points.
+    void PointsAlong(const int *sources, size_t count, float radius,
+                     std::vector<int> *out, std::vector<float> *distances);
+
     /// The unit point normal the brushes use, weighted by area; zero for a
     /// loose point.
     RrVec3f Normal(int point) const;
@@ -122,6 +132,7 @@ private:
     template <class Visit>
     void _VisitInRadius(const RrVec3f &center, float radius,
                         Visit &&visit) const;
+    int _NearestCorner(int face, const RrVec3f &position) const;
     int _LoosePointOf(int primitive) const
     {
         return _loosePoints[size_t(primitive) - _topology->FaceCount()];
@@ -149,6 +160,9 @@ private:
     std::vector<int> _owned;
     std::vector<uint32_t> _nodeMark, _pointMark, _dirty;
     uint32_t _mark = 0;
+    /// PointsAlong's, taken up when first used.
+    std::vector<int> _slotOf;
+    RigExecSurfaceDistanceScratch _march;
 };
 
 } // namespace rigExec
