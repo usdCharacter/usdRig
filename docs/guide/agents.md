@@ -25,6 +25,7 @@ most rigs need; the [node pages](../index.md) have every parameter.
 import rigexec
 from pxr import Usd, UsdGeom
 
+rigexec.load_schema_plugin()   # a release bundle has done this already
 stage = Usd.Stage.CreateNew("rig.usda")
 stage.GetRootLayer().subLayerPaths.append("model.usda")
 
