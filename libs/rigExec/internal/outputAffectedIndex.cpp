@@ -23,6 +23,13 @@ _OverridablePathSeeds(const RigExecBakedProgramImpl &program,
 
 } // namespace
 
+bool
+RigExecOutputAffectedIndex::Describes(const RigExecProgramView &program) const
+{
+    return program && RigExecBakedProgramAccess::StepGraph(*program.Program())
+                              .cones.cone == _cones;
+}
+
 RigExecBakedClusterSet
 RigExecIntersectClusterSets(const RigExecBakedClusterSet &dirty,
                             const RigExecBakedClusterSet &affecting)
@@ -49,7 +56,8 @@ RigExecOutputAffectedIndex::Build(const RigExecBakedProgramImpl &program,
         return;
     }
     // The closures, shared -- not re-derived, not copied: BuildCones sizes
-    // every set to the clustering and never writes the table again. Build
+    // every set to the clustering and never writes the table again (an edit
+    // that adds a read publishes another: Describes). Build
     // refuses a program whose cones do not cover its clustering (a
     // BuildCones that never ran) by treating it as empty: an index that
     // answered empty closures would skip every cluster and serve stale

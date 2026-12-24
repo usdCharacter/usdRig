@@ -221,6 +221,8 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.windowRingChanged = src.windowRingChanged;
     D.windowRingSerial = src.windowRingSerial;
     D.windowOfOp = src.windowOfOp;
+    D.replacedValues = src.replacedValues;
+    D.repinSeeds = src.repinSeeds;
     D.walkSteps = src.walkSteps;
     D.steps = src.steps;
     // The steps' output travels with them, so the set of the steps holding

@@ -779,11 +779,10 @@ private:
 };
 
 // An authored edit of each layout array, and a drag on the weights and its
-// lift: each equal to a program built fresh after it. The indices are
-// topology, so their edit rebuilds the program once; the weights are values,
-// and nothing after that rebuilds. Then time samples authored on the weights
-// and removed again, run on a program directly and held to the exec
-// reference.
+// lift: each equal to a program built fresh after it. Both arrays are values
+// to the program, so neither edit builds it again. Then time samples authored
+// on the weights and removed again, run on a program directly and held to the
+// exec reference.
 // Direct Run publishes into caller-owned pose storage; initialize the same
 // fresh output and requested-time metadata that Evaluate initializes before Run.
 bool
@@ -824,20 +823,19 @@ TestBakedLayoutFollowsEdits()
     }
     skin.GetAttribute(TfToken("rigExec:jointIndices")).Set(swapped);
     CHECK(evaluator->GetLastNoticeDisposition() ==
-          RigExecNoticeDisposition::Stale);
+          RigExecNoticeDisposition::Edited);
     pose = evaluator->Evaluate(t1);
     CheckSkinned(pose, 0.0f, 1.0f, "baked, jointIndices edited");
     CheckAgreesWithFresh("baked, jointIndices edited", stage, none, t1, pose);
-    CHECK(evaluator->GetBakedProgramBuildCount() == builds + 1);
-    const size_t rebuilt = evaluator->GetBakedProgramBuildCount();
 
-    // The weights are part of the compiled layout: an edit rebuilds.
     weights.Set(Weights(0.25f, 0.5f));
     CHECK(evaluator->GetLastNoticeDisposition() ==
-          RigExecNoticeDisposition::Stale);
+          RigExecNoticeDisposition::Edited);
     pose = evaluator->Evaluate(t1);
     CheckSkinned(pose, 0.5f, 0.25f, "baked, jointWeights edited");
     CheckAgreesWithFresh("baked, jointWeights edited", stage, none, t1, pose);
+    // The program takes both arrays as values: neither edit built it again.
+    CHECK(evaluator->GetBakedProgramBuildCount() == builds);
 
     const std::vector<RigExecValueOverride> drag = {
         WeightsOverride(Weights(0.0f, 1.0f))};
@@ -849,7 +847,6 @@ TestBakedLayoutFollowsEdits()
     pose = evaluator->Evaluate(t1);
     CheckSkinned(pose, 0.5f, 0.25f, "baked, drag lifted");
     CheckAgreesWithFresh("baked, drag lifted", stage, none, t1, pose);
-    CHECK(evaluator->GetBakedProgramBuildCount() > rebuilt);
 }
 
 // Original retained StageFrames refusal preserves prepared layout work,
@@ -1325,13 +1322,12 @@ TestRetainedSkinRebuildInvalidation()
     }
 }
 
-// A fixed layout is compiled rig state: an authored edit of the skin's
-// indices, element size or weights is not a value the standing program
-// re-reads but a rebuild, decided by the program's own index (Stale) before
-// the next generation, and the rebuilt program agrees with a fresh one --
-// for a layout of another count too.
+// A fixed layout is compiled rig state the program can take again: an
+// authored edit of the skin's indices, element size or weights is routed to
+// the arrays the program holds (Edited), without a rebuild, and the program
+// agrees with a fresh one -- for a layout of another count too.
 void
-TestATopologyEditRebuildsTheProgram()
+TestATopologyEditKeepsTheProgram()
 {
     UsdStageRefPtr stage = MakeSkinnedRig();
     const UsdPrim skin = stage->GetPrimAtPath(kSkin);
@@ -1359,7 +1355,7 @@ TestATopologyEditRebuildsTheProgram()
         CHECK(B.rebuild.count(
                   kSkin.AppendProperty(TfToken("rigExec:jointWeights"))) == 1);
     }
-    size_t builds = evaluator->GetBakedProgramBuildCount();
+    const size_t builds = evaluator->GetBakedProgramBuildCount();
 
     // Every point on the other control: the same count, other indices.
     VtIntArray swapped(kPointCount * 2);
@@ -1369,16 +1365,14 @@ TestATopologyEditRebuildsTheProgram()
     }
     skin.GetAttribute(TfToken("rigExec:jointIndices")).Set(swapped);
     CHECK(evaluator->GetLastNoticeDisposition() ==
-          RigExecNoticeDisposition::Stale);
+          RigExecNoticeDisposition::Edited);
     RigExecRigPose pose = evaluator->Evaluate(t1);
-    CHECK(evaluator->GetBakedProgramBuildCount() == builds + 1);
+    CHECK(evaluator->GetBakedProgramBuildCount() == builds);
     CheckSkinned(pose, 0.0f, 1.0f, "topology, indices swapped");
     CheckAgreesWithFresh("topology, indices swapped", stage, none, t1, pose);
 
     // A layout of another count: one influence per point, every point on
-    // the first control. Held to a fresh program at the generation after
-    // the rebuild, whatever the rebuild itself reported.
-    builds = evaluator->GetBakedProgramBuildCount();
+    // the first control.
     {
         SdfChangeBlock block;
         skin.GetAttribute(TfToken("rigExec:elementSize")).Set(1);
@@ -1387,10 +1381,10 @@ TestATopologyEditRebuildsTheProgram()
         weights.Set(VtFloatArray(kPointCount, 1.0f));
     }
     CHECK(evaluator->GetLastNoticeDisposition() ==
-          RigExecNoticeDisposition::Stale);
+          RigExecNoticeDisposition::Edited);
     CheckSkinned(evaluator->Evaluate(t1), 1.0f, 0.0f,
                  "topology, one influence per point");
-    CHECK(evaluator->GetBakedProgramBuildCount() > builds);
+    CHECK(evaluator->GetBakedProgramBuildCount() == builds);
     pose = evaluator->Evaluate(t1);
     CheckSkinned(pose, 1.0f, 0.0f, "topology, one influence per point, held");
     CheckAgreesWithFresh("topology, one influence per point", stage, none, t1,
@@ -1400,15 +1394,14 @@ TestATopologyEditRebuildsTheProgram()
         CHECK(revision && revision->partitionElementSize == 1);
     }
 
-    // A repaint of the weights rebuilds too.
-    builds = evaluator->GetBakedProgramBuildCount();
+    // A repaint of the weights keeps it too.
     weights.Set(VtFloatArray(kPointCount, 0.5f));
     CHECK(evaluator->GetLastNoticeDisposition() ==
-          RigExecNoticeDisposition::Stale);
+          RigExecNoticeDisposition::Edited);
     pose = evaluator->Evaluate(t1);
     CheckSkinned(pose, 0.5f, 0.0f, "topology, weights repainted");
     CheckAgreesWithFresh("topology, weights repainted", stage, none, t1, pose);
-    CHECK(evaluator->GetBakedProgramBuildCount() > builds);
+    CHECK(evaluator->GetBakedProgramBuildCount() == builds);
 }
 
 // Joint weights stay per-frame values over fixed indices: keyed weights are
@@ -1476,7 +1469,7 @@ main(int argc, char **argv)
         TestATargetRefusalKeepsIndependentLayoutWork();
         TestTheLayoutFieldsAreSetWhereTheyWere(argv[2]);
         TestRetainedSkinRebuildInvalidation();
-        TestATopologyEditRebuildsTheProgram();
+        TestATopologyEditKeepsTheProgram();
         TestAnimatedWeightsOverFixedIndices();
         if (failures) {
             std::printf("%d FAILURE(S)\n", failures);

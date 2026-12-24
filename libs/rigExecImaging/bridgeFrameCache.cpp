@@ -117,7 +117,8 @@ RigExecBridgeFrameCache::_SyncAffectedIndex(const RigExecCacheCall &call)
     // (The compiled rig signature folds the build count, so a rebuild moves it in
     // practice; the pointer pins the shape regardless.)
     if (_affectedValid && _affectedIndex &&
-        _affectedCompiledRig == compiledRig && _affectedProgram == program) {
+        _affectedCompiledRig == compiledRig && _affectedProgram == program &&
+        _affectedIndex->Describes(view)) {
         return _affectedIndex.get();
     }
     _affectedIndex = std::make_unique<RigExecOutputAffectedIndex>();

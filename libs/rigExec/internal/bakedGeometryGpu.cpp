@@ -197,6 +197,11 @@ OpBlendPacket(const RigExecBakedProgramImpl &B,
                 (*channels)[ch].samples.push_back(std::move(sample));
             }
     }
+    // A sample whose layout an edit replaced (RigExecBakedApplyRepins).
+    for (size_t ch = 0; ch < channels->size(); ++ch)
+        for (size_t s = 0; s < (*channels)[ch].samples.size(); ++s)
+            (*channels)[ch].samples[s].layout =
+                revision.opBlendSamples[ch][s].layout;
     for (size_t ch = 0; ch < channels->size(); ++ch) {
         if (!std::isfinite(member.weights[ch]))
             return false;

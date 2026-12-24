@@ -196,6 +196,12 @@ struct RigExecRun {
     /// whether a task of that level failed.
     std::vector<char> levelSplit;
     std::unique_ptr<std::atomic<uint8_t>[]> levelFailed;
+    /// Per batch a host gave a payload (SetPayload): every payload of the
+    /// batch, this run's own; empty for the program's. Unsized until used.
+    std::vector<RigExecAlignedBuffer> hostPayloads;
+    /// The same per payload column (SetPayloadField): the batch's values of
+    /// one field.
+    std::vector<RigExecAlignedBuffer> hostPayloadColumns;
     /// Per input: the host storage it is read from (PointInput), or null
     /// for the channel's.
     std::vector<const void *> hostInputs;
@@ -267,6 +273,9 @@ struct RigExecRun {
     /// \p group, and the elements a member's range reads.
     void BindFront();
     void PointInput(uint32_t input, const void *value);
+    bool SetPayload(uint32_t node, const void *payload);
+    bool SetPayloadField(uint32_t node, const char *field, const void *value);
+    bool RevalidateNode(uint32_t node);
     bool PointInputGroups(uint32_t input, const RigExecOpGroups *groups,
                           std::string *error);
     bool PointInputHaloGroups(uint32_t input, const RigExecOpGroups *groups,

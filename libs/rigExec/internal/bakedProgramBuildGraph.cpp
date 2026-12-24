@@ -11,6 +11,7 @@
 #include "rigExec/internal/projectorCaptureNotice.h"
 #include "rigExec/api/sceneDispatch.h"
 #include "rigExec/internal/oracleDispatch.h"
+#include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/internal/bakedOpGraph.h"
 #include "rigExec/internal/crossDomainInputs.h"
@@ -1044,6 +1045,7 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
             return nullptr;
         }
         RigExecBakedBuildCones(&B);
+        RigExecBakedIndexPinnedValues(&B);
         if (!RigExecBakedSettleWindowedOps(&B, &invalid)) {
             ctx.Refuse("windowed operations could not settle: " + invalid,
                        E._rigPath);

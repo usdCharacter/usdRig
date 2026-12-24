@@ -132,6 +132,19 @@ public:
     /// instead of from the value BeginInputEdit set; null goes back to
     /// that. The host keeps \p value unchanged while a step reads it.
     bool PointInput(RigExecInputId input, const void *value);
+    /// Runs node \p node with \p payload, of its op's payload type, in place
+    /// of the payload it was compiled with, and checks its inputs again
+    /// before it next runs. This run state alone copies it; Clone does not
+    /// carry it over. False for a node whose payload cannot be copied or has
+    /// declared fields.
+    bool SetPayload(RigExecNodeId node, const void *payload);
+    /// SetPayload for one declared payload field of one value, by name:
+    /// \p value is of the field's type.
+    bool SetPayloadField(RigExecNodeId node, const char *field,
+                         const void *value);
+    /// Has node \p node check its inputs again before it next runs: for a
+    /// host that pointed one the program calls fixed at another value.
+    bool RevalidateNode(RigExecNodeId node);
     void AcquireInputs();
     /// Reads input \p input, which only range chains' members read through
     /// pointwise inputs, from the groups of elements \p groups lists, without

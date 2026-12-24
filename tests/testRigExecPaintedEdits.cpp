@@ -1,0 +1,465 @@
+// Edits of painted arrays (a skin's joint weights and indices, a sparse blend
+// shape's offsets, a static weight's values) replaced in the baked program
+// without rebuilding it. After each one the pose has to be the one a program
+// built fresh on the edited stage publishes, and the reference walk's; the
+// arrays a rebuild is still needed for are edited as well, and must get one.
+// Registered under the cone verifier too, which compares each cone run with a
+// forced run of everything.
+#include "rigExec/api/frozenContext.h"
+#include "rigExec/api/cancellation.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecAuthoring/shapeAuthoring.h"
+#include "rigExecShapeStage.h"
+
+#include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/pathUtils.h"
+#include "pxr/usd/sdf/changeBlock.h"
+
+#include <cstdio>
+#include <functional>
+#include <string>
+
+using namespace rigExec;
+using namespace rigExecTest;
+
+PXR_NAMESPACE_USING_DIRECTIVE
+
+static int failures = 0;
+
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            ++failures;                                                        \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+        }                                                                      \
+    } while (0)
+
+namespace {
+
+const SdfPath kSkin("/Char/Rig/Movers/Body/Skin");
+constexpr int kColumns = 8193;
+
+struct Rig {
+    UsdStageRefPtr stage;
+    SdfPath mover, sample, other;
+    UsdAttribute weights, indices, size, mask;
+};
+
+// Enough points for several vertex groups; the first half names the root
+// joint alone.
+Rig
+MakeRig(bool dualQuaternion)
+{
+    ShapeStageOptions options;
+    options.dualQuaternion = dualQuaternion;
+    options.columns = kColumns;
+    options.rows = 4;
+    Rig rig;
+    rig.stage = ShapeStage(options);
+    PoseShapeStage(rig.stage, 70.0, 50.0);
+    rig.mover = RigExecEnsureBlendShapeMover(rig.stage, kShapeRig, kShapeMesh);
+    const auto shape = [&](const char *name, float weight, int first) {
+        const SdfPath path = RigExecCreateShape(rig.stage, rig.mover, name);
+        rig.stage
+            ->GetAttributeAtPath(path.AppendProperty(TfToken("inputs:weight")))
+            .Set(weight);
+        const SdfPath sample = path.AppendChild(TfToken("Full"));
+        RigExecShapeDeltas deltas;
+        for (int i = 0; i < 500; ++i) {
+            deltas.indices.push_back(first + i);
+            deltas.offsets.push_back(GfVec3f(0, 0.001f * float(i), 0.1f));
+        }
+        RigExecReplaceShapeDeltas(rig.stage, sample, deltas);
+        return sample;
+    };
+    rig.sample = shape("Sculpt", 0.75f, 12000);
+    rig.other = shape("Other", 0.5f, 11800);
+    const size_t points = size_t(kColumns) * 4;
+    const SdfPath mask = RigExecRigBuilder::Create(rig.stage, kShapeRig)
+                             .AddStaticWeight("Mask", kShapeMeshPoints,
+                                              std::vector<float>(points, 1.0f))
+                             .GetPath();
+    RigExecBlendShapeMoverHandle(rig.stage, rig.mover).SetWeightObject(mask);
+    const auto attribute = [&](const SdfPath &prim, const char *name) {
+        return rig.stage->GetPrimAtPath(prim).GetAttribute(TfToken(name));
+    };
+    rig.weights = attribute(kSkin, "rigExec:jointWeights");
+    rig.indices = attribute(kSkin, "rigExec:jointIndices");
+    rig.size = attribute(kSkin, "rigExec:elementSize");
+    rig.mask = attribute(mask, "rigExec:values");
+    VtIntArray joints;
+    VtFloatArray weights;
+    CHECK(rig.indices.Get(&joints) && rig.weights.Get(&weights));
+    for (size_t p = 0; p < points / 2; ++p) {
+        for (size_t s = 0; s < 3; ++s) {
+            joints[p * 3 + s] = 0;
+            weights[p * 3 + s] = s ? 0.0f : 1.0f;
+        }
+    }
+    rig.indices.Set(joints);
+    rig.weights.Set(weights);
+    return rig;
+}
+
+void
+CheckSame(const std::string &what, const RigExecRigPose &expected,
+          const RigExecRigPose &pose)
+{
+    CHECK(expected.valid && pose.valid);
+    const auto read = [](const RigExecRigPose &from) {
+        const auto it = from.movedProperties.find(kShapeMeshPoints);
+        return it == from.movedProperties.end()
+                   ? VtVec3fArray()
+                   : it->second.Get<VtVec3fArray>();
+    };
+    const VtVec3fArray a = read(expected), b = read(pose);
+    size_t differ = 0;
+    for (size_t i = 0; i < std::min(a.size(), b.size()); ++i)
+        differ += a.cdata()[i] != b.cdata()[i];
+    if (a.empty() || a.size() != b.size() || differ) {
+        ++failures;
+        std::printf("FAIL %s: %zu of %zu points differ\n", what.c_str(), differ,
+                    a.size());
+    }
+}
+
+void
+CheckFresh(const std::string &what, const UsdStageRefPtr &stage,
+           const RigExecRigPose &pose,
+           const std::vector<RigExecValueOverride> &drag = {})
+{
+    RigExecRigEvaluator fresh(stage, kShapeRig);
+    CHECK(fresh.Compile());
+    fresh.SetInteractiveOverrides(drag);
+    CheckSame(what, fresh.Evaluate(UsdTimeCode::Default()), pose);
+}
+
+struct Session {
+    Rig rig;
+    RigExecRigEvaluator evaluator;
+
+    explicit Session(bool dualQuaternion = false)
+        : rig(MakeRig(dualQuaternion)), evaluator(rig.stage, kShapeRig)
+    {
+        CHECK(evaluator.Compile());
+        CHECK(evaluator.Evaluate(UsdTimeCode::Default()).valid);
+        CHECK(evaluator.Evaluate(UsdTimeCode::Default()).valid);
+    }
+
+    // Makes the edit and evaluates; \p rebuilds is whether it needs one.
+    void Edit(const std::string &what, bool rebuilds, bool moves,
+              const std::function<void()> &edit)
+    {
+        const auto points = [&](const RigExecRigPose &pose) {
+            return pose.movedProperties.at(kShapeMeshPoints)
+                .Get<VtVec3fArray>();
+        };
+        const VtVec3fArray before =
+            points(evaluator.Evaluate(UsdTimeCode::Default()));
+        const size_t builds = evaluator.GetBakedProgramBuildCount();
+        edit();
+        const RigExecNoticeDisposition got =
+            evaluator.GetLastNoticeDisposition();
+        CHECK(got == (rebuilds ? RigExecNoticeDisposition::Stale
+                               : RigExecNoticeDisposition::Edited));
+        const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
+        CHECK(pose.comparisonMismatches == 0);
+        const bool rebuilt = evaluator.GetBakedProgramBuildCount() != builds;
+        const RigExecBakedProgramImpl &B =
+            RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
+        std::printf("  %s: %s, %zu of %zu step(s) ran\n", what.c_str(),
+                    rebuilt ? "rebuilt" : "kept", B.lastClosedSteps,
+                    B.steps.size());
+        CHECK(rebuilt == rebuilds);
+        // Not vacuous: the edit is one the pose shows.
+        CHECK((points(pose) != before) == moves);
+        CheckFresh(what, rig.stage, pose);
+        // The held frame, and the reference walk's reading of it.
+        evaluator.cpuReference = true;
+        const RigExecRigPose held = evaluator.Evaluate(UsdTimeCode::Default());
+        evaluator.cpuReference = false;
+        CHECK(!held.movedPropertiesCpu.empty());
+        if (held.comparisonMismatches) {
+            ++failures;
+            std::printf("FAIL %s: %zu mismatch(es) with the walk: %s\n",
+                        what.c_str(), held.comparisonMismatches,
+                        held.diagnostics.empty()
+                            ? ""
+                            : held.diagnostics.back().c_str());
+        }
+        CheckSame(what + ", held", pose, held);
+    }
+};
+
+template <class T>
+T
+Read(const UsdAttribute &attribute)
+{
+    T value;
+    CHECK(attribute.Get(&value));
+    return value;
+}
+
+// Moves a fifth of the first influence of \p count points to the second.
+void
+Paint(const Rig &rig, size_t first, size_t count)
+{
+    VtFloatArray weights = Read<VtFloatArray>(rig.weights);
+    for (size_t p = first; p < first + count; ++p) {
+        const float moved = 0.2f * weights[p * 3];
+        weights[p * 3] -= moved;
+        weights[p * 3 + 1] += moved;
+    }
+    rig.weights.Set(weights);
+}
+
+// Exchanges the first two influences of \p count points, not their weights.
+void
+Exchange(const Rig &rig, size_t first, size_t count)
+{
+    VtIntArray joints = Read<VtIntArray>(rig.indices);
+    for (size_t p = first; p < first + count; ++p)
+        std::swap(joints[p * 3], joints[p * 3 + 1]);
+    rig.indices.Set(joints);
+}
+
+// Rows of \p to slots in place of \p from, a new one empty.
+void
+Resize(const Rig &rig, size_t from, size_t to)
+{
+    const VtIntArray joints = Read<VtIntArray>(rig.indices);
+    const VtFloatArray weights = Read<VtFloatArray>(rig.weights);
+    const size_t points = weights.size() / from;
+    VtIntArray newJoints(points * to, 0);
+    VtFloatArray newWeights(points * to, 0.0f);
+    for (size_t p = 0; p < points; ++p) {
+        for (size_t i = 0; i < std::min(from, to); ++i) {
+            newJoints[p * to + i] = joints.cdata()[p * from + i];
+            newWeights[p * to + i] = weights.cdata()[p * from + i];
+        }
+    }
+    SdfChangeBlock block;
+    rig.indices.Set(newJoints);
+    rig.weights.Set(newWeights);
+    rig.size.Set(int(to));
+}
+
+RigExecShapeDeltas
+Dab(int first, int count, float height)
+{
+    RigExecShapeDeltas deltas;
+    for (int i = 0; i < count; ++i) {
+        deltas.indices.push_back(first + i);
+        deltas.offsets.push_back(GfVec3f(0, height, 0));
+    }
+    return deltas;
+}
+
+void
+PaintMask(const Rig &rig, float value)
+{
+    VtFloatArray values = Read<VtFloatArray>(rig.mask);
+    for (size_t p = 12000; p < 12200; ++p)
+        values[p] = value;
+    rig.mask.Set(values);
+}
+
+constexpr size_t kBent = size_t(kColumns) * 2 + 4100;
+
+void
+TestKeepsTheProgram()
+{
+    Session s;
+    const Rig &rig = s.rig;
+    const VtFloatArray weights = Read<VtFloatArray>(rig.weights);
+    s.Edit("weights", false, true, [&] { Paint(rig, kBent, 400); });
+    s.Edit("weights again", false, true, [&] { Paint(rig, kBent + 200, 400); });
+    s.Edit("weights undone", false, true, [&] { rig.weights.Set(weights); });
+    s.Edit("indices", false, true, [&] { Exchange(rig, kBent, 300); });
+    s.Edit("weights over new indices", false, true,
+           [&] { Paint(rig, kBent, 300); });
+    s.Edit("offsets", false, true, [&] {
+        RigExecAddShapeDeltas(rig.stage, rig.sample, Dab(12000, 300, 0.2f));
+    });
+    s.Edit("offsets at more points", false, true, [&] {
+        RigExecAddShapeDeltas(rig.stage, rig.sample, Dab(12400, 900, 0.2f));
+    });
+    // A vertex group no shape reached.
+    s.Edit("offsets in another group", false, true, [&] {
+        RigExecAddShapeDeltas(rig.stage, rig.sample, Dab(30000, 100, 0.2f));
+    });
+    s.Edit("the other shape", false, true, [&] {
+        RigExecAddShapeDeltas(rig.stage, rig.other, Dab(500, 100, 0.2f));
+    });
+    s.Edit("offsets at fewer points", false, true, [&] {
+        RigExecReplaceShapeDeltas(rig.stage, rig.sample, Dab(12000, 50, 0.1f));
+    });
+    s.Edit("static weight", false, true, [&] { PaintMask(rig, 0.25f); });
+    s.Edit("one block of all", false, true, [&] {
+        SdfChangeBlock block;
+        Paint(rig, kBent, 500);
+        PaintMask(rig, 0.5f);
+        rig.stage
+            ->GetAttributeAtPath(
+                kShapeElbow.AppendProperty(TfToken("avars:rz")))
+            .Set(40.0);
+    });
+    // Undoing from another layer brings the weaker opinion back.
+    s.Edit("a stronger layer", false, true, [&] {
+        rig.stage->SetEditTarget(rig.stage->GetSessionLayer());
+        Paint(rig, kBent, 500);
+        rig.stage->SetEditTarget(rig.stage->GetRootLayer());
+    });
+
+    // Two edits before one evaluation, under a drag.
+    RigExecValueOverride drag;
+    drag.prim = kShapeElbow;
+    drag.attribute = TfToken("avars:rz");
+    drag.value = VtValue(20.0);
+    s.evaluator.SetInteractiveOverrides({drag});
+    CHECK(s.evaluator.Evaluate(UsdTimeCode::Default()).valid);
+    PaintMask(rig, 0.9f);
+    RigExecAddShapeDeltas(rig.stage, rig.sample, Dab(20000, 50, 0.2f));
+    CheckFresh("under a drag", rig.stage,
+               s.evaluator.Evaluate(UsdTimeCode::Default()), {drag});
+    s.evaluator.SetInteractiveOverrides({});
+    CheckFresh("after the drag", rig.stage,
+               s.evaluator.Evaluate(UsdTimeCode::Default()));
+}
+
+// Influences new to a vertex group: its range gains their reads in the graph,
+// and follows them from then on.
+void
+TestInfluencesNewToAGroup(bool dualQuaternion)
+{
+    Session s(dualQuaternion);
+    const Rig &rig = s.rig;
+    const auto bend = [&](double angle) {
+        rig.stage
+            ->GetAttributeAtPath(
+                kShapeElbow.AppendProperty(TfToken("avars:rz")))
+            .Set(angle);
+    };
+    const auto give = [&](size_t first, int joint) {
+        VtIntArray joints = Read<VtIntArray>(rig.indices);
+        for (size_t p = first; p < first + 100; ++p)
+            joints[p * 3] = joint;
+        rig.indices.Set(joints);
+    };
+    // A copy that shares the graph as it was, while it changes.
+    std::shared_ptr<const RigExecFrozenProgram> before;
+    std::string error;
+    CHECK(RigExecFreezeProgram(s.evaluator, &before, &error));
+    s.Edit("the elbow for the first group", false, true, [&] { give(0, 1); });
+    s.Edit("the wrist for the second", false, true, [&] { give(5000, 2); });
+    // The elbow moves nothing else in the first group.
+    const auto first = [&](const RigExecRigPose &pose) {
+        return pose.movedProperties.at(kShapeMeshPoints)
+            .Get<VtVec3fArray>()[50];
+    };
+    const GfVec3f at = first(s.evaluator.Evaluate(UsdTimeCode::Default()));
+    bend(15.0);
+    const RigExecRigPose moved = s.evaluator.Evaluate(UsdTimeCode::Default());
+    CHECK(first(moved) != at);
+    CheckFresh("the elbow after it", rig.stage, moved);
+    s.Edit("weights after that", false, true, [&] { Paint(rig, kBent, 400); });
+}
+
+// Tables of another element size, then an edit the kept program cannot hold.
+void
+TestSlots()
+{
+    Session s;
+    const Rig &rig = s.rig;
+    s.Edit("a slot more", false, false, [&] { Resize(rig, 3, 4); });
+    s.Edit("a mask after that", false, true, [&] { PaintMask(rig, 0.5f); });
+    s.Edit("a slot less, and a mask", false, true, [&] {
+        SdfChangeBlock block;
+        PaintMask(rig, 0.1f);
+        Resize(rig, 4, 3);
+    });
+    s.Edit("weights after that", false, true, [&] { Paint(rig, kBent, 400); });
+    // One the program keeps and one it cannot, in one notice: a
+    // shape's offsets become time samples.
+    s.Edit("a kept edit beside a rebuild", true, true, [&] {
+        const UsdAttribute offsets =
+            rig.stage
+                ->GetPrimAtPath(RigExecListShapes(rig.stage, rig.mover)[0]
+                                    .samples[0]
+                                    .source)
+                .GetAttribute(TfToken("offsets"));
+        VtVec3fArray value = Read<VtVec3fArray>(offsets);
+        for (GfVec3f &offset : value)
+            offset *= 0.5f;
+        SdfChangeBlock block;
+        PaintMask(rig, 0.3f);
+        offsets.Set(value, UsdTimeCode(1.0));
+    });
+}
+
+// A frozen copy of the program poses the edited arrays, and one taken before
+// the edit keeps the ones it was taken with.
+void
+TestFrozenCopies()
+{
+    Session s;
+    const auto warm =
+        [&](const std::shared_ptr<const RigExecFrozenProgram> &f) {
+            RigExecCancellationSource cancellation;
+            RigExecFrameInputs inputs;
+            std::string error;
+            CHECK(RigExecSampleFrameInputs(s.evaluator, UsdTimeCode::Default(),
+                                           {}, &inputs, &error));
+            RigExecFrozenEvalContext context;
+            context.compiledRigSignature =
+                s.evaluator.GetCompiledRigSignature();
+            context.generation = cancellation.Serial();
+            context.slotCount =
+                s.evaluator.GetBakedProgram()->GetProviderCount();
+            context.varyingInputCount = inputs.values.size();
+            context.frozen = f.get();
+            return RigExecEvaluateFrozen(
+                context, inputs, RigExecMakeProductionStepRunner(),
+                cancellation.Token(context.generation));
+        };
+    std::shared_ptr<const RigExecFrozenProgram> before, after;
+    std::string error;
+    const RigExecRigPose old = s.evaluator.Evaluate(UsdTimeCode::Default());
+    CHECK(RigExecFreezeProgram(s.evaluator, &before, &error));
+    Paint(s.rig, kBent, 400);
+    Resize(s.rig, 3, 5);
+    PaintMask(s.rig, 0.25f);
+    RigExecAddShapeDeltas(s.rig.stage, s.rig.sample, Dab(12400, 900, 0.2f));
+    const RigExecRigPose live = s.evaluator.Evaluate(UsdTimeCode::Default());
+    CHECK(RigExecFreezeProgram(s.evaluator, &after, &error));
+    if (!before || !after) {
+        ++failures;
+        std::printf("FAIL freeze: %s\n", error.c_str());
+        return;
+    }
+    CheckSame("frozen after the edit", live, warm(after));
+    CheckSame("frozen before the edit", old, warm(before));
+}
+
+} // namespace
+
+int
+main()
+{
+    if (PlugRegistry::GetInstance()
+            .RegisterPlugins(TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR))
+            .empty()) {
+        std::printf("FATAL: no schema plugin at %s\n",
+                    RIGEXEC_SCHEMA_RESOURCE_DIR);
+        return 2;
+    }
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    TestKeepsTheProgram();
+    TestInfluencesNewToAGroup(false);
+    TestInfluencesNewToAGroup(true);
+    TestSlots();
+    TestFrozenCopies();
+    std::printf("testRigExecPaintedEdits: %s\n", failures ? "FAILED" : "OK");
+    return failures ? 1 : 0;
+}

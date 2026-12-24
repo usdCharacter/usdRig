@@ -2945,6 +2945,13 @@ target_compile_definitions(testRigExecPosedShape PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecPosedShape COMMAND testRigExecPosedShape)
 
+add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
+target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecPaintedEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPaintedEdits COMMAND testRigExecPaintedEdits)
+rigexec_add_graph_test(testRigExecPaintedEdits CONE_VERIFY)
+
 # The engine authors nothing: asserted by whole-scene equality rather than by
 add_executable(testRigExecNoAuthoring tests/testRigExecNoAuthoring.cpp)
 target_link_libraries(testRigExecNoAuthoring PRIVATE rigExecImaging)
@@ -3784,6 +3791,7 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecOpSteps
     testRigExecInteractive testRigExecInteropNotices testRigExecLattice testRigExecLeaves
     testRigExecOneLoopAcceptance testRigExecOpTrace testRigExecOutsideTransforms
+    testRigExecPaintedEdits
     testRigExecPatchMover testRigExecPhaseBindings testRigExecPoseInterpolator testRigExecPosedShape
     testRigExecPropertyOps testRigExecRestOps testRigExecRuntimeInputs
     testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinTopology
@@ -3809,7 +3817,8 @@ foreach(_rigexec_oracle_exe IN ITEMS
     testRigExecBakedOpParity
     testRigExecGeometryOpsBakedParity testRigExecGoldenPose
     testRigExecGoldenSuiteObserver testRigExecInputActions testRigExecInteractive
-    testRigExecOpTrace testRigExecOracleInputs testRigExecPatchMover testRigExecPhaseBindings
+    testRigExecOpTrace testRigExecOracleInputs testRigExecPaintedEdits
+    testRigExecPatchMover testRigExecPhaseBindings
     testRigExecPropertyOps testRigExecRestOps testRigExecSkinTopology
     testRigExecSolverStacking testRigExecVolumeWeights testRigExecWrinkle)
     if (TARGET ${_rigexec_oracle_exe})

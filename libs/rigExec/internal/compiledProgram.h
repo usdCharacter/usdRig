@@ -1194,7 +1194,8 @@ inline const std::vector<RigExecBakedClusterSet> kRigExecBakedNoCones{};
 struct RigExecBakedCones {
     /// Forward closure of each cluster, including itself. Built once by
     /// RigExecBakedBuildCones and immutable after; program copies and the
-    /// imaging bridge's affected index share it. Null before BuildCones.
+    /// imaging bridge's affected index share it; an edit that adds a read
+    /// (bakedRepins.h) puts another in its place. Null before BuildCones.
     ///
     /// The only closure there is: versioned storage needs no restore
     /// closure.

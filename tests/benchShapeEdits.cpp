@@ -6,6 +6,9 @@
 // the evaluation, and whether the program was rebuilt.
 // Prints numbers and asserts nothing, so it is not registered with ctest.
 //   benchShapeEdits [--points N] [--rounds N] [--threads N] [--no-posed]
+//                   [--save FILE]
+// --save writes the stage and stops, for benchEditLatency --stage FILE, which
+// splits an edit's cost by phase.
 #include "rigExecAuthoring/shapeAuthoring.h"
 #ifndef RIGEXEC_BENCH_NO_POSED
 #include "rigExec/api/posedShape.h"
@@ -96,6 +99,7 @@ main(int argc, char **argv)
 {
     int points = 100000, rounds = 9, threads = 0;
     bool posed = true;
+    std::string save;
     for (int i = 1; i < argc; ++i) {
         const auto value = [&](const char *flag) {
             return !std::strcmp(argv[i], flag) && i + 1 < argc;
@@ -106,11 +110,13 @@ main(int argc, char **argv)
             rounds = std::max(1, std::atoi(argv[++i]));
         } else if (value("--threads")) {
             threads = std::atoi(argv[++i]);
+        } else if (value("--save")) {
+            save = argv[++i];
         } else if (!std::strcmp(argv[i], "--no-posed")) {
             posed = false;
         } else {
             std::printf("usage: benchShapeEdits [--points N] [--rounds N] "
-                        "[--threads N] [--no-posed]\n");
+                        "[--threads N] [--no-posed] [--save FILE]\n");
             return 2;
         }
     }
@@ -171,6 +177,20 @@ main(int argc, char **argv)
         return deltas;
     };
 
+    // A painted envelope on the blend shape mover.
+    const auto addMask = [&] {
+        const SdfPath path =
+            RigExecRigBuilder::Create(stage, kShapeRig)
+                .AddStaticWeight("Mask", kShapeMeshPoints,
+                                 std::vector<float>(size_t(count), 1.0f))
+                .GetPath();
+        RigExecBlendShapeMoverHandle(stage, mover).SetWeightObject(path);
+        return path;
+    };
+    if (!save.empty()) {
+        addMask();
+        return stage->GetRootLayer()->Export(save) ? 0 : 1;
+    }
     std::printf("%d points, three sparse shapes and a dense one, skin of 3 "
                 "joints, concurrency %u\n",
                 count, WorkGetConcurrencyLimit());
@@ -212,14 +232,8 @@ main(int argc, char **argv)
         }
         jointWeights.Set(next);
     });
-    // A painted envelope on the blend shape mover.
-    RigExecStaticWeightHandle mask =
-        RigExecRigBuilder::Create(stage, kShapeRig)
-            .AddStaticWeight("Mask", kShapeMeshPoints,
-                             std::vector<float>(size_t(count), 1.0f));
-    RigExecBlendShapeMoverHandle(stage, mover).SetWeightObject(mask.GetPath());
-    const UsdAttribute values =
-        mask.GetPrim().GetAttribute(TfToken("rigExec:values"));
+    const UsdPrim mask = stage->GetPrimAtPath(addMask());
+    const UsdAttribute values = mask.GetAttribute(TfToken("rigExec:values"));
     Row("static weight: 5k values", evaluator, rounds, [&](int round) {
         VtFloatArray next;
         values.Get(&next);

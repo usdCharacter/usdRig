@@ -401,6 +401,12 @@ RigExecCaptureFrozenAvarPatch(
         return fail("upstream inputs moved since the snapshot: re-freeze, "
                     "do not patch");
     }
+    // The painted arrays an edit replaced live in the copy's revisions and
+    // run state, which a patch does not carry.
+    if (L.replacedValues != S.replacedValues) {
+        return fail("a captured array was replaced since the snapshot: "
+                    "re-freeze, do not patch");
+    }
     // The same program object, or at least the same shape: a rebuild is
     // re-frozen, never patched.
     if (S.avarConstantBindings.size() != L.avarConstantBindings.size() ||

@@ -332,7 +332,15 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     const TfToken &kTypeName = _tokens->typeName;
     const TfToken &kCustom = _tokens->custom;
     const TfToken &kVariability = _tokens->variability;
-    const auto valueRead = [this](const SdfPath &path) {
+    // The digest wrote the size of a painted weight's values, and an edit
+    // the program takes in place keeps it.
+    std::set<SdfPath> replaced;
+    if (_bakedProgram)
+        _bakedProgram->DryRunPinnedValueEdits(notice, &replaced);
+    const auto valueRead = [this, &replaced](const SdfPath &path) {
+        if (replaced.count(path)) {
+            return false;
+        }
         for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
             if (certain.valueReads.count(path)) {
                 return true;
@@ -388,7 +396,7 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     // query pinned to the spec it resolved, which the settle refreshes.
     for (const SdfPath &path : notice.GetResyncedPaths()) {
         if (!path.IsPropertyPath() || valueRead(path) || !_bakedProgram ||
-            !(_bakedProgram->ReadsLive(path) ||
+            !(replaced.count(path) || _bakedProgram->ReadsLive(path) ||
               _bakedProgram->IsPatchableAvarPath(path))) {
             return false;
         }

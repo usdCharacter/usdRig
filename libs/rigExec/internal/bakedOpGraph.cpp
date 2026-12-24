@@ -1145,6 +1145,16 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
             state.seeds.insert(at, c);
     }
     std::fill(B.windowRingChanged.begin(), B.windowRingChanged.end(), char(0));
+    // So does an op reading a captured array an edit replaced; a history
+    // tick, which can leave it out, keeps it owed.
+    for (const uint32_t c : B.repinSeeds) {
+        const auto at =
+            std::lower_bound(state.seeds.begin(), state.seeds.end(), c);
+        if (at == state.seeds.end() || *at != c)
+            state.seeds.insert(at, c);
+    }
+    if (!B.historyTick)
+        B.repinSeeds.clear();
     // Owner thread, before dispatch: one report for the run.
     if (keptMoved) {
         B.sourceKeyMismatches += keptMoved;

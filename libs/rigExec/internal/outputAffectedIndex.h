@@ -82,6 +82,10 @@ public:
 
     void Clear();
 
+    /// Whether the index was built from \p program as it stands: an edit
+    /// that has an op read more replaces the closures.
+    bool Describes(const RigExecProgramView &program) const;
+
     bool Empty() const
     {
         return _clusterCount == 0;

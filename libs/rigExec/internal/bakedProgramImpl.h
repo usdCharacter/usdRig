@@ -95,6 +95,10 @@
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
+namespace rigExecOps {
+struct BlendShapePayload;
+}
+
 namespace rigExec {
 
 class RigExecRigEvaluator;
@@ -1099,6 +1103,49 @@ struct RigExecBakedOpProgram {
     bool useSimd = true;
 };
 
+/// Whose captured array a property holds (bakedRepins.h): a Range skin's
+/// joint weights and indices or a blend sample's offsets and point indices,
+/// by chain and revision; or a static weight's values, \p revision the weight
+/// object.
+struct RigExecBakedPinnedValue {
+    enum class Kind : uint8_t { Skin, BlendSample, StaticWeight };
+    Kind kind = Kind::Skin;
+    int chain = -1;
+    int revision = -1;
+    int channel = -1;
+    int sample = -1;
+    bool operator==(const RigExecBakedPinnedValue &o) const
+    {
+        return kind == o.kind && chain == o.chain && revision == o.revision &&
+               channel == o.channel && sample == o.sample;
+    }
+};
+
+/// The skin arrays an edit was last judged by, and the verdict.
+struct RigExecBakedJudgedSkin {
+    RigExecBakedPinnedValue owner;
+    int size = 0;
+    VtIntArray held;
+    VtFloatArray weights;
+    VtIntArray indices;
+    std::vector<std::pair<int, int>> influences;
+    bool sameIndices = false;
+    bool ok = false;
+};
+
+/// What value edits put in place of the op values Build captured: by
+/// constant (eval::OpStepLayout::constants), and the payloads of blend shape
+/// nodes; and the nodes reading any. Never written once a clone can hold it.
+struct RigExecBakedReplacedValues {
+    std::map<uint32_t, std::shared_ptr<const eval::OpConstantValue>> constants;
+    std::map<RigExecNodeId,
+             std::shared_ptr<const rigExecOps::BlendShapePayload>>
+        blends;
+    /// Influence slots per point, by Skin node.
+    std::map<RigExecNodeId, int32_t> elementSizes;
+    std::set<RigExecNodeId> nodes;
+};
+
 enum class RigExecBakedOpFamily : uint8_t {
     Property,
     VolumePlacement,
@@ -1963,6 +2010,14 @@ struct RigExecBakedProgramImpl {
     /// without op nodes.
     std::shared_ptr<const RigExecBakedOpProgram> opProgram;
     std::shared_ptr<eval::OpStepState> opState;
+    /// The properties whose captured arrays an edit replaces in place, each
+    /// under its owners; what has been replaced, null for nothing; and the
+    /// ops, ascending, the next run owes a replacement.
+    std::map<SdfPath, std::vector<RigExecBakedPinnedValue>> pinnedValues;
+    std::shared_ptr<const RigExecBakedReplacedValues> replacedValues;
+    std::vector<uint32_t> repinSeeds;
+    /// Notice-only memo, written on the owning thread.
+    mutable RigExecBakedJudgedSkin judgedSkin;
     /// RIGEXEC_VERIFY_CHAIN_VERSIONS, read at compile. After a run, the
     /// owner rebuilds each published point-version key over the points'
     /// bytes (RigExecBakedChainContentKey) and checks the two told the same

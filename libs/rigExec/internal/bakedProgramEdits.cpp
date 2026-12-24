@@ -10,6 +10,7 @@
 #include "rigExec/internal/projectorCaptureNotice.h"
 #include "rigExec/api/sceneDispatch.h"
 #include "rigExec/internal/oracleDispatch.h"
+#include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/internal/bakedOpGraph.h"
 #include "rigExec/internal/crossDomainInputs.h"
@@ -357,7 +358,11 @@ bool
 RigExecBakedProgram::IsInvalidatedBy(
     const UsdNotice::ObjectsChanged &notice) const
 {
-    return _IsInvalidatedBy(*_impl, notice, nullptr);
+    std::set<SdfPath> replaced;
+    return _IsInvalidatedBy(
+        *_impl, notice,
+        RigExecBakedDecideRepins(*_impl, notice, &replaced, nullptr) ? &replaced
+                                                                     : nullptr);
 }
 
 namespace {
@@ -626,7 +631,21 @@ bool
 RigExecBakedProgram::DryRunValueEdits(const UsdNotice::ObjectsChanged &notice,
                                       std::vector<SdfPath> *readPaths) const
 {
-    return _RouteValueEdits(*_impl, notice, nullptr, readPaths);
+    std::set<SdfPath> replaced;
+    RigExecBakedDecideRepins(*_impl, notice, &replaced, nullptr);
+    if (!_RouteValueEdits(*_impl, notice, nullptr, readPaths, nullptr,
+                          &replaced))
+        return false;
+    if (readPaths)
+        readPaths->insert(readPaths->end(), replaced.begin(), replaced.end());
+    return true;
+}
+
+bool
+RigExecBakedProgram::DryRunPinnedValueEdits(
+    const UsdNotice::ObjectsChanged &notice, std::set<SdfPath> *paths) const
+{
+    return RigExecBakedDecideRepins(*_impl, notice, paths, nullptr);
 }
 
 namespace {
@@ -720,7 +739,12 @@ _ApplyValueEdits(RigExecBakedProgramImpl &B,
 bool
 RigExecBakedProgram::ApplyValueEdits(const UsdNotice::ObjectsChanged &notice)
 {
-    return _ApplyValueEdits(*_impl, notice, nullptr);
+    std::set<SdfPath> replaced;
+    std::vector<RigExecBakedRepin> repins;
+    const bool any =
+        RigExecBakedDecideRepins(*_impl, notice, &replaced, &repins);
+    return _ApplyValueEdits(*_impl, notice, any ? &replaced : nullptr) &&
+           (!any || RigExecBakedApplyRepins(_impl.get(), repins));
 }
 
 namespace {
@@ -966,7 +990,8 @@ _DryRunAvarPatches(const RigExecBakedProgramImpl &B,
 }
 
 // The patches of a notice that names patchable avars beside other edits,
-// none of which the bake captured. Writes nothing.
+// none of which the bake captured. Writes nothing. \p taken names what else
+// is replaced in place, and gains the patched paths.
 bool
 _DryRunAvarsBesideOthers(const RigExecBakedProgramImpl &B,
                          const UsdNotice::ObjectsChanged &notice,
@@ -978,8 +1003,11 @@ _DryRunAvarsBesideOthers(const RigExecBakedProgramImpl &B,
         any = any || B.patchableAvars.count(path) > 0;
     for (const SdfPath &path : notice.GetChangedInfoOnlyPaths())
         any = any || B.patchableAvars.count(path) > 0;
-    return any && _DryRunAvarPatches(B, notice, patches, taken) &&
-           !_IsInvalidatedBy(B, notice, taken);
+    std::set<SdfPath> patched;
+    if (!any || !_DryRunAvarPatches(B, notice, patches, &patched))
+        return false;
+    taken->insert(patched.begin(), patched.end());
+    return !_IsInvalidatedBy(B, notice, taken);
 }
 
 // _DryRunAvarsBesideOthers where a stamp bump is all the rest will get. A
@@ -1006,13 +1034,15 @@ _DryRunAvarsBesideABump(const RigExecBakedProgramImpl &B,
     return true;
 }
 
-// The two halves of a mixed notice, decided without writing anything.
+// The parts of a mixed notice, decided without writing anything.
 bool
 _DryRunMixedEdits(const RigExecBakedProgramImpl &B,
                   const UsdNotice::ObjectsChanged &notice,
                   std::vector<_AvarPatch> *patches, std::set<SdfPath> *taken,
+                  std::vector<RigExecBakedRepin> *repins,
                   std::vector<SdfPath> *read)
 {
+    RigExecBakedDecideRepins(B, notice, taken, repins);
     return _DryRunAvarsBesideOthers(B, notice, patches, taken) &&
            _RouteValueEdits(B, notice, nullptr, read, nullptr, taken);
 }
@@ -1074,7 +1104,7 @@ RigExecBakedProgram::DryRunMixedValueEdits(
     std::vector<_AvarPatch> patches;
     std::set<SdfPath> taken;
     std::vector<SdfPath> read;
-    if (!_DryRunMixedEdits(*_impl, notice, &patches, &taken, &read)) {
+    if (!_DryRunMixedEdits(*_impl, notice, &patches, &taken, nullptr, &read)) {
         return false;
     }
     if (paths) {
@@ -1091,8 +1121,10 @@ RigExecBakedProgram::ApplyMixedValueEdits(
     RigExecBakedProgramImpl &B = *_impl;
     std::vector<_AvarPatch> patches;
     std::set<SdfPath> taken;
-    if (!_DryRunMixedEdits(B, notice, &patches, &taken, nullptr) ||
-        !_ApplyValueEdits(B, notice, &taken)) {
+    std::vector<RigExecBakedRepin> repins;
+    if (!_DryRunMixedEdits(B, notice, &patches, &taken, &repins, nullptr) ||
+        !_ApplyValueEdits(B, notice, &taken) ||
+        (!repins.empty() && !RigExecBakedApplyRepins(&B, repins))) {
         return false;
     }
     _ApplyAvarPatches(&B, patches);

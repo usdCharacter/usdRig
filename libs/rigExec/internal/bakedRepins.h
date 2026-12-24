@@ -1,0 +1,78 @@
+#ifndef RIGEXEC_INTERNAL_BAKED_REPINS_H
+#define RIGEXEC_INTERNAL_BAKED_REPINS_H
+
+/// Painted arrays a program captured at Build and a value edit replaces in
+/// place: a skin's joint weights, indices and element size, a sparse blend shape's offsets
+/// and point indices, a static weight's values. The steps stand and gain at
+/// most the reads of influences new to a vertex group; an edit that would
+/// need other steps is not taken and rebuilds.
+
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecOps/deform/blendShapeOp.h"
+
+#include "pxr/usd/usd/notice.h"
+
+#include <set>
+#include <vector>
+
+namespace rigExec {
+
+/// One decided replacement: whose arrays, and what they become.
+struct RigExecBakedRepin {
+    RigExecBakedPinnedValue owner;
+    pxr::VtFloatArray weights;
+    pxr::VtIntArray indices;
+    int elementSize = 1;
+    /// The influences a skin's vertex groups read from now on, as (group,
+    /// influence).
+    std::vector<std::pair<int, int>> influences;
+    std::shared_ptr<const RigExecBlendSampleLayout> layout;
+};
+
+/// Files, once the steps are in canonical order, every property whose
+/// captured value an edit can replace under its owners
+/// (RigExecBakedProgramImpl::pinnedValues).
+void RigExecBakedIndexPinnedValues(RigExecBakedProgramImpl *program);
+
+/// The replacements \p notice asks for, writing nothing: the pinned
+/// properties it names, all or none, in \p taken, and what they become in
+/// \p repins when it is not null. False when it names none, or one whose new
+/// value needs a rebuild: an array of the wrong size, an influence computed
+/// from the vertex group that would read it, a value the ops refuse, a connection or
+/// animation.
+bool RigExecBakedDecideRepins(const RigExecBakedProgramImpl &program,
+                              const pxr::UsdNotice::ObjectsChanged &notice,
+                              std::set<pxr::SdfPath> *taken,
+                              std::vector<RigExecBakedRepin> *repins);
+
+/// Writes decided replacements into \p program and has the next run rerun
+/// the steps reading them. False when a value cannot be placed, and the
+/// caller rebuilds.
+bool RigExecBakedApplyRepins(RigExecBakedProgramImpl *program,
+                             const std::vector<RigExecBakedRepin> &repins);
+
+/// Points \p run at every value replaced since Build: a run bound anew or
+/// copied reads the ones Build captured.
+bool RigExecBakedBindRepins(const RigExecBakedProgramImpl &program,
+                            RigExecRunState *run);
+
+/// A Range skin's indices as its op reads them: each into its vertex
+/// group's key, -1 for one the key does not hold.
+std::vector<int32_t> RigExecBakedSkinGroupIndices(
+    const RigExecBakedProgramImpl::GeomRevision &revision);
+
+/// Its SkinGroups: the vertex groups' bounds and keys.
+std::vector<int32_t> RigExecBakedSkinGroupTable(
+    const RigExecBakedProgramImpl::GeomRevision &revision);
+
+/// \p layout as the blend shape op holds it.
+std::shared_ptr<const rigExecOps::BlendShapeLayout>
+RigExecBakedOpBlendLayout(const RigExecBlendSampleLayout &layout);
+
+/// The payload of a Range blend shape over the samples it holds.
+rigExecOps::BlendShapePayload
+RigExecBakedBlendPayload(const RigExecBakedProgramImpl::GeomRevision &revision);
+
+} // namespace rigExec
+
+#endif

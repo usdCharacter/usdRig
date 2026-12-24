@@ -129,6 +129,9 @@ struct BlendState {
     std::vector<float> dense;
     std::vector<LiveChannel> channels;
     std::vector<BlendShapeLayout> built;
+    /// Moves when validate runs: what a range keyed by the payload's
+    /// samples was keyed under.
+    uint32_t checked = 0;
 };
 
 bool
@@ -258,8 +261,10 @@ Validate(const rigExec::RigExecOpCheck &check, std::string *error)
                       Fed(check, BlendShapeOffsets()) ||
                       Fed(check, BlendShapeSampleIndices());
     const bool known = base < rigExec::kRigExecPortUnfed;
-    if (BlendState *state = CheckState<BlendState>(check))
+    if (BlendState *state = CheckState<BlendState>(check)) {
         state->checkEachFrame = live || !known;
+        ++state->checked;
+    }
     if (live || !known)
         return true;
     std::vector<LiveChannel> channels(p.channels.size());
@@ -399,6 +404,7 @@ struct BlendScratch {
     std::vector<Vec3f> deltas;
     std::vector<uint32_t> channels;
     size_t begin = 0, end = 0;
+    uint32_t checked = 0;
     bool keyed = false;
 };
 
@@ -436,8 +442,8 @@ BlendRange(const rigExec::RigExecOpBatch &batch, size_t k,
     }
     const Envelope &weights = *In<Envelope>(io, BlendShapeWeights());
     BlendScratch &scratch = *static_cast<BlendScratch *>(range.scratch);
-    if (!scratch.keyed || scratch.begin != range.begin ||
-        scratch.end != range.end) {
+    if (!scratch.keyed || scratch.checked != state.checked ||
+        scratch.begin != range.begin || scratch.end != range.end) {
         scratch.channels.clear();
         for (size_t c = 0; c < p.channels.size(); ++c)
             for (const BlendShapeSample &sample : p.channels[c].samples)
@@ -447,6 +453,7 @@ BlendRange(const rigExec::RigExecOpBatch &batch, size_t k,
                 }
         scratch.begin = range.begin;
         scratch.end = range.end;
+        scratch.checked = state.checked;
         scratch.keyed = true;
     }
     const Points *base = In<Points>(io, BlendShapeBase());

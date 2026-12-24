@@ -444,6 +444,15 @@ public:
     bool DryRunValueEdits(const UsdNotice::ObjectsChanged &notice,
                           std::vector<SdfPath> *readPaths) const;
 
+    /// Whether \p notice brings new values for painted arrays the bake
+    /// captured (a skin's weight table, sparse blend offsets, static
+    /// weight values) that ApplyValueEdits replaces in place, with those
+    /// properties in \p paths. False when one needs a rebuild instead: an
+    /// array of the wrong size, or an influence computed from the vertex
+    /// group that would read it.
+    bool DryRunPinnedValueEdits(const UsdNotice::ObjectsChanged &notice,
+                                std::set<SdfPath> *paths) const;
+
     /// Places the standing interactive overrides for the generations that
     /// follow, returning false when one of them names something the program
     /// cannot place.
