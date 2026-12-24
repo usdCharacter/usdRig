@@ -501,6 +501,29 @@ BindMesh(py::module_ &m)
         .def_readonly("unmatched_count",
                       &RigExecSculptMirrorMap::unmatchedCount);
 
+    m.def(
+        "pair_influences",
+        [](const Floats &rest, const std::vector<std::string> &names, int axis,
+           float plane, float tolerance) {
+            const size_t count = size_t(rest.size()) / 3;
+            const RrVec3f *const positions =
+                ToPoints(rest, count, "rest_positions");
+            Need(names.empty() || names.size() == count,
+                 "names has one entry per influence, or none");
+            RigExecInfluencePairs pairs;
+            Need(RigExecPairInfluences(positions,
+                                       names.empty() ? nullptr : names.data(),
+                                       count, &pairs, axis, plane, tolerance),
+                 "the axis is 0, 1 or 2 and the plane a finite number");
+            return Array(pairs.partner);
+        },
+        "rest_positions"_a, "names"_a = std::vector<std::string>(),
+        "axis"_a = 0, "plane"_a = 0.0f, "tolerance"_a = 0.0f,
+        "Which skin influence answers which across a plane: its partner,\n"
+        "itself when central, or -1. Rest positions decide; names such as\n"
+        "arm_l and arm_r decide between influences in one place. The\n"
+        "tolerance is a share of the skeleton's extent, 0 for a thousandth.");
+
     py::class_<Surface, std::shared_ptr<Surface>>(
         m, "Surface",
         "The mesh being edited: its points, its mask and an index that\n"

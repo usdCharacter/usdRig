@@ -217,6 +217,113 @@ TestMirrorMap()
 }
 
 static void
+TestInfluencePairs()
+{
+    struct Joint {
+        const char *name;
+        RrVec3f at;
+        int partner;
+    };
+    const auto check = [](const char *what, const std::vector<Joint> &joints,
+                          float plane = 0.0f, float tolerance = 0.0f) {
+        std::vector<RrVec3f> at;
+        std::vector<std::string> names;
+        std::vector<int> want;
+        for (const Joint &j : joints) {
+            at.push_back(j.at + RrVec3f(plane, 0, 0));
+            names.push_back(j.name);
+            want.push_back(j.partner);
+        }
+        RigExecInfluencePairs pairs;
+        CHECK(RigExecPairInfluences(at.data(), names.data(), at.size(), &pairs,
+                                    0, plane, tolerance));
+        size_t central = 0, alone = 0;
+        for (size_t i = 0; i < at.size(); ++i) {
+            if (pairs.partner[i] != want[i])
+                std::printf("%s: %s has %d\n", what, names[i].c_str(),
+                            pairs.partner[i]);
+            central += want[i] == int(i) ? 1 : 0;
+            alone += want[i] < 0 ? 1 : 0;
+        }
+        CHECK(pairs.partner == want);
+        CHECK(pairs.centralCount == central && pairs.unmatchedCount == alone);
+    };
+    const RrVec3f l(5, 10, 0), r(-5, 10, 0), top(0, 20, 0), root(0, 0, 0);
+    check("twists", {{"root", root, 0},
+                     {"arm_l_def", l, 4},
+                     {"arm_l_twist_def", l, 5},
+                     {"arm_l_swing_def", l, 6},
+                     {"arm_r_def", r, 1},
+                     {"arm_r_twist_def", r, 2},
+                     {"arm_r_swing_def", r, 3},
+                     {"head", top, 7}});
+    check("markers", {{"L_arm", l, 1},
+                      {"R_arm", r, 0},
+                      {"armLeft", l, 3},
+                      {"armRight", r, 2},
+                      {"root/left_hip/left_leg", l, 5},
+                      {"root/right_hip/right_leg", r, 4},
+                      {"top", top, 6}});
+    // Central joints in one place, some to a hair beside the plane; two sided
+    // ones there are still each other's.
+    check("central", {{"spine", root, 0},
+                      {"spine_def", RrVec3f(1e-6f, 0, 0), 1},
+                      {"spine_twist", RrVec3f(-1e-6f, 0, 0), 2},
+                      {"jaw_l", top, 4},
+                      {"jaw_r", top, 3},
+                      {"tail_l", top, 5}});
+    check("extra", {{"arm_l", l, 1},
+                    {"arm_r", r, 0},
+                    {"pouch_l", RrVec3f(3, 5, 0), -1},
+                    {"root", root, 3}});
+    // Position alone is enough, whatever the names; not so in a shared place.
+    check("one-sided", {{"arm_l", l, 1}, {"arm", r, 0}, {"tail_l", top, 2}});
+    check("shared", {{"arm_l", l, 2},
+                     {"cuff_l", l, -1},
+                     {"arm_r", r, 0},
+                     {"cuff", r, -1},
+                     {"top", top, 4}});
+    check("ties", {{"a", l, -1}, {"b", l, -1}, {"c", r, -1}, {"d", r, -1}});
+    check("same names", {{"arm_l", l, -1}, {"arm_l", l, -1}, {"arm_r", r, -1}});
+    // A namesake elsewhere is none; nor is one on the same side.
+    check("elsewhere", {{"arm_l", l, -1},
+                        {"arm_r", RrVec3f(-5, 12, 0), -1},
+                        {"leg_l", RrVec3f(4, 2, 0), -1},
+                        {"leg_r", RrVec3f(4, 2, 0), -1},
+                        {"near_l", RrVec3f(0.004f, 5, 0), 4},
+                        {"near_r", RrVec3f(0.004f, 5, 0), 5},
+                        {"top", top, 6}});
+    // A slightly uneven skeleton, off the origin, and one too uneven unless
+    // the tolerance says otherwise.
+    const std::vector<Joint> uneven{
+        {"arm_l", l, 2},
+        {"arm_l_twist", l, 3},
+        {"arm_r", r + RrVec3f(0.006f, 0.004f, 0), 0},
+        {"arm_r_twist", r + RrVec3f(0, 0.005f, 0), 1},
+        {"hand_l", l + RrVec3f(2, 0, 0), 5},
+        {"hand_r", r - RrVec3f(2.01f, 0, 0), 4},
+        {"root", RrVec3f(0.005f, 0, 0), 6},
+        {"top", top, 7}};
+    check("uneven", uneven, 3.0f);
+    const std::vector<Joint> loose{{"arm_l", l, 1},
+                                   {"arm_r", r + RrVec3f(0.5f, 0, 0), 0},
+                                   {"top", top, 2}};
+    check("loose", loose, 0.0f, 0.05f);
+    auto tight = loose;
+    tight[0].partner = tight[1].partner = -1;
+    check("tight", tight);
+    check("broken", {{"arm_l", l, -1}, {"arm_r", RrVec3f(kNaN, 0, 0), -1}});
+    check("none", {});
+    RigExecInfluencePairs pairs;
+    const RrVec3f two[] = {l, r};
+    CHECK(RigExecPairInfluences(two, nullptr, 2, &pairs));
+    CHECK(pairs.partner == std::vector<int>({1, 0}));
+    CHECK(RigExecPairInfluences(nullptr, nullptr, 0, &pairs));
+    CHECK(!RigExecPairInfluences(two, nullptr, 2, &pairs, 3));
+    CHECK(!RigExecPairInfluences(two, nullptr, 2, &pairs, 0, kNaN));
+}
+
+static void
 TestQueries()
 {
     // A ray along an axis, however its zeros are signed, down the columns.
@@ -979,6 +1086,7 @@ main()
     TestTopology();
     TestIndex();
     TestMirrorMap();
+    TestInfluencePairs();
     TestQueries();
     TestEveryBrush();
     TestPromises();

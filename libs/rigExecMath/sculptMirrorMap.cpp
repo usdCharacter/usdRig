@@ -33,6 +33,71 @@ struct Grid {
     }
 };
 
+/// The diagonal of the bounding box of the finite ones, 0 for none.
+double
+Extent(const RrVec3f *points, size_t count)
+{
+    RrVec3d lo(std::numeric_limits<double>::infinity()), hi = -lo;
+    for (size_t p = 0; p < count; ++p) {
+        if (!RigExecFinitePointKernel(points[p]))
+            continue;
+        for (int k = 0; k < 3; ++k) {
+            lo[k] = std::min(lo[k], double(points[p][k]));
+            hi[k] = std::max(hi[k], double(points[p][k]));
+        }
+    }
+    return lo[0] <= hi[0] ? (hi - lo).GetLength() : 0.0;
+}
+
+/// The parts of a name: runs of letters, split where a capital starts a word,
+/// and whatever is between them.
+std::vector<std::string>
+NameParts(const std::string &name)
+{
+    const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
+    const auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
+    std::vector<std::string> parts;
+    for (size_t i = 0; i < name.size(); ++i) {
+        const char c = name[i], before = i ? name[i - 1] : ' ';
+        const bool letter = upper(c) || lower(c);
+        const bool word =
+            upper(c) &&
+            (lower(before) ||
+             (upper(before) && i + 1 < name.size() && lower(name[i + 1])));
+        if (i == 0 || word || letter != (upper(before) || lower(before)))
+            parts.emplace_back();
+        parts.back() += c;
+    }
+    return parts;
+}
+
+/// Whether two names differ, and only in their side markers, all one way.
+bool
+OppositeNames(const std::vector<std::string> &a,
+              const std::vector<std::string> &b)
+{
+    static const char *const kSides[][2] = {{"l", "r"},
+                                            {"L", "R"},
+                                            {"left", "right"},
+                                            {"Left", "Right"},
+                                            {"LEFT", "RIGHT"}};
+    if (a.size() != b.size())
+        return false;
+    bool ways[2] = {false, false};
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i] == b[i])
+            continue;
+        bool marker = false;
+        for (const auto &side : kSides)
+            for (int way : {0, 1})
+                if (a[i] == side[way] && b[i] == side[1 - way])
+                    marker = ways[way] = true;
+        if (!marker)
+            return false;
+    }
+    return ways[0] != ways[1];
+}
+
 } // namespace
 
 RigExecSculptMirrorMap::Ptr
@@ -48,18 +113,9 @@ RigExecSculptMirrorMap::Build(const RrVec3f *restPoints, size_t pointCount,
     map->plane = plane;
     map->partner.assign(pointCount, -1);
     std::vector<int> &partner = map->partner;
-    RrVec3d lo(std::numeric_limits<double>::infinity()), hi = -lo;
-    for (size_t p = 0; p < pointCount; ++p) {
-        if (!RigExecFinitePointKernel(restPoints[p]))
-            continue;
-        for (int k = 0; k < 3; ++k) {
-            lo[k] = std::min(lo[k], double(restPoints[p][k]));
-            hi[k] = std::max(hi[k], double(restPoints[p][k]));
-        }
-    }
     double reach = double(tolerance);
     if (!(reach > 0.0) || !std::isfinite(reach))
-        reach = lo[0] <= hi[0] ? 1e-3 * (hi - lo).GetLength() : 0.0;
+        reach = 1e-3 * Extent(restPoints, pointCount);
     reach = std::max(reach, double(std::numeric_limits<float>::min()));
 
     // Points by position, those in one place together and ascending.
@@ -195,6 +251,103 @@ RigExecSculptMirrorMap::BuildCentred(const RrVec3f *restPoints,
                              float(0.5 * (double(lo) + double(hi))), tolerance);
     return middle && middle->unmatchedCount < origin->unmatchedCount ? middle
                                                                      : origin;
+}
+
+bool
+RigExecPairInfluences(const RrVec3f *restPositions, const std::string *names,
+                      size_t count, RigExecInfluencePairs *pairs, int axis,
+                      float plane, float tolerance)
+{
+    *pairs = {};
+    if (axis < 0 || axis > 2 || !std::isfinite(plane) ||
+        (count && !restPositions) ||
+        count > size_t(std::numeric_limits<int>::max()))
+        return false;
+    std::vector<int> &partner = pairs->partner;
+    partner.assign(count, -1);
+    const double share =
+        tolerance > 0.0f && std::isfinite(tolerance) ? double(tolerance) : 1e-3;
+    const double reach = std::max(share * Extent(restPositions, count),
+                                  double(std::numeric_limits<float>::min()));
+    // Distances this close are the same, and this close to the plane is on it.
+    const double same = 0.01 * reach;
+    const auto offset = [&](size_t i) {
+        return double(restPositions[i][axis]) - double(plane);
+    };
+    const auto sideOf = [&](size_t i) {
+        const double d = offset(i);
+        return d > same ? 1 : d < -same ? -1 : 0;
+    };
+
+    /// Two that may be partners, by where they are.
+    struct Pair {
+        int a, b;
+        double distance;
+        bool named;
+    };
+    std::vector<Pair> near;
+    std::vector<std::vector<std::string>> parts(names ? count : 0);
+    for (size_t i = 0; i < parts.size(); ++i)
+        parts[i] = NameParts(names[i]);
+    for (size_t i = 0; i < count; ++i) {
+        if (!RigExecFinitePointKernel(restPositions[i]))
+            continue;
+        RrVec3d image(restPositions[i]);
+        image[axis] = 2.0 * double(plane) - image[axis];
+        for (size_t j = i + 1; j < count; ++j) {
+            if (!RigExecFinitePointKernel(restPositions[j]) ||
+                sideOf(i) * sideOf(j) > 0)
+                continue;
+            const double d = (RrVec3d(restPositions[j]) - image).GetLength();
+            if (d <= reach)
+                near.push_back({int(i), int(j), d,
+                                names && OppositeNames(parts[i], parts[j])});
+        }
+    }
+    // The names' choice, where each has the one namesake.
+    std::vector<int> namesakes(count, 0);
+    for (const Pair &p : near)
+        if (p.named)
+            ++namesakes[size_t(p.a)], ++namesakes[size_t(p.b)];
+    for (const Pair &p : near)
+        if (p.named && namesakes[size_t(p.a)] == 1 &&
+            namesakes[size_t(p.b)] == 1) {
+            partner[size_t(p.a)] = p.b;
+            partner[size_t(p.b)] = p.a;
+        }
+    // Then the closest, where each is the only one so close to the other.
+    // One that is as close to its own image is central. A partner the names
+    // took still counts, since the one left would be a guess.
+    std::vector<double> best(count);
+    std::vector<int> closest(count, 0);
+    for (size_t i = 0; i < count; ++i)
+        best[i] = 2.0 * std::abs(offset(i));
+    for (const Pair &p : near)
+        for (int i : {p.a, p.b})
+            best[size_t(i)] = std::min(best[size_t(i)], p.distance);
+    const auto isClosest = [&](const Pair &p, int i) {
+        return p.distance <= best[size_t(i)] + same &&
+               2.0 * std::abs(offset(size_t(i))) > p.distance + same;
+    };
+    for (const Pair &p : near)
+        for (int i : {p.a, p.b})
+            closest[size_t(i)] += isClosest(p, i) ? 1 : 0;
+    for (const Pair &p : near) {
+        int &a = partner[size_t(p.a)], &b = partner[size_t(p.b)];
+        if (a < 0 && b < 0 && isClosest(p, p.a) && isClosest(p, p.b) &&
+            closest[size_t(p.a)] == 1 && closest[size_t(p.b)] == 1) {
+            a = p.b;
+            b = p.a;
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (partner[i] < 0 && RigExecFinitePointKernel(restPositions[i]) &&
+            2.0 * std::abs(offset(i)) <= reach && closest[i] < 2)
+            partner[i] = int(i);
+        pairs->centralCount += partner[i] == int(i) ? 1 : 0;
+        pairs->unmatchedCount += partner[i] < 0 ? 1 : 0;
+    }
+    return true;
 }
 
 } // namespace rigExec

@@ -133,6 +133,13 @@ def main():
     assert paint.report["unnormalized"] == 0
     assert raises(ValueError, paint.begin, surface, skin, add, influence=9)
 
+    pairs = sculpt.pair_influences(
+        [(0, 0, 0), (1, 2, 0), (1, 2, 0), (-1, 2, 0), (-1, 2, 0), (2, 1, 0)],
+        ["root", "arm_l", "arm_l_twist", "arm_r_twist", "arm_r", "bag_l"])
+    assert pairs.tolist() == [0, 4, 3, 2, 1, -1]
+    assert len(sculpt.pair_influences(np.zeros((0, 3), np.float32))) == 0
+    assert raises(ValueError, sculpt.pair_influences, [(1, 0, 0)], ["a", "b"])
+
     # What a stroke borrows stays as it is until the stroke is over.
     def refuses(change, *args):
         assert raises(ValueError, change, *args), change

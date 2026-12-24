@@ -89,6 +89,11 @@ A stroke is one even coat however often it crosses itself, unless
 The mirror map pairs points by where they rest, so it holds in any pose or
 shape. Points on the seam take the mean of the two sides. A skin stroke needs
 `mirrorInfluence` too, the influence on the other side of each.
+`RigExecPairInfluences` works it out from where the influences rest, and from
+names that differ only in l and r or left and right where several rest in one
+place. It marks an influence without a partner with -1. Both a skin stroke and
+`RigExecMirrorWeights` refuse that: decide what such an influence mirrors to,
+itself for example, before passing the list on.
 
 ## Threads, memory and time
 
