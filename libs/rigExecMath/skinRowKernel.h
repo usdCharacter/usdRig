@@ -132,8 +132,8 @@ RigExecPaintSkinRowKernel(const int *influences, const double *targets,
     }
 }
 
-/// Moves the unlocked weights \p amount of the way to those of \p target,
-/// whose locked entries are ignored. A target with no unlocked weight leaves
+/// Moves the unlocked weights \p amount, 0 to 1, of the way to those of
+/// \p target, whose locked entries are ignored. A target with no unlocked weight leaves
 /// the row as it is.
 inline void
 RigExecBlendSkinRowKernel(const RigExecSkinRow &target, double amount,
@@ -145,6 +145,7 @@ RigExecBlendSkinRowKernel(const RigExecSkinRow &target, double amount,
             aim += std::max(0.0, double(entry.weight));
     if (!(aim > double(kRigExecFloatWeightSumEpsilon)))
         return;
+    amount = std::min(std::max(amount, 0.0), 1.0);
     const double room = RigExecSkinRowRoomKernel(*row);
     RigExecNormalizeSkinRowKernel(row);
     bool empty = true;
@@ -177,9 +178,10 @@ RigExecBlendSkinRowKernel(const RigExecSkinRow &target, double amount,
 
 /// Keeps the \p most largest weights, every locked one first, and lets the
 /// unlocked ones that stay take the weight of those that go. Ties keep the
-/// lower influence. False when the locked ones alone are more than \p most.
+/// lower influence. Without \p refill what goes is lost and the rest stays as
+/// it is. False when the locked ones alone are more than \p most.
 inline bool
-RigExecLimitSkinRowKernel(int most, RigExecSkinRow *row)
+RigExecLimitSkinRowKernel(int most, RigExecSkinRow *row, bool refill = true)
 {
     row->erase(std::remove_if(row->begin(), row->end(),
                               [](const RigExecSkinRowEntry &entry) {
@@ -199,17 +201,19 @@ RigExecLimitSkinRowKernel(int most, RigExecSkinRow *row)
     if (most < 0 || (*row)[size_t(most)].locked)
         return false;
     row->resize(size_t(most));
-    RigExecNormalizeSkinRowKernel(row);
+    if (refill)
+        RigExecNormalizeSkinRowKernel(row);
     return true;
 }
 
 /// Stores a row in \p size pairs: influences already stored keep their
-/// place, others take pairs left without weight.
+/// place, others take pairs left without weight. A row with more is limited
+/// first, with \p refill as there.
 inline bool
 RigExecWriteSkinRowKernel(RigExecSkinRow *row, int size, int *indices,
-                          float *weights)
+                          float *weights, bool refill = true)
 {
-    if (!RigExecLimitSkinRowKernel(size, row))
+    if (!RigExecLimitSkinRowKernel(size, row, refill))
         return false;
     for (int k = 0; k < size; ++k) {
         weights[k] = 0.0f;

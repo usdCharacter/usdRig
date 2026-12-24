@@ -17,6 +17,20 @@ Amount(RigExecWeightAmounts amounts, size_t p)
     return amounts ? RigExecSculptUnit(amounts[p]) : 1.0f;
 }
 
+/// The point \p p copies from, -1 for none. Never one on its own side, which
+/// would be copied to in turn.
+int
+MirrorSource(const RigExecSculptMirrorMap &map, const RrVec3f *restPoints,
+             RigExecMirrorSide side, size_t p)
+{
+    const int other = map.partner[p];
+    const auto copied = [&](size_t q) {
+        return (restPoints[q][map.axis] > map.plane) ==
+               (side == RigExecMirrorSide::NegativeToPositive);
+    };
+    return other >= 0 && copied(p) && !copied(size_t(other)) ? other : -1;
+}
+
 /// Puts rows back in a table and counts what came of them.
 class Rows {
 public:
@@ -55,13 +69,13 @@ public:
         if (!RigExecSkinPainter::SumsToOne(WeightsOf(p), int(size)))
             ++_report->unnormalized;
     }
-    /// Stores \p row as row \p p.
-    void PutRow(size_t p, RigExecSkinRow *row)
+    /// Stores \p row as row \p p; \p refill is RigExecLimitSkinRowKernel's.
+    void PutRow(size_t p, RigExecSkinRow *row, bool refill = true)
     {
         std::copy_n(IndicesOf(p), size, indices.begin());
         std::copy_n(WeightsOf(p), size, weights.begin());
         if (RigExecWriteSkinRowKernel(row, int(size), indices.data(),
-                                      weights.data()))
+                                      weights.data(), refill))
             Put(p, 0);
         else
             Tally(p, RigExecSkinRowLocked);
@@ -179,20 +193,21 @@ RigExecMirrorWeights(const RigExecSculptMirrorMap &map,
                      float *values)
 {
     for (size_t p = 0; p < map.partner.size(); ++p) {
-        const int other = map.partner[p];
-        const bool positive = restPoints[p][map.axis] > map.plane;
-        if (other >= 0 && size_t(other) != p &&
-            positive == (side == RigExecMirrorSide::NegativeToPositive))
+        const int other = MirrorSource(map, restPoints, side, p);
+        if (other >= 0)
             values[p] = values[other];
     }
 }
 
-void
+bool
 RigExecPruneWeights(float *values, size_t count, float threshold)
 {
+    if (!std::isfinite(threshold))
+        return false;
     for (size_t p = 0; p < count; ++p)
         if (!(values[p] >= threshold))
             values[p] = 0.0f;
+    return true;
 }
 
 void
@@ -372,7 +387,7 @@ RigExecSetSkinWeights(RigExecSkinTable *skin, int influence, const int *points,
                                  }),
                   row.end());
         row.push_back({influence, float(goal), false});
-        rows.PutRow(p, &row);
+        rows.PutRow(p, &row, false);
     }
     return true;
 }
@@ -393,10 +408,8 @@ RigExecMirrorWeights(const RigExecSculptMirrorMap &map,
     Rows rows(skin, report);
     RigExecSkinRow goal;
     for (size_t p = 0; p < map.partner.size(); ++p) {
-        const int other = map.partner[p];
-        const bool positive = restPoints[p][map.axis] > map.plane;
-        if (other < 0 || size_t(other) == p ||
-            positive != (side == RigExecMirrorSide::NegativeToPositive))
+        const int other = MirrorSource(map, restPoints, side, p);
+        if (other < 0)
             continue;
         rows.painter.Read(rows.IndicesOf(size_t(other)),
                           rows.WeightsOf(size_t(other)), &goal);

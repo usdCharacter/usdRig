@@ -525,6 +525,31 @@ TestOps()
     field[4] = 0.001f;
     RigExecPruneWeights(field.data(), field.size(), 0.01f);
     CHECK(field[4] == 0.0f && field[3] == 0.4f);
+    for (float bad : {kNaN, std::numeric_limits<float>::infinity()}) {
+        const std::vector<float> was = field;
+        CHECK(!RigExecPruneWeights(field.data(), field.size(), bad));
+        CHECK(SameBits(field, was));
+    }
+    // A map may pair two points of one side; neither copies from the other.
+    {
+        RigExecSculptMirrorMap map;
+        map.partner = {1, 0, 3, 2};
+        const RrVec3f places[] = {
+            {-0.0005f, 0, 0}, {-0.00001f, 0, 0}, {1, 0, 0}, {-1, 0, 0}};
+        std::vector<float> v{0.2f, 0.9f, 1.0f, 0.0f};
+        RigExecMirrorWeights(map, places, RigExecMirrorSide::PositiveToNegative,
+                             v.data());
+        CHECK(v == std::vector<float>({0.2f, 0.9f, 1.0f, 1.0f}));
+        RigExecSkinTable t;
+        t.influenceCount = 2;
+        t.elementSize = 2;
+        t.indices = {0, 1, 0, 1, 0, 1, 0, 1};
+        t.weights = {0.25f, 0.75f, 0.5f, 0.5f, 1.0f, 0.0f, 0.0f, 1.0f};
+        CHECK(RigExecMirrorWeights(
+            map, places, RigExecMirrorSide::PositiveToNegative, {0, 1}, &t));
+        CHECK(t.Weight(0, 0) == 0.25f && t.Weight(1, 0) == 0.5f);
+        CHECK(t.Weight(3, 0) == 1.0f);
+    }
     RigExecNormalizeWeights(field.data(), field.size());
     CHECK(Near(field[3], 0.5) && field[9] == 1.0f);
     field.assign(field.size(), 0.5f);
@@ -607,6 +632,18 @@ TestOps()
     CHECK(RigExecSetSkinWeights(&small, 2, points, &half, 1, true, false,
                                 &report));
     CHECK(report.unnormalized == 1 && Near(Sum(small, 0), 1.25));
+    // A full row that may not grow drops its smallest; the rest stay.
+    RigExecSkinTable full;
+    full.influenceCount = 4;
+    full.elementSize = 2;
+    full.indices = {0, 1};
+    full.weights = {0.6f, 0.4f};
+    const int first = 0;
+    CHECK(RigExecSetSkinWeights(&full, 2, &first, &half, 1, false, false,
+                                &report));
+    CHECK(full.elementSize == 2 && full.Weight(0, 0) == 0.6f);
+    CHECK(full.Weight(0, 2) == 0.5f && full.Weight(0, 1) == 0.0f);
+    CHECK(report.unnormalized == 1);
     const int beyond = 3;
     CHECK(!RigExecSetSkinWeights(&small, 2, &beyond, &half, 1));
 }

@@ -29,12 +29,14 @@ bool RigExecFloodWeights(const RigExecSculptTopology &topology, float *values,
                          const RigExecWeightBrush &brush,
                          RigExecWeightAmounts amounts = nullptr);
 /// Copies one side to the other. \p restPoints, those the map was built from,
-/// say which side a point is on. Points on the seam or without a partner stay.
+/// say which side a point is on. Points on the seam, or without a partner on
+/// the other side, stay.
 void RigExecMirrorWeights(const RigExecSculptMirrorMap &map,
                           const RrVec3f *restPoints, RigExecMirrorSide side,
                           float *values);
-/// Sets values below \p threshold to 0.
-void RigExecPruneWeights(float *values, size_t count, float threshold);
+/// Sets values below \p threshold, and any that are not numbers, to 0. False,
+/// with nothing changed, when the threshold is not finite.
+bool RigExecPruneWeights(float *values, size_t count, float threshold);
 /// Scales so that the largest value is 1. A field with none above 0 stays.
 void RigExecNormalizeWeights(float *values, size_t count);
 /// Gives each listed point the average of its neighbours that are not listed,
@@ -63,8 +65,8 @@ bool RigExecFloodWeights(const RigExecSculptTopology &topology,
                          RigExecSkinReport *report = nullptr);
 /// Gives \p influence the weight \p weights[i] at \p points[i]. With
 /// \p grow, a row with no free pair makes every row one pair longer instead
-/// of dropping its smallest weight. Without \p normalize the other weights
-/// stay as they are, and so may the row's sum not be 1.
+/// of dropping its smallest weight. Without \p normalize the weights that
+/// stay keep their values, and so may the row's sum not be 1.
 bool RigExecSetSkinWeights(RigExecSkinTable *skin, int influence,
                            const int *points, const float *weights,
                            size_t count, bool grow = true,
