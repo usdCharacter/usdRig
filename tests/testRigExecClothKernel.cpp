@@ -5,7 +5,8 @@
 // rigid input motion is carried rigidly, repeated solves are bit-identical,
 // and a window whose first frame has a collider cutting through the cloth
 // starts before the contact, so a ball pushed through a curtain keeps it in
-// front frame after frame. A format-25 (RCL1) compiled rig plays as it was
+// front frame after frame. A solve continued from a kept state gives the bits
+// of a whole one. A format-25 (RCL1) compiled rig plays as it was
 // exported. Header-only and USD-free.
 #include "rigExecMath/clothKernel.h"
 #include "rigExecBinary/clothPlayback.h"
@@ -867,6 +868,173 @@ TestMaterialCompiledRigRoundTrip()
           why == "not a cloth mover compiled rig");
 }
 
+// A curtain pinned at its top on a bar that sways, brushed by a ball that
+// moves through: \p ticks packets, each its own object.
+RigExecWindowRing
+SwayingTicks(const RigExecClothCompiledData &compiledRig, const Mesh &ball,
+             int ticks, float reach = 1.5f)
+{
+    RigExecWindowRing out;
+    for (int k = 0; k < ticks; ++k) {
+        const float t = float(k) / 24.0f;
+        std::vector<float> cloth = compiledRig.rest, moved = ball.points;
+        for (size_t i = 0; i < cloth.size(); i += 3)
+            cloth[i] += reach * std::sin(3.0f * t);
+        for (size_t i = 0; i < moved.size(); i += 3)
+            moved[i + 2] += -4.0f + 3.0f * t;
+        RigExecClothParameters p;
+        p.gravity[1] = -9.81f * (1.0f + 0.1f * std::sin(t));
+        p.thickness = 0.05f;
+        p.collisionDepth = 0.2f;
+        auto packet = std::make_shared<RigExecWindowPacket>();
+        CHECK(RigExecClothPacket(compiledRig, cloth.data(), cloth.size() / 3,
+                                 {moved.data()}, {moved.size() / 3}, p,
+                                 packet.get()));
+        out.push_back(packet);
+    }
+    return out;
+}
+
+// A solve that continues from a kept state returns the bits of a solve from
+// the window's first tick, in whatever order frames are asked for, and does
+// only the ticks that are new.
+void
+TestCarriedStateMatchesWholeSolve()
+{
+    const Mesh curtain = Curtain(9, 2.0f, 2.0f), ball = Sphere(0.6f, 6, 8);
+    RigExecClothCompiledData compiledRig;
+    compiledRig.pointCount = uint32_t(curtain.Size());
+    compiledRig.rest = curtain.points;
+    compiledRig.counts = curtain.counts;
+    compiledRig.indices = curtain.indices;
+    compiledRig.pins.assign(curtain.Size(), 0.0f);
+    std::fill(compiledRig.pins.begin(), compiledRig.pins.begin() + 9, 1.0f);
+    compiledRig.colliders.push_back(
+        {"/Ball", uint32_t(ball.Size()), ball.counts, ball.indices, false});
+    compiledRig.settings.windowFrames = compiledRig.settings.maxWindowFrames =
+        80;
+    compiledRig.settings.substeps = 4;
+    // With and without a material model: a soft contact and self-contact.
+    for (const bool model : {false, true}) {
+        if (model) {
+            RigExecClothProfile contact, self;
+            contact.kind = RigExecClothProfileKind::Collision;
+            contact.compliance = 1e-3f;
+            contact.thickness = 0.05f;
+            contact.twoSided = false;
+            self.kind = RigExecClothProfileKind::SelfCollision;
+            self.thickness = 0.02f;
+            compiledRig.model.profiles = {contact, self};
+        }
+        RigExecClothPrepared prepared;
+        std::string why;
+        CHECK(RigExecPrepareCloth(compiledRig, &prepared, &why));
+        const RigExecWindowRing all = SwayingTicks(compiledRig, ball, 61);
+        const auto whole = [&](const RigExecWindowRing &ticks) {
+            std::vector<const RigExecWindowPacket *> packets;
+            for (const auto &tick : ticks)
+                packets.push_back(tick.get());
+            std::vector<float> out(3 * curtain.Size());
+            CHECK(RigExecClothSolvePackets(prepared, packets.data(),
+                                           packets.size(), out.data(), &why));
+            return out;
+        };
+        const auto upTo = [&](int frame) {
+            return RigExecWindowRing(all.begin(), all.begin() + frame + 1);
+        };
+        std::vector<float> out(3 * curtain.Size());
+        const auto solve = [&](RigExecClothCarry *carry,
+                               const RigExecWindowRing &ticks) {
+            size_t solved = 0;
+            CHECK(carry->Solve(prepared, ticks, out.data(), &why, &solved));
+            const std::vector<float> expected = whole(ticks);
+            CHECK(std::memcmp(out.data(), expected.data(),
+                              out.size() * sizeof(float)) == 0);
+            return solved;
+        };
+        RigExecClothCarry carry;
+        CHECK(solve(&carry, upTo(0)) == 0);
+        for (int frame = 1; frame <= 60; ++frame)
+            CHECK(solve(&carry, upTo(frame)) == 1);
+        // Back and forth, and the same frame again: nothing left to solve.
+        for (const int frame : {60, 12, 47, 1, 59, 30})
+            CHECK(solve(&carry, upTo(frame)) == 0);
+        // Equal ticks held by other objects count as the same.
+        CHECK(solve(&carry, SwayingTicks(compiledRig, ball, 41)) == 0);
+        // A drag at an earlier frame changes the newest tick alone, over and
+        // over, and the longer history stands after it.
+        for (int drag = 0; drag < 3; ++drag) {
+            RigExecWindowRing dragged = upTo(25);
+            dragged.back() =
+                SwayingTicks(compiledRig, ball, 26, 2.0f + drag).back();
+            CHECK(solve(&carry, dragged) == 1);
+        }
+        CHECK(solve(&carry, upTo(60)) == 0);
+        // An edit half way keeps the ticks before it.
+        RigExecWindowRing edited = all;
+        const RigExecWindowRing other =
+            SwayingTicks(compiledRig, ball, 61, 0.5f);
+        std::copy(other.begin() + 31, other.end(), edited.begin() + 31);
+        CHECK(solve(&carry, edited) == 30);
+        // A jump into a history nothing is kept of solves it whole, and a
+        // copy goes its own way from there.
+        RigExecClothCarry jumped;
+        CHECK(solve(&jumped, upTo(40)) == 40);
+        RigExecClothCarry copied = jumped;
+        CHECK(solve(&copied, upTo(41)) == 1);
+        CHECK(solve(&jumped, upTo(20)) == 0);
+        // Past its byte limit it keeps every second state, then every
+        // fourth, and solves the few ticks in between.
+        RigExecClothCarry small(20 * 6 * curtain.Size() * sizeof(float));
+        for (int frame = 1; frame <= 60; ++frame) {
+            CHECK(solve(&small, upTo(frame)) == 1);
+            CHECK(small.GetKeptCount() <= 20);
+        }
+        for (const int frame : {12, 47, 1, 59, 30})
+            CHECK(solve(&small, upTo(frame)) <= 3);
+        // A history that starts elsewhere shares nothing.
+        CHECK(solve(&copied, RigExecWindowRing(all.begin() + 5, all.end())) ==
+              55);
+    }
+}
+
+// A full window moves with the frame: each is solved whole and only its last
+// two states are kept, which serve a drag there.
+void
+TestCarriedStateOfAMovingWindow()
+{
+    const Mesh curtain = Curtain(5, 1.0f, 1.0f), ball = Sphere(0.3f, 4, 6);
+    RigExecClothCompiledData compiledRig;
+    compiledRig.pointCount = uint32_t(curtain.Size());
+    compiledRig.rest = curtain.points;
+    compiledRig.counts = curtain.counts;
+    compiledRig.indices = curtain.indices;
+    compiledRig.colliders.push_back(
+        {"/Ball", uint32_t(ball.Size()), ball.counts, ball.indices, false});
+    compiledRig.settings.windowFrames = compiledRig.settings.maxWindowFrames =
+        8;
+    RigExecClothPrepared prepared;
+    std::string why;
+    CHECK(RigExecPrepareCloth(compiledRig, &prepared, &why));
+    const RigExecWindowRing all = SwayingTicks(compiledRig, ball, 30);
+    RigExecClothCarry carry;
+    std::vector<float> out(3 * curtain.Size());
+    for (int frame = 10; frame < 30; ++frame) {
+        size_t solved = 0;
+        CHECK(carry.Solve(
+            prepared,
+            RigExecWindowRing(all.begin() + frame - 8, all.begin() + frame + 1),
+            out.data(), &why, &solved));
+        CHECK(solved == 8);
+        CHECK(carry.GetKeptCount() == 2);
+    }
+    RigExecWindowRing dragged(all.end() - 9, all.end());
+    dragged.back() = SwayingTicks(compiledRig, ball, 30, 3.0f).back();
+    size_t solved = 0;
+    CHECK(carry.Solve(prepared, dragged, out.data(), &why, &solved));
+    CHECK(solved == 1);
+}
+
 void
 TestEdgeContactAndModelValidation()
 {
@@ -933,6 +1101,8 @@ main()
     TestSelfContactKeepsAttachments();
     TestMaterialCompiledRigRoundTrip();
     TestEdgeContactAndModelValidation();
+    TestCarriedStateMatchesWholeSolve();
+    TestCarriedStateOfAMovingWindow();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

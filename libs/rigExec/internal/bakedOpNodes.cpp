@@ -1490,6 +1490,10 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                         bind(plan.node, *feed.port, candidates);
                         break;
                     }
+                    case Source::Enabled:
+                        leafRead(plan.node, *feed.port,
+                                 eval::OpRevisionRead::Enabled);
+                        break;
                     case Source::Influence: {
                         const uint32_t count = feed.count ? feed.count : 1;
                         std::vector<std::vector<eval::OpLookup>> elements;
