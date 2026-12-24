@@ -44,9 +44,11 @@ constexpr char kColliderCount[] =
 constexpr char kUnusable[] = "its compiled rig is unusable";
 
 /// A node's prepared compiled rig, built on its first solve from the
-/// payload, which does not change for the node's life.
+/// payload, which does not change for the node's life, and the states its
+/// solves passed.
 struct ClothState {
     std::shared_ptr<const RigExecClothPrepared> prepared;
+    rigExec::RigExecClothCarry carry;
     bool unusable = false;
 };
 
@@ -142,17 +144,15 @@ RunRange(const rigExec::RigExecOpBatch &batch, size_t k,
             window.capture->reset();
         return passThrough();
     }
-    std::vector<const RigExecWindowPacket *> ticks;
-    // Owns this tick's packet through the solve: the capture slot keeps the
-    // packet it holds when the two are equal.
-    RigExecWindowPacketPtr captured;
+    // Shares the packets it solves over: the capture slot keeps the packet it
+    // holds when the two are equal, and the node's kept states name theirs.
+    rigExec::RigExecWindowRing ticks;
     if (window.solveTicks) {
-        for (const RigExecWindowPacketPtr &tick : *window.solveTicks)
-            ticks.push_back(tick.get());
+        ticks = *window.solveTicks;
         if (ticks.empty() || !ticks.back())
             return Fail(error, "Cloth", "the deferred solve holds no tick");
     } else {
-        captured = Capture(io, p, points);
+        const RigExecWindowPacketPtr captured = Capture(io, p, points);
         if (window.capture &&
             !rigExec::RigExecWindowPacketsEqual(*window.capture, captured))
             *window.capture = captured;
@@ -160,36 +160,42 @@ RunRange(const rigExec::RigExecOpBatch &batch, size_t k,
             return passThrough();
         if (!captured)
             return Fail(error, "Cloth", kColliderCount);
-        const rigExec::RigExecWindowRing none;
-        const rigExec::RigExecWindowRing &ring =
-            window.ring ? *window.ring : none;
+        if (window.ring) {
+            size_t begin = window.ring->size();
+            while (begin > 0 && (*window.ring)[begin - 1])
+                --begin;
+            ticks.assign(window.ring->begin() + std::ptrdiff_t(begin),
+                         window.ring->end());
+        }
+        ticks.push_back(captured);
         if (window.deferred) {
             // The solve waits for the publication boundary; the points pass
             // through until then.
-            size_t begin = ring.size();
-            while (begin > 0 && ring[begin - 1])
-                --begin;
-            window.deferred->assign(ring.begin() + std::ptrdiff_t(begin),
-                                    ring.end());
-            window.deferred->push_back(captured);
+            *window.deferred = std::move(ticks);
             return passThrough();
         }
-        rigExec::RigExecWindowUsableTail(ring, captured.get(), &ticks);
     }
-    const RigExecClothPrepared *prepared = PreparedOf(
-        p, *static_cast<ClothState *>(rigExec::RigExecBatchState(batch, k)));
+    ClothState &state =
+        *static_cast<ClothState *>(rigExec::RigExecBatchState(batch, k));
+    const RigExecClothPrepared *prepared = PreparedOf(p, state);
     if (!prepared)
         return Fail(error, "Cloth", kUnusable);
     if (points.size() != prepared->compiledRig.pointCount)
         return Fail(error, "Cloth", kPointCount);
-    const bool solved =
-        (window.device && window.deviceSolve &&
-         window.deviceSolve(
-             window.deviceContext, prepared, ticks.data(), ticks.size(),
-             reinterpret_cast<float *>(points.data()), points.size())) ||
-        rigExec::RigExecClothSolvePackets(
-            *prepared, ticks.data(), ticks.size(),
-            reinterpret_cast<float *>(points.data()), nullptr);
+    bool solved = false;
+    if (window.device && window.deviceSolve) {
+        std::vector<const RigExecWindowPacket *> packets;
+        packets.reserve(ticks.size());
+        for (const RigExecWindowPacketPtr &tick : ticks)
+            packets.push_back(tick.get());
+        solved = window.deviceSolve(
+            window.deviceContext, prepared, packets.data(), packets.size(),
+            reinterpret_cast<float *>(points.data()), points.size());
+    }
+    if (!solved)
+        solved = state.carry.Solve(*prepared, ticks,
+                                   reinterpret_cast<float *>(points.data()),
+                                   nullptr);
     if (!solved || !AllFinite(points))
         return Fail(error, "Cloth",
                     "the solve failed or gave a point that is not finite");

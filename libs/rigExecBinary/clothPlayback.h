@@ -17,6 +17,7 @@
 #include "rigExecMath/clothKernel.h"
 #include "rigExecMath/real.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -575,6 +576,140 @@ RigExecClothSolvePackets(const RigExecClothPrepared &prepared,
                              compiledRig.settings, window.data(), window.size(),
                              compiledRig.frameSeconds, &workspace, out, why);
 }
+
+/// The states a cloth's earlier solves passed, so the next solve does only the
+/// ticks that are new. A state after a tick depends on the ticks up to it and
+/// nothing else, so one is reused exactly where every earlier tick holds the
+/// same bits, and what a solve returns never depends on what is kept here.
+///
+/// It pays off where windows share their first tick:
+/// - a cloth whose history begins at a fixed frame (inputs:enabled keyed on
+///   there, in a window that reaches back to it) solves one tick for the next
+///   frame, and few for a frame already played;
+/// - dragging a control at a frame changes only the newest tick.
+/// A window that moves along with the frame starts at another tick each time
+/// and is solved whole, as without this.
+///
+/// One evaluator's node owns one. Copies share the kept states, which never
+/// change once kept.
+class RigExecClothCarry {
+public:
+    /// States kept take at most this many bytes; past it, every second one
+    /// goes, and again.
+    static constexpr size_t MaxBytes = size_t(64) << 20;
+
+    explicit RigExecClothCarry(size_t maxBytes = MaxBytes) : _maxBytes(maxBytes)
+    {
+    }
+
+    /// RigExecClothSolvePackets over \p ticks, continuing from the latest
+    /// usable state. \p solved, when given, takes the number of ticks solved.
+    bool Solve(const RigExecClothPrepared &prepared,
+               const RigExecWindowRing &ticks, float *out, std::string *why,
+               size_t *solved = nullptr)
+    {
+        if (solved)
+            *solved = 0;
+        std::vector<const RigExecWindowPacket *> packets;
+        packets.reserve(ticks.size());
+        for (const RigExecWindowPacketPtr &tick : ticks)
+            packets.push_back(tick.get());
+        std::vector<RigExecClothTick> window;
+        if (!RigExecClothTicksFromPackets(prepared, packets.data(),
+                                          packets.size(), &window, why))
+            return false;
+        const size_t count = window.size();
+        const RigExecWindowPacketPtr *first =
+            ticks.data() + (ticks.size() - count);
+        // The ticks from the window's start that earlier solves saw too.
+        size_t common = 0;
+        while (common < count && common < _ticks.size() &&
+               RigExecWindowPacketsEqual(_ticks[common], first[common]))
+            ++common;
+        const _Kept *from = nullptr;
+        for (const _Kept &kept : _kept)
+            if (kept.tick < common && (!from || kept.tick > from->tick))
+                from = &kept;
+        const size_t n = 3 * size_t(prepared.compiledRig.pointCount);
+        if (from && from->tick + 1 == count) {
+            std::copy(from->state->position.begin(),
+                      from->state->position.end(), out);
+            return true;
+        }
+        const std::shared_ptr<const RigExecClothState> start =
+            from ? from->state : nullptr;
+        const size_t startTick = from ? from->tick : 0;
+        // Only a history with a fixed beginning is solved again from its
+        // middle. A full window's first tick is gone at the next frame.
+        const bool begins =
+            count <=
+            size_t(std::max(1, prepared.compiledRig.settings.windowFrames));
+        const bool longer = common + 1 >= count && _ticks.size() > count;
+        std::vector<_Kept> passed;
+        RigExecClothWorkspace workspace;
+        const bool ok = RigExecSolveClothFrom(
+            prepared.mesh, prepared.colliders, prepared.compiledRig.settings,
+            window.data(), count, prepared.compiledRig.frameSeconds,
+            start.get(), startTick,
+            [&](size_t k, const std::vector<float> &position,
+                const std::vector<float> &velocity) {
+                if (solved)
+                    ++*solved;
+                if (longer ? k < common && k % _stride == 0
+                           : k + 2 >= count || (begins && k % _stride == 0))
+                    passed.push_back(
+                        {k, std::make_shared<const RigExecClothState>(
+                                RigExecClothState{position, velocity})});
+            },
+            &workspace, out, why);
+        if (!ok)
+            return false;
+        if (!longer) {
+            // Those ticks are the history now. Otherwise the longer one
+            // stands: a frame inside it was solved, or a drag's newest tick.
+            _ticks.assign(first, first + count);
+            _kept.erase(std::remove_if(_kept.begin(), _kept.end(),
+                                       [common](const _Kept &kept) {
+                                           return kept.tick >= common;
+                                       }),
+                        _kept.end());
+            if (!common)
+                _stride = 1;
+        }
+        _kept.insert(_kept.end(), passed.begin(), passed.end());
+        const auto drop = [this] {
+            _kept.erase(std::remove_if(_kept.begin(), _kept.end(),
+                                       [this](const _Kept &kept) {
+                                           return kept.tick % _stride != 0 &&
+                                                  kept.tick + 2 < _ticks.size();
+                                       }),
+                        _kept.end());
+        };
+        drop();
+        const size_t bytes = 2 * n * sizeof(float);
+        while (_kept.size() > 3 && _kept.size() * bytes > _maxBytes) {
+            _stride *= 2;
+            drop();
+        }
+        return true;
+    }
+
+    /// How many states are kept.
+    size_t GetKeptCount() const
+    {
+        return _kept.size();
+    }
+
+private:
+    struct _Kept {
+        size_t tick;
+        std::shared_ptr<const RigExecClothState> state;
+    };
+    RigExecWindowRing _ticks;
+    std::vector<_Kept> _kept;
+    size_t _stride = 1;
+    size_t _maxBytes;
+};
 
 } // namespace rigExec
 
