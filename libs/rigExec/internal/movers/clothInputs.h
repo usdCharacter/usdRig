@@ -58,6 +58,7 @@ TF_DEFINE_PRIVATE_TOKENS(_clothInputsTokens,
     ((inputsThickness, rigExec::SchemaAttrText::inputsThickness))
     ((inputsFriction, rigExec::SchemaAttrText::inputsFriction))
     ((inputsRestLength, rigExec::SchemaAttrText::inputsRestLength))
+    ((rigExecInternalDamping, rigExec::SchemaAttrText::rigExecInternalDamping))
     ((rigExecMaskMap, rigExec::SchemaAttrText::rigExecMaskMap))
     ((rigExecMinStrengthMap, rigExec::SchemaAttrText::rigExecMinStrengthMap))
     ((rigExecMaxStrengthMap, rigExec::SchemaAttrText::rigExecMaxStrengthMap))
@@ -348,6 +349,9 @@ Declare(const SdfPath &mover, const SdfPath &cloth,
         profiles.emplace_back(p);
     }
     layout["profiles"] = VtValue(profiles);
+    d.Attribute(&layout, "internalDamping", mover,
+                _clothInputsTokens->rigExecInternalDamping,
+                RigExecRevisionLeafType::Float, VtValue(0.0f));
     layout["valid"] = VtValue(d.valid);
     return layout;
 }
@@ -680,6 +684,8 @@ Assemble(const std::vector<VtValue> &in, const Dictionary &layout,
                 return false;
         model->profiles.push_back(p);
     }
+    if (const auto *rate = Value<float>(in, layout, "internalDamping"))
+        model->internalDamping = *rate;
     std::vector<size_t> colliderCounts;
     for (const auto &c : compiledRig.colliders)
         colliderCounts.push_back(c.pointCount);

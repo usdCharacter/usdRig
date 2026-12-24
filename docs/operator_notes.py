@@ -2423,8 +2423,10 @@ toward their incoming positions by their pin weight and `inputs:attract`, and
 pushing points out of the colliders, with friction. The nearest collider
 triangle within `max(thickness, collisionDepth)` decides alone. In front of it
 a point closer than the thickness leaves straight away from the nearest point;
-behind it, up to the depth, along the triangle's normal. The common mover
-envelope blends the result. On the GPU the same passes run as compute dispatches at the
+behind it, up to the depth, along the triangle's normal. After each step
+neighbouring points give up part of the velocity they have against each other
+(`rigExec:internalDamping`). The common mover envelope blends the
+result. On the GPU the same passes run as compute dispatches at the
 publication boundary, one per pass over the whole cloth.""",
         "wiring": [
             ("`rigExec:moves`", "One native mesh's points property: the cloth.", "yes"),
@@ -2464,6 +2466,7 @@ back against the drag; it swings once time moves.""",
             "Cloth slips through a collider: it went deeper than inputs:collisionDepth between two substeps. Raise the depth to 2 to 4 times inputs:thickness.",
             "Cloth is dragged toward an unrelated pin: a tether goes to the nearest pinned point in the rest shape, connected or not. Turn rigExec:tethers off for a mesh of separate pieces, or lay the rest pieces further apart.",
             "Cloth stretches under fast motion: raise rigExec:substeps before rigExec:iterations.",
+            "A loose hem flutters, or folds ring on after a touch: raise rigExec:internalDamping, which takes the speed out between neighbouring points. It shortens a swing too, most on a cloth of few rows. inputs:damping would slow the fall as well.",
             "For cables and straps, see [Hanging cables](../guide/hanging-cables.md).",
         ],
         "see_also": [("harmonics_constraint", "Harmonics Constraint"), ("wrinkle_mover", "Wrinkle Mover"),

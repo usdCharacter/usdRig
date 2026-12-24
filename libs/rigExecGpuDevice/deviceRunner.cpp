@@ -464,7 +464,7 @@ struct RigExecGpuDeviceRunner::Impl {
             job.ok = false;
             if (!job.mesh || !job.colliders || !job.ticks ||
                 job.tickCount < 2 || !job.out || !job.mesh->valid ||
-                !job.mesh->model.Empty())
+                job.mesh->model.CpuOnly())
                 continue;
             const RigExecClothMesh &mesh = *job.mesh;
             const RigExecClothColliders &colliders = *job.colliders;

@@ -63,7 +63,7 @@ RigExecGpuClothSolveWindow(const void *context, const void *subject,
     const auto *prepared = static_cast<const RigExecClothPrepared *>(subject);
     if (!runner || !key || !prepared || !xyz ||
         pointCount != prepared->compiledRig.pointCount ||
-        !prepared->mesh.model.Empty())
+        prepared->mesh.model.CpuOnly())
         return false;
     std::vector<RigExecClothTick> window;
     if (!RigExecClothTicksFromPackets(*prepared, ticks, tickCount, &window,

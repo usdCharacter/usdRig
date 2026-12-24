@@ -97,8 +97,10 @@ toward their incoming positions by their pin weight and `inputs:attract`, and
 pushing points out of the colliders, with friction. The nearest collider
 triangle within `max(thickness, collisionDepth)` decides alone. In front of it
 a point closer than the thickness leaves straight away from the nearest point;
-behind it, up to the depth, along the triangle's normal. The common mover
-envelope blends the result. On the GPU the same passes run as compute dispatches at the
+behind it, up to the depth, along the triangle's normal. After each step
+neighbouring points give up part of the velocity they have against each other
+(`rigExec:internalDamping`). The common mover envelope blends the
+result. On the GPU the same passes run as compute dispatches at the
 publication boundary, one per pass over the whole cloth.
 
 ## Wiring
@@ -242,6 +244,21 @@ stretch under its own weight.
 
 Fraction of the rest distance a tether allows beyond it.
 
+#### `rigExec:internalDamping`
+
+*Type:* `uniform float`. *Default:* `0`.
+
+Friction inside the fabric: how fast neighbouring points lose
+the velocity they have against each other, by a factor of
+e^-internalDamping every second along each edge. It takes the flutter
+out of a hem and the ringing out of folds. A cloth that falls or
+moves as a whole keeps its speed, which inputs:damping would slow,
+but a swing from the pins fades too: a sheet hanging by its top row
+loses about 1.3 * internalDamping / rows^2 of it a second, so a cloth
+of few rows hardly swings. It acts between points, so a finer mesh
+needs more: at points 3 cm apart, 300 to 500 leaves the hem of a
+heavy garment about as lively as the limb inside it. 0 is off.
+
 #### `rigExec:frameRate`
 
 *Type:* `uniform double`. *Default:* `0`.
@@ -349,6 +366,7 @@ python docs/render_media.py --page cloth_mover
 - Cloth slips through a collider: it went deeper than inputs:collisionDepth between two substeps. Raise the depth to 2 to 4 times inputs:thickness.
 - Cloth is dragged toward an unrelated pin: a tether goes to the nearest pinned point in the rest shape, connected or not. Turn rigExec:tethers off for a mesh of separate pieces, or lay the rest pieces further apart.
 - Cloth stretches under fast motion: raise rigExec:substeps before rigExec:iterations.
+- A loose hem flutters, or folds ring on after a touch: raise rigExec:internalDamping, which takes the speed out between neighbouring points. It shortens a swing too, most on a cloth of few rows. inputs:damping would slow the fall as well.
 - For cables and straps, see [Hanging cables](../guide/hanging-cables.md).
 
 ## See also

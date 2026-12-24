@@ -51,6 +51,18 @@ swing's speed every second) sets how long a swing lasts. With much less
 damping a swing set off more than a window ago is cut off in one frame when
 it leaves the window, and the cloth flutters and pops.
 
+`inputs:damping` slows every point against the space the cloth moves in, as
+air would, so enough of it to still a hem also slows the fall.
+What stills a real fabric is its yarns rubbing on each other.
+`rigExec:internalDamping` does that: after every step the two ends of each edge
+give up part of the velocity they have against each other, with equal and
+opposite impulses. Ripples and folds die out first, and a cloth that falls or
+moves as a whole keeps its speed. A swing from the pins does fade, because
+neighbouring rows move at different speeds in it: a sheet hanging by its top
+row loses about `1.3 * rate / rows^2` of its swing a second. At 300 per second,
+69% is left after a second over 32 rows and 21% over 16, and a cloth of 8 rows
+hardly swings at all. It is 0, off, by default.
+
 ## Where a cloth window starts
 
 A cloth window normally starts `rigExec:windowFrames` before the current
@@ -296,11 +308,12 @@ contact.set_contact(thickness=0.1, friction=0.3)
 
 Live, frozen and binary playback use the same CPU profile solver. A
 `.rigexec` file carries the compiled cloth data `RCL3`, which holds
-`rigExec:maxWindowFrames`, the profiles and the resolved bindings.
+`rigExec:maxWindowFrames`, the profiles, the resolved bindings and, when it is
+set, the internal damping.
 
 ## The cloth on the GPU
 
-The live evaluator solves a cloth without relationship-linked profiles on the GPU when a host registered the
+The live evaluator solves a cloth without relationship-linked profiles or internal damping on the GPU when a host registered the
 device (`usdview` and the Python module do), the cloth has at least
 `RIGEXEC_GPU_CLOTH_MIN_POINTS` points (2048 by default; below that the CPU is
 faster), its mover is the last on its mesh, and nothing else in the rig reads

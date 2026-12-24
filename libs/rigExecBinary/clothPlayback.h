@@ -221,6 +221,9 @@ RigExecEncodeClothModel(const RigExecClothModel &model,
         PutVector(out, p.sourceMask);
         PutVector(out, p.targetMask);
     }
+    // Last, and only when set: a cloth without it keeps its bytes.
+    if (model.internalDamping != 0)
+        PutBytes(out, &model.internalDamping, sizeof(float));
 }
 
 inline bool
@@ -266,6 +269,7 @@ RigExecDecodeClothModel(cloth_playback_detail::Reader *reader,
         p.targetMask = r.GetVector<float>();
         model->profiles.push_back(std::move(p));
     }
+    model->internalDamping = r.ok && r.at < r.size ? r.Get<float>() : 0.0f;
     return r.ok;
 }
 
